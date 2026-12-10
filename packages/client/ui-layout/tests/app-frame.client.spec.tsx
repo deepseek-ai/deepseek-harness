@@ -462,6 +462,22 @@ describe('AppFrame right panel presentation', () => {
     expect(frame.dataset.rightbarInstant).toBeUndefined()
   })
 
+  it('marks an instant report, including the narrow sidebar collapse it causes, and unmarks the next ordinary report', () => {
+    const { frame, instance } = mountFrame()
+    resize(1000)
+    act(() => { instance.actions.toggleSidebar() })
+    expect(tracks(frame)).toEqual([280, 0])
+    act(() => { instance.actions.openRightbar(true, false, true) })
+    expect(tracks(frame)).toEqual([56, 450])
+    expect(frame.dataset.sidebarCollapsed).toBe('true')
+    expect(frame.dataset.rightbarInstant).toBe('true')
+    act(() => { instance.actions.closeRightbar(true) })
+    expect(tracks(frame)).toEqual([56, 0])
+    expect(frame.dataset.rightbarInstant).toBe('true')
+    act(() => { instance.actions.openRightbar(true, false) })
+    expect(frame.dataset.rightbarInstant).toBeUndefined()
+  })
+
   it.each(['setSidebar', 'toggleSidebar', 'setRightbar', 'viewport', 'open'] as const)('reenables normal transitions after %s', (action) => {
     const { frame, instance } = mountFrame()
     act(() => { instance.actions.openRightbar(true, true); instance.actions.closeRightbar() })

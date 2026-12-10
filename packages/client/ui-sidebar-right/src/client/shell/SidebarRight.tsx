@@ -73,11 +73,11 @@ export interface SidebarRightPresentation {
 /** What this package needs from its host beyond the framework shares. */
 export interface SidebarRightInjected {
   /**
-   * Report the panel's presentation to the frame.
+   * Report the on-screen panel's presentation to the frame.
    *
    * The frame sizes the track and places the resize handle; this only tells it
    * the composition of the facts this package owns, and is called whenever that
-   * composition changes.
+   * composition changes while the seat stays on screen.
    */
   readonly syncPresentation: (presentation: SidebarRightPresentation) => void
   /**
@@ -92,7 +92,8 @@ export interface SidebarRightInjected {
    * Record whether the frame width this seat renders at presents an expanded panel fullscreen automatically.
    *
    * The fullscreen command reads the latest report: while it holds, the command
-   * closes the panel instead of switching its recorded mode.
+   * closes the panel instead of switching its recorded mode. The registration
+   * reads it for the presentation of the next Session that comes on screen.
    * @param autoFullscreen - whether the frame is narrower than the automatic fullscreen width.
    */
   readonly reportAutoFullscreen: (autoFullscreen: boolean) => void
@@ -388,10 +389,13 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
 
 /**
  * The right column's occupant: stable tab containers, docked or floating.
- * It is also where the frame learns the panel's presentation, because this is
- * the seat that knows it. `ctx.sidebarRight` names the on-screen Session
- * itself; this seat reports only what it renders with: the room its kit
- * measured and the automatic fullscreen rule of its frame width.
+ * While it is on screen it is also where the frame learns the panel's
+ * presentation, because this is the seat that knows it; it reports nothing on
+ * leaving, since the registration reports the next on-screen Session's
+ * presentation, or none, before React renders the change. `ctx.sidebarRight`
+ * names the on-screen Session itself; this seat reports only what it renders
+ * with: the room its kit measured and the automatic fullscreen rule of its
+ * frame width.
  */
 export function RightbarSeat({
   sessionId, width, viewportWidth, canShow, useStore, actions, t, renderSlot, syncPresentation, measureRoom, reportAutoFullscreen,
@@ -423,7 +427,8 @@ export function RightbarSeat({
     if (shown && !fullscreen && !canShow) actions.setExpanded(sessionId, false)
   }, [actions, sessionId, shown, fullscreen, canShow])
 
-  // Read only when the fullscreen command runs, after this commit has settled.
+  // Read after this commit has settled: when the fullscreen command runs, and
+  // when the next Session comes on screen.
   useLayoutEffect(() => { reportAutoFullscreen(autoFullscreen) }, [reportAutoFullscreen, autoFullscreen])
 
   // The open/close slide needs no pulse of its own: the shell's window drag
@@ -453,11 +458,6 @@ export function RightbarSeat({
     reportWhenCovered()
     return () => { disposed = true }
   }, [sessionId, shown, track, fullscreen, syncPresentation, active])
-  // Leaving is part of that report: a seat that unmounts with its session must
-  // hand the track back rather than leave one sized for a surface nobody draws.
-  useLayoutEffect(() => active
-    ? () => { syncPresentation({ shown: false, track: false, fullscreen: false }) }
-    : undefined, [syncPresentation, active])
 
   // The Tab domain is not synced here: the controller adopted this session's
   // store as the runtime minted it and reconciles on the store's own commits,

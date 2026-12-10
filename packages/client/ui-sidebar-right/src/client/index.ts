@@ -17,7 +17,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
  *
  * The frame is a base package and never injects this one. What it needs —
  * whether the panel is shown and whether it wants a track — arrives through its
- * own `ctx.layout` action face, reported by the seat that knows both facts.
+ * own `ctx.layout` action face: the seat reports the panel it draws, and this
+ * registration reports the recorded panel of a Session that comes on screen.
  *
  * Tab types register in two stages: the type itself into `ctx.sidebarRightTabs`,
  * its body into the keyed `sidebar.right.pane.tab` seat under the same kind. The
@@ -128,8 +129,9 @@ export function apply(ctx: ClientContext): void {
   const layout: ILayout = ctx.layout
   // The automatic fullscreen rule as the seats last rendered it: the frame
   // hands them its width as owner props, and every seat reports the same rule.
+  // It reads false until a seat has rendered.
   let autoFullscreen = false
-  const { controller, adopt, forget, show, measure } = createSidebarRightController(
+  const { controller, adopt, forget, show, measure, recorded } = createSidebarRightController(
     tabs,
     (address, signal) => { ctx.resources.pin(address, signal) },
     {
@@ -168,10 +170,20 @@ export function apply(ctx: ClientContext): void {
   // main column. Both sources notify before React renders their change, so the
   // service names the arriving Session before any component of that commit
   // reads it, and its seat mints the Session's store in the same render.
+  // The frame gets that Session's presentation in the same step, from the layout
+  // its seat will render: the commit that shows a Session also restores its
+  // Conversation's reading position, which must be measured in that Session's
+  // columns. No panel opens or closes, so the frame installs them instantly.
   ctx.effect(() => {
+    const present = (sessionId: SessionId | undefined): void => {
+      if (!show(sessionId)) return
+      const arriving = sessionId === undefined ? undefined : recorded(sessionId)
+      if (arriving?.expanded === true) layout.openRightbar(!autoFullscreen, autoFullscreen || arriving.mode === 'fullscreen', true)
+      else layout.closeRightbar(true)
+    }
     const sync = (): void => {
       const selected = views.source.getSnapshot().find(view => view.selected)
-      show(layout.panelInfo.getSnapshot().activePanelId === null ? selected?.sessionId : undefined)
+      present(layout.panelInfo.getSnapshot().activePanelId === null ? selected?.sessionId : undefined)
     }
     const unsubscribeViews = views.source.subscribe(sync)
     const unsubscribePanel = layout.panelInfo.subscribe(sync)
@@ -179,7 +191,7 @@ export function apply(ctx: ClientContext): void {
     return () => {
       unsubscribeViews()
       unsubscribePanel()
-      show(undefined)
+      present(undefined)
     }
   }, 'ui-sidebar-right: on-screen Session')
   const disposeRegistry = ctx.reflect.provide('sidebarRightTabs', tabs)

@@ -14,6 +14,9 @@ import { MenuRegistry } from '@deepseek-ai/dsh-client-ui-context-menu/src/client
 import { IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type { ILayout, MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import { LayoutController } from '@deepseek-ai/dsh-client-ui-layout/src/client/service.ts'
+import { createLayoutStore } from '@deepseek-ai/dsh-client-ui-layout/src/client/stores.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Shortcuts, ShortcutCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { TabMenuContent } from '../src/client/shell/TabMenuContent.tsx'
@@ -46,7 +49,7 @@ interface Recorded {
   component: unknown
 }
 
-async function boot(shortcuts: Partial<Shortcuts> = {}) {
+async function boot(shortcuts: Partial<Shortcuts> = {}, frame?: ILayout) {
   const ctx = new Context()
   const registered: Recorded[] = []
   const slots = {
@@ -81,7 +84,7 @@ async function boot(shortcuts: Partial<Shortcuts> = {}) {
   ctx.provide('locale', locale as never)
   ctx.provide('shortcuts', { runtime: 'web', register: () => () => {},
     catalog: { getSnapshot: () => SHORTCUT_CATALOG, subscribe: () => () => {} }, ...shortcuts } as never)
-  ctx.provide('layout', layout as never)
+  ctx.provide('layout', (frame ?? layout) as never)
   ctx.provide('resources', resources as never)
   ctx.provide('sessions', { retain: vi.fn(() => ({ ready: Promise.resolve(), release: vi.fn() })) } as never)
   ctx.provide('uiSession', { adapter: { current } } as never)
@@ -167,6 +170,68 @@ describe('ui-sidebar-right apply', () => {
     expect(ctx.sidebarRight.mounted.getSnapshot()).toBe(SESSION)
     current.set({ key: undefined })
     expect(ctx.sidebarRight.mounted.getSnapshot()).toBeUndefined()
+  })
+
+  it('reports the recorded panel of the Session that comes on screen, instantly and with no seat mounted', async () => {
+    const { layout, current, fiber, seat, injectedOf } = await boot()
+    const handle = seat('rightbar.session').store as ReturnType<typeof createSidebarRightStore>
+    const instance = handle.create(SESSION)
+    instance.actions.setExpanded(SESSION, true)
+    expect(layout.openRightbar).not.toHaveBeenCalled()
+    expect(layout.closeRightbar).not.toHaveBeenCalled()
+    current.set({ key: SESSION })
+    expect(layout.openRightbar).toHaveBeenCalledExactlyOnceWith(true, false, true)
+    // A notification that leaves the same Session on screen reports nothing.
+    layout.panelInfo.set({ activePanelId: null })
+    expect(layout.openRightbar).toHaveBeenCalledOnce()
+    // A global panel leaves no Session on screen.
+    layout.panelInfo.set({ activePanelId: 'plugins' })
+    expect(layout.closeRightbar).toHaveBeenCalledExactlyOnceWith(true)
+    instance.actions.setMode(SESSION, 'fullscreen')
+    layout.panelInfo.set({ activePanelId: null })
+    expect(layout.openRightbar).toHaveBeenLastCalledWith(true, true, true)
+    // A Session with no recorded layout shows no panel.
+    current.set({ key: 's-blank' as SessionId })
+    expect(layout.closeRightbar).toHaveBeenCalledTimes(2)
+    // Below the automatic fullscreen width an expanded panel takes no track.
+    const injected = injectedOf(seat('rightbar.session')) as SidebarRightInjected
+    injected.reportAutoFullscreen(true)
+    instance.actions.setMode(SESSION, 'push')
+    current.set({ key: SESSION })
+    expect(layout.openRightbar).toHaveBeenLastCalledWith(false, true, true)
+    // Unloading leaves no Session on screen.
+    await fiber.dispose()
+    expect(layout.closeRightbar).toHaveBeenCalledTimes(3)
+    expect(layout.closeRightbar).toHaveBeenLastCalledWith(true)
+  })
+
+  it('installs the on-screen Session\'s panel in the frame\'s store, also from that store\'s own notification', async () => {
+    vi.stubGlobal('window', { innerWidth: 1440 })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const store = createLayoutStore().create()
+    const frame = new LayoutController(store.actions, () => true, {
+      getSnapshot: () => store.getSnapshot().panelInfo,
+      subscribe: listener => store.subscribe(listener),
+    })
+    const { current, seat, injectedOf } = await boot({}, frame)
+    const handle = seat('rightbar.session').store as ReturnType<typeof createSidebarRightStore>
+    handle.create(SESSION).actions.setExpanded(SESSION, true)
+    current.set({ key: SESSION })
+    expect(store.getSnapshot().layoutInfo).toMatchObject({ rightbarShown: true, rightbarTrack: true, rightbarInstant: true })
+    // Selecting a global panel notifies the plugin from the frame's store, and the plugin writes to it in that notification.
+    frame.selectPanel('plugins' as MainPanelId)
+    expect(store.getSnapshot()).toMatchObject({
+      panelInfo: { activePanelId: 'plugins' }, layoutInfo: { rightbarShown: false, rightbarTrack: false, rightbarInstant: true },
+    })
+    frame.selectPanel(null)
+    expect(store.getSnapshot().layoutInfo).toMatchObject({ rightbarShown: true, rightbarTrack: true, rightbarInstant: true })
+    // The arriving seat repeats the report, which changes nothing; a collapse it reports afterwards eases.
+    const installed = store.getSnapshot()
+    const injected = injectedOf(seat('rightbar.session')) as SidebarRightInjected
+    injected.syncPresentation({ shown: true, track: true, fullscreen: false })
+    expect(store.getSnapshot()).toBe(installed)
+    injected.syncPresentation({ shown: false, track: false, fullscreen: false })
+    expect(store.getSnapshot().layoutInfo).toMatchObject({ rightbarShown: false, rightbarInstant: false })
   })
 
   it('hands the panel seat the frame report, the room rule, the opens, the observable registry, and the Tab domain', async () => {

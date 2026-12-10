@@ -30,8 +30,9 @@
  * hand the store one settled intent and record the navigation in the Tab
  * domain. Placement is the caller's option, never a type's property.
  *
- * The registration adopts Session stores, names the on-screen Session, and
- * forwards the seats' reports; callers use the service's navigation methods.
+ * The registration adopts Session stores, names the on-screen Session, reports
+ * that Session's recorded presentation to the frame, and forwards the seats'
+ * reports; callers use the service's navigation methods.
  */
 import { sidebarTargetFromElement, type SidebarRightTarget } from './focus.ts'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
@@ -43,6 +44,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SidebarRightNavigationParams, SidebarRightResourceParams, SidebarRightTabParamsFor, SidebarRightTabParamsMap } from './contract/params.ts'
 import { contentPrefix, pageAddress } from './contract/seed.ts'
 import type { SidebarRightDestination } from './contract/slots.ts'
+import { readSidebarLayout } from './persistence.ts'
 import type { SidebarRightTabClaim, SidebarRightTabRegistry } from './tab-registry.ts'
 import { canCloseTab, findHostContentTab, type SidebarRightState, type SurfaceState } from './stores.ts'
 import type { createSidebarRightStore } from './stores.ts'
@@ -88,14 +90,17 @@ interface SidebarRightSessions {
  * @param tabs - registered tab types.
  * @param pin - resource retention for an occurrence's lifetime.
  * @param host - the viewport rule and focus continuity the commands use.
- * @returns the controller; store adoption and scope removal; naming the on-screen Session; and recording a seat's room rule.
+ * @returns the controller; store adoption and scope removal; naming the on-screen Session, which answers whether the
+ *   name changed; recording a seat's room rule; and reading the layout a Session's seat renders, from its adopted
+ *   store's surface or, while that store has none, from the saved layout.
  */
 export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin: PinResource, host: SidebarRightHost): {
   controller: SidebarRightController
   adopt: (sessionId: SessionId, store: SidebarRightSurfaceStore) => () => void
   forget: (sessionId: SessionId) => void
-  show: (sessionId: SessionId | undefined) => void
+  show: (sessionId: SessionId | undefined) => boolean
   measure: (sessionId: SessionId, canSplitPane: RoomRule) => void
+  recorded: (sessionId: SessionId) => LayoutState | undefined
 } {
   const adopted = new Map<SessionId, Adoption>()
   const rooms = new Map<SessionId, RoomRule>()
@@ -110,8 +115,14 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
       rooms.delete(sessionId)
       flashes.delete(sessionId)
     },
-    show: (sessionId) => { if (onScreen.getSnapshot() !== sessionId) onScreen.set(sessionId) },
+    show: (sessionId) => {
+      if (onScreen.getSnapshot() === sessionId) return false
+      onScreen.set(sessionId)
+      return true
+    },
     measure: (sessionId, canSplitPane) => { rooms.set(sessionId, canSplitPane) },
+    recorded: sessionId =>
+      (adopted.get(sessionId)?.store.getSnapshot().bySession[sessionId] ?? readSidebarLayout(sessionId))?.layout,
     adopt(sessionId, store) {
       adopted.get(sessionId)?.unsubscribe()
       const sync = (): void => {
