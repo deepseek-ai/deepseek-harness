@@ -1,7 +1,9 @@
+/* A drag sets the two offsets inline. The bounds keep the whole button inside the
+   viewport margin, and below the Windows caption row, when the viewport shrinks. */
 .launcher {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
+  right: clamp(16px, var(--inspector-launcher-right, 16px), calc(100% - 34px - 16px));
+  bottom: clamp(16px, var(--inspector-launcher-bottom, 16px), calc(100% - 34px - 16px - var(--dsh-frame-chrome-top, 0px)));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -16,6 +18,18 @@
   background: var(--dsw-alias-button-floating-fill);
   box-shadow: var(--dsw-elevation-panel);
   cursor: pointer;
+  touch-action: none;
+}
+
+.launcher[data-dragging] {
+  cursor: grabbing;
+}
+
+/* macOS desktop: the button subtracts its box from window drag rows beneath it.
+   Electron collects the boxes again only when a computed app-region changes, so a
+   press withdraws the declaration and its release declares the box where a drag ended. */
+:global(:where(html[data-platform='darwin'])) .launcher:not(:active) {
+  -webkit-app-region: no-drag;
 }
 
 @media (hover: hover) {

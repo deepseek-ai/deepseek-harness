@@ -9,11 +9,13 @@ import { inspectorId } from '../src/shared/identity.ts'
 import type { StallProfileReader, StallProfileSummary } from '../src/shared/stalls.ts'
 
 const ENTRY_ID = 'experimental-inspector.launcher'
+const POSITION_STORAGE_KEY = 'dsh.experimental-inspector.launcher-position.v0'
 const runtimes: SlotTestRuntime[] = []
 
 afterEach(async () => {
   for (const runtime of runtimes.splice(0)) await runtime.dispose()
   sessionStorage.clear()
+  localStorage.clear()
   vi.restoreAllMocks()
 })
 
@@ -109,6 +111,33 @@ type Bench = Awaited<ReturnType<typeof setup>>
 /** The launcher button, addressed by its effective accessible name. */
 function launcher(body: Bench['body'], name: string | RegExp = /NodeJS inspector and Host CPU captures/): HTMLElement {
   return body.view.getByRole('button', { name })
+}
+
+/** The launcher's inline `[right, bottom]` offsets; empty strings while the stylesheet's corner applies. */
+function offsets(button: HTMLElement): [string, string] {
+  return [button.style.getPropertyValue('--inspector-launcher-right'), button.style.getPropertyValue('--inspector-launcher-bottom')]
+}
+
+/**
+ * Lay the 34px launcher out by its offsets, 16px from the corner by default, in jsdom's 1024x768 viewport.
+ * @returns a dispatcher of pointer events on the launcher.
+ */
+function pointers(button: HTMLElement): (type: string, clientX: number, clientY: number, init?: PointerEventInit) => void {
+  Object.assign(button, {
+    setPointerCapture: () => {},
+    getBoundingClientRect: () => {
+      const [right, bottom] = offsets(button).map(offset => Number.parseFloat(offset || '16'))
+      return { left: window.innerWidth - 34 - right!, top: window.innerHeight - 34 - bottom!, width: 34, height: 34 }
+    },
+  })
+  return (type, clientX, clientY, init = {}) => {
+    act(() => { button.dispatchEvent(new PointerEvent(type, { clientX, clientY, pointerId: 1, bubbles: true, ...init })) })
+  }
+}
+
+/** Click the launcher as a pointer does; `HTMLElement.click()` reports the click count of keyboard activation. */
+function pointerClick(button: HTMLElement): void {
+  act(() => { button.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true })) })
 }
 
 /** Publish a retained snapshot into the rendered launcher. */
@@ -292,4 +321,125 @@ it('opens the bottom panel without a capture from the menu footer', async () => 
   // The panel records the focused element as the control to refocus on close.
   expect(focusAtOpen).toEqual([launcher(body)])
   expect(screen.queryByRole('menu')).toBeNull()
+})
+
+it('follows a dragged pointer inside the viewport and keeps the position across a reload', async () => {
+  const { runtime, provider, body, plugin } = await setup()
+  const button = launcher(body)
+  const pointer = pointers(button)
+  expect(offsets(button)).toEqual(['', ''])
+  pointer('pointerdown', 990, 735)
+  pointer('pointermove', 987, 733)
+  expect(offsets(button)).toEqual(['', ''])
+  pointer('pointermove', 890, 535)
+  expect(offsets(button)).toEqual(['116px', '216px'])
+  // Returning within the threshold of the press keeps following the pointer.
+  pointer('pointermove', 989, 735)
+  expect(offsets(button)).toEqual(['17px', '16px'])
+  pointer('pointermove', -5000, -5000)
+  expect(offsets(button)).toEqual(['990px', '734px'])
+  pointer('pointermove', 5000, 5000)
+  expect(offsets(button)).toEqual(['0px', '0px'])
+  expect(localStorage.getItem(POSITION_STORAGE_KEY)).toBeNull()
+  pointer('pointerup', 890, 535)
+  expect(offsets(button)).toEqual(['116px', '216px'])
+  expect(localStorage.getItem(POSITION_STORAGE_KEY)).toBe('{"right":116,"bottom":216}')
+  // The release of the drag clicks the launcher without opening the list.
+  pointerClick(button)
+  expect(button.getAttribute('aria-expanded')).toBe('false')
+  pointer('pointermove', 400, 400)
+  expect(offsets(button)).toEqual(['116px', '216px'])
+  // The next drag starts from where the launcher is drawn.
+  pointer('pointerdown', 890, 535)
+  pointer('pointerup', 880, 535)
+  expect(offsets(button)).toEqual(['126px', '216px'])
+  await provider.dispose()
+  await act(async () => { await runtime.mount(plugin) })
+  expect(offsets(launcher(body))).toEqual(['126px', '216px'])
+})
+
+it('toggles the list for a press released in place and for keyboard activation after a drag', async () => {
+  const { body } = await setup()
+  const button = launcher(body)
+  const pointer = pointers(button)
+  pointer('pointerdown', 990, 735)
+  pointer('pointermove', 993, 738)
+  pointer('pointerup', 993, 738)
+  expect(offsets(button)).toEqual(['', ''])
+  expect(localStorage.getItem(POSITION_STORAGE_KEY)).toBeNull()
+  pointerClick(button)
+  await screen.findByRole('menu')
+  pointerClick(button)
+  expect(screen.queryByRole('menu')).toBeNull()
+  // A drag released where the browser reports no click leaves keyboard activation working.
+  pointer('pointerdown', 990, 735)
+  pointer('pointerup', 900, 735)
+  act(() => { button.click() })
+  await screen.findByRole('menu')
+  act(() => { button.click() })
+  // A press after a drag whose click never arrived toggles the list again.
+  pointer('pointerdown', 900, 735)
+  pointer('pointerup', 800, 735)
+  pointer('pointerdown', 800, 735)
+  pointer('pointerup', 800, 735)
+  pointerClick(button)
+  await screen.findByRole('menu')
+})
+
+it('returns to where the press found it when the drag is cancelled', async () => {
+  const { body } = await setup()
+  const button = launcher(body)
+  const pointer = pointers(button)
+  for (const end of ['pointercancel', 'lostpointercapture']) {
+    pointer('pointerdown', 990, 735)
+    pointer('pointermove', 890, 535)
+    expect(offsets(button)).toEqual(['116px', '216px'])
+    pointer(end, 890, 535)
+    expect(offsets(button)).toEqual(['', ''])
+    pointer('pointermove', 700, 400)
+    pointer('pointerup', 700, 400)
+    expect(offsets(button)).toEqual(['', ''])
+  }
+  expect(localStorage.getItem(POSITION_STORAGE_KEY)).toBeNull()
+  // The click after a cancelled drag is an ordinary one.
+  pointerClick(button)
+  await screen.findByRole('menu')
+})
+
+it('follows only the primary button of the pointer that pressed first', async () => {
+  const { body } = await setup()
+  const button = launcher(body)
+  const pointer = pointers(button)
+  pointer('pointerdown', 990, 735, { button: 2 })
+  pointer('pointermove', 890, 535)
+  pointer('pointerup', 890, 535)
+  expect(offsets(button)).toEqual(['', ''])
+  pointer('pointerdown', 990, 735)
+  pointer('pointerdown', 990, 735, { pointerId: 2 })
+  pointer('pointermove', 500, 300, { pointerId: 2 })
+  pointer('pointerup', 500, 300, { pointerId: 2 })
+  pointer('pointercancel', 500, 300, { pointerId: 2 })
+  expect(offsets(button)).toEqual(['', ''])
+  pointer('pointerup', 890, 535)
+  expect(offsets(button)).toEqual(['116px', '216px'])
+})
+
+it.each(['not json', 'null', '[116,216]', '{"right":116}', '{"right":116,"bottom":"216"}', '{"right":1e999,"bottom":216}'])(
+  'starts in the corner of the stylesheet for the stored position %s', async (stored) => {
+    localStorage.setItem(POSITION_STORAGE_KEY, stored)
+    const { body } = await setup()
+    expect(offsets(launcher(body))).toEqual(['', ''])
+  },
+)
+
+it('drags without storage and starts in the corner of the stylesheet', async () => {
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new DOMException('denied', 'SecurityError') })
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('denied', 'SecurityError') })
+  const { body } = await setup()
+  const button = launcher(body)
+  const pointer = pointers(button)
+  expect(offsets(button)).toEqual(['', ''])
+  pointer('pointerdown', 990, 735)
+  pointer('pointerup', 890, 535)
+  expect(offsets(button)).toEqual(['116px', '216px'])
 })
