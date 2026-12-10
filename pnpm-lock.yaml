@@ -5690,6 +5690,18 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1
 
+  packages/client/ui-device-info:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+      playwright:
+        specifier: ^1.49.0
+        version: 1.61.1
+
   packages/client/ui-directory-picker-browse:
     devDependencies:
       '@deepseek-ai/cordis':

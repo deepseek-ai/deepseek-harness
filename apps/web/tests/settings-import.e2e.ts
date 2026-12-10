@@ -22,11 +22,16 @@ it('imports settings.yaml into the profile once and applies the imported values'
   try {
     const patchPath = join(harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml')
     type Row = { id?: string; config?: Record<string, unknown> }
-    const config = (id: string): Record<string, unknown> | undefined =>
-      (parseEntryYaml(readFileSync(patchPath, 'utf8')) as Row[]).find(row => row.id === id)?.config
-    await expect.poll(() => config('ui-theme')?.['fontSize'], { timeout: 10_000 }).toBe(16)
-    expect(config('ui-settings')?.['enabled']).toBe(false)
-    expect(config('ui-settings-general')?.['welcomeNoticeVersion']).toBe(WELCOME_NOTICE_VERSION)
+    // Each legacy section is written separately, so an earlier value can appear before the import finishes.
+    await expect.poll(() => {
+      const rows = parseEntryYaml(readFileSync(patchPath, 'utf8')) as Row[]
+      const config = (id: string): Record<string, unknown> | undefined => rows.find(row => row.id === id)?.config
+      return {
+        fontSize: config('ui-theme')?.['fontSize'],
+        developerToolsEnabled: config('ui-settings')?.['enabled'],
+        welcomeNoticeVersion: config('ui-settings-general')?.['welcomeNoticeVersion'],
+      }
+    }, { timeout: 10_000 }).toEqual({ fontSize: 16, developerToolsEnabled: false, welcomeNoticeVersion: WELCOME_NOTICE_VERSION })
     expect(existsSync(join(harnessHome, 'settings.yaml'))).toBe(false)
     expect(readFileSync(join(harnessHome, 'settings.yaml.imported'), 'utf8')).toContain('fontSize: 16')
 
