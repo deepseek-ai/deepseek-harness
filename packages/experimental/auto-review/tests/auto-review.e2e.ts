@@ -147,7 +147,7 @@ function orchestrate(ctx: Context) {
     if (options.purpose === 'auto-review') {
       if (verdict === undefined || agent === undefined) throw new Error('Unexpected review outside a case')
       expect(options).toMatchObject({ provider: PROVIDER, model: MODEL, sessionId: agent.id })
-      expect(options.system).toBe(reviewPolicy(STRICT, false))
+      expect(options.system).toBe(reviewPolicy(STRICT))
       expect(options.tools).toEqual([verdictTool(STRICT)])
       // The verdict names the reviewed call by the index of its `<tool-call>` tag in the last agent step.
       const index = options.messages.at(-1)?.content.flatMap(block => block.type === 'text'

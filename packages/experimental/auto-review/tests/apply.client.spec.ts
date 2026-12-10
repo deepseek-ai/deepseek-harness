@@ -69,7 +69,7 @@ it('registers the tool mark and settings, then withdraws them', async () => {
     expect(await settings.save({ field: 'safeCalls', value: false })).toBe(true)
     expect(f.form.set).toHaveBeenCalledWith('safeCalls', false)
     f.form.set.mockRejectedValueOnce(new Error('transport closed'))
-    expect(await settings.save({ field: 'omitToolResults', value: true })).toBe(false)
+    expect(await settings.save({ field: 'safeCalls', value: true })).toBe(false)
 
     const off = settings.hooks.catalog.subscribe(() => {})
     await vi.waitFor(() => { expect(settings.hooks.catalog.getSnapshot().status).toBe('ready') })

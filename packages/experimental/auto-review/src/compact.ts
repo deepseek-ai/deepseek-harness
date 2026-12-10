@@ -1,7 +1,7 @@
 /**
  * Send one auto-review compaction request to the review model and extract the
  * trusted `<user-instructions>` summary. Reuses the review exchange loop,
- * system prompt, and verdict tool (with no tool-result-strip fallback).
+ * system prompt, and verdict tool.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -86,7 +86,7 @@ function correctionOf(answer: Answer, error: InvalidCompactionError, request: Co
 
 /**
  * Summarize one uncompacted span into trusted user instructions, retrying at
- * most once like {@link review} (with no tool-result-strip fallback).
+ * most once like {@link review}.
  * @param call - route, judging rules, session id, and cancellation signal.
  * @param request - rendered compaction transcript ending with `compaction instruction`.
  * @returns extracted summary, or a technical failure.
@@ -98,7 +98,6 @@ export async function compactContext(call: CompactCall, request: CompactionReque
     route: call.route,
     judgingRules: call.judgingRules,
     signal: call.signal,
-    omitToolResults: request.omitToolResults,
     messages: request.messages,
     createInvalidError: message => new InvalidCompactionError(message),
     isInvalidError: (error): error is InvalidCompactionError => error instanceof InvalidCompactionError,

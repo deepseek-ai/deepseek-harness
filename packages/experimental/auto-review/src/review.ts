@@ -249,7 +249,6 @@ export interface ReviewExchangeCall<T, E extends HarnessError> {
   readonly route: AutoReviewRoute
   readonly judgingRules: JudgingRules
   readonly signal: AbortSignal
-  readonly omitToolResults: boolean
   readonly messages: readonly RequestMessage[]
   readonly createInvalidError: (message: string) => E
   readonly isInvalidError: (error: unknown) => error is E
@@ -271,8 +270,8 @@ export type ReviewExchangeResult<T> =
 export async function runReviewExchange<T, E extends HarnessError>(
   call: ReviewExchangeCall<T, E>,
 ): Promise<ReviewExchangeResult<T>> {
-  const { ctx, sessionId, route, judgingRules, signal, omitToolResults, messages } = call
-  const policy = reviewPolicy(judgingRules, omitToolResults)
+  const { ctx, sessionId, route, judgingRules, signal, messages } = call
+  const policy = reviewPolicy(judgingRules)
   const tool = verdictTool(judgingRules)
   const routeText = `${route.provider}/${route.model}`
   // The verdict tool's schema is priced as text, like the policy.
@@ -329,7 +328,6 @@ export async function review(call: ReviewCall, request: ReviewRequest): Promise<
     route: call.route,
     judgingRules: call.judgingRules,
     signal: call.signal,
-    omitToolResults: request.omitToolResults,
     messages: request.messages,
     createInvalidError: message => new InvalidVerdictError(message),
     isInvalidError: (error): error is InvalidVerdictError => error instanceof InvalidVerdictError,

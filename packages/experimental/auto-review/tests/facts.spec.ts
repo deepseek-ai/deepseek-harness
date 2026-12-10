@@ -20,9 +20,7 @@ import { SUBAGENT_DESCRIPTOR_VERSION } from '@deepseek-ai/dsh-subagent'
 import {
   compactionChainOf,
   compactionRecordSchema,
-  contextFallbackRecordSchema,
   factsProjection,
-  hasClearableToolResults,
   recordSchema,
   reviewProjection,
   type AutoReviewFacts,
@@ -372,8 +370,8 @@ describe('speaker facts', () => {
   })
 })
 
-describe('compaction blockchain and context-fallback projection', () => {
-  it('tracks compaction blocks, purges tool results on context-fallback, and prunes covered blocks', async () => {
+describe('compaction blockchain projection', () => {
+  it('excludes tool results and output messages from activeNodes, tracks compaction blocks, and prunes covered blocks', async () => {
     const { ctx, facts } = await mount()
     const session = ctx.sessions.create(SessionId('chain'), { meta: { cwd: '/workspace' } })
     const sys = session.append('system/message', { turn: 0, step: 0, message: createSystemMessage('System.') }, { surfaceOp: 'append' })
@@ -407,34 +405,33 @@ describe('compaction blockchain and context-fallback projection', () => {
       content: [{ type: 'tool-call', id: ToolCallId('c2'), name: 'other', arguments: '{}' }],
       source: { provider: 'test', model: 'main' },
     })
-    session.append('assistant/message', { turn: 1, step: 2, stream: [], message: a2Msg }, { surfaceOp: 'append' })
+    const a2 = session.append('assistant/message', { turn: 1, step: 2, stream: [], message: a2Msg }, { surfaceOp: 'append' })
 
-    expect(hasClearableToolResults(facts.stateOf(session), a2Msg.id)).toBe(true)
-    expect(hasClearableToolResults(facts.stateOf(session), MessageId('missing'))).toBe(true)
-    // Context-fallback purges t1 and out1 and inserts the cleared marker right before trailing a2.
-    appendPluginRecord(session, 'plugin:auto-review/context-fallback', { route: { provider: 'test', model: 'review' } })
-    const afterFallback = facts.stateOf(session)
-    expect(hasClearableToolResults(afterFallback, a2Msg.id)).toBe(false)
-    expect(afterFallback.activeNodes.map(n => n.kind)).toEqual(['system', 'developer', 'user', 'assistant', 'cleared', 'assistant'])
-    // A subsequent compaction/prune targeting already-purged t1 leaves activeNodes unchanged.
-    const prunedT1 = session.append('tool/result', {
-      turn: 1,
-      step: 1,
-      message: { ...t1Msg, content: [{ type: 'text', text: 'pruned' }] },
-    }, { surfaceOp: { op: 'replace', startSeq: t1.seq, endSeq: t1.seq }, sourceEventSeqs: [t1.seq] })
-    expect(facts.stateOf(session).activeNodes.map(n => n.seq)).not.toContain(prunedT1.seq)
+    // Neither tool/result nor output-speaker user/message enters activeNodes.
+    expect(facts.stateOf(session).activeNodes.map(n => n.kind)).toEqual(['system', 'developer', 'user', 'assistant', 'assistant'])
+    // In-place replacement of an active user message replaces it in activeNodes; targeting an untracked seq is a no-op.
+    const u1Edit = session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'Only touch src!.' }], source: { kind: 'user' } }), {
+      surfaceOp: { op: 'replace', startSeq: u1.seq, endSeq: u1.seq },
+      sourceEventSeqs: [u1.seq],
+    })
+    expect(facts.stateOf(session).activeNodes.map(n => n.seq)).toContain(u1Edit.seq)
+    const noopReplace = session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'untracked' }], source: { kind: 'user' } }), {
+      surfaceOp: { op: 'replace', startSeq: t1.seq, endSeq: t1.seq },
+      sourceEventSeqs: [t1.seq],
+    })
+    expect(facts.stateOf(session).activeNodes.map(n => n.seq)).not.toContain(noopReplace.seq)
 
-    // Future step adds its own tool result after context-fallback.
+    // Future step's tool result does not enter activeNodes.
     const t2Msg = createToolResultMessage({ callId: ToolCallId('c2'), content: [{ type: 'text', text: 'out2' }], isError: false })
-    const t2 = session.append('tool/result', { turn: 1, step: 2, message: t2Msg }, { surfaceOp: 'append' })
-    expect(facts.stateOf(session).activeNodes.at(-1)).toEqual({ kind: 'tool', seq: t2.seq, id: t2Msg.id })
+    session.append('tool/result', { turn: 1, step: 2, message: t2Msg }, { surfaceOp: 'append' })
+    expect(facts.stateOf(session).activeNodes.at(-1)).toEqual({ kind: 'assistant', seq: a2.seq, id: a2Msg.id })
 
-    // Compaction shadows [dev, u1, a1, t1 (purged), out1 (purged)] and retains [a2, t2].
+    // Compaction shadows [dev, u1Edit, a1, noopReplace, out1] and retains [a2].
     const summaryEvent = (session as { append: (type: string, data: unknown) => { seq: SessionSeq } }).append('compaction/summary', {
       compactionId: 'cmp-1',
       summary: [{ type: 'text', text: 'Compacted.' }],
       shadowedRange: { start: dev.seq, end: out1.seq },
-      shadowedSeqs: [dev.seq, u1.seq, a1.seq, prunedT1.seq, out1.seq],
+      shadowedSeqs: [dev.seq, u1Edit.seq, a1.seq, noopReplace.seq, out1.seq],
       shadowedTokenCount: 100,
       provider: 'test',
       model: 'main',
@@ -445,7 +442,7 @@ describe('compaction blockchain and context-fallback projection', () => {
     })
     session.append('user/message', cp1, {
       surfaceOp: { op: 'replace', startSeq: dev.seq, endSeq: out1.seq },
-      sourceEventSeqs: [summaryEvent.seq, dev.seq, u1.seq, a1.seq, prunedT1.seq, out1.seq],
+      sourceEventSeqs: [summaryEvent.seq, dev.seq, u1Edit.seq, a1.seq, noopReplace.seq, out1.seq],
     })
 
     const afterC1 = facts.stateOf(session)
@@ -457,8 +454,7 @@ describe('compaction blockchain and context-fallback projection', () => {
       systemSeq: sys.seq,
       hasTrusted: true,
     })
-    // Leading cleared marker before retained a2 was dropped since all earlier steps were compacted away.
-    expect(afterC1.activeNodes.map(n => n.kind)).toEqual(['system', 'user', 'assistant', 'tool'])
+    expect(afterC1.activeNodes.map(n => n.kind)).toEqual(['system', 'user', 'assistant'])
     expect(compactionChainOf(afterC1)).toMatchObject({ summary: null, lastCoveredId: null })
     expect(compactionChainOf(afterC1).pending).toHaveLength(1)
 
@@ -511,8 +507,8 @@ describe('compaction blockchain and context-fallback projection', () => {
     const sum2 = (session as { append: (type: string, data: unknown) => { seq: SessionSeq } }).append('compaction/summary', {
       compactionId: 'cmp-2',
       summary: [{ type: 'text', text: 'Compacted 2.' }],
-      shadowedRange: { start: t2.seq, end: t2.seq },
-      shadowedSeqs: [t2.seq],
+      shadowedRange: { start: a2.seq, end: a2.seq },
+      shadowedSeqs: [a2.seq],
       shadowedTokenCount: 10,
       provider: 'test',
       model: 'main',
@@ -521,8 +517,8 @@ describe('compaction blockchain and context-fallback projection', () => {
       content: [{ type: 'text', text: 'Compacted 2.' }],
       source: { kind: 'compact-checkpoint', compactionId: 'cmp-2' } as MessageSource,
     }), {
-      surfaceOp: { op: 'replace', startSeq: t2.seq, endSeq: t2.seq },
-      sourceEventSeqs: [sum2.seq, t2.seq],
+      surfaceOp: { op: 'replace', startSeq: a2.seq, endSeq: a2.seq },
+      sourceEventSeqs: [sum2.seq, a2.seq],
     })
     expect(facts.stateOf(session).compactions[0]!.prevCompactionId).toBe('cmp-1')
     expect(facts.stateOf(session).reviewCompactions['cmp-3']).toBeDefined()
@@ -542,23 +538,18 @@ describe('compaction blockchain and context-fallback projection', () => {
       summary: 'Future summary.',
     })
 
-    // Malformed compaction & context-fallback records are ignored safely.
+    // Malformed compaction records are ignored safely.
     const beforeBad = facts.stateOf(session)
     appendPluginRecord(session, 'plugin:auto-review/compaction', { compactionId: '', prevCompactionId: null, summary: 'x', attempts: 1 })
-    appendPluginRecord(session, 'plugin:auto-review/context-fallback', { route: { provider: '', model: 'x' } })
     expect(facts.stateOf(session)).toBe(beforeBad)
     expect(compactionRecordSchema.safeParse({ compactionId: 'c1', prevCompactionId: null, summary: '', attempts: 0 }).success).toBe(true)
-    expect(contextFallbackRecordSchema.safeParse({ route: { provider: 'p', model: 'm' } }).success).toBe(true)
   })
 
-  it('handles compaction without a preceding compaction/summary and skips cleared marker when no earlier assistant exists', async () => {
+  it('handles compaction without a preceding compaction/summary', async () => {
     const { ctx, facts } = await mount()
     ctx.sessions.registerMessageProjection(imageOffloadProjection)
     const session = ctx.sessions.create(SessionId('no-summary'), { meta: { cwd: '/workspace' } })
     const u1 = session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
-    // Context-fallback with no preceding assistant step inserts no cleared marker.
-    appendPluginRecord(session, 'plugin:auto-review/context-fallback', { route: { provider: 'test', model: 'review' } })
-    expect(facts.stateOf(session).activeNodes.map(n => n.kind)).toEqual(['user'])
     // Direct compact-checkpoint replacement without compaction/summary falls back to startSeq..endSeq.
     const cp = createUserMessage({
       content: [{ type: 'text', text: 'Summary' }],
@@ -581,7 +572,7 @@ describe('compaction blockchain and context-fallback projection', () => {
     expect(facts.stateOf(session).imageOffloads[String(u2.seq)]).toEqual([0])
   })
 
-  it('prunes imageOffloads across context-fallback and covered compactions and handles edge compaction states', async () => {
+  it('prunes imageOffloads across covered compactions and handles edge compaction states', async () => {
     const { ctx, facts } = await mount()
     ctx.sessions.registerMessageProjection(imageOffloadProjection)
     const session = ctx.sessions.create(SessionId('facts-edges'), { meta: { cwd: '/workspace' } })
@@ -594,7 +585,6 @@ describe('compaction blockchain and context-fallback projection', () => {
       attempts: 1,
     })
     expect(facts.stateOf(session).compactions).toEqual([])
-    expect(hasClearableToolResults(facts.stateOf(session), MessageId('absent'))).toBe(false)
 
     // developer/message without headerSeq omits headerSeq on the ref.
     session.append('system/message', { turn: 0, step: 0, message: createSystemMessage('System.') }, { surfaceOp: 'append' })
@@ -646,19 +636,14 @@ describe('compaction blockchain and context-fallback projection', () => {
         source: { provider: 'test', model: 'main' },
       }),
     }, { surfaceOp: 'append' })
-    // Offload images on uImg and tImg, then trigger context-fallback while a2 is the trailing assistant step.
+    // Offloading images on uImg and tImg tracks only uImg because tool results are not referenced.
     session.append('image/offload', {
       targets: [
         { seq: uImg.seq, imageIndexes: [0] },
         { seq: tImg.seq, imageIndexes: [0] },
       ],
     })
-    expect(Object.keys(facts.stateOf(session).imageOffloads)).toHaveLength(2)
-
-    // Context-fallback purges tImg (dropping its imageOffload) while keeping uImg, and inserts a cleared marker before a2.
-    appendPluginRecord(session, 'plugin:auto-review/context-fallback', { route: { provider: 'test', model: 'review' } })
-    expect(facts.stateOf(session).imageOffloads[String(tImg.seq)]).toBeUndefined()
-    expect(facts.stateOf(session).imageOffloads[String(uImg.seq)]).toEqual([0])
+    expect(facts.stateOf(session).imageOffloads).toEqual({ [String(uImg.seq)]: [0] })
 
     const uKeep = session.append('user/message', createUserMessage({
       content: [img('img-c')],
@@ -667,7 +652,7 @@ describe('compaction blockchain and context-fallback projection', () => {
     session.append('image/offload', { targets: [{ seq: uKeep.seq, imageIndexes: [0] }] })
     expect(facts.stateOf(session).imageOffloads[String(uKeep.seq)]).toEqual([0])
 
-    // Compaction shadows devNoHdr..a2 (straddling the cleared marker!), leaving uKeep active.
+    // Compaction shadows devNoHdr..a2, leaving uKeep active.
     const sum = (session as { append: (type: string, data: unknown) => { seq: SessionSeq } }).append('compaction/summary', {
       compactionId: 'cmp-straddle',
       summary: [{ type: 'text', text: 'Compacted' }],
@@ -684,15 +669,9 @@ describe('compaction blockchain and context-fallback projection', () => {
       surfaceOp: { op: 'replace', startSeq: devNoHdr.seq, endSeq: a2.seq },
       sourceEventSeqs: [sum.seq, devNoHdr.seq, uImg.seq, a1.seq, tImg.seq, a2.seq],
     })
-    // Before covering cmp-straddle, uImg's offload stays referenced by the uncovered block (including its cleared node).
+    // Before covering cmp-straddle, uImg's offload stays referenced by the uncovered block.
     const uncovered = facts.stateOf(session)
-    expect(uncovered.compactions[0]!.nodes.some(n => n.kind === 'cleared')).toBe(true)
     expect(uncovered.imageOffloads[String(uImg.seq)]).toEqual([0])
-
-    // Calling context-fallback again with no remaining tool results leaves imageOffloads untouched (changed === false).
-    const beforeNoop = facts.stateOf(session).imageOffloads
-    appendPluginRecord(session, 'plugin:auto-review/context-fallback', { route: { provider: 'test', model: 'review' } })
-    expect(facts.stateOf(session).imageOffloads).toBe(beforeNoop)
 
     // Covering cmp-straddle prunes uImg's offload while retaining uKeep's offload.
     appendPluginRecord(session, 'plugin:auto-review/compaction', {
@@ -736,29 +715,6 @@ describe('compaction blockchain and context-fallback projection', () => {
     const onSysUnmatched = factsProjection.apply(withSys, cpEvent(11, true, false))
     expect(onSysUnmatched.compactions[0]!.compactionId).toBe('seq-11')
     expect(onSysUnmatched.activeNodes.map(n => n.kind)).toEqual(['system', 'user', 'user'])
-
-    // Direct compact-checkpoint without compaction/summary over a span containing a cleared marker skips cleared in shadowedSet.
-    const withCleared: AutoReviewFacts = {
-      ...empty,
-      activeNodes: [
-        { kind: 'user', seq: SessionSeq(1), id: MessageId('u1'), speaker: 'user' },
-        { kind: 'cleared', seq: SessionSeq(2) },
-        { kind: 'assistant', seq: SessionSeq(3), id: MessageId('a3') },
-      ],
-    }
-    const replaceOverCleared: SessionEvent<'user/message'> = {
-      seq: SessionSeq(4),
-      time: 0,
-      type: 'user/message',
-      surfaceOp: { op: 'replace', startSeq: SessionSeq(1), endSeq: SessionSeq(3) },
-      data: createUserMessage({
-        content: [{ type: 'text', text: 'Summary' }],
-        source: { kind: 'compact-checkpoint', compactionId: 'c-cleared' } as MessageSource,
-      }),
-    }
-    const afterClearedReplace = factsProjection.apply(withCleared, replaceOverCleared)
-    expect(afterClearedReplace.compactions[0]!.compactionId).toBe('c-cleared')
-    expect(afterClearedReplace.activeNodes.map(n => n.kind)).toEqual(['user'])
   })
 })
 

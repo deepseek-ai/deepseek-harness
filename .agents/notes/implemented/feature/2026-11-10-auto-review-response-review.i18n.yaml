@@ -12,35 +12,35 @@
   en: 0d7a309eee221cd9
   zh: 0b5d51f5d6ea107e
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/one-review-per-response-from-the-whole-conversation:
-  en: 6ede6bcf0b10178e
-  zh: 765888d927805295
+  en: ffe19dec62ff6534
+  zh: c2c9efbe522da95e
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/two-fixed-judging-policies:
-  en: 1826d07d691503ba
-  zh: 9da03a0df37be74a
+  en: ffced87d9ac7a8ab
+  zh: df4c9cb5be428aa3
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/strict-judging-rules-for-deepseek-models:
   en: 1f5281e2825a6a8a
   zh: d55f031a743a2b65
-/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/reviews-without-tool-results:
-  en: 2ac610903d783e21
-  zh: 478ab0905c98585b
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/reviews-omit-tool-results:
+  en: 675617ce2d661908
+  zh: d04a8b02f4e6e006
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/verdict:
   en: b09c39af77c11421
   zh: 68b56b08538660cd
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/technical-failures-ask-the-user:
-  en: 1013158e60f91c47
-  zh: a1d94eadd17f1587
+  en: 60d95148b51027dd
+  zh: 62266ac422161796
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/safe-calls:
   en: 73633690e13d14a4
   zh: 95c87469400b507b
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/records-output-budget-and-lifecycle:
-  en: 3acbdb8472ff7076
-  zh: 75ddd8e7f661a02b
+  en: efa0da76998bb590
+  zh: 5ea1743cd982e9e5
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/selection-catalog-and-children:
   en: 91607f51bd8c3fdd
   zh: 5c00c8ea30971e0b
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/alternatives-considered:
-  en: f3bb22c869c5e26d
-  zh: c23461bba5230027
+  en: b21b319d60ae561e
+  zh: b6c52feeec55e220
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/consequences:
-  en: af70e4d7a56abe95
-  zh: 9586c2a3b71bbca2
+  en: 029298be69bf89ca
+  zh: 023a0d4f656ea2ce

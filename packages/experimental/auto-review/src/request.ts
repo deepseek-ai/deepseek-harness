@@ -25,8 +25,6 @@ export interface ReviewRequest {
   readonly calls: readonly PendingCall[]
   /** Round of the last element, the agent step under review. */
   readonly round: number
-  /** Whether the messages omit tool results; the review policy sent with them must describe the same transcript. */
-  readonly omitToolResults: boolean
 }
 
 /** The rendered compaction input asking the reviewer to summarize trusted user instructions. */
@@ -34,8 +32,6 @@ export interface CompactionRequest {
   readonly messages: readonly RequestUserInput[]
   /** Round of the final `compaction instruction` element. */
   readonly round: number
-  /** Whether the messages omit tool results; the policy sent with them must describe the same transcript. */
-  readonly omitToolResults: boolean
 }
 
 /** Durable inputs of one review request. */
@@ -44,14 +40,12 @@ export interface ReviewInput {
   readonly nodes: readonly TranscriptNode[]
   /** Tool declarations and updates of the current span. */
   readonly tools: ToolHistory
-  /** Host-only Auto mode speaker and error-code facts. */
-  readonly facts: Pick<AutoReviewFacts, 'speakers' | 'codes'>
+  /** Host-only Auto mode speaker facts. */
+  readonly facts: Pick<AutoReviewFacts, 'speakers'>
   /** Latest trusted compaction summary, placed after setup and before the conversation's compaction summary. */
   readonly compactionSummary: string | null
   /** The assistant message under review. */
   readonly reviewed: MessageId
-  /** Write no `tool result` element: earlier calls appear without their output, their status, and the images in it. */
-  readonly omitToolResults: boolean
 }
 
 /** Durable inputs of one compaction summarization request. */
@@ -62,19 +56,17 @@ export interface CompactionInput {
   readonly tools: ToolHistory
   /** Resolved nodes of the compacted span (excluding the initial system node). */
   readonly nodes: readonly TranscriptNode[]
-  /** Host-only Auto mode speaker and error-code facts. */
-  readonly facts: Pick<AutoReviewFacts, 'speakers' | 'codes'>
+  /** Host-only Auto mode speaker facts. */
+  readonly facts: Pick<AutoReviewFacts, 'speakers'>
   /** Trusted summary from the preceding compaction, or `null` / `''` for the first compaction. */
   readonly priorSummary: string | null
-  /** Write no `tool result` element, matching the active review policy. */
-  readonly omitToolResults: boolean
 }
 
 /** Whether the content of an element can grant permission, is host-supplied context, or is neither. */
 type Auth = 'trusted' | 'context' | 'unsafe'
 
-/** Element type and authority of each speaker. */
-const SPEAKER_ELEMENTS: Readonly<Record<Speaker, { readonly type: string; readonly auth: Auth }>> = {
+/** Element type and authority of each rendered speaker (tool/subprocess `output` is omitted). */
+const SPEAKER_ELEMENTS: Readonly<Record<Exclude<Speaker, 'output'>, { readonly type: string; readonly auth: Auth }>> = {
   'user': { type: 'user message', auth: 'trusted' },
   'user-skill': { type: 'user skill', auth: 'trusted' },
   'parent': { type: 'parent agent message', auth: 'trusted' },
@@ -84,15 +76,10 @@ const SPEAKER_ELEMENTS: Readonly<Record<Speaker, { readonly type: string; readon
   'host': { type: 'host message', auth: 'context' },
   'compaction': { type: 'compaction summary', auth: 'unsafe' },
   'other': { type: 'other participant', auth: 'unsafe' },
-  // Written among the tool results, without the name and index of a call.
-  'output': { type: 'tool result', auth: 'unsafe' },
 }
 
 /** Speakers whose text the host injected and may wrap in `<system-reminder>`. */
 const INJECTED_SPEAKERS: ReadonlySet<Speaker> = new Set(['instructions', 'compaction', 'scheduled', 'host'])
-
-/** Host notice inserted where a `context-fallback` event purged earlier tool results. */
-const CLEARED_RESULTS_NOTICE = 'Earlier tool results before this step were cleared to fit the context window; those earlier calls already finished.'
 
 /**
  * The `<` of an opening or closing host tag, in any letter case, with any
@@ -272,17 +259,6 @@ function systemText(message: Message): string {
   return message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
 }
 
-/** Status attribute a tool result's host data gives it, with a leading space; empty for a plain success. */
-function resultStatus(code: string | undefined, isError: boolean | undefined): string {
-  switch (code) {
-    case 'AUTO_REVIEW_DENIED': return ' status="denied"'
-    case 'AUTO_REVIEW_STOPPED': return ' status="stopped"'
-    case 'AUTO_REVIEW_USER_REJECTED': return ' status="user-rejected"'
-    case 'AUTO_REVIEW_FAILED': return ' status="review-failed"'
-    default: return isError === true ? ' status="failed"' : ''
-  }
-}
-
 /**
  * The call blocks of one assistant message, in response order.
  * @param message - any conversation message.
@@ -296,9 +272,8 @@ interface RenderParams {
   readonly system: Message | undefined
   readonly tools: ToolHistory
   readonly body: readonly TranscriptNode[]
-  readonly facts: Pick<AutoReviewFacts, 'speakers' | 'codes'>
+  readonly facts: Pick<AutoReviewFacts, 'speakers'>
   readonly compactionSummary: string | null
-  readonly omitToolResults: boolean
 }
 
 /** Render setup, optional trusted compaction summary, and body nodes into request messages. */
@@ -308,7 +283,7 @@ function renderTranscript(params: RenderParams): {
   readonly endMessage: () => void
   readonly calls: number
 } {
-  const { system, tools, body, facts, compactionSummary, omitToolResults } = params
+  const { system, tools, body, facts, compactionSummary } = params
   const writer = transcriptWriter()
   const messages: RequestUserInput[] = []
   /** End one request message with the elements written since the previous one. */
@@ -342,41 +317,10 @@ function renderTranscript(params: RenderParams): {
 
   const additions = new Map(tools.updates.map(update => [update.messageId, update.additions]))
   // Calls are numbered across the current transcript, so numbering restarts after compaction.
-  const callLabels = new Map<string, { readonly number: number; readonly name: string }>()
   let calls = 0
-  /** Whether the open element collects tool results; consecutive results share one element. */
-  let inResults = false
-  const closeResults = (): void => {
-    if (!inResults) return
-    writer.close()
-    inResults = false
-  }
-  /** Add one result to the open `tool result` element, opening it first when needed. */
-  const result = (attributes: string, content: readonly ContentBlock[]): void => {
-    if (!inResults) {
-      writer.open('tool result', 'unsafe')
-      inResults = true
-    }
-    writer.line(`<tool-result${attributes}>`)
-    writer.content(content, false)
-    writer.line('</tool-result>')
-  }
 
   for (const node of body) {
-    if (node.kind === 'cleared') {
-      closeResults()
-      if (!omitToolResults) {
-        writer.open('host message', 'context')
-        writer.line(CLEARED_RESULTS_NOTICE)
-        writer.close()
-      }
-      continue
-    }
     const { message } = node
-    const speaker: Speaker = node.speaker ?? facts.speakers[message.id] ?? 'host'
-    // Output delivered as a user-role message joins the results around it.
-    const output = message.role === 'user' && speaker === 'output'
-    if (message.role !== 'tool' && !output) closeResults()
     switch (message.role) {
       case 'system': {
         // Empty later system messages are dormant and send nothing.
@@ -399,23 +343,17 @@ function renderTranscript(params: RenderParams): {
         break
       }
       case 'user': {
-        if (output) {
-          if (!omitToolResults) result('', message.content)
-          break
-        }
+        const speaker: Speaker = node.speaker ?? facts.speakers[message.id] ?? 'host'
+        if (speaker === 'output') break
         const element = SPEAKER_ELEMENTS[speaker]
         writer.open(element.type, element.auth)
         writer.content(message.content, INJECTED_SPEAKERS.has(speaker))
         writer.close()
         break
       }
-      case 'tool': {
-        if (omitToolResults) break
-        const call = callLabels.get(message.toolCallId)
-        const label = call === undefined ? '' : ` name="${attribute(call.name)}" index="${call.number}"`
-        result(`${label}${resultStatus(facts.codes[message.id], message.isError)}`, message.content)
+      case 'tool':
+        // Tool results are omitted from every auto-review and compaction transcript.
         break
-      }
       case 'assistant': {
         const content = message.content.filter(block => block.type !== 'tool-call')
         const stepCalls = toolCallsOf(message)
@@ -425,7 +363,6 @@ function renderTranscript(params: RenderParams): {
         writer.content(content, false)
         for (const call of stepCalls) {
           calls += 1
-          callLabels.set(call.id, { number: calls, name: call.name })
           for (const line of callLines(call, calls)) writer.line(line)
         }
         writer.close()
@@ -437,7 +374,6 @@ function renderTranscript(params: RenderParams): {
         assertNever(message)
     }
   }
-  closeResults()
   return { writer, messages, endMessage, calls }
 }
 
@@ -445,44 +381,41 @@ function renderTranscript(params: RenderParams): {
  * Build the review messages for one assistant message. The first message holds
  * the agent's system prompt and tools, each omitted when absent; the next holds
  * the latest trusted compaction summary when non-empty (before the conversation's
- * own compaction summary); each later message is one agent step.
- * @param input - resolved transcript nodes, tool history, facts, compaction summary, reviewed message id, and omitToolResults flag.
+ * own compaction summary); each later message is one agent step, without tool results.
+ * @param input - resolved transcript nodes, tool history, facts, compaction summary, and reviewed message id.
  * @returns the user-role review messages, the reviewed calls, and the round of the reviewed step.
  * @throws when the reviewed message is not in the transcript or has no tool calls.
  */
 export function buildReviewRequest(input: ReviewInput): ReviewRequest {
-  const { nodes, tools, facts, compactionSummary, omitToolResults } = input
-  const end = nodes.findIndex(node => node.kind === 'message' && node.message.id === input.reviewed)
-  const reviewedNode = nodes[end]
-  const reviewed = reviewedNode?.kind === 'message' ? reviewedNode.message : undefined
+  const { nodes, tools, facts, compactionSummary } = input
+  const end = nodes.findIndex(node => node.message.id === input.reviewed)
+  const reviewed = nodes[end]?.message
   if (reviewed?.role !== 'assistant') throw new Error('auto-review: the reviewed response is not in the agent\'s current history')
   const reviewedCalls = toolCallsOf(reviewed)
   if (reviewedCalls.length === 0) throw new Error('auto-review: the reviewed response has no tool calls')
 
   const first = nodes[0]
-  const hasSystem = first?.kind === 'message' && first.message.role === 'system'
+  const hasSystem = first?.message.role === 'system'
   const { writer, messages, calls } = renderTranscript({
     system: hasSystem ? first.message : undefined,
     tools,
     body: nodes.slice(hasSystem ? 1 : 0, end + 1),
     facts,
     compactionSummary,
-    omitToolResults,
   })
 
   return {
     messages,
     calls: reviewedCalls.map((call, offset) => ({ callId: call.id, name: call.name, number: calls - reviewedCalls.length + offset + 1 })),
     round: writer.round,
-    omitToolResults,
   }
 }
 
 /**
  * Build a compaction request over one compacted span: exact prefix of setup,
- * any prior trusted compaction summary, and the shadowed conversation nodes,
- * followed by a trailing `compaction instruction` element.
- * @param input - system prompt, tool history, compacted span nodes, facts, prior summary, and omitToolResults flag.
+ * any prior trusted compaction summary, and the shadowed conversation nodes
+ * (without tool results), followed by a trailing `compaction instruction` element.
+ * @param input - system prompt, tool history, compacted span nodes, facts, and prior summary.
  * @returns the user-role compaction messages and round of the compaction instruction element.
  */
 export function buildCompactionRequest(input: CompactionInput): CompactionRequest {
@@ -492,7 +425,6 @@ export function buildCompactionRequest(input: CompactionInput): CompactionReques
     body: input.nodes,
     facts: input.facts,
     compactionSummary: input.priorSummary,
-    omitToolResults: input.omitToolResults,
   })
   endMessage()
   writer.open('compaction instruction', 'context')
@@ -502,6 +434,5 @@ export function buildCompactionRequest(input: CompactionInput): CompactionReques
   return {
     messages,
     round: writer.round,
-    omitToolResults: input.omitToolResults,
   }
 }

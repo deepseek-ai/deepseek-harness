@@ -8,10 +8,11 @@ import type { ContentBlock, Message, ToolHistory, ToolSchema } from '@deepseek-a
 import { deriveEventMessage, SessionLogOffset, SessionSeq, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ActiveNodeRef, AutoReviewFacts, CompactionBlock, Speaker } from './facts.ts'
 
-/** One resolved item in a review or compaction transcript. */
-export type TranscriptNode =
-  | { readonly kind: 'message'; readonly message: Message; readonly speaker?: Speaker | undefined }
-  | { readonly kind: 'cleared' }
+/** One resolved message in a review or compaction transcript. */
+export interface TranscriptNode {
+  readonly message: Message
+  readonly speaker?: Speaker | undefined
+}
 
 /** Event types whose payloads are cached for request reconstruction. */
 const CACHED_EVENT_TYPES: ReadonlySet<string> = new Set([
@@ -20,7 +21,6 @@ const CACHED_EVENT_TYPES: ReadonlySet<string> = new Set([
   'developer/message',
   'user/message',
   'assistant/message',
-  'tool/result',
 ])
 
 /** Mark depth-first image indexes as offloaded, matching `image/offload` projection semantics. */
@@ -58,7 +58,6 @@ export function neededSeqsOf(
   const seqs = new Set<SessionSeq>(headerSeqs)
   if (systemSeq !== null) seqs.add(systemSeq)
   for (const node of nodes) {
-    if (node.kind === 'cleared') continue
     seqs.add(node.seq)
     if (node.kind === 'developer' && node.headerSeq !== undefined) seqs.add(node.headerSeq)
   }
@@ -158,16 +157,12 @@ export function resolveTranscriptNodes(
 ): TranscriptNode[] {
   const result: TranscriptNode[] = []
   for (const ref of refs) {
-    if (ref.kind === 'cleared') {
-      result.push({ kind: 'cleared' })
-      continue
-    }
     const event = events.get(ref.seq)
     if (event === undefined) continue
     const derived = deriveEventMessage(event)
     if (derived === null) continue
     const message = withImageOffloads(derived, ref.seq, imageOffloads)
-    result.push(ref.kind === 'user' ? { kind: 'message', message, speaker: ref.speaker } : { kind: 'message', message })
+    result.push(ref.kind === 'user' ? { message, speaker: ref.speaker } : { message })
   }
   return result
 }

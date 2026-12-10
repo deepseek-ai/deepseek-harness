@@ -65,13 +65,12 @@ async function createSession(id: string) {
 }
 
 describe('neededSeqsOf & SessionEventCache', () => {
-  it('collects header, system, active, developer headerSeq, and skips cleared markers', () => {
+  it('collects header, system, active, and developer headerSeq', () => {
     const seqs = neededSeqsOf(
       [
         { kind: 'system', seq: SessionSeq(1) },
         { kind: 'developer', seq: SessionSeq(3), headerSeq: SessionSeq(2) },
         { kind: 'developer', seq: SessionSeq(4) },
-        { kind: 'cleared', seq: SessionSeq(5) },
         { kind: 'user', seq: SessionSeq(6), id: MessageId('u6'), speaker: 'user' },
       ],
       [SessionSeq(0)],
@@ -260,7 +259,7 @@ describe('resolveToolHistory', () => {
 })
 
 describe('resolveTranscriptNodes & resolveCompactionSpan', () => {
-  it('applies image offloads, preserves cleared markers, skips missing/non-message events, and resolves spans', async () => {
+  it('applies image offloads, skips missing/non-message events, and resolves spans', async () => {
     const { ctx, session } = await createSession('transcript')
     try {
       const sys = session.append('system/message', { turn: 0, step: 0, message: createSystemMessage('Sys') }, { surfaceOp: 'append' })
@@ -284,18 +283,13 @@ describe('resolveTranscriptNodes & resolveCompactionSpan', () => {
         { kind: 'system', seq: SessionSeq(999) }, // missing event skipped
         { kind: 'system', seq: turnStart.seq }, // non-message event -> deriveEventMessage returns null, skipped
         { kind: 'user', seq: u1.seq, id: imgMsg.id, speaker: 'user' },
-        { kind: 'cleared', seq: SessionSeq(50) },
       ]
       const nodes = resolveTranscriptNodes(refs, events, { [String(u1.seq)]: [1] })
-      expect(nodes).toHaveLength(2)
-      expect(nodes[0]!.kind).toBe('message')
-      if (nodes[0]!.kind === 'message') {
-        expect(nodes[0]!.speaker).toBe('user')
-        expect(nodes[0]!.message.content[1]).toMatchObject({ type: 'image' })
-        expect((nodes[0]!.message.content[1] as { offloaded?: boolean }).offloaded).toBeUndefined()
-        expect(nodes[0]!.message.content[2]).toMatchObject({ type: 'image', offloaded: true })
-      }
-      expect(nodes[1]).toEqual({ kind: 'cleared' })
+      expect(nodes).toHaveLength(1)
+      expect(nodes[0]!.speaker).toBe('user')
+      expect(nodes[0]!.message.content[1]).toMatchObject({ type: 'image' })
+      expect((nodes[0]!.message.content[1] as { offloaded?: boolean }).offloaded).toBeUndefined()
+      expect(nodes[0]!.message.content[2]).toMatchObject({ type: 'image', offloaded: true })
 
       // resolveCompactionSpan with systemSeq: null and with a non-message systemSeq.
       const spanNoSys = resolveCompactionSpan({

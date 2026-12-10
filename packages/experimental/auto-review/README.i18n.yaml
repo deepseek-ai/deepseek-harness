@@ -21,23 +21,23 @@
   en: 717af7186c146132
   zh: 488cda94d6bd5039
 /deepseek-ai-dsh-experimental-auto-review/use-this-package/configure-the-review:
-  en: 7393ac251236fab0
-  zh: 472dbbb2b6f4a5e7
+  en: c13ad173ca9e679d
+  zh: 057da9d1e65c0ec3
 /deepseek-ai-dsh-experimental-auto-review/use-this-package/what-you-get:
-  en: 7bc3f4169f877173
-  zh: a35f26c462f26529
+  en: d4885caffc2c37b1
+  zh: 852f90d0fc2c7f71
 /deepseek-ai-dsh-experimental-auto-review/use-this-package/when-a-call-does-not-run:
-  en: b6b7b611c66dfba0
-  zh: 61936e3079441d42
+  en: 72ffcd588d038e8b
+  zh: 488ca30884d2e898
 /deepseek-ai-dsh-experimental-auto-review/use-this-package/see-reviews-in-web:
-  en: cc5fdb386c3f9cae
-  zh: 0f4f6decf93f9700
+  en: a5151e46116708d0
+  zh: 19351977fd009fed
 /deepseek-ai-dsh-experimental-auto-review/use-this-package/headless-supervision:
   en: fd5fa714c28b2c44
   zh: c23520e5ce30dd93
 /deepseek-ai-dsh-experimental-auto-review/understand-the-implementation:
-  en: 8b7a29e9ad0d1df2
-  zh: 59b452d22966ebde
+  en: b3021ad7ae17d878
+  zh: b943202e3fb7e2aa
 /deepseek-ai-dsh-experimental-auto-review/further-exploration:
   en: 7949d43f25e0340e
   zh: 433600d9e5843e5a
@@ -48,17 +48,17 @@
   en: 6a0f272941f135bc
   zh: 28b516288381e73c
 /deepseek-ai-dsh-experimental-auto-review/model-experience/reviewer/what-the-model-sees:
-  en: 93359501cf3ea27c
-  zh: f99f99e6afd6666e
+  en: 2ca06da2b9a7e0c5
+  zh: 6070d58131f0e071
 /deepseek-ai-dsh-experimental-auto-review/model-experience/reviewer/what-the-model-sees/two-elements-of-a-review-request:
   en: 38f199ad4199d612
   zh: b2517dd4bbd4c2d6
 /deepseek-ai-dsh-experimental-auto-review/model-experience/reviewer/token-effect:
-  en: 91553732dea00f31
-  zh: 10422a5c49eb17d8
+  en: eede42c42de33b68
+  zh: dea8d8fafec44bec
 /deepseek-ai-dsh-experimental-auto-review/model-experience/reviewer/kv-cache-effect:
-  en: 8b6fcfa8991f848f
-  zh: ad4144eedb7ca01c
+  en: b2a9d45cf28ec783
+  zh: 72efc224a9864046
 /deepseek-ai-dsh-experimental-auto-review/model-experience/tool-results:
   en: beaabb79f229692a
   zh: 8573891441963be4
@@ -72,8 +72,8 @@
   en: ebba6736f5657a50
   zh: 3f200a74998a15a0
 /deepseek-ai-dsh-experimental-auto-review/known-limitations-and-deferred-work:
-  en: e8cc3a798002c5b3
-  zh: 1f4d73f8720c224e
+  en: d03a45e83fb15e74
+  zh: acec5552976baa70
 /deepseek-ai-dsh-experimental-auto-review/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e158493cbe7c759c

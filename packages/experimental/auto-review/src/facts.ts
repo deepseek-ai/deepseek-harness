@@ -1,7 +1,7 @@
 /**
  * Session projections owned by Auto mode: host-only lightweight references and
- * compaction/fallback state the request builder and gate need, and the
- * client-visible record of every review.
+ * compaction state the request builder and gate need, and the client-visible
+ * record of every review.
  */
 import { z } from 'zod'
 import { MessageId, ToolCallId, type ContentBlock, type MessageSource } from '@deepseek-ai/dsh-llm'
@@ -12,7 +12,6 @@ import type {} from '@deepseek-ai/dsh-compaction-image-offload/projection'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type {
   AutoReviewCompactionRecord,
-  AutoReviewContextFallbackRecord,
   AutoReviewRecord,
   AutoReviewView,
 } from './types.ts'
@@ -70,11 +69,9 @@ const activeNodeRefSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('developer'), seq: seqSchema, headerSeq: seqSchema.optional() }).strict(),
   z.object({ kind: z.literal('user'), seq: seqSchema, id: messageIdSchema, speaker: speakerSchema }).strict(),
   z.object({ kind: z.literal('assistant'), seq: seqSchema, id: messageIdSchema }).strict(),
-  z.object({ kind: z.literal('tool'), seq: seqSchema, id: messageIdSchema }).strict(),
-  z.object({ kind: z.literal('cleared'), seq: seqSchema }).strict(),
 ])
 
-/** Lightweight reference to one message or clearing marker in the active auto-review context. */
+/** Lightweight reference to one message in the active auto-review context. */
 export type ActiveNodeRef = z.infer<typeof activeNodeRefSchema>
 
 const compactionBlockSchema = z.object({
@@ -129,7 +126,7 @@ const factsStateSchema = z.object({
   codes: z.record(z.string(), z.string()),
   /** Sequence numbers of `request/header` events in the current series, in log order. */
   headerSeqs: z.array(seqSchema),
-  /** Ordered lightweight references to active messages and clearing markers in the auto-review view. */
+  /** Ordered lightweight references to active messages in the auto-review view. */
   activeNodes: z.array(activeNodeRefSchema),
   /** Unpaired `compaction/summary` awaiting its immediately following replacement `user/message`. */
   pendingCompaction: pendingCompactionSchema.nullable(),
@@ -159,11 +156,6 @@ export const compactionRecordSchema: z.ZodType<AutoReviewCompactionRecord> = z.o
   summary: z.string(),
   route: routeSchema.optional(),
   attempts: z.number().int().nonnegative(),
-}).strict()
-
-/** Validates one `plugin:auto-review/context-fallback` record. */
-export const contextFallbackRecordSchema: z.ZodType<AutoReviewContextFallbackRecord> = z.object({
-  route: routeSchema,
 }).strict()
 
 /** A browser-submitted prompt carries an `rpcId`; a child's creation prompt does not. */
@@ -215,14 +207,10 @@ function addGestures(gestures: AutoReviewFacts['gestures'], content: readonly Co
 /** Collect every message seq referenced by `activeNodes` and any uncovered compaction block. */
 function referencedMessageSeqs(activeNodes: readonly ActiveNodeRef[], compactions: readonly CompactionBlock[]): Set<number> {
   const seqs = new Set<number>()
-  for (const node of activeNodes) {
-    if (node.kind !== 'cleared') seqs.add(node.seq)
-  }
+  for (const node of activeNodes) seqs.add(node.seq)
   for (const block of compactions) {
     if (block.systemSeq !== null) seqs.add(block.systemSeq)
-    for (const node of block.nodes) {
-      if (node.kind !== 'cleared') seqs.add(node.seq)
-    }
+    for (const node of block.nodes) seqs.add(node.seq)
   }
   return seqs
 }
@@ -281,7 +269,7 @@ function pruneCoveredCompactions(state: AutoReviewFacts): AutoReviewFacts {
 }
 
 /** Message-producing surface event union handled by `applySurfaceNode`. */
-type MessageSurfaceEvent = SessionEvent<'system/message' | 'developer/message' | 'user/message' | 'assistant/message' | 'tool/result'>
+type MessageSurfaceEvent = SessionEvent<'system/message' | 'developer/message' | 'user/message' | 'assistant/message'>
 
 /** Apply an ordinary surface append or in-place replacement to `activeNodes`. */
 function applySurfaceNode(
@@ -291,23 +279,10 @@ function applySurfaceNode(
 ): ActiveNodeRef[] {
   if (event.surfaceOp === 'append') return [...nodes, ref]
   const { startSeq, endSeq } = event.surfaceOp
-  const startIdx = nodes.findIndex(node => node.kind !== 'cleared' && node.seq === startSeq)
-  const endIdx = nodes.findIndex(node => node.kind !== 'cleared' && node.seq === endSeq)
-  // A replacement targeting a node already purged by context-fallback stays purged.
+  const startIdx = nodes.findIndex(node => node.seq === startSeq)
+  const endIdx = nodes.findIndex(node => node.seq === endSeq)
   if (startIdx < 0 || endIdx < startIdx) return [...nodes]
   return [...nodes.slice(0, startIdx), ref, ...nodes.slice(endIdx + 1)]
-}
-
-/** Drop any `cleared` marker that has no preceding assistant step left in `nodes`. */
-function dropLeadingCleared(nodes: readonly ActiveNodeRef[]): ActiveNodeRef[] {
-  let sawAssistant = false
-  return nodes.filter((node) => {
-    if (node.kind === 'assistant') {
-      sawAssistant = true
-      return true
-    }
-    return node.kind !== 'cleared' || sawAssistant
-  })
 }
 
 /** Read a `compaction/summary` payload without depending on `@deepseek-ai/dsh-compaction`. */
@@ -342,23 +317,14 @@ function applyCompactionReplacement(
   if (state.pendingCompaction !== null) {
     for (const seq of state.pendingCompaction.shadowedSeqs) shadowedSet.add(seq)
   } else {
-    const startIdx = state.activeNodes.findIndex(node => node.kind !== 'cleared' && node.seq === surfaceOp.startSeq)
-    const endIdx = state.activeNodes.findIndex(node => node.kind !== 'cleared' && node.seq === surfaceOp.endSeq)
+    const startIdx = state.activeNodes.findIndex(node => node.seq === surfaceOp.startSeq)
+    const endIdx = state.activeNodes.findIndex(node => node.seq === surfaceOp.endSeq)
     if (startIdx >= 0 && endIdx >= startIdx) {
-      for (const node of state.activeNodes.slice(startIdx, endIdx + 1)) {
-        if (node.kind !== 'cleared') shadowedSet.add(node.seq)
-      }
+      for (const node of state.activeNodes.slice(startIdx, endIdx + 1)) shadowedSet.add(node.seq)
     }
   }
 
-  let insertAt = -1
-  let lastShadowedIdx = -1
-  for (const [i, node] of state.activeNodes.entries()) {
-    if (node.kind !== 'cleared' && shadowedSet.has(node.seq)) {
-      if (insertAt < 0) insertAt = i
-      lastShadowedIdx = i
-    }
-  }
+  let insertAt = state.activeNodes.findIndex(node => shadowedSet.has(node.seq))
   if (insertAt < 0) insertAt = state.activeNodes[0]?.kind === 'system' ? 1 : 0
 
   const shadowedNodes: ActiveNodeRef[] = []
@@ -369,11 +335,7 @@ function applyCompactionReplacement(
       remaining.push(checkpointRef)
       inserted = true
     }
-    if (node.kind !== 'cleared' && shadowedSet.has(node.seq)) {
-      shadowedNodes.push(node)
-      continue
-    }
-    if (node.kind === 'cleared' && lastShadowedIdx >= 0 && i <= lastShadowedIdx) {
+    if (shadowedSet.has(node.seq)) {
       shadowedNodes.push(node)
       continue
     }
@@ -381,9 +343,7 @@ function applyCompactionReplacement(
   }
   if (!inserted) remaining.push(checkpointRef)
 
-  const cleanedShadowed = dropLeadingCleared(shadowedNodes)
-  const cleanedRemaining = dropLeadingCleared(remaining)
-  const hasTrusted = cleanedShadowed.some(node => node.kind === 'user' && TRUSTED_SPEAKERS.has(node.speaker))
+  const hasTrusted = shadowedNodes.some(node => node.kind === 'user' && TRUSTED_SPEAKERS.has(node.speaker))
   const systemSeq = state.activeNodes[0]?.kind === 'system' ? state.activeNodes[0].seq : null
   const prevCompactionId = state.compactions.at(-1)?.compactionId ?? state.coveredCompaction?.compactionId ?? null
 
@@ -393,17 +353,17 @@ function applyCompactionReplacement(
     summarySeq,
     headerSeqs: [...state.headerSeqs],
     systemSeq,
-    nodes: cleanedShadowed,
+    nodes: shadowedNodes,
     hasTrusted,
   }
   const compactions = [...state.compactions, block]
   const next: AutoReviewFacts = {
     ...state,
     speakers: { ...state.speakers, [event.data.id]: 'compaction' },
-    activeNodes: cleanedRemaining,
+    activeNodes: remaining,
     pendingCompaction: null,
     compactions,
-    imageOffloads: pruneImageOffloads(state.imageOffloads, cleanedRemaining, compactions),
+    imageOffloads: pruneImageOffloads(state.imageOffloads, remaining, compactions),
   }
   return pruneCoveredCompactions(next)
 }
@@ -455,6 +415,10 @@ function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/mess
     speaker = 'scheduled'
   }
 
+  if (speaker === 'output') {
+    // Tool and subprocess outputs are never sent to the review model, so they do not enter activeNodes.
+    return { ...state, speakers: { ...state.speakers, [id]: speaker } }
+  }
   const ref: Extract<ActiveNodeRef, { kind: 'user' }> = { kind: 'user', seq: event.seq, id, speaker }
   if (speaker === 'compaction' && event.surfaceOp !== 'append') {
     return applyCompactionReplacement(state, event, event.surfaceOp, ref)
@@ -474,31 +438,10 @@ function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/mess
   }
 }
 
-/** Purge all accumulated tool results and output messages from `activeNodes`. */
-function applyContextFallback(state: AutoReviewFacts, seq: SessionSeq): AutoReviewFacts {
-  const kept = state.activeNodes.filter(node =>
-    node.kind !== 'tool'
-    && node.kind !== 'cleared'
-    && !(node.kind === 'user' && node.speaker === 'output'))
-  // Place the clearing notice before the trailing pending assistant step when one is present,
-  // so the pending step remains the last element and future turns share the exact prefix.
-  const trailingAssistant = kept.at(-1)?.kind === 'assistant'
-  const insertAt = trailingAssistant ? kept.length - 1 : kept.length
-  const hasEarlierAssistant = kept.slice(0, insertAt).some(node => node.kind === 'assistant')
-  const activeNodes = hasEarlierAssistant
-    ? [...kept.slice(0, insertAt), { kind: 'cleared' as const, seq }, ...kept.slice(insertAt)]
-    : kept
-  return {
-    ...state,
-    activeNodes,
-    imageOffloads: pruneImageOffloads(state.imageOffloads, activeNodes, state.compactions),
-  }
-}
-
 /** Host-only facts: speakers, creation prompts, active node refs, compaction chain, and result codes. */
 export const factsProjection: ProjectionDefinition<'autoReviewFacts', AutoReviewFacts> = {
   key: 'autoReviewFacts',
-  stateVersion: 6,
+  stateVersion: 7,
   stateSchema: factsStateSchema,
   init: (header, inheritedEventCount) => ({
     inheritedEventCount,
@@ -548,11 +491,6 @@ export const factsProjection: ProjectionDefinition<'autoReviewFacts', AutoReview
       }
       return pruneCoveredCompactions({ ...state, reviewCompactions })
     }
-    if (pluginRecord?.type === 'plugin:auto-review/context-fallback') {
-      const parsed = contextFallbackRecordSchema.safeParse(pluginRecord.data)
-      if (!parsed.success) return state
-      return applyContextFallback(state, event.seq)
-    }
 
     switch (event.type) {
       case 'subagent/descriptor':
@@ -578,13 +516,10 @@ export const factsProjection: ProjectionDefinition<'autoReviewFacts', AutoReview
         return { ...state, activeNodes: applySurfaceNode(state.activeNodes, event, ref) }
       }
       case 'tool/result': {
-        const ref: ActiveNodeRef = { kind: 'tool', seq: event.seq, id: event.data.message.id }
-        const activeNodes = applySurfaceNode(state.activeNodes, event, ref)
         const code = event.data.error?.code
-        const codes = code !== undefined && code.startsWith('AUTO_REVIEW_')
-          ? { ...state.codes, [event.data.message.id]: code }
-          : state.codes
-        return { ...state, activeNodes, codes }
+        return code !== undefined && code.startsWith('AUTO_REVIEW_')
+          ? { ...state, codes: { ...state.codes, [event.data.message.id]: code } }
+          : state
       }
       case 'image/offload': {
         const referenced = referencedMessageSeqs(state.activeNodes, state.compactions)
@@ -627,21 +562,6 @@ export function compactionChainOf(facts: AutoReviewFacts): CompactionChainState 
     lastCoveredId: facts.coveredCompaction?.compactionId ?? null,
     pending: facts.compactions,
   }
-}
-
-/**
- * Whether `facts.activeNodes` currently holds any tool result or output message
- * strictly before `reviewed` that a `context-fallback` event can purge.
- * @param facts - current Auto mode projection state.
- * @param reviewed - assistant message id under review.
- * @returns true when at least one clearable result precedes `reviewed`.
- */
-export function hasClearableToolResults(facts: AutoReviewFacts, reviewed: MessageId): boolean {
-  for (const node of facts.activeNodes) {
-    if (node.kind === 'assistant' && node.id === reviewed) return false
-    if (node.kind === 'tool' || (node.kind === 'user' && node.speaker === 'output')) return true
-  }
-  return false
 }
 
 const callRefSchema = z.object({

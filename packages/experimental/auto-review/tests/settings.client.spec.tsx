@@ -32,9 +32,8 @@ const CATALOG: ModelCatalog = {
   failures: [],
 }
 
-const SETTINGS: AutoReviewSettings = { model: null, safeCalls: true, omitToolResults: false }
+const SETTINGS: AutoReviewSettings = { model: null, safeCalls: true }
 const SAFE = 'Allow safe calls without review'
-const NO_RESULTS = 'Review without tool results'
 
 function ready(value: AutoReviewSettings, writable = true): ConfigFormSnapshot<AutoReviewSettings> {
   return { status: 'ready', value, base: undefined, user: undefined, revision: 1, writable }
@@ -113,7 +112,7 @@ describe('settings section', () => {
 
   it('shows the session model when the Host form omits a model that was never set', async () => {
     const { view, save } = setup({
-      settings: ready({ safeCalls: true, omitToolResults: false }),
+      settings: ready({ safeCalls: true }),
     })
     expect(view.getByRole('button', { name: 'Review model' }).textContent).toBe('Same as conversation')
     // The Session's model brings its own effort, so no effort menu is offered.
@@ -189,17 +188,6 @@ describe('settings section', () => {
     await waitFor(() => { expect(save).toHaveBeenCalledWith({ field: 'safeCalls', value: false }) })
   })
 
-  it('offers reviews without tool results as an unstable row of its own, off, with what it saves and costs, and saves the switch', async () => {
-    const { view, save } = setup()
-    const toggle = view.getByRole('switch', { name: NO_RESULTS })
-    expect(toggle.getAttribute('aria-checked')).toBe('false')
-    expect(view.getByText(NO_RESULTS, { selector: 'span' }).nextElementSibling?.textContent).toBe('Unstable')
-    expect(view.getByText(/^Leave the output of earlier tool calls out of each review\./u).textContent)
-      .toMatch(/Reviews read about half as much and cost less, but .* its judgement is slightly less accurate\.$/u)
-    fireEvent.click(toggle)
-    await waitFor(() => { expect(save).toHaveBeenCalledWith({ field: 'omitToolResults', value: true }) })
-  })
-
   it('shows the value being saved and locks the control until the Host answers', async () => {
     const answer = Promise.withResolvers<boolean>()
     const { view } = setup({ save: () => answer.promise })
@@ -215,11 +203,11 @@ describe('settings section', () => {
     const answer = Promise.withResolvers<boolean>()
     const { view } = setup({ save: () => answer.promise })
     const safe = view.getByRole('switch', { name: SAFE }) as HTMLButtonElement
-    const noResults = view.getByRole('switch', { name: NO_RESULTS }) as HTMLButtonElement
+    const model = view.getByRole('button', { name: 'Review model' }) as HTMLButtonElement
     fireEvent.click(safe)
-    expect(noResults.disabled).toBe(true)
+    expect(model.disabled).toBe(true)
     await act(async () => { answer.resolve(true); await answer.promise })
-    await waitFor(() => { expect(noResults.disabled).toBe(false) })
+    await waitFor(() => { expect(model.disabled).toBe(false) })
   })
 
   it('closes either menu from its trigger or Escape', () => {
@@ -253,7 +241,7 @@ describe('settings section', () => {
   it('explains read-only, unavailable, and loading configurations', () => {
     const readOnly = setup({ settings: ready(SETTINGS, false) })
     expect(readOnly.view.getByText('Settings are read-only in this deployment')).toBeTruthy()
-    expect(readOnly.view.getAllByRole('switch').map(toggle => (toggle as HTMLButtonElement).disabled)).toEqual([true, true])
+    expect(readOnly.view.getAllByRole('switch').map(toggle => (toggle as HTMLButtonElement).disabled)).toEqual([true])
     cleanup()
     const unavailable = setup({ settings: { ...ready(SETTINGS), status: 'unavailable', value: undefined } })
     expect(unavailable.view.getByText(/Auto mode settings aren’t available/u)).toBeTruthy()

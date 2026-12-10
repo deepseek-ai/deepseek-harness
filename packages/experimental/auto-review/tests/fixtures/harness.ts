@@ -118,7 +118,6 @@ export function failureChunks(code: string, message: string): StreamChunk[] {
 export interface AutoReviewTestConfig {
   readonly model?: { provider: string; model: string; reasoningEffort?: string } | null
   readonly safeCalls?: boolean
-  readonly omitToolResults?: boolean
 }
 
 /** A mounted composition and its owned resources. */

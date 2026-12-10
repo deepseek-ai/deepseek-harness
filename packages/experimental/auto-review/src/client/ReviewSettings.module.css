@@ -51,14 +51,6 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
-/* A setting's label with an optional tag after it. */
-.heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-}
-
 .inline {
   display: flex;
   flex-wrap: wrap;

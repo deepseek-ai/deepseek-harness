@@ -1,11 +1,11 @@
 /**
  * Auto mode settings on the bundle's Plugins page: review model and, for a
- * fixed model that offers a choice, reasoning effort; the safe-call shortcut;
- * and the unstable tool-result switch. Each control saves its field to the
- * `auto-review` row configuration as soon as it changes.
+ * fixed model that offers a choice, reasoning effort; and the safe-call
+ * shortcut. Each control saves its field to the `auto-review` row
+ * configuration as soon as it changes.
  */
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
-import { Button, IconChevronDownOutlineRegular, Menu, Switch, Tag, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconChevronDownOutlineRegular, Menu, Switch, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { ModelCatalog, ModelCatalogModel } from '@deepseek-ai/dsh-api-remotes/client'
@@ -21,16 +21,12 @@ export interface AutoReviewSettings {
   /** Fixed review route; null or absent follows the reviewed Session's model. The Host omits a field that was never set. */
   readonly model?: AutoReviewRoute | null
   readonly safeCalls: boolean
-  readonly omitToolResults: boolean
 }
-
-/** Fields edited by one switch each. */
-type SwitchField = 'safeCalls' | 'omitToolResults'
 
 /** One field write. */
 export type AutoReviewSettingsWrite =
   | { readonly field: 'model'; readonly value: AutoReviewRoute | null }
-  | { readonly field: SwitchField; readonly value: boolean }
+  | { readonly field: 'safeCalls'; readonly value: boolean }
 
 /** Business face of the settings page. */
 export interface ReviewSettingsInjected {
@@ -263,14 +259,12 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
   )
 }
 
-function SwitchRow({ field, value, label, hint, badge, save, disabled, t }: {
-  field: SwitchField
+function SwitchRow({ field, value, label, hint, save, disabled, t }: {
+  field: 'safeCalls'
   /** Stored value of the field. */
   value: boolean
   label: string
   hint: string
-  /** Tag after the label, such as the mark of an unstable setting. */
-  badge?: string | undefined
   save: ReviewSettingsInjected['save']
   disabled: boolean
   t: Translate
@@ -281,10 +275,7 @@ function SwitchRow({ field, value, label, hint, badge, save, disabled, t }: {
   return (
     <div className={css.row}>
       <div className={css.text}>
-        <div className={css.heading}>
-          <span className={css.label}>{label}</span>
-          {badge !== undefined && <Tag tone="warning">{badge}</Tag>}
-        </div>
+        <div className={css.label}>{label}</div>
         <p className={css.desc}>{hint}</p>
         {failed && <p className={css.warn} role="alert">{t('settings.saveFailed')}</p>}
       </div>
@@ -334,16 +325,6 @@ export function ReviewSettings({ useSettings, useCatalog, save: saveField, retry
         value={settings.safeCalls}
         label={t('settings.safe.label')}
         hint={t('settings.safe.hint')}
-        save={save}
-        disabled={disabled}
-        t={t}
-      />
-      <SwitchRow
-        field="omitToolResults"
-        value={settings.omitToolResults}
-        label={t('settings.results.label')}
-        hint={t('settings.results.hint')}
-        badge={t('settings.unstable')}
         save={save}
         disabled={disabled}
         t={t}

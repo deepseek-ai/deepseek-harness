@@ -17,7 +17,7 @@ declare module '@deepseek-ai/dsh-llm/types' {
 
 import { Context, FiberState, type Volatile } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { CONTEXT_WINDOW_EXCEEDED_CODE, type Message, type ToolCallBlock } from '@deepseek-ai/dsh-llm'
+import type { Message, ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
@@ -30,7 +30,6 @@ import { neededSeqsOf, resolveCompactionSpan, resolveTranscriptNodes, SessionEve
 import {
   compactionChainOf,
   factsProjection,
-  hasClearableToolResults,
   PERSON_SPEAKERS,
   reviewProjection,
   type AutoReviewFacts,
@@ -78,19 +77,12 @@ export interface Config {
   model: Volatile<ConfiguredRoute | null | undefined>
   /** Let a response whose calls are all safe run without a review. */
   safeCalls: Volatile<boolean>
-  /**
-   * Leave tool results out of each review request, which the review policy then does not describe. While it is off, a
-   * request that exceeds the review model's context window records a `context-fallback` event purging earlier tool
-   * results for this retry and future requests.
-   */
-  omitToolResults: Volatile<boolean>
 }
 
 /** Config schema; every field applies at the next review without a restart. */
 export const Config = z.object({
   model: z.union([routeSchema, z.const(null)]).volatile(),
   safeCalls: z.boolean().default(true).volatile(),
-  omitToolResults: z.boolean().default(false).volatile(),
 })
 
 /** The configured fixed route without an absent effort, or null to follow the Session. */
@@ -191,7 +183,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     session: Session,
     route: AutoReviewRoute,
     judgingRules: JudgingRules,
-    omitToolResults: boolean,
     signal: AbortSignal,
   ): Promise<{ readonly kind: 'ok'; readonly summary: string | null } | { readonly kind: 'failed'; readonly failure: AutoReviewFailure }> {
     let sessionFacts = facts.stateOf(session)
@@ -224,7 +215,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           nodes: span.nodes,
           facts: sessionFacts,
           priorSummary: prevSummary === '' ? null : prevSummary,
-          omitToolResults,
         })
         const compacted = await compactContext({ ctx, sessionId: session.id, route, judgingRules, signal }, request)
         if (compacted.kind === 'failed') return compacted
@@ -301,42 +291,21 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     }
     if (route === undefined) return { kind: 'failed', failure: noRouteFailure() }
     const judgingRules = judgingRulesFor(route.model)
-    const omitToolResults = config.omitToolResults.get()
-    const caughtUp = await catchUpCompactions(session, route, judgingRules, omitToolResults, signal)
+    const caughtUp = await catchUpCompactions(session, route, judgingRules, signal)
     if (caughtUp.kind === 'failed') return caughtUp
 
-    const tools = session.toolHistory()
-    const reviewWith = async (currentFacts: AutoReviewFacts) => {
-      const needed = neededSeqsOf(currentFacts.activeNodes, [])
-      const events = await eventCache.resolve(session, needed)
-      signal.throwIfAborted()
-      const nodes = resolveTranscriptNodes(currentFacts.activeNodes, events, currentFacts.imageOffloads)
-      return review({ ctx, agent, route, judgingRules, signal }, buildReviewRequest({
-        nodes,
-        tools,
-        facts: currentFacts,
-        compactionSummary: caughtUp.summary,
-        reviewed: message.id,
-        omitToolResults,
-      }))
-    }
-
-    let sessionFacts = facts.stateOf(session)
-    let result = await reviewWith(sessionFacts)
-    // Tool results are most of a review's input: when the request exceeds the review model's
-    // context window, emit a durable `context-fallback` event purging earlier tool results so
-    // this retry and future requests omit them while later steps add their own new tool results.
-    if (
-      result.kind === 'failed'
-      && result.failure.code === CONTEXT_WINDOW_EXCEEDED_CODE
-      && !omitToolResults
-      && hasClearableToolResults(sessionFacts, message.id)
-    ) {
-      appendPluginRecord(session, 'plugin:auto-review/context-fallback', { route })
-      sessionFacts = facts.stateOf(session)
-      eventCache.prune(session.id, sessionFacts)
-      result = await reviewWith(sessionFacts)
-    }
+    const sessionFacts = facts.stateOf(session)
+    const needed = neededSeqsOf(sessionFacts.activeNodes, [])
+    const events = await eventCache.resolve(session, needed)
+    signal.throwIfAborted()
+    const nodes = resolveTranscriptNodes(sessionFacts.activeNodes, events, sessionFacts.imageOffloads)
+    const result = await review({ ctx, agent, route, judgingRules, signal }, buildReviewRequest({
+      nodes,
+      tools: session.toolHistory(),
+      facts: sessionFacts,
+      compactionSummary: caughtUp.summary,
+      reviewed: message.id,
+    }))
     if (result.kind === 'failed') return { kind: 'failed', failure: result.failure }
     record(session, { kind: 'reviewed', message: message.id, calls: result.calls, route: result.route, attempts: result.attempts })
     // Verdicts follow the response order, so a verdict's position in the response is its offset plus one.

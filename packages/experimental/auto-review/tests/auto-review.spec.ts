@@ -8,10 +8,10 @@ import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 import { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
 import type { ApprovalOutcome, ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
-import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import { reviewPolicy, USER_INSTRUCTIONS_CLOSE, USER_INSTRUCTIONS_OPEN, type JudgingRules } from '../src/policy.ts'
-import type { AutoReviewCompactionRecord, AutoReviewContextFallbackRecord } from '../src/types.ts'
+import type { AutoReviewCompactionRecord } from '../src/types.ts'
 import { STREAK_NOTE } from '../src/texts.ts'
 import { verdictTool } from '../src/verdict.ts'
 import {
@@ -63,13 +63,6 @@ function compactionRecords(list: readonly SessionEvent[]): AutoReviewCompactionR
   return list.flatMap((event) => {
     const record = pluginRecordOf(event)
     return record?.type === 'plugin:auto-review/compaction' ? [record.data as AutoReviewCompactionRecord] : []
-  })
-}
-
-function fallbackRecords(list: readonly SessionEvent[]): AutoReviewContextFallbackRecord[] {
-  return list.flatMap((event) => {
-    const record = pluginRecordOf(event)
-    return record?.type === 'plugin:auto-review/context-fallback' ? [record.data as AutoReviewContextFallbackRecord] : []
   })
 }
 
@@ -160,7 +153,7 @@ describe('Auto mode gate', () => {
       provider: PROVIDER,
       model: MAIN_MODEL,
       maxTokens: 16384,
-      system: reviewPolicy(STANDARD, false),
+      system: reviewPolicy(STANDARD),
       sessionId: 'allowed',
       purpose: 'auto-review',
     })
@@ -193,126 +186,32 @@ describe('Auto mode gate', () => {
     expect(JSON.stringify(h.adapter.mainRequests.at(-1)!.messages)).not.toContain('auto-permission')
   })
 
-  it('sends earlier tool results by default, and neither them nor their description under omitToolResults', async () => {
-    const texts: string[] = []
-    for (const omitToolResults of [false, true]) {
-      const h = await mount({ omitToolResults })
-      const agent = await h.agent(`results-${omitToolResults}`)
-      h.adapter.main.push(callChunks([{ id: 'c1', name: 'probe', args: {} }]), callChunks([{ id: 'c2', name: 'other', args: {} }]), textChunks('Done.'))
-      h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }), verdictChunks({ index: 2, ...ALLOW }))
-      await h.turn(agent, 'Probe, then the other.')
-      expect([h.runs.get('probe'), h.runs.get('other')]).toEqual([1, 1])
-      const request = h.adapter.reviewRequests[1]!
-      expect(request.system).toBe(reviewPolicy(STANDARD, omitToolResults))
-      texts.push(request.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join(''))
-    }
-    const [withResults, withoutResults] = texts
-    const result = '<dsh-auto type="tool result" auth="unsafe" round="6">\n<tool-result name="probe" index="1">\nprobe ran\n</tool-result>\n</dsh-auto>\n'
-    expect(withResults).toContain(result)
-    expect(withResults).toContain('<dsh-auto type="agent step" auth="unsafe" round="7">\n<tool-call name="other" index="2">')
-    // Without the result, the second step takes its round; the call keeps its index.
-    expect(withoutResults).not.toContain('tool-result')
-    expect(withoutResults).not.toContain('probe ran')
-    expect(withoutResults).toContain('<dsh-auto type="agent step" auth="unsafe" round="6">\n<tool-call name="other" index="2">')
+  it('omits earlier tool results and their description from every review request', async () => {
+    const h = await mount()
+    const agent = await h.agent('no-results')
+    h.adapter.main.push(callChunks([{ id: 'c1', name: 'probe', args: {} }]), callChunks([{ id: 'c2', name: 'other', args: {} }]), textChunks('Done.'))
+    h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }), verdictChunks({ index: 2, ...ALLOW }))
+    await h.turn(agent, 'Probe, then the other.')
+    expect([h.runs.get('probe'), h.runs.get('other')]).toEqual([1, 1])
+    const request = h.adapter.reviewRequests[1]!
+    expect(request.system).toBe(reviewPolicy(STANDARD))
+    const text = request.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('')
+    expect(text).not.toContain('tool-result')
+    expect(text).not.toContain('probe ran')
+    expect(text).toContain('<dsh-auto type="agent step" auth="unsafe" round="6">\n<tool-call name="other" index="2">')
   })
 
   describe('a conversation that does not fit the review model', () => {
-    /** Review a probe and its result, then the other call, whose first review request does not fit. */
-    async function reviewTooLong(config: AutoReviewTestConfig, failure: StreamChunk[], retries: StreamChunk[][]) {
-      const h = await mount(config)
+    it('fails directly on CONTEXT_WINDOW_EXCEEDED without retrying or appending any fallback record', async () => {
+      const h = await mount()
       const agent = await h.agent('too-long', { never: true })
       h.adapter.main.push(callChunks([{ id: 'c1', name: 'probe', args: {} }]), callChunks([{ id: 'c2', name: 'other', args: {} }]), textChunks('Done.'))
-      h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }), failure, ...retries)
+      h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }), failureChunks('CONTEXT_WINDOW_EXCEEDED', 'too long'))
       await h.turn(agent, 'Probe, then the other.')
-      return { h, agent }
-    }
-
-    it('emits a durable context-fallback event purging earlier tool results while keeping future tool results and prefix alignment', async () => {
-      const h = await mount()
-      const agent = await h.agent('too-long-durable', { never: true })
-      h.adapter.main.push(
-        callChunks([{ id: 'c1', name: 'probe', args: {} }]),
-        callChunks([{ id: 'c2', name: 'other', args: {} }]),
-        callChunks([{ id: 'c3', name: 'probe', args: {} }]),
-        textChunks('Done.'),
-      )
-      h.adapter.reviews.push(
-        verdictChunks({ index: 1, ...ALLOW }),
-        failureChunks('CONTEXT_WINDOW_EXCEEDED', 'too long'),
-        verdictChunks({ index: 2, ...ALLOW }),
-        verdictChunks({ index: 3, ...ALLOW }),
-      )
-      await h.turn(agent, 'Probe, then other, then probe again.')
-      expect([h.runs.get('probe'), h.runs.get('other')]).toEqual([2, 1])
-      expect(fallbackRecords(events(agent))).toEqual([{ route: { provider: PROVIDER, model: MAIN_MODEL } }])
-
-      const [, tooLong, retry, third] = h.adapter.reviewRequests
-      expect(tooLong!.system).toBe(reviewPolicy(STANDARD, false))
-      expect(JSON.stringify(tooLong!.messages)).toContain('probe ran')
-      // Retry keeps the standard tool-result policy, purges earlier tool results, and inserts the clearing notice.
-      expect(retry!.system).toBe(reviewPolicy(STANDARD, false))
-      expect(JSON.stringify(retry!.messages)).not.toContain('probe ran')
-      expect(JSON.stringify(retry!.messages)).toContain('Earlier tool results before this step were cleared')
-      // The third review extends the retry's exact prefix and includes the new step's own tool result ("other ran").
-      expect(third!.system).toBe(reviewPolicy(STANDARD, false))
-      expect(third!.messages.slice(0, retry!.messages.length)).toEqual(retry!.messages)
-      expect(JSON.stringify(third!.messages)).not.toContain('probe ran')
-      expect(JSON.stringify(third!.messages)).toContain('other ran')
-      expect(reviewRecords(events(agent)).map(record => record.kind)).toEqual(['reviewed', 'reviewed', 'reviewed'])
-    })
-
-    it('emits context-fallback before sending when the pre-flight estimate exceeds the context window', async () => {
-      const h = await mount({ model: { provider: PROVIDER, model: 'tight' } })
-      h.ctx.tools.register(defineContentToolFixture({
-        name: 'big',
-        description: 'Returns a large tool output.',
-        parameters: {},
-        async execute() { return [{ type: 'text', text: 'x'.repeat(24_000) }] },
-      }))
-      // Fits the policy, verdict tool, output budget, and transcript after clearing tool results,
-      // but not the 24 KB tool result from the first step.
-      h.adapter.windows.set('tight', 20_000)
-      const agent = await h.agent('preflight-retry', { never: true })
-      h.adapter.main.push(callChunks([{ id: 'c1', name: 'big', args: {} }]), callChunks([{ id: 'c2', name: 'other', args: {} }]), textChunks('Done.'))
-      h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }), verdictChunks({ index: 2, ...ALLOW }))
-      await h.turn(agent, 'Run big, then other.')
-      expect(h.runs.get('other')).toBe(1)
-      // Only two provider requests were sent: the first step, and the second step already after context-fallback.
       expect(h.adapter.reviewRequests).toHaveLength(2)
-      expect(h.adapter.reviewRequests[1]!.system).toBe(reviewPolicy(STANDARD, false))
-      expect(JSON.stringify(h.adapter.reviewRequests[1]!.messages)).not.toContain('xxxx')
-      expect(fallbackRecords(events(agent))).toEqual([{ route: { provider: PROVIDER, model: 'tight' } }])
-      expect(reviewRecords(events(agent)).map(record => record.kind)).toEqual(['reviewed', 'reviewed'])
-    })
-
-    it('fails when the review after context-fallback does not fit either, and skips fallback when no tool results exist to clear', async () => {
-      const tooLong = failureChunks('CONTEXT_WINDOW_EXCEEDED', 'too long')
-      const { h, agent } = await reviewTooLong({}, tooLong, [tooLong])
-      expect(h.adapter.reviewRequests).toHaveLength(3)
+      expect(h.runs.get('probe')).toBe(1)
       expect(h.runs.get('other')).toBeUndefined()
-      expect(fallbackRecords(events(agent))).toHaveLength(1)
       expect(reviewRecords(events(agent)).at(-1)).toMatchObject({ kind: 'failed', failure: { code: 'CONTEXT_WINDOW_EXCEEDED' } })
-
-      // First step has no earlier tool results: CONTEXT_WINDOW_EXCEEDED fails directly without emitting context-fallback.
-      const h2 = await mount()
-      const agent2 = await h2.agent('no-results-to-clear', { never: true })
-      h2.adapter.main.push(callChunks([{ id: 'c1', name: 'probe', args: {} }]), textChunks('Done.'))
-      h2.adapter.reviews.push(tooLong)
-      await h2.turn(agent2, 'Just probe.')
-      expect(h2.adapter.reviewRequests).toHaveLength(1)
-      expect(fallbackRecords(events(agent2))).toEqual([])
-      expect(reviewRecords(events(agent2)).at(-1)).toMatchObject({ kind: 'failed', failure: { code: 'CONTEXT_WINDOW_EXCEEDED' } })
-    })
-
-    it('is not reviewed again when tool results are already left out, or after another failure', async () => {
-      const omitted = await reviewTooLong({ omitToolResults: true }, failureChunks('CONTEXT_WINDOW_EXCEEDED', 'too long'), [])
-      const otherFailure = await reviewTooLong({}, failureChunks('SERVER', 'down'), [])
-      for (const { h, agent } of [omitted, otherFailure]) {
-        expect(h.adapter.reviewRequests).toHaveLength(2)
-        expect(h.runs.get('other')).toBeUndefined()
-        expect(fallbackRecords(events(agent))).toEqual([])
-        expect(reviewRecords(events(agent)).at(-1)).toMatchObject({ kind: 'failed' })
-      }
     })
   })
 
@@ -349,7 +248,7 @@ describe('Auto mode gate', () => {
         attempts: 1,
       }])
       const [firstReview, compactReq, secondReview, thirdReview] = h.adapter.reviewRequests
-      expect(compactReq!.system).toBe(reviewPolicy(STANDARD, false))
+      expect(compactReq!.system).toBe(reviewPolicy(STANDARD))
       expect(compactReq!.tools).toEqual([verdictTool(STANDARD)])
       const textOf = (message: { readonly content: readonly { readonly type: string; readonly text?: string }[] }) =>
         message.content.map(block => block.text ?? '').join('')
@@ -431,7 +330,7 @@ describe('Auto mode gate', () => {
       expect(JSON.stringify(h.adapter.reviewRequests[0]!.messages)).not.toContain('user instructions summary')
     })
 
-    it('retries invalid compaction answers once with feedback, and fails closed without stripping tool results on overflow', async () => {
+    it('retries invalid compaction answers once with feedback, and fails closed on overflow', async () => {
       const h = await mount()
       const agent = await h.agent('compact-retry', { never: true })
       h.adapter.main.push(callChunks([{ id: 'c1', name: 'probe', args: {} }]), textChunks('T1 done.'))
@@ -457,7 +356,7 @@ describe('Auto mode gate', () => {
       // Feedback was appended on the compaction retry.
       expect(h.adapter.reviewRequests[2]!.messages.at(-1)!.content.map(b => b.type === 'text' ? b.text : '').join('')).toContain('type="review feedback"')
 
-      // Second compaction fails with CONTEXT_WINDOW_EXCEEDED: fails directly without stripping tool results.
+      // Second compaction fails with CONTEXT_WINDOW_EXCEEDED: fails directly.
       compactSurface(agent.session, 'cmp-2', agent.session.surface.nodes.slice(1), 'Main C2.')
       h.adapter.main.push(callChunks([{ id: 'c3', name: 'other', args: {} }]), textChunks('T3 done.'))
       h.adapter.reviews.push(failureChunks('CONTEXT_WINDOW_EXCEEDED', 'compaction too big'))
@@ -510,7 +409,7 @@ describe('Auto mode gate', () => {
       expect(h.runs.get('probe')).toBe(1)
       expect(h.adapter.reviewRequests).toHaveLength(2)
       for (const request of h.adapter.reviewRequests) {
-        expect(request.system).toBe(reviewPolicy(STRICT, false))
+        expect(request.system).toBe(reviewPolicy(STRICT))
         expect(request.tools).toEqual([verdictTool(STRICT)])
       }
     })
@@ -527,7 +426,7 @@ describe('Auto mode gate', () => {
       await h.turn(agent, 'Probe.')
       expect(h.runs.get('probe')).toBe(1)
       expect(h.adapter.reviewRequests).toHaveLength(1)
-      expect(h.adapter.reviewRequests[0]!.system).toBe(reviewPolicy(STRICT, false))
+      expect(h.adapter.reviewRequests[0]!.system).toBe(reviewPolicy(STRICT))
       expect(h.adapter.reviewRequests[0]!.tools).toEqual([verdictTool(STRICT)])
     })
 
@@ -543,12 +442,12 @@ describe('Auto mode gate', () => {
     })
 
     it('are strict when the review follows a Session on a DeepSeek model', async () => {
-      const h = await mount({ omitToolResults: true })
+      const h = await mount()
       const agent = await h.agent('strict-followed', { model: 'deepseek-test' })
       respond(h, { id: 'c1', name: 'probe', args: {} })
       h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }))
       await h.turn(agent, 'Probe.')
-      expect(h.adapter.reviewRequests[0]!.system).toBe(reviewPolicy(STRICT, true))
+      expect(h.adapter.reviewRequests[0]!.system).toBe(reviewPolicy(STRICT))
     })
 
     it('are standard for another review model of a Session on a DeepSeek model', async () => {
@@ -557,7 +456,7 @@ describe('Auto mode gate', () => {
       respond(h, { id: 'c1', name: 'probe', args: {} })
       h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }))
       await h.turn(agent, 'Probe.')
-      expect(h.adapter.reviewRequests[0]!.system).toBe(reviewPolicy(STANDARD, false))
+      expect(h.adapter.reviewRequests[0]!.system).toBe(reviewPolicy(STANDARD))
       expect(h.adapter.reviewRequests[0]!.tools).toEqual([verdictTool(STANDARD)])
     })
   })
@@ -584,10 +483,9 @@ describe('Auto mode gate', () => {
     h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }), verdictChunks({ index: 3, ...DENY }, { index: 2, ...ALLOW }))
     await h.turn(agent, 'Probe.')
     expect(h.adapter.reviewRequests[1]!.messages.at(-1)!.content).toEqual([
-      { type: 'text', text: '<dsh-auto type="tool result" auth="unsafe" round="6">\n<tool-result name="probe" index="1">\nprobe ran\n</tool-result>\n</dsh-auto>\n' },
       {
         type: 'text',
-        text: '<dsh-auto type="agent step" auth="unsafe" round="7">\n<tool-call name="other" index="2">\n</tool-call>\n<tool-call name="probe" index="3">\n</tool-call>\n</dsh-auto>\n',
+        text: '<dsh-auto type="agent step" auth="unsafe" round="6">\n<tool-call name="other" index="2">\n</tool-call>\n<tool-call name="probe" index="3">\n</tool-call>\n</dsh-auto>\n',
       },
     ])
     expect(h.runs.get('probe')).toBe(1)
@@ -895,8 +793,7 @@ describe('Auto mode gate', () => {
       ['INVALID_CREDENTIAL', 'the review model test/main can\'t be used (INVALID_CREDENTIAL: m)'],
       ['RATE_LIMIT', 'the review request to test/main failed (RATE_LIMIT: m)'],
     ])('names the cause of %s', async (code, message) => {
-      // A conversation that does not fit is reviewed once more without tool results, and fails again.
-      expect(await cause([failureChunks(code, 'm'), failureChunks(code, 'm')])).toEqual({ code, message })
+      expect(await cause([failureChunks(code, 'm')])).toEqual({ code, message })
     })
 
     it('fails on an answer that stops for another reason, twice', async () => {

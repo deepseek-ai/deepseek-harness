@@ -27,7 +27,6 @@ function answerOf(text: string, toolCalls: Answer['toolCalls'] = []): Answer {
 const sampleRequest: CompactionRequest = {
   messages: [{ role: 'user', content: [{ type: 'text', text: '<dsh-auto type="compaction instruction" auth="context">Summarize</dsh-auto>' }] }],
   round: 2,
-  omitToolResults: false,
 }
 
 describe('parseCompactionSummary', () => {
