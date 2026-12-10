@@ -165,6 +165,11 @@ export interface Config {
    * omission defaults to {@link DEFAULT_MAX_PARALLEL_TOOL_CALLS}.
    */
   maxParallelToolCalls: Volatile<number>
+  /**
+   * Removed declarative Agent startup list; any configured value fails validation.
+   * @deprecated Create and resume Agents through `ctx.agents`.
+   */
+  agents?: never
 }
 
 /** Concrete agent driver service that registers its creation factory on `ctx.agents`. */
@@ -172,8 +177,9 @@ export class AgentLoop extends Service {
   static inject = ['agents', 'sessions', 'llm', 'tools', 'systemPrompt', 'sessionProjections', 'sessionData']
 
   /** Runtime schema for the loop's parallel-call budget. */
-  static Config: z<{ maxParallelToolCalls?: number }, Config> = z.object({
+  static Config: z<{ maxParallelToolCalls?: number; agents?: never }, Config> = z.object({
     maxParallelToolCalls: z.number().step(1).min(1).default(DEFAULT_MAX_PARALLEL_TOOL_CALLS).volatile(),
+    agents: z.never().description('Removed. Create and resume Agents through ctx.agents.'),
   })
 
   /** Validated configuration owned by the agent-loop service. */
@@ -193,9 +199,6 @@ export class AgentLoop extends Service {
   constructor(ctx: Context, config: Config) {
     super(ctx, 'agentLoop')
 
-    if (Object.hasOwn(config, 'agents')) {
-      throw /* plain-error: plugin load-time config validation matching sibling checks. */ new Error('agent-loop: agents is no longer supported; create and resume Agents through ctx.agents in an application plugin')
-    }
     this.config = { maxParallelToolCalls: config.maxParallelToolCalls }
     this.ownership = new FactoryOwnership(ctx.fiber)
     this.runtime = { ctx }

@@ -9,7 +9,7 @@ description: "`@deepseek-ai/dsh-agent-loop` 不再接受 `config.agents`，也�
 
 ## 变更
 
-`@deepseek-ai/dsh-agent-loop` 不再接受 `agents` 配置数组（`agents[].id`、`provider`、`model`、`reasoningEffort`、`maxTokens`、`cwd`、`sessionId` 或 `resumeSessionId`），也不再于插件加载时创建或恢复 Agent。仍声明 `agents:`（包括空的 `agents: []`）的 profile 或 overlay 会在 `agent-loop` 加载时失败，错误会指出该字段已移除。循环也不再发出 `agent-loop/config-start-failed`；请移除该事件的监听器。`maxParallelToolCalls` 仍是唯一的配置字段。受影响范围：声明 Agent 的 profile 与 overlay，以及等待配置式创建 Agent 或监听已移除事件的插件与测试。
+`@deepseek-ai/dsh-agent-loop` 不再接受 `agents` 配置数组（`agents[].id`、`provider`、`model`、`reasoningEffort`、`maxTokens`、`cwd`、`sessionId` 或 `resumeSessionId`），也不再于插件加载时创建或恢复 Agent。仍声明 `agents:`（包括空的 `agents: []`）的 profile 或 overlay 会在 `agent-loop` 加载时配置校验失败。循环也不再发出 `agent-loop/config-start-failed`；请移除该事件的监听器。`maxParallelToolCalls` 仍是唯一的配置字段。受影响范围：声明 Agent 的 profile 与 overlay，以及等待配置式创建 Agent 或监听已移除事件的插件与测试。
 
 ## 迁移
 

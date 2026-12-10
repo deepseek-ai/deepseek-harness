@@ -86,7 +86,7 @@ describe('agent loop', () => {
     try {
       await mountAgentLoopTestDependencies(ctx)
       // @ts-expect-error Removed fields can still arrive from untyped configuration files.
-      await expect(ctx.plugin(AgentLoop, { agents: [] })).rejects.toThrow('agents is no longer supported')
+      await expect(ctx.plugin(AgentLoop, { agents: [] }).await()).rejects.toThrow('invalid config')
     } finally {
       await ctx.fiber.dispose()
     }

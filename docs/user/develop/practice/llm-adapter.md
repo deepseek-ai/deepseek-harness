@@ -135,12 +135,9 @@ The first argument lists provider routes handled by the adapter. `GenerateOption
 
 - id: agent-loop
   name: '@deepseek-ai/dsh-agent-loop'
-  config:
-    agents:
-      - id: main
-        provider: my-provider
-        model: my-model-v1
 ```
+
+The loop starts no Agents from configuration. An application plugin creates one with `ctx.agents.create({ sessionId, agentOptions: { provider: 'my-provider', model: 'my-model-v1' } })`.
 
 ## Reference implementations
 

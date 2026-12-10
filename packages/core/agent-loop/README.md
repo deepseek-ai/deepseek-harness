@@ -29,7 +29,7 @@ Mount `dsh-agent-loop` in any composition that should run agents. It registers t
 
 `maxParallelToolCalls` is a volatile positive-integer Config field with default `10`; `1` selects serial execution. The loop passes its current value to each batch's `execute()` call, taking precedence over the root registry's own limit. Live edits apply to the next batch. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-agent-loop) lists every accepted field.
 
-The removed `agents` config key is rejected at plugin load; create and resume Agents through `ctx.agents`.
+The removed `agents` config key fails config validation; create and resume Agents through `ctx.agents`.
 
 ### Create or resume agents
 

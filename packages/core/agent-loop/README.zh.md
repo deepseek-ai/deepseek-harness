@@ -29,7 +29,7 @@ kind: "package-reference"
 
 `maxParallelToolCalls` 是 volatile 正整数 Config 字段，默认值为 `10`；`1` 表示串行执行。循环在每个批次调用 `execute()` 时传入当前值，其优先级高于根注册表自身的上限。实时修改从下一个批次生效。生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-agent-loop) 列出所有接受的字段。
 
-已移除的 `agents` 配置键会在插件加载时被拒绝；请通过 `ctx.agents` 创建和恢复 Agent。
+已移除的 `agents` 配置键会导致配置校验失败；请通过 `ctx.agents` 创建和恢复 Agent。
 
 ### 创建或恢复 agent
 
