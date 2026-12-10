@@ -96,8 +96,21 @@ it('drags the launcher, keeps its place across a reload, and holds it inside a s
   await page.setViewportSize({ width: 300, height: 200 })
   await expect.poll(corner).toEqual([16, 16])
 
-  // macOS desktop: parked on a window drag row, the launcher takes the press and the row beside it drags the window.
+  // Windows desktop: the launcher stays below the caption row.
   await page.setViewportSize({ width: 1440, height: 900 })
+  await page.evaluate(() => {
+    document.documentElement.setAttribute('data-windows-titlebar', '')
+    document.documentElement.style.setProperty('--dsh-windows-titlebar-height', '40px')
+  })
+  await drag(700, 2)
+  await expect.poll(corner).toEqual([683, 56])
+  await page.evaluate(() => {
+    document.documentElement.removeAttribute('data-windows-titlebar')
+    document.documentElement.style.removeProperty('--dsh-windows-titlebar-height')
+  })
+  await expect.poll(corner).toEqual([683, 16])
+
+  // macOS desktop: parked on a window drag row, the launcher takes the press and the row beside it drags the window.
   await page.evaluate(() => { document.documentElement.setAttribute('data-platform', 'darwin') })
   const row = (await page.locator('header[data-window-drag]').boundingBox())!
   await drag(row.x + row.width / 2, row.y + row.height / 2)
