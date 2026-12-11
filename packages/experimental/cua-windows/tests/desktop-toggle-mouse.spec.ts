@@ -96,7 +96,7 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     expect(focused.buttons).toBe('None')
 
     await ctx.plugin(LocalSubprocessRuntime)
-    const nativeRuntime = new WindowsNativeRuntime(ctx, 25, 1000, 'pipe')
+    const nativeRuntime = new WindowsNativeRuntime(ctx, 25, 'pipe')
     cleanups.push(() => nativeRuntime.dispose())
     const native = new NativeClient(ctx, { ...Config({}), helperPath: helperPath!, cwd: process.cwd() },
       (_owner, config) => nativeRuntime.connect({ ...config, inputGap: Config({}).inputGap }))
@@ -223,7 +223,7 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
       { timeout: 30_000 }).toBe(initial.state.window)
     const { cursor } = await fixture.command('pointer', FixtureState)
     await ctx.plugin(LocalSubprocessRuntime)
-    const runtime = new WindowsNativeRuntime(ctx, 25, 1000, 'pipe')
+    const runtime = new WindowsNativeRuntime(ctx, 25, 'pipe')
     onTestFinished(() => runtime.dispose())
     const connect = (history: number | 'off' = 30_000, inputGap = Config({}).inputGap, activityReadKey?: string) => {
       const client = new NativeClient(ctx, { ...Config({}), helperPath: helperPath!, cwd: process.cwd() },

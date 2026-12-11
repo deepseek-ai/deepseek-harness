@@ -46,7 +46,7 @@ var handshakeConfig = new JsonObject
 {
     ["maxRequestBytes"] = 8192, ["maxResponseBytes"] = 8192, ["axTimeoutMs"] = 10, ["textEventIntervalMs"] = 0,
     ["screenshotTimeoutMs"] = 10, ["timeoutMs"] = 50, ["graceMs"] = 10, ["pollIntervalMs"] = 1,
-    ["launchWaitMs"] = 10, ["maxClickHoldMs"] = 25,
+    ["maxClickHoldMs"] = 25,
     ["inputGap"] = JsonNode.Parse("""{"show":{"quietForMs":500,"maxWaitMs":2000,"events":"keyboard"},"activate":{"quietForMs":1000,"maxWaitMs":4000,"events":"keyboard"},"useSystemInput":{"quietForMs":500,"maxWaitMs":1000,"events":"all"}}"""),
 };
 NativeConfig ReadConfig() => NativeConfig.Parse(JsonSerializer.SerializeToElement(handshakeConfig));

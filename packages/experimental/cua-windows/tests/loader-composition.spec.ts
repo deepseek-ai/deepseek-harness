@@ -290,7 +290,7 @@ it('keeps an unrelated authorized read out of another provider’s notice collec
   const other = new Context()
   onTestFinished(() => other.fiber.dispose())
   const config = WindowsProvider.Config({})
-  const runtime = new WindowsNativeRuntime(f.ctx, 25, 1000, 'pipe')
+  const runtime = new WindowsNativeRuntime(f.ctx, 25, 'pipe')
   const collector = watchWindowActivity(other, config, runtime)
   const client = new NativeClient(f.ctx, { ...config, helperPath: 'test', cwd: process.cwd() },
     (_host, bounds) => runtime.connect({ ...bounds, inputGap: config.inputGap }))

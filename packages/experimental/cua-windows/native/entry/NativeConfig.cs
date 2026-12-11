@@ -5,12 +5,12 @@ using DeepSeek.Cua.Protocol;
 namespace DeepSeek.Cua.Windows;
 
 internal sealed record NativeConfig(int MaxRequestBytes, int MaxResponseBytes, int AxTimeoutMs,
-    double TextEventIntervalMs, int ScreenshotTimeoutMs, int TimeoutMs, int GraceMs, int PollIntervalMs, int LaunchWaitMs,
+    double TextEventIntervalMs, int ScreenshotTimeoutMs, int TimeoutMs, int GraceMs, int PollIntervalMs,
     int MaxClickHoldMs, int MaxDiffNotifications, InputGapConfig InputGap, int RecentActivityWindowMs = 30_000, Guid? ActivityReadKey = null)
 {
     internal static NativeConfig Parse(JsonElement value)
     {
-        string[] required = ["maxRequestBytes", "maxResponseBytes", "axTimeoutMs", "textEventIntervalMs", "screenshotTimeoutMs", "timeoutMs", "graceMs", "pollIntervalMs", "launchWaitMs", "maxClickHoldMs", "inputGap"];
+        string[] required = ["maxRequestBytes", "maxResponseBytes", "axTimeoutMs", "textEventIntervalMs", "screenshotTimeoutMs", "timeoutMs", "graceMs", "pollIntervalMs", "maxClickHoldMs", "inputGap"];
         if (value.ValueKind != JsonValueKind.Object || value.EnumerateObject().Any(item => item.Name is not ("recentActivityWindowMs" or "maxDiffNotifications" or "activityReadKey") && !required.Contains(item.Name))
             || required.Any(field => !value.TryGetProperty(field, out _))) throw new NativeFailure("INVALID_CONFIG", "Expected explicit native resource limits");
         int Positive(string field)
@@ -31,7 +31,7 @@ internal sealed record NativeConfig(int MaxRequestBytes, int MaxResponseBytes, i
         }
         return new(Positive("maxRequestBytes"), Positive("maxResponseBytes"), Positive("axTimeoutMs"), interval,
             Positive("screenshotTimeoutMs"), Positive("timeoutMs"), Positive("graceMs"), Positive("pollIntervalMs"),
-            Positive("launchWaitMs"), Positive("maxClickHoldMs"), value.TryGetProperty("maxDiffNotifications", out _) ? Positive("maxDiffNotifications") : 50,
+            Positive("maxClickHoldMs"), value.TryGetProperty("maxDiffNotifications", out _) ? Positive("maxDiffNotifications") : 50,
             InputGapConfig.Parse(value.GetProperty("inputGap")), !value.TryGetProperty("recentActivityWindowMs", out var history) ? 30_000
                 : history.ValueKind == JsonValueKind.String && history.GetString() == "off" ? 0 : Positive("recentActivityWindowMs"), readKey);
     }

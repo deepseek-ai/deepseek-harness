@@ -159,10 +159,16 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                 if (Flag(parameters, "useSystemInput"))
                 {
                     var before = Win32.GetForegroundWindow();
-                    Input.Press(recipient, target, String(parameters, "key"), Modifiers(parameters), context);
+                    Windows.RequireForeground(recipient, target, context);
+                    var resolved = Input.ResolveForegroundKey(String(parameters, "key"), Modifiers(parameters));
+                    Input.PressVk(recipient, target, resolved.Key, resolved.Extended, resolved.Modifiers, context);
                     return Completed(target, before);
                 }
-                await sta.Invoke(() => Input.PressWindowKey(target, String(parameters, "key"), Modifiers(parameters), context), cancellation);
+                await sta.Invoke(() =>
+                {
+                    var resolved = Input.ResolveWindowKey(target, String(parameters, "key"), Modifiers(parameters));
+                    Input.PressWindowVk(target, resolved.Key, resolved.Extended, resolved.Modifiers, context);
+                }, cancellation);
                 return Completed(target);
             }
             if (request.Method == "toggleMouse")
@@ -210,14 +216,31 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                 {
                     var before = Windows.Refresh(app, context)
                         .Select(window => window.Handle).ToHashSet();
-                    await sta.Invoke(() => { context.Check(); ShellBroker.Launch(app.LaunchTarget); }, cancellation);
+                    await sta.Invoke(() =>
+                    {
+                        context.Check();
+                        var process = ShellLaunch.Launch(app.LaunchTarget);
+                        if (process is null) return;
+                        try
+                        {
+                            var identity = DesktopWindows.ReadProcessIdentity(process.DangerousGetHandle(), context);
+                            app.AddLaunch(new LaunchedProcess(process, identity));
+                        }
+                        catch
+                        {
+                            process.Dispose();
+                            throw;
+                        }
+                    }, cancellation);
                     var elapsed = Stopwatch.StartNew();
                     WindowState[] windows;
                     while (true)
                     {
                         windows = Windows.Refresh(app, context);
                         if (!before.SetEquals(windows.Select(window => window.Handle))) break;
-                        var remaining = config.LaunchWaitMs - elapsed.ElapsedMilliseconds;
+
+                        // Wait for up to 3 seconds for a new window to appear
+                        var remaining = 3_000 - elapsed.ElapsedMilliseconds;
                         if (remaining <= 0) break;
                         await Task.Delay((int)Math.Min(config.PollIntervalMs, remaining), cancellation);
                     }
@@ -259,7 +282,7 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                 case "paste":
                 {
                     var target = Selected(app, parameters, context);
-                    await clipboard.Paste(app, target, String(parameters, "text"), OptionalString(parameters, "format") ?? "text",
+                    await clipboard.Paste(target, String(parameters, "text"), OptionalString(parameters, "format") ?? "text",
                         parameters.GetProperty("maxClipboardBytes").GetInt32(), context);
                     return Completed(target, foreground);
                 }

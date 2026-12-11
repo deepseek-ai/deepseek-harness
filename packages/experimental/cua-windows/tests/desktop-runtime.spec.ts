@@ -21,7 +21,7 @@ async function connect() {
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(LocalSubprocessRuntime)
   const config = { ...Config({}), helperPath: helperPath!, cwd: process.cwd() }
-  const runtime = new WindowsNativeRuntime(ctx, 25, config.timeoutMs, process.platform === 'win32' ? 'pipe' : 'stdio')
+  const runtime = new WindowsNativeRuntime(ctx, 25, process.platform === 'win32' ? 'pipe' : 'stdio')
   onTestFinished(() => runtime.dispose())
   const channel = runtime.connect(config)
   const client = new NativeClient(ctx, config, () => channel)
