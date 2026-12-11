@@ -1,6 +1,6 @@
 /**
  * Build the platform window-capture helper against LibreOffice Kit’s frame-forwarding producer SDK into
- * `native/bin/<platform>-<arch>/`, with the build record Desktop packaging checks beside it (`dsh.native` in package.json).
+ * `native/bin/<platform>-<arch>/`, with the build record Desktop packaging checks beside it.
  */
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -34,11 +34,11 @@ const target = process.platform + '-' + arch
 const bin = values['output-directory'] ?? resolve(root, 'bin', target)
 mkdirSync(bin, { recursive: true })
 
-/** Write the record Desktop packaging compares with the helper before signing it. */
+/** Write the record Desktop packaging compares with the helper and with the LibreOffice Kit it ships before signing the helper. */
 function record(output) {
   const sha256 = createHash('sha256').update(readFileSync(output)).digest('hex')
   copyFileSync(resolve(sdkRoot, 'LICENSE'), resolve(bin, 'dsh-app-cast-helper.LICENSE'))
-  writeFileSync(resolve(bin, 'dsh-app-cast-helper.json'), JSON.stringify({ platform: target, sha256 }) + '\n')
+  writeFileSync(resolve(bin, 'dsh-app-cast-helper.json'), JSON.stringify({ platform: target, sha256, sdk: sdk.version }) + '\n')
 }
 /** Compile the Windows helper with MSVC and return its path. */
 function buildWindows() {

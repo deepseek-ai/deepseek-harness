@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process'
 import { afterEach, expect, it, vi } from 'vitest'
 import { prepareDevelopmentApp } from '../scripts/development-app.ts'
+import { nativeBuildEnvironment } from '../scripts/native-package-builds.mjs'
 
-const state = vi.hoisted(() => ({ nativeStatus: 0 }))
+const state = vi.hoisted(() => ({ nativeStatus: 0, helperStatus: 0 }))
 
 vi.mock('node:child_process', async (importOriginal) => {
   const { EventEmitter } = await import('node:events')
@@ -11,7 +12,10 @@ vi.mock('node:child_process', async (importOriginal) => {
     execFileSync: vi.fn(() => '24.17.0'),
     spawn: vi.fn((_command: string, args: readonly string[]) => {
       const child = new EventEmitter()
-      queueMicrotask(() => child.emit('exit', args.includes('build:native') ? state.nativeStatus : 0, null))
+      let status = 0
+      if (args.includes('build:native')) status = state.nativeStatus
+      else if (args.some(arg => arg.endsWith('build.mjs'))) status = state.helperStatus
+      queueMicrotask(() => child.emit('exit', status, null))
       return child
     }),
   }
@@ -19,18 +23,17 @@ vi.mock('node:child_process', async (importOriginal) => {
 vi.mock('node:fs', async importOriginal => ({
   ...await importOriginal<typeof import('node:fs')>(),
   existsSync: vi.fn(() => true),
-  readdirSync: vi.fn(() => []),
   readFileSync: vi.fn(() => JSON.stringify({ version: '1.0.0' })),
 }))
 vi.mock('node:module', () => ({ createRequire: () => () => 'fixture-electron' }))
 vi.mock('../scripts/development-app.ts', () => ({ prepareDevelopmentApp: vi.fn(() => 'fixture-macos-launcher') }))
 vi.mock('../scripts/development-project.ts', () => ({ prepareDevelopmentProject: vi.fn() }))
 vi.mock('../scripts/prepare-primary-runtime.ts', () => ({ preparePrimaryRuntime: vi.fn(async () => {}) }))
-vi.mock('../scripts/native-package-builds.mjs', () => ({
-  buildNativePackage: vi.fn(), nativeBuildEnvironment: vi.fn(), nativePackageBuildAt: vi.fn(),
-}))
+vi.mock('../scripts/native-package-builds.mjs', () => ({ nativeBuildEnvironment: vi.fn(() => ({ VSCMD_ARG_TGT_ARCH: 'x64' })) }))
 
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); state.nativeStatus = 0 })
+const helperBuild = [expect.stringMatching(/packages[\\/]experimental[\\/]app-cast[\\/]native[\\/]build\.mjs$/u), '--arch', 'x64']
+
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); state.nativeStatus = 0; state.helperStatus = 0 })
 
 async function develop(platform: 'darwin' | 'win32', skipBuild = false) {
   const host = process
@@ -63,7 +66,15 @@ it.each(['darwin', 'win32'] as const)('builds the native addons before launching
     ['fixture-pnpm.cjs', 'run', 'build:artifacts'],
     ['fixture-pnpm.cjs', 'run', 'build'],
     ['fixture-pnpm.cjs', 'run', 'build:native'],
+    // macOS takes the capture helper from the Computer Use helper application, which builds its own copy.
+    ...(platform === 'win32' ? [helperBuild] : []),
   ])
+  if (platform === 'win32') {
+    expect(nativeBuildEnvironment).toHaveBeenCalledExactlyOnceWith('x64')
+    expect(calls.at(-2)![2]).toMatchObject({ env: { VSCMD_ARG_TGT_ARCH: 'x64' } })
+  } else {
+    expect(nativeBuildEnvironment).not.toHaveBeenCalled()
+  }
   expect(calls.at(-1)![0]).toBe(platform === 'darwin' ? 'fixture-macos-launcher' : 'fixture-electron')
   expect(prepareDevelopmentApp).toHaveBeenCalledTimes(platform === 'darwin' ? 1 : 0)
 })
@@ -80,4 +91,17 @@ it.each(['darwin', 'win32'] as const)('reports a native build failure and still 
   expect(warnings).toHaveLength(1)
   expect(warnings[0]![0]).toContain('build:native exited with 1')
   expect(calls.at(-1)![0]).toBe(platform === 'darwin' ? 'fixture-macos-launcher' : 'fixture-electron')
+})
+
+it.each([
+  ['its build fails', () => { state.helperStatus = 2 }, 'build.mjs --arch x64 exited with 2'],
+  ['the MSVC tools are missing', () => { vi.mocked(nativeBuildEnvironment).mockImplementationOnce(() => { throw new Error('needs Visual Studio C++ build tools') }) },
+    'needs Visual Studio C++ build tools'],
+] as const)('reports a capture helper that is not built when %s and still launches development on Windows', async (_name, arrange, reason) => {
+  arrange()
+  const { calls, warnings } = await develop('win32')
+  expect(warnings).toHaveLength(1)
+  expect(warnings[0]![0]).toContain('application capture helper not built')
+  expect(warnings[0]![0]).toContain(reason)
+  expect(calls.at(-1)![0]).toBe('fixture-electron')
 })
