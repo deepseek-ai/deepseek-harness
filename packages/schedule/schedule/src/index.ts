@@ -700,8 +700,8 @@ export class ScheduleService extends TypertRemoteService {
       this.requireSessionCreation()
       return
     }
-    if (this.ctx.get('workspaceRegistry')?.archivedSessionIds.includes(target.sessionId)) {
-      throw new ScheduleInputError('invalid_rule', `target Session "${target.sessionId}" is archived.`)
+    if (this.ctx.get('workspaceRegistry')?.isSessionBlocked(target.sessionId)) {
+      throw new ScheduleInputError('invalid_rule', `target Session "${target.sessionId}" is archived or being deleted.`)
     }
     const agent = this.ctx.agents.get(target.sessionId)
     if (agent !== undefined) {

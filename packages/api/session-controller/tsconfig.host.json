@@ -24,7 +24,7 @@
     "src/web/controller.ts",
     "src/list.ts",
     "src/media-references.ts",
-    "src/archived-session-gate.ts",
+    "src/session-admission-gate.ts",
     "src/skill-catalog.ts",
     "src/continuation.ts"
   ],

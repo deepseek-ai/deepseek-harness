@@ -18,7 +18,7 @@ GUI 在会话菜单中提供"删除"项。删除是永久的，范围包括会�
 
 **步骤。** 注册表检查 root 和后端，计算删除集合，当其他进程持有某个成员的写锁时以 `session/in-use` 拒绝。然后：
 
-1. 持久的 `pendingDeletion` 标记归档并取消置顶每个成员，删除进行期间，现有的归档闸门挡住新的模型步骤和定时投递。
+1. 持久的 `pendingDeletion` 标记记录删除集合并取消置顶每个成员，归档集合不受影响。准入闸门改为询问 `isSessionBlocked`，它把归档集合与该标记合并判断，因此删除进行期间新的模型步骤、定时投递和会话复用都会停止，而按归档过滤的视图不会列出任何成员。
 2. `workspace/session-release` 请 live Agent 的持有方 drain 子代理并 dispose，等待上限为 `deleteReleaseTimeoutMs`（默认 10 秒）。
 3. 注册表为每个成员取得持久化删除预留（跨进程写锁）。
 4. `workspace/session-deleting` 让所有者在日志仍可读时删除自己的数据。
@@ -27,7 +27,7 @@ GUI 在会话菜单中提供"删除"项。删除是永久的，范围包括会�
 
 **持久化接缝。** `SessionPersistence` 提供 `capabilities()`、`isWriteHeldElsewhere(id)` 和 `reserveDeletion(id)`。JSONL 后端实现删除；SQLite 后端报告 `delete: false` 并拒绝预留。
 
-**所有者。** API Session Controller 保存它创建或恢复的 Agent 的 handle，以便释放它们；IM 在释放时重置绑定。收到 `workspace/session-deleting` 时，schedule 删除以成员为目标的任务且不通知任何会话，投影缓存、Git worktree 和 LiveShare 删除各自的记录。收到 `workspace/session-deleted` 时，Session Controller 发出现有的 `api-session/removed`。Workspace feed 把 `pendingDeletion` 的成员作为全量 `deleting` 帧、在同一次提交的归档帧之前发布，客户端先隐藏它们；baseline 携带同一集合，以及控制菜单项的 `sessionDelete` 能力。
+**所有者。** API Session Controller 保存它创建或恢复的 Agent 的 handle，以便释放它们；IM 在释放时重置绑定。收到 `workspace/session-deleting` 时，schedule 删除以成员为目标的任务且不通知任何会话，投影缓存、Git worktree 和 LiveShare 删除各自的记录。收到 `workspace/session-deleted` 时，Session Controller 发出现有的 `api-session/removed`。Workspace feed 把 `pendingDeletion` 的成员作为全量 `deleting` 帧发布，由于删除不再改变归档集合，这一帧是隐藏它们的唯一信号；baseline 携带同一集合，以及控制菜单项的 `sessionDelete` 能力。
 
 **保留不动的内容。** 复制到别处的内容保留：fork、引用快照、保留期结束前的 spill 输出、附件、遥测和搜索索引条目。浏览器中按会话 id 保存的数据保留，因为不会再被读取。
 

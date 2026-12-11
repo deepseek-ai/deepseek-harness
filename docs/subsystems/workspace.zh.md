@@ -180,12 +180,12 @@ interface SessionActivity {
 `deleteSession(sessionId)` 永久删除一个会话及其子代理和侧边对话后代，返回被删除的 id，root 排第一。[删除集合](session.zh.md#session-deletion-set)根据持久化和 live 的 header 只计算一次。删除在自己的串行链上逐个执行；只有两个短步骤进入注册表写队列，因此其他会话的归档、置顶调用不会等待删除。
 
 1. **检查，不写入。** root 必须已知（`WorkspaceUnknownSessionError`），且不能是子代理（`WorkspaceSessionDeleteOriginError`）；会话持久化必须报告 `capabilities().delete`（`WorkspaceSessionDeleteUnsupportedError`）；按 [`isWriteHeldElsewhere`](persistence.zh.md#session-deletion) 的结果，任何成员都不能被其他进程持有写锁（`WorkspaceSessionInUseError`，其 `sessionIds` 列出被持有的成员）。
-2. **写标记。** 在注册表队列内再次检查 root，一次全局写入保存 `pendingDeletion`（`sessionIds` 及其中的 `unarchivedSessionIds`），把每个成员加入 `archivedSessionIds`，并取消它们的置顶。此后现有的归档闸门对这些成员生效，读取归档集合的客户端会隐藏它们。
+2. **写标记。** 在注册表队列内再次检查 root，一次全局写入保存 `pendingDeletion.sessionIds` 并取消成员的置顶；归档集合不受影响。此后 `isSessionBlocked` 把这些成员报告为不可开工，准入闸门会拒绝新的模型步骤、定时投递与会话复用，而按归档过滤的视图保持不变。
 3. **释放。** `workspace/session-release`（parallel）请集合中每个 live Agent 的持有方释放它：先 drain 子代理后代再 dispose，从而停止回合、取消所属后台工作并关闭写句柄。注册表最多等待 `deleteReleaseTimeoutMs`（默认 10000）；超时会使删除失败，释放在后台继续。
 4. **预留。** 注册表为每个成员取得[删除预留](persistence.zh.md#session-deletion)，一直持有到删除结束；仍被持有写锁的成员会使删除失败。
 5. **所有者清理。** `workspace/session-deleting`（parallel）让所有者在日志仍可读时删除自己关于这些成员的数据。删除失败后可能重试，因此监听器必须幂等。
 6. **删除。** 每个预留删除对应的已存储历史。
-7. **收尾。** 在注册表队列内执行，不论成功，还是从第 3 步起的任何失败：已不存在的成员从头部索引、所有 Workspace 记账和归档集合中移除；仍然存在的成员恢复第 2 步之前的归档状态，置顶不恢复；同一次全局写入清除标记。所有成员都已删除时，`workspace/session-deleted`（parallel，不等待）宣布这个集合；否则调用以 `WorkspaceSessionDeleteFailedError` 拒绝，其 `remainingSessionIds` 列出仍然存在的成员。
+7. **收尾。** 在注册表队列内执行，不论成功，还是从第 3 步起的任何失败：已不存在的成员从头部索引、所有 Workspace 记账以及它们占用的归档或置顶条目中移除；仍然存在的成员保持第 2 步之前的状态，置顶不恢复；同一次全局写入清除标记。所有成员都已删除时，`workspace/session-deleted`（parallel，不等待）宣布这个集合；否则调用以 `WorkspaceSessionDeleteFailedError` 拒绝，其 `remainingSessionIds` 列出仍然存在的成员。
 
 三个事件的监听器失败只记日志，不会使删除失败；没有释放的持有方会让第 4 步失败。删除不派发 `workspace/session-stop` 和 `workspace/session-archived`，也不询问 `workspace/session-activity` 提供方：dispose 停止工作，期间归档闸门挡住新的模型步骤和定时投递。崩溃或收尾写入失败留下的标记，会在下一次启动或下一次删除之前收尾；删除本身从不重放。删除失败时，已释放的 Agent、已取消的工作和已执行的所有者清理都不会撤销。[永久删除会话 Agent Note](../../.agents/notes/implemented/feature/2026-12-03-permanent-session-deletion.zh.md) 记录了被否决的方案。
 

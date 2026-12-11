@@ -70,21 +70,21 @@ async function placement(test: Awaited<ReturnType<typeof setup>>) {
     if (path === '/missing') throw new Error(`ENOENT: ${path}`)
     return path === '/work' ? { attachSession } : undefined
   })
-  test.ctx.provide('workspaceRegistry', { resolveByPath, archivedSessionIds: [] })
+  test.ctx.provide('workspaceRegistry', { resolveByPath, isSessionBlocked: () => false })
   const title = (id: SessionId): string | undefined => test.ctx.sessionTitle.get(test.agents.get(id)!.session)?.title
   return { attachSession, resolveByPath, title }
 }
 
 /**
- * Mount a Workspace registry whose archive set starts with `sessionIds`.
- * @param test - Runtime fixture that reads the archive set.
- * @param sessionIds - Initially archived Sessions.
- * @returns The live archive set; removing an id unarchives that Session.
+ * Mount a Workspace registry that blocks the Sessions in `sessionIds`.
+ * @param test - Runtime fixture that reads the admission predicate.
+ * @param sessionIds - Initially blocked Sessions.
+ * @returns The live blocked set; removing an id admits that Session again.
  */
-function archive(test: Awaited<ReturnType<typeof setup>>, ...sessionIds: SessionId[]): SessionId[] {
-  const archived = [...sessionIds]
-  test.ctx.provide('workspaceRegistry', { archivedSessionIds: archived })
-  return archived
+function block(test: Awaited<ReturnType<typeof setup>>, ...sessionIds: SessionId[]): SessionId[] {
+  const blocked = [...sessionIds]
+  test.ctx.provide('workspaceRegistry', { isSessionBlocked: (id: SessionId) => blocked.includes(id) })
+  return blocked
 }
 
 /**
@@ -363,7 +363,7 @@ it('refuses a manual execution whose target Session resolves after shutdown star
   expect(test.commit).not.toHaveBeenCalled()
 })
 
-it.each(['session', 'new_once', 'new'] as const)('refuses a manual execution whose %s target Session is archived', async (kind) => {
+it.each(['session', 'new_once', 'new'] as const)('refuses a manual execution whose %s target Session is blocked', async (kind) => {
   const target = brandString<SessionId>('target')
   const tasks = [task(kind === 'new' ? { kind, create: {} }
     : kind === 'new_once' ? { kind, sessionId: target, create: {} } : { kind, sessionId: target },
@@ -373,7 +373,7 @@ it.each(['session', 'new_once', 'new'] as const)('refuses a manual execution who
   const test = await setup(tasks)
   const agent = await agentFor(test.ctx, target)
   test.agents.set(target, agent)
-  archive(test, target)
+  block(test, target)
   await expect(test.runtime.runNow(tasks[0]!.record.id)).rejects.toMatchObject({
     code: 'schedule/target-archived', details: { sessionId: target },
   })
@@ -384,7 +384,7 @@ it.each(['session', 'new_once', 'new'] as const)('refuses a manual execution who
   expect(test.runtime.isExecutionActive(tasks[0]!.record.id)).toBe(false)
 })
 
-it.each(['session', 'new_once', 'new'] as const)('keeps a due %s task while its target Session is archived and delivers after unarchiving', async (kind) => {
+it.each(['session', 'new_once', 'new'] as const)('keeps a due %s task while its target Session is blocked and delivers once it is admitted', async (kind) => {
   const target = brandString<SessionId>('target')
   const tasks = [task(kind === 'new' ? { kind, create: {} }
     : kind === 'new_once' ? { kind, sessionId: target, create: {} } : { kind, sessionId: target }, undefined,
@@ -392,11 +392,11 @@ it.each(['session', 'new_once', 'new'] as const)('keeps a due %s task while its 
   const test = await setup(tasks)
   const agent = await agentFor(test.ctx, target)
   test.agents.set(target, agent)
-  const archived = archive(test, target)
+  const archived = block(test, target)
   const warn = vi.spyOn(test.ctx.logger, 'warn')
   test.runtime.requestDrive()
   await vi.advanceTimersByTimeAsync(1000)
-  expect(warn).toHaveBeenCalledExactlyOnceWith('schedule: reminders ["task"] were not acknowledged: RemoteError: Session target is archived')
+  expect(warn).toHaveBeenCalledExactlyOnceWith('schedule: reminders ["task"] were not acknowledged: RemoteError: Session target is archived or being deleted')
   expect(agent.followup).not.toHaveBeenCalled()
   expect(test.resolve).not.toHaveBeenCalled()
   expect(test.createSession).not.toHaveBeenCalled()
@@ -409,7 +409,7 @@ it.each(['session', 'new_once', 'new'] as const)('keeps a due %s task while its 
   expect(tasks[0]).toMatchObject({ status: 'ended', lastDelivery: { targetSessionId: target } })
 })
 
-it('runs a per-occurrence task in a fresh Session while its earlier reminder waits in an archived Session', async () => {
+it('runs a per-occurrence task in a fresh Session while its earlier reminder waits in a blocked Session', async () => {
   const previous = brandString<SessionId>('previous')
   const earlier = createUserMessage({ content: [{ type: 'text', text: 'Do work' }], source: { kind: 'schedule' } })
   const receipt = {
@@ -424,7 +424,7 @@ it('runs a per-occurrence task in a fresh Session while its earlier reminder wai
   const waiting = await agentFor(test.ctx, previous)
   Object.assign(waiting, { status: 'running', inbox: { ...waiting.inbox, nextTurn: [earlier] } })
   test.agents.set(previous, waiting)
-  archive(test, previous)
+  block(test, previous)
   expect(await test.runtime.runNow(tasks[0]!.record.id)).toMatchObject({ admitted: true })
   expect(test.resolve).not.toHaveBeenCalledWith(previous)
   expect(test.createSession).toHaveBeenCalledOnce()

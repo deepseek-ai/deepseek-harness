@@ -122,8 +122,9 @@ export class WorkspaceFeed {
       }
       this.order = nextOrder
       if (orderChanged) this.publish({ type: 'order', workspaceIds: [...state.workspaceIds] })
-      // The deleting frame precedes the archive frame of the same write, so a
-      // Client hides Sessions being deleted before it would show them archived.
+      // Deletion keeps its members out of the archive set, so the deleting
+      // frame is the only signal that hides them; publish it before the other
+      // Session frames of the same write.
       const deleting = state.pendingDeletion?.sessionIds ?? []
       const nextDeleting = deleting.map(String)
       if (!sameStrings(this.deleting, nextDeleting)) {

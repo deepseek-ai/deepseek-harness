@@ -210,7 +210,7 @@ describe('Session-list work slices', () => {
     } as never)
     h.ctx.provide('fileUploads', { registerAgentResolver: () => dispose } as never)
     h.ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'test', model: 'test' }) } as never)
-    h.ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
+    h.ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [], isSessionBlocked: () => false } as never)
     const controller = await createSessionTestController(h.ctx, {
       listWorkSliceMs: 4,
       defaultModelSelection: () => ({ provider: 'test', model: 'test' }), cwd: '/tmp',

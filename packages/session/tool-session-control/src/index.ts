@@ -22,6 +22,7 @@ export const inject = ['tools', 'sessionController', 'workspaceRegistry']
 export type SessionMessageErrorCode =
   | 'SESSION_MESSAGE_SELF'
   | 'SESSION_MESSAGE_ARCHIVED'
+  | 'SESSION_MESSAGE_DELETING'
   | 'SESSION_MESSAGE_SUBAGENT_OWNED'
 
 /** Rejection before the target inbox accepted the message; a retry repeats no accepted delivery. */
@@ -58,12 +59,16 @@ async function untilAborted<Value>(operation: Promise<Value>, signal: AbortSigna
  * @param ctx - context providing the tool registry, Session controller, and Workspace registry.
  */
 export function apply(ctx: Context): void {
-  const assertUnarchived = (id: SessionId): void => {
-    if (!ctx.workspaceRegistry.archivedSessionIds.includes(id)) return
-    throw new SessionMessageError(
-      `session "${id}" is archived; unarchive it before sending a message`,
-      'SESSION_MESSAGE_ARCHIVED',
-    )
+  const assertSendable = (id: SessionId): void => {
+    if (ctx.workspaceRegistry.archivedSessionIds.includes(id)) {
+      throw new SessionMessageError(
+        `session "${id}" is archived; unarchive it before sending a message`,
+        'SESSION_MESSAGE_ARCHIVED',
+      )
+    }
+    if (ctx.workspaceRegistry.deletingSessionIds.includes(id)) {
+      throw new SessionMessageError(`session "${id}" is being deleted`, 'SESSION_MESSAGE_DELETING')
+    }
   }
 
   ctx.tools.register(defineTool({
@@ -105,7 +110,7 @@ export function apply(ctx: Context): void {
       if (id === caller.id) {
         throw new SessionMessageError('session_send_message requires another session', 'SESSION_MESSAGE_SELF')
       }
-      assertUnarchived(id)
+      assertSendable(id)
       // The controller shares one restoration among its callers and owns the restored Agent.
       const found = await untilAborted(ctx.sessionController.resolveAgent(id), exec.signal)
       if ('error' in found) {
@@ -117,7 +122,7 @@ export function apply(ctx: Context): void {
         )
       }
       exec.signal.throwIfAborted()
-      assertUnarchived(id)
+      assertSendable(id)
       // The source is the agent-message kind dsh-subagent declares. The prefix differs from send_message,
       // whose `Agent <name>` senders resolve only inside the recipient's subagent tree.
       const message = createUserMessage({

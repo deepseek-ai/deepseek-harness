@@ -260,7 +260,7 @@ describe('WorkspaceRegistry.deleteSession', () => {
     await expect(result.registry.pinSession(id('root'))).rejects.toBeInstanceOf(WorkspaceUnknownSessionError)
   })
 
-  it('writes the marker before releasing and archives the members while the deletion runs', async () => {
+  it('writes the marker before releasing and keeps the archive set unchanged', async () => {
     const dir = await makeDir('marker')
     const persistence = new FakePersistence([header('root', dir), header('kid', dir, { parent: 'root', origin: 'side' })])
     const result = await harness({ persistence })
@@ -268,12 +268,16 @@ describe('WorkspaceRegistry.deleteSession', () => {
     const seen: Array<WorkspaceDomainState['pendingDeletion']> = []
     result.ctx.on('workspace/session-release', () => {
       seen.push(storedState(result.pool).pendingDeletion)
-      expect(result.registry.archivedSessionIds).toEqual(['kid', 'root'])
+      expect(result.registry.archivedSessionIds).toEqual(['kid'])
       expect(result.registry.deletingSessionIds).toEqual(['root', 'kid'])
+      expect(result.registry.isSessionBlocked(id('root'))).toBe(true)
+      expect(result.registry.isSessionBlocked(id('kid'))).toBe(true)
+      expect(result.registry.isSessionBlocked(id('other'))).toBe(false)
     })
     expect(result.registry.deletingSessionIds).toEqual([])
+    expect(result.registry.isSessionBlocked(id('root'))).toBe(false)
     await result.registry.deleteSession(id('root'))
-    expect(seen).toEqual([{ sessionIds: ['root', 'kid'], unarchivedSessionIds: ['root'] }])
+    expect(seen).toEqual([{ sessionIds: ['root', 'kid'] }])
     expect(result.registry.deletingSessionIds).toEqual([])
   })
 
@@ -370,7 +374,7 @@ describe('WorkspaceRegistry.deleteSession', () => {
       remainingSessionIds: ['stuck', 'kid'],
       cause: new Error('releasing session(s) stuck, kid did not finish within 20 ms'),
     })
-    // The previously unarchived root returns; the archived side conversation stays archived; the pin is gone.
+    // The archive set never held the unarchived root; the archived side conversation stays archived; the pin is gone.
     expect(result.registry.archivedSessionIds).toEqual(['kid'])
     expect(result.registry.pinnedSessionIds).toEqual([])
     expect(storedState(result.pool).pendingDeletion).toBeUndefined()
@@ -450,12 +454,13 @@ describe('WorkspaceRegistry.deleteSession', () => {
       remainingSessionIds: ['root'],
       cause: new Error('global write exploded'),
     })
-    expect(storedState(result.pool).pendingDeletion).toEqual({ sessionIds: ['root'], unarchivedSessionIds: ['root'] })
+    expect(storedState(result.pool).pendingDeletion).toEqual({ sessionIds: ['root'] })
 
     faults.global = false
     result.ctx.on('workspace/session-release', ({ sessionIds }) => {
       // The leftover marker was finalized before this deletion wrote its own.
-      expect(result.registry.archivedSessionIds).toEqual(sessionIds)
+      expect(sessionIds).toEqual(['other'])
+      expect(result.registry.archivedSessionIds).toEqual([])
     })
     await expect(result.registry.deleteSession(id('other'))).resolves.toEqual(['other'])
     expect(storedState(result.pool).pendingDeletion).toBeUndefined()
@@ -517,9 +522,9 @@ describe('WorkspaceRegistry.deleteSession', () => {
       global: {
         initialized: true,
         workspaceIds: [workspaceId],
-        archivedSessionIds: ['stays-archived', 'gone', 'kept'],
+        archivedSessionIds: ['stays-archived'],
         pinnedSessionIds: [],
-        pendingDeletion: { sessionIds: ['gone', 'kept', 'stays-archived'], unarchivedSessionIds: ['gone', 'kept'] },
+        pendingDeletion: { sessionIds: ['gone', 'kept', 'stays-archived'] },
       },
     })
     const persistence = new FakePersistence([header('kept', dir), header('stays-archived', dir)])
@@ -529,7 +534,7 @@ describe('WorkspaceRegistry.deleteSession', () => {
     expect(result.registry.get(workspaceId)?.sessionIds).toEqual(['kept', 'stays-archived'])
     expect(storedRecords(pool)[0]?.sessionIds).toEqual(['kept', 'stays-archived'])
     expect(storedState(pool).pendingDeletion).toBeUndefined()
-    expect(pool.versions.get('workspace')).toBe(3)
+    expect(pool.versions.get('workspace')).toBe(4)
     expect(result.events).toEqual([])
   })
 

@@ -114,7 +114,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 
 `workspace/session-archived` 在归档持久化并发出停止请求后，接纳可选的后续工作。它在注册表的写队列内派发，因此监听器只登记工作并返回；工作本身及其所需的无界 I/O 在之后执行。提供方负责取消、失败报告和释放；准入失败会记录日志，但不撤销归档。`workspace/session-unarchiving` 让提供方在移除归档标记前取消或结束后续工作。注册表不包含 Git 清理策略。
 
-`deleteSession(sessionId)` 永久删除一个会话，返回被删除的 id，root 排第一。删除集合从 root 沿 `parentSession` 出发，只进入 `origin` 为 `subagent` 或 `side` 的子会话（[src/deletion.ts](src/deletion.ts)）。删除在自己的串行链上逐个执行；只有写标记和收尾进入注册表写队列，因此其他归档、置顶调用不会等待释放。写入之前，调用对未知 root 以 `WorkspaceUnknownSessionError` 拒绝，对子代理 root 以 `WorkspaceSessionDeleteOriginError` 拒绝，对 `capabilities().delete` 为 false 的后端以 `WorkspaceSessionDeleteUnsupportedError` 拒绝，对被其他进程持有写锁（`isWriteHeldElsewhere`）的集合以 `WorkspaceSessionInUseError` 拒绝。随后写入 `pendingDeletion`（同时归档并取消置顶这些成员），并派发三个宿主事件：`workspace/session-release`（parallel，最多等待 `deleteReleaseTimeoutMs`）请 live Agent 的持有方释放它们；`workspace/session-deleting`（parallel，等待完成）在注册表持有每个成员的删除预留时执行，所有者仍可读取日志；`workspace/session-deleted`（parallel，不等待）宣布一个成员全部已删除的集合。三个事件的监听器失败只记日志，不会使删除失败。删除不派发 `workspace/session-stop` 和 `workspace/session-archived`，也不询问活动提供方。写标记之后的任何失败（包括释放超时）都以收尾结束并抛出 `WorkspaceSessionDeleteFailedError`，其 `remainingSessionIds` 列出仍然存在的成员。
+`deleteSession(sessionId)` 永久删除一个会话，返回被删除的 id，root 排第一。删除集合从 root 沿 `parentSession` 出发，只进入 `origin` 为 `subagent` 或 `side` 的子会话（[src/deletion.ts](src/deletion.ts)）。删除在自己的串行链上逐个执行；只有写标记和收尾进入注册表写队列，因此其他归档、置顶调用不会等待释放。写入之前，调用对未知 root 以 `WorkspaceUnknownSessionError` 拒绝，对子代理 root 以 `WorkspaceSessionDeleteOriginError` 拒绝，对 `capabilities().delete` 为 false 的后端以 `WorkspaceSessionDeleteUnsupportedError` 拒绝，对被其他进程持有写锁（`isWriteHeldElsewhere`）的集合以 `WorkspaceSessionInUseError` 拒绝。随后写入 `pendingDeletion` 并取消这些成员的置顶；归档集合不受影响，仅凭该标记就会拒绝这些成员开工。它派发三个宿主事件：`workspace/session-release`（parallel，最多等待 `deleteReleaseTimeoutMs`）请 live Agent 的持有方释放它们；`workspace/session-deleting`（parallel，等待完成）在注册表持有每个成员的删除预留时执行，所有者仍可读取日志；`workspace/session-deleted`（parallel，不等待）宣布一个成员全部已删除的集合。三个事件的监听器失败只记日志，不会使删除失败。删除不派发 `workspace/session-stop` 和 `workspace/session-archived`，也不询问活动提供方。写标记之后的任何失败（包括释放超时）都以收尾结束并抛出 `WorkspaceSessionDeleteFailedError`，其 `remainingSessionIds` 列出仍然存在的成员。
 
 ### 源码地图
 
@@ -129,7 +129,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 
 ### 持久形态
 
-注册表打开 `workspace` 领域（版本 3，同时能读取版本 2 的数据）：一张以 `WorkspaceId` 为键的 `workspaces` 表，加上一个持有 `workspaceIds`（权威显示顺序）、`archivedSessionIds`、`pinnedSessionIds`、可选的首次使用身份 `defaultWorkspaceId`、可选 `pendingMutation` 标记，以及可选 `pendingDeletion` 标记的全局状态；`pendingDeletion` 表示一个进行中的会话删除，记录删除集合和删除前未归档的成员。归档与置顶集合存储会话 id 字符串，默认值为空，不包含逐项对象或时间戳；置顶数组把最近置顶的 id 放在前面。归档在同一次全局状态写入中清除置顶，但不改变 Workspace 成员关系。取消归档不做会话存在性探测，因为从集合中移除 id 不可能引入未知 id，而归档会在加入前校验会话。
+注册表打开 `workspace` 领域（版本 4，同时能读取版本 2 和 3 的数据）：一张以 `WorkspaceId` 为键的 `workspaces` 表，加上一个持有 `workspaceIds`（权威显示顺序）、`archivedSessionIds`、`pinnedSessionIds`、可选的首次使用身份 `defaultWorkspaceId`、可选 `pendingMutation` 标记，以及可选 `pendingDeletion` 标记的全局状态；`pendingDeletion` 表示一个进行中的会话删除并记录删除集合；该标记是这次删除唯一的持久记录，归档集合不会因删除而改变。归档与置顶集合存储会话 id 字符串，默认值为空，不包含逐项对象或时间戳；置顶数组把最近置顶的 id 放在前面。归档在同一次全局状态写入中清除置顶，但不改变 Workspace 成员关系。取消归档不做会话存在性探测，因为从集合中移除 id 不可能引入未知 id，而归档会在加入前校验会话。
 
 ### 生命周期
 

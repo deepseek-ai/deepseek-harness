@@ -24,7 +24,7 @@ import { WebController } from './web/controller.ts'
 import { ApiSessionList } from './list.ts'
 import { SessionSkillCatalog } from './skill-catalog.ts'
 import { SessionMediaReferences } from './media-references.ts'
-import { ArchivedSessionGate } from './archived-session-gate.ts'
+import { SessionAdmissionGate } from './session-admission-gate.ts'
 import type {
   SessionAttachmentRequest,
   SessionAttachmentValue,
@@ -148,10 +148,10 @@ export class SessionController extends TypertRemoteService {
     ctx.fiber.assertActive()
     ctx.plugin(SessionMediaReferences)
     ctx.plugin(SessionSkillCatalog)
-    // An archived Session, or a subagent descendant of one, runs no model step
-    // until it is restored; what it still runs is stopped by the owners that
-    // answer the Workspace registry's archive-admission events.
-    ctx.plugin(ArchivedSessionGate)
+    // An archived or deleting Session, or a subagent descendant of one, runs
+    // no model step; what it still runs is stopped by the owners that answer
+    // the Workspace registry's archive-admission events.
+    ctx.plugin(SessionAdmissionGate)
 
     ctx.on('session/created', (session) => {
       ctx.emit('api-session/added', this.listState.summaryFor(session))

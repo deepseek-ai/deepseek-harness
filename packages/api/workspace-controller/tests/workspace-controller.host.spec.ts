@@ -432,15 +432,15 @@ describe('WorkspaceController follow', () => {
     }))
   })
 
-  it('publishes the deletion set before the archive set of the same commit', async () => {
+  it('publishes the deletion set without changing the archive set', async () => {
     const { ctx } = await harness({ sessionDelete: true })
     const doomed = brandString<SessionId>('doomed')
     const child = brandString<SessionId>('doomed-child')
     const feed = new WorkspaceFeed(ctx)
     const abort = new AbortController()
     const iterator = feed.follow(abort.signal)[Symbol.asyncIterator]()
-    const marker = { sessionIds: [doomed, child], unarchivedSessionIds: [doomed, child] }
-    const commit = (state: { archivedSessionIds: readonly SessionId[]; pendingDeletion?: object }): void => {
+    const marker = { sessionIds: [doomed, child] }
+    const commit = (state: { archivedSessionIds?: readonly SessionId[]; pendingDeletion?: object }): void => {
       ctx.emit('domain/changed', {
         domain: 'workspace', table: '', key: '', operation: 'put',
         value: { initialized: true, workspaceIds: [], pinnedSessionIds: [], ...state },
@@ -451,15 +451,13 @@ describe('WorkspaceController follow', () => {
         type: 'baseline',
         value: { items: [], archivedSessionIds: [], pinnedSessionIds: [], deletingSessionIds: [], capabilities: { sessionDelete: true } },
       })
-      commit({ archivedSessionIds: [doomed, child], pendingDeletion: marker })
+      commit({ pendingDeletion: marker })
       await expect(nextFrame(iterator)).resolves.toEqual({ type: 'deleting', deletingSessionIds: [doomed, child] })
-      await expect(nextFrame(iterator)).resolves.toEqual({ type: 'archived', archivedSessionIds: [doomed, child] })
-      // An unchanged deletion set publishes nothing; finalization publishes the empty set first.
+      // An unchanged deletion set publishes nothing; the archive set moves independently.
       commit({ archivedSessionIds: [doomed], pendingDeletion: marker })
       await expect(nextFrame(iterator)).resolves.toEqual({ type: 'archived', archivedSessionIds: [doomed] })
-      commit({ archivedSessionIds: [] })
+      commit({ archivedSessionIds: [doomed] })
       await expect(nextFrame(iterator)).resolves.toEqual({ type: 'deleting', deletingSessionIds: [] })
-      await expect(nextFrame(iterator)).resolves.toEqual({ type: 'archived', archivedSessionIds: [] })
     } finally {
       abort.abort()
       await iterator.return?.()
@@ -483,15 +481,14 @@ describe('WorkspaceController follow', () => {
     ctx.emit('domain/changed', {
       domain: 'workspace', table: '', key: '', operation: 'put',
       value: {
-        initialized: true, workspaceIds: [], pinnedSessionIds: [], archivedSessionIds: [shared, secret],
-        pendingDeletion: { sessionIds: [shared, secret], unarchivedSessionIds: [shared, secret] },
+        initialized: true, workspaceIds: [], pinnedSessionIds: [], archivedSessionIds: [],
+        pendingDeletion: { sessionIds: [shared, secret] },
       },
     })
     await expect(nextFrame(iterator)).resolves.toEqual({ type: 'deleting', deletingSessionIds: [shared] })
-    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'archived', archivedSessionIds: [shared] })
     ctx.emit('domain/changed', {
       domain: 'workspace', table: '', key: '', operation: 'put',
-      value: { initialized: true, workspaceIds: [], pinnedSessionIds: [], archivedSessionIds: [shared, secret] },
+      value: { initialized: true, workspaceIds: [], pinnedSessionIds: [], archivedSessionIds: [] },
     })
     await expect(nextFrame(iterator)).resolves.toEqual({ type: 'deleting', deletingSessionIds: [] })
     abort.abort()

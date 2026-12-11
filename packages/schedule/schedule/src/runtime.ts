@@ -329,9 +329,9 @@ export class ScheduleRuntime {
     return anchor + interval
   }
 
-  /** Whether the Workspace registry lists this Session as archived; without a registry, no Session is archived. */
-  private archived(sessionId: SessionIdType): boolean {
-    return this.ctx.get('workspaceRegistry')?.archivedSessionIds.includes(sessionId) ?? false
+  /** Whether the Workspace registry blocks this Session from work; without a registry, no Session is blocked. */
+  private blocked(sessionId: SessionIdType): boolean {
+    return this.ctx.get('workspaceRegistry')?.isSessionBlocked(sessionId) ?? false
   }
 
   /**
@@ -342,8 +342,8 @@ export class ScheduleRuntime {
   private async recoverOutstandingExecution(task: ScheduleTask): Promise<boolean> {
     if (this.executing.has(task.record.id)) return true
     const receipt = task.lastDelivery
-    // The archived-Session gate blocks the turn that a requeued reminder would wake.
-    if (receipt === undefined || this.archived(receipt.targetSessionId)) return false
+    // The Session admission gate blocks the turn that a requeued reminder would wake.
+    if (receipt === undefined || this.blocked(receipt.targetSessionId)) return false
     let agent: Agent
     try {
       agent = await this.activate(receipt.targetSessionId)
@@ -459,8 +459,8 @@ export class ScheduleRuntime {
     const { target } = task
     const reserved = target.kind === 'new' ? task.pendingDelivery?.targetSessionId : target.sessionId
     // An archived Session cannot run the reminder, including a retry in an already-created reserved Session.
-    if (reserved !== undefined && this.archived(reserved)) {
-      throw new RemoteError('schedule/target-archived', `Session ${reserved} is archived`, { sessionId: reserved })
+    if (reserved !== undefined && this.blocked(reserved)) {
+      throw new RemoteError('schedule/target-archived', `Session ${reserved} is archived or being deleted`, { sessionId: reserved })
     }
     if (target.kind === 'session') {
       return { sessionId: target.sessionId, agent: await this.activate(target.sessionId) }

@@ -18,16 +18,16 @@ The GUI offers a Delete item in the Session menu. Deletion is permanent and cove
 
 **Steps.** The registry checks the root and the backend, computes the deletion set, and refuses with `session/in-use` when another process write-holds a member. Then:
 
-1. A durable `pendingDeletion` marker archives and unpins every member, so the existing archive gates block new model steps and scheduled deliveries while the deletion runs.
+1. A durable `pendingDeletion` marker names the deletion set and unpins every member; the archive set is untouched. Admission gates ask `isSessionBlocked`, which unions the archive set with this marker, so new model steps, scheduled deliveries, and Session reuse stop while the deletion runs, and archive-filtered views never list a member.
 2. `workspace/session-release` asks the holders of live Agents to drain their subagents and dispose them, with a `deleteReleaseTimeoutMs` limit (default 10 seconds).
 3. The registry takes a persistence deletion reservation (the cross-process write lock) for every member.
 4. `workspace/session-deleting` lets owners remove their data while the logs are still readable.
 5. The reservations remove the stored history; the JSONL backend renames the Session directory before removing it.
-6. Finalization runs after success, failure, or a crash: deleted members leave the registry, and surviving members return to their previous archive state. `workspace/session-deleted` follows only when every member is gone.
+6. Finalization runs after success, failure, or a crash: deleted members leave the registry and any archive or pin entry they held; surviving members keep their prior state. `workspace/session-deleted` follows only when every member is gone.
 
 **Persistence seam.** `SessionPersistence` has `capabilities()`, `isWriteHeldElsewhere(id)`, and `reserveDeletion(id)`. The JSONL backend implements deletion; the SQLite backend reports `delete: false` and refuses reservations.
 
-**Owners.** The API Session Controller keeps the handles of the Agents it creates or resumes, so it can release them; IM resets its binding on release. On `workspace/session-deleting`, schedules delete the tasks that target a member without notifying any Session, and the projection cache, Git worktrees, and LiveShare remove their records. On `workspace/session-deleted`, the Session Controller emits the existing `api-session/removed`. The Workspace feed publishes the `pendingDeletion` members as a full `deleting` frame before the archive frame of the same commit, so clients hide them first; the baseline carries the same set and a `sessionDelete` capability that gates the menu item.
+**Owners.** The API Session Controller keeps the handles of the Agents it creates or resumes, so it can release them; IM resets its binding on release. On `workspace/session-deleting`, schedules delete the tasks that target a member without notifying any Session, and the projection cache, Git worktrees, and LiveShare remove their records. On `workspace/session-deleted`, the Session Controller emits the existing `api-session/removed`. The Workspace feed publishes the `pendingDeletion` members as a full `deleting` frame, which is the only signal that hides them because deletion never changes the archive set; the baseline carries the same set and a `sessionDelete` capability that gates the menu item.
 
 **Left in place.** Content copied elsewhere stays: forks, quoted snapshots, spilled outputs until their retention ends, attachments, telemetry, and search index entries. Browser storage keyed by the Session id stays because nothing reads it again.
 

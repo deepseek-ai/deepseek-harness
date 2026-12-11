@@ -44,14 +44,12 @@ const workspacePendingMutation = z.discriminatedUnion('operation', [
 
 /**
  * Marker of one Session deletion in progress, written before any Session in
- * the set is released. `sessionIds` is the deletion set, root first;
- * `unarchivedSessionIds` lists the members that were not archived when the
- * marker was written, so finalization can restore the archive state of
- * members that survive a failed deletion.
+ * the set is released. `sessionIds` is the deletion set, root first; the
+ * marker alone keeps those Sessions from starting work, and deletion never
+ * changes the archive set.
  */
 const workspacePendingDeletion = z.object({
   sessionIds: z.array(sessionId).min(1),
-  unarchivedSessionIds: z.array(sessionId),
 })
 
 /**
@@ -66,7 +64,7 @@ const workspacePendingDeletion = z.object({
  * exclusive, so archiving drops the session's pin. Both session sets are
  * defaulted so records written before the fields parse unchanged.
  * `pendingDeletion` is present only between a deletion's marker write and its
- * finalization; its members are in `archivedSessionIds` meanwhile.
+ * finalization; its members stay out of the archive set.
  */
 export const workspaceDomainState = z.object({
   initialized: z.boolean(),
@@ -86,14 +84,17 @@ export type WorkspaceDomainState = z.infer<typeof workspaceDomainState>
  * The workspace domain spec: one `workspaces` table keyed by
  * {@link WorkspaceId} plus the bootstrap/order singleton. The registry opens
  * this through `ctx.storage.domain`; the spec object is the single source of
- * the domain's identity, version, and schemas. Version 3 added
- * `pendingDeletion`; version 2 media parse unchanged because the field is
- * optional, while a version 2 reader refuses version 3 media.
+ * the domain's identity, version, and schemas. Version 4 dropped the
+ * `unarchivedSessionIds` member of `pendingDeletion`, so deletion no longer
+ * touches `archivedSessionIds`; version 3 media parse unchanged because zod
+ * discards the extra member. Version 3 added `pendingDeletion`; version 2
+ * media parse unchanged because the field is optional, while a version 2
+ * reader refuses version 3 media.
  */
 export const workspaceDomainSpec = defineDomain({
   name: 'workspace',
-  version: 3,
-  compatibleVersions: [2],
+  version: 4,
+  compatibleVersions: [2, 3],
   global: {
     schema: workspaceDomainState,
     initial: { initialized: false, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [] },

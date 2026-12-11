@@ -582,6 +582,21 @@ export class WorkspaceRegistry extends Service {
   }
 
   /**
+   * Whether a Session must not start or resume work: it is archived, or its
+   * permanent deletion is in progress. Admission gates ask this instead of
+   * reading either set, so archive and deletion share one blocking decision
+   * while their views stay separate — the archive set never lists a Session
+   * being deleted.
+   * @param sessionId - The Session to test.
+   * @returns whether the Session is archived or marked for deletion.
+   */
+  isSessionBlocked(sessionId: SessionId): boolean {
+    const state = this.requireState()
+    return state.archivedSessionIds.includes(sessionId)
+      || (state.pendingDeletion?.sessionIds.includes(sessionId) ?? false)
+  }
+
+  /**
    * Whether the session persistence backend supports permanent deletion.
    * @returns `capabilities().delete` of the composed backend.
    */
@@ -759,17 +774,18 @@ export class WorkspaceRegistry extends Service {
    *
    * Before anything is written the root must exist and must not be a
    * subagent, session persistence must support deletion, and no member may
-   * be write-held by another process. The registry then durably archives and
-   * unpins every member under a deletion marker, dispatches
-   * `workspace/session-release` and waits up to `deleteReleaseTimeoutMs`,
-   * takes each member's write lock, dispatches `workspace/session-deleting`,
-   * and removes the stored history. Finalization always runs afterwards:
-   * deleted members leave the header index, their Workspace accounts, and
-   * the archive set; surviving members return to their previous archive
-   * state. `workspace/session-deleted` is dispatched only when every member
-   * is gone. The deletion dispatches neither `workspace/session-stop` nor
-   * `workspace/session-archived`, and asks no `workspace/session-activity`
-   * provider.
+   * be write-held by another process. The registry then writes a durable
+   * deletion marker and unpins every member; the marker alone keeps the
+   * members from starting work, and the archive set is never changed. It
+   * dispatches `workspace/session-release` and waits up to
+   * `deleteReleaseTimeoutMs`, takes each member's write lock, dispatches
+   * `workspace/session-deleting`, and removes the stored history.
+   * Finalization always runs afterwards: deleted members leave the header
+   * index, their Workspace accounts, and any archive or pin entry they held;
+   * surviving members keep their prior archive state. `workspace/session-deleted`
+   * is dispatched only when every member is gone. The deletion dispatches
+   * neither `workspace/session-stop` nor `workspace/session-archived`, and
+   * asks no `workspace/session-activity` provider.
    * @param sessionId - The Session to delete.
    * @returns the deleted Session ids, root first.
    * @throws {WorkspaceUnknownSessionError} when the root does not exist.
@@ -808,13 +824,10 @@ export class WorkspaceRegistry extends Service {
       if (!(await this.sessionKnown(rootId))) throw new WorkspaceUnknownSessionError(rootId, 'delete')
       const state = this.requireState()
       const members = new Set(sessionIds)
-      const archived = new Set(state.archivedSessionIds)
-      const unarchivedSessionIds = sessionIds.filter(id => !archived.has(id))
       await this.setState({
         ...state,
-        archivedSessionIds: [...state.archivedSessionIds, ...unarchivedSessionIds],
         pinnedSessionIds: state.pinnedSessionIds.filter(id => !members.has(id)),
-        pendingDeletion: { sessionIds: [...sessionIds], unarchivedSessionIds },
+        pendingDeletion: { sessionIds: [...sessionIds] },
       })
     })
 
@@ -896,11 +909,10 @@ export class WorkspaceRegistry extends Service {
 
   /**
    * Finalize the deletion named by the durable marker. Members that no longer
-   * exist leave the header index, every Workspace account, and the archive
-   * set; members that still exist return to their archive state before the
-   * marker. Workspace records are written before the one global write that
-   * clears the marker, so repeating an interrupted finalization reaches the
-   * same state.
+   * exist leave the header index, every Workspace account, and any archive or
+   * pin entry they held; members that still exist keep their prior state.
+   * Workspace records are written before the one global write that clears the
+   * marker, so repeating an interrupted finalization reaches the same state.
    * @returns the members that still exist.
    */
   private async finalizeDeletion(): Promise<readonly SessionId[]> {
@@ -926,11 +938,10 @@ export class WorkspaceRegistry extends Service {
         if (gone.has(id)) await entity.detachSession(id)
       }
     }
-    const restored = new Set(pending.unarchivedSessionIds.filter(id => !gone.has(id)))
     const state = this.requireState()
     await this.setState({
       ...state,
-      archivedSessionIds: state.archivedSessionIds.filter(id => !gone.has(id) && !restored.has(id)),
+      archivedSessionIds: state.archivedSessionIds.filter(id => !gone.has(id)),
       pendingDeletion: undefined,
     })
     return remaining
