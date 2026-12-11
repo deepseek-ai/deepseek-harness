@@ -2,13 +2,14 @@
 import { setImmediate } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
-import FsLocal from '@deepseek-ai/dsh-fs-local'
 import NodeRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
+import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import UserQuestions, { type AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions'
+import { bindSubagentActivation } from '../../../subagent/subagent/tests/manager-internals.ts'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { ApplicationAuthorizationResult, installCuaAccess } from '../src/access.ts'
 import * as Cua from '../src/index.ts'
@@ -66,8 +67,9 @@ async function setup(choice = 'Allow for this session', options: {
   native.instances.length = 0
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await mountAgentLoopTestDependencies(ctx)
+  await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   await mountAgentLoopTestHarness(ctx)
+  await ctx.plugin(SubagentRuntime)
   if (options.questions !== false) await ctx.plugin(UserQuestions)
   const owner = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-access-test') })
   const answer = vi.fn<() => Promise<AskUserQuestionAnswer>>(async () => ({ answers: [{ id: 'cua-app-access', selected: [choice] }] }))
@@ -187,7 +189,7 @@ it('refuses to promise revocation of a saved decision without persistence', asyn
 it('reads the consented application behind a selected handle', async () => {
   const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)
-  expect(f.access.selectedApplication(f.client, handle)).toMatchObject({ id: identity.id, name: 'Test application' })
+  expect(f.access.selectedApplication(f.client, handle)).toEqual(identity)
   expect(f.access.selectedApplication(f.client, 'unselected-app' as CuaAppHandle)).toBeUndefined()
 })
 
@@ -305,10 +307,16 @@ it('removes a grant whose save is already pending when another task clears it wi
 it('keeps revoked helper handles invalid after Always deny and retryApproval', async () => {
   const f = await setup()
   await f.access.select(f.agent, f.client, handle, identity, signal)
+  f.ctx.emit('cua/operation-submit', { sessionId: f.agent.id, method: 'launchApp',
+    target: { appId: identity.id, appName: identity.name }, finished: Promise.resolve({}) })
+  const panel = f.ctx.cuaAccess.sessionApps(f.agent.id, signal)[Symbol.asyncIterator]()
+  onTestFinished(async () => { await panel.return?.() })
+  expect((await panel.next()).value).toMatchObject([{ status: 'done' }])
   const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-deny-then-retry') })
   f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
   await expect(f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
     .rejects.toThrow('APP_ACCESS_DENIED')
+  expect((await panel.next()).value).toMatchObject([{ status: 'inactive' }])
   expect(f.client.disposed).toBe(true)
   await f.ctx.cuaAccess.retryApproval(identity.id)
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('NATIVE_CLOSED')
@@ -639,7 +647,6 @@ it.each(['function-body', 'repl', 'script', 'scoped-repl'] as const)('enables re
 
 it('runs scoped REPL programs after enabling persistence for a per-call PTC runtime', async () => {
   const f = await setup()
-  await f.ctx.plugin(FsLocal)
   await f.ctx.plugin(Subprocess)
   await f.ctx.plugin(Sandbox)
   await f.ctx.plugin(SandboxPolicy, { mode: 'danger-full-access' })
@@ -749,6 +756,46 @@ it('answers no icon when the decision recorded no target or the target has no ic
   expect(await f.ctx.cuaAccess.sessionAppIcon(f.agent.id, identity.id)).toBeNull()
 })
 
+it('reads child and root icons from their latest activity without opening saved decisions', async () => {
+  const f = await setup()
+  const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>('icon-child'),
+    meta: { origin: 'subagent', parentSession: f.agent.id } })
+  bindSubagentActivation(f.ctx, child.agent, f.agent)
+  // The root's saved target predates the selection used by the child.
+  await f.access.select(f.agent, f.client, handle, identity, signal)
+  const iconTarget = '/fixture/selected-icon'
+  f.ctx.emit('cua/operation-submit', { sessionId: child.agent.id, method: 'launchApp',
+    target: { appId: identity.id, appName: identity.name, iconTarget }, finished: Promise.resolve({}) })
+  await f.ctx.cuaAccess.systemStatus()
+  const control = native.instances.at(-1)!
+  f.withState.mockClear()
+  for (const sessionId of [child.agent.id, f.agent.id]) {
+    control.request.mockResolvedValueOnce({ [iconTarget]: 'data:image/png;base64,aWNvbg==' })
+    expect(await f.ctx.cuaAccess.sessionAppIcon(sessionId, identity.id)).toBe('data:image/png;base64,aWNvbg==')
+    expect(control.request).toHaveBeenLastCalledWith('applicationIcons', { paths: [iconTarget] }, expect.any(AbortSignal))
+  }
+  f.ctx.emit('cua/operation-submit', { sessionId: child.agent.id, method: 'launchApp',
+    target: { appId: identity.id, appName: identity.name }, finished: Promise.resolve({}) })
+  const requests = control.request.mock.calls.length
+  expect(await f.ctx.cuaAccess.sessionAppIcon(f.agent.id, identity.id)).toBeNull()
+  expect(control.request).toHaveBeenCalledTimes(requests)
+  expect(f.withState).not.toHaveBeenCalled()
+})
+
+it('keeps activity local to an unmanaged subagent even when its parent Session is live', async () => {
+  const f = await setup()
+  const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>('unmanaged-child'),
+    meta: { origin: 'subagent', parentSession: f.agent.id } })
+  f.ctx.emit('cua/operation-submit', { sessionId: child.agent.id, method: 'launchApp',
+    target: { appId: identity.id, appName: identity.name }, finished: Promise.resolve({}) })
+  for (const [session, expected] of [[child.agent.id, [{ appId: identity.id }]], [f.agent.id, []]] as const) {
+    for await (const rows of f.ctx.cuaAccess.sessionApps(session, signal)) {
+      expect(rows).toMatchObject(expected)
+      break
+    }
+  }
+})
+
 it('streams live Session apps with running/done/inactive status across window ops, launchApp, turn restarts, handle close, subagents, disconnect, and disposal', async () => {
   const thirdApp = { ...identity, id: 'd'.repeat(64) as CuaApplicationGrant['id'], name: 'Safari' }
   const f = await setup('Allow for this session', { initial: [{ id: thirdApp.id, name: thirdApp.name, executablePath }] })
@@ -775,14 +822,13 @@ it('streams live Session apps with running/done/inactive status across window op
     sessionId: f.agent.id, method: 'listWindows', target: { appId: identity.id, appName: 'Fixture' }, finished: Promise.resolve({}),
   })
 
-  // Select handles for identity and secondApp on f.agent so hasActiveHandle reports true.
   await f.access.select(f.agent, f.client, handle, identity, signal)
   await f.access.select(f.agent, f.client, 'second-app' as CuaAppHandle, secondApp, signal)
 
   // turn/start while no apps are tracked is a no-op.
   f.agent.session.append('turn/start', { turn: 1 })
 
-  // Unwatched session events are stored without failing when no viewer is attached (no handle -> inactive).
+  // A late dispatch for an absent Agent cannot repopulate its panel.
   f.ctx.emit('cua/operation-submit', {
     sessionId: otherSession, method: 'click',
     target: { appId: identity.id, appName: 'Fixture', windowId: '99' },
@@ -910,12 +956,13 @@ it('streams live Session apps with running/done/inactive status across window op
   ])
 
   // Subagent operations roll up to the parent Session, stay running while the subagent runs,
-  // resolve their app icon on the parent via the subagent's saved decision, and become inactive
+  // retain the icon target on the parent, and become inactive
   // on the parent once the subagent forgets its handle and disposes.
   const sub = await f.ctx.agents.create({
     sessionId: brandString<SessionId>('cua-sub-session'),
     meta: { origin: 'subagent', parentSession: f.agent.id },
   })
+  bindSubagentActivation(f.ctx, sub.agent, f.agent)
   const subClient = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(sub.agent, subClient, 'sub-app' as CuaAppHandle, thirdApp, signal)
   sub.agent.session.append('turn/start', { turn: 1 })
@@ -923,7 +970,7 @@ it('streams live Session apps with running/done/inactive status across window op
   const afterSubOp = stream.next()
   f.ctx.emit('cua/operation-submit', {
     sessionId: sub.agent.id, method: 'click',
-    target: { appId: thirdApp.id, appName: 'Safari', windowId: '3' },
+    target: { appId: thirdApp.id, appName: 'Safari', windowId: '3', iconTarget: executablePath },
     finished: Promise.resolve({}),
   })
   expect(await afterSubOp).toEqual({
@@ -941,7 +988,14 @@ it('streams live Session apps with running/done/inactive status across window op
   expect(await f.ctx.cuaAccess.sessionAppIcon(f.agent.id, thirdApp.id)).toBe('data:image/png;base64,c3Vi')
   expect(await f.ctx.cuaAccess.sessionAppIcon(otherSession, thirdApp.id)).toBeNull()
 
-  // Disposing sub before forget prunes its recent-operation record from the parent immediately; forgetting then flips to inactive.
+  // A select-only sibling keeps Safari in done after sub disposes, then flips to inactive when the sibling disposes.
+  const holder = await f.ctx.agents.create({
+    sessionId: brandString<SessionId>('cua-holder-session'),
+    meta: { origin: 'subagent', parentSession: f.agent.id },
+  })
+  bindSubagentActivation(f.ctx, holder.agent, f.agent)
+  const holderClient = new NativeClient(f.ctx, nativeConfig, unusedConnector)
+  await f.access.select(holder.agent, holderClient, 'holder-app' as CuaAppHandle, thirdApp, signal)
   const afterSubDispose = stream.next()
   await sub.dispose()
   expect(await afterSubDispose).toEqual({
@@ -952,9 +1006,10 @@ it('streams live Session apps with running/done/inactive status across window op
       { appId: thirdApp.id, appName: 'Safari', lastUsedAt: 160_000, status: 'done' },
     ],
   })
-  const afterSubForget = stream.next()
   f.access.forget(sub.agent)
-  expect(await afterSubForget).toEqual({
+  const afterHolderDispose = stream.next()
+  await holder.dispose()
+  expect(await afterHolderDispose).toEqual({
     done: false,
     value: [
       { appId: identity.id, appName: 'Fixture', lastUsedAt: 1000, status: 'inactive' },
@@ -962,6 +1017,7 @@ it('streams live Session apps with running/done/inactive status across window op
       { appId: thirdApp.id, appName: 'Safari', lastUsedAt: 160_000, status: 'inactive' },
     ],
   })
+  f.access.forget(holder.agent)
 
   // When the native helper disconnects while the Agent is still alive (without forget), active apps flip to inactive
   // and their recent-operation records are pruned so a fresh handle starts in 'done'.

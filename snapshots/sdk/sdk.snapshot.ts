@@ -1141,8 +1141,9 @@ async function runScenario(scenario: CorpusScenario): Promise<{
       : []
     if (scenario.name === 'cua-run-code') {
       const expected = new URL('../../packages/computer-use/app-cast/tests/expected/cua-run-code-window.json', import.meta.url)
-      expect(JSON.parse(await readFile(join(dshHome, 'window-target.json'), 'utf8')))
-        .toEqual(JSON.parse(await readFile(expected, 'utf8')))
+      const { selections, iconTargets } = JSON.parse(await readFile(join(dshHome, 'window-target.json'), 'utf8'))
+      expect({ selections }).toEqual(JSON.parse(await readFile(expected, 'utf8')))
+      expect(iconTargets).toEqual(['/fixture/app'])
     }
     if (planReviews !== undefined) expect(planReviews).toEqual([])
     if (mcpDemo !== undefined) expect(mcpDemo.calls).toEqual(assertions.mcpDemo!.calls)

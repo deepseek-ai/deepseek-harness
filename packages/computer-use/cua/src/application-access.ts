@@ -127,19 +127,18 @@ export class ApplicationAccess {
   }
 
   /**
-   * Whether any listed live Session currently holds an active application handle for `appId`.
-   * @param sessionIds Sessions whose open native handles to inspect.
-   * @param appId Application identity.
-   * @returns true while at least one unaborted handle exists on an open native client.
+   * Read active application handles grouped by the Agent that selected them.
+   * @returns Application ids with at least one unaborted handle on an open native client for each Agent.
    */
-  hasActiveHandle(sessionIds: ReadonlySet<Agent['id']>, appId: CuaApplicationId): boolean {
-    for (const [client, state] of this.clients) {
-      if (client.disposed || !sessionIds.has(state.agent.id)) continue
-      for (const selection of state.handles.values()) {
-        if (selection.identity.id === appId && !selection.lifetime.signal.aborted) return true
+  *activeApplications(): IterableIterator<readonly [Agent, ReadonlySet<CuaApplicationId>]> {
+    for (const [client, { agent, handles }] of this.clients) {
+      if (client.disposed) continue
+      const apps = new Set<CuaApplicationId>()
+      for (const selection of handles.values()) {
+        if (!selection.lifetime.signal.aborted) apps.add(selection.identity.id)
       }
+      yield [agent, apps]
     }
-    return false
   }
 
   /**
@@ -408,8 +407,7 @@ export class ApplicationAccess {
    * Read the consented application behind a selected handle without checking saved access.
    * @param client Helper that issued the handle.
    * @param handle Selected application.
-   * @returns Identity and name from the authorization that admitted the selection, or undefined when this
-   * connection holds no selection for the handle.
+   * @returns The application identity and native presentation for the selected handle, or undefined for an unselected handle.
    */
   selectedApplication(client: NativeClient, handle: CuaAppHandle): CuaApplicationGrant | undefined {
     return this.clients.get(client)?.handles.get(handle)?.identity
@@ -441,7 +439,7 @@ export class ApplicationAccess {
    * @param agent Agent requesting the application.
    * @returns the Session identity whose decision applies.
    */
-  private consentSession(agent: Agent): Agent['id'] {
+  consentSession(agent: Agent): Agent['id'] {
     const subagents = this.ctx.get('subagents')
     if (subagents === undefined) return agent.id
     try {

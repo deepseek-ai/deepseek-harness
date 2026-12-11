@@ -14,10 +14,15 @@ import Timer from '@deepseek-ai/cordis-plugin-timer'
 import { initProfile, mountRootInclude, readProfilePatches, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
 import ConfigEditor from '@deepseek-ai/dsh-config-editor'
 import Settings from '@deepseek-ai/dsh-settings'
+import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import Storage from '@deepseek-ai/dsh-storage'
 import * as StorageJson from '@deepseek-ai/dsh-storage-json'
 import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
 import Hmr from '@deepseek-ai/dsh-hmr'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import SubagentRuntime from '@deepseek-ai/dsh-subagent'
+import * as SubagentSpawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
+import type { CuaApplicationId } from '@deepseek-ai/dsh-cua/types'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '@deepseek-ai/dsh-cua/guidance'
@@ -241,25 +246,120 @@ async function setup(
   return { ctx, provider, handle, execute, ptc, bindings }
 }
 
+class WaitingModel extends LlmAdapter {
+  constructor(private readonly entered: () => void) { super() }
+  async * stream(options: import('@deepseek-ai/dsh-llm').GenerateOptions): AsyncIterable<StreamChunk> {
+    this.entered()
+    await new Promise<void>((resolve) => {
+      if (options.signal?.aborted) resolve()
+      else options.signal?.addEventListener('abort', () => { resolve() }, { once: true })
+    })
+    yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'Fixture cancelled' } } }
+  }
+}
+
 async function thinkingTurn(f: Awaited<ReturnType<typeof setup>>) {
   const entered: PromiseWithResolvers<void> = Promise.withResolvers()
-  class WaitingModel extends LlmAdapter {
-    async * stream(options: import('@deepseek-ai/dsh-llm').GenerateOptions): AsyncIterable<StreamChunk> {
-      entered.resolve()
-      await new Promise<void>((resolve) => {
-        if (options.signal?.aborted) resolve()
-        else options.signal?.addEventListener('abort', () => { resolve() }, { once: true })
-      })
-      yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'Fixture cancelled' } } }
-    }
-  }
   const provider = `thinking-${randomUUID()}`
-  f.ctx.llm.registerAdapter([provider], new WaitingModel())
+  f.ctx.llm.registerAdapter([provider], new WaitingModel(entered.resolve))
   Object.assign(f.handle.agent.options, { provider, model: 'fixture' })
   f.handle.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Wait for input' }], source: { kind: 'user' } }))
   onTestFinished(async () => { f.handle.agent.cancel({ kind: 'user' }); await f.handle.agent.whenIdle() })
   await entered.promise
 }
+
+const panelApp = { id: brandString<CuaApplicationId>('a'.repeat(64)), name: 'Fixture', executablePath: '/fixture/app' }
+const panelIconPath = '/fixture/selected-icon'
+const panelIcon = 'data:image/png;base64,cG5n'
+
+async function setupDelegatedPanel() {
+  const { ctx, handle } = await setup({ provider: 'panel', model: 'fixture' }, undefined, { allowedApps: [panelApp] })
+  await ctx.plugin(FileSystem)
+  await ctx.plugin(WorkingDirectory)
+  await ctx.plugin(SubagentRuntime)
+  await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
+  let entered: PromiseWithResolvers<void> = Promise.withResolvers()
+  ctx.llm.registerAdapter(['panel'], new WaitingModel(() => { entered.resolve() }))
+  native.request.mockImplementation(async (method) => {
+    if (method === 'getApp') return { appHandle: 'fixture-handle', name: panelApp.name, running: true, authorization: panelApp }
+    if (method === 'getState') return { appHandle: 'fixture-handle', windowId: '7', snapshotId: 'snapshot', tree: '', windows: [], truncated: false }
+    if (method === 'applicationIcons') return { [panelIconPath]: panelIcon }
+    return []
+  })
+  const signal = new AbortController().signal
+  const start = async (parent: Agent) => {
+    entered = Promise.withResolvers()
+    const activation = await ctx.subagents.startActivation({ parent, provider: 'spawn', label: 'Fixture',
+      prompt: [{ type: 'text', text: 'Fixture' }], signal, delivery: 'caller' })
+    await entered.promise
+    return { agent: ctx.agents.get(activation.childId)!, activation }
+  }
+  const tool = async (agent: Agent, method: string, params: Record<string, unknown>) => {
+    const result = await executeToolFixture(ctx, { agent, name: 'cua', arguments: { method, params },
+      signal, callId: brandString<ToolCallId>(randomUUID()) })
+    expect(result.isError, JSON.stringify(result)).toBe(false)
+  }
+  const rows = async (agent: Agent) => {
+    for await (const apps of ctx.cuaAccess.sessionApps(agent.id, signal)) return apps
+    throw new Error('Missing initial CUA panel snapshot')
+  }
+  return { ctx, root: handle.agent, start, rows,
+    icon: (agent: Agent) => ctx.cuaAccess.sessionAppIcon(agent.id, panelApp.id),
+    select: (agent: Agent) => tool(agent, 'getApp', { selector: panelApp.name }),
+    readWindow: (agent: Agent) => tool(agent, 'getState', { appHandle: 'fixture-handle', windowId: '7' }) }
+}
+
+it('shows a grandchild operation on the root panel after its direct creator is disposed', async () => {
+  const f = await setupDelegatedPanel()
+  const creator = await f.start(f.root)
+  const leaf = await f.start(creator.agent)
+  await creator.activation.dispose()
+  await f.select(leaf.agent)
+  await f.readWindow(leaf.agent)
+  const active = await f.rows(leaf.agent)
+  expect(active).toMatchObject([{ appId: panelApp.id, status: 'running' }])
+  expect(await f.rows(f.root)).toEqual(active)
+  expect(await f.rows(creator.agent)).toEqual([])
+})
+
+it('keeps the root row idle while a sibling holds the app without operating a window', async () => {
+  const f = await setupDelegatedPanel()
+  const first = await f.start(f.root)
+  const second = await f.start(f.root)
+  await f.select(first.agent)
+  await f.readWindow(first.agent)
+  const active = await f.rows(f.root)
+  expect(active).toMatchObject([{ status: 'running' }])
+  await f.select(second.agent)
+  expect(await f.rows(second.agent)).toEqual([])
+  await first.activation.dispose()
+  expect(await f.rows(f.root)).toEqual([{ ...active[0], status: 'done' }])
+  const side = await f.ctx.agents.create({ sessionId: brandString<SessionId>('panel-side'),
+    meta: { origin: 'side', parentSession: f.root.id } })
+  await f.select(side.agent)
+  await second.activation.dispose()
+  expect(await f.rows(f.root)).toEqual([{ ...active[0], status: 'inactive' }])
+})
+
+it('keeps the selected icon on root and child rows when a child uses an older root grant', async () => {
+  const f = await setupDelegatedPanel()
+  await f.select(f.root)
+  expect(await f.icon(f.root)).toBeNull()
+  const creator = await f.start(f.root)
+  const child = await f.start(creator.agent)
+  const sibling = await f.start(f.root)
+  native.request.mockResolvedValueOnce({ appHandle: 'fixture-handle', name: panelApp.name, running: true,
+    authorization: { ...panelApp, iconPath: panelIconPath } })
+  await f.select(child.agent)
+  await f.readWindow(child.agent)
+  expect(await f.icon(f.root)).toBe(panelIcon)
+  expect(await f.icon(child.agent)).toBe(panelIcon)
+  expect(await f.icon(creator.agent)).toBeNull()
+  expect(await f.icon(sibling.agent)).toBeNull()
+  await child.activation.dispose()
+  expect(await f.icon(f.root)).toBe(panelIcon)
+  expect(await f.icon(child.agent)).toBeNull()
+})
 
 async function executeProgram(
   f: Awaited<ReturnType<typeof setup>>, name: 'run_code' | 'cua_run_code',
@@ -518,7 +618,7 @@ it.each(['Allow for this session', 'Deny'])('obtains %s before a stopped applica
   if (choice === 'Deny') expect(result.error?.info).toEqual({ name: 'NativeError', code: 'APP_ACCESS_DENIED' })
   expect(native.request.mock.calls.map(call => call[0])).toEqual(choice === 'Deny' ? ['getApp'] : ['getApp', 'launchApp'])
   expect(dispatched.map(({ method, target }) => ({ method, target }))).toEqual([{ method: 'getApp', target: undefined },
-    ...choice === 'Deny' ? [] : [{ method: 'launchApp', target: { appId: 'a'.repeat(64), appName: 'Fixture' } }]])
+    ...choice === 'Deny' ? [] : [{ method: 'launchApp', target: { appId: 'a'.repeat(64), appName: 'Fixture', iconTarget: '/fixture/app' } }]])
   if (choice !== 'Deny') expect(result.value).toMatchObject({ appHandle: 'pending-app', running: true })
 })
 
@@ -1840,8 +1940,8 @@ it('announces every submitted operation with its target and settles each announc
   expect(await submitted.promise).toBe(3)
   expect(dispatched.map(({ finished: _finished, ...event }) => event)).toStrictEqual([
     { sessionId: f.handle.agent.id, method: 'getApp' },
-    { sessionId: f.handle.agent.id, method: 'listWindows', target: { appId: 'a'.repeat(64), appName: 'Fixture' } },
-    { sessionId: f.handle.agent.id, method: 'show', target: { appId: 'a'.repeat(64), appName: 'Fixture', windowId: '7' } },
+    { sessionId: f.handle.agent.id, method: 'listWindows', target: { appId: 'a'.repeat(64), appName: 'Fixture', iconTarget: '/fixture/app' } },
+    { sessionId: f.handle.agent.id, method: 'show', target: { appId: 'a'.repeat(64), appName: 'Fixture', iconTarget: '/fixture/app', windowId: '7' } },
   ])
   let settled = false
   void dispatched[2]!.finished.then(() => { settled = true })
