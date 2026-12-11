@@ -83,6 +83,9 @@
     },
     {
       "path": "../../skill/skill"
+    },
+    {
+      "path": "../../subagent/subagent"
     }
   ],
   "exclude": [
