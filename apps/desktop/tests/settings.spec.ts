@@ -94,3 +94,11 @@ it('reads the Linux tray switch independently from update preferences', async ()
   writeFileSync(path, '{"version":"1","linuxTrayEnabled":false}')
   expect((await readDesktopSettings(userData)).linuxTrayEnabled).toBe(false)
 })
+
+it('keeps valid update preferences when the invalid tray setting warning fails', async () => {
+  const { userData, path } = fixture()
+  writeFileSync(path, '{"version":"1","linuxTrayEnabled":"false","updates":{"allowTestAuthPopupWindow":true}}')
+  vi.mocked(console.warn).mockImplementation(() => { throw new Error('output unavailable') })
+  expect(await readDesktopSettings(userData)).toEqual({ linuxTrayEnabled: true, updates: { allowTestAuthPopupWindow: true } })
+  expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('linuxTrayEnabled'))
+})

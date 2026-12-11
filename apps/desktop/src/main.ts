@@ -1624,6 +1624,7 @@ async function main(): Promise<void> {
     if (window.isMinimized()) window.restore()
     else if (secondLaunch && process.platform === 'linux' && app.commandLine.getSwitchValue('ozone-platform') === 'wayland'
       && window.isVisible() && !window.isFocused()) {
+      // On Ubuntu Wayland, Electron 44.11.5 reports "wayland" here even without an explicit platform flag.
       // A compositor-minimized Wayland surface can still report isMinimized() === false.
       window.hide()
     }
