@@ -12299,6 +12299,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@deepseek-ai/dsh-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
       '@deepseek-ai/dsh-agent-loop-testkit':
         specifier: workspace:*
         version: link:../../test-support/agent-loop-testkit
@@ -21724,9 +21727,6 @@ importers:
       '@deepseek-ai/dsh-exec-host':
         specifier: workspace:*
         version: link:../../experimental/exec-host
-      '@deepseek-ai/dsh-exec-host-policy':
-        specifier: workspace:*
-        version: link:../../experimental/exec-host-policy
       '@deepseek-ai/dsh-fs':
         specifier: workspace:*
         version: link:../../fs/fs

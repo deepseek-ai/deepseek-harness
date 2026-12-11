@@ -494,9 +494,9 @@ const TOOL_PACKAGES: ToolPackage[] = [
     writes: ['tool/call', 'workspace-root/change', 'tool/result'],
     async mount(ctx) {
       await ctx.plugin(ExecHostRegistry)
-      await ctx.plugin(ExecHostPolicy, ExecHostPolicy.Config({ allowHostSwitch: true }))
+      await ctx.plugin(ExecHostPolicy, ExecHostPolicy.Config({}))
     },
-    note: 'In the switch style, `allowHostSwitch: true` registers `list_host` and `change_host`; the catalog opts in. With the flag off, the switch-style mount registers neither tool, but Host plugins can still select a host through `ctx.execHostPolicy`. The `parameter` and `prefix` styles register neither tool and add a host parameter or prefixed copies to the tools that support execution hosts.',
+    note: 'The switch style registers `list_host` and `change_host`, and offers them only to an Agent whose Session may use more than one machine; a Host plugin records those machines through `ctx.execHostPolicy`. The `parameter` and `prefix` styles register neither tool and add a host parameter or prefixed copies to the tools that support execution hosts.',
   },
   {
     pkg: '@deepseek-ai/dsh-tool-terminal',

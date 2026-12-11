@@ -13,6 +13,7 @@ import ToolRuntime, { defineTool, type ToolHostId, type ToolHostTarget } from '@
 import { NativeToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { ExecHostAliases } from '../src/aliases.ts'
 import { PrefixStyle } from '../src/prefix-style.ts'
+import type { AllowedHost } from '../src/selection.ts'
 import { ExecHostToolRegistry, type TargetIn } from '../src/style.ts'
 
 /** Targets the default directory of each named execution host. */
@@ -23,10 +24,16 @@ let nextId = 0
 afterEach(async () => {
   await context?.fiber.dispose()
   context = undefined
+  allowedHosts = undefined
 })
 
 let execHosts: ExecHostInfo[] = []
 const info = (handle: string): ExecHostInfo => ({ handle: handle as ExecHostHandle, displayName: handle })
+const LOCAL_HOST: AllowedHost = { kind: 'local' }
+const remote = (id: string): AllowedHost => ({ kind: 'exec-host', id, cwd: '/srv' })
+/** The machines every call and view of the current test may use; undefined for the local machine and every registered host. */
+let allowedHosts: readonly AllowedHost[] | undefined
+const allowed = (): readonly AllowedHost[] => allowedHosts ?? [LOCAL_HOST, ...execHosts.map(({ handle }) => remote(handle))]
 
 async function mount(handles: string[], separator = '_'): Promise<Context> {
   execHosts = handles.map(info)
@@ -38,7 +45,7 @@ async function mount(handles: string[], separator = '_'): Promise<Context> {
   await ctx.plugin(ToolRuntime)
   const aliases = new ExecHostAliases({ list: () => execHosts }, 'local')
   ctx.tools.setRoot(new NativeToolRegistry())
-  ctx.tools.setHosts(new ExecHostToolRegistry(new PrefixStyle(aliases, { separator }, targetIn)))
+  ctx.tools.setHosts(new ExecHostToolRegistry(new PrefixStyle(aliases, { separator }, targetIn, allowed, allowed)))
   return ctx
 }
 
@@ -94,6 +101,31 @@ describe('prefix style', () => {
     for (const name of ['build_plain', 'build_change', 'other_plain', 'build_missing']) expect(ctx.tools.get(name)).toBeUndefined()
     const missing = await call(ctx, 'build_plain')
     expect(missing.isError && missing.error.info?.code).toBe('UNKNOWN_TOOL')
+  })
+
+  it('offers prefixed copies for the execution hosts the Session may use, and refuses calls on other machines', async () => {
+    const ctx = await mount(['build', 'gpu'])
+    const read = probe(ctx, 'read', 'bound')
+    const plain = probe(ctx, 'plain')
+    const change = probe(ctx, 'change', 'explicit')
+    const step = ToolStep.capture(ctx.tools, {} as Agent)
+    allowedHosts = [remote('build')]
+    expect(ctx.tools.getAll().map(entry => entry.name)).toEqual(['read', 'plain', 'change', 'build_read'])
+    expect(ctx.tools.get('gpu_read')).toBeUndefined()
+    // The unprefixed names run on the local machine, which this Session may not use.
+    for (const name of ['read', 'plain']) {
+      const refused = await call(ctx, name)
+      expect(refused.isError && refused.error.info).toEqual({ name: 'HostNotAllowedError', code: 'HOST_NOT_ALLOWED' })
+      expect(refused.isError && refused.error.message).toBe('Tool calls of this session cannot run on the local machine, host "local". Allowed hosts: "build". Call the tool under the name that starts with an allowed host.')
+    }
+    expect((await call(ctx, 'change')).isError).toBe(false)
+    expect((await call(ctx, 'build_read')).isError).toBe(false)
+    // A step that declared the copy of a host the Session may no longer use reaches no tool under that name.
+    const stale = await call(ctx, 'gpu_read', step)
+    expect(stale.isError && stale.error.info?.code).toBe('UNKNOWN_TOOL')
+    expect(read).toEqual([{ id: brandString<ToolHostId>('build') }])
+    expect(plain).toEqual([])
+    expect(change).toEqual([undefined])
   })
 
   it('follows execution host additions and removals', async () => {

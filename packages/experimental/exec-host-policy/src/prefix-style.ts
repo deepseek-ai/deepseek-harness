@@ -2,7 +2,8 @@
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { RUN_CODE_NAME, ToolCompositionError, type ToolDefinition, type ToolHostId } from '@deepseek-ai/dsh-tools'
 import type { ExecHostAliases } from './aliases.ts'
-import { copyDefinition, type ExecHostStyle, type TargetIn, type ToolView } from './style.ts'
+import type { AllowedHost } from './selection.ts'
+import { copyDefinition, EntryStyle, hostNotAllowed, type AllowedOf, type ExecHostStyle, type TargetIn, type ToolView } from './style.ts'
 
 /** Options of the prefix style. */
 export interface PrefixStyleOptions {
@@ -20,25 +21,56 @@ interface PrefixedHost {
 }
 
 /**
- * Keeps every entry under its own name on the local host, and adds, for each registered execution host
- * and each entry that declares `host: 'bound'`, an entry named `<host><separator><tool>`
- * that runs on that host. The host name is its handle with every character outside
- * `[a-zA-Z0-9_-]` replaced by `_`. Queries throw `ToolCompositionError` when two execution hosts receive
- * the same name, when a prefixed name exceeds 64 characters, when a prefixed name equals another entry's name,
- * or when the root includes a PTC program entry, whose role a prefixed name would lose.
+ * The machines the Agent of one viewing scope may use.
+ * @param scope - the viewing scope.
+ * @returns the allowed hosts of the scope's Session; the local machine alone for a scope that is no live Agent.
+ */
+export type AllowedIn = (scope: ScopeKey | undefined) => readonly AllowedHost[]
+
+/** Binds the calls of the unprefixed entries to the local machine, which their Session must be allowed to use. */
+class LocalEntries extends EntryStyle {
+  constructor(private readonly aliases: ExecHostAliases, private readonly allowed: AllowedOf) {
+    super()
+  }
+
+  protected derive(definition: ToolDefinition): ToolDefinition {
+    return copyDefinition(definition, {
+      resolveHost: (_args, exec) => {
+        const allowed = this.allowed(exec)
+        if (allowed.some(entry => entry.kind === 'local')) return undefined
+        throw hostNotAllowed(this.aliases, allowed, undefined, 'Call the tool under the name that starts with an allowed host.')
+      },
+    })
+  }
+}
+
+/**
+ * Keeps every entry under its own name on the local host, and adds, for each execution host the viewing Agent's
+ * Session may use and each entry that declares `host: 'bound'`, an entry named `<host><separator><tool>`
+ * that runs on that host. A call runs only on a machine its Session may use. The host name is its handle with every
+ * character outside `[a-zA-Z0-9_-]` replaced by `_`. Queries throw `ToolCompositionError` when two execution hosts
+ * receive the same name, when a prefixed name exceeds 64 characters, when a prefixed name equals another entry's
+ * name, or when the root includes a PTC program entry, whose role a prefixed name would lose.
  */
 export class PrefixStyle implements ExecHostStyle {
   /** One prefixed copy per inner definition and execution host, so repeated queries return the same entry object. */
   private readonly prefixed = new WeakMap<ToolDefinition, Map<ToolHostId, ToolDefinition>>()
+  private readonly local: LocalEntries
 
   /**
    * @param aliases - the registered execution hosts.
    * @param options - separator of the prefixed names.
    * @param target - the target of a call to a named execution host.
+   * @param allowed - the machines a call under an unprefixed name may run on.
+   * @param allowedIn - the machines the Agent of a viewing scope may use; a call resolves its entry through it, so
+   *   a prefixed name of another host names no tool.
    */
   constructor(
     private readonly aliases: ExecHostAliases, private readonly options: PrefixStyleOptions, private readonly target: TargetIn,
-  ) {}
+    allowed: AllowedOf, private readonly allowedIn: AllowedIn,
+  ) {
+    this.local = new LocalEntries(aliases, allowed)
+  }
 
   rewrite(root: ToolView): ToolView {
     return {
@@ -48,34 +80,34 @@ export class PrefixStyle implements ExecHostStyle {
         if (entries.some(definition => definition.name === RUN_CODE_NAME)) throw programEntry()
         const names = new Set(entries.map(definition => definition.name))
         const bound = entries.filter(definition => definition.host === 'bound')
-        const offered = this.hosts().flatMap(target => bound.map(definition => this.offer(definition, target)))
+        const offered = this.hosts(scope).flatMap(target => bound.map(definition => this.offer(definition, target)))
         for (const definition of offered) {
           if (names.has(definition.name)) throw collision(definition.name)
           names.add(definition.name)
         }
-        return [...entries, ...offered]
+        return [...entries.map(definition => this.local.offer(definition)), ...offered]
       },
     }
   }
 
   private get(root: ToolView, name: string, scope: ScopeKey | undefined): ToolDefinition | undefined {
-    const matches = this.hosts().flatMap((target) => {
+    const matches = this.hosts(scope).flatMap((target) => {
       if (!name.startsWith(target.prefix)) return []
       const definition = root.get(name.slice(target.prefix.length), scope)
       return definition?.host === 'bound' ? [this.offer(definition, target)] : []
     })
     const unprefixed = root.get(name, scope)
     if (matches.length + (unprefixed === undefined ? 0 : 1) > 1) throw collision(name)
-    return unprefixed ?? matches[0]
+    return unprefixed === undefined ? matches[0] : this.local.offer(unprefixed)
   }
 
   /**
-   * @returns the registered execution hosts with their prefixes.
+   * @returns the execution hosts the scope's Agent may use, with their prefixes.
    * @throws ToolCompositionError when two execution hosts receive the same name.
    */
-  private hosts(): PrefixedHost[] {
+  private hosts(scope: ScopeKey | undefined): PrefixedHost[] {
     const seen = new Map<string, ToolHostId>()
-    return this.aliases.list().flatMap(({ host }) => {
+    return this.aliases.list(this.allowedIn(scope)).flatMap(({ host }) => {
       if (host === undefined) return []
       const alias = host.replaceAll(/[^a-zA-Z0-9_-]/gu, '_')
       const other = seen.get(alias)

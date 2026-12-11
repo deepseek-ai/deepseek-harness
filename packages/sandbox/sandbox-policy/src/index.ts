@@ -201,7 +201,7 @@ export class SandboxPolicyService extends Service {
    */
   private contextPolicy(session: Session): SandboxExecutionPolicy {
     const policy = this.resolve({ session })
-    if (this.ctx.get('execHostPolicy')?.allowHostSwitch !== false) return policy
+    if (this.ctx.get('execHostPolicy')?.canSwitchHosts(session) !== false) return policy
     const onlyHost = this.ctx.get('workingDirectory')?.host(session)
     if (onlyHost === undefined) return policy
     return { mode: policy.mode, workspaceRoot: onlyHost.cwd }

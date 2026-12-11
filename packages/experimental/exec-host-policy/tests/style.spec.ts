@@ -8,6 +8,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { defineTool, type ToolDefinition, type ToolExecutionInput, type ToolHostId } from '@deepseek-ai/dsh-tools'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
+import type { AllowedHost } from '../src/selection.ts'
 import { copyDefinition, ExecHostToolRegistry } from '../src/style.ts'
 import { SwitchStyle } from '../src/switch-style.ts'
 import { ParameterStyle } from '../src/parameter-style.ts'
@@ -24,6 +25,8 @@ const tool = (name: string, host?: 'bound' | 'explicit' | 'independent'): ToolDe
 const input = (agent?: Agent): ToolExecutionInput => ({
   name: 'x', callId: ToolCallId('x'), arguments: {}, signal: new AbortController().signal, ...agent === undefined ? {} : { agent },
 })
+/** Allows the local machine and the `build` execution host to every call and view. */
+const everyHost = (): readonly AllowedHost[] => [{ kind: 'local' }, { kind: 'exec-host', id: 'build', cwd: '/srv' }]
 /** The least an Agent must expose for a declaration to resolve its target: the Session it runs in. */
 const agentOf = (sole: Agent['session']): Agent => ({ session: sole }) as Agent
 
@@ -61,7 +64,7 @@ describe('exec host styles', () => {
 
   it('names the inner definition of each derived entry as its origin', () => {
     const aliases = new ExecHostAliases({ list: () => [{ handle: brandString<ExecHostHandle>('build'), displayName: 'Build' }] }, 'local')
-    const styles = [new SwitchStyle(() => undefined), new ParameterStyle(aliases, { parameter: 'host' }, (_exec, id) => ({ id })), new PrefixStyle(aliases, { separator: '_' }, (_exec, id) => ({ id }))]
+    const styles = [new SwitchStyle(() => undefined), new ParameterStyle(aliases, { parameter: 'host' }, (_exec, id) => ({ id }), everyHost), new PrefixStyle(aliases, { separator: '_' }, (_exec, id) => ({ id }), everyHost, everyHost)]
     for (const style of styles) {
       const inner = new NativeToolRegistry()
       const definition = tool('write', 'bound')
@@ -77,7 +80,7 @@ describe('exec host styles', () => {
     const entry = tool('run_code', 'bound')
     // A PTC root offers its program entry; registries reserve the name otherwise.
     const ptcRoot = { get: (name: string) => name === 'run_code' ? entry : undefined, getAll: () => [entry] }
-    const view = new PrefixStyle(aliases, { separator: '_' }, (_exec, id) => ({ id })).rewrite(ptcRoot)
+    const view = new PrefixStyle(aliases, { separator: '_' }, (_exec, id) => ({ id }), everyHost, everyHost).rewrite(ptcRoot)
     const message = 'the prefix style cannot offer the PTC program entry "run_code" under prefixed names'
     expect(() => view.getAll()).toThrow(message)
     expect(() => view.get('build_run_code')).toThrow(message)

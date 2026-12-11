@@ -1,6 +1,8 @@
 /** Execution-host styles and the host registry that offers the selected root's entries through one. @module */
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import type { ToolDefinition, ToolExecutionInput, ToolHostId, ToolHostTarget, ToolRegistry } from '@deepseek-ai/dsh-tools'
+import type { ExecHostAliases } from './aliases.ts'
+import { HostNotAllowedError, type AllowedHost } from './selection.ts'
 
 /** The entry lookups of a registry. */
 export type ToolView = Pick<ToolRegistry, 'get' | 'getAll'>
@@ -61,12 +63,34 @@ export class ExecHostToolRegistry implements ToolRegistry {
 
 /**
  * The execution target of one call that names an execution host: the host, and the directory the
- * calling Agent's Session last used there.
+ * calling Agent's Session uses there.
  * @param exec - the call.
  * @param host - the execution host the call names.
- * @returns the target; without a recorded directory, it uses the execution host's default directory.
+ * @returns the target, with the directory the Session last used on the host, at first the one its allowed hosts name.
  */
 export type TargetIn = (exec: Readonly<ToolExecutionInput>, host: ToolHostId) => ToolHostTarget
+
+/**
+ * The machines one call may run on.
+ * @param exec - the call.
+ * @returns the allowed hosts of the calling Agent's Session; the local machine alone for a call without an Agent.
+ */
+export type AllowedOf = (exec: Readonly<ToolExecutionInput>) => readonly AllowedHost[]
+
+/**
+ * Describe a call that targets a machine its Session may not use.
+ * @param aliases - names of the machines.
+ * @param allowed - the machines the Session may use.
+ * @param host - the refused execution host, or undefined for the local machine.
+ * @param next - what the model does instead, as one sentence, or an empty string.
+ * @returns the refusal, naming the refused machine and the allowed ones.
+ */
+export function hostNotAllowed(
+  aliases: ExecHostAliases, allowed: readonly AllowedHost[], host: ToolHostId | undefined, next: string,
+): HostNotAllowedError {
+  const where = host === undefined ? `the local machine, host ${JSON.stringify(aliases.localAlias)}` : `host ${JSON.stringify(host)}`
+  return new HostNotAllowedError(`Tool calls of this session cannot run on ${where}. Allowed hosts: ${aliases.names(allowed)}.${next === '' ? '' : ` ${next}`}`)
+}
 
 /**
  * A style that offers each root entry at most once, rewritten by `derive()`. `'explicit'` and `'independent'`
@@ -93,7 +117,13 @@ export abstract class EntryStyle implements ExecHostStyle {
    */
   protected abstract derive(definition: ToolDefinition): ToolDefinition
 
-  private offer(definition: ToolDefinition): ToolDefinition {
+  /**
+   * Read the entry offered for one root entry.
+   * @param definition - the inner entry.
+   * @returns the same object for the same definition: the definition itself when it is `'explicit'` or
+   *   `'independent'`, otherwise its derived entry.
+   */
+  offer(definition: ToolDefinition): ToolDefinition {
     if (definition.host === 'explicit' || definition.host === 'independent') return definition
     let offered = this.offered.get(definition)
     if (offered === undefined) {

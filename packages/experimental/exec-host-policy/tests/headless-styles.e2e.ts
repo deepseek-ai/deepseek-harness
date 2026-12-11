@@ -1,7 +1,7 @@
 /**
  * The three exec-host-policy styles through the shipped headless profile: a scripted model reads the same relative
  * path on this machine and on a second execution host, a local execution daemon in another directory, and answers from
- * both files.
+ * both files. A fixture plugin lets each Session use both machines.
  */
 import { mkdir, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -11,6 +11,7 @@ import { resolveExampleMode, runLoaderSmoke } from '@deepseek-ai/dsh-loader-smok
 
 const repo = fileURLToPath(new URL('../../../../', import.meta.url))
 const overlay = fileURLToPath(new URL('./fixtures/headless-exec-host.patch.yml', import.meta.url))
+const allowHosts = fileURLToPath(new URL('./fixtures/allow-hosts.ts', import.meta.url))
 // Source runs start the source daemon, so they test the exec-host package's current source without a build.
 const daemon = resolveExampleMode() === 'src'
   ? { daemon: fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-exec-host/src/daemon-entry.ts')) }
@@ -30,7 +31,7 @@ const file = { file_path: 'answer-source.txt' }
 describe('tool execution hosts through the headless profile', { retry: 0 }, () => {
   it.each([
     {
-      config: { style: 'switch', allowHostSwitch: true },
+      config: { style: 'switch' },
       calls: (dev: string) => [
         { tool: 'change_host', input: { host: 'dev' }, outcome: `Tool calls now run on "dev" (Dev machine) in ${JSON.stringify(dev)}.` },
         { tool: 'read', input: file, outcome: 'DEV' },
@@ -67,7 +68,13 @@ describe('tool execution hosts through the headless profile', { retry: 0 }, () =
         await writeFile(join(dev, 'answer-source.txt'), 'marker: DEV\nvalue: 25\n')
         await writeFile(join(cwd, 'style.patch.json'), JSON.stringify([
           { id: 'exec-host-local', config: { handle: 'dev', displayName: 'Dev machine', cwd: dev, ...daemon } },
-          { insert: [{ id: 'exec-host-policy', name: '@deepseek-ai/dsh-exec-host-policy', config }] },
+          {
+            insert: [
+              { id: 'exec-host-policy', name: '@deepseek-ai/dsh-exec-host-policy', config },
+              // The Session may use this machine and the dev host, which a Host plugin records for a person.
+              { id: 'allow-hosts', name: allowHosts, config: { hosts: [{ kind: 'local' }, { kind: 'exec-host', id: 'dev', cwd: dev }] } },
+            ],
+          },
         ]))
       },
     })

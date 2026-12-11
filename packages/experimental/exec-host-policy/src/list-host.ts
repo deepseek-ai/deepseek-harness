@@ -1,16 +1,22 @@
-/** Read-only discovery of the local and registered hosts. @module */
+/** Read-only discovery of the hosts the calling Session may use. @module */
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { ExecHostAliases } from './aliases.ts'
+import type { AllowedOf } from './style.ts'
+
+/** Name of the tool that lists the hosts of the calling Session. */
+export const LIST_HOST_NAME = 'list_host'
 
 /**
- * Create `list_host`, which reads the current host names without connecting to them or changing the selection.
+ * Create `list_host`, which reads the names of the hosts the calling Session may use, without connecting to them
+ * or changing the selection.
  * @param aliases - names of the local and registered hosts.
+ * @param allowed - the machines a call may run on.
  * @returns the tool definition.
  */
-export function listHostTool(aliases: ExecHostAliases): ToolDefinition {
+export function listHostTool(aliases: ExecHostAliases, allowed: AllowedOf): ToolDefinition {
   return defineTool({
-    name: 'list_host',
-    description: 'List the configured hosts and their display names.',
+    name: LIST_HOST_NAME,
+    description: 'List the hosts your tool calls can run on and their display names.',
     host: 'independent',
     isConcurrencySafe: () => true,
     parameters: {},
@@ -31,6 +37,6 @@ export function listHostTool(aliases: ExecHostAliases): ToolDefinition {
         text: ['Available hosts:', ...hosts.map(({ host, displayName }) => `${JSON.stringify(host)} (${JSON.stringify(displayName)})`)].join('\n'),
       }],
     },
-    execute: () => Promise.resolve(aliases.list().map(({ alias, displayName }) => ({ host: alias, displayName }))),
+    execute: (_args, exec) => Promise.resolve(aliases.list(allowed(exec)).map(({ alias, displayName }) => ({ host: alias, displayName }))),
   })
 }

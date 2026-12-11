@@ -1,7 +1,7 @@
 /** Parameter style: each call names its execution host in an optional argument. @module */
 import { ToolArgsError, ToolCompositionError, type ToolDefinition, type ToolExecutionInput, type ToolHostTarget } from '@deepseek-ai/dsh-tools'
 import type { ExecHostAliases } from './aliases.ts'
-import { copyDefinition, EntryStyle, type TargetIn } from './style.ts'
+import { copyDefinition, EntryStyle, hostNotAllowed, type AllowedOf, type TargetIn } from './style.ts'
 
 /** Options of the parameter style. */
 export interface ParameterStyleOptions {
@@ -11,20 +11,23 @@ export interface ParameterStyleOptions {
 
 /**
  * Adds an optional string argument, named by `parameter`, to entries that declare `host: 'bound'`;
- * the argument names the execution host of the call, and an omitted argument runs locally. Entries that do
- * not declare host support keep their schema but read the same argument, so a call that names a
- * non-local host fails as `HOST_UNSUPPORTED`. Every rewritten entry removes the argument
- * before its tool sees the arguments. `'explicit'` and `'independent'` entries, and entries without
- * host support whose own schema declares the argument, stay unchanged.
+ * the argument names the execution host of the call, and an omitted argument runs locally. A call runs only on a
+ * machine its Session may use. Entries that do not declare host support keep their schema but read the same
+ * argument, so a call that names a non-local host fails as `HOST_UNSUPPORTED`. Every rewritten entry removes the
+ * argument before its tool sees the arguments. `'explicit'` and `'independent'` entries stay unchanged. An entry
+ * without host support whose own schema declares the argument keeps its schema and arguments, and its calls run on
+ * the local machine.
  */
 export class ParameterStyle extends EntryStyle {
   /**
    * @param aliases - names of the execution hosts the argument accepts.
    * @param options - name of the argument.
    * @param target - the target of a call to a named execution host.
+   * @param allowed - the machines a call may run on.
    */
   constructor(
-    private readonly aliases: ExecHostAliases, private readonly options: ParameterStyleOptions, private readonly target: TargetIn,
+    private readonly aliases: ExecHostAliases, private readonly options: ParameterStyleOptions,
+    private readonly target: TargetIn, private readonly allowed: AllowedOf,
   ) {
     super()
   }
@@ -36,7 +39,15 @@ export class ParameterStyle extends EntryStyle {
     const { parameter } = this.options
     const properties = isRecord(definition.parameters.properties) ? definition.parameters.properties : {}
     const declared = Object.hasOwn(properties, parameter)
-    if (declared && definition.host !== 'bound') return definition
+    // A parameter of that name on a tool without host support is the tool's own: the call runs on the local machine.
+    if (declared && definition.host !== 'bound') {
+      return copyDefinition(definition, {
+        resolveHost: (_args, exec) => {
+          this.assertLocalAllowed(exec, '')
+          return undefined
+        },
+      })
+    }
     if (declared) {
       throw new ToolCompositionError(`tool "${definition.name}" already declares the parameter "${parameter}" that names its execution host; change the exec-host-policy parameter`)
     }
@@ -52,15 +63,28 @@ export class ParameterStyle extends EntryStyle {
   }
 
   /**
-   * @throws ToolArgsError when the argument is not a string or names no execution host.
+   * @throws ToolArgsError when the argument is not a string or names no machine the Session may use.
+   * @throws HostNotAllowedError when the argument is omitted and the Session may not use the local machine.
    */
   private bind(args: unknown, exec: Readonly<ToolExecutionInput>): ToolHostTarget | undefined {
     const { parameter } = this.options
     const value = isRecord(args) ? args[parameter] : undefined
-    if (value === undefined) return undefined
+    if (value === undefined) {
+      this.assertLocalAllowed(exec, `Name one in the ${JSON.stringify(parameter)} parameter.`)
+      return undefined
+    }
     if (typeof value !== 'string') throw new ToolArgsError([`${parameter}: expected a string`])
-    const { host } = this.aliases.resolve(value)
+    const { host } = this.aliases.resolve(value, this.allowed(exec))
     return host === undefined ? undefined : this.target(exec, host)
+  }
+
+  /**
+   * Require that a call may run on the local machine.
+   * @throws HostNotAllowedError when the Session may not use the local machine; `next` says what the model does instead.
+   */
+  private assertLocalAllowed(exec: Readonly<ToolExecutionInput>, next: string): void {
+    const allowed = this.allowed(exec)
+    if (!allowed.some(entry => entry.kind === 'local')) throw hostNotAllowed(this.aliases, allowed, undefined, next)
   }
 }
 
