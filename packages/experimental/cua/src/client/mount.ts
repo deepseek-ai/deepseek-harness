@@ -1,10 +1,12 @@
 /** Optional Computer Use controls mounted through existing plugin-page and overlay slots. */
+import { createElement, type ReactNode } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-cua/remote'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
+import { IconCursorOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
@@ -29,6 +31,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 /** Existing browser registries needed by the optional permission UI. */
 export const inject = ['remote', 'slots', 'locale', 'configForms']
+
+/** 16px Computer use glyph rendered on the Session header island. */
+function CuaActivityIcon(): ReactNode {
+  return createElement(IconCursorOutlineRegular, { size: 16 })
+}
 
 /**
  * Mount the optional permission Remote and its browser controls.
@@ -95,7 +102,6 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
           id: COMPUTER_USE_ACTIVITY_ID,
           // After background jobs (300): work in progress, then the applications Computer Use reached.
           order: 400,
-          showOnIsland: false,
           title: () => t('apps.section'),
           observe: sessionId => observeSessionAppsActivity(
             scope.resources, ctx.locale, sessionId,
@@ -103,6 +109,10 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
           ),
         }), 'cua: Session panel activity')
       })
+      scope.slots.inject('conversation.session.panel.activity.icon', () => scope.slots.register({
+        name: 'conversation.session.panel.activity.icon',
+        key: COMPUTER_USE_ACTIVITY_ID,
+      }, CuaActivityIcon))
     })
   })
   const dispose = ctx.effect(function* () {

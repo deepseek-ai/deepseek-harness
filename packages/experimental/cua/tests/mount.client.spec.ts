@@ -81,6 +81,7 @@ async function fixture(fail = false) {
     'plugins.bundle.activation': { kind: 'keyed', scope: 'root' },
     'plugins.bundle.config': { kind: 'keyed', scope: 'root' }, 'shell.overlay': { kind: 'list', scope: 'root' },
     'conversation.composer': { kind: 'chain', scope: 'session' },
+    'conversation.session.panel.activity.icon': { kind: 'keyed', scope: 'session', inline: true },
   } } as never, () => null)
   if (fail) vi.spyOn(ctx.slots, 'inject').mockImplementationOnce(() => { throw new Error('slot unavailable') })
   return { ctx, changes, unmount, status, systemStatus, applicationIcons, sessionAppIcon, sessionApps, list,
@@ -260,14 +261,19 @@ it('registers the Computer use activity and serves live application and icon res
         }
       },
     })
-    // The activity waits for the resource service.
+    // The activity and its Session island icon wait for the resource service.
     expect(registered).toEqual([])
+    expect(f.ctx.slots.entries('conversation.session.panel.activity.icon')).toEqual([])
     await f.ctx.plugin({ inject: [...resourcesInject], apply: resourcesApply })
+    const iconEntry = f.ctx.slots.entries('conversation.session.panel.activity.icon')[0]!
+    expect(iconEntry.options.key).toBe('computer-use-apps')
+    expect((iconEntry.component as () => unknown)()).toBeTruthy()
     expect(registered).toHaveLength(1)
     const activity = registered[0]!
     expect(activity.id).toBe('computer-use-apps')
     expect(activity.order).toBe(400)
-    expect(activity.showOnIsland).toBe(false)
+    expect(activity.showOnIsland).toBeUndefined()
+    expect(activity.uncounted).toBeUndefined()
     expect(activity.title()).toBe('Computer use')
     f.sessionAppIcon.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'offline', {}) })
     let appAttempts = 0
