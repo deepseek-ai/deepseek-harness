@@ -1,6 +1,6 @@
 /** Locale-owned native command-management states. */
 
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { en, zh } from '../src/locale.ts'
 import { presentCommandManagement } from '../src/command-management.ts'
 
@@ -36,4 +36,19 @@ it.each([
   await expect(JSON.stringify({
     dialogs: states.map(state => presentCommandManagement(state, messages, platform)),
   }, null, 2) + '\n').toMatchFileSnapshot(`./expected/command-management-${platform}-${language}.json`)
+})
+
+it('shows the actual AppImage path and move instructions only on Linux', () => {
+  const image = '/home/测试/Downloads/$& beta.AppImage'
+  vi.stubEnv('APPIMAGE', image)
+  try {
+    const state = { destination: '/home/测试/.local/bin/dsh', managed: false, available: false }
+    const dialog = presentCommandManagement(state, zh, 'linux')
+    expect(dialog.detail).toContain(image)
+    expect(dialog.detail).toContain('移动或重命名 AppImage 后')
+    expect(dialog.buttons).toEqual([zh.cliCommandInstall, zh.cancel])
+    expect(presentCommandManagement(state, zh, 'darwin').detail).not.toContain('AppImage')
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })

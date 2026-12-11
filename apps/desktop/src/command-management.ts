@@ -74,7 +74,7 @@ function parseState(value: unknown, platform: NodeJS.Platform): CommandState {
   }
 }
 
-function format(text: string, path: string): string { return text.replace('{path}', path) }
+function format(text: string, path: string): string { return text.replace('{path}', () => path) }
 
 function sameCommand(left: string, right: string, platform: NodeJS.Platform): boolean {
   return platform === 'win32' ? win32.normalize(left).toLowerCase() === win32.normalize(right).toLowerCase() : normalize(left) === normalize(right)
@@ -93,6 +93,7 @@ export function presentCommandManagement(
   const other = state.activeCommand !== undefined && !sameCommand(state.activeCommand, state.destination, platform)
   const detail = [
     format(messages.cliCommandLocation, state.destination),
+    ...platform === 'linux' && process.env.APPIMAGE ? [format(messages.cliCommandAppImage, process.env.APPIMAGE)] : [],
     ...state.activeCommand === undefined ? [] : [format(messages.cliCommandSelected, state.activeCommand)],
     ...state.target === undefined ? [] : [format(messages.cliCommandTarget, state.target)],
     ...other ? [messages.cliCommandShadowed] : [],
@@ -171,7 +172,7 @@ export class DesktopCommandManager {
 
   private async inspect(): Promise<CommandState> {
     const state = await this.worker('inspect')
-    if (process.platform !== 'darwin') return state
+    if (process.platform !== 'darwin' && process.platform !== 'linux') return state
     try {
       return { ...state, ...await shellCommand() }
     } catch {
@@ -217,6 +218,7 @@ export class DesktopCommandManager {
         type: shadowed && operation === 'install' ? 'warning' : 'info', title: messages.cliCommandTitle,
         message: operation === 'remove' ? messages.cliCommandRemoved : messages.cliCommandInstalled,
         detail: [operation === 'install' ? messages.cliCommandNewTerminal : state.backup !== undefined && state.managed ? messages.cliCommandPreviousRestored : messages.cliCommandOtherKept,
+          ...process.platform === 'linux' && operation === 'install' && !current.activeCommand ? [messages.cliCommandPathHint] : [],
           ...shadowed && operation === 'install' && current.activeCommand !== undefined
             ? [format(messages.cliCommandSelected, current.activeCommand), messages.cliCommandShadowed] : [],
           ...current.selectionUnknown && operation === 'install' ? [messages.cliCommandSelectionUnknown] : [],
