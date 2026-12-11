@@ -25,7 +25,7 @@ export interface DesktopQuitConfirmationOptions {
   readonly locale: () => DesktopLocale
   /** Start one Host inspection; undefined while no Host is ready, when nothing can be running and the quit proceeds. */
   readonly inspect: () => Promise<DesktopQuitInspection> | undefined
-  /** Native message box without an owner window: hidden windows stay hidden and the box comes to the front. */
+  /** Show the native confirmation without revealing a hidden window. */
   readonly show: (options: MessageBoxOptions) => Promise<MessageBoxReturnValue>
   /** Bring the open confirmation to the front when quit is requested again while it is open. */
   readonly focus: () => void

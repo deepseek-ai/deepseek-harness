@@ -2080,6 +2080,24 @@ describe('desktop main startup', () => {
     await harness.quitCompleted.promise
   })
 
+  it.each(['visible', 'hidden', 'minimized'])('parents the Linux quit prompt only to a visible workspace (%s)', async (state) => {
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
+    const host = await readyWorkspace()
+    const window = harness.windows[0]!
+    window.visible = state !== 'hidden'
+    window.minimized = state === 'minimized'
+    host.inspectQuit.mockResolvedValueOnce({ activeTasks: true, scheduledTasks: false })
+    harness.dialog.showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
+    harness.app.quit()
+    await vi.advanceTimersByTimeAsync(0)
+    const prompt = expect.objectContaining({ message: en.quitTitle, cancelId: 1 })
+    if (state === 'visible') expect(harness.dialog.showMessageBox).toHaveBeenCalledExactlyOnceWith(window, prompt)
+    else expect(harness.dialog.showMessageBox).toHaveBeenCalledExactlyOnceWith(prompt)
+    expect(window.isVisible()).toBe(state !== 'hidden')
+    expect(window.isMinimized()).toBe(state === 'minimized')
+    expect(host.stop).not.toHaveBeenCalled()
+  })
+
   it('asks before quitting when the Host reports interruptible work and cancels without stopping anything', async () => {
     const host = await readyWorkspace()
     const window = harness.windows[0]!
