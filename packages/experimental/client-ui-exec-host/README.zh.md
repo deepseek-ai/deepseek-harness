@@ -68,8 +68,8 @@ Host 侧注册一个名为 `execHostOption` 的 Typert Remote 服务，共五个
 | `state(session, signal)` | 列出 `ctx.execHosts` 注册的执行主机，以及 `ctx.workingDirectory.host(session)` 从会话日志中读出的选择。Host 没有 tool-exec-host 服务时不列出任何主机，也不列出选择，选项因此隐藏。 |
 | `connect(handle, signal)` | 一个流方法，打开或复用该执行主机的连接而不读取目录，因此连接可以在浏览器打开之前完成。它产出打开过程进入的每个阶段及其诊断日志的每一行，对于已在进行中的打开，先产出它当前所处的阶段；它在连接打开后结束，连接已经打开时立即结束。执行主机不可用或准备失败时，流以 `execHostOption/unavailable` 结束；句柄未知时，以 `execHostOption/unknown-host` 结束。 |
 | `listDirectories(handle, path, signal)` | 通过 `ctx.execHosts` 上的 `ExecHostFiles` 列出某台执行主机的一个目录（省略 `path` 时列出该主机的主目录）：规范路径、该主机的主目录锚点、从该主机自身根目录开始的面包屑路径，以及按名称排序的直接子目录。目录读取失败时报告所请求路径的上一级目录，并按该路径自身显示的写法解析；在解析出路径之前失败时报告 `execHostOption/unavailable`。 |
-| `setSelection(session, handle, cwd, signal)` | 通过 `ctx.toolExecHosts.setAllowedHosts()` 使该执行主机成为会话唯一允许的主机：这次调用校验该主机、在其上检查目录、记录列表，并追加会话的 `workspace-root/change`，其中的 `cwd` 是会话不变的本地目录。 |
-| `clearSelection(session, signal)` | 用同样的方式使本机成为会话唯一允许的主机，追加一条不带 `host` 的 `workspace-root/change`。 |
+| `setSelection(session, handle, cwd, signal)` | 像 `listDirectories` 那样读取执行主机上的该目录，由此得到其规范路径，并拒绝不存在的路径或文件。随后用 `ctx.toolExecHosts.setAllowedHosts()` 使该主机成为会话唯一允许的主机，并用 `setCurrentHost()` 选择它，后者追加会话的 `workspace-root/change`，其中的 `cwd` 是会话不变的本地目录。服务拒绝该选择时，Remote 重新记录先前允许的主机。 |
+| `clearSelection(session, signal)` | 通过同样的两次调用使本机成为会话唯一允许的主机并选择它，追加一条不带 `host` 的 `workspace-root/change`。 |
 
 本包既不自己写入允许的主机，也不自己写入 `workspace-root/change`：二者都归 tool-exec-host 服务所有，所以模型的 `change_host` 和这个选项提交的是同一份选择，会话的 `workingDirectory.host(session)` 投影对两者给出同一个答案。
 

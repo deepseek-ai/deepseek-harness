@@ -54,7 +54,6 @@ export const zh = {
   refusedUse: '无法使用 {host}，且该会话无法更改工具调用的运行位置。请新建会话以选择执行主机。',
   refusedLocal: '无法切回本机。该会话无法更改工具调用的运行位置。请新建会话。',
   invalidSelection: '无法使用 {host}。该执行主机或目录已不可用，请重新打开菜单选择',
-  aliasConflict: '无法使用 {host}。某个执行主机的名称与本机别名冲突，请修改主机配置',
 }
 
 /** Every key the option translates. */
@@ -104,7 +103,6 @@ export const en: Record<ExecHostLocaleKey, string> = {
   refusedUse: 'Couldn’t use {host}, and this Session can’t change where its tool calls run. Start a new Session to choose an execution host.',
   refusedLocal: 'Couldn’t return to the local machine. This Session can’t change where its tool calls run. Start a new Session.',
   invalidSelection: 'Couldn’t use {host}. That execution host or directory is no longer available; reopen the menu and choose again.',
-  aliasConflict: 'Couldn’t use {host}. An execution host name conflicts with the local machine alias; change the host configuration.',
 }
 
 /** Japanese dictionary. */
@@ -151,7 +149,6 @@ export const ja: Record<ExecHostLocaleKey, string> = {
   refusedUse: '{host} を使用できませんでした。このセッションはツール呼び出しの実行場所を変更できません。新しいセッションを開始して実行ホストを選択してください。',
   refusedLocal: 'ローカルマシンに戻れませんでした。このセッションはツール呼び出しの実行場所を変更できません。新しいセッションを開始してください。',
   invalidSelection: '{host} を使用できませんでした。その実行ホストまたはディレクトリは利用できなくなっています。メニューを開き直して選択し直してください。',
-  aliasConflict: '{host} を使用できませんでした。実行ホストの名前がローカルマシンのエイリアスと競合しています。実行ホストの設定を変更してください。',
 }
 
 /** Spanish dictionary. */
@@ -198,7 +195,6 @@ export const es: Record<ExecHostLocaleKey, string> = {
   refusedUse: 'No se pudo usar {host}, y esta sesión no puede cambiar dónde se ejecutan sus llamadas a herramientas. Inicia una sesión nueva para elegir un host de ejecución.',
   refusedLocal: 'No se pudo volver a la máquina local. Esta sesión no puede cambiar dónde se ejecutan sus llamadas a herramientas. Inicia una sesión nueva.',
   invalidSelection: 'No se pudo usar {host}. Ese host de ejecución o directorio ya no está disponible. Vuelve a abrir el menú y elige de nuevo.',
-  aliasConflict: 'No se pudo usar {host}. El nombre de un host de ejecución entra en conflicto con el alias de la máquina local. Cambia la configuración del host.',
 }
 
 /** French dictionary. */
@@ -245,7 +241,6 @@ export const fr: Record<ExecHostLocaleKey, string> = {
   refusedUse: 'Impossible d’utiliser {host}, et cette session ne peut pas changer où s’exécutent ses appels d’outils. Démarrez une nouvelle session pour choisir un hôte d’exécution.',
   refusedLocal: 'Impossible de revenir à la machine locale. Cette session ne peut pas changer où s’exécutent ses appels d’outils. Démarrez une nouvelle session.',
   invalidSelection: 'Impossible d’utiliser {host}. Cet hôte d’exécution ou ce répertoire n’est plus disponible. Rouvrez le menu et choisissez à nouveau.',
-  aliasConflict: 'Impossible d’utiliser {host}. Le nom d’un hôte d’exécution entre en conflit avec l’alias de la machine locale. Modifiez la configuration de l’hôte.',
 }
 
 /** German dictionary. */
@@ -292,7 +287,6 @@ export const de: Record<ExecHostLocaleKey, string> = {
   refusedUse: '{host} konnte nicht verwendet werden, und diese Sitzung kann nicht ändern, wo ihre Werkzeugaufrufe laufen. Starte eine neue Sitzung, um einen Ausführungshost zu wählen.',
   refusedLocal: 'Die Rückkehr zum lokalen Rechner ist fehlgeschlagen. Diese Sitzung kann nicht ändern, wo ihre Werkzeugaufrufe laufen. Starte eine neue Sitzung.',
   invalidSelection: '{host} konnte nicht verwendet werden. Dieser Ausführungshost oder dieses Verzeichnis ist nicht mehr verfügbar. Öffne das Menü erneut und wähle erneut aus.',
-  aliasConflict: '{host} konnte nicht verwendet werden. Der Name eines Ausführungshosts steht im Konflikt mit dem Alias des lokalen Rechners. Ändere die Hostkonfiguration.',
 }
 
 /** Russian dictionary. */
@@ -339,7 +333,6 @@ export const ru: Record<ExecHostLocaleKey, string> = {
   refusedUse: 'Не удалось использовать {host}, и этот сеанс не может изменить, где выполняются его вызовы инструментов. Начните новый сеанс, чтобы выбрать хост выполнения.',
   refusedLocal: 'Не удалось вернуться на локальную машину. Этот сеанс не может изменить, где выполняются его вызовы инструментов. Начните новый сеанс.',
   invalidSelection: 'Не удалось использовать {host}. Этот хост выполнения или каталог больше недоступны. Снова откройте меню и выберите другой вариант.',
-  aliasConflict: 'Не удалось использовать {host}. Имя хоста выполнения конфликтует с псевдонимом локальной машины. Измените конфигурацию хоста.',
 }
 
 /** Portuguese dictionary. */
@@ -386,5 +379,4 @@ export const pt: Record<ExecHostLocaleKey, string> = {
   refusedUse: 'Não foi possível usar {host}, e esta sessão não pode mudar onde as suas chamadas de ferramentas são executadas. Inicie uma nova sessão para escolher um host de execução.',
   refusedLocal: 'Não foi possível voltar à máquina local. Esta sessão não pode mudar onde as suas chamadas de ferramentas são executadas. Inicie uma nova sessão.',
   invalidSelection: 'Não foi possível usar {host}. Esse host de execução ou diretório não está mais disponível. Abra o menu novamente e escolha de novo.',
-  aliasConflict: 'Não foi possível usar {host}. O nome de um host de execução entra em conflito com o alias da máquina local. Altere a configuração do host.',
 }

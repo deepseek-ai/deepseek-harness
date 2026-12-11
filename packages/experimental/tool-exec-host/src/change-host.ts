@@ -1,5 +1,5 @@
 /** The `change_host` tool. @module */
-import type { ExecHostContext, ExecHostRegistry, ExecHostRunner } from '@deepseek-ai/dsh-exec-host'
+import type { ExecHostContext, ExecHostRegistry } from '@deepseek-ai/dsh-exec-host'
 import { defineTool, RUN_CODE_NAME, ToolArgsError, ToolContextUnavailableError, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
 import { z } from 'zod'
@@ -9,16 +9,8 @@ import type { ExecHostSelection } from './selection.ts'
 /** Model-facing tool name. */
 export const CHANGE_HOST_NAME = 'change_host'
 
-/** One directory check request: the host's last directory, or null for the daemon's, and the requested path. */
-export interface DirectoryRequest {
-  /** The host's last selected directory, or null to start from the daemon's working directory. */
-  readonly base: string | null
-  /** Path to check, absolute or relative to `base`; null checks `base` itself. */
-  readonly path: string | null
-}
-
 /** Result of resolving a directory on an execution host: its canonical path, and whether it is a directory. */
-export const directorySchema = z.discriminatedUnion('kind', [
+const directorySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('directory'), path: z.string() }),
   z.object({ kind: z.literal('missing'), path: z.string() }),
   z.object({ kind: z.literal('not-directory'), path: z.string() }),
@@ -26,9 +18,6 @@ export const directorySchema = z.discriminatedUnion('kind', [
 
 /** Outcome of one remote directory check. */
 export type DirectoryResolution = z.infer<typeof directorySchema>
-
-/** Runner of the remote directory check, shared by `change_host` and `ctx.toolExecHosts`. */
-export type DirectoryRunner = ExecHostRunner<DirectoryRequest, DirectoryResolution>
 
 /**
  * Resolve the directory `change_host` selects. Runs on the execution host, so it references only its parameters.

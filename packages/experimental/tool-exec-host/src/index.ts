@@ -16,7 +16,7 @@ import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import z from '@deepseek-ai/schemastery'
 import { ExecHostAliases } from './aliases.ts'
-import { changeHostTool, directorySchema, resolveDirectory } from './change-host.ts'
+import { changeHostTool } from './change-host.ts'
 import { listHostTool } from './list-host.ts'
 import { ExecHostToolRegistry, type ExecHostStyle, type TargetIn } from './style.ts'
 import { ExecHostSelection } from './selection.ts'
@@ -29,10 +29,7 @@ export { ExecHostAliasConflictError } from './aliases.ts'
 export type { ExecHostAlias } from './aliases.ts'
 export { WorktreeSessionError } from './selection.ts'
 export type { AllowedHost, AllowedHostsRecord } from './selection.ts'
-export {
-  ToolExecHostSelectionError, ToolExecHostService,
-  type ToolExecHostDelegation,
-} from './service.ts'
+export { ToolExecHostSelectionError, ToolExecHostService } from './service.ts'
 
 /** Cordis plugin name. */
 export const name = 'tool-exec-host'
@@ -96,8 +93,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       style = new SwitchStyle(exec => exec.agent === undefined ? undefined : selection.selected(exec.agent.session))
       if (config.allowHostSwitch) ctx.tools.register(listHostTool(aliases))
       // The model switches hosts only when configured; a Host plugin records a selection through the service.
-      const resolve = ctx.execHosts.define(resolveDirectory, { result: directorySchema })
-      new ToolExecHostService(ctx, ctx.execHosts, aliases, selection, ctx.workingDirectory, resolve, config.allowHostSwitch)
+      new ToolExecHostService(ctx, aliases, selection, ctx.workingDirectory, config.allowHostSwitch)
       if (!config.allowHostSwitch) break
       ctx.tools.register(changeHostTool(ctx.execHosts, aliases, selection, ctx.workingDirectory))
       ctx.systemPrompt.context({

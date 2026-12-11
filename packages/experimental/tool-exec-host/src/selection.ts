@@ -18,7 +18,7 @@ import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory
 export type AllowedHost =
   /** The machine dsh runs on, where calls use the Session's working directory. */
   | { readonly kind: 'local' }
-  /** A registered execution host, by handle, and the absolute directory there that relative paths resolve against. */
+  /** An execution host, by its registry handle, and the directory there that relative paths resolve against. */
   | { readonly kind: 'exec-host'; readonly id: string; readonly cwd: string }
 
 /** Payload of one allowed-hosts record: the complete list, which replaces the list of every earlier record. */
@@ -63,7 +63,7 @@ const WORKTREE_RECORDS: ReadonlySet<string> = new Set(['plugin:worktree/created'
 
 const allowedHostSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('local') }).strict(),
-  z.object({ kind: z.literal('exec-host'), id: z.string().min(1), cwd: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal('exec-host'), id: z.string(), cwd: z.string() }).strict(),
 ])
 
 const recordSchema = z.object({ hosts: z.array(allowedHostSchema).min(1) }).strict()

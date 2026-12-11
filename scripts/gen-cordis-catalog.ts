@@ -1327,7 +1327,6 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   ActionCardResult: 'packages/interaction/action-cards/README.md',
   ActionCardView: 'packages/interaction/action-cards/README.md',
   AllowedHost: 'packages/experimental/tool-exec-host/README.md',
-  ToolExecHostDelegation: 'packages/experimental/tool-exec-host/README.md',
   RecommendationDetails: 'packages/extensions/plugin-recommendations/README.md',
   DeepseekChatImportLimits: 'upload limits returned to the browser are owned by packages/account/deepseek-chat-import/src/types.ts',
   SidechatArchiveUnusedRequest: 'side conversation unused-archive request is owned by packages/experimental/client-ui-sidechat/README.md and src/types.ts',

@@ -72,12 +72,18 @@ async function fixture(script: Script, hosts?: readonly AllowedHost[]) {
     meta: { cwd: origin },
     agentOptions: { provider: 'mock', model: 'mock' },
   })
-  // The parent's list and current host, recorded as a delegation records them: without a host to contact.
-  if (hosts?.[0] !== undefined) ctx.toolExecHosts.delegate(parent.session, { hosts, current: hosts[0] })
+  // The service records both without contacting a host, so these handles need no daemon.
+  if (hosts?.[0] !== undefined) useHosts(ctx, parent.session, hosts, hosts[0])
   // A completed turn gives a fork child an inherited prefix that holds the parent's records.
   parent.followup(createUserMessage({ content: [{ type: 'text', text: 'parent turn' }], source: { kind: 'user' } }))
   await parent.whenIdle()
   return { ctx, parent, origin, other, adapter, bound }
+}
+
+/** Record the machines a Session may use and the one its tool calls run on, as a Host plugin does for a person. */
+function useHosts(ctx: Context, session: Session, hosts: readonly AllowedHost[], current: AllowedHost): void {
+  ctx.toolExecHosts.setAllowedHosts(session, hosts)
+  ctx.toolExecHosts.setCurrentHost(session, current)
 }
 
 /** The allowed-hosts lists and host selections among some events, in log order. */
@@ -112,7 +118,7 @@ describe('subagent execution hosts', () => {
     expect(ownRecords(child.session)).toEqual(provider === 'fork'
       ? { lists: [], selections: [] }
       : { lists: [[BUILD_HOST, LOCAL_HOST]], selections: ['build'] })
-    ctx.toolExecHosts.delegate(parent.session, { hosts: [LOCAL_HOST], current: LOCAL_HOST })
+    useHosts(ctx, parent.session, [LOCAL_HOST], LOCAL_HOST)
     expect(ctx.toolExecHosts.allowedHosts(child.session)).toEqual([BUILD_HOST, LOCAL_HOST])
     expect(ctx.workingDirectory.host(child.session)).toEqual({ id: 'build', cwd: '/srv/app' })
     await run.dispose()
@@ -121,7 +127,7 @@ describe('subagent execution hosts', () => {
   it('gives a fork child the hosts its parent has when the delegation starts, over those its prefix inherited', async () => {
     const { ctx, parent } = await fixture([textResponse('child')], [BUILD_HOST, LOCAL_HOST])
     // The parent changes after the turn the child's prefix ends at.
-    ctx.toolExecHosts.delegate(parent.session, { hosts: [CI_HOST], current: CI_HOST })
+    useHosts(ctx, parent.session, [CI_HOST], CI_HOST)
     const run = await start(ctx, 'fork', parent)
     await run.result
     const child = run.localAgent
@@ -145,6 +151,18 @@ describe('subagent execution hosts', () => {
     await run.dispose()
   })
 
+  it.each(['spawn', 'fork'])('%s starts the child on its parent\'s current host, also one the parent\'s list does not hold', async (provider) => {
+    const { ctx, parent } = await fixture([textResponse('child')], [BUILD_HOST, LOCAL_HOST])
+    // The list changes while the parent's calls stay on the build host.
+    ctx.toolExecHosts.setAllowedHosts(parent.session, [LOCAL_HOST, CI_HOST])
+    const run = await start(ctx, provider, parent)
+    await run.result
+    const child = run.localAgent
+    expect(ctx.toolExecHosts.allowedHosts(child.session)).toEqual([LOCAL_HOST, CI_HOST])
+    expect(ctx.workingDirectory.host(child.session)).toEqual({ id: 'build', cwd: '/srv/app' })
+    await run.dispose()
+  })
+
   it('records the hosts once: a cold resume keeps the child\'s own hosts and copies nothing from its parent', async () => {
     const { ctx, parent } = await fixture([textResponse('child'), textResponse('continued')], [BUILD_HOST, LOCAL_HOST])
     const signal = new AbortController().signal
@@ -152,7 +170,7 @@ describe('subagent execution hosts', () => {
       delivery: 'caller', provider: 'spawn', label: 'continuable child', parent, prompt: [{ type: 'text', text: 'child' }], signal,
     })
     await vi.waitFor(() => { expect(ctx.agents.get(started.childId)).toBeUndefined() })
-    ctx.toolExecHosts.delegate(parent.session, { hosts: [LOCAL_HOST], current: LOCAL_HOST })
+    useHosts(ctx, parent.session, [LOCAL_HOST], LOCAL_HOST)
     await ctx.subagents.sendMessage(parent, started.childId, [{ type: 'text', text: 'continue' }], { signal })
     await vi.waitFor(() => { expect(ctx.agents.get(started.childId)).toBeUndefined() })
     using observed = await ctx.sessionQuery.observeSession(started.childId)

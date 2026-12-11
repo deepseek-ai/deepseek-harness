@@ -28,7 +28,7 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 // Type-only: make `ctx.get('toolExecHosts')` resolve to the execution-host selection when composed — a child
 // inherits the machines its parent may use opportunistically (the documented `ctx.get` pattern), never as a
 // hard dep.
-import type { ToolExecHostDelegation } from '@deepseek-ai/dsh-tool-exec-host'
+import type { AllowedHost } from '@deepseek-ai/dsh-tool-exec-host'
 import { delegationDepthOf } from './depth.ts'
 import { SubagentError } from './error.ts'
 
@@ -236,7 +236,7 @@ export interface DelegatedPolicyOverrides {
    * The machines the parent's tool calls may run on and the one they run on now, or `undefined` without the
    * tool-exec-host service. The child starts with both.
    */
-  readonly execHosts: ToolExecHostDelegation | undefined
+  readonly execHosts: { readonly hosts: readonly AllowedHost[]; readonly current: AllowedHost } | undefined
 }
 
 /**
@@ -253,11 +253,16 @@ export interface DelegatedPolicyOverrides {
  */
 export function captureDelegatedPolicyOverrides(parent: Agent): DelegatedPolicyOverrides {
   const preset = parent.ctx.get('permissionPresets')?.current(parent.session)
+  const toolExecHosts = parent.ctx.get('toolExecHosts')
+  let execHosts: DelegatedPolicyOverrides['execHosts']
+  if (toolExecHosts !== undefined) {
+    execHosts = { hosts: toolExecHosts.allowedHosts(parent.session), current: toolExecHosts.currentHost(parent.session) }
+  }
   return {
     permissionPreset: preset === 'auto' || preset === 'danger-full-access' ? preset : undefined,
     sandboxMode: parent.ctx.get('sandboxPolicy')?.overrideOf(parent.session),
     approvalPolicy: parent.ctx.get('approval') === undefined ? undefined : 'never',
-    execHosts: parent.ctx.get('toolExecHosts')?.delegationOf(parent.session),
+    execHosts,
   }
 }
 
@@ -288,13 +293,15 @@ export function appendDelegatedPolicyOverrides(
 /**
  * Record the captured execution hosts on the child's own log, so the child starts with its parent's allowed
  * machines, on the one its parent's tool calls ran on. Call after the child's local directory is set: a local
- * directory move selects the local host. A delegation without captured execution hosts records nothing.
+ * directory move selects the local host. No host is contacted, and a value the child's log already holds is not
+ * recorded again. A delegation without captured execution hosts records nothing.
  * @param childCtx - the child's context, whose realm supplies the tool-exec-host service.
  * @param childSession - the child's announced, writable Session.
  * @param overrides - the policy captured at delegation.
  * @throws SubagentError `EXEC_HOSTS_UNAVAILABLE` when the captured hosts name an execution host but the child's
  *   context has no tool-exec-host service, because the child's calls would run on the local machine instead.
- * @throws the tool-exec-host service's refusal when the child's inherited log forbids the move; nothing is recorded.
+ * @throws the tool-exec-host service's `WorktreeSessionError` when the child's inherited log records worktree use
+ *   and the child would move to another machine; the list is recorded before the refusal.
  */
 export function applyDelegatedExecHosts(
   childCtx: Context,
@@ -309,5 +316,6 @@ export function applyDelegatedExecHosts(
     if ([execHosts.current, ...execHosts.hosts].every(host => host.kind === 'local')) return
     throw new SubagentError('the child cannot inherit its parent\'s execution hosts: the tool-exec-host service is absent from the child\'s composition', 'EXEC_HOSTS_UNAVAILABLE')
   }
-  toolExecHosts.delegate(childSession, execHosts)
+  toolExecHosts.setAllowedHosts(childSession, execHosts.hosts)
+  toolExecHosts.setCurrentHost(childSession, execHosts.current)
 }

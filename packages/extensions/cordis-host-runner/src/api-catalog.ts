@@ -1589,7 +1589,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'execHostOption',
     summary: 'Serves the New Session execution-host option.',
-    description: 'Serves the New Session execution-host option. The hosts it offers are the registered execution hosts, and the Session\'s selection is the one `ctx.workingDirectory` reads from the log. A choice replaces the Session\'s allowed hosts through `ctx.toolExecHosts.setAllowedHosts()`, which validates the host and its directory and selects it; the directory menu reads the host through ExecHostFiles.',
+    description: 'Serves the New Session execution-host option. The hosts it offers are the registered execution hosts, and the Session\'s selection is the one `ctx.workingDirectory` reads from the log. A choice reads its directory on the host through ExecHostFiles, as the directory menu does, then replaces the Session\'s allowed hosts and selects the host through `ctx.toolExecHosts`, which contacts no host.',
     methods: [
       {
         signature: '@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async state(session: Session, signal: AbortSignal): Promise<ExecHostOptionState>',
@@ -1613,14 +1613,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async setSelection(session: Session, handle: string, cwd: string, signal: AbortSignal): Promise<ExecHostOptionSelection>',
-        description: 'Make one execution host the only machine one Session\'s tool calls may run on, and run its following calls in a directory there. The Session\'s local directory does not move: relative tool paths resolve against `cwd` on that host instead.',
+        description: 'Make one execution host the only machine one Session\'s tool calls may run on, and run its following calls in a directory there. The directory is read on the host before anything is recorded. When the Host refuses the selection, the Session\'s earlier allowed hosts are recorded again. The Session\'s local directory does not move: relative tool paths resolve against `cwd` on that host instead.',
         parameters: [{ name: 'session', description: 'Session whose tool calls move.' }, { name: 'handle', description: 'execution host handle from {@link ExecHostOptionState.hosts}.' }, { name: 'cwd', description: 'absolute directory on that execution host.' }, { name: 'signal', description: 'request cancellation.' }],
         returns: 'the committed selection, with the canonical directory the execution host reported.',
-        throws: ['RemoteError `execHostOption/unknown-host` when no execution host has the handle, `execHostOption/refused` when the Host refuses the selection, such as for a Session that has used the worktree plugin, or `execHostOption/unavailable` when the execution host could not check the directory or the Host runs no tool-exec-host service.'],
+        throws: ['RemoteError `execHostOption/unknown-host` when no execution host has the handle, `execHostOption/not-a-directory` when the path is missing or is not a directory on the host, `execHostOption/refused` when the Host refuses the selection, such as for a Session that has used the worktree plugin, or `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no tool-exec-host service or execution-host registry.'],
       },
       {
-        signature: '@Remote async clearSelection(session: Session, signal: AbortSignal): Promise<void>',
-        description: 'Make the local machine the only machine one Session\'s tool calls may run on, which keeps the Session\'s local directory. A Session that never left the local machine records nothing.',
+        signature: '@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async clearSelection(session: Session, signal: AbortSignal): Promise<void>',
+        description: 'Make the local machine the only machine one Session\'s tool calls may run on, which keeps the Session\'s local directory. A Session that may use the local machine alone and whose calls run there records nothing. When the Host refuses the change, the Session\'s earlier allowed hosts are recorded again.',
         parameters: [{ name: 'session', description: 'Session whose tool calls return to the local machine.' }, { name: 'signal', description: 'request cancellation.' }],
         throws: ['RemoteError `execHostOption/refused` when the Host refuses the change, such as for a Session that has used the worktree plugin, or `execHostOption/unavailable` when the Host runs no tool-exec-host service.'],
       },
@@ -5834,33 +5834,32 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'toolExecHosts',
-    summary: 'Reads and records the hosts a Session\'s tool calls may run on, and reports whether the model can switch hosts.',
-    description: 'Reads and records the hosts a Session\'s tool calls may run on, and reports whether the model can switch hosts.',
+    summary: 'Reads and records the hosts a Session\'s tool calls may run on and the one they run on, and reports whether the model can switch hosts.',
+    description: 'Reads and records the hosts a Session\'s tool calls may run on and the one they run on, and reports whether the model can switch hosts. No operation contacts a host.',
     methods: [
       {
         signature: 'allowedHosts(session: Session): readonly AllowedHost[]',
         description: 'Read the machines one Session\'s tool calls may run on.',
         parameters: [{ name: 'session', description: 'Session whose list is read.' }],
-        returns: 'the list {@link setAllowedHosts} or a delegation last recorded; the local machine alone before any.',
+        returns: 'the list {@link setAllowedHosts} last recorded; the local machine alone before any.',
       },
       {
-        signature: 'async setAllowedHosts(session: Session, hosts: readonly AllowedHost[]): Promise<readonly AllowedHost[]>',
-        description: 'Replace the machines one Session\'s tool calls may run on, and run its following calls on the first of them. The Session\'s local working directory is kept. Every execution host is checked before anything is recorded, so a refused list changes nothing; a list and a current host that both equal the recorded ones record nothing.',
-        parameters: [{ name: 'session', description: 'Session whose list changes.' }, { name: 'hosts', description: 'the complete list, with the host of the following calls first. Each execution host appears once, with an absolute directory on it.' }],
-        returns: 'the recorded list, with the canonical directory each execution host reported.',
-        throws: ['WorktreeSessionError when the Session has used the worktree plugin, whose checkouts are local directories.', 'ToolExecHostSelectionError when the list is empty or repeats a host, or when an entry names an unregistered host, the local host as an execution host, a relative directory, or a directory its host does not have.', 'ExecHostAliasConflictError when a registered execution host handle equals the local alias.', 'the failure of an execution host that could not check its directory, or this service\'s disposal.'],
+        signature: 'setAllowedHosts(session: Session, hosts: readonly AllowedHost[]): void',
+        description: 'Replace the machines one Session\'s tool calls may run on. The call records the list and nothing else: it contacts no host, checks neither that an execution host is registered nor that its directory exists, and leaves the host the Session\'s calls run on unchanged. A caller that takes a host or a directory from outside this process checks it before this call. A list equal to the recorded one, with the same machines and directories in the same order, records nothing.',
+        parameters: [{ name: 'session', description: 'Session whose list changes.' }, { name: 'hosts', description: 'the complete list. Each machine appears once: the local machine, or an execution host by handle with the directory relative paths resolve against there.' }],
+        throws: ['ToolExecHostSelectionError when the list is empty, or names the local machine or one execution host more than once; nothing is recorded.'],
       },
       {
-        signature: 'delegationOf(session: Session): ToolExecHostDelegation',
-        description: 'Read what a child Session copies when one Session delegates to it. Call synchronously when the delegation starts, so a later change of the parent does not reach the child.',
-        parameters: [{ name: 'session', description: 'the delegating parent Session.' }],
-        returns: 'the parent\'s allowed hosts and the host its tool calls run on.',
+        signature: 'currentHost(session: Session): AllowedHost',
+        description: 'Read the machine one Session\'s tool calls run on.',
+        parameters: [{ name: 'session', description: 'Session whose selection is read.' }],
+        returns: 'the local machine, or the selected execution host with its directory, as `ctx.workingDirectory.host(session)` reports it.',
       },
       {
-        signature: 'delegate(session: Session, delegation: ToolExecHostDelegation): void',
-        description: 'Record a parent\'s allowed hosts and current host on a child Session, without contacting a host: the parent\'s entries were checked when they were recorded. Call after the child\'s local directory is set, because a local directory move selects the local host. Values the child\'s log already holds are not recorded again.',
-        parameters: [{ name: 'session', description: 'the child Session.' }, { name: 'delegation', description: 'what {@link delegationOf} read from the parent.' }],
-        throws: ['WorktreeSessionError when the child\'s log records worktree use and the delegation would move its calls to another machine; nothing is recorded.'],
+        signature: 'setCurrentHost(session: Session, host: AllowedHost): void',
+        description: 'Run one Session\'s following tool calls on one machine. The call contacts no host, checks no directory, and does not consult the Session\'s allowed hosts; the Session\'s local working directory is kept. A Session whose calls already run on that machine, in that directory for an execution host, records nothing, also when it has used the worktree plugin.',
+        parameters: [{ name: 'session', description: 'Session whose selection changes.' }, { name: 'host', description: 'the local machine, or an execution host with the absolute directory relative paths resolve against there, which is recorded as given.' }],
+        throws: ['WorktreeSessionError when the Session has used the worktree plugin, whose checkouts are local directories; nothing is recorded.'],
       },
     ],
   },
@@ -13715,10 +13714,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ToolErrorInfo',
     declaration: 'export interface ToolErrorInfo {\n    name: string;\n    code: string;\n    reason?: string;\n}',
-  },
-  {
-    name: 'ToolExecHostDelegation',
-    declaration: 'export interface ToolExecHostDelegation {\n    readonly hosts: readonly AllowedHost[];\n    readonly current: AllowedHost;\n}',
   },
   {
     name: 'ToolExecution',

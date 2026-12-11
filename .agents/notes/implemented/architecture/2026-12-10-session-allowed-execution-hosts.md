@@ -12,16 +12,17 @@ Every registered execution host is reachable from every Session. The SSH configu
 
 A Session carries the list of machines its tool calls may run on, and [tool-exec-host](../../../../packages/experimental/tool-exec-host/README.md) owns it.
 
-- **An entry is a machine.** `{ kind: 'local' }` is the machine dsh runs on; `{ kind: 'exec-host', id, cwd }` is a registered execution host with the directory relative paths resolve against. The local machine is an entry like any other, so a Session placed on another host does not keep it. A log without a list means the local machine alone.
+- **An entry is a machine.** `{ kind: 'local' }` is the machine dsh runs on; `{ kind: 'exec-host', id, cwd }` is an execution host, named by its registry handle, with the directory relative paths resolve against. The local machine is an entry like any other, so a Session placed on another host does not keep it. A log without a list means the local machine alone.
 - **The list is a plugin record.** `plugin:tool-exec-host/allowed-hosts` carries the complete list, and the last record of a log decides. The `toolExecHost` projection folds it, so resume and fork read it back without runtime state.
-- **A Host plugin writes it for a person.** `ctx.toolExecHosts.setAllowedHosts(session, hosts)` replaces the list after each execution host confirmed its directory, and runs the Session's following calls on the first entry. No model tool writes the list.
-- **The current host stays where it was.** `workspace-root/change` records which machine calls run on now. The list records what a person allowed; the model's `change_host` changes only the former.
-- **A local child copies its parent.** The subagent runtime captures the parent's list and current host when a delegation starts and records both on the child after the child's local directory is set, because a local directory move selects the local host.
+- **A Host plugin writes it for a person.** `ctx.toolExecHosts.setAllowedHosts(session, hosts)` records the list and nothing else. It contacts no host and checks neither that a host is registered nor that a directory exists; it refuses only an empty list and a machine listed twice. No model tool writes the list.
+- **A caller that accepts a path from outside the process checks it first.** The Remote of the New Session option receives a host and a directory from a browser, so it reads that directory on the host before it records the list.
+- **The current host stays where it was.** `workspace-root/change` records which machine calls run on now, and recording a list does not change it. `ctx.toolExecHosts.setCurrentHost(session, host)` selects a machine for a Host plugin, also without contacting a host. The list records what a person allowed; the model's `change_host` changes only the current host.
+- **A local child copies its parent.** The subagent runtime captures the parent's list and current host when a delegation starts and records both on the child through the two setters after the child's local directory is set, because a local directory move selects the local host.
 - **The registry and its providers are unchanged.** Registering a host states how to reach a machine, not who may use it.
 
 ## Deferred
 
-The list does not limit where calls run. `change_host`, the `parameter` style, and the `prefix` style accept every registered execution host, and a local directory move selects the local machine whether or not the list holds it.
+The list does not limit where calls run. `setCurrentHost`, `change_host`, the `parameter` style, and the `prefix` style accept every execution host, and a local directory move selects the local machine whether or not the list holds it.
 
 ## Alternatives considered
 
@@ -33,8 +34,10 @@ The list does not limit where calls run. `change_host`, the `parameter` style, a
 
 **A configured list on the plugin.** No shipped composition would set it, and a Host plugin can call `setAllowedHosts` for a composition without a person.
 
+**Validating each directory inside `setAllowedHosts`.** The call would run one directory check on every execution host a list names, so recording a list would contact each of them and fail while one is unreachable. A child Session copies its parent's list at a point where no host may be contacted, which would need a second writer that skips the checks. Only a caller that receives a path from outside the process has something to check, and it knows which host to ask.
+
 **Copying to a child from an Agent creation listener in tool-exec-host.** The subagent runtime already captures delegated policy synchronously when a delegation starts and orders its setup steps, so it calls the service at the one point after the child's directory move.
 
 ## Consequences
 
-One durable statement per Session answers which machines it may use, and a writer of longer lists needs no change on the read side. Recording a list contacts every execution host it names. `dsh-subagent`, a release package, reads the types of an experimental package; the execution-host packages are exempt from the experimental dependency rule. Only children that the subagent runtime starts in this process copy the list: an external subagent backend, and a Session that a schedule or a Session tool creates, start with the local machine alone.
+One durable statement per Session answers which machines it may use, and a writer of longer lists needs no change on the read side. Recording a list contacts no host, so a list can name a host that is not registered or a directory that does not exist; a call there fails when it runs. `dsh-subagent`, a release package, reads the types of an experimental package; the execution-host packages are exempt from the experimental dependency rule. Only children that the subagent runtime starts in this process copy the list: an external subagent backend, and a Session that a schedule or a Session tool creates, start with the local machine alone.
