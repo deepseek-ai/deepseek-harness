@@ -341,6 +341,7 @@ vi.mock('electron', () => ({
   nativeTheme: harness.nativeTheme,
   ipcMain: {
     on: harness.ipcOn,
+    removeListener: vi.fn(),
     handle: (channel: string, handler: InvokeHandler) => {
       if (harness.handlers.has(channel)) throw new Error(`duplicate IPC handler ${channel}`)
       harness.handlers.set(channel, handler)
@@ -920,10 +921,11 @@ describe('desktop main startup', () => {
     expect(visible.filter(item => item.role === 'toggleDevTools')).toEqual([
       { role: 'toggleDevTools', label: messages.toggleDevToolsMenu },
     ])
-    if (platform === 'win32') {
+    if (platform !== 'darwin') {
       expect(harness.menu.mock.calls[0]![0]).toEqual([
         { role: 'toggleDevTools', visible: false },
         { role: 'toggleDevTools', visible: false, accelerator: 'F12' },
+        ...platform === 'linux' ? [{ role: 'quit', label: messages.quitApplication, accelerator: 'Ctrl+Q', visible: false }] : [],
       ])
       expect(menu.every(item => item.visible !== false)).toBe(true)
     } else {
@@ -1335,7 +1337,7 @@ describe('desktop main startup', () => {
     expect((await handler(new Request('dsh-app://foreign/index.html'))).status).toBe(404)
   })
 
-  it.each(['darwin', 'win32'] as const)('relays the %s fullscreen state on transitions and after each load', async (platform) => {
+  it.each(['darwin', 'win32', 'linux'] as const)('relays the %s fullscreen state on transitions and after each load', async (platform) => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
     await import('../src/main.ts')
     await harness.preparing.promise
@@ -1356,16 +1358,6 @@ describe('desktop main startup', () => {
     window.destroyed = true
     window.emit('enter-full-screen')
     expect(sent()).toHaveLength(relayed)
-  })
-
-  it.each(['linux'] as const)('registers no fullscreen relay on %s', async (platform) => {
-    vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
-    await import('../src/main.ts')
-    await harness.preparing.promise
-    const window = harness.windows[0]!
-    window.emit('enter-full-screen')
-    window.webContents.emit('did-finish-load')
-    expect(window.webContents.send.mock.calls.filter(([channel]) => channel === DESKTOP_IPC.windowFullscreen)).toHaveLength(0)
   })
 
   it('covers the macOS vibrancy reattach gap with an opaque base while minimized or hidden', async () => {
@@ -1501,8 +1493,18 @@ describe('desktop main startup', () => {
     await edit
   })
 
-  it.each(['darwin', 'linux'] as const)('declares the platform application menus, with the product File, Edit, and Window menus on macOS (%s)', async (platform) => {
-    vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
+  it('groups Linux commands and editing under the workspace overflow menu', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
+    await readyWorkspace()
+    const sender = harness.windows[0]!.webContents
+    void harness.handlers.get(DESKTOP_IPC.windowsMenu)!({ sender, senderFrame: sender.mainFrame }, 'combined', 0, 40)
+    const items = harness.menu.mock.lastCall![0]
+    expect(items.at(-1)).toMatchObject({ label: en.edit, submenu: expect.any(Array) })
+    expect(items).toContainEqual(expect.objectContaining({ role: 'quit', accelerator: 'Ctrl+Q' }))
+  })
+
+  it('declares the macOS application, File, Edit and Window menus', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
     await import('../src/main.ts')
     await harness.preparing.promise
     const describeItem = (item: MenuItemConstructorOptions): string | undefined =>
@@ -1511,24 +1513,18 @@ describe('desktop main startup', () => {
       .map(call => call[0])
       .find(items => items.some(item => item.role === 'editMenu'))
     if (template === undefined) throw new Error('application menu missing')
-    expect(template.map(describeItem)).toEqual(platform === 'darwin'
-      ? ['Desktop test', en.fileMenu, 'editMenu', 'windowMenu']
-      : ['Application', 'editMenu'])
+    expect(template.map(describeItem)).toEqual(['Desktop test', en.fileMenu, 'editMenu', 'windowMenu'])
     const describeEdit = (items: MenuItemConstructorOptions[]): unknown[] => items.map(item => Array.isArray(item.submenu)
       ? [describeItem(item), describeEdit(item.submenu)]
       : [describeItem(item), item.accelerator, item.visible, item.acceleratorWorksWhenHidden].filter(value => value !== undefined))
     const edit = template.find(item => item.role === 'editMenu')!.submenu as MenuItemConstructorOptions[] | undefined
-    expect(edit === undefined ? undefined : describeEdit(edit)).toEqual(platform === 'darwin'
-      ? [['undo'], ['redo'], ['separator'], ['cut'], ['copy'], ['paste'],
-        ['pasteAndMatchStyle', 'Shift+Command+V'], ['pasteAndMatchStyle', 'Option+Shift+Command+V', false, true],
-        ['delete'], ['selectAll'], ['separator'],
-        [en.substitutionsMenu, [['showSubstitutions'], ['separator'], ['toggleSmartQuotes'], ['toggleSmartDashes'], ['toggleTextReplacement']]],
-        [en.speechMenu, [['startSpeaking'], ['stopSpeaking']]]]
-      : undefined)
+    expect(describeEdit(edit!)).toEqual([['undo'], ['redo'], ['separator'], ['cut'], ['copy'], ['paste'],
+      ['pasteAndMatchStyle', 'Shift+Command+V'], ['pasteAndMatchStyle', 'Option+Shift+Command+V', false, true],
+      ['delete'], ['selectAll'], ['separator'],
+      [en.substitutionsMenu, [['showSubstitutions'], ['separator'], ['toggleSmartQuotes'], ['toggleSmartDashes'], ['toggleTextReplacement']]],
+      [en.speechMenu, [['startSpeaking'], ['stopSpeaking']]]])
     const application = template[0]!.submenu as MenuItemConstructorOptions[]
-    expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual(platform === 'darwin'
-      ? ['about', 'separator', en.settingsMenu, 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'toggleDevTools', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit']
-      : ['about', 'separator', en.settingsMenu, 'separator', en.checkUpdatesMenu, 'separator', 'toggleDevTools', 'separator', 'quit'])
+    expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual(['about', 'separator', en.settingsMenu, 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'toggleDevTools', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit'])
     expect(harness.menu.setApplicationMenu).toHaveBeenCalledOnce()
   })
 
@@ -1877,7 +1873,10 @@ describe('desktop main startup', () => {
       const host = await readyWorkspace()
       const window = harness.windows[0]!
       expect(harness.trays).toHaveLength(registered ? 1 : 0)
-      window.close()
+      const sender = window.webContents
+      harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.linuxCaption)![1](
+        { sender, senderFrame: sender.mainFrame }, 'dismiss',
+      )
       await vi.advanceTimersByTimeAsync(0)
       if (registered) {
         expect(window.hide).toHaveBeenCalled()
