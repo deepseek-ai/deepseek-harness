@@ -1294,6 +1294,15 @@ async function main(): Promise<void> {
       { role: 'hideOthers', label: currentDesktopLocale().messages.hideOtherApplications },
       { role: 'unhide', label: currentDesktopLocale().messages.showAllApplications }, { type: 'separator' }]
     : []
+  const quitMenuItem = (): MenuItemConstructorOptions => {
+    const { messages } = currentDesktopLocale()
+    switch (process.platform) {
+      case 'linux': return { role: 'quit', label: messages.quitApplication, accelerator: 'Ctrl+Q' }
+      case 'darwin': return { role: 'quit', label: messages.quitApplication }
+      case 'win32': return { role: 'quit', label: messages.exitApplication }
+      default: return { role: 'quit' }
+    }
+  }
   const applicationItems = (): MenuItemConstructorOptions[] => [
     // Windows has no system About panel; Electron's fallback is a plain
     // message box, so the shell shows its own dimmed dialog instead.
@@ -1320,9 +1329,7 @@ async function main(): Promise<void> {
     { role: 'toggleDevTools', label: currentDesktopLocale().messages.toggleDevToolsMenu },
     { type: 'separator' },
     ...hideCommands,
-    { role: 'quit', ...(darwin ? { label: currentDesktopLocale().messages.quitApplication }
-      : process.platform === 'linux' ? { label: currentDesktopLocale().messages.quitApplication, accelerator: 'Ctrl+Q' }
-        : process.platform === 'win32' ? { label: currentDesktopLocale().messages.exitApplication } : {}) },
+    quitMenuItem(),
   ]
   const devToolsF12Shortcut: MenuItemConstructorOptions = { role: 'toggleDevTools', visible: false, accelerator: 'F12' }
   const windowsDevToolsShortcuts: MenuItemConstructorOptions[] = [
