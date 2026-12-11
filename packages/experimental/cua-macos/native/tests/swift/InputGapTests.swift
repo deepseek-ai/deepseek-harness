@@ -274,6 +274,94 @@ func systemInputWaitsForThePointerToSettleAfterApproval(_ pointerMovementMs: Int
     #expect(next == .bool(true))
 }
 
+/// Whether another connection's request with a short queue deadline gets the desktop slot now.
+@MainActor private func slotIsFree(_ scheduler: RequestScheduler) async throws -> Bool {
+    do {
+        return try await scheduler.perform(cancellation: CancellationLatch(), queueDeadline: .now + .milliseconds(30)) { .bool(true) } == .bool(true)
+    } catch let error as NativeFailure where error.code == "DESKTOP_QUEUE_TIMEOUT" {
+        return false
+    }
+}
+
+// A request leaves its turn while it waits for the client's answer to a prepare frame, and is admitted again afterwards.
+@Test @MainActor func aRequestThatWaitsForTheClientGivesUpTheDesktopSlotToOtherRequests() async throws {
+    let scheduler = RequestScheduler(), cancellation = CancellationLatch()
+    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { _ in 10 })
+    let turn = DesktopTurn(scheduler)
+    try await desktop.admit(turn, method: "click", protection: .system, cancellation: cancellation)
+    #expect(try await !slotIsFree(scheduler))
+    turn.leave()
+    #expect(try await slotIsFree(scheduler))
+    try await desktop.admit(turn, method: "click", protection: .system, cancellation: cancellation)
+    #expect(try await !slotIsFree(scheduler))
+    turn.leave()
+    #expect(try await slotIsFree(scheduler))
+}
+
+@Test(arguments: [false, true]) @MainActor func userInputDuringTheWaitDelaysTheRequestOrRefusesIt(_ quietAgain: Bool) async throws {
+    var tick = ContinuousClock.now
+    var active = false
+    var waits: [Duration] = []
+    let scheduler = RequestScheduler(), cancellation = CancellationLatch()
+    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { _ in active ? 0 : 10 },
+                                       now: { tick }, backoff: { duration in
+        waits.append(duration)
+        tick += duration
+        if quietAgain { active = false }
+    })
+    let turn = DesktopTurn(scheduler)
+    try await desktop.admit(turn, method: "click", protection: .system, cancellation: cancellation)
+    turn.leave()
+    // The user starts typing while the request waits for the client's answer.
+    active = true
+    do {
+        try await desktop.admit(turn, method: "click", protection: .system, cancellation: cancellation)
+        #expect(quietAgain && waits == [.milliseconds(500)])
+        #expect(try await !slotIsFree(scheduler))
+        turn.leave()
+    } catch let error as NativeFailure {
+        #expect(!quietAgain && error.code == "USER_ACTIVE" && waits == [.milliseconds(500), .milliseconds(500)])
+    }
+    #expect(try await slotIsFree(scheduler))
+}
+
+@Test @MainActor func aRequestThatGetsNoSlotAfterItsWaitIsRefusedAndHoldsNothing() async throws {
+    let configuration = try HelperConfiguration(arguments: ["--input-gap", """
+        {"show":{"quietForMs":10,"maxWaitMs":30,"events":"all"},
+         "activate":{"quietForMs":10,"maxWaitMs":30,"events":"all"},
+         "useSystemInput":{"quietForMs":10,"maxWaitMs":30,"events":"all"}}
+        """])
+    let scheduler = RequestScheduler(), cancellation = CancellationLatch()
+    let desktop = DesktopInputActivity(configuration: configuration, sample: { _ in 10 })
+    let turn = DesktopTurn(scheduler)
+    try await desktop.admit(turn, method: "click", protection: .system, cancellation: cancellation)
+    turn.leave()
+    // Another connection's request holds the slot from the wait through this request's queue deadline.
+    let other = try await scheduler.enter(cancellation: CancellationLatch())
+    do {
+        try await desktop.admit(turn, method: "click", protection: .system, cancellation: cancellation)
+        Issue.record("Expected a queue timeout")
+    } catch let error as NativeFailure { #expect(error.code == "DESKTOP_QUEUE_TIMEOUT") }
+    turn.leave()
+    #expect(try await !slotIsFree(scheduler))
+    scheduler.leave(other)
+    #expect(try await slotIsFree(scheduler))
+}
+
+@Test @MainActor func aRequestCancelledDuringItsWaitTakesNoTurn() async throws {
+    let scheduler = RequestScheduler(), cancellation = CancellationLatch()
+    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { _ in 10 })
+    let turn = DesktopTurn(scheduler)
+    try await desktop.admit(turn, method: "click", protection: .background, cancellation: cancellation)
+    turn.leave()
+    cancellation.cancel()
+    do {
+        try await desktop.admit(turn, method: "click", protection: .background, cancellation: cancellation)
+        Issue.record("A cancelled request was admitted")
+    } catch let error as NativeFailure { #expect(error.code == "NATIVE_CANCELLED") }
+    #expect(try await slotIsFree(scheduler))
+}
+
 @Test(arguments: [false, true]) @MainActor func overdueRetryCannotDispatchUsingAQuietGapThatStartedAfterTheBudget(_ finalTick: Bool) async throws {
     var tick = ContinuousClock.now
     var age = 0.0

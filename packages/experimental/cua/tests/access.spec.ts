@@ -744,9 +744,9 @@ it('streams live Session apps with running/done/inactive status across window op
   expect(await mirror.next()).toEqual({ done: false, value: [] })
 
   // Operations without a windowId other than launchApp are ignored so getApp/listWindows alone do not create an app row.
-  f.ctx.emit('cua/operation-dispatched', { sessionId: f.agent.id, method: 'listApps', finished: Promise.resolve() })
-  f.ctx.emit('cua/operation-dispatched', {
-    sessionId: f.agent.id, method: 'listWindows', target: { appId: identity.id, appName: 'Fixture' }, finished: Promise.resolve(),
+  f.ctx.emit('cua/operation-submit', { sessionId: f.agent.id, method: 'listApps', finished: Promise.resolve({}) })
+  f.ctx.emit('cua/operation-submit', {
+    sessionId: f.agent.id, method: 'listWindows', target: { appId: identity.id, appName: 'Fixture' }, finished: Promise.resolve({}),
   })
 
   // Select handles for identity and secondApp on f.agent so hasActiveHandle reports true.
@@ -757,10 +757,10 @@ it('streams live Session apps with running/done/inactive status across window op
   f.agent.session.append('turn/start', { turn: 1 })
 
   // Unwatched session events are stored without failing when no viewer is attached (no handle -> inactive).
-  f.ctx.emit('cua/operation-dispatched', {
+  f.ctx.emit('cua/operation-submit', {
     sessionId: otherSession, method: 'click',
     target: { appId: identity.id, appName: 'Fixture', windowId: '99' },
-    finished: Promise.resolve(),
+    finished: Promise.resolve({}),
   })
 
   vi.useFakeTimers()
@@ -770,10 +770,10 @@ it('streams live Session apps with running/done/inactive status across window op
   // First window operation + open turn + active handle -> status is 'running'.
   const firstUpdate = stream.next()
   const mirrorUpdate = mirror.next()
-  f.ctx.emit('cua/operation-dispatched', {
+  f.ctx.emit('cua/operation-submit', {
     sessionId: f.agent.id, method: 'click',
     target: { appId: identity.id, appName: 'Fixture', windowId: '7' },
-    finished: Promise.resolve(),
+    finished: Promise.resolve({}),
   })
   expect(await firstUpdate).toEqual({
     done: false,
@@ -788,10 +788,10 @@ it('streams live Session apps with running/done/inactive status across window op
   await mirror.return?.()
 
   // Another window of the same app at the same timestamp produces no duplicate row or frame.
-  f.ctx.emit('cua/operation-dispatched', {
+  f.ctx.emit('cua/operation-submit', {
     sessionId: f.agent.id, method: 'click',
     target: { appId: identity.id, appName: 'Fixture', windowId: '77' },
-    finished: Promise.resolve(),
+    finished: Promise.resolve({}),
   })
 
   // Advancing 60s ages Fixture from 'running' to 'done' while the handle remains active.
@@ -805,10 +805,10 @@ it('streams live Session apps with running/done/inactive status across window op
   // launchApp (without windowId) counts as an app operation and enters 'running'.
   vi.setSystemTime(70_000)
   const launched = stream.next()
-  f.ctx.emit('cua/operation-dispatched', {
+  f.ctx.emit('cua/operation-submit', {
     sessionId: f.agent.id, method: 'launchApp',
     target: { appId: secondApp.id, appName: 'Notes' },
-    finished: Promise.resolve(),
+    finished: Promise.resolve({}),
   })
   expect(await launched).toEqual({
     done: false,
@@ -854,10 +854,10 @@ it('streams live Session apps with running/done/inactive status across window op
   // via getApp while the turn is still open within 60s restores 'done' (not 'running').
   vi.setSystemTime(140_000)
   const rerun = stream.next()
-  f.ctx.emit('cua/operation-dispatched', {
+  f.ctx.emit('cua/operation-submit', {
     sessionId: f.agent.id, method: 'click',
     target: { appId: secondApp.id, appName: 'Notes', windowId: '88' },
-    finished: Promise.resolve(),
+    finished: Promise.resolve({}),
   })
   expect(await rerun).toEqual({
     done: false,
@@ -895,10 +895,10 @@ it('streams live Session apps with running/done/inactive status across window op
   sub.agent.session.append('turn/start', { turn: 1 })
   vi.setSystemTime(160_000)
   const afterSubOp = stream.next()
-  f.ctx.emit('cua/operation-dispatched', {
+  f.ctx.emit('cua/operation-submit', {
     sessionId: sub.agent.id, method: 'click',
     target: { appId: thirdApp.id, appName: 'Safari', windowId: '3' },
-    finished: Promise.resolve(),
+    finished: Promise.resolve({}),
   })
   expect(await afterSubOp).toEqual({
     done: false,
@@ -957,10 +957,10 @@ it('streams live Session apps with running/done/inactive status across window op
   await afterFreshSelect
   vi.setSystemTime(170_000)
   const afterFreshOp = stream.next()
-  f.ctx.emit('cua/operation-dispatched', {
+  f.ctx.emit('cua/operation-submit', {
     sessionId: f.agent.id, method: 'click',
     target: { appId: secondApp.id, appName: 'Notes', windowId: '9' },
-    finished: Promise.resolve(),
+    finished: Promise.resolve({}),
   })
   await afterFreshOp
   const getSpy = vi.spyOn(f.ctx, 'get').mockReturnValue(undefined)

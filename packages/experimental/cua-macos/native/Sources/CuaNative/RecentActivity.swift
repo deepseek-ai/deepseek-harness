@@ -123,10 +123,15 @@ struct ActivityTarget: Hashable, Sendable {
         claim(target, except: nil, at: time)("external-input")
     }
 
-    /// Keep eligible tokens until the native operation confirms dispatch, even if a hold outlasts their timers.
+    /// Keep eligible tokens until the native operation confirms dispatch, even if a hold outlasts their timers. A
+    /// request can give up its turn before it dispatches, so the confirmation also reaches the watches that other
+    /// clients began in the meantime.
     func beginAction(_ target: ActivityTarget, owner: UUID) -> @MainActor () -> Void {
         let notify = claim(target, except: owner, at: now())
-        return { notify("agent") }
+        return {
+            notify("agent")
+            self.claim(target, except: owner, at: self.now())("agent")
+        }
     }
     func dispatched(_ target: ActivityTarget, handle: String?, owner: UUID, typing: TextWindowUse? = nil) {
         claim(target, except: owner, at: typing?.start ?? now())("agent")

@@ -130,6 +130,7 @@ internal static class NativeServer
                 var config = NativeConfig.Parse(hello.GetProperty("config"));
                 executor.Connect(state, config);
                 cleanupTimeoutMs = config.GraceMs;
+                state.OperationPrepare = new(frame => Interim(pipe, writer, frame, config, lifetime.Token));
                 await Write(pipe, writer, new { type = "ready", protocol = 1, runtimeKey = runtime, pid = Environment.ProcessId, instanceId = instance }, 8192, config.GraceMs, lifetime.Token);
                 while ((line = await reader.ReadAsync(config.MaxRequestBytes, lifetime.Token)) is not null)
                 {
@@ -138,6 +139,7 @@ internal static class NativeServer
                     {
                         var control = NativeControlFrame.Parse(value, latestRequest.Id, active?.IsCompleted != false);
                         if (control == NativeControl.Close) { closeRequested = true; break; }
+                        if (control == NativeControl.Dispatch) { state.OperationPrepare?.Dispatch(); continue; }
                         // The client discards the matching reply even when it has already been written.
                         discardCancelledRead = latestRequest.IsRead;
                         if (control == NativeControl.Cancel) cancellation!.Cancel();
@@ -254,6 +256,10 @@ internal static class NativeServer
         if (failure.IsCompleted) throw await failure;
         return await operation;
     }
+
+    /// <summary>Writes an interim frame, which the helper sends about the request in progress before that request's reply.</summary>
+    private static Task Interim(Stream pipe, SemaphoreSlim writer, object frame, NativeConfig config, CancellationToken connection) =>
+        Write(pipe, writer, frame, config.MaxResponseBytes, config.GraceMs, connection);
 
     private static async Task Write(Stream pipe, SemaphoreSlim writer, object value, int maximum, int timeoutMs, CancellationToken cancellation)
     {

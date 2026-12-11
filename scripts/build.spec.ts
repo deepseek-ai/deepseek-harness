@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { buildCompiler, buildGates, parseBuildArguments } from './build.ts'
+import { animatorBuild, buildCompiler, buildGates, parseBuildArguments } from './build.ts'
 import { compilerDisplayCommand, describeCompiler, implementationArgs, resolveCompiler } from './typescript-compiler.ts'
 
 const root = resolve(import.meta.dirname, '..')
@@ -178,6 +178,39 @@ describe('repository build steps', () => {
 
   it('finishes Host and Desktop readers before Client compilation rewrites shared outputs', () => {
     expect(graph(buildGates(root, 'artifacts', compiler))).toEqual(artifactGraph)
+  })
+
+  it.each(['darwin', 'win32'] as const)('builds the Computer Use animator on %s when its toolchain is installed', (platform) => {
+    const scripts: string[] = []
+    const installed = animatorBuild(root, platform, (script) => { scripts.push(script); return { status: 0, stderr: '' } })
+    expect(installed).toEqual({ build: true })
+    expect(scripts).toEqual([resolve(root, 'packages/experimental/cua-animations/native/build.mjs')])
+    for (const scope of ['artifacts', 'complete'] as const) {
+      const gates = buildGates(root, scope, compiler, {}, false, installed.build)
+      expect(graph(gates)).toMatchObject({ ...artifactGraph, animator: [] })
+      expect(gates.find(gate => gate.id === 'animator')?.displayCommand)
+        .toBe('pnpm --dir packages/experimental/cua-animations run build:native')
+    }
+    // The scopes that write no artifact never build it.
+    for (const scope of ['check', 'typecheck'] as const) {
+      expect(buildGates(root, scope, compiler, {}, false, true).map(gate => gate.id)).not.toContain('animator')
+    }
+  })
+
+  it('skips the animator with a warning when its toolchain is not installed, and fails when the check itself fails', () => {
+    const missing = animatorBuild(root, 'win32', () => ({ status: 2, stderr: 'cua-animations: the .NET SDK is not installed\n' }))
+    expect(missing).toEqual({
+      build: false,
+      warning: 'build: skipping the Computer Use animator: cua-animations: the .NET SDK is not installed. Computer Use draws no window '
+        + 'border or pointer until `pnpm --dir packages/experimental/cua-animations run build:native` builds it.',
+    })
+    expect(() => animatorBuild(root, 'darwin', () => ({ status: 1, stderr: 'Unknown option\n' })))
+      .toThrow('build: the Computer Use animator toolchain check failed (1): Unknown option')
+    expect(() => animatorBuild(root, 'darwin', () => ({ status: null, stderr: '' }))).toThrow('toolchain check failed (null)')
+  })
+
+  it('never checks for the animator toolchain on a platform without an animator', () => {
+    expect(animatorBuild(root, 'linux', () => { throw new Error('checked') })).toEqual({ build: false })
   })
 
   it('checks both aggregate programs without artifact predecessors', () => {

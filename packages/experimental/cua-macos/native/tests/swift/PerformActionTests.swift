@@ -68,7 +68,7 @@ func encodedAttribute(attribute: String, argument: JSONValue, current: CFTypeRef
     let element = AXUIElementCreateApplication(0)
     for argument in [JSONValue.string("value"), .bool(true), .number(1), .array([]), .object([:])] {
         do {
-            try access.performAction(element, action: "AXPress", argument: argument)
+            try access.apply(access.resolveAction(element, action: "AXPress", argument: argument))
             Issue.record("AXPress accepted an argument")
         } catch let error as NativeFailure {
             #expect(error.code == "INVALID_ARGUMENT")
@@ -77,7 +77,7 @@ func encodedAttribute(attribute: String, argument: JSONValue, current: CFTypeRef
     let absent: [JSONValue?] = [nil, .null]
     for argument in absent {
         do {
-            try access.performAction(element, action: "AXTextArea.AXValue.Set", argument: argument)
+            try access.apply(access.resolveAction(element, action: "AXTextArea.AXValue.Set", argument: argument))
             Issue.record("Attribute setting accepted no value")
         } catch let error as NativeFailure {
             #expect(error.code == "INVALID_ARGUMENT")

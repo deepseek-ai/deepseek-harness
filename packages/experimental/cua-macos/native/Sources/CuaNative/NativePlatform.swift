@@ -183,6 +183,15 @@ enum NativePlatform {
         let rows = windowRows().filter { allLayers || (($0[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0) == 0 }
         return windowInfo(rows, includeSpaces: !allLayers)
     }
+    /// The topmost normal window on screen, of any application. An animator's panel takes the level of the window it
+    /// follows and sits directly above it, so the window list holds it; it is no application's front window.
+    static func frontWindow() -> WindowInfo? {
+        windows().first { $0.isOnScreen && !isAnimator($0.pid) }
+    }
+    /// Whether `pid` runs the animator that the `dsh-cua-animations` plugin starts, which it names `dsh-cua-animator`.
+    static func isAnimator(_ pid: Int32) -> Bool {
+        executablePath(pid).map { URL(fileURLWithPath: $0).lastPathComponent } == "dsh-cua-animator"
+    }
     /// App observations include floating panels and menus, with the same Space metadata as normal windows.
     static func applicationWindows(_ pid: Int32) -> [WindowInfo] {
         let rows = windowRows().filter { ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid }

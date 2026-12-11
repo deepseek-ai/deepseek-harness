@@ -465,7 +465,18 @@ final class AXAccess {
               let after = readSize(), after.width > 0, after.height > 0, before != after else { return result }
         return .success
     }
+    /// An element change that passed every check made before it; `apply` makes it.
+    enum ElementChange {
+        case set(AXUIElement, attribute: String, value: CFTypeRef)
+        case perform(AXUIElement, action: String)
+        /// Select `range` of a text that read `original` when the selection was resolved.
+        case select(AXUIElement, range: CFRange, value: AXValue, original: String)
+    }
     func setAttribute(_ element: AXUIElement, _ attributeName: String, _ value: JSONValue?, expectedRole: String? = nil) throws {
+        try apply(resolveSetAttribute(element, attributeName, value, expectedRole: expectedRole))
+    }
+    /// Validate an attribute write without changing the element.
+    func resolveSetAttribute(_ element: AXUIElement, _ attributeName: String, _ value: JSONValue?, expectedRole: String? = nil) throws -> ElementChange {
         guard let value, value != .null else {
             throw RequestParameters.invalid("\(attributeName) requires a value")
         }
@@ -483,20 +494,36 @@ final class AXAccess {
         let parameter = AXSetterParameter.resolve(role: expectedRole, attribute: attributeName)
         let converted = try parameter.encode(value, attribute: attributeName) { try attribute(element, attributeName) }
         try requireEnabled(element)
-        try prepare(element)
-        let error = AXUIElementSetAttributeValue(element, attributeName as CFString, converted)
-        guard error == .success else { throw failure(error, "set \(attributeName)") }
+        return .set(element, attribute: attributeName, value: converted)
     }
-    /// Perform an action, including attribute-setting operations.
-    func performAction(_ element: AXUIElement, action: String, argument: JSONValue?) throws {
+    /// Validate an action, including attribute-setting operations, without changing the element.
+    func resolveAction(_ element: AXUIElement, action: String, argument: JSONValue?) throws -> ElementChange {
         guard let target = AXAttributeSetTarget(action) else {
             guard argument == nil || argument == .null else {
                 throw RequestParameters.invalid("\(action) is not an attribute-setting action and accepts no argument")
             }
-            try perform(element, action)
-            return
+            try requireEnabled(element)
+            return .perform(element, action: action)
         }
-        try setAttribute(element, target.attribute, argument, expectedRole: target.role)
+        return try resolveSetAttribute(element, target.attribute, argument, expectedRole: target.role)
+    }
+    func apply(_ change: ElementChange) throws {
+        switch change {
+        case .set(let element, let attributeName, let value):
+            try prepare(element)
+            let error = AXUIElementSetAttributeValue(element, attributeName as CFString, value)
+            guard error == .success else { throw failure(error, "set \(attributeName)") }
+        case .perform(let element, let action):
+            try perform(element, action)
+        case .select(let element, let range, let value, let original):
+            try prepare(element)
+            let error = AXUIElementSetAttributeValue(element, "AXSelectedTextRange" as CFString, value)
+            guard error == .success else { throw failure(error, "set text selection") }
+            let actual = try textRange(attribute(element, "AXSelectedTextRange"))
+            guard actual?.location == range.location, actual?.length == range.length, try string(element, "AXValue") == original else {
+                throw NativeFailure(code: "SELECTION_CHANGED", message: "The requested selection was not retained; read fresh state before input")
+            }
+        }
     }
     func pasteCommand(_ pid: Int32, maxElements: Int, maxDepth: Int) throws -> AXUIElement {
         guard let menu = try element(AXUIElementCreateApplication(pid), "AXMenuBar") else {
@@ -540,7 +567,8 @@ final class AXAccess {
         guard let found else { throw NativeFailure(code: "UNSUPPORTED", message: "No standard Paste command is available") }
         return found
     }
-    func selectText(_ element: AXUIElement, text: String, prefix: String?, suffix: String?, mode: String) throws {
+    /// Find the requested text and validate its selection without changing the element.
+    func resolveSelectText(_ element: AXUIElement, text: String, prefix: String?, suffix: String?, mode: String) throws -> ElementChange {
         try requireEnabled(element)
         guard try writable(element, "AXSelectedTextRange") == true, let original = try string(element, "AXValue") else {
             throw NativeFailure(code: "UNSUPPORTED", message: "This control does not expose writable text selection")
@@ -552,13 +580,7 @@ final class AXAccess {
         guard try string(element, "AXValue") == original else {
             throw NativeFailure(code: "STALE_SNAPSHOT", message: "Text changed before selection; read fresh state")
         }
-        try prepare(element)
-        let error = AXUIElementSetAttributeValue(element, "AXSelectedTextRange" as CFString, value)
-        guard error == .success else { throw failure(error, "set text selection") }
-        let actual = try textRange(attribute(element, "AXSelectedTextRange"))
-        guard actual?.location == range.location, actual?.length == range.length, try string(element, "AXValue") == original else {
-            throw NativeFailure(code: "SELECTION_CHANGED", message: "The requested selection was not retained; read fresh state before input")
-        }
+        return .select(element, range: range, value: value, original: original)
     }
     private func textRange(_ raw: CFTypeRef?) throws -> CFRange? {
         guard let raw else { return nil }

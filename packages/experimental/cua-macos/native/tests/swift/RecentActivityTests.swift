@@ -145,6 +145,22 @@ private let second: UInt64 = 1_000_000_000
     #expect(history.take(owner: a).isEmpty)
 }
 
+@Test @MainActor func anActionReachesAWatchThatBeganBeforeItsDispatch() {
+    var time = second
+    let history = RecentActivity(now: { time }, monitoring: { _ in })
+    let a = UUID(), b = UUID()
+    history.connect(a, durationMs: 30_000)
+    let pressed = history.beginAction(target, owner: b)
+    // Another client reads the window while the acting request waits for its client's answer.
+    time += second
+    history.arm(target, handle: "a", owner: a)
+    time += second
+    pressed()
+    pressed()
+    #expect(history.take(owner: a).count == 1)
+    #expect(history.take(owner: b).isEmpty)
+}
+
 @Test @MainActor func readsCaptureInterveningInputAndRestoreThePreviousWatchOnFailure() async throws {
     var time = second
     let history = RecentActivity(now: { time }, uptime: { time }, monitoring: { _ in })
@@ -201,7 +217,7 @@ private let second: UInt64 = 1_000_000_000
                 if switchFocus && downs == 100 { focus = otherWindow; changed = true }
             }
         }, textEventInterval: 0)
-        try keys.typeText(String(repeating: "a", count: 200), to: process.pid) { last in
+        try keys.post(keys.resolveText(String(repeating: "a", count: 200), to: process.pid)) { last in
             time += 1
             let invalidated = changed
             changed = false

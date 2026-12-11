@@ -304,6 +304,7 @@ flowchart TD
     pkg_client_ui_sidechat["client-ui-sidechat"]
     pkg_client_ui_slot_inspector["client-ui-slot-inspector"]
     pkg_cua["cua"]
+    pkg_cua_animations["cua-animations"]
     pkg_cua_bundle["cua-bundle"]
     pkg_cua_macos["cua-macos"]
     pkg_cua_mcp["cua-mcp"]
@@ -575,6 +576,7 @@ flowchart TD
   pkg_credentials --> pkg_launch_environment
   pkg_app_cast --> pkg_error
   pkg_client_ui_exec_host --> pkg_error
+  pkg_cua_animations --> pkg_error
   pkg_experimental_computer_use_cua_driver_mcp --> pkg_computer_use
   pkg_experimental_inspector --> pkg_error
   pkg_device_hub --> pkg_error
@@ -1996,6 +1998,7 @@ flowchart TD
 | [`credentials`](../packages/credentials/credentials) | `credentials` | [`launch-environment`](../packages/util/launch-environment) |
 | [`app-cast`](../packages/experimental/app-cast) | `experimental` | [`error`](../packages/util/error) |
 | [`client-ui-exec-host`](../packages/experimental/client-ui-exec-host) | `experimental` | [`error`](../packages/util/error) |
+| [`cua-animations`](../packages/experimental/cua-animations) | `experimental` | [`error`](../packages/util/error) |
 | [`experimental-computer-use-cua-driver-mcp`](../packages/experimental/computer-use-cua-driver-mcp) | `experimental` | [`computer-use`](../packages/computer-use/computer-use) |
 | [`experimental-inspector`](../packages/experimental/inspector) | `experimental` | [`error`](../packages/util/error) |
 | [`device-hub`](../packages/host/device-hub) | `host` | [`error`](../packages/util/error) |

@@ -64,6 +64,7 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/client/ui-entry-customization': { kind: 'none', reason: 'Controls browser launchers and prepares a reviewable Creator draft without submitting model input.' },
   'packages/experimental/client-ui-cot-translation': { kind: 'indirect', reason: 'The translator owns optional paid queries; normal Session activation delegates startup context to the preset.' },
   'packages/experimental/client-ui-exec-host': { kind: 'indirect', reason: 'The bundle mounts tool-exec-host, which routes supported tool calls to the execution host selected in the option.' },
+  'packages/experimental/cua-animations': { kind: 'none', reason: 'Borders and pointers are drawn on the desktop for the person watching; the plugin contributes no model context, tools or Session events.' },
   'packages/experimental/frame-forwarding': { kind: 'none', reason: 'Native frame transport between Host plugins and the Desktop renderer; it contributes no model context or Session events.' },
   'packages/experimental/client-ui-office-frame-forwarding': { kind: 'none', reason: 'Office document interaction remains in Desktop UI and does not contribute model context or Session events.' },
   'packages/experimental/cot-translation-bundle': { kind: 'indirect', reason: 'The GUI consumer delegates paid query prompts to the translator and normal activation context to the Session preset.' },

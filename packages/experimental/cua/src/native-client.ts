@@ -17,7 +17,31 @@ const screenshotPrefix = '[cua-screenshot] '
 const ScreenshotDiagnostic = z.object({
   requestId: z.string(), stage: z.string(), elapsedMs: z.number().nonnegative(), errorCode: z.string().optional(),
 })
-const WireReply = z.union([Reply, ScreenshotDiagnostic.extend({ type: z.literal('diagnostic') })])
+const Prepare = z.object({
+  type: z.literal('prepare'), requestId: z.string(), wait: z.boolean(),
+  pointer: z.object({
+    x: z.number(), y: z.number(),
+    gesture: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('move') }).strict(),
+      z.object({ kind: z.literal('click'), count: z.number().int().positive(), holdMs: z.number().nonnegative() }).strict(),
+      z.object({ kind: z.literal('drag'), toX: z.number(), toY: z.number(), durationMs: z.number().nonnegative() }).strict(),
+    ]),
+  }).strict().optional(),
+}).strict()
+const WireReply = z.union([Reply, ScreenshotDiagnostic.extend({ type: z.literal('diagnostic') }), Prepare])
+
+/**
+ * What the helper adds to a request when it is about to act: `pointer` is the position, in the window that the request
+ * names, and the gesture there. It is absent when the request names no window, acts at no position, or acts outside the
+ * window.
+ */
+export type NativePrepare = Pick<z.infer<typeof Prepare>, 'pointer'>
+/**
+ * Receives the `prepare` frame that the helper sends once one request has passed its checks and is about to act. A
+ * helper that waits acts after the returned promise settles, or after its own bound on the wait: if the request is
+ * still active when the promise settles, the client tells the helper to dispatch. The observer reports its own failures.
+ */
+export type NativePrepareObserver = (prepare: NativePrepare) => Promise<void>
 
 /**
  * Native refusal, transport failure, or host-side CUA refusal with a stable machine-readable code.
@@ -106,6 +130,7 @@ export class NativeClient {
     resolve: (value: JsonValue) => void
     reject: (error: NativeError) => void
     cancel?: () => void
+    observePrepare?: NativePrepareObserver
   } | undefined
 
   /**
@@ -136,21 +161,24 @@ export class NativeClient {
    * @param params - JSON operation parameters.
    * @param signal - Cancellation stops this request; the connection survives when native cleanup acknowledges it.
    * @param callId - Logged tool invocation ID, when this request belongs to a tool execution.
+   * @param observePrepare - Optional observer of the `prepare` frame of this request. The helper sends that frame only
+   *   to a request that passes an observer.
    * @returns The validated helper result, after failure cleanup when needed.
    */
-  async request(method: string, params: Record<string, JsonValue>, signal: AbortSignal, callId?: ToolExecution['callId']): Promise<JsonValue> {
+  async request(method: string, params: Record<string, JsonValue>, signal: AbortSignal,
+    callId?: ToolExecution['callId'], observePrepare?: NativePrepareObserver): Promise<JsonValue> {
     while (!signal.aborted && this.active?.kind === 'cleanup') await this.active.outcome
     if (signal.aborted) throw new NativeError('NATIVE_CANCELLED', 'Operation was cancelled before dispatch')
     if (this.disposed) {
       await this.dispose()
       throw new NativeError('NATIVE_CLOSED', 'Helper is closed; acquire fresh application handles', { cause: this.failure })
     }
-    return this.send('request', method, params, signal, callId)
+    return this.send('request', method, params, signal, callId, observePrepare)
   }
 
   private async send(
     kind: 'request' | 'cleanup', method: string, params: Record<string, JsonValue>,
-    signal: AbortSignal, callId?: ToolExecution['callId'],
+    signal: AbortSignal, callId?: ToolExecution['callId'], observePrepare?: NativePrepareObserver,
   ): Promise<JsonValue> {
     this.throwIfFailed()
     if (this.active) throw new NativeError('NATIVE_BUSY', 'Await native operations sequentially')
@@ -162,7 +190,7 @@ export class NativeClient {
     const started = performance.now()
     let interruption: NativeError | undefined
     let cancellationTimer: ReturnType<typeof setTimeout> | undefined
-    const frame = `${JSON.stringify({ id, method, params })}\n`
+    const frame = `${JSON.stringify({ id, method, params, ...observePrepare ? { prepare: true } : {} })}\n`
     if (Buffer.byteLength(frame) > this.config.maxRequestBytes) {
       const error = new NativeError('NATIVE_REQUEST_LIMIT', 'Request exceeded the configured byte limit before dispatch')
       if (kind === 'cleanup') this.fail(error)
@@ -176,19 +204,14 @@ export class NativeClient {
       cancellationTimer = setTimeout(() => {
         this.fail(new NativeError('NATIVE_CLEANUP', 'Native operation did not acknowledge cancellation and may have taken effect. Acquire fresh application handles and inspect the desktop before repeating input', { cause: error }))
       }, this.config.graceMs)
-      try {
-        this.handle.stdin.write(`${JSON.stringify({ type: 'cancel', id })}\n`, (failure) => {
-          if (failure) this.fail(connectionFailure('NATIVE_IO', 'Sending native cancellation failed', failure))
-        })
-      } catch (failure) {
-        this.fail(connectionFailure('NATIVE_IO', 'Sending native cancellation failed', failure))
-      }
+      this.control({ type: 'cancel', id }, 'cancellation')
     }
     const abort = (): void => { interrupt(new NativeError('NATIVE_CANCELLED', 'Operation cancelled; inspect fresh state before retrying input')) }
     this.active = {
       kind, id, outcome: outcome.promise, resolve: outcome.resolve,
       reject: outcome.reject,
       ...kind === 'request' ? { cancel: abort } : {},
+      ...observePrepare ? { observePrepare } : {},
     }
     signal.addEventListener('abort', abort, { once: true })
     const timeoutMs = capture ? Math.min(this.config.timeoutMs, this.config.screenshotTimeoutMs) : this.config.timeoutMs
@@ -387,6 +410,33 @@ export class NativeClient {
     }
   }
 
+  /** Write a control frame for the active request; a failed write invalidates the connection. */
+  private control(frame: { type: 'cancel' | 'dispatch'; id: string }, action: string): void {
+    try {
+      this.handle.stdin.write(`${JSON.stringify(frame)}\n`, (failure) => {
+        if (failure) this.fail(connectionFailure('NATIVE_IO', `Sending native ${action} failed`, failure))
+      })
+    } catch (failure) {
+      this.fail(connectionFailure('NATIVE_IO', `Sending native ${action} failed`, failure))
+    }
+  }
+
+  /**
+   * Hand a `prepare` frame to the observer of its request. When the helper waits, tell it to dispatch once the observer
+   * settles, unless the request has settled by then.
+   */
+  private prepare(frame: z.infer<typeof Prepare>): void {
+    const active = this.active
+    if (!active?.observePrepare || frame.requestId !== active.id) {
+      throw new NativeError('NATIVE_PROTOCOL', 'Helper prepare frame has no matching request')
+    }
+    const observed = active.observePrepare(frame.pointer ? { pointer: frame.pointer } : {})
+    if (!frame.wait) return
+    void observed.then(() => {
+      if (this.active === active) this.control({ type: 'dispatch', id: active.id }, 'dispatch')
+    })
+  }
+
   private receiveFrame(): void {
     try {
       const frame = Buffer.concat(this.chunks, this.bufferedBytes)
@@ -395,7 +445,8 @@ export class NativeClient {
       this.chunks.length = 0
       this.bufferedBytes = 0
       if ('type' in reply) {
-        this.retainDiagnostic(reply)
+        if (reply.type === 'diagnostic') this.retainDiagnostic(reply)
+        else this.prepare(reply)
         return
       }
       const active = this.active

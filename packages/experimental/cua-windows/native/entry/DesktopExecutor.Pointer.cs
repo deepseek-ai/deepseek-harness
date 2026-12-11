@@ -6,33 +6,50 @@ namespace DeepSeek.Cua.Windows;
 
 internal sealed partial class DesktopExecutor
 {
-    private async Task<(WindowState Window, double X, double Y)> ResolvePointerTargetAsync(
+    // A pointer operation names an element, whose current center it uses, or a coordinate in an observed window.
+    private async Task<(WindowState Window, WindowGeometry Geometry, double X, double Y)> ResolvePointerTargetAsync(
         AppState app, WindowState window, JsonElement parameters, RequestContext context)
     {
-        if (!parameters.TryGetProperty("elementId", out var elementId)) return Coordinate(app, window, parameters);
+        if (!parameters.TryGetProperty("elementId", out var elementId))
+        {
+            var target = Coordinate(app, window, parameters);
+            return (target.Window, target.Window.RequireObservation(app, context), target.X, target.Y);
+        }
         return await context.Mta.Invoke(() =>
         {
             var element = Accessibility.Element(app, window, String(parameters, "snapshotId"), elementId.GetString()!, context);
             var bounds = context.Ax(() => element.Element.Current.BoundingRectangle);
             if (bounds.IsEmpty) throw new NativeFailure("UNSUPPORTED", "The element has no pointer bounds");
             var geometry = element.Window.RequireObservation(app, context);
-            return (element.Window, bounds.X + bounds.Width / 2 - geometry.Pixels.Left,
+            return (element.Window, geometry, bounds.X + bounds.Width / 2 - geometry.Pixels.Left,
                 bounds.Y + bounds.Height / 2 - geometry.Pixels.Top);
         }, context.Cancellation);
     }
 
-    private async Task<HoverResult> MouseMove(ClientState state, JsonElement parameters, RequestContext context)
+    // Each method below makes every check that can fail before input is posted, and returns the step that posts it.
+
+    private async Task<ResolvedOperation> ResolveMouseMove(ClientState state, JsonElement parameters, RequestContext context)
     {
         var app = state.App(String(parameters, "appHandle"));
         var pointer = await ResolvePointerTargetAsync(app, Selected(app, parameters, context), parameters, context);
-        var result = Flag(parameters, "useSystemInput")
-            ? Input.MouseMove(app, pointer.Window, pointer.X, pointer.Y, context)
-            : await context.Sta.Invoke(_ => Input.MoveWindowMouse(app, pointer.Window, pointer.X, pointer.Y, context), context.Cancellation);
-        activity.Dispatch(state.Connection, app.Handle, pointer.Window.Id, pointer.Window.ProcessId);
-        return result;
+        var site = new PointerSite(app, pointer.Window, pointer.Geometry,
+            new(pointer.Window.Id, pointer.X, pointer.Y, new PointerGesture.Move()));
+        HoverResult Moved(HoverResult result)
+        {
+            activity.Dispatch(state.Connection, app.Handle, pointer.Window.Id, pointer.Window.ProcessId);
+            return result;
+        }
+        if (Flag(parameters, "useSystemInput"))
+        {
+            var move = Input.ResolveMouseMove(app, pointer.Window, pointer.Geometry, pointer.X, pointer.Y, context);
+            return new(() => Task.FromResult<object>(Moved(move())), site);
+        }
+        var post = await context.Sta.Invoke(_ => Input.ResolveMoveWindowMouse(pointer.Window, pointer.Geometry, pointer.X, pointer.Y, context),
+            context.Cancellation);
+        return new(async () => Moved(await context.Sta.Invoke(_ => post(), context.Cancellation)), site);
     }
 
-    private async Task<ActionResult> Click(ClientState state, JsonElement parameters, RequestContext context)
+    private async Task<ResolvedOperation> ResolveClick(ClientState state, JsonElement parameters, RequestContext context)
     {
         var app = state.App(String(parameters, "appHandle"));
         var window = Selected(app, parameters, context);
@@ -47,30 +64,45 @@ internal sealed partial class DesktopExecutor
         var count = parameters.TryGetProperty("clickCount", out var clickCount) ? clickCount.GetInt32() : 1;
         var modifiers = Modifiers(parameters);
         var pointer = await ResolvePointerTargetAsync(app, window, parameters, context);
+        var site = new PointerSite(app, pointer.Window, pointer.Geometry,
+            new(pointer.Window.Id, pointer.X, pointer.Y, new PointerGesture.Click(count, hold ?? 0)));
         void OnPointerDown() => activity.PointerDown(state.Connection, window.Id, window.ProcessId);
 
-        nint before = 0;
         var useSystemInput = Flag(parameters, "useSystemInput");
+        // Held clicks and window messages already notified peers on button-down.
+        ActionResult Clicked(nint before)
+        {
+            activity.Dispatch(state.Connection, app.Handle, window.Id, window.ProcessId, notifyPeers: useSystemInput && hold is null);
+            return SampleActionResult(before);
+        }
         if (useSystemInput)
         {
-            before = Win32.GetForegroundWindow();
             DesktopSession.RequireInteractive();
             if (hold is { } held)
-                await Input.HoldClick(app, pointer.Window, pointer.X, pointer.Y, button, count, modifiers, held, context, OnPointerDown);
-            else
-                Input.Click(app, pointer.Window, pointer.X, pointer.Y, button, count, modifiers, context);
+            {
+                var press = Input.ResolveHoldClick(app, pointer.Window, pointer.Geometry, pointer.X, pointer.Y, button, count, modifiers,
+                    held, context, OnPointerDown);
+                return new(async () =>
+                {
+                    var before = Win32.GetForegroundWindow();
+                    await press();
+                    return Clicked(before);
+                }, site);
+            }
+            var click = Input.ResolveClick(app, pointer.Window, pointer.Geometry, pointer.X, pointer.Y, button, count, modifiers, context);
+            return new(() =>
+            {
+                var before = Win32.GetForegroundWindow();
+                click();
+                return Task.FromResult<object>(Clicked(before));
+            }, site);
         }
-        else
-        {
-            await context.Sta.Invoke(() => Input.ClickWindowMouse(app, pointer.Window, pointer.X, pointer.Y,
-                button, count, modifiers, hold, context, OnPointerDown), context.Cancellation);
-        }
-        // Held clicks and window messages already notified peers on button-down.
-        activity.Dispatch(state.Connection, app.Handle, window.Id, window.ProcessId, notifyPeers: useSystemInput && hold is null);
-        return SampleActionResult(before);
+        var post = await context.Sta.Invoke(_ => Input.ResolveClickWindowMouse(pointer.Window, pointer.Geometry, pointer.X, pointer.Y,
+            button, count, modifiers, hold, context, OnPointerDown), context.Cancellation);
+        return new(async () => { await context.Sta.Invoke(post, context.Cancellation); return Clicked(0); }, site);
     }
 
-    private async Task<ActionResult> Drag(ClientState state, JsonElement parameters, RequestContext context)
+    private async Task<ResolvedOperation> ResolveDrag(ClientState state, JsonElement parameters, RequestContext context)
     {
         var app = state.App(String(parameters, "appHandle"));
         var window = Selected(app, parameters, context);
@@ -85,19 +117,28 @@ internal sealed partial class DesktopExecutor
         var toY = parameters.GetProperty("toY").GetDouble();
         var durationMs = parameters.GetProperty("durationMs").GetInt32();
         var steps = parameters.GetProperty("steps").GetInt32();
-        nint before = 0;
+        PointerSite Site(WindowGeometry geometry) =>
+            new(app, window, geometry, new(window.Id, fromX, fromY, new PointerGesture.Drag(toX, toY, durationMs)));
+        ActionResult Dragged(nint before)
+        {
+            activity.Dispatch(state.Connection, app.Handle, window.Id, window.ProcessId, notifyPeers: false);
+            return SampleActionResult(before);
+        }
         if (Flag(parameters, "useSystemInput"))
         {
-            before = Win32.GetForegroundWindow();
             DesktopSession.RequireInteractive();
-            await Input.Drag(app, window, fromX, fromY, toX, toY, button, modifiers, durationMs, steps, context, OnPointerDown);
+            var (observed, drag) = Input.ResolveDrag(app, window, fromX, fromY, toX, toY, button, modifiers, durationMs, steps, context,
+                OnPointerDown);
+            return new(async () =>
+            {
+                var before = Win32.GetForegroundWindow();
+                await drag();
+                return Dragged(before);
+            }, Site(observed));
         }
-        else
-        {
-            await context.Sta.Invoke(() => Input.DragWindowMouse(app, window, fromX, fromY, toX, toY,
-                button, modifiers, durationMs, steps, context, OnPointerDown), context.Cancellation);
-        }
-        activity.Dispatch(state.Connection, app.Handle, window.Id, window.ProcessId, notifyPeers: false);
-        return SampleActionResult(before);
+        var geometry = window.RequireObservation(app, context);
+        var post = await context.Sta.Invoke(_ => Input.ResolveDragWindowMouse(window, geometry, fromX, fromY, toX, toY,
+            button, modifiers, durationMs, steps, context, OnPointerDown), context.Cancellation);
+        return new(async () => { await context.Sta.Invoke(post, context.Cancellation); return Dragged(0); }, Site(geometry));
     }
 }

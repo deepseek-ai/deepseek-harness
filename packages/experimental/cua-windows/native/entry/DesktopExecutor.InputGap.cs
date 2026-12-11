@@ -1,4 +1,5 @@
-// A successful probe holds the desktop slot through dispatch. A busy probe releases it before sleeping.
+// A successful probe holds the desktop slot through dispatch, except while the request waits for the client's answer
+// to a prepare frame. A busy probe releases it before sleeping.
 using DeepSeek.Cua.Protocol;
 
 namespace DeepSeek.Cua.Windows;
@@ -8,24 +9,51 @@ internal sealed partial class DesktopExecutor
     private async Task<object> ExecuteWithInputGapAsync(NativeRequest request, ClientState state,
         RequestContext context, InputGapPolicy? policy, CancellationToken token)
     {
+        var admitted = false;
+        async Task Admit()
+        {
+            await AdmitAsync(request.Method, policy, token);
+            admitted = true;
+        }
+        await Admit();
+        try
+        {
+            // The wait for the client's answer to a prepare frame runs without the desktop slot, so that other
+            // connections' requests proceed. The request then passes the same admission again: other requests and
+            // the user may have acted during the wait.
+            return await ExecuteAdmitted(request, state, context, async wait =>
+            {
+                admitted = false;
+                queue.Release();
+                await wait();
+                await Admit();
+            });
+        }
+        finally { if (admitted) queue.Release(); }
+    }
+
+    // Returns holding the desktop slot, once the input gap that the policy asks for is confirmed.
+    private async Task AdmitAsync(string method, InputGapPolicy? policy, CancellationToken token)
+    {
         long? deadline = policy is null ? null : InputClock() + policy.MaxWaitMs;
         bool finalProbe = false;
         while (true)
         {
             await EnterDesktopQueueAsync(deadline, token);
+            var ready = false;
             try
             {
                 token.ThrowIfCancellationRequested();
-                if (policy is null || GapReady(policy, deadline!.Value, finalProbe))
-                    return await ExecuteAdmitted(request, state, context);
+                ready = policy is null || GapReady(policy, deadline!.Value, finalProbe);
             }
-            finally { queue.Release(); }
+            finally { if (!ready) queue.Release(); }
+            if (policy is null || ready) return;
 
             long remaining = deadline!.Value - InputClock();
             if (finalProbe || remaining <= 0)
             {
                 var input = policy.Events == InputEvents.All ? "user input" : "keyboard activity";
-                throw new NativeFailure("USER_ACTIVE", $"Recent {input} on this PC. {request.Method} was not performed.");
+                throw new NativeFailure("USER_ACTIVE", $"Recent {input} on this PC. {method} was not performed.");
             }
             int wait = (int)Math.Min(policy.QuietForMs, remaining);
             finalProbe = wait == remaining;

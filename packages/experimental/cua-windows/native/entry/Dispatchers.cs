@@ -1,5 +1,6 @@
 // UI Automation and clipboard COM objects each stay on their owning apartment.
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using DeepSeek.Cua.Protocol;
 using Forms = System.Windows.Forms;
@@ -138,6 +139,9 @@ internal sealed class StaDispatcher : IAsyncDisposable
 internal sealed class RequestContext(NativeConfig config, CancellationToken cancellation, MtaDispatcher mta, StaDispatcher sta,
     Action<NativeFailure> reportFailure, HeldInputs heldInputs)
 {
+    private readonly Stopwatch clock = Stopwatch.StartNew();
+    /// <summary>Time since the helper began to execute the request.</summary>
+    internal TimeSpan Elapsed => clock.Elapsed;
     internal NativeConfig Config { get; } = config;
     internal CancellationToken Cancellation { get; } = cancellation;
     internal MtaDispatcher Mta { get; } = mta;

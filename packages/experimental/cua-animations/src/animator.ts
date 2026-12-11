@@ -1,0 +1,159 @@
+/** The animator process as this Host runs it: a child process that reads instructions on standard input. */
+import assert from 'node:assert/strict'
+import { dirname, resolve } from 'node:path'
+import type { CuaOperationInput } from '@deepseek-ai/dsh-cua'
+import { HarnessError } from '@deepseek-ai/dsh-error'
+import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import { z } from 'zod'
+
+const Reply = z.object({ id: z.number().int(), error: z.string().optional() }).strict()
+
+/**
+ * One instruction to the animator. `owner` names whose drawings a later `clear` removes, and `window` is the
+ * provider-issued window identifier.
+ *
+ * - `point` moves the pointer of `window` to `pointer` and plays its gesture. The animator answers when the input that
+ *   the gesture stands for should be posted, at most `timeoutMs` after it received the instruction. The Host stops an
+ *   animator that has not answered after twice that time.
+ * - `settle` reports that the owner's operation on `window` has finished: the pointer stays for its time, the border
+ *   of `window` lights for its time, and each then fades out.
+ * - `clear` ends the owner's time on every border and pointer; each one that no other owner keeps fades out.
+ */
+export type AnimatorMessage =
+  | { method: 'point'; owner: string; window: string; pointer: Omit<Extract<CuaOperationInput, { type: 'pointer' }>, 'type'>; timeoutMs: number }
+  | { method: 'settle'; owner: string; window: string }
+  | { method: 'clear'; owner: string }
+
+interface Running {
+  readonly handle: SubprocessHandle
+  readonly stdin: NonNullable<SubprocessHandle['stdin']>
+  readonly pending: Map<number, PromiseWithResolvers<void>>
+  /** Settles after the process has exited. */
+  readonly exited: Promise<void>
+  /** Set once this Host stops the process, whose exit is then expected; settles after that exit. */
+  stopping?: Promise<void>
+}
+
+/**
+ * Where a build of this package leaves the animator for a platform.
+ * @param packageRoot - Directory of this package.
+ * @param platform - Platform the Host runs on.
+ * @param arch - CPU architecture the Host runs on.
+ * @returns The executable path. Inside a packaged Desktop it names the copy unpacked beside `app.asar`.
+ */
+export function animatorExecutable(packageRoot: string, platform: NodeJS.Platform, arch: string): string {
+  return resolve(packageRoot, 'native/bin', `${platform}-${arch}`, platform === 'win32' ? 'dsh-cua-animator.exe' : 'dsh-cua-animator')
+    .replace(/([\\/])app\.asar(?=[\\/])/u, '$1app.asar.unpacked')
+}
+
+/**
+ * Starts the animator on the first instruction and again after it exits. Each instruction is one JSON line with a
+ * numeric `id` on the animator's standard input; the animator answers `{"id"}` or `{"id","error"}` on standard output.
+ */
+export class Animator {
+  private current: Running | undefined
+  private readonly stops = new Set<Promise<void>>()
+  private readonly lifetime = new AbortController()
+  private sequence = 0
+
+  /**
+   * @param subprocess - Managed process owner of each animator.
+   * @param executable - Animator executable.
+   * @param graceMs - Termination grace of an animator process.
+   * @param report - Receives an animator that exits on its own unsuccessfully and a failed stop.
+   */
+  constructor(private readonly subprocess: Pick<SubprocessRuntime, 'spawn'>, private readonly executable: string,
+    private readonly graceMs: number, private readonly report: (error: unknown) => void) {}
+
+  /** Whether an animator process is running. */
+  get running(): boolean { return this.current !== undefined }
+
+  /**
+   * Send one instruction, starting the animator when none is running.
+   * @param message - Instruction to send.
+   * @returns Completion when the animator answers. Rejects when the animator cannot start, reports a failure, exits first,
+   *   or is stopped as overdue.
+   */
+  async request(message: AnimatorMessage): Promise<void> {
+    this.lifetime.signal.throwIfAborted()
+    const running = this.current ??= this.start()
+    const id = ++this.sequence
+    const reply: PromiseWithResolvers<void> = Promise.withResolvers()
+    running.pending.set(id, reply)
+    running.stdin.write(JSON.stringify({ id, ...message }) + '\n')
+    if (message.method !== 'point') return reply.promise
+    // An animator that is twice overdue is stopped, which rejects what it left unanswered.
+    const overdue = setTimeout(() => { void this.stop(running) }, 2 * message.timeoutMs)
+    return reply.promise.finally(() => { clearTimeout(overdue) })
+  }
+
+  private start(): Running {
+    const handle = this.subprocess.spawn({ argv: [this.executable], cwd: dirname(this.executable), graceMs: this.graceMs,
+      stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 65_536 } } })
+    assert(handle.stdin && handle.stdout, 'The animator requires standard input and output')
+    const pending = new Map<number, PromiseWithResolvers<void>>()
+    const gone = (): void => {
+      if (this.current === running) this.current = undefined
+      for (const reply of pending.values()) reply.reject(new HarnessError('The animator exited.', 'CUA_ANIMATOR_EXITED'))
+      pending.clear()
+    }
+    const exited = handle.done.then((outcome) => {
+      if (!running.stopping && (outcome.exitCode !== 0 || outcome.signal !== null)) {
+        this.report(new HarnessError(`The animator exited (${String(outcome.exitCode)}, ${String(outcome.signal)}): `
+          + `${handle.collected.stderr?.readFrom(0).text}`, 'CUA_ANIMATOR_EXITED'))
+      }
+    }, this.report).finally(gone)
+    const running: Running = { handle, stdin: handle.stdin, pending, exited }
+    // A write to an animator that has exited fails; its exit already rejects what was pending.
+    handle.stdin.on('error', () => {})
+    const answered = (line: string): void => {
+      let reply: z.infer<typeof Reply>
+      try { reply = Reply.parse(JSON.parse(line)) } catch (_error) {
+        // An unreadable answer leaves every pending instruction without one; stopping the animator rejects them.
+        void this.stop(running)
+        return
+      }
+      const waiting = pending.get(reply.id)
+      if (!waiting) return
+      pending.delete(reply.id)
+      if (reply.error === undefined) waiting.resolve()
+      else waiting.reject(new HarnessError(reply.error, 'CUA_ANIMATOR_FAILED'))
+    }
+    // A chunk may end inside an answer; the rest of that line arrives with a later chunk.
+    let partial = ''
+    handle.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      const text = partial + chunk
+      const complete = text.lastIndexOf('\n') + 1
+      partial = text.slice(complete)
+      text.slice(0, complete).split('\n').slice(0, -1).forEach(answered)
+    })
+    return running
+  }
+
+  /** Reject what the animator left unanswered, end its input, terminate it and wait for its exit. */
+  private stop(running: Running): Promise<void> {
+    if (running.stopping) return running.stopping
+    const stopping = (async () => {
+      this.current = undefined
+      for (const reply of running.pending.values()) reply.reject(new HarnessError('The animator exited.', 'CUA_ANIMATOR_EXITED'))
+      running.pending.clear()
+      running.stdin.destroy()
+      running.handle.terminate()
+      await running.exited
+      await running.handle.waitForExit()
+    })().catch(this.report).finally(() => { this.stops.delete(stopping) })
+    running.stopping = stopping
+    this.stops.add(stopping)
+    return stopping
+  }
+
+  /**
+   * Reject later instructions and stop the animator.
+   * @returns Completion after the animator process has exited.
+   */
+  async dispose(): Promise<void> {
+    this.lifetime.abort()
+    if (this.current) void this.stop(this.current)
+    await Promise.all(this.stops)
+  }
+}

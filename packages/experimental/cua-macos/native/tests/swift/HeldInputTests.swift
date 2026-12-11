@@ -45,6 +45,28 @@ func mixedInputsReleaseInDispatchOrder(_ system: Bool, _ systemKey: Bool) throws
     #expect(events == ["key:56:12", "mouse:1", "\(wRoute):13:10", "\(wRoute):13:11", "mouse:2", "key:56:12"])
 }
 
+@Test func aHeldButtonRefusesAConflictingPressOrMoveWithoutRecordingIt() throws {
+    let held = HeldInputs()
+    let target = try NativePlatform.identity(getpid())
+    let owner = HeldInputs.Owner(connection: UUID(), app: "editor")
+    let other = HeldInputs.Owner(connection: UUID(), app: "editor")
+    let route = WindowRoute(owner: target, windowID: 7, bounds: .init(x: 0, y: 0, width: 100, height: 100))
+    try held.requireSystemMoveAvailable(owner: other, route: route)
+    try held.pointerDown(owner: owner, route: route, button: .left, system: true,
+                         down: pointer(.leftMouseDown), up: pointer(.leftMouseUp), post: { _ in })
+    // The holder may drag and press a second button in the same window; nobody else may move or press.
+    try held.requireSystemMoveAvailable(owner: owner, route: route)
+    try held.requirePointerAvailable(route: route, button: .right, system: true, owner: owner)
+    #expect(throws: NativeFailure.self) { try held.requireSystemMoveAvailable(owner: other, route: route) }
+    #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .right, system: true, owner: other) }
+    #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .left, system: true, owner: owner) }
+    #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .right, system: false, owner: owner) }
+    guard case .array(let records) = try held.held(connection: owner.connection) else { Issue.record("Held inputs are not a list"); return }
+    #expect(records.count == 1)
+    #expect(try held.held(connection: other.connection) == .array([]))
+    try held.release(connection: owner.connection)
+}
+
 @Test func explicitReleaseRepeatAndRepressKeepOnlyTheLatestPress() throws {
     let held = HeldInputs()
     let connection = UUID()

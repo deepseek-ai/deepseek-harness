@@ -30,6 +30,29 @@ final class KeyboardInput {
         else { postProcess(event, pid) }
     }
 
+    /// Refuses a key down that cannot be sent, before anything is sent, and returns the process that a first press
+    /// goes to. A key that this connection already holds for `app` repeats to the recipient of its first press, so
+    /// it resolves none. `keyDown` makes the same checks again when it sends the key.
+    func validateKeyDown(_ name: String, app: String, useSystemInput: Bool = false,
+                         recipient: () throws -> ProcessIdentity) throws -> ProcessIdentity? {
+        let owner = HeldInputs.Owner(connection: connection, app: app)
+        let code = try Self.keyCode(name)
+        let down = try Self.keyEvent(source: CGEventSource.agentInput(), code: code, down: true, flags: [])
+        if let holder = try held.validateRepeat(owner: owner, name: name, code: code, down: down, system: useSystemInput) {
+            try NativePlatform.verify(holder)
+            if useSystemInput { try system.validateTarget(holder.pid) }
+            return nil
+        }
+        let target = try recipient()
+        try NativePlatform.verify(target)
+        if useSystemInput {
+            try system.validateTarget(target.pid)
+            try system.requireReleased([code])
+        }
+        try held.requireKeyAvailable(owner: owner, recipient: target, name: name, code: code, system: useSystemInput)
+        return target
+    }
+
     func keyDown(_ name: String, app: String, useSystemInput: Bool = false,
                  preparePost: (Int32) -> (() -> Void)? = { _ in nil }, recipient: () throws -> ProcessIdentity) throws {
         let owner = HeldInputs.Owner(connection: connection, app: app)
@@ -62,8 +85,23 @@ final class KeyboardInput {
                        preparePost: preparePost, recipientIfUnheld: recipientIfUnheld)
     }
 
-    /// Prepare every event before dispatch. On cancellation, release only the keys this call pressed.
-    func pressKey(_ name: String, modifiers: [String], to pid: Int32, useSystemInput: Bool = false, willPost: (Int32) -> Void = { _ in }) throws {
+    /// A chord whose events are prepared and whose keys are free; `post` sends it.
+    struct KeyPress {
+        fileprivate let events: [(down: CGEvent, up: CGEvent)]
+        fileprivate let pid: Int32
+        fileprivate let useSystemInput: Bool
+    }
+
+    /// A text whose keys are free; `post` types it.
+    struct TextInput {
+        fileprivate let scalars: String.UnicodeScalarView
+        fileprivate let pid: Int32
+        fileprivate let source: CGEventSource
+        fileprivate let flags: CGEventFlags
+    }
+
+    /// Prepare every event of a chord and refuse keys that are held, before anything is sent.
+    func resolvePress(_ name: String, modifiers: [String], to pid: Int32, useSystemInput: Bool = false) throws -> KeyPress {
         try checkCancellation()
         var chord = try modifiers.map(Self.modifier)
         let isPlus = name == "+" || name.lowercased() == "plus"
@@ -91,19 +129,24 @@ final class KeyboardInput {
             try system.validateTarget(pid)
             try system.requireReleased(events.map { CGKeyCode($0.down.getIntegerValueField(.keyboardEventKeycode)) })
         }
+        return KeyPress(events: events, pid: pid, useSystemInput: useSystemInput)
+    }
+
+    /// Send a prepared chord. On cancellation, release only the keys this call pressed.
+    func post(_ press: KeyPress, willPost: (Int32) -> Void = { _ in }) throws {
         var pressed = 0
         do {
             defer {
                 for index in (0..<pressed).reversed() {
-                    post(events[index].up, pid, useSystemInput)
+                    post(press.events[index].up, press.pid, press.useSystemInput)
                     if index > 0 { Thread.sleep(forTimeInterval: 0.008) }
                 }
             }
-            for event in events {
+            for event in press.events {
                 try checkCancellation()
-                if useSystemInput { try system.validateTarget(pid) }
-                willPost(pid)
-                post(event.down, pid, useSystemInput)
+                if press.useSystemInput { try system.validateTarget(press.pid) }
+                willPost(press.pid)
+                post(event.down, press.pid, press.useSystemInput)
                 pressed += 1
                 Thread.sleep(forTimeInterval: 0.008)
             }
@@ -111,27 +154,39 @@ final class KeyboardInput {
         try checkCancellation()
     }
 
-    /// Send Unicode scalars as down/up pairs; line breaks and tabs use their physical keys.
-    func typeText(_ text: String, to pid: Int32, willPost: (_ last: Bool) -> Void = { _ in }) throws {
+    /// Refuse a held key that `text` needs, before anything is typed. Line breaks and tabs use their physical keys;
+    /// every other Unicode scalar is sent as a down/up pair of key code 0.
+    func resolveText(_ text: String, to pid: Int32) throws -> TextInput {
         try checkCancellation()
         let source = try CGEventSource.agentInput()
         let alreadyHeld = held.snapshot(pid: pid)
-        let flags = alreadyHeld.values.reduce(CGEventFlags()) { $0.union($1) }
         let scalars = text.replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars
+        for scalar in scalars {
+            guard alreadyHeld[try Self.textKeyCode(scalar)] == nil else {
+                throw RequestParameters.invalid("Release the held physical key before typing text with its key code")
+            }
+        }
+        return TextInput(scalars: scalars, pid: pid, source: source, flags: alreadyHeld.values.reduce(CGEventFlags()) { $0.union($1) })
+    }
+
+    private static func textKeyCode(_ scalar: Unicode.Scalar) throws -> CGKeyCode {
+        switch scalar.value {
+        case 10, 13: return try keyCode("Return")
+        case 9: return try keyCode("Tab")
+        default: return 0
+        }
+    }
+
+    /// Type a resolved text. On cancellation, release the key that is down.
+    func post(_ text: TextInput, willPost: (_ last: Bool) -> Void = { _ in }) throws {
+        let scalars = text.scalars
+        let pid = text.pid
         for index in scalars.indices {
             let scalar = scalars[index]
             try checkCancellation()
-            let code: CGKeyCode
-            switch scalar.value {
-            case 10, 13: code = try Self.keyCode("Return")
-            case 9: code = try Self.keyCode("Tab")
-            default: code = 0
-            }
-            guard alreadyHeld[code] == nil else {
-                throw RequestParameters.invalid("Release the held physical key before typing text with its key code")
-            }
-            let down = try Self.keyEvent(source: source, code: code, down: true, flags: flags)
-            let up = try Self.keyEvent(source: source, code: code, down: false, flags: flags)
+            let code = try Self.textKeyCode(scalar)
+            let down = try Self.keyEvent(source: text.source, code: code, down: true, flags: text.flags)
+            let up = try Self.keyEvent(source: text.source, code: code, down: false, flags: text.flags)
             if code == 0 {
                 let units = Array(String(scalar).utf16)
                 units.withUnsafeBufferPointer { buffer in

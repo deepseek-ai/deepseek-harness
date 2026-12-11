@@ -21,8 +21,23 @@ final class AXHover {
         return result
     }
 
+    /// A hover that `resolve` found possible: keep the revealed UI that the target lies in, or leave the revealed UI
+    /// and reveal the alternate UI of `alternate` in window `windowID`.
+    enum Change {
+        case keep
+        case move(alternate: AXUIElement?, windowID: UInt32)
+    }
+
     /// Entering revealed descendants preserves their parent UI; leaving restores it once.
     func move(to target: AXUIElement?, in windowID: UInt32, access: AXAccess) throws -> Bool {
+        guard let change = try resolve(to: target, in: windowID, access: access) else { return false }
+        try apply(change, access: access)
+        return true
+    }
+
+    /// Finds what a hover over `target` changes without changing it; nil when the target and its ancestors offer no
+    /// alternate UI and none is revealed.
+    func resolve(to target: AXUIElement?, in windowID: UInt32, access: AXAccess) throws -> Change? {
         var current = target
         var visited: [AXUIElement] = []
         var alternate: AXUIElement?
@@ -31,7 +46,7 @@ final class AXHover {
                 throw NativeFailure(code: "NATIVE_ERROR", message: "Accessibility hover ancestry contains a cycle; read fresh state")
             }
             visited.append(node)
-            if let revealed, revealed.windowID == windowID, CFEqual(revealed.element, node) { return true }
+            if let revealed, revealed.windowID == windowID, CFEqual(revealed.element, node) { return .keep }
             let actions = try access.actions(node)
             if alternate == nil, actions.contains("AXShowAlternateUI"), actions.contains("AXShowDefaultUI"),
                try access.boolean(node, "AXEnabled") != false { alternate = node }
@@ -39,7 +54,12 @@ final class AXHover {
             if role == "AXWindow" || role == "AXSheet" || role == "AXApplication" { break }
             current = try access.element(node, "AXParent")
         }
-        let leaving = revealed != nil
+        guard alternate != nil || revealed != nil else { return nil }
+        return .move(alternate: alternate, windowID: windowID)
+    }
+
+    func apply(_ change: Change, access: AXAccess) throws {
+        guard case .move(let alternate, let windowID) = change else { return }
         if let revealed {
             try access.perform(revealed.element, "AXShowDefaultUI")
             self.revealed = nil
@@ -47,8 +67,6 @@ final class AXHover {
         if let alternate {
             try access.perform(alternate, "AXShowAlternateUI")
             revealed = (alternate, windowID)
-            return true
         }
-        return leaving
     }
 }

@@ -6802,11 +6802,19 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'ref', description: 'the reference whose stored value changed.' }],
   },
   {
-    name: 'cua/operation-dispatched',
+    name: 'cua/operation-prepare',
+    mode: 'parallel',
+    signature: '\'cua/operation-prepare\'(event: CuaOperationPrepareEvent): Promise<void> | void',
+    summary: 'The native helper has made every check that refuses a submitted operation before it acts, and is about to act; the operation can still fail afterwards.',
+    description: 'The native helper has made every check that refuses a submitted operation before it acts, and is about to act; the operation can still fail afterwards. Emitted once for each native request that was submitted while this event had a listener, and never for a request that the helper refused. Only an operation with pointer input waits: the helper acts on it after every listener settles, or after its own bound on the wait. Every other operation, including a key or mouse-button release, acts without waiting for the listeners. A listener of `typeText` and `paste` receives the submitted text, which can contain secrets. A listener\'s rejection is logged and does not prevent the operation.',
+    parameters: [{ name: 'event', description: 'Session, operation, the window it names, and its pointer, key or text input.' }],
+  },
+  {
+    name: 'cua/operation-submit',
     mode: 'emit',
-    signature: '\'cua/operation-dispatched\'(event: CuaOperationDispatchedEvent): void',
-    summary: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn.',
-    description: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each native request, after application consent admits an operation that names an application handle.',
+    signature: '\'cua/operation-submit\'(event: CuaOperationSubmitEvent): void',
+    summary: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn; the native helper then validates it and resolves its target.',
+    description: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn; the native helper then validates it and resolves its target. Emitted once for each native request, after application consent admits an operation that names an application handle.',
     parameters: [{ name: 'event', description: 'Session, operation, target, input route and request completion.' }],
   },
   {
@@ -8502,8 +8510,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CuaOperation = z.output<typeof SystemInputRequest>;',
   },
   {
-    name: 'CuaOperationDispatchedEvent',
-    declaration: 'export interface CuaOperationDispatchedEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly method: CuaOperation[\'method\'];\n    readonly target?: {\n        readonly appId: CuaApplicationId;\n        readonly appName: string;\n        readonly windowId?: string;\n    };\n    readonly useSystemInput?: boolean;\n    readonly finished: Promise<void>;\n}',
+    name: 'CuaOperationInput',
+    declaration: 'export type CuaOperationInput = {\n    readonly type: \'pointer\';\n} & NonNullable<NativePrepare[\'pointer\']> | {\n    readonly type: \'key\';\n    readonly key: string;\n    readonly modifiers: readonly string[];\n    readonly direction?: \'down\' | \'up\';\n} | {\n    readonly type: \'text\';\n    readonly text: string;\n};',
+  },
+  {
+    name: 'CuaOperationPrepareEvent',
+    declaration: 'export interface CuaOperationPrepareEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly method: CuaOperation[\'method\'];\n    readonly windowId?: string;\n    readonly input?: CuaOperationInput;\n}',
+  },
+  {
+    name: 'CuaOperationSubmitEvent',
+    declaration: 'export interface CuaOperationSubmitEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly method: CuaOperation[\'method\'];\n    readonly target?: {\n        readonly appId: CuaApplicationId;\n        readonly appName: string;\n        readonly windowId?: string;\n    };\n    readonly useSystemInput?: boolean;\n    readonly finished: Promise<{\n        readonly windowId?: string;\n    }>;\n}',
   },
   {
     name: 'CuaPermissionProcess',
@@ -10744,6 +10760,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'NativeFileApplication',
     declaration: 'export interface NativeFileApplication {\n    readonly id: string;\n    readonly name: string;\n    readonly default: boolean;\n    readonly icon: string | null;\n}',
+  },
+  {
+    name: 'NativePrepare',
+    declaration: 'export type NativePrepare = Pick<z.infer<typeof Prepare>, \'pointer\'>;',
   },
   {
     name: 'NormalRetryPolicyConfig',

@@ -10,6 +10,8 @@ internal sealed class ClientState
 {
     internal WindowNotifications? Notifications { get; set; }
     internal Guid Connection { get; } = Guid.NewGuid();
+    /// <summary>The connection's <c>prepare</c> frames, present once the client's hello is accepted.</summary>
+    internal OperationPrepare? OperationPrepare { get; set; }
     internal Dictionary<string, AppState> Apps { get; } = new(StringComparer.Ordinal);
     internal AppState App(string handle) => Apps.GetValueOrDefault(handle)
         ?? throw new NativeFailure("STALE_APP", "Select the application again on this connection");
@@ -57,9 +59,24 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
         return (window, parameters.GetProperty("x").GetDouble(), parameters.GetProperty("y").GetDouble());
     }
 
+    /// <summary>What an operation resolved before it acts: the step that acts and, for a pointer or element
+    /// operation with a position in its window, where it acts.</summary>
+    private sealed record ResolvedOperation(Func<Task<object>> Perform, PointerSite? Pointer = null);
+
+    /// <summary>Where an operation acts: the window, the geometry that its coordinates were checked against (null
+    /// for an element action, which uses none), and the position and gesture in the window.</summary>
+    private sealed record PointerSite(AppState App, WindowState Window, WindowGeometry? Geometry, PointerTarget Target);
+
+    private static ResolvedOperation Acting(Func<object> act) => new(() => Task.FromResult(act()));
+
+    private static PointerSite? ElementSite(AppState app, ElementReference element, PointerGesture gesture) =>
+        element.ObservedCenter is { } center ? new(app, element.Window, null, new(element.Window.Id, center.X, center.Y, gesture)) : null;
+
     internal void Connect(ClientState state, NativeConfig config) =>
         activity.Connect(state.Connection, config.RecentActivityWindowMs, config.ActivityReadKey);
 
+    /// <summary>Runs one request. Every operation takes the same steps: it resolves, a request that asked for it
+    /// sends its <c>prepare</c> frame, and then the resolved step acts.</summary>
     internal async Task<object> Execute(NativeRequest request, ClientState state, NativeConfig config, CancellationToken cancellation,
         Action<NativeFailure> reportFailure)
     {
@@ -71,26 +88,65 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                 .Select(row => new { appHandle = row.AppHandle, windowId = row.WindowId, source = row.Source }).ToArray();
         }
         var context = new RequestContext(config, cancellation, mta, sta, reportFailure, inputs);
+        // A screenshot holds the queue only while it resolves its window; the capture runs beside other operations.
+        // It has no position, so it never waits for the client and has no turn to give up.
         if (request.Method == "screenshot")
-        {
-            AppState app;
-            WindowState window;
-            await EnterDesktopQueueAsync(null, cancellation);
-            try
+            return await Prepared(request, state, context, wait => wait(), async () =>
             {
-                cancellation.ThrowIfCancellationRequested();
-                DesktopSession.RequireInteractive();
-                app = state.App(String(request.Params, "appHandle"));
-                window = Windows.Resolve(app, ParseWindowId(request.Params.GetProperty("windowId")), context);
-            }
-            finally { queue.Release(); }
-            return await activity.Observe(state.Connection, app.Handle, window.Id, window.ProcessId,
-                () => capture.Capture(app, window, context));
-        }
+                AppState app;
+                WindowState window;
+                await EnterDesktopQueueAsync(null, cancellation);
+                try
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    DesktopSession.RequireInteractive();
+                    app = state.App(String(request.Params, "appHandle"));
+                    window = Windows.Resolve(app, ParseWindowId(request.Params.GetProperty("windowId")), context);
+                }
+                finally { queue.Release(); }
+                return new(() => activity.Observe(state.Connection, app.Handle, window.Id, window.ProcessId,
+                    () => capture.Capture(app, window, context)));
+            });
         return await ExecuteWithInputGapAsync(request, state, context, config.InputGap.For(request.Method, request.Params), cancellation);
     }
 
-    private async Task<object> ExecuteAdmitted(NativeRequest request, ClientState state, RequestContext context)
+    // The input gap admits a request before it resolves, so a request that the gap refuses sends no prepare frame,
+    // and pointer input waits for the client only after the gap is confirmed. outside runs that wait without the
+    // desktop slot and admits the request again.
+    private Task<object> ExecuteAdmitted(NativeRequest request, ClientState state, RequestContext context,
+        Func<Func<Task>, Task> outside) =>
+        Prepared(request, state, context, outside, () =>
+        {
+            context.Check();
+            return Resolve(request, state, context);
+        });
+
+    private Task<object> Prepared(NativeRequest request, ClientState state, RequestContext context,
+        Func<Func<Task>, Task> outside, Func<Task<ResolvedOperation>> resolve)
+    {
+        WindowGeometry prepared = default;
+        return OperationPrepare.Execute(
+            request.Prepare ? state.OperationPrepare : null, request.Id,
+            context.Config.TimeoutMs, () => context.Elapsed, context.Cancellation, outside, resolve,
+            operation =>
+            {
+                // Every operation with a position selects its window through Selected, so its request names the window.
+                if (operation.Pointer is not { } site) return null;
+                prepared = site.Geometry ?? site.Window.Geometry(site.App, context);
+                return OperationPrepare.InWindow(site.Target, prepared.Pixels.Width, prepared.Pixels.Height) ? site.Target : null;
+            },
+            operation =>
+            {
+                var site = operation.Pointer!;
+                var current = site.Window.Geometry(site.App, context);
+                OperationPrepare.RequireUnchanged(prepared.Pixels, prepared.Dpi, current.Pixels, current.Dpi);
+            },
+            operation => operation.Perform());
+    }
+
+    // Each case makes every check that can refuse the operation before it acts, and returns the step that acts. A read
+    // resolves its target and reads in that step. A system release is not refused here, so that it reaches its key.
+    private async Task<ResolvedOperation> Resolve(NativeRequest request, ClientState state, RequestContext context)
     {
         var config = context.Config;
         var cancellation = context.Cancellation;
@@ -115,89 +171,100 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
             if (dispatched) Record(window);
             return SampleActionResult(before, dispatched);
         }
-        context.Check();
         var parameters = request.Params;
-            if (request.Method == "permissionStatus") return DesktopSession.Status(WindowCapture.IsSupported);
-            if (request.Method == "applicationIcons") return await sta.Invoke(_ => Applications.Icons(parameters, context), cancellation);
-            if (request.Method == "getCapabilities")
-            {
-                var locked = DesktopSession.Locked();
-                return new { permissions = new { accessibility = locked == false,
-                    screenRecording = locked == false && WindowCapture.IsSupported },
-                    sessionLocked = locked };
-            }
-            if (request.Method == "getActionSchema") return PatternActions.Schema(String(parameters, "action"));
-            if (request.Method is "requestPermission" or "openPermissionSettings")
+        switch (request.Method)
+        {
+            case "permissionStatus": return Acting(() => DesktopSession.Status(WindowCapture.IsSupported));
+            case "applicationIcons": return new(async () => await sta.Invoke(_ => Applications.Icons(parameters, context), cancellation));
+            case "getCapabilities":
+                return Acting(() =>
+                {
+                    var locked = DesktopSession.Locked();
+                    return new { permissions = new { accessibility = locked == false,
+                        screenRecording = locked == false && WindowCapture.IsSupported },
+                        sessionLocked = locked };
+                });
+            case "getActionSchema": return Acting(() => PatternActions.Schema(String(parameters, "action")));
+            case "requestPermission" or "openPermissionSettings":
                 throw new NativeFailure("UNSUPPORTED", "Windows desktop access has no macOS permission switches; inspect the Windows session status");
-            if (request.Method == "getHeldInputs") return inputs.Get(state.Connection);
-            if (request.Method == "releaseHeldInputs")
-                return inputs.Release(state.Connection, cancellation);
-
-            if (request.Method == "sendKeyEvent")
+            case "getHeldInputs": return Acting(() => inputs.Get(state.Connection));
+            case "releaseHeldInputs": return Acting(() => inputs.Release(state.Connection, cancellation));
+            case "sendKeyEvent":
             {
                 var handle = String(parameters, "appHandle");
+                var down = String(parameters, "direction") == "down";
                 if (!Flag(parameters, "useSystemInput"))
                 {
-                    var recipient = state.App(handle);
-                    var target = Selected(recipient, parameters, context);
-                    await sta.Invoke(() => Input.SendWindowKeyEvent(target, String(parameters, "key"),
-                        String(parameters, "direction") == "down", context), cancellation);
-                    return Completed(target);
+                    var target = Selected(state.App(handle), parameters, context);
+                    var post = await sta.Invoke(_ => Input.ResolveWindowKeyEvent(target, String(parameters, "key"), down, context), cancellation);
+                    return new(async () => { await sta.Invoke(post, cancellation); return Completed(target); });
                 }
                 var name = Input.HoldKeyName(String(parameters, "key"));
-                if (String(parameters, "direction") == "up")
-                    return ReleaseSystem(handle, name, true);
-                var systemApp = state.App(handle);
+                // A release must reach its key, so nothing here refuses it.
+                if (!down) return Acting(() => ReleaseSystem(handle, name, true));
+                var app = state.App(handle);
                 var before = Win32.GetForegroundWindow();
-                var systemWindow = Selected(systemApp, parameters, context);
-                return Completed(systemWindow, before, Input.KeyDown(state.Connection, systemApp, systemWindow, name, context));
+                var window = Selected(app, parameters, context);
+                var press = Input.ResolveKeyDown(state.Connection, app, window, name, context);
+                return Acting(() => Completed(window, before, press()));
             }
-            if (request.Method == "pressKey")
+            case "pressKey":
             {
-                var recipient = state.App(String(parameters, "appHandle"));
-                var target = Selected(recipient, parameters, context);
+                var app = state.App(String(parameters, "appHandle"));
+                var target = Selected(app, parameters, context);
                 if (Flag(parameters, "useSystemInput"))
                 {
-                    var before = Win32.GetForegroundWindow();
-                    Windows.RequireForeground(recipient, target, context);
-                    var resolved = Input.ResolveForegroundKey(String(parameters, "key"), Modifiers(parameters));
-                    Input.PressVk(recipient, target, resolved.Key, resolved.Extended, resolved.Modifiers, context);
-                    return Completed(target, before);
+                    var press = Input.ResolvePress(app, target, String(parameters, "key"), Modifiers(parameters), context);
+                    return Acting(() =>
+                    {
+                        var before = Win32.GetForegroundWindow();
+                        press();
+                        return Completed(target, before);
+                    });
                 }
-                await sta.Invoke(() =>
-                {
-                    var resolved = Input.ResolveWindowKey(target, String(parameters, "key"), Modifiers(parameters));
-                    Input.PressWindowVk(target, resolved.Key, resolved.Extended, resolved.Modifiers, context);
-                }, cancellation);
-                return Completed(target);
+                var post = await sta.Invoke(_ => Input.ResolvePressWindowKey(target, String(parameters, "key"), Modifiers(parameters), context), cancellation);
+                return new(async () => { await sta.Invoke(post, cancellation); return Completed(target); });
             }
-            if (request.Method == "toggleMouse")
+            case "toggleMouse":
             {
                 var handle = String(parameters, "appHandle");
                 var name = String(parameters, "mouseButton");
+                var down = String(parameters, "direction") == "down";
                 if (!Flag(parameters, "useSystemInput"))
                 {
-                    var mouseApp = state.App(handle);
-                    var mouseWindow = Selected(mouseApp, parameters, context);
-                    await sta.Invoke(() => Input.ToggleWindowMouse(mouseApp, mouseWindow, name,
-                        String(parameters, "direction") == "down", context), cancellation);
-                    return Completed(mouseWindow);
+                    var app = state.App(handle);
+                    var window = Selected(app, parameters, context);
+                    var post = await sta.Invoke(_ => Input.ResolveToggleWindowMouse(app, window, name, down, context), cancellation);
+                    return new(async () => { await sta.Invoke(post, cancellation); return Completed(window); });
                 }
-                if (String(parameters, "direction") == "up")
-                    return ReleaseSystem(handle, name, false);
+                // A release must reach its button, so nothing here refuses it.
+                if (!down) return Acting(() => ReleaseSystem(handle, name, false));
                 var recipient = state.App(handle);
                 var before = Win32.GetForegroundWindow();
                 var target = Selected(recipient, parameters, context);
-                return Completed(target, before, Input.ButtonDown(state.Connection, recipient, target, name, context));
+                var press = Input.ResolveButtonDown(state.Connection, recipient, target, name, context);
+                return Acting(() => Completed(target, before, press()));
             }
-            if (request.Method == "mouseMove") return await MouseMove(state, parameters, context);
-            if (request.Method == "click") return await Click(state, parameters, context);
-            if (request.Method == "drag") return await Drag(state, parameters, context);
-            DesktopSession.RequireInteractive();
-            if (request.Method == "listApps") return DesktopWindows.ListApps(context);
-            if (request.Method == "findApps")
-                return await DesktopWindows.FindApps(parameters.GetProperty("query").GetString(), parameters.GetProperty("maxAppMatches").GetInt32(), context);
-            if (request.Method == "getApp")
+            case "mouseMove": return await ResolveMouseMove(state, parameters, context);
+            case "click": return await ResolveClick(state, parameters, context);
+            case "drag": return await ResolveDrag(state, parameters, context);
+            default: return await ResolveInteractive(request, state, context, Record, Completed);
+        }
+    }
+
+    // Operations of an interactive session.
+    private async Task<ResolvedOperation> ResolveInteractive(NativeRequest request, ClientState state, RequestContext context,
+        Action<WindowState?> record, Func<WindowState?, nint, bool, ActionResult> completed)
+    {
+        var config = context.Config;
+        var cancellation = context.Cancellation;
+        var parameters = request.Params;
+        DesktopSession.RequireInteractive();
+        if (request.Method == "listApps") return Acting(() => DesktopWindows.ListApps(context));
+        if (request.Method == "findApps")
+            return new(async () => await DesktopWindows.FindApps(parameters.GetProperty("query").GetString(), parameters.GetProperty("maxAppMatches").GetInt32(), context));
+        if (request.Method == "getApp")
+            return new(async () =>
             {
                 var selected = await DesktopWindows.Select(String(parameters, "selector"), context);
                 var authorization = DesktopWindows.ReadAuthorization(selected, context);
@@ -207,12 +274,13 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                 var icon = await sta.Invoke(_ => ApplicationIcons.Read(selected.Authorization.IconPath) ?? ApplicationIcons.Generic(), cancellation);
                 if (icon is not null) result["applicationIcon"] = icon;
                 return result;
-            }
-            var app = state.App(String(parameters, "appHandle"));
-            var foreground = Win32.GetForegroundWindow();
-            switch (request.Method)
-            {
-                case "launchApp":
+            });
+        var app = state.App(String(parameters, "appHandle"));
+        var foreground = Win32.GetForegroundWindow();
+        switch (request.Method)
+        {
+            case "launchApp":
+                return new(async () =>
                 {
                     var before = Windows.Refresh(app, context)
                         .Select(window => window.Handle).ToHashSet();
@@ -246,104 +314,125 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                     }
                     context.Check();
                     return new { appHandle = app.Handle, name = app.Name, running = windows.Length != 0, dispatched = true };
-                }
-                case "listWindows":
-                    return Windows.DescribeAll(app, Windows.Refresh(app, context), context).Values;
-                case "getState":
+                });
+            case "listWindows":
+                return Acting(() => Windows.DescribeAll(app, Windows.Refresh(app, context), context).Values);
+            case "getState":
+            {
+                var target = Selected(app, parameters, context);
+                var showDiff = Flag(parameters, "showDiff");
+                return new(async () =>
                 {
-                    var target = Selected(app, parameters, context);
-                    var showDiff = Flag(parameters, "showDiff");
                     if (showDiff) state.Notifications ??= new WindowNotifications(config.MaxDiffNotifications);
                     return await activity.Observe(state.Connection, app.Handle, target.Id, target.ProcessId, () => mta.Invoke(() => Accessibility.State(app, target.Id, parameters.GetProperty("maxElements").GetInt32(),
                         parameters.GetProperty("maxDepth").GetInt32(), Flag(parameters, "includeMenus"), Flag(parameters, "details"), showDiff, state.Notifications, context), cancellation));
-                }
-                case "activate":
-                {
-                    var target = Windows.ShowTarget(app, null, context);
-                    if (Windows.Activate(app, target, context)) Record(target);
-                    return SampleActionResult(foreground);
-                }
-                case "show":
-                {
-                    var target = Windows.ShowTarget(app, WindowId(parameters), context);
-                    var result = Windows.Show(app, target, context);
-                    Record(target);
-                    return result;
-                }
-                case "typeText":
-                {
-                    var target = Selected(app, parameters, context);
-                    var text = String(parameters, "text");
-                    var typing = new object();
-                    await Input.Type(app, target, text, context, () =>
-                        activity.Dispatch(state.Connection, app.Handle, target.Id, target.ProcessId, typing));
-                    return SampleActionResult(foreground);
-                }
-                case "paste":
-                {
-                    var target = Selected(app, parameters, context);
-                    await clipboard.Paste(target, String(parameters, "text"), OptionalString(parameters, "format") ?? "text",
-                        parameters.GetProperty("maxClipboardBytes").GetInt32(), context);
-                    return Completed(target, foreground);
-                }
-                case "scroll":
-                {
-                    var target = Coordinate(app, Selected(app, parameters, context), parameters);
-                    Input.Scroll(app, target.Window, target.X, target.Y, parameters.GetProperty("deltaLinesX").GetInt32(),
-                        parameters.GetProperty("deltaLinesY").GetInt32(), context);
-                    return Completed(target.Window, foreground);
-                }
-                case "listActions":
-                {
-                    var target = Selected(app, parameters, context);
-                    return await mta.Invoke(() => AccessibilityActions.Actions(
-                        Accessibility.Element(app, target, String(parameters, "snapshotId"), String(parameters, "elementId"), context), context), cancellation);
-                }
-                case "performAction":
-                {
-                    var target = Selected(app, parameters, context);
-                    var argument = parameters.TryGetProperty("argument", out var raw) ? raw : (JsonElement?)null;
-                    await mta.Invoke(() =>
-                    {
-                        var element = Accessibility.Element(app, target, String(parameters, "snapshotId"), String(parameters, "elementId"), context);
-                        AccessibilityActions.Perform(element, String(parameters, "action"), argument, context);
-                        return true;
-                    }, cancellation);
-                    return Completed(target, foreground);
-                }
-                case "invoke":
-                {
-                    var target = Selected(app, parameters, context);
-                    var dispatched = await mta.Invoke(() => AccessibilityActions.Invoke(
-                        Accessibility.Element(app, target, String(parameters, "snapshotId"), String(parameters, "elementId"), context), context), cancellation);
-                    if (dispatched) Record(target);
-                    return new { dispatched };
-                }
-                case "setValue":
-                {
-                    var target = Selected(app, parameters, context);
-                    await mta.Invoke(() =>
-                    {
-                        var element = Accessibility.Element(app, target, String(parameters, "snapshotId"), String(parameters, "elementId"), context);
-                        AccessibilityActions.SetValue(element, parameters.GetProperty("value"), context);
-                        return true;
-                    }, cancellation);
-                    return Completed(target, foreground);
-                }
-                case "selectText":
-                {
-                    var target = Selected(app, parameters, context);
-                    await mta.Invoke(() =>
-                    {
-                        var element = Accessibility.Element(app, target, String(parameters, "snapshotId"), String(parameters, "elementId"), context);
-                        AccessibilityActions.SelectText(element, String(parameters, "text"), OptionalString(parameters, "prefix"), OptionalString(parameters, "suffix"),
-                            OptionalString(parameters, "selectionType") ?? "text", context);
-                        return true;
-                    }, cancellation);
-                    return Completed(target, foreground);
-                }
-                default: throw new NativeFailure("UNSUPPORTED", "Unknown native CUA operation");
+                });
             }
+            case "activate":
+            {
+                var target = Windows.ShowTarget(app, null, context);
+                return Acting(() =>
+                {
+                    if (Windows.Activate(app, target, context)) record(target);
+                    return new ActivateResult(SampleActionResult(foreground), target.Id);
+                });
+            }
+            case "show":
+            {
+                var target = Windows.ShowTarget(app, WindowId(parameters), context);
+                return Acting(() =>
+                {
+                    var result = Windows.Show(app, target, context);
+                    record(target);
+                    return result;
+                });
+            }
+            case "typeText":
+            {
+                var target = Selected(app, parameters, context);
+                var typing = new object();
+                var type = Input.ResolveType(app, target, String(parameters, "text"), context, () =>
+                    activity.Dispatch(state.Connection, app.Handle, target.Id, target.ProcessId, typing));
+                return new(async () => { await type(); return SampleActionResult(foreground); });
+            }
+            case "paste":
+            {
+                var target = Selected(app, parameters, context);
+                var text = String(parameters, "text");
+                var format = OptionalString(parameters, "format") ?? "text";
+                var maximumBytes = parameters.GetProperty("maxClipboardBytes").GetInt32();
+                return new(async () =>
+                {
+                    await clipboard.Paste(target, text, format, maximumBytes, context);
+                    return completed(target, foreground, true);
+                });
+            }
+            case "scroll":
+            {
+                var pointer = Coordinate(app, Selected(app, parameters, context), parameters);
+                var geometry = pointer.Window.RequireObservation(app, context);
+                var scroll = Input.ResolveScroll(app, pointer.Window, geometry, pointer.X, pointer.Y,
+                    parameters.GetProperty("deltaLinesX").GetInt32(), parameters.GetProperty("deltaLinesY").GetInt32(), context);
+                return new(() => { scroll(); return Task.FromResult<object>(completed(pointer.Window, foreground, true)); },
+                    new(app, pointer.Window, geometry, new(pointer.Window.Id, pointer.X, pointer.Y, new PointerGesture.Move())));
+            }
+            case "listActions":
+            {
+                var target = Selected(app, parameters, context);
+                return new(async () => await mta.Invoke(() => AccessibilityActions.Actions(
+                    Accessibility.Element(app, target, String(parameters, "snapshotId"), String(parameters, "elementId"), context), context), cancellation));
+            }
+            case "performAction":
+            {
+                var target = Selected(app, parameters, context);
+                var argument = parameters.TryGetProperty("argument", out var raw) ? raw : (JsonElement?)null;
+                var (element, act) = await mta.Invoke(() =>
+                {
+                    var element = Accessibility.Element(app, target, String(parameters, "snapshotId"), String(parameters, "elementId"), context);
+                    return (element, AccessibilityActions.ResolvePerform(element, String(parameters, "action"), argument, context));
+                }, cancellation);
+                return new(async () => { await mta.Invoke(() => { act(); return true; }, cancellation); return completed(target, foreground, true); },
+                    ElementSite(app, element, new PointerGesture.Click(1, 0)));
+            }
+            case "invoke":
+            {
+                var target = Selected(app, parameters, context);
+                var (element, act) = await mta.Invoke(() =>
+                {
+                    var element = Accessibility.Element(app, target, String(parameters, "snapshotId"), String(parameters, "elementId"), context);
+                    return (element, AccessibilityActions.ResolveInvoke(element, context));
+                }, cancellation);
+                // An element without a default action receives nothing, so the operation has no position.
+                if (act is null) return Acting(() => new { dispatched = false });
+                return new(async () =>
+                {
+                    await mta.Invoke(() => { act(); return true; }, cancellation);
+                    record(target);
+                    return new { dispatched = true };
+                }, ElementSite(app, element, new PointerGesture.Click(1, 0)));
+            }
+            case "setValue":
+            {
+                var target = Selected(app, parameters, context);
+                var (element, act) = await mta.Invoke(() =>
+                {
+                    var element = Accessibility.Element(app, target, String(parameters, "snapshotId"), String(parameters, "elementId"), context);
+                    return (element, AccessibilityActions.ResolveSetValue(element, parameters.GetProperty("value"), context));
+                }, cancellation);
+                return new(async () => { await mta.Invoke(() => { act(); return true; }, cancellation); return completed(target, foreground, true); },
+                    ElementSite(app, element, new PointerGesture.Move()));
+            }
+            case "selectText":
+            {
+                var target = Selected(app, parameters, context);
+                var select = await mta.Invoke(() => AccessibilityActions.ResolveSelectText(
+                    Accessibility.Element(app, target, String(parameters, "snapshotId"), String(parameters, "elementId"), context),
+                    String(parameters, "text"), OptionalString(parameters, "prefix"), OptionalString(parameters, "suffix"),
+                    OptionalString(parameters, "selectionType") ?? "text", context), cancellation);
+                return new(async () => { await mta.Invoke(() => { select(); return true; }, cancellation); return completed(target, foreground, true); });
+            }
+            default: throw new NativeFailure("UNSUPPORTED", "Unknown native CUA operation");
+        }
     }
 
     internal async Task ReleaseConnection(ClientState state, int graceMs)

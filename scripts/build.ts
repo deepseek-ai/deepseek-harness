@@ -1,7 +1,8 @@
 /**
  * Build repository artifacts, type-check the aggregate test and script programs, or both.
  *
- * `--scope artifacts` emits every artifact and binds the client outputs to their public environment;
+ * `--scope artifacts` emits every artifact and binds the client outputs to their public environment.
+ * On macOS and Windows the artifacts include the Computer Use animator when its toolchain is installed;
  * `--scope check` type-checks only the Host and Client aggregate programs against the package
  * declarations already on disk; the default runs both step sets as one dependency graph, so the
  * aggregate checks overlap the remaining artifact steps. `--scope typecheck` (`pnpm run typecheck`)
@@ -19,6 +20,7 @@
  * build compiles every project again.
  */
 
+import { spawnSync } from 'node:child_process'
 import { rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -111,10 +113,47 @@ export function parseBuildArguments(args: readonly string[]): BuildArguments {
   }
 }
 
+/** Package whose native build leaves the Computer Use animator of this machine's platform. */
+const ANIMATOR_PACKAGE = 'packages/experimental/cua-animations'
+
+/** Exit status and error output of the animator build script's `--check-toolchain` run. */
+export interface AnimatorToolchainCheck {
+  readonly status: number | null
+  readonly stderr: string
+}
+
+/**
+ * Decide whether an artifact build compiles the Computer Use animator. The animator exists for macOS and Windows.
+ * There, a machine with the animator's toolchain builds it, and a compilation failure fails the build; a machine
+ * without that toolchain skips it, so that a build does not require the Swift toolchain or the .NET SDK.
+ * @param root - Repository root.
+ * @param platform - Platform this build runs on.
+ * @param check - Runs the animator build script with `--check-toolchain`: status 0 when the toolchain is installed,
+ *   status 2 with the missing toolchain named on standard error when it is not.
+ * @returns Whether to add the animator step, with the warning to print when the toolchain is not installed.
+ * @throws If the check ends with any other status.
+ */
+export function animatorBuild(
+  root: string,
+  platform: NodeJS.Platform,
+  check: (script: string) => AnimatorToolchainCheck = script => spawnSync(process.execPath, [script, '--check-toolchain'], { encoding: 'utf8' }),
+): { readonly build: boolean; readonly warning?: string } {
+  if (platform !== 'darwin' && platform !== 'win32') return { build: false }
+  const { status, stderr } = check(resolve(root, ANIMATOR_PACKAGE, 'native/build.mjs'))
+  if (status === 0) return { build: true }
+  if (status !== 2) throw new Error(`build: the Computer Use animator toolchain check failed (${String(status)}): ${stderr.trim()}`)
+  return {
+    build: false,
+    warning: `build: skipping the Computer Use animator: ${stderr.trim()}. Computer Use draws no window border or pointer `
+      + `until \`pnpm --dir ${ANIMATOR_PACKAGE} run build:native\` builds it.`,
+  }
+}
+
 /**
  * Construct the build steps of one scope as a gate dependency graph.
  * Artifact steps generate Typert from source before Host compilation, then bundle Host,
  * Desktop, and Client artifacts before Web. Native output also precedes Host compilation.
+ * The animator step depends on no other step.
  * The typecheck scope generates Typert before compiling Host and Client packages; it writes no
  * bundle. In complete and typecheck scopes each aggregate check waits only for its own face's
  * package compilation; alone, the
@@ -126,6 +165,7 @@ export function parseBuildArguments(args: readonly string[]): BuildArguments {
  * @param compiler - Compiler the command resolved; each compiler step starts it.
  * @param environment - Environment overlay applied to every step; the parent value of a key mapped to `undefined` is removed.
  * @param serial - Whether each step must wait for the preceding step in report order.
+ * @param animator - Whether the artifact steps include the Computer Use animator, as {@link animatorBuild} decides.
  * @returns The gate graph in report order.
  * @throws If an aggregate configuration is invalid.
  */
@@ -135,11 +175,13 @@ export function buildGates(
   compiler: TypeScriptCompiler,
   environment: Readonly<Record<string, string | undefined>> = {},
   serial = false,
+  animator = false,
 ): Gate[] {
   const env = { ...environment }
   const gates: Gate[] = []
   if (scope === 'complete' || scope === 'artifacts') {
     gates.push(pnpmGate('native', 'native addon', ['run', 'build:native-system'], [], env))
+    if (animator) gates.push(pnpmGate('animator', 'Computer Use animator', ['--dir', ANIMATOR_PACKAGE, 'run', 'build:native'], [], env))
     for (const step of libraryBuildSteps(root, compiler, 'all')) {
       gates.push(libraryGate(step, step.id === 'host-src' ? ['native', ...step.needs] : step.needs, env))
     }
@@ -251,7 +293,9 @@ async function main(): Promise<number> {
   const clientEnvironment = resolveClientBuildEnvironment(repositoryEnvironment, profile ?? process.env[CLIENT_BUILD_PROFILE_SELECTOR])
   const environment = environmentOverlay(process.env, clientBuildProcessEnvironment(process.env, clientEnvironment))
   rmSync(resolve(root, CLIENT_BUILD_RECORD_PATH), { force: true })
-  const gates = buildGates(root, scope, compiler, environment, serial)
+  const animator = animatorBuild(root, process.platform)
+  if (animator.warning !== undefined) console.warn(animator.warning)
+  const gates = buildGates(root, scope, compiler, environment, serial, animator.build)
   const exitCode = await runAggregate(name, gates, workers(gates))
   if (exitCode !== 0) return exitCode
   if (stageDshDocs) {

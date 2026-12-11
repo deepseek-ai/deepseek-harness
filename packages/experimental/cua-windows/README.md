@@ -70,7 +70,7 @@ These attributes group permissions, not authenticated publishers. An application
 <a id="interaction-rules"></a>
 ## Interaction rules
 
-For actions with an enabled input policy, the Windows helper checks for a quiet interval, repeats at that interval while input remains recent, and checks once at the deadline. The helper checks the input interval under the desktop slot and holds it through target validation and dispatch. It releases the slot before waiting to retry. The policies are independently configurable through Cordis:
+For actions with an enabled input policy, the Windows helper checks for a quiet interval, repeats at that interval while input remains recent, and checks once at the deadline. The helper checks the input interval under the desktop slot and holds it through target validation and dispatch. It releases the slot before waiting to retry. A request that waits for the Host's answer to the `prepare` frame behind `cua/operation-prepare` also releases the slot for that wait; afterwards it takes the slot, checks the input interval and validates its target again before it dispatches. The policies are independently configurable through Cordis:
 
 ```yaml
 inputGap:

@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-09-cua-animations-animator-process.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-09-cua-animations-animator-process.md
+/agent-note-computer-use-animations-run-in-an-animator-process-that-a-host-plugin-drives:
+  en: dd0bc4f20923a7d2
+  zh: 30a61cca599a35bf
+/agent-note-computer-use-animations-run-in-an-animator-process-that-a-host-plugin-drives/problem:
+  en: 3ec8efbfe827a44a
+  zh: efd01003ac235bd9
+/agent-note-computer-use-animations-run-in-an-animator-process-that-a-host-plugin-drives/decision:
+  en: f4496d1b0438d1b3
+  zh: 4982ae96d9d8b44a
+/agent-note-computer-use-animations-run-in-an-animator-process-that-a-host-plugin-drives/alternatives-considered:
+  en: cd244663897b0466
+  zh: 08c672f00ac531c2
+/agent-note-computer-use-animations-run-in-an-animator-process-that-a-host-plugin-drives/consequences:
+  en: a1478997dce50256
+  zh: 7a827857d89511b5

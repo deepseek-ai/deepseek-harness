@@ -23,36 +23,42 @@ internal static class AccessibilityActions
         return PatternActions.Names(pattern => supported.Contains(pattern.Pattern));
     }
 
-    internal static void Perform(ElementReference reference, string action, JsonElement? argument, RequestContext context)
+    /// <summary>Validates an accessibility action and its argument, and returns the step that performs it.</summary>
+    internal static Action ResolvePerform(ElementReference reference, string action, JsonElement? argument, RequestContext context)
     {
         var operation = PatternActions.Resolve(action, argument);
         var pattern = Pattern<BasePattern>(reference.Element, operation.Pattern, context);
-        try { context.Ax(() => { operation.Invoke(pattern); return true; }); }
-        catch (ArgumentException)
+        return () =>
         {
-            throw new NativeFailure("INVALID_ARGUMENT", $"The control rejected the argument for {action}; check its accepted values before retrying");
-        }
-        catch (InvalidOperationException error) when (error is not ElementNotEnabledException)
-        {
-            throw new NativeFailure("UNSUPPORTED", $"The control could not complete {action} in its current state; read fresh state before further input");
-        }
+            try { context.Ax(() => { operation.Invoke(pattern); return true; }); }
+            catch (ArgumentException)
+            {
+                throw new NativeFailure("INVALID_ARGUMENT", $"The control rejected the argument for {action}; check its accepted values before retrying");
+            }
+            catch (InvalidOperationException error) when (error is not ElementNotEnabledException)
+            {
+                throw new NativeFailure("UNSUPPORTED", $"The control could not complete {action} in its current state; read fresh state before further input");
+            }
+        };
     }
 
-    internal static bool Invoke(ElementReference reference, RequestContext context)
+    /// <summary>Returns the step that performs the element's default action: invoke, else select, else toggle; null
+    /// when the element supports none of them.</summary>
+    internal static Action? ResolveInvoke(ElementReference reference, RequestContext context)
     {
         object? pattern = null;
         var element = reference.Element;
         if (context.Ax(() => element.TryGetCurrentPattern(InvokePattern.Pattern, out pattern)))
-            context.Ax(() => { ((InvokePattern)pattern!).Invoke(); return true; });
-        else if (context.Ax(() => element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pattern)))
-            context.Ax(() => { ((SelectionItemPattern)pattern!).Select(); return true; });
-        else if (context.Ax(() => element.TryGetCurrentPattern(TogglePattern.Pattern, out pattern)))
-            context.Ax(() => { ((TogglePattern)pattern!).Toggle(); return true; });
-        else return false;
-        return true;
+            return () => context.Ax(() => { ((InvokePattern)pattern!).Invoke(); return true; });
+        if (context.Ax(() => element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pattern)))
+            return () => context.Ax(() => { ((SelectionItemPattern)pattern!).Select(); return true; });
+        if (context.Ax(() => element.TryGetCurrentPattern(TogglePattern.Pattern, out pattern)))
+            return () => context.Ax(() => { ((TogglePattern)pattern!).Toggle(); return true; });
+        return null;
     }
 
-    internal static void SetValue(ElementReference reference, JsonElement value, RequestContext context)
+    /// <summary>Validates a value against the element's value or range pattern, and returns the step that sets it.</summary>
+    internal static Action ResolveSetValue(ElementReference reference, JsonElement value, RequestContext context)
     {
         if (value.ValueKind is not (JsonValueKind.String or JsonValueKind.Number)
             || value.ValueKind == JsonValueKind.Number && (!value.TryGetDouble(out var numeric) || !double.IsFinite(numeric)))
@@ -64,8 +70,7 @@ internal static class AccessibilityActions
             if (context.Ax(() => setter.Current.IsReadOnly)) throw new NativeFailure("UNSUPPORTED", "The control value is read-only");
             var text = value.ValueKind == JsonValueKind.String
                 ? value.GetString()! : value.GetDouble().ToString("G", CultureInfo.InvariantCulture);
-            context.Ax(() => { setter.SetValue(text); return true; });
-            return;
+            return () => context.Ax(() => { setter.SetValue(text); return true; });
         }
         var number = double.NaN;
         if (value.ValueKind == JsonValueKind.Number) { if (!value.TryGetDouble(out number)) number = double.NaN; }
@@ -75,10 +80,11 @@ internal static class AccessibilityActions
         var current = context.Ax(() => range.Current);
         if (current.IsReadOnly || number < current.Minimum || number > current.Maximum)
             throw new NativeFailure("UNSUPPORTED", "The control cannot accept this value");
-        context.Ax(() => { range.SetValue(number); return true; });
+        return () => context.Ax(() => { range.SetValue(number); return true; });
     }
 
-    internal static void SelectText(ElementReference reference, string text, string? prefix, string? suffix,
+    /// <summary>Finds the requested text and changes nothing; the returned step selects it.</summary>
+    internal static Action ResolveSelectText(ElementReference reference, string text, string? prefix, string? suffix,
         string selectionType, RequestContext context)
     {
         var pattern = Pattern<TextPattern>(reference.Element, TextPattern.Pattern, context);
@@ -108,10 +114,13 @@ internal static class AccessibilityActions
             context.Ax(() => { selected.MoveEndpointByRange(TextPatternRangeEndpoint.End, selected, TextPatternRangeEndpoint.Start); return true; });
         else if (selectionType == "cursor_after")
             context.Ax(() => { selected.MoveEndpointByRange(TextPatternRangeEndpoint.Start, selected, TextPatternRangeEndpoint.End); return true; });
-        context.Ax(() => { selected.Select(); return true; });
-        var actual = context.Ax(pattern.GetSelection);
-        if (actual.Length != 1 || context.Ax(() => actual[0].CompareEndpoints(TextPatternRangeEndpoint.Start, selected, TextPatternRangeEndpoint.Start)) != 0
-            || context.Ax(() => actual[0].CompareEndpoints(TextPatternRangeEndpoint.End, selected, TextPatternRangeEndpoint.End)) != 0)
-            throw new NativeFailure("SELECTION_CHANGED", "The control did not retain the requested selection; read fresh state");
+        return () =>
+        {
+            context.Ax(() => { selected.Select(); return true; });
+            var actual = context.Ax(pattern.GetSelection);
+            if (actual.Length != 1 || context.Ax(() => actual[0].CompareEndpoints(TextPatternRangeEndpoint.Start, selected, TextPatternRangeEndpoint.Start)) != 0
+                || context.Ax(() => actual[0].CompareEndpoints(TextPatternRangeEndpoint.End, selected, TextPatternRangeEndpoint.End)) != 0)
+                throw new NativeFailure("SELECTION_CHANGED", "The control did not retain the requested selection; read fresh state");
+        };
     }
 }

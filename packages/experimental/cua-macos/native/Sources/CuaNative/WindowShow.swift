@@ -59,8 +59,12 @@ enum OtherSpaceWindow: Equatable {
 }
 
 extension AXWorker {
-    func showWindow(_ requested: UInt32?, owner: ProcessIdentity, access: AXAccess, cancellation: CancellationLatch,
-                    deadline: ContinuousClock.Instant, sessionState: @escaping @Sendable () -> Bool?, shelf: StageManagerShelf?) async throws -> JSONValue {
+    /// Makes the checks that can refuse a show before anything acts, and returns the step that shows the window:
+    /// the window to show is selected, and what restoring or expanding it needs is resolved. A hidden application
+    /// exposes its windows only once it is unhidden, so for it the returned step selects after it unhides.
+    func resolveShow(_ requested: UInt32?, owner: ProcessIdentity, access: AXAccess, cancellation: CancellationLatch,
+                     deadline: ContinuousClock.Instant, sessionState: @escaping @Sendable () -> Bool?,
+                     shelf: StageManagerShelf?) async throws -> () async throws -> JSONValue {
         func result(_ id: UInt32, dispatched: Bool, changed: JSONValue) -> JSONValue {
             .object(["windowId": .string(String(id)), "dispatched": .bool(dispatched),
                      "foregroundChanged": changed])
@@ -82,29 +86,41 @@ extension AXWorker {
             activeRestoration = created
             return created
         }
-        let unhidden: Bool
-        if let ids = try hiddenWindowIDsForShow(requested, owner: owner, access: access) {
-            try await restoration().unhide(windowIDs: ids, on: self)
-            unhidden = true
-        } else {
-            unhidden = false
+        /// What the selected window needs before it is shown; resolving it changes nothing on the desktop.
+        enum Step {
+            case shown(UInt32)
+            case restore(ShowTarget, WindowRestoration)
+            case expand(UInt32, WindowServerStripDesktop, FocusTarget)
         }
-        let id: UInt32
-        switch try access.selectWindowForShow(requested, owner: owner, shelf: shelf) {
-        case .visible(let shown): return result(shown, dispatched: unhidden, changed: foregroundChange())
-        case .needs(let target):
-            let shown = try await restoration().run(target, on: self, initial: initial)
-            return result(shown.id, dispatched: unhidden || shown.dispatched, changed: foregroundChange())
-        case .expandElsewhere(let selected): id = selected
+        func select() throws -> Step {
+            switch try access.selectWindowForShow(requested, owner: owner, shelf: shelf) {
+            case .visible(let shown): return .shown(shown)
+            case .needs(let target): return .restore(target, try restoration())
+            case .expandElsewhere(let id):
+                guard let previousPID = initial.pid, let previousWindow = try access.focusedWindowID(previousPID) else {
+                    throw elsewhere("Window \(id) is in the Stage Manager strip on another Space, and no focused window can take the focus back.")
+                }
+                let desktop = WindowServerStripDesktop(access: access, identities: [owner, try NativePlatform.identity(previousPID)], shelf: shelf)
+                return .expand(id, desktop, FocusTarget(pid: previousPID, windowID: previousWindow))
+            }
         }
-        guard let previousPID = initial.pid, let previousWindow = try access.focusedWindowID(previousPID) else {
-            throw elsewhere("Window \(id) is in the Stage Manager strip on another Space, and no focused window can take the focus back.")
+        let hidden = try hiddenWindowIDsForShow(requested, owner: owner, access: access)
+        let selected = hidden == nil ? try select() : nil
+        return {
+            if let hidden { try await restoration().unhide(windowIDs: hidden, on: self) }
+            let unhidden = hidden != nil
+            switch try selected ?? select() {
+            case .shown(let shown): return result(shown, dispatched: unhidden, changed: foregroundChange())
+            case .restore(let target, let restoration):
+                let shown = try await restoration.run(target, on: self, initial: initial)
+                return result(shown.id, dispatched: unhidden || shown.dispatched, changed: foregroundChange())
+            case .expand(let id, let desktop, let original):
+                try await StripExpansion(desktop: desktop, animation: .seconds(animation)).run(
+                    target: FocusTarget(pid: owner.pid, windowID: id), original: original,
+                    deadline: deadline, cancellation: cancellation, sessionState: sessionState)
+                return result(id, dispatched: true, changed: foregroundChange())
+            }
         }
-        let desktop = WindowServerStripDesktop(access: access, identities: [owner, try NativePlatform.identity(previousPID)], shelf: shelf)
-        try await StripExpansion(desktop: desktop, animation: .seconds(animation)).run(
-            target: FocusTarget(pid: owner.pid, windowID: id), original: FocusTarget(pid: previousPID, windowID: previousWindow),
-            deadline: deadline, cancellation: cancellation, sessionState: sessionState)
-        return result(id, dispatched: true, changed: foregroundChange())
     }
 
     /// Return the window IDs to wait for when the app is hidden and eligible to unhide; nil leaves the app untouched.

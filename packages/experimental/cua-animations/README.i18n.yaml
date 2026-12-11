@@ -1,0 +1,55 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/cua-animations/README.md
+/:
+  en: 6ebc12c6abd55d20
+  zh: 373178478ecb91e7
+/deepseek-ai-dsh-cua-animations:
+  en: e339922ac41c6620
+  zh: 962d7dfb2e64f39d
+/deepseek-ai-dsh-cua-animations/summary:
+  en: a6d64247a6630dac
+  zh: 0356f9b88b4a97c2
+/deepseek-ai-dsh-cua-animations/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 1db86285abf6c499
+/deepseek-ai-dsh-cua-animations/use-this-package:
+  en: e7b46f08422f7136
+  zh: eded1c63b79293a3
+/deepseek-ai-dsh-cua-animations/use-this-package/what-appears:
+  en: aa67de8b1cf53c09
+  zh: 33744319a7230010
+/deepseek-ai-dsh-cua-animations/use-this-package/configuration:
+  en: 2f766b41df32fd59
+  zh: 35a8d57e52afdf7c
+/deepseek-ai-dsh-cua-animations/use-this-package/failures:
+  en: dc5e1fcc9755e692
+  zh: 29ecb207ccd3d5e2
+/deepseek-ai-dsh-cua-animations/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: 7ae097f3abcc5d9c
+/deepseek-ai-dsh-cua-animations/understand-the-implementation/design-concept:
+  en: b85a43f5749e62b3
+  zh: cdc0612972a77076
+/deepseek-ai-dsh-cua-animations/understand-the-implementation/animator-protocol:
+  en: 52b21d61e167f6c7
+  zh: 1af03d0b38a5fcbf
+/deepseek-ai-dsh-cua-animations/understand-the-implementation/source-map:
+  en: 7167256a28f4d325
+  zh: c4743f62b5c9d642
+/deepseek-ai-dsh-cua-animations/further-exploration:
+  en: d2dd8be5fa0ea0b4
+  zh: e60230c0c6ce1e71
+/deepseek-ai-dsh-cua-animations/model-experience:
+  en: 05df9e7ee1d59fd0
+  zh: c6769b1a49e3f1f2
+/deepseek-ai-dsh-cua-animations/model-experience/kv-cache-effect:
+  en: 4f0eadf94828e66e
+  zh: 97d3eb3e79199354
+/deepseek-ai-dsh-cua-animations/known-limitations-and-deferred-work:
+  en: da45d5ad64cc74cb
+  zh: 73566430ebab9b54
+/deepseek-ai-dsh-cua-animations/known-limitations-and-deferred-work/dev-note:
+  en: 15c668c9728eb21e
+  zh: 320f6a48cbf13efe

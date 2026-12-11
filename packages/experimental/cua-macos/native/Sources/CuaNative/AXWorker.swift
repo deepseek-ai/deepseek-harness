@@ -41,6 +41,12 @@ struct ForegroundObservation: Sendable {
         guard beforePID != nil, afterPID != nil, beforeWindow != nil, afterWindow != nil else { return .null }
         return .bool(false)
     }
+    /// The frontmost window when it belongs to the process `pid`, as the reply of `activate` reports it; null when
+    /// another process owns the frontmost window or none was observed.
+    func frontWindow(of pid: Int32) -> JSONValue {
+        guard frontWindowPID == pid, let frontWindowID else { return .null }
+        return .string(String(frontWindowID))
+    }
     var json: JSONValue {
         .object(["frontPid": frontPID.map { .number(Double($0)) } ?? .null,
                  "focusedWindowId": focusedWindowID.map { .string(String($0)) } ?? .null,
@@ -48,14 +54,15 @@ struct ForegroundObservation: Sendable {
                  "frontWindowPid": frontWindowPID.map { .number(Double($0)) } ?? .null])
     }
 }
+/// The application's Paste menu command. Only the worker that found the element uses it.
+struct PasteCommand: @unchecked Sendable { let element: AXUIElement }
 struct PastePlan: Sendable {
     let handle: String
     let text: String
     let format: String
     let maxBytes: Int
     let readTimeout: Duration
-    let maxElements: Int
-    let maxDepth: Int
+    let command: PasteCommand
 }
 struct ApplicationLaunch: Sendable {
     let handle: String
@@ -119,14 +126,18 @@ actor AXWorker {
         access = created
         return created
     }
-    private func moveUsingAX(_ element: AXUIElement?, windowID: UInt32, handle: String) throws -> DriverOutcome {
+    /// Validates a hover change without applying it, and returns the step that applies it.
+    private func resolveHover(_ element: AXUIElement?, windowID: UInt32, handle: String) throws -> () async throws -> DriverOutcome {
         let hover = hovers[handle] ?? AXHover()
         hovers[handle] = hover
-        guard try hover.move(to: element, in: windowID, access: ax()) else {
+        guard let change = try hover.resolve(to: element, in: windowID, access: ax()) else {
             throw NativeFailure(code: "HOVER_UNAVAILABLE", message: WindowPointerInput.hoverUnavailableMessage(
                 windowID: windowID, foundElement: element != nil, onCurrentSpace: WindowPointerInput.currentSpaceMembership(windowID)))
         }
-        return .result(Self.mouseMoveResult(route: "accessibility", pointerMoved: false))
+        return {
+            try hover.apply(change, access: self.ax())
+            return .result(Self.mouseMoveResult(route: "accessibility", pointerMoved: false))
+        }
     }
     private func inputs() -> (KeyboardInput, WindowPointerInput) {
         if let keyboard, let pointer { return (keyboard, pointer) }
@@ -232,13 +243,88 @@ actor AXWorker {
                              accessibilityError: failure.accessibilityError, attribute: failure.attribute)
     }
 
+    /// What an operation resolved before it acts: where it acts in its window, the window whose bounds place the
+    /// events it posts when that differs from the window of its position, and the step that acts.
+    private struct ResolvedOperation {
+        var pointer: PointerSource = .none
+        var route: WindowRoute?
+        let perform: () async throws -> DriverOutcome
+    }
+
+    /// Where an operation acts in its window, for a request whose `prepare` frame carries pointer input.
+    private enum PointerSource {
+        /// The operation has no position.
+        case none
+        case point(WindowRoute, WindowPoint, PointerGesture)
+        /// The center of an element of the given process. Its bounds are read only for a `prepare` frame.
+        case element(AXUIElement, ProcessIdentity, PointerGesture)
+    }
+
+    /// Runs one operation. Every method takes the same steps: `resolve` makes its checks, a request that asked for it
+    /// sends its `prepare` frame, and then the resolved step acts. The outcome is a result, or work that the caller
+    /// continues.
     func execute(_ method: String, deadline: ContinuousClock.Instant, params: RequestParameters, catalog: ApplicationCatalogSnapshot, installed: InstalledApplication? = nil,
                  trace: ScreenshotTrace? = nil, keyboardActivity: KeyboardActivity? = nil,
-                 pointerDown: (@MainActor @Sendable () -> Void)? = nil) async throws -> DriverOutcome {
+                 pointerDown: (@MainActor @Sendable () -> Void)? = nil,
+                 sendPrepare: OperationPrepare.Send? = nil) async throws -> DriverOutcome {
         try cancellation.check()
         guard !closed else { throw NativeFailure(code: "NATIVE_CLOSED", message: "Helper is closing") }
+        var prepared: WindowRoute?
+        return try await OperationPrepare.execute(
+            sendPrepare: sendPrepare, deadline: deadline,
+            resolve: {
+                try await self.resolve(method, deadline: deadline, params: params, catalog: catalog, installed: installed, trace: trace,
+                                       keyboardActivity: keyboardActivity, pointerDown: pointerDown)
+            },
+            target: { operation in
+                guard let found = try self.target(of: operation.pointer, params: params) else { return nil }
+                prepared = found.route
+                return found.target
+            },
+            verify: { operation in
+                try Task.checkCancellation()
+                try self.cancellation.check()
+                if let prepared { try WindowPointerInput.validateWindow(prepared) }
+                if let route = operation.route, route.windowID != prepared?.windowID { try WindowPointerInput.validateWindow(route) }
+            },
+            perform: { operation in try await operation.perform() })
+    }
+
+    /// The pointer input that a request sends in its `prepare` frame, with the window whose bounds place it. A request
+    /// carries pointer input only when it names its window; other requests read no bounds here. The center of an
+    /// element can lie outside its window; the frame of such an operation carries no pointer input.
+    private func target(of pointer: PointerSource, params: RequestParameters) throws -> (target: PointerTarget, route: WindowRoute)? {
+        guard params.contains("windowId") else { return nil }
+        let route: WindowRoute
+        let position: WindowPoint
+        let gesture: PointerGesture
+        switch pointer {
+        case .none: return nil
+        case .point(let window, let point, let kind):
+            route = window
+            position = point
+            gesture = kind
+        case .element(let element, let identity, let kind):
+            guard let id = try params.optionalWindowID(), (try? ax().enclosingWindow(element))?.id == id,
+                  let bounds = try? ax().bounds(element),
+                  let window = try? NativePlatform.ownedWindow(identity.pid, id) else { return nil }
+            route = WindowRoute(owner: identity, windowID: id, bounds: window.bounds)
+            position = WindowPoint(x: bounds.x + bounds.width / 2 - window.bounds.x, y: bounds.y + bounds.height / 2 - window.bounds.y)
+            gesture = kind
+        }
+        let target = PointerTarget(windowID: route.windowID, position: position, gesture: gesture)
+        guard OperationPrepare.inWindow(target, width: route.bounds.width, height: route.bounds.height) else { return nil }
+        return (target, route)
+    }
+
+    // Each case makes every check that can refuse the operation before it acts, and returns the step that acts. A read
+    // resolves its target and reads in that step. A release is not refused here, so that it reaches its key.
+    private func resolve(_ method: String, deadline: ContinuousClock.Instant, params: RequestParameters, catalog: ApplicationCatalogSnapshot,
+                         installed: InstalledApplication?, trace: ScreenshotTrace?, keyboardActivity: KeyboardActivity?,
+                         pointerDown: (@MainActor @Sendable () -> Void)?) async throws -> ResolvedOperation {
         if method == "getActionSchema" {
-            return .result(try ActionSchema.parameter(action: params.string("action")))
+            let schema = try ActionSchema.parameter(action: params.string("action"))
+            return ResolvedOperation { .result(schema) }
         }
         var recovery = AXChildRecoveryBudget(maxElements: NativeProtocol.elementRange.upperBound, timeout: axTimeout)
         func prepareKey(_ recipient: Int32) -> (() -> Void)? {
@@ -251,54 +337,40 @@ actor AXWorker {
         }
         if method == "sendKeyEvent", try params.string("direction") == "up" {
             let handle = try params.string("appHandle")
-            let dispatched = try inputs().0.keyUp(params.string("key"), app: handle, useSystemInput: params.optionalBoolean("useSystemInput") ?? false, preparePost: prepareKey) {
-                try NativePlatform.requireUnlocked(observeSession())
-                try NativePlatform.requireAccessibility()
-                return try ax().keyboardRecipient(validateIdentity(handle), catalog: catalog, budget: &recovery)
+            let key = try params.string("key")
+            let system = try params.optionalBoolean("useSystemInput") ?? false
+            return ResolvedOperation {
+                let dispatched = try self.inputs().0.keyUp(key, app: handle, useSystemInput: system, preparePost: prepareKey) {
+                    try NativePlatform.requireUnlocked(self.observeSession())
+                    try NativePlatform.requireAccessibility()
+                    return try self.ax().keyboardRecipient(self.validateIdentity(handle), catalog: catalog, budget: &recovery)
+                }
+                return .result(.object(["dispatched": .bool(dispatched)]))
             }
-            return .result(.object(["dispatched": .bool(dispatched)]))
         }
         let locked = observeSession()
         if method == "getCapabilities" {
-            return .result(.object(["permissions": .object([
-                "accessibility": .bool(AXIsProcessTrusted()), "screenRecording": .bool(CGPreflightScreenCaptureAccess())]),
-                "sessionLocked": locked.map(JSONValue.bool) ?? .null]))
+            return ResolvedOperation {
+                .result(.object(["permissions": .object([
+                    "accessibility": .bool(AXIsProcessTrusted()), "screenRecording": .bool(CGPreflightScreenCaptureAccess())]),
+                    "sessionLocked": locked.map(JSONValue.bool) ?? .null]))
+            }
         }
         if method == "listApps" {
             // listApps enumerates running applications only, so each entry reports its running state.
-            return .result(.array(catalog.selectableApplications.map { app in
-                var value = app.json.object ?? [:]
-                value["isRunning"] = .bool(true)
-                value["identity"] = app.identity.map(JSONValue.string) ?? .null
-                return .object(value)
-            }))
+            return ResolvedOperation {
+                .result(.array(catalog.selectableApplications.map { app in
+                    var value = app.json.object ?? [:]
+                    value["isRunning"] = .bool(true)
+                    value["identity"] = app.identity.map(JSONValue.string) ?? .null
+                    return .object(value)
+                }))
+            }
         }
         try NativePlatform.requireUnlocked(locked)
         if method == "getApp" {
             let selector = try params.string("selector")
-            let candidates = catalog.selectableApplications
-            let matches = installed.map { candidates.filter($0.matchesProcess) } ?? candidates.filter { $0.matches(selector) }
-            if matches.isEmpty, let installed {
-                let authorization = try ApplicationAuthorization.describeInstalled(installed)
-                let previous = targets.filter { if case .pending(let app, _) = $0.value { return app.path == installed.path }; return false }
-                if let same = previous.first(where: { if case .pending(_, let value) = $0.value { return value == authorization }; return false }) {
-                    return .result(pendingApplication(installed, handle: same.key, authorization: authorization))
-                }
-                for (handle, _) in previous { forget(handle) }
-                let handle = try identifier("app")
-                targets[handle] = .pending(installed, authorization)
-                return .result(pendingApplication(installed, handle: handle, authorization: authorization))
-            }
-            guard !matches.isEmpty else { throw NativeFailure(code: "APP_UNAVAILABLE", message: "No running or installed application matches selector") }
-            guard matches.count == 1, let app = matches.first else { throw Self.ambiguousApplication }
-            let identity = try NativePlatform.identity(app.pid)
-            let authorization = try ApplicationAuthorization.describe(identity, name: app.name ?? selector, expectedExecutablePath: app.executablePath)
-            let handle = try acquire(identity, authorization: authorization)
-            var response = app.json.object ?? [:]
-            response["running"] = .bool(true)
-            response["appHandle"] = .string(handle)
-            response["authorization"] = authorization
-            return .result(.object(response))
+            return ResolvedOperation { try self.selectApplication(selector, catalog: catalog, installed: installed) }
         }
         let handle = try params.string("appHandle")
         if method == "launchApp" {
@@ -315,7 +387,7 @@ actor AXWorker {
                     forget(handle)
                     throw Self.ambiguousApplication
                 }
-                return .launch(ApplicationLaunch(handle: handle, application: app, authorization: authorization, source: nil))
+                return ResolvedOperation { .launch(ApplicationLaunch(handle: handle, application: app, authorization: authorization, source: nil)) }
             case .running(let identity, let authorization):
                 do { try NativePlatform.verify(identity) }
                 catch { forget(handle); throw error }
@@ -324,17 +396,21 @@ actor AXWorker {
                 }
                 let application = try ApplicationDiscovery.installedApplication(for: process)
                 try ApplicationAuthorization.requireLaunchSelection(authorization, application: application)
-                return .launch(ApplicationLaunch(handle: handle, application: application, authorization: authorization, source: identity))
+                return ResolvedOperation {
+                    .launch(ApplicationLaunch(handle: handle, application: application, authorization: authorization, source: identity))
+                }
             }
         }
         let identity = try validateIdentity(handle)
         if method == "listWindows" {
-            let windows = NativePlatform.applicationWindows(identity.pid)
-            // Remove closed window scopes using the current WindowServer identity set.
-            let ids = Set(windows.map(\.windowID))
-            snapshots = snapshots.filter { key, _ in key.appHandle != handle || (key.windowID.map { ids.contains($0) } ?? true) }
-            observedWindowBounds[handle] = observedWindowBounds[handle]?.filter { ids.contains($0.key) }
-            return .result(.array(windows.map(\.json)))
+            return ResolvedOperation {
+                let windows = NativePlatform.applicationWindows(identity.pid)
+                // Remove closed window scopes using the current WindowServer identity set.
+                let ids = Set(windows.map(\.windowID))
+                self.snapshots = self.snapshots.filter { key, _ in key.appHandle != handle || (key.windowID.map { ids.contains($0) } ?? true) }
+                self.observedWindowBounds[handle] = self.observedWindowBounds[handle]?.filter { ids.contains($0.key) }
+                return .result(.array(windows.map(\.json)))
+            }
         }
         var previousTree: AXTreeBaseline?
         if method == "getState" {
@@ -345,55 +421,30 @@ actor AXWorker {
         }
         if method != "screenshot" { try NativePlatform.requireAccessibility() }
         switch method {
+        case "setValue", "performAction", "invoke", "click", "mouseMove", "scroll", "drag":
+            return try await resolveInput(method, handle: handle, identity: identity, deadline: deadline, params: params,
+                                          catalog: catalog, pointerDown: pointerDown)
         case "show":
             let shelf = try await StageManagerShelf.current()
-            let result = try await showWindow(params.optionalWindowID(), owner: identity, access: ax(), cancellation: cancellation,
-                                              deadline: deadline, sessionState: sessionState, shelf: shelf)
-            _ = try validateIdentity(handle)
-            try NativePlatform.requireUnlocked(observeSession())
-            return .result(result)
+            let show = try await resolveShow(params.optionalWindowID(), owner: identity, access: ax(), cancellation: cancellation,
+                                             deadline: deadline, sessionState: sessionState, shelf: shelf)
+            return ResolvedOperation {
+                let result = try await show()
+                _ = try self.validateIdentity(handle)
+                try NativePlatform.requireUnlocked(self.observeSession())
+                return .result(result)
+            }
         case "activate":
-            return .foreground(ForegroundPlan(appHandle: handle, identity: identity))
+            return ResolvedOperation { .foreground(ForegroundPlan(appHandle: handle, identity: identity)) }
         case "getState":
             let window = try params.optionalWindowID()
             if let window { _ = try NativePlatform.ownedWindow(identity.pid, window) }
             let options = try AXTreeReadOptions(params)
             let showDiff = try params.optionalBoolean("showDiff") ?? false
-            let numbered = showDiff || previousTree != nil
-            var projection: AXProjection
-            do {
-                projection = try ax().project(identity: identity, windowID: window,
-                    maxElements: options.maxElements, maxDepth: options.maxDepth,
-                    includeMenus: options.includeMenus, details: options.details, numbered: numbered)
-            } catch let failure as NativeFailure {
-                throw Self.observationFailure(failure)
+            let previous = previousTree
+            return ResolvedOperation {
+                try self.readState(handle: handle, identity: identity, window: window, options: options, showDiff: showDiff, previousTree: previous)
             }
-            if let window, projection.frame == .noWindowRoot,
-               WindowSpaces().memberships(windowIDs: [window])[window]?.onCurrentSpace == false {
-                throw NativeFailure(code: "WINDOW_ON_OTHER_SPACE", message: "Accessibility does not expose window \(window) on another Space. Inspect its getScreenshot() and verify the effect of each coordinate input, or ask the user to switch to its Space.")
-            }
-            _ = try validateIdentity(handle)
-            try NativePlatform.requireUnlocked(observeSession())
-            try NativePlatform.requireAccessibility()
-            if let window { _ = try NativePlatform.ownedWindow(identity.pid, window) }
-            try cancellation.check()
-            let observedWindows = NativePlatform.applicationWindows(identity.pid)
-            let id = try identifier("snapshot")
-            let scope = SnapshotScope(appHandle: handle, windowID: window)
-            let tree = numbered ? try AXTreeBaseline.observe(&projection, options: options, previous: showDiff ? previousTree : nil,
-                windowTitle: window.flatMap { id in observedWindows.first { $0.windowID == id }?.title }, checkCancellation: { try self.cancellation.check() }) : nil
-            try cancellation.check()
-            snapshots[scope] = NativeSnapshot(id: id, scope: scope, elements: projection.indexed, tree: tree)
-            for observed in observedWindows where window == nil || observed.windowID == window {
-                observedWindowBounds[handle, default: [:]][observed.windowID] = observed.bounds
-            }
-            var state: [String: JSONValue] = ["appHandle": .string(handle),
-                "windowId": window.map { .string(String($0)) } ?? .null,
-                "focusedWindowId": projection.focusedWindowID.map { .string(String($0)) } ?? .null,
-                "snapshotId": .string(id), "tree": .string(projection.tree), "elements": .array(projection.elements),
-                "windows": .array(observedWindows.map(\.json)), "truncated": .bool(projection.truncated)]
-            if projection.hasUnreadableElements { state["hasUnreadableElements"] = .bool(true) }
-            return .result(.object(state))
         case "screenshot":
             trace?.mark("screen-permission.begin")
             try NativePlatform.requireScreenRecording()
@@ -401,51 +452,70 @@ actor AXWorker {
             trace?.mark("geometry.before.begin")
             let window = try ax().coordinateWindow(identity, params.windowID(), budget: &recovery, trace: trace).window
             trace?.mark("geometry.before.end")
-            return .capture(CaptureTarget(appHandle: handle, process: identity, window: window, recovery: recovery))
+            let target = CaptureTarget(appHandle: handle, process: identity, window: window, recovery: recovery)
+            return ResolvedOperation { .capture(target) }
         case "listActions":
-            return .result(.array(try ax().listActions(element(handle, params)).map { .string($0) }))
+            let selected = try element(handle, params)
+            return ResolvedOperation { .result(.array(try self.ax().listActions(selected).map { .string($0) })) }
         case "paste":
-            return .paste(PastePlan(handle: handle, text: try params.string("text"), format: try params.optionalString("format") ?? "text",
-                                   maxBytes: try params.integer("maxClipboardBytes", in: 1024...Int.max),
-                                   readTimeout: .milliseconds(try params.integer("pasteReadTimeoutMs", in: 1...2147483647)),
-                                   maxElements: try params.integer("maxElements", in: NativeProtocol.elementRange), maxDepth: try params.integer("maxDepth", in: NativeProtocol.depthRange)))
+            let text = try params.string("text")
+            let format = try params.optionalString("format") ?? "text"
+            let maxBytes = try params.integer("maxClipboardBytes", in: 1024...Int.max)
+            let readTimeout = Duration.milliseconds(try params.integer("pasteReadTimeoutMs", in: 1...2147483647))
+            let maxElements = try params.integer("maxElements", in: NativeProtocol.elementRange)
+            let maxDepth = try params.integer("maxDepth", in: NativeProtocol.depthRange)
+            _ = try ClipboardPaste.content(text: text, format: format, maxBytes: maxBytes)
+            // The application's Paste command is found before anything is staged on the clipboard.
+            let command = try ax().pasteCommand(identity.pid, maxElements: maxElements, maxDepth: maxDepth)
+            let plan = PastePlan(handle: handle, text: text, format: format, maxBytes: maxBytes, readTimeout: readTimeout,
+                                 command: PasteCommand(element: command))
+            return ResolvedOperation { .paste(plan) }
         case "sendKeyEvent":
             let system = try params.optionalBoolean("useSystemInput") ?? false
-            try inputs().0.keyDown(params.string("key"), app: handle, useSystemInput: system, preparePost: prepareKey) {
+            let key = try params.string("key")
+            let keyboard = inputs().0
+            let recipient = try keyboard.validateKeyDown(key, app: handle, useSystemInput: system) {
                 if system { return identity }
                 return try ax().keyboardRecipient(identity, catalog: catalog, budget: &recovery)
+            }
+            return ResolvedOperation {
+                try keyboard.keyDown(key, app: handle, useSystemInput: system, preparePost: prepareKey) {
+                    if system { return identity }
+                    return try recipient ?? self.ax().keyboardRecipient(identity, catalog: catalog, budget: &recovery)
+                }
+                return .result(Self.actionResult)
             }
         case "typeText", "pressKey":
             let system = try method == "pressKey" && (params.optionalBoolean("useSystemInput") ?? false)
             let recipient = system ? identity : try ax().keyboardRecipient(identity, catalog: catalog, budget: &recovery)
             try NativePlatform.verify(recipient)
+            let keyboard = inputs().0
             if method == "typeText" {
                 let text = try params.string("text")
-                let changes = keyboardActivity != nil && !text.isEmpty ? TextFocusChanges(pid: recipient.pid) : nil
-                var activity = TextWindowActivity()
-                try inputs().0.typeText(text, to: recipient.pid) { last in
-                    guard let keyboardActivity else { return }
-                    activity.post(last: last, duration: keyboardActivity.duration, changed: changes?.takeChange(),
-                                  resolve: { self.keyboardTarget(recipient) }, report: { use in keyboardActivity.report(use.target, handle, use) })
+                let input = try keyboard.resolveText(text, to: recipient.pid)
+                return ResolvedOperation {
+                    let changes = keyboardActivity != nil && !text.isEmpty ? TextFocusChanges(pid: recipient.pid) : nil
+                    var activity = TextWindowActivity()
+                    try keyboard.post(input) { last in
+                        guard let keyboardActivity else { return }
+                        activity.post(last: last, duration: keyboardActivity.duration, changed: changes?.takeChange(),
+                                      resolve: { self.keyboardTarget(recipient) }, report: { use in keyboardActivity.report(use.target, handle, use) })
+                    }
+                    return .result(Self.actionResult)
                 }
-            } else {
-                try inputs().0.pressKey(params.string("key"), modifiers: params.modifiers(), to: recipient.pid, useSystemInput: system,
-                                        willPost: { prepareKey($0)?() })
             }
-        case "setValue": try ax().setAttribute(element(handle, params), "AXValue", params.values["value"])
-        case "performAction":
-            try ax().performAction(element(handle, params), action: params.string("action"), argument: params.values["argument"])
-        case "invoke":
-            let target = try element(handle, params)
-            let advertised = try ax().actions(target, requireKnown: true)
-            guard let action = Self.defaultAction(advertised) else {
-                return .result(.object(["dispatched": .bool(false)]))
+            let press = try keyboard.resolvePress(params.string("key"), modifiers: params.modifiers(), to: recipient.pid, useSystemInput: system)
+            return ResolvedOperation {
+                try keyboard.post(press, willPost: { prepareKey($0)?() })
+                return .result(Self.actionResult)
             }
-            try ax().perform(target, action)
-            return .result(Self.actionResult)
         case "selectText":
-            try ax().selectText(element(handle, params), text: params.string("text"), prefix: params.optionalString("prefix"),
-                                suffix: params.optionalString("suffix"), mode: params.optionalString("selectionType") ?? "text")
+            let change = try ax().resolveSelectText(element(handle, params), text: params.string("text"), prefix: params.optionalString("prefix"),
+                                                   suffix: params.optionalString("suffix"), mode: params.optionalString("selectionType") ?? "text")
+            return ResolvedOperation {
+                try self.ax().apply(change)
+                return .result(Self.actionResult)
+            }
         case "toggleMouse":
             let id = try params.windowID()
             _ = try NativePlatform.ownedWindow(identity.pid, id)
@@ -456,11 +526,116 @@ actor AXWorker {
             }
             let window = try ax().coordinateWindow(identity, id, budget: &recovery).window
             let route = WindowRoute(owner: identity, windowID: id, bounds: window.bounds)
+            let owner = HeldInputs.Owner(connection: connectionID, app: handle)
             if try params.optionalBoolean("useSystemInput") == true {
-                return .systemButtonDown(route, try WindowPointerInput.button(params.string("mouseButton")))
+                let button = try WindowPointerInput.button(params.string("mouseButton"))
+                try await SystemPointerInput.validateDown(held: heldInputs, owner: owner, in: route, button: button)
+                return ResolvedOperation { .systemButtonDown(route, button) }
             }
-            try await inputs().1.mouseDown(owner: .init(connection: connectionID, app: handle),
-                                          in: route, button: params.string("mouseButton"))
+            let pointer = inputs().1
+            let press = try await pointer.resolveMouseDown(owner: owner, in: route, button: params.string("mouseButton"))
+            return ResolvedOperation {
+                try pointer.post(press)
+                return .result(Self.actionResult)
+            }
+        default: throw NativeFailure(code: "UNSUPPORTED", message: method)
+        }
+    }
+
+    /// Selects the application that `selector` names and issues or reuses its handle.
+    private func selectApplication(_ selector: String, catalog: ApplicationCatalogSnapshot, installed: InstalledApplication?) throws -> DriverOutcome {
+        let candidates = catalog.selectableApplications
+        let matches = installed.map { candidates.filter($0.matchesProcess) } ?? candidates.filter { $0.matches(selector) }
+        if matches.isEmpty, let installed {
+            let authorization = try ApplicationAuthorization.describeInstalled(installed)
+            let previous = targets.filter { if case .pending(let app, _) = $0.value { return app.path == installed.path }; return false }
+            if let same = previous.first(where: { if case .pending(_, let value) = $0.value { return value == authorization }; return false }) {
+                return .result(pendingApplication(installed, handle: same.key, authorization: authorization))
+            }
+            for (handle, _) in previous { forget(handle) }
+            let handle = try identifier("app")
+            targets[handle] = .pending(installed, authorization)
+            return .result(pendingApplication(installed, handle: handle, authorization: authorization))
+        }
+        guard !matches.isEmpty else { throw NativeFailure(code: "APP_UNAVAILABLE", message: "No running or installed application matches selector") }
+        guard matches.count == 1, let app = matches.first else { throw Self.ambiguousApplication }
+        let identity = try NativePlatform.identity(app.pid)
+        let authorization = try ApplicationAuthorization.describe(identity, name: app.name ?? selector, expectedExecutablePath: app.executablePath)
+        let handle = try acquire(identity, authorization: authorization)
+        var response = app.json.object ?? [:]
+        response["running"] = .bool(true)
+        response["appHandle"] = .string(handle)
+        response["authorization"] = authorization
+        return .result(.object(response))
+    }
+
+    /// Reads the accessibility tree of an application or one of its windows and publishes it as a snapshot.
+    private func readState(handle: String, identity: ProcessIdentity, window: UInt32?, options: AXTreeReadOptions, showDiff: Bool,
+                           previousTree: AXTreeBaseline?) throws -> DriverOutcome {
+        let numbered = showDiff || previousTree != nil
+        var projection: AXProjection
+        do {
+            projection = try ax().project(identity: identity, windowID: window,
+                maxElements: options.maxElements, maxDepth: options.maxDepth,
+                includeMenus: options.includeMenus, details: options.details, numbered: numbered)
+        } catch let failure as NativeFailure {
+            throw Self.observationFailure(failure)
+        }
+        if let window, projection.frame == .noWindowRoot,
+           WindowSpaces().memberships(windowIDs: [window])[window]?.onCurrentSpace == false {
+            throw NativeFailure(code: "WINDOW_ON_OTHER_SPACE", message: "Accessibility does not expose window \(window) on another Space. Inspect its getScreenshot() and verify the effect of each coordinate input, or ask the user to switch to its Space.")
+        }
+        _ = try validateIdentity(handle)
+        try NativePlatform.requireUnlocked(observeSession())
+        try NativePlatform.requireAccessibility()
+        if let window { _ = try NativePlatform.ownedWindow(identity.pid, window) }
+        try cancellation.check()
+        let observedWindows = NativePlatform.applicationWindows(identity.pid)
+        let id = try identifier("snapshot")
+        let scope = SnapshotScope(appHandle: handle, windowID: window)
+        let tree = numbered ? try AXTreeBaseline.observe(&projection, options: options, previous: showDiff ? previousTree : nil,
+            windowTitle: window.flatMap { id in observedWindows.first { $0.windowID == id }?.title }, checkCancellation: { try self.cancellation.check() }) : nil
+        try cancellation.check()
+        snapshots[scope] = NativeSnapshot(id: id, scope: scope, elements: projection.indexed, tree: tree)
+        for observed in observedWindows where window == nil || observed.windowID == window {
+            observedWindowBounds[handle, default: [:]][observed.windowID] = observed.bounds
+        }
+        var state: [String: JSONValue] = ["appHandle": .string(handle),
+            "windowId": window.map { .string(String($0)) } ?? .null,
+            "focusedWindowId": projection.focusedWindowID.map { .string(String($0)) } ?? .null,
+            "snapshotId": .string(id), "tree": .string(projection.tree), "elements": .array(projection.elements),
+            "windows": .array(observedWindows.map(\.json)), "truncated": .bool(projection.truncated)]
+        if projection.hasUnreadableElements { state["hasUnreadableElements"] = .bool(true) }
+        return .result(.object(state))
+    }
+
+    // Each case makes every check that can fail before input is posted, and returns the step that posts it.
+    private func resolveInput(_ method: String, handle: String, identity: ProcessIdentity, deadline: ContinuousClock.Instant,
+                              params: RequestParameters, catalog: ApplicationCatalogSnapshot,
+                              pointerDown: (@MainActor @Sendable () -> Void)?) async throws -> ResolvedOperation {
+        var recovery = AXChildRecoveryBudget(maxElements: NativeProtocol.elementRange.upperBound, timeout: axTimeout)
+        func changing(_ change: AXAccess.ElementChange) -> () async throws -> DriverOutcome {
+            { try self.ax().apply(change); return .result(Self.actionResult) }
+        }
+        switch method {
+        case "setValue":
+            let selected = try element(handle, params)
+            let change = try ax().resolveSetAttribute(selected, "AXValue", params.values["value"])
+            return ResolvedOperation(pointer: .element(selected, identity, .move), perform: changing(change))
+        case "performAction":
+            let selected = try element(handle, params)
+            let change = try ax().resolveAction(selected, action: params.string("action"), argument: params.values["argument"])
+            return ResolvedOperation(pointer: .element(selected, identity, .click(count: 1, holdMs: 0)), perform: changing(change))
+        case "invoke":
+            let selected = try element(handle, params)
+            let advertised = try ax().actions(selected, requireKnown: true)
+            // An element without a default action receives nothing, so the operation has no position.
+            guard let action = Self.defaultAction(advertised) else {
+                return ResolvedOperation { .result(.object(["dispatched": .bool(false)])) }
+            }
+            try ax().requireEnabled(selected)
+            return ResolvedOperation(pointer: .element(selected, identity, .click(count: 1, holdMs: 0)),
+                                     perform: changing(.perform(selected, action: action)))
         case "click", "mouseMove":
             let useSystemInput = try params.optionalBoolean("useSystemInput") ?? false
             let holdMs = params.contains("holdMs") ? try params.integer("holdMs", in: 0...maxClickHoldMs) : nil
@@ -482,7 +657,10 @@ actor AXWorker {
                 }
                 if method == "mouseMove" {
                     _ = try NativePlatform.ownedWindow(identity.pid, enclosing.id)
-                    if !useSystemInput { return try moveUsingAX(selected, windowID: enclosing.id, handle: handle) }
+                    if !useSystemInput {
+                        return ResolvedOperation(pointer: .element(selected, identity, .move),
+                                                 perform: try resolveHover(selected, windowID: enclosing.id, handle: handle))
+                    }
                 } else {
                     try ax().requireEnabled(selected)
                 }
@@ -497,13 +675,16 @@ actor AXWorker {
                 point = try params.point()
             }
             let route = WindowRoute(owner: identity, windowID: window.windowID, bounds: window.bounds)
+            try WindowPointerInput.validate(point, in: route)
             if method == "mouseMove" {
-                try WindowPointerInput.validate(point, in: route)
                 if !useSystemInput {
                     let hit = try await ax().hoverElement(at: point, in: route, deadline: deadline)
-                    return try moveUsingAX(hit, windowID: window.windowID, handle: handle)
+                    return ResolvedOperation(pointer: .point(route, point, .move),
+                                             perform: try resolveHover(hit, windowID: window.windowID, handle: handle))
                 }
-                return .mouseMove(route, point)
+                try await SystemPointerInput.validateMove(held: heldInputs, owner: .init(connection: connectionID, app: handle),
+                                                          in: route, at: point)
+                return ResolvedOperation(pointer: .point(route, point, .move)) { .mouseMove(route, point) }
             }
             var clickRoute = route
             if let node = elementWindow,
@@ -516,25 +697,46 @@ actor AXWorker {
                 try NativePlatform.verify(panel.process)
                 clickRoute = WindowRoute(owner: panel.process, windowID: panel.windowID, bounds: serviceWindow.bounds)
             }
-            try await inputs().1.click(in: clickRoute, at: point, button: button, count: count, modifiers: modifiers, holdMs: holdMs, useSystemInput: useSystemInput, pointerDown: pointerDown)
-        case "scroll", "drag":
+            let pointer = inputs().1
+            let pressRoute = clickRoute
+            try await pointer.validatePress(in: pressRoute, at: point, button: button, modifiers: modifiers, useSystemInput: useSystemInput)
+            return ResolvedOperation(pointer: .point(route, point, .click(count: count, holdMs: holdMs ?? 0)), route: pressRoute) {
+                try await pointer.click(in: pressRoute, at: point, button: button, count: count, modifiers: modifiers, holdMs: holdMs,
+                                        useSystemInput: useSystemInput, pointerDown: pointerDown)
+                return .result(Self.actionResult)
+            }
+        default:
             let id = try params.windowID()
             try coordinateSnapshot(handle, params, id)
             let window = try observedCoordinateWindow(handle, identity, id, budget: &recovery).window
             let route = WindowRoute(owner: identity, windowID: id, bounds: window.bounds)
+            let pointer = inputs().1
             if method == "scroll" {
                 let dx = params.contains("deltaLinesX") ? try params.integer("deltaLinesX", in: -10...10) : 0
                 let dy = params.contains("deltaLinesY") ? try params.integer("deltaLinesY", in: -10...10) : 0
-                try inputs().1.scroll(in: route, at: params.point(), deltaLinesX: Int32(dx), deltaLinesY: Int32(dy))
-            } else {
-                try await inputs().1.drag(in: route, from: params.point("fromX", "fromY"), to: params.point("toX", "toY"),
-                    durationMs: params.integer("durationMs", in: 1...5000), steps: params.integer("steps", in: 1...240),
-                    button: params.optionalString("mouseButton") ?? "left", modifiers: params.modifiers(),
-                    useSystemInput: params.optionalBoolean("useSystemInput") ?? false, pointerDown: pointerDown)
+                let point = try params.point()
+                try WindowPointerInput.validateScroll(in: route, at: point, deltaLinesX: Int32(dx), deltaLinesY: Int32(dy))
+                return ResolvedOperation(pointer: .point(route, point, .move), route: route) {
+                    try pointer.scroll(in: route, at: point, deltaLinesX: Int32(dx), deltaLinesY: Int32(dy))
+                    return .result(Self.actionResult)
+                }
             }
-        default: throw NativeFailure(code: "UNSUPPORTED", message: method)
+            let start = try params.point("fromX", "fromY")
+            let end = try params.point("toX", "toY")
+            let durationMs = try params.integer("durationMs", in: 1...5000)
+            let steps = try params.integer("steps", in: 1...240)
+            let button = try params.optionalString("mouseButton") ?? "left"
+            let modifiers = try params.modifiers()
+            let useSystemInput = try params.optionalBoolean("useSystemInput") ?? false
+            try WindowPointerInput.validate(start, in: route)
+            try WindowPointerInput.validate(end, in: route)
+            try await pointer.validatePress(in: route, at: start, button: button, modifiers: modifiers, useSystemInput: useSystemInput)
+            return ResolvedOperation(pointer: .point(route, start, .drag(to: end, durationMs: durationMs)), route: route) {
+                try await pointer.drag(in: route, from: start, to: end, durationMs: durationMs, steps: steps, button: button,
+                                       modifiers: modifiers, useSystemInput: useSystemInput, pointerDown: pointerDown)
+                return .result(Self.actionResult)
+            }
         }
-        return .result(Self.actionResult)
     }
 
     private func keyboardTarget(_ process: ProcessIdentity) -> ActivityTarget? {
@@ -545,13 +747,12 @@ actor AXWorker {
 
     func performPaste(_ plan: PastePlan, observeWindow: Bool, beforeDispatch: @MainActor @Sendable () throws -> Void) async throws -> ActivityTarget? {
         let identity = try validateIdentity(plan.handle)
-        let command = try ax().pasteCommand(identity.pid, maxElements: plan.maxElements, maxDepth: plan.maxDepth)
         try await beforeDispatch()
         try cancellation.check()
         _ = try validateIdentity(plan.handle)
         try NativePlatform.requireUnlocked(observeSession())
         let target = observeWindow ? keyboardTarget(identity) : nil
-        try ax().perform(command, "AXPress")
+        try ax().perform(plan.command.element, "AXPress")
         return target
     }
 
@@ -600,7 +801,7 @@ actor AXWorker {
     func foregroundObservation(_ plan: ForegroundPlan) throws -> ForegroundObservation {
         _ = try validateIdentity(plan.appHandle)
         try NativePlatform.requireUnlocked(observeSession())
-        let top = NativePlatform.windows().first { $0.isOnScreen }
+        let top = NativePlatform.frontWindow()
         return ForegroundObservation(frontPID: NativePlatform.frontPID(), focusedWindowID: try ax().focusedWindowID(plan.identity.pid),
                                      frontWindowID: top?.windowID, frontWindowPID: top?.pid)
     }

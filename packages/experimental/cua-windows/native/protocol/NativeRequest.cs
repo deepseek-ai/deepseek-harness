@@ -45,8 +45,9 @@ public static class WireJson
     }
 }
 
-/// <summary>Validated operation parameters. Resource fields are supplied only by the Host.</summary>
-public sealed record NativeRequest(string Id, string Method, JsonElement Params)
+/// <summary>Validated operation parameters. Resource fields are supplied only by the Host. <c>Prepare</c> is true
+/// for a request that asked the helper for its <c>prepare</c> frame.</summary>
+public sealed record NativeRequest(string Id, string Method, JsonElement Params, bool Prepare = false)
 {
     private static readonly JsonSchema Schema = LoadSchema();
 
@@ -62,7 +63,8 @@ public sealed record NativeRequest(string Id, string Method, JsonElement Params)
     {
         if (!Schema.Evaluate(value, new EvaluationOptions { OutputFormat = OutputFormat.Flag }).IsValid)
             throw new NativeFailure("INVALID_ARGUMENT", "The request does not match the CUA operation schema");
-        return new(value.GetProperty("id").GetString()!, value.GetProperty("method").GetString()!, value.GetProperty("params"));
+        return new(value.GetProperty("id").GetString()!, value.GetProperty("method").GetString()!, value.GetProperty("params"),
+            value.TryGetProperty("prepare", out var prepare) && prepare.GetBoolean());
     }
 }
 

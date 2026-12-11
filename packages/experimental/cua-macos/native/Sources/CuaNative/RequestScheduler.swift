@@ -1,4 +1,5 @@
-// Desktop operations hold one process-wide slot; socket writes do not hold it.
+// Desktop operations hold one process-wide slot; socket writes do not hold it, and neither does a request while it
+// waits for the client's answer to a prepare frame.
 import Foundation
 import Dispatch
 
@@ -15,6 +16,15 @@ import Dispatch
 
     func perform(cancellation: CancellationLatch, queueDeadline: ContinuousClock.Instant? = nil,
                  operation: @MainActor () async throws -> JSONValue) async throws -> JSONValue {
+        let id = try await enter(cancellation: cancellation, queueDeadline: queueDeadline)
+        defer { leave(id) }
+        return try await operation()
+    }
+
+    /// Takes the slot, after every request that holds it or waits for it. Throws `NATIVE_CANCELLED` for a cancelled
+    /// request and `DESKTOP_QUEUE_TIMEOUT` once `queueDeadline` passes; a request that throws holds nothing. Returns
+    /// the identity to pass to `leave`.
+    func enter(cancellation: CancellationLatch, queueDeadline: ContinuousClock.Instant? = nil) async throws -> UUID {
         let id = UUID()
         let queued = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, any Error>) in
@@ -40,11 +50,15 @@ import Dispatch
                 self?.reject(id, NativeFailure(code: "NATIVE_CANCELLED", message: "Queued operation cancelled"))
             }
         }
-        defer { release(id) }
-        try cancellation.check()
-        // A late wake can win the race against the expiry task. Refuse before any desktop effect.
-        if queued, let queueDeadline, ContinuousClock.now > queueDeadline { throw Self.queueTimeout }
-        return try await operation()
+        do {
+            try cancellation.check()
+            // A late wake can win the race against the expiry task. Refuse before any desktop effect.
+            if queued, let queueDeadline, ContinuousClock.now > queueDeadline { throw Self.queueTimeout }
+        } catch {
+            leave(id)
+            throw error
+        }
+        return id
     }
 
     private static var queueTimeout: NativeFailure {
@@ -58,7 +72,8 @@ import Dispatch
         item.continuation.resume(throwing: failure)
     }
 
-    private func release(_ id: UUID) {
+    /// Gives the slot that `enter` returned `id` for to the request that has waited longest.
+    func leave(_ id: UUID) {
         precondition(owner == id)
         if waiting.isEmpty { owner = nil }
         else {
@@ -67,6 +82,27 @@ import Dispatch
             owner = next.id
             next.continuation.resume(returning: true)
         }
+    }
+}
+
+/// One request's turn at the desktop: it holds the scheduler's slot from each `enter` until the next `leave`.
+@MainActor final class DesktopTurn {
+    private let scheduler: RequestScheduler
+    private var id: UUID?
+
+    init(_ scheduler: RequestScheduler) { self.scheduler = scheduler }
+
+    /// Takes the slot as `RequestScheduler.enter` does. The request must not hold it.
+    func enter(cancellation: CancellationLatch, queueDeadline: ContinuousClock.Instant?) async throws {
+        precondition(id == nil)
+        id = try await scheduler.enter(cancellation: cancellation, queueDeadline: queueDeadline)
+    }
+
+    /// Gives up the slot; does nothing for a request that does not hold it.
+    func leave() {
+        guard let id else { return }
+        self.id = nil
+        scheduler.leave(id)
     }
 }
 

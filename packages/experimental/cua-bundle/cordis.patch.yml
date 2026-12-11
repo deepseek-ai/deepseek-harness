@@ -20,3 +20,5 @@
     - id: app-cast
       name: '@deepseek-ai/dsh-app-cast'
       inject: [cuaPreviewPreference]
+    - id: cua-animations
+      name: '@deepseek-ai/dsh-cua-animations'

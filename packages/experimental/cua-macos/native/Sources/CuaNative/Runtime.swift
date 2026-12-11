@@ -229,9 +229,10 @@ final class JSONLWriter: Sendable {
         self.limit = limit; self.channel = channel; self.writeTimeout = writeTimeout
     }
 
-    func diagnostic(_ value: JSONValue) {
+    /// Writes an interim frame, which the helper sends about the request in progress before that request's reply.
+    func interim(_ value: JSONValue) {
         queue.async { [self] in
-            // The operation reply owns transport failures; diagnostics remain best effort.
+            // The operation reply owns transport failures; interim frames remain best effort.
             try? send(value)
         }
     }

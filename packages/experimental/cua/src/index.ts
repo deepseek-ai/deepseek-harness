@@ -12,7 +12,7 @@ import type { ImageAttachmentRef, ImageRequestTarget } from '@deepseek-ai/dsh-at
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
-import { NativeClient, NativeError, type NativeClientConfig, type NativeChannelFactory } from './native-client.ts'
+import { NativeClient, NativeError, type NativeClientConfig, type NativeChannelFactory, type NativePrepareObserver } from './native-client.ts'
 import { SystemInputControl } from './system-input.ts'
 import { registerComputerUseSkill } from './skill.ts'
 import { CuaHeldInputs } from './held-inputs.ts'
@@ -20,7 +20,7 @@ import { withHeldInputGuidance, withSystemInputGuidance } from './guidance.ts'
 import { CuaPermissionStore } from './permission-store.ts'
 import { ApplicationAuthorizationResult, installCuaAccess } from './access.ts'
 import type { CuaApplicationGrant, CuaApplicationId, CuaSystemPermission } from './access-types.ts'
-import type { CuaAppHandle, CuaCompanionLauncher, CuaOperation, CuaOperationDispatchedEvent, CuaStartupCapabilities } from './types.ts'
+import type { CuaAppHandle, CuaCompanionLauncher, CuaOperation, CuaOperationInput, CuaOperationSubmitEvent, CuaStartupCapabilities } from './types.ts'
 import { ApplicationIcon, AppResult, NativeScreenshotResult, Request, SystemInputRequest, ScreenshotResult } from './protocol.ts'
 import { CuaConfigFields, type CuaScreenshotTargetConfig, type CuaStandaloneRunCodeConfig } from './config.ts'
 import { fixedScreenshotTarget, installCuaTools } from './tool-registration.ts'
@@ -34,7 +34,7 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 export { CuaAccess } from './access.ts'
-export type { CuaCompanionLauncher, CuaOperationDispatchedEvent, CuaStartupCapabilities } from './types.ts'
+export type { CuaCompanionLauncher, CuaOperationInput, CuaOperationPrepareEvent, CuaOperationSubmitEvent, CuaStartupCapabilities } from './types.ts'
 export type { CuaPrograms } from './tool-registration.ts'
 
 /** Native executable and per-operation resource bounds. */
@@ -135,6 +135,18 @@ function parseRequest<T>(schema: z.ZodType<T>, args: unknown): T {
 }
 
 /** Native cancellation after the caller cancelled keeps its diagnostic; the tool registry records it as `ABORTED`. */
+/** The key or text that a keyboard operation is about to send, as the operation named it. */
+function keyboardInput(method: CuaOperation['method'], params: CuaOperation['params']): CuaOperationInput | undefined {
+  if ((method === 'typeText' || method === 'paste') && 'text' in params) return { type: 'text', text: params.text }
+  if (method === 'pressKey' && 'key' in params) {
+    return { type: 'key', key: params.key, modifiers: ('modifiers' in params ? params.modifiers : undefined) ?? [] }
+  }
+  if (method === 'sendKeyEvent' && 'key' in params && 'direction' in params) {
+    return { type: 'key', key: params.key, modifiers: [], direction: params.direction }
+  }
+  return undefined
+}
+
 function callerCancelled(error: NativeError): Error {
   const cancelled = new Error(error.message, { cause: error })
   cancelled.name = 'AbortError'
@@ -148,6 +160,8 @@ interface CuaExecution extends ToolExecution {
 }
 
 const nativeDiscoveryRows = z.array(z.record(z.string(), z.json()))
+/** The reply of `activate` or `show`, with the window that the provider brought to the foreground or restored. */
+const ReportedWindow = z.object({ windowId: z.string().min(1).nullish() }).catchall(z.json())
 /** Operations that accept the system-input option and so report an input route. */
 const routedInputMethods: ReadonlySet<string> = new Set(['mouseMove', 'toggleMouse', 'click', 'drag', 'pressKey', 'sendKeyEvent'])
 
@@ -341,20 +355,35 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
       nativeParams: Record<string, JsonValue>, signal: AbortSignal, useSystemInput?: boolean): Promise<JsonValue> => {
       signal.throwIfAborted()
       const client = execution.nativeClient
+      const sessionId = execution.agent.id
       const application = 'appHandle' in params ? access.selectedApplication(client, params.appHandle as CuaAppHandle) : undefined
       const windowId = 'windowId' in params ? params.windowId : undefined
-      const finished = Promise.withResolvers<void>()
-      const event: CuaOperationDispatchedEvent = { sessionId: execution.agent.id, method, finished: finished.promise,
+      const finished = Promise.withResolvers<Awaited<CuaOperationSubmitEvent['finished']>>()
+      let reported: Awaited<CuaOperationSubmitEvent['finished']> = {}
+      const submitted: CuaOperationSubmitEvent = { sessionId, method, finished: finished.promise,
         ...application && { target: { appId: application.id, appName: application.name, ...windowId !== undefined && { windowId } } },
         ...useSystemInput !== undefined && { useSystemInput } }
-      const failed = (error: unknown): void => { ctx.logger.warn('cua/operation-dispatched listener failed: %s', error) }
-      for (const listener of ctx.events.dispatch('emit', ['cua/operation-dispatched', event])) {
+      try { ctx.emit('cua/operation-submit', submitted) }
+      catch (error) { ctx.logger.warn('cua/operation-submit listener failed: %s', error) }
+      // The helper sends a prepare frame only to a request that passes an observer, so a Host without a listener of
+      // cua/operation-prepare submits the request exactly as it would without the event.
+      const observePrepare: NativePrepareObserver = async ({ pointer }) => {
+        const input = pointer ? { type: 'pointer' as const, ...pointer } : keyboardInput(method, params)
         try {
-          const returned: unknown = listener(event)
-          void Promise.resolve(returned).catch(failed)
-        } catch (error) { failed(error) }
+          await ctx.parallel('cua/operation-prepare', { sessionId, method, ...windowId !== undefined && { windowId }, ...input && { input } })
+        } catch (error) { ctx.logger.warn('cua/operation-prepare listener failed: %s', error) }
       }
-      try { return await client.request(method, nativeParams, signal, execution.callId) } finally { finished.resolve() }
+      const observed = ctx.events.dispatch('parallel', ['cua/operation-prepare']).length ? observePrepare : undefined
+      try {
+        const result = await client.request(method, nativeParams, signal, execution.callId, observed)
+        if (method !== 'activate' && method !== 'show') return result
+        const reply = ReportedWindow.safeParse(result)
+        if (!reply.success) return result
+        const { windowId, ...action } = reply.data
+        if (windowId) reported = { windowId }
+        // The window of an activation is for the listeners of the event; the model reads the action result alone.
+        return method === 'activate' ? action : result
+      } finally { finished.resolve(reported) }
     }
     const callNative = async (request: CuaOperation, execution: Readonly<CuaExecution>, useSystemInput?: boolean,
       followsPress = false) => {

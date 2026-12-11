@@ -20,7 +20,7 @@ export type { Config } from './config.ts'
 interface Access {
   readonly windowId: string
   readonly appName: string
-  readonly finished: Promise<void>
+  readonly finished: Promise<unknown>
 }
 interface Capture {
   readonly id: AppCastId
@@ -71,7 +71,7 @@ export default class AppCast extends TypertRemoteService {
     this.owner = ctx
     this.output = new DesktopCapture(ctx, config, fileURLToPath(new URL('..', import.meta.url)))
     // oxlint-disable-next-line typescript/no-misused-promises -- CUA observes asynchronous listener failures without delaying input.
-    ctx.on('cua/operation-dispatched', async ({ sessionId, target, finished }) => {
+    ctx.on('cua/operation-submit', async ({ sessionId, target, finished }) => {
       const session = ctx.agents.get(sessionId)?.session
       if (this.blocked || target?.windowId === undefined || !session
         || ctx.agents.turnBoundaryOf(session).openTurnStartSeq === null) return

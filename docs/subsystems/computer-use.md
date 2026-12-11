@@ -10,7 +10,7 @@ Both native providers use the [shared CUA library](../../packages/experimental/c
 
 The CUA provider owns `ctx.cuaAccess` for system-permission status, explicit system requests, application revocation, live Session application streaming, and per-Session application icon lookup. Its [permission page](../../packages/experimental/cua/README.md) projects permission controls, and the Session panel displays its live application activity; app/window operations enforce the provider's consent policy before dispatch.
 
-Host plugins observe CUA operations through the [`cua/*` events](#cua-events). `cua/operation-dispatched` carries a `CuaOperationDispatchedEvent` for each native request of an operation: `sessionId` and `method` name the Session and the operation; `target` names the application that consent admitted and, when the arguments name one, the provider-issued window; `useSystemInput` reports the input route of the operations that accept it; its `finished` Promise resolves when the native request settles, whether it succeeded, failed or was cancelled.
+Host plugins observe CUA operations through the [`cua/*` events](#cua-events). `cua/operation-submit` carries a `CuaOperationSubmitEvent` for each native request of an operation: `sessionId` and `method` name the Session and the operation; `target` names the application that consent admitted and, when the arguments name one, the provider-issued window; `useSystemInput` reports the input route of the operations that accept it; its `finished` Promise resolves when the native request settles, whether it succeeded, failed or was cancelled, and carries the window that a successful `activate` or `show` reports. `cua/operation-prepare` carries a `CuaOperationPrepareEvent` for each request that passed the native helper's checks, while the event has a listener: the operation, the window it names, and its pointer, key or text input. The helper waits for the listeners only before pointer input; the text of `typeText` and `paste` reaches every listener and can contain secrets.
 
 | Permission type | Meaning |
 |---|---|
@@ -250,20 +250,44 @@ Source: [`packages/experimental/cua/src/tool-registration.ts`](../../packages/ex
 
 ### `cua/*` events
 
-<a id="cuaoperation-dispatched--emit"></a>
+<a id="cuaoperation-prepare--parallel"></a>
 
-#### `cua/operation-dispatched` — emit
+#### `cua/operation-prepare` — parallel
 
-An Agent's CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each native request, after application consent admits an operation that names an application handle.
+The native helper has made every check that refuses a submitted operation before it acts, and is about to act; the operation can still fail afterwards. Emitted once for each native request that was submitted while this event had a listener, and never for a request that the helper refused. Only an operation with pointer input waits: the helper acts on it after every listener settles, or after its own bound on the wait. Every other operation, including a key or mouse-button release, acts without waiting for the listeners. A listener of `typeText` and `paste` receives the submitted text, which can contain secrets. A listener's rejection is logged and does not prevent the operation.
 
 ```ts cordis-catalog
 /**
- * An Agent's CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each
- * native request, after application consent admits an operation that names an application handle.
+ * The native helper has made every check that refuses a submitted operation before it acts, and is about to act;
+ * the operation can still fail afterwards. Emitted once for each native request that was submitted while this
+ * event had a listener, and never for a request that the helper refused. Only an operation with pointer input
+ * waits: the helper acts on it after every listener settles, or after its own bound on the wait. Every other
+ * operation, including a key or mouse-button release, acts without waiting for the listeners. A listener of
+ * `typeText` and `paste` receives the submitted text, which can contain secrets. A listener's rejection is logged
+ * and does not prevent the operation.
+ * @param event - Session, operation, the window it names, and its pointer, key or text input.
+ * @mode parallel
+ */
+'cua/operation-prepare'(event: CuaOperationPrepareEvent): Promise<void> | void
+```
+
+Source: [`packages/experimental/cua/src/types.ts`](../../packages/experimental/cua/src/types.ts)
+
+<a id="cuaoperation-submit--emit"></a>
+
+#### `cua/operation-submit` — emit
+
+An Agent's CUA operation is submitted to the native client, inside or outside a turn; the native helper then validates it and resolves its target. Emitted once for each native request, after application consent admits an operation that names an application handle.
+
+```ts cordis-catalog
+/**
+ * An Agent's CUA operation is submitted to the native client, inside or outside a turn; the native helper then
+ * validates it and resolves its target. Emitted once for each native request, after application consent admits
+ * an operation that names an application handle.
  * @param event - Session, operation, target, input route and request completion.
  * @mode emit
  */
-'cua/operation-dispatched'(event: CuaOperationDispatchedEvent): void
+'cua/operation-submit'(event: CuaOperationSubmitEvent): void
 ```
 
 Source: [`packages/experimental/cua/src/types.ts`](../../packages/experimental/cua/src/types.ts)

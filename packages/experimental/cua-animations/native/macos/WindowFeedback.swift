@@ -1,0 +1,404 @@
+import AppKit
+import QuartzCore
+
+@MainActor private final class FeedbackPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+}
+
+@MainActor final class WindowFeedback: NSObject {
+    static let shared = WindowFeedback()
+    @MainActor private final class Entry {
+        let panel = FeedbackPanel(
+            contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+            defer: false)
+        let border = WindowBorder()
+        let pointer = FeedbackPointer()
+        /// Process that owned the window when its first instruction arrived; a reused window identifier draws nothing.
+        let pid: Int32
+        /// The owners of the border and of the pointer, and the fade of each after its last owner leaves.
+        var lit = Presence()
+        var pointed = Presence()
+        /// Owners whose pointer action has not finished; `finishedInput` starts the stay of their pointer.
+        var activePointers = Set<String>()
+        /// When the latest pointer action dispatched its input, and whether that action pressed.
+        var holdEnd = ContinuousClock.now
+        var pressed = false
+        var lastSize: CGSize?
+        var radius: CGFloat = 0
+
+        @MainActor init(pid: Int32) {
+            self.pid = pid
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = false
+            panel.ignoresMouseEvents = true
+            panel.sharingType = .none
+            panel.hidesOnDeactivate = false
+            panel.isReleasedWhenClosed = false
+            panel.collectionBehavior = [
+                .ignoresCycle, .fullScreenAuxiliary, .transient, .moveToActiveSpace,
+            ]
+            let host = NSView()
+            let root = CALayer()
+            host.layer = root
+            host.wantsLayer = true
+            panel.contentView = host
+            root.addSublayer(border.layer)
+            root.addSublayer(pointer.layer)
+            pointer.layer.isHidden = true
+        }
+    }
+    private var entries: [UInt32: Entry] = [:]
+    private var watchdog: Timer?
+    private var dragMonitor: Any?
+    private var followLink: CADisplayLink?
+    private var followUntil = ContinuousClock.now
+    private var pending = false
+    private let server = FeedbackWindowServer()
+
+    /// `nil` for a window that does not exist.
+    private func entry(_ window: UInt32) -> Entry? {
+        if let current = entries[window] { return current }
+        guard let rows = CGWindowListCopyWindowInfo([.optionIncludingWindow], window) as? [[String: Any]],
+            let pid = rows.first?[kCGWindowOwnerPID as String] as? Int32
+        else { return nil }
+        let new = Entry(pid: pid)
+        entries[window] = new
+        server.observe(Set(entries.keys))
+        if watchdog == nil {
+            let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refresh() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            watchdog = timer
+            dragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp]) { [weak self] _ in
+                Task { @MainActor in self?.invalidate() }
+            }
+        }
+        return new
+    }
+
+    /// Seconds a border stays after the operation that lit it, and a pointer after its action; each then fades.
+    private static let glow = 60.0
+    private static let stay = 10.0
+
+    func light(_ window: UInt32, owner: String) {
+        entry(window)?.lit.hold(owner, until: .now.advanced(by: .seconds(Self.glow)))
+        refresh()
+    }
+
+    func finishedInput(owner: String) {
+        for entry in entries.values where entry.activePointers.remove(owner) != nil {
+            entry.pointed.hold(owner, until: .now.advanced(by: .seconds(Self.stay)))
+        }
+    }
+
+    /// The owner's borders and pointers fade out, unless another owner keeps them.
+    func clear(owner: String) {
+        for entry in entries.values {
+            entry.lit.release(owner)
+            entry.activePointers.remove(owner)
+            entry.pointed.release(owner)
+        }
+        refresh()
+    }
+
+    fileprivate func changed(window: UInt32, destroyed: Bool) {
+        guard window == 0 || entries[window] != nil else { return }
+        if destroyed { entries.removeValue(forKey: window)?.panel.close() }
+        invalidate()
+    }
+    // Interactive resize can deliver move notifications in batches. Sample only during a geometry burst.
+    private func follow(_ view: NSView) {
+        followUntil = .now.advanced(by: .milliseconds(100))
+        guard followLink == nil else { return }
+        let link = view.displayLink(target: self, selector: #selector(followFrame))
+        link.add(to: .main, forMode: .common)
+        followLink = link
+    }
+
+    @objc private func followFrame() {
+        if ContinuousClock.now >= followUntil {
+            followLink?.invalidate()
+            followLink = nil
+        } else {
+            invalidate()
+        }
+    }
+    private func invalidate() {
+        guard !pending else { return }
+        pending = true
+        DispatchQueue.main.async {
+            self.pending = false
+            self.refresh()
+        }
+    }
+
+    /// Match App Cast's default minimum window size in points, so the sharing indicator gets no overlay.
+    nonisolated static func canDraw(in size: CGSize) -> Bool {
+        size.width >= 80 && size.height >= 80
+    }
+
+    /// The on-screen row, frame and screen for a window large enough to draw on and still owned by `pid`.
+    private func placement(of window: UInt32, pid: Int32, in rows: [[String: Any]]) -> (row: Int, frame: CGRect, screen: NSScreen)? {
+        guard
+            let i = rows.firstIndex(where: {
+                ($0[kCGWindowNumber as String] as? UInt32) == window
+            }),
+            rows[i][kCGWindowOwnerPID as String] as? Int32 == pid,
+            let bounds = rows[i][kCGWindowBounds as String] as? NSDictionary,
+            let cg = CGRect(dictionaryRepresentation: bounds), Self.canDraw(in: cg.size)
+        else { return nil }
+        // Quartz and AppKit use opposite Y directions anchored to the primary display.
+        let frame = CGRect(
+            origin: CGPoint(x: cg.minX, y: CGDisplayBounds(CGMainDisplayID()).height - cg.maxY), size: cg.size)
+        let screens = NSScreen.screens.map { ($0, $0.frame.intersection(frame)) }.filter {
+            !$0.1.isEmpty
+        }
+        guard let screen = screens.max(by: { $0.1.width * $0.1.height < $1.1.width * $1.1.height })?.0
+        else { return nil }
+        return (i, frame, screen)
+    }
+
+    private func refresh() {
+        let now = ContinuousClock.now
+        // A locked session shows no window.
+        let rows =
+            sessionLocked()
+            ? nil : CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], 0) as? [[String: Any]]
+        let animated = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (window, e) in entries {
+            let place = rows.flatMap { placement(of: window, pid: e.pid, in: $0) }
+            // Only a drawing that is on screen fades; one whose window has left is gone with it.
+            let fades = animated && place != nil && e.panel.isVisible
+            let lit = e.lit.phase(at: now, fades: fades)
+            let pointed = e.pointed.phase(at: now, fades: fades)
+            if lit == .gone && pointed == .gone {
+                e.panel.close()
+                entries.removeValue(forKey: window)
+                continue
+            }
+            guard let (i, frame, screen) = place else {
+                e.panel.orderOut(nil)
+                e.border.layout(nil, animated: false)
+                e.pointer.show(false, animated: false)
+                continue
+            }
+            if e.panel.frame != frame {
+                if e.panel.isVisible, let view = e.panel.contentView { follow(view) }
+                e.panel.setFrame(frame, display: false)
+            }
+            if e.lastSize != frame.size {
+                e.lastSize = frame.size
+                e.radius =
+                    server.radius(window)
+                    ?? {
+                        if #available(macOS 26, *) { return 16 }
+                        return 8
+                    }()
+            }
+            if lit == .gone {
+                e.border.layout(nil, animated: false)
+            } else {
+                // A fading border keeps the frame it shows, and a border lit again during its fade continues from it.
+                e.border.frozen = lit != .shown
+                e.border.layout(
+                    BorderGrid(
+                        size: frame.size, scale: screen.backingScaleFactor,
+                        radius: frame.contains(screen.frame) ? 0 : e.radius),
+                    animated: animated)
+            }
+            e.border.layer.play(lit)
+            if pointed != .gone { e.pointer.prepare(size: frame.size, scale: screen.backingScaleFactor) }
+            e.pointer.show(pointed != .gone, animated: animated)
+            e.pointer.layer.play(pointed)
+            let level = NSWindow.Level(rawValue: rows?[i][kCGWindowLayer as String] as? Int ?? 0)
+            if e.panel.level != level { e.panel.level = level }
+            if !e.panel.isVisible || i == 0
+                || rows?[i - 1][kCGWindowNumber as String] as? Int != e.panel.windowNumber
+            {
+                e.panel.order(.above, relativeTo: Int(window))
+            }
+        }
+        CATransaction.commit()
+        server.observe(Set(entries.keys))
+        guard entries.isEmpty else { return }
+        followLink?.invalidate()
+        followLink = nil
+        watchdog?.invalidate()
+        watchdog = nil
+        if let dragMonitor {
+            NSEvent.removeMonitor(dragMonitor)
+            self.dragMonitor = nil
+        }
+    }
+
+    func point(
+        _ window: UInt32, at pt: CGPoint, gesture: PointerGesture, owner: String,
+        deadline: ContinuousClock.Instant
+    ) async throws {
+        guard let e = entry(window) else { return }
+        e.activePointers.insert(owner)
+        // A pointer that is fading out stays and plays this action from where it rests.
+        e.pointed.hold(owner, until: deadline.advanced(by: .seconds(Self.stay)))
+        refresh()
+        guard e.panel.isVisible else { return }
+        var taps = 0
+        var hold: Double?
+        var drag: (end: CGPoint, milliseconds: Int)?
+        switch gesture {
+        case .move: break
+        case .click(let count, let milliseconds):
+            taps = count
+            if count == 1, milliseconds > 0 { hold = Double(milliseconds) / 1000 }
+        case .drag(let end, let milliseconds):
+            taps = 1
+            drag = (end, milliseconds)
+            hold =
+                PointerMotion.grip
+                + PointerMotion.duration(distance: hypot(end.x - pt.x, end.y - pt.y), drag: milliseconds)
+        }
+        func act<T>(_ body: () -> T) -> T {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            return body()
+        }
+        // Reduced motion never holds the input event; a newer action replaces this one's static state.
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            act { e.pointer.still(at: pt, pressed: taps > 0, to: drag?.end) }
+            e.pressed = false
+            return
+        }
+        var next = ContinuousClock.now
+        func wait(_ seconds: Double) async throws {
+            next = next.advanced(by: .seconds(seconds))
+            try await Task.sleep(until: min(next, deadline), clock: .continuous)
+            try Task.checkCancellation()
+        }
+        try await wait(
+            PointerMotion.cooldown(elapsed: e.holdEnd.duration(to: next) / .seconds(1), pressed: e.pressed))
+        try await wait(act { e.pointer.move(to: pt) })
+        var elapsed = 0.0
+        func reach(_ offset: Double) async throws {
+            try await wait(offset - elapsed)
+            elapsed = offset
+        }
+        if taps > 0 { act { e.pointer.press(count: taps, hold: hold) } }
+        defer { e.pointer.clearTether() }
+        for contact in PointerMotion.contacts(count: taps) {
+            try await reach(contact.at)
+            act { e.pointer.ripple(size: contact.size) }
+        }
+        var slide: Double?
+        if let drag {
+            try await reach(elapsed + PointerMotion.grip)
+            slide = act {
+                let seconds = e.pointer.move(to: drag.end, drag: drag.milliseconds)
+                e.pointer.tether(from: pt, to: drag.end, duration: seconds)
+                return seconds
+            }
+        }
+        try await reach(PointerMotion.hold(count: taps, slide: slide))
+        e.holdEnd = .now
+        e.pressed = taps > 0
+    }
+}
+
+extension CALayer {
+    /// Fade this layer out over what is left of `phase`, or end a fade at full opacity. A layer that has started
+    /// its fade keeps playing it, so each `fading` phase after the first changes nothing.
+    func play(_ phase: Presence.Phase) {
+        guard case .fading(let remaining) = phase else {
+            removeAnimation(forKey: "fade")
+            opacity = 1
+            return
+        }
+        guard opacity != 0 else { return }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = remaining
+        fade.toValue = 0
+        fade.duration = remaining * Presence.fade
+        // The layer stays transparent after the animation, until the phase that follows hides or restores it.
+        opacity = 0
+        add(fade, forKey: "fade")
+    }
+}
+
+/// Whether the login session is locked, or its state cannot be read.
+private func sessionLocked() -> Bool {
+    guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return true }
+    func flag(_ key: String) -> Bool { (session[key] as? NSNumber)?.boolValue == true }
+    return flag("CGSSessionScreenIsLocked") || !flag("kCGSSessionOnConsoleKey") || !flag("kCGSessionLoginDoneKey")
+}
+
+/// WindowServer's optional corner metadata; regular windows use the platform radius when unavailable.
+private typealias FeedbackNotify =
+    @convention(c) (UInt32, UnsafeRawPointer?, Int, UnsafeMutableRawPointer?) -> Void
+
+private func feedbackNotification(
+    _ kind: UInt32, _ data: UnsafeRawPointer?, _ length: Int, _ context: UnsafeMutableRawPointer?
+) {
+    let window = length >= 4 ? data?.loadUnaligned(as: UInt32.self) ?? 0 : 0
+    Task { @MainActor in WindowFeedback.shared.changed(window: kind == 1401 ? 0 : window, destroyed: kind == 804) }
+}
+
+private final class FeedbackWindowServer {
+    typealias SelectWindows = @convention(c) (Int32, UnsafePointer<UInt32>?, Int32) -> Int32
+    typealias Subscribe = @convention(c) (FeedbackNotify, UInt32, UnsafeMutableRawPointer?) -> Int32
+    private lazy var select = symbol("SLSRequestNotificationsForWindows", SelectWindows.self)
+    private lazy var subscribe = symbol("SLSRegisterNotifyProc", Subscribe.self)
+    private lazy var unsubscribe = symbol("SLSRemoveNotifyProc", Subscribe.self)
+    private var watched: Set<UInt32> = []
+    private var registrations: [UInt32] = []
+
+    func observe(_ windows: Set<UInt32>) {
+        guard windows != watched else { return }
+        watched = windows
+        guard let select, let connection, let subscribe, let unsubscribe else { return }
+        if windows.isEmpty {
+            for kind in registrations { _ = unsubscribe(feedbackNotification, kind, nil) }
+            registrations.removeAll()
+
+        } else if registrations.isEmpty {
+            // Window destruction, move/resize, ordering, visibility, and Space transitions.
+            registrations = [804, 806, 807, 808, 811, 815, 816, 1401].filter {
+                subscribe(feedbackNotification, $0, nil) == 0
+            }
+        }
+        let ids = Array(windows)
+        _ = ids.withUnsafeBufferPointer {
+            select(connection(), $0.baseAddress, Int32($0.count))
+        }
+    }
+    typealias Connection = @convention(c) () -> Int32
+    typealias Query = @convention(c) (Int32, CFArray, UInt32) -> Unmanaged<CFTypeRef>?
+    typealias CopyObject = @convention(c) (CFTypeRef) -> Unmanaged<CFTypeRef>?
+    typealias Advance = @convention(c) (CFTypeRef) -> Bool
+    private let library = dlopen(
+        "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
+    private func symbol<T>(_ name: String, _: T.Type) -> T? {
+        library.flatMap { dlsym($0, name) }.map { unsafeBitCast($0, to: T.self) }
+    }
+    private lazy var connection = symbol("SLSMainConnectionID", Connection.self)
+    private lazy var query = symbol("SLSWindowQueryWindows", Query.self)
+    private lazy var iterator = symbol("SLSWindowQueryResultCopyWindows", CopyObject.self)
+    private lazy var advance = symbol("SLSWindowIteratorAdvance", Advance.self)
+    private lazy var corners = symbol("SLSWindowIteratorGetCornerRadii", CopyObject.self)
+    func radius(_ id: UInt32) -> CGFloat? {
+        guard let connection, let query, let iterator, let advance, let corners,
+            let result = query(connection(), [NSNumber(value: id)] as CFArray, 0)?.takeRetainedValue(),
+            let list = iterator(result)?.takeRetainedValue(), advance(list),
+            let values = corners(list)?.takeRetainedValue() as? [NSNumber], values.count == 4,
+            let first = values.first?.doubleValue, first.isFinite, first >= 0
+        else { return nil }
+        return first
+    }
+    deinit { if let library { dlclose(library) } }
+}

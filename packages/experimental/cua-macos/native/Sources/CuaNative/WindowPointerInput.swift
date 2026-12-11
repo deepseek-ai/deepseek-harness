@@ -93,9 +93,19 @@ final class WindowPointerInput {
         return "\(missingActions) \(outcome) Use click on an available control or performAction with an action from listActions."
     }
 
-    /// Save the exact window release before posting the down event.
-    func mouseDown(owner: HeldInputs.Owner, in route: WindowRoute, button: String,
-                   isolation: isolated (any Actor)? = #isolation) async throws {
+    /// A button press at the current pointer position that passed every check made before it; `post` sends its down event.
+    struct MouseDown {
+        fileprivate let owner: HeldInputs.Owner
+        fileprivate let route: WindowRoute
+        fileprivate let button: CGMouseButton
+        fileprivate let down: CGEvent
+        fileprivate let up: CGEvent
+    }
+
+    /// Validate a button press at the current pointer position and prepare its events, before anything is posted.
+    /// `post` checks again, under the lock that records the press, that no conflicting button is held.
+    func resolveMouseDown(owner: HeldInputs.Owner, in route: WindowRoute, button: String,
+                          isolation: isolated (any Actor)? = #isolation) async throws -> MouseDown {
         let selected = try Self.button(button)
         try Self.validateWindow(route)
         guard let screen = CGEvent(source: nil)?.location else {
@@ -105,9 +115,16 @@ final class WindowPointerInput {
         let point = WindowPoint(x: screen.x - route.bounds.x, y: screen.y - route.bounds.y)
         let pair = try mousePair(source: CGEventSource.agentInput(), route: route, screen: screen, local: point,
                                  button: selected, clickState: 1, group: Self.clickGroup())
+        try held.requirePointerAvailable(route: route, button: selected, system: false, owner: owner)
+        return MouseDown(owner: owner, route: route, button: selected, down: pair.down, up: pair.up)
+    }
+
+    /// Save the exact window release before posting the down event.
+    func post(_ press: MouseDown) throws {
         try checkCancellation()
         let poster = self.poster
-        try held.pointerDown(owner: owner, route: route, button: selected, system: false, down: pair.down, up: pair.up,
+        let route = press.route
+        try held.pointerDown(owner: press.owner, route: route, button: press.button, system: false, down: press.down, up: press.up,
                              post: { poster.post($0, to: route.owner.pid) }, prepareRelease: { event in
             guard let screen = CGEvent(source: nil)?.location else { return }
             let current: WindowInfo
@@ -119,17 +136,35 @@ final class WindowPointerInput {
         })
     }
 
+    /// Refuses a click or drag that cannot start, before anything is posted: its first point, its button and
+    /// modifiers, input that another operation holds, and for system input the window that would receive it.
+    func validatePress(in route: WindowRoute, at point: WindowPoint, button: String, modifiers: [String],
+                        useSystemInput: Bool, isolation: isolated (any Actor)? = #isolation) async throws {
+        try Self.validate(point, in: route)
+        try held.requirePointerAvailable(route: route, button: Self.button(button), system: useSystemInput)
+        _ = try KeyboardInput.modifierFlags(modifiers)
+        if useSystemInput { try await Self.validateSystemPress(route, at: Self.screenPoint(point, in: route)) }
+    }
+
+    /// Refuses system input that would not reach `route` at `screen`: the window changed, another window receives the
+    /// pointer there, or a mouse button is physically down.
+    private static func validateSystemPress(_ route: WindowRoute, at screen: CGPoint,
+                                            isolation: isolated (any Actor)? = #isolation) async throws {
+        try validateWindow(route)
+        try await checkSystemHit(route, at: screen, gesture: .target)
+        try requireReleasedButtons()
+    }
+
     /// Post balanced mouse presses; system input also holds and releases the requested keyboard modifiers.
     func click(in route: WindowRoute, at point: WindowPoint, button: String, count: Int, modifiers: [String] = [],
                holdMs: Int? = nil, useSystemInput: Bool = false, pointerDown: (@MainActor @Sendable () -> Void)? = nil, isolation: isolated (any Actor)? = #isolation) async throws {
         try checkCancellation()
-        try Self.validate(point, in: route)
         guard (button == "left" && (count == 1 || count == 2)) || (["right", "middle"].contains(button) && count == 1) else {
             throw NativeFailure(code: "INVALID_ARGUMENT", message: "Unsupported mouse button or click count")
         }
+        try await validatePress(in: route, at: point, button: button, modifiers: modifiers, useSystemInput: useSystemInput)
         let source = try CGEventSource.agentInput()
         let selectedButton = try Self.button(button)
-        try held.requirePointerAvailable(route: route, button: selectedButton, system: useSystemInput)
         var flags = try KeyboardInput.modifierFlags(modifiers)
         if useSystemInput { flags.formUnion(CGEventSource.flagsState(.combinedSessionState)) }
         let group = Self.clickGroup()
@@ -147,12 +182,7 @@ final class WindowPointerInput {
         }
         var releaseModifiers: (() -> Void)?
         defer { releaseModifiers?() }
-        if useSystemInput {
-            try Self.validateWindow(route)
-            try await Self.checkSystemHit(route, at: screen, gesture: .target)
-            try Self.requireReleasedButtons()
-            releaseModifiers = try systemKeyboard.pressModifiers(modifiers, check: checkCancellation)
-        }
+        if useSystemInput { releaseModifiers = try systemKeyboard.pressModifiers(modifiers, check: checkCancellation) }
         func post(_ event: CGEvent) {
             if useSystemInput { held.systemEvents.post(event) }
             else { poster.post(event, to: route.owner.pid) }
@@ -161,11 +191,7 @@ final class WindowPointerInput {
         post(move)
         try await Task.sleep(for: .milliseconds(button == "left" ? 15 : 12))
         for (index, pair) in pairs.enumerated() {
-            if useSystemInput {
-                try Self.validateWindow(route)
-                try await Self.checkSystemHit(route, at: screen, gesture: .target)
-                try Self.requireReleasedButtons()
-            }
+            if useSystemInput { try await Self.validateSystemPress(route, at: screen) }
             try await Self.postPair(downInterval: .milliseconds(holdMs ?? (button == "left" ? 1 : 28)),
                                     checkCancellation: checkCancellation, down: {
                                         post(pair.down)
@@ -176,16 +202,21 @@ final class WindowPointerInput {
         try checkCancellation()
     }
 
+    /// Refuses a scroll that cannot be sent, before anything is posted: its point and its line deltas.
+    static func validateScroll(in route: WindowRoute, at point: WindowPoint, deltaLinesX: Int32, deltaLinesY: Int32) throws {
+        try validate(point, in: route)
+        guard (-10...10).contains(deltaLinesX), (-10...10).contains(deltaLinesY),
+              deltaLinesX != 0 || deltaLinesY != 0 else {
+            throw NativeFailure(code: "INVALID_ARGUMENT", message: "Scroll requires nonzero line deltas within -10...10")
+        }
+    }
+
     /// Send one two-axis line-unit wheel event after its window-local tracking primer.
     func scroll(
         in route: WindowRoute, at point: WindowPoint, deltaLinesX: Int32, deltaLinesY: Int32
     ) throws {
         try checkCancellation()
-        try Self.validate(point, in: route)
-        guard (-10...10).contains(deltaLinesX), (-10...10).contains(deltaLinesY),
-              deltaLinesX != 0 || deltaLinesY != 0 else {
-            throw NativeFailure(code: "INVALID_ARGUMENT", message: "Scroll requires nonzero line deltas within -10...10")
-        }
+        try Self.validateScroll(in: route, at: point, deltaLinesX: deltaLinesX, deltaLinesY: deltaLinesY)
         let source = try CGEventSource.agentInput()
         let screen = Self.screenPoint(point, in: route)
         let move = try mouseEvent(
@@ -217,14 +248,13 @@ final class WindowPointerInput {
         pointerDown: (@MainActor @Sendable () -> Void)? = nil, isolation: isolated (any Actor)? = #isolation
     ) async throws {
         try checkCancellation()
-        try Self.validate(start, in: route)
+        try await validatePress(in: route, at: start, button: button, modifiers: modifiers, useSystemInput: useSystemInput)
         try Self.validate(end, in: route)
         guard (1...5000).contains(durationMs), (1...240).contains(steps) else {
             throw NativeFailure(code: "INVALID_ARGUMENT", message: "Drag durationMs must be 1...5000 and steps 1...240")
         }
         let source = try CGEventSource.agentInput()
         let selected = try Self.button(button)
-        try held.requirePointerAvailable(route: route, button: selected, system: useSystemInput)
         var flags = try KeyboardInput.modifierFlags(modifiers)
         if useSystemInput { flags.formUnion(CGEventSource.flagsState(.combinedSessionState)) }
         let group = Self.clickGroup()
@@ -261,9 +291,6 @@ final class WindowPointerInput {
         var releaseModifiers: (() -> Void)?
         defer { releaseModifiers?() }
         if useSystemInput {
-            try Self.validateWindow(route)
-            try await Self.checkSystemHit(route, at: down.location, gesture: .target)
-            try Self.requireReleasedButtons()
             try checkCancellation()
             releaseModifiers = try systemKeyboard.pressModifiers(modifiers, check: checkCancellation)
             post(try event(.mouseMoved, at: start))

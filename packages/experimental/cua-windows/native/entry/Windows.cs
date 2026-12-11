@@ -222,15 +222,28 @@ internal static class Windows
         throw new NativeFailure("AMBIGUOUS_WINDOW", "Select a window explicitly from getWindows");
     }
 
-    internal static WindowState ShowTarget(AppState app, nint? id, RequestContext context) =>
-        id is { } selected
+    /// <summary>The window that <c>show</c> or <c>activate</c> acts on, before either changes anything: the selected
+    /// window, or the application's default one. Refuses an application without a window, and a window that is gone or
+    /// that this process may not control.</summary>
+    internal static WindowState ShowTarget(AppState app, nint? id, RequestContext context)
+    {
+        var target = id is { } selected
             ? Resolve(app, selected, context)
             : (Default(app, Refresh(app, context)) ?? throw new NativeFailure("WINDOW_NOT_FOUND", "The application has no window to show"));
+        RequireControllable(app, target, context);
+        return target;
+    }
+
+    private static void RequireControllable(AppState app, WindowState target, RequestContext context)
+    {
+        target.Geometry(app, context);
+        target.RequireControl();
+    }
+
     internal static object Show(AppState app, WindowState target, RequestContext context)
     {
         var before = Win32.GetForegroundWindow();
-        target.Geometry(app, context);
-        target.RequireControl();
+        RequireControllable(app, target, context);
         context.Check();
         if (!Win32.ShowWindowAsync(target.Handle, 4)) throw new NativeFailure("UNSUPPORTED", "Windows refused background restoration; explicitly activate the application if needed");
         var after = Win32.GetForegroundWindow();
@@ -240,8 +253,7 @@ internal static class Windows
 
     internal static bool Activate(AppState app, WindowState target, RequestContext context)
     {
-        target.Geometry(app, context);
-        target.RequireControl();
+        RequireControllable(app, target, context);
         context.Check();
         var restored = Win32.IsIconic(target.Handle) && Win32.ShowWindowAsync(target.Handle, 9);
         if (Win32.GetForegroundWindow() == target.Handle) return restored;

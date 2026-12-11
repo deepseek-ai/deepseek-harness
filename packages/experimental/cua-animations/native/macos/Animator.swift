@@ -1,0 +1,103 @@
+import AppKit
+
+extension PointerGesture: Decodable {
+    private enum Key: String, CodingKey { case kind, count, holdMs, toX, toY, durationMs }
+
+    /// The `gesture` object of a `point` instruction, with the fields of the Computer Use helper's `prepare` frame.
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: Key.self)
+        switch try fields.decode(String.self, forKey: .kind) {
+        case "move": self = .move
+        case "click":
+            self = .click(count: try fields.decode(Int.self, forKey: .count), hold: try fields.decode(Int.self, forKey: .holdMs))
+        case "drag":
+            self = .drag(
+                to: CGPoint(x: try fields.decode(Double.self, forKey: .toX), y: try fields.decode(Double.self, forKey: .toY)),
+                milliseconds: try fields.decode(Int.self, forKey: .durationMs))
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: fields, debugDescription: "Unknown gesture kind")
+        }
+    }
+}
+
+/// One JSON line from the Host. `point` requires `window`, `pointer` and `timeoutMs`; `settle` requires `window`.
+struct Instruction: Decodable {
+    struct Pointer: Decodable {
+        let x: Double
+        let y: Double
+        let gesture: PointerGesture
+    }
+    let id: Int
+    let method: String
+    let owner: String
+    let window: String?
+    let pointer: Pointer?
+    let timeoutMs: Int?
+}
+
+/// Runs each instruction and answers it with one JSON line: `{"id"}`, or `{"id","error"}` for a refused instruction.
+@MainActor final class Animator {
+    private let reply: ([String: Any]) -> Void
+
+    init(reply: @escaping ([String: Any]) -> Void) { self.reply = reply }
+
+    func accept(_ line: String) {
+        let data = Data(line.utf8)
+        guard let instruction = try? JSONDecoder().decode(Instruction.self, from: data) else {
+            if let id = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["id"] as? Int {
+                reply(["id": id, "error": "The instruction has a missing or invalid field."])
+            } else {
+                fputs("dsh-cua-animator: ignored a line without a numeric id.\n", stderr)
+            }
+            return
+        }
+        let id = instruction.id
+        let window = instruction.window.flatMap { UInt32($0) }
+        switch instruction.method {
+        case "point":
+            guard let window, let pointer = instruction.pointer, let timeout = instruction.timeoutMs, timeout > 0 else { break }
+            let latest = ContinuousClock.now.advanced(by: .milliseconds(timeout))
+            Task {
+                // The wait ends early only with this task, which nothing cancels.
+                try? await WindowFeedback.shared.point(
+                    window, at: CGPoint(x: pointer.x, y: pointer.y), gesture: pointer.gesture, owner: instruction.owner,
+                    deadline: latest)
+                reply(["id": id])
+            }
+            return
+        case "settle":
+            guard let window else { break }
+            WindowFeedback.shared.finishedInput(owner: instruction.owner)
+            WindowFeedback.shared.light(window, owner: instruction.owner)
+            reply(["id": id])
+            return
+        case "clear":
+            WindowFeedback.shared.clear(owner: instruction.owner)
+            reply(["id": id])
+            return
+        default: break
+        }
+        reply(["id": id, "error": "Unknown method, or a missing or invalid field."])
+    }
+}
+
+@main private enum AnimatorMain {
+    @MainActor static func main() {
+        signal(SIGPIPE, SIG_IGN)
+        let application = NSApplication.shared
+        application.setActivationPolicy(.accessory)
+        let animator = Animator { answer in
+            guard var line = try? JSONSerialization.data(withJSONObject: answer) else { return }
+            line.append(0x0A)
+            // A Host that has gone closes standard input next, which ends this process.
+            try? FileHandle.standardOutput.write(contentsOf: line)
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            while let line = readLine(strippingNewline: true) {
+                DispatchQueue.main.async { MainActor.assumeIsolated { animator.accept(line) } }
+            }
+            // The Host closed the connection: every border and pointer leaves with the process.
+            exit(0)
+        }
+        application.run()
+    }
+}

@@ -360,6 +360,11 @@ jobs:
         run: |
           dotnet build packages/experimental/cua-windows/native/cua-windows.slnx --configuration Release -p:RestoreLockedMode=true
           dotnet run --project packages/experimental/cua-windows/native/tests/Protocol.Tests.csproj --configuration Release --no-build
+      - name: Build and test the Windows CUA animator
+        shell: pwsh
+        run: |
+          dotnet build packages/experimental/cua-animations/native/windows/CuaAnimator.slnx --configuration Release -p:RestoreLockedMode=true
+          dotnet run --project packages/experimental/cua-animations/native/windows/tests/CuaAnimator.Tests.csproj --configuration Release --no-build
       - name: Run Windows-specific native tests
         shell: pwsh
         run: >-

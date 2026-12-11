@@ -131,14 +131,14 @@ it.each([false, true])('shows and dispatches explicit Windows system input only 
   native.request.mockClear().mockResolvedValue({ dispatched: true })
   const key = { appHandle: 'app', windowId: '7', key: 'Tab', modifiers: [] }
   expect((await call({ method: 'pressKey', params: key })).isError).toBe(false)
-  expect(native.request).toHaveBeenCalledExactlyOnceWith('pressKey', key, expect.any(AbortSignal), expect.any(String))
+  expect(native.request).toHaveBeenCalledExactlyOnceWith('pressKey', key, expect.any(AbortSignal), expect.any(String), undefined)
   expect(ask).not.toHaveBeenCalled()
   native.request.mockClear()
   if (allow) {
     const params = { ...key, useSystemInput: true }
     expect((await call({ method: 'pressKey', params })).isError).toBe(false)
     expect(ask.mock.calls.map(([request]) => request.questions[0]?.id)).toEqual(['cua-system-input'])
-    expect(native.request).toHaveBeenCalledExactlyOnceWith('pressKey', params, expect.any(AbortSignal), expect.any(String))
+    expect(native.request).toHaveBeenCalledExactlyOnceWith('pressKey', params, expect.any(AbortSignal), expect.any(String), undefined)
   } else {
     for (const useSystemInput of [false, true]) {
       const blocked = await call({ method: 'pressKey', params: { ...key, useSystemInput } })
@@ -172,7 +172,7 @@ it('rejects invalid input and forwards application searches with the Windows pro
   expect(found.results[0]!.result.isError).toBe(false)
   expect(found.results[0]!.result.value).toEqual(apps)
   expect(native.request).toHaveBeenCalledExactlyOnceWith('findApps',
-    { query: 'Editor', maxAppMatches: 20 }, expect.any(AbortSignal), callId)
+    { query: 'Editor', maxAppMatches: 20 }, expect.any(AbortSignal), callId, undefined)
   for (const query of ['', null]) {
     native.request.mockResolvedValueOnce(apps)
     const allCallId = brandString<ToolCallId>(query === null ? 'all-apps-null' : 'all-apps-empty')
@@ -181,7 +181,7 @@ it('rejects invalid input and forwards application searches with the Windows pro
     }] })
     expect(all.results[0]!.result.isError).toBe(false)
     expect(all.results[0]!.result.value).toEqual(apps)
-    expect(native.request).toHaveBeenLastCalledWith('findApps', { query, maxAppMatches: 20 }, expect.any(AbortSignal), allCallId)
+    expect(native.request).toHaveBeenLastCalledWith('findApps', { query, maxAppMatches: 20 }, expect.any(AbortSignal), allCallId, undefined)
   }
   const requestsBeforeLaunch = native.request.mock.calls.length
   const deniedLaunch = await ctx.tools.execute({ agent, signal: new AbortController().signal, calls: [{

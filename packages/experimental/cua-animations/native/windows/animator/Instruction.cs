@@ -1,0 +1,96 @@
+// One Host instruction per JSON line, and the one-line answer to it.
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Point = System.Windows.Point;
+
+namespace DeepSeek.Cua.Animations;
+
+/// <summary>Pointer input in the target window's physical pixels: a move when <c>Count</c> is 0, otherwise
+/// <c>Count</c> presses held for <c>Hold</c> ms, or a press dragged to <c>Destination</c> over <c>Duration</c> ms.</summary>
+internal readonly record struct Cue(double X, double Y, int Count = 0, int Hold = 0, Point? Destination = null,
+                                    int Duration = 0);
+
+/// <summary>One JSON line from the Host. <c>point</c> carries <c>Window</c>, <c>Cue</c> and <c>TimeoutMs</c>;
+/// <c>settle</c> carries <c>Window</c>; <c>clear</c> carries neither.</summary>
+internal sealed record Instruction(long Id, string Method, string Owner, nint Window = 0, Cue Cue = default, int TimeoutMs = 0)
+{
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        AllowOutOfOrderMetadataProperties = true,
+    };
+
+    [JsonPolymorphic(TypeDiscriminatorPropertyName = "method")]
+    [JsonDerivedType(typeof(PointRequest), "point")]
+    [JsonDerivedType(typeof(SettleRequest), "settle")]
+    [JsonDerivedType(typeof(ClearRequest), "clear")]
+    private record Request
+    {
+        public long? Id { get; init; }
+        public string? Owner { get; init; }
+    }
+
+    private sealed record ClearRequest : Request;
+    private sealed record SettleRequest(string? Window) : Request;
+    private sealed record PointRequest(string? Window, int? TimeoutMs, Pointer? Pointer) : Request;
+    private sealed record Pointer(double? X, double? Y, Gesture? Gesture);
+
+    [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+    [JsonDerivedType(typeof(Move), "move")]
+    [JsonDerivedType(typeof(Click), "click")]
+    [JsonDerivedType(typeof(Drag), "drag")]
+    private record Gesture;
+    private sealed record Move : Gesture;
+    private sealed record Click(int? Count, int? HoldMs) : Gesture;
+    private sealed record Drag(double? ToX, double? ToY, int? DurationMs) : Gesture;
+
+    private sealed record RequestId(long? Id);
+
+    /// <summary>Reads one line and preserves the integer id of a refused instruction for its error reply.</summary>
+    internal static Instruction? Parse(string line, out long? id)
+    {
+        id = null;
+        Request? request;
+        try { request = JsonSerializer.Deserialize<Request>(line, Json); }
+        catch (JsonException)
+        {
+            try { id = JsonSerializer.Deserialize<RequestId>(line, Json)?.Id; }
+            catch (JsonException) { return null; } // Malformed JSON or an invalid id has no recipient.
+            return null;
+        }
+        id = request?.Id;
+        if (id is not long value || request?.Owner is not { } owner) return null;
+        return request switch
+        {
+            PointRequest point when Handle(point.Window) is { } window && point.TimeoutMs is int timeout and > 0
+                && ReadCue(point.Pointer) is { } cue => new(value, "point", owner, window, cue, timeout),
+            SettleRequest settle when Handle(settle.Window) is { } window => new(value, "settle", owner, window),
+            ClearRequest => new(value, "clear", owner),
+            _ => null,
+        };
+    }
+
+    /// <summary>The answer line to instruction <paramref name="id"/>; <paramref name="error"/> reports a refused instruction.</summary>
+    internal static string Answer(long id, string? error = null) =>
+        error is null ? JsonSerializer.Serialize(new { id }) : JsonSerializer.Serialize(new { id, error });
+
+    private static nint? Handle(string? window) =>
+        long.TryParse(window, NumberStyles.Integer, CultureInfo.InvariantCulture, out var handle)
+            && handle == (nint)handle ? (nint)handle : null;
+
+    private static Cue? ReadCue(Pointer? pointer)
+    {
+        if (pointer is not { X: double x, Y: double y } || !Finite(x) || !Finite(y)) return null;
+        return pointer.Gesture switch
+        {
+            Move => new Cue(x, y),
+            Click { Count: int count and > 0, HoldMs: int hold and >= 0 } => new Cue(x, y, count, hold),
+            Drag { ToX: double toX, ToY: double toY, DurationMs: int duration and >= 0 } when Finite(toX) && Finite(toY)
+                => new Cue(x, y, 1, 0, new Point(toX, toY), duration),
+            _ => null,
+        };
+    }
+
+    private static bool Finite(double value) => value is >= double.MinValue and <= double.MaxValue;
+}

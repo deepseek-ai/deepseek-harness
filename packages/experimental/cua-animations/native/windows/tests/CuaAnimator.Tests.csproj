@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../animator/BorderGrid.cs;../animator/BorderShaders.cs;../animator/BorderLighting.cs;../animator/FeedbackPointer.cs;../animator/Instruction.cs;../animator/PointerMotion.cs;../animator/Presence.cs;../animator/Win32.cs"
+             Link="animator/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../tests/fixtures/window-border-pixels.csv" LogicalName="WindowBorder.TestPixels" />
+  </ItemGroup>
+
+  <Import Project="../WindowBorder.targets" />
+</Project>

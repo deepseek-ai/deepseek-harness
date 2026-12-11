@@ -1,0 +1,172 @@
+/** The plugin between Computer Use events and a scripted animator process, hand-mounted and through the Loader. */
+import { fileURLToPath } from 'node:url'
+import { Context } from '@deepseek-ai/cordis'
+import Include from '@deepseek-ai/cordis-plugin-include'
+import Loader from '@deepseek-ai/cordis-plugin-loader'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { CuaOperationPrepareEvent, CuaOperationSubmitEvent } from '@deepseek-ai/dsh-cua'
+import type { CuaApplicationId } from '@deepseek-ai/dsh-cua/types'
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import { afterEach, expect, test, vi } from 'vitest'
+import * as Animations from '../src/index.ts'
+import { animatorExecutable } from '../src/animator.ts'
+import { processes } from './process.ts'
+
+// Whether this package holds a built animator depends on the machine; each test decides it.
+const built = vi.hoisted(() => ({ animator: true }))
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>()
+  return { ...fs, existsSync: (path: string) => /dsh-cua-animator(?:\.exe)?$/u.test(path) ? built.animator : fs.existsSync(path) }
+})
+
+const cleanup: (() => void | Promise<void>)[] = []
+afterEach(async () => {
+  built.animator = true
+  try { for (const close of cleanup.splice(0).reverse()) await close() }
+  finally { vi.restoreAllMocks() }
+})
+
+const session = brandString<Agent['id']>('animated-session')
+const pointer = { x: 120, y: 80, gesture: { kind: 'drag' as const, toX: 300, toY: 90, durationMs: 400 } }
+const input: CuaOperationPrepareEvent = { sessionId: session, method: 'drag', windowId: '42', input: { type: 'pointer', ...pointer } }
+const app = { appId: brandString<CuaApplicationId>('a'.repeat(64)), appName: 'Notes' }
+const notes = { ...app, windowId: '42' }
+
+async function fixture() {
+  const ctx = new Context()
+  const p = processes()
+  cleanup.push(() => { p.close() }, () => ctx.fiber.dispose())
+  ctx.provide('subprocess', { spawn: p.spawn } as Pick<SubprocessRuntime, 'spawn'> as SubprocessRuntime)
+  const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+  const plugin = await ctx.plugin(Animations, Animations.Config({ timeoutMs: 2500 }))
+  /** The Session submits one operation, which finishes with `finished`. */
+  const submit = (method: CuaOperationSubmitEvent['method'], target?: CuaOperationSubmitEvent['target'],
+    finished: CuaOperationSubmitEvent['finished'] = Promise.resolve({})): void => {
+    ctx.emit('cua/operation-submit', { sessionId: session, method, ...(target && { target }), finished })
+  }
+  /** The Session's Agent is disposed. */
+  const disposed = (): void => { ctx.emit('agent/disposed', { agent: { id: session } as Agent }) }
+  return { ctx, p, warn, plugin, submit, disposed }
+}
+
+test('the prepared operation waits for the animator to answer its pointer instruction', async () => {
+  const { ctx, p } = await fixture()
+  let prepared = false
+  const preparing = ctx.parallel('cua/operation-prepare', input).then(() => { prepared = true })
+  const animator = await p.animator(0)
+  expect(await animator.at(0)).toEqual({ id: 1, method: 'point', owner: session, window: '42', pointer, timeoutMs: 2500 })
+  expect(prepared).toBe(false)
+  animator.answer(1)
+  await preparing
+  // The animator is the executable that this package's native build leaves for the Host's platform.
+  const executable = animatorExecutable(fileURLToPath(new URL('..', import.meta.url)), process.platform, process.arch)
+  expect(p.specs).toEqual([expect.objectContaining({ argv: [executable], graceMs: 2500 })])
+})
+
+test('an operation without pointer input in a named window starts no animator and does not wait', async () => {
+  const { ctx, p } = await fixture()
+  await ctx.parallel('cua/operation-prepare', { sessionId: session, method: 'listApps' })
+  await ctx.parallel('cua/operation-prepare', { sessionId: session, method: 'typeText', windowId: '42', input: { type: 'text', text: 'typed' } })
+  await ctx.parallel('cua/operation-prepare', { sessionId: session, method: 'pressKey', input: { type: 'key', key: 'a', modifiers: ['shift'] } })
+  await ctx.parallel('cua/operation-prepare', { sessionId: session, method: 'click', input: { type: 'pointer', ...pointer } })
+  expect(p.specs).toEqual([])
+})
+
+test('a finished operation on a window settles it, and one that names no window sends nothing', async () => {
+  const { p, submit } = await fixture()
+  const finished: PromiseWithResolvers<{ windowId?: string }> = Promise.withResolvers()
+  submit('listApps')
+  submit('listWindows', app)
+  submit('screenshot', notes, finished.promise)
+  await Promise.resolve()
+  expect(p.spawn).not.toHaveBeenCalled()
+  finished.resolve({})
+  const animator = await p.animator(0)
+  expect(await animator.at(0)).toEqual({ id: 1, method: 'settle', owner: session, window: '42' })
+  expect(animator.received).toHaveLength(1)
+})
+
+test('activate and show on an application settle the window that the finished request reports', async () => {
+  const { p, submit } = await fixture()
+  submit('activate', app, Promise.resolve({ windowId: '7' }))
+  submit('show', app, Promise.resolve({ windowId: '8' }))
+  // An activation that failed, or whose application has no window in front, reports none.
+  submit('activate', app)
+  const animator = await p.animator(0)
+  expect(await animator.at(0)).toEqual({ id: 1, method: 'settle', owner: session, window: '7' })
+  expect(await animator.at(1)).toEqual({ id: 2, method: 'settle', owner: session, window: '8' })
+  expect(animator.received).toHaveLength(2)
+})
+
+test('a disposed Agent clears its drawings only when an animator is running', async () => {
+  const { ctx, p, disposed } = await fixture()
+  disposed()
+  await Promise.resolve()
+  expect(p.spawn).not.toHaveBeenCalled()
+  const preparing = ctx.parallel('cua/operation-prepare', input)
+  const animator = await p.animator(0)
+  animator.answer((await animator.at(0)).id)
+  await preparing
+  disposed()
+  expect(await animator.at(1)).toEqual({ id: 2, method: 'clear', owner: session })
+})
+
+test('an animator failure outside a prepared operation is logged', async () => {
+  const { p, warn, submit, disposed } = await fixture()
+  submit('click', notes)
+  const animator = await p.animator(0)
+  animator.answer((await animator.at(0)).id, 'The window identifier is invalid.')
+  await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.objectContaining({ code: 'CUA_ANIMATOR_FAILED' })) })
+  disposed()
+  animator.answer((await animator.at(1)).id, 'The owner is unknown.')
+  await vi.waitFor(() => { expect(warn).toHaveBeenCalledTimes(2) })
+  // An animator that exits unsuccessfully on its own is logged as well.
+  animator.exit.resolve({ exitCode: 3, signal: null })
+  await vi.waitFor(() => { expect(warn).toHaveBeenLastCalledWith(expect.objectContaining({ code: 'CUA_ANIMATOR_EXITED' })) })
+})
+
+test('a package without a built animator leaves Computer Use events without listeners', async () => {
+  built.animator = false
+  const { ctx, p, submit } = await fixture()
+  await ctx.parallel('cua/operation-prepare', input)
+  submit('click', notes)
+  await Promise.resolve()
+  expect(p.spawn).not.toHaveBeenCalled()
+})
+
+test('disposing the plugin removes its listeners and stops the animator', async () => {
+  const { ctx, p, plugin, disposed } = await fixture()
+  const preparing = ctx.parallel('cua/operation-prepare', input)
+  const animator = await p.animator(0)
+  animator.answer((await animator.at(0)).id)
+  await preparing
+  await plugin.dispose()
+  expect(animator.terminate).toHaveBeenCalledOnce()
+  expect(animator.waitForExit).toHaveBeenCalledOnce()
+  await ctx.parallel('cua/operation-prepare', input)
+  disposed()
+  expect(p.spawn).toHaveBeenCalledOnce()
+})
+
+test('the Loader composition mounts the plugin with its configured limit once a process owner is provided', async () => {
+  const ctx = new Context()
+  const p = processes()
+  cleanup.push(() => { p.close() }, () => ctx.fiber.dispose())
+  ctx.baseUrl = new URL('./fixtures/', import.meta.url).href
+  await ctx.plugin(Loader)
+  Object.assign(ctx.loader.builtins, { include: Include, 'cua-animations': Animations })
+  await ctx.loader.create({ name: 'cordis:include', config: { path: new URL('./fixtures/cordis.yml', import.meta.url).href } })
+  await ctx.loader.await()
+  // No process owner yet: the plugin waits for it and the event has no listener.
+  await ctx.parallel('cua/operation-prepare', input)
+  expect(p.spawn).not.toHaveBeenCalled()
+  ctx.provide('subprocess', { spawn: p.spawn } as Pick<SubprocessRuntime, 'spawn'> as SubprocessRuntime)
+  await ctx.loader.await()
+  const preparing = ctx.parallel('cua/operation-prepare', input)
+  const animator = await p.animator(0)
+  expect(await animator.at(0)).toMatchObject({ method: 'point', owner: session, window: '42', timeoutMs: 4000 })
+  animator.answer(1)
+  await preparing
+  expect('default' in Animations).toBe(false)
+})

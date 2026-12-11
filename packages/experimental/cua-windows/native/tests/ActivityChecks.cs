@@ -108,6 +108,7 @@ internal static class ActivityChecks
         check(policies.For("click", empty) is null && policies.For("getState", empty) is null, "Background actions and reads do not sample desktop input");
         check((policies with { Show = null }).For("show", empty) is null, "Disabled show admission uses the background queue route");
         await QueueChecks(check);
+        await PrepareWaitChecks(check, policies.UseSystemInput);
         await WindowChecks(check);
     }
 
@@ -141,6 +142,103 @@ internal static class ActivityChecks
         }
         finally { finish.TrySetResult(true); await running; }
         check((bool)await waiting! && slot.CurrentCount == 1, "Default show dispatches after release and frees the slot");
+    }
+
+    // An action that waits for the client's answer to its prepare frame runs that wait outside the desktop slot.
+    private static async Task PrepareWaitChecks(Action<bool, string> check, InputGapPolicy policy)
+    {
+        static Task Unexpected(int delay, CancellationToken token) => throw new Exception("Unexpected delay");
+        {
+            using var slot = new SemaphoreSlim(1, 1);
+            var waiting = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var steps = new List<string>();
+            var pointer = new DesktopExecutor(slot, () => 0, _ => 2000, Unexpected, async outside =>
+            {
+                steps.Add("resolve");
+                await outside(() => { waiting.SetResult(true); return answer.Task; });
+                check(slot.CurrentCount == 0, "A request holds the desktop slot again after its wait");
+                steps.Add("input");
+                return true;
+            });
+            var running = pointer.Run("click", policy);
+            await waiting.Task;
+            check(slot.CurrentCount == 1, "A request that waits for the client's answer gives up the desktop slot");
+            var other = new DesktopExecutor(slot, () => 0, _ => 2000, Unexpected,
+                () => { steps.Add("other"); return Task.FromResult<object>(true); });
+            check((bool)await other.Run("click", policy) && !running.IsCompleted,
+                "Another connection's request with a queue deadline runs while the first request waits");
+            answer.SetResult(true);
+            check((bool)await running && steps.SequenceEqual(["resolve", "other", "input"]) && slot.CurrentCount == 1,
+                "The waiting request acts after the answer and frees the slot");
+        }
+        foreach (var quietAgain in new[] { false, true })
+        {
+            long now = 0;
+            var active = false;
+            var acted = false;
+            var waits = new List<int>();
+            using var slot = new SemaphoreSlim(1, 1);
+            var executor = new DesktopExecutor(slot, () => now, _ => active ? 0 : 2000, (delay, _) =>
+            {
+                waits.Add(delay); now += delay;
+                if (quietAgain) active = false;
+                return Task.CompletedTask;
+            }, async outside =>
+            {
+                await outside(() => { active = true; return Task.CompletedTask; });
+                acted = true;
+                return true;
+            });
+            try
+            {
+                await executor.Run("click", policy);
+                check(quietAgain && acted && waits.SequenceEqual([policy.QuietForMs]), "A request acts once the user is quiet again after the wait");
+            }
+            catch (NativeFailure e)
+            {
+                check(!quietAgain && e.Code == "USER_ACTIVE" && !acted && waits.SequenceEqual([500, 500]),
+                    "User input that starts during the wait and continues refuses the request before it acts");
+            }
+            check(slot.CurrentCount == 1, "A request that was admitted again or refused after its wait frees the slot");
+        }
+        {
+            // Another request holds the slot from the wait through this request's queue deadline.
+            var acted = false;
+            using var slot = new SemaphoreSlim(1, 1);
+            var executor = new DesktopExecutor(slot, () => Environment.TickCount64, _ => 2000, Unexpected, async outside =>
+            {
+                await outside(() => slot.WaitAsync());
+                acted = true;
+                return true;
+            });
+            try { await executor.Run("click", new(10, 20, InputEvents.All)); throw new Exception("Expected queue timeout"); }
+            catch (NativeFailure e)
+            {
+                check(e.Code == "DESKTOP_QUEUE_TIMEOUT" && !acted && slot.CurrentCount == 0,
+                    "A request that gets no turn after its wait does not act and leaves the other request's slot held");
+            }
+        }
+        foreach (var during in new[] { true, false })
+        {
+            // The request is cancelled during the wait, or between the wait and the next turn.
+            var acted = false;
+            using var cancelled = new CancellationTokenSource();
+            using var slot = new SemaphoreSlim(1, 1);
+            var executor = new DesktopExecutor(slot, () => 0, _ => 2000, Unexpected, async outside =>
+            {
+                await outside(() =>
+                {
+                    cancelled.Cancel();
+                    if (during) cancelled.Token.ThrowIfCancellationRequested();
+                    return Task.CompletedTask;
+                });
+                acted = true;
+                return true;
+            });
+            try { await executor.Run("click", policy, cancelled.Token); throw new Exception("Expected cancellation"); }
+            catch (OperationCanceledException) { check(!acted && slot.CurrentCount == 1, "A request cancelled during or after its wait does not act and leaves the slot free"); }
+        }
     }
 
     private static async Task WindowChecks(Action<bool, string> check)

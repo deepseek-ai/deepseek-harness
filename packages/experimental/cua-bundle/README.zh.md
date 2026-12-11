@@ -28,6 +28,8 @@ kind: "package-bundle"
 
 在 macOS 上，组合包随 DSH 提供并随之升级，开启时无需下载。发布包包含已签名和公证的 helper，用户无需编译工具。源码 Web 和开发 Desktop 在开启时准备临时签名的 helper。请为 `DSH Computer Use.app` 授予辅助功能和屏幕录制权限；屏幕录制也覆盖「应用投屏」行的窗口预览。该行默认开启，权限页面的**禁止显示预览浮窗**开关可以停止预览。预览只在 Desktop 中渲染；缺少授权时预览会说明原因并提供权限页入口。
 
+「自动电脑操作动画」行同样默认开启，在自动电脑操作所操作的窗口上绘制边框和虚拟指针；详见 [`dsh-cua-animations`](../cua-animations/README.zh.md)。
+
 macOS 的配置和权限要求见 [macOS 提供方](../cua-macos/README.zh.md)。如需在 Windows 上使用自己编译的 helper，见[手动编译和设置 `helperPath` 的步骤](../cua-windows/README.zh.md#setup)。从源码启动 Web 时，在仓库根目录运行以下命令：
 
 ```sh

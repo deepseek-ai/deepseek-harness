@@ -43,10 +43,10 @@ import Testing
     var processEvents: [CGEvent] = []
     let system = SystemKeyboardInput(post: { systemEvents.append($0) }, keyState: { _ in false }, currentFlags: { [] }, foreground: { 42 })
     let keyboard = KeyboardInput(post: { event, pid in #expect(pid == 42); processEvents.append(event) }, textEventInterval: 0, system: system)
-    try keyboard.pressKey("s", modifiers: ["command", "shift"], to: 42, useSystemInput: true)
+    try keyboard.post(keyboard.resolvePress("s", modifiers: ["command", "shift"], to: 42, useSystemInput: true))
     #expect(processEvents.isEmpty)
     #expect(systemEvents.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [55, 56, 1, 1, 56, 55])
-    try keyboard.pressKey("s", modifiers: ["command"], to: 42)
+    try keyboard.post(keyboard.resolvePress("s", modifiers: ["command"], to: 42))
     #expect(processEvents.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [55, 1, 1, 55])
     #expect(systemEvents.count == 6)
     #expect(systemEvents.allSatisfy { CGEventSource(event: $0)?.sourceStateID == .combinedSessionState })
@@ -58,7 +58,7 @@ import Testing
     let system = SystemKeyboardInput(post: { events.append($0) }, keyState: { _ in false }, currentFlags: { [] },
                                      foreground: { events.isEmpty ? 42 : 99 })
     let keyboard = KeyboardInput(post: { _, _ in Issue.record("System shortcut used process delivery") }, textEventInterval: 0, system: system)
-    #expect(throws: NativeFailure.self) { try keyboard.pressKey("s", modifiers: ["command"], to: 42, useSystemInput: true) }
+    #expect(throws: NativeFailure.self) { try keyboard.post(keyboard.resolvePress("s", modifiers: ["command"], to: 42, useSystemInput: true)) }
     #expect(events.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [55, 55])
     #expect(events.last?.flags.contains(.maskCommand) == false)
 }

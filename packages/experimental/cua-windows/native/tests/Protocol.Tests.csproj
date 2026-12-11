@@ -13,6 +13,7 @@
   <ItemGroup>
 	<ProjectReference Include="../protocol/CuaProtocol.csproj" />
 	<PackageReference Include="WindowsAPICodePack" Version="8.0.15.2" />
+	<Compile Include="../entry/ActionResult.cs" Link="ActionResult.cs" />
 	<Compile Include="../entry/PatternActions.cs" Link="PatternActions.cs" />
     <Compile Include="../entry/ApplicationAuthorization.cs" Link="ApplicationAuthorization.cs" />
     <Compile Include="../entry/ApplicationIcons.cs" Link="ApplicationIcons.cs" />
@@ -24,6 +25,7 @@
     <Compile Include="../entry/InputGap.cs" Link="InputGap.cs" />
     <Compile Include="../entry/WindowActivity.cs" Link="WindowActivity.cs" />
     <Compile Include="../entry/HeldInputs.cs" Link="HeldInputs.cs" />
+    <Compile Include="../entry/OperationPrepare.cs" Link="OperationPrepare.cs" />
     <Compile Include="../entry/Win32.cs" Link="Win32.cs" />
   </ItemGroup>
 

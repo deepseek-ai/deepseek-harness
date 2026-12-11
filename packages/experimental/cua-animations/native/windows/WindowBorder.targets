@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <BorderShaderDir>$(MSBuildThisFileDirectory)../window-border/</BorderShaderDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- These bindings support the net48 animator, including cross-publishes from WSL. -->
+    <PackageReference Include="Vortice.Direct3D12" Version="2.4.2" />
+    <PackageReference Include="Vortice.D3DCompiler" Version="2.4.2" />
+    <EmbeddedResource Include="$(BorderShaderDir)BorderColor.h" LogicalName="WindowBorder.Color" />
+    <EmbeddedResource Include="$(BorderShaderDir)Border.hlsl" LogicalName="WindowBorder.Kernel" />
+  </ItemGroup>
+</Project>

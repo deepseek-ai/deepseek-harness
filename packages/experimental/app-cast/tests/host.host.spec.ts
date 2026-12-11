@@ -159,11 +159,11 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
   /** Emit one CUA operation on a window; the returned function ends its native request. */
   type AccessOptions = { appName?: string; sessionId?: SessionId }
   function access(windowId: string, { appName = 'Consented App', sessionId = session }: AccessOptions = {}) {
-    const operation = Promise.withResolvers<undefined>()
-    const admission = ctx.parallel('cua/operation-dispatched', { sessionId, method: 'click', target: { appId, appName, windowId },
+    const operation = Promise.withResolvers<Record<string, never>>()
+    const admission = ctx.parallel('cua/operation-submit', { sessionId, method: 'click', target: { appId, appName, windowId },
       finished: operation.promise })
     return async (): Promise<void> => {
-      operation.resolve(undefined)
+      operation.resolve({})
       await admission
     }
   }
@@ -601,9 +601,9 @@ test('disposing the Session’s Agent removes a capture while its native start i
 test('only an operation on a window, in an open turn of a live Agent, opens a preview', async () => {
   const f = fixture()
   await f.next()
-  const finished = Promise.resolve()
-  await f.ctx.parallel('cua/operation-dispatched', { sessionId: session, method: 'listApps', finished })
-  await f.ctx.parallel('cua/operation-dispatched', { sessionId: session, method: 'listWindows', target: { appId, appName: 'App' }, finished })
+  const finished = Promise.resolve({})
+  await f.ctx.parallel('cua/operation-submit', { sessionId: session, method: 'listApps', finished })
+  await f.ctx.parallel('cua/operation-submit', { sessionId: session, method: 'listWindows', target: { appId, appName: 'App' }, finished })
   f.turn(false)
   await f.access('41')()
   f.turn(true)

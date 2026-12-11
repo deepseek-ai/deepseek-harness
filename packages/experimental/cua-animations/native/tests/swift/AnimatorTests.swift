@@ -1,0 +1,44 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import CuaAnimator
+
+@Test func feedbackRequiresBothWindowDimensionsToReachEightyPoints() {
+    #expect(!WindowFeedback.canDraw(in: CGSize(width: 66, height: 20)))
+    #expect(!WindowFeedback.canDraw(in: CGSize(width: 79, height: 120)))
+    #expect(!WindowFeedback.canDraw(in: CGSize(width: 120, height: 79)))
+    #expect(WindowFeedback.canDraw(in: CGSize(width: 80, height: 80)))
+}
+
+@Test func pointInstructionCarriesTheGestureOfThePrepareFrame() throws {
+    func gesture(_ json: String) throws -> PointerGesture {
+        let line = #"{"id":7,"method":"point","owner":"session","window":"42","pointer":{"x":10.5,"y":20,"gesture":\#(json)},"timeoutMs":9000}"#
+        let instruction = try JSONDecoder().decode(Instruction.self, from: Data(line.utf8))
+        #expect(instruction.id == 7 && instruction.owner == "session" && instruction.window == "42" && instruction.timeoutMs == 9000)
+        #expect(instruction.pointer?.x == 10.5 && instruction.pointer?.y == 20)
+        return try #require(instruction.pointer?.gesture)
+    }
+    guard case .move = try gesture(#"{"kind":"move"}"#) else { Issue.record("move"); return }
+    guard case .click(2, 150) = try gesture(#"{"kind":"click","count":2,"holdMs":150}"#) else { Issue.record("click"); return }
+    guard case .drag(CGPoint(x: 30, y: 40), 250) = try gesture(#"{"kind":"drag","toX":30,"toY":40,"durationMs":250}"#) else {
+        Issue.record("drag")
+        return
+    }
+    #expect(throws: DecodingError.self) { try gesture(#"{"kind":"spin"}"#) }
+    #expect(throws: DecodingError.self) { try gesture(#"{"kind":"click","count":2}"#) }
+}
+
+@MainActor @Test func everyLineWithAnIdentifierIsAnsweredOnce() {
+    var answers: [[String: Any]] = []
+    let animator = Animator { answers.append($0) }
+    animator.accept(#"{"id":1,"method":"point","owner":"session","window":"42"}"#)
+    animator.accept(#"{"id":2,"method":"settle","owner":"session","window":"not a window"}"#)
+    animator.accept(#"{"id":3,"method":"spin","owner":"session"}"#)
+    animator.accept(#"{"id":4,"method":"point"}"#)
+    animator.accept("not an instruction")
+    animator.accept(#"{"id":5,"method":"clear","owner":"session"}"#)
+    // A window that does not exist draws nothing and is not a failure.
+    animator.accept(#"{"id":6,"method":"settle","owner":"session","window":"4294967295"}"#)
+    #expect(answers.map { $0["id"] as? Int } == [1, 2, 3, 4, 5, 6])
+    #expect(answers.map { $0["error"] != nil } == [true, true, true, true, false, false])
+}

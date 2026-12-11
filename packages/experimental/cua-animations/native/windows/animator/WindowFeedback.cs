@@ -1,0 +1,443 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using Point = System.Windows.Point;
+
+namespace DeepSeek.Cua.Animations;
+
+/// Per-target non-activating, click-through feedback: DirectComposition border plus lazy WPF virtual pointer.
+internal sealed class WindowFeedback
+{
+    private sealed class Surface : IDisposable
+    {
+        internal readonly TargetWindow Target;
+        internal readonly WindowBorder Border = new();
+        /// The owners of the border and of the pointer, and the fade of each after its last owner leaves.
+        internal readonly Presence Lit = new(), Pointed = new();
+        /// Owners whose pointer action has not finished; `FinishedInput` starts the stay of their pointer.
+        internal readonly HashSet<string> Acting = [];
+        internal HwndSource? PointerSource;
+        internal Canvas? PointerRoot;
+        internal FeedbackPointer? Pointer;
+        /// Seconds on the feedback clock at which the latest pointer action dispatched its input, and whether
+        /// that action pressed.
+        internal double HoldEnd;
+        internal bool Pressed;
+        internal double Scale = 1;
+        private Win32.Rect? previousBorderRect, previousPointerRect;
+        private bool disposed;
+
+        internal Surface(TargetWindow target)
+        {
+            Target = target;
+        }
+
+        /// The pointer, created on first use; null once the surface is disposed, which would never close a new one.
+        internal FeedbackPointer? EnsurePointer()
+        {
+            if (disposed) return null;
+            if (Pointer != null && PointerSource != null) return Pointer;
+            PointerRoot = new Canvas { IsHitTestVisible = false };
+            Pointer = new FeedbackPointer();
+            PointerRoot.Children.Add(Pointer);
+            PointerSource = new HwndSource(
+                new HwndSourceParameters("DSH window pointer")
+                {
+                    WindowStyle = unchecked((int)0x80000000),
+                    ExtendedWindowStyle = 0x08000000 | 0x80 | 0x20,
+                    UsesPerPixelOpacity = true,
+                    Width = 1,
+                    Height = 1,
+                });
+            PointerSource.AddHook(Hook);
+            PointerSource.RootVisual = PointerRoot;
+            if (!SetWindowDisplayAffinity(PointerSource.Handle, 0x11))
+                Animator.Report("NATIVE_FEEDBACK_CAPTURE", new Win32Exception());
+            previousPointerRect = null;
+            return Pointer;
+        }
+
+        private void ClosePointer()
+        {
+            if (PointerSource == null) return;
+            Pointer?.Show(false, false);
+            PointerSource.Dispose();
+            PointerSource = null;
+            PointerRoot = null;
+            Pointer = null;
+            previousPointerRect = null;
+        }
+
+        private static nint Hook(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+        {
+            if (message == 0x84 || message == 0x21)
+            {
+                handled = true;
+                return message == 0x84 ? -1 : 3;
+            }
+            return 0;
+        }
+
+        private static void PlaceAbove(nint overlay, nint anchor, bool top, Win32.Rect r, ref Win32.Rect? previous)
+        {
+            if (overlay == 0) return;
+            if (((Win32.GetWindowLongPtr(overlay, -20) & 8) != 0) != top)
+                SetWindowPos(overlay, top ? -1 : -2, 0, 0, 0, 0, 0x213);
+            var above = GetWindow(anchor, 3);
+            if (above != overlay || !r.Equals(previous) || !Win32.IsWindowVisible(overlay))
+            {
+                var after = above;
+                if (!top && above != 0 && (Win32.GetWindowLongPtr(above, -20) & 8) != 0)
+                    after = 0;
+                if (top && above == 0)
+                    after = -1;
+                SetWindowPos(overlay, after, r.Left, r.Top, r.Width, r.Height,
+                             0x250u | (above == overlay ? 4u : 0));
+                previous = r;
+            }
+        }
+
+        /// Draws what the owners of the border and of the pointer keep at `now` on the feedback clock. `Gone`
+        /// once neither remains, and `Fading` while either fades and needs a frame for each step.
+        internal Stage Update(long now)
+        {
+            var h = Target.Handle;
+            Win32.Rect r = default;
+            var onScreen = Target.IsCurrent && TargetWindow.IsOnScreen(h) &&
+                (Win32.DwmGetWindowAttribute(h, 9, out r, 16) == 0 || Win32.GetWindowRect(h, out r)) &&
+                r.Width > 0 && r.Height > 0;
+            var animated = SystemParameters.ClientAreaAnimation;
+            // Only a drawing on screen fades; one whose window has left is gone with it.
+            var lit = Lit.At(now, animated && onScreen);
+            var pointed = Pointed.At(now, animated && onScreen);
+            if (lit.Stage == Stage.Gone && pointed.Stage == Stage.Gone)
+                return Stage.Gone;
+            if (!onScreen)
+            {
+                Border.Hide();
+                Pointer?.Show(false, false);
+                if (PointerSource != null && Win32.IsWindowVisible(PointerSource.Handle))
+                    Win32.ShowWindowAsync(PointerSource.Handle, 0);
+                previousBorderRect = null;
+                previousPointerRect = null;
+                return Stage.Shown;
+            }
+            var fading = lit.Stage == Stage.Fading || pointed.Stage == Stage.Fading ? Stage.Fading : Stage.Shown;
+            var scale = Win32.DisplayScale(h);
+            if (scale == 0)
+                return fading;
+            Scale = scale;
+            var top = (Win32.GetWindowLongPtr(h, -20) & 8) != 0;
+            double logicalWidth = r.Width / Scale;
+            double logicalHeight = r.Height / Scale;
+
+            if (lit.Stage != Stage.Gone && Border.IsAvailable)
+            {
+                PlaceAbove(Border.Handle, h, top, r, ref previousBorderRect);
+                var radius = 0;
+                if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) && !IsZoomed(h))
+                {
+                    var monitor = System.Windows.Forms.Screen.FromHandle(h).Bounds;
+                    if (monitor.Left != r.Left || monitor.Top != r.Top || monitor.Width != r.Width ||
+                        monitor.Height != r.Height)
+                    {
+                        _ = Win32.DwmGetWindowAttribute(h, 33, out int preference, 4);
+                        radius = preference switch
+                        {
+                            1 => 0,
+                            3 => 4,
+                            _ => 8,
+                        };
+                    }
+                }
+                var clampedRadius = Math.Min(radius, Math.Min(logicalWidth, logicalHeight) / 2);
+                // A fading border keeps the frame it shows, and a border lit again during its fade continues from it.
+                Border.Frozen = lit.Stage == Stage.Fading;
+                Border.Layout(new BorderGrid(r.Width, r.Height, Scale, clampedRadius), animated);
+                Border.Opacity = lit.Opacity;
+            }
+            else
+            {
+                Border.Layout(null, false);
+                previousBorderRect = null;
+            }
+
+            if (pointed.Stage != Stage.Gone)
+            {
+                EnsurePointer()?.Show(true, animated);
+                if (PointerRoot != null && PointerSource != null)
+                {
+                    PointerRoot.Width = logicalWidth;
+                    PointerRoot.Height = logicalHeight;
+                    PointerRoot.Opacity = pointed.Opacity;
+                    nint anchor = lit.Stage != Stage.Gone && Border.IsAvailable && Win32.IsWindowVisible(Border.Handle)
+                        ? (nint)Border.Handle
+                        : h;
+                    PlaceAbove(PointerSource.Handle, anchor, top, r, ref previousPointerRect);
+                }
+            }
+            else
+            {
+                ClosePointer();
+            }
+            return fading;
+        }
+
+        public void Dispose()
+        {
+            disposed = true;
+            ClosePointer();
+            Border.Dispose();
+        }
+    }
+
+    private readonly Dictionary<nint, Surface> surfaces = [];
+    // One hook per followed process; a session-wide hook also wakes this STA on every unrelated cursor move.
+    private readonly Dictionary<uint, nint> hooks = [];
+    private readonly Stopwatch clock = Stopwatch.StartNew();
+    private readonly Dispatcher ui = Dispatcher.CurrentDispatcher;
+    private DispatcherTimer? watch;
+    private WinEvent? listener;
+    private int pending;
+
+    private Surface SurfaceFor(TargetWindow target)
+    {
+        if (surfaces.TryGetValue(target.Handle, out var existing))
+        {
+            if (existing.Target.ProcessId == target.ProcessId)
+                return existing;
+            existing.Dispose();
+            surfaces.Remove(target.Handle);
+        }
+        var result = new Surface(target);
+        surfaces.Add(target.Handle, result);
+        if (watch == null)
+        {
+            watch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            watch.Tick += (_, _) => Refresh();
+            watch.Start();
+            listener = (_, kind, handle, obj, child, _, _) =>
+            {
+                if (obj != 0 || child != 0 || handle == 0 || !surfaces.ContainsKey(handle))
+                    return;
+                if (kind == 0x8001)
+                {
+                    if (surfaces.Remove(handle, out var old))
+                        old.Dispose();
+                }
+                if (Interlocked.Exchange(ref pending, 1) == 0)
+                    ui.BeginInvoke(new Action(() =>
+                    {
+                        Interlocked.Exchange(ref pending, 0);
+                        Refresh();
+                    }));
+            };
+        }
+        if (!hooks.ContainsKey(target.ProcessId) &&
+            SetWinEventHook(0x8001, 0x800B, 0, listener!, target.ProcessId, 0, 2) is var hook and not 0)
+        {
+            hooks.Add(target.ProcessId, hook);
+        }
+        return result;
+    }
+
+    /// Milliseconds a border stays after the operation that lit it, and a pointer after its action; each then fades.
+    private const long GlowMs = 60_000, StayMs = 10_000;
+
+    internal void Light(TargetWindow target, string owner)
+    {
+        if (!target.IsCurrent)
+            return;
+        var now = clock.ElapsedMilliseconds;
+        var s = SurfaceFor(target);
+        s.Lit.Hold(owner, now + GlowMs);
+        s.Update(now);
+    }
+
+    private void Refresh()
+    {
+        var now = clock.ElapsedMilliseconds;
+        var fading = false;
+        foreach (var item in surfaces.ToArray())
+        {
+            var s = item.Value;
+            var stage = s.Target.IsCurrent ? s.Update(now) : Stage.Gone;
+            if (stage == Stage.Gone)
+            {
+                s.Dispose();
+                surfaces.Remove(item.Key);
+            }
+            fading |= stage == Stage.Fading;
+        }
+        foreach (var pid in hooks.Keys.Where(id => surfaces.Values.All(s => s.Target.ProcessId != id)).ToArray())
+        {
+            UnhookWinEvent(hooks[pid]);
+            hooks.Remove(pid);
+        }
+        if (surfaces.Count == 0)
+        {
+            watch?.Stop();
+            watch = null;
+            listener = null;
+        }
+        // A fade steps once for each display frame; otherwise the watch only looks for expired owners.
+        else if (watch is { } timer && TimeSpan.FromMilliseconds(fading ? 16 : 500) is var interval && timer.Interval != interval)
+            timer.Interval = interval;
+    }
+
+    internal void FinishedInput(string owner)
+    {
+        foreach (var surface in surfaces.Values)
+            if (surface.Acting.Remove(owner))
+                surface.Pointed.Hold(owner, clock.ElapsedMilliseconds + StayMs);
+    }
+
+    /// The owner's borders and pointers fade out, unless another owner keeps them.
+    internal void Clear(string owner)
+    {
+        foreach (var s in surfaces.Values)
+        {
+            s.Lit.Release(owner);
+            s.Acting.Remove(owner);
+            s.Pointed.Release(owner);
+        }
+        Refresh();
+    }
+
+    private Task<T> Invoke<T>(Func<T> work, CancellationToken token) =>
+        ui.InvokeAsync(work, DispatcherPriority.Normal, token).Task;
+
+    private Task Invoke(Action work, CancellationToken token) => ui.InvokeAsync(work, DispatcherPriority.Normal, token).Task;
+
+    /// Plays `cue` over `target` and returns when the input that the cue stands for should be posted. The pointer
+    /// stays until `FinishedInput` or `Clear` for `owner`. Call from any thread; a cancelled `token` throws.
+    internal async Task Present(TargetWindow target, string owner, Cue cue, CancellationToken token)
+    {
+        Surface? s = null;
+        try
+        {
+            s = await Invoke(
+                () =>
+                {
+                    if (!target.IsCurrent || !TargetWindow.IsOnScreen(target.Handle))
+                        return null;
+                    var surface = SurfaceFor(target);
+                    // A pointer that is fading out stays and plays this action from where it rests.
+                    surface.Acting.Add(owner);
+                    surface.Pointed.Hold(owner, long.MaxValue);
+                    surface.Update(clock.ElapsedMilliseconds);
+                    return surface;
+                },
+                token);
+            if (s == null)
+                return;
+            var at = new Point(cue.X / s.Scale, cue.Y / s.Scale);
+            Point? to = cue.Destination is { } destination
+                ? new Point(destination.X / s.Scale, destination.Y / s.Scale)
+                : null;
+            double? hold = to.HasValue
+                ? PointerMotion.Grip + PointerMotion.Duration((to.Value - at).Length, cue.Duration)
+                : cue.Count == 1 && cue.Hold > 0 ? cue.Hold / 1000.0 : null;
+            // Reduced motion never holds the input event; a newer action replaces this one's static state.
+            var cooldown = await Invoke<double?>(
+                () =>
+                {
+                    if (SystemParameters.ClientAreaAnimation)
+                        return PointerMotion.Cooldown(clock.Elapsed.TotalSeconds - s.HoldEnd, s.Pressed);
+                    s.EnsurePointer()?.Still(at, cue.Count > 0, to);
+                    s.Pressed = false;
+                    return null;
+                },
+                token);
+            if (cooldown is not { } rest)
+                return;
+            var next = clock.Elapsed.TotalSeconds;
+            async Task Wait(double seconds)
+            {
+                next += seconds;
+                if (next - clock.Elapsed.TotalSeconds is > 0 and var delay)
+                    await Task.Delay(TimeSpan.FromSeconds(delay), token);
+            }
+            // The target can close during a wait. Its disposed surface draws nothing, and the action ends early.
+            Task<T?> Draw<T>(Func<FeedbackPointer, T> step) where T : struct =>
+                Invoke<T?>(() => s.EnsurePointer() is { } pointer ? step(pointer) : null, token);
+            await Wait(rest);
+            if (await Draw(pointer => pointer.Move(at)) is not { } travel)
+                return;
+            await Wait(travel);
+            var elapsed = 0.0;
+            async Task Reach(double offset)
+            {
+                await Wait(offset - elapsed);
+                elapsed = offset;
+            }
+            if (cue.Count > 0 && await Draw(pointer => { pointer.Press(cue.Count, hold); return true; }) == null)
+                return;
+            foreach (var contact in PointerMotion.Contacts(cue.Count))
+            {
+                await Reach(contact.At);
+                if (await Draw(pointer => { pointer.Ripple(at, contact.Size); return true; }) == null)
+                    return;
+            }
+            double? slide = null;
+            if (to is { } end)
+            {
+                await Reach(elapsed + PointerMotion.Grip);
+                slide = await Draw(pointer =>
+                {
+                    var seconds = pointer.Move(end, cue.Duration);
+                    pointer.Tether(at, end, seconds);
+                    return seconds;
+                });
+                if (slide == null)
+                    return;
+            }
+            await Reach(PointerMotion.Hold(cue.Count, slide));
+            await Invoke(
+                () =>
+                {
+                    s.HoldEnd = clock.Elapsed.TotalSeconds;
+                    s.Pressed = cue.Count > 0;
+                },
+                token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception e)
+        {
+            Animator.Report("NATIVE_FEEDBACK_POINTER", e);
+        }
+        finally
+        {
+            if (s != null)
+                await Invoke(
+                    () =>
+                    {
+                        s.Pointer?.ClearTether();
+                    },
+                    CancellationToken.None);
+        }
+        token.ThrowIfCancellationRequested();
+    }
+
+    private delegate void WinEvent(nint hook, uint kind, nint hwnd, int obj, int child, uint thread, uint time);
+    [DllImport("user32.dll")]
+    private static extern nint SetWinEventHook(uint first, uint last, nint module, WinEvent callback, uint pid,
+                                               uint thread, uint flags);
+    [DllImport("user32.dll")]
+    private static extern bool UnhookWinEvent(nint hook);
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowDisplayAffinity(nint hwnd, uint flags);
+    [DllImport("user32.dll")]
+    private static extern nint GetWindow(nint hwnd, uint direction);
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")]
+    private static extern bool IsZoomed(nint hwnd);
+}

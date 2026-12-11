@@ -49,6 +49,7 @@
     "@deepseek-ai/dsh-app-cast": "workspace:*",
     "@deepseek-ai/dsh-computer-use": "workspace:*",
     "@deepseek-ai/dsh-cua": "workspace:*",
+    "@deepseek-ai/dsh-cua-animations": "workspace:*",
     "@deepseek-ai/dsh-frame-forwarding": "workspace:*"
   },
   "peerDependencies": {

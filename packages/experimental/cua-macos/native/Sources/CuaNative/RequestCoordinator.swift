@@ -42,6 +42,7 @@ struct AXReadDelivery {
     private var active: UUID?
     private var operation: Task<Void, Never>?
     private var companion: CompanionLaunch?
+    private let operationPrepare = OperationPrepare()
     private var stopping = false
     private var requestControl: NativeRequestControl?
     private var lastRead: AXReadDelivery?
@@ -91,7 +92,12 @@ struct AXReadDelivery {
     private func receive(_ data: Data) {
         guard !stopping else { return }
         if let control = try? JSONDecoder().decode(JSONValue.self, from: data).object,
-           Set(control.keys) == ["type", "id"], control["type"] == .string("cancel"), let id = control["id"]?.string {
+           Set(control.keys) == ["type", "id"], let type = control["type"]?.string, ["cancel", "dispatch"].contains(type),
+           let id = control["id"]?.string {
+            if type == "dispatch" {
+                if id == activeRequestID { operationPrepare.dispatch() }
+                return
+            }
             if lastRead?.id == id { lastRead?.refused = true }
             if id == activeRequestID { cancelRequest(NativeFailure(code: "NATIVE_CANCELLED", message: "Native operation cancelled")) }
             if let nextFrame, (try? NativeRequest(data: nextFrame).id) == id { nextCancelled = true }
@@ -110,7 +116,7 @@ struct AXReadDelivery {
         let trace: ScreenshotTrace?
         if let parsed, parsed.method == "screenshot" {
             let writer = self.writer
-            trace = ScreenshotTrace(requestID: parsed.id, report: { writer.diagnostic($0) })
+            trace = ScreenshotTrace(requestID: parsed.id, report: { writer.interim($0) })
             trace?.mark("helper.received")
         } else { trace = nil }
         let seconds = parsed?.method == "screenshot"
@@ -157,12 +163,20 @@ struct AXReadDelivery {
                     result = .object(["ready": .bool(true)])
                 } else {
                     let protection = DesktopInputActivity.protection(request.method, params: params)
-                    result = try await desktopInput.perform(request.method, protection: protection) { deadline, check in
-                        try await self.scheduler.perform(cancellation: self.cancellation, queueDeadline: deadline) {
-                            try check()
-                            control.startOperation()
-                            return try await self.execute(request, params: params, deadline: requestDeadline, trace: trace)
-                        }
+                    let turn = DesktopTurn(scheduler)
+                    let admit: @MainActor () async throws -> Void = {
+                        try await self.desktopInput.admit(turn, method: request.method, protection: protection, cancellation: self.cancellation)
+                    }
+                    try await admit()
+                    defer { turn.leave() }
+                    control.startOperation()
+                    // The wait for the client's answer to a prepare frame runs without the desktop slot, so that other
+                    // connections' requests proceed. The request then passes the same admission again: other requests
+                    // and the user may have acted during the wait.
+                    result = try await self.execute(request, params: params, deadline: requestDeadline, trace: trace) { wait in
+                        turn.leave()
+                        await wait()
+                        try await admit()
                     }
                 }
                 if let failure = control.failure { throw failure }
@@ -213,6 +227,18 @@ struct AXReadDelivery {
         if let operation { control.attach(operation) }
     }
 
+    /// Tells the client that the active request is about to act. Given an instant, waits through `outside` for the
+    /// client's answer until then.
+    private func sendPrepare(_ target: PointerTarget?, until latest: ContinuousClock.Instant?,
+                             outside: OperationPrepare.Outside) async throws {
+        guard let id = activeRequestID else { return }
+        let writer = self.writer
+        let frame = OperationPrepare.frame(requestID: id, target: target, wait: latest != nil)
+        guard let latest else { writer.interim(frame); return }
+        let operationPrepare = self.operationPrepare
+        try await outside { await operationPrepare.wait(until: latest) { writer.interim(frame) } }
+    }
+
     private func cancelRequest(_ failure: NativeFailure) {
         let grace = configuration.shutdownGraceSeconds
         let onFatal = self.onFatal
@@ -221,7 +247,8 @@ struct AXReadDelivery {
             onFatal(NativeFailure(code: "NATIVE_UNRESPONSIVE", message: "Native operation did not stop after cancellation"), grace)
         }, blockedReply: { channel.shutdown() })
     }
-    private func execute(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?) async throws -> JSONValue {
+    private func execute(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?,
+                         outside: @escaping OperationPrepare.Outside) async throws -> JSONValue {
         try cancellation.check()
         if request.method == "getHeldInputs" {
             return try scheduler.heldInputs.held(connection: connectionID)
@@ -245,26 +272,34 @@ struct AXReadDelivery {
         } else { keyboardActivity = nil }
         if let target, request.method == "getState" || request.method == "screenshot" {
             return try await activity.withObservation(target, handle: params.string("appHandle"), owner: connectionID) {
-                try await self.dispatch(request, params: params, deadline: deadline, trace: trace, keyboardActivity: nil)
+                try await self.dispatch(request, params: params, deadline: deadline, trace: trace, keyboardActivity: nil, outside: outside)
             }
         }
         let didDispatch = target.map { activity.beginAction($0, owner: connectionID) }
         let result = try await dispatch(request, params: params, deadline: deadline, trace: trace, keyboardActivity: keyboardActivity,
-                                        pointerDown: didDispatch)
+                                        pointerDown: didDispatch, outside: outside)
         if let target, result["dispatched"] == .bool(true) {
             didDispatch?()
             activity.arm(target, handle: try params.string("appHandle"), owner: connectionID)
         }
         return result
     }
-    private func dispatch(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?, keyboardActivity: KeyboardActivity?, pointerDown: (@MainActor @Sendable () -> Void)? = nil) async throws -> JSONValue {
+    private func dispatch(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?, keyboardActivity: KeyboardActivity?, pointerDown: (@MainActor @Sendable () -> Void)? = nil,
+                          outside: @escaping OperationPrepare.Outside) async throws -> JSONValue {
         let requiresCatalog = ["getApp", "launchApp", "listApps", "findApps", "typeText", "pressKey", "sendKeyEvent", "click"].contains(request.method)
         let catalog = requiresCatalog ? ApplicationCatalog.snapshot() : ApplicationCatalogSnapshot(applications: [], frontPID: nil)
         let result: JSONValue
+        var send: OperationPrepare.Send?
+        if request.prepare { send = { [weak self] target, latest in try await self?.sendPrepare(target, until: latest, outside: outside) } }
         if request.method == "toggleMouse", try params.string("direction") == "up" {
-            let dispatched = try scheduler.heldInputs.pointerUp(owner: .init(connection: connectionID,
-                app: params.string("appHandle")), window: params.windowID(), button: WindowPointerInput.button(params.string("mouseButton")))
-            return .object(["dispatched": .bool(dispatched)])
+            let owner = HeldInputs.Owner(connection: connectionID, app: try params.string("appHandle"))
+            let window = try params.windowID()
+            let button = try WindowPointerInput.button(params.string("mouseButton"))
+            // A release must reach its button, so nothing more refuses it here.
+            let held = scheduler.heldInputs
+            return try await OperationPrepare.execute(sendPrepare: send) {
+                .object(["dispatched": .bool(try held.pointerUp(owner: owner, window: window, button: button))])
+            }
         }
         if request.method == "permissionStatus" {
             result = permissions.status()
@@ -285,8 +320,12 @@ struct AXReadDelivery {
             result = try permissions.openSettings(params.string("permission"), failureMessage: params.string("settingsMessage"))
         } else if request.method == "findApps" {
             let query = try (params.values["query"] == .null ? "" : params.string("query"))
-            result = .array(try ApplicationDiscovery.applications(matching: query, exact: false,
-                limit: params.integer("maxAppMatches", in: 1...1000), cancellation: cancellation).map { $0.json(catalog: catalog) })
+            let limit = try params.integer("maxAppMatches", in: 1...1000)
+            let cancellation = self.cancellation
+            result = try await OperationPrepare.execute(sendPrepare: send) {
+                .array(try ApplicationDiscovery.applications(matching: query, exact: false, limit: limit,
+                                                             cancellation: cancellation).map { $0.json(catalog: catalog) })
+            }
         } else {
             var installed: InstalledApplication?
             if request.method == "getApp" {
@@ -297,7 +336,7 @@ struct AXReadDelivery {
                 }
             }
             trace?.mark("worker.begin")
-            let outcome = try await worker.execute(request.method, deadline: deadline, params: params, catalog: catalog, installed: installed, trace: trace, keyboardActivity: keyboardActivity, pointerDown: pointerDown)
+            let outcome = try await worker.execute(request.method, deadline: deadline, params: params, catalog: catalog, installed: installed, trace: trace, keyboardActivity: keyboardActivity, pointerDown: pointerDown, sendPrepare: send)
             trace?.mark("worker.end")
             switch outcome {
             case .result(let value):
@@ -351,7 +390,8 @@ struct AXReadDelivery {
         let after = try await worker.foregroundObservation(plan)
         let changed = ForegroundObservation.change(beforePID: before.frontPID, beforeWindow: before.frontWindowID,
                                                    afterPID: after.frontPID, afterWindow: after.frontWindowID)
-        return .object(["dispatched": .bool(activationRequested), "foregroundChanged": changed, "foreground": .object([
+        return .object(["dispatched": .bool(activationRequested), "foregroundChanged": changed,
+                        "windowId": after.frontWindow(of: plan.identity.pid), "foreground": .object([
             "requestId": .string(requestID), "targetPid": .number(Double(plan.identity.pid)),
             "before": before.json, "after": after.json, "activationRequested": .bool(activationRequested),
         ])])

@@ -112,6 +112,13 @@ ApplicationIconChecks.Run(Check);
 
 var request = NativeRequest.Parse(WireJson.Parse("""{"id":"one","method":"getState","params":{"appHandle":"app","maxElements":20,"maxDepth":5}}"""));
 Check(request.Method == "getState" && request.Id == "one", "Valid requests retain correlation and method");
+Check(!request.Prepare, "A request that does not ask for it sends no prepare frame");
+foreach (var (flag, asked) in new[] { ("true", true), ("false", false) })
+    Check(NativeRequest.Parse(WireJson.Parse("""{"id":"one","method":"typeText","params":{"appHandle":"app","text":"hello"},"prepare":""" + flag + "}")).Prepare == asked,
+        "A request asks for its own prepare frame");
+foreach (var field in new[] { "\"prepare\":1", "\"prepare\":\"true\"", "\"prepare\":null", "\"extra\":true" })
+    Refuses(() => NativeRequest.Parse(WireJson.Parse("""{"id":"one","method":"typeText","params":{"appHandle":"app","text":"hello"},""" + field + "}")),
+        "INVALID_ARGUMENT");
 var fullTreeRequest = NativeRequest.Parse(WireJson.Parse("""{"id":"full","method":"getState","params":{"appHandle":"app","maxElements":20,"maxDepth":5,"showDiff":false}}"""));
 Check(!fullTreeRequest.Params.GetProperty("showDiff").GetBoolean(), "Explicit full-tree reads remain supported");
 var diffRequest = NativeRequest.Parse(WireJson.Parse("""{"id":"diff","method":"getState","params":{"appHandle":"app","maxElements":20,"maxDepth":5,"showDiff":true}}"""));
@@ -219,13 +226,189 @@ Check(NativeControlFrame.Parse(WireJson.Parse("""{"type":"close"}"""), null) == 
 Check(NativeControlFrame.Parse(WireJson.Parse("""{"type":"cancel","id":"one"}"""), "one") == NativeControl.Cancel, "Cancellation matches the live operation");
 Check(NativeControlFrame.Parse(WireJson.Parse("""{"type":"cancel","id":"one"}"""), "one", completed: true) == NativeControl.CompletedCancel,
     "Cancellation can identify a discarded reply after the matching operation completes");
+foreach (var completed in new[] { false, true })
+    Check(NativeControlFrame.Parse(WireJson.Parse("""{"type":"dispatch","id":"one"}"""), "one", completed) == NativeControl.Dispatch,
+        "Dispatch matches the latest operation whether or not it has completed");
 foreach (var frame in new[] { "null", "[]", "{}", "{\"type\":1}",
     "{\"type\":\"close\",\"extra\":1}", "{\"type\":\"cancel\"}",
     "{\"type\":\"cancel\",\"id\":null}", "{\"type\":\"cancel\",\"id\":1}",
-    "{\"type\":\"cancel\",\"id\":\"other\"}", "{\"type\":\"cancel\",\"id\":\"one\",\"extra\":1}" })
+    "{\"type\":\"cancel\",\"id\":\"other\"}", "{\"type\":\"cancel\",\"id\":\"one\",\"extra\":1}",
+    "{\"type\":\"dispatch\"}", "{\"type\":\"dispatch\",\"id\":\"other\"}", "{\"type\":\"dispatch\",\"id\":\"one\",\"extra\":1}" })
     Refuses(() => NativeControlFrame.Parse(WireJson.Parse(frame), "one"), "INVALID_REQUEST");
 Refuses(() => NativeControlFrame.Parse(WireJson.Parse("""{"type":"cancel","id":null}"""), null), "INVALID_REQUEST");
 Refuses(() => NativeControlFrame.Parse(WireJson.Parse("""{"type":"cancel","id":"one"}"""), null), "INVALID_REQUEST");
+Refuses(() => NativeControlFrame.Parse(WireJson.Parse("""{"type":"dispatch","id":"one"}"""), null), "INVALID_REQUEST");
+
+foreach (var (gesture, expected) in new (PointerGesture, string)[]
+{
+    (new PointerGesture.Move(), """{"kind":"move"}"""),
+    (new PointerGesture.Click(2, 150), """{"kind":"click","count":2,"holdMs":150}"""),
+    (new PointerGesture.Drag(40.5, 30, 200), """{"kind":"drag","toX":40.5,"toY":30,"durationMs":200}"""),
+})
+    Check(JsonSerializer.Serialize(OperationPrepare.Frame("call-1", new(7, 12.5, 30, gesture), wait: true), WireJson.Options)
+        == """{"type":"prepare","requestId":"call-1","wait":true,"pointer":{"x":12.5,"y":30,"gesture":""" + expected + "}}",
+        "A prepare frame names its request, whether it waits, and its pointer input");
+Check(JsonSerializer.Serialize(OperationPrepare.Frame("call-1", null, wait: false), WireJson.Options)
+    == """{"type":"prepare","requestId":"call-1","wait":false}""", "A prepare frame without pointer input carries none");
+Check(JsonSerializer.Serialize(new ActivateResult(new ActionResult(true, null), 42), WireJson.Options)
+    == """{"dispatched":true,"foregroundChanged":null,"windowId":"42"}""", "An activation reply names the window it brought to the foreground");
+Check(OperationPrepare.WaitLimit(60_000, TimeSpan.FromMilliseconds(250), new PointerGesture.Move()) == TimeSpan.FromSeconds(2)
+    && OperationPrepare.WaitLimit(3250, TimeSpan.FromMilliseconds(250), new PointerGesture.Move()) == TimeSpan.FromSeconds(2),
+    "The wait lasts at most two seconds");
+Check(OperationPrepare.WaitLimit(3000, TimeSpan.FromMilliseconds(250), new PointerGesture.Move()) == TimeSpan.FromMilliseconds(1750),
+    "The wait for a move ends one second before the request's deadline");
+Check(OperationPrepare.WaitLimit(3000, TimeSpan.FromMilliseconds(250), new PointerGesture.Click(2, 300)) == TimeSpan.FromMilliseconds(1150),
+    "The wait for a click also leaves time for every press it holds");
+Check(OperationPrepare.WaitLimit(3000, TimeSpan.FromMilliseconds(250), new PointerGesture.Drag(10, 20, 750)) == TimeSpan.FromMilliseconds(1000),
+    "The wait for a drag also leaves time for the drag");
+foreach (var (x, y, inside) in new[] { (0d, 0d, true), (299.5, 199.5, true), (300, 100, false), (100, 200, false), (-1, 100, false), (100, -1, false) })
+    Check(OperationPrepare.InWindow(new(7, x, y, new PointerGesture.Move()), 300, 200) == inside,
+        "Only a position inside the window is pointer input of a prepare frame");
+{
+    var rectangle = new Win32.Rect { Left = 100, Top = 200, Right = 400, Bottom = 400 };
+    OperationPrepare.RequireUnchanged(rectangle, 96, rectangle, 96);
+    Refuses(() => OperationPrepare.RequireUnchanged(rectangle, 96, rectangle with { Left = 101 }, 96), "WINDOW_CHANGED");
+    Refuses(() => OperationPrepare.RequireUnchanged(rectangle, 96, rectangle with { Top = 201 }, 96), "WINDOW_CHANGED");
+    Refuses(() => OperationPrepare.RequireUnchanged(rectangle, 96, rectangle with { Right = 401 }, 96), "WINDOW_CHANGED");
+    Refuses(() => OperationPrepare.RequireUnchanged(rectangle, 96, rectangle with { Bottom = 401 }, 96), "WINDOW_CHANGED");
+    Refuses(() => OperationPrepare.RequireUnchanged(rectangle, 96, rectangle, 144), "WINDOW_CHANGED");
+}
+{
+    var sent = new List<object>();
+    OperationPrepare? operationPrepare = null;
+    var answered = false;
+    operationPrepare = new(frame => { sent.Add(frame); if (answered) operationPrepare!.Dispatch(); return Task.CompletedTask; });
+    // An answer without a pending wait is ignored.
+    operationPrepare.Dispatch();
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    await operationPrepare.Wait("unanswered", TimeSpan.FromMilliseconds(50), CancellationToken.None);
+    Check(clock.ElapsedMilliseconds >= 40, "An unanswered prepare frame waits for its bound");
+    answered = true;
+    clock.Restart();
+    await operationPrepare.Wait("answered", TimeSpan.FromSeconds(30), CancellationToken.None);
+    Check(clock.ElapsedMilliseconds < 10_000, "The client's answer ends the wait before its bound");
+    Check(sent.SequenceEqual(new object[] { "unanswered", "answered" }), "Each wait sends its frame once");
+    await operationPrepare.Send("unwaited");
+    Check(sent.Last() is "unwaited", "A frame that nobody waits for is sent at once");
+    await new OperationPrepare(_ => throw new IOException("The pipe is closed")).Send("lost");
+    checks++;
+    answered = false;
+    using var stop = new CancellationTokenSource();
+    var cancelled = operationPrepare.Wait("cancelled", TimeSpan.FromSeconds(30), stop.Token);
+    stop.Cancel();
+    try { await cancelled; throw new Exception("A cancelled wait returned"); }
+    catch (OperationCanceledException) { checks++; }
+}
+{
+    // One operation runs with the given connection and request; steps records what ran and in which order.
+    var pointer = new PointerTarget(7, 20, 30, new PointerGesture.Move());
+    var steps = new List<string>();
+    OperationPrepare Answering(Action? beforeAnswer = null)
+    {
+        OperationPrepare? operationPrepare = null;
+        operationPrepare = new(frame =>
+        {
+            steps.Add("send " + JsonSerializer.Serialize(frame, WireJson.Options));
+            beforeAnswer?.Invoke();
+            operationPrepare!.Dispatch();
+            return Task.CompletedTask;
+        });
+        return operationPrepare;
+    }
+    // The first resolve returns "operation" and the one after the wait returns "current"; the wait runs between
+    // "leave" and "enter", where the request has no turn among the helper's operations.
+    async Task<string> Run(OperationPrepare? operationPrepare, PointerTarget? target = null, int elapsedMs = 0,
+        Action<int>? resolve = null, Action? verify = null, Action? enter = null)
+    {
+        steps.Clear();
+        var resolved = 0;
+        return await OperationPrepare.Execute(operationPrepare, "call-1", 5000, () => TimeSpan.FromMilliseconds(elapsedMs),
+            CancellationToken.None,
+            async wait => { steps.Add("leave"); await wait(); steps.Add("enter"); enter?.Invoke(); },
+            () => { steps.Add("resolve"); resolve?.Invoke(resolved); return Task.FromResult(resolved++ == 0 ? "operation" : "current"); },
+            operation => { steps.Add("target " + operation); return target; },
+            operation => { steps.Add("verify " + operation); verify?.Invoke(); },
+            operation => { steps.Add("perform " + operation); return Task.FromResult("result"); });
+    }
+    string Frame(bool wait, string pointer = "") => """send {"type":"prepare","requestId":"call-1","wait":""" + (wait ? "true" : "false") + pointer + "}";
+    var move = ""","pointer":{"x":20,"y":30,"gesture":{"kind":"move"}}""";
+    var frame = Frame(true, move);
+
+    Check(await Run(Answering(), pointer) == "result"
+        && steps.SequenceEqual(["resolve", "target operation", "leave", frame, "enter", "verify operation", "resolve", "perform current"]),
+        "A request with pointer input resolves, waits for the answer to its prepare frame without its turn, then verifies, resolves again and performs");
+    Check(await Run(null, pointer) == "result" && steps.SequenceEqual(["resolve", "perform operation"]),
+        "A request that did not ask for a prepare frame sends none and reads no target");
+    Check(await Run(Answering()) == "result" && steps.SequenceEqual(["resolve", "target operation", Frame(false), "perform operation"]),
+        "An operation without a position in its window sends a prepare frame that does not wait");
+    Check(await Run(Answering(), pointer, elapsedMs: 4000) == "result"
+        && steps.SequenceEqual(["resolve", "target operation", Frame(false, move), "perform operation"]),
+        "A request within one second of its deadline sends its prepare frame and does not wait");
+    Check(await Run(Answering(), pointer with { Gesture = new PointerGesture.Drag(40, 30, 4000) }) == "result"
+        && steps.SequenceEqual(["resolve", "target operation",
+            Frame(false, ""","pointer":{"x":20,"y":30,"gesture":{"kind":"drag","toX":40,"toY":30,"durationMs":4000}}"""), "perform operation"]),
+        "A gesture that leaves no time to wait sends its prepare frame and does not wait");
+    {
+        // A client that never answers does not hold an operation that does not wait.
+        var unanswered = new List<object>();
+        var silent = new OperationPrepare(sent => { unanswered.Add(sent); return Task.CompletedTask; });
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Check(await Run(silent) == "result" && unanswered.Count == 1 && clock.ElapsedMilliseconds < 1000,
+            "An operation without pointer input acts without the client's answer");
+    }
+
+    try
+    {
+        await Run(Answering(), pointer, resolve: _ => throw new NativeFailure("INVALID_ARGUMENT", "Coordinates must be inside the observed window"));
+        throw new Exception("A refused operation was performed");
+    }
+    catch (NativeFailure failure)
+    {
+        Check(failure.Code == "INVALID_ARGUMENT" && steps.SequenceEqual(["resolve"]), "A check that fails in resolve sends no prepare frame");
+    }
+
+    var before = new Win32.Rect { Left = 10, Top = 20, Right = 310, Bottom = 220 };
+    var current = before;
+    try
+    {
+        await Run(Answering(() => current = before with { Left = 12, Right = 312 }), pointer,
+            verify: () => OperationPrepare.RequireUnchanged(before, 96, current, 96));
+        throw new Exception("Input was posted to a window that moved");
+    }
+    catch (NativeFailure failure)
+    {
+        Check(failure.Code == "WINDOW_CHANGED" && steps.SequenceEqual(["resolve", "target operation", "leave", frame, "enter", "verify operation"]),
+            "A window that moves during the wait refuses the operation before input is posted");
+    }
+
+    // Another window takes the foreground while the request waits: the check that passed before the wait refuses after it.
+    var foreground = true;
+    try
+    {
+        await Run(Answering(() => foreground = false), pointer, resolve: _ =>
+        {
+            if (!foreground) throw new NativeFailure("FOREGROUND_REQUIRED", "This input needs the target in front");
+        });
+        throw new Exception("Input was posted to a window that left the foreground");
+    }
+    catch (NativeFailure failure)
+    {
+        Check(failure.Code == "FOREGROUND_REQUIRED"
+            && steps.SequenceEqual(["resolve", "target operation", "leave", frame, "enter", "verify operation", "resolve"]),
+            "A check that fails after the wait refuses the operation before input is posted");
+    }
+
+    try
+    {
+        await Run(Answering(), pointer, enter: () => throw new NativeFailure("USER_ACTIVE", "Recent user input on this PC"));
+        throw new Exception("A request that was refused a turn after the wait was performed");
+    }
+    catch (NativeFailure failure)
+    {
+        Check(failure.Code == "USER_ACTIVE" && steps.SequenceEqual(["resolve", "target operation", "leave", frame, "enter"]),
+            "A request that is refused a turn after the wait checks and posts nothing");
+    }
+}
 
 var bytes = Encoding.UTF8.GetBytes("你好\nnext\n");
 var reader = new FrameReader(new MemoryStream(bytes));

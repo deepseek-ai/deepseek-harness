@@ -49,9 +49,9 @@ private final class PasteDataProvider: NSObject, NSPasteboardItemDataProvider, @
 
     init(pasteboard: NSPasteboard = .general) { self.pasteboard = pasteboard }
 
-    func perform(text: String, format: String, maxBytes: Int, readTimeout: Duration, checkCancellation: () throws -> Void = {},
-                 operation: (@escaping @MainActor @Sendable () throws -> Void) async throws -> Void) async throws {
-        try checkCancellation()
+    /// The pasteboard type and bytes of a paste, refusing an unknown format and data over the byte limit before the
+    /// clipboard is read or written.
+    nonisolated static func content(text: String, format: String, maxBytes: Int) throws -> (type: NSPasteboard.PasteboardType, data: Data) {
         let type: NSPasteboard.PasteboardType
         switch format {
         case "text": type = .string
@@ -60,6 +60,13 @@ private final class PasteDataProvider: NSObject, NSPasteboardItemDataProvider, @
         }
         let data = Data(text.utf8)
         guard data.count <= maxBytes else { throw NativeFailure(code: "CLIPBOARD_LIMIT", message: "Paste data exceeds the configured clipboard byte limit") }
+        return (type, data)
+    }
+
+    func perform(text: String, format: String, maxBytes: Int, readTimeout: Duration, checkCancellation: () throws -> Void = {},
+                 operation: (@escaping @MainActor @Sendable () throws -> Void) async throws -> Void) async throws {
+        try checkCancellation()
+        let (type, data) = try Self.content(text: text, format: format, maxBytes: maxBytes)
         let originalCount = pasteboard.changeCount
         let saved = try snapshot(maxBytes: maxBytes)
         let owner = Data(UUID().uuidString.utf8)

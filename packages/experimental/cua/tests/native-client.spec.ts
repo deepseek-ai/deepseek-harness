@@ -8,7 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tool-registry-native'
 import Tools, { defineTool } from '@deepseek-ai/dsh-tools'
-import type { NativeChannel } from '../src/native-client.ts'
+import type { NativeChannel, NativePrepare, NativePrepareObserver } from '../src/native-client.ts'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 import { NativeClient, NativeError } from '../src/native-client.ts'
@@ -16,9 +16,12 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 
 const shared = vi.hoisted(() => ({ create: vi.fn() }))
 
-const Request = z.object({ id: z.string(), method: z.string(), params: z.record(z.string(), z.json()) }).strict()
+const Request = z.object({
+  id: z.string(), method: z.string(), params: z.record(z.string(), z.json()), prepare: z.literal(true).optional(),
+}).strict()
 const Cancel = z.object({ type: z.literal('cancel'), id: z.string() }).strict()
-const Frame = z.union([Request, Cancel])
+const Dispatch = z.object({ type: z.literal('dispatch'), id: z.string() }).strict()
+const Frame = z.union([Request, Cancel, Dispatch])
 
 function fixture(options: {
   maxRequestBytes?: number
@@ -28,10 +31,12 @@ function fixture(options: {
   graceMs?: number
   writeError?: Error
   cancelWriteError?: Error
+  dispatchWriteError?: Error
   reportDiagnostic?: (message: string) => void
 } = {}) {
   const requests: z.infer<typeof Request>[] = []
   const cancellations: z.infer<typeof Cancel>[] = []
+  const dispatches: z.infer<typeof Dispatch>[] = []
   const frames: z.infer<typeof Frame>[] = []
   const stdout = new PassThrough()
   const done: PromiseWithResolvers<void> = Promise.withResolvers()
@@ -39,8 +44,9 @@ function fixture(options: {
   const stdin = new Writable({ write(chunk, _encoding, callback) {
     const frame = Frame.parse(JSON.parse(String(chunk)))
     frames.push(frame)
-    if ('type' in frame) { cancellations.push(frame); callback(options.cancelWriteError) }
-    else { requests.push(frame); callback(options.writeError) }
+    if (!('type' in frame)) { requests.push(frame); callback(options.writeError) }
+    else if (frame.type === 'cancel') { cancellations.push(frame); callback(options.cancelWriteError) }
+    else { dispatches.push(frame); callback(options.dispatchWriteError) }
   } })
   const closed: PromiseWithResolvers<void> = Promise.withResolvers()
   const close = vi.fn(() => { closed.resolve() })
@@ -69,7 +75,7 @@ function fixture(options: {
     stdout.destroy()
     stdin.destroy()
   })
-  return { client, requests, cancellations, frames, stdout, stdin, owner, config, connect: shared.create,
+  return { client, requests, cancellations, dispatches, frames, stdout, stdin, owner, config, connect: shared.create,
     close, closed: closed.promise, waiting: waiting.promise, waitForClose, done, gone, finish, reply, id }
 }
 
@@ -808,6 +814,114 @@ describe('native helper transport', () => {
     f.finish()
     await rejected
     expect(f.close).toHaveBeenCalledTimes(1)
+  })
+
+  const prepared: NativePrepare = { pointer: { x: 12.5, y: 30, gesture: { kind: 'click', count: 1, holdMs: 0 } } }
+  const signal = new AbortController().signal
+
+  it('asks the helper for a prepare frame only on a request that passes an observer', async () => {
+    const f = fixture()
+    const observed = f.client.request('click', {}, signal, undefined, async () => {})
+    f.reply({ id: f.id(), result: { dispatched: true } })
+    await observed
+    const unobserved = f.client.request('click', {}, signal)
+    f.reply({ id: f.id(), result: { dispatched: true } })
+    await unobserved
+    const cleanup = f.client.requestCleanup('releaseHeldInputs', {})
+    f.reply({ id: f.id(), result: [] })
+    await cleanup
+    expect(f.requests.map(request => request.prepare)).toEqual([true, undefined, undefined])
+  })
+
+  it('tells a waiting helper to dispatch once the observer of the request settles', async () => {
+    const settled: PromiseWithResolvers<void> = Promise.withResolvers()
+    const observePrepare = vi.fn<NativePrepareObserver>(() => settled.promise)
+    const f = fixture()
+    const pending = f.client.request('click', {}, signal, undefined, observePrepare)
+    f.reply({ type: 'prepare', requestId: f.id(), wait: true, ...prepared })
+    await vi.waitFor(() => { expect(observePrepare).toHaveBeenCalledExactlyOnceWith(prepared) })
+    await new Promise((resolve) => { setImmediate(resolve) })
+    expect(f.dispatches).toEqual([])
+    settled.resolve()
+    await vi.waitFor(() => { expect(f.dispatches).toEqual([{ type: 'dispatch', id: f.id() }]) })
+    f.reply({ id: f.id(), result: { dispatched: true } })
+    await expect(pending).resolves.toEqual({ dispatched: true })
+  })
+
+  it('hands a prepare frame of a helper that does not wait to the observer and writes no dispatch frame', async () => {
+    const observePrepare = vi.fn<NativePrepareObserver>(async () => {})
+    const f = fixture()
+    const typed = f.client.request('typeText', {}, signal, undefined, observePrepare)
+    f.reply({ type: 'prepare', requestId: f.id(), wait: false })
+    await vi.waitFor(() => { expect(observePrepare).toHaveBeenLastCalledWith({}) })
+    f.reply({ id: f.id(), result: { dispatched: true } })
+    await typed
+    const clicked = f.client.request('click', {}, signal, undefined, observePrepare)
+    f.reply({ type: 'prepare', requestId: f.id(), wait: false, ...prepared })
+    await vi.waitFor(() => { expect(observePrepare).toHaveBeenLastCalledWith(prepared) })
+    await new Promise((resolve) => { setImmediate(resolve) })
+    f.reply({ id: f.id(), result: { dispatched: true } })
+    await clicked
+    expect(f.dispatches).toEqual([])
+  })
+
+  it('writes no dispatch frame when the request settles before its observer', async () => {
+    const settled: PromiseWithResolvers<void> = Promise.withResolvers()
+    const f = fixture()
+    const pending = f.client.request('click', {}, signal, undefined, () => settled.promise)
+    f.reply({ type: 'prepare', requestId: f.id(), wait: true, ...prepared })
+    f.reply({ id: f.id(), result: { dispatched: true } })
+    await expect(pending).resolves.toEqual({ dispatched: true })
+    const next = f.client.request('click', {}, signal)
+    settled.resolve()
+    await new Promise((resolve) => { setImmediate(resolve) })
+    expect(f.dispatches).toEqual([])
+    f.reply({ id: f.id(), result: { dispatched: true } })
+    await next
+  })
+
+  it('invalidates the connection when the dispatch cannot be written', async () => {
+    const failure = new Error('dispatch write failed')
+    const f = fixture({ dispatchWriteError: failure })
+    const pending = f.client.request('click', {}, signal, undefined, async () => {})
+    const rejected = expect(pending).rejects.toMatchObject({ code: 'NATIVE_IO', cause: failure })
+    f.reply({ type: 'prepare', requestId: f.id(), wait: true, ...prepared })
+    await f.closed
+    f.finish()
+    await rejected
+  })
+
+  it.each([
+    ['another request', { requestId: 'previous' }],
+    ['an unknown gesture', { pointer: { x: 1, y: 2, gesture: { kind: 'hover' } } }],
+    ['no statement of whether the helper waits', { wait: undefined }],
+  ])('rejects a prepare frame for %s through the protocol failure path', async (_name, override) => {
+    const f = fixture()
+    const pending = f.client.request('click', {}, signal, undefined, async () => {})
+    const rejected = expect(pending).rejects.toMatchObject({ code: 'NATIVE_PROTOCOL' })
+    f.reply({ type: 'prepare', requestId: f.id(), wait: true, ...prepared, ...override })
+    f.finish()
+    await rejected
+    expect(f.dispatches).toEqual([])
+  })
+
+  it('rejects a prepare frame for a request that passed no observer through the protocol failure path', async () => {
+    const f = fixture()
+    const pending = f.client.request('click', {}, signal)
+    const rejected = expect(pending).rejects.toMatchObject({ code: 'NATIVE_PROTOCOL' })
+    f.reply({ type: 'prepare', requestId: f.id(), wait: true, ...prepared })
+    f.finish()
+    await rejected
+    expect(f.dispatches).toEqual([])
+  })
+
+  it('rejects a prepare frame that arrives with no request through the protocol failure path', async () => {
+    const f = fixture()
+    f.reply({ type: 'prepare', requestId: 'none', wait: true, ...prepared })
+    await f.closed
+    f.finish()
+    await expect(f.client.request('click', {}, signal)).rejects.toMatchObject({ code: 'NATIVE_CLOSED' })
+    expect(f.dispatches).toEqual([])
   })
 
   it('bounds retained screenshot diagnostics and keeps successful results out of model text', async () => {

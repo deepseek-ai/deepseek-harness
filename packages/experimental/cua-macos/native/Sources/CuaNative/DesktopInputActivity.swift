@@ -136,6 +136,19 @@ final class SystemInputEvents: @unchecked Sendable {
             throw NativeFailure(code: "USER_ACTIVE", message: "Recent \(input) on this Mac. \(method) was not performed.")
         }
     }
+
+    /// Takes the desktop slot for `turn` once the input gap that `protection` asks for is confirmed. Throws what
+    /// `perform` throws for a request that finds no gap or gets no slot; `turn` then holds nothing.
+    func admit(_ turn: DesktopTurn, method: String, protection: Protection, cancellation: CancellationLatch) async throws {
+        _ = try await perform(method, protection: protection) { deadline, check in
+            try await turn.enter(cancellation: cancellation, queueDeadline: deadline)
+            do { try check() } catch {
+                turn.leave()
+                throw error
+            }
+            return .null
+        }
+    }
 }
 
 extension CGEventSource {

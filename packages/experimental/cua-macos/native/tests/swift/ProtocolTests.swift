@@ -23,6 +23,11 @@ import Testing
     #"{"id":"a","method":null,"params":{}}"#,
     #"{"id":"a","method":"listApps"}"#,
     #"{"id":"a","method":"listApps","params":{},"extra":true}"#,
+    #"{"id":"a","method":"listApps","params":{},"prepare":1}"#,
+    #"{"id":"a","method":"listApps","params":{},"prepare":"true"}"#,
+    #"{"id":"a","method":"listApps","params":{},"prepare":null}"#,
+    #"{"id":"a","method":"listApps","params":{},"prepare":true,"prepare":true}"#,
+    #"{"id":"a","method":"listApps","params":{},"prepare":true,"extra":true}"#,
     #"{"id":"a","id":"b","method":"listApps","params":{}}"#,
     #"{"id":"a","method":"listApps","params":{},"params":{}}"#,
 ])
@@ -30,6 +35,12 @@ func refusesInvalidRequestEnvelopes(_ source: String) {
     #expect(throws: NativeFailure.self) {
         try NativeRequest(data: Data(source.utf8))
     }
+}
+
+@Test func aRequestAsksForItsOwnPrepareFrame() throws {
+    #expect(try !NativeRequest(data: Data(#"{"id":"a","method":"listApps","params":{}}"#.utf8)).prepare)
+    #expect(try NativeRequest(data: Data(#"{"id":"a","method":"listApps","params":{},"prepare":true}"#.utf8)).prepare)
+    #expect(try !NativeRequest(data: Data(#"{"prepare":false,"id":"a","method":"listApps","params":{}}"#.utf8)).prepare)
 }
 
 @Test func retainsTheRequestIDForMethodLevelParameterErrors() throws {

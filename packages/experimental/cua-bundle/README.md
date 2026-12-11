@@ -28,6 +28,8 @@ On macOS or Windows, open **Plugins → More** and switch on **Computer use** in
 
 On macOS, the bundle ships with DSH and updates with it, so enabling it downloads nothing. Published packages contain the signed and notarized helper; users need no compiler. Source Web and development Desktop prepare an ad-hoc helper when enabled. Grant Accessibility and Screen Recording to `DSH Computer Use.app`; Screen Recording also covers the window previews of the **Application cast** row, which is on by default; **Block preview windows** on the permission page stops them. Previews render only in Desktop, and a capture that needs the grant shows the reason with a shortcut to this permission page.
 
+The **Computer Use animations** row, also on by default, draws a border and a virtual pointer on the windows that Computer Use operates; see [`dsh-cua-animations`](../cua-animations/README.md).
+
 For macOS setup and permissions, see the [macOS provider](../cua-macos/README.md). To use your own Windows helper, see how to [build it and set `helperPath`](../cua-windows/README.md#setup). Start Web from the repository root:
 
 ```sh

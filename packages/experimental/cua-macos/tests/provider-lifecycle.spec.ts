@@ -22,7 +22,7 @@ import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deep
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '@deepseek-ai/dsh-cua/guidance'
 import * as Cua from '@deepseek-ai/dsh-cua'
-import { CuaConfig, installCua, type CuaOperationDispatchedEvent } from '@deepseek-ai/dsh-cua'
+import { CuaConfig, installCua, type CuaOperationPrepareEvent, type CuaOperationSubmitEvent } from '@deepseek-ai/dsh-cua'
 import { createConfigProjector } from '@deepseek-ai/dsh-app-boot/src/config-schema/projector.ts'
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
@@ -41,7 +41,7 @@ import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { watchWindowActivity } from '../src/recent-activity.ts'
 import { StateResult } from '@deepseek-ai/dsh-cua/protocol'
 import * as NativeProvider from '../src/index.ts'
-import { NativeError, NativeClient } from '@deepseek-ai/dsh-cua/native-client'
+import { NativeError, NativeClient, type NativePrepare } from '@deepseek-ai/dsh-cua/native-client'
 import type { NativeBuildSpec } from '../src/native-build.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -459,7 +459,7 @@ it('accepts directional input on the Agent connection outside a turn', async () 
   native.request.mockResolvedValueOnce({ dispatched: true })
   const result = await f.execute('sendKeyEvent', { appHandle: 'app-one', key: 'w', direction: 'down' })
   expect(result.isError).toBe(false)
-  expect(native.request).toHaveBeenLastCalledWith('sendKeyEvent', { appHandle: 'app-one', key: 'w', direction: 'down' }, expect.any(AbortSignal), expect.any(String))
+  expect(native.request).toHaveBeenLastCalledWith('sendKeyEvent', { appHandle: 'app-one', key: 'w', direction: 'down' }, expect.any(AbortSignal), expect.any(String), undefined)
 })
 
 it.each(PTC_MODES)('holds a key across $mode programs in the same turn', async (mode) => {
@@ -502,8 +502,8 @@ it.each(['Allow for this session', 'Deny'])('obtains %s before a stopped applica
   const answer = Promise.withResolvers<{ answers: Array<{ id: string; selected: string[] }> }>()
   onTestFinished(() => { answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }) })
   f.ctx.on('user-questions/request', async () => { asked.resolve(); return answer.promise })
-  const dispatched: CuaOperationDispatchedEvent[] = []
-  f.ctx.on('cua/operation-dispatched', (event) => { dispatched.push(event) })
+  const dispatched: CuaOperationSubmitEvent[] = []
+  f.ctx.on('cua/operation-submit', (event) => { dispatched.push(event) })
   native.request.mockImplementation(async (method: string) => method === 'getApp'
     ? { appHandle: 'pending-app', name: 'Fixture', running: false, authorization: {
       id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app',
@@ -563,7 +563,7 @@ it('correlates a native request with its logged tool invocation', async () => {
   const apps = [{ name: 'Editor', isRunning: true, pid: 101, identity: '/Applications/Editor.app' }]
   native.request.mockResolvedValueOnce(apps)
   expect((await f.execute()).value).toEqual(apps)
-  expect(native.request).toHaveBeenCalledExactlyOnceWith('listApps', {}, expect.any(AbortSignal), brandString<ToolCallId>('lifecycle-1'))
+  expect(native.request).toHaveBeenCalledExactlyOnceWith('listApps', {}, expect.any(AbortSignal), brandString<ToolCallId>('lifecycle-1'), undefined)
 })
 
 it('reports declared methods outside a turn while merging runtime native fields', async () => {
@@ -578,7 +578,7 @@ it('reports declared methods outside a turn while merging runtime native fields'
       'listActions', 'listApps', 'listWindows', 'mouseMove', 'paste', 'performAction', 'pressKey', 'screenshot', 'scroll',
       'selectText', 'sendKeyEvent', 'setValue', 'show', 'toggleMouse', 'typeText',
     ] })
-  expect(native.request).toHaveBeenCalledExactlyOnceWith('getCapabilities', {}, expect.any(AbortSignal), brandString<ToolCallId>('lifecycle-1'))
+  expect(native.request).toHaveBeenCalledExactlyOnceWith('getCapabilities', {}, expect.any(AbortSignal), brandString<ToolCallId>('lifecycle-1'), undefined)
 })
 
 it('sends native diagnostics to the Host logger without changing the tool result', async () => {
@@ -805,17 +805,17 @@ it('supplies configured resource bounds and clears registrations on unload', asy
   native.request.mockResolvedValueOnce({ appHandle: 'app-one', windowId: null, snapshotId: 's', tree: 'Window', truncated: false,
     windows: [{ windowId: '7', appName: 'Fixture', title: 'Window', bounds: imageMetadata.bounds, isOnScreen: true, onCurrentSpace: true }] })
   await f.execute('getState', { appHandle: 'app-one' })
-  expect(native.request).toHaveBeenLastCalledWith('getState', { appHandle: 'app-one', maxElements: 64, maxDepth: 8 }, expect.any(AbortSignal), brandString<ToolCallId>('lifecycle-2'))
+  expect(native.request).toHaveBeenLastCalledWith('getState', { appHandle: 'app-one', maxElements: 64, maxDepth: 8 }, expect.any(AbortSignal), brandString<ToolCallId>('lifecycle-2'), undefined)
   await f.execute('drag', { appHandle: 'app-one', windowId: '7', fromX: 1, fromY: 2, toX: 3, toY: 4, relative: true })
-  expect(native.request).toHaveBeenLastCalledWith('drag', expect.objectContaining({ durationMs: 200, steps: 10 }), expect.any(AbortSignal), brandString<ToolCallId>('lifecycle-3'))
+  expect(native.request).toHaveBeenLastCalledWith('drag', expect.objectContaining({ durationMs: 200, steps: 10 }), expect.any(AbortSignal), brandString<ToolCallId>('lifecycle-3'), undefined)
   await f.execute('paste', { appHandle: 'app-one', text: 'hello', format: 'text' })
-  expect(native.request).toHaveBeenLastCalledWith('paste', expect.objectContaining({ maxClipboardBytes: 8192, pasteReadTimeoutMs: 1000, maxElements: 64, maxDepth: 8 }), expect.any(AbortSignal), brandString<ToolCallId>('lifecycle-4'))
+  expect(native.request).toHaveBeenLastCalledWith('paste', expect.objectContaining({ maxClipboardBytes: 8192, pasteReadTimeoutMs: 1000, maxElements: 64, maxDepth: 8 }), expect.any(AbortSignal), brandString<ToolCallId>('lifecycle-4'), undefined)
   await f.execute('findApps', { query: 'Fixture' })
-  expect(native.request).toHaveBeenLastCalledWith('findApps', { query: 'Fixture', maxAppMatches: 20 }, expect.any(AbortSignal), brandString<ToolCallId>('lifecycle-5'))
+  expect(native.request).toHaveBeenLastCalledWith('findApps', { query: 'Fixture', maxAppMatches: 20 }, expect.any(AbortSignal), brandString<ToolCallId>('lifecycle-5'), undefined)
   for (const query of ['', null]) {
     native.request.mockResolvedValueOnce([])
     expect((await f.execute('findApps', { query })).value).toEqual([])
-    expect(native.request).toHaveBeenLastCalledWith('findApps', { query, maxAppMatches: 20 }, expect.any(AbortSignal), expect.any(String))
+    expect(native.request).toHaveBeenLastCalledWith('findApps', { query, maxAppMatches: 20 }, expect.any(AbortSignal), expect.any(String), undefined)
   }
   await f.provider.dispose()
   expect(f.ctx.tools.getAll()).toEqual([])
@@ -923,9 +923,9 @@ it.each([100_000, 300])('maps final request-image pixels to native points under 
   expect(save).toHaveBeenCalledTimes(1)
   native.request.mockResolvedValue({ dispatched: true })
   expect((await f.execute('click', { appHandle: 'app-one', windowId: '7', x: value.pixelWidth / 2, y: value.pixelHeight / 2 })).isError).toBe(false)
-  expect(native.request).toHaveBeenLastCalledWith('click', { appHandle: 'app-one', windowId: '7', x: 200, y: 100 }, expect.any(AbortSignal), expect.any(String))
+  expect(native.request).toHaveBeenLastCalledWith('click', { appHandle: 'app-one', windowId: '7', x: 200, y: 100 }, expect.any(AbortSignal), expect.any(String), undefined)
   expect((await f.execute('click', { appHandle: 'app-one', windowId: '7', x: 999, y: 999, relative: true })).isError).toBe(false)
-  expect(native.request).toHaveBeenLastCalledWith('click', { appHandle: 'app-one', windowId: '7', x: 399, y: 199 }, expect.any(AbortSignal), expect.any(String))
+  expect(native.request).toHaveBeenLastCalledWith('click', { appHandle: 'app-one', windowId: '7', x: 399, y: 199 }, expect.any(AbortSignal), expect.any(String), undefined)
 })
 
 it.each([{ appHandle: 'foreign', windowId: '7' }, { appHandle: 'app-one', windowId: null }])(
@@ -999,7 +999,7 @@ it('captures screenshots through a configured target without resolving a model r
   expect(result.content.filter(block => block.type === 'image')).toHaveLength(1)
   native.request.mockResolvedValue({ dispatched: true })
   expect((await f.execute('click', { appHandle: 'app-one', windowId: '7', x: 5, y: 2.5 })).isError).toBe(false)
-  expect(native.request).toHaveBeenLastCalledWith('click', { appHandle: 'app-one', windowId: '7', x: 200, y: 100 }, expect.any(AbortSignal), expect.any(String))
+  expect(native.request).toHaveBeenLastCalledWith('click', { appHandle: 'app-one', windowId: '7', x: 200, y: 100 }, expect.any(AbortSignal), expect.any(String), undefined)
 })
 
 it('validates the configured screenshot target as a complete integer pair', () => {
@@ -1571,7 +1571,7 @@ it('requires an explicit system-pointer request on every move and asks only once
     [hoverTarget, false], [{ ...hoverTarget, useSystemInput: false }, false], [physicalHover, true],
   ] as const) {
     expect((await f.execute('mouseMove', params)).isError).toBe(false)
-    expect(native.request).toHaveBeenLastCalledWith('mouseMove', { ...hoverTarget, useSystemInput: physical }, expect.any(AbortSignal), expect.any(String))
+    expect(native.request).toHaveBeenLastCalledWith('mouseMove', { ...hoverTarget, useSystemInput: physical }, expect.any(AbortSignal), expect.any(String), undefined)
   }
   expect(native.request.mock.calls[1]?.[1]).toEqual(physicalHover)
   expect(f.ask).toHaveBeenCalledTimes(1)
@@ -1581,7 +1581,7 @@ it.each([true, false])('shares the system input decision for a system button wit
   const f = await hoverFixture()
   const target = { appHandle: 'app-one', windowId: '7', mouseButton: 'left', direction: 'down' }
   const routes: Array<[string, boolean | undefined]> = []
-  f.ctx.on('cua/operation-dispatched', ({ method, useSystemInput }) => { routes.push([method, useSystemInput]) })
+  f.ctx.on('cua/operation-submit', ({ method, useSystemInput }) => { routes.push([method, useSystemInput]) })
   for (const params of [target, { ...target, useSystemInput: false }]) {
     expect((await f.execute('toggleMouse', params)).isError).toBe(false)
     expect(native.request.mock.lastCall?.[1]).toEqual(target)
@@ -1654,16 +1654,16 @@ it('keeps refusals and grants separate and forgets a closed session on reopen', 
   for (let i = 0; i < 2; i++) expect(JSON.stringify((await f.call(agent, 'mouseMove', physicalHover)).content)).toContain('SYSTEM_INPUT_DENIED')
   expect(native.request).not.toHaveBeenCalled()
   expect((await f.call(agent, 'mouseMove', hoverTarget)).isError).toBe(false)
-  expect(native.request).toHaveBeenLastCalledWith('mouseMove', { ...hoverTarget, useSystemInput: false }, expect.any(AbortSignal), expect.any(String))
+  expect(native.request).toHaveBeenLastCalledWith('mouseMove', { ...hoverTarget, useSystemInput: false }, expect.any(AbortSignal), expect.any(String), undefined)
   expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
-  expect(native.request).toHaveBeenLastCalledWith('mouseMove', physicalHover, expect.any(AbortSignal), expect.any(String))
+  expect(native.request).toHaveBeenLastCalledWith('mouseMove', physicalHover, expect.any(AbortSignal), expect.any(String), undefined)
   const sessionId = f.handle.agent.id
   await f.handle.dispose()
   const reopened = await f.ctx.agents.create({ sessionId })
   await thinkingTurn({ ...f, handle: reopened })
   await f.select(reopened.agent)
   expect((await f.call(reopened.agent, 'mouseMove', hoverTarget)).isError).toBe(false)
-  expect(native.request).toHaveBeenLastCalledWith('mouseMove', { ...hoverTarget, useSystemInput: false }, expect.any(AbortSignal), expect.any(String))
+  expect(native.request).toHaveBeenLastCalledWith('mouseMove', { ...hoverTarget, useSystemInput: false }, expect.any(AbortSignal), expect.any(String), undefined)
   expect((await f.call(reopened.agent, 'mouseMove', physicalHover)).isError).toBe(false)
   expect(f.ask).toHaveBeenCalledTimes(3)
 })
@@ -1734,7 +1734,7 @@ it('allows only the explicitly requested physical move when approval is disabled
   const f = await hoverFixture(false)
   for (const [target, expected] of [[hoverTarget, false], [physicalHover, true], [hoverTarget, false]] as const) {
     expect((await f.execute('mouseMove', target)).isError).toBe(false)
-    expect(native.request).toHaveBeenLastCalledWith('mouseMove', { ...hoverTarget, useSystemInput: expected }, expect.any(AbortSignal), expect.any(String))
+    expect(native.request).toHaveBeenLastCalledWith('mouseMove', { ...hoverTarget, useSystemInput: expected }, expect.any(AbortSignal), expect.any(String), undefined)
   }
   expect(f.ask).not.toHaveBeenCalled()
 })
@@ -1791,11 +1791,11 @@ it.each([true, false])('uses the declared systemInput capability for a non-macOS
   const physical = await f.execute('mouseMove', physicalHover)
   expect(physical.isError).toBe(!systemInput)
   expect(answer).toHaveBeenCalledTimes(systemInput ? 1 : 0)
-  if (systemInput) expect(native.request).toHaveBeenLastCalledWith('mouseMove', physicalHover, expect.any(AbortSignal), expect.any(String))
+  if (systemInput) expect(native.request).toHaveBeenLastCalledWith('mouseMove', physicalHover, expect.any(AbortSignal), expect.any(String), undefined)
   else expect(native.request).not.toHaveBeenCalled()
   expect((await f.execute('mouseMove', hoverTarget)).isError).toBe(false)
   expect(native.request).toHaveBeenLastCalledWith('mouseMove', systemInput ? { ...hoverTarget, useSystemInput: false } : hoverTarget,
-    expect.any(AbortSignal), expect.any(String))
+    expect.any(AbortSignal), expect.any(String), undefined)
 })
 
 it('keeps complete system moves available outside a turn without registering a persistent hold', async () => {
@@ -1803,7 +1803,7 @@ it('keeps complete system moves available outside a turn without registering a p
   await selectApplication(f)
   native.request.mockClear()
   expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
-  expect(native.request).toHaveBeenCalledExactlyOnceWith('mouseMove', physicalHover, expect.any(AbortSignal), expect.any(String))
+  expect(native.request).toHaveBeenCalledExactlyOnceWith('mouseMove', physicalHover, expect.any(AbortSignal), expect.any(String), undefined)
   await f.handle.dispose()
   expect(native.cleanup).not.toHaveBeenCalled()
 })
@@ -1816,7 +1816,9 @@ it.each([true, false])('shares approval between system clicks and keyboard chord
   for (const [method, params] of [['click', click], ['pressKey', chord]] as const) {
     const result = await f.execute(method, params)
     expect(result.isError).toBe(!allow)
-    if (allow) expect(native.request).toHaveBeenLastCalledWith(method, params, expect.any(AbortSignal), expect.any(String))
+    if (allow) {
+      expect(native.request).toHaveBeenLastCalledWith(method, params, expect.any(AbortSignal), expect.any(String), undefined)
+    }
     else expect(JSON.stringify(result.content)).toContain('SYSTEM_INPUT_DENIED')
   }
   expect(f.ask).toHaveBeenCalledTimes(1)
@@ -1825,8 +1827,8 @@ it.each([true, false])('shares approval between system clicks and keyboard chord
 
 it('announces every submitted operation with its target and settles each announcement with its request', async () => {
   const f = await setup()
-  const dispatched: CuaOperationDispatchedEvent[] = []
-  f.ctx.on('cua/operation-dispatched', (event) => { dispatched.push(event) })
+  const dispatched: CuaOperationSubmitEvent[] = []
+  f.ctx.on('cua/operation-submit', (event) => { dispatched.push(event) })
   await selectApplication(f)
   native.request.mockResolvedValueOnce([])
   expect((await f.execute('listWindows', { appHandle: 'app-one' })).isError).toBe(false)
@@ -1847,31 +1849,159 @@ it('announces every submitted operation with its target and settles each announc
   expect(settled).toBe(false)
   reply.resolve({ dispatched: true, windowId: '7', foregroundChanged: false })
   expect((await shown).isError).toBe(false)
-  await expect(dispatched[2]!.finished).resolves.toBeUndefined()
+  await expect(dispatched[2]!.finished).resolves.toStrictEqual({ windowId: '7' })
   native.request.mockRejectedValueOnce(new NativeError('WINDOW_CHANGED', 'The window closed'))
   expect((await show()).isError).toBe(true)
   expect(dispatched).toHaveLength(4)
-  await expect(dispatched[3]!.finished).resolves.toBeUndefined()
+  await expect(dispatched[3]!.finished).resolves.toStrictEqual({})
+})
+
+it('reports the window that activate and show name in their replies, and keeps it out of the result of activate', async () => {
+  const f = await setup()
+  const dispatched: CuaOperationSubmitEvent[] = []
+  f.ctx.on('cua/operation-submit', (event) => { dispatched.push(event) })
+  await selectApplication(f)
+  const run = async (method: 'activate' | 'show', reply: string | Record<string, string | boolean | null>) => {
+    native.request.mockResolvedValueOnce(reply)
+    const result = await f.execute(method, { appHandle: 'app-one' })
+    return [result.value, await dispatched.at(-1)!.finished]
+  }
+  expect(await run('activate', { dispatched: true, foregroundChanged: true, windowId: '7' }))
+    .toStrictEqual([{ dispatched: true, foregroundChanged: true }, { windowId: '7' }])
+  expect(await run('activate', { dispatched: false, foregroundChanged: null, windowId: null }))
+    .toStrictEqual([{ dispatched: false, foregroundChanged: null }, {}])
+  // A helper built before the reply of activate named its window.
+  expect(await run('activate', { dispatched: true })).toStrictEqual([{ dispatched: true }, {}])
+  expect(await run('show', { dispatched: true, windowId: '9', foregroundChanged: false }))
+    .toStrictEqual([{ dispatched: true, windowId: '9', foregroundChanged: false }, { windowId: '9' }])
+  expect(await run('show', 'unexpected')).toStrictEqual(['unexpected', {}])
+  expect(dispatched.at(-1)).toMatchObject({ method: 'show', target: { appName: 'Fixture' } })
+})
+
+/**
+ * An operation whose native request hands `prepare` to its observer once and settles when `finish` runs.
+ * `observed` settles when the observer does, which is when the native client tells a waiting helper to act.
+ */
+function observedOperation(f: Awaited<ReturnType<typeof setup>>, prepare: NativePrepare, method = 'invoke',
+  args: Record<string, unknown> = { appHandle: 'app-one', windowId: '7', snapshotId: 'snapshot', elementId: '1' }) {
+  const observed: PromiseWithResolvers<void> = Promise.withResolvers()
+  const reply = Promise.withResolvers<{ dispatched: boolean }>()
+  native.request.mockImplementationOnce(async (_method, _params, _signal, _callId, observePrepare) => {
+    await observePrepare!(prepare)
+    observed.resolve()
+    return reply.promise
+  })
+  const executed = f.execute(method, args)
+  return { executed, observed: observed.promise, finish: () => { reply.resolve({ dispatched: true }) } }
+}
+
+it('passes an observer with a request only while cua/operation-prepare has a listener', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  native.request.mockResolvedValue({ dispatched: true })
+  await f.execute('activate', { appHandle: 'app-one' })
+  expect(native.request).toHaveBeenLastCalledWith('activate', { appHandle: 'app-one' }, expect.any(AbortSignal), expect.any(String), undefined)
+  const dispose = f.ctx.on('cua/operation-prepare', () => {})
+  await f.execute('activate', { appHandle: 'app-one' })
+  expect(native.request).toHaveBeenLastCalledWith('activate', { appHandle: 'app-one' }, expect.any(AbortSignal), expect.any(String), expect.any(Function))
+  dispose()
+  await f.execute('activate', { appHandle: 'app-one' })
+  expect(native.request).toHaveBeenLastCalledWith('activate', { appHandle: 'app-one' }, expect.any(AbortSignal), expect.any(String), undefined)
+})
+
+it('reports the key or text of a keyboard operation, and no input for any other operation without a pointer position', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  const events: CuaOperationPrepareEvent[] = []
+  f.ctx.on('cua/operation-prepare', (event) => { events.push(event) })
+  const sessionId = f.handle.agent.id
+  for (const [method, args] of [
+    ['pressKey', { appHandle: 'app-one', windowId: '7', key: 'a', modifiers: ['shift', 'command'] }],
+    ['pressKey', { appHandle: 'app-one', key: 'Return' }],
+    ['sendKeyEvent', { appHandle: 'app-one', key: 'shift', direction: 'down' }],
+    ['sendKeyEvent', { appHandle: 'app-one', key: 'shift', direction: 'up' }],
+    ['typeText', { appHandle: 'app-one', windowId: '7', text: 'typed text' }],
+    ['paste', { appHandle: 'app-one', text: 'pasted text' }],
+    ['selectText', { appHandle: 'app-one', snapshotId: 'snapshot', elementId: '1', text: 'selected' }],
+    ['activate', { appHandle: 'app-one' }],
+  ] as const) {
+    const operation = observedOperation(f, {}, method, args)
+    await operation.observed
+    operation.finish()
+    expect((await operation.executed).isError).toBe(false)
+  }
+  expect(events).toStrictEqual([
+    { sessionId, method: 'pressKey', windowId: '7', input: { type: 'key', key: 'a', modifiers: ['shift', 'command'] } },
+    { sessionId, method: 'pressKey', input: { type: 'key', key: 'Return', modifiers: [] } },
+    { sessionId, method: 'sendKeyEvent', input: { type: 'key', key: 'shift', modifiers: [], direction: 'down' } },
+    { sessionId, method: 'sendKeyEvent', input: { type: 'key', key: 'shift', modifiers: [], direction: 'up' } },
+    { sessionId, method: 'typeText', windowId: '7', input: { type: 'text', text: 'typed text' } },
+    { sessionId, method: 'paste', input: { type: 'text', text: 'pasted text' } },
+    { sessionId, method: 'selectText' },
+    { sessionId, method: 'activate' },
+  ])
+})
+
+it('emits submit and then prepare for one request, and settles its observer after the prepare listeners', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  const pointer = { x: 20, y: 10, gesture: { kind: 'drag' as const, toX: 40, toY: 30, durationMs: 200 } }
+  const order: unknown[] = []
+  const ready: PromiseWithResolvers<void> = Promise.withResolvers()
+  f.ctx.on('cua/operation-submit', ({ method, target }) => { if (method === 'invoke') order.push(['submit', target]) })
+  f.ctx.on('cua/operation-prepare', async (event) => { await ready.promise; order.push(['prepare', event]) })
+  const invoke = observedOperation(f, { pointer })
+  let settled = false
+  void invoke.observed.then(() => { settled = true })
+  await vi.waitFor(() => { expect(order).toStrictEqual([['submit', { appId: 'a'.repeat(64), appName: 'Fixture', windowId: '7' }]]) })
+  await setImmediate()
+  expect(settled).toBe(false)
+  ready.resolve()
+  await invoke.observed
+  expect(order.slice(1)).toStrictEqual([['prepare', { sessionId: f.handle.agent.id, method: 'invoke', windowId: '7', input: { type: 'pointer', ...pointer } }]])
+  invoke.finish()
+  expect((await invoke.executed).isError).toBe(false)
+})
+
+it('settles the observer of a prepared operation when a prepare listener fails', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  const warnings: unknown[][] = []
+  f.ctx.logger.exporter({ export: (message) => { if (message.type === 'warn') warnings.push(message.args) } })
+  f.ctx.on('cua/operation-prepare', () => Promise.reject(new Error('prepare rejected')))
+  const delivered = vi.fn<(event: CuaOperationPrepareEvent) => void>()
+  f.ctx.on('cua/operation-prepare', delivered)
+  const invoke = observedOperation(f, { pointer: { x: 20, y: 10, gesture: { kind: 'move' } } })
+  await invoke.observed
+  invoke.finish()
+  await invoke.executed
+  expect(delivered).toHaveBeenCalledOnce()
+  expect(warnings).toEqual([
+    ['cua/operation-prepare listener failed: %s', expect.objectContaining({ errors: [expect.objectContaining({ message: 'prepare rejected' })] })],
+  ])
 })
 
 it('submits an operation when its listeners fail', async () => {
   const f = await setup()
   await selectApplication(f)
   f.handle.agent.session.append('turn/start', { turn: 1 })
-  const warnings: unknown[][] = []
-  f.ctx.logger.exporter({ export: (message) => { if (message.type === 'warn') warnings.push(message.args) } })
-  f.ctx.on('cua/operation-dispatched', () => { throw new Error('listener threw') })
+  const logged: Array<{ type: string; args: unknown[] }> = []
+  f.ctx.logger.exporter({ export: (message) => {
+    if (message.type === 'warn' || message.type === 'error') logged.push({ type: message.type, args: message.args })
+  } })
+  f.ctx.on('cua/operation-submit', () => { throw new Error('listener threw') })
   // oxlint-disable-next-line typescript/no-misused-promises -- exercises rejected-listener containment
-  f.ctx.on('cua/operation-dispatched', () => Promise.reject(new Error('listener rejected')))
-  const delivered = vi.fn<(event: CuaOperationDispatchedEvent) => void>()
-  f.ctx.on('cua/operation-dispatched', delivered)
+  f.ctx.on('cua/operation-submit', () => Promise.reject(new Error('listener rejected')))
+  const delivered = vi.fn<(event: CuaOperationSubmitEvent) => void>()
+  f.ctx.on('cua/operation-submit', delivered)
   native.request.mockResolvedValueOnce({ dispatched: true, windowId: '7', foregroundChanged: false })
   expect((await f.execute('show', { appHandle: 'app-one', windowId: '7' })).isError).toBe(false)
-  expect(native.request).toHaveBeenLastCalledWith('show', { appHandle: 'app-one', windowId: '7' }, expect.any(AbortSignal), expect.any(String))
+  expect(native.request).toHaveBeenLastCalledWith('show', { appHandle: 'app-one', windowId: '7' }, expect.any(AbortSignal), expect.any(String), undefined)
   expect(delivered).toHaveBeenCalledOnce()
-  await vi.waitFor(() => { expect(warnings).toHaveLength(2) })
-  expect(warnings).toEqual(expect.arrayContaining([
-    ['cua/operation-dispatched listener failed: %s', expect.objectContaining({ message: 'listener threw' })],
-    ['cua/operation-dispatched listener failed: %s', expect.objectContaining({ message: 'listener rejected' })],
+  await vi.waitFor(() => { expect(logged).toHaveLength(2) })
+  expect(logged).toEqual(expect.arrayContaining([
+    { type: 'warn', args: ['cua/operation-submit listener failed: %s',
+      expect.objectContaining({ errors: [expect.objectContaining({ message: 'listener threw' })] })] },
+    { type: 'error', args: [expect.objectContaining({ message: 'listener rejected' })] },
   ]))
 })

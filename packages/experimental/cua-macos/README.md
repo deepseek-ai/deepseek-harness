@@ -313,7 +313,7 @@ External monitoring covers session-stream input; PID-directed background input a
 
 The native operation deadline (`timeoutMs`), per-AX-call timeout (`axTimeoutMs`), and response size limit (`maxResponseBytes`) still apply to larger tree reads.
 
-The queue orders individual native requests. Holding an app object does not reserve its application across a Session; [continuous interaction](../../../.agents/notes/implemented/architecture/2026-10-13-cua-continuous-hover.md) does not reserve an application across calls. Capture RPCs that never return occupy the single capture slot; creating new app objects does not reset that system connection.
+The queue orders individual native requests. A request that waits for the Host's answer to the `prepare` frame behind `cua/operation-prepare` leaves the queue for that wait; afterwards it joins the queue again, and the helper confirms the input gap and makes the request's checks again before it acts. Holding an app object does not reserve its application across a Session; [continuous interaction](../../../.agents/notes/implemented/architecture/2026-10-13-cua-continuous-hover.md) does not reserve an application across calls. Capture RPCs that never return occupy the single capture slot; creating new app objects does not reset that system connection.
 
 <a id="known-limitations-and-deferred-work"></a>
 

@@ -78,7 +78,7 @@ export class CuaAccess extends TypertRemoteService {
     private readonly systemInputBlocked?: () => boolean,
     private readonly systemInputEntry?: Context['fiber']['entry']) {
     super(ctx, 'cuaAccess')
-    ctx.on('cua/operation-dispatched', ({ sessionId, method, target }) => {
+    ctx.on('cua/operation-submit', ({ sessionId, method, target }) => {
       // Explicit window operations and launchApp confirm active application permission and count as app activity.
       if (target === undefined || (target.windowId === undefined && method !== 'launchApp')) return
       const now = Date.now()

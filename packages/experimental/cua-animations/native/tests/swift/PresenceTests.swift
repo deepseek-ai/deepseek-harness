@@ -1,0 +1,86 @@
+import QuartzCore
+import Testing
+
+@testable import CuaAnimator
+
+// PresenceChecks.cs in the Windows animator asserts the same sequences.
+private let start = ContinuousClock.now
+private func at(_ seconds: Double) -> ContinuousClock.Instant { start.advanced(by: .seconds(seconds)) }
+
+@Test func drawingFadesAfterItsLastOwnerLeavesAndIsGoneWhenTheFadeEnds() {
+    var presence = Presence()
+    #expect(presence.phase(at: at(0), fades: true) == .gone)
+    presence.hold("a", until: at(60))
+    presence.hold("b", until: at(90))
+    #expect(presence.phase(at: at(59.9), fades: true) == .shown)
+    #expect(presence.phase(at: at(60), fades: true) == .shown)
+    #expect(presence.phase(at: at(90), fades: true) == .fading(opacity: 1))
+    #expect(presence.phase(at: at(90.25), fades: true) == .fading(opacity: 0.75))
+    #expect(presence.phase(at: at(90.75), fades: true) == .fading(opacity: 0.25))
+    #expect(presence.phase(at: at(91), fades: true) == .gone)
+    #expect(presence.phase(at: at(92), fades: true) == .gone)
+}
+
+@Test func holdDuringAFadeShowsTheDrawingAgain() {
+    var presence = Presence()
+    presence.hold("a", until: at(10))
+    #expect(presence.phase(at: at(1), fades: true) == .shown)
+    #expect(presence.phase(at: at(10.5), fades: true) == .fading(opacity: 1))
+    #expect(presence.phase(at: at(10.75), fades: true) == .fading(opacity: 0.75))
+    presence.hold("b", until: at(20))
+    #expect(presence.phase(at: at(11), fades: true) == .shown)
+    #expect(presence.phase(at: at(20), fades: true) == .fading(opacity: 1))
+    #expect(presence.phase(at: at(21), fades: true) == .gone)
+}
+
+@Test func releasedOwnerLeavesAtOnce() {
+    var presence = Presence()
+    presence.hold("a", until: at(60))
+    presence.hold("b", until: at(60))
+    #expect(presence.phase(at: at(1), fades: true) == .shown)
+    presence.release("a")
+    #expect(presence.phase(at: at(2), fades: true) == .shown)
+    presence.release("b")
+    #expect(presence.phase(at: at(3), fades: true) == .fading(opacity: 1))
+    #expect(presence.phase(at: at(3.5), fades: true) == .fading(opacity: 0.5))
+    #expect(presence.phase(at: at(4), fades: true) == .gone)
+}
+
+@Test func drawingThatCannotFadeIsGoneAtOnce() {
+    var presence = Presence()
+    presence.hold("a", until: at(10))
+    #expect(presence.phase(at: at(1), fades: false) == .shown)
+    #expect(presence.phase(at: at(10), fades: false) == .gone)
+    #expect(presence.phase(at: at(10.1), fades: true) == .gone)
+
+    presence.hold("a", until: at(20))
+    #expect(presence.phase(at: at(11), fades: true) == .shown)
+    #expect(presence.phase(at: at(20), fades: true) == .fading(opacity: 1))
+    #expect(presence.phase(at: at(20.5), fades: false) == .gone)
+    #expect(presence.phase(at: at(20.6), fades: true) == .gone)
+}
+
+@Test func ownerThatWasNeverShownLeavesNoFade() {
+    var presence = Presence()
+    presence.hold("a", until: at(10))
+    presence.release("a")
+    #expect(presence.phase(at: at(1), fades: true) == .gone)
+}
+
+@Test @MainActor func layerFadesOverTheRestOfItsPhaseAndRestoresWhenShown() throws {
+    let layer = CALayer()
+    layer.play(.shown)
+    #expect(layer.opacity == 1 && layer.animationKeys() == nil)
+    layer.play(.fading(opacity: 0.5))
+    let fade = try #require(layer.animation(forKey: "fade") as? CABasicAnimation)
+    #expect(fade.keyPath == "opacity" && fade.fromValue as? Double == 0.5 && fade.toValue as? Double == 0 && fade.duration == 0.5)
+    #expect(layer.opacity == 0)
+    // The fade that has started keeps its timing through the phases that follow.
+    layer.play(.fading(opacity: 0.25))
+    #expect((layer.animation(forKey: "fade") as? CABasicAnimation)?.duration == 0.5)
+    layer.play(.shown)
+    #expect(layer.opacity == 1 && layer.animationKeys() == nil)
+    layer.play(.fading(opacity: 1))
+    layer.play(.gone)
+    #expect(layer.opacity == 1 && layer.animationKeys() == nil)
+}

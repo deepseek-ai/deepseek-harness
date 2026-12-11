@@ -70,7 +70,7 @@ Windows x64 的 Desktop 和 npm 安装包在 `native/bin/win-x64` 下自带 help
 <a id="interaction-rules"></a>
 ## 交互规范
 
-对于启用了输入策略的动作，Windows helper 检查是否存在足够长的输入空隙；仍有近期输入时，按该间隔复查，并在截止时再检查一次。helper 取得桌面队列后检查输入空隙，通过后持有队列直到目标校验和派发结束；等待重试前释放队列。各策略可以通过 Cordis 独立配置：
+对于启用了输入策略的动作，Windows helper 检查是否存在足够长的输入空隙；仍有近期输入时，按该间隔复查，并在截止时再检查一次。helper 取得桌面队列后检查输入空隙，通过后持有队列直到目标校验和派发结束；等待重试前释放队列。等待 Host 答复 `prepare` 帧（对应 `cua/operation-prepare`）的请求在等待期间同样释放队列；等待结束后重新取得队列，再次检查输入空隙并校验目标，然后才派发。各策略可以通过 Cordis 独立配置：
 
 ```yaml
 inputGap:
