@@ -251,7 +251,7 @@ describe('renderToolsSdk', () => {
     const noDesc: ToolSdkSchema = {
       name: 'ping',
       description: '   \n\t ',
-      parameters: parameterSchemaSpecToJsonSchema({}) as unknown as Record<string, unknown>,
+      parameters: { type: 'object', properties: {} },
       output: { type: 'boolean' },
     }
     const text = renderToolsSdk([noDesc])
