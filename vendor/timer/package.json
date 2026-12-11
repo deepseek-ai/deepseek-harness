@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/cordis-plugin-timer",
   "description": "Timer service for cordis",
-  "version": "1.3.0-alpha.4",
+  "version": "1.3.0",
   "publishConfig": {
     "access": "public"
   },
