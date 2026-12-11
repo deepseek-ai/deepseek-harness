@@ -2973,6 +2973,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-jobs JobsActivityIcon key \'background-jobs\'',
       'client-ui-subagent SubagentActivityIcon key \'subagents\'',
       'client-ui-sidechat SidechatActivityIcon key \'sidechat\'',
+      'cua CuaActivityIcon',
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.session.panel.activity.icon\', () => ctx.slots.register(\n      { name: \'conversation.session.panel.activity.icon\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
