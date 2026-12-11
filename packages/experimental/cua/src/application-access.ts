@@ -33,6 +33,7 @@ interface Selection {
 interface ClientSelections {
   agent: Agent
   handles: Map<CuaAppHandle, Selection>
+  offFailed: () => void
 }
 interface PendingSelection {
   attributes: z.infer<typeof ApplicationAttributes>
@@ -52,6 +53,7 @@ export class ApplicationAccess {
   private readonly active = new Set<ActiveOperation>()
   private readonly selections = new Map<Agent['id'], Map<CuaApplicationId, PendingSelection>>()
   private readonly lifetime = new AbortController()
+  private readonly handleListeners = new Set<() => void>()
   private disposal: Promise<void> | undefined
 
   /** @param ctx Host context owning this provider. @param options Live saved grants and profile persistence. */
@@ -67,6 +69,7 @@ export class ApplicationAccess {
     return this.disposal ??= (async () => {
       this.lifetime.abort()
       await Promise.allSettled([this.options.store.drain(), ...[...this.active].map(operation => operation.done.promise)])
+      for (const state of this.clients.values()) state.offFailed()
       this.clients.clear()
     })()
   }
@@ -97,6 +100,46 @@ export class ApplicationAccess {
       }
       return { allowedApps, blockedApps, persistentAvailable: this.options.store.persistent }
     })
+  }
+
+  /**
+   * Read the native icon lookup target of one application from the decision a Session holds for it.
+   * @param sessionId Session whose decision to read.
+   * @param id Application the decision is stored by.
+   * @returns Icon target, or else executable path; undefined without a decision or when it recorded neither.
+   */
+  sessionIconTarget(sessionId: Agent['id'], id: CuaApplicationId): Promise<string | undefined> {
+    id = ApplicationAuthorizationResult.shape.id.parse(id)
+    return this.options.store.withState(this.lifetime.signal, ({ state }) => {
+      const identity = state.applications[id]?.sessions[sessionId]?.identity
+      return identity?.iconPath ?? identity?.executablePath
+    })
+  }
+
+  /**
+   * Observe changes to live native application handles on this Host.
+   * @param listener Called after a handle is selected, forgotten, or invalidated.
+   * @returns Disposer removing the listener.
+   */
+  onHandlesChanged(listener: () => void): () => void {
+    this.handleListeners.add(listener)
+    return () => { this.handleListeners.delete(listener) }
+  }
+
+  /**
+   * Whether any listed live Session currently holds an active application handle for `appId`.
+   * @param sessionIds Sessions whose open native handles to inspect.
+   * @param appId Application identity.
+   * @returns true while at least one unaborted handle exists on an open native client.
+   */
+  hasActiveHandle(sessionIds: ReadonlySet<Agent['id']>, appId: CuaApplicationId): boolean {
+    for (const [client, state] of this.clients) {
+      if (client.disposed || !sessionIds.has(state.agent.id)) continue
+      for (const selection of state.handles.values()) {
+        if (selection.identity.id === appId && !selection.lifetime.signal.aborted) return true
+      }
+    }
+    return false
   }
 
   /**
@@ -294,15 +337,27 @@ export class ApplicationAccess {
       }
       signal.throwIfAborted()
       requireOpenClient()
-      const state = this.clients.get(client) ?? { agent, handles: new Map<CuaAppHandle, Selection>() }
+      let state = this.clients.get(client)
+      if (state === undefined) {
+        state = {
+          agent,
+          handles: new Map<CuaAppHandle, Selection>(),
+          offFailed: client.onFailed(() => { this.notifyHandlesChanged() }),
+        }
+        this.clients.set(client, state)
+      }
       const { attributes: _attributes, ...grant } = identity
+      let replaced = false
       for (const [previous, previousState] of this.clients) if (previousState.agent === agent && previous !== client) {
         for (const selected of previousState.handles.values()) selected.lifetime.abort()
+        previousState.offFailed()
         this.clients.delete(previous)
+        replaced = true
       }
+      if (replaced) this.notifyHandlesChanged()
       state.handles.set(handle, { identity: grant, sessionId, revoked: authorized.revoked,
         revision: authorized.revision, lifetime: new AbortController() })
-      this.clients.set(client, state)
+      this.notifyHandlesChanged()
     })
     await this.selectInOrder(agent, observation, selection)
   }
@@ -437,7 +492,13 @@ export class ApplicationAccess {
    * @param agent Disposed agent whose selected handles are released.
    */
   forget(agent: Agent): void {
-    for (const [client, state] of this.clients) if (state.agent === agent) this.clients.delete(client)
+    let removed = false
+    for (const [client, state] of this.clients) if (state.agent === agent) {
+      state.offFailed()
+      this.clients.delete(client)
+      removed = true
+    }
+    if (removed) this.notifyHandlesChanged()
   }
 
   private permitted(selection: Selection, app: ApplicationPermission | undefined): app is ApplicationPermission {
@@ -539,11 +600,18 @@ export class ApplicationAccess {
       operations.add(operation)
       clients.add(operation.client)
     }
+    if (clients.size > 0) this.notifyHandlesChanged()
   }
   private invalidate(id: CuaApplicationId, agent: Agent): void {
     const clients = new Set<NativeClient>()
     this.abortMember(id, clients, new Set(), agent)
     for (const client of clients) client.invalidate()
+  }
+  private notifyHandlesChanged(): void {
+    for (const listener of [...this.handleListeners]) {
+      try { listener() }
+      catch (error) { this.ctx.logger.warn('dsh-cua handle listener failed: %s', error) }
+    }
   }
   private withApplications<T>(ids: readonly CuaApplicationId[], signal: AbortSignal, operation: () => Promise<T>): Promise<T> {
     const [id, ...rest] = ids

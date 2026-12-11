@@ -95,6 +95,7 @@ export class NativeClient {
   private finishedDisposal = false
   private transportClosed: Promise<void> | undefined
   private readonly cleanups = new Set<(canRequest: boolean) => Promise<void>>()
+  private readonly failureListeners = new Set<() => void>()
   private diagnostics: string[] = []
   private diagnosticBytes = 0
   private discardedDiagnostics = false
@@ -310,6 +311,16 @@ export class NativeClient {
   /** Whether disposal has settled, including registered resource cleanup and any close failure. */
   get cleanupSettled(): boolean { return this.finishedDisposal }
 
+  /**
+   * Observe this connection entering a failed or invalidated state.
+   * @param listener - Called once when the connection fails or is invalidated.
+   * @returns Disposer removing the listener.
+   */
+  onFailed(listener: () => void): () => void {
+    this.failureListeners.add(listener)
+    return () => { this.failureListeners.delete(listener) }
+  }
+
   /** Invalidate this Agent's handles and close its connection; await dispose for native cleanup. */
   invalidate(): void { this.fail(new NativeError('NATIVE_DISPOSED', 'Helper disposed')) }
 
@@ -351,6 +362,12 @@ export class NativeClient {
     this.active?.reject(error)
     this.active = undefined
     this.handle.close()
+    const listeners = [...this.failureListeners]
+    this.failureListeners.clear()
+    for (const listener of listeners) {
+      try { listener() }
+      catch (error) { this.diagnostic(`Native failure listener failed: ${String(error)}`) }
+    }
   }
 
   private receive(chunk: Buffer): void {

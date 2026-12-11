@@ -78,6 +78,14 @@ button.rowBody:focus-visible {
   height: 20px;
 }
 
+.itemIcon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--dsw-radius-xs);
+  object-fit: contain;
+}
+
 .text {
   flex: 1 1 auto;
   min-width: 0;

@@ -216,6 +216,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'cuaAccess/requestPermission': 'owner-only', // owner computer-use permissions
   'cuaAccess/retryApproval': 'owner-only', // owner computer-use permissions
   'cuaAccess/revoke': 'owner-only', // owner computer-use permissions
+  'cuaAccess/sessionAppIcon': 'owner-only', // owner computer-use permissions
+  'cuaAccess/sessionApps': 'owner-only', // owner computer-use permissions
   'cuaAccess/setSystemInputBlocked': 'owner-only', // owner computer-use permissions
   'cuaAccess/systemInputConfiguration': 'owner-only', // owner computer-use permissions
   'cuaAccess/systemStatus': 'owner-only', // owner computer-use permissions

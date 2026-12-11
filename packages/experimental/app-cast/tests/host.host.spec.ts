@@ -9,6 +9,7 @@ import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { CuaApplicationId } from '@deepseek-ai/dsh-cua/types'
 import type {} from '@deepseek-ai/dsh-cua'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
@@ -28,6 +29,7 @@ afterEach(async () => {
 })
 const session = brandString<SessionId>('cast-test-session')
 const otherSession = brandString<SessionId>('other-session')
+const appId = brandString<CuaApplicationId>('a'.repeat(64))
 /** Display metadata that the mocked helper reports for a started window. */
 const metadata = (windowId: unknown) => ({ title: `Window ${String(windowId)}`, width: 800, height: 600 })
 
@@ -158,7 +160,7 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
   type AccessOptions = { appName?: string; sessionId?: SessionId }
   function access(windowId: string, { appName = 'Consented App', sessionId = session }: AccessOptions = {}) {
     const operation = Promise.withResolvers<undefined>()
-    const admission = ctx.parallel('cua/operation-dispatched', { sessionId, method: 'click', target: { appName, windowId },
+    const admission = ctx.parallel('cua/operation-dispatched', { sessionId, method: 'click', target: { appId, appName, windowId },
       finished: operation.promise })
     return async (): Promise<void> => {
       operation.resolve(undefined)
@@ -601,7 +603,7 @@ test('only an operation on a window, in an open turn of a live Agent, opens a pr
   await f.next()
   const finished = Promise.resolve()
   await f.ctx.parallel('cua/operation-dispatched', { sessionId: session, method: 'listApps', finished })
-  await f.ctx.parallel('cua/operation-dispatched', { sessionId: session, method: 'listWindows', target: { appName: 'App' }, finished })
+  await f.ctx.parallel('cua/operation-dispatched', { sessionId: session, method: 'listWindows', target: { appId, appName: 'App' }, finished })
   f.turn(false)
   await f.access('41')()
   f.turn(true)

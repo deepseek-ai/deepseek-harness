@@ -601,6 +601,25 @@ describe('ui-session-panel browser half', () => {
     off()
   })
 
+  it('updates observed items when an item icon changes', async () => {
+    const { ctx } = await bench()
+    const apps = activityFixture('apps')
+    ctx.sessionPanelActivities.register(apps.activity)
+    const panel = faceOf(ctx, 'conversation.chat.aside', undefined) as SessionPanelInjected
+    const release = panel.watchActivityItems(SID)
+    const listener = vi.fn()
+    const off = panel.hooks.activityItems.subscribe(listener)
+    apps.publishItems(SID, [{ id: 'app-1', status: 'running', text: 'Notes' }])
+    expect(listener).toHaveBeenCalledTimes(1)
+    apps.publishItems(SID, [{ id: 'app-1', status: 'running', text: 'Notes', icon: 'data:image/png;base64,AAAA' }])
+    expect(listener).toHaveBeenCalledTimes(2)
+    expect(panel.hooks.activityItems.getSnapshot().get(SID)?.get('apps')?.[0]?.icon).toBe('data:image/png;base64,AAAA')
+    apps.publishItems(SID, [{ id: 'app-1', status: 'running', text: 'Notes', icon: 'data:image/png;base64,AAAA' }])
+    expect(listener).toHaveBeenCalledTimes(2)
+    off()
+    release()
+  })
+
   it('removes every contribution with the fiber (HMR safety)', async () => {
     const { ctx, fiber } = await bench()
     await fiber.dispose()

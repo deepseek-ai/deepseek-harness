@@ -1829,6 +1829,58 @@ describe('ActivitySection', () => {
     expect(reopened.container.querySelectorAll('[data-activity-row]')).toHaveLength(14)
     expect(screen.getByRole('button', { name: '收起（后台任务）' }).getAttribute('aria-expanded')).toBe('true')
   })
+
+  it('renders a custom item icon when provided, falls back to ActivityStatusIcon when omitted, and omits duplicate hover status time', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(200_000)
+    const view = render(
+      <ActivitySection
+        activityId="apps"
+        sectionTitle="自动电脑操作"
+        items={[
+          {
+            id: 'a1',
+            status: 'running',
+            text: 'Notes',
+            icon: 'data:image/png;base64,AAAA',
+            time: '操作中',
+            details: { statusText: '操作中' },
+          },
+          {
+            id: 'a2',
+            status: 'done',
+            text: 'Safari',
+            time: 140_000,
+            details: { statusText: '空闲' },
+          },
+        ]}
+        dismissOverlay={vi.fn()}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />,
+    )
+    const iconRow = view.container.querySelector('[data-activity-row="a1"]')!
+    const customImg = iconRow.querySelector<HTMLImageElement>('img[data-activity-item-icon]')
+    expect(customImg?.getAttribute('src')).toBe('data:image/png;base64,AAAA')
+
+    const fallbackRow = view.container.querySelector('[data-activity-row="a2"]')!
+    expect(fallbackRow.querySelector('img[data-activity-item-icon]')).toBeNull()
+    expect(fallbackRow.querySelector('[data-activity-icon="done"]')).not.toBeNull()
+
+    // Hovering a row whose statusText equals its trailing time label suppresses the duplicate `· time` suffix.
+    fireEvent.pointerEnter(iconRow, { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('操作中')
+    fireEvent.pointerLeave(iconRow, { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(500) })
+
+    // Hovering a row with distinct statusText and relative time shows both (`空闲·1分钟前`).
+    fireEvent.pointerEnter(fallbackRow, { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('空闲·1分钟前')
+    fireEvent.pointerLeave(fallbackRow, { pointerType: 'mouse' })
+  })
 })
 
 describe('dictionaries', () => {

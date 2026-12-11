@@ -46,6 +46,10 @@ export const en = {
   applicationsFailed: 'Could not load application access: {message}', iconsFailed: 'Could not load application icons: {message}',
   failed: 'Could not update permissions: {message}', queryFailed: 'Could not check system permissions: {message}',
   queryFailedHint: 'Try disabling and re-enabling this plugin, or restarting DeepSeek Harness. If the issue persists, check whether security software blocked the helper or reinstall DeepSeek Harness.',
+  'apps.section': 'Computer use',
+  'apps.active': 'Active',
+  'apps.idle': 'Idle',
+  'apps.finished': 'Finished',
 }
 /** Keys shared by all supported locale dictionaries. */
 export type CuaPermissionLocaleKey = keyof typeof en
@@ -94,6 +98,10 @@ export const zh: Record<CuaPermissionLocaleKey, string> = {
   applicationsFailed: '无法读取应用授权：{message}', iconsFailed: '无法读取应用图标：{message}',
   failed: '无法更新权限：{message}', queryFailed: '无法检查系统权限：{message}',
   queryFailedHint: '请尝试关闭并重新启用此插件，或重启 DeepSeek Harness。如仍未解决，请检查安全软件是否拦截了辅助程序，或重新安装。',
+  'apps.section': '自动电脑操作',
+  'apps.active': '操作中',
+  'apps.idle': '空闲',
+  'apps.finished': '已结束',
 }
 
 /** Japanese copy, checked against the English keys. */
@@ -156,6 +164,10 @@ export const ja = {
   'failed': '権限を更新できませんでした: {message}',
   'queryFailed': 'システム権限を確認できませんでした：{message}',
   'queryFailedHint': 'プラグインを一度オフにして再度有効にするか、DeepSeek Harness を再起動してください。解決しない場合は、セキュリティソフトが補助プログラムをブロックしていないか確認するか、再インストールしてください。',
+  'apps.section': 'Computer Use',
+  'apps.active': '操作中',
+  'apps.idle': '待機中',
+  'apps.finished': '終了',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -204,6 +216,10 @@ export const es = {
   applicationsFailed: 'No se pudo cargar el acceso a la aplicación: {message}', iconsFailed: 'No se pudieron cargar los íconos de la aplicación: {message}',
   failed: 'No se pudieron actualizar los permisos: {message}', queryFailed: 'No se pudieron comprobar los permisos del sistema: {message}',
   queryFailedHint: 'Intenta desactivar y volver a activar este complemento o reiniciar DeepSeek Harness. Si el problema persiste, comprueba si el software de seguridad bloqueó el programa auxiliar o vuelve a instalar DeepSeek Harness.',
+  'apps.section': 'Computer Use',
+  'apps.active': 'Activo',
+  'apps.idle': 'Inactivo',
+  'apps.finished': 'Finalizado',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -252,6 +268,10 @@ export const fr = {
   applicationsFailed: "Impossible de charger l'accès à l'application : {message}", iconsFailed: "Impossible de charger les icônes d'application : {message}",
   failed: 'Impossible de mettre à jour les autorisations : {message}', queryFailed: 'Impossible de vérifier les autorisations système : {message}',
   queryFailedHint: 'Essayez de désactiver puis de réactiver ce plugin, ou de redémarrer DeepSeek Harness. Si le problème persiste, vérifiez si un logiciel de sécurité bloque le programme auxiliaire ou réinstallez DeepSeek Harness.',
+  'apps.section': 'Computer Use',
+  'apps.active': 'Actif',
+  'apps.idle': 'Inactif',
+  'apps.finished': 'Terminé',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -300,6 +320,10 @@ export const de = {
   applicationsFailed: 'Anwendungszugriff konnte nicht geladen werden: {message}', iconsFailed: 'Anwendungssymbole konnten nicht geladen werden: {message}',
   failed: 'Berechtigungen konnten nicht aktualisiert werden: {message}', queryFailed: 'Systemberechtigungen konnten nicht geprüft werden: {message}',
   queryFailedHint: 'Deaktivieren und aktivieren Sie dieses Plugin erneut oder starten Sie DeepSeek Harness neu. Besteht das Problem weiterhin, prüfen Sie, ob Sicherheitssoftware das Hilfsprogramm blockiert, oder installieren Sie DeepSeek Harness neu.',
+  'apps.section': 'Computer Use',
+  'apps.active': 'Aktiv',
+  'apps.idle': 'Inaktiv',
+  'apps.finished': 'Beendet',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -348,6 +372,10 @@ export const ru = {
   applicationsFailed: 'Не удалось загрузить доступ к приложению: {message}.', iconsFailed: 'Не удалось загрузить значки приложений: {message}.',
   failed: 'Не удалось обновить разрешения: {message}.', queryFailed: 'Не удалось проверить системные разрешения: {message}',
   queryFailedHint: 'Попробуйте отключить и снова включить этот плагин или перезапустить DeepSeek Harness. Если проблема сохраняется, проверьте, не блокирует ли вспомогательный компонент защитное ПО, или переустановите DeepSeek Harness.',
+  'apps.section': 'Computer Use',
+  'apps.active': 'Активно',
+  'apps.idle': 'Неактивно',
+  'apps.finished': 'Завершено',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -396,4 +424,8 @@ export const pt = {
   applicationsFailed: 'Não foi possível carregar o acesso ao aplicativo: {message}', iconsFailed: 'Não foi possível carregar os ícones do aplicativo: {message}',
   failed: 'Não foi possível atualizar as permissões: {message}', queryFailed: 'Não foi possível verificar as permissões do sistema: {message}',
   queryFailedHint: 'Tente desativar e reativar este plugin ou reiniciar o DeepSeek Harness. Se o problema persistir, verifique se algum software de segurança bloqueou o auxiliar ou reinstale o DeepSeek Harness.',
+  'apps.section': 'Computer Use',
+  'apps.active': 'Ativo',
+  'apps.idle': 'Inativo',
+  'apps.finished': 'Concluído',
 } satisfies Record<keyof typeof en, string>

@@ -1,5 +1,6 @@
 /** Browser controls for the provider's application decisions and native permission work. */
 import type { Context } from '@deepseek-ai/cordis'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-config-editor'
 import type {} from '@deepseek-ai/dsh-ptc-runtime'
 import { resolvePersistentExecution } from '@deepseek-ai/dsh-ptc-runtime-node/configuration'
@@ -9,9 +10,26 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { ApplicationIcon } from './protocol.ts'
 import { NativeClient, type NativeClientConfig, type NativeChannelFactory } from './native-client.ts'
-import type { CuaApplicationId, CuaApplicationState, CuaSystemPermission, CuaSystemPermissionState } from './access-types.ts'
+import {
+  EMPTY_SESSION_APPS,
+  EMPTY_TRACKED_APPS,
+  projectSessionApps,
+  pruneSessionAppOperations,
+  recordAppAccess,
+  sameSessionApps,
+  type TrackedSessionApp,
+} from './session-apps.ts'
+import type {} from './types.ts'
+import type {
+  CuaApplicationId, CuaApplicationState, CuaSessionApp, CuaSystemPermission, CuaSystemPermissionState,
+} from './access-types.ts'
 export { ApplicationAuthorizationResult } from './application-access.ts'
 export type * from './access-types.ts'
+
+interface AppViewer {
+  dirty: boolean
+  wake?: (() => void) | undefined
+}
 
 interface ControlOptions extends AccessOptions {
   systemInputEntry?: Context['fiber']['entry']
@@ -41,6 +59,12 @@ declare module '@deepseek-ai/cordis' {
 
 /** Browser controls for provider-owned native permission and application decisions. */
 export class CuaAccess extends TypertRemoteService {
+  private readonly lifetime = new AbortController()
+  private readonly trackedApps = new Map<SessionId, readonly TrackedSessionApp[]>()
+  private readonly publishedApps = new Map<SessionId, readonly CuaSessionApp[]>()
+  private readonly appViewers = new Map<SessionId, Set<AppViewer>>()
+  private appStatusTimer: ReturnType<typeof setTimeout> | undefined
+
   /**
    * @param ctx Provider context.
    * @param policy Application decision owner.
@@ -54,6 +78,103 @@ export class CuaAccess extends TypertRemoteService {
     private readonly systemInputBlocked?: () => boolean,
     private readonly systemInputEntry?: Context['fiber']['entry']) {
     super(ctx, 'cuaAccess')
+    ctx.on('cua/operation-dispatched', ({ sessionId, method, target }) => {
+      // Explicit window operations and launchApp confirm active application permission and count as app activity.
+      if (target === undefined || (target.windowId === undefined && method !== 'launchApp')) return
+      const now = Date.now()
+      const access = { appId: target.appId, appName: target.appName }
+      for (const ownerId of this.sessionAncestors(sessionId)) {
+        const current = this.trackedApps.get(ownerId) ?? EMPTY_TRACKED_APPS
+        this.trackedApps.set(ownerId, recordAppAccess(current, access, sessionId, now))
+      }
+      this.reconcileAllApps(now)
+    })
+    ctx.on('session/event', (_session, event) => {
+      if ((event.type === 'turn/start' || event.type === 'turn/end') && this.trackedApps.size > 0) {
+        this.reconcileAllApps()
+      }
+    })
+    ctx.effect(() => policy.onHandlesChanged(() => {
+      if (this.trackedApps.size === 0) return
+      this.pruneAppOperations((operatorId, appId) => this.policy.hasActiveHandle(new Set([operatorId]), appId))
+      this.reconcileAllApps()
+    }), 'cua-access.handles')
+    ctx.on('agent/disposed', ({ agent }) => {
+      const hadOwn = this.trackedApps.delete(agent.id)
+      this.publishedApps.delete(agent.id)
+      if (hadOwn) this.notifyAppViewers(agent.id)
+      const prunedParent = this.pruneAppOperations(operatorId => operatorId !== agent.id)
+      if (hadOwn || prunedParent) this.reconcileAllApps()
+    })
+    ctx.effect(() => () => {
+      this.lifetime.abort()
+      clearTimeout(this.appStatusTimer)
+      this.appStatusTimer = undefined
+      this.trackedApps.clear()
+      this.publishedApps.clear()
+    }, 'cua-access.apps')
+  }
+
+  private sessionAncestors(sessionId: SessionId): SessionId[] {
+    const sessions: SessionId[] = [sessionId]
+    const seen = new Set<SessionId>(sessions)
+    const agents = this.ctx.get('agents')
+    let currentId: SessionId = sessionId
+    while (true) {
+      const header = agents?.get(currentId)?.session.header
+      if (header?.origin !== 'subagent' || header.parentSession === undefined || seen.has(header.parentSession)) break
+      seen.add(header.parentSession)
+      sessions.push(header.parentSession)
+      currentId = header.parentSession
+    }
+    return sessions
+  }
+
+  private isOperatorRunning(sessionId: SessionId): boolean {
+    const agents = this.ctx.get('agents')
+    if (agents === undefined) return false
+    const agent = agents.get(sessionId)
+    return agent !== undefined && agents.turnBoundaryOf(agent.session).openTurnStartSeq !== null
+  }
+
+  private pruneAppOperations(keep: (operatorId: SessionId, appId: CuaApplicationId) => boolean): boolean {
+    let changed = false
+    for (const [sessionId, current] of [...this.trackedApps]) {
+      const next = pruneSessionAppOperations(current, keep)
+      if (next === current) continue
+      this.trackedApps.set(sessionId, next)
+      changed = true
+    }
+    return changed
+  }
+
+  private reconcileAllApps(now = Date.now()): void {
+    clearTimeout(this.appStatusTimer)
+    this.appStatusTimer = undefined
+    const hasHandle = (sessions: ReadonlySet<SessionId>, appId: CuaApplicationId): boolean =>
+      this.policy.hasActiveHandle(sessions, appId)
+    const isRunning = (sessionId: SessionId): boolean => this.isOperatorRunning(sessionId)
+    let earliest: number | undefined
+    for (const [sessionId, tracked] of this.trackedApps) {
+      const { apps, nextExpiryAt } = projectSessionApps(tracked, sessionId, hasHandle, isRunning, now)
+      if (nextExpiryAt !== undefined && (earliest === undefined || nextExpiryAt < earliest)) earliest = nextExpiryAt
+      const previous = this.publishedApps.get(sessionId) ?? EMPTY_SESSION_APPS
+      if (sameSessionApps(previous, apps)) continue
+      this.publishedApps.set(sessionId, apps)
+      this.notifyAppViewers(sessionId)
+    }
+    if (earliest !== undefined && !this.lifetime.signal.aborted) {
+      this.appStatusTimer = setTimeout(() => { this.reconcileAllApps() }, Math.max(0, earliest - now))
+    }
+  }
+
+  private notifyAppViewers(sessionId: SessionId): void {
+    const group = this.appViewers.get(sessionId)
+    if (group === undefined) return
+    for (const viewer of group) {
+      viewer.dirty = true
+      viewer.wake?.()
+    }
   }
 
   /** Read the provider policy independently of native permissions.
@@ -167,6 +288,68 @@ export class CuaAccess extends TypertRemoteService {
    */
   @Remote
   revoke(id: CuaApplicationId): Promise<void> { return this.policy.revoke(id) }
+
+  /**
+   * Load the icon of one application a Session (or a subagent that operated it and rolled up into it) holds a
+   * decision for. The saved decision names the native lookup target, so a caller cannot name a path.
+   * @param sessionId - Session whose decision, or rolled-up subagent operators' decisions, names the application.
+   * @param id - Application whose icon to load.
+   * @returns native PNG data URL; null without a decision, when it recorded no target, or when the target no
+   *   longer exists.
+   */
+  @Remote
+  async sessionAppIcon(sessionId: SessionId, id: CuaApplicationId): Promise<string | null> {
+    const candidates = new Set<SessionId>([sessionId])
+    for (const app of this.trackedApps.get(sessionId) ?? EMPTY_TRACKED_APPS) {
+      if (app.appId === id) {
+        for (const operator of app.operatorSessions) candidates.add(operator)
+      }
+    }
+    let target: string | undefined
+    for (const candidate of candidates) {
+      target = await this.policy.sessionIconTarget(candidate, id)
+      if (target !== undefined) break
+    }
+    if (target === undefined) return null
+    const icons = z.record(z.string(), ApplicationIcon).parse(await this.control('applicationIcons', { paths: [target] }))
+    return icons[target] ?? null
+  }
+
+  /**
+   * Stream the applications a live Session operated on through Computer Use window or `launchApp` operations. Yields
+   * the current list immediately and a replacement whenever a qualifying operation, turn start/end, handle change, or
+   * Agent disposal changes it; entries are kept in memory only and do not persist across Agent disposal or Host
+   * restarts.
+   * @param sessionId - Session whose live applications to watch.
+   * @param signal - Stream lifetime.
+   * @returns Complete live application list on each change.
+   */
+  @Remote({ mode: 'stream' })
+  async *sessionApps(sessionId: SessionId, signal: AbortSignal): AsyncIterable<readonly CuaSessionApp[]> {
+    const lifetime = AbortSignal.any([signal, this.lifetime.signal])
+    if (lifetime.aborted) return
+    const viewer: AppViewer = { dirty: true }
+    const wake = (): void => { viewer.wake?.() }
+    let group = this.appViewers.get(sessionId)
+    if (group === undefined) { group = new Set(); this.appViewers.set(sessionId, group) }
+    group.add(viewer)
+    lifetime.addEventListener('abort', wake, { once: true })
+    try {
+      while (!lifetime.aborted) {
+        if (viewer.dirty) {
+          viewer.dirty = false
+          yield this.publishedApps.get(sessionId) ?? EMPTY_SESSION_APPS
+        } else {
+          await new Promise<void>((resolve) => { viewer.wake = resolve })
+          viewer.wake = undefined
+        }
+      }
+    } finally {
+      lifetime.removeEventListener('abort', wake)
+      group.delete(viewer)
+      if (group.size === 0) this.appViewers.delete(sessionId)
+    }
+  }
 
   /**
    * Remove saved always-deny decisions and legacy session refusals so future selections ask again without interrupting active sessions.

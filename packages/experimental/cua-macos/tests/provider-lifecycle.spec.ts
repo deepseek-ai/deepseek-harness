@@ -79,6 +79,7 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
       this.cleanups.add(cleanup)
       return () => { this.cleanups.delete(cleanup) }
     }
+    onFailed() { return () => undefined }
     invalidate() { this.disposed = true }
     async dispose() {
       const canRequest = !this.disposed
@@ -517,7 +518,7 @@ it.each(['Allow for this session', 'Deny'])('obtains %s before a stopped applica
   if (choice === 'Deny') expect(result.error?.info).toEqual({ name: 'NativeError', code: 'APP_ACCESS_DENIED' })
   expect(native.request.mock.calls.map(call => call[0])).toEqual(choice === 'Deny' ? ['getApp'] : ['getApp', 'launchApp'])
   expect(dispatched.map(({ method, target }) => ({ method, target }))).toEqual([{ method: 'getApp', target: undefined },
-    ...choice === 'Deny' ? [] : [{ method: 'launchApp', target: { appName: 'Fixture' } }]])
+    ...choice === 'Deny' ? [] : [{ method: 'launchApp', target: { appId: 'a'.repeat(64), appName: 'Fixture' } }]])
   if (choice !== 'Deny') expect(result.value).toMatchObject({ appHandle: 'pending-app', running: true })
 })
 
@@ -1837,8 +1838,8 @@ it('announces every submitted operation with its target and settles each announc
   expect(await submitted.promise).toBe(3)
   expect(dispatched.map(({ finished: _finished, ...event }) => event)).toStrictEqual([
     { sessionId: f.handle.agent.id, method: 'getApp' },
-    { sessionId: f.handle.agent.id, method: 'listWindows', target: { appName: 'Fixture' } },
-    { sessionId: f.handle.agent.id, method: 'show', target: { appName: 'Fixture', windowId: '7' } },
+    { sessionId: f.handle.agent.id, method: 'listWindows', target: { appId: 'a'.repeat(64), appName: 'Fixture' } },
+    { sessionId: f.handle.agent.id, method: 'show', target: { appId: 'a'.repeat(64), appName: 'Fixture', windowId: '7' } },
   ])
   let settled = false
   void dispatched[2]!.finished.then(() => { settled = true })
