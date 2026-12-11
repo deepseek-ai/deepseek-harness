@@ -47,6 +47,8 @@ it.each(['raw', 'standalone'] as const)('explains when macOS mouse input needs a
   expect(instructions).toContain('Omitting the option or passing false uses the provider default.')
   expect(instructions).toContain("direction: 'down' | 'up', options?: { useSystemInput?: boolean }")
   expect(instructions).toContain('Pass useSystemInput: true on each down')
+  const click = instructions.split('\n').find(line => line.startsWith('- click('))
+  expect(click).toContain('With useSystemInput: true, the target must be unobscured in the foreground app.')
   const drag = instructions.split('\n').find(line => line.startsWith('- drag('))
   expect(drag).toContain('useSystemInput?: boolean')
   expect(drag).toContain('Omitting useSystemInput or passing false directs the drag to the window without asking for mouse control.')
@@ -84,7 +86,7 @@ it('states the macOS accessibility, keyboard, and mouse levels', () => {
   const click = GUIDANCE.split('\n').find(line => line.startsWith('- click('))
   expect(click).toContain('await app.getWindow(windowId), then call win.click(target)')
   expect(click).toContain('use app.invoke(id)')
-  for (const step of ['call app.activate() first', 'outside the window', 'screenshot pixels', 'before typing or retrying']) expect(click).toContain(step)
+  for (const step of ['call win.click(target) without calling app.activate()', 'outside the window', 'screenshot pixels', 'before typing or retrying']) expect(click).toContain(step)
   for (const platformDetail of ['macOS', 'AXShowAlternateUI', 'AXRaise', 'HOVER_UNAVAILABLE', 'mouse-down']) {
     expect(COMMON_GUIDANCE).not.toContain(platformDetail)
   }
