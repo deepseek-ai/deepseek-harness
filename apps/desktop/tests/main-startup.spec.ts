@@ -1499,7 +1499,8 @@ describe('desktop main startup', () => {
     const sender = harness.windows[0]!.webContents
     void harness.handlers.get(DESKTOP_IPC.windowsMenu)!({ sender, senderFrame: sender.mainFrame }, 'combined', 0, 40)
     const items = harness.menu.mock.lastCall![0]
-    expect(items.at(-1)).toMatchObject({ label: en.edit, submenu: expect.any(Array) })
+    expect(items.at(-1)?.label).toBe(en.edit)
+    expect(items.at(-1)?.submenu).toBeInstanceOf(Array)
     expect(items).toContainEqual(expect.objectContaining({ role: 'quit', accelerator: 'Ctrl+Q' }))
   })
 
