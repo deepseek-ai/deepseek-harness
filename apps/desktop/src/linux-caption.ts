@@ -15,7 +15,7 @@ export function installLinuxCaption(welcomeLocale?: string): void {
     document.documentElement.dataset.windowsTitlebar = ''
     document.documentElement.style.setProperty('--dsh-windows-titlebar-height', `${WINDOWS_TITLEBAR_HEIGHT}px`)
   }
-  if (document.documentElement) mark()
+  if ((document.documentElement as HTMLElement | null) !== null) mark()
   const mount = (): void => {
     mark()
     const root = document.documentElement
