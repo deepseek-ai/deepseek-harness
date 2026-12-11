@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for deepseek-chat-import.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/user/guide/deepseek-chat-import.md
+/import-deepseek-chats:
+  en: 9dc221d351f7ea36
+  zh: a11a6ff509232aaa
+/import-deepseek-chats/open-the-import-dialog:
+  en: 5e5daa1937eeb2a9
+  zh: 177d0eb9523c1462
+/import-deepseek-chats/way-1-import-from-your-account:
+  en: 838403951b24e7e9
+  zh: a725864a2f01eaef
+/import-deepseek-chats/way-2-upload-a-zip-file:
+  en: 6304caa06da644ee
+  zh: fc790ff2af5f000f
+/import-deepseek-chats/way-2-upload-a-zip-file/export-your-chat-history-on-the-deepseek-website:
+  en: 3dd8c9e184b8979f
+  zh: 12ba609cc0fdd1ce
+/import-deepseek-chats/way-2-upload-a-zip-file/upload-it-in-dsh:
+  en: 2dca7997ddc79789
+  zh: 6e2b93a1e9518780
+/import-deepseek-chats/continue-an-imported-conversation:
+  en: 316861e7907764f4
+  zh: 6b54912d406ff8ed
+/import-deepseek-chats/chat-mode:
+  en: 81606626b6cfc307
+  zh: f2ddc78bbee0fbd9
+/import-deepseek-chats/what-is-imported:
+  en: c945ace6a10e7756
+  zh: d98384094fe0d7a8
+/import-deepseek-chats/common-messages:
+  en: 056f2401576d9eca
+  zh: a95416ed339aec18
