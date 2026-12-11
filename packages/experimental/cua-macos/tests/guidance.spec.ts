@@ -48,7 +48,7 @@ it.each(['raw', 'standalone'] as const)('explains when macOS mouse input needs a
   expect(instructions).toContain("direction: 'down' | 'up', options?: { useSystemInput?: boolean }")
   expect(instructions).toContain('Pass useSystemInput: true on each down')
   const click = instructions.split('\n').find(line => line.startsWith('- click('))
-  expect(click).toContain('With useSystemInput: true, the target must be unobscured in the foreground app.')
+  expect(click).toContain('With useSystemInput: true, the app must be in front and the click point unobscured.')
   const drag = instructions.split('\n').find(line => line.startsWith('- drag('))
   expect(drag).toContain('useSystemInput?: boolean')
   expect(drag).toContain('Omitting useSystemInput or passing false directs the drag to the window without asking for mouse control.')
@@ -84,8 +84,9 @@ it('states the macOS accessibility, keyboard, and mouse levels', () => {
   expect(hover).toContain('By default macOS uses accessibility hover and returns HOVER_UNAVAILABLE without moving the pointer if hover is not supported at the target.')
   for (const internal of ['AXShowAlternateUI', 'AXShowDefaultUI']) expect(hover).not.toContain(internal)
   const click = GUIDANCE.split('\n').find(line => line.startsWith('- click('))
-  for (const detail of ['win = await app.getWindow(windowId)', 'even when the app is in the background',
-    'outside the window', 'pixel coordinates', 'before typing or retrying']) expect(click).toContain(detail)
+  expect(click).toContain('The window can be in the background.')
+  expect(click).toContain('win.click(id) targets the center of the element’s full bounds.')
+  expect(click).toContain('use win.click([x, y]) on a visible part of the control')
   expect(click).not.toContain('app.activate()')
   for (const platformDetail of ['macOS', 'AXShowAlternateUI', 'AXRaise', 'HOVER_UNAVAILABLE', 'mouse-down']) {
     expect(COMMON_GUIDANCE).not.toContain(platformDetail)
