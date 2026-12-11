@@ -15,6 +15,7 @@ const fixture = await vi.hoisted(async () => {
     readonly isFocused = vi.fn(() => true)
     readonly contentView = { addChildView: vi.fn(), removeChildView: vi.fn() }
     readonly webContents = Object.assign(new EventEmitter(), { focus: vi.fn() })
+    isFullScreen() { return false }
     getContentBounds() { return { x: 10, y: 20, width: 900, height: 650 } }
     isDestroyed() { return this.destroyed }
     destroy() { this.destroyed = true; this.emit('closed') }
@@ -90,7 +91,7 @@ it('attaches within its owner and resizes below the Windows caption without a na
   expect(f.parent.contentView.addChildView).toHaveBeenCalledWith(view)
   expect(view.options).toMatchObject({ webPreferences: { preload: 'preload-update-dialog.cjs', sandbox: true, contextIsolation: true } })
   expect(view.setBackgroundColor).toHaveBeenCalledWith('#00000000')
-  const top = process.platform === 'win32' ? 40 : 0
+  const top = process.platform === 'win32' || process.platform === 'linux' ? 40 : 0
   expect(view.setBounds).toHaveBeenCalledWith({ x: 0, y: top, width: 900, height: 650 - top })
   f.parent.emit('resize')
   expect(view.setBounds).toHaveBeenCalledTimes(2)

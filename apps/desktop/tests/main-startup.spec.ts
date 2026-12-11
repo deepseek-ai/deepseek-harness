@@ -126,6 +126,8 @@ const harness = await vi.hoisted(async () => {
       super(); if (windowFailure !== undefined) throw windowFailure; windows.push(this)
     }
     isDestroyed() { return this.destroyed }
+    maximize = vi.fn(() => { this.maximized = true })
+    unmaximize = vi.fn(() => { this.maximized = false })
     maximized = false
     isMaximized() { return this.maximized }
     fullscreen = false
@@ -1874,6 +1876,25 @@ describe('desktop main startup', () => {
     host.exited.resolve()
     await harness.quitCompleted.promise
     expect(harness.trays[0]!.destroy).toHaveBeenCalledOnce()
+  })
+
+  it('keeps Linux window sizing available while dismiss redirects to the dialog', async () => {
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
+    await readyWorkspace()
+    const window = harness.windows[0]!
+    const sender = window.webContents
+    const caption = harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.linuxCaption)![1]
+    const event = { sender, senderFrame: sender.mainFrame }
+    harness.shellDialog.isOpen = true
+    caption(event, 'maximize')
+    expect(window.isMaximized()).toBe(true)
+    caption(event, 'maximize')
+    expect(window.isMaximized()).toBe(false)
+    caption(event, 'minimize')
+    expect(window.minimize).toHaveBeenCalledOnce()
+    dismissLinuxWorkspace()
+    expect(harness.shellDialog.focus).toHaveBeenCalledOnce()
+    expect(window.hide).not.toHaveBeenCalled()
   })
 
   function dismissLinuxWorkspace(): void {

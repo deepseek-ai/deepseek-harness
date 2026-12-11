@@ -46,7 +46,7 @@ export function installLinuxCaption(welcomeLocale?: string): void {
       const { messages } = resolveDesktopLocale(welcomeLocale ?? root.lang)
       minimize.title = messages.minimizeWindow
       if (maximize) maximize.title = messages.toggleMaximize
-      close.title = messages.closePage
+      close.title = messages.closeWindow
       for (const control of shadow.querySelectorAll('button')) control.setAttribute('aria-label', control.title)
     }
     label()

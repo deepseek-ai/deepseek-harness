@@ -1348,6 +1348,7 @@ async function main(): Promise<void> {
   const refreshApplicationMenu = (): void => {
     const items = (): MenuItemConstructorOptions[] => {
       if (process.platform === 'win32') return windowsDevToolsShortcuts
+      // The hidden Quit menu item registers Ctrl+Q for the custom Linux caption.
       if (process.platform === 'linux') return [...windowsDevToolsShortcuts, { ...quitMenuItem(), visible: false }]
       return [{
         label: darwin ? app.name : currentDesktopLocale().messages.application,
@@ -1452,7 +1453,6 @@ async function main(): Promise<void> {
     const caption = (event: Electron.IpcMainEvent, action: unknown): void => {
       if (allowClose() || window.isDestroyed() || event.sender !== window.webContents
         || event.senderFrame !== window.webContents.mainFrame) return
-      if (updateDialog.isOpen) { updateDialog.focus(); return }
       if (action === 'maximize' && window === mainWindow) {
         if (window.isMaximized()) window.unmaximize()
         else window.maximize()
@@ -1460,6 +1460,7 @@ async function main(): Promise<void> {
       }
       if (action === 'minimize') { window.minimize(); return }
       if (action !== 'dismiss') return
+      if (updateDialog.isOpen) { updateDialog.focus(); return }
       if (!desktopSettings.linuxTrayEnabled) { window.minimize(); return }
       if (pendingLinuxCloses.has(window)) return
       const request = Symbol()
