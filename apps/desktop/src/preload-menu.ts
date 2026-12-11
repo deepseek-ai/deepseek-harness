@@ -1,13 +1,13 @@
-/** Windows caption menu labels and native popup anchors, isolated from the Web client. */
+/** Workspace caption menu labels and native popup anchors, isolated from the Web client. */
 import { ipcRenderer } from 'electron'
 import { DESKTOP_IPC } from './ipc.ts'
 import { resolveDesktopLocale } from './locale.ts'
 
 /**
- * Mount the Windows caption menubar without moving focus out of the active editor.
+ * Mount the workspace caption menubar without moving focus out of the active editor.
  * @returns Language refresh and document teardown operations.
  */
-export function installWindowsMenu(): { update(): void; dispose(): void } {
+export function installCaptionMenu(): { update(): void; dispose(): void } {
   const host = document.createElement('div')
   host.dataset.windowsMenu = ''
   const shadow = host.attachShadow({ mode: 'open' })
