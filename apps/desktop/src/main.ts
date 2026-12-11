@@ -280,6 +280,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
     minWidth: 520,
     minHeight: 600,
     show,
+    ...(process.platform === 'linux' && primary ? { frame: false, autoHideMenuBar: true } : {}),
     ...(process.platform === 'win32' && primary ? {
       backgroundColor: chromeFallbackFill(),
       titleBarStyle: 'hidden' as const,
@@ -314,7 +315,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
     if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
     return { action: 'deny' }
   })
-  if (process.platform === 'darwin' || process.platform === 'win32') {
+  if (process.platform === 'darwin' || process.platform === 'win32' || primary) {
     // Fullscreen hides native window controls; overlays drop their caption clearance.
     const sendFullscreen = (): void => {
       if (!window.isDestroyed()) window.webContents.send(DESKTOP_IPC.windowFullscreen, window.isFullScreen())
@@ -1337,11 +1338,15 @@ async function main(): Promise<void> {
     devToolsF12Shortcut,
   ]
   const refreshApplicationMenu = (): void => {
-    Menu.setApplicationMenu(Menu.buildFromTemplate(process.platform === 'win32'
-      ? windowsDevToolsShortcuts : [{
+    const items = (): MenuItemConstructorOptions[] => {
+      if (process.platform === 'win32') return windowsDevToolsShortcuts
+      if (process.platform === 'linux') return [...windowsDevToolsShortcuts, { ...quitMenuItem(), visible: false }]
+      return [{
         label: darwin ? app.name : currentDesktopLocale().messages.application,
         submenu: [...applicationItems(), devToolsF12Shortcut],
-      }, ...platformMenus()]))
+      }, ...platformMenus()]
+    }
+    Menu.setApplicationMenu(Menu.buildFromTemplate(items()))
     tray?.relabel()
   }
   refreshApplicationMenu()
@@ -1371,12 +1376,12 @@ async function main(): Promise<void> {
     ...(process.platform === 'win32' ? { icon: nativeImage.createFromPath(trayIconPath) } : {}),
   })
 
-  if (process.platform === 'win32') {
+  if (process.platform === 'win32' || process.platform === 'linux') {
     ipcMain.handle(DESKTOP_IPC.windowsMenu, (event, name: unknown, x: unknown, y: unknown) => {
       assertDesktopSender(event, ['app'])
       if (mainWindow === undefined || event.sender !== mainWindow.webContents
         || event.senderFrame !== mainWindow.webContents.mainFrame) throw new Error('desktop menu: rejected sender')
-      if ((name !== 'application' && name !== 'edit')
+      if ((name !== 'application' && name !== 'edit' && !(process.platform === 'linux' && name === 'combined'))
         || typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)
         || x < 0 || y < 0 || x > 100_000 || y > 100_000) throw new Error('desktop menu: invalid popup request')
       const window = mainWindow
@@ -1399,11 +1404,17 @@ async function main(): Promise<void> {
         { type: 'separator' },
         editItem(currentDesktopLocale().messages.selectAll, 'A', ['control'], 'Ctrl+A'),
       ]
+      if (name === 'combined') {
+        const edit = items.splice(0)
+        items.push(...applicationItems(), { type: 'separator' }, { label: currentDesktopLocale().messages.edit, submenu: edit })
+      }
       const zoom = mainWindow.webContents.getZoomFactor()
       return new Promise<void>((resolve) => {
         Menu.buildFromTemplate(items).popup({ window, x: Math.round(x * zoom), y: Math.round(y * zoom), callback: resolve })
       })
     })
+  }
+  if (process.platform === 'win32') {
     ipcMain.on(DESKTOP_IPC.windowsAppearance, (event, _language: unknown, color: unknown, symbolColor: unknown) => {
       if (mainWindow === undefined || event.sender !== mainWindow.webContents
         || event.senderFrame !== mainWindow.webContents.mainFrame) return
@@ -1432,6 +1443,19 @@ async function main(): Promise<void> {
       if (allowClose()) return
       event.preventDefault()
       if (updateDialog.isOpen) { updateDialog.focus(); return }
+      app.quit()
+    })
+    const caption = (event: Electron.IpcMainEvent, action: unknown): void => {
+      if (allowClose() || window.isDestroyed() || event.sender !== window.webContents
+        || event.senderFrame !== window.webContents.mainFrame) return
+      if (updateDialog.isOpen) { updateDialog.focus(); return }
+      if (action === 'maximize' && window === mainWindow) {
+        if (window.isMaximized()) window.unmaximize()
+        else window.maximize()
+        return
+      }
+      if (action === 'minimize') { window.minimize(); return }
+      if (action !== 'dismiss') return
       if (!desktopSettings.linuxTrayEnabled) { window.minimize(); return }
       if (pending) return
       pending = true
@@ -1444,7 +1468,9 @@ async function main(): Promise<void> {
         if (registered) window.hide()
         else window.minimize()
       })()
-    })
+    }
+    ipcMain.on(DESKTOP_IPC.linuxCaption, caption)
+    window.once('closed', () => { ipcMain.removeListener(DESKTOP_IPC.linuxCaption, caption) })
   }
   const createMainWindow = (): BrowserWindow => {
     const window = createWindow(appPreload, false, true)
@@ -1452,7 +1478,7 @@ async function main(): Promise<void> {
     browserGuests.bind(window, (guest, name) => shortcuts.attachGuest(window, guest, name))
     shortcuts.attach(window)
     window.on('focus', automaticCheck)
-    // Closing hides: the page and the Host keep running, and the next show resumes the same document.
+    // Linux separates the caption button from compositor close requests.
     if (process.platform === 'linux') bindLinuxClose(window, () => false)
     else window.on('close', (event) => {
       if (quitting || shellInstallerOwnsQuit || sessionEnding) return
