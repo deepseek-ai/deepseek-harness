@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import type { Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,6 +22,7 @@ import { SshHostKeyUntrustedError } from '../src/index.ts'
 import { shellQuote } from '../src/openssh.ts'
 import * as Bootstrap from '../src/bootstrap/daemon.ts'
 import type { BootstrapRelease } from '@deepseek-ai/dsh-exec-host/bootstrap-releases'
+import { destinationPath } from './fixtures/destination-path.ts'
 import { gzipTar, integrityOf, ripgrepRelease, serve } from './fixtures/tarball.ts'
 
 /** The pinned release these tests install from; it has no build until a test adds one for this host. */
@@ -173,6 +174,35 @@ it.skipIf(process.platform === 'win32')('bootstraps Node and pinned ripgrep offl
   }, { result: z.string() })
   await expect(runHelper(ctx.execHosts.handle('box'), null, { signal: new AbortController().signal })).resolves.toBe('offline rg\n')
   expect(await readFile(join(directory, "remote directory's", `rg-9.9.9-test-${target}`))).toEqual(executable)
+  expect(downloads).toBe(0)
+})
+
+it.skipIf(process.platform === 'win32')('starts the daemon with the Node and rg on the destination PATH, installing neither', async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-rx-ssh-')))
+  root = directory
+  const bin = join(directory, "destination's own bin")
+  const started = join(directory, 'started-node.txt')
+  const path = destinationPath(bin, {
+    node: `printf '%s\\n' "$0" >> ${shellQuote(started)}\nexec ${shellQuote(node)} "$@"`, rg: 'echo "ripgrep 14.1.0 of the destination"',
+  })
+  const offline = join(directory, 'offline executable')
+  await writeFile(offline, 'never uploaded')
+  pinRipgrep({ integrity: 'unused', sha256: 'unused' })
+  let downloads = 0
+  const registry = await serve(servers, () => { downloads++; return { status: 503, body: Buffer.alloc(0) } })
+  const { ctx } = await boot({ state: { home: directory, path }, config: {
+    node: undefined, hostKeys: [fingerprint],
+    bootstrap: { node: { file: offline, sources: ['https://node.example.invalid/dist'] }, ripgrep: { file: offline, sources: [registry] } },
+  } })
+  const search = ctx.execHosts.define(async (_input: null, env) => ({
+    ripgrep: env.ripgrep, version: (await env.exec([env.ripgrep!, '--version'])).stdout,
+  }), { result: z.object({ ripgrep: z.string(), version: z.string() }) })
+  await expect(search(ctx.execHosts.handle('box'), null, { signal: new AbortController().signal })).resolves
+    .toEqual({ ripgrep: join(bin, 'rg'), version: 'ripgrep 14.1.0 of the destination\n' })
+  // The version lookup, the daemon probe, its installation and the daemon itself all start the destination's Node.
+  expect(new Set((await readFile(started, 'utf8')).trim().split('\n'))).toEqual(new Set([join(bin, 'node')]))
+  expect(existsSync(join(directory, '.cache', 'dsh', 'daemon', 'node'))).toBe(false)
+  expect(await readdir(join(directory, "remote directory's"))).toEqual(['daemon.mjs'])
   expect(downloads).toBe(0)
 })
 
