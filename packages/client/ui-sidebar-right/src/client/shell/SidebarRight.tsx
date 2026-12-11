@@ -62,6 +62,11 @@ type Children = PropsRenderSlots<'sidebar.right.pane.tab' | 'sidebar.right.pane.
 
 /**
  * Whether a frame of this width presents an expanded panel fullscreen automatically.
+ *
+ * The threshold is the frame's drawer breakpoint, `SIDEBAR_DRAWER_BREAKPOINT` in
+ * ui-layout: below it the left sidebar overlays the content instead of taking a
+ * column. The value is repeated here because client feature plugins share no
+ * runtime values; a unit test keeps the two equal.
  * @param viewportWidth - the frame's measured width in px.
  * @returns `true` below 768px.
  */

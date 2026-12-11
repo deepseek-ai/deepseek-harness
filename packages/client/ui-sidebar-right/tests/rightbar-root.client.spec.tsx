@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
-/** The right column's root reports the frame width rule on its own, whichever Session views it renders. */
+/** The frame width rule: its threshold, and the right column's root reporting it whichever Session views it renders. */
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
+import { SIDEBAR_DRAWER_BREAKPOINT } from '@deepseek-ai/dsh-client-ui-layout/src/client/columns.ts'
 import { RightbarRoot } from '../src/client/shell/RightbarRoot.tsx'
+import { isAutoFullscreen } from '../src/client/shell/SidebarRight.tsx'
 
 type RootProps = Parameters<typeof RightbarRoot>[0]
 
 afterEach(() => { cleanup() })
+
+it('goes fullscreen automatically exactly below the frame\'s drawer breakpoint', () => {
+  expect(isAutoFullscreen(SIDEBAR_DRAWER_BREAKPOINT - 1)).toBe(true)
+  expect(isAutoFullscreen(SIDEBAR_DRAWER_BREAKPOINT)).toBe(false)
+})
 
 it('reports the automatic fullscreen rule of its frame width with no Session view mounted', () => {
   const reportAutoFullscreen = vi.fn<RootProps['reportAutoFullscreen']>()
