@@ -17,7 +17,7 @@ export function installWorkspaceCaption(): void {
   const install = (): void => {
     mark()
     const menu = installCaptionMenu()
-    const language = new MutationObserver(menu.update)
+    const language = new MutationObserver(() => { menu.update() })
     language.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] })
     window.addEventListener('pagehide', () => {
       language.disconnect()
