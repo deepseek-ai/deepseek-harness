@@ -123,8 +123,12 @@ function createApplicationState(socket, record, application, captureBroker, conn
   const axlessWindow = { ...window, windowId: '8', title: 'AXless canvas' }
   const transformedWindow = { ...window, windowId: '9', title: 'Transformed window', bounds: { x: 16, y: 512, width: 131, height: 145 } }
   const panel = { ...window, windowId: '10', title: 'Floating panel', bounds: { x: 100, y: 120, width: 240, height: 140 } }
-  const windows = () => [window, axlessWindow, transformedWindow, ...(application.panelVisibility === 'closed' ? [] :
-    [application.panelVisibility === 'hidden' ? { ...panel, isOnScreen: false, cacheOnly: true } : panel])]
+  const windows = () => {
+    const appWindows = [window, axlessWindow, transformedWindow]
+    if (application.panelVisibility === 'hidden') appWindows.push({ ...panel, isOnScreen: false, cacheOnly: true })
+    else if (application.panelVisibility !== 'closed') appWindows.push(panel)
+    return appWindows
+  }
   const screenshotConfig = new URL('./fixture-screenshot.json', import.meta.url)
   const customScreenshot = existsSync(screenshotConfig) ? JSON.parse(readFileSync(screenshotConfig, 'utf8')) : undefined
   const activityFile = new URL('./fixture-activity.json', import.meta.url)
@@ -255,12 +259,13 @@ function createApplicationState(socket, record, application, captureBroker, conn
     }
     if (method === 'screenshot') {
       observedWindows.add(params.windowId)
-      return customScreenshot
-        ? { pixelWidth: customScreenshot.pixelWidth, pixelHeight: customScreenshot.pixelHeight, bounds: customScreenshot.bounds,
-        windowId: params.windowId, mimeType: 'image/png', coordinateSpace: 'window-points',
-        data: readFileSync(new URL(customScreenshot.file, import.meta.url)).toString('base64') }
-        : { windowId: params.windowId, mimeType: 'image/png', data: png, pixelWidth: 1, pixelHeight: 1,
-          bounds: params.windowId === panel.windowId ? panel.bounds : bounds, coordinateSpace: 'window-points' }
+      if (customScreenshot) {
+        return { pixelWidth: customScreenshot.pixelWidth, pixelHeight: customScreenshot.pixelHeight, bounds: customScreenshot.bounds,
+          windowId: params.windowId, mimeType: 'image/png', coordinateSpace: 'window-points',
+          data: readFileSync(new URL(customScreenshot.file, import.meta.url)).toString('base64') }
+      }
+      return { windowId: params.windowId, mimeType: 'image/png', data: png, pixelWidth: 1, pixelHeight: 1,
+        bounds: params.windowId === panel.windowId ? panel.bounds : bounds, coordinateSpace: 'window-points' }
     }
     if (['click', 'mouseMove', 'scroll', 'drag'].includes(method) && params.elementId === undefined
       && !observedWindows.has(params.windowId)) refuse('STALE_SNAPSHOT', 'Window has no observation; read getAccessibilityTree or take a screenshot before coordinate input')
@@ -291,7 +296,10 @@ function createApplicationState(socket, record, application, captureBroker, conn
       else if (method === 'click') application.count++
       else application.value = params.value
       record('state', { count: application.count, value: application.value, visualCount: application.visualCount })
-      return { dispatched: true, ...method === 'mouseMove' ? { hoverRoute: systemPointerMoved ? 'system-pointer' : 'accessibility', systemPointerMoved } : {} }
+      if (method === 'mouseMove') {
+        return { dispatched: true, hoverRoute: systemPointerMoved ? 'system-pointer' : 'accessibility', systemPointerMoved }
+      }
+      return { dispatched: true }
     }
     if (method === 'pressKey' && params.key === 'Return') observationChanged = true
     if (method === 'pressKey' && params.key === 'F4') partialObservation = true
@@ -317,9 +325,14 @@ function createApplicationState(socket, record, application, captureBroker, conn
       refuse('USER_ACTIVE', 'Recent user input on this Mac. pressKey was not performed.')
     }
     if (method === 'sendKeyEvent' || method === 'toggleMouse') {
-      const input = method === 'sendKeyEvent'
-        ? { kind: 'key', key: params.key, appHandle: params.appHandle, mode: params.useSystemInput ? 'system' : 'application' }
-        : { kind: 'mouse', button: params.mouseButton, appHandle: params.appHandle, windowId: params.windowId, mode: params.useSystemInput ? 'system' : 'window' }
+      let input
+      if (method === 'sendKeyEvent') {
+        input = { kind: 'key', key: params.key, appHandle: params.appHandle, mode: params.useSystemInput ? 'system' : 'application' }
+      }
+      else {
+        input = { kind: 'mouse', button: params.mouseButton, appHandle: params.appHandle,
+          windowId: params.windowId, mode: params.useSystemInput ? 'system' : 'window' }
+      }
       const id = JSON.stringify([params.appHandle, params.windowId, method, params.key ?? params.mouseButton])
       if (params.direction === 'down') heldInputs.set(id, input)
       else if (!heldInputs.delete(id)) refuse('INVALID_ARGUMENT', 'Input was not held by this connection')
