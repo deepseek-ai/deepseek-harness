@@ -173,7 +173,7 @@ it('reuses CuaAppInfo for running and discoverable application rows', () => {
 })
 
 it('names accessibility operations without AX abbreviations in shared guidance', () => {
-  expect(COMMON_GUIDANCE).toContain('return without reading the accessibility tree or requesting activation')
+  expect(COMMON_GUIDANCE).toContain('return without reading the accessibility tree or activating a window')
   expect(COMMON_GUIDANCE).toContain('do not read or replace the current accessibility snapshot')
   expect(COMMON_GUIDANCE).toContain('based on the current accessibility observation or screenshot')
   expect(COMMON_GUIDANCE).not.toMatch(/\bAX\b/)
