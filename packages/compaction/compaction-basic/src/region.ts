@@ -12,6 +12,7 @@ import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
 import {
   ManualCompactionError,
   compactCheckpointSource,
+  isCompactCheckpointSource,
   toolPairingBalancedAfter,
   toolPairingBalancedBefore,
 } from '@deepseek-ai/dsh-compaction'
@@ -118,17 +119,36 @@ function surfaceEvent(session: Session, seq: SessionSeq): SessionEvent {
 }
 
 /**
+ * Index of the assistant message whose tool results no later assistant message
+ * has read, or `undefined` when the surface does not end in such a step. A step
+ * with a tool call still lacking its result does not count.
+ */
+function unreadStepIndex(session: Session, surfaceNodes: readonly SessionSeq[]): number | undefined {
+  const assistantIdx = surfaceNodes.findLastIndex(seq => surfaceEvent(session, seq).type === 'assistant/message')
+  const resultIdx = surfaceNodes.findLastIndex(seq => surfaceEvent(session, seq).type === 'tool/result')
+  if (assistantIdx < 0 || resultIdx < assistantIdx) return undefined
+  // oxlint-disable-next-line typescript/no-non-null-assertion
+  return toolPairingBalancedAfter(session, surfaceNodes[resultIdx]!) ? assistantIdx : undefined
+}
+
+/**
  * Resolve the answered history: the range from the first non-system surface
  * node through the last assistant message and its tool results, never
  * splitting an assistant tool-call/result pair. Later nodes are input no
- * response has answered yet and stay behind the checkpoint. A positive
- * `retainTokens` first keeps the newest surface nodes, whole, until their
- * route price reaches it; the range then ends at the last assistant message or
- * tool result before them. A `system/message` at surface node 0 is never
- * inside the range; without one the range starts at node 0.
+ * response has answered yet and stay behind the checkpoint. With `keepUnread`,
+ * tool results that no assistant message has followed stay behind it too,
+ * together with the assistant message that called them: the range ends at the
+ * node before that message, or, when that node is a compaction checkpoint, at
+ * the last assistant message or tool result before it. A positive
+ * `retainTokens` keeps the newest surface nodes, whole, until their route
+ * price reaches it; when those reach past the unread results, the range ends
+ * at the last assistant message or tool result before them. A
+ * `system/message` at surface node 0 is never inside the range; without one
+ * the range starts at node 0.
  * @param session - session supplying authoritative current surface positions.
  * @param measurement - unified pressure and surface measurement from the conversation meter.
  * @param retainTokens - route-priced tokens of the newest nodes to keep as messages; `0` keeps none.
+ * @param keepUnread - whether tool results no assistant message has followed stay behind the range.
  * @returns the inclusive positional seq range to compact with its route-priced
  *   tokens, or `null` when the surface holds no answered history.
  */
@@ -136,6 +156,7 @@ export function selectCompactableRange(
   session: Session,
   measurement: TokenMeasurement,
   retainTokens: number,
+  keepUnread: boolean,
 ): { start: SessionSeq; end: SessionSeq; tokens: number } | null {
   const pricedNodes = measurement.nodes
   if (pricedNodes.length === 0) return null
@@ -148,9 +169,10 @@ export function selectCompactableRange(
   // oxlint-disable-next-line typescript/no-non-null-assertion
   const firstIdx = systemHead(session, surfaceNodes[0]!) === undefined ? 0 : 1
 
+  const unreadIdx = keepUnread ? unreadStepIndex(session, surfaceNodes) : undefined
   let keepFromIdx = surfaceNodes.length
   let retained = 0
-  while (keepFromIdx > firstIdx && retained < retainTokens) {
+  while (keepFromIdx > firstIdx && (keepFromIdx > (unreadIdx ?? surfaceNodes.length) || retained < retainTokens)) {
     keepFromIdx -= 1
     // oxlint-disable-next-line typescript/no-non-null-assertion
     retained += pricedNodes[keepFromIdx]!.tokens
@@ -158,8 +180,12 @@ export function selectCompactableRange(
   while (keepFromIdx > firstIdx) {
     // oxlint-disable-next-line typescript/no-non-null-assertion
     const seq = surfaceNodes[keepFromIdx - 1]!
-    const { type } = surfaceEvent(session, seq)
-    if ((type === 'assistant/message' || type === 'tool/result') && toolPairingBalancedAfter(session, seq)) break
+    const event = surfaceEvent(session, seq)
+    // The unread step's assistant message has answered the node before it, whatever its
+    // type. A checkpoint there holds nothing a new summary could add to.
+    const answered = event.type === 'assistant/message' || event.type === 'tool/result'
+      || (keepFromIdx === unreadIdx && !(event.type === 'user/message' && isCompactCheckpointSource(event.data.source)))
+    if (answered && toolPairingBalancedAfter(session, seq)) break
     keepFromIdx -= 1
   }
   if (keepFromIdx <= firstIdx) return null
@@ -439,12 +465,13 @@ async function summarizeCompaction(
     content: frameSummary(summaryResult.summary, recent),
     source,
   })
-  const recent = recentMessages(
+  const quote = (budgetTokens: number): string | undefined => recentMessages(
     prepared.input.messages,
-    options.quoteTokens,
+    budgetTokens,
     message => dependencies.meter.estimateMessage(message),
     dependencies.fileText,
   )
+  const recent = quote(options.quoteTokens)
   let checkpointMessage = frame(recent)
   // The checkpoint is text-only, so its fixed-heuristic price IS its route
   // price; comparing it against the span's route price asks the real
@@ -457,6 +484,16 @@ async function summarizeCompaction(
   if (recent !== undefined && framedSummaryTokenCount >= limitTokens) {
     checkpointMessage = frame()
     framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
+    // A shorter quote may cost half of the room the summary alone leaves below the limit.
+    const shorter = quote(Math.floor((limitTokens - framedSummaryTokenCount) / 2))
+    if (shorter !== undefined) {
+      const shortened = frame(shorter)
+      const shortenedTokenCount = dependencies.meter.estimateMessage(shortened)
+      if (shortenedTokenCount < limitTokens) {
+        checkpointMessage = shortened
+        framedSummaryTokenCount = shortenedTokenCount
+      }
+    }
   }
   if (framedSummaryTokenCount >= prepared.shadowedRouteTokenCount) {
     throw new Error(

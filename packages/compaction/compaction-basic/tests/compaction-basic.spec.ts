@@ -946,10 +946,10 @@ describe('pressure measurement and retention', () => {
     expect(session.deriveMessages().at(-1)?.content).toEqual([{ type: 'text', text: 'unanswered input' }])
   })
 
-  it('omits the quoted dialogue when it would leave the next request at the pressure threshold', async () => {
+  it('shortens the quoted dialogue when the full one would leave the next request at the pressure threshold', async () => {
     const quoteAll = { quoteRatio: 1, quoteTokens: 100_000 }
 
-    // Outside pressure only the replaced span bounds the checkpoint, so the quote stays.
+    // Outside pressure only the replaced span bounds the checkpoint, so the whole quote stays.
     const idle = createContext(5_000)
     const session = await toolConversation(idle)
     const nodes = session.surface.nodes
@@ -957,16 +957,18 @@ describe('pressure measurement and retention', () => {
     await service({ auto: false, ...quoteAll }, idle)
       .compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
     const quoted = idle.tokenMeter.measure(session).surfaceTokens
-    expect(checkpointText(session)).toContain('<recent-messages>')
+    expect(checkpointText(session)).toContain('<recent-messages>\n[User] request 1')
     expect(quoted).toBeGreaterThan(4_000)
     expect(quoted).toBeLessThan(span)
 
-    // The same checkpoint would hold a 5,000-token window at its 4,000-token threshold.
+    // Under pressure the checkpoint and the 1,447-token unread step must stay below the 4,000-token
+    // threshold. The summary alone leaves 2,432 tokens; half of that holds one of the five 760-token messages.
     const ctx = createContext(5_000)
     const pressured = await toolConversation(ctx)
     const compact = service({ auto: false, thresholdRatio: 0.8, ...quoteAll }, ctx)
     await expect(compactIfNeeded(compact, pressured)).resolves.not.toBeNull()
-    expect(checkpointText(pressured)).not.toContain('<recent-messages>')
+    expect(checkpointText(pressured)).toContain('<recent-messages>\n[User] request 3')
+    expect(checkpointText(pressured)).not.toContain('calling 2')
     expect(ctx.tokenMeter.measure(pressured).totalTokens).toBeLessThan(4_000)
   })
 
@@ -977,7 +979,7 @@ describe('pressure measurement and retention', () => {
     const [head, firstUser] = session.surface.nodes
     expect(session.eventAt(head!)?.type).toBe('system/message')
 
-    const range = selectCompactableRange(session, ctx.tokenMeter.measure(session), 0)
+    const range = selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, false)
     expect(range?.start).toBe(firstUser)
 
     const result = await compactIfNeeded(compact, session)
@@ -1003,7 +1005,7 @@ describe('pressure measurement and retention', () => {
     const priced = ctx.tokenMeter.measure(session)
     const [, user, assistant] = priced.nodes
     expect(priced.nodes).toHaveLength(4)
-    expect(selectCompactableRange(session, priced, 0)).toEqual({
+    expect(selectCompactableRange(session, priced, 0, false)).toEqual({
       start: user!.seq,
       end: assistant!.seq,
       tokens: user!.tokens + assistant!.tokens,
@@ -1014,7 +1016,7 @@ describe('pressure measurement and retention', () => {
     const ctx = createContext()
     const session = await createDetachedSession(ctx, { id: brandString<SessionId>('unanswered') })
     session.append('turn/start', { turn: 1 })
-    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0)).toBeNull()
+    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, false)).toBeNull()
 
     session.append('system/message', {
       turn: 1,
@@ -1025,7 +1027,8 @@ describe('pressure measurement and retention', () => {
       content: [{ type: 'text', text: 'unanswered input' }],
       source: { kind: 'user' },
     }), { surfaceOp: 'append' })
-    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0)).toBeNull()
+    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, false)).toBeNull()
+    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, true)).toBeNull()
   })
 
   it('keeps the newest whole steps as a tail and ends the range before their user message', async () => {
@@ -1039,14 +1042,14 @@ describe('pressure measurement and retention', () => {
 
     // One token of budget keeps the newest tool result. The range then ends at the
     // previous step's result, so the kept step starts with its user message.
-    expect(selectCompactableRange(session, priced, 1))
+    expect(selectCompactableRange(session, priced, 1, false))
       .toEqual({ start: seqs[0], end: seqs[5], tokens: price(0, 6) })
-    expect(selectCompactableRange(session, priced, price(6, 9)))
+    expect(selectCompactableRange(session, priced, price(6, 9), false))
       .toEqual({ start: seqs[0], end: seqs[5], tokens: price(0, 6) })
-    expect(selectCompactableRange(session, priced, price(6, 9) + 1))
+    expect(selectCompactableRange(session, priced, price(6, 9) + 1, false))
       .toEqual({ start: seqs[0], end: seqs[2], tokens: price(0, 3) })
     // A tail that reaches into the first step leaves no answered history before it.
-    expect(selectCompactableRange(session, priced, price(3, 9) + 1)).toBeNull()
+    expect(selectCompactableRange(session, priced, price(3, 9) + 1, false)).toBeNull()
   })
 
   it('declines when only the system head precedes the kept tail', async () => {
@@ -1055,7 +1058,93 @@ describe('pressure measurement and retention', () => {
     const priced = ctx.tokenMeter.measure(session)
     const [, user, assistant] = priced.nodes
     expect(priced.nodes).toHaveLength(3)
-    expect(selectCompactableRange(session, priced, user!.tokens + assistant!.tokens)).toBeNull()
+    expect(selectCompactableRange(session, priced, user!.tokens + assistant!.tokens, false)).toBeNull()
+  })
+
+  it('ends the range before the assistant message whose tool results no assistant message has read', async () => {
+    const ctx = createContext(1_000_000)
+    const session = await toolConversation(ctx)
+    const priced = ctx.tokenMeter.measure(session)
+    const seqs = priced.nodes.map(node => node.seq)
+    const price = (from: number, to: number): number =>
+      priced.nodes.slice(from, to).reduce((total, node) => total + node.tokens, 0)
+
+    // The last step's call and result stay. Its user message, which that call answered, ends the range.
+    const unreadKept = { start: seqs[0], end: seqs[6], tokens: price(0, 7) }
+    expect(selectCompactableRange(session, priced, 0, true)).toEqual(unreadKept)
+    expect(selectCompactableRange(session, priced, 0, false)?.end).toBe(seqs[8])
+    // The unread step counts toward a tail budget; a larger tail ends the range at an earlier tool result.
+    expect(selectCompactableRange(session, priced, price(7, 9), true)).toEqual(unreadKept)
+    expect(selectCompactableRange(session, priced, price(7, 9) + 1, true))
+      .toEqual({ start: seqs[0], end: seqs[5], tokens: price(0, 6) })
+
+    // Input that arrived after the results stays with them.
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'unanswered input' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, true)).toEqual(unreadKept)
+  })
+
+  it('counts tool results as read once an assistant message follows them', async () => {
+    const ctx = createContext(1_000_000)
+    const session = await toolConversation(ctx)
+    session.append('step/start', { turn: 4, step: 1 })
+    session.append('assistant/message', {
+      stream: [],
+      turn: 4,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'all three files read' }],
+        source: {
+          kind: 'model',
+          ...{ provider: MODEL, model: MODEL },
+        },
+      }),
+    }, { surfaceOp: 'append' })
+
+    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, true)?.end).toBe(session.surface.nodes.at(-1))
+  })
+
+  it('selects only the prompt before a single unread step, and nothing when no node precedes the step', async () => {
+    const ctx = createContext(1_000_000)
+    const prompted = await oversizedToolResult(ctx, 3_000, true)
+    const priced = ctx.tokenMeter.measure(prompted)
+    const [prompt] = priced.nodes
+    expect(priced.nodes).toHaveLength(3)
+    expect(selectCompactableRange(prompted, priced, 0, true))
+      .toEqual({ start: prompt!.seq, end: prompt!.seq, tokens: prompt!.tokens })
+
+    const bare = await oversizedToolResult(ctx, 2_000)
+    expect(selectCompactableRange(bare, ctx.tokenMeter.measure(bare), 0, true)).toBeNull()
+    expect(selectCompactableRange(bare, ctx.tokenMeter.measure(bare), 0, false)).not.toBeNull()
+  })
+
+  it('leaves unread tool results after the checkpoint under pressure and replaces them on overflow recovery', async () => {
+    const run = async (trigger: 'pressure' | 'context-overflow') => {
+      const ctx = createContext(5_000)
+      const session = await toolConversation(ctx)
+      const before = session.deriveMessages()
+      const compact = service({ auto: false, thresholdRatio: 0.8 }, ctx)
+      const result = await compactIfNeeded(compact, session, trigger)
+      const next = selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, true)
+      return { session, before, result, next, summarized: summarizedText(compact.calls[0]!.input) }
+    }
+
+    const pressure = await run('pressure')
+    expect(pressure.result?.shadowedSeqs).toHaveLength(7)
+    expect(pressure.session.deriveMessages().map(message => message.role)).toEqual(['user', 'assistant', 'tool'])
+    expect(pressure.session.deriveMessages().slice(1)).toEqual(pressure.before.slice(-2))
+    expect(pressure.summarized).toContain('request 3')
+    expect(pressure.summarized).not.toContain('result 3')
+    // The checkpoint before the still-unread step is no range for another summary.
+    expect(pressure.next).toBeNull()
+
+    const overflow = await run('context-overflow')
+    expect(overflow.result?.shadowedSeqs).toHaveLength(9)
+    expect(overflow.session.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint'])
+    expect(overflow.summarized).toContain('result 3')
   })
 
   /** Budgets under which either retention form compacts the six-turn conversation below. */
@@ -1235,7 +1324,9 @@ describe('pressure measurement and retention', () => {
         isError: false,
       }),
     }, { surfaceOp: 'append' })
-    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0)?.end).toBe(answered)
+    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, false)?.end).toBe(answered)
+    // A step with a call still lacking its result is not an unread step: the range ends as it does without the rule.
+    expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, true)?.end).toBe(answered)
 
     const result = await compactIfNeeded(compact, session)
     expect(result?.shadowedRange.end).toBe(answered)
@@ -1258,7 +1349,7 @@ describe('pressure measurement and retention', () => {
     expect(() => selectCompactableRange(session, {
       ...priced,
       nodes: priced.nodes.slice(1),
-    }, 0)).toThrow(/does not match/)
+    }, 0, false)).toThrow(/does not match/)
   })
 
   it('selects no range when the only assistant message has an unanswered tool call', async () => {
@@ -1287,7 +1378,7 @@ describe('pressure measurement and retention', () => {
     session.append('tool/call', { turn: 1, step: 1, callId, name: 'read', arguments: '{}' })
 
     const priced = ctx.tokenMeter.measure(session)
-    expect(selectCompactableRange(session, priced, 0)).toBeNull()
+    expect(selectCompactableRange(session, priced, 0, false)).toBeNull()
   })
 })
 
@@ -1475,15 +1566,36 @@ describe('compaction region transaction', () => {
     expect(checkpointText(overridden)).not.toContain('<recent-messages>')
   })
 
-  it('omits the quoted dialogue when it would make the checkpoint no smaller than the replaced span', async () => {
-    const compact = service()
-    const session = await conversation(fixtureCtx, 3)
+  /** Checkpoint content after one whole-surface compaction of a dialogue whose full quote never fits. */
+  const dialogueCheckpoint = async (turns: number, text?: string): Promise<readonly ContentBlock[] | undefined> => {
+    const ctx = createContext()
+    const session = await conversation(ctx, turns, text)
     const nodes = session.surface.nodes
+    await service(undefined, ctx).compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+    return session.deriveMessages().find(message => message.source.kind === 'compact-checkpoint')?.content
+  }
+  const summary: ContentBlock[] = [{ type: 'text', text: 'small checkpoint' }]
 
-    await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+  it('shortens a quote that would make the checkpoint no smaller than the replaced span', async () => {
+    const text = 'fixture '.repeat(40).trim()
 
-    expect(session.deriveMessages().find(message => message.source.kind === 'compact-checkpoint')?.content)
-      .toEqual(frameSummary(compact.summary))
+    // The summary alone costs 121 of the span's 543 tokens. Half of the other 422 holds two of the six messages.
+    expect(await dialogueCheckpoint(3))
+      .toEqual(frameSummary(summary, `[User] ${text} user 3\n\n[Assistant] ${text} assistant 3`))
+  })
+
+  it('omits the quoted dialogue when no message fits half of the room the summary leaves', async () => {
+    // Half of the 60 tokens the summary leaves in a 181-token span is less than one 94-token message.
+    expect(await dialogueCheckpoint(1)).toEqual(frameSummary(summary))
+  })
+
+  it('omits the quoted dialogue when the shortened quote still makes the checkpoint no smaller than the span', async () => {
+    // Half of the 33 tokens the summary leaves in a 154-token span holds one 15-token message,
+    // but the text that introduces a quote costs another 33.
+    expect(await dialogueCheckpoint(7, 'x')).toEqual(frameSummary(summary))
+    // One more turn widens the span to 176 tokens, enough for a quote of the newest exchange.
+    expect(await dialogueCheckpoint(8, 'x'))
+      .toEqual(frameSummary(summary, '[User] x user 8\n\n[Assistant] x assistant 8'))
   })
 
   it('quotes an uploaded file as the handle text a request sends for it', async () => {
@@ -3132,8 +3244,8 @@ describe('route-priced image pressure', () => {
     expect(routed.nodes.map(node => node.seq)).toEqual(neutral.nodes.map(node => node.seq))
     expect(routed.nodes.map(node => node.heuristicTokens)).toEqual(neutral.nodes.map(node => node.tokens))
 
-    const neutralRange = selectCompactableRange(session, neutral, 0)
-    const routedRange = selectCompactableRange(session, routed, 0)
+    const neutralRange = selectCompactableRange(session, neutral, 0, false)
+    const routedRange = selectCompactableRange(session, routed, 0, false)
     expect(routedRange).toMatchObject({ start: neutralRange?.start, end: neutralRange?.end })
     expect(routedRange?.tokens).toBe(routed.surfaceTokens)
     expect(neutralRange?.tokens).toBe(neutral.surfaceTokens)

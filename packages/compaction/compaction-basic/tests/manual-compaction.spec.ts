@@ -12,6 +12,7 @@ import { isCompactCheckpointSource, ManualCompactionError } from '@deepseek-ai/d
 import type { CompactionResult } from '@deepseek-ai/dsh-compaction'
 import {
   createAssistantMessage,
+  createToolResultMessage,
   createUserMessage,
   LlmAdapter,
 } from '@deepseek-ai/dsh-llm'
@@ -22,6 +23,7 @@ import type {
   RequestMessage,
   StreamChunk,
   TokenUsage,
+  ToolCallId,
 } from '@deepseek-ai/dsh-llm'
 import { buildForkSeed, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
@@ -477,6 +479,51 @@ describe('compactNow transaction and failure classification', () => {
     expect(tail.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint'])
     expect(derivedText(tail)[0]).not.toContain('<recent-messages>')
     expect(derivedText(await run({ retainAs: 'quote' }))[0]).toContain('<recent-messages>')
+  })
+
+  it('keeps tool results no assistant message has read after the checkpoint', async () => {
+    const { compact } = detachedService()
+    const session = await closedConversation(fixtureCtx, 2)
+    const callIds = [brandString<ToolCallId>('unread-1'), brandString<ToolCallId>('unread-2')]
+    session.append('turn/start', { turn: 3 })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'read both files' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    session.append('step/start', { turn: 3, step: 1 })
+    session.append('assistant/message', {
+      stream: [],
+      turn: 3,
+      step: 1,
+      message: createAssistantMessage({
+        content: callIds.map(id => ({ type: 'tool-call', id, name: 'read', arguments: '{}' })),
+        source: { provider: MODEL, model: MODEL },
+      }),
+    }, { surfaceOp: 'append' })
+    for (const callId of callIds) {
+      session.append('tool/call', { turn: 3, step: 1, callId, name: 'read', arguments: '{}' })
+      session.append('tool/result', {
+        turn: 3,
+        step: 1,
+        message: createToolResultMessage({ callId, content: [{ type: 'text', text: `content of ${callId}` }], isError: false }),
+      }, { surfaceOp: 'append' })
+    }
+    session.append('step/end', { turn: 3, step: 1 })
+    session.append('turn/end', { turn: 3, reason: { kind: 'interrupted' } })
+    const unreadStep = session.deriveMessages().slice(-3)
+
+    expect(await compact.compactNow(fakeAgent(session, () => () => undefined), SIGNAL)).not.toBeNull()
+
+    expect(session.deriveMessages().map(message => message.role)).toEqual(['user', 'assistant', 'tool', 'tool'])
+    expect(session.deriveMessages().slice(1)).toEqual(unreadStep)
+    const summarized = compact.calls[0]?.messages.flatMap(message => message.content)
+      .map(block => block.type === 'text' ? block.text : '')
+    expect(summarized).toContain('read both files')
+    expect(summarized?.join('\n')).not.toContain('content of unread')
+
+    // A second request finds only the checkpoint before the unread step and summarizes nothing.
+    expect(await compact.compactNow(fakeAgent(session, () => () => undefined), SIGNAL)).toBeNull()
+    expect(compact.calls).toHaveLength(1)
   })
 
   it('reports a live unmatched bracket as busy without summarizing', async () => {

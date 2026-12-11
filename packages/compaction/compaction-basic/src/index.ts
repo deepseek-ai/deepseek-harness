@@ -321,7 +321,9 @@ export class BasicCompactionEngine extends CompactionEngine {
    * Compact for replayed step-boundary pressure or one provider-confirmed context
    * overflow. Both triggers price the latest durable routed request envelope;
    * overflow bypasses the normal threshold so it can force one useful balanced
-   * reduction. Either way the answered history becomes one checkpoint.
+   * reduction. Either way the answered history becomes one checkpoint. Pressure
+   * leaves tool results no assistant message has followed after the checkpoint;
+   * overflow recovery replaces them too.
    * @param agent - agent whose latest durable routed request is measured.
    * @param trigger - normal step-boundary pressure or context-overflow recovery.
    * @param signal - live turn cancellation signal forwarded to summarization.
@@ -340,7 +342,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       case 'context-overflow': {
         this.ctx.get('toolResultPruner')?.pruneSession(agent.session)
         const measurement = this.ctx.tokenMeter.measure(agent.session)
-        const range = selectCompactableRange(agent.session, measurement, 0)
+        const range = selectCompactableRange(agent.session, measurement, 0, false)
         if (range === null) return null
         return this.compactRegion(range.start, range.end, agent, signal)
       }
@@ -387,7 +389,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     }
     if (measurement.totalTokens < spec.thresholdTokens) return null
 
-    const range = selectCompactableRange(agent.session, measurement, spec.retainTokens)
+    const range = selectCompactableRange(agent.session, measurement, spec.retainTokens, true)
     if (range === null) {
       if (!requireBelowThreshold) return null
       throw new Error(
@@ -450,7 +452,8 @@ export class BasicCompactionEngine extends CompactionEngine {
 
   /**
    * Force one useful idle-session compaction below the pressure threshold, and
-   * resolve only after its standalone marker pair is durably checkpointed.
+   * resolve only after its standalone marker pair is durably checkpointed. Tool
+   * results no assistant message has followed stay after the checkpoint.
    * @param agent - idle agent whose next-turn admission this call reserves.
    * @param signal - cancellation scoped to this compaction request.
    * @param sourceCommandId - initiating command identity for presentation correlation.
@@ -471,6 +474,7 @@ export class BasicCompactionEngine extends CompactionEngine {
             agent.session,
             this.ctx.tokenMeter.measure(agent.session),
             0,
+            true,
           )
           if (range === null) return null
           return await compactSurfaceRegion(

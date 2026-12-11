@@ -1628,10 +1628,8 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
         expect(events.filter(event => event.type === 'compaction/error')).toHaveLength(0)
         const offloads = events.filter(event => event.type === 'image/offload')
         expect(offloads).toHaveLength(1)
-        // The checkpoint replaces the first read; the offload targets the image read again after it.
-        const imageResults = events.filter(event => event.type === 'tool/result')
-        expect(imageResults.map(event => event.data.message.toolCallId)).toEqual(['minimal-image-read', 'minimal-image-reread'])
-        expect(offloads[0]).toMatchObject({ data: { targets: [{ seq: imageResults[1]?.seq, imageIndexes: [0] }] } })
+        const imageSeq = events.find(event => event.type === 'tool/result')?.seq
+        expect(offloads[0]).toMatchObject({ data: { targets: [{ seq: imageSeq, imageIndexes: [0] }] } })
         const subscribed = notifications.flatMap(notification => {
           const event = notificationEvent(notification)
           return event?.type === 'compaction/summary' ? [event] : []
