@@ -1425,20 +1425,25 @@ async function main(): Promise<void> {
       window.hide()
     }
   }
+  const pendingLinuxCloses = new WeakMap<BrowserWindow, symbol>()
   const bindLinuxClose = (window: BrowserWindow, businessClose: () => boolean): void => {
-    let pending = false
     const allowClose = (): boolean => quitting || shellInstallerOwnsQuit || sessionEnding || recovery.active || businessClose()
     window.on('close', (event) => {
       if (allowClose()) return
       event.preventDefault()
       if (updateDialog.isOpen) { updateDialog.focus(); return }
       if (!desktopSettings.linuxTrayEnabled) { window.minimize(); return }
-      if (pending) return
-      pending = true
+      if (pendingLinuxCloses.has(window)) return
+      const request = Symbol()
+      pendingLinuxCloses.set(window, request)
       void (async () => {
-        if (tray === undefined && await hasLinuxTrayHost() && !allowClose() && !window.isDestroyed()) createDesktopTray()
+        if (tray === undefined && await hasLinuxTrayHost()) {
+          if (pendingLinuxCloses.get(window) !== request) return
+          if (!allowClose() && !window.isDestroyed()) createDesktopTray()
+        }
         const registered = tray !== undefined && await hasLinuxTrayItem()
-        pending = false
+        if (pendingLinuxCloses.get(window) !== request) return
+        pendingLinuxCloses.delete(window)
         if (allowClose() || window.isDestroyed()) return
         if (updateDialog.isOpen) { updateDialog.focus(); return }
         if (registered) window.hide()
@@ -1621,6 +1626,7 @@ async function main(): Promise<void> {
     }
     // Startup and sign-out select the visible window before activation may reveal the workspace.
     if (window === mainWindow && !enteredWorkspace) return
+    pendingLinuxCloses.delete(window)
     if (window.isMinimized()) window.restore()
     else if (secondLaunch && process.platform === 'linux' && app.commandLine.getSwitchValue('ozone-platform') === 'wayland'
       && window.isVisible() && !window.isFocused()) {

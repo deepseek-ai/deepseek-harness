@@ -1868,15 +1868,15 @@ describe('desktop main startup', () => {
     expect(harness.trays[0]!.destroy).toHaveBeenCalledOnce()
   })
 
-  it.each([true, false])('uses the Linux workspace tray only when its item is registered (%s)', async (registered) => {
+  it.each([[true, true], [true, false], [false, false]])('closes with Linux tray host=%s and registered item=%s', async (hasHost, registered) => {
     vi.stubGlobal('process', { ...process, platform: 'linux' })
     const linuxTray = await import('../src/linux-tray.ts')
-    const watcher = vi.spyOn(linuxTray, 'hasLinuxTrayHost').mockResolvedValue(registered)
+    const watcher = vi.spyOn(linuxTray, 'hasLinuxTrayHost').mockResolvedValue(hasHost)
     const probe = vi.spyOn(linuxTray, 'hasLinuxTrayItem').mockResolvedValue(registered)
     try {
       const host = await readyWorkspace()
       const window = harness.windows[0]!
-      expect(harness.trays).toHaveLength(registered ? 1 : 0)
+      expect(harness.trays).toHaveLength(hasHost ? 1 : 0)
       window.close()
       await vi.advanceTimersByTimeAsync(0)
       if (registered) {
@@ -1885,9 +1885,34 @@ describe('desktop main startup', () => {
         harness.trays[0]!.emit('click')
         expect(window.focus).toHaveBeenCalled()
       } else {
+        expect(window.hide).not.toHaveBeenCalled()
         expect(window.minimize).toHaveBeenCalledOnce()
         expect(host.inspectQuit).not.toHaveBeenCalled()
       }
+    } finally { probe.mockRestore(); watcher.mockRestore() }
+  })
+
+  it.each([true, false])('cancels a Linux close on activation and honors a later close (registered=%s)', async (registered) => {
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
+    const linuxTray = await import('../src/linux-tray.ts')
+    const first = Promise.withResolvers<boolean>()
+    const second = Promise.withResolvers<boolean>()
+    const watcher = vi.spyOn(linuxTray, 'hasLinuxTrayHost').mockResolvedValue(true)
+    const probe = vi.spyOn(linuxTray, 'hasLinuxTrayItem').mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    try {
+      await readyWorkspace()
+      const window = harness.windows[0]!
+      window.close()
+      harness.trays[0]!.emit('click')
+      window.close()
+      first.resolve(registered)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(window.hide).not.toHaveBeenCalled()
+      expect(window.minimize).not.toHaveBeenCalled()
+      second.resolve(registered)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(window.hide).toHaveBeenCalledTimes(registered ? 1 : 0)
+      expect(window.minimize).toHaveBeenCalledTimes(registered ? 0 : 1)
     } finally { probe.mockRestore(); watcher.mockRestore() }
   })
 
