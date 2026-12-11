@@ -127,15 +127,17 @@ export class ApplicationAccess {
   }
 
   /**
-   * Read active application handles grouped by the Agent that selected them.
-   * @returns Application ids with at least one unaborted handle on an open native client for each Agent.
+   * Read active application handles and their native icon targets grouped by the Agent that selected them.
+   * @returns Application ids mapped to icon target or executable path for each Agent with an open native client.
    */
-  *activeApplications(): IterableIterator<readonly [Agent, ReadonlySet<CuaApplicationId>]> {
+  *activeApplications(): IterableIterator<readonly [Agent, ReadonlyMap<CuaApplicationId, string | undefined>]> {
     for (const [client, { agent, handles }] of this.clients) {
       if (client.disposed) continue
-      const apps = new Set<CuaApplicationId>()
+      const apps = new Map<CuaApplicationId, string | undefined>()
       for (const selection of handles.values()) {
-        if (!selection.lifetime.signal.aborted) apps.add(selection.identity.id)
+        if (!selection.lifetime.signal.aborted) {
+          apps.set(selection.identity.id, selection.identity.iconPath ?? selection.identity.executablePath)
+        }
       }
       yield [agent, apps]
     }

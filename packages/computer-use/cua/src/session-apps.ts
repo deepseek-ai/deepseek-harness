@@ -9,7 +9,7 @@ export const SESSION_APP_ACTIVE_MS = 60_000
 /** Application metadata from the handle that admitted a dispatched operation. */
 export type CuaAppAccessTarget = NonNullable<CuaOperationSubmitEvent['target']>
 
-/** Internal tracking entry for one live application operated on by a Session or its descendant subagents. */
+/** Internal tracking entry for one live application operated on by a Session, or by managed descendants on its tree root. */
 export interface TrackedSessionApp {
   readonly appId: CuaApplicationId
   readonly appName: string
@@ -30,8 +30,9 @@ export const EMPTY_SESSION_APPS: readonly CuaSessionApp[] = []
  * Record one admitted window or `launchApp` operation, keeping one row per `appId` in first-seen order.
  * @param current - tracked applications for the owning Session before this event.
  * @param event - admitted application target metadata.
- * @param operatorSessionId - Session (the owning Session or a descendant subagent) that dispatched the operation.
+ * @param operatorSessionId - Session (the owning Session, or a managed descendant when owning a tree root) that dispatched the operation.
  * @param time - wall-clock Unix epoch milliseconds of this operation.
+ * @param iconTarget - native icon lookup target from the active handle, retained only on the Host.
  * @returns the next tracked application list.
  */
 export function recordAppAccess(
@@ -39,6 +40,7 @@ export function recordAppAccess(
   event: CuaAppAccessTarget,
   operatorSessionId: SessionId,
   time: number,
+  iconTarget?: string,
 ): readonly TrackedSessionApp[] {
   const known = current.findIndex(entry => entry.appId === event.appId)
   const existing = known === -1 ? undefined : current[known]
@@ -47,7 +49,7 @@ export function recordAppAccess(
     appName: event.appName,
     lastUsedAt: time,
     recentOperations: { ...existing?.recentOperations, [operatorSessionId]: time },
-    iconTarget: event.iconTarget,
+    iconTarget,
   }
   if (existing === undefined) return [...current, row]
   return current.map((entry, index) => index === known ? row : entry)
@@ -86,14 +88,15 @@ export function pruneSessionAppOperations(
  * Project tracked applications into wire rows with computed `running` / `done` / `inactive` status and the earliest
  * timestamp at which a currently `running` application will age out of its 60-second active window.
  * @param current - tracked applications for one owning Session.
- * @param holders - live application handles held by this Session and its descendant subagents, grouped by Session id.
+ * @param holders - live application handles held by this Session (and by live managed descendants when this
+ *   Session is a subagent tree root), grouped by Session id.
  * @param isSessionRunning - checks whether an operating Session currently has an open turn.
  * @param now - current wall-clock Unix epoch milliseconds.
  * @returns wire rows and the next expiry timestamp in epoch ms, or undefined when no application is `running`.
  */
 export function projectSessionApps(
   current: readonly TrackedSessionApp[],
-  holders: ReadonlyMap<SessionId, ReadonlySet<CuaApplicationId>>,
+  holders: ReadonlyMap<SessionId, Pick<ReadonlySet<CuaApplicationId>, 'has'>>,
   isSessionRunning: (sessionId: SessionId) => boolean,
   now: number,
 ): {

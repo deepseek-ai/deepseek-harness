@@ -764,8 +764,10 @@ it('reads child and root icons from their latest activity without opening saved 
   // The root's saved target predates the selection used by the child.
   await f.access.select(f.agent, f.client, handle, identity, signal)
   const iconTarget = '/fixture/selected-icon'
+  const childClient = new NativeClient(f.ctx, nativeConfig, unusedConnector)
+  await f.access.select(child.agent, childClient, 'child-app' as CuaAppHandle, { ...identity, iconPath: iconTarget }, signal)
   f.ctx.emit('cua/operation-submit', { sessionId: child.agent.id, method: 'launchApp',
-    target: { appId: identity.id, appName: identity.name, iconTarget }, finished: Promise.resolve({}) })
+    target: { appId: identity.id, appName: identity.name }, finished: Promise.resolve({}) })
   await f.ctx.cuaAccess.systemStatus()
   const control = native.instances.at(-1)!
   f.withState.mockClear()
@@ -774,6 +776,10 @@ it('reads child and root icons from their latest activity without opening saved 
     expect(await f.ctx.cuaAccess.sessionAppIcon(sessionId, identity.id)).toBe('data:image/png;base64,aWNvbg==')
     expect(control.request).toHaveBeenLastCalledWith('applicationIcons', { paths: [iconTarget] }, expect.any(AbortSignal))
   }
+  const pathlessClient = new NativeClient(f.ctx, nativeConfig, unusedConnector)
+  await f.access.select(child.agent, pathlessClient, 'pathless-app' as CuaAppHandle,
+    ApplicationAuthorizationResult.parse({ id: identity.id, name: identity.name }), signal)
+  f.withState.mockClear()
   f.ctx.emit('cua/operation-submit', { sessionId: child.agent.id, method: 'launchApp',
     target: { appId: identity.id, appName: identity.name }, finished: Promise.resolve({}) })
   const requests = control.request.mock.calls.length
@@ -970,7 +976,7 @@ it('streams live Session apps with running/done/inactive status across window op
   const afterSubOp = stream.next()
   f.ctx.emit('cua/operation-submit', {
     sessionId: sub.agent.id, method: 'click',
-    target: { appId: thirdApp.id, appName: 'Safari', windowId: '3', iconTarget: executablePath },
+    target: { appId: thirdApp.id, appName: 'Safari', windowId: '3' },
     finished: Promise.resolve({}),
   })
   expect(await afterSubOp).toEqual({

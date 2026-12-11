@@ -32,7 +32,7 @@ it('records applications in first-seen order, deduplicates by appId, and tracks 
   })
 
   // A subsequent operation on the same app from a subagent updates the existing app row in place.
-  const touchedBySub = recordAppAccess(second, { appId: APP_A, appName: 'Notes', iconTarget: '/fixture/notes' }, SUB, 3000)
+  const touchedBySub = recordAppAccess(second, { appId: APP_A, appName: 'Notes' }, SUB, 3000, '/fixture/notes')
   expect(touchedBySub).toHaveLength(2)
   expect(touchedBySub[0]).toEqual({
     appId: APP_A, appName: 'Notes', lastUsedAt: 3000,

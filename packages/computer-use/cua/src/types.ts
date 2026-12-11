@@ -28,8 +28,6 @@ export interface CuaOperationSubmitEvent {
     readonly appId: CuaApplicationId
     /** Application name from the authorization that admitted the operation; the name its consent decision shows. */
     readonly appName: string
-    /** Native icon lookup target from the selected application, for Host-side presentation. */
-    readonly iconTarget?: string
     /** Provider-issued window identifier from the operation's arguments; omitted when they name no window. */
     readonly windowId?: string
   }

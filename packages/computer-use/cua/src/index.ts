@@ -357,12 +357,11 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
       const client = execution.nativeClient
       const sessionId = execution.agent.id
       const application = 'appHandle' in params ? access.selectedApplication(client, params.appHandle as CuaAppHandle) : undefined
-      const iconTarget = application?.iconPath ?? application?.executablePath
       const windowId = 'windowId' in params ? params.windowId : undefined
       const finished = Promise.withResolvers<Awaited<CuaOperationSubmitEvent['finished']>>()
       let reported: Awaited<CuaOperationSubmitEvent['finished']> = {}
       const submitted: CuaOperationSubmitEvent = { sessionId, method, finished: finished.promise,
-        ...application && { target: { appId: application.id, appName: application.name, ...iconTarget !== undefined && { iconTarget }, ...windowId !== undefined && { windowId } } },
+        ...application && { target: { appId: application.id, appName: application.name, ...windowId !== undefined && { windowId } } },
         ...useSystemInput !== undefined && { useSystemInput } }
       try { ctx.emit('cua/operation-submit', submitted) }
       catch (error) { ctx.logger.warn('cua/operation-submit listener failed: %s', error) }

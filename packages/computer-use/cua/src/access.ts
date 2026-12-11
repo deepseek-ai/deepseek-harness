@@ -27,7 +27,7 @@ import type {
 export { ApplicationAuthorizationResult } from './application-access.ts'
 export type * from './access-types.ts'
 
-const EMPTY_HOLDERS: ReadonlyMap<SessionId, ReadonlySet<CuaApplicationId>> = new Map()
+const EMPTY_HOLDERS: ReadonlyMap<SessionId, Pick<ReadonlySet<CuaApplicationId>, 'has'>> = new Map()
 
 interface AppViewer {
   dirty: boolean
@@ -87,9 +87,10 @@ export class CuaAccess extends TypertRemoteService {
       const agent = ctx.agents.get(sessionId)
       if (agent === undefined) return
       const now = Date.now()
+      const iconTarget = this.activeIconTarget(agent, target.appId)
       for (const ownerId of this.panelSessions(agent)) {
         const current = this.trackedApps.get(ownerId) ?? EMPTY_TRACKED_APPS
-        this.trackedApps.set(ownerId, recordAppAccess(current, target, sessionId, now))
+        this.trackedApps.set(ownerId, recordAppAccess(current, target, sessionId, now, iconTarget))
       }
       this.reconcileAllApps(now)
     })
@@ -118,6 +119,13 @@ export class CuaAccess extends TypertRemoteService {
     }, 'cua-access.apps')
   }
 
+  private activeIconTarget(agent: Agent, appId: CuaApplicationId): string | undefined {
+    for (const [holder, apps] of this.policy.activeApplications()) {
+      if (holder === agent) return apps.get(appId)
+    }
+    return undefined
+  }
+
   private panelSessions(agent: Agent): readonly SessionId[] {
     const rootId = this.policy.consentSession(agent)
     return rootId === agent.id ? [agent.id] : [agent.id, rootId]
@@ -134,7 +142,7 @@ export class CuaAccess extends TypertRemoteService {
     clearTimeout(this.appStatusTimer)
     this.appStatusTimer = undefined
     if (this.trackedApps.size === 0) return
-    const panels = new Map<SessionId, Map<SessionId, ReadonlySet<CuaApplicationId>>>()
+    const panels = new Map<SessionId, Map<SessionId, Pick<ReadonlySet<CuaApplicationId>, 'has'>>>()
     for (const [agent, apps] of this.policy.activeApplications()) {
       for (const panelId of this.panelSessions(agent)) {
         if (!this.trackedApps.has(panelId)) continue
