@@ -63,6 +63,8 @@ export interface CuaConfig {
    * Set this field in Cordis configuration files. It is absent from settings forms and changes reload the provider.
    */
   offerSkill: boolean
+  /** Disclose full CUA API guidance through a runtime `cua` skill when `skills` and `skill` are available. */
+  progressiveDisclosure: boolean
   /** Dedicated persistent program limits, independent of the profile's PTC runtime. */
   standaloneRunCode: CuaStandaloneRunCodeConfig
   /**

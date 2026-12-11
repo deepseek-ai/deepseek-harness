@@ -1,0 +1,228 @@
+/** Skill-based progressive disclosure for CUA guidance and runtime fallback behavior. */
+import { resolve } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
+import Loader from '@deepseek-ai/cordis-plugin-loader'
+import AgentPresets from '@deepseek-ai/dsh-agent-preset-registry'
+import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
+import Sandbox from '@deepseek-ai/dsh-sandbox-local'
+import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import SkillRegistry from '@deepseek-ai/dsh-skill'
+import Subprocess from '@deepseek-ai/dsh-subprocess'
+import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
+import * as ToolSkill from '@deepseek-ai/dsh-tool-skill'
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
+import { expect, it, onTestFinished } from 'vitest'
+import { CuaConfig, installCua } from '../src/index.ts'
+import { CUA_PROMPT_SECTION_NAME } from '../src/guidance.ts'
+
+const RAW_GUIDANCE = 'Fixture CUA raw guidance'
+const PROGRAM_GUIDANCE = 'Fixture CUA program guidance'
+const EXPECTED_PROGRAM_TEXT = `${PROGRAM_GUIDANCE}\n\nAccessibility tree defaults: maxElements=2000, maxDepth=25.\n\nMaximum click holdMs: 5000 ms.`
+const EXPECTED_RAW_TAIL = '\n\nAccessibility tree defaults: maxElements=2000, maxDepth=25.\n\nMaximum click holdMs: 5000 ms.'
+
+const provider = {
+  name: 'test-cua-disclosure',
+  inject: ['computerUse', 'subprocess', 'tools', 'systemPrompt', 'agents'],
+  Config: CuaConfig,
+  apply(ctx: Context, config: CuaConfig) {
+    installCua(ctx, config, {
+      helperPath: resolve('unused-cua-helper'),
+      createChannel() { throw new Error('Disclosure tests must not start a native helper') },
+      permissionParameters: (_method, permission, locale) => ({ permission, locale }),
+      getGuidance: kind => kind === 'raw' ? RAW_GUIDANCE : PROGRAM_GUIDANCE,
+      capabilities: {
+        platform: 'macos', methods: ['getCapabilities', 'getApp', 'getState'], appLevelAccessibility: true,
+        keyboard: ['app'], browser: false, coordinateSpace: 'screenshot-pixels',
+      },
+    })
+  },
+}
+
+async function setup(options: { withSkills?: boolean; withSkillTool?: boolean; withPresets?: boolean } = {}) {
+  const { withSkills = true, withSkillTool = true, withPresets = true } = options
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  ctx.baseUrl = import.meta.url
+  await ctx.plugin(Loader)
+  await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
+  await ctx.plugin(Sandbox)
+  await ctx.plugin(SandboxPolicy, { mode: 'danger-full-access' })
+  await mountAgentLoopTestHarness(ctx)
+  await ctx.plugin(ComputerUseRegistry)
+  await ctx.plugin(Subprocess, [])
+  if (withSkills) await ctx.plugin(SkillRegistry)
+  if (withSkillTool) await ctx.plugin(ToolSkill)
+  if (withPresets) {
+    await ctx.plugin(AgentPresets, { default: 'standard' })
+    for (const id of ['standard', 'ptc']) {
+      await ctx.plugin({
+        inject: ['agentPresets'],
+        async* apply(owner: Context) {
+          yield await owner.agentPresets.register({ id, plugins: [] })
+        },
+      })
+    }
+  }
+  const create = (id: string, preset?: string) => ctx.agents.create({
+    sessionId: brandString<SessionId>(id),
+    ...(preset === undefined ? {} : { setup: async (owner) => { await ctx.agentPresets.mount(owner, preset) } }),
+  })
+  return { ctx, create }
+}
+
+async function cuaPromptText(ctx: Context, scope?: Context['agents'] extends { get(id: never): infer A } ? A : never) {
+  const assembly = await ctx.systemPrompt.assemble(scope === undefined ? undefined : { scope })
+  return assembly.sections.find(section => section.name === CUA_PROMPT_SECTION_NAME)?.text
+}
+
+it('discloses raw PTC and program CUA guidance 1:1 through the runtime cua skill by default', async () => {
+  const { ctx, create } = await setup()
+  ctx.provide('ptcRuntime', { programFormat: 'function-body', retainsState: true })
+  await ctx.plugin(provider, {})
+
+  const ptcHandle = await create('cua-ptc', 'ptc')
+  const rawSection = await cuaPromptText(ctx, ptcHandle.agent)
+  expect(rawSection).toContain('skill({ name: "cua" })')
+  expect(rawSection).not.toContain('tools.skill')
+  expect(rawSection).not.toContain(RAW_GUIDANCE)
+
+  const rawSkill = await ctx.skills.get('cua', { scope: ptcHandle.agent })
+  expect(rawSkill).toBeDefined()
+  expect(rawSkill?.invocation).toEqual({ modelInvocable: true, userInvocable: false })
+  expect(rawSkill?.source).toBe('runtime')
+  expect(rawSkill?.content).toContain(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
+  expect(rawSkill?.content).toContain('connectCua(() => tools.cua)')
+
+  const stdHandle = await create('cua-std', 'standard')
+  const programSection = await cuaPromptText(ctx, stdHandle.agent)
+  expect(programSection).toContain('cua_run_code')
+  expect(programSection).toContain('skill({ name: "cua" })')
+  expect(programSection).not.toContain(PROGRAM_GUIDANCE)
+
+  const programSkill = await ctx.skills.get('cua', { scope: stdHandle.agent })
+  expect(programSkill?.content).toBe(EXPECTED_PROGRAM_TEXT)
+
+  await ctx.agentPresets.select(ptcHandle.agent, 'standard')
+  expect(await cuaPromptText(ctx, ptcHandle.agent)).toContain('cua_run_code')
+  expect((await ctx.skills.get('cua', { scope: ptcHandle.agent }))?.content).toBe(EXPECTED_PROGRAM_TEXT)
+
+  await ctx.agentPresets.select(ptcHandle.agent, 'ptc')
+  expect(await cuaPromptText(ctx, ptcHandle.agent)).toContain('skill({ name: "cua" })')
+  expect((await ctx.skills.get('cua', { scope: ptcHandle.agent }))?.content).toContain(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
+
+  await ptcHandle.dispose()
+  expect(await ctx.skills.get('cua', { scope: ptcHandle.agent })).toBeUndefined()
+  expect((await ctx.skills.get('cua', { scope: stdHandle.agent }))?.content).toBe(EXPECTED_PROGRAM_TEXT)
+})
+
+it('falls back to full inline guidance when skills service or skill tool is unavailable', async () => {
+  const withoutSkillTool = await setup({ withSkills: true, withSkillTool: false })
+  await withoutSkillTool.ctx.plugin(provider, {})
+  const noToolHandle = await withoutSkillTool.create('no-skill-tool', 'ptc')
+  expect(await cuaPromptText(withoutSkillTool.ctx, noToolHandle.agent)).toBe(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
+
+  const withoutSkills = await setup({ withSkills: false, withSkillTool: false })
+  await withoutSkills.ctx.plugin(provider, {})
+  const noServiceHandle = await withoutSkills.create('no-skills', 'standard')
+  expect(await cuaPromptText(withoutSkills.ctx, noServiceHandle.agent)).toBe(EXPECTED_PROGRAM_TEXT)
+})
+
+it('keeps full inline guidance and skips skill registration when progressiveDisclosure is false', async () => {
+  const { ctx, create } = await setup()
+  await ctx.plugin(provider, { progressiveDisclosure: false })
+
+  const handle = await create('inline-cua', 'ptc')
+  expect(await cuaPromptText(ctx, handle.agent)).toBe(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
+  expect(await ctx.skills.get('cua', { scope: handle.agent })).toBeUndefined()
+})
+
+it('supports global agentPreset: false registration and cleans up the runtime skill on unload', async () => {
+  const { ctx } = await setup({ withPresets: false })
+  ctx.provide('ptcRuntime', { programFormat: 'function-body', retainsState: true })
+  const mounted = await ctx.plugin(provider, { agentPreset: false })
+
+  const prompt = await cuaPromptText(ctx)
+  expect(prompt).toContain('skill({ name: "cua" })')
+  expect(prompt).not.toContain('tools.skill')
+  expect((await ctx.skills.get('cua'))?.content).toContain(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
+
+  await mounted.dispose()
+  expect(await ctx.skills.get('cua')).toBeUndefined()
+})
+
+it('discloses via tools.skill when PtcToolRegistry replaces the top-level tool root', async () => {
+  const withSkill = await setup()
+  withSkill.ctx.provide('ptcRuntime', { language: 'typescript', programFormat: 'function-body', retainsState: true })
+  await withSkill.ctx.plugin(provider, {})
+  const ptcHandle = await withSkill.ctx.agents.create({
+    sessionId: brandString<SessionId>('ptc-root-cua'),
+    setup: async (owner) => {
+      await withSkill.ctx.agentPresets.mount(owner, 'ptc')
+      new PtcToolRegistry(owner, { name: 'run_code' }).mountRoot()
+    },
+  })
+  expect(withSkill.ctx.tools.get('skill', ptcHandle.agent)).toBeUndefined()
+  const toolStep = ToolStep.capture(withSkill.ctx.tools, ptcHandle.agent)
+  const assembly = await withSkill.ctx.systemPrompt.assemble({ scope: ptcHandle.agent, toolStep })
+  const section = assembly.sections.find(item => item.name === CUA_PROMPT_SECTION_NAME)?.text
+  expect(section).toContain('inspect(await tools.skill({ name: "cua" }))')
+  expect(section).not.toContain(RAW_GUIDANCE)
+
+  const withoutSkill = await setup({ withSkillTool: false })
+  withoutSkill.ctx.provide('ptcRuntime', { language: 'typescript', programFormat: 'function-body', retainsState: true })
+  await withoutSkill.ctx.plugin(provider, {})
+  const fallbackHandle = await withoutSkill.ctx.agents.create({
+    sessionId: brandString<SessionId>('ptc-root-no-skill'),
+    setup: async (owner) => {
+      await withoutSkill.ctx.agentPresets.mount(owner, 'ptc')
+      new PtcToolRegistry(owner, { name: 'run_code' }).mountRoot()
+    },
+  })
+  const fallbackStep = ToolStep.capture(withoutSkill.ctx.tools, fallbackHandle.agent)
+  const fallbackAssembly = await withoutSkill.ctx.systemPrompt.assemble({ scope: fallbackHandle.agent, toolStep: fallbackStep })
+  const fallbackSection = fallbackAssembly.sections.find(item => item.name === CUA_PROMPT_SECTION_NAME)?.text
+  expect(fallbackSection).toContain(`${RAW_GUIDANCE}${EXPECTED_RAW_TAIL}`)
+})
+
+it('falls back to inline guidance when another skill shadows cua or disables model invocation', async () => {
+  const { ctx } = await setup()
+  await ctx.plugin(provider, { agentPreset: false })
+  expect(await cuaPromptText(ctx)).toContain('skill({ name: "cua" })')
+
+  const removeShadow = ctx.skills.registerProvider(() => ({
+    name: 'workspace',
+    list: () => Promise.resolve([{
+      name: 'cua',
+      description: 'Shadowed CUA skill.',
+      invocation: { modelInvocable: false, userInvocable: true },
+      provider: 'workspace',
+      source: 'project',
+      rank: 100,
+      locator: 'cua',
+    }]),
+    get: entry => Promise.resolve({ ...entry, content: 'shadowed' }),
+  }))
+  expect(await cuaPromptText(ctx)).toContain(RAW_GUIDANCE)
+
+  removeShadow()
+  const removeForeign = ctx.skills.registerProvider(() => ({
+    name: 'workspace',
+    list: () => Promise.resolve([{
+      name: 'cua',
+      description: 'Foreign CUA skill.',
+      invocation: { modelInvocable: true, userInvocable: false },
+      provider: 'workspace',
+      source: 'project',
+      rank: 100,
+      locator: 'cua',
+    }]),
+    get: entry => Promise.resolve({ ...entry, content: 'foreign' }),
+  }))
+  expect(await cuaPromptText(ctx)).toContain(RAW_GUIDANCE)
+
+  removeForeign()
+  expect(await cuaPromptText(ctx)).toContain('skill({ name: "cua" })')
+})
