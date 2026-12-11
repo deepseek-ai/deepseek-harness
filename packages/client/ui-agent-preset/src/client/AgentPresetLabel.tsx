@@ -47,11 +47,10 @@ export function AgentPresetLabel({
   sessionId, useSessions, useAgentPresets, load, t,
 }: AgentPresetLabelProps) {
   const preset = useSessions((state) => {
-    const session = state.byId[sessionId]
-    const values = session?.projectionValues
-    if (session === undefined || typeof values?.agentPreset !== 'string') return undefined
+    const values = state.byId[sessionId]?.projectionValues
+    if (typeof values?.agentPreset !== 'string') return undefined
     // The composer chip names a started Session's preset while it can still change.
-    return !session.blank && values.agentPresetSelectable === true ? undefined : values.agentPreset
+    return values.sessionListMetadata?.blank === false && values.agentPresetSelectable === true ? undefined : values.agentPreset
   })
   const options = useAgentPresets(state => state.options)
 
