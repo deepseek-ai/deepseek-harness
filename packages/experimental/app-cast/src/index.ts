@@ -28,6 +28,8 @@ interface Capture {
   readonly windowId: string
   /** Name from the CUA authorization of the latest access; empty falls back to the helper's operating-system name. */
   appName: string
+  /** Monotonic per-viewer access order used for least-recently-accessed eviction. */
+  visit: number
   readonly lifetime: AbortController
   state: AppCastState
   pending: number
@@ -204,15 +206,14 @@ export default class AppCast extends TypertRemoteService {
       if (slot >= this.config.maxWindowsPerSession) {
         const evicted = viewer.windows.reduce((oldest, next) => {
           if (!!oldest.pending !== !!next.pending) return oldest.pending ? next : oldest
-          return oldest.state.visit < next.state.visit ? oldest : next
+          return oldest.visit < next.visit ? oldest : next
         })
         slot = viewer.windows.indexOf(evicted)
         this.retire(evicted)
       }
       const id = brandString<AppCastId>(randomUUID())
-      capture = { id, viewer, appName, windowId, lifetime: new AbortController(), pending: 0, idleUntil: 0,
-        state: { id, visit: ++viewer.sequence, active: !!idleDeadline, status: 'starting' },
-        work: Promise.resolve() }
+      capture = { id, viewer, appName, windowId, visit: ++viewer.sequence, lifetime: new AbortController(), pending: 0,
+        idleUntil: 0, state: { id, active: !!idleDeadline, status: 'starting' }, work: Promise.resolve() }
       viewer.windows.splice(slot, 0, capture)
       this.captures.set(id, capture)
       const owned = capture
@@ -230,9 +231,10 @@ export default class AppCast extends TypertRemoteService {
   }
 
   private markVisited(capture: Capture, appName: string): void {
+    capture.visit = ++capture.viewer.sequence
+    if (capture.appName === appName) return
     capture.appName = appName
-    const window = capture.state.window && { ...capture.state.window, appName }
-    this.changed(capture, { ...capture.state, visit: ++capture.viewer.sequence, ...window && { window } })
+    if (capture.state.window) this.changed(capture, { ...capture.state, window: { ...capture.state.window, appName } })
   }
 
   private trackActivity(capture: Capture, idleDeadline: Promise<number> | undefined): void {
@@ -297,14 +299,13 @@ export default class AppCast extends TypertRemoteService {
       failure: { code: failure.code, detail: failure.message } })
   }
 
-  /** Retry one failed capture in place; a stale visit or a healthy capture changes nothing.
+  /** Retry one failed capture in place; an unknown id or a healthy capture changes nothing.
    * @param id Opaque capture identifier delivered to this viewer.
-   * @param visit Last displayed visit.
    */
   @Remote
-  retry(id: AppCastId, visit: number): void {
+  retry(id: AppCastId): void {
     const capture = this.captures.get(id)
-    if (capture === undefined || capture.state.status !== 'failed' || capture.state.visit !== visit) return
+    if (capture === undefined || capture.state.status !== 'failed') return
     void this.admit(capture.viewer, capture)
   }
 

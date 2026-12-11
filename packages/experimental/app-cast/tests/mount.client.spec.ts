@@ -32,7 +32,7 @@ afterEach(() => {
 })
 
 function capture(id: string): AppCastState {
-  return { id: brandString<AppCastId>(id), visit: 1, active: true, status: 'starting' }
+  return { id: brandString<AppCastId>(id), active: true, status: 'starting' }
 }
 
 async function fixture(failRegistration = false) {
@@ -101,7 +101,7 @@ it('opens the Computer Use plugin details and retries a failed capture from the 
     layer.openPermissions()
     expect(f.openBundle).toHaveBeenCalledWith('@deepseek-ai/dsh-cua-bundle')
     layer.retry(state)
-    expect(f.remote.remote.appCast.retry).toHaveBeenCalledWith('a', 1)
+    expect(f.remote.remote.appCast.retry).toHaveBeenCalledWith('a')
   } finally { await f.ctx.fiber.dispose() }
 })
 

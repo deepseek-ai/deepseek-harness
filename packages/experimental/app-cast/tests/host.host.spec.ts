@@ -18,7 +18,7 @@ import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subpr
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import AppCast from '../src/index.ts'
 import { Config } from '../src/config.ts'
-import type { AppCastState } from '../src/types.ts'
+import type { AppCastId, AppCastState } from '../src/types.ts'
 
 vi.mock('node:fs', async original => ({ ...await original<typeof import('node:fs')>(), existsSync: vi.fn() }))
 beforeEach(() => { vi.mocked(existsSync).mockReturnValue(true) })
@@ -491,8 +491,8 @@ test.each([true, false])('a popup retry follows its owner only while its card re
   await f.access('menu')()
   const failed = await f.state('failed')
   f.onCommand((command) => { if (command.windowId === 'menu') request.resolve(command); else f.answer(command) })
-  f.service.retry(failed.id, failed.visit)
-  f.service.retry(failed.id, failed.visit)
+  f.service.retry(failed.id)
+  f.service.retry(failed.id)
   const resolving = await request.promise
   if (dismissed) await f.service.dismiss(failed.id)
   f.send({ id: resolving.id, ok: true, result: { windowId: 'A' } })
@@ -514,10 +514,19 @@ test('a lookup releases its idle helper and reports shutdown failure without blo
 })
 
 test('names a preview after its CUA authorization', async () => {
-  const f = fixture()
+  const f = fixture(), starting = Promise.withResolvers<Record<string, unknown>>()
+  f.onCommand((command) => {
+    if (command.op === 'start') starting.resolve(command)
+    else f.answer(command)
+  })
   expect(await f.next()).toEqual([])
-  await f.access('42', { appName: '' })()
-  expect((await f.state('streaming')).window?.appName).toBe('')
+  const first = f.access('42', { appName: '' })()
+  const start = await starting.promise
+  await f.access('42', { appName: 'Starting App' })()
+  f.onCommand(f.answer)
+  f.answer(start)
+  await first
+  expect((await f.state('streaming')).window?.appName).toBe('Starting App')
   await f.access('42', { appName: 'Renamed App' })()
   const [renamed] = await f.until(states => states[0]?.window?.appName === 'Renamed App')
   expect(renamed?.window).toEqual({ ...metadata('42'), appName: 'Renamed App' })
@@ -572,17 +581,16 @@ test('at capacity an idle window leaves before a busy one, and the least recentl
   expect((await f.until(states => states.length === 2)).map(state => state.id)).toEqual(f.starts().slice(-2).map(start => start.cast))
 })
 
-test('dismissing a preview closes it even after a newer visit, ignores duplicate or unknown ids and remembers the dismissal', async () => {
+test('dismissing a preview closes it even after a newer access, ignores duplicate or unknown ids and remembers the dismissal', async () => {
   const f = fixture()
   await f.next()
   await f.access('42')()
   const first = await f.state('streaming')
-  await f.access('42')()
-  const current = await f.state('streaming')
-  expect(current.id).toBe(first.id)
-  expect(current.visit).toBeGreaterThan(first.visit)
+  const revisit = f.access('42')
+  await f.until(states => states[0]?.id === first.id && states[0].active)
   await Promise.all([f.service.dismiss(first.id), f.service.dismiss(first.id)])
-  expect(f.stops()).toEqual([expect.objectContaining({ cast: current.id })])
+  await revisit()
+  expect(f.stops()).toEqual([expect.objectContaining({ cast: first.id })])
   expect(await f.next()).toEqual([])
   await f.service.dismiss(first.id)
   await f.access('42')()
@@ -742,8 +750,10 @@ test('accesses, turn ends and Agent disposal in another Session leave this viewe
   f.sessionEvent('turn/end', otherSession)
   f.sessionEvent('turn/start')
   f.ctx.emit('agent/disposed', { agent: { id: otherSession } as Agent })
-  await f.access('42')()
-  expect(await f.until(states => states[0]?.visit === shown.visit + 1)).toEqual([{ ...shown, visit: shown.visit + 1 }])
+  const finish = f.access('42')
+  expect(await f.until(states => states[0]?.active === true)).toEqual([{ ...shown, active: true }])
+  await finish()
+  expect(await f.until(states => states[0]?.active === false)).toEqual([shown])
   expect(f.starts().map(start => start.windowId)).toEqual(['42'])
   expect(f.stops()).toEqual([])
 })
@@ -869,14 +879,14 @@ test('a helper refusal is classified by its code and retry restarts the capture'
   const failed = await f.state('failed')
   expect(failed.failure).toEqual({ code: 'screen-recording-required', detail: 'Allow Screen Recording.' })
   f.onCommand(f.answer)
-  // A stale visit changes nothing.
-  f.service.retry(failed.id, failed.visit + 1)
+  // An unknown capture id changes nothing.
+  f.service.retry(brandString<AppCastId>('unknown'))
   expect(f.starts()).toHaveLength(1)
-  f.service.retry(failed.id, failed.visit)
+  f.service.retry(failed.id)
   const [streaming] = await f.until(states => states[0]?.status === 'streaming')
   expect(streaming?.window?.title).toBe('Window 42')
   // A healthy capture ignores a retry.
-  f.service.retry(streaming!.id, streaming!.visit)
+  f.service.retry(streaming!.id)
   expect(f.starts()).toHaveLength(2)
 })
 
@@ -899,7 +909,7 @@ test.each(['before', 'after'] as const)('a failure %s the operation finishes sta
     else if (cmd.op === 'start') start.resolve(cmd)
     else f.answer(cmd)
   })
-  f.service.retry(failed.id, failed.visit)
+  f.service.retry(failed.id)
   const resolving = await lookup.promise
   await vi.advanceTimersByTimeAsync(250)
   f.answer(resolving)
@@ -934,7 +944,7 @@ test('a window that closes during lookup or start leaves the roster without a fa
     if (cmd.op === 'stop') f.answer(cmd)
     else f.send({ id: cmd.id, ok: false, error: { code: 'window-not-found', message: 'Gone' } })
   })
-  f.service.retry(failed.id, failed.visit)
+  f.service.retry(failed.id)
   expect(await f.until(states => states.length === 0)).toEqual([])
   f.onCommand((cmd) => {
     if (cmd.op === 'start') f.send({ id: cmd.id, ok: false, error: { code: 'window-not-found', message: 'Gone' } })
@@ -1180,7 +1190,7 @@ test('companion EOF fails the active preview and a retry starts a replacement', 
   const failed = await f.state('failed')
   expect(f.holds[0]?.aborted).toBe(true)
   expect(failed.media).toBeUndefined()
-  f.service.retry(failed.id, failed.visit)
+  f.service.retry(failed.id)
   await f.state('streaming')
   expect(f.launches).toHaveLength(2)
 })

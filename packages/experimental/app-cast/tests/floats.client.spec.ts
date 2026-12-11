@@ -11,7 +11,7 @@ const wide: FloatBounds = { top: 0, width: 1600, height: 1000 }
 /** A capture without a reported window size is still starting. */
 function capture(id: string, size?: Pick<AppCastWindow, 'width' | 'height'>): AppCastState {
   return {
-    id: brandString<AppCastId>(id), visit: 1, active: true, status: size === undefined ? 'starting' : 'streaming',
+    id: brandString<AppCastId>(id), active: true, status: size === undefined ? 'starting' : 'streaming',
     ...size && { window: { appName: 'App', title: id, ...size } },
   }
 }
