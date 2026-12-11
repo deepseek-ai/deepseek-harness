@@ -851,10 +851,12 @@ describe('native helper transport', () => {
     expect(failed.client.cleanupSettled).toBe(true)
   })
 
-  it('notifies active onFailed listeners once when the connection fails and skips disposed listeners', () => {
-    const f = fixture()
+  it('notifies active onFailed listeners once, contains listener errors, and skips disposed listeners', () => {
+    const diagnostics: string[] = []
+    const f = fixture({ reportDiagnostic: (message) => { diagnostics.push(message) } })
     const notified = vi.fn()
     const removed = vi.fn()
+    f.client.onFailed(() => { throw new Error('listener boom') })
     f.client.onFailed(notified)
     const off = f.client.onFailed(removed)
     off()
@@ -862,5 +864,6 @@ describe('native helper transport', () => {
     f.stdout.emit('close')
     expect(notified).toHaveBeenCalledTimes(1)
     expect(removed).not.toHaveBeenCalled()
+    expect(diagnostics).toContainEqual(expect.stringContaining('listener boom'))
   })
 })

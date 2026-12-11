@@ -17,7 +17,7 @@ import { PermissionController } from './controller.ts'
 import { readNativePlatforms } from './native-provider.ts'
 import { PermissionPanel, PermissionSetup, PermissionToast, type CuaPreferences } from './PermissionPanel.tsx'
 import { sessionAppsResource } from './session-apps-resource.ts'
-import { AppItemIcon, COMPUTER_USE_ACTIVITY_ID, observeSessionAppsActivity } from './AppActivity.tsx'
+import { COMPUTER_USE_ACTIVITY_ID, observeSessionAppsActivity } from './app-activity.ts'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type CuaPermissionLocaleKey } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -99,14 +99,10 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
           title: () => t('apps.section'),
           observe: sessionId => observeSessionAppsActivity(
             scope.resources, ctx.locale, sessionId,
-            () => ({ active: t('apps.active'), finished: t('apps.finished') }),
+            () => ({ active: t('apps.active'), idle: t('apps.idle'), finished: t('apps.finished') }),
           ),
         }), 'cua: Session panel activity')
       })
-      scope.slots.inject('conversation.session.panel.activity.item.status', () => scope.slots.register({
-        name: 'conversation.session.panel.activity.item.status',
-        key: COMPUTER_USE_ACTIVITY_ID,
-      }, AppItemIcon))
     })
   })
   const dispose = ctx.effect(function* () {

@@ -81,7 +81,6 @@ async function fixture(fail = false) {
     'plugins.bundle.activation': { kind: 'keyed', scope: 'root' },
     'plugins.bundle.config': { kind: 'keyed', scope: 'root' }, 'shell.overlay': { kind: 'list', scope: 'root' },
     'conversation.composer': { kind: 'chain', scope: 'session' },
-    'conversation.session.panel.activity.item.status': { kind: 'keyed', scope: 'session', inline: true },
   } } as never, () => null)
   if (fail) vi.spyOn(ctx.slots, 'inject').mockImplementationOnce(() => { throw new Error('slot unavailable') })
   return { ctx, changes, unmount, status, systemStatus, applicationIcons, sessionAppIcon, sessionApps, list,
@@ -251,8 +250,6 @@ it('registers the Computer use activity and serves live application and icon res
     const id = 'a'.repeat(64) as CuaApplicationState['allowedApps'][number]['id']
     const sample: CuaSessionApp = { appId: id, appName: 'Notes', lastUsedAt: 1000, status: 'running' }
     await f.ctx.plugin({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
-    // The activity and its per-row icon wait for the resource service.
-    expect(f.ctx.slots.entries('conversation.session.panel.activity.item.status')).toEqual([])
     const registered: import('@deepseek-ai/dsh-client-ui-session-panel/client').SessionPanelActivity[] = []
     f.ctx.provide('sessionPanelActivities', {
       register(activity) {
@@ -263,9 +260,9 @@ it('registers the Computer use activity and serves live application and icon res
         }
       },
     })
+    // The activity waits for the resource service.
+    expect(registered).toEqual([])
     await f.ctx.plugin({ inject: [...resourcesInject], apply: resourcesApply })
-    const iconEntry = f.ctx.slots.entries('conversation.session.panel.activity.item.status')[0]!
-    expect(iconEntry.options.key).toBe('computer-use-apps')
     expect(registered).toHaveLength(1)
     const activity = registered[0]!
     expect(activity.id).toBe('computer-use-apps')
@@ -283,33 +280,44 @@ it('registers the Computer use activity and serves live application and icon res
       },
       send: vi.fn(), end: vi.fn(), dispose: vi.fn(),
     }))
-    const held = new AbortController()
-    const iconAddr = appIconAddress('injected-session' as never, id)
-    f.ctx.resources.pin(iconAddr, held.signal)
-    const icon = f.ctx.resources.source(iconAddr)
     const observed = activity.observe('injected-session' as never)
     const stopObserving = observed.subscribe(() => {})
     const apps = f.ctx.resources.source(sessionAppsAddress('injected-session' as never))
     await vi.waitFor(() => {
-      expect(icon.getSnapshot().status).toBe('failed')
       expect(apps.getSnapshot().status).toBe('failed')
     })
     expect(observed.getSnapshot()).toEqual([])
-    expect(f.sessionAppIcon).toHaveBeenCalledExactlyOnceWith('injected-session', id)
-    f.sessionAppIcon.mockResolvedValueOnce({ ok: true, value: 'data:image/png;base64,AAAA' })
     f.ctx.emit('connection/reset')
+    // While the icon request fails, the item renders without `icon` (using the panel's default status icon).
     await vi.waitFor(() => {
-      expect(icon.getSnapshot()).toMatchObject({ status: 'live', value: 'data:image/png;base64,AAAA' })
       expect(observed.getSnapshot()).toEqual([
         {
           id: String(id),
           status: 'running',
           text: 'Notes',
           time: 'Active',
+          details: { statusText: 'Active' },
+        },
+      ])
+    })
+    expect(f.sessionAppIcon).toHaveBeenCalledExactlyOnceWith('injected-session', id)
+    // After reconnect succeeds, the resolved icon attaches to the item.
+    f.sessionAppIcon.mockResolvedValueOnce({ ok: true, value: 'data:image/png;base64,AAAA' })
+    f.ctx.emit('connection/reset')
+    await vi.waitFor(() => {
+      expect(f.ctx.resources.source(appIconAddress('injected-session' as never, id)).getSnapshot())
+        .toMatchObject({ status: 'live', value: 'data:image/png;base64,AAAA' })
+      expect(observed.getSnapshot()).toEqual([
+        {
+          id: String(id),
+          status: 'running',
+          text: 'Notes',
+          icon: 'data:image/png;base64,AAAA',
+          time: 'Active',
+          details: { statusText: 'Active' },
         },
       ])
     })
     stopObserving()
-    held.abort()
   } finally { await f.ctx.fiber.dispose() }
 })

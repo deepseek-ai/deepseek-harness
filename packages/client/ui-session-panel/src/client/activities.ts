@@ -65,6 +65,8 @@ export interface SessionPanelActivityItem {
   readonly status: SessionPanelActivityItemStatus
   /** Primary one-line text of the item, such as a command, title, or task subject. */
   readonly text: string
+  /** Optional image URL (such as a native PNG data URL) rendered as a 16px icon instead of the default status glyph. */
+  readonly icon?: string | undefined
   /**
    * Optional trailing time or status-change timestamp for this item:
    * - `number`: epoch ms when the item entered its current `status`; drives
@@ -202,6 +204,7 @@ function sameItem(left: SessionPanelActivityItem, right: SessionPanelActivityIte
   return left.id === right.id
     && left.status === right.status
     && left.text === right.text
+    && left.icon === right.icon
     && left.time === right.time
     && left.weight === right.weight
     && left.onStop === right.onStop

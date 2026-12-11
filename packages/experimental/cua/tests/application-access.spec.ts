@@ -1133,3 +1133,17 @@ it('acquires application locks on Always deny and retries if a record bridges wh
   expect((await f.access.status()).blockedApps).toHaveLength(1)
   await expect(f.access.run(f.client, 'second' as CuaAppHandle, signal, async () => 'stale')).rejects.toThrow('APP_ACCESS_REVOKED')
 })
+
+it('contains throwing onHandlesChanged listeners so subsequent listeners and forget continue cleanly', async () => {
+  const f = await setup('Always allow')
+  const warn = vi.spyOn(f.ctx.logger, 'warn')
+  const second = vi.fn()
+  const offThrowing = f.access.onHandlesChanged(() => { throw new Error('handle listener boom') })
+  const offSecond = f.access.onHandlesChanged(second)
+  await f.access.select(f.agent, f.client, handle, identity, signal)
+  f.access.forget(f.agent)
+  expect(second).toHaveBeenCalledTimes(2)
+  expect(warn).toHaveBeenCalledTimes(2)
+  offThrowing()
+  offSecond()
+})

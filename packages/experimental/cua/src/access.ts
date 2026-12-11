@@ -131,8 +131,10 @@ export class CuaAccess extends TypertRemoteService {
   }
 
   private isOperatorRunning(sessionId: SessionId): boolean {
-    const agent = this.ctx.agents.get(sessionId)
-    return agent !== undefined && this.ctx.agents.turnBoundaryOf(agent.session).openTurnStartSeq !== null
+    const agents = this.ctx.get('agents')
+    if (agents === undefined) return false
+    const agent = agents.get(sessionId)
+    return agent !== undefined && agents.turnBoundaryOf(agent.session).openTurnStartSeq !== null
   }
 
   private pruneAppOperations(keep: (operatorId: SessionId, appId: CuaApplicationId) => boolean): boolean {

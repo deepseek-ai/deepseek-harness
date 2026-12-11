@@ -364,7 +364,10 @@ export class NativeClient {
     this.handle.close()
     const listeners = [...this.failureListeners]
     this.failureListeners.clear()
-    for (const listener of listeners) listener()
+    for (const listener of listeners) {
+      try { listener() }
+      catch (error) { this.diagnostic(`Native failure listener failed: ${String(error)}`) }
+    }
   }
 
   private receive(chunk: Buffer): void {

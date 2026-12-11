@@ -277,7 +277,7 @@ function buildHoverDetails(
     title: details?.title === null ? undefined : (details?.title ?? item.text),
     status: {
       label: statusLabel,
-      time: rowTime,
+      time: rowTime === statusLabel ? undefined : rowTime,
     },
     statusIcon,
     lines: details?.description,
@@ -336,11 +336,24 @@ function ActivityItemRow({
     }
   }, [canHover, item.id, onDisarmStop])
 
-  const statusNode = renderSlot(
-    'conversation.session.panel.activity.item.status',
-    { itemId: item.id, status: item.status },
-    { entryKey: activityId, fallback: <ActivityStatusIcon status={item.status} /> },
-  )
+  const statusNode = item.icon === undefined
+    ? renderSlot(
+      'conversation.session.panel.activity.item.status',
+      { itemId: item.id, status: item.status },
+      { entryKey: activityId, fallback: <ActivityStatusIcon status={item.status} /> },
+    )
+    : (
+      <img
+        className={css.itemIcon}
+        src={item.icon}
+        alt=""
+        aria-hidden="true"
+        width={16}
+        height={16}
+        draggable={false}
+        data-activity-item-icon=""
+      />
+    )
 
   const bodyContent = (
     <>

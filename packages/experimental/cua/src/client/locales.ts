@@ -48,6 +48,7 @@ export const en = {
   queryFailedHint: 'Try disabling and re-enabling this plugin, or restarting DeepSeek Harness. If the issue persists, check whether security software blocked the helper or reinstall DeepSeek Harness.',
   'apps.section': 'Computer use',
   'apps.active': 'Active',
+  'apps.idle': 'Idle',
   'apps.finished': 'Finished',
 }
 /** Keys shared by all supported locale dictionaries. */
@@ -99,6 +100,7 @@ export const zh: Record<CuaPermissionLocaleKey, string> = {
   queryFailedHint: '请尝试关闭并重新启用此插件，或重启 DeepSeek Harness。如仍未解决，请检查安全软件是否拦截了辅助程序，或重新安装。',
   'apps.section': '自动电脑操作',
   'apps.active': '操作中',
+  'apps.idle': '空闲',
   'apps.finished': '已结束',
 }
 
@@ -164,6 +166,7 @@ export const ja = {
   'queryFailedHint': 'プラグインを一度オフにして再度有効にするか、DeepSeek Harness を再起動してください。解決しない場合は、セキュリティソフトが補助プログラムをブロックしていないか確認するか、再インストールしてください。',
   'apps.section': 'Computer Use',
   'apps.active': '操作中',
+  'apps.idle': '待機中',
   'apps.finished': '終了',
 } satisfies Record<keyof typeof en, string>
 
@@ -215,6 +218,7 @@ export const es = {
   queryFailedHint: 'Intenta desactivar y volver a activar este complemento o reiniciar DeepSeek Harness. Si el problema persiste, comprueba si el software de seguridad bloqueó el programa auxiliar o vuelve a instalar DeepSeek Harness.',
   'apps.section': 'Computer Use',
   'apps.active': 'Activo',
+  'apps.idle': 'Inactivo',
   'apps.finished': 'Finalizado',
 } satisfies Record<keyof typeof en, string>
 
@@ -266,6 +270,7 @@ export const fr = {
   queryFailedHint: 'Essayez de désactiver puis de réactiver ce plugin, ou de redémarrer DeepSeek Harness. Si le problème persiste, vérifiez si un logiciel de sécurité bloque le programme auxiliaire ou réinstallez DeepSeek Harness.',
   'apps.section': 'Computer Use',
   'apps.active': 'Actif',
+  'apps.idle': 'Inactif',
   'apps.finished': 'Terminé',
 } satisfies Record<keyof typeof en, string>
 
@@ -317,6 +322,7 @@ export const de = {
   queryFailedHint: 'Deaktivieren und aktivieren Sie dieses Plugin erneut oder starten Sie DeepSeek Harness neu. Besteht das Problem weiterhin, prüfen Sie, ob Sicherheitssoftware das Hilfsprogramm blockiert, oder installieren Sie DeepSeek Harness neu.',
   'apps.section': 'Computer Use',
   'apps.active': 'Aktiv',
+  'apps.idle': 'Inaktiv',
   'apps.finished': 'Beendet',
 } satisfies Record<keyof typeof en, string>
 
@@ -368,6 +374,7 @@ export const ru = {
   queryFailedHint: 'Попробуйте отключить и снова включить этот плагин или перезапустить DeepSeek Harness. Если проблема сохраняется, проверьте, не блокирует ли вспомогательный компонент защитное ПО, или переустановите DeepSeek Harness.',
   'apps.section': 'Computer Use',
   'apps.active': 'Активно',
+  'apps.idle': 'Неактивно',
   'apps.finished': 'Завершено',
 } satisfies Record<keyof typeof en, string>
 
@@ -419,5 +426,6 @@ export const pt = {
   queryFailedHint: 'Tente desativar e reativar este plugin ou reiniciar o DeepSeek Harness. Se o problema persistir, verifique se algum software de segurança bloqueou o auxiliar ou reinstale o DeepSeek Harness.',
   'apps.section': 'Computer Use',
   'apps.active': 'Ativo',
+  'apps.idle': 'Inativo',
   'apps.finished': 'Concluído',
 } satisfies Record<keyof typeof en, string>

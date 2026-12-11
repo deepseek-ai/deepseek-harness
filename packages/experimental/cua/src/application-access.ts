@@ -608,7 +608,10 @@ export class ApplicationAccess {
     for (const client of clients) client.invalidate()
   }
   private notifyHandlesChanged(): void {
-    for (const listener of this.handleListeners) listener()
+    for (const listener of [...this.handleListeners]) {
+      try { listener() }
+      catch (error) { this.ctx.logger.warn('dsh-cua handle listener failed: %s', error) }
+    }
   }
   private withApplications<T>(ids: readonly CuaApplicationId[], signal: AbortSignal, operation: () => Promise<T>): Promise<T> {
     const [id, ...rest] = ids

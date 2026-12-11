@@ -950,6 +950,29 @@ it('streams live Session apps with running/done/inactive status across window op
     ],
   })
 
+  // Withdrawn agents service during teardown is handled without throwing when projecting running state.
+  const freshClient = new NativeClient(f.ctx, nativeConfig, unusedConnector)
+  const afterFreshSelect = stream.next()
+  await f.access.select(f.agent, freshClient, 'fresh-app' as CuaAppHandle, secondApp, signal)
+  await afterFreshSelect
+  vi.setSystemTime(170_000)
+  const afterFreshOp = stream.next()
+  f.ctx.emit('cua/operation-dispatched', {
+    sessionId: f.agent.id, method: 'click',
+    target: { appId: secondApp.id, appName: 'Notes', windowId: '9' },
+    finished: Promise.resolve(),
+  })
+  await afterFreshOp
+  const getSpy = vi.spyOn(f.ctx, 'get').mockReturnValue(undefined)
+  const afterWithdrawnAgents = stream.next()
+  f.agent.session.append('turn/start', { turn: 3 })
+  expect((await afterWithdrawnAgents).value).toEqual([
+    { appId: identity.id, appName: 'Fixture', lastUsedAt: 1000, status: 'inactive' },
+    { appId: secondApp.id, appName: 'Notes', lastUsedAt: 170_000, status: 'done' },
+    { appId: thirdApp.id, appName: 'Safari', lastUsedAt: 160_000, status: 'inactive' },
+  ])
+  getSpy.mockRestore()
+
   // Disposing an Agent with no apps is a no-op; disposing f.agent clears its remaining apps.
   const idle = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-idle-session') })
   await idle.dispose()
