@@ -882,7 +882,7 @@ function panelRowLayout(row: Locator) {
 function worktreeRecords(events: readonly SessionEvent[]): unknown[] {
   return events.flatMap((event) => {
     const record = pluginRecordOf(event)
-    if (record?.type === 'plugin:client-ui-forge/worktree') return [record.data]
+    if (record?.type === 'plugin:worktree/request') return [record.data]
     if (record?.type === 'plugin:worktree/created') return [{ created: record.data }]
     return []
   })

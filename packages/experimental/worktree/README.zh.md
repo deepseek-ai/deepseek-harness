@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-从本地提交创建隔离的检出目录，并在其中继续同一个 Session。每次操作创建新的具名分支，源检出目录保持不变。除归档清理外，所有写入均受现有沙箱约束。离开检出目录会保留文件与分支。
+从本地提交创建隔离的检出目录，并在其中继续同一个 Session。每次操作创建新的具名分支，源检出目录保持不变。除归档清理外，所有写入均受现有沙箱约束。离开检出目录会保留文件与分支。服务还负责新 Session 要求起始的工作树：请求、在第一个轮次之前的创建，以及已删除工作树的恢复。
 
 ## 目录
 
@@ -42,6 +42,8 @@ kind: "package-reference"
 
 每次创建都会在目录切换之后向 Session 日志追加一条 `plugin:worktree/created` 事件，因此 `worktree` 投影列出该 Session 的检出目录，位于 fork 继承前缀内的条目 `owned` 为 false。每次进入都会追加一条 `plugin:worktree/entered` 记录，只有 `exit` 读取它：归档 Session 从不移除它只是进入过的检出目录，进入记录也不会让 Session 已离开的检出目录保留下来。Workspace 归档某个 Session 时，服务为该 Session 自己创建的第一个检出目录登记一条 `scheduled` 清理并立即返回；检查在后台进行。`retainOnArchive` 开启时，归档不登记任何清理，所有检出目录都保留；该字段是 volatile 字段，每次归档时读取，[Forge 面板](../client-ui-forge/README.zh.md)在插件页该套件的 worktree 行上以开关编辑它。只要任一未归档 Session 仍引用该目录——通过记录的创建，或通过位于其中的工作目录（祖先子代理已归档的 Session 视为已归档；冷 Session 从投影缓存或其日志读取）——目录就保留。冷创建者经 `sessionQuery.observeSession` 观察，不会被挂载或恢复运行。归档即用户授权删除该目录，因此清理不读取任何沙箱策略，其 Git 命令不经沙箱执行；只有下述检查约束它。符合条件的目录在路径锁内再做一次使用检查后，在记录中的源检出目录（它包含目标目录）执行不带 force 的 `git worktree remove`；路径锁同时通过 `working-directory/access` 阻塞进入该路径的 `ensure` 与 `set`；分支及其提交保留。跟踪文件改动、未跟踪文件、已初始化的子模块（仓库位于检出目录管理目录的 `modules` 中）、锁、分离 HEAD、分支不匹配以及位于配置池之外的目标都会保留目录。被忽略的文件以及对 skip-worktree 或 assume-unchanged 文件的改动不会：`git status` 不报告这两类内容，Git 删除目录时一并丢弃它们。检查不识别已提交的内嵌仓库；Git 会拒绝这类删除，本次尝试以 `failed` 结束。检查读到 `git status` 的第一条记录即停止，并以流式读取工作树列表，查找该检出目录期间在内存中保留其条目；两者的输出都不受 `maxOutputBytes` 限制。不检查进程：仍在写入的进程会让 Git 拒绝删除，空闲进程的下一条命令会失败。取消归档会取消尚未获准的删除，并等待已获准的删除结束。`cleanupOf(session, revision)` 读取本次尝试，或等待指定修订号结束，状态为 `scheduled`、`retained`、`removed` 或 `failed`；失败时 Session 仍保持归档并记录警告。此事件存在之前创建的检出目录，以及更早归档的 Session，不会被扫描。
 
+Session 可以在第一个轮次之前要求在工作树中开始。`ctx.worktrees.request(session, from, name, signal)` 追加一条 `plugin:worktree/request` 记录，其中包含基准（本地分支或远程跟踪分支的完整引用名，或表示 HEAD 的 null）以及可选的分支名；分支名必须符合 Git 的分支名规则，并且在检出中尚未使用。`cancel(session)` 撤回请求。`sessionState(session)` 报告请求、已创建的工作树、正在进行的创建或恢复、最近一次失败的尝试、`checkMissing(session, signal)` 最近一次发现的已不存在的工作树，以及消息在等待什么；每个 `worktree/session-changed` 事件表示结果可能已变化。`inspectSource(session, signal)` 读取新工作树将从中开始的分支与提交，以及 Session 的沙箱会拒绝创建的原因；`baseBranches(session, query, signal)` 列出当前检出的分支、各远程的默认分支、其他本地分支以及各远程的其他分支，每组最多 `maxBaseBranches` 个。服务在 Session 的第一个步骤提议时创建所请求的工作树。消费方在自己的 `agent/inbox/inserted` 监听器中调用 `holdTurn(agent, message, signal)` 时，消息改为等待：工作树创建完成后才开始它的这一轮，`stopCreation(session)` 停止正在进行的尝试，`retry(session, fetch)` 再做一次尝试，撤回请求则让消息在当前检出中继续。对在起始工作树中工作的 Session，工作树已不存在时同样的暂留会等待，直到 `restoreMissing(agent, signal)` 重新检出它，或 `continueInProject(agent, signal)` 把 Session 移到源检出目录。在 forge 组合包中，[工作树界面](../client-ui-worktree/README.zh.md)就是这个消费方。这些调用的失败 code 为：不在检出中时 `WORKTREE_NOT_A_CHECKOUT`；第一个轮次已开始或工作树已创建之后请求或撤回时 `WORKTREE_SESSION_STARTED`；创建正在进行或 Session 的 Agent 有其他任务时 `WORKTREE_SESSION_BUSY`；没有消息等待或已有尝试进行时重试为 `WORKTREE_NOT_WAITING`；Session 没有已创建的工作树时 `WORKTREE_NOT_REQUESTED`。
+
 预期失败抛出 `WorktreeError`，其 `code` 为：名称被 Git 或池规则拒绝、起始修订为空或恢复记录违反文档约束时为 `WORKTREE_INVALID_ARGUMENT`，Git 无法解析的起始修订或基础提交则以 `WORKTREE_COMMAND_FAILED` 失败；分支或路径已存在时为 `WORKTREE_ALREADY_EXISTS`；登记被锁定时为 `WORKTREE_LOCKED`；进入时名称在池中选不到已登记的工作树为 `WORKTREE_NOT_FOUND`；Session 的目录不在任何已记录工作树内却调用退出时为 `WORKTREE_NOT_ENTERED`；命令以失败状态退出、超过 `maxOutputBytes` 或超过 `timeoutMs` 时分别为 `WORKTREE_COMMAND_FAILED`、`WORKTREE_OUTPUT_TOO_LARGE` 和 `WORKTREE_TIMEOUT`；服务释放后为 `WORKTREE_UNAVAILABLE`。目录分配之后的失败会在消息中加入保留产物的说明，并保留原错误的 `name` 与 `code`；调用方取消仍是 `AbortError`。
 
 默认检出目录是 `<current checkout root>/.agents/worktrees/<name>`。返回的 `repositoryRoot` 是调用方当前检出目录的顶层目录；如果它是链接检出目录，工作树父目录就嵌套在其中。省略名称时，名称由前缀 `dsh-`、Session id 中 UUID 的前 8 位十六进制数、一个连字符和 4 位随机十六进制数组成，例如 `dsh-6b1f02c4-9a3e`；Session id 不含 UUID 时，前缀后接 8 位随机十六进制数。`generatedWorktreeName` 导出同一规则，供在创建前确定名称的调用方使用。仅当服务的分配操作创建了父目录时，服务才会写入内容为 `*` 加换行符的 `.gitignore`；已有文件与忽略规则保持不变。每条 Git 和 Node 命令各自受 `timeoutMs` 时限约束，默认 5 分钟，使大仓库在较慢的文件系统上也能完成检出；取消仍会终止正在运行的命令。相对路径 `directory`、生成名称使用的 `namePrefix`、可执行程序、进程限制与 `retainOnArchive` 可在[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-experimental-worktree)中查阅。
@@ -56,11 +58,19 @@ kind: "package-reference"
 
 Git 与目录分配通过挂载的子进程及沙箱提供方执行，沿用调用 Session 的文件策略；归档清理不经沙箱执行。创建操作本身不会扩大目标目录或共享 Git 管理目录的写权限；在链接工作树中工作的 Session 通过链接工作树授权持有后者的写权限。目录创建独占申请目标路径；取消或初始化失败可能留下已有产物，错误会包含其路径。服务销毁会中止待完成操作，并等待它们结束。
 
+请求是一条 `plugin:worktree/request` 记录，由 `forgeWorktree` 投影与此前版本写入的 `plugin:client-ui-forge/worktree` 记录一起折叠：请求与撤回在第一个 `turn/start` 或创建之前生效；在第一个 `step/start` 之前，未完成请求的第一次创建生效，它读取自 `plugin:worktree/created` 记录或此前版本写入的 `created` 记录。该投影还从 Session 头部与每个 `workspace-root/change` 记录 Session 的目录；它的客户端视图随 Session 摘要下发，在该目录就是所创建的工作树或位于其下时为该工作树，否则为 null。请求用本地分支或远程跟踪分支的完整引用名指定基准（此前版本记录的本地短名称仍可解析），并可指定分支名。`holdTurn` 在这次投递唤醒 Agent 之前启动 Session 所属 Agent 的维护任务，因此 Agent 会暂存唤醒，等这次暂留结束后才开始这条消息的这一轮。排给下一步的消息（例如其他插件注入的通知）不开启一轮，也不启动暂留。暂留用请求的分支名或新的自动名称进行一次尝试，基准是远程跟踪分支时先获取它；它发布正在进行的阶段，设置 `held`，`waiting` 为 `creation`。尝试失败（其分支、基准、是否获取、失败步骤、原因以及分支或目录是否已存在以 `failure` 留在状态中）或经 `stopCreation` 停止后，暂留继续等待：`retry` 再做一次尝试，`fetch` 参数为 false 时不获取；用另一个名称调用 `request` 会改变下一次尝试；撤回请求则让消息在当前检出中继续。Agent 空闲且 Session 在所创建工作树中工作时，进入下一轮队列的每条消息都会启动一次暂留，检查该工作树是否缺失；缺失期间暂留以 `waiting` 为 `restoration` 等待，`restoreMissing` 或 `continueInProject` 在暂留内运行，之后放行消息；检查无法给出结果时立即放行。Agent 的取消与调用方的 signal 都会结束暂留；Agent 正在运行一轮或其他维护任务时进入的消息不会被暂留。新目录的工作目录通知排进队列，由第一步认领。一个 `agent/pre-step` 监听器在请求仍未完成的 Session 的第 1 步创建工作树，覆盖没有被暂留的消息；它把通知移入本步提议的消息，失败时这一轮结束、请求保留。没有消息等待时，`restoreMissing` 与 `continueInProject` 以各自的维护任务运行；`restoreMissing` 以 `restoration` 发布正在进行的步骤。
+
+恢复在修改前记录 `restoring`，仅在成功后记录 `restored`，投影在重载后保留未完成的恢复。目录存在本身不能放行等待中的消息：检出根目录与共享 Git 目录必须与记录的工作树一致。服务释放时先取消并等待所有创建、恢复与等待任务结束，再释放投影。
+
+`checkMissing` 在以下情况判定工作树缺失：Session 的目录位于所创建的工作树内，并且 `ctx.fs.lstat` 在那里找不到目录，或该目录不是所记录仓库的检出；再由源仓库中的 `show-ref` 判断分支是否还在。源仓库中的命令在 Session 的策略下运行，边界是该仓库，因为 Session 自身的根就是那个缺失的目录。`baseBranches` 在 `maxBaseListBytes` 以内对 `refs/heads/` 与 `refs/remotes/` 运行 `for-each-ref --sort=-committerdate`，从 `refs/remotes/<remote>/HEAD` 取每个远程的默认分支，略过其他符号引用与未配置远程的分支，并按当前分支跟踪的远程、`origin`、其余远程的顺序排列；带名称的 `request` 按 Git 的分支名规则检查名称，并在检出中运行 `show-ref`。这些查询各自在 `queryTimeoutMs` 后结束。
+
 | 源码 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 解析源提交、创建检出目录并发布新的工作目录 |
 | [`src/process.ts`](src/process.ts) | 约束字面参数、限制输出并等待进程终止 |
 | [`src/directory.ts`](src/directory.ts) | 申请目标目录并初始化新建工作树父目录的忽略文件 |
+| [`src/session-worktree.ts`](src/session-worktree.ts) | 请求记录、投影、等待中的消息，以及在第一步创建 |
+| [`src/checkout.ts`](src/checkout.ts) | 只读 Git 查询：源检出、沙箱限制、缺失的工作树与基准分支 |
 
 本包不发布运行时不变量伴随入口：Git 拥有工作树注册信息，工作目录服务拥有 Session 目录；本包不保留二者的独立投影。
 

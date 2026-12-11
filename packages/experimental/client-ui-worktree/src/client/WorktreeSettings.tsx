@@ -4,7 +4,6 @@ import { SettingsForm, Switch } from '@deepseek-ai/dsh-client-ui-primitives/clie
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { NS } from './locales.ts'
-import { rowFormLabels } from './row-form-labels.ts'
 import type { WorktreeSettingsInjected } from './worktree-settings-form.ts'
 import css from './WorktreeSettings.module.css'
 
@@ -23,7 +22,11 @@ export function WorktreeSettings(props: WorktreeSettingsProps) {
   const changeRetention = useCallback((next: boolean): void => { edit('retainOnArchive', next ? 'true' : 'false') }, [edit])
   if (props.view === 'summary') return t('settings.retainOnArchive.title')
   const disabled = !state.writable || state.saving
-  return <SettingsForm labels={rowFormLabels(t, 'settings.unavailable')} state={state} onSave={props.save} onDiscard={props.discard}>
+  const labels = {
+    unavailable: t('settings.unavailable'), readOnly: t('settings.readOnly'), saveFailed: t('settings.saveFailed'),
+    save: t('settings.save'), saving: t('settings.saving'),
+  }
+  return <SettingsForm labels={labels} state={state} onSave={props.save} onDiscard={props.discard}>
     <div className={css.row}>
       <div className={css.text}>
         <label className={css.title} htmlFor={id}>{t('settings.retainOnArchive.title')}</label>

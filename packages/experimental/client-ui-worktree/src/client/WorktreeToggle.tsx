@@ -9,18 +9,19 @@ import {
 import type { HostObservable, InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import { branchLabel, LOCAL_REF_PREFIX, REMOTE_REF_PREFIX } from '../branch-name.ts'
-import type { ForgeBaseBranch, ForgePanelState, ForgeWorktreeBases, ForgeWorktreeBlocker } from '../types.ts'
-import { branchSearchStatus, useBranchSearch } from './branch-search.tsx'
+import type { WorktreeBaseBranch } from '@deepseek-ai/dsh-experimental-worktree/types'
+import type { WorktreeUiBases, WorktreeUiBlocker, WorktreeUiState } from '../types.ts'
+import { BaseListStatus, useBaseList } from './base-list.tsx'
+import { branchLabel, LOCAL_REF_PREFIX, REMOTE_REF_PREFIX } from './branch-name.ts'
 import type { NS } from './locales.ts'
-import type { PanelSnapshot } from './source.ts'
+import type { WorktreeSnapshot } from './source.ts'
 import { WorktreeNameDialog, type WorktreePrefixChoice, type WorktreeRequestResult } from './WorktreeNameDialog.tsx'
 import css from './WorktreeToggle.module.css'
 
 /** Business face of the New Session option. */
 export interface WorktreeToggleInjected {
-  /** Panel snapshot of the Session; the renderer binds it as `usePanel`. */
-  readonly hooks: { readonly panel: HostObservable<PanelSnapshot> }
+  /** Worktree snapshot of the Session; the renderer binds it as `useWorktree`. */
+  readonly hooks: { readonly worktree: HostObservable<WorktreeSnapshot> }
   /**
    * Request a worktree from a base on a branch name, replacing an open request.
    * @param from - full name of a local or remote-tracking base branch, or null for HEAD.
@@ -41,7 +42,7 @@ export interface WorktreeToggleInjected {
    * @param signal - aborts the read.
    * @returns the branches, or the failure the menu shows.
    */
-  readonly bases: (query: string, signal: AbortSignal) => Promise<RemoteResult<ForgeWorktreeBases>>
+  readonly bases: (query: string, signal: AbortSignal) => Promise<RemoteResult<WorktreeUiBases>>
 }
 
 /** Full props of the New Session option. */
@@ -51,7 +52,7 @@ type Translate = WorktreeToggleProps['t']
 
 /** One selectable branch row: the branch, the remote it belongs to, and the tag that names a pinned row. */
 interface BaseRow {
-  readonly branch: ForgeBaseBranch
+  readonly branch: WorktreeBaseBranch
   readonly remote?: string
   readonly tag?: string
 }
@@ -72,7 +73,7 @@ function refOf(from: string | null): string | null {
 }
 
 /** A branch name split into a remote's prefix and the rest; local branches have no prefix. */
-function nameParts(branch: ForgeBaseBranch, remote: string | undefined): { readonly prefix: string; readonly rest: string } {
+function nameParts(branch: WorktreeBaseBranch, remote: string | undefined): { readonly prefix: string; readonly rest: string } {
   return remote !== undefined && branch.ref.startsWith(REMOTE_REF_PREFIX)
     ? { prefix: `${remote}/`, rest: branch.name.slice(remote.length + 1) }
     : { prefix: '', rest: branch.name }
@@ -83,7 +84,7 @@ const NAME_ENTRY = 'name'
 
 /** One branch row of the worktree menu: the branch with its remote prefix and tag, choosing it as the request's base. */
 function BranchRowButton({ branch, remote, tag, selected, onPick }: {
-  readonly branch: ForgeBaseBranch
+  readonly branch: WorktreeBaseBranch
   readonly remote: string | undefined
   readonly tag: string | undefined
   readonly selected: boolean
@@ -127,7 +128,7 @@ function WorktreeMenu({ from, name, held, bases, choose, nameBranch, t }: {
   readonly t: Translate
 }): ReactNode {
   const [open, setOpen] = useState(false)
-  const { query, setQuery, listing, retry, reset } = useBranchSearch(open, bases)
+  const { query, setQuery, listing, retry, reset } = useBaseList(open, bases)
   const chosen = refOf(from)
   const close = useCallback((): void => {
     setOpen(false)
@@ -143,7 +144,7 @@ function WorktreeMenu({ from, name, held, bases, choose, nameBranch, t }: {
   }, [close, nameBranch])
   const value = listing?.ok === true ? listing.value : null
   const needle = query.trim().toLowerCase()
-  const matches = (branch: ForgeBaseBranch): boolean => branch.name.toLowerCase().includes(needle)
+  const matches = (branch: WorktreeBaseBranch): boolean => branch.name.toLowerCase().includes(needle)
   const pinned: BaseRow[] = value === null ? [] : [
     ...value.current === null ? [] : [{ branch: value.current, tag: t('worktree.currentBranch') }],
     ...value.defaults.map(({ remote, ...branch }) => ({ branch, remote, tag: t('worktree.remoteDefault') })),
@@ -155,11 +156,12 @@ function WorktreeMenu({ from, name, held, bases, choose, nameBranch, t }: {
     .filter(remote => remote.rows.length > 0)
   const empty = pinned.length === 0 && local.length === 0 && remotes.length === 0
 
-  const body: ReactNode = branchSearchStatus({ listing, empty, retry, className: css.status, t }) ?? <>
+  const listed = listing?.ok === true && !empty
+  const body: ReactNode = !listed ? <BaseListStatus listing={listing} retry={retry} className={css.status} t={t} /> : <>
     {pinned.length > 0 && <div role="group" aria-label={t('worktree.pinned')}><BranchRows rows={pinned} chosen={chosen} pick={pick} /></div>}
     {local.length > 0 && (
-      <div role="group" aria-label={t('diff.base.local')}>
-        <div className={css.groupLabel} role="presentation">{t('diff.base.local')}</div>
+      <div role="group" aria-label={t('bases.local')}>
+        <div className={css.groupLabel} role="presentation">{t('bases.local')}</div>
         <BranchRows rows={local} chosen={chosen} pick={pick} />
       </div>
     )}
@@ -186,7 +188,7 @@ function WorktreeMenu({ from, name, held, bases, choose, nameBranch, t }: {
       className={css.anchor}
       listClassName={css.menu}
       onClose={close}
-      search={{ label: t('diff.base.search'), value: query, onChange: setQuery, skipAutoFocusOnTouch: true }}
+      search={{ label: t('bases.search'), value: query, onChange: setQuery, skipAutoFocusOnTouch: true }}
       footer={[{
         id: NAME_ENTRY,
         icon: name === null ? <IconPlusOutlineRegular size={14} /> : <IconEditOutlineRegular size={14} />,
@@ -234,9 +236,9 @@ function CurrentBranchButton({ tip, text, requested }: {
   )
 }
 
-/** What the option shows for a panel state, or undefined while it stays hidden. */
-function optionOf(state: ForgePanelState | null): {
-  readonly blocker: Exclude<ForgeWorktreeBlocker, 'not-git'> | null
+/** What the option shows for a worktree state, or undefined while it stays hidden. */
+function optionOf(state: WorktreeUiState | null): {
+  readonly blocker: Exclude<WorktreeUiBlocker, 'not-git'> | null
   readonly current: string | null
   readonly commit: string | null
 } | undefined {
@@ -256,12 +258,12 @@ function optionOf(state: ForgePanelState | null): {
  * without a menu; the checkbox only withdraws it. Branch details support
  * pointer, touch, and keyboard access. The request stays fixed while the
  * worktree is being created.
- * @param props - panel snapshot hook, request actions, the remembered prefix choice, the base listing, and copy.
- * @returns the option, or nothing outside a known Git checkout, once a turn started,
- * the request settled, or no worktree service is mounted.
+ * @param props - worktree snapshot hook, request actions, the remembered prefix choice, the base listing, and copy.
+ * @returns the option, or nothing outside a known Git checkout, once a turn started
+ * or the request settled, and before the Host's first state.
  */
-export function WorktreeToggle({ usePanel, request, prefixChoice, cancel, bases, t }: WorktreeToggleProps): ReactNode {
-  const state = usePanel(snapshot => snapshot.state)
+export function WorktreeToggle({ useWorktree, request, prefixChoice, cancel, bases, t }: WorktreeToggleProps): ReactNode {
+  const state = useWorktree(snapshot => snapshot.state)
   const [pending, setPending] = useState<boolean | null>(null)
   const [naming, setNaming] = useState(false)
   const option = optionOf(state)
@@ -277,7 +279,7 @@ export function WorktreeToggle({ usePanel, request, prefixChoice, cancel, bases,
   const requested = pending ?? state.worktree.request !== null
   const usable = option.blocker === null
   const disabled = held || pending !== null || (!usable && !requested)
-  const current = option.current ?? (option.commit === null ? t('checkout.detached') : t('worktree.detachedTip', { commit: option.commit }))
+  const current = option.current ?? (option.commit === null ? t('worktree.detached') : t('worktree.detachedTip', { commit: option.commit }))
   const requestedText = name === null ? baseTextOf(from, t) : namedTipOf(name, from, t)
   const branchText = requested ? requestedText : current
   const branchTip = requested || option.current === null ? branchText : t('worktree.currentBranchTip', { branch: option.current })

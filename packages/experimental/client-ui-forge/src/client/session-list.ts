@@ -6,7 +6,8 @@ import type { UseSessions } from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-experimental-forge-session/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionProjectionSummaryValues } from '@deepseek-ai/dsh-session-projection/types'
-import type { ForgeChangeRequestListState, ForgeSessionWorktree } from '../types.ts'
+import type { SessionWorktree } from '@deepseek-ai/dsh-experimental-worktree/types'
+import type { ForgeChangeRequestListState } from '../types.ts'
 import type { StreamSnapshot } from './source.ts'
 import { toneOf, type ChangeRequestTone } from './status.ts'
 
@@ -30,8 +31,8 @@ export interface SessionListChangeRequest {
 
 /** What a Session row and its hover card show. */
 export interface SessionForgeFacts {
-  /** The worktree the panel created for the Session, while the Session works in it. */
-  readonly worktree: ForgeSessionWorktree | null
+  /** The worktree the Session started in, while the Session works in it. */
+  readonly worktree: SessionWorktree | null
   /** Visible change requests, most urgent first; equally urgent ones keep their binding order. */
   readonly changeRequests: readonly SessionListChangeRequest[]
 }

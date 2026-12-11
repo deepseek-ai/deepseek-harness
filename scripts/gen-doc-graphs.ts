@@ -317,8 +317,15 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Git worktree creation',
     mode: 'seam',
     implementations: ['experimental-worktree'],
-    consumers: ['experimental-tool-worktree'],
-    note: 'Explicit experimental creation from a pinned local commit. Existing write permissions govern checkout and shared Git metadata; the working-directory service owns the resulting Session directory.',
+    consumers: ['experimental-tool-worktree', 'client-ui-worktree', 'experimental-client-ui-forge'],
+    note: 'Explicit experimental creation from a pinned local commit, and the request, creation, and restoration of the worktree a new Session starts in. Existing write permissions govern checkout and shared Git metadata; the working-directory service owns the resulting Session directory.',
+  },
+  {
+    key: 'worktreeUi',
+    pkg: 'client-ui-worktree',
+    title: 'Worktree surfaces Remote',
+    mode: 'service',
+    note: 'Streams the worktree state of each followed Session from `ctx.worktrees`, forwards the New Session option\'s request and the creation card\'s actions to that service, and makes a message entering the next-turn queue wait for the requested worktree.',
   },
   {
     key: 'execHosts',

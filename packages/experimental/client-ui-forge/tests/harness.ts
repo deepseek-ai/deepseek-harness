@@ -26,18 +26,15 @@ import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import type { ConfinedArgv, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
-import SessionStore, { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
-import type { Session, SessionEvent, UserMessage } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import type { Session, UserMessage } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
 import ForgePanelController from '../src/index.ts'
-import type { Config, ForgePanelState, ForgeWorktreeState } from '../src/index.ts'
-import { CREATED_RECORD } from '@deepseek-ai/dsh-experimental-worktree'
-import { forgeWorktreeProjection, WORKTREE_RECORD } from '../src/worktree.ts'
+import type { Config, ForgePanelState } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const execute = promisify(execFile)
@@ -542,10 +539,6 @@ export interface Runtime {
   readonly sandbox: SandboxRecord
   readonly session: Session
   readonly agent: TestAgent
-  /** Data of the Session's worktree records in log order. */
-  readonly records: unknown[]
-  /** Data of the worktree service's creation records for the Session, in log order. */
-  readonly created: unknown[]
   /** Fiber of the worktree service, or undefined when it is not mounted. */
   readonly worktrees: ReturnType<Context['plugin']> | undefined
 }
@@ -554,14 +547,29 @@ export interface Runtime {
 export interface Bench extends Runtime {
   /** Fiber of the panel Remote. */
   readonly panel: ReturnType<Context['plugin']>
-  /** Reads the `forgeWorktree` projection without holding a registration, so the panel's own registration decides its lifetime. */
-  readonly worktreeStates: ProjectionHandle<ForgeWorktreeState>
 }
 
 /** Optional services of a {@link runtime} or {@link bench}. */
 export interface BenchOptions {
-  /** Mount the worktree service. */
+  /**
+   * Mount the worktree service, and make a message entering the next-turn queue wait for the Session's worktree as
+   * the worktree surfaces' Host does, which the panel Remote leaves to that package.
+   */
   readonly worktrees?: boolean
+}
+
+/**
+ * Makes a message entering a next-turn queue wait for the Session's worktree, the way the worktree surfaces' Host
+ * calls `ctx.worktrees.holdTurn`; the holds end with this plugin or with the worktree service.
+ */
+const turnHolds = {
+  name: 'forge-test-turn-holds',
+  inject: ['worktrees'],
+  apply(ctx: Context): void {
+    const lifetime = new AbortController()
+    ctx.on('agent/inbox/inserted', ({ agent, message }) => { ctx.worktrees.holdTurn(agent, message, lifetime.signal) })
+    ctx.effect(() => () => { lifetime.abort() }, 'forge-test: end turn holds')
+  },
 }
 
 /**
@@ -592,19 +600,14 @@ export async function runtime(cwd: string, options: BenchOptions = {}): Promise<
     await ctx.plugin({ inject: ['forgeSession'], apply(child: Context) { child.forgeSession.registerCommands(GH_COMMANDS) } })
     await new Promise((resolve) => { setImmediate(resolve) })
     const worktrees = options.worktrees === true ? ctx.plugin(WorktreeService, {}) : undefined
-    if (worktrees !== undefined) await worktrees
+    if (worktrees !== undefined) {
+      await worktrees
+      await ctx.plugin(turnHolds)
+    }
     const session = await createLiveSession(ctx, { id: brandString<SessionId>(`forge-panel-${Math.random().toString(36).slice(2)}`), meta: { cwd } })
-    const records: unknown[] = []
-    const created: unknown[] = []
-    ctx.on('session/event', (target: Session, event: SessionEvent) => {
-      const record = pluginRecordOf(event)
-      if (target !== session) return
-      if (record?.type === WORKTREE_RECORD) records.push(record.data)
-      if (record?.type === CREATED_RECORD) created.push(record.data)
-    })
     const agent = testAgent(ctx, session)
     await registerTestAgent(ctx, agent)
-    return { ctx, provider, sandbox, session, agent, records, created, worktrees }
+    return { ctx, provider, sandbox, session, agent, worktrees }
   } catch (error) {
     await ctx.fiber.dispose()
     throw error
@@ -627,9 +630,7 @@ export async function bench(cwd: string, config: Config = {}, options: BenchOpti
     await base.ctx.fiber.dispose()
     throw error
   }
-  const worktreeStates = await base.ctx.sessionProjections.register(forgeWorktreeProjection)
-  await worktreeStates.dispose()
-  return { ...base, panel, worktreeStates }
+  return { ...base, panel }
 }
 
 /** A panel stream reader that keeps every state it has pulled. */

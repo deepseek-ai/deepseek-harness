@@ -11,17 +11,18 @@ import {
 import type { HostObservable, InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { branchLabel } from '../branch-name.ts'
-import type { ForgeMissingWorktree, ForgePanelWorktree, ForgeSessionWorktree, ForgeWorktreeRestoration } from '../types.ts'
-import type { ForgePanelKey, NS } from './locales.ts'
-import type { PanelSnapshot } from './source.ts'
+import type { MissingSessionWorktree, SessionWorktree, SessionWorktreeRestoration } from '@deepseek-ai/dsh-experimental-worktree/types'
+import type { WorktreeUiWorktree } from '../types.ts'
+import { branchLabel } from './branch-name.ts'
+import type { NS, WorktreeUiKey } from './locales.ts'
+import type { WorktreeSnapshot } from './source.ts'
 import { WorktreeNameDialog, type WorktreePrefixChoice, type WorktreeRequestResult } from './WorktreeNameDialog.tsx'
 import css from './WorktreeProgress.module.css'
 
 /** Business face of the card. */
 export interface WorktreeProgressInjected {
-  /** Panel snapshot of the Session; the renderer binds it as `usePanel`. */
-  readonly hooks: { readonly panel: HostObservable<PanelSnapshot> }
+  /** Worktree snapshot of the Session; the renderer binds it as `useWorktree`. */
+  readonly hooks: { readonly worktree: HostObservable<WorktreeSnapshot> }
   /** Stop the running attempt a message waits for; the message keeps waiting. */
   readonly stop: () => void
   /**
@@ -135,7 +136,7 @@ interface CreationView {
 }
 
 /** The running attempt, else the failed or stopped one a message waits after, or undefined without either. */
-function creationOf(worktree: ForgePanelWorktree): CreationView | undefined {
+function creationOf(worktree: WorktreeUiWorktree): CreationView | undefined {
   const { creation, failure, waiting } = worktree
   if (creation !== null) return { ...creation, state: 'running', message: null, exists: false }
   if (waiting !== 'creation') return undefined
@@ -166,7 +167,7 @@ function Details({ creation, t }: { readonly creation: CreationView; readonly t:
   )
 }
 
-const CREATION_TITLE: Record<CreationView['state'], ForgePanelKey> = {
+const CREATION_TITLE: Record<CreationView['state'], WorktreeUiKey> = {
   running: 'creation.title',
   failed: 'creation.failed',
   stopped: 'creation.stopped',
@@ -188,7 +189,7 @@ function waitingActions(creation: CreationView, named: boolean, retry: WorktreeP
 function CreationCard({ creation, open: openRequest, prefix, prefixChoice, stop, retry, withdraw, request, t }: {
   readonly creation: CreationView
   /** The open request, whose base a rename keeps and whose branch name it replaces. */
-  readonly open: ForgePanelWorktree['request']
+  readonly open: WorktreeUiWorktree['request']
   /** Prefix of generated branch names. */
   readonly prefix: string
   readonly stop: WorktreeProgressInjected['stop']
@@ -252,10 +253,10 @@ function CreationCard({ creation, open: openRequest, prefix, prefixChoice, stop,
 }
 
 function MissingCard({ created, missing, restoration, waiting, restore, leave, t }: {
-  readonly created: ForgeSessionWorktree
-  readonly missing: ForgeMissingWorktree
+  readonly created: SessionWorktree
+  readonly missing: MissingSessionWorktree
   /** The running restoration, from whichever surface started it. */
-  readonly restoration: ForgeWorktreeRestoration | null
+  readonly restoration: SessionWorktreeRestoration | null
   /** Whether a message waits for the worktree to be restored or left. */
   readonly waiting: boolean
   readonly restore: WorktreeProgressInjected['restore']
@@ -324,13 +325,13 @@ function MissingCard({ created, missing, restoration, waiting, restore, leave, t
  * removal of the worktree the Session works in, with restoring it, whose
  * steps the card follows, and returning to the source checkout, after which
  * a waiting message goes on.
- * @param props - panel hook, actions, and copy.
+ * @param props - worktree snapshot hook, actions, and copy.
  * @returns the card, or nothing while no attempt runs, no message waits, and the worktree exists.
  */
 export function WorktreeProgress({
-  usePanel, stop, retry, withdraw, request, prefixChoice, restore, leave, t,
+  useWorktree, stop, retry, withdraw, request, prefixChoice, restore, leave, t,
 }: WorktreeProgressProps): ReactNode {
-  const worktree = usePanel(snapshot => snapshot.state?.worktree ?? null)
+  const worktree = useWorktree(snapshot => snapshot.state?.worktree ?? null)
   if (worktree === null) return null
   const creation = creationOf(worktree)
   if (creation !== undefined) {

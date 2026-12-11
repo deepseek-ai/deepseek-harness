@@ -8,18 +8,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { en } from '../src/client/locales.ts'
-import type { PanelSnapshot } from '../src/client/source.ts'
+import type { WorktreeSnapshot } from '../src/client/source.ts'
 import { WorktreeProgress, type WorktreeProgressInjected } from '../src/client/WorktreeProgress.tsx'
 import css from '../src/client/WorktreeProgress.module.css'
-import type { ForgePanelState } from '../src/types.ts'
-import { created, creation, failure, ready, removed, requested, worktree } from './client-fixtures.client.ts'
+import type { WorktreeUiState } from '../src/types.ts'
+import { created, creation, failure, ready, removed, requested, worktree } from './fixtures.client.ts'
 
 afterEach(cleanup)
 
 const t = makeTranslate(en)
 
-function card(state: ForgePanelState | null) {
-  const panel = createSnapshotStore<PanelSnapshot>({ state, disconnected: false })
+function card(state: WorktreeUiState | null) {
+  const source = createSnapshotStore<WorktreeSnapshot>({ state })
   const stop = vi.fn<() => void>()
   const retry = vi.fn<WorktreeProgressInjected['retry']>()
   const withdraw = vi.fn<() => void>()
@@ -28,7 +28,7 @@ function card(state: ForgePanelState | null) {
   const leave = vi.fn<() => void>()
   const view = render(
     <WorktreeProgress
-      usePanel={bindSnapshotSelector(panel)}
+      useWorktree={bindSnapshotSelector(source)}
       stop={stop}
       retry={retry}
       withdraw={withdraw}
@@ -40,8 +40,8 @@ function card(state: ForgePanelState | null) {
     />,
   )
   const root = (): HTMLElement | null => view.container.querySelector<HTMLElement>('[data-forge-creation]')
-  const publish = (next: ForgePanelState | null): void => {
-    act(() => { panel.set({ state: next, disconnected: false }) })
+  const publish = (next: WorktreeUiState | null): void => {
+    act(() => { source.set({ state: next }) })
   }
   return { view, stop, retry, withdraw, request, restore, leave, root, publish }
 }
@@ -83,7 +83,7 @@ describe('WorktreeProgress visibility', () => {
     ['before the first state', null],
     ['while a request waits for the first message', requested()],
     ['while the Session works in the worktree it created', ready({ directory: '/work/repo-dsh', worktree: worktree({ created: created() }) })],
-    ['for a removal the panel reports without the worktree record', ready({ worktree: worktree({ missing: { branchExists: true } }) })],
+    ['for a removal the Host reports without the worktree record', ready({ worktree: worktree({ missing: { branchExists: true } }) })],
     ['for a failed attempt no message waits after', requested('main', { failure: failure() })],
   ])('renders nothing %s', (_label, state) => {
     expect(card(state).view.container.innerHTML).toBe('')
@@ -370,7 +370,7 @@ describe('WorktreeProgress removed worktree', () => {
 
   it('disappears once the worktree is back', () => {
     const b = card(removed())
-    b.publish(ready({ directory: '/work/repo-dsh', worktree: worktree({ created: created() }) }, { root: '/work/repo-dsh', branch: 'dsh/0a1b2c3d' }))
+    b.publish(ready({ directory: '/work/repo-dsh', worktree: worktree({ created: created() }) }, { branch: 'dsh/0a1b2c3d' }))
     expect(b.view.container.innerHTML).toBe('')
   })
 })

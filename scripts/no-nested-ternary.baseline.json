@@ -1889,17 +1889,17 @@
   "packages/experimental/client-ui-forge/src/client/viewed-files.ts": {
     "1164fc8a4c7eb50b20db35275fd66d5b102b9013e503ac2f5e283f1f03321449": 1
   },
-  "packages/experimental/client-ui-forge/src/client/worktree-settings-form.ts": {
+  "packages/experimental/client-ui-worktree/src/client/worktree-settings-form.ts": {
     "d0444fe41fc2a6ac45f6a0c920f20a8ddf08770f9ffb92e89f5b3ea32e86f13b": 1
   },
-  "packages/experimental/client-ui-forge/src/client/WorktreeNameDialog.tsx": {
+  "packages/experimental/client-ui-worktree/src/client/WorktreeNameDialog.tsx": {
     "afda96c622b952b0333ded2406edab3ef9dcb0fdcdffc11277c9c9581c4adadf": 1
   },
-  "packages/experimental/client-ui-forge/src/client/WorktreeProgress.tsx": {
+  "packages/experimental/client-ui-worktree/src/client/WorktreeProgress.tsx": {
     "06f4966a7319b1f3ba120f439e67217118cc8f02940b07679139c98d616a2a99": 1,
     "971dde49aa5bcd720911e0571317e6ff1c39163f3d2db675007d5556eddf7c13": 1
   },
-  "packages/experimental/client-ui-forge/src/client/WorktreeToggle.tsx": {
+  "packages/experimental/client-ui-worktree/src/client/WorktreeToggle.tsx": {
     "1b894f71bb5d7552bc68d62aba4118cf0e00dcbe3ad2cca7e279546481396e6f": 1
   },
   "packages/experimental/client-ui-forge/src/diff.ts": {
@@ -1920,7 +1920,7 @@
     "be88f3b59581e1e94a030c93157b37560498332eb9c54b54d3c1b6c47203dd4a": 1,
     "c6d8c0afce84f729cb8f8bc1a6ce706f4fb170f9692bb7ed67fdd1ddbfcb15da": 1
   },
-  "packages/experimental/client-ui-forge/src/worktree.ts": {
+  "packages/experimental/worktree/src/session-worktree.ts": {
     "83fbad19bb7e6277a1559d933e6ce4b9ad5682055e34050a547a70ff70f8a900": 1
   },
   "packages/experimental/client-ui-forge/tests/changes-tab.client.spec.tsx": {

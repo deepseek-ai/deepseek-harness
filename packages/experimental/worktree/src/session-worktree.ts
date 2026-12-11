@@ -3,26 +3,42 @@
 import { isAbsolute, relative, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
-import { CREATED_RECORD, createdWorktreeSchema, generatedWorktreeName } from '@deepseek-ai/dsh-experimental-worktree'
-import type { CreatedWorktree, CreateWorktreePhase } from '@deepseek-ai/dsh-experimental-worktree'
 import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition, ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import type {} from '@deepseek-ai/dsh-working-directory'
 import { z } from 'zod'
-import { isRemoteRef } from './branch-name.ts'
+import { WorktreeError } from './error.ts'
+import { generatedWorktreeName } from './name.ts'
+import { CREATED_RECORD, createdWorktreeSchema } from './projection.ts'
 import type {
-  ForgeMissingWorktree, ForgeSessionWorktree, ForgeWorktreeCreation, ForgeWorktreeFailure, ForgeWorktreeRequest, ForgeWorktreeRestoration,
-  ForgeWorktreeState, ForgeWorktreeWaiting, WorktreeRecord,
+  CreatedWorktree, CreateWorktreePhase, CreateWorktreeRequest, MissingSessionWorktree, RestoredWorktree, RestoreWorktreeRequest,
+  SessionWorktree, SessionWorktreeCreation, SessionWorktreeFailure, SessionWorktreeProjectionState, SessionWorktreeRecord,
+  SessionWorktreeRequest, SessionWorktreeRestoration, SessionWorktreeWaiting,
 } from './types.ts'
 
-/** Plugin record type of worktree requests, withdrawals, and creations. */
-export const WORKTREE_RECORD = 'plugin:client-ui-forge/worktree'
+/** Plugin record type of worktree requests, withdrawals, and restoration steps. */
+export const REQUEST_RECORD = 'plugin:worktree/request'
 
-const EMPTY: Omit<ForgeWorktreeState, 'cwd'> = { request: null, created: null, locked: false, stepped: false, restoring: false }
+/**
+ * Plugin record type under which earlier releases wrote the same payloads, and the creations of requested
+ * worktrees. It is read and never written.
+ */
+const EARLIER_REQUEST_RECORD = 'plugin:client-ui-forge/worktree'
 
-const worktreeSchema: z.ZodType<ForgeSessionWorktree> = z.object({
+/** Prefix of the full names of remote-tracking branches, which a creation fetches first. */
+const REMOTE_REF_PREFIX = 'refs/remotes/'
+
+declare module '@deepseek-ai/dsh-session/types' {
+  interface PluginRecordMap {
+    /** A request or withdrawal of the worktree a Session starts in, or a step of that worktree's restoration. */
+    'plugin:worktree/request': SessionWorktreeRecord
+  }
+}
+
+const EMPTY: Omit<SessionWorktreeProjectionState, 'cwd'> = { request: null, created: null, locked: false, stepped: false, restoring: false }
+
+const worktreeSchema: z.ZodType<SessionWorktree> = z.object({
   path: z.string().min(1),
   branch: z.string().min(1),
   from: z.string().min(1).nullable(),
@@ -30,7 +46,7 @@ const worktreeSchema: z.ZodType<ForgeSessionWorktree> = z.object({
   repositoryRoot: z.string().min(1),
 }).strict()
 
-const recordSchema: z.ZodType<WorktreeRecord> = z.discriminatedUnion('action', [
+const recordSchema: z.ZodType<SessionWorktreeRecord> = z.discriminatedUnion('action', [
   z.object({ action: z.literal('request'), from: z.string().min(1).nullable(), name: z.string().min(1).exactOptional() }).strict(),
   z.object({ action: z.literal('cancel') }).strict(),
   z.object({ action: z.literal('created'), worktree: worktreeSchema }).strict(),
@@ -38,7 +54,7 @@ const recordSchema: z.ZodType<WorktreeRecord> = z.discriminatedUnion('action', [
   z.object({ action: z.literal('restored') }).strict(),
 ])
 
-const stateSchema: z.ZodType<ForgeWorktreeState> = z.object({
+const stateSchema: z.ZodType<SessionWorktreeProjectionState> = z.object({
   request: z.object({ from: z.string().min(1).nullable(), name: z.string().min(1).nullable() }).strict().nullable(),
   created: worktreeSchema.nullable(),
   locked: z.boolean(),
@@ -50,15 +66,16 @@ const stateSchema: z.ZodType<ForgeWorktreeState> = z.object({
 /**
  * The `forgeWorktree` unit. `request` and `cancel` records change the request
  * until the first `turn/start` or creation; the first creation of an open
- * request applies until the first `step/start`, read from the worktree
- * service's `plugin:worktree/created` record, or from the `created` record that
- * earlier panels wrote. Records outside those periods leave the state
+ * request applies until the first `step/start`, read from the
+ * `plugin:worktree/created` record, or from the `created` record that earlier
+ * releases wrote. Records under the name earlier releases used fold as the
+ * current ones. Records outside those periods leave the state
  * unchanged. The unit also follows the Session's working directory, so
  * clients, including the Session summary, see the created worktree only while
  * that directory is the worktree or lies below it. Restoration records retain
  * incomplete checkout recovery across reloads.
  */
-export const forgeWorktreeProjection = {
+export const sessionWorktreeProjection = {
   key: 'forgeWorktree',
   stateVersion: 8,
   stateSchema,
@@ -66,9 +83,30 @@ export const forgeWorktreeProjection = {
   apply,
   wire: {
     viewSchema: worktreeSchema.nullable(),
-    view: state => state.created !== null && state.cwd !== null && within(state.created.path, state.cwd) ? state.created : null,
+    view: state => state.cwd === null ? null : occupiedWorktree(state, state.cwd),
   },
-} satisfies ProjectionDefinition<'forgeWorktree', ForgeWorktreeState>
+} satisfies ProjectionDefinition<'forgeWorktree', SessionWorktreeProjectionState>
+
+/**
+ * The worktree a Session started in while the Session works in it.
+ * @param state - recorded worktree.
+ * @param directory - the Session's working directory.
+ * @returns the worktree while `directory` is its directory or lies below it, else null.
+ */
+export function occupiedWorktree(state: SessionWorktreeProjectionState, directory: string): SessionWorktree | null {
+  return state.created !== null && within(state.created.path, directory) ? state.created : null
+}
+
+/**
+ * Whether a committed Session event can change the `forgeWorktree` state that `WorktreeService.sessionState` reports.
+ * @param event - committed Session event.
+ * @returns whether it is a turn start, a step start, a request record, or a worktree creation.
+ */
+export function changesSessionWorktree(event: SessionEvent): boolean {
+  if (event.type === 'turn/start' || event.type === 'step/start') return true
+  const type = pluginRecordOf(event)?.type
+  return type === REQUEST_RECORD || type === EARLIER_REQUEST_RECORD || type === CREATED_RECORD
+}
 
 /**
  * Whether `path` is `root` or lies below it.
@@ -90,7 +128,7 @@ export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function apply(state: ForgeWorktreeState, event: SessionEvent): ForgeWorktreeState {
+function apply(state: SessionWorktreeProjectionState, event: SessionEvent): SessionWorktreeProjectionState {
   switch (event.type) {
     case 'turn/start':
       return state.locked ? state : { ...state, locked: true }
@@ -104,7 +142,7 @@ function apply(state: ForgeWorktreeState, event: SessionEvent): ForgeWorktreeSta
   }
 }
 
-function applyRecord(state: ForgeWorktreeState, event: SessionEvent): ForgeWorktreeState {
+function applyRecord(state: SessionWorktreeProjectionState, event: SessionEvent): SessionWorktreeProjectionState {
   const record = pluginRecordOf(event)
   if (record?.type === CREATED_RECORD) {
     const created = createdWorktreeSchema.safeParse(record.data)
@@ -112,7 +150,7 @@ function applyRecord(state: ForgeWorktreeState, event: SessionEvent): ForgeWorkt
       ? state
       : { ...state, created: { ...created.data, from: state.request.from } }
   }
-  if (record?.type !== WORKTREE_RECORD) return state
+  if (record?.type !== REQUEST_RECORD && record?.type !== EARLIER_REQUEST_RECORD) return state
   const parsed = recordSchema.safeParse(record.data)
   if (!parsed.success) return state
   const data = parsed.data
@@ -129,26 +167,25 @@ function applyRecord(state: ForgeWorktreeState, event: SessionEvent): ForgeWorkt
     case 'restored':
       return !state.restoring ? state : { ...state, restoring: false }
     /* v8 ignore next -- closed WorktreeRecord action union exhaustiveness guard */
-    default: return assertNever(data, 'WorktreeRecord.action')
+    default: return assertNever(data, 'SessionWorktreeRecord.action')
   }
 }
 
-/** A failed attempt to create a requested worktree; `cause` holds the worktree service's error. */
-export class CreationFailure extends Error {
+/** A failed attempt to create a requested worktree; `cause` holds the creation's error, whose code it keeps. */
+export class CreationFailure extends WorktreeError {
   /** Whether the branch or the checkout directory of that name already existed. */
   readonly exists: boolean
 
   /**
    * @param branch - branch the attempt created.
    * @param phase - step that failed.
-   * @param reason - the worktree service's failure text.
-   * @param cause - the worktree service's error.
+   * @param reason - the creation's failure text.
+   * @param cause - the creation's error.
    */
   constructor(readonly branch: string, readonly phase: CreateWorktreePhase, readonly reason: string, cause: unknown) {
-    super(`The requested worktree ${branch} could not be created`, { cause })
+    super(`The requested worktree ${branch} could not be created`, cause instanceof WorktreeError ? cause.code : 'WORKTREE_COMMAND_FAILED', { cause })
     this.name = 'CreationFailure'
-    // The worktree service's failures are routed by name and code; a rebuilt error keeps both.
-    this.exists = cause instanceof Error && cause.name === 'WorktreeError' && 'code' in cause && cause.code === 'WORKTREE_ALREADY_EXISTS'
+    this.exists = this.code === 'WORKTREE_ALREADY_EXISTS'
   }
 }
 
@@ -159,7 +196,7 @@ export class CreationFailure extends Error {
  * @param fetch - whether the attempt fetched its remote base branch first.
  * @returns the failure.
  */
-function failureOf(error: unknown, from: string | null, fetch: boolean): ForgeWorktreeFailure {
+function failureOf(error: unknown, from: string | null, fetch: boolean): SessionWorktreeFailure {
   return error instanceof CreationFailure
     ? { branch: error.branch, from, fetch, phase: error.phase, message: error.reason, exists: error.exists }
     : { branch: null, from, fetch, phase: fetch ? 'fetch' : 'prepare', message: messageOf(error), exists: false }
@@ -195,6 +232,27 @@ interface RestorationHold {
 
 type Hold = CreationHold | RestorationHold
 
+/** The service operations the creations run; kept narrow so this module never reaches Git directly. */
+export interface CreationsHost {
+  /** Create a branch and checkout and enter it, as `WorktreeService.create` does. */
+  create(
+    agent: Agent, request: CreateWorktreeRequest, signal: AbortSignal, onPhase: (phase: CreateWorktreePhase) => void,
+  ): Promise<CreatedWorktree>
+  /** Check a removed worktree out again, as `WorktreeService.restore` does. */
+  restore(
+    agent: Agent, request: RestoreWorktreeRequest, signal: AbortSignal, onPhase: (phase: Exclude<CreateWorktreePhase, 'fetch'>) => void,
+  ): Promise<RestoredWorktree>
+}
+
+/**
+ * Whether a revision is the full name of a remote-tracking branch, which a worktree creation fetches first.
+ * @param ref - branch or revision, or null for HEAD.
+ * @returns whether `ref` lies under `refs/remotes/`.
+ */
+function isRemoteRef(ref: string | null): boolean {
+  return ref !== null && ref.startsWith(REMOTE_REF_PREFIX) && ref.length > REMOTE_REF_PREFIX.length
+}
+
 /**
  * Creates requested worktrees, one attempt per call on the requested branch
  * name or on a new generated one, fetching a remote-tracking base branch
@@ -206,19 +264,20 @@ type Hold = CreationHold | RestorationHold
  * and, after a failed or stopped one, waits for another attempt or for the
  * request to be withdrawn; a restoration hold checks the worktree the Session
  * works in and, when it is gone, waits until it is restored or left. The
- * Agent's cancellation and the panel's stop end a hold. The first step
- * proposal of a Session whose request is still open also creates the
- * worktree, which covers a message no hold took. The worktree service enters
- * the created checkout and queues its directory notice; at a step proposal
+ * Agent's cancellation, the service's stop, and the signal of whoever asked
+ * for the hold end it. The first step proposal of a Session whose request is
+ * still open also creates the worktree, which covers a message no hold took.
+ * The creation enters the created checkout and queues its directory notice;
+ * at a step proposal
  * the notice joins the proposed messages so the first request already names
  * the new directory, a proposal without messages leaves it queued, and a
  * failure ends the turn with the request still open. A failed attempt may
  * leave its branch or checkout behind.
  */
 export class WorktreeCreations {
-  private readonly live = new Map<Session, ForgeWorktreeCreation>()
-  private readonly restorations = new Map<Session, ForgeWorktreeRestoration>()
-  private readonly failures = new Map<Session, ForgeWorktreeFailure>()
+  private readonly live = new Map<Session, SessionWorktreeCreation>()
+  private readonly restorations = new Map<Session, SessionWorktreeRestoration>()
+  private readonly failures = new Map<Session, SessionWorktreeFailure>()
   private readonly holds = new Map<Session, Hold>()
   private readonly lifetime = new AbortController()
   private readonly pending = new Set<Promise<unknown>>()
@@ -226,23 +285,25 @@ export class WorktreeCreations {
   readonly dispose: () => Promise<void>
 
   /**
-   * @param ctx - context that optionally provides `worktrees`.
+   * @param ctx - context of the worktree service, which owns the step listener and the stop.
+   * @param host - creates and restores checkouts.
    * @param states - reads the `forgeWorktree` projection of a Session.
    * @param prefix - branch name prefix that `generatedWorktreeName` combines with the Session id and random digits.
    * @param changed - called after the creation or restoration of a Session starts, changes phase, or ends, after its
    * failure changes, and after a wait starts or ends.
    */
   constructor(
-    private readonly ctx: Context,
-    private readonly states: ProjectionHandle<ForgeWorktreeState>,
+    ctx: Context,
+    private readonly host: CreationsHost,
+    private readonly states: ProjectionHandle<SessionWorktreeProjectionState>,
     private readonly prefix: string,
     private readonly changed: (session: Session) => void,
   ) {
     ctx.on('agent/pre-step', async ({ agent, step, signal }, next): Promise<PreStepDecision> => await this.preStep(agent, step, signal, next))
     this.dispose = ctx.effect(() => async () => {
-      this.lifetime.abort(new Error('The forge panel stopped'))
+      this.lifetime.abort(new WorktreeError('worktree service disposed', 'WORKTREE_UNAVAILABLE'))
       await Promise.allSettled(this.pending)
-    }, 'forge-panel: stop worktree operations')
+    }, 'worktree: stop Session worktree operations')
   }
 
   /**
@@ -250,7 +311,7 @@ export class WorktreeCreations {
    * @param session - Session to read.
    * @returns the running creation, or null.
    */
-  of(session: Session): ForgeWorktreeCreation | null {
+  of(session: Session): SessionWorktreeCreation | null {
     return this.live.get(session) ?? null
   }
 
@@ -259,7 +320,7 @@ export class WorktreeCreations {
    * @param session - Session to read.
    * @returns the running restoration, or null.
    */
-  restorationOf(session: Session): ForgeWorktreeRestoration | null {
+  restorationOf(session: Session): SessionWorktreeRestoration | null {
     return this.restorations.get(session) ?? null
   }
 
@@ -268,7 +329,7 @@ export class WorktreeCreations {
    * @param session - Session to read.
    * @returns the failure, or null.
    */
-  failureOf(session: Session): ForgeWorktreeFailure | null {
+  failureOf(session: Session): SessionWorktreeFailure | null {
     return this.failures.get(session) ?? null
   }
 
@@ -277,14 +338,14 @@ export class WorktreeCreations {
    * @param session - Session to read.
    * @returns the creation or restoration the message waits for, or null while none waits.
    */
-  waitingOf(session: Session): ForgeWorktreeWaiting | null {
+  waitingOf(session: Session): SessionWorktreeWaiting | null {
     const hold = this.holds.get(session)
     if (hold === undefined || (hold.kind === 'restoration' && !hold.waiting)) return null
     return hold.kind
   }
 
   /**
-   * Forget the failure of a Session whose request changes or is withdrawn; the record of that change republishes the panel.
+   * Forget the failure of a Session whose request changes or is withdrawn; the record of that change announces it.
    * @param session - Session whose failure no longer applies.
    */
   forget(session: Session): void {
@@ -297,9 +358,10 @@ export class WorktreeCreations {
    * while the message enters, before the delivery wakes the Agent. A Session
    * already held, or an Agent with other work, gets no new hold.
    * @param agent - Agent of the Session.
+   * @param signal - ends the hold with its caller.
    */
-  holdCreation(agent: Agent): void {
-    this.hold(agent, { kind: 'creation', stop: undefined, next: undefined }, (hold, signal) => this.runCreation(agent, hold, signal))
+  holdCreation(agent: Agent, signal: AbortSignal): void {
+    this.hold(agent, signal, { kind: 'creation', stop: undefined, next: undefined }, (hold, held) => this.runCreation(agent, hold, held))
   }
 
   /**
@@ -309,10 +371,12 @@ export class WorktreeCreations {
    * enters, before the delivery wakes the Agent. A Session already held, or an
    * Agent with other work, gets no new hold.
    * @param agent - Agent of the Session.
+   * @param signal - ends the hold with its caller.
    * @param check - answers whether the worktree is gone; a rejection lets the message go on.
    */
-  holdRestoration(agent: Agent, check: (signal: AbortSignal) => Promise<ForgeMissingWorktree | null>): void {
-    this.hold(agent, { kind: 'restoration', waiting: false, next: undefined }, (hold, signal) => this.runRestoration(agent, hold, check, signal))
+  holdRestoration(agent: Agent, signal: AbortSignal, check: (signal: AbortSignal) => Promise<MissingSessionWorktree | null>): void {
+    this.hold(agent, signal, { kind: 'restoration', waiting: false, next: undefined },
+      (hold, held) => this.runRestoration(agent, hold, check, held))
   }
 
   /**
@@ -362,25 +426,23 @@ export class WorktreeCreations {
    */
   stop(session: Session): void {
     const hold = this.holds.get(session)
-    if (hold?.kind === 'creation') hold.stop?.abort(new Error('The worktree creation was stopped'))
+    if (hold?.kind === 'creation') hold.stop?.abort()
   }
 
   /**
-   * Check the removed worktree of a Session out again through the worktree
-   * service; the running restoration is readable through
-   * {@link WorktreeCreations.restorationOf} until it ends.
+   * Check the removed worktree of a Session out again; the running
+   * restoration is readable through {@link WorktreeCreations.restorationOf}
+   * until it ends.
    * @param agent - Agent of the Session.
-   * @param worktrees - the worktree service.
    * @param created - the worktree the Session created.
    * @param signal - cancellation of the restoration.
    * @param restored - runs once the checkout is back, before the restoration ends, so both changes publish together.
    * @param available - checks whether the recorded checkout is already usable, within this operation's lifetime.
-   * @throws the worktree service's error when the restoration fails; the cancellation reason once `signal` aborts.
+   * @throws the restoration's error when it fails; the cancellation reason once `signal` aborts.
    */
   async restore(
     agent: Agent,
-    worktrees: Context['worktrees'],
-    created: ForgeSessionWorktree,
+    created: SessionWorktree,
     signal: AbortSignal,
     restored: () => void,
     available: (signal: AbortSignal) => Promise<boolean>,
@@ -388,26 +450,20 @@ export class WorktreeCreations {
     await this.run(signal, async (operation) => {
       const usable = await available(operation)
       operation.throwIfAborted()
-      if (!usable) await this.restoreCheckout(agent, worktrees, created, operation, restored)
+      if (!usable) await this.restoreCheckout(agent, created, operation, restored)
     })
   }
 
-  private async restoreCheckout(
-    agent: Agent,
-    worktrees: Context['worktrees'],
-    created: ForgeSessionWorktree,
-    signal: AbortSignal,
-    restored: () => void,
-  ): Promise<void> {
+  private async restoreCheckout(agent: Agent, created: SessionWorktree, signal: AbortSignal, restored: () => void): Promise<void> {
     const session = agent.session
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'restoring' })
+    appendPluginRecord(session, REQUEST_RECORD, { action: 'restoring' })
     try {
-      await worktrees.restore(agent, created, signal, (phase) => {
+      await this.host.restore(agent, created, signal, (phase) => {
         this.restorations.set(session, { phase })
         this.changed(session)
       })
       signal.throwIfAborted()
-      appendPluginRecord(session, WORKTREE_RECORD, { action: 'restored' })
+      appendPluginRecord(session, REQUEST_RECORD, { action: 'restored' })
       restored()
     } finally {
       this.restorations.delete(session)
@@ -428,17 +484,17 @@ export class WorktreeCreations {
    * @returns the created worktree.
    * @throws {@link CreationFailure} when the attempt fails; the cancellation reason once `signal` aborts.
    */
-  async create(agent: Agent, request: ForgeWorktreeRequest, signal: AbortSignal, held: boolean, fetch: boolean): Promise<CreatedWorktree> {
+  async create(
+    agent: Agent, request: SessionWorktreeRequest, signal: AbortSignal, held: boolean, fetch: boolean,
+  ): Promise<CreatedWorktree> {
     return await this.run(signal, operation => this.createCheckout(agent, request, operation, held, fetch))
   }
 
   private async createCheckout(
-    agent: Agent, { from, name }: ForgeWorktreeRequest, signal: AbortSignal, held: boolean, fetch: boolean,
+    agent: Agent, { from, name }: SessionWorktreeRequest, signal: AbortSignal, held: boolean, fetch: boolean,
   ): Promise<CreatedWorktree> {
-    const worktrees = this.ctx.get('worktrees')
-    if (worktrees === undefined) throw new Error('No worktree service is mounted')
     const session = agent.session
-    let status: ForgeWorktreeCreation = {
+    let status: SessionWorktreeCreation = {
       phase: fetch ? 'fetch' : 'prepare', branch: name ?? generatedWorktreeName(this.prefix, session.id), from, fetch, held,
     }
     this.failures.delete(session)
@@ -448,7 +504,7 @@ export class WorktreeCreations {
       let created: CreatedWorktree
       try {
         const request = { name: status.branch, ...from === null ? {} : { from }, ...fetch ? { fetch } : {} }
-        created = await worktrees.create(agent, request, signal, (phase) => {
+        created = await this.host.create(agent, request, signal, (phase) => {
           status = { ...status, phase }
           this.live.set(session, status)
           this.changed(session)
@@ -460,7 +516,7 @@ export class WorktreeCreations {
       signal.throwIfAborted()
       return created
     } finally {
-      // After the service's `plugin:worktree/created` record, so a follower never sees the creation end without its result.
+      // After the `plugin:worktree/created` record, so a follower never sees the creation end without its result.
       this.live.delete(session)
       this.changed(session)
     }
@@ -469,11 +525,12 @@ export class WorktreeCreations {
   /**
    * Run a hold as maintenance of the Agent, which latches the delivery's wake until the hold ends.
    * @param agent - Agent of the Session.
+   * @param signal - ends the hold with its caller.
    * @param hold - the hold's state.
    * @param body - waits for the worktree; settles once the message may go on.
    */
-  private hold<H extends Hold>(agent: Agent, hold: H, body: (hold: H, signal: AbortSignal) => Promise<void>): void {
-    if (this.lifetime.signal.aborted) return
+  private hold<H extends Hold>(agent: Agent, signal: AbortSignal, hold: H, body: (hold: H, signal: AbortSignal) => Promise<void>): void {
+    if (this.lifetime.signal.aborted || signal.aborted) return
     const session = agent.session
     if (this.holds.has(session)) return
     let task: Promise<void>
@@ -482,9 +539,10 @@ export class WorktreeCreations {
         // Leave the inbox mutation that announced the message before the hold touches the Session.
         await Promise.resolve()
         try {
-          await body(hold, AbortSignal.any([maintenance, this.lifetime.signal]))
+          await body(hold, AbortSignal.any([maintenance, this.lifetime.signal, signal]))
         } catch (error) {
-          void error // Only the Agent's cancellation or disposal and the panel's stop reject a hold's waits; each ends it.
+          // Only the Agent's cancellation or disposal, the service's stop, and the caller's signal reject a hold's waits.
+          void error
         } finally {
           this.holds.delete(session)
           this.failures.delete(session)
@@ -549,14 +607,14 @@ export class WorktreeCreations {
   private async runRestoration(
     agent: Agent,
     hold: RestorationHold,
-    check: (signal: AbortSignal) => Promise<ForgeMissingWorktree | null>,
+    check: (signal: AbortSignal) => Promise<MissingSessionWorktree | null>,
     signal: AbortSignal,
   ): Promise<void> {
-    let missing: ForgeMissingWorktree | null
+    let missing: MissingSessionWorktree | null
     try {
       missing = await check(signal)
     } catch (error) {
-      // Without an answer from the filesystem or Git the panel offers no restoration, so the message goes on.
+      // Without an answer from the filesystem or Git no surface offers a restoration, so the message goes on.
       signal.throwIfAborted()
       void error
       return

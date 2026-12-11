@@ -10,6 +10,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-experimental-worktree'
 import type {} from '@deepseek-ai/dsh-experimental-client-ui-forge'
+import type {} from '@deepseek-ai/dsh-client-ui-worktree'
 import { chromium } from 'playwright'
 import { expect, it, onTestFailed, onTestFinished } from 'vitest'
 import { launchWebScaffold, watchConsole } from './scaffold.ts'
@@ -58,7 +59,7 @@ it('persists the unified review and worktree switch and retains checkouts after 
 
   const tools = () => scaffold.ctx.tools.getAll(agent).map(tool => tool.name)
   const rows = () => [...scaffold.ctx.loader.entries()]
-    .filter(entry => ['worktree', 'tool-worktree'].includes(entry.options.id) && entry.fiber?.state === FiberState.ACTIVE)
+    .filter(entry => ['worktree', 'tool-worktree', 'worktree-ui'].includes(entry.options.id) && entry.fiber?.state === FiberState.ACTIVE)
   const selectedBundles = async (): Promise<string[]> => {
     const manifest = JSON.parse(await readFile(join(scaffold.harnessHome, 'profiles/scaffold/package.json'), 'utf8')) as {
       dsh: { profile: { bundles: string[] } }
@@ -83,16 +84,18 @@ it('persists the unified review and worktree switch and retains checkouts after 
   expect(rows()).toEqual([])
   expect(scaffold.ctx.get('worktrees')).toBeUndefined()
   expect(scaffold.ctx.get('forgePanel')).toBeUndefined()
+  expect(scaffold.ctx.get('worktreeUi')).toBeUndefined()
   expect(tools()).not.toContain('enter_worktree')
   expect(tools()).not.toContain('exit_worktree')
 
   await toggle.click()
-  await expect.poll(() => rows().length, { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(2)
+  await expect.poll(() => rows().length, { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(3)
   await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
   expect(await selectedBundles()).toContain(BUNDLE)
   expect(tools()).toContain('enter_worktree')
   expect(tools()).toContain('exit_worktree')
   expect(scaffold.ctx.get('forgePanel')).toBeDefined()
+  expect(scaffold.ctx.get('worktreeUi')).toBeDefined()
   const created = { path: join(repository, '.agents/worktrees/gui-opt-in'), baseCommit: (await git('rev-parse', 'HEAD')).stdout.trim() }
   const result = await scaffold.ctx.tools.execute({
     agent, signal: new AbortController().signal,
@@ -115,6 +118,7 @@ it('persists the unified review and worktree switch and retains checkouts after 
   expect(await selectedBundles()).not.toContain(BUNDLE)
   expect(scaffold.ctx.get('worktrees')).toBeUndefined()
   expect(scaffold.ctx.get('forgePanel')).toBeUndefined()
+  expect(scaffold.ctx.get('worktreeUi')).toBeUndefined()
   expect(tools()).not.toContain('enter_worktree')
   expect(tools()).not.toContain('exit_worktree')
   expect(await readFile(join(created.path, 'retained.txt'), 'utf8')).toBe('retained checkout\n')
