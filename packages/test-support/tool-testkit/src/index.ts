@@ -134,7 +134,7 @@ export interface StepToolAssembly {
 export function stepToolNames(assembly: StepToolAssembly): string[] {
   const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
   if (sdk === '') return assembly.tools.map(tool => tool.name).sort()
-  return [...sdk.matchAll(/^tools(?:\.([A-Za-z_$][\w$]*)|\[("(?:[^"\\]|\\.)*")\]): \(/gmu)]
+  return [...sdk.matchAll(/^```ts\ntools(?:\.([A-Za-z_$][\w$]*)|\[("(?:[^"\\]|\\.)*")\]): \(/gmu)]
     .map(([, bare, quoted = '""']) => bare ?? JSON.parse(quoted) as string)
     .sort()
 }

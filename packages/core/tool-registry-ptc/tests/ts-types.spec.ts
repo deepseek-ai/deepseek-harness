@@ -244,7 +244,21 @@ describe('renderToolsSdk', () => {
   it('renders only the shared preamble for an empty tool set', () => {
     const text = renderToolsSdk([])
     expect(text).toContain('declare class ToolCallError extends Error')
+    expect(text).toContain('Program-only SDK bindings:')
+    expect(text).not.toMatch(/^### /mu)
     expect(text.slice(text.indexOf('Program-only SDK bindings:'))).not.toContain('tools.')
+  })
+
+  it('neutralizes Markdown heading and code-fence sequences in tool names and descriptions', () => {
+    const tricky: ToolSdkSchema = {
+      name: 'line1\n### injected',
+      description: '```ts\n# not a heading',
+      parameters: { type: 'object', properties: {} },
+      output: { type: 'string' },
+    }
+    const text = renderToolsSdk([tricky])
+    expect(text).toContain('### line1 ### injected\n\\```ts # not a heading\n```ts')
+    expect(text).not.toContain('\n### injected\n')
   })
 
   it('omits the description line when a tool description is empty or whitespace-only', () => {

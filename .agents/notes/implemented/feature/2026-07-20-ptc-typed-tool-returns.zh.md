@@ -20,7 +20,7 @@ PTC mode 是可见工具注册表的类型化投影。普通成功绑定调用�
 
 ### 生成的 SDK
 
-每次组装提示词时，注册表都会把每个可见工具的参数 schema 及其分离的规范输出 schema 投影为一份确定性声明：
+每次组装提示词时，注册表都会把每个可见工具的参数 schema 及其分离的规范输出 schema 投影为确定性的 Markdown 规范（共享前置声明块加逐工具分节）：
 
 ```ts ignore-check
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }

@@ -20,7 +20,7 @@ This note owns the return and failure contract layered on the original [PTC mode
 
 ### Generated SDK
 
-At each prompt assembly the registry projects every visible tool's parameter schema and detached canonical output schema into one deterministic declaration:
+At each prompt assembly the registry projects every visible tool's parameter schema and detached canonical output schema into a deterministic Markdown specification (a shared preamble block followed by per-tool sections):
 
 ```ts ignore-check
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }

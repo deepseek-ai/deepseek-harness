@@ -70,7 +70,7 @@ it('lists declared entries, or the bindings a PTC step declares in its SDK', () 
   expect(stepToolNames({ tools: [{ name: 'write' }, { name: 'read' }], sections: [] })).toEqual(['read', 'write'])
   const sdk = [
     '### read',
-    'Read a file.',
+    'tools.fake: (args: {}) => Promise<void> in description text should not match.',
     '```ts',
     'tools.read: (args: {',
     '  file_path: string;',

@@ -3,7 +3,7 @@
  * text the model programs against (the `tools:sdk` prompt section). Sibling of
  * `json-schema.ts` — `projectToolSchema()` (native function calling) and this module (the generated
  * `tools.<name>` SDK API) are two projections of the same definitions.
- * @module @deepseek-ai/dsh-tools/src/ts-types
+ * @module @deepseek-ai/dsh-tool-registry-ptc/src/ts-types
  */
 
 import { isDeepStrictEqual } from 'node:util'
@@ -31,12 +31,17 @@ function pad(indent: number): string {
   return '  '.repeat(indent)
 }
 
+/** Collapse whitespace runs into single spaces and trim outer whitespace. */
+function collapseProse(text: string): string {
+  return text.replace(/\s+/g, ' ').trim()
+}
+
 /** A one-line JSDoc block for a schema `description`, or no lines when there is none. */
 function docLines(description: unknown, indent: number): string[] {
   if (typeof description !== 'string' || description.length === 0) return []
   // Collapse prose to stable one-line docs and escape comment closers so a
   // schema description cannot terminate generated JSDoc.
-  const collapsed = description.replace(/\s+/g, ' ').trim()
+  const collapsed = collapseProse(description)
   return [`${pad(indent)}/** ${collapsed.replaceAll('*/', String.raw`*\/`)} */`]
 }
 
@@ -369,10 +374,11 @@ export function renderToolsSdk(schemas: readonly ToolSdkSchema[], programFormat:
     const output = schema.name === 'read_image' ? 'Image'
       : `${schema.name === 'cua' ? 'Image | ' : ''}${jsonSchemaToTs(schema.output, 0)}`
     const signature = `\`\`\`ts\n${binding}: (args: ${params}) => Promise<${output}>\n\`\`\``
-    const description = schema.description.replace(/\s+/g, ' ').trim()
+    const heading = collapseProse(schema.name)
+    const description = collapseProse(schema.description).replace(/^(?:#|```)/, '\\$&')
     return description.length > 0
-      ? `### ${schema.name}\n${description}\n${signature}`
-      : `### ${schema.name}\n${signature}`
+      ? `### ${heading}\n${description}\n${signature}`
+      : `### ${heading}\n${signature}`
   })
   const instructions = renderSdkInstructions(programFormat)
   const programInstructions = renderSdkProgramInstructions()
