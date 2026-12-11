@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/cosmokit",
   "description": "A collection of common utilities",
-  "version": "1.10.0-alpha.3",
+  "version": "1.10.0-alpha.4",
   "publishConfig": {
     "access": "public"
   },
