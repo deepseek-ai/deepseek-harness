@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-text-to-speech",
   "description": "Experimental speech synthesis with independently registered providers",
-  "version": "0.2.3-alpha.4",
+  "version": "0.3.0-alpha.1",
   "publishConfig": {
     "access": "public"
   },

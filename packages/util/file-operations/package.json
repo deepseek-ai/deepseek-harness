@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-util-file-operations",
   "description": "The FileSystem file-operation rules as one self-contained function over a machine's node:fs, plus the FileSystem methods built on it",
-  "version": "0.2.3-alpha.4",
+  "version": "0.3.0-alpha.1",
   "publishConfig": {
     "access": "public"
   },

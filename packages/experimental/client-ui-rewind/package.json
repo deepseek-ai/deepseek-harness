@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-rewind",
-  "version": "0.2.3-alpha.4",
+  "version": "0.3.0-alpha.1",
   "description": "Retract a sent message: continue the conversation from before it in a new Session that takes the current one's place",
   "type": "module",
   "repository": {
