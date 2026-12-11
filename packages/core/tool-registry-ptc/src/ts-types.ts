@@ -168,10 +168,7 @@ function renderSupportedSchema(schema: JsonSchemaNode, indent: number): TypeDocu
         parts.push('\n', `${pad(frame.indent + 1)}${renderKey(name)}${required.has(name) ? '' : '?'}: `, child, ';')
       }
       parts.push('\n', `${pad(frame.indent)}}`)
-      const declared = typeDocumentFrom(parts)
-      finish(frame.node.additionalProperties === false
-        ? declared
-        : typeDocument(declared, ' & Record<string, JsonValue>'))
+      finish(typeDocumentFrom(parts))
       continue
     }
 

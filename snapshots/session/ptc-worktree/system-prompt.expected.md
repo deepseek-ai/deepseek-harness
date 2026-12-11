@@ -73,7 +73,7 @@ tools.apply_patch: (args: {
   sandbox_permissions?: "workspace-write" | "danger-full-access";
   /** Required with sandbox_permissions: one sentence for the user explaining why this exact file operation needs the wider access. Use the language of the user’s current request. */
   justification?: string;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   phase: "commit";
   cancelled: boolean;
   operations: ({
@@ -114,7 +114,7 @@ tools.bash: (args: {
   sandbox_permissions?: "workspace-write" | "danger-full-access";
   /** Required with sandbox_permissions: one sentence for the user explaining why this exact command needs the wider access. Use the language of the user’s current request. */
   justification?: string;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   kind: "background";
   jobId: string;
   cwd: string;
@@ -161,7 +161,7 @@ tools.create_goal: (args: {
   objective: string;
   /** Optional positive safe-integer limit on automatic continuation rounds. */
   max_goal_rounds?: number;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   goal: null;
 } | {
   goal: {
@@ -196,7 +196,7 @@ tools.edit: (args: {
   sandbox_permissions?: "workspace-write" | "danger-full-access";
   /** Required with sandbox_permissions: one sentence for the user explaining why this exact file operation needs the wider access. Use the language of the user’s current request. */
   justification?: string;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   /** Canonical absolute path in the filesystem execution world. */
   path: string;
   before: string;
@@ -212,7 +212,7 @@ tools.enter_worktree: (args: {
   name?: string;
   /** Local commit, branch, or tag a new worktree starts from. Defaults to HEAD; no fetch is performed. Fails when the worktree already exists. */
   from?: string;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   path: string;
   branch?: string;
   baseCommit?: string;
@@ -262,7 +262,7 @@ tools.glob: (args: {
   pattern: string;
   /** Directory to search in. Defaults to the session workspace; a relative path resolves against it. */
   path?: string;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   root: string;
   paths: string[];
   /** Ripgrep's diagnostics for what it could not search, present only when part of the search failed; the paths are everything ripgrep found in the paths it could search. Empty when ripgrep printed no diagnostics. */
@@ -280,7 +280,7 @@ tools.grep: (args: {
   path?: string;
   /** One glob filter for which files to search (e.g. "*.ts", "*.{js,jsx}"). Not a list; negation is not supported. */
   include?: string;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   matches: {
     path: string;
     lineNumber: number;
@@ -299,7 +299,7 @@ tools.job_kill: (args: {
   job_id: string;
   /** Optional short reason, recorded in the log and forwarded to the job. */
   reason?: string;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   outcome: "cancellation-requested" | "already-finished";
   job: {
     id: string;
@@ -337,7 +337,7 @@ tools.job_output: (args: {
   wait?: boolean;
   /** Max wait in milliseconds with wait: true. Defaults to and is capped by configuration. */
   timeout_ms?: number;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   text: string;
   job: {
     id: string;
@@ -375,7 +375,7 @@ tools.read: (args: {
   offset?: number;
   /** Maximum number of lines to return. Defaults to 2000. */
   limit?: number;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   /** Canonical absolute path in the filesystem execution world. */
   path: string;
   offset: number;
@@ -393,7 +393,7 @@ Read a PNG/JPEG/WebP/GIF file and return the image itself. Large images are down
 tools.read_image: (args: {
   /** Path to the image file, resolved by the filesystem backend. */
   file_path: string;
-} & Record<string, JsonValue>) => Promise<Image>
+}) => Promise<Image>
 ```
 
 ### send_message
@@ -404,7 +404,7 @@ tools.send_message: (args: {
   agent: string;
   /** The message to deliver to the agent. */
   message: string;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   messageId: string;
 }>
 ```
@@ -415,7 +415,7 @@ Load the full instructions for a skill. Call it before acting on a task that nam
 tools.skill: (args: {
   /** The exact skill name from the available skills list. */
   name: string;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   name: string;
   provider: string;
   resourceBase?: {
@@ -443,7 +443,7 @@ tools.subagent: (args: {
   name?: string;
   /** The complete, self-contained task for the subagent. It does not share this conversation's context, so include everything it needs. */
   prompt: string;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   kind: "activation";
   name: string;
 }>
@@ -459,7 +459,7 @@ tools.subagent_fork: (args: {
   name?: string;
   /** The task for the subagent. It already sees this conversation's completed turns, so build on them freely and state only what is new. */
   prompt: string;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   kind: "activation";
   name: string;
 }>
@@ -470,7 +470,7 @@ Echo template text such as {{item}}, {{model}}, or {{ item }} without substituti
 ```ts
 tools.template_echo: (args: {
   text: string;
-} & Record<string, JsonValue>) => Promise<string>
+}) => Promise<string>
 ```
 
 ### todo_write
@@ -484,7 +484,7 @@ tools.todo_write: (args: {
     /** pending (not started) | in_progress (now) | completed (done). */
     status: "pending" | "in_progress" | "completed";
   })[];
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   todos: ({
     content: string;
     status: "pending" | "in_progress" | "completed";
@@ -513,7 +513,7 @@ tools.update_goal: (args: {
   max_goal_rounds?: number;
   /** Required only with action blocked: the concrete condition that persisted across rounds and blocks progress. */
   blocked_reason?: string;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   goal: null;
 } | {
   goal: {
@@ -538,7 +538,7 @@ Wait for input at your next step, including agent messages, completion notificat
 tools.wait_agent: (args: {
   /** Wait duration in milliseconds, from 10000 through 3600000. Defaults to 30000. */
   timeout_ms?: number;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   timedOut: boolean;
 }>
 ```
@@ -549,7 +549,7 @@ Fetch the content of a specific HTTP(S) URL and return it decoded to text.
 tools.web_fetch: (args: {
   /** The HTTP(S) URL to fetch. */
   url: string;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   url: string;
   statusCode: number;
   body: {
@@ -569,7 +569,7 @@ Search the web for current information. Returns an optional summary answer and a
 tools.web_search: (args: {
   /** 1–10 search queries; their results are merged. */
   queries: string[];
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   content?: string;
   sources: {
     url: string;
@@ -597,7 +597,7 @@ tools.workflow: (args: {
     /** Optional guidance on when this workflow applies. */
     whenToUse?: string;
     /** Optional phase declarations matched by phase() calls. */
-    phases?: ({
+    phases?: {
       /** The phase title phase() calls match by exact string. */
       title: string;
       /** Optional one-line description of the phase. */
@@ -606,13 +606,13 @@ tools.workflow: (args: {
       provider?: string;
       /** Optional model override this phase is expected to use. */
       model?: string;
-    } & Record<string, JsonValue>)[];
-  } & Record<string, JsonValue>;
+    }[];
+  };
   /** Optional JSON input exposed to the script as the `args` global (wrap a bare list as a field, e.g. {"files": [...]}). */
   args?: Record<string, JsonValue>;
   /** Run as a background job: return a job id immediately instead of waiting; the return value arrives with the completion notice. */
   run_in_background?: boolean;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   kind: "background";
   jobId: string;
   runId: string;
@@ -636,7 +636,7 @@ tools.write: (args: {
   sandbox_permissions?: "workspace-write" | "danger-full-access";
   /** Required with sandbox_permissions: one sentence for the user explaining why this exact file operation needs the wider access. Use the language of the user’s current request. */
   justification?: string;
-} & Record<string, JsonValue>) => Promise<{
+}) => Promise<{
   /** Canonical absolute path in the filesystem execution world. */
   path: string;
   operation: "create" | "update";

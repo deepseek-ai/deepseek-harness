@@ -57,8 +57,8 @@ describe('jsonSchemaToTs', () => {
       '  limit?: number;',
       '  opts?: {',
       '    deep: boolean;',
-      '  } & Record<string, JsonValue>;',
-      '} & Record<string, JsonValue>',
+      '  };',
+      '}',
     ].join('\n'))
   })
 
