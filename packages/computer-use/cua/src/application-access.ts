@@ -128,9 +128,11 @@ export class ApplicationAccess {
 
   /**
    * Read active application handles and their native icon targets grouped by the Agent that selected them.
-   * @returns Application ids mapped to icon target or executable path for each Agent with an open native client.
+   * @returns A snapshot keyed by Agent for each open native client. Each held application maps to its icon
+   *   path, its executable path, or undefined when neither is available.
    */
-  *activeApplications(): IterableIterator<readonly [Agent, ReadonlyMap<CuaApplicationId, string | undefined>]> {
+  activeApplications(): ReadonlyMap<Agent, ReadonlyMap<CuaApplicationId, string | undefined>> {
+    const appsByAgent = new Map<Agent, ReadonlyMap<CuaApplicationId, string | undefined>>()
     for (const [client, { agent, handles }] of this.clients) {
       if (client.disposed) continue
       const apps = new Map<CuaApplicationId, string | undefined>()
@@ -139,8 +141,9 @@ export class ApplicationAccess {
           apps.set(selection.identity.id, selection.identity.iconPath ?? selection.identity.executablePath)
         }
       }
-      yield [agent, apps]
+      appsByAgent.set(agent, apps)
     }
+    return appsByAgent
   }
 
   /**

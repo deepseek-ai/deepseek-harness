@@ -87,12 +87,13 @@ export class CuaAccess extends TypertRemoteService {
       const agent = ctx.agents.get(sessionId)
       if (agent === undefined) return
       const now = Date.now()
-      const iconTarget = this.activeIconTarget(agent, target.appId)
+      const appsByAgent = policy.activeApplications()
+      const iconTarget = appsByAgent.get(agent)?.get(target.appId)
       for (const ownerId of this.panelSessions(agent)) {
         const current = this.trackedApps.get(ownerId) ?? EMPTY_TRACKED_APPS
         this.trackedApps.set(ownerId, recordAppAccess(current, target, sessionId, now, iconTarget))
       }
-      this.reconcileAllApps(now)
+      this.reconcileAllApps(appsByAgent, now)
     })
     ctx.on('session/event', (_session, event) => {
       if ((event.type === 'turn/start' || event.type === 'turn/end') && this.trackedApps.size > 0) {
@@ -106,9 +107,8 @@ export class CuaAccess extends TypertRemoteService {
       const hadOwn = this.trackedApps.delete(agent.id)
       this.publishedApps.delete(agent.id)
       if (hadOwn) this.notifyAppViewers(agent.id)
-      if (hadOwn || [...this.policy.activeApplications()].some(([holder]) => holder === agent)) {
-        this.reconcileAllApps()
-      }
+      const appsByAgent = policy.activeApplications()
+      if (hadOwn || appsByAgent.has(agent)) this.reconcileAllApps(appsByAgent)
     })
     ctx.effect(() => () => {
       this.lifetime.abort()
@@ -117,13 +117,6 @@ export class CuaAccess extends TypertRemoteService {
       this.trackedApps.clear()
       this.publishedApps.clear()
     }, 'cua-access.apps')
-  }
-
-  private activeIconTarget(agent: Agent, appId: CuaApplicationId): string | undefined {
-    for (const [holder, apps] of this.policy.activeApplications()) {
-      if (holder === agent) return apps.get(appId)
-    }
-    return undefined
   }
 
   private panelSessions(agent: Agent): readonly SessionId[] {
@@ -138,12 +131,12 @@ export class CuaAccess extends TypertRemoteService {
     return agent !== undefined && agents.turnBoundaryOf(agent.session).openTurnStartSeq !== null
   }
 
-  private reconcileAllApps(now = Date.now()): void {
+  private reconcileAllApps(appsByAgent = this.policy.activeApplications(), now = Date.now()): void {
     clearTimeout(this.appStatusTimer)
     this.appStatusTimer = undefined
     if (this.trackedApps.size === 0) return
     const panels = new Map<SessionId, Map<SessionId, Pick<ReadonlySet<CuaApplicationId>, 'has'>>>()
-    for (const [agent, apps] of this.policy.activeApplications()) {
+    for (const [agent, apps] of appsByAgent) {
       for (const panelId of this.panelSessions(agent)) {
         if (!this.trackedApps.has(panelId)) continue
         let holders = panels.get(panelId)

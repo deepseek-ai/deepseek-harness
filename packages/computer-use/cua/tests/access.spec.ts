@@ -12,6 +12,7 @@ import UserQuestions, { type AskUserQuestionAnswer } from '@deepseek-ai/dsh-user
 import { bindSubagentActivation } from '../../../subagent/subagent/tests/manager-internals.ts'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { ApplicationAuthorizationResult, installCuaAccess } from '../src/access.ts'
+import { ApplicationAccess } from '../src/application-access.ts'
 import * as Cua from '../src/index.ts'
 import type { CuaApplicationGrant } from '../src/access-types.ts'
 import type { CuaAppHandle } from '../src/types.ts'
@@ -766,8 +767,11 @@ it('reads child and root icons from their latest activity without opening saved 
   const iconTarget = '/fixture/selected-icon'
   const childClient = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(child.agent, childClient, 'child-app' as CuaAppHandle, { ...identity, iconPath: iconTarget }, signal)
+  const readApplications = vi.spyOn(ApplicationAccess.prototype, 'activeApplications')
+  onTestFinished(() => { readApplications.mockRestore() })
   f.ctx.emit('cua/operation-submit', { sessionId: child.agent.id, method: 'launchApp',
     target: { appId: identity.id, appName: identity.name }, finished: Promise.resolve({}) })
+  expect(readApplications).toHaveBeenCalledTimes(1)
   await f.ctx.cuaAccess.systemStatus()
   const control = native.instances.at(-1)!
   f.withState.mockClear()
@@ -784,6 +788,9 @@ it('reads child and root icons from their latest activity without opening saved 
     target: { appId: identity.id, appName: identity.name }, finished: Promise.resolve({}) })
   const requests = control.request.mock.calls.length
   expect(await f.ctx.cuaAccess.sessionAppIcon(f.agent.id, identity.id)).toBeNull()
+  const childPanel = f.ctx.cuaAccess.sessionApps(child.agent.id, signal)[Symbol.asyncIterator]()
+  onTestFinished(async () => { await childPanel.return?.() })
+  expect((await childPanel.next()).value).toMatchObject([{ appId: identity.id, status: 'done' }])
   expect(control.request).toHaveBeenCalledTimes(requests)
   expect(f.withState).not.toHaveBeenCalled()
 })
