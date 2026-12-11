@@ -123,7 +123,7 @@ it('places a panel for each window accessed in the on-screen Session and closes 
       { id: 'b', rect: { x: 600, y: 400, width: 480, height: 270 }, arranged: true, layer: 2 },
     ])
     layer.dismiss(a)
-    expect(f.remote.remote.appCast.dismiss).toHaveBeenCalledWith('a', 1)
+    expect(f.remote.remote.appCast.dismiss).toHaveBeenCalledWith('a')
     expect(layer.hooks.floats.getSnapshot().panels.map(panel => panel.id)).toEqual(['b'])
   } finally { await f.ctx.fiber.dispose() }
 })

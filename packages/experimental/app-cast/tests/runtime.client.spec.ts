@@ -24,21 +24,23 @@ function fixture() {
   return { client, remote, report }
 }
 
-test('automatically opens on access, suppresses late updates after dismissal and reopens on a new visit', async () => {
+test('automatically opens on access and keeps a dismissed capture hidden across late updates until the Host removes it', async () => {
   const { client, remote } = fixture()
   client.watch(session)
   remote.streams.push('appCast/events', [initial])
   await vi.waitFor(() => { expect(client.windows.getSnapshot()).toEqual([initial]) })
   client.dismiss(initial)
-  expect(remote.remote.appCast.dismiss).toHaveBeenCalledWith(id, 1)
+  expect(remote.remote.appCast.dismiss).toHaveBeenCalledWith(id)
   expect(client.windows.getSnapshot()).toEqual([])
   remote.streams.push('appCast/events', [{ ...initial, active: false }])
   await remote.streams.drained('appCast/events')
   expect(client.windows.getSnapshot()).toEqual([])
   remote.streams.push('appCast/events', [{ ...initial, visit: 2 }])
-  await vi.waitFor(() => { expect(client.windows.getSnapshot()[0]?.visit).toBe(2) })
+  await remote.streams.drained('appCast/events')
+  expect(client.windows.getSnapshot()).toEqual([])
   remote.streams.push('appCast/events', [])
-  await vi.waitFor(() => { expect(client.windows.getSnapshot()).toEqual([]) })
+  await remote.streams.drained('appCast/events')
+  expect(client.windows.getSnapshot()).toEqual([])
 })
 
 test('closing one of two previews preserves the other while the Host acknowledges dismissal', async () => {
@@ -52,7 +54,7 @@ test('closing one of two previews preserves the other while the Host acknowledge
   remote.streams.push('appCast/events', [initial, second])
   await remote.streams.drained('appCast/events')
   expect(client.windows.getSnapshot()).toEqual([second])
-  expect(remote.remote.appCast.dismiss.mock.calls).toEqual([[id, 1]])
+  expect(remote.remote.appCast.dismiss.mock.calls).toEqual([[id]])
 })
 
 test('disabling auto cast releases the viewer and removes its previews', async () => {
