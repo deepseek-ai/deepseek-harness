@@ -4054,7 +4054,7 @@
     "c6118150e83faf29f9f1f60eedff06f0416789c8e143974b535525594b8d47c3": 1,
     "ec1a7f7457f3084822326247a76d4440f5adcc77bfaf71d606b9cd8017bc98e0": 1
   },
-  "packages/experimental/tool-exec-host/src/style.ts": {
+  "packages/experimental/exec-host-policy/src/style.ts": {
     "46f88dc622041a1b0e12e06730dce43d5fe21b8abcacba156c7bc5254bdc0fee": 1,
     "de3896b6e82bfed9e2d12d1fa8b2680c6d3821c2ab0cc944ead1abcdaf1fa9aa": 1
   },

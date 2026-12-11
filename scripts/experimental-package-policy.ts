@@ -10,7 +10,7 @@ export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, strin
   'packages/experimental/exec-host-ssh-config': '@deepseek-ai/dsh-exec-host-ssh-config',
   'packages/experimental/exec-host': '@deepseek-ai/dsh-exec-host',
   'packages/experimental/exec-host-ssh': '@deepseek-ai/dsh-exec-host-ssh',
-  'packages/experimental/tool-exec-host': '@deepseek-ai/dsh-tool-exec-host',
+  'packages/experimental/exec-host-policy': '@deepseek-ai/dsh-exec-host-policy',
   'packages/experimental/timeline': '@deepseek-ai/dsh-timeline',
   'packages/experimental/client-ui-office-frame-forwarding': '@deepseek-ai/dsh-client-ui-office-frame-forwarding',
   'packages/experimental/office-frame-forwarding-bundle': '@deepseek-ai/dsh-office-frame-forwarding-bundle',

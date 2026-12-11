@@ -3,13 +3,13 @@ description: "Let the model switch the host that its tool calls run on among reg
 kind: "package-reference"
 ---
 
-# @deepseek-ai/dsh-tool-exec-host
+# @deepseek-ai/dsh-exec-host-policy
 
 English | [中文](README.zh.md)
 
 ## Summary
 
-Run tools that support execution hosts, such as `read`, `write`, and `edit`, on another machine registered in the [execution-host registry](../exec-host/README.md). In the default `switch` style, the selected host and directory apply to later calls and survive resume and fork. A Host plugin records a Session's allowed hosts and current host through `ctx.toolExecHosts`; `allowHostSwitch` lets the model switch hosts. The `parameter` style adds an optional host argument to these tools instead; the `prefix` style adds per-host copies, such as `build_read`. Other tools fail on another host, except tools that touch no machine. This experimental package requires explicit composition.
+Run tools that support execution hosts, such as `read`, `write`, and `edit`, on another machine registered in the [execution-host registry](../exec-host/README.md). In the default `switch` style, the selected host and directory apply to later calls and survive resume and fork. A Host plugin records a Session's allowed hosts and current host through `ctx.execHostPolicy`; `allowHostSwitch` lets the model switch hosts. The `parameter` style adds an optional host argument to these tools instead; the `prefix` style adds per-host copies, such as `build_read`. Other tools fail on another host, except tools that touch no machine. This experimental package requires explicit composition.
 
 ## Table of Contents
 
@@ -37,8 +37,8 @@ Insert the execution-host registry, at least one execution-host provider, and th
         handle: build
         displayName: Build machine
         host: build-box
-    - id: tool-exec-host
-      name: '@deepseek-ai/dsh-tool-exec-host'
+    - id: exec-host-policy
+      name: '@deepseek-ai/dsh-exec-host-policy'
 ```
 
 Over a PTC root, the plugin offers `run_code` on the selected host, and the calls of each program inherit the host and directory of their `run_code` call. With `allowHostSwitch`, a program can call `list_host` and `change_host`. A selection applies from the next `run_code` call. The `prefix` style over a PTC root fails at load, since a prefixed `run_code` would lose its program-entry role. Unloading the plugin removes the execution-host registry, and the root's entries run locally again.
@@ -51,11 +51,11 @@ Over a PTC root, the plugin offers `run_code` on the selected host, and the call
 | `localAlias` | `local` | Host name of the machine dsh runs on |
 | `allowHostSwitch` | `false` | In the `switch` style, offer `list_host` and `change_host`, show the selected host to the model, and name the host of instruction and skill paths |
 
-Other plugins read `allowHostSwitch` and the local alias from `ctx.toolExecHosts`. Without `allowHostSwitch`, a host that a Host plugin selects is the model's only machine: the working-directory line and the `workspace-write` root in the model's context give that host's directory; workspace instructions keep this machine's user-global instructions and add the host's `~/.dsh/AGENTS.md` and `~/.agents/AGENTS.md`, named by absolute path, before that host's checkout; the skill catalog holds the host's project and home skills, and other skills whose resources are at a URL or that have no resource base, and none installed on this machine; connector CLI paths and the DeepSeek Harness checkout and Web GUI URL of this machine are left out. With `allowHostSwitch`, this machine's user-global instructions and skills stay available while another host is selected, and instruction and skill paths name their host.
+Other plugins read `allowHostSwitch` and the local alias from `ctx.execHostPolicy`. Without `allowHostSwitch`, a host that a Host plugin selects is the model's only machine: the working-directory line and the `workspace-write` root in the model's context give that host's directory; workspace instructions keep this machine's user-global instructions and add the host's `~/.dsh/AGENTS.md` and `~/.agents/AGENTS.md`, named by absolute path, before that host's checkout; the skill catalog holds the host's project and home skills, and other skills whose resources are at a URL or that have no resource base, and none installed on this machine; connector CLI paths and the DeepSeek Harness checkout and Web GUI URL of this machine are left out. With `allowHostSwitch`, this machine's user-global instructions and skills stay available while another host is selected, and instruction and skill paths name their host.
 
 If you restrict which tools the model can call, include `list_host` so it can discover host names before it switches.
 
-The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tool-exec-host) is the exhaustive field reference. `list_host` lists the local alias and registered host names without connecting to them or switching hosts. `change_host`, offered only with `allowHostSwitch`, accepts a registered execution host handle or `localAlias`. Its optional `cwd` selects the host's directory for relative paths; a relative `cwd` resolves against the host's last directory. Without `cwd`, the host's last directory in this Session is selected again, else the daemon's working directory. Each call targets a host and a directory: in the `switch` style, the selected ones; in the `parameter` and `prefix` styles, the named host and the directory last selected there, else the host's default directory. The local host always uses the Session's working directory. An execution host handle equal to `localAlias` fails every `change_host` call with `EXEC_HOST_ALIAS_CONFLICT`; `list_host` and the `prefix` style leave that host out. Once the Session's log records the worktree plugin creating or entering a checkout, every `change_host` call fails with `HOST_SWITCH_AFTER_WORKTREE` before it contacts a host or changes the selection, also after the Session leaves the checkout or resumes, and from a `run_code` program; installing the worktree plugin alone does not block switching.
+The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-exec-host-policy) is the exhaustive field reference. `list_host` lists the local alias and registered host names without connecting to them or switching hosts. `change_host`, offered only with `allowHostSwitch`, accepts a registered execution host handle or `localAlias`. Its optional `cwd` selects the host's directory for relative paths; a relative `cwd` resolves against the host's last directory. Without `cwd`, the host's last directory in this Session is selected again, else the daemon's working directory. Each call targets a host and a directory: in the `switch` style, the selected ones; in the `parameter` and `prefix` styles, the named host and the directory last selected there, else the host's default directory. The local host always uses the Session's working directory. An execution host handle equal to `localAlias` fails every `change_host` call with `EXEC_HOST_ALIAS_CONFLICT`; `list_host` and the `prefix` style leave that host out. Once the Session's log records the worktree plugin creating or entering a checkout, every `change_host` call fails with `HOST_SWITCH_AFTER_WORKTREE` before it contacts a host or changes the selection, also after the Session leaves the checkout or resumes, and from a `run_code` program; installing the worktree plugin alone does not block switching.
 
 -----
 
@@ -67,9 +67,9 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 
 `ExecHostToolRegistry` is the execution-host registry: it has no tools of its own, and `ctx.tools` includes in it a view of the root each viewing scope selects, resolved at every query. It offers that view as an `ExecHostStyle` rewrites it. `SwitchStyle` copies each entry that declares neither `host: 'explicit'` nor `'independent'`, preserving its prototype and property descriptors, and adds `resolveHost`, which returns the target the calling Agent's Session selected: the host and its directory. Each copy names its source in `origin`, which the PTC root's prompt sections follow. A style keeps one copy per root definition, because a model step admits only the entry objects it declared. The tools pipeline calls `resolveHost` once while preparing a root call, refuses unsupported combinations before policy, and gives program calls the target of their `run_code` call.
 
-`ctx.toolExecHosts` is the Host service a Host plugin uses instead. Its operations are synchronous and contact no host. `setAllowedHosts(session, hosts)` replaces the machines the Session's tool calls may run on and changes nothing else: the calls stay on the machine they run on. An entry is the local machine, `{ kind: 'local' }`, or an execution host by handle with the directory relative paths resolve against there, `{ kind: 'exec-host', id, cwd }`. The call refuses an empty list and a machine listed twice; it does not check that a host is registered or that a directory exists, so a caller that takes either from outside the process, such as the Remote of the [New Session option](../client-ui-exec-host/README.md), checks it on the host first. `allowedHosts(session)` reads the list, which is the local machine alone until one is recorded. `currentHost(session)` reads the machine the Session's calls run on, and `setCurrentHost(session, host)` runs the following calls on one machine, in the given directory of an execution host, without consulting the list; it refuses a move of a Session that has used the worktree plugin. The [subagent runtime](../../subagent/subagent/README.md) copies a parent's list and current host to a local child through the two setters when the child starts. `allowHostSwitch` and `localAlias` report the configuration that decides how model context describes hosts.
+`ctx.execHostPolicy` is the Host service a Host plugin uses instead. Its operations are synchronous and contact no host. `setAllowedHosts(session, hosts)` replaces the machines the Session's tool calls may run on and changes nothing else: the calls stay on the machine they run on. An entry is the local machine, `{ kind: 'local' }`, or an execution host by handle with the directory relative paths resolve against there, `{ kind: 'exec-host', id, cwd }`. The call refuses an empty list and a machine listed twice; it does not check that a host is registered or that a directory exists, so a caller that takes either from outside the process, such as the Remote of the [New Session option](../client-ui-exec-host/README.md), checks it on the host first. `allowedHosts(session)` reads the list, which is the local machine alone until one is recorded. `currentHost(session)` reads the machine the Session's calls run on, and `setCurrentHost(session, host)` runs the following calls on one machine, in the given directory of an execution host, without consulting the list; it refuses a move of a Session that has used the worktree plugin. The [subagent runtime](../../subagent/subagent/README.md) copies a parent's list and current host to a local child through the two setters when the child starts. `allowHostSwitch` and `localAlias` report the configuration that decides how model context describes hosts.
 
-The list is the plugin record `plugin:tool-exec-host/allowed-hosts`, whose payload is the complete list; the last record of a log decides. The current host is recorded separately: `setCurrentHost` and `change_host` append `workspace-root/change` `{ cwd, host: { id, cwd } }`, whose `cwd` is the Session's current local directory and whose `host` names the execution host and its directory; selecting the local host appends `{ cwd }` alone. The working-directory service has no operation for this event, so the plugin appends it directly, reading the local directory in the same synchronous step. Directory readers read only `cwd`, so they never treat a path on another host as a local directory. The host-only `toolExecHost` projection folds both into the allowed hosts, the last directory of each execution host, and whether the Session used the worktree plugin.
+The list is the plugin record `plugin:exec-host-policy/allowed-hosts`, whose payload is the complete list; the last record of a log decides. The current host is recorded separately: `setCurrentHost` and `change_host` append `workspace-root/change` `{ cwd, host: { id, cwd } }`, whose `cwd` is the Session's current local directory and whose `host` names the execution host and its directory; selecting the local host appends `{ cwd }` alone. The working-directory service has no operation for this event, so the plugin appends it directly, reading the local directory in the same synchronous step. Directory readers read only `cwd`, so they never treat a path on another host as a local directory. The host-only `execHostPolicy` projection folds both into the allowed hosts, the last directory of each execution host, and whether the Session used the worktree plugin.
 
 Tools that support execution hosts read the target from `exec.host` and run through the execution-host registry themselves.
 
@@ -82,7 +82,7 @@ Tools that support execution hosts read the target from `exec.host` and run thro
 | [`src/aliases.ts`](src/aliases.ts) | Host names of the local and registered execution hosts |
 | [`src/selection.ts`](src/selection.ts) | Allowed-hosts record, and the projection over it and `workspace-root/change` |
 | [`src/list-host.ts`](src/list-host.ts), [`src/change-host.ts`](src/change-host.ts) | Host discovery, selection, and the remote directory check |
-| [`src/service.ts`](src/service.ts) | `ctx.toolExecHosts`: the allowed hosts and current host of a Session, and whether the model can switch hosts |
+| [`src/service.ts`](src/service.ts) | `ctx.execHostPolicy`: the allowed hosts and current host of a Session, and whether the model can switch hosts |
 
 </details>
 
@@ -104,7 +104,7 @@ Tools that support execution hosts read the target from `exec.host` and run thro
 
 #### What the model sees
 
-In the switch style with `allowHostSwitch`, the plugin registers the [`list_host` and `change_host` tool schemas](../../../docs/tool-catalog.md#deepseek-aidsh-tool-exec-host). `list_host` takes no arguments and returns the host names and their display names, local first. `change_host` takes a `host` and an optional `cwd`, then reports the selected host and directory. Without the setting, the plugin registers neither tool.
+In the switch style with `allowHostSwitch`, the plugin registers the [`list_host` and `change_host` tool schemas](../../../docs/tool-catalog.md#deepseek-aidsh-exec-host-policy). `list_host` takes no arguments and returns the host names and their display names, local first. `change_host` takes a `host` and an optional `cwd`, then reports the selected host and directory. Without the setting, the plugin registers neither tool.
 
 ##### Verbatim text for the `change_host` description
 
@@ -193,7 +193,7 @@ Append-only: results join the transcript like any tool result.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Only tools that support execution hosts run on another host** — every other tool fails with `HOST_UNSUPPORTED` while another host is selected, except tools whose calls take no target machine, which declare `host: 'independent'`. The error names the selected host and suggests switching back to the local host, also when the model cannot switch hosts.
-- **The model switches hosts only where a deployment allows it** — no profile or bundle sets `allowHostSwitch`; the Execution Host bundle's New Session option records the host through `ctx.toolExecHosts`, and a composition that wants model-driven switching sets the flag.
+- **The model switches hosts only where a deployment allows it** — no profile or bundle sets `allowHostSwitch`; the Execution Host bundle's New Session option records the host through `ctx.execHostPolicy`, and a composition that wants model-driven switching sets the flag.
 - **The allowed hosts do not limit where calls run yet** — a Host plugin records the list and a child copies it, but `setCurrentHost`, `change_host`, the `parameter` style, and the `prefix` style accept every execution host and the local machine whatever the list holds. A local directory move, such as entering a worktree, also selects the local machine when the list does not hold it.
 - **A list is recorded unchecked** — it can name a host that is not registered or a directory that does not exist, and a call there fails when it runs. A list that drops the machine the Session's calls run on leaves the calls there until `setCurrentHost` or `change_host` selects another.
 - **A Session that used the worktree plugin stays on this machine** — checkout records describe local directories, so `change_host` refuses to switch hosts in such a Session; start a new Session to use another host. The `parameter` and `prefix` styles do not check this, since their calls record no selection.
@@ -214,6 +214,6 @@ Append-only: results join the transcript like any tool result.
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The prompt context uses the working-directory order plus one, since the system-prompt order table has no tool-exec-host entry.
+The prompt context uses the working-directory order plus one, since the system-prompt order table has no exec-host-policy entry.
 
 </details>

@@ -10,13 +10,13 @@ Session 的当前目录由 [`dsh-working-directory`](../../packages/session/work
 
 `get` 是读取 Session 目录的唯一接口：相对路径从它解析，跟随 Session 检出的一切也以它为工作区根。服务记录的每次变更都是 `workspace-root/change`。写于模型还能移动目录时期的日志含有 `working-directory/change` 事件，现在没有写入方。服务忽略它们：这样的 Session 在原始项目中恢复，或在最近一条 `workspace-root/change` 的目录中恢复。
 
-`host(session)` 读取最近一条 `workspace-root/change` 选定的执行宿主，调用在本地宿主上运行时为空；该记录选择的是检出目录，而不是目录。需要与 Agent 的工具调用触及同一批文件的插件（例如项目指令与 skill 发现）由它取得该检出目录。宿主级文件（如用户全局指令链与已安装 skill）留在本地宿主上，但在 `ctx.toolExecHosts` 报告模型无法切换宿主期间，所选宿主家目录中的文件会加入或取代它们。
+`host(session)` 读取最近一条 `workspace-root/change` 选定的执行宿主，调用在本地宿主上运行时为空；该记录选择的是检出目录，而不是目录。需要与 Agent 的工具调用触及同一批文件的插件（例如项目指令与 skill 发现）由它取得该检出目录。宿主级文件（如用户全局指令链与已安装 skill）留在本地宿主上，但在 `ctx.execHostPolicy` 报告模型无法切换宿主期间，所选宿主家目录中的文件会加入或取代它们。
 
 变更仅影响一个 Session。相对路径文件系统操作、新启动的进程、指令发现、技能和文件补全使用当前目录。沙箱 `workspace-write` 边界、文件树与目录列举以及变更摘要也跟随它。已有终端和持久 shell 保留自己的目录。项目归属继续绑定原始项目。
 
 ## 模型上下文
 
-[`dsh-working-directory-context`](../../packages/context/working-directory-context/README.zh.md) 在每次组装提示词之前通过 `ensure` 验证目录。默认情况下，即使关闭可选运行时上下文，模型仍会在用户上下文快照中看到目录。预设可以将目录标记为可选，让它随可选运行时上下文一起省略。当 `ctx.toolExecHosts` 报告模型无法切换宿主且 Session 已选定执行宿主时，快照改为给出该宿主的目录。每次已提交变更都会尝试通过普通 Agent 收件箱排入通知；取消或销毁可能丢弃尚未进入请求的通知。即使快照省略了目录，目录事件也会保留。目录上下文不进入系统提示词。
+[`dsh-working-directory-context`](../../packages/context/working-directory-context/README.zh.md) 在每次组装提示词之前通过 `ensure` 验证目录。默认情况下，即使关闭可选运行时上下文，模型仍会在用户上下文快照中看到目录。预设可以将目录标记为可选，让它随可选运行时上下文一起省略。当 `ctx.execHostPolicy` 报告模型无法切换宿主且 Session 已选定执行宿主时，快照改为给出该宿主的目录。每次已提交变更都会尝试通过普通 Agent 收件箱排入通知；取消或销毁可能丢弃尚未进入请求的通知。即使快照省略了目录，目录事件也会保留。目录上下文不进入系统提示词。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 

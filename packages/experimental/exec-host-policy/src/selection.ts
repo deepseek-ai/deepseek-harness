@@ -28,12 +28,12 @@ export interface AllowedHostsRecord {
 }
 
 /** Plugin record type that carries a Session's allowed hosts. */
-const ALLOWED_HOSTS_RECORD = 'plugin:tool-exec-host/allowed-hosts'
+const ALLOWED_HOSTS_RECORD = 'plugin:exec-host-policy/allowed-hosts'
 
 declare module '@deepseek-ai/dsh-session/types' {
   interface PluginRecordMap {
     /** The machines a Session's tool calls may run on; the last record of a log decides. */
-    'plugin:tool-exec-host/allowed-hosts': AllowedHostsRecord
+    'plugin:exec-host-policy/allowed-hosts': AllowedHostsRecord
   }
 }
 
@@ -90,13 +90,13 @@ export class ExecHostSelection {
   ) {}
 
   /**
-   * Register the host-only `toolExecHost` projection in the calling fiber.
+   * Register the host-only `execHostPolicy` projection in the calling fiber.
    * @param ctx - context owning the projection registration.
    * @returns the selection, once the projection is registered.
    */
   static async register(ctx: Context): Promise<ExecHostSelection> {
     const handle = await ctx.sessionProjections.register({
-      key: 'toolExecHost',
+      key: 'execHostPolicy',
       stateVersion: 2,
       stateSchema,
       init: () => INITIAL,

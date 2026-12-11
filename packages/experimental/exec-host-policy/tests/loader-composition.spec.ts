@@ -35,7 +35,7 @@ import * as ToolFsSearch from '@deepseek-ai/dsh-tool-fs-search'
 import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
-import * as ToolExecHost from '../src/index.ts'
+import * as ExecHostPolicy from '../src/index.ts'
 
 const daemon = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-exec-host/src/daemon-entry.ts'))
 
@@ -114,7 +114,7 @@ interface Booted {
 }
 
 async function boot(): Promise<Booted> {
-  root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-tool-exec-host-loader-')))
+  root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-exec-host-policy-loader-')))
   const local = join(root, 'local')
   const remote = join(root, 'remote')
   const { mkdir } = await import('node:fs/promises')
@@ -126,7 +126,7 @@ async function boot(): Promise<Booted> {
     'fs-local': LocalFileSystem, 'working-directory': WorkingDirectory, 'tool-fs': ToolFs,
     subprocess: LocalSubprocess, sandbox: LocalSandbox, 'sandbox-policy': SandboxPolicy,
     'exec-host': ExecHostRegistry, 'exec-host-local': LocalExecHost,
-    'tool-registry-native': NativeRoot, 'tool-exec-host': ToolExecHost, 'local-only': localOnly,
+    'tool-registry-native': NativeRoot, 'exec-host-policy': ExecHostPolicy, 'local-only': localOnly,
     llm: LlmRuntime, vision, attachments: LocalAttachmentStore, 'tool-fs-search': ToolFsSearch,
     'shell-env': ShellEnv, 'bash-local': LocalBashExecutor, 'tool-bash': ToolBash, independent,
     jobs: LocalJobRegistry, 'tool-jobs': ToolJobs,
@@ -149,7 +149,7 @@ async function boot(): Promise<Booted> {
     '- name: cordis:exec-host-local', '  config:', `    ${JSON.stringify({ handle: 'build', displayName: 'Build box', cwd: remote, daemon })}`,
     '- name: cordis:tool-registry-native',
     // The style applies to the root the row above selects, including after it reloads.
-    '- name: cordis:tool-exec-host', '  config:', '    allowHostSwitch: true',
+    '- name: cordis:exec-host-policy', '  config:', '    allowHostSwitch: true',
     '- name: cordis:local-only',
     '- name: cordis:independent',
     '- name: cordis:tool-fs-search', '  config:', '    sampleOverCapGlobResults: false',
@@ -169,7 +169,7 @@ async function boot(): Promise<Booted> {
 }
 
 async function agent(ctx: Context): Promise<Agent> {
-  const id = brandString<SessionId>('tool-exec-host-loader')
+  const id = brandString<SessionId>('exec-host-policy-loader')
   const value: Agent = {
     id, options: { provider: 'visual', model: 'vision-model' }, session: await createDetachedSession(ctx, { id }), model: unsupportedModel(), inbox: unsupportedInbox(),
     status: 'idle', ctx: ctx.plugin(() => {}).ctx,
@@ -249,7 +249,7 @@ describe('tool execution hosts through real Loader composition', () => {
     const selected = await run(ctx, owner, 'change_host', { host: 'build' })
     expect(selected.text).toBe(`Tool calls now run on "build" (Build box) in ${JSON.stringify(remote)}.`)
     const prompt = await ctx.systemPrompt.assemble({ agent: owner, scope: owner, session: owner.session })
-    expect(prompt.contexts.find(entry => entry.name === 'tool-exec-host:current')?.text).toContain(`on host "build" (Build box) in directory ${JSON.stringify(remote)}`)
+    expect(prompt.contexts.find(entry => entry.name === 'exec-host-policy:current')?.text).toContain(`on host "build" (Build box) in directory ${JSON.stringify(remote)}`)
 
     const written = await run(ctx, owner, 'write', { file_path: 'note.txt', content: 'one\ntwo\n' })
     expect(written.result.isError).toBe(false)

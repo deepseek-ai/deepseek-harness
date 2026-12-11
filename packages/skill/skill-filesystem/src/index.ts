@@ -7,7 +7,7 @@
  * filesystem service is present. A lookup that names a non-local execution host
  * reads the project roots in that execution host through the optional
  * `ctx.execHosts` service; the other roots stay on the local host, unless the
- * optional `ctx.toolExecHosts` service reports that the model cannot switch
+ * optional `ctx.execHostPolicy` service reports that the model cannot switch
  * hosts: that execution host is then the agent's only machine, and its home
  * roots replace every root of the local host.
  *
@@ -22,7 +22,7 @@ import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from 
 import type { Context } from '@deepseek-ai/cordis'
 import type { ExecHostRegistry, ExecHostRunner } from '@deepseek-ai/dsh-exec-host'
 import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host'
-import type {} from '@deepseek-ai/dsh-tool-exec-host'
+import type {} from '@deepseek-ai/dsh-exec-host-policy'
 import { fileOperation, fileOperationError, fileOperations } from '@deepseek-ai/dsh-util-file-operations'
 import chokidar from 'chokidar'
 import z from '@deepseek-ai/schemastery'
@@ -231,7 +231,7 @@ export class FileSystemSkillProvider implements SkillProvider {
   async list(options: SkillLookupOptions): Promise<SkillCandidate[] | SkillProviderObservation> {
     const host = options.host
     const execHostProject = host !== undefined && this.includeDefaultRoots && options.cwd !== undefined
-    const onlyMachine = host !== undefined && this.ctx.get('toolExecHosts')?.allowHostSwitch === false
+    const onlyMachine = host !== undefined && this.ctx.get('execHostPolicy')?.allowHostSwitch === false
     let hostRoots: SkillRoot[] = []
     if (!onlyMachine) hostRoots = await this.roots(execHostProject ? undefined : options.cwd, options.signal)
     let complete = true

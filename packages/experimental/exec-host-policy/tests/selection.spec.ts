@@ -13,7 +13,7 @@ import type {} from '@deepseek-ai/dsh-experimental-worktree'
 declare module '@deepseek-ai/dsh-session/types' {
   interface PluginRecordMap {
     /** A record of another plugin, which the selection ignores. */
-    'plugin:tool-exec-host-test/other': { readonly note: string }
+    'plugin:exec-host-policy-test/other': { readonly note: string }
   }
 }
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -30,7 +30,7 @@ async function setup(): Promise<{ ctx: Context; session: Session }> {
   await ctx.plugin(SystemPrompt, { personaPrefix: '' })
   await ctx.plugin(LocalFileSystem, { cwd: '/local' })
   await ctx.plugin(WorkingDirectory, { defaultDirectory: '/local' })
-  return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('tool-exec-host-selection') }) }
+  return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('exec-host-policy-selection') }) }
 }
 
 describe('exec host selection', () => {
@@ -43,9 +43,9 @@ describe('exec host selection', () => {
     expect(selection.allowed(session)).toEqual([{ kind: 'local' }])
     expect(selection.cwd(session, 'build')).toBeUndefined()
     // A local directory move while the local host is selected changes nothing.
-    const before = checkpointRowsOf(ctx, session).toolExecHost!.val
+    const before = checkpointRowsOf(ctx, session).execHostPolicy!.val
     session.append('workspace-root/change', { cwd: '/local' })
-    expect(checkpointRowsOf(ctx, session).toolExecHost!.val).toEqual(before)
+    expect(checkpointRowsOf(ctx, session).execHostPolicy!.val).toEqual(before)
     selection.select(session, '/local', { host: 'build', cwd: '/srv/a' })
     selection.select(session, '/local', { host: 'test', cwd: '/srv/t' })
     expect(selection.selected(session)).toEqual({ id: 'test', cwd: '/srv/t' })
@@ -74,7 +74,7 @@ describe('exec host selection', () => {
 
   it('recovers the same state, including the allowed hosts and worktree use, from the log, from a checkpoint plus the following events, and in a fork', async () => {
     const { ctx, session } = await setup()
-    appendPluginRecord(session, 'plugin:tool-exec-host/allowed-hosts', { hosts: [{ kind: 'exec-host', id: 'build', cwd: '/srv/a' }] })
+    appendPluginRecord(session, 'plugin:exec-host-policy/allowed-hosts', { hosts: [{ kind: 'exec-host', id: 'build', cwd: '/srv/a' }] })
     session.append('workspace-root/change', { cwd: '/local', host: { id: 'build', cwd: '/srv/a' } })
     session.append('turn/start', { turn: 1 })
     // Registration after the events folds the existing log.
@@ -87,7 +87,7 @@ describe('exec host selection', () => {
     session.append('workspace-root/change', { cwd: '/local' })
     session.append('workspace-root/change', { cwd: '/local', host: { id: 'test', cwd: '/srv/t' } })
     expect(selection.worktreeUsed(session)).toBe(false)
-    appendPluginRecord(session, 'plugin:tool-exec-host-test/other', { note: 'unrelated' })
+    appendPluginRecord(session, 'plugin:exec-host-policy-test/other', { note: 'unrelated' })
     expect(selection.worktreeUsed(session)).toBe(false)
     appendPluginRecord(session, 'plugin:worktree/entered', { path: '/checkouts/a', repositoryRoot: '/local' })
     appendPluginRecord(session, 'plugin:worktree/created', { path: '/checkouts/b', branch: 'b', baseCommit: 'c', repositoryRoot: '/local' })
@@ -98,8 +98,8 @@ describe('exec host selection', () => {
     })
     const allowed = [{ kind: 'local' }, { kind: 'exec-host', id: 'test', cwd: '/srv/t' }]
     const expected = { cwds: { build: '/srv/a', test: '/srv/t' }, worktreeUsed: true, allowed }
-    expect(restored.checkpoint.toolExecHost!.val).toEqual(checkpointRowsOf(ctx, session).toolExecHost!.val)
-    expect(restored.checkpoint.toolExecHost!.val).toEqual(expected)
+    expect(restored.checkpoint.execHostPolicy!.val).toEqual(checkpointRowsOf(ctx, session).execHostPolicy!.val)
+    expect(restored.checkpoint.execHostPolicy!.val).toEqual(expected)
     const cut = events.at(-1)!.seq
     const fork = await createLiveSession(ctx, {
       id: brandString<SessionId>('selection-fork'),

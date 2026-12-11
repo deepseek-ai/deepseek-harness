@@ -734,12 +734,12 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.execHostOption` — `ExecHostOptionService`
 
-Serves the New Session execution-host option. The hosts it offers are the registered execution hosts, and the Session's selection is the one `ctx.workingDirectory` reads from the log. A choice reads its directory on the host through ExecHostFiles, as the directory menu does, then replaces the Session's allowed hosts and selects the host through `ctx.toolExecHosts`, which contacts no host.
+Serves the New Session execution-host option. The hosts it offers are the registered execution hosts, and the Session's selection is the one `ctx.workingDirectory` reads from the log. A choice reads its directory on the host through ExecHostFiles, as the directory menu does, then replaces the Session's allowed hosts and selects the host through `ctx.execHostPolicy`, which contacts no host.
 
 ```ts cordis-catalog
 /**
  * Read what the option shows for one Session: the execution hosts its tool calls can run on and its current
- * selection. A Host without the tool-exec-host service answers no execution hosts, which leaves the option hidden.
+ * selection. A Host without the exec-host-policy service answers no execution hosts, which leaves the option hidden.
  * @param session - Session whose tool execution the option describes.
  * @param signal - request cancellation.
  * @returns the execution hosts and the selection.
@@ -786,7 +786,7 @@ Serves the New Session execution-host option. The hosts it offers are the regist
  *   `execHostOption/not-a-directory` when the path is missing or is not a directory on the host,
  *   `execHostOption/refused` when the Host refuses the selection, such as for a Session that has used the worktree
  *   plugin, or `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no
- *   tool-exec-host service or execution-host registry.
+ *   exec-host-policy service or execution-host registry.
  */
 @Remote async setSelection(session: Session, handle: string, cwd: string, signal: AbortSignal): Promise<ExecHostOptionSelection>
 
@@ -797,7 +797,7 @@ Serves the New Session execution-host option. The hosts it offers are the regist
  * @param session - Session whose tool calls return to the local machine.
  * @param signal - request cancellation.
  * @throws RemoteError `execHostOption/refused` when the Host refuses the change, such as for a Session that has
- *   used the worktree plugin, or `execHostOption/unavailable` when the Host runs no tool-exec-host service.
+ *   used the worktree plugin, or `execHostOption/unavailable` when the Host runs no exec-host-policy service.
  */
 @Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async clearSelection(session: Session, signal: AbortSignal): Promise<void>
 ```
@@ -806,9 +806,9 @@ Types: [Session](session.md)
 
 Source: [`packages/experimental/client-ui-exec-host/src/index.ts`](../../packages/experimental/client-ui-exec-host/src/index.ts)
 
-<a id="ctxtoolexechosts--toolexechostservice"></a>
+<a id="ctxexechostpolicy--exechostpolicyservice"></a>
 
-### `ctx.toolExecHosts` — `ToolExecHostService`
+### `ctx.execHostPolicy` — `ExecHostPolicyService`
 
 Reads and records the hosts a Session's tool calls may run on and the one they run on, and reports whether the model can switch hosts. No operation contacts a host.
 
@@ -829,7 +829,7 @@ allowedHosts(session: Session): readonly AllowedHost[]
  * @param session - Session whose list changes.
  * @param hosts - the complete list. Each machine appears once: the local machine, or an execution host by handle
  *   with the directory relative paths resolve against there.
- * @throws ToolExecHostSelectionError when the list is empty, or names the local machine or one execution host
+ * @throws ExecHostSelectionError when the list is empty, or names the local machine or one execution host
  *   more than once; nothing is recorded.
  */
 setAllowedHosts(session: Session, hosts: readonly AllowedHost[]): void
@@ -858,7 +858,7 @@ setCurrentHost(session: Session, host: AllowedHost): void
 
 Types: [Session](session.md)
 
-Source: [`packages/experimental/tool-exec-host/src/service.ts`](../../packages/experimental/tool-exec-host/src/service.ts)
+Source: [`packages/experimental/exec-host-policy/src/service.ts`](../../packages/experimental/exec-host-policy/src/service.ts)
 
 <a id="ctxtools--toolsservice"></a>
 

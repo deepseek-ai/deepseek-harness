@@ -1,5 +1,5 @@
 # Keyless scripted model and a second execution host, handle dev, over the shipped headless profile. Each test case
-# configures the dev execution host, a local execution daemon in another directory, and adds the tool-exec-host row
+# configures the dev execution host, a local execution daemon in another directory, and adds the exec-host-policy row
 # with its style.
 - id: agent-default-model
   config:

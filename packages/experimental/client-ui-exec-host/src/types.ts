@@ -68,7 +68,7 @@ export type ExecHostOptionConnectProgress =
 export type ExecHostOptionUnavailableReason = 'unreachable' | 'nodeNotFound' | 'nodeUnsupported' | 'nodeBootstrapFailed' | 'sshDependencyMissing'
   | 'sshHostKeyUntrusted' | 'daemonIncompatible' | 'bootstrapFailed'
 
-/** Reason the tool-exec-host service refuses a selection: the Session has used the worktree plugin. */
+/** Reason the exec-host-policy service refuses a selection: the Session has used the worktree plugin. */
 export type ExecHostOptionRefusedReason = 'sessionLocked'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {

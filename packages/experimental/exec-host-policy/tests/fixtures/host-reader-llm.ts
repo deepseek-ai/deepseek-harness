@@ -1,6 +1,6 @@
 /**
  * Keyless scripted model: reads `answer-source.txt` on host `dev` and then on the local host, through whichever
- * tools the offered schemas name for the configured tool-exec-host style, and answers with the markers it read and
+ * tools the offered schemas name for the configured exec-host-policy style, and answers with the markers it read and
  * the sum of the files' `value:` lines.
  */
 import type { Context } from '@deepseek-ai/cordis'

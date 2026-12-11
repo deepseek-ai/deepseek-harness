@@ -40,7 +40,7 @@ import { FsError, FsVersion } from '@deepseek-ai/dsh-fs'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import { createAssistantMessage, createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionId, UserMessage } from '@deepseek-ai/dsh-session'
-import type { ToolExecHostService } from '@deepseek-ai/dsh-tool-exec-host'
+import type { ExecHostPolicyService } from '@deepseek-ai/dsh-exec-host-policy'
 import type { ToolHostId, ToolExecution, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 
 /** Every temp dir created by this file, removed after each test. */
@@ -122,8 +122,8 @@ const inProcess: ExecHostTransport = {
   },
 }
 
-/** What the instructions read from `ctx.toolExecHosts`; a test changes `allowHostSwitch` between requests. */
-type HostSwitch = { -readonly [Key in 'allowHostSwitch' | 'localAlias']: ToolExecHostService[Key] }
+/** What the instructions read from `ctx.execHostPolicy`; a test changes `allowHostSwitch` between requests. */
+type HostSwitch = { -readonly [Key in 'allowHostSwitch' | 'localAlias']: ExecHostPolicyService[Key] }
 
 async function setup(
   local: string,
@@ -135,7 +135,7 @@ async function setup(
   let disposeHost: (() => void) | undefined
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   // The service reports what the instructions read; the switch-style plugin around it is not needed here.
-  if (options?.hostSwitch !== undefined) ctx.provide('toolExecHosts', options.hostSwitch)
+  if (options?.hostSwitch !== undefined) ctx.provide('execHostPolicy', options.hostSwitch)
   if (transport !== undefined) {
     await ctx.plugin(ExecHostRegistry, {
       maxFrameBytes: Math.min(64 * 1024, options?.maxMessageBytes ?? 1024 * 1024),
@@ -583,7 +583,7 @@ describe('workspace instructions of the selected checkout', () => {
     }
   }, 30_000)
 
-  it('reads no home file of the execution host without the tool-exec-host service', async () => {
+  it('reads no home file of the execution host without the exec-host-policy service', async () => {
     const { local, remote, hostHome } = await checkouts()
     await write(homeFilesOf(hostHome).dsh, 'host home rule')
     const { ctx, agent, rpcCalls } = await setup(local, inProcess, { countRpcs: true })

@@ -21,7 +21,7 @@ import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import AgentRegistry, { agentEvents, type Agent, type PreStepDecision } from '@deepseek-ai/dsh-agent'
 import SkillRegistry, { type SkillSummary } from '@deepseek-ai/dsh-skill'
 import * as SkillFileSystem from '@deepseek-ai/dsh-skill-filesystem'
-import type { ToolExecHostService } from '@deepseek-ai/dsh-tool-exec-host'
+import type { ExecHostPolicyService } from '@deepseek-ai/dsh-exec-host-policy'
 import * as toolSkill from '@deepseek-ai/dsh-tool-skill'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -58,8 +58,8 @@ async function writeSkill(root: string, name: string, description: string, body:
   await writeFile(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`)
 }
 
-/** What the skill tool reads from `ctx.toolExecHosts`; a test changes `allowHostSwitch` between calls. */
-type HostSwitch = { -readonly [Key in 'allowHostSwitch' | 'localAlias']: ToolExecHostService[Key] }
+/** What the skill tool reads from `ctx.execHostPolicy`; a test changes `allowHostSwitch` between calls. */
+type HostSwitch = { -readonly [Key in 'allowHostSwitch' | 'localAlias']: ExecHostPolicyService[Key] }
 
 async function setup(
   home: string, config: toolSkill.Config = {},
@@ -75,7 +75,7 @@ async function setup(
     })
   }
   // The service reports what the skill tool reads; the switch-style plugin around it is not needed here.
-  if (hostSwitch !== undefined) ctx.provide('toolExecHosts', hostSwitch)
+  if (hostSwitch !== undefined) ctx.provide('execHostPolicy', hostSwitch)
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
@@ -249,7 +249,7 @@ describe('dsh-tool-skill', () => {
   })
 
   it('looks skills up in the checkout of the selected execution host for the catalog, loads, and invocations', async () => {
-    const home = await tempDir('tool-exec-host-lookup')
+    const home = await tempDir('exec-host-policy-lookup')
     // The interface an Agent carries, which the store's class satisfies.
     const selected = new Set<Agent['session']>()
     const ctx = await setup(home, {}, session => selected.has(session) ? { id: 'build', cwd: '/srv/app' } : undefined)
@@ -294,7 +294,7 @@ describe('dsh-tool-skill', () => {
   })
 
   it('names the host of a base directory while the model can switch hosts, and none otherwise', async () => {
-    const home = await tempDir('tool-exec-host-names')
+    const home = await tempDir('exec-host-policy-names')
     const selected = new Set<Agent['session']>()
     const hostSwitch: HostSwitch = { allowHostSwitch: true, localAlias: 'local' }
     const ctx = await setup(home, {}, session => selected.has(session) ? { id: 'build', cwd: '/srv/app' } : undefined, hostSwitch)
@@ -338,7 +338,7 @@ describe('dsh-tool-skill', () => {
   })
 
   it('leaves out the skills of this machine while a selected execution host is the agent\'s only machine', async () => {
-    const home = await tempDir('tool-exec-host-only-machine')
+    const home = await tempDir('exec-host-policy-only-machine')
     const selected = new Set<Agent['session']>()
     const hostSwitch: HostSwitch = { allowHostSwitch: false, localAlias: 'local' }
     const ctx = await setup(home, {}, session => selected.has(session) ? { id: 'build', cwd: '/srv/app' } : undefined, hostSwitch)
@@ -388,8 +388,8 @@ describe('dsh-tool-skill', () => {
     expect(await catalog()).toContain('`local-skill`')
   })
 
-  it('keeps the skills of this machine on a selected execution host without the tool-exec-host service', async () => {
-    const home = await tempDir('tool-exec-host-no-service')
+  it('keeps the skills of this machine on a selected execution host without the exec-host-policy service', async () => {
+    const home = await tempDir('exec-host-policy-no-service')
     const ctx = await setup(home, {}, () => ({ id: 'build', cwd: '/srv/app' }))
     ctx.skills.register({
       name: 'local-skill', description: 'On this machine', source: 'runtime', provider: 'runtime',

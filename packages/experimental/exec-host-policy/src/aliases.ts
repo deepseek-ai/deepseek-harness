@@ -21,7 +21,7 @@ const LOCAL_DISPLAY_NAME = 'Local machine'
 export class ExecHostAliasConflictError extends HarnessError {
   /** @param alias - the conflicting name. */
   constructor(alias: string) {
-    super(`execution host "${alias}" has the name of the local host; change the tool-exec-host localAlias or the execution host's handle`, 'EXEC_HOST_ALIAS_CONFLICT')
+    super(`execution host "${alias}" has the name of the local host; change the exec-host-policy localAlias or the execution host's handle`, 'EXEC_HOST_ALIAS_CONFLICT')
     this.name = 'ExecHostAliasConflictError'
   }
 }

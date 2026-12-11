@@ -41,7 +41,7 @@ import * as ToolSkill from '@deepseek-ai/dsh-tool-skill'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import * as WorkingDirectoryContext from '@deepseek-ai/dsh-working-directory-context'
-import * as ToolExecHost from '../src/index.ts'
+import * as ExecHostPolicy from '../src/index.ts'
 
 const daemon = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-exec-host/src/daemon-entry.ts'))
 
@@ -137,7 +137,7 @@ interface Booted {
  * resource file. The home directory of the build host holds its own instruction file and one installed skill.
  */
 async function boot(allowHostSwitch = false): Promise<Booted> {
-  root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-tool-exec-host-checkout-')))
+  root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-exec-host-policy-checkout-')))
   const home = join(root, 'home')
   const local = join(root, 'local')
   const remote = join(root, 'remote')
@@ -172,7 +172,7 @@ async function boot(allowHostSwitch = false): Promise<Booted> {
     'working-directory-context': WorkingDirectoryContext, 'tool-fs': ToolFs,
     subprocess: LocalSubprocess, sandbox: LocalSandbox, 'sandbox-policy': SandboxPolicy,
     'exec-host': ExecHostRegistry, 'exec-host-local': LocalExecHost,
-    'tool-registry-native': NativeRoot, 'tool-exec-host': ToolExecHost, 'agent-instructions': AgentInstructions,
+    'tool-registry-native': NativeRoot, 'exec-host-policy': ExecHostPolicy, 'agent-instructions': AgentInstructions,
     skill: SkillRegistry, 'skill-filesystem': SkillFileSystem, 'tool-skill': ToolSkill,
     llm: LlmRuntime, model: scriptedModel(adapter),
   }
@@ -195,7 +195,7 @@ async function boot(allowHostSwitch = false): Promise<Booted> {
     '- name: cordis:exec-host',
     '- name: cordis:exec-host-local', '  config:', `    ${JSON.stringify({ handle: 'build', displayName: 'Build box', cwd: remote, daemon })}`,
     '- name: cordis:tool-registry-native',
-    '- name: cordis:tool-exec-host',
+    '- name: cordis:exec-host-policy',
     ...(allowHostSwitch ? ['  config:', '    allowHostSwitch: true'] : []),
     '- name: cordis:agent-instructions', '  config:', '    maxBytes: 65536',
     '- name: cordis:skill',
@@ -217,8 +217,8 @@ async function boot(allowHostSwitch = false): Promise<Booted> {
 /** Make the build host the only machine the Session may use and run its calls there, as the New Session option does. */
 function selectBuildHost(ctx: Context, agent: Agent, cwd: string): void {
   const host = { kind: 'exec-host', id: 'build', cwd } as const
-  ctx.toolExecHosts.setAllowedHosts(agent.session, [host])
-  ctx.toolExecHosts.setCurrentHost(agent.session, host)
+  ctx.execHostPolicy.setAllowedHosts(agent.session, [host])
+  ctx.execHostPolicy.setCurrentHost(agent.session, host)
 }
 
 async function createAgent(ctx: Context, cwd: string): Promise<Agent> {

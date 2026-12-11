@@ -1,5 +1,5 @@
 /**
- * The three tool-exec-host styles through the shipped headless profile: a scripted model reads the same relative
+ * The three exec-host-policy styles through the shipped headless profile: a scripted model reads the same relative
  * path on this machine and on a second execution host, a local execution daemon in another directory, and answers from
  * both files.
  */
@@ -55,7 +55,7 @@ describe('tool execution hosts through the headless profile', { retry: 0 }, () =
   ])('$config.style style reads the file on each host and answers from both', async ({ config, calls }) => {
     let dev = ''
     const { stdout, stderr } = await runLoaderSmoke({
-      label: `tool-exec-host ${config.style} style`, tempDirPrefix: 'dsh-tool-exec-host-headless-',
+      label: `exec-host-policy ${config.style} style`, tempDirPrefix: 'dsh-exec-host-policy-headless-',
       binScript: join(repo, 'apps/cli/src/bin.ts'), sourceImport: 'tsx/esm', tsconfigPath: join(repo, 'tsconfig.json'),
       configPath: '', processTimeoutMs,
       binArgs: ['headless', '--patch', overlay, '--patch', './style.patch.json', '--json', task],
@@ -67,7 +67,7 @@ describe('tool execution hosts through the headless profile', { retry: 0 }, () =
         await writeFile(join(dev, 'answer-source.txt'), 'marker: DEV\nvalue: 25\n')
         await writeFile(join(cwd, 'style.patch.json'), JSON.stringify([
           { id: 'exec-host-local', config: { handle: 'dev', displayName: 'Dev machine', cwd: dev, ...daemon } },
-          { insert: [{ id: 'tool-exec-host', name: '@deepseek-ai/dsh-tool-exec-host', config }] },
+          { insert: [{ id: 'exec-host-policy', name: '@deepseek-ai/dsh-exec-host-policy', config }] },
         ]))
       },
     })

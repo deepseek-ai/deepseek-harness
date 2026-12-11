@@ -5,7 +5,7 @@
  */
 
 import type {} from '@deepseek-ai/dsh-working-directory'
-import type {} from '@deepseek-ai/dsh-tool-exec-host'
+import type {} from '@deepseek-ai/dsh-exec-host-policy'
 import { createHash } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -105,7 +105,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   // While the model cannot switch hosts, the execution host a lookup names is the agent's only machine: a skill
   // qualifies when its resources are in a directory on that host or at a URL, or when it has no resource base.
   const usable = (lookup: SkillViewOptions, skill: SkillSummary): boolean => {
-    if (lookup.host === undefined || ctx.get('toolExecHosts')?.allowHostSwitch !== false) return true
+    if (lookup.host === undefined || ctx.get('execHostPolicy')?.allowHostSwitch !== false) return true
     const base = skill.resourceBase
     return base === undefined || base.kind === 'url' || (base.kind === 'directory' && base.host === lookup.host)
   }
@@ -114,9 +114,9 @@ export function apply(ctx: Context, config: Config = {}): void {
   const located = (base: SkillResourceBase | undefined): { resourceBase?: SkillResourceBase } => {
     if (base === undefined) return {}
     if (base.kind !== 'directory') return { resourceBase: { ...base } }
-    const toolExecHosts = ctx.get('toolExecHosts')
-    if (toolExecHosts?.allowHostSwitch !== true) return { resourceBase: { kind: 'directory', path: base.path } }
-    return { resourceBase: { kind: 'directory', path: base.path, host: base.host ?? toolExecHosts.localAlias } }
+    const execHostPolicy = ctx.get('execHostPolicy')
+    if (execHostPolicy?.allowHostSwitch !== true) return { resourceBase: { kind: 'directory', path: base.path } }
+    return { resourceBase: { kind: 'directory', path: base.path, host: base.host ?? execHostPolicy.localAlias } }
   }
 
   const skillTool = defineTool({

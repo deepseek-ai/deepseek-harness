@@ -23,7 +23,7 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
 import * as PtcRoot from '@deepseek-ai/dsh-tool-registry-ptc'
-import * as ToolExecHost from '../src/index.ts'
+import * as ExecHostPolicy from '../src/index.ts'
 import { resolveDirectory } from '../src/change-host.ts'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
@@ -65,8 +65,8 @@ class FakeRuntime extends PtcRuntime {
 }
 
 /** Boot the plugin over a native or PTC root plugin, or without a root. */
-async function boot(config: Partial<ToolExecHost.Config> = {}, root: 'native' | 'ptc' | 'none' = 'native'): Promise<Context> {
-  directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-tool-exec-host-')))
+async function boot(config: Partial<ExecHostPolicy.Config> = {}, root: 'native' | 'ptc' | 'none' = 'native'): Promise<Context> {
+  directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-exec-host-policy-')))
   const ctx = new Context()
   context = ctx
   await ctx.plugin(MemorySessionDataService)
@@ -84,13 +84,13 @@ async function boot(config: Partial<ToolExecHost.Config> = {}, root: 'native' | 
     await ctx.plugin(FakeRuntime)
     await (rootPlugin = ctx.plugin(PtcRoot, PtcRoot.Config({})))
   }
-  plugin = ctx.plugin(ToolExecHost, ToolExecHost.Config({ allowHostSwitch: true, ...config }))
+  plugin = ctx.plugin(ExecHostPolicy, ExecHostPolicy.Config({ allowHostSwitch: true, ...config }))
   await plugin
   return ctx
 }
 
 async function agent(ctx: Context, seed?: readonly SessionEvent[]): Promise<Agent> {
-  const id = brandString<SessionId>(`tool-exec-host-agent-${++nextId}`)
+  const id = brandString<SessionId>(`exec-host-policy-agent-${++nextId}`)
   const session = await createUnpublishedSession(ctx, { id, ...seed === undefined ? {} : { seed } })
   const value: Agent = {
     id, options: {}, session, model: unsupportedModel(), inbox: unsupportedInbox(),
@@ -131,7 +131,7 @@ function probe(ctx: Context, name: string, host?: 'bound' | 'explicit'): (ToolHo
 /** The text of the plugin's prompt context; empty text contributes nothing to the request. */
 async function contextText(ctx: Context, owner: Agent): Promise<string> {
   const assembly = await ctx.systemPrompt.assemble({ agent: owner, scope: owner })
-  return assembly.contexts.find(entry => entry.name === 'tool-exec-host:current')?.text ?? ''
+  return assembly.contexts.find(entry => entry.name === 'exec-host-policy:current')?.text ?? ''
 }
 
 describe('list_host', () => {
@@ -393,7 +393,7 @@ describe('switch style root', () => {
     await call(ctx, 'change_host', { host: 'build' }, owner)
     owner.session.append('workspace-root/change', { cwd: LOCAL })
     expect(await contextText(ctx, owner)).toBe(local)
-    expect((await ctx.systemPrompt.assemble()).contexts.find(entry => entry.name === 'tool-exec-host:current')?.text ?? '').toBe('')
+    expect((await ctx.systemPrompt.assemble()).contexts.find(entry => entry.name === 'exec-host-policy:current')?.text ?? '').toBe('')
   })
 
   it.each(['switch', 'parameter'] as const)('does not notify tool changes when hosts come and go in the %s style', async (style) => {
@@ -441,7 +441,7 @@ describe('switch style root', () => {
     // Without the plugin, the prompt context no longer names a host.
     expect(await contextText(ctx, owner)).toBe('')
     // The plugin mounts again in the same scope.
-    await ctx.plugin(ToolExecHost, ToolExecHost.Config({ allowHostSwitch: true }))
+    await ctx.plugin(ExecHostPolicy, ExecHostPolicy.Config({ allowHostSwitch: true }))
     expect(ctx.tools.get('change_host')).toBeDefined()
     expect(await contextText(ctx, owner)).toMatch(/^Tool calls run on host "build"/)
   })

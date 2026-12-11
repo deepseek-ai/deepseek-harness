@@ -192,7 +192,7 @@ describe('parameter style', () => {
   it('fails loud when a bound tool declares the parameter itself', async () => {
     const ctx = await mount()
     ctx.tools.register(raw('own', { type: 'object', properties: { host: { type: 'string' } } }, 'bound'))
-    expect(() => ctx.tools.getAll()).toThrow('tool "own" already declares the parameter "host" that names its execution host; change the tool-exec-host parameter')
+    expect(() => ctx.tools.getAll()).toThrow('tool "own" already declares the parameter "host" that names its execution host; change the exec-host-policy parameter')
   })
 
   it('passes the original execution object to content callbacks, which key per-call state by it', () => {

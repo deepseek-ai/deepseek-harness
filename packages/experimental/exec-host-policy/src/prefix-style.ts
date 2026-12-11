@@ -101,7 +101,7 @@ export class PrefixStyle implements ExecHostStyle {
       if (definition.name === RUN_CODE_NAME) throw programEntry()
       const name = `${prefix}${definition.name}`
       if (name.length > MAX_TOOL_NAME_LENGTH) {
-        throw new ToolCompositionError(`tool name "${name}" for execution host "${host}" exceeds ${MAX_TOOL_NAME_LENGTH} characters; shorten the execution host's handle or the tool-exec-host separator`)
+        throw new ToolCompositionError(`tool name "${name}" for execution host "${host}" exceeds ${MAX_TOOL_NAME_LENGTH} characters; shorten the execution host's handle or the exec-host-policy separator`)
       }
       copy = copyDefinition(definition, { name, resolveHost: (_args, exec) => this.target(exec, host) })
       Object.defineProperty(copy, 'description', {
@@ -122,5 +122,5 @@ function programEntry(): ToolCompositionError {
 
 /** Two entries have one name. */
 function collision(name: string): ToolCompositionError {
-  return new ToolCompositionError(`tool name "${name}" names more than one tool once execution host names prefix tool names; change an execution host's handle or the tool-exec-host separator`)
+  return new ToolCompositionError(`tool name "${name}" names more than one tool once execution host names prefix tool names; change an execution host's handle or the exec-host-policy separator`)
 }

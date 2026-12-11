@@ -54,6 +54,6 @@
     "@deepseek-ai/dsh-home-paths": "workspace:*",
     "@deepseek-ai/dsh-skill": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~",
-    "@deepseek-ai/dsh-tool-exec-host": "workspace:*"
+    "@deepseek-ai/dsh-exec-host-policy": "workspace:*"
   }
 }

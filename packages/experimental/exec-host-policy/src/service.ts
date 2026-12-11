@@ -14,16 +14,16 @@ import type { AllowedHost, ExecHostSelection } from './selection.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    toolExecHosts: ToolExecHostService
+    execHostPolicy: ExecHostPolicyService
   }
 }
 
 /** A caller named a list a Session's tool calls cannot use. */
-export class ToolExecHostSelectionError extends HarnessError {
+export class ExecHostSelectionError extends HarnessError {
   /** @param message - the refused list and what is wrong with it. */
   constructor(message: string) {
-    super(message, 'TOOL_EXEC_HOST_SELECTION_INVALID')
-    this.name = 'ToolExecHostSelectionError'
+    super(message, 'EXEC_HOST_SELECTION_INVALID')
+    this.name = 'ExecHostSelectionError'
   }
 }
 
@@ -31,7 +31,7 @@ export class ToolExecHostSelectionError extends HarnessError {
  * Reads and records the hosts a Session's tool calls may run on and the one they run on, and reports whether the
  * model can switch hosts. No operation contacts a host.
  */
-export class ToolExecHostService extends Service {
+export class ExecHostPolicyService extends Service {
   /**
    * @param ctx - context owning the service registration.
    * @param aliases - name of the local host.
@@ -50,7 +50,7 @@ export class ToolExecHostService extends Service {
      */
     readonly allowHostSwitch: boolean,
   ) {
-    super(ctx, 'toolExecHosts')
+    super(ctx, 'execHostPolicy')
   }
 
   /** Name the model uses for the local host. */
@@ -76,13 +76,13 @@ export class ToolExecHostService extends Service {
    * @param session - Session whose list changes.
    * @param hosts - the complete list. Each machine appears once: the local machine, or an execution host by handle
    *   with the directory relative paths resolve against there.
-   * @throws ToolExecHostSelectionError when the list is empty, or names the local machine or one execution host
+   * @throws ExecHostSelectionError when the list is empty, or names the local machine or one execution host
    *   more than once; nothing is recorded.
    */
   setAllowedHosts(session: Session, hosts: readonly AllowedHost[]): void {
-    if (hosts.length === 0) throw new ToolExecHostSelectionError('a Session needs at least one host for its tool calls')
+    if (hosts.length === 0) throw new ExecHostSelectionError('a Session needs at least one host for its tool calls')
     const repeated = hosts.find((host, index) => hosts.findIndex(other => sameMachine(other, host)) !== index)
-    if (repeated !== undefined) throw new ToolExecHostSelectionError(`${nameOf(repeated)} is listed more than once`)
+    if (repeated !== undefined) throw new ExecHostSelectionError(`${nameOf(repeated)} is listed more than once`)
     if (!sameHosts(hosts, this.store.allowed(session))) this.store.allow(session, hosts)
   }
 

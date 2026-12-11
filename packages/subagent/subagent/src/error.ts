@@ -45,7 +45,7 @@ export type SubagentErrorCode =
   | 'INVALID_CWD'
   /** A local child cannot start because the working-directory service is absent. */
   | 'WORKING_DIRECTORY_UNAVAILABLE'
-  /** A local child cannot inherit its parent's execution hosts because the tool-exec-host service is absent. */
+  /** A local child cannot inherit its parent's execution hosts because the exec-host-policy service is absent. */
   | 'EXEC_HOSTS_UNAVAILABLE'
   /** The caller is not the exact live agent, or does not own the target in its subagent tree. */
   | 'UNAUTHORIZED'

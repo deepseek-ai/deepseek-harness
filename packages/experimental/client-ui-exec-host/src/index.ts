@@ -1,7 +1,7 @@
 /**
  * Host half of the execution-host option: the `execHostOption` Remote that lists the registered execution
  * hosts, browses one host's directories, and records the host and directory a Session's tool calls
- * run on. It checks the directory a browser names on the host, and records nothing itself: `ctx.toolExecHosts`
+ * run on. It checks the directory a browser names on the host, and records nothing itself: `ctx.execHostPolicy`
  * owns the Session's allowed hosts and its `workspace-root/change`, so the model's `change_host` and this option
  * commit the same selection.
  * @module @deepseek-ai/dsh-client-ui-exec-host
@@ -13,7 +13,7 @@ import type { ExecHostRegistry } from '@deepseek-ai/dsh-exec-host'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host'
 import type { Session } from '@deepseek-ai/dsh-session'
-import type { AllowedHost, ToolExecHostService } from '@deepseek-ai/dsh-tool-exec-host'
+import type { AllowedHost, ExecHostPolicyService } from '@deepseek-ai/dsh-exec-host-policy'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {
@@ -113,7 +113,7 @@ function readFailure(host: string, path: string, error: unknown): RemoteError {
 }
 
 /**
- * The failure a refused selection reports: the tool-exec-host service's refusal for a Session that has used the
+ * The failure a refused selection reports: the exec-host-policy service's refusal for a Session that has used the
  * worktree plugin is `execHostOption/refused`, and every other failure is unavailable.
  * @param host - execution host the selection named, or null for the local machine.
  * @param error - the failure the service raised.
@@ -129,7 +129,7 @@ function selectionFailure(host: string | null, error: unknown): RemoteError {
  * Serves the New Session execution-host option. The hosts it offers are the registered execution hosts, and the
  * Session's selection is the one `ctx.workingDirectory` reads from the log. A choice reads its directory on the
  * host through {@link ExecHostFiles}, as the directory menu does, then replaces the Session's allowed hosts and
- * selects the host through `ctx.toolExecHosts`, which contacts no host.
+ * selects the host through `ctx.execHostPolicy`, which contacts no host.
  */
 export class ExecHostOptionService extends TypertRemoteService {
   /** A service method's `this.ctx` is the caller's context, so the methods reach other services through this one. */
@@ -144,7 +144,7 @@ export class ExecHostOptionService extends TypertRemoteService {
 
   /**
    * Read what the option shows for one Session: the execution hosts its tool calls can run on and its current
-   * selection. A Host without the tool-exec-host service answers no execution hosts, which leaves the option hidden.
+   * selection. A Host without the exec-host-policy service answers no execution hosts, which leaves the option hidden.
    * @param session - Session whose tool execution the option describes.
    * @param signal - request cancellation.
    * @returns the execution hosts and the selection.
@@ -153,8 +153,8 @@ export class ExecHostOptionService extends TypertRemoteService {
   // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect
   async state(session: Session, signal: AbortSignal): Promise<ExecHostOptionState> {
     signal.throwIfAborted()
-    const service = this.host.get('toolExecHosts')
-    // Without the tool-exec-host service no call leaves this machine, whatever selection the log still holds.
+    const service = this.host.get('execHostPolicy')
+    // Without the exec-host-policy service no call leaves this machine, whatever selection the log still holds.
     if (service === undefined) return { hosts: [], selection: null }
     const selected = this.host.get('workingDirectory')?.host(session)
     return {
@@ -261,7 +261,7 @@ export class ExecHostOptionService extends TypertRemoteService {
    *   `execHostOption/not-a-directory` when the path is missing or is not a directory on the host,
    *   `execHostOption/refused` when the Host refuses the selection, such as for a Session that has used the worktree
    *   plugin, or `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no
-   *   tool-exec-host service or execution-host registry.
+   *   exec-host-policy service or execution-host registry.
    */
   @Remote
   async setSelection(session: Session, handle: string, cwd: string, signal: AbortSignal): Promise<ExecHostOptionSelection> {
@@ -283,7 +283,7 @@ export class ExecHostOptionService extends TypertRemoteService {
    * @param session - Session whose tool calls return to the local machine.
    * @param signal - request cancellation.
    * @throws RemoteError `execHostOption/refused` when the Host refuses the change, such as for a Session that has
-   *   used the worktree plugin, or `execHostOption/unavailable` when the Host runs no tool-exec-host service.
+   *   used the worktree plugin, or `execHostOption/unavailable` when the Host runs no exec-host-policy service.
    */
   @Remote
   // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect
@@ -297,7 +297,7 @@ export class ExecHostOptionService extends TypertRemoteService {
    * service refuses, the Session's allowed hosts are recorded again as they were.
    * @throws RemoteError the coded failure of the refusal the service raised.
    */
-  private select(session: Session, service: ToolExecHostService, host: AllowedHost, handle: string | null): void {
+  private select(session: Session, service: ExecHostPolicyService, host: AllowedHost, handle: string | null): void {
     const previous = service.allowedHosts(session)
     try {
       service.setAllowedHosts(session, [host])
@@ -337,7 +337,7 @@ export class ExecHostOptionService extends TypertRemoteService {
   }
 
   /** The registered execution hosts a person can choose, without one that carries the local host's name. */
-  private listedHosts(service: ToolExecHostService): ExecHostOptionHost[] {
+  private listedHosts(service: ExecHostPolicyService): ExecHostOptionHost[] {
     const registered = this.host.get('execHosts')?.list() ?? []
     return registered.flatMap(({ handle, displayName }) => handle === service.localAlias ? [] : [{ handle, displayName }])
   }
@@ -354,10 +354,10 @@ export class ExecHostOptionService extends TypertRemoteService {
     return { execHosts, execHostHandle: execHosts.handle(handle) }
   }
 
-  /** The tool-exec-host service, or the failure that the Host runs none. */
-  private service(host: string | null): ToolExecHostService {
-    const service = this.host.get('toolExecHosts')
-    if (service === undefined) throw new RemoteError('execHostOption/unavailable', 'this Host runs no tool-exec-host service', { host })
+  /** The exec-host-policy service, or the failure that the Host runs none. */
+  private service(host: string | null): ExecHostPolicyService {
+    const service = this.host.get('execHostPolicy')
+    if (service === undefined) throw new RemoteError('execHostOption/unavailable', 'this Host runs no exec-host-policy service', { host })
     return service
   }
 

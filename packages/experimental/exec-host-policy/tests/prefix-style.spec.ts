@@ -131,7 +131,7 @@ describe('prefix style', () => {
     const ctx = await mount(['build'])
     probe(ctx, 'read', 'bound')
     probe(ctx, 'build_read')
-    const message = 'tool name "build_read" names more than one tool once execution host names prefix tool names; change an execution host\'s handle or the tool-exec-host separator'
+    const message = 'tool name "build_read" names more than one tool once execution host names prefix tool names; change an execution host\'s handle or the exec-host-policy separator'
     expect(() => ctx.tools.getAll()).toThrow(message)
     expect(() => ctx.tools.get('build_read')).toThrow(message)
   })
@@ -148,6 +148,6 @@ describe('prefix style', () => {
     const handle = 'h'.repeat(60)
     const ctx = await mount([handle])
     probe(ctx, 'read', 'bound')
-    expect(() => ctx.tools.getAll()).toThrow(`tool name "${handle}_read" for execution host "${handle}" exceeds 64 characters; shorten the execution host's handle or the tool-exec-host separator`)
+    expect(() => ctx.tools.getAll()).toThrow(`tool name "${handle}_read" for execution host "${handle}" exceeds 64 characters; shorten the execution host's handle or the exec-host-policy separator`)
   })
 })

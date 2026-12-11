@@ -38,7 +38,7 @@ export class ParameterStyle extends EntryStyle {
     const declared = Object.hasOwn(properties, parameter)
     if (declared && definition.host !== 'bound') return definition
     if (declared) {
-      throw new ToolCompositionError(`tool "${definition.name}" already declares the parameter "${parameter}" that names its execution host; change the tool-exec-host parameter`)
+      throw new ToolCompositionError(`tool "${definition.name}" already declares the parameter "${parameter}" that names its execution host; change the exec-host-policy parameter`)
     }
     const added = { type: 'string', description: `Host to run this call on. Omit it, or pass ${JSON.stringify(this.aliases.localAlias)}, to run on the local machine.` }
     const schema = definition.host === 'bound'

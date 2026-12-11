@@ -2,12 +2,12 @@
  * Tool execution hosts: selects an execution-host registry that offers the entries of the root a scope selects, native
  * tools or the PTC program entry, on the execution hosts of `ctx.execHosts`. In the switch style, the
  * Session's recorded selection names the host and directory of its following calls, which `change_host` offers to
- * the model only when configured and a Host plugin may record through `ctx.toolExecHosts`; in the parameter
+ * the model only when configured and a Host plugin may record through `ctx.execHostPolicy`; in the parameter
  * style, each call names its host in an optional argument; in the prefix style, each host receives prefixed
  * copies of the tools. Tools declaring `host: 'bound'` run on the chosen host, and other tools fail there,
  * except `'explicit'` and `'independent'` tools. The registry offers whichever root the scope selects,
  * including one that loads or reloads later.
- * @module @deepseek-ai/dsh-tool-exec-host
+ * @module @deepseek-ai/dsh-exec-host-policy
  */
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -20,7 +20,7 @@ import { changeHostTool } from './change-host.ts'
 import { listHostTool } from './list-host.ts'
 import { ExecHostToolRegistry, type ExecHostStyle, type TargetIn } from './style.ts'
 import { ExecHostSelection } from './selection.ts'
-import { ToolExecHostService } from './service.ts'
+import { ExecHostPolicyService } from './service.ts'
 import { ParameterStyle } from './parameter-style.ts'
 import { PrefixStyle } from './prefix-style.ts'
 import { SwitchStyle } from './switch-style.ts'
@@ -29,10 +29,10 @@ export { ExecHostAliasConflictError } from './aliases.ts'
 export type { ExecHostAlias } from './aliases.ts'
 export { WorktreeSessionError } from './selection.ts'
 export type { AllowedHost, AllowedHostsRecord } from './selection.ts'
-export { ToolExecHostSelectionError, ToolExecHostService } from './service.ts'
+export { ExecHostSelectionError, ExecHostPolicyService } from './service.ts'
 
 /** Cordis plugin name. */
-export const name = 'tool-exec-host'
+export const name = 'exec-host-policy'
 /** Tool registration, execution hosts, the selection projection, the prompt context, and the local directory each selection keeps. */
 export const inject = ['tools', 'execHosts', 'sessionProjections', 'systemPrompt', 'workingDirectory']
 
@@ -54,7 +54,7 @@ export interface Config {
    * Whether the switch style offers `list_host` and `change_host`, shows the selected host in the model's runtime context,
    * and lets workspace instructions and skills name the host of their paths. Without it, model context treats a selected
    * execution host as the agent's only machine. False by default; a Host plugin can still select the host through
-   * `ctx.toolExecHosts`.
+   * `ctx.execHostPolicy`.
    */
   allowHostSwitch: boolean
 }
@@ -93,11 +93,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       style = new SwitchStyle(exec => exec.agent === undefined ? undefined : selection.selected(exec.agent.session))
       if (config.allowHostSwitch) ctx.tools.register(listHostTool(aliases))
       // The model switches hosts only when configured; a Host plugin records a selection through the service.
-      new ToolExecHostService(ctx, aliases, selection, ctx.workingDirectory, config.allowHostSwitch)
+      new ExecHostPolicyService(ctx, aliases, selection, ctx.workingDirectory, config.allowHostSwitch)
       if (!config.allowHostSwitch) break
       ctx.tools.register(changeHostTool(ctx.execHosts, aliases, selection, ctx.workingDirectory))
       ctx.systemPrompt.context({
-        name: 'tool-exec-host:current',
+        name: 'exec-host-policy:current',
         order: ctx.systemPrompt.getContextOrder('WORKING_DIRECTORY') + CONTEXT_ORDER_OFFSET,
         required: true,
         interpolate: false,

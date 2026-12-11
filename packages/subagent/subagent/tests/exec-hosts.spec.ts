@@ -1,6 +1,6 @@
 /**
  * Delegation of execution hosts: a local child starts with the machines its parent may use, on the one the
- * parent's tool calls ran on. The real tool-exec-host service records both and binds the child's tool calls; no
+ * parent's tool calls ran on. The real exec-host-policy service records both and binds the child's tool calls; no
  * host is contacted.
  */
 import { mkdtemp, mkdir, realpath, rm } from 'node:fs/promises'
@@ -19,8 +19,8 @@ import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-j
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import * as Fork from '@deepseek-ai/dsh-subagent-fork-in-process'
 import * as Spawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
-import * as ToolExecHost from '@deepseek-ai/dsh-tool-exec-host'
-import type { AllowedHost } from '@deepseek-ai/dsh-tool-exec-host'
+import * as ExecHostPolicy from '@deepseek-ai/dsh-exec-host-policy'
+import type { AllowedHost } from '@deepseek-ai/dsh-exec-host-policy'
 import { defineTool, type ToolHostTarget } from '@deepseek-ai/dsh-tools'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import SubagentRuntime from '../src/index.ts'
@@ -34,7 +34,7 @@ const CI_HOST: AllowedHost = { kind: 'exec-host', id: 'ci', cwd: '/srv/ci' }
 type Script = ConstructorParameters<typeof MockAdapter>[0]
 
 /**
- * Boot the subagent runtime over the real tool-exec-host service, with a parent that completed one turn.
+ * Boot the subagent runtime over the real exec-host-policy service, with a parent that completed one turn.
  * @param script - model responses after the parent's own turn, in request order.
  * @param hosts - the parent's allowed hosts, first the one its calls run on; omitted for a parent that never left
  *   the local machine.
@@ -54,7 +54,7 @@ async function fixture(script: Script, hosts?: readonly AllowedHost[]) {
   await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions') })
   await ctx.plugin(TestSessionQuery)
   await ctx.plugin(ExecHostRegistry)
-  await ctx.plugin(ToolExecHost, ToolExecHost.Config({}))
+  await ctx.plugin(ExecHostPolicy, ExecHostPolicy.Config({}))
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(Spawn, { providerName: 'spawn' })
   await ctx.plugin(Fork, { providerName: 'fork' })
@@ -82,15 +82,15 @@ async function fixture(script: Script, hosts?: readonly AllowedHost[]) {
 
 /** Record the machines a Session may use and the one its tool calls run on, as a Host plugin does for a person. */
 function useHosts(ctx: Context, session: Session, hosts: readonly AllowedHost[], current: AllowedHost): void {
-  ctx.toolExecHosts.setAllowedHosts(session, hosts)
-  ctx.toolExecHosts.setCurrentHost(session, current)
+  ctx.execHostPolicy.setAllowedHosts(session, hosts)
+  ctx.execHostPolicy.setCurrentHost(session, current)
 }
 
 /** The allowed-hosts lists and host selections among some events, in log order. */
 function recorded(events: readonly SessionEvent[]) {
   const lists = events.flatMap((event) => {
     const record = pluginRecordOf(event)
-    return record?.type === 'plugin:tool-exec-host/allowed-hosts' ? [(record.data as { hosts: AllowedHost[] }).hosts] : []
+    return record?.type === 'plugin:exec-host-policy/allowed-hosts' ? [(record.data as { hosts: AllowedHost[] }).hosts] : []
   })
   const selections = events.flatMap(event => event.type === 'workspace-root/change' ? [event.data.host?.id ?? null] : [])
   return { lists, selections }
@@ -112,14 +112,14 @@ describe('subagent execution hosts', () => {
     await run.result
     const child = run.localAgent
     expect(child.session.header.isSeeded).toBe(provider === 'fork')
-    expect(ctx.toolExecHosts.allowedHosts(child.session)).toEqual([BUILD_HOST, LOCAL_HOST])
+    expect(ctx.execHostPolicy.allowedHosts(child.session)).toEqual([BUILD_HOST, LOCAL_HOST])
     expect(bound).toEqual([{ id: 'build', cwd: '/srv/app' }])
     // A fork child inherited both values in its prefix, so it records neither again.
     expect(ownRecords(child.session)).toEqual(provider === 'fork'
       ? { lists: [], selections: [] }
       : { lists: [[BUILD_HOST, LOCAL_HOST]], selections: ['build'] })
     useHosts(ctx, parent.session, [LOCAL_HOST], LOCAL_HOST)
-    expect(ctx.toolExecHosts.allowedHosts(child.session)).toEqual([BUILD_HOST, LOCAL_HOST])
+    expect(ctx.execHostPolicy.allowedHosts(child.session)).toEqual([BUILD_HOST, LOCAL_HOST])
     expect(ctx.workingDirectory.host(child.session)).toEqual({ id: 'build', cwd: '/srv/app' })
     await run.dispose()
   })
@@ -134,7 +134,7 @@ describe('subagent execution hosts', () => {
     expect(child.session.header.isSeeded).toBe(true)
     expect(recorded(child.session.snapshotEvents().slice(0, child.session.inheritedEventCount)).lists).toEqual([[BUILD_HOST, LOCAL_HOST]])
     expect(ownRecords(child.session)).toEqual({ lists: [[CI_HOST]], selections: ['ci'] })
-    expect(ctx.toolExecHosts.allowedHosts(child.session)).toEqual([CI_HOST])
+    expect(ctx.execHostPolicy.allowedHosts(child.session)).toEqual([CI_HOST])
     expect(ctx.workingDirectory.host(child.session)).toEqual({ id: 'ci', cwd: '/srv/ci' })
     await run.dispose()
   })
@@ -154,11 +154,11 @@ describe('subagent execution hosts', () => {
   it.each(['spawn', 'fork'])('%s starts the child on its parent\'s current host, also one the parent\'s list does not hold', async (provider) => {
     const { ctx, parent } = await fixture([textResponse('child')], [BUILD_HOST, LOCAL_HOST])
     // The list changes while the parent's calls stay on the build host.
-    ctx.toolExecHosts.setAllowedHosts(parent.session, [LOCAL_HOST, CI_HOST])
+    ctx.execHostPolicy.setAllowedHosts(parent.session, [LOCAL_HOST, CI_HOST])
     const run = await start(ctx, provider, parent)
     await run.result
     const child = run.localAgent
-    expect(ctx.toolExecHosts.allowedHosts(child.session)).toEqual([LOCAL_HOST, CI_HOST])
+    expect(ctx.execHostPolicy.allowedHosts(child.session)).toEqual([LOCAL_HOST, CI_HOST])
     expect(ctx.workingDirectory.host(child.session)).toEqual({ id: 'build', cwd: '/srv/app' })
     await run.dispose()
   })
@@ -177,12 +177,12 @@ describe('subagent execution hosts', () => {
     expect(recorded(observed.events)).toEqual({ lists: [[BUILD_HOST, LOCAL_HOST]], selections: ['build'] })
   })
 
-  /** Start a child whose setup context has no tool-exec-host service. */
+  /** Start a child whose setup context has no exec-host-policy service. */
   const startWithoutService = (ctx: Context, parent: Agent, childId: SessionId) => {
     const create = ctx.agents.create.bind(ctx.agents)
     const creation = vi.spyOn(ctx.agents, 'create').mockImplementation(options => create({
       ...options,
-      setup: (childCtx, child) => options.setup?.(childCtx.isolate('toolExecHosts'), child),
+      setup: (childCtx, child) => options.setup?.(childCtx.isolate('execHostPolicy'), child),
     }))
     onTestFinished(() => { creation.mockRestore() })
     return ctx.subagents.startActivation({
@@ -191,7 +191,7 @@ describe('subagent execution hosts', () => {
     })
   }
 
-  it('rolls back a local child whose setup realm has no tool-exec-host service while its parent uses an execution host', async () => {
+  it('rolls back a local child whose setup realm has no exec-host-policy service while its parent uses an execution host', async () => {
     const { ctx, parent, adapter } = await fixture([], [BUILD_HOST, LOCAL_HOST])
     const beforeSessions = ctx.sessions.list().length
     const requests = adapter.requests.length
@@ -205,7 +205,7 @@ describe('subagent execution hosts', () => {
     expect(adapter.requests).toHaveLength(requests)
   })
 
-  it('starts a local child without the tool-exec-host service when its parent only uses the local machine', async () => {
+  it('starts a local child without the exec-host-policy service when its parent only uses the local machine', async () => {
     const { ctx, parent } = await fixture([textResponse('child')])
     const childId = brandString<SessionId>('local-only-without-service')
     await startWithoutService(ctx, parent, childId)
