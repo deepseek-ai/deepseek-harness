@@ -12,7 +12,9 @@ vi.mock('node:child_process', async (importOriginal) => {
     execFileSync: vi.fn(() => '24.17.0'),
     spawn: vi.fn((_command: string, args: readonly string[]) => {
       const child = new EventEmitter()
-      const status = args.includes('build:native') ? state.nativeStatus : args.some(arg => arg.endsWith('build.mjs')) ? state.helperStatus : 0
+      let status = 0
+      if (args.includes('build:native')) status = state.nativeStatus
+      else if (args.some(arg => arg.endsWith('build.mjs'))) status = state.helperStatus
       queueMicrotask(() => child.emit('exit', status, null))
       return child
     }),
