@@ -21,6 +21,7 @@ export function installLinuxCaption(welcomeLocale?: string): void {
       :host-context(html[data-fullscreen]) { display: none; }
       :host-context(body[data-ds-dark-theme])::after {
         content: ''; position: fixed; inset: 0; pointer-events: none;
+        border-radius: 8px;
         box-shadow: inset 0 0 0 1px rgb(255 255 255 / 7%);
       }
       :host([data-maximized])::after { display: none; }
