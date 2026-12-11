@@ -17,9 +17,14 @@ export function installLinuxCaption(welcomeLocale?: string): void {
     const sheet = new CSSStyleSheet()
     sheet.replaceSync(`
       :host { position: fixed; top: 0; right: 0; z-index: 1100; display: flex;
-        height: var(--dsh-windows-titlebar-height, 40px); -webkit-app-region: no-drag; }
+        height: var(--dsh-windows-titlebar-height, 40px); }
       :host-context(html[data-fullscreen]) { display: none; }
-      button { border: 0; background: transparent; color: var(--dsw-alias-label-primary);
+      :host-context(body[data-ds-dark-theme])::after {
+        content: ''; position: fixed; inset: 0; pointer-events: none;
+        box-shadow: inset 0 0 0 1px rgb(255 255 255 / 7%);
+      }
+      :host([data-maximized])::after { display: none; }
+      button { -webkit-app-region: no-drag; border: 0; background: transparent; color: var(--dsw-alias-label-primary);
         font: 16px system-ui; width: 44px; padding: 0; }
       button:hover { background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-border-l2)); }
       button:last-child:hover { color: white; background: #c42b1c; }
@@ -45,9 +50,19 @@ export function installLinuxCaption(welcomeLocale?: string): void {
     }
     label()
     const observer = new MutationObserver(label)
-    if (workspace) observer.observe(root, { attributes: true, attributeFilter: ['lang'] })
+    const onMaximized = (_event: Electron.IpcRendererEvent, maximized: boolean): void => {
+      host.toggleAttribute('data-maximized', maximized)
+    }
+    if (workspace) {
+      observer.observe(root, { attributes: true, attributeFilter: ['lang'] })
+      ipcRenderer.on(DESKTOP_IPC.linuxMaximized, onMaximized)
+    }
     document.body.append(host)
-    window.addEventListener('pagehide', () => { observer.disconnect(); host.remove() }, { once: true })
+    window.addEventListener('pagehide', () => {
+      if (workspace) ipcRenderer.off(DESKTOP_IPC.linuxMaximized, onMaximized)
+      observer.disconnect()
+      host.remove()
+    }, { once: true })
   }
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', mount, { once: true })
   else mount()

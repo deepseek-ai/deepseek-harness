@@ -126,6 +126,8 @@ const harness = await vi.hoisted(async () => {
       super(); if (windowFailure !== undefined) throw windowFailure; windows.push(this)
     }
     isDestroyed() { return this.destroyed }
+    maximized = false
+    isMaximized() { return this.maximized }
     fullscreen = false
     isFullScreen() { return this.fullscreen }
     readonly setFullScreen = vi.fn((flag: boolean) => { this.fullscreen = flag; this.emit(flag ? 'enter-full-screen' : 'leave-full-screen') })
@@ -1358,6 +1360,25 @@ describe('desktop main startup', () => {
     window.destroyed = true
     window.emit('enter-full-screen')
     expect(sent()).toHaveLength(relayed)
+  })
+
+  it('restores the Linux window outline state on reload and unmaximize', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    const window = harness.windows[0]!
+    window.maximized = true
+    window.emit('maximize')
+    window.webContents.emit('did-finish-load')
+    window.maximized = false
+    window.emit('unmaximize')
+    window.destroyed = true
+    window.emit('maximize')
+    expect(window.webContents.send.mock.calls.filter(([channel]) => channel === DESKTOP_IPC.linuxMaximized)).toEqual([
+      [DESKTOP_IPC.linuxMaximized, true],
+      [DESKTOP_IPC.linuxMaximized, true],
+      [DESKTOP_IPC.linuxMaximized, false],
+    ])
   })
 
   it('covers the macOS vibrancy reattach gap with an opaque base while minimized or hidden', async () => {
