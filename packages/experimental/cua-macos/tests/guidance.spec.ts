@@ -84,9 +84,9 @@ it('states the macOS accessibility, keyboard, and mouse levels', () => {
   expect(hover).toContain('By default macOS uses accessibility hover and returns HOVER_UNAVAILABLE without moving the pointer if hover is not supported at the target.')
   for (const internal of ['AXShowAlternateUI', 'AXShowDefaultUI']) expect(hover).not.toContain(internal)
   const click = GUIDANCE.split('\n').find(line => line.startsWith('- click('))
-  expect(click).toContain('await app.getWindow(windowId), then call win.click(target)')
-  expect(click).toContain('use app.invoke(id)')
-  for (const step of ['call win.click(target) without calling app.activate()', 'outside the window', 'screenshot pixels', 'before typing or retrying']) expect(click).toContain(step)
+  for (const detail of ['win = await app.getWindow(windowId)', 'even when the app is in the background',
+    'outside the window', 'pixel coordinates', 'before typing or retrying']) expect(click).toContain(detail)
+  expect(click).not.toContain('app.activate()')
   for (const platformDetail of ['macOS', 'AXShowAlternateUI', 'AXRaise', 'HOVER_UNAVAILABLE', 'mouse-down']) {
     expect(COMMON_GUIDANCE).not.toContain(platformDetail)
   }
