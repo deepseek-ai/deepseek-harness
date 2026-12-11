@@ -21,7 +21,12 @@
 }
 
 .titleIcon {
+  display: inline-flex;
   flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
 }
 
 .guideEntry {

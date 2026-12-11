@@ -63,7 +63,7 @@ it.skipIf(MODE === 'record')('admits the read-only sidechat:policy prompt sectio
     const { sessionId: sideId } = await scaffold.ctx.sidechat.fork({ sessionId: main.id })
     const side = scaffold.ctx.agents.get(sideId)
     if (side === undefined) throw new Error('created side Session has no Agent')
-    await expect.poll(() => scaffold.ctx.sessionProjections.getProjections(main.session).values.sideConversations).toEqual([side.id])
+    expect(scaffold.ctx.sessionProjections.getProjections(main.session).values.sideConversations).toEqual([])
     expect(side.session.header).toMatchObject({ origin: 'side', parentSession: main.id, isSeeded: true })
     expect(side.session.snapshotEvents().slice(side.session.inheritedEventCount)).toMatchObject([
       { type: 'session/end-seed', data: { inherited: true } },
@@ -76,6 +76,7 @@ it.skipIf(MODE === 'record')('admits the read-only sidechat:policy prompt sectio
     })
     side.followup(createUserMessage({ content: [{ type: 'text', text: 'Reply SIDE_READY.' }], source: { kind: 'user' } }))
     await side.whenIdle()
+    await expect.poll(() => scaffold.ctx.sessionProjections.getProjections(main.session).values.sideConversations).toEqual([side.id])
 
     expect(sidechatMessagesOf(side.session)).toMatchObject([{
       content: [{ type: 'text', text: SIDECHAT_POLICY_TEXT }],

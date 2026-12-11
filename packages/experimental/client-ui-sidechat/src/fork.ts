@@ -27,16 +27,17 @@ import type { Workspace } from '@deepseek-ai/dsh-workspace'
 
 /**
  * Resolve the initial title for this source's next side conversation: the bare `titlePrefix` for the first
- * side conversation, and `${titlePrefix} (n)` (`(1)`, `(2)`, …) for subsequent ones.
+ * unarchived or recorded side conversation, and `${titlePrefix} (n)` (`(1)`, `(2)`, …) thereafter.
  */
 function initialSideTitle(
   ctx: Context,
   source: SessionObservation,
   titlePrefix: string,
 ): string {
+  const archived = new Set<SessionId>(ctx.workspaceRegistry.archivedSessionIds)
   const siblingIds = new Set<SessionId>(source.projections?.values.sideConversations ?? [])
   for (const resident of ctx.sessions.list()) {
-    if (resident.header.origin === 'side' && resident.header.parentSession === source.header.id) {
+    if (resident.header.origin === 'side' && resident.header.parentSession === source.header.id && !archived.has(resident.id)) {
       siblingIds.add(resident.id)
     }
   }

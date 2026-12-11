@@ -1,11 +1,12 @@
 /** The side tab: retained child reference, embedded Chat content, live title, notices and row dialogs. */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  IconCheckOutlineRegular, IconQueueOutlineRegular, IconQuoteOutlineRegular, Toast, Tooltip,
+  IconCheckOutlineRegular, IconQueueOutlineRegular, IconQuoteOutlineRegular, StateDot, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { MessageId } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ChatNode, ChatSnapshot } from '@deepseek-ai/dsh-client-ui-chat/client'
+import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ConversationViewsProps, WorkspaceSelectedHandler } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -15,6 +16,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SidechatArchiveConfirm, SidechatNotice, SidechatRenameTarget } from './control.ts'
 import { SidechatArchiveModal, SidechatRenameModal } from './dialogs.tsx'
 import { parseSidechatAddress } from './resource.ts'
+import { sidechatDotState } from './section.tsx'
 import type { NS } from './locales.ts'
 import css from './views.module.css'
 
@@ -181,16 +183,28 @@ export function SidechatSelectionAction({
 }
 
 /**
- * Live child title with the conversation glyph in docked and floating headers, matching the Session list's display title;
- * an unlisted child shows the localized type title.
- * @param props - tab info, Session list selector, and translator.
- * @returns tab header icon and title text.
+ * Live child title in docked and floating headers: shows a warning dot while waiting on user interaction, the ongoing
+ * spinner while running, and the conversation glyph otherwise inside a fixed 16px leading box, matching the Session
+ * panel row; an unlisted child shows the localized type title.
+ * @param props - tab info, Session list and status selectors, and translator.
+ * @returns tab header status mark and title text.
  */
-export function SidechatTitle({ useTabInfo, useSessions, t }: PropsRuntime<'sidebar.right.pane.tab.title'> & PropsLocale<typeof NS>) {
+export function SidechatTitle({
+  useTabInfo, useSessions, useSessionStatus, t,
+}: PropsRuntime<'sidebar.right.pane.tab.title'> & PropsLocale<typeof NS>) {
   const { tab } = useTabInfo()
   const id = parseSidechatAddress(tab.contentId)
   const title = useSessions(value => (id === undefined ? undefined : value.byId[id]?.displayTitle)) ?? t('title')
-  return <><IconQueueOutlineRegular size={16} className={css.titleIcon} />{title}</>
+  const running = useSessions(value => id !== undefined && value.byId[id]?.running === true)
+  const state = useSessionStatus(statuses => (id === undefined ? 'idle' : sidechatDotState(statuses.get(id), running)))
+  return (
+    <>
+      <span className={css.titleIcon} aria-hidden="true">
+        {state === 'idle' ? <IconQueueOutlineRegular size={16} /> : <StateDot state={state} />}
+      </span>
+      {title}
+    </>
+  )
 }
 
 /**

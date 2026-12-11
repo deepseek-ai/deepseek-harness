@@ -232,18 +232,62 @@ it('renders the floating selection action only in main conversations and clears 
 })
 
 it.each([
-  { address: 'dsh-resource://sidechat/session/child', title: 'Live title', byId: { child: { displayTitle: 'Live title' } } },
-  { address: 'dsh-resource://sidechat/session/child', title: en.title, byId: {} },
-  { address: 'https://example.test', title: en.title, byId: {} },
-])('shows the child display title behind the chat bubble glyph, with the localized type title as fallback: $title', ({ address, title, byId }) => {
+  {
+    address: 'dsh-resource://sidechat/session/child',
+    title: 'Live title',
+    byId: { child: { displayTitle: 'Live title', running: false } },
+    statuses: new Map(),
+    expectedIcon: 'dsw-icon-queue-outline-regular',
+    expectedState: undefined,
+  },
+  {
+    address: 'dsh-resource://sidechat/session/child',
+    title: 'Running from list',
+    byId: { child: { displayTitle: 'Running from list', running: true } },
+    statuses: new Map(),
+    expectedIcon: undefined,
+    expectedState: 'ongoing',
+  },
+  {
+    address: 'dsh-resource://sidechat/session/child',
+    title: 'Waiting for approval',
+    byId: { child: { displayTitle: 'Waiting for approval', running: true } },
+    statuses: new Map([[CHILD, { running: true, pendingInteraction: { kind: 'approval' } } as never]]),
+    expectedIcon: undefined,
+    expectedState: 'warning',
+  },
+  {
+    address: 'dsh-resource://sidechat/session/child',
+    title: en.title,
+    byId: {},
+    statuses: new Map(),
+    expectedIcon: 'dsw-icon-queue-outline-regular',
+    expectedState: undefined,
+  },
+  {
+    address: 'https://example.test',
+    title: en.title,
+    byId: {},
+    statuses: new Map(),
+    expectedIcon: 'dsw-icon-queue-outline-regular',
+    expectedState: undefined,
+  },
+])('shows the child display title behind its live status mark or chat glyph, with the localized type title as fallback: $title', ({
+  address, title, byId, statuses, expectedIcon, expectedState,
+}) => {
   const props: Partial<Parameters<typeof SidechatTitle>[0]> = {
     t,
     useTabInfo: () => ({ tab: { contentId: address, title: 'Stored title' } }) as never,
     useSessions: selector => selector({ byId } as never),
+    useSessionStatus: selector => selector(statuses),
   }
   const view = render(<SidechatTitle {...props as Parameters<typeof SidechatTitle>[0]} />)
   expect(view.container.textContent).toBe(title)
-  expect(view.container.querySelector('svg')!.getAttribute('data-icon')).toBe('dsw-icon-queue-outline-regular')
+  if (expectedIcon !== undefined) {
+    expect(view.container.querySelector('svg')!.getAttribute('data-icon')).toBe(expectedIcon)
+  } else {
+    expect(view.container.querySelector('[data-state]')!.getAttribute('data-state')).toBe(expectedState)
+  }
 })
 
 function overlayProps(overrides: {

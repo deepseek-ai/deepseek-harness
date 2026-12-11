@@ -1313,6 +1313,8 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   ToolExecHostSelection: 'packages/experimental/tool-exec-host/README.md',
   RecommendationDetails: 'packages/extensions/plugin-recommendations/README.md',
   DeepseekChatImportLimits: 'upload limits returned to the browser are owned by packages/account/deepseek-chat-import/src/types.ts',
+  SidechatArchiveUnusedRequest: 'side conversation unused-archive request is owned by packages/experimental/client-ui-sidechat/README.md and src/types.ts',
+  SidechatArchiveUnusedValue: 'side conversation unused-archive value is owned by packages/experimental/client-ui-sidechat/README.md and src/types.ts',
   SidechatForkRequest: 'side conversation fork request is owned by packages/experimental/client-ui-sidechat/README.md and src/types.ts',
   SessionAutoResumeView: 'recovery card frames are owned by packages/experimental/session-auto-resume/src/types.ts',
   SessionAutoResumeDecision: 'recovery card decisions are owned by packages/experimental/session-auto-resume/src/types.ts',

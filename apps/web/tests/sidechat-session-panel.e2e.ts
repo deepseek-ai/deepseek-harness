@@ -1,4 +1,8 @@
-/** Side conversations in the Session panel: `/side` lists children, running work lights the Header island, and tabs reopen after reload. */
+/**
+ * Side conversations in the Session panel: `/side` lists children, running work lights the Header island, closing an
+ * unused or draft-only side tab archives it silently while keeping numbered titles monotonic, and a used side tab
+ * stays listed and reopens after reload.
+ */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -96,13 +100,14 @@ describe('web e2e: side conversations in the Session panel', () => {
     await scaffold?.close()
   })
 
-  it('lists the side conversations, surfaces running side work on the Header island, and reopens a closed tab after reload', async () => {
+  it('hides unused side tabs from the Session panel, silently archives them on close while reclaiming unrecorded numbers, and lists used ones across reload', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-sidechat-session-panel'))
     const section = page.locator('[data-session-panel-activities="sidechat"]')
     const row = section.locator('[data-activity-row]')
       .filter({ has: page.locator('[data-activity-text]', { hasText: new RegExp(`^${SIDE_TITLE}$`) }) })
       .getByRole('button')
     const sideTab = page.getByRole('tab', { name: new RegExp(`^${SIDE_TITLE}(?! \\()`) })
+    const secondSideTab = page.getByRole('tab', { name: `${SIDE_TITLE} (1)` })
 
     // The main composer excludes sidebar chats, which have their own composer once a side tab is open.
     const input = page.locator('[data-composer-input]:not([data-sidebar-chat] [data-composer-input])')
@@ -114,47 +119,97 @@ describe('web e2e: side conversations in the Session panel', () => {
     await sideTab.waitFor()
     await input.fill('/side ')
     await input.press('Enter')
+    await secondSideTab.waitFor()
     const sideTabs = page.getByRole('tab', { name: SIDE_TITLE })
     await expect.poll(() => sideTabs.count()).toBe(2)
-    // The expanded right sidebar leaves the docked panel no room; collapsing it docks the panel again.
+
+    // Leave unsent draft text in `Side conversation (1)` before checking the Session panel and closing the tab.
+    const activeSideComposer = page.locator('[data-dockkit-host]:not([hidden]) [data-sidechat] [data-composer-input][contenteditable="true"]')
+    await activeSideComposer.waitFor()
+    await activeSideComposer.fill('Unsent draft note')
+    await expect.poll(() => activeSideComposer.textContent()).toContain('Unsent draft note')
+
+    // Unused / draft-only side conversations stay out of both the Session panel and the left sidebar.
+    await page.getByRole('button', { name: 'Collapse right sidebar', exact: true }).click()
+    await showSessionPanel(page)
+    expect(await section.count()).toBe(0)
+    expect(await page.getByRole('treeitem').filter({ hasText: SIDE_TITLE }).count()).toBe(0)
+
+    await page.getByRole('button', { name: 'Open right sidebar', exact: true }).click()
+    await page.locator('[data-session-panel]').waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: 'Session panel', exact: true }).waitFor()
+    const initialSideAgents = scaffold.ctx.agents.list().filter(agent => agent.session.header.origin === 'side')
+    const [firstSideAgent, unusedSecondAgent] = initialSideAgents
+    if (firstSideAgent === undefined || unusedSecondAgent === undefined) {
+      throw new Error('expected two live side conversation Agents')
+    }
+
+    // Closing the draft-only `Side conversation (1)` tab via `×` silently archives it without a Toast (even after a
+    // restore `session/end-seed` marker and model change), and the next `/side` reuses the unrecorded `(1)` slot.
+    unusedSecondAgent.session.append('session/end-seed', {})
+    unusedSecondAgent.model.select({ provider: HOLD_PROVIDER, model: HOLD_MODEL })
+    await secondSideTab.hover()
+    await secondSideTab.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect.poll(() => sideTabs.count()).toBe(1)
+    await expect.poll(() => scaffold.ctx.workspaceRegistry.archivedSessionIds.includes(unusedSecondAgent.session.id)).toBe(true)
+    expect(await page.locator('[role="status"]').filter({ hasText: /archived/i }).count()).toBe(0)
+
+    await input.fill('/side ')
+    await input.press('Enter')
+    await secondSideTab.waitFor()
+    await expect.poll(() => sideTabs.count()).toBe(2)
+    const reusedSecondAgent = scaffold.ctx.agents.list().find(
+      agent => agent.session.header.origin === 'side'
+        && agent.id !== firstSideAgent.id
+        && agent.id !== unusedSecondAgent.id,
+    )
+    if (reusedSecondAgent === undefined) {
+      throw new Error('expected replacement Side conversation (1) Agent')
+    }
+
+    // Running a turn in the first side conversation records it on the source and lights the collapsed Header Session
+    // island until the turn finishes; running a turn in the second records it too so both appear in recency order.
+    firstSideAgent.model.select({ provider: HOLD_PROVIDER, model: HOLD_MODEL })
+    firstSideAgent.followup(createUserMessage({
+      content: [{ type: 'text', text: 'Hold this side turn open.' }],
+      source: { kind: 'user' },
+    }))
+    await expect.poll(() => adapter.activeCalls === 1 && firstSideAgent.status === 'running', { timeout: 15_000 }).toBe(true)
+    await page.getByRole('button', { name: 'Session panel Side conversations 1', exact: true }).waitFor()
+    await sideTab.locator('[data-state="ongoing"]').waitFor()
+    adapter.release()
+    await firstSideAgent.whenIdle()
+    await page.getByRole('button', { name: 'Session panel', exact: true }).waitFor()
+    await sideTab.locator('svg[data-icon="dsw-icon-queue-outline-regular"]').waitFor()
+
+    reusedSecondAgent.model.select({ provider: HOLD_PROVIDER, model: HOLD_MODEL })
+    reusedSecondAgent.followup(createUserMessage({
+      content: [{ type: 'text', text: 'Second used side turn.' }],
+      source: { kind: 'user' },
+    }))
+    await reusedSecondAgent.whenIdle()
+
     await page.getByRole('button', { name: 'Collapse right sidebar', exact: true }).click()
     await showSessionPanel(page)
     await expect.poll(() => section.locator('[data-activity-row]').count()).toBe(2)
     await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'panel.expected.md'),
       await captureStableAria(page, '[data-session-panel-activities="sidechat"]', scaffold.workspaceCwd, { normalizeAge: true }), MODE)
-    // Side conversations stay out of the left sidebar.
-    expect(await page.getByRole('treeitem').filter({ hasText: SIDE_TITLE }).count()).toBe(0)
 
-    // Closing every tab empties the right Sidebar; the panel row still reopens the conversation after reload.
+    // Closing both used tabs leaves them unarchived so the Session panel still lists and reopens them after reload.
     await page.getByRole('button', { name: 'Open right sidebar', exact: true }).click()
-    await sideTabs.first().click({ button: 'middle' })
-    await expect.poll(() => sideTabs.count()).toBe(1)
-    await sideTabs.first().click({ button: 'middle' })
+    await secondSideTab.click({ button: 'middle' })
+    await sideTab.click({ button: 'middle' })
     await expect.poll(() => sideTabs.count()).toBe(0)
+    expect(scaffold.ctx.workspaceRegistry.archivedSessionIds).toEqual([unusedSecondAgent.session.id])
+
     const warningStart = tripwire.warnings.length
     await page.reload({ waitUntil: 'load' })
     acknowledgeReloadConnectionLoss(tripwire, warningStart)
     await showSessionPanel(page)
+    await expect.poll(() => section.locator('[data-activity-row]').count()).toBe(2)
     await row.click()
     await sideTab.waitFor()
     expect(await page.locator('[data-sidechat]').count()).toBe(1)
-
-    // Expanding the right Sidebar leaves the docked Session panel no room; once it detaches, a running side conversation
-    // lights the collapsed Header Session island with its section count until the turn finishes.
-    await page.locator('[data-session-panel]').waitFor({ state: 'detached' })
-    await page.getByRole('button', { name: 'Session panel', exact: true }).waitFor()
-    const sideAgent = scaffold.ctx.agents.list().find(agent => agent.session.header.origin === 'side')
-    if (sideAgent === undefined) throw new Error('expected a live side conversation Agent')
-    sideAgent.model.select({ provider: HOLD_PROVIDER, model: HOLD_MODEL })
-    sideAgent.followup(createUserMessage({
-      content: [{ type: 'text', text: 'Hold this side turn open.' }],
-      source: { kind: 'user' },
-    }))
-    await expect.poll(() => adapter.activeCalls === 1 && sideAgent.status === 'running', { timeout: 15_000 }).toBe(true)
-    await page.getByRole('button', { name: 'Session panel Side conversations 1', exact: true }).waitFor()
-    adapter.release()
-    await sideAgent.whenIdle()
-    await page.getByRole('button', { name: 'Session panel', exact: true }).waitFor()
 
     await assertFixtureInventory(SNAPSHOT_DIR, ['panel.expected.md'])
     expect(tripwire.pageErrors).toEqual([])
