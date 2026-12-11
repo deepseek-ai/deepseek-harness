@@ -88,11 +88,22 @@ function renderSeat(
 /** One Session summary as the composer chip and the header label read it. */
 interface SummaryView {
   blank: boolean
-  projectionValues?: { agentPreset?: string | null; agentPresetSelectable?: boolean }
+  projectionValues?: {
+    agentPreset?: string | null
+    agentPresetSelectable?: boolean
+    sessionListMetadata?: { blank: boolean; lastPromptAt: number | null }
+  }
 }
 
+/** The Host's record of a log with a started turn, and of one without. */
+const STARTED = { blank: false, lastPromptAt: 1 }
+const UNSTARTED = { blank: true, lastPromptAt: null }
+
 /** A started Session whose log records no preset, in the main view. */
-const IMPORTED: SummaryView = { blank: false, projectionValues: { agentPreset: null, agentPresetSelectable: true } }
+const IMPORTED: SummaryView = {
+  blank: false,
+  projectionValues: { agentPreset: null, agentPresetSelectable: true, sessionListMetadata: STARTED },
+}
 
 /** How much of the composer surrounds the chip: its card with the editor, the card alone, or nothing. */
 type ComposerAround = 'card-and-editor' | 'card' | 'none'
@@ -457,8 +468,11 @@ describe('the composer chip', () => {
   })
 
   it.each([
-    { name: 'a blank Session, which the new-session chip serves', summary: { blank: true, projectionValues: { agentPreset: 'standard', agentPresetSelectable: true } } },
-    { name: 'a Session whose preset is fixed', summary: { blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: false } } },
+    { name: 'a blank Session, which the new-session chip serves', summary: { blank: true, projectionValues: { agentPreset: 'standard', agentPresetSelectable: true, sessionListMetadata: UNSTARTED } } },
+    // This page clears `blank` when the prompt is accepted; the Host's values follow in the frame of `turn/start`.
+    { name: 'a new Session whose first prompt was accepted and whose turn has not started', summary: { blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: true, sessionListMetadata: UNSTARTED } } },
+    { name: 'a Session whose preset is fixed', summary: { blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: false, sessionListMetadata: STARTED } } },
+    { name: 'a Session whose row does not say whether a turn started', summary: { blank: false, projectionValues: { agentPreset: null, agentPresetSelectable: true } } },
     { name: 'a Session whose summary reports no answer', summary: { blank: false } },
     { name: 'a Session the list has not caught up to', summary: undefined },
   ])('renders nothing and reads no roster for $name', async ({ summary }) => {
@@ -481,7 +495,7 @@ describe('the composer chip', () => {
     expect(screen.getByRole('button')).toBeTruthy()
 
     act(() => {
-      actions.sessions.set({ byId: { s1: { blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: false } } } })
+      actions.sessions.set({ byId: { s1: { blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: false, sessionListMetadata: STARTED } } } })
     })
 
     expect(actions.view.container.firstChild).toBeNull()
@@ -629,18 +643,21 @@ describe('the composer chip notice', () => {
 
 describe('the session-header label', () => {
   it('stays out while the composer chip names a started Session\'s preset', async () => {
-    const pending = renderLabel({ blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: true } })
+    const pending = renderLabel({ blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: true, sessionListMetadata: STARTED } })
 
     expect(pending.view.container.firstChild).toBeNull()
     await act(async () => { await Promise.resolve() })
     expect(pending.load).not.toHaveBeenCalled()
     cleanup()
 
-    // A blank Session has no composer chip, and a fixed preset has only the label.
-    renderLabel({ blank: true, projectionValues: { agentPreset: 'standard', agentPresetSelectable: true } })
+    // A Session without a started turn has no composer chip, and a fixed preset has only the label.
+    renderLabel({ blank: true, projectionValues: { agentPreset: 'standard', agentPresetSelectable: true, sessionListMetadata: UNSTARTED } })
     expect(screen.getByTitle(en.presetStandardDescription).textContent).toBe(en.presetStandardName)
     cleanup()
-    renderLabel({ blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: false } })
+    renderLabel({ blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: true, sessionListMetadata: UNSTARTED } })
+    expect(screen.getByTitle(en.presetStandardDescription).textContent).toBe(en.presetStandardName)
+    cleanup()
+    renderLabel({ blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: false, sessionListMetadata: STARTED } })
     expect(screen.getByTitle(en.presetStandardDescription).textContent).toBe(en.presetStandardName)
   })
 
