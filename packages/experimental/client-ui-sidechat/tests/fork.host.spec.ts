@@ -59,11 +59,25 @@ type ForkWorkspace = Pick<Workspace, 'id' | 'sessionIds' | 'attachSession'>
 /** The Session, projection, query, model, and Workspace services the Host half injects, with a factory that creates Sessions in place. */
 /** Sessions whose Agent's inbox the fork cleared, in creation order. */
 const cleared = new WeakMap<Context, SessionId[]>()
+/** Sessions whose Agent the fake factory disposed, in order. */
+const released = new WeakMap<Context, SessionId[]>()
+/** Sessions whose Agent the fake `subagents` service drained, in order. */
+const drained = new WeakMap<Context, SessionId[]>()
+/** Sessions whose Agent disposal the fake factory refuses. */
+const refusing = new WeakMap<Context, Set<SessionId>>()
+/** Harness knobs: refuse every Agent disposal, or make `drainDescendants` reject. */
+const refuseEveryDisposal = new WeakMap<Context, boolean>()
+const refuseDrain = new WeakMap<Context, boolean>()
 
 async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Context> {
   const ctx = new Context()
   const clears: SessionId[] = []
   cleared.set(ctx, clears)
+  released.set(ctx, [])
+  drained.set(ctx, [])
+  refusing.set(ctx, new Set())
+  refuseEveryDisposal.set(ctx, false)
+  refuseDrain.set(ctx, false)
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
   await ctx.plugin(PersistedSessionDataService)
@@ -77,6 +91,13 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
   ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds: [] } as never)
   ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'default-provider', model: 'default-model' }) } as never)
   ctx.provide('sessionController', { resolveAgent: () => Promise.resolve({ error: new Error('not resumable') }) } as never)
+  ctx.provide('subagents', {
+    drainDescendants: (agents: readonly Agent[]) => {
+      if (refuseDrain.get(ctx) === true) return Promise.reject(new Error('drain refused'))
+      for (const agent of agents) drained.get(ctx)?.push(agent.id)
+      return Promise.resolve()
+    },
+  } as never)
   ctx.agents.setFactory({
     createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
       const session = await createLiveSession(ctx, {
@@ -89,7 +110,15 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
       Object.assign(agent, { id: session.id, session, status: 'idle', ctx: ownerCtx, inbox: { clear: () => { clears.push(session.id) } } })
       await options.setup?.(ownerCtx, agent)
       await ctx.agents.register(agent)
-      return { agent, dispose: () => Promise.resolve() }
+      return {
+        agent,
+        dispose: () => {
+          released.get(ctx)?.push(session.id)
+          return refusing.get(ctx)?.has(session.id) === true || refuseEveryDisposal.get(ctx) === true
+            ? Promise.reject(new Error(`disposal of "${session.id}" refused`))
+            : Promise.resolve()
+        },
+      }
     },
     resume: () => Promise.reject(new Error('fork test sources are live')),
     createFromData: () => Promise.reject(new Error('unexpected createFromData')),
@@ -205,8 +234,12 @@ describe('sidechat.fork', () => {
     const source = await liveAgent(ctx, 'session-in-workspace', 1)
     const { sessionId } = await ctx.sidechat.fork({ sessionId: source.id })
     expect(attached).toEqual([sessionId])
+    // Releasing a child whose attachment failed can itself fail; the attachment failure stays primary.
+    refuseEveryDisposal.set(ctx, true)
+    const warn = vi.spyOn(ctx.logger, 'warn')
     const refused = await failure(ctx.sidechat.fork({ sessionId: source.id }))
     expect(refused).toMatchObject({ code: 'session/workspace-attach-failed', details: { sessionId: attached[1], workspaceId: 'ws-1' } })
+    expect(warn.mock.calls.flat().join(' ')).toContain(`sidechat: releasing unattached side conversation "${attached[1]}" failed`)
     expect(ctx.sessions.get(attached[1]!)).toBeDefined()
   })
 
@@ -395,5 +428,68 @@ describe('sidechat.fork', () => {
     await vi.waitFor(() => { expect(ctx.sessionProjections.getProjections(source.session).values.sideConversations).toEqual([sessionId]) })
     expect(source.session.snapshotEvents().slice(0, original.length)).toEqual(original)
     expect(source.session.snapshotEvents().slice(original.length).map(event => event.type)).toEqual(['plugin:client-ui-sidechat/forked'])
+  })
+
+  it('releases a held side conversation Agent when its Session is deleted, and only once', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'release-source', 1)
+    const { sessionId } = await ctx.sidechat.fork({ sessionId: source.id })
+    expect(released.get(ctx)).toEqual([])
+
+    // A deletion that does not name the side conversation leaves its Agent held.
+    await ctx.parallel('workspace/session-release', { sessionIds: [source.id] })
+    expect(drained.get(ctx)).toEqual([])
+    expect(released.get(ctx)).toEqual([])
+
+    await ctx.parallel('workspace/session-release', { sessionIds: [sessionId] })
+    expect(drained.get(ctx)).toEqual([sessionId])
+    expect(released.get(ctx)).toEqual([sessionId])
+
+    // A second release of the same Session finds no handle to dispose.
+    await ctx.parallel('workspace/session-release', { sessionIds: [sessionId] })
+    expect(drained.get(ctx)).toEqual([sessionId])
+    expect(released.get(ctx)).toEqual([sessionId])
+  })
+
+  it('forgets an Agent disposed elsewhere, and reports a release whose disposal failed', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'disposed-source', 1)
+    const first = await ctx.sidechat.fork({ sessionId: source.id })
+    // A disposal for an Agent this plugin does not hold leaves its set alone.
+    ctx.emit('agent/disposed', { agent: ctx.agents.get(source.id)! })
+    ctx.emit('agent/disposed', { agent: ctx.agents.get(first.sessionId)! })
+    await ctx.parallel('workspace/session-release', { sessionIds: [first.sessionId] })
+    expect(drained.get(ctx)).toEqual([])
+    expect(released.get(ctx)).toEqual([])
+
+    const second = await ctx.sidechat.fork({ sessionId: source.id })
+    refusing.get(ctx)?.add(second.sessionId)
+    const failed = await ctx.parallel('workspace/session-release', { sessionIds: [second.sessionId] })
+      .then(() => undefined, (error: unknown) => error)
+    expect(failed).toBeInstanceOf(AggregateError)
+    expect(released.get(ctx)).toEqual([second.sessionId])
+
+    // A refused descendant drain is reported without skipping the disposal.
+    const third = await ctx.sidechat.fork({ sessionId: source.id })
+    refuseDrain.set(ctx, true)
+    const undrained = await ctx.parallel('workspace/session-release', { sessionIds: [third.sessionId] })
+      .then(() => undefined, (error: unknown) => error)
+    expect(undrained).toBeInstanceOf(AggregateError)
+    const reasons: string[] = (undrained as AggregateError).errors
+      .flatMap((error: unknown): unknown[] => error instanceof AggregateError ? Array.from<unknown>(error.errors) : [error])
+      .map((error: unknown) => String(error))
+    expect(reasons).toEqual(['Error: drain refused'])
+    expect(released.get(ctx)).toEqual([second.sessionId, third.sessionId])
+  })
+
+  it('releases held side conversation Agents on unload and logs a disposal it could not finish', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'unload-source', 1)
+    const { sessionId } = await ctx.sidechat.fork({ sessionId: source.id })
+    refusing.get(ctx)?.add(sessionId)
+    const warn = vi.spyOn(ctx.logger, 'warn')
+    await ctx.fiber.dispose()
+    expect(released.get(ctx)).toEqual([sessionId])
+    expect(warn.mock.calls.flat().join(' ')).toContain('sidechat: releasing side conversation Agents on unload failed')
   })
 })

@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { installModelSelection } from '@deepseek-ai/dsh-agent'
-import type { Agent, AgentSetup } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentHandle, AgentSetup } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
@@ -112,11 +112,14 @@ async function sideComposition(
  * conversations do not nest.
  * @param ctx - Host context carrying the Session, query, Agent, model, and Workspace services.
  * @param sessionId - source Session.
- * @returns the new Session identity.
+ * @returns the new Session identity and the handle that owns its Agent.
  * @throws {RemoteError} `session/not-found`, `gateway/bad-request` for a refused source, `session/fork-unavailable` without a
  * started turn, `session/workspace-attach-failed` after publication, or `gateway/internal`.
  */
-export async function forkSideConversation(ctx: Context, sessionId: SessionId): Promise<{ sessionId: SessionId }> {
+export async function forkSideConversation(
+  ctx: Context,
+  sessionId: SessionId,
+): Promise<{ sessionId: SessionId; handle: AgentHandle }> {
   let observed: SessionObservation
   try {
     observed = await ctx.sessionQuery.observeSession(sessionId)
@@ -150,9 +153,10 @@ export async function forkSideConversation(ctx: Context, sessionId: SessionId): 
   }
   const childId = brandString<SessionId>(`session-${randomUUID()}`)
   const composition = await sideComposition(ctx, source, seed)
+  let handle: AgentHandle
   try {
     const { provider, model } = ctx.agentDefaultModel.currentSelection()
-    await ctx.agents.create({
+    handle = await ctx.agents.create({
       sessionId: childId,
       seed,
       parentSource: { sessionId, endSeq },
@@ -176,6 +180,9 @@ export async function forkSideConversation(ctx: Context, sessionId: SessionId): 
     try {
       await workspace.attachSession(childId)
     } catch (error) {
+      await handle.dispose().catch((disposeError: unknown) => {
+        ctx.logger.warn(`sidechat: releasing unattached side conversation "${childId}" failed: ${String(disposeError)}`)
+      })
       throw new RemoteError(
         'session/workspace-attach-failed',
         `session "${childId}" was forked but could not attach to workspace "${workspace.id}": ${String(error)}`,
@@ -184,5 +191,5 @@ export async function forkSideConversation(ctx: Context, sessionId: SessionId): 
     }
   }
   /* jscpd:ignore-end */
-  return { sessionId: childId }
+  return { sessionId: childId, handle }
 }
