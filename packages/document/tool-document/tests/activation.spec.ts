@@ -14,7 +14,7 @@ import { type EpochHeader, type SessionId, SessionLogOffset } from '@deepseek-ai
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import * as ToolSkill from '@deepseek-ai/dsh-tool-skill'
-import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { executeToolFixture, stepToolNames } from '@deepseek-ai/dsh-tool-testkit'
 import { projectToolSchema } from '@deepseek-ai/dsh-tools'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import * as ToolDocument from '../src/index.ts'
@@ -104,8 +104,7 @@ function admitted(ctx: Context, agent: Agent): string[] {
 /** Office tools an Agent's next step can call: its native entries, or the bindings a PTC step declares in its SDK. */
 async function callable(ctx: Context, agent: Agent): Promise<string[]> {
   const assembly = await ctx.systemPrompt.assemble({ scope: agent, agent, toolStep: ToolStep.capture(ctx.tools, agent) })
-  const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
-  return NAMES.filter(name => assembly.tools.some(tool => tool.name === name) || new RegExp(`^ {2}${name}: `, 'mu').test(sdk)).sort()
+  return stepToolNames(assembly).filter(name => NAMES.includes(name))
 }
 
 describe('Office skill admission', () => {

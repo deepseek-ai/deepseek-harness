@@ -30,9 +30,9 @@ describe('jsonSchemaToTs', () => {
       [{
         type: 'object',
         additionalProperties: false,
-        properties: { id: { type: 'integer' }, label: { type: 'string' } },
+        properties: { id: { type: 'integer' }, label: { type: 'string' }, 'x-header': { type: 'boolean' } },
         required: ['id'],
-      }, ['{', '  id: number;', '  label?: string;', '}'].join('\n')],
+      }, ['{', '  id: number;', '  label?: string;', '  "x-header"?: boolean;', '}'].join('\n')],
       [{}, 'JsonValue'],
     ]
     for (const [schema, expected] of cases) {
@@ -245,6 +245,17 @@ describe('renderToolsSdk', () => {
     const text = renderToolsSdk([])
     expect(text).toContain('declare class ToolCallError extends Error')
     expect(text.slice(text.indexOf('Program-only SDK bindings:'))).not.toContain('tools.')
+  })
+
+  it('omits the description line when a tool description is empty or whitespace-only', () => {
+    const noDesc: ToolSdkSchema = {
+      name: 'ping',
+      description: '   \n\t ',
+      parameters: parameterSchemaSpecToJsonSchema({}) as unknown as Record<string, unknown>,
+      output: { type: 'boolean' },
+    }
+    const text = renderToolsSdk([noDesc])
+    expect(text).toContain('### ping\n```ts\ntools.ping: (args: Record<string, JsonValue>) => Promise<boolean>\n```')
   })
 })
 
