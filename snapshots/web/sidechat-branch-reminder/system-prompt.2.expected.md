@@ -48,4 +48,4 @@ Answer the user's side question directly using read-only inspection by default; 
 
 <!-- system/message change 2 -->
 
-The earlier instructions from sidechat:policy no longer apply.
+The earlier side-conversation read-only default no longer applies; handle requests under this session's normal permissions and instructions.

@@ -258,7 +258,7 @@ describe('side conversation Host half', () => {
     expect(withdrawn).toHaveLength(1)
     expect(withdrawn[0]).toMatchObject({
       content: [
-        { type: 'text', text: `The earlier instructions from ${SIDECHAT_SECTION_NAME} no longer apply.` },
+        { type: 'text', text: SIDECHAT_RETIREMENT_TEXT },
         { type: 'text', text: '' },
       ],
       source: {
@@ -271,7 +271,7 @@ describe('side conversation Host half', () => {
     const secondOrdinaryFork = await started(ctx, 'branched-main-2', { isSeeded: true }, 'startup', promoted)
     expect(await updatesOf(secondOrdinaryFork)).toEqual([])
 
-    // A new side conversation forked from the promoted main conversation replaces the cleared section with active guidance.
+    // A new side conversation forked from the promoted main conversation re-admits active guidance without a stale replacement notice.
     const sideFromPromoted = await started(
       ctx,
       'side-from-promoted',
@@ -281,16 +281,12 @@ describe('side conversation Host half', () => {
     )
     const reentered = await updatesOf(sideFromPromoted)
     expect(reentered).toHaveLength(1)
-    expect(reentered[0]).toMatchObject({
-      content: [
-        { type: 'text', text: `The following replaces the earlier instructions from ${SIDECHAT_SECTION_NAME}.` },
-        { type: 'text', text: SIDECHAT_POLICY_TEXT },
-      ],
-      source: {
-        kind: 'system-prompt',
-        sections: [{ name: SIDECHAT_SECTION_NAME, state: 'active', noticeIndex: [0], contentIndex: 1 }],
-      },
+    expect(reentered[0]?.content).toEqual([{ type: 'text', text: SIDECHAT_POLICY_TEXT }])
+    expect(reentered[0]?.source).toMatchObject({
+      kind: 'system-prompt',
+      sections: [{ name: SIDECHAT_SECTION_NAME, state: 'active', contentIndex: 0 }],
     })
+    expect(reentered[0]?.source.sections?.[0]).not.toHaveProperty('noticeIndex')
 
     // Unloading the plugin retires any committed `sidechat:policy` section on the next turn.
     await sidechatFiber.dispose()

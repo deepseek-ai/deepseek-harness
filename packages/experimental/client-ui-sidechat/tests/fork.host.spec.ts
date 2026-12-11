@@ -34,7 +34,8 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import SidechatController from '../src/index.ts'
 
-const SIDECHAT_SECTION_NAME = 'sidechat:policy'
+const SIDECHAT_WITHDRAWAL_TEXT =
+  'The earlier side-conversation read-only default no longer applies; handle requests under this session\'s normal permissions and instructions.'
 const SIDECHAT_POLICY_TEXT = [
   'This is a side conversation forked from the main conversation at the point above.',
   'Messages and tool calls here do not appear in the main conversation, though workspace edits affect the shared files.',
@@ -482,7 +483,7 @@ describe('sidechat.fork', () => {
     expect(branchedUserTexts).toEqual(['A', 'preamble', 'C', 'preamble', 'D'])
     const branchedSystemTexts = adapter.requests.at(-1)?.messages.flatMap(item => item.role === 'system'
       ? item.content.flatMap(part => part.type === 'text' ? [part.text] : []) : []) ?? []
-    expect(branchedSystemTexts).toContain(`The earlier instructions from ${SIDECHAT_SECTION_NAME} no longer apply.`)
+    expect(branchedSystemTexts).toContain(SIDECHAT_WITHDRAWAL_TEXT)
   })
 
   it('clears an inherited goal and leaves a pending /plan selection without touching the source', async () => {
