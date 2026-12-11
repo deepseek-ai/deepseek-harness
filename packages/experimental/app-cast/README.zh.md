@@ -30,7 +30,7 @@ kind: "package-reference"
 
 两个平台上采集 helper 都是本包自己的进程。macOS 上 Computer use 的 helper 应用内置 app-cast 构建的可执行文件，并将它作为子进程启动：操作系统把子进程的屏幕采集归属于启动它的应用，因此 Computer use 已有的屏幕录制授权即可覆盖预览，DSH Desktop 自身不需要授权。缺少授权时，预览显示本地化说明、Computer use 权限页入口和重试按钮。空闲到期时保留失败提示，方便授权后返回重试。重试成功后，从画面就绪时重新计算空闲时限。Windows 没有按应用的授权，直接启动 helper。插件还需要已构建的 helper、Desktop GPU 帧转发和 CUA provider，缺少任一项时在预览中说明原因。单帧丢失记录在诊断中；终结性的显示失败会在预览中提示。
 
-helper 链接 LibreOffice Kit 提供的原生生产端 SDK。包在 `dsh.native` 中声明了它，因此 `pnpm run dev:desktop` 和 Desktop 打包会为目标平台把它构建到 `native/bin/<platform>-<arch>/`，并写入构建记录；打包在用应用的身份签名 helper 之前核对该记录。在 Windows 上，构建在目标架构的 MSVC 开发者环境中运行。手动构建时，从仓库根目录运行：
+helper 链接 LibreOffice Kit 提供的原生生产端 SDK。在 Windows 上，`pnpm run dev:desktop` 和 Desktop 打包会在目标架构的 MSVC 开发者环境中把它构建到 `native/bin/win32-<arch>/`，包发布该目录中的 helper。构建会写入一份记录，包含 helper 的目标平台、哈希和 SDK 版本；打包在用应用的身份签名 helper 之前，将该记录与 helper 以及随应用发布的 LibreOffice Kit 版本核对。在 macOS 上，Computer Use helper 应用的构建会编译它内置的那一份，Desktop 不另行构建或发布。手动构建时，从仓库根目录运行：
 
 ```sh
 node packages/experimental/app-cast/native/build.mjs
