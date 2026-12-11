@@ -86,7 +86,7 @@ macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认�
 
 系统权限操作作用于运行 DSH 的电脑。远程访问时，请在该电脑上完成授权。
 
-会话面板通过 `sessionPanelActivities` 新增「自动电脑操作」活动分栏（`id: 'computer-use-apps'`、`order: 400`、`showOnIsland: false`），列出当前运行中的会话（含其子智能体）通过自动电脑操作访问过的应用。列表来自 `cua-session-apps` [客户端资源](../../client/resources/README.zh.md)，由指定了窗口的实时 `cua/operation-dispatched` 事件流式推送（因此应用在首次窗口操作、权限已确认后出现），按应用去重并按最近操作倒序排列，在 Agent 销毁时清空，因此恢复会话后重新开始。每行显示应用名（`appName`）。当应用仍持有有效句柄且最近 60 秒内操作过其窗口的会话尚未停止（未发生 `turn/end`、`agent/error` 或销毁）时，行状态为 `running` 并在行尾显示**操作中**；仍持有句柄但不满足运行中条件时为 `done` 并传入最近窗口操作时间戳（展示相对时间）；不再持有有效句柄时为 `inactive` 并在行尾显示**已结束**，由[会话面板](../../client/ui-session-panel/README.zh.md)统一渲染悬停详情、数量徽章与折叠。每行的图标注册在 `conversation.session.panel.activity.item.status`，通过 `cua-app-icon` 客户端资源由原生助手按该会话（或其汇总子智能体操作者）对应应用的保存决定中的图标目标渲染：Host 回答前显示占位图标，Host 无图标时显示不可用图标。该活动依赖资源服务与 `sessionPanelActivities`，在会话操作第一个窗口前不显示。
+会话面板通过 `sessionPanelActivities` 新增「自动电脑操作」活动分栏（`id: 'computer-use-apps'`、`order: 400`、`showOnIsland: false`），列出当前运行中的会话（含其子智能体）通过自动电脑操作访问过的应用。列表来自 `cua-session-apps` [客户端资源](../../client/resources/README.zh.md)，由指定了窗口或调用 `launchApp` 的实时 `cua/operation-dispatched` 事件流式推送（因此应用在首次有效操作、权限已确认后出现），按应用去重并按最近操作倒序排列，在 Agent 销毁时清空，因此恢复会话后重新开始。每行显示应用名（`appName`）。当存在句柄尚未关闭且最近 60 秒内操作过该应用的会话当前处于运行中（60 秒窗口内可跨回合启停）时，行状态为 `running` 并在行尾显示**操作中**；仍持有有效句柄但不满足运行中条件时为 `done` 并传入最近有效操作时间戳（展示相对时间）；不再持有有效句柄时为 `inactive` 并在行尾显示**已结束**，由[会话面板](../../client/ui-session-panel/README.zh.md)统一渲染悬停详情、数量徽章与折叠。每行的图标注册在 `conversation.session.panel.activity.item.status`，通过 `cua-app-icon` 客户端资源由原生助手按该会话（或其汇总子智能体操作者）对应应用的保存决定中的图标目标渲染：Host 回答前显示占位图标，Host 无图标时显示不可用图标。该活动依赖资源服务与 `sessionPanelActivities`，在会话产生首次有效操作前不显示。
 
 从插件列表或详情页启用后，系统权限尚未就绪时会显示设置引导，提供“稍后”和“前往设置”。新会话的默认模式可在全局设置的“Agent 预设”页面选择。
 

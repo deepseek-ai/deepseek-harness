@@ -13,8 +13,8 @@ import { NativeClient, type NativeClientConfig, type NativeChannelFactory } from
 import {
   EMPTY_SESSION_APPS,
   EMPTY_TRACKED_APPS,
-  markOperatorStopped,
   projectSessionApps,
+  pruneSessionAppOperations,
   recordAppAccess,
   sameSessionApps,
   type TrackedSessionApp,
@@ -78,33 +78,33 @@ export class CuaAccess extends TypertRemoteService {
     private readonly systemInputBlocked?: () => boolean,
     private readonly systemInputEntry?: Context['fiber']['entry']) {
     super(ctx, 'cuaAccess')
-    ctx.on('cua/operation-dispatched', ({ sessionId, target }) => {
-      // Only explicit-window operations confirm active application permission and create an app row.
-      if (target?.windowId === undefined) return
+    ctx.on('cua/operation-dispatched', ({ sessionId, method, target }) => {
+      // Explicit window operations and launchApp confirm active application permission and count as app activity.
+      if (target === undefined || (target.windowId === undefined && method !== 'launchApp')) return
       const now = Date.now()
-      const running = this.isOperatorRunning(sessionId)
       const access = { appId: target.appId, appName: target.appName }
       for (const ownerId of this.sessionAncestors(sessionId)) {
         const current = this.trackedApps.get(ownerId) ?? EMPTY_TRACKED_APPS
-        this.trackedApps.set(ownerId, recordAppAccess(current, access, sessionId, running, now))
+        this.trackedApps.set(ownerId, recordAppAccess(current, access, sessionId, now))
       }
       this.reconcileAllApps(now)
     })
-    ctx.on('session/event', (session, event) => {
-      if (event.type === 'turn/end') this.stopOperator(session.id)
-    })
-    ctx.on('agent/error', ({ agent }) => {
-      this.stopOperator(agent.id)
+    ctx.on('session/event', (_session, event) => {
+      if ((event.type === 'turn/start' || event.type === 'turn/end') && this.trackedApps.size > 0) {
+        this.reconcileAllApps()
+      }
     })
     ctx.effect(() => policy.onHandlesChanged(() => {
-      if (this.trackedApps.size > 0) this.reconcileAllApps()
+      if (this.trackedApps.size === 0) return
+      this.pruneAppOperations((operatorId, appId) => this.policy.hasActiveHandle(new Set([operatorId]), appId))
+      this.reconcileAllApps()
     }), 'cua-access.handles')
     ctx.on('agent/disposed', ({ agent }) => {
       const hadOwn = this.trackedApps.delete(agent.id)
       this.publishedApps.delete(agent.id)
       if (hadOwn) this.notifyAppViewers(agent.id)
-      const stoppedParent = this.clearActiveOperator(agent.id)
-      if (hadOwn || stoppedParent) this.reconcileAllApps()
+      const prunedParent = this.pruneAppOperations(operatorId => operatorId !== agent.id)
+      if (hadOwn || prunedParent) this.reconcileAllApps()
     })
     ctx.effect(() => () => {
       this.lifetime.abort()
@@ -135,10 +135,10 @@ export class CuaAccess extends TypertRemoteService {
     return agent !== undefined && this.ctx.agents.turnBoundaryOf(agent.session).openTurnStartSeq !== null
   }
 
-  private clearActiveOperator(operatorId: SessionId): boolean {
+  private pruneAppOperations(keep: (operatorId: SessionId, appId: CuaApplicationId) => boolean): boolean {
     let changed = false
     for (const [sessionId, current] of [...this.trackedApps]) {
-      const next = markOperatorStopped(current, operatorId)
+      const next = pruneSessionAppOperations(current, keep)
       if (next === current) continue
       this.trackedApps.set(sessionId, next)
       changed = true
@@ -146,18 +146,15 @@ export class CuaAccess extends TypertRemoteService {
     return changed
   }
 
-  private stopOperator(operatorId: SessionId): void {
-    if (this.clearActiveOperator(operatorId)) this.reconcileAllApps()
-  }
-
   private reconcileAllApps(now = Date.now()): void {
     clearTimeout(this.appStatusTimer)
     this.appStatusTimer = undefined
     const hasHandle = (sessions: ReadonlySet<SessionId>, appId: CuaApplicationId): boolean =>
       this.policy.hasActiveHandle(sessions, appId)
+    const isRunning = (sessionId: SessionId): boolean => this.isOperatorRunning(sessionId)
     let earliest: number | undefined
     for (const [sessionId, tracked] of this.trackedApps) {
-      const { apps, nextExpiryAt } = projectSessionApps(tracked, sessionId, hasHandle, now)
+      const { apps, nextExpiryAt } = projectSessionApps(tracked, sessionId, hasHandle, isRunning, now)
       if (nextExpiryAt !== undefined && (earliest === undefined || nextExpiryAt < earliest)) earliest = nextExpiryAt
       const previous = this.publishedApps.get(sessionId) ?? EMPTY_SESSION_APPS
       if (sameSessionApps(previous, apps)) continue
@@ -291,7 +288,7 @@ export class CuaAccess extends TypertRemoteService {
   revoke(id: CuaApplicationId): Promise<void> { return this.policy.revoke(id) }
 
   /**
-   * Load the icon of one application a Session (or a subagent that operated a window rolled up into it) holds a
+   * Load the icon of one application a Session (or a subagent that operated it and rolled up into it) holds a
    * decision for. The saved decision names the native lookup target, so a caller cannot name a path.
    * @param sessionId - Session whose decision, or rolled-up subagent operators' decisions, names the application.
    * @param id - Application whose icon to load.
@@ -317,9 +314,10 @@ export class CuaAccess extends TypertRemoteService {
   }
 
   /**
-   * Stream the applications a live Session operated on through Computer Use window operations. Yields the current list
-   * immediately and a replacement whenever a window operation, turn end, handle change, or Agent disposal changes it;
-   * entries are kept in memory only and do not persist across Agent disposal or Host restarts.
+   * Stream the applications a live Session operated on through Computer Use window or `launchApp` operations. Yields
+   * the current list immediately and a replacement whenever a qualifying operation, turn start/end, handle change, or
+   * Agent disposal changes it; entries are kept in memory only and do not persist across Agent disposal or Host
+   * restarts.
    * @param sessionId - Session whose live applications to watch.
    * @param signal - Stream lifetime.
    * @returns Complete live application list on each change.

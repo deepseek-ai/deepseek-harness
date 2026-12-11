@@ -18,7 +18,7 @@ Host plugins observe CUA operations through the [`cua/*` events](#cua-events). `
 | `CuaSystemPermission` | Accessibility or Screen Recording, selected by the human. |
 | `CuaPermissionProcess`, `CuaSystemPermissionState` | Native access observations tagged `darwin` or `windows`, with the helper’s name and path when available. macOS includes permission checks, numeric helper and parent PIDs, and responsible-application metadata when available (falling back to the helper’s own bundle); Windows includes desktop lock, capture availability and elevation status, and omits the helper PID. |
 | `CuaApplicationState` | Saved grants, refused applications, and whether persistence is available. Session-only grants remain internal to the provider. System observations and application icons are queried separately so the page can display each result as it arrives. |
-| `CuaSessionApp`, `CuaSessionAppStatus` | One live application operated by a Session or its subagents through explicit window operations (`appId`, `appName`, `lastUsedAt`, `status`). `status` is `running` while an active handle exists and an operating Session acted on one of its windows within 60 seconds without stopping, `done` while an active handle exists otherwise, and `inactive` once no active handle remains. |
+| `CuaSessionApp`, `CuaSessionAppStatus` | One live application operated by a Session or its subagents through window or `launchApp` operations (`appId`, `appName`, `lastUsedAt`, `status`). `status` is `running` while an operating Session whose handle has not closed acted on it within 60 seconds and is currently running, `done` while an active handle exists otherwise, and `inactive` once no active handle remains. |
 
 The [shared object API](../../packages/experimental/cua/README.md) uses `connectCua` to select an application, then `app.getWindows()` and `app.getWindow(windowId)` to select a window for screenshots and pointer input. Accessibility operations use element IDs from the latest tree for that application handle. Providers declare keyboard scopes and application-level accessibility in `getCapabilities()`.
 
@@ -153,7 +153,7 @@ Browser controls for provider-owned native permission and application decisions.
 @Remote revoke(id: CuaApplicationId): Promise<void>
 
 /**
- * Load the icon of one application a Session (or a subagent that operated a window rolled up into it) holds a
+ * Load the icon of one application a Session (or a subagent that operated it and rolled up into it) holds a
  * decision for. The saved decision names the native lookup target, so a caller cannot name a path.
  * @param sessionId - Session whose decision, or rolled-up subagent operators' decisions, names the application.
  * @param id - Application whose icon to load.
@@ -163,9 +163,10 @@ Browser controls for provider-owned native permission and application decisions.
 @Remote async sessionAppIcon(sessionId: SessionId, id: CuaApplicationId): Promise<string | null>
 
 /**
- * Stream the applications a live Session operated on through Computer Use window operations. Yields the current list
- * immediately and a replacement whenever a window operation, turn end, handle change, or Agent disposal changes it;
- * entries are kept in memory only and do not persist across Agent disposal or Host restarts.
+ * Stream the applications a live Session operated on through Computer Use window or `launchApp` operations. Yields
+ * the current list immediately and a replacement whenever a qualifying operation, turn start/end, handle change, or
+ * Agent disposal changes it; entries are kept in memory only and do not persist across Agent disposal or Host
+ * restarts.
  * @param sessionId - Session whose live applications to watch.
  * @param signal - Stream lifetime.
  * @returns Complete live application list on each change.

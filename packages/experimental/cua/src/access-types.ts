@@ -10,12 +10,12 @@ export interface CuaSessionApp {
   readonly appId: CuaApplicationGrant['id']
   /** Application label from the authorization that admitted the operation. */
   readonly appName: string
-  /** Unix epoch milliseconds of the latest Computer Use window operation on this application. */
+  /** Unix epoch milliseconds of the latest qualifying Computer Use operation (window operation or `launchApp`). */
   readonly lastUsedAt: number
   /**
-   * Activity state of the application: `running` while an active handle exists and an operating Session operated one
-   * of its windows within the last 60 seconds without stopping; `done` while an active handle exists otherwise;
-   * `inactive` once no active handle remains.
+   * Activity state of the application: `running` while an active handle exists and an operating Session whose handle
+   * has not closed operated it within the last 60 seconds and is currently running; `done` while an active handle
+   * exists otherwise; `inactive` once no active handle remains.
    */
   readonly status: CuaSessionAppStatus
 }

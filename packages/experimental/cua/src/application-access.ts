@@ -347,11 +347,14 @@ export class ApplicationAccess {
         this.clients.set(client, state)
       }
       const { attributes: _attributes, ...grant } = identity
+      let replaced = false
       for (const [previous, previousState] of this.clients) if (previousState.agent === agent && previous !== client) {
         for (const selected of previousState.handles.values()) selected.lifetime.abort()
         previousState.offFailed()
         this.clients.delete(previous)
+        replaced = true
       }
+      if (replaced) this.notifyHandlesChanged()
       state.handles.set(handle, { identity: grant, sessionId, revoked: authorized.revoked,
         revision: authorized.revision, lifetime: new AbortController() })
       this.notifyHandlesChanged()

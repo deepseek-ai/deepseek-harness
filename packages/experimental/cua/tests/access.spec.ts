@@ -723,7 +723,7 @@ it('answers no icon when the decision recorded no target or the target has no ic
   expect(await f.ctx.cuaAccess.sessionAppIcon(f.agent.id, identity.id)).toBeNull()
 })
 
-it('streams live Session apps with running/done/inactive status across window operations, turns, handles, subagents, disconnect, and disposal', async () => {
+it('streams live Session apps with running/done/inactive status across window ops, launchApp, turn restarts, handle close, subagents, disconnect, and disposal', async () => {
   const thirdApp = { ...identity, id: 'd'.repeat(64) as CuaApplicationGrant['id'], name: 'Safari' }
   const f = await setup('Allow for this session', { initial: [{ id: thirdApp.id, name: thirdApp.name, executablePath }] })
   const secondApp = { ...identity, id: 'b'.repeat(64) as CuaApplicationGrant['id'], name: 'Notes' }
@@ -743,7 +743,7 @@ it('streams live Session apps with running/done/inactive status across window op
   expect(await stream.next()).toEqual({ done: false, value: [] })
   expect(await mirror.next()).toEqual({ done: false, value: [] })
 
-  // Operations without a window target are ignored so getApp/listWindows alone do not create an app row.
+  // Operations without a windowId other than launchApp are ignored so getApp/listWindows alone do not create an app row.
   f.ctx.emit('cua/operation-dispatched', { sessionId: f.agent.id, method: 'listApps', finished: Promise.resolve() })
   f.ctx.emit('cua/operation-dispatched', {
     sessionId: f.agent.id, method: 'listWindows', target: { appId: identity.id, appName: 'Fixture' }, finished: Promise.resolve(),
@@ -752,6 +752,9 @@ it('streams live Session apps with running/done/inactive status across window op
   // Select handles for identity and secondApp on f.agent so hasActiveHandle reports true.
   await f.access.select(f.agent, f.client, handle, identity, signal)
   await f.access.select(f.agent, f.client, 'second-app' as CuaAppHandle, secondApp, signal)
+
+  // turn/start while no apps are tracked is a no-op.
+  f.agent.session.append('turn/start', { turn: 1 })
 
   // Unwatched session events are stored without failing when no viewer is attached (no handle -> inactive).
   f.ctx.emit('cua/operation-dispatched', {
@@ -765,7 +768,6 @@ it('streams live Session apps with running/done/inactive status across window op
   onTestFinished(() => { vi.useRealTimers() })
 
   // First window operation + open turn + active handle -> status is 'running'.
-  f.agent.session.append('turn/start', { turn: 1 })
   const firstUpdate = stream.next()
   const mirrorUpdate = mirror.next()
   f.ctx.emit('cua/operation-dispatched', {
@@ -800,21 +802,24 @@ it('streams live Session apps with running/done/inactive status across window op
     value: [{ appId: identity.id, appName: 'Fixture', lastUsedAt: 1000, status: 'done' }],
   })
 
-  // A window operation on secondApp inside the open turn enters 'running'; turn/end transitions it immediately to 'done'.
+  // launchApp (without windowId) counts as an app operation and enters 'running'.
   vi.setSystemTime(70_000)
-  const secondUpdate = stream.next()
+  const launched = stream.next()
   f.ctx.emit('cua/operation-dispatched', {
-    sessionId: f.agent.id, method: 'click',
-    target: { appId: secondApp.id, appName: 'Notes', windowId: '8' },
+    sessionId: f.agent.id, method: 'launchApp',
+    target: { appId: secondApp.id, appName: 'Notes' },
     finished: Promise.resolve(),
   })
-  expect(await secondUpdate).toEqual({
+  expect(await launched).toEqual({
     done: false,
     value: [
       { appId: identity.id, appName: 'Fixture', lastUsedAt: 1000, status: 'done' },
       { appId: secondApp.id, appName: 'Notes', lastUsedAt: 70_000, status: 'running' },
     ],
   })
+
+  // Ending the turn transitions Notes to 'done', and starting a new turn within 60s returns Notes to 'running' until 60s expires.
+  vi.setSystemTime(80_000)
   const afterTurnEnd = stream.next()
   f.agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   expect(await afterTurnEnd).toEqual({
@@ -824,10 +829,30 @@ it('streams live Session apps with running/done/inactive status across window op
       { appId: secondApp.id, appName: 'Notes', lastUsedAt: 70_000, status: 'done' },
     ],
   })
-
-  // agent/error also stops an active app immediately.
+  vi.setSystemTime(90_000)
+  const resumedTurn = stream.next()
   f.agent.session.append('turn/start', { turn: 2 })
-  vi.setSystemTime(80_000)
+  expect(await resumedTurn).toEqual({
+    done: false,
+    value: [
+      { appId: identity.id, appName: 'Fixture', lastUsedAt: 1000, status: 'done' },
+      { appId: secondApp.id, appName: 'Notes', lastUsedAt: 70_000, status: 'running' },
+    ],
+  })
+  // Remaining 40s of the 60s window expires at 130_000.
+  const resumedExpiry = stream.next()
+  vi.advanceTimersByTime(40_000)
+  expect(await resumedExpiry).toEqual({
+    done: false,
+    value: [
+      { appId: identity.id, appName: 'Fixture', lastUsedAt: 1000, status: 'done' },
+      { appId: secondApp.id, appName: 'Notes', lastUsedAt: 70_000, status: 'done' },
+    ],
+  })
+
+  // Refresh Notes in the open turn, then forget handles: handle close clears the active record so re-selecting
+  // via getApp while the turn is still open within 60s restores 'done' (not 'running').
+  vi.setSystemTime(140_000)
   const rerun = stream.next()
   f.ctx.emit('cua/operation-dispatched', {
     sessionId: f.agent.id, method: 'click',
@@ -838,34 +863,24 @@ it('streams live Session apps with running/done/inactive status across window op
     done: false,
     value: [
       { appId: identity.id, appName: 'Fixture', lastUsedAt: 1000, status: 'done' },
-      { appId: secondApp.id, appName: 'Notes', lastUsedAt: 80_000, status: 'running' },
+      { appId: secondApp.id, appName: 'Notes', lastUsedAt: 140_000, status: 'running' },
     ],
   })
-  const afterError = stream.next()
-  f.agent.ctx.emit('agent/error', { agent: f.agent, turn: 2, step: 1, error: new Error('boom') })
-  expect(await afterError).toEqual({
-    done: false,
-    value: [
-      { appId: identity.id, appName: 'Fixture', lastUsedAt: 1000, status: 'done' },
-      { appId: secondApp.id, appName: 'Notes', lastUsedAt: 80_000, status: 'done' },
-    ],
-  })
-
-  // Forgetting handles transitions apps to 'inactive'; re-selecting restores 'done'.
   const afterForget = stream.next()
   f.access.forget(f.agent)
   expect(await afterForget).toEqual({
     done: false,
     value: [
       { appId: identity.id, appName: 'Fixture', lastUsedAt: 1000, status: 'inactive' },
-      { appId: secondApp.id, appName: 'Notes', lastUsedAt: 80_000, status: 'inactive' },
+      { appId: secondApp.id, appName: 'Notes', lastUsedAt: 140_000, status: 'inactive' },
     ],
   })
+  vi.setSystemTime(150_000)
   const afterReselect = stream.next()
   await f.access.select(f.agent, f.client, 'second-app' as CuaAppHandle, secondApp, signal)
   expect((await afterReselect).value).toEqual([
     { appId: identity.id, appName: 'Fixture', lastUsedAt: 1000, status: 'inactive' },
-    { appId: secondApp.id, appName: 'Notes', lastUsedAt: 80_000, status: 'done' },
+    { appId: secondApp.id, appName: 'Notes', lastUsedAt: 140_000, status: 'done' },
   ])
 
   // Subagent operations roll up to the parent Session, stay running while the subagent runs,
@@ -878,7 +893,7 @@ it('streams live Session apps with running/done/inactive status across window op
   const subClient = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(sub.agent, subClient, 'sub-app' as CuaAppHandle, thirdApp, signal)
   sub.agent.session.append('turn/start', { turn: 1 })
-  vi.setSystemTime(90_000)
+  vi.setSystemTime(160_000)
   const afterSubOp = stream.next()
   f.ctx.emit('cua/operation-dispatched', {
     sessionId: sub.agent.id, method: 'click',
@@ -889,8 +904,8 @@ it('streams live Session apps with running/done/inactive status across window op
     done: false,
     value: [
       { appId: identity.id, appName: 'Fixture', lastUsedAt: 1000, status: 'inactive' },
-      { appId: secondApp.id, appName: 'Notes', lastUsedAt: 80_000, status: 'done' },
-      { appId: thirdApp.id, appName: 'Safari', lastUsedAt: 90_000, status: 'running' },
+      { appId: secondApp.id, appName: 'Notes', lastUsedAt: 140_000, status: 'done' },
+      { appId: thirdApp.id, appName: 'Safari', lastUsedAt: 160_000, status: 'running' },
     ],
   })
   // Parent can load the icon for a subagent-only Always-allow app; unrelated sessions still cannot.
@@ -900,27 +915,38 @@ it('streams live Session apps with running/done/inactive status across window op
   expect(await f.ctx.cuaAccess.sessionAppIcon(f.agent.id, thirdApp.id)).toBe('data:image/png;base64,c3Vi')
   expect(await f.ctx.cuaAccess.sessionAppIcon(otherSession, thirdApp.id)).toBeNull()
 
+  // Disposing sub before forget prunes its recent-operation record from the parent immediately; forgetting then flips to inactive.
   const afterSubDispose = stream.next()
-  f.access.forget(sub.agent)
   await sub.dispose()
   expect(await afterSubDispose).toEqual({
     done: false,
     value: [
       { appId: identity.id, appName: 'Fixture', lastUsedAt: 1000, status: 'inactive' },
-      { appId: secondApp.id, appName: 'Notes', lastUsedAt: 80_000, status: 'done' },
-      { appId: thirdApp.id, appName: 'Safari', lastUsedAt: 90_000, status: 'inactive' },
+      { appId: secondApp.id, appName: 'Notes', lastUsedAt: 140_000, status: 'done' },
+      { appId: thirdApp.id, appName: 'Safari', lastUsedAt: 160_000, status: 'done' },
+    ],
+  })
+  const afterSubForget = stream.next()
+  f.access.forget(sub.agent)
+  expect(await afterSubForget).toEqual({
+    done: false,
+    value: [
+      { appId: identity.id, appName: 'Fixture', lastUsedAt: 1000, status: 'inactive' },
+      { appId: secondApp.id, appName: 'Notes', lastUsedAt: 140_000, status: 'done' },
+      { appId: thirdApp.id, appName: 'Safari', lastUsedAt: 160_000, status: 'inactive' },
     ],
   })
 
-  // When the native helper disconnects while the Agent is still alive (without forget), done apps flip to inactive.
+  // When the native helper disconnects while the Agent is still alive (without forget), active apps flip to inactive
+  // and their recent-operation records are pruned so a fresh handle starts in 'done'.
   const afterHelperDisconnect = stream.next()
   f.client.invalidate()
   expect(await afterHelperDisconnect).toEqual({
     done: false,
     value: [
       { appId: identity.id, appName: 'Fixture', lastUsedAt: 1000, status: 'inactive' },
-      { appId: secondApp.id, appName: 'Notes', lastUsedAt: 80_000, status: 'inactive' },
-      { appId: thirdApp.id, appName: 'Safari', lastUsedAt: 90_000, status: 'inactive' },
+      { appId: secondApp.id, appName: 'Notes', lastUsedAt: 140_000, status: 'inactive' },
+      { appId: thirdApp.id, appName: 'Safari', lastUsedAt: 160_000, status: 'inactive' },
     ],
   })
 
