@@ -20,6 +20,7 @@ import LocalFileReferenceService from '../src/index.ts'
 import { WorkspaceFileSearch } from '../src/search.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const roots: string[] = []
 
@@ -66,7 +67,7 @@ async function stubAgent(
     cancel() {},
     whenIdle: () => Promise.resolve(),
   } as unknown as Agent
-  return { agent, dispose: await ctx.agents.register(agent) }
+  return { agent, dispose: await registerTestAgent(ctx, agent) }
 }
 
 describe('LocalFileReferenceService', () => {

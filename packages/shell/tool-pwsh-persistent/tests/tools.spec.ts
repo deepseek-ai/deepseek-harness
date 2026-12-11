@@ -23,6 +23,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRegistry from '@deepseek-ai/dsh-tools'
 import * as ToolPwshPersistent from '@deepseek-ai/dsh-tool-pwsh-persistent'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const contexts: Context[] = []
 let callNumber = 0
@@ -60,7 +61,7 @@ async function agent(ctx: Context, cwd: string | undefined): Promise<Agent> {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(value)
+  await registerTestAgent(ctx, value)
   return value
 }
 

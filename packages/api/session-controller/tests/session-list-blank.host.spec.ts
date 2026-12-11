@@ -34,6 +34,7 @@ import type {} from '@deepseek-ai/dsh-permission-presets'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type { SessionSummary } from '../src/types.ts'
 import { createSessionTestRemote, type TestSessionRemote } from './test-remote.ts'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const ownedContexts = new Set<Context>()
 const ownedRoots = new Set<string>()
@@ -54,7 +55,7 @@ async function harness(): Promise<{ ctx: Context; remote: TestSessionRemote; att
     ctx,
     remote: await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' }),
     attach: async (session) => {
-      await ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
+      await registerTestAgent(ctx, { id: session.id, session, status: 'idle', ctx } as Agent)
     },
   }
 }

@@ -28,6 +28,7 @@ import { processSources, ringDelta } from '../src/background.ts'
 import { renderPromoted } from '../src/render.ts'
 import * as BashEnvPlugin from '@deepseek-ai/dsh-shell-env'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 // Readiness polling stays on wall time while a test controls the execution deadline.
 const pollingTimeout = setTimeout
@@ -420,7 +421,7 @@ describe('foreground commands as jobs', () => {
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    ctx.agents.register(owner)
+    registerTestAgent(ctx, owner)
     const result = await executeToolFixture(ctx, {
       signal: testToolSignal,
       callId: brandString<ToolCallId>('background-promote-owned'),
@@ -538,7 +539,7 @@ describe('owned background output', () => {
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    ctx.agents.register(owner)
+    registerTestAgent(ctx, owner)
     await executeToolFixture(ctx, {
       signal: testToolSignal,
       callId: brandString<ToolCallId>('background-owned-1'),

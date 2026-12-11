@@ -14,6 +14,7 @@ import TerminalSessionService from '@deepseek-ai/dsh-terminal'
 import { PanelTerminalBackend } from '../src/backend.ts'
 import { Config } from '../src/config.ts'
 import { agentFor } from './agent.ts'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const config = Config({ startupSilenceMs: 200, promptSilenceMs: 150, probeIntervalMs: 150, idleSilenceMs: 800, timeoutMs: 8000 })
 
@@ -39,7 +40,7 @@ describe.skipIf(process.platform === 'win32')('sidebar terminals in a real shell
         policy: session => ctx.sandboxPolicy.resolve({ session }),
       }, config))
       const owner = await agentFor(ctx, 'panel-session', { cwd: root })
-      await ctx.agents.register(owner)
+      await registerTestAgent(ctx, owner)
 
       const opened = await ctx.terminals.spawn(owner, { type: 'shell', name: 'dev server', cwd: root })
       expect(controller.list(owner.id)).toEqual([expect.objectContaining({

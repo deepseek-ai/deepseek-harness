@@ -24,6 +24,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { ApiSessionAgentController } from '../src/agent.ts'
 import { SessionCommandController } from '../src/commands.ts'
 import type { SessionRequestId } from '../src/types.ts'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const SESSION = brandString<SessionId>('upload-session')
 const IMAGE_LIMITS: ImageAttachmentLimits = {
@@ -102,7 +103,7 @@ async function uploadHarness(
     cancel: vi.fn(),
   } satisfies Agent
   agent.ctx = createScope(ctx, agent).ctx
-  const disposeAgent = await ctx.agents.register(agent)
+  const disposeAgent = await registerTestAgent(ctx, agent)
   const saveFile = vi.fn((input: SaveFileAttachment): Promise<FileAttachmentRef> => Promise.resolve({
     attachmentId: brandString<AttachmentId>(`sha256:${'cd'.repeat(32)}`),
     name: input.name ?? 'file',
@@ -423,7 +424,7 @@ describe('Session file uploads', () => {
     const { ctx, uploads, agent, disposeAgent } = await uploadHarness()
     await disposeAgent()
     const resolveAgent = vi.fn(async () => {
-      await ctx.agents.register(agent)
+      await registerTestAgent(ctx, agent)
       return agent
     })
     const resolverOwner = {

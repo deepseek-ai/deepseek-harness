@@ -20,6 +20,7 @@ import * as TerminalPanel from '../src/index.ts'
 import { SUBAGENT_USER_TERMINALS, registerUserTerminalTools, renderUserScreen, renderUserTerminals } from '../src/tools.ts'
 import type { UserTerminals } from '../src/tools.ts'
 import { agentFor } from './agent.ts'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const signal = new AbortController().signal
 let callNumber = 0
@@ -152,7 +153,7 @@ describe('plugin', () => {
     const { ctx, controller } = await composed({})
     const open = vi.spyOn(controller, 'openForAgent').mockRejectedValue(new Error('no shell in this test'))
     const owner = await agentFor(ctx, 'session')
-    await ctx.agents.register(owner)
+    await registerTestAgent(ctx, owner)
     await expect(ctx.terminals.spawn(owner, { type: 'shell', name: 'watch' })).rejects.toThrow('no shell in this test')
     expect(open.mock.calls[0]?.[0]).toBe(owner)
     expect(open.mock.calls[0]?.[1]).toMatchObject({ title: 'watch', policy: { mode: 'workspace-write', workspaceRoot: '/workspace' } })

@@ -30,6 +30,7 @@ import * as BashEnvPlugin from '@deepseek-ai/dsh-shell-env'
 import { processOutcome } from '../src/background.ts'
 import { renderJobRead, renderResult } from '../src/render.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 /** Use the newest id returned by the real registry, including settled jobs. */
 function currentId(ctx: Context, owner?: Agent): string {
@@ -100,7 +101,7 @@ async function registerFakeAgent(ctx: Context, sessionId: string, inject: (...ar
     inject,
     session: { id, header: { version: 0, id, createdAt: 0 } },
   } as unknown as Agent
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
 }
 let callCounter = 0
@@ -902,7 +903,7 @@ describe('sandbox escalation through the generic task producer', () => {
     const { ctx, bash } = await setupSandboxed(true)
     ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
     const agent = await sandboxAgent(undefined, ctx)
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     const foreground = await executeToolFixture(ctx, {
       callId: brandString<ToolCallId>('sandbox-signal'),
       name: 'bash',
@@ -925,7 +926,7 @@ describe('sandbox escalation through the generic task producer', () => {
     const agent = await sandboxAgent(undefined, ctx, (type) => {
       if (type === 'approval/decided') controller.abort()
     })
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
     const started = vi.spyOn(bash, 'execute')
 

@@ -26,6 +26,7 @@ import type { SessionPromptRequest, SessionRequestId } from '../src/types.ts'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { createSessionTestRemote } from './test-remote.ts'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 function request<P>(payload: P): P {
   return payload
@@ -150,7 +151,7 @@ async function harness(logged?: {
     followup: vi.fn(),
     steer: vi.fn(),
   } satisfies Agent
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return { ctx, agent, sessionId: session.id }
 }
 
@@ -431,7 +432,7 @@ describe('Web session model selection', () => {
         const model = new AgentModel(() => projection.stateOf(session), session, agentOptions)
         const agent: Agent = { ...template, id: session.id, session, ctx: ownerCtx, options: agentOptions, model }
         await options.setup?.(ownerCtx, agent)
-        await ctx.agents.register(agent)
+        await registerTestAgent(ctx, agent)
         return { agent, dispose: () => Promise.resolve() }
       },
       resume: () => Promise.reject(new Error('unexpected resume')),

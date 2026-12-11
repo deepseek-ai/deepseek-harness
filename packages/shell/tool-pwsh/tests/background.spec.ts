@@ -23,6 +23,7 @@ import * as ToolPwsh from '@deepseek-ai/dsh-tool-pwsh'
 import * as BashEnvPlugin from '@deepseek-ai/dsh-shell-env'
 import { processSources, ringDelta } from '../src/background.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const testToolSignal = new AbortController().signal
 
@@ -231,7 +232,7 @@ describe('owned background output (pwsh)', () => {
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    ctx.agents.register(owner)
+    registerTestAgent(ctx, owner)
     const scripted = observableProcess()
     pwsh.backgroundHandler = () => scripted.proc
     await executeToolFixture(ctx, {
@@ -482,7 +483,7 @@ describe('foreground commands as jobs (pwsh)', () => {
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(),
     }
-    ctx.agents.register(owner)
+    registerTestAgent(ctx, owner)
     const scripted = runningExecution('')
     pwsh.backgroundHandler = () => scripted.proc
 

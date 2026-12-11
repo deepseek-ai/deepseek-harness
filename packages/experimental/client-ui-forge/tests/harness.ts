@@ -39,6 +39,7 @@ import type { Config, ForgePanelState, ForgeWorktreeState } from '../src/index.t
 import { CREATED_RECORD } from '@deepseek-ai/dsh-experimental-worktree'
 import { forgeWorktreeProjection, WORKTREE_RECORD } from '../src/worktree.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const execute = promisify(execFile)
 
@@ -603,7 +604,7 @@ export async function runtime(cwd: string, options: BenchOptions = {}): Promise<
       if (record?.type === CREATED_RECORD) created.push(record.data)
     })
     const agent = testAgent(ctx, session)
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     return { ctx, provider, sandbox, session, agent, records, created, worktrees }
   } catch (error) {
     await ctx.fiber.dispose()

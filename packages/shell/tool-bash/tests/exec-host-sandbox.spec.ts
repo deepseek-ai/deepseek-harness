@@ -42,6 +42,7 @@ import ApprovalService, { type ApprovalOutcome } from '@deepseek-ai/dsh-user-app
 import { createLiveSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as ToolBash from '@deepseek-ai/dsh-tool-bash'
 import { withEscalationHint } from '../src/exec-host.ts'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const buildHost = brandString<ToolHostId>('build-host')
 const registryConfig = {
@@ -300,7 +301,7 @@ async function callingAgent(context: Context): Promise<Agent> {
   const session = await createLiveSession(sessionHost, { id })
   session.append('turn/start', { turn: 1 })
   const agent = { id, ctx: context.plugin(() => {}).ctx, session } as Agent
-  if (context.get('agents') !== undefined) await context.agents.register(agent)
+  if (context.get('agents') !== undefined) await registerTestAgent(context, agent)
   return agent
 }
 

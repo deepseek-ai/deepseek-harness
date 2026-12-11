@@ -14,6 +14,7 @@ import SubagentRuntime, { SUBAGENT_DESCRIPTOR_VERSION } from '../src/index.ts'
 import type { SubagentDescriptorData } from '../src/index.ts'
 import { TestSessionQuery } from './test-session-query.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 type CancelCall = [AgentCancelCause, CancelOptions | undefined]
 
@@ -54,7 +55,7 @@ async function liveAgent(ctx: Context, session: Session, initial: AgentStatus): 
     cancels,
     setStatus: (next) => { status = next },
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
 }
 

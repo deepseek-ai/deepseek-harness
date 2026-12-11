@@ -28,6 +28,7 @@ import SubagentRuntime, {
 } from '@deepseek-ai/dsh-subagent'
 import { type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 function fakeParent(id = 'parent-1'): Agent {
   return { id: brandString<SessionId>(id) } as Agent
@@ -309,8 +310,8 @@ describe('SubagentRuntime', () => {
     }
     const root = await idleAgent('no-llm-root')
     const child = await idleAgent('no-llm-child')
-    await ctx.agents.register(root)
-    await ctx.agents.register(child)
+    await registerTestAgent(ctx, root)
+    await registerTestAgent(ctx, child)
     bindSubagentActivation(ctx, child, root)
     try {
       expect(ctx.get('llm')).toBeUndefined()

@@ -18,6 +18,7 @@ import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import type { PresentedFile } from '../src/types.ts'
 import * as Present from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const cleanups: Array<() => Promise<unknown>> = []
 let callNumber = 0
@@ -49,7 +50,7 @@ async function agent(ctx: Context, cwd: string | undefined): Promise<Agent> {
     whenIdle: () => Promise.resolve(),
   }
   await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, value) }, { inject: ['tools'] }))
-  await ctx.agents.register(value)
+  await registerTestAgent(ctx, value)
   return value
 }
 

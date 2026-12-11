@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BrowserSessionError, SessionResources } from '../src/index.ts'
 import type { BrowserSessionErrorCode } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const contexts: Context[] = []
 
@@ -32,7 +33,7 @@ async function fixture() {
       runMaintenance: task => task(new AbortController().signal),
       whenIdle: () => Promise.resolve(undefined),
     }
-    const unregister = ctx.agents.register(agent)
+    const unregister = registerTestAgent(ctx, agent)
     await unregister
     return { agent, async dispose() { await fiber.dispose(); await unregister() } }
   }

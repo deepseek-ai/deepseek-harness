@@ -24,6 +24,7 @@ import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import * as ToolExecHost from '../src/index.ts'
 import { registerInProcessExecHost } from './fixtures/in-process-exec-host.ts'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 let context: Context | undefined
 let directory: string | undefined
@@ -66,7 +67,7 @@ async function agent(ctx: Context): Promise<Agent> {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(value)
+  await registerTestAgent(ctx, value)
   return value
 }
 

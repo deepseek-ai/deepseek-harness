@@ -7,6 +7,7 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentCancelCause, AgentStatus, CancelOptions } from '@deepseek-ai/dsh-agent'
 import type { SessionActivity } from '@deepseek-ai/dsh-workspace'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 type CancelCall = [AgentCancelCause, CancelOptions | undefined]
 
@@ -35,7 +36,7 @@ async function liveAgent(ctx: Context, rawId: string, initial: AgentStatus): Pro
     cancels,
     setStatus: (next) => { status = next },
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
 }
 

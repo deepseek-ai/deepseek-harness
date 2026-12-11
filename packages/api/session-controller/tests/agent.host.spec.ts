@@ -21,6 +21,7 @@ import {
 } from '../src/agent.ts'
 import { attachStoredSession, installSessionReadTestServices, mountTestPersistence, storeSession } from './test-remote.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const roots: Context[] = []
 
@@ -125,7 +126,7 @@ describe('ApiSession Agent lookup and recovery', () => {
   it('projects live Agent contexts and maps missing cold identities through Typert lookup failures', async () => {
     const { ctx } = await harness()
     const live = await agent(ctx, header('live'))
-    await ctx.agents.register(live)
+    await registerTestAgent(ctx, live)
     const host = ctx.typert.contexts.getHost('agent')
     if (host === undefined) throw new Error('Agent Context resolver was not registered')
 
@@ -139,7 +140,7 @@ describe('ApiSession Agent lookup and recovery', () => {
     // The raced winner publishes the stored log live, as another resume of the same Session would.
     vi.spyOn(ordinary.ctx.agents, 'resume').mockImplementation(async () => {
       const session = await attachStoredSession(ordinary.ctx, ordinaryMeta.id)
-      await ordinary.ctx.agents.register({ id: session.id, session, status: 'idle', ctx: ordinary.ctx } as Agent)
+      await registerTestAgent(ordinary.ctx, { id: session.id, session, status: 'idle', ctx: ordinary.ctx } as Agent)
       throw new Error('raced publication')
     })
     const resolved = await ordinary.agents.resolveAgent(ordinaryMeta.id)

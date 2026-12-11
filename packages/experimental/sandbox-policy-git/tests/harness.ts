@@ -17,6 +17,7 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const execute = promisify(execFile)
 
@@ -104,7 +105,7 @@ export async function compose(base: string, additionalWritableRoots: string[] = 
  */
 export async function agentIn(
   ctx: Context, cwd: string, name: string, detached = false,
-): Promise<{ agent: Agent; register: () => ReturnType<Context['agents']['register']> }> {
+): Promise<{ agent: Agent; register: () => ReturnType<typeof registerTestAgent> }> {
   const scope = ctx.plugin(() => {})
   const id = brandString<SessionId>(name)
   const session = detached
@@ -117,7 +118,7 @@ export async function agentIn(
     send() {}, followup() {}, steer() {}, inject() {}, cancel() {},
     whenIdle: async () => {}, runMaintenance: task => task(new AbortController().signal),
   }
-  return { agent, register: () => ctx.agents.register(agent) }
+  return { agent, register: () => registerTestAgent(ctx, agent) }
 }
 
 /** Announce an Agent in `cwd` and wait for its creation listeners. */

@@ -30,6 +30,7 @@ import {
 import { apply, Config } from '../src/index.ts'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { internals } from '../src/runner-internals.ts'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const originalInternals = { ...internals }
 afterEach(() => { Object.assign(internals, originalInternals) })
@@ -210,7 +211,7 @@ async function bench(script: Script, options: BenchOptions = {}): Promise<{
       },
     }
     await createOptions.setup?.(ownerCtx, agent)
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     return agent
   }
 

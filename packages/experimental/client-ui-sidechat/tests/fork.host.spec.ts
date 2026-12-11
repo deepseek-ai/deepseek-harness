@@ -33,6 +33,7 @@ import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import SidechatController from '../src/index.ts'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const SIDECHAT_WITHDRAWAL_TEXT =
   'The earlier side-conversation read-only default no longer applies; handle requests under this session\'s normal permissions and instructions.'
@@ -115,7 +116,7 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
         inject: () => {},
       })
       await options.setup?.(ownerCtx, agent)
-      await ctx.agents.register(agent)
+      await registerTestAgent(ctx, agent)
       return { agent, dispose: () => Promise.resolve() }
     },
     resume: () => Promise.reject(new Error('fork test sources are live')),
@@ -165,7 +166,7 @@ async function liveAgent(
     inbox: { nextStep: [] } as never,
     inject: () => {},
   }
-  await ctx.agents.register(stub as Agent)
+  await registerTestAgent(ctx, stub as Agent)
   return session
 }
 

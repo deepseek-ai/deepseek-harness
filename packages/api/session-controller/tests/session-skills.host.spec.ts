@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { SessionSkillCatalog } from '../src/skill-catalog.ts'
 import { observationData } from './test-remote.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 function observation(
   sessionId: SessionId,
@@ -134,7 +135,7 @@ describe('SessionSkillCatalog', () => {
     const sessionId = brandString<SessionId>('live-skills')
     const session = await createLiveSession(ctx, { id: sessionId, meta: { cwd: '/live/project' } })
     const agent = { id: sessionId, session, status: 'idle', ctx } as Agent
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     const ensureDirectory = vi.spyOn(ctx.workingDirectory, 'ensure').mockResolvedValue('/live/current')
     ctx.provide('sessionQuery', {
       observeSession: () => Promise.resolve(observation(sessionId, { cwd: '/live/project' })),

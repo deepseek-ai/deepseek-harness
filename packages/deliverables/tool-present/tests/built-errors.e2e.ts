@@ -20,6 +20,7 @@ import { NativeToolRegistry } from './packages/core/tools/lib/pipeline.js'
 import { executeToolFixture } from './packages/test-support/tool-testkit/lib/index.js'
 import { SESSION_FORMAT_VERSION } from './packages/core/session/lib/index.js'
 import { createUnpublishedSession, MemorySessionDataService } from './packages/test-support/agent-loop-testkit/lib/index.js'
+import { registerTestAgent } from './packages/core/agent/lib/types/testing.js'
 import * as Present from './packages/deliverables/tool-present/lib/index.js'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -42,7 +43,7 @@ try {
   })
   session.append('turn/start', { turn: 1 })
   const owner = { id: 'built-present', session, ctx: scope.ctx, options: {}, status: 'idle' }
-  await ctx.agents.register(owner)
+  await registerTestAgent(ctx, owner)
   const events = []
   ctx.on('tools/result', (_exec, result) => events.push(result))
   let n = 0

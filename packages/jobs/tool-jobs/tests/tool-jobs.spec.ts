@@ -20,6 +20,7 @@ import type { JobAppendOptions, JobHandle, JobHooks, JobOutcome, JobOutputSource
 import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
 import { publicJob, renderModelDelta, statusLine } from '../src/render.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 declare module '@deepseek-ai/dsh-jobs' {
   interface JobKindMap {
@@ -100,7 +101,7 @@ async function fakeAgent(ctx: Context, sessionId: string, delivery: FakeDelivery
   const nextStep: ReturnType<typeof createUserMessage>[] = []
   Object.assign(agent, { inbox: { nextStep, nextTurn: [], remove: delivery.remove ?? (() => true) } })
   fakeInboxes.set(agent, nextStep)
-  agentRegistryDisposers.set(agent, await ctx.agents.register(agent))
+  agentRegistryDisposers.set(agent, await registerTestAgent(ctx, agent))
   agentScopeFibers.set(agent, scopeFiber)
   return agent
 }
@@ -789,7 +790,7 @@ describe('completion notices across scoped mounts', () => {
     const owner = await fakeAgent(ctx, 'sess-scoped', { inject })
     await detachAgent(owner)
     Object.assign(owner, { ctx: agentScope.ctx })
-    const dispose = await ctx.agents.register(owner)
+    const dispose = await registerTestAgent(ctx, owner)
 
     try {
       const p = producer({ owner: owner.id, label: 'pnpm test' })

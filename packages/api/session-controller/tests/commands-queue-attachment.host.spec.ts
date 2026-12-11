@@ -22,6 +22,7 @@ import { ApiSessionAgentController } from '../src/agent.ts'
 import { SessionCommandController } from '../src/commands.ts'
 import { MemorySessionDataService, unsupportedModel, createInboxStub, createLiveSession, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { installSessionReadTestServices } from './test-remote.ts'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -106,7 +107,7 @@ async function commandHarness(
     followup: vi.fn(),
     cancel,
   } satisfies Agent
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   ctx.provide('workspaceRegistry', { get: () => undefined, list: () => [] } as never)
   ctx.provide('agentDefaultModel', {
     currentSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),

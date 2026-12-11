@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest'
 import { callResources } from '../../gateway/src/access.ts'
 import { resolveSessionResource } from '../../session-controller/src/session-resource.ts'
 import { JobController } from '../src/index.ts'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 /** The Typert registry {@link callResources} resolves against. */
 type Typert = Parameters<typeof callResources>[0]
@@ -42,7 +43,7 @@ async function registerAgent(ctx: Context, session: Session): Promise<Agent> {
     status: 'idle',
     ctx,
   } as Agent
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
 }
 

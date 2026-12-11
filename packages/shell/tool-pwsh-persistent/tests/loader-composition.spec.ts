@@ -29,6 +29,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRegistry from '@deepseek-ai/dsh-tools'
 import * as ToolPwshPersistent from '@deepseek-ai/dsh-tool-pwsh-persistent'
 import { ReadinessTimeline, TIMELINE_HEADER } from './readiness-timeline.ts'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const pwshPath = resolvePwshPath()
 const hasPwsh = spawnSync(
@@ -102,7 +103,7 @@ async function agent(ctx: Context, fixtureCtx: Context, cwd: string): Promise<Ag
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(value)
+  await registerTestAgent(ctx, value)
   return value
 }
 

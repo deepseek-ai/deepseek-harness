@@ -21,6 +21,7 @@ import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
 import WorktreeService from '../src/index.ts'
 import type { Config } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const execute = promisify(execFile)
 
@@ -58,14 +59,14 @@ async function stubAgent(ctx: Context, cwd: string, name: string): Promise<Agent
  */
 export async function testAgent(ctx: Context, cwd: string, name = 'worktree-test'): Promise<Agent> {
   const agent = await stubAgent(ctx, cwd, name)
-  void ctx.agents.register(agent)
+  void registerTestAgent(ctx, agent)
   return agent
 }
 
 /** An Agent whose registration and creation listeners have finished, the linked-worktree grant's first read of `cwd` among them. */
 export async function announcedAgent(ctx: Context, cwd: string, name = 'worktree-test'): Promise<Agent> {
   const agent = await stubAgent(ctx, cwd, name)
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
 }
 

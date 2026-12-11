@@ -28,6 +28,7 @@ import type {} from '../src/types.ts'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const testToolSignal = new AbortController().signal
 
@@ -490,7 +491,7 @@ describe('dsh-tool-workflow', () => {
         send: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, cancel: () => {},
         runMaintenance: task => task(new AbortController().signal), whenIdle: () => Promise.resolve(),
       }
-      await ctx.agents.register(parent)
+      await registerTestAgent(ctx, parent)
       return { ctx, engine, parent, session }
     }
 
@@ -723,7 +724,7 @@ describe('dsh-tool-workflow', () => {
         send: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, cancel: () => {},
         runMaintenance: task => task(new AbortController().signal), whenIdle: () => Promise.resolve(),
       }
-      await ctx.agents.register(parent)
+      await registerTestAgent(ctx, parent)
 
       const result = await execute(ctx, {
         script: 'log("halfway")\nreturn { ok: true }',

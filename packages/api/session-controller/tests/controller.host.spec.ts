@@ -15,6 +15,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import SessionController from '../src/index.ts'
 import type { ApiSessionAgentController } from '../src/agent.ts'
 import { createSessionTestController, mountTestPersistence, testSessionPersistence } from './test-remote.ts'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const defaults = {
   defaultModelSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
@@ -134,7 +135,7 @@ describe('SessionController facade', () => {
       status: 'idle',
       ctx,
     } as Agent
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     const resolveUploadAgent = (id: SessionId): Promise<Agent> => {
       if (uploadResolver === undefined) throw new Error('file upload resolver was not registered')
       return uploadResolver(id)

@@ -12,6 +12,7 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import { createLiveSession, unsupportedModel, createInboxStub } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SubagentActivation, SubagentStartRequest } from '../src/types.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const parents = new WeakMap<Context, Promise<WeakMap<Agent, Agent>>>()
 
@@ -55,7 +56,7 @@ export async function externalTestParent(ctx: Context, cwd?: string): Promise<Ag
     whenIdle: () => Promise.resolve(),
     runMaintenance: task => task(new AbortController().signal),
   }
-  ctx.agents.register(parent)
+  registerTestAgent(ctx, parent)
   return parent
 }
 

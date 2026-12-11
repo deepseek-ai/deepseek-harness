@@ -34,6 +34,7 @@ import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import WorktreeService from '@deepseek-ai/dsh-experimental-worktree'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 let context: Context | undefined
 let directory: string | undefined
@@ -99,7 +100,7 @@ async function agent(ctx: Context, seed?: readonly SessionEvent[]): Promise<Agen
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(value)
+  await registerTestAgent(ctx, value)
   return value
 }
 
