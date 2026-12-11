@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package keeps long agent conversations working near the model's context limit. As token pressure builds, it replaces the history the model has already answered with one checkpoint: a summary preceded by the newest user and assistant messages quoted verbatim. After a context-overflow error, it condenses and retries. You can also request condensation with `/compact` and optionally trim oversized tool outputs first. Condensation uses one extra model request and retains only its summary text. It cannot reduce the system prompt, tools, session prefix, or input that no response has answered yet.
+This package keeps long agent conversations working near the model's context limit. As token pressure builds, it replaces the history the model has already answered with one checkpoint: a summary preceded by the newest user and assistant messages quoted verbatim. Optionally, the newest messages follow the checkpoint instead. After a context-overflow error, it condenses and retries. You can also request condensation with `/compact` and optionally trim oversized tool outputs first. Condensation uses one extra model request and retains only its summary text. It cannot reduce the system prompt, tools, session prefix, or input that no response has answered yet.
 
 ## Table of Contents
 
@@ -49,26 +49,29 @@ You can verify success by watching the conversation continue past the point wher
 - name: '@deepseek-ai/dsh-compaction-basic'
   config:
     thresholdRatio: 0.8
-    retainRatio: 0.16
+    quoteRatio: 0.16
     modelPolicies:
       - provider: local
         model: small-context
         thresholdRatio: 0.7
         headroomTokens: 4096
         maxTokens: 4096
-        retainTokens: 2048
+        quoteTokens: 2048
 ```
 
 ### Tuning when condensation starts
 
-All settings are optional. With context window `W`, effective request output cap `O`, and headroom `B`, the default trigger is `floor(min(W × 0.8, W − O − B))`, where `B = 65,536` tokens. A checkpoint quotes recent dialogue up to `min(32,768, floor(W × 0.16))` tokens. The table below lists every setting; the generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-compaction-basic) also includes their types.
+All settings are optional. With context window `W`, effective request output cap `O`, and headroom `B`, the default trigger is `floor(min(W × 0.8, W − O − B))`, where `B = 65,536` tokens. A checkpoint quotes recent dialogue up to `min(32,768, floor(W × 0.16))` tokens; with `retainAs: tail` the newest 16% of `W − O` instead stays after the checkpoint as original messages. The table below lists every setting; the generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-compaction-basic) also includes their types.
 
 | Field | Default | Meaning |
 |---|---|---|
 | `thresholdRatio` | `0.8` | Window fraction used in `floor(min(W × thresholdRatio, W − O − headroomTokens))`. |
 | `headroomTokens` | `65536` | Additional pressure headroom beyond the routed output reservation; a non-negative integer. |
-| `retainRatio` | `0.16` | Cap on the recent dialogue a checkpoint quotes, as a fraction of `W`; a number in `(0, 1]`. The smaller of this and `retainTokens` applies. |
-| `retainTokens` | `32768` | Absolute cap on that dialogue; a non-negative integer. `0` omits the quoted dialogue. |
+| `retainAs` | `quote` | Form recent conversation takes after a compaction: `quote` writes recent dialogue into the checkpoint; `tail` keeps the newest messages after the checkpoint as original messages and quotes nothing. |
+| `retainRatio` | `0.16` | Under `tail`: messages kept after the checkpoint, as a fraction of `W − O`; mutually exclusive with `retainTokens`. |
+| `retainTokens` | — | Under `tail`: absolute budget of the kept messages; mutually exclusive with `retainRatio` and must be below the resolved threshold. `0` keeps none. |
+| `quoteRatio` | `0.16` | Under `quote`: cap on the recent dialogue a checkpoint quotes, as a fraction of `W`; a number in `(0, 1]`. The smaller of this and `quoteTokens` applies. |
+| `quoteTokens` | `32768` | Under `quote`: absolute cap on that dialogue; a non-negative integer. `0` omits the quoted dialogue. |
 | `summarizationProvider` | `''` | Set together with `summarizationModel`; an empty pair uses the model that produced the latest assistant message, then the latest routed request target, then the `AgentOptions` pair. |
 | `summarizationModel` | `''` | Set together with `summarizationProvider`; an empty pair uses the model that produced the latest assistant message, then the latest routed request target, then the `AgentOptions` pair. |
 | `maxTokens` | `headroomTokens` (`65536`) | Positive summary output cap, including any provider-counted reasoning tokens. Explicit per-model caps override explicit global caps; otherwise the cap follows the resolved headroom. |
@@ -76,11 +79,15 @@ All settings are optional. With context window `W`, effective request output cap
 | `modelPolicies` | `[]` | Exact `{ provider, model, ...partialPolicy }` overrides for individual model routes. |
 | `auto` | `true` | Enable automatic condensation and overflow recovery; set `false` for manual-only operation. |
 
-Misconfiguration fails fast: unknown settings, duplicate per-model overrides, invalid token counts, or a ratio outside `(0, 1]` reject the plugin at load. When the model is first used, `W − O − B` must be positive. Zero headroom requires an explicit positive `maxTokens`, globally or in that model policy. Small-window deployments must configure headroom that fits their capacity; lower `thresholdRatio` to compact earlier.
+Misconfiguration fails fast: unknown settings, duplicate per-model overrides, invalid token counts, a ratio outside `(0, 1]`, an unknown `retainAs`, or `retainRatio` together with `retainTokens` reject the plugin at load. A route that keeps a tail also rejects a `retainRatio` at least as large as its `thresholdRatio` at load. When the model is first used, `W − O − B` must be positive and a tail budget must be below the trigger. Zero headroom requires an explicit positive `maxTokens`, globally or in that model policy. Small-window deployments must configure headroom that fits their capacity; lower `thresholdRatio` to compact earlier.
 
 ### What happens when condensation runs
 
-One checkpoint message replaces the answered history: everything after the initial system message through the last assistant message and its tool results. Input that no response has answered yet stays after the checkpoint. Ahead of the summary, the checkpoint quotes the newest user and assistant messages of the replaced history: whole messages from the newest backwards, until the next one would exceed the budget. Tool calls, tool results, reasoning, and injected context are not quoted; an image is quoted as its name and an uploaded file as the text a request sends for it. The quoted dialogue is left out when it would make the checkpoint no smaller than the history it replaces or would leave the next request at the pressure threshold. The operation reports how many history items were condensed and the estimated tokens freed. If the session holds no assistant message yet, nothing changes and nothing is written to the session log. If no model is available to write the summary (no configured target and no routed request yet), condensation fails with a clear error telling you to configure the summarization provider and model or route one request.
+One checkpoint message replaces the answered history: everything after the initial system message through the last assistant message and its tool results. Input that no response has answered yet stays after the checkpoint. Ahead of the summary, the checkpoint quotes the newest user and assistant messages of the replaced history: whole messages from the newest backwards, until the next one would exceed the budget. Tool calls, tool results, reasoning, and injected context are not quoted; an image is quoted as its name and an uploaded file as the text a request sends for it. The quoted dialogue is left out when it would make the checkpoint no smaller than the history it replaces or would leave the next request at the pressure threshold. The operation reports how many history items were condensed and the estimated tokens freed. If the session holds no assistant message yet, nothing changes and nothing is written to the session log.
+
+With `retainAs: tail`, automatic condensation under pressure, including the model-switch check, first sets aside the newest messages, whole, until their size reaches the tail budget. The checkpoint replaces the answered history before them and quotes nothing; the kept messages follow it unchanged, tool calls and results included, starting with the input that opens the oldest kept step. Overflow recovery and `/compact` keep no tail: they replace all answered history with a checkpoint that holds the summary alone.
+
+If no model is available to write the summary (no configured target and no routed request yet), condensation fails with a clear error telling you to configure the summarization provider and model or route one request.
 
 ### Switching models
 
@@ -110,18 +117,18 @@ This section explains the design decisions behind the backend; the observable be
 
 The backend is built on four commitments:
 
-- **One measurement service prices every decision.** The singleton `ctx.tokenMeter` measures the latest canonical logged envelope and current surface at one consumed-log revision. When the routed adapter declares request-image pricing, the meter applies it to image history. Model-switch pressure uses destination pricing; region shrink validation uses the last committed route; logged replacement shadow prices stay on the route-independent heuristic so pure projection folds remain consistent.
+- **One measurement service prices every decision.** The singleton `ctx.tokenMeter` measures the latest canonical logged envelope and current surface at one consumed-log revision. When the routed adapter declares request-image pricing, the meter applies it to image history. Model-switch pressure and tail selection use destination pricing; region shrink validation uses the last committed route; logged replacement shadow prices stay on the route-independent heuristic so pure projection folds remain consistent.
 - **The log-recorded bracket is the transaction.** All entry points share one bracket-first region transaction: validate the range and live lock, append `compaction/start` synchronously, prepare and await the summary, revalidate, append `compaction/summary` plus the replacement, and make exactly one closing attempt. Automatic and explicit-region calls require a numeric open-turn owner and whole-surface stability; `compactNow()` reserves idle admission, uses `turn: null`, accepts append-only context outside its selected span, flushes every closed attempt, and releases admission in `finally`.
 - **Summarization reuses the provider's warm prefix.** Replaying the system prompt held by the `system/message` at surface node 0, the last routed request's tools, and the shadowed-region messages byte-for-byte makes the auxiliary call a genuine prefix of the conversation, so only the trailing instruction and the summary output are uncached.
-- **`summarize()` is the sole subclass hook.** A template- or remote-summarizer subclass can override it while pressure, the quoted dialogue, cited source events, shrink validation, and shadowed-token accounting stay on the token meter.
+- **`summarize()` is the sole subclass hook.** A template- or remote-summarizer subclass can override it while pressure, the quoted dialogue or kept tail, cited source events, shrink validation, and shadowed-token accounting stay on the token meter.
 
 ### Automatic triggers and overflow recovery
 
 The model-switch check runs inside the `agent/pre-step` listener, where the step's selection is already fixed, so no `agent/request` listener is needed. It uses `compactPressure` directly on the header the step will request under because `compactIfNeeded` reads the committed header; both paths generate summaries through `summarize()`, which reads the route recorded on the latest assistant message before the committed header because a request that failed has already replaced that header. A host-only session projection, `compactionAnsweredRoute`, holds that provider/model pair, so a restored session reads it from its checkpoint; the plugin registers the projection at construction and releases it on unload.
 
-With `auto: true`, a serial `agent/pre-step` listener checks pressure before request derivation: it prices the latest durable routed request envelope through `ctx.tokenMeter`, and when pressure crosses the routed model’s threshold it prunes, then summarizes the answered history once: the range from the first node after the initial system message through the last assistant message or tool result, moved toward the head until no tool call crosses its end. A pass that leaves pressure at or above the threshold throws after its checkpoint is committed. An explicit range can also start later in the conversation. Both ends must preserve tool-call/result pairs and the range must exclude the initial system message. The `agent/request-finish` listener reacts to a provider-confirmed `CONTEXT_WINDOW_EXCEEDED`: it bypasses the normal threshold, compacts the same answered history, and authorizes a retry only after the surface replacement generation advances. Cancellation stays authoritative throughout.
+With `auto: true`, a serial `agent/pre-step` listener checks pressure before request derivation: it prices the latest durable routed request envelope through `ctx.tokenMeter`, and when pressure crosses the routed model’s threshold it prunes, then summarizes the answered history once: the range from the first node after the initial system message through the last assistant message or tool result, moved toward the head until no tool call crosses its end. Under `tail` the newest nodes are set aside first, by route price, until they reach the tail budget, and the range ends at the last assistant message or tool result before them. A pass that leaves pressure at or above the threshold throws after its checkpoint is committed. An explicit range can also start later in the conversation. Both ends must preserve tool-call/result pairs and the range must exclude the initial system message. The `agent/request-finish` listener reacts to a provider-confirmed `CONTEXT_WINDOW_EXCEEDED`: it bypasses the normal threshold and any tail budget, compacts the whole answered history, and authorizes a retry only after the surface replacement generation advances. Cancellation stays authoritative throughout.
 
-Pressure policy resolves capacity from the adapter that owns the durable route. Missing capacity or output plus headroom exhausting the window makes the manual pressure path throw a target-specific configuration error. The `agent/pre-step` listener warns once for that exact target and continues the turn; provider-confirmed overflow recovery remains available. Model-switch checks instead reject the request with `MODEL_SWITCH_COMPACTION_FAILED`, including when capacity or adapter lookup fails.
+Pressure policy resolves capacity from the adapter that owns the durable route. Missing capacity, output plus headroom exhausting the window, or a tail budget at least as large as the threshold makes the manual pressure path throw a target-specific configuration error. The `agent/pre-step` listener warns once for that exact target and continues the turn; provider-confirmed overflow recovery remains available. Model-switch checks instead reject the request with `MODEL_SWITCH_COMPACTION_FAILED`, including when capacity or adapter lookup fails.
 
 ### Summarization mechanics
 
@@ -137,7 +144,7 @@ The transaction checks that the whole surface (automatic calls) or selected rang
 
 ### Config resolution
 
-`resolveConfig` validates and detaches defaults, `resolveTargetPolicy` merges exact provider/model overrides, and `resolveCompactSpec` requires explicit adapter capacity and routed output reservation to resolve the trigger and the quoted-dialogue budget. The effective envelope’s `maxTokens` supplies that reservation, falling back to the adapter default and then zero. Model discovery (`listModels()`) is never consulted for policy; capacity comes from the durable route or the proposed destination during a model switch.
+`resolveConfig` validates and detaches defaults, `resolveTargetPolicy` merges exact provider/model overrides, and `resolveCompactSpec` requires explicit adapter capacity and routed output reservation to resolve the trigger and, by retention form, the quoted-dialogue cap or the tail budget. The effective envelope’s `maxTokens` supplies that reservation, falling back to the adapter default and then zero. Model discovery (`listModels()`) is never consulted for policy; capacity comes from the durable route or the proposed destination during a model switch.
 
 ### Source map
 
@@ -145,7 +152,7 @@ The transaction checks that the whole surface (automatic calls) or selected rang
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: `BasicCompactionEngine`, automatic listeners, entry-point dispatch |
 | [`src/answered-route.ts`](src/answered-route.ts) | Host-only projection of the provider/model recorded on the latest assistant message |
-| [`src/region.ts`](src/region.ts) | Answered-history range selection and the shared bracket-first compaction transaction |
+| [`src/region.ts`](src/region.ts) | Answered-history and tail range selection, and the shared bracket-first compaction transaction |
 | [`src/recent-messages.ts`](src/recent-messages.ts) | Recent user and assistant dialogue quoted in a checkpoint |
 | [`src/summarizer.ts`](src/summarizer.ts) | Default `ctx.llm.stream()` summarization, checkpoint framing, safe-summary projection |
 | [`src/config.ts`](src/config.ts) | Load-time validation and routed-model policy resolution |
@@ -178,7 +185,7 @@ Read these pages when the package-level contract is not enough; they move from t
 
 #### What the model sees
 
-After a successful step crosses the threshold, the optional pruner first rewrites oversized tool results. If summarization is still necessary, the next request receives the current system instructions at the head and a checkpoint at the selected range. The checkpoint contains the preamble below, a blank line, `<compacted-summary>`, the returned summary, and `</compacted-summary>`. When it quotes recent dialogue, the note below follows the preamble after one space, and a `<recent-messages>` block precedes `<compacted-summary>`: one `[User] …` or `[Assistant] …` entry per quoted message in conversation order, separated by blank lines. Messages outside the replaced range keep their relative order. Overflow recovery derives its immediate retry from this logged history.
+After a successful step crosses the threshold, the optional pruner first rewrites oversized tool results. If summarization is still necessary, the next request receives the current system instructions at the head and a checkpoint at the selected range. The checkpoint contains the preamble below, a blank line, `<compacted-summary>`, the returned summary, and `</compacted-summary>`. When it quotes recent dialogue, the note below follows the preamble after one space, and a `<recent-messages>` block precedes `<compacted-summary>`: one `[User] …` or `[Assistant] …` entry per quoted message in conversation order, separated by blank lines. Under `retainAs: tail` the checkpoint quotes nothing and the kept newest messages follow it as original messages. Messages outside the replaced range keep their relative order. Overflow recovery derives its immediate retry from this logged history.
 
 ##### Conversation checkpoint preamble
 
@@ -194,7 +201,7 @@ This is an automatically generated checkpoint condensing an earlier span of the 
 
 #### Token effect
 
-Model-free pruning can avoid the auxiliary call entirely; otherwise it reduces that call’s transcript before the checkpoint replaces the answered history. The quoted dialogue adds at most `min(retainTokens, floor(W × retainRatio))` tokens to the checkpoint. The shrink check compares the checkpoint against the selected range; it excludes subsequent system-prompt rebuilding, so it does not guarantee that the complete next request is smaller. A checkpoint remains until a later compaction replaces it, while unanswered input can still exceed the budget.
+Model-free pruning can avoid the auxiliary call entirely; otherwise it reduces that call’s transcript before the checkpoint replaces the answered history. The quoted dialogue adds at most `min(quoteTokens, floor(W × quoteRatio))` tokens to the checkpoint. Under `tail` the kept messages keep their full size: the tail budget, extended back to the input that opens its oldest kept step. The shrink check compares the checkpoint against the selected range; it excludes subsequent system-prompt rebuilding, so it does not guarantee that the complete next request is smaller. A checkpoint remains until a later compaction replaces it, while unanswered input can still exceed the budget.
 
 #### KV Cache effect
 
@@ -246,6 +253,7 @@ These limits define when automatic condensation is a poor fit or needs special c
 - **Envelope-only and unanswered-input overflow remains outside surface compaction** — recovery cannot shrink system/tools/prefix or input that no response has answered yet, and a session without an assistant message has no range to compact.
 - **A checkpoint above the threshold is not condensed again until the model answers** — each pressure check and model switch summarizes once. When the resulting checkpoint still leaves the request at or above the threshold, the surface holds no answered history, so a repeated check has no range.
 - **The quoted dialogue is dropped whole, never shortened** — a checkpoint whose quote would be too large carries the summary alone. The quote also omits reasoning, tool calls, and tool results, and reduces an image to its name.
+- **A kept tail is never shortened** — under `retainAs: tail` the tail extends back to the input that opens its oldest kept step. When that tail alone holds the request at or above the threshold, the pressure check fails after committing its checkpoint; if the provider then rejects the request as too long, overflow recovery compacts the whole answered history without a tail.
 - **`compactRegion` requires an open turn** — a manual call on a fully-closed session throws ("no open turn") rather than compacting.
 - **Summarization failure preserves the latest durable surface** — pre-step pressure logs a warning and continues; model-switch pressure rejects the destination request. Completed pruning and earlier checkpoints survive either failure. Summarization truncation at `maxTokens`, which hidden reasoning tokens can consume, follows the same rule.
 - **Cross-model image pricing can reject a useful summary** — switch pressure uses destination pricing, while shrink validation uses the committed route. Different image prices can make a summary fail shrink validation even when it would reduce destination pressure.
@@ -258,7 +266,7 @@ These limits define when automatic condensation is a poor fit or needs special c
 
 This Dev Note is working context for maintainers and is explicitly non-authoritative; shipped behavior lives in the sections above, the package code, and the linked Agent Notes.
 
-- **Default ratios, undecided** — `thresholdRatio: 0.8`, `retainRatio: 0.16`, and `retainTokens: 32768` are fixed defaults; per-model tuning via `modelPolicies` exists, but no corpus-backed guidance on ideal values is recorded.
+- **Default ratios, undecided** — `thresholdRatio: 0.8`, `retainRatio: 0.16`, `quoteRatio: 0.16`, and `quoteTokens: 32768` are fixed defaults; per-model tuning via `modelPolicies` exists, but no corpus-backed guidance on ideal values is recorded.
 - **Tokenizer-accurate measurement, deferred** — the token meter's four-characters-per-token heuristic underprices CJK text and JSON Schema documents; exact tokenization remains an open direction for the measurement service.
 - **Overflow recovery beyond canonical errors, undecided** — recovery triggers on `CONTEXT_WINDOW_EXCEEDED` only; other provider-side context failures are not classified.
 

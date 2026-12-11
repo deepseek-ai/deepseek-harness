@@ -6,6 +6,7 @@ import { createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestD
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
+import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
 import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
 import { isCompactCheckpointSource, ManualCompactionError } from '@deepseek-ai/dsh-compaction'
 import type { CompactionResult } from '@deepseek-ai/dsh-compaction'
@@ -224,7 +225,9 @@ function fakeAgent(
 }
 
 /** Service over a store-detached session for failure classification. */
-function detachedService(): { ctx: Context; compact: GatedCompactionEngine; flushes: () => number } {
+function detachedService(
+  config: BasicCompactionConfig = { auto: false },
+): { ctx: Context; compact: GatedCompactionEngine; flushes: () => number } {
   const ctx = new Context()
   void new LlmRuntime(ctx)
   void new SessionStore(ctx)
@@ -237,7 +240,7 @@ function detachedService(): { ctx: Context; compact: GatedCompactionEngine; flus
     flushes += 1
     return Promise.resolve(false)
   })
-  return { ctx, compact: new GatedCompactionEngine(ctx, { auto: false }), flushes: () => flushes }
+  return { ctx, compact: new GatedCompactionEngine(ctx, config), flushes: () => flushes }
 }
 
 function compactEvents(session: SessionInterface): SessionEvent[] {
@@ -458,6 +461,22 @@ describe('compactNow transaction and failure classification', () => {
     expect(summaryEvent?.data.sourceCommandId).toBe(commandId)
     expect(checkpoint?.data.source).toMatchObject(correlated)
     expect(end?.data).toEqual({ ...correlated, turn: null })
+  })
+
+  it('summarizes the whole answered history and keeps no tail under tail retention', async () => {
+    const run = async (config: BasicCompactionConfig): Promise<Session> => {
+      const { compact } = detachedService({ auto: false, quoteTokens: 500, ...config })
+      const session = await closedConversation(fixtureCtx, 3)
+      expect(await compact.compactNow(fakeAgent(session, () => () => undefined), SIGNAL)).not.toBeNull()
+      expect(compact.calls[0]?.messages.some(message => message.content
+        .some(block => block.type === 'text' && block.text === 'answer 3'))).toBe(true)
+      return session
+    }
+
+    const tail = await run({ retainAs: 'tail', retainTokens: 1 })
+    expect(tail.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint'])
+    expect(derivedText(tail)[0]).not.toContain('<recent-messages>')
+    expect(derivedText(await run({ retainAs: 'quote' }))[0]).toContain('<recent-messages>')
   })
 
   it('reports a live unmatched bracket as busy without summarizing', async () => {

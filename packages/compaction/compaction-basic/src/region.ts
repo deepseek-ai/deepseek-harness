@@ -65,8 +65,8 @@ interface CompactionTransactionOptions {
   readonly flush?: () => Promise<void>
   /** Manual command that initiated this transaction, when present. */
   readonly sourceCommandId?: CommandId
-  /** Most tokens of recent dialogue the checkpoint may quote. */
-  readonly retainTokens: number
+  /** Most tokens of recent dialogue the checkpoint may quote; `0` quotes none. */
+  readonly quoteTokens: number
   /** Checkpoint price at which the next request reaches the pressure threshold, when one applies. */
   readonly checkpointLimitTokens?: number
 }
@@ -121,17 +121,21 @@ function surfaceEvent(session: Session, seq: SessionSeq): SessionEvent {
  * Resolve the answered history: the range from the first non-system surface
  * node through the last assistant message and its tool results, never
  * splitting an assistant tool-call/result pair. Later nodes are input no
- * response has answered yet and stay behind the checkpoint. A `system/message`
- * at surface node 0 is never inside the range; without one the range starts at
- * node 0.
+ * response has answered yet and stay behind the checkpoint. A positive
+ * `retainTokens` first keeps the newest surface nodes, whole, until their
+ * route price reaches it; the range then ends at the last assistant message or
+ * tool result before them. A `system/message` at surface node 0 is never
+ * inside the range; without one the range starts at node 0.
  * @param session - session supplying authoritative current surface positions.
  * @param measurement - unified pressure and surface measurement from the conversation meter.
+ * @param retainTokens - route-priced tokens of the newest nodes to keep as messages; `0` keeps none.
  * @returns the inclusive positional seq range to compact with its route-priced
  *   tokens, or `null` when the surface holds no answered history.
  */
 export function selectCompactableRange(
   session: Session,
   measurement: TokenMeasurement,
+  retainTokens: number,
 ): { start: SessionSeq; end: SessionSeq; tokens: number } | null {
   const pricedNodes = measurement.nodes
   if (pricedNodes.length === 0) return null
@@ -145,6 +149,12 @@ export function selectCompactableRange(
   const firstIdx = systemHead(session, surfaceNodes[0]!) === undefined ? 0 : 1
 
   let keepFromIdx = surfaceNodes.length
+  let retained = 0
+  while (keepFromIdx > firstIdx && retained < retainTokens) {
+    keepFromIdx -= 1
+    // oxlint-disable-next-line typescript/no-non-null-assertion
+    retained += pricedNodes[keepFromIdx]!.tokens
+  }
   while (keepFromIdx > firstIdx) {
     // oxlint-disable-next-line typescript/no-non-null-assertion
     const seq = surfaceNodes[keepFromIdx - 1]!
@@ -431,7 +441,7 @@ async function summarizeCompaction(
   })
   const recent = recentMessages(
     prepared.input.messages,
-    options.retainTokens,
+    options.quoteTokens,
     message => dependencies.meter.estimateMessage(message),
     dependencies.fileText,
   )

@@ -1019,10 +1019,16 @@ export interface CompactionPolicyConfig {
   thresholdRatio?: number
   /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`. */
   headroomTokens?: number
-  /** Window fraction capping the dialogue a checkpoint quotes; the smaller of this and `retainTokens` applies. Defaults to `0.16`. */
+  /** `quote` writes recent dialogue into the checkpoint; `tail` keeps the newest messages after it. Defaults to `quote`. */
+  retainAs?: 'quote' | 'tail'
+  /** Under `tail`: recent context retained as a fraction of context window minus reserved output tokens. Defaults to `0.16`. */
   retainRatio?: number
-  /** Absolute cap on that dialogue. Non-negative integer; `0` omits the dialogue. Defaults to `32768`. */
+  /** Under `tail`: absolute recent-context budget; mutually exclusive with `retainRatio`. */
   retainTokens?: number
+  /** Under `quote`: window fraction capping the quoted dialogue; the smaller of this and `quoteTokens` applies. Defaults to `0.16`. */
+  quoteRatio?: number
+  /** Under `quote`: absolute cap on that dialogue. Non-negative integer; `0` omits the dialogue. Defaults to `32768`. */
+  quoteTokens?: number
   /** Summary provider; set together with `summarizationModel`, or inherit the conversation target. */
   summarizationProvider?: string
   /** Summary model; set together with `summarizationProvider`, or inherit the conversation target. */

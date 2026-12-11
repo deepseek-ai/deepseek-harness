@@ -79,6 +79,7 @@ describe('real Loader composition', () => {
       '        model: small',
       '        headroomTokens: 0',
       '        maxTokens: 32',
+      '    retainAs: tail',
       '    retainRatio: 0.125',
       '    auto: false',
     ])
@@ -93,6 +94,7 @@ describe('real Loader composition', () => {
       thresholdRatio: 0.5,
       headroomTokens: 4000,
       modelPolicies: [{ provider: 'mock', model: 'small', headroomTokens: 0, maxTokens: 32 }],
+      retainAs: 'tail',
       retainRatio: 0.125,
       auto: false,
     })
@@ -119,6 +121,24 @@ describe('real Loader composition', () => {
     } as never)).rejects.toThrow(/BasicCompactionConfig: unknown key "models"/)
   })
 
+  it('rejects a capacity-independent merged ratio conflict during plugin load', async () => {
+    context = new Context()
+    await context.plugin(LlmRuntime)
+    await context.plugin(SessionStore)
+    await context.plugin(PersistedSessionDataService)
+    await context.plugin(SessionProjectionRegistry)
+    await context.plugin(TokenMeter)
+    await expect(context.plugin(BasicCompactionEngine, {
+      retainAs: 'tail',
+      retainRatio: 0.2,
+      modelPolicies: [{
+        provider: 'test-provider',
+        model: 'test-model',
+        thresholdRatio: 0.1,
+      }],
+    })).rejects.toThrow(/modelPolicies\[0\]: retainRatio \(0.2\).*thresholdRatio \(0.1\)/)
+  })
+
   it('rejects an out-of-range model-policy quote ratio during plugin load', async () => {
     context = new Context()
     await context.plugin(LlmRuntime)
@@ -127,13 +147,13 @@ describe('real Loader composition', () => {
     await context.plugin(SessionProjectionRegistry)
     await context.plugin(TokenMeter)
     await expect(context.plugin(BasicCompactionEngine, {
-      retainRatio: 0.2,
+      quoteRatio: 0.2,
       modelPolicies: [{
         provider: 'test-provider',
         model: 'test-model',
-        retainRatio: 1.5,
+        quoteRatio: 1.5,
       }],
-    })).rejects.toThrow(/modelPolicies\[0\]\.retainRatio \(1\.5\) must be a number in \(0, 1\]/)
+    })).rejects.toThrow(/modelPolicies\[0\]\.quoteRatio \(1\.5\) must be a number in \(0, 1\]/)
   })
 
   it('rejects an incomplete model-policy summarization pair during plugin load', async () => {

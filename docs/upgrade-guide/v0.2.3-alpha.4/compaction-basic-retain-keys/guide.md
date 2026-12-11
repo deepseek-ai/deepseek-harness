@@ -1,6 +1,6 @@
 ---
 kind: upgrade-guide
-description: "@deepseek-ai/dsh-compaction-basic rejects compactionRetries, and its retainRatio and retainTokens cap the dialogue a checkpoint quotes instead of sizing a tail of original messages."
+description: "@deepseek-ai/dsh-compaction-basic rejects compactionRetries, and by default quotes recent dialogue in the checkpoint instead of keeping a tail of original messages; retainAs selects the form."
 ---
 
 # `@deepseek-ai/dsh-compaction-basic` quotes recent dialogue in the checkpoint and drops `compactionRetries`
@@ -11,23 +11,27 @@ English | [中文](guide.zh.md)
 
 `@deepseek-ai/dsh-compaction-basic` kept the newest messages after the checkpoint as original messages. `retainRatio`, a fraction of the context window minus reserved output, or `retainTokens` sized that tail; setting both, or a tail at or above the pressure threshold, was an error. While pressure stayed above the threshold, compaction ran again up to `compactionRetries` more times.
 
-Compaction now replaces all history through the last assistant message and its tool results with one checkpoint. The checkpoint quotes the newest user and assistant messages as text in a `<recent-messages>` block ahead of `<compacted-summary>`; tool calls, tool results, and reasoning are not quoted. `retainRatio`, now a fraction of the whole context window with default `0.16`, and `retainTokens`, default `32768`, both cap the quote, and the smaller applies. Each pressure check and model switch summarizes once, and `compactionRetries` is an unknown key that fails plugin load.
+Compaction now replaces all history through the last assistant message and its tool results with one checkpoint. The checkpoint quotes the newest user and assistant messages as text in a `<recent-messages>` block ahead of `<compacted-summary>`; tool calls, tool results, and reasoning are not quoted. The new `quoteRatio`, a fraction of the whole context window with default `0.16`, and `quoteTokens`, default `32768`, both cap the quote, and the smaller applies.
 
-This affects deployments whose `cordis.yml`, patch, or overlay sets one of the three keys, and code that reads the checkpoint text or expects original messages after the checkpoint.
+The new `retainAs` key selects this form, `quote`, by default. `retainAs: tail` keeps the newest messages after the checkpoint instead, sized by `retainRatio` or `retainTokens` as before and without a quote; the two keys have no effect under `quote`. Under `tail` the kept messages start with the input that opens their oldest step, and overflow recovery and `/compact` keep no tail. Each pressure check and model switch summarizes once, and `compactionRetries` is an unknown key that fails plugin load.
+
+This affects deployments whose `cordis.yml`, patch, or overlay sets `compactionRetries`, `retainRatio`, or `retainTokens`, and code that reads the checkpoint text or expects original messages after the checkpoint.
 
 ## Migration
 
 1. Delete `compactionRetries` from the `@deepseek-ai/dsh-compaction-basic` row and from every `modelPolicies` entry. Otherwise plugin load fails with `BasicCompactionConfig: unknown key "compactionRetries"`.
 
-2. Review `retainRatio` and `retainTokens`. A configuration that sets one key is also capped by the default of the other, so set both to quote more than `min(32768, floor(contextWindow × 0.16))` tokens. `retainTokens: 0` omits the quoted dialogue.
+2. Choose the retention form. To keep original messages after the checkpoint, add `retainAs: tail`; an existing `retainRatio` or `retainTokens` then applies unchanged.
 
    ```yaml
    - name: '@deepseek-ai/dsh-compaction-basic'
      config:
-       retainRatio: 0.25
-       retainTokens: 65536
+       retainAs: tail
+       retainRatio: 0.16
    ```
+
+   To quote instead, remove `retainRatio` and `retainTokens` and size the quote with `quoteRatio` and `quoteTokens`. `quoteTokens: 0` omits the quoted dialogue.
 
 3. Update code that parses a `user/message` whose `source.kind` is `compact-checkpoint`: its first text block has a new preamble and can hold a `<recent-messages>` block before `<compacted-summary>`.
 
-4. Start a session, run `/compact` after the first answer, and read the checkpoint message in the session log: it holds `<compacted-summary>`, preceded by `<recent-messages>` when the quoted dialogue fits.
+4. Start a session, run `/compact` after the first answer, and read the checkpoint message in the session log: it holds `<compacted-summary>`, preceded under `quote` by `<recent-messages>` when the quoted dialogue fits.

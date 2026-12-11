@@ -22,7 +22,7 @@ import type { AnsweredRoute } from './answered-route.ts'
 import {
   resolveCompactSpec,
   resolveConfig,
-  resolveRetainTokens,
+  resolveQuoteTokens,
   resolveTargetPolicy,
   TargetPressureConfigError,
 } from './config.ts'
@@ -104,8 +104,11 @@ function conversationTarget(
 
 const thresholdRatioSchema = z.number()
 const headroomTokensSchema = z.number().step(1).min(0)
+const retainAsSchema = z.union(['quote', 'tail'])
 const retainRatioSchema = z.number()
 const retainTokensSchema = z.number().step(1).min(0)
+const quoteRatioSchema = z.number()
+const quoteTokensSchema = z.number().step(1).min(0)
 const summarizationProviderSchema = z.string()
 const summarizationModelSchema = z.string()
 const maxTokensSchema = z.number().step(1).min(1)
@@ -116,8 +119,11 @@ const modelPolicy: z<ModelCompactPolicyConfig> = z.object({
   model: z.string().required(),
   thresholdRatio: thresholdRatioSchema,
   headroomTokens: headroomTokensSchema,
+  retainAs: retainAsSchema,
   retainRatio: retainRatioSchema,
   retainTokens: retainTokensSchema,
+  quoteRatio: quoteRatioSchema,
+  quoteTokens: quoteTokensSchema,
   summarizationProvider: summarizationProviderSchema,
   summarizationModel: summarizationModelSchema,
   maxTokens: maxTokensSchema,
@@ -138,8 +144,11 @@ export class BasicCompactionEngine extends CompactionEngine {
   static Config: z<BasicCompactionConfig> = z.object({
     thresholdRatio: thresholdRatioSchema,
     headroomTokens: headroomTokensSchema,
+    retainAs: retainAsSchema,
     retainRatio: retainRatioSchema,
     retainTokens: retainTokensSchema,
+    quoteRatio: quoteRatioSchema,
+    quoteTokens: quoteTokensSchema,
     summarizationProvider: summarizationProviderSchema,
     summarizationModel: summarizationModelSchema,
     maxTokens: maxTokensSchema,
@@ -331,7 +340,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       case 'context-overflow': {
         this.ctx.get('toolResultPruner')?.pruneSession(agent.session)
         const measurement = this.ctx.tokenMeter.measure(agent.session)
-        const range = selectCompactableRange(agent.session, measurement)
+        const range = selectCompactableRange(agent.session, measurement, 0)
         if (range === null) return null
         return this.compactRegion(range.start, range.end, agent, signal)
       }
@@ -378,7 +387,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     }
     if (measurement.totalTokens < spec.thresholdTokens) return null
 
-    const range = selectCompactableRange(agent.session, measurement)
+    const range = selectCompactableRange(agent.session, measurement, spec.retainTokens)
     if (range === null) {
       if (!requireBelowThreshold) return null
       throw new Error(
@@ -395,7 +404,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       {
         owner: 'current-turn',
         stability: 'whole-surface',
-        retainTokens: spec.retainTokens,
+        quoteTokens: spec.quoteTokens,
         checkpointLimitTokens: spec.thresholdTokens - (measurement.totalTokens - range.tokens),
       },
       signal,
@@ -433,7 +442,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       {
         owner: 'current-turn',
         stability: 'whole-surface',
-        retainTokens: this.routedRetainTokens(agent.session),
+        quoteTokens: this.routedQuoteTokens(agent.session),
       },
       signal,
     )
@@ -461,6 +470,7 @@ export class BasicCompactionEngine extends CompactionEngine {
           const range = selectCompactableRange(
             agent.session,
             this.ctx.tokenMeter.measure(agent.session),
+            0,
           )
           if (range === null) return null
           return await compactSurfaceRegion(
@@ -472,7 +482,7 @@ export class BasicCompactionEngine extends CompactionEngine {
             {
               owner: null,
               stability: 'selected-span',
-              retainTokens: this.routedRetainTokens(agent.session),
+              quoteTokens: this.routedQuoteTokens(agent.session),
               ...sourceCommandId === undefined ? {} : { sourceCommandId },
               flush: async () => {
                 await this.ctx.sessions.flush(agent.session)
@@ -501,12 +511,12 @@ export class BasicCompactionEngine extends CompactionEngine {
     }
   }
 
-  /** Recent-dialogue budget under the latest routed request's policy and context window. */
-  private routedRetainTokens(session: Session): number {
+  /** Recent-dialogue cap under the latest routed request's policy and context window. */
+  private routedQuoteTokens(session: Session): number {
     const contextWindow = session.requestContext()?.contextWindow
     const target = routedTarget(session)
-    if (target === undefined) return resolveRetainTokens(this.config, contextWindow)
-    return resolveRetainTokens(resolveTargetPolicy(this.config, target), contextWindow)
+    if (target === undefined) return resolveQuoteTokens(this.config, contextWindow)
+    return resolveQuoteTokens(resolveTargetPolicy(this.config, target), contextWindow)
   }
 
   /** Bind the effective token meter and dynamically dispatched summarizer hook. */
