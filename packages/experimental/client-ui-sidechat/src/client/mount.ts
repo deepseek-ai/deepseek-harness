@@ -37,7 +37,8 @@ export const inject = [
 
 /**
  * Mount the `sidechat` Remote, then register the `/side` command, the `sidechat.new` shortcut, the child resource,
- * its Sidebar tab and Start entry, the `sidechat` context menu actions, and the Session panel activity until release.
+ * its Sidebar tab, close handler and Start entry, the `sidechat` context menu actions, and the Session panel activity
+ * until release.
  * @param ctx - Client root with Remote, Session, Workspace, Conversation, resource and right-Sidebar services.
  * @param contribution - generated `sidechat` Remote definitions.
  * @returns the disposer that withdraws the UI, then the Remote.
@@ -118,6 +119,9 @@ function registerUi(ctx: Context): void {
       icon: SidechatGuideArtwork,
     }],
   }), 'sidechat: tab type')
+  ctx.effect(() => ctx.sidebarRight.registerCloseHandler('sidechat', (sessionId, tab) => {
+    control.closeTab(sessionId, tab)
+  }), 'sidechat: auto-archive unused on tab close')
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.guide.entry', () => ctx.slots.register({
     name: 'sidebar.right.tab.guide.entry',
     key: id,

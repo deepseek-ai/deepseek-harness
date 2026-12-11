@@ -1,10 +1,11 @@
 /**
- * The Host half: each side conversation is recorded on its source when its
- * Agent is first created and the source's `sideConversations` projection lists
- * it; a resumed side conversation and a fork of the source add nothing; a cold
- * source is resumed through the Session Controller; a source that cannot be
- * resumed is logged; `sidechat:policy` is active while `origin === 'side'`,
- * withdraws on an ordinary fork, and retires when the plugin unloads.
+ * The Host half: each side conversation stays unlisted on its source until its
+ * first post-fork usage event, when it is recorded once and projected in
+ * `sideConversations`; an unused side conversation and an ordinary fork add
+ * nothing; a cold source is resumed through the Session Controller; a source
+ * that cannot be resumed is logged; `sidechat:policy` is active while
+ * `origin === 'side'`, withdraws on an ordinary fork, and retires when the
+ * plugin unloads.
  */
 import { Context, type Fiber } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
@@ -100,7 +101,7 @@ async function started(
 const settled = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0) })
 
 describe('side conversation Host half', () => {
-  it('records each side conversation on its resident source and projects the list, which a fork does not inherit', async () => {
+  it('keeps an unused side conversation unlisted until its first post-fork usage event, records once, and excludes ordinary forks', async () => {
     const { ctx, resolved } = await harness()
     const main = await createLiveSession(ctx, { id: sid('main'), meta: { cwd: '/proj' } })
     main.append('turn/start', { turn: 1 })
@@ -108,8 +109,16 @@ describe('side conversation Host half', () => {
     expect(sides(ctx, main)).toEqual([])
 
     const first = await started(ctx, 'side-1', { origin: 'side', parentSession: main.id })
+    first.append('session/title', { title: 'Side conversation', messageSeqs: [], source: { kind: 'user' } })
     await started(ctx, 'agent', { origin: 'subagent', parentSession: main.id })
     await started(ctx, 'fork', { parentSession: main.id })
+    await settled()
+    // Creation and non-usage housekeeping leave the side conversation out of `sideConversations`.
+    expect(sides(ctx, main)).toEqual([])
+
+    // Back-to-back usage events in the first turn coalesce into a single `FORKED_RECORD`.
+    first.append('turn/start', { turn: 2 })
+    first.append('turn/start', { turn: 3 })
     await settled()
     expect(sides(ctx, main)).toEqual([first.id])
     const record = main.snapshotEvents().map(pluginRecordOf).find(candidate => candidate?.type === FORKED_RECORD)
@@ -127,30 +136,49 @@ describe('side conversation Host half', () => {
     expect(sides(ctx, forked)).toEqual([])
     expect(forked.snapshotEvents().map(pluginRecordOf).filter(candidate => candidate?.type === FORKED_RECORD)).toHaveLength(1)
     const second = await started(ctx, 'side-2', { origin: 'side', parentSession: main.id })
+    second.append('turn/start', { turn: 2 })
     await settled()
     expect(sides(ctx, main)).toEqual([first.id, second.id])
     expect(sides(ctx, forked)).toEqual([])
 
-    // Resuming, clearing, or compacting a recorded side conversation, or creating its Agent again, adds no record.
+    // Subsequent turns or resumptions of an already-recorded side conversation add no duplicate record.
     for (const source of ['resume', 'clear', 'compact', 'startup'] as const) await started(ctx, 'side-1', { origin: 'side', parentSession: main.id }, source)
+    first.append('turn/start', { turn: 4 })
     await settled()
     expect(main.snapshotEvents().map(pluginRecordOf).filter(candidate => candidate?.type === FORKED_RECORD)).toHaveLength(2)
     expect(resolved).toEqual([])
   })
 
-  it('resumes a cold source through the Session Controller, and logs a source that cannot be resumed', async () => {
+  it('resumes a cold source on first side usage, serializes concurrent siblings, and logs a source that cannot be resumed', async () => {
     const { ctx, resumable, resolved, warnings } = await harness()
     const cold = sid('cold-main')
     resumable.set(cold, async () => ctx.sessions.get(cold) ?? await createLiveSession(ctx, { id: cold, meta: { cwd: '/proj' } }))
     const side = await started(ctx, 'cold-side', { origin: 'side', parentSession: cold })
+    const sideDuplicate = await started(ctx, 'cold-side-2', { origin: 'side', parentSession: cold })
     await settled()
-    expect(resolved).toEqual([cold])
+    expect(resolved).toEqual([])
+    side.append('turn/start', { turn: 1 })
+    sideDuplicate.append('turn/start', { turn: 1 })
+    // A second cold write for an already-listed child after resume leaves the source untouched.
+    const prelisted = sid('cold-prelisted')
+    resumable.set(prelisted, async () => {
+      const existing = ctx.sessions.get(prelisted) ?? await createLiveSession(ctx, { id: prelisted, meta: { cwd: '/proj' } })
+      const { appendPluginRecord } = await import('@deepseek-ai/dsh-session-store')
+      appendPluginRecord(existing, FORKED_RECORD, { sourceId: prelisted, childId: sid('prelisted-side'), childCreatedAt: 1 })
+      return existing
+    })
+    const prelistedSide = await started(ctx, 'prelisted-side', { origin: 'side', parentSession: prelisted })
+    prelistedSide.append('turn/start', { turn: 1 })
+    await settled()
+    expect(resolved).toEqual([cold, prelisted])
     const main = ctx.sessions.get(cold)
     expect(main).toBeDefined()
     if (main === undefined) return
-    expect(sides(ctx, main)).toEqual([side.id])
+    expect(sides(ctx, main)).toEqual([side.id, sideDuplicate.id])
+    expect(sides(ctx, ctx.sessions.get(prelisted)!)).toEqual([prelistedSide.id])
 
-    await started(ctx, 'orphan-side', { origin: 'side', parentSession: sid('gone') })
+    const orphan = await started(ctx, 'orphan-side', { origin: 'side', parentSession: sid('gone') })
+    orphan.append('turn/start', { turn: 1 })
     await settled()
     expect(warnings).toEqual([expect.stringContaining('recording side conversation "orphan-side" on "gone" failed: Error: session "gone" not found')])
   })
@@ -169,7 +197,8 @@ describe('side conversation Host half', () => {
   it('restores a checkpoint to the state a full fold reaches, and rejects one from another build', async () => {
     const { ctx } = await harness()
     const main = await createLiveSession(ctx, { id: sid('checkpoint-main'), meta: { cwd: '/proj' } })
-    await started(ctx, 'checkpoint-side', { origin: 'side', parentSession: main.id })
+    const checkpointSide = await started(ctx, 'checkpoint-side', { origin: 'side', parentSession: main.id })
+    checkpointSide.append('turn/start', { turn: 1 })
     await settled()
     const row = checkpointRowsOf(ctx, main).sideConversations
     expect(row?.ver).toBe(sideConversationsProjection.stateVersion)
@@ -320,27 +349,29 @@ describe('side conversation Host half', () => {
     const main = await createLiveSession(ctx, { id: sid('drain-main'), meta: { cwd: '/proj' } })
     const coldSource = sid('drain-cold')
 
-    // Start one succeeding fork, one failing fork with a second fork queued behind it, and one cold agent/created record.
+    // Start one succeeding fork, one failing fork with a second fork queued behind it, and one cold first-turn record.
     const succeedingFork = controller.fork({ sessionId: successMain.id })
     const firstFork = controller.fork({ sessionId: main.id }).then(() => undefined, (err: unknown) => remoteErrorOf(err))
     const queuedFork = controller.fork({ sessionId: main.id }).then(() => undefined, (err: unknown) => remoteErrorOf(err))
     const admittedSide = await started(ctx, 'drain-side-1', { origin: 'side', parentSession: coldSource })
+    admittedSide.append('turn/start', { turn: 1 })
     await settled()
     expect(observeCalls).toBe(2)
     expect(resolved).toEqual([coldSource])
 
-    // Begin unloading: new fork calls and external agent/created events are refused immediately while the projections stay live.
+    // Begin unloading: new fork calls and later usage events are refused immediately while the projections stay live.
     let disposed = false
     const disposing = pluginFiber.dispose().then(() => { disposed = true })
     const lateFork = await controller.fork({ sessionId: sid('late-source') }).then(() => undefined, (err: unknown) => remoteErrorOf(err))
     expect(lateFork).toMatchObject({ code: 'gateway/cancelled' })
-    await started(ctx, 'drain-side-late', { origin: 'side', parentSession: sid('late-cold') })
+    const lateSide = await started(ctx, 'drain-side-late', { origin: 'side', parentSession: sid('late-cold') })
+    lateSide.append('turn/start', { turn: 1 })
     await settled()
     expect(resolved).toEqual([coldSource])
     expect(disposed).toBe(false)
     expect(Object.hasOwn(ctx.sessionProjections.getProjections(main).values, 'sideConversations')).toBe(true)
 
-    // Release in-flight forks first so unload enters the `pending` drain while `coldSource` resolves, then release `resumeGate`.
+    // Release in-flight forks first so unload enters the `recordChains` drain while `coldSource` resolves, then release `resumeGate`.
     const successEvents = successMain.snapshotEvents()
     successGate.resolve({
       header: successMain.header,
@@ -363,10 +394,9 @@ describe('side conversation Host half', () => {
     await disposing
     expect(disposed).toBe(true)
     expect(Object.hasOwn(ctx.sessionProjections.getProjections(main).values, 'sideConversations')).toBe(false)
-    expect(successMain.snapshotEvents().map(pluginRecordOf).find(r => r?.type === FORKED_RECORD)?.data).toMatchObject({
-      sourceId: successMain.id,
-      childId: createdDuringUnload,
-    })
+    // An unused fork that settled during unload writes no record to its source.
+    expect(ctx.sessions.get(createdDuringUnload)).toBeDefined()
+    expect(successMain.snapshotEvents().map(pluginRecordOf).find(r => r?.type === FORKED_RECORD)).toBeUndefined()
     expect(resumedCold.snapshotEvents().map(pluginRecordOf).find(r => r?.type === FORKED_RECORD)?.data).toEqual({
       sourceId: coldSource,
       childId: admittedSide.id,

@@ -68,6 +68,7 @@ type ForkWorkspace = Pick<Workspace, 'id' | 'sessionIds' | 'attachSession'>
 /** The Session, projection, query, model, and Workspace services the Host half injects, with a factory that creates Sessions in place. */
 /** Sessions whose Agent's inbox the fork cleared, in creation order. */
 const cleared = new WeakMap<Context, SessionId[]>()
+const archivedByCtx = new WeakMap<Context, SessionId[]>()
 
 const modelSetters = new WeakMap<Context, (next: { provider: string; model: string; reasoningEffort: string | undefined }) => void>()
 
@@ -90,7 +91,9 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
     provider: 'default-provider', model: 'default-model', reasoningEffort: 'medium',
   }
   modelSetters.set(ctx, (next) => { currentModel = next })
-  ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds: [] } as never)
+  const archivedSessionIds: SessionId[] = []
+  archivedByCtx.set(ctx, archivedSessionIds)
+  ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds } as never)
   ctx.provide('agentDefaultModel', { currentSelection: () => currentModel } as never)
   ctx.provide('sessionController', { resolveAgent: () => Promise.resolve({ error: new Error('not resumable') }) } as never)
   ctx.agents.setFactory({
@@ -199,7 +202,10 @@ describe('sidechat.fork', () => {
       ])
     }
     expect(cleared.get(ctx)).toEqual([sessionId])
-    // The source only gains the record that lists its side conversation.
+    // An unused fork does not touch its source log until the child records post-fork usage.
+    expect(source.snapshotEvents()).toEqual(inherited)
+    expect(ctx.sessionProjections.getProjections(source).values.sideConversations).toEqual([])
+    child.append('turn/start', { turn: turns + 1 })
     await vi.waitFor(() => { expect(ctx.sessionProjections.getProjections(source).values.sideConversations).toEqual([sessionId]) })
     expect(source.snapshotEvents().slice(0, inherited.length)).toEqual(inherited)
     expect(source.snapshotEvents().slice(inherited.length).map(event => event.type)).toEqual(['plugin:client-ui-sidechat/forked'])
@@ -578,10 +584,32 @@ describe('sidechat.fork', () => {
       data: { title: '侧边对话 (1)', messageSeqs: [], source: { kind: 'user' } },
     })
 
-    // Unrecorded resident side children and recorded cold side children both advance the source's count.
-    await liveAgent(ctx, 'session-resident-unrecorded', 1, 'none', {
+    // Archiving an unused resident side conversation frees its title slot.
+    archivedByCtx.get(ctx)!.push(second.sessionId)
+    const afterUnusedSecondClosed = await ctx.sidechat.fork({ sessionId: source.id, titlePrefix: '侧边对话' })
+    expect(ctx.sessions.get(afterUnusedSecondClosed.sessionId)!.snapshotEvents().at(-1)).toMatchObject({
+      type: 'session/title',
+      data: { title: '侧边对话 (1)', source: { kind: 'user' } },
+    })
+    archivedByCtx.get(ctx)!.push(first.sessionId, afterUnusedSecondClosed.sessionId)
+    const reclaimedBase = await ctx.sidechat.fork({ sessionId: source.id, titlePrefix: '侧边对话' })
+    expect(ctx.sessions.get(reclaimedBase.sessionId)!.snapshotEvents().at(-1)).toMatchObject({
+      type: 'session/title',
+      data: { title: '侧边对话', source: { kind: 'user' } },
+    })
+    archivedByCtx.get(ctx)!.length = 0
+
+    // Unrecorded untitled resident side children and archived-but-recorded side children both advance the source's count.
+    await liveAgent(ctx, 'session-resident-unrecorded', 0, 'none', {
       origin: 'side', parentSession: source.id,
     })
+    const recordedUsed = await liveAgent(ctx, 'session-recorded-archived', 1, 'none', {
+      origin: 'side', parentSession: source.id,
+    })
+    await vi.waitFor(() => {
+      expect(ctx.sessionProjections.getProjections(source).values.sideConversations).toContain(recordedUsed.id)
+    })
+    archivedByCtx.get(ctx)!.push(recordedUsed.id)
     const renameCalls: string[] = []
     let rejectNextRename = false
     ctx.provide('sessionTitle', {
@@ -595,10 +623,10 @@ describe('sidechat.fork', () => {
       },
     } as never)
     const viaService = await ctx.sidechat.fork({ sessionId: source.id, titlePrefix: '侧边对话' })
-    expect(renameCalls).toEqual(['侧边对话 (3)'])
+    expect(renameCalls).toEqual(['侧边对话 (6)'])
     expect(ctx.sessions.get(viaService.sessionId)!.snapshotEvents().at(-1)).toMatchObject({
       type: 'session/title',
-      data: { title: '侧边对话 (3)', source: { kind: 'user' } },
+      data: { title: '侧边对话 (6)', source: { kind: 'user' } },
     })
     rejectNextRename = true
     const rejectedTitleChild = await ctx.sidechat.fork({ sessionId: source.id, titlePrefix: '侧边对话' })

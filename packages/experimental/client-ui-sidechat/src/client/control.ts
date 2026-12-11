@@ -1,10 +1,12 @@
 /** Client ownership of side creation, row menu actions, confirmation dialogs and outcome notices. */
 import { flushSync } from 'react-dom'
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionActivity, WorkspaceArchiveError } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { SidebarRightPlacement, SidebarRightTarget } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type { SidebarRightPlacement, SidebarRightTarget, TabRecord } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -226,6 +228,20 @@ export class SidechatControl {
   }
 
   /**
+   * Ask the Host to silently archive a side conversation when its last visible tab in this window closes; the Host
+   * decides solely from `isSideUsageEvent` in the authoritative Session log.
+   * @param ownerSessionId - Session owning the closing right-Sidebar tab.
+   * @param tab - closing tab record.
+   */
+  closeTab(ownerSessionId: SessionId, tab: Pick<TabRecord, 'id' | 'contentId'>): void {
+    const childId = parseSidechatAddress(tab.contentId)
+    if (childId === undefined || !this.canAutoArchive(childId, ownerSessionId, tab.id)) {
+      return
+    }
+    void this.archiveUnused(childId)
+  }
+
+  /**
    * Close open Sidebar tabs whose side conversation is in `workspaces.list`'s archive set, whether archived in this
    * window, in another window, or before reload. Closing is deferred to a microtask so an outer Sidebar layout commit
    * finishes reconciling its occurrences before `closeIn` re-enters it.
@@ -339,6 +355,33 @@ export class SidechatControl {
       const stillOpen = this.ctx.sidebarRight.openTabs.getSnapshot()
         .some(current => current.sessionId === entry.sessionId && current.tabId === entry.tabId)
       if (!stillOpen && tracked !== undefined) tracked.add(entry.sessionId)
+    }
+  }
+
+  private canAutoArchive(childId: SessionId, closingOwnerId?: SessionId, closingTabId?: string): boolean {
+    if (this.closed || this.pendingArchive.has(childId)) return false
+    if (this.ctx.workspaces.list.getSnapshot().archivedSessionIds.includes(childId)) return false
+    if (this.ctx.sidebarRight.mounted.getSnapshot() === childId) return false
+    const row = this.ctx.sessions.list.getSnapshot().byId[childId]
+    if (row?.origin !== 'side' || row.running) return false
+    if (
+      !this.ctx.remoteAccess.source('session', childId, 'sidechat/archiveUnused').getSnapshot()
+      || !this.ctx.remoteAccess.source('session', childId, 'workspace/archiveSession').getSnapshot()
+    ) {
+      return false
+    }
+    const address = sidechatAddress(childId)
+    return !this.ctx.sidebarRight.openTabs.getSnapshot().some(
+      entry => entry.contentId === address && !(entry.sessionId === closingOwnerId && entry.tabId === closingTabId),
+    )
+  }
+
+  private async archiveUnused(childId: SessionId): Promise<void> {
+    await Promise.resolve()
+    if (!this.canAutoArchive(childId)) return
+    const result = await this.ctx.remote.sidechat.archiveUnused({ sessionId: childId })
+    if (!result.ok && !this.closed) {
+      this.ctx.logger.warn('Side conversation auto-archive on close failed', result.error)
     }
   }
 

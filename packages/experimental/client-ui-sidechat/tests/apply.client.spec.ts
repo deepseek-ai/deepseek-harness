@@ -11,7 +11,9 @@ import type { MenuContribution } from '@deepseek-ai/dsh-client-ui-context-menu/c
 import { IconQueueOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionPanelActivities } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
-import type { SidebarRightGuideEntry, SidebarRightTarget, TabId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {
+  SidebarRightCloseHandler, SidebarRightGuideEntry, SidebarRightTarget, TabId,
+} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { SIDECHAT_SHORTCUT_ID, SidechatGuideArtwork, type SidechatGuideInjected } from '../src/client/guide.tsx'
@@ -38,8 +40,9 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const fork = vi.fn(() => Promise.resolve({ ok: false as const, error: new RemoteError('gateway/internal', 'offline', {}) }))
+  const archiveUnused = vi.fn(() => Promise.resolve({ ok: true as const, value: { archived: true } }))
   const renameRpc = vi.fn(() => Promise.resolve({ ok: true as const, value: { title: 'Renamed', seq: 1 } }))
-  const remote = new MountingRemote(ctx, { sidechat: { fork }, session: { rename: renameRpc } })
+  const remote = new MountingRemote(ctx, { sidechat: { fork, archiveUnused }, session: { rename: renameRpc } })
   const records = new Map<string, { inject?: (id: SessionId) => object; key?: string }>()
   ctx.provide('slots', {
     inject: (_name: string, register: () => () => void) => ctx.effect(register),
@@ -74,11 +77,20 @@ it('mounts the Remote, registers contributions through effects, and removes all 
     },
   })
   const refreshProjections = vi.fn((id: string) => id === 'failing' ? Promise.reject(new Error('offline')) : Promise.resolve())
-  const binding = { sessionId: 'child' as SessionId, ctx }
+  const childSession = {
+    getSnapshot: () => ({
+      running: false, removed: false, awaitingFirstTurn: false, pendingSubmissions: [], openState: 'open' as const, promptAttempted: false,
+    }),
+  }
+  const binding = { sessionId: 'child' as SessionId, ctx, session: childSession }
   const mainBinding = { sessionId: 'main' as SessionId, ctx }
   ctx.provide('sessions', {
     retain: vi.fn(() => ({ release, binding })),
-    binding: vi.fn((id: SessionId) => (id === 'main' ? mainBinding : undefined)),
+    binding: vi.fn((id: SessionId) => {
+      if (id === 'main') return mainBinding
+      if (id === 'child') return binding
+      return undefined
+    }),
     list,
     refreshProjections,
   } as never)
@@ -93,9 +105,10 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const conversationOf = vi.fn(() => ({ setInheritedHistoryFolded }))
   ctx.provide('uiConversation', { binding: conversationOf } as never)
   const insertQuote = vi.fn(() => true)
+  const inputState = createSnapshotStore({ phase: 'plain' as const, queue: [] })
   ctx.provide('conversation', {
     input: {
-      for: () => ({ insertQuote }),
+      for: () => ({ insertQuote, state: inputState }),
     },
   } as never)
   let definition: {
@@ -109,6 +122,8 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const openResourceIn = vi.fn()
   const closeIn = vi.fn()
   const commandTarget = vi.fn<() => SidebarRightTarget | undefined>(() => undefined)
+  let closeHandler: SidebarRightCloseHandler | undefined
+  const unregisterCloseHandler = vi.fn()
   const openTabs = createSnapshotStore([
     { sessionId: 'main' as SessionId, tabId: 'tab-child', kind: 'sidechat', contentId: sidechatAddress('child' as SessionId) },
     { sessionId: 'main' as SessionId, tabId: 'tab-file', kind: 'file', contentId: 'dsh-resource://file/session/main/a.ts' },
@@ -124,6 +139,10 @@ it('mounts the Remote, registers contributions through effects, and removes all 
     isFullscreen: () => false,
     exitFullscreen: vi.fn(),
     tabsIn: () => [{ id: 'tab-guide' as TabId, kind: 'guide' }],
+    registerCloseHandler: (_kind: string, handler: SidebarRightCloseHandler) => {
+      closeHandler = handler
+      return unregisterCloseHandler
+    },
   } as never)
   const catalog = createSnapshotStore<readonly ShortcutCatalogEntry[]>([])
   let registeredShortcut: ShortcutCommand | undefined
@@ -257,6 +276,17 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   overlay.undoArchive('child' as SessionId)
   expect(unarchiveSession).toHaveBeenCalledExactlyOnceWith('child')
 
+  // Closing the last unused sidechat tab triggers silent auto-archive through the registered close handler.
+  closeHandler!('main' as SessionId, {
+    id: 'tab-child' as TabId, kind: 'sidechat', contentId: sidechatAddress('child' as SessionId), title: 'Child',
+  })
+  openTabs.set([{ sessionId: 'main' as SessionId, tabId: 'tab-file', kind: 'file', contentId: 'dsh-resource://file/session/main/a.ts' }])
+  await vi.waitFor(() => { expect(archiveUnused).toHaveBeenCalledExactlyOnceWith({ sessionId: 'child' }) })
+  openTabs.set([
+    { sessionId: 'main' as SessionId, tabId: 'tab-child', kind: 'sidechat', contentId: sidechatAddress('child' as SessionId) },
+    { sessionId: 'main' as SessionId, tabId: 'tab-file', kind: 'file', contentId: 'dsh-resource://file/session/main/a.ts' },
+  ])
+
   // Archiving in `workspaces.list` closes open sidechat tabs on a microtask while leaving other tabs alone,
   // and pinning an already-archived tab skips retention and closes it too.
   closeIn.mockClear()
@@ -325,6 +355,7 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   expect(menus.size).toBe(0)
   expect(unregisterActivity).toHaveBeenCalledOnce()
   expect(unregisterTabs).toHaveBeenCalledOnce()
+  expect(unregisterCloseHandler).toHaveBeenCalledOnce()
   expect(unregisterResource).toHaveBeenCalledOnce()
   expect(unregisterCommand).toHaveBeenCalledOnce()
   expect(unregisterShortcut).toHaveBeenCalledOnce()
@@ -348,7 +379,10 @@ it('loads the browser entry through its generated Remote contribution', async ()
   ctx.provide('remoteAccess', { source: () => ({ getSnapshot: () => true, subscribe: () => () => {} }) } as never)
   for (const name of ['resources', 'sidebarRightTabs', 'commandUi', 'contextMenus']) ctx.provide(name, { register: () => () => {} } as never)
   ctx.provide('shortcuts', { catalog: { getSnapshot: () => [], subscribe: () => () => {} }, register: () => () => {} } as never)
-  ctx.provide('sidebarRight', { openTabs: { getSnapshot: () => [], subscribe: () => () => {} } } as never)
+  ctx.provide('sidebarRight', {
+    openTabs: { getSnapshot: () => [], subscribe: () => () => {} },
+    registerCloseHandler: () => () => {},
+  } as never)
   ctx.provide('uiConversation', {} as never)
   ctx.provide('conversation', {} as never)
   const fiber = ctx.plugin({ inject: [...browser.inject], apply: browser.apply })

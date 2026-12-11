@@ -132,12 +132,6 @@ describe('web e2e: side conversations', () => {
 
     // Later side conversations take `(1)`, `(2)`, … after the unnumbered first one, across disabling and enabling the plugin.
     const numberedSideTabs = page.getByRole('tab', { name: new RegExp(`${SIDE_TITLE} \\(\\d+\\)`) })
-    const side = async (number: number): Promise<void> => {
-      await mainEditable.fill('/side')
-      await mainEditable.press('Enter')
-      await page.getByRole('tab', { name: `${SIDE_TITLE} (${String(number)})` }).waitFor()
-      await expect.poll(() => mainEditable.textContent()).toBe('')
-    }
 
     // Start page card replaces the Start tab with `(1)`, and the global shortcut forks `(2)`.
     const addTab = page.locator('[data-sidebar-right-session]:not([hidden]) [data-dockkit-add-tab]')
@@ -178,15 +172,21 @@ describe('web e2e: side conversations', () => {
     await page.keyboard.type('Side follow-up')
     await expect.poll(() => activeSideComposer.textContent()).toContain('Side follow-up')
 
-    for (const next of [4, 5]) {
+    const allSideTabs = page.getByRole('tab', { name: new RegExp(`^${SIDE_TITLE}`) })
+    for (const expectedTotal of [5, 6]) {
       expect(await scaffold.ctx.pluginManager.setBundleEnabled(BUNDLE, false)).toMatchObject({ changed: true, application: 'applied' })
       // Disabling the plugin unmounts the side tab body and live numbered title slot.
       await expect.poll(() => page.locator('[data-sidechat]').count()).toBe(0)
       await expect.poll(() => numberedSideTabs.count()).toBe(0)
       expect(await scaffold.ctx.pluginManager.setBundleEnabled(BUNDLE, true)).toMatchObject({ changed: true, application: 'applied' })
-      await side(next)
+      await expect.poll(() => page.locator('[data-sidechat]').count()).toBe(1)
+      await mainEditable.fill('/side')
+      await mainEditable.press('Enter')
+      await expect.poll(() => allSideTabs.count()).toBe(expectedTotal)
+      await expect.poll(() => mainEditable.textContent()).toBe('')
     }
-    expect(await numberedSideTabs.count()).toBeGreaterThanOrEqual(2)
+    expect(await allSideTabs.count()).toBe(6)
+    expect(await numberedSideTabs.count()).toBeGreaterThanOrEqual(1)
 
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
