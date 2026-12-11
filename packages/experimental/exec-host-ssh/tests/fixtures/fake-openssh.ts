@@ -88,7 +88,7 @@ switch (tool) {
       break
     }
     const env = {
-      ...process.env, ...state.home === undefined ? {} : { HOME: state.home }, PATH: state.path ?? destinationPath(`${statePath}.bin`),
+      ...process.env, ...(state.home === undefined ? {} : { HOME: state.home }), PATH: state.path ?? destinationPath(`${statePath}.bin`),
     }
     const child = spawn('/bin/sh', ['-c', command], { stdio: 'inherit', env })
     child.on('exit', (code) => { process.exit(code ?? 1) })

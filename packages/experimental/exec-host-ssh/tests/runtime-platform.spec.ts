@@ -46,7 +46,7 @@ describe('SSH runtime destination detection', () => {
   })
 
   it('reports the Node on PATH with the target, and does not look for one beside a configured Node executable', async () => {
-    const posix = runWith(result('node 24.22.3 /opt/node dir/bin/node\nLinux\nx86_64\nmusl\n'))
+    const posix = runWith(result('Linux\nx86_64\nmusl\nnode 24.22.3 /opt/node dir/bin/node\n'))
     await expect(probeRuntimeTarget(posix, signal())).resolves.toEqual({
       platform: 'linux', arch: 'x64', distribution: 'linux-x64-musl', node: { path: '/opt/node dir/bin/node', version: '24.22.3' },
     })
@@ -58,8 +58,15 @@ describe('SSH runtime destination detection', () => {
     const script = (command: string) => Buffer.from(command.split(' ').at(-1)!, 'base64').toString('utf16le')
     expect(script(windows.mock.calls[1]![0])).toContain('Get-Command -Name node.exe')
     // A name that is not an absolute path on the destination is not an executable to start.
-    for (const stdout of ['node 24.22.3 node\nDarwin\narm64\n', 'node 24.22.3 C:\\node.exe\nLinux\nx86_64\n']) {
+    for (const stdout of ['Darwin\narm64\nnode 24.22.3 node\n', 'Linux\nx86_64\nnode 24.22.3 C:\\node.exe\n']) {
       await expect(probeRuntimeTarget(runWith(result(stdout)), signal())).resolves.not.toHaveProperty('node')
+    }
+    // A node that prints no version, or several lines, leaves the target as detected and without a Node.
+    for (const lookup of ['node  /usr/bin/node\n', 'node a banner\n24.22.3 /usr/bin/node\n']) {
+      await expect(probeRuntimeTarget(runWith(result(`Linux\nx86_64\n${lookup}`)), signal())).resolves
+        .toEqual({ platform: 'linux', arch: 'x64', distribution: 'linux-x64' })
+      const windows = runWith(result('', 1), result(`x64\r\n${lookup.replaceAll('\n', '\r\n')}`))
+      await expect(probeRuntimeTarget(windows, signal())).resolves.toEqual({ platform: 'win32', arch: 'x64', distribution: 'win-x64' })
     }
     const configured = runWith(result('Linux\nx86_64\n'), result('', 1), result('x64\r\n'))
     await probeRuntimeTarget(configured, signal(), true)
@@ -70,14 +77,14 @@ describe('SSH runtime destination detection', () => {
 
   it('admits a target without a managed Node build when its PATH has a Node', async () => {
     const node = { path: '/usr/local/bin/node', version: '24.22.3' }
-    await expect(probeRuntimeTarget(runWith(result('node 24.22.3 /usr/local/bin/node\nFreeBSD\namd64\n')), signal()))
+    await expect(probeRuntimeTarget(runWith(result('FreeBSD\namd64\nnode 24.22.3 /usr/local/bin/node\n')), signal()))
       .resolves.toEqual({ platform: 'posix', arch: 'amd64', distribution: '', node })
-    await expect(probeRuntimeTarget(runWith(result('node 24.22.3 /usr/local/bin/node\nDSH_POSIX_UNAME_UNAVAILABLE\n', 1)), signal()))
+    await expect(probeRuntimeTarget(runWith(result('DSH_POSIX_UNAME_UNAVAILABLE\nnode 24.22.3 /usr/local/bin/node\n', 1)), signal()))
       .resolves.toEqual({ platform: 'posix', arch: '', distribution: '', node })
     await expect(probeRuntimeTarget(runWith(result('', 1), result('x86\r\nnode 24.22.3 C:\\nodejs\\node.exe\r\n')), signal()))
       .resolves.toEqual({ platform: 'win32', arch: 'x86', distribution: '', node: { path: 'C:\\nodejs\\node.exe', version: '24.22.3' } })
     // A lookup line whose path cannot be started leaves the target without a Node.
-    await expect(probeRuntimeTarget(runWith(result('node 24.22.3 node\nFreeBSD\namd64\n')), signal()))
+    await expect(probeRuntimeTarget(runWith(result('FreeBSD\namd64\nnode 24.22.3 node\n')), signal()))
       .rejects.toMatchObject({ code: 'EXEC_HOST_SSH_NODE_UNSUPPORTED', message: expect.stringContaining('FreeBSD amd64') as string })
   })
 
@@ -172,8 +179,13 @@ describe.skipIf(process.platform === 'win32')('POSIX pre-Node commands', () => {
       return { exitCode: child.status, stdout: child.stdout, stderr: child.stderr }
     }, signal())
     const node = '[ "$*" = "-p process.versions.node" ] && echo 26.14.0'
-    expect((await probe(destinationPath(bin, { node }))).node).toEqual({ path: join(bin, 'node'), version: '26.14.0' })
-    expect(await probe(destinationPath(bin))).not.toHaveProperty('node')
+    const found = await probe(destinationPath(bin, { node }))
+    expect(found.node).toEqual({ path: join(bin, 'node'), version: '26.14.0' })
+    // A node that fails, prints no version or prints several lines leaves the same target without a Node.
+    const { node: _node, ...target } = found
+    for (const script of [undefined, 'exit 0', 'echo "a banner"; echo 26.14.0']) {
+      expect(await probe(destinationPath(bin, script === undefined ? {} : { node: script }))).toEqual(target)
+    }
     // Without uname the shell still reports its Node, which is all such a target can start.
     await writeFile(join(bin, 'uname'), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
     expect(await probe(destinationPath(bin, { node }))).toEqual({ platform: 'posix', arch: '', distribution: '', node: { path: join(bin, 'node'), version: '26.14.0' } })

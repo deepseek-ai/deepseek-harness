@@ -40,12 +40,17 @@ if [ "$system" = Linux ]; then
   fi
 fi`
 const windowsProbe = '[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()'
-// Each lookup adds the line `node <version> <path>` for the node on PATH, and nothing when none is there or it does not
-// run. The POSIX lookup runs first, so a shell without uname still reports its Node.
-const posixNodeLookup = `if node=$(command -v node 2>/dev/null) && version=$("$node" -p process.versions.node 2>/dev/null); then
+// Each lookup adds the line `node <version> <path>` for the node on PATH after the target's own lines, so whatever that
+// node prints cannot displace them, and adds nothing when none is there or it does not run. The POSIX probe runs in a
+// subshell, so a shell without uname still reports its Node before exiting with the probe's status.
+const posixNodeLookup = `(
+${posixProbe}
+)
+code=$?
+if node=$(command -v node 2>/dev/null) && version=$("$node" -p process.versions.node 2>/dev/null); then
   printf 'node %s %s\\n' "$version" "$node"
 fi
-${posixProbe}`
+exit $code`
 // Console writes keep the two lines in order and a path outside ASCII in UTF-8. The explicit status keeps a failing
 // node.exe from failing the probe.
 const windowsNodeLookup = `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -58,12 +63,11 @@ if ($node) {
 exit 0`
 const nodeLine = /^node (\S+) (.+)$/
 
-/** A probe's lines other than its lookup line, and the Node that line reports when its path is absolute there. */
-function readProbe(stdout: string, paths: PlatformPath): { facts: string[]; found: Pick<RuntimeTarget, 'node'> } {
+/** A probe's lines, and the Node its lookup line reports when that line is well formed and its path is absolute there. */
+function readProbe(stdout: string, paths: PlatformPath): { lines: string[]; found: Pick<RuntimeTarget, 'node'> } {
   const lines = stdout.trim().split(/\r?\n/)
   const [, version, path] = lines.map(line => nodeLine.exec(line)).find(match => match !== null) ?? []
-  const found = version !== undefined && path !== undefined && paths.isAbsolute(path) ? { node: { path, version } } : {}
-  return { facts: lines.filter(line => !nodeLine.test(line)), found }
+  return { lines, found: version !== undefined && path !== undefined && paths.isAbsolute(path) ? { node: { path, version } } : {} }
 }
 
 /**
@@ -88,13 +92,13 @@ export async function probeRuntimeTarget(run: RuntimeCommandRunner, signal: Abor
     return result
   }
   const posix = await probe(nodeConfigured ? posixProbe : posixNodeLookup)
-  const { facts: [system, machine, libc], found } = readProbe(posix.stdout, posixPath)
+  const { lines: [system, machine, libc], found } = readProbe(posix.stdout, posixPath)
   const startsNode = nodeConfigured || found.node !== undefined
   if (posix.exitCode === 1 && system === posixWithoutUname) {
     if (startsNode) return { platform: 'posix', arch: '', distribution: '', ...found }
     throw new SshExecHostError('EXEC_HOST_SSH_NODE_UNSUPPORTED', 'Cannot detect a managed Node target without uname. Install uname or configure a supported Node executable.')
   }
-  if (posix.exitCode === 0 && !/^(?:MINGW|MSYS|CYGWIN)/m.test(posix.stdout)) {
+  if (posix.exitCode === 0 && !/^(?:MINGW|MSYS|CYGWIN)/.test(posix.stdout)) {
     let arch = machine
     if (arch === 'x86_64') arch = 'x64'
     if (arch === 'aarch64') arch = 'arm64'
@@ -112,7 +116,7 @@ export async function probeRuntimeTarget(run: RuntimeCommandRunner, signal: Abor
     throw new SshExecHostError('EXEC_HOST_SSH_NODE_UNSUPPORTED', `No managed Node target for ${system || 'unknown OS'} ${machine ?? 'unknown architecture'}. Configure a supported Node executable.`)
   }
   const windows = await probe(powershellCommand(nodeConfigured ? windowsProbe : windowsNodeLookup))
-  const { facts: [arch], found: windowsFound } = readProbe(windows.stdout, windowsPath)
+  const { lines: [arch], found: windowsFound } = readProbe(windows.stdout, windowsPath)
   if (windows.exitCode === 0) {
     if (arch === 'x64' || arch === 'arm64') return { platform: 'win32', arch, distribution: `win-${arch}`, ...windowsFound }
     if ((nodeConfigured || windowsFound.node !== undefined) && arch) return { platform: 'win32', arch, distribution: '', ...windowsFound }
