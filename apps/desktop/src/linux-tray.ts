@@ -1,3 +1,4 @@
+/** StatusNotifier queries for the session tray host and this process’s registered indicator. */
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
