@@ -360,7 +360,7 @@ vi.mock('electron', () => ({
   protocol: { registerSchemesAsPrivileged: vi.fn(), handle: harness.protocolHandle },
   powerMonitor: harness.powerMonitor,
   Tray: harness.FakeTray,
-  nativeImage: { createFromPath: (path: string) => ({ path }) },
+  nativeImage: { createFromPath: (path: string) => ({ path, resize: (size: Electron.Size) => ({ path, ...size }) }) },
 }))
 vi.mock('../src/background-notice.ts', () => ({ DesktopBackgroundNotice: class {
   constructor(options: { markerPath: string }) { harness.backgroundNotice.markerPath = options.markerPath }
@@ -1957,7 +1957,7 @@ describe('desktop main startup', () => {
     const host = await readyWorkspace()
     const window = harness.windows[0]!
     expect(harness.trays).toHaveLength(1)
-    expect(harness.trays[0]!.image).toEqual({ path: join('desktop-test-resources', 'tray.ico') })
+    expect(harness.trays[0]!.image).toMatchObject({ path: join('desktop-test-resources', 'tray.ico') })
     expect(harness.backgroundNotice.markerPath).toBe(join(harness.app.getPath('userData'), 'background-close-confirmed'))
     window.show.mockClear()
     window.close()
@@ -2090,7 +2090,10 @@ describe('desktop main startup', () => {
     harness.dialog.showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
     harness.app.quit()
     await vi.advanceTimersByTimeAsync(0)
-    const prompt = expect.objectContaining({ message: en.quitTitle, cancelId: 1 })
+    const prompt = expect.objectContaining({
+      type: 'none', title: '', message: en.quitTitle, cancelId: 1,
+      icon: { path: join('desktop-test-resources', 'icon.png'), width: 48, height: 48 },
+    })
     if (state === 'visible') expect(harness.dialog.showMessageBox).toHaveBeenCalledExactlyOnceWith(window, prompt)
     else expect(harness.dialog.showMessageBox).toHaveBeenCalledExactlyOnceWith(prompt)
     expect(window.isVisible()).toBe(state !== 'hidden')

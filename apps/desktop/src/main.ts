@@ -1386,6 +1386,8 @@ async function main(): Promise<void> {
     // The task dialog draws its main icon at the system icon size; the multi-size ICO yields that
     // size directly, where the 1024 px PNG would be scaled down by GDI.
     ...(process.platform === 'win32' ? { icon: nativeImage.createFromPath(trayIconPath) } : {}),
+    // Resize before GTK draws its 48 px message icon to avoid bilinear scaling from the full PNG.
+    ...(process.platform === 'linux' ? { icon: nativeImage.createFromPath(applicationIconPath).resize({ width: 48, height: 48 }) } : {}),
   })
 
   if (process.platform === 'win32' || process.platform === 'linux') {
