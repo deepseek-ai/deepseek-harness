@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/cordis-plugin-logger-console",
   "description": "Console logger exporter for cordis",
-  "version": "1.2.0-alpha.3",
+  "version": "1.2.0-alpha.4",
   "publishConfig": {
     "access": "public"
   },
