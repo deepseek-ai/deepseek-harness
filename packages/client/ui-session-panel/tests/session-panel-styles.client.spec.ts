@@ -259,18 +259,21 @@ describe('SessionPanel.module.css docking geometry', () => {
 })
 
 describe('SessionPanel.module.css section reordering', () => {
-  it('gives a draggable title row the grab cursor and lays the handle over its end, on the More column, without taking room', () => {
-    expect(declarationsOf('.head')).toMatchObject({ position: 'relative', cursor: 'var(--section-head-cursor)' })
+  it('gives the drag handle the grab cursor and lays it over the end of the title row, while the title toggle handles collapse', () => {
+    expect(declarationsOf('.head')).toMatchObject({ position: 'relative', '--section-fold-opacity': '0' })
+    expect(declarationsOf('.headToggle')).toMatchObject({ cursor: 'pointer' })
+    expect(declarationsOf('.headToggle::after')).toMatchObject({ position: 'absolute', inset: '0' })
+    expect(declarationsOf('.section[data-section-collapsed] > .body')).toEqual({ display: 'none' })
+    expect(declarationsOf('.headFoldIcon')).toMatchObject({ opacity: 'var(--section-fold-opacity)', 'pointer-events': 'none' })
     // Out of the row's flow: 2px in and 24px wide puts its center 14px from the row's end, the rows' More column.
     expect(declarationsOf('.grip')).toMatchObject({
-      'position': 'absolute', 'top': '0', 'right': '2px', 'width': '24px', 'height': '24px',
+      'position': 'absolute', 'top': '0', 'right': '2px', 'z-index': '1', 'width': '24px', 'height': '24px',
       'color': 'var(--dsw-alias-label-tertiary)', 'opacity': '0',
+      'cursor': 'var(--section-grip-cursor)', 'pointer-events': 'var(--section-grip-pointer-events)',
     })
-    // A mark over the row's end: presses reach the title row, and at rest the trailing content, through it.
-    expect(declarationsOf('.grip')['pointer-events']).toBe('none')
   })
 
-  it('shows the handle in place of the trailing content on title-row hover and during a drag', () => {
+  it('shows the handle in place of the trailing content on title-row hover and reveals the fold icon outside the handle', () => {
     expect(declarationsOf('.section[data-dragging] .grip')).toEqual({ opacity: '1' })
     // Hidden, not removed: the trailing content keeps its box, so the title beside it does not move.
     expect(declarationsOf('.section[data-dragging] > .head > .actions')).toEqual({ visibility: 'hidden' })
@@ -279,6 +282,10 @@ describe('SessionPanel.module.css section reordering', () => {
     const hover = [...css.matchAll(/@media \(hover: hover\) \{([\s\S]*?)\n\}/g)].map(block => block[1]).join('\n')
     expect(hover).toMatch(/\.head:hover > \.grip \{\s*opacity: var\(--section-grip-opacity\);/)
     expect(hover).toMatch(/\.head:hover:has\(> \.grip\) > \.actions \{\s*visibility: var\(--section-trailing-visibility\);/)
+    expect(hover).toMatch(new RegExp(
+      '\\.head:hover:not\\(:has\\(> \\.grip:hover\\)\\)'
+      + ":not\\(:has\\(> \\.actions :where\\(button, a, \\[role='button'\\]\\):hover\\)\\) \\{\\s*--section-fold-opacity: 1;",
+    ))
   })
 
   it('plays the entrance and the exit only on a panel that carries the mark', () => {
@@ -406,5 +413,50 @@ describe('SessionPanel.module.css row rules', () => {
       ["[data-session-panel-row]:has(> button[data-row-part='body']:active)", '', ".fold:where(:has(> button[data-row-part='body']:active))"],
     ]
     for (const [inner, tail, own] of pairs) expect(rulesWith(own)[0]!.at).toBe(rowAt(inner, tail))
+  })
+})
+
+describe('ActivitySection.module.css row geometry', () => {
+  const activityCss = readFileSync(fileURLToPath(new URL('../src/client/ActivitySection.module.css', import.meta.url)), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+
+  function activityRule(selector: string): string {
+    const match = new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(activityCss)
+    if (match === null) throw new Error(`ActivitySection.module.css has no ${selector} rule`)
+    return match[1] ?? ''
+  }
+
+  it('lets presses on the decorative chevron and goto arrow reach the row button beneath them', () => {
+    expect(activityRule('.chevron,\n.gotoIcon')).toMatch(/pointer-events:\s*none/)
+    expect(activityRule('.chevronOpen')).toMatch(/transform:\s*rotate\(180deg\)/)
+  })
+
+  it('keeps an activity row on one 28px line, with the stop target overhanging it', () => {
+    expect(activityRule('.rowLine')).toMatch(/min-height:\s*28px/)
+    expect(activityRule('.rowLine')).toMatch(/padding:\s*4px 6px/)
+    expect(activityRule('.text')).toMatch(/line-height:\s*20px/)
+    expect(activityRule('.stop')).toMatch(/height:\s*24px/)
+    expect(activityRule('.stop')).toMatch(/margin:\s*-2px -4px/)
+  })
+
+  it('keeps the 28px line while the stop control is armed or failed, its pill filling the row padding', () => {
+    const pill = activityRule('.stopArmed,\n.stopFailed')
+    expect(pill).toMatch(/height:\s*20px/)
+    expect(pill).toMatch(/margin:\s*0;/)
+    expect(pill).toMatch(/padding:\s*0 6px/)
+    expect(activityRule('.stopLabel')).toMatch(/line-height:\s*18px/)
+  })
+
+  it('ellipsizes long item names, aligns the fold toggle icon and label with rows above, and separates expanded content', () => {
+    const text = activityRule('.text')
+    expect(text).toMatch(/overflow:\s*hidden/)
+    expect(text).toMatch(/text-overflow:\s*ellipsis/)
+    expect(text).toMatch(/white-space:\s*nowrap/)
+    expect(activityRule('.foldRow')).toMatch(/padding:\s*2px 6px 0/)
+    expect(activityRule('.foldButton')).toMatch(/gap:\s*8px/)
+    expect(activityRule('.foldButton')).toMatch(/background:\s*transparent/)
+    expect(activityRule('.foldIcon')).toMatch(/width:\s*16px/)
+    expect(activityRule('.foldIcon')).toMatch(/height:\s*16px/)
+    expect(activityRule('.content')).toMatch(/margin-top:\s*2px/)
   })
 })

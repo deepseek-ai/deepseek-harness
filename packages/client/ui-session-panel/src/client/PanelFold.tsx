@@ -6,8 +6,7 @@
  */
 import type { ReactNode } from 'react'
 import { IconChevronDownOutlineRegular, IconChevronUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type {} from './slots.ts'
+import type { PanelFoldProps } from './slots.ts'
 import css from './SessionPanel.module.css'
 
 /**
@@ -17,7 +16,7 @@ import css from './SessionPanel.module.css'
  * @param props - whether the list shows every row, the copy for that state, and the toggle.
  * @returns the row.
  */
-export function PanelFold({ expanded, label, name, onToggle }: FactoryComponentPropsOf<'conversation.session.panel.fold'>): ReactNode {
+export function PanelFold({ expanded, label, name, onToggle }: PanelFoldProps): ReactNode {
   return (
     <div className={css.fold} data-session-panel-row="fold">
       <button type="button" data-row-part="body" aria-expanded={expanded} aria-label={name} onClick={onToggle}>

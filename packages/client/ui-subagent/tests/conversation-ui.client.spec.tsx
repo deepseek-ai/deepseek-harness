@@ -3,8 +3,7 @@ import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-c
 import { createDocumentPortal } from '@deepseek-ai/dsh-client-ui-renderer/src/client/document-portal.tsx'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { useState } from 'react'
-import { allowAllAccess, bindSnapshotSelector, makeTranslate, RemoteError, sessionSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, makeTranslate, RemoteError, sessionSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
 import type {
   SessionListState, SessionSummary, SessionSnapshot,
 } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -13,13 +12,10 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import { SubagentHeaderLineage, type SubagentHeaderLineageProps } from '../src/client/SubagentHeaderLineage.tsx'
 import {
-  SubagentsProgress, SubagentsSection,
-  type SubagentsProgressProps, type SubagentsSectionProps,
-} from '../src/client/SubagentsSection.tsx'
+  CatalogTree, deriveCatalogs, levelPreparer, subagentActivities,
+} from '../src/client/SubagentCatalog.tsx'
 import { SubagentReadOnlyComposer } from '../src/client/SubagentReadOnlyComposer.tsx'
-import { createSubagentsSectionStore } from '../src/client/subagents-store.ts'
 import { en, zh } from '../src/client/locales.ts'
-import type { PanelDetailsProps, PanelFoldProps } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 
 /** The renderer's portal into this test document, as a mounted Slot receives it. */
 const Portal = createDocumentPortal(document)
@@ -37,10 +33,7 @@ const CHILD = 'child' as SessionId
 const GRANDCHILD = 'grandchild' as SessionId
 const t: SubagentHeaderLineageProps['t'] = makeTranslate(zh)
 
-/** One Session's section store, as the registration mints it. */
-type SectionStore = ReturnType<ReturnType<typeof createSubagentsSectionStore>['create']>
-
-type HeaderCatalogProps = SubagentHeaderLineageProps & { dismissOverlay?: () => void; store?: SectionStore | undefined }
+type HeaderCatalogProps = SubagentHeaderLineageProps & { dismissOverlay?: () => void }
 
 type CatalogFixtureEntry<Entry = SubagentCatalogEntry> = Entry extends SubagentCatalogEntry
   ? Omit<Entry, 'createdAt'> & { activity: 'running' | 'inactive' }
@@ -185,65 +178,39 @@ function enableTooltips(): void {
 }
 
 /**
- * Rest the pointer on a Session panel row past the hover card's 500ms dwell and
- * read the card's parts in order, then leave it.
- * @param row - the row's treeitem.
- * @returns the card's lines, or null while no card shows.
+ * The two surfaces as the test harness composes them: the breadcrumb switcher
+ * (child sessions, lineage slot) and the shared CatalogTree for direct checks.
  */
-async function hoverDetailsOf(row: HTMLElement): Promise<string[] | null> {
-  vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(any-hover: hover)' })))
-  const anchor = row.parentElement as HTMLElement
-  fireEvent.pointerEnter(anchor, { pointerType: 'mouse' })
-  await act(async () => { await vi.advanceTimersByTimeAsync(500) })
-  const card = document.querySelector('[data-session-panel-details]')
-  const lines = card === null ? null : [...card.children].map(child => child.textContent ?? '')
-  fireEvent.pointerLeave(anchor, { pointerType: 'mouse' })
-  await act(async () => { await vi.advanceTimersByTimeAsync(400) })
-  return lines
-}
-
-/**
- * The two surfaces as the real page composes them: the breadcrumb switcher
- * (child sessions, lineage slot) and the Session panel section listing the
- * Session's own subagents. The section sees the same Session the lineage renders.
- */
-function HeaderCatalog({ store, ...props }: HeaderCatalogProps) {
+function HeaderCatalog(props: HeaderCatalogProps) {
   return (
     <>
       <SubagentHeaderLineage {...props} />
-      <Section {...props} sessionId={props.lineageSessionId} store={store} />
+      <Section {...props} sessionId={props.lineageSessionId} />
     </>
   )
 }
 
-/**
- * The Session panel's Factories as these suites render them: the fold control as a button with its state, name, and
- * label, and a row's details as one element per part in order. ui-session-panel's own suite owns their markup.
- */
-function renderPanelFactory(name: string, input: object) {
-  if (name === 'conversation.session.panel.details') {
-    const { title, lines = [], status, facts = [] } = input as PanelDetailsProps
-    return (
-      <div data-session-panel-details="">
-        {title !== undefined && <div>{title}</div>}
-        {lines.map(line => <div key={line}>{line}</div>)}
-        {status !== undefined && <div data-state={status.state}>{status.label}</div>}
-        {facts.length > 0 && <div>{facts.map(fact => <span key={fact.kind} data-fact={fact.kind}>{fact.label}</span>)}</div>}
-      </div>
-    )
-  }
-  const fold = input as PanelFoldProps
-  return <button type="button" data-fold="" aria-expanded={fold.expanded} aria-label={fold.name} onClick={fold.onToggle}>{fold.label}</button>
-}
-
-/** The section with the panel owner values, its Session's store (a fresh one unless given), and the fold control. */
-function Section({ store, dismissOverlay, ...props }: Omit<HeaderCatalogProps, 'lineageSessionId' | 'displayTitle'>) {
-  const [own] = useState(() => store ?? createSubagentsSectionStore().create())
-  const [useStore] = useState(() => bindSnapshotSelector(own))
-  const sectionProps = {
-    ...props, presentation: 'docked', dismissOverlay: dismissOverlay ?? vi.fn(), useStore, actions: own.actions, renderFactorySlot: renderPanelFactory,
-  } as SubagentsSectionProps
-  return <SubagentsSection {...sectionProps} />
+/** Direct CatalogTree wrapper used by existing tree specs. */
+function Section({ dismissOverlay, ...props }: Omit<HeaderCatalogProps, 'lineageSessionId' | 'displayTitle'>) {
+  const projections = props.useSessions(state => state.projectionsBySession)
+  const summaries = props.useSessions(state => state.byId)
+  const statuses = props.useSessionStatus(value => value)
+  const catalogs = deriveCatalogs(projections, summaries, statuses)
+  const catalog = catalogs[props.sessionId]
+  if (catalog === undefined || (catalog.state !== 'error' && catalog.entries.length === 0)) return null
+  return (
+    <CatalogTree
+      rootSessionId={props.sessionId}
+      catalog={catalog}
+      catalogs={catalogs}
+      summaries={summaries}
+      openChild={props.openChild}
+      openChildAside={props.openChildAside}
+      prepareLevel={levelPreparer(props.prepareCatalog)}
+      onOpened={dismissOverlay ?? vi.fn()}
+      t={props.t}
+    />
+  )
 }
 
 describe('SubagentHeaderLineage', () => {
@@ -277,10 +244,8 @@ describe('SubagentHeaderLineage', () => {
     }), {}, { [CHILD]: { ...summary(CHILD, 1), running: true } })
     render(<HeaderCatalog {...input} />)
     const named = screen.getByRole('treeitem', { name: /^Review the diff reviewer/ })
-    // The panel row shows one line; its hover card names the agent as the owner.
-    expect(within(named).queryByText('reviewer')).toBeNull()
+    expect(within(named).getByText('reviewer')).toBeTruthy()
     expect(within(named).queryByText(CHILD)).toBeNull()
-    expect(await hoverDetailsOf(named)).toEqual(['Review the diff', '负责人：reviewer', '正在运行 · 可继续'])
     const undescribed = screen.getByRole('treeitem', { name: /^checker/ })
     expect(within(undescribed).getAllByText('checker')).toHaveLength(1)
     expect(within(undescribed).queryByText(GRANDCHILD)).toBeNull()
@@ -770,11 +735,10 @@ describe('SubagentHeaderLineage', () => {
   })
 })
 
-describe('SubagentsSection', () => {
+describe('CatalogTree', () => {
 
 
-  it('shows the description on one line, the Session id in its hover card, and opens the row without a description toggle', async () => {
-    vi.useFakeTimers()
+  it('shows the description above the Session id and opens the row without a description toggle', () => {
     const description = 'Check the construction and all bounds. '.repeat(20).trim()
     const input = props(catalog({
       entries: [{ id: CHILD, mode: 'continuable', label: description, activity: 'running' }],
@@ -783,8 +747,7 @@ describe('SubagentsSection', () => {
     render(<HeaderCatalog {...input} dismissOverlay={dismissOverlay} />)
     const row = screen.getByRole('treeitem', { name: new RegExp(CHILD) })
     const primary = within(row).getByText(description)
-    expect(within(row).queryByText(CHILD)).toBeNull()
-    expect((await hoverDetailsOf(row))?.slice(0, 2)).toEqual([description, `负责人：${CHILD}`])
+    expect(within(row).getByText(CHILD)).toBeTruthy()
     expect(row.getAttribute('aria-label')).toMatch(/^Check the construction/)
     expect(primary.tagName).toBe('SPAN')
     expect(primary.getAttribute('aria-expanded')).toBeNull()
@@ -964,12 +927,9 @@ describe('SubagentsSection', () => {
     })) as Record<SessionId, SessionSummary>
     const input = props(catalog({ entries }), {}, summaries)
     render(<HeaderCatalog {...input} />)
-    // Nine rows fold to five; this case reads every row's measures.
-    fireEvent.click(document.querySelector('[data-fold]') as HTMLElement)
 
     const runningRow = screen.getByRole('treeitem', { name: /running.*4\.6K tok · 1分10秒/ })
-    // The row keeps only the compact duration; the tokens and exact duration show in its hover card.
-    expect(within(runningRow).queryByText('4.6K tok')).toBeNull()
+    expect(within(runningRow).getByText('4.6K tok')).toBeTruthy()
     expect(within(runningRow).getByText('1分10秒')).toBeTruthy()
     const finishedRow = screen.getByRole('treeitem', { name: /finished.*已完成.*123 tok · 1小时02分03秒/ })
     expect(finishedRow.querySelector('[data-state="done"]')).not.toBeNull()
@@ -991,11 +951,6 @@ describe('SubagentsSection', () => {
     expect(screen.getByRole('treeitem', { name: /running.*4\.6K tok · 1分11秒/ })).toBeTruthy()
     expect(screen.getByRole('treeitem', { name: /finished.*已完成.*123 tok · 1小时02分03秒/ })).toBeTruthy()
     expect(screen.getByRole('treeitem', { name: /interrupted.*当前未运行.*123M tok · 6秒/ })).toBeTruthy()
-    // Hovering lets the clock run, so the running row's card is read last.
-    expect(await hoverDetailsOf(finishedRow)).toEqual(['finished', '负责人：finished', '已完成 · 可继续', '123 tok1小时02分03秒'])
-    const live = await hoverDetailsOf(screen.getByRole('treeitem', { name: /^running/ }))
-    expect(live?.slice(0, 3)).toEqual(['running', '负责人：running', '正在运行 · 可继续'])
-    expect(live?.[3]).toMatch(/^4\.6K tok1分1\d秒$/)
   })
 
 
@@ -1378,143 +1333,169 @@ describe('SubagentsSection', () => {
     expect(screen.queryByRole('treeitem', { name: /great/ })).toBeNull()
   })
 
-  /** A catalog entry named by its id. */
-  const member = (id: string, activity: 'running' | 'inactive' = 'inactive'): CatalogFixtureEntry =>
-    ({ id: id as SessionId, mode: 'continuable', label: id, activity })
-  /** Summaries that give a running subagent the start of its open turn and another one its last update. */
-  const timed = (rows: Readonly<Record<string, { running?: number; updated?: number }>>): Record<SessionId, SessionSummary> =>
-    Object.fromEntries(Object.entries(rows).map(([id, { running, updated }]) => [id, {
-      ...summary(id as SessionId, updated ?? 0),
-      running: running !== undefined,
-      ...running === undefined
-        ? {}
-        : { projectionValues: { subagentTiming: { settledMs: 0, active: { since: running, through: running } } } },
-    }]))
-  /** The rows' names in display order; a row's accessible name starts with its label. */
-  const shownRows = (): string[] => screen.getAllByRole('treeitem').map(row => (row.getAttribute('aria-label') ?? '').split(' ')[0] ?? '')
-  const fold = (): HTMLElement | null => document.querySelector('[data-fold]')
-
-  it('lists running subagents first by latest start, then the others by latest update, and a subagent without either by its creation', () => {
-    const entries = [
-      member('old-done'), member('early-run', 'running'), member('new-done'), member('late-run', 'running'), member('unlisted'), member('unknown'),
-    ]
-    render(<HeaderCatalog {...props(catalog({ entries }), {}, timed({
-      'old-done': { updated: 10 }, 'early-run': { running: 100, updated: 999 },
-      'new-done': { updated: 30 }, 'late-run': { running: 200, updated: 5 },
-      // The stand-in row of a Session outside the Host list carries no update time.
-      'unlisted': { updated: 0 },
-    }))} />)
-    // `unlisted` has no update time and `unknown` no summary: both sort by the fixture's creation time, 1, in catalog order.
-    expect(shownRows()).toEqual(['late-run', 'early-run', 'new-done', 'old-done', 'unlisted', 'unknown'])
-    expect(fold()).toBeNull()
-  })
-
-  it('sorts a running subagent whose turn timing is not read yet by its creation', () => {
-    const entries = [member('timed', 'running'), member('untimed', 'running')]
-    render(<HeaderCatalog {...props(catalog({ entries }), {}, {
-      ...timed({ timed: { running: 0 } }),
-      ['untimed' as SessionId]: { ...summary('untimed' as SessionId, 50), running: true },
-    })} />)
-    // `untimed` falls back to the fixture's creation time, 1, which is later than the other row's turn start.
-    expect(shownRows()).toEqual(['untimed', 'timed'])
-  })
-
-  it('keeps catalog order among rows that tie', () => {
-    const entries = [member('a'), member('b', 'running'), member('c'), member('d', 'running')]
-    const summaries = timed({ a: { updated: 7 }, b: { running: 3 }, c: { updated: 7 }, d: { running: 3 } })
-    render(<HeaderCatalog {...props(catalog({ entries }), {}, summaries)} />)
-    expect(shownRows()).toEqual(['b', 'd', 'a', 'c'])
-  })
-
-  it('shows six rows in full and holds two back from seven, behind a fold control that shows them and folds again', () => {
-    const six = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => member(id))
-    const full = render(<HeaderCatalog {...props(catalog({ entries: six }))} />)
-    expect(shownRows()).toHaveLength(6)
-    expect(fold()).toBeNull()
-    full.unmount()
-    render(<HeaderCatalog {...props(catalog({ entries: [...six, member('g')] }))} />)
-    expect(shownRows()).toEqual(['a', 'b', 'c', 'd', 'e'])
-    const control = fold() as HTMLElement
-    expect([control.textContent, control.getAttribute('aria-label'), control.getAttribute('aria-expanded')])
-      .toEqual(['显示其余 2 个', '显示其余 2 个（子智能体）', 'false'])
-    // The control follows the tree instead of joining it, so the tree holds only its rows.
-    expect(screen.getByRole('tree').contains(control)).toBe(false)
-    fireEvent.click(control)
-    expect(shownRows()).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g'])
-    expect([fold()?.textContent, fold()?.getAttribute('aria-label'), fold()?.getAttribute('aria-expanded')])
-      .toEqual(['收起', '收起（子智能体）', 'true'])
-    fireEvent.click(fold() as HTMLElement)
-    expect(shownRows()).toHaveLength(5)
-  })
-
-  it('holds back running subagents too once more than five run, counting every row behind the control', () => {
-    const entries = [...Array.from({ length: 8 }, (_, index) => member(`run-${index}`, 'running')), member('done-0'), member('done-1')]
-    render(<HeaderCatalog {...props(catalog({ entries }), {}, timed(Object.fromEntries(entries.map((entry, index) =>
-      [entry.id, entry.activity === 'running' ? { running: index } : { updated: index }]))))} />)
-    expect(shownRows()).toEqual(['run-7', 'run-6', 'run-5', 'run-4', 'run-3'])
-    expect(fold()?.textContent).toBe('显示其余 5 个')
-  })
-
-  it('keeps the fold in the Session store while the section is unmounted', () => {
-    const store = createSubagentsSectionStore().create()
-    const entries = Array.from({ length: 9 }, (_, index) => member(`s-${index}`))
-    const first = render(<HeaderCatalog {...props(catalog({ entries }))} store={store} />)
-    fireEvent.click(fold() as HTMLElement)
-    expect(store.getSnapshot()).toEqual({ unfolded: true })
-    first.unmount()
-    render(<HeaderCatalog {...props(catalog({ entries }))} store={store} />)
-    expect(shownRows()).toHaveLength(9)
-    expect(fold()?.getAttribute('aria-expanded')).toBe('true')
-  })
-
-  it.each(Object.entries({ zh, en }))('names the fold control with its visible text first in %s', (_locale, copy) => {
-    for (const label of [copy['list.more'].replace('{count}', '3'), copy['list.less']]) {
-      expect(copy['list.foldName'].replace('{label}', label).startsWith(label)).toBe(true)
+  it('projects flat direct subagents with live/settled timing, tokens, sortAt, click navigation, and static external rows', () => {
+    const opened: SubagentAddress[] = []
+    const openHandler = (address: SubagentAddress) => () => { opened.push(address) }
+    const runningId = 'run-1' as SessionId
+    const doneId = 'done-1' as SessionId
+    const idleId = 'idle-1' as SessionId
+    const interruptedId = 'interrupted-1' as SessionId
+    const extId = 'ext-1' as SessionId
+    const projections: SessionListState['projectionsBySession'] = {
+      [PARENT]: {
+        state: 'ready',
+        error: null,
+        values: {
+          subagentCatalog: [
+            { id: runningId, mode: 'continuable', label: 'Build feature', name: 'builder', createdAt: 10 },
+            { id: doneId, mode: 'one-shot', createdAt: 20 },
+            { id: idleId, mode: 'unknown', label: 'Paused', createdAt: 30 },
+            { id: interruptedId, mode: 'continuable', label: 'Interrupted', createdAt: 32 },
+            { id: 'missing' as SessionId, mode: 'one-shot', createdAt: 35 },
+            { id: extId, mode: 'external', label: 'External', createdAt: 40 },
+          ],
+        },
+      },
     }
-  })
-
-  it('renders nothing without subagents or a failed read, and keeps a failed read reachable', () => {
-    const empty = render(<HeaderCatalog {...props(catalog({ entries: [] }))} />)
-    expect(document.querySelector('[data-subagents-section]')).toBeNull()
-    empty.unmount()
-    const absent = render(<Section {...props(undefined)} />)
-    expect(absent.container.innerHTML).toBe('')
-    absent.unmount()
-    render(<HeaderCatalog {...props(catalog({ entries: [], state: 'error', error: new RemoteError('gateway/internal', 'read failed', {}) }))} />)
-    expect(document.querySelector('[data-subagents-section]')).not.toBeNull()
-  })
-
-  it('shows direct-member progress beside the section title and omits zero counts', () => {
-    const finished = 'finished' as SessionId
-    const paused = 'paused' as SessionId
-    const external = 'external' as SessionId
-    const entries: CatalogFixture['entries'] = [
-      { id: CHILD, mode: 'continuable', label: 'worker', activity: 'running' },
-      { id: finished, mode: 'continuable', label: 'finished', activity: 'inactive' },
-      { id: paused, mode: 'continuable', label: 'paused', activity: 'inactive' },
-      { id: external, mode: 'external', label: 'external', activity: 'running' },
-    ]
-    const summaries: Record<SessionId, SessionSummary> = {
-      [CHILD]: { ...summary(CHILD, 1), running: true },
-      [finished]: { ...summary(finished, 1), projectionValues: { subagentTiming: { settledMs: 0, lastTurnCompleted: true } } },
-      [paused]: { ...summary(paused, 1), projectionValues: { subagentTiming: { settledMs: 0, lastTurnCompleted: false } } },
-      [external]: { ...summary(external, 1), running: true },
+    const summaries: SessionListState['byId'] = {
+      [runningId]: {
+        ...summary(runningId, 500),
+        running: true,
+        projectionValues: {
+          subagentTiming: { settledMs: 2_000, active: { since: 1_000, through: 1_500 } },
+          tokenUsage: { uncachedInputTokens: 2_000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        },
+      },
+      [doneId]: {
+        ...summary(doneId, 800),
+        title: 'Finished scan',
+        running: false,
+        projectionValues: {
+          subagentTiming: { settledMs: 4_000, lastTurnCompleted: true, lastTurnEndedAt: 2_600 },
+        },
+      },
+      [idleId]: {
+        ...summary(idleId, 0),
+        running: false,
+        projectionValues: { subagentTiming: { settledMs: 2_000, active: { since: 2_000, through: 2_600 } } },
+      },
+      [interruptedId]: {
+        ...summary(interruptedId, 500),
+        running: false,
+        projectionValues: { subagentTiming: { settledMs: 1_500, lastTurnCompleted: false, lastTurnEndedAt: 3_400 } },
+      },
     }
-    const input = props(catalog({ entries }), {}, summaries)
-    const progressProps: SubagentsProgressProps = { ...input, sessionId: PARENT }
-    const view = render(<SubagentsProgress {...progressProps} />)
-    expect(view.container.textContent).toBe('1 已完成\u2002·\u20021 进行中\u2002·\u20021 未运行\u2002·\u20021 外部任务')
-    view.rerender(<SubagentsProgress {...progressProps} t={makeTranslate(en)} />)
-    expect(view.container.textContent).toBe('1 completed\u2002·\u20021 in progress\u2002·\u20021 not running\u2002·\u20021 external')
-    const done = props(catalog({ entries: [{ id: finished, mode: 'continuable', label: 'finished', activity: 'inactive' }] }), {}, summaries)
-    view.rerender(<SubagentsProgress {...done} sessionId={PARENT} />)
-    expect(view.container.textContent).toBe('1 已完成')
-    const running = props(catalog())
-    view.rerender(<SubagentsProgress {...running} sessionId={PARENT} />)
-    expect(view.container.textContent).toBe('1 进行中\u2002·\u20021 未运行')
-    const none = props(undefined)
-    view.rerender(<SubagentsProgress {...none} sessionId={PARENT} />)
-    expect(view.container.innerHTML).toBe('')
+    const rows = subagentActivities(projections, summaries, new Map(), PARENT, { openHandler, t: makeTranslate(en) })
+    expect(rows.map(r => [r.id, r.status, r.text, r.time])).toEqual([
+      [runningId, 'running', 'Build feature', 1_000],
+      [doneId, 'done', 'Finished scan', 2_600],
+      [idleId, 'inactive', 'Paused', 30],
+      [interruptedId, 'inactive', 'Interrupted', 3_400],
+      ['missing', 'inactive', 'missing', 35],
+      [extId, 'inactive', 'External', 40],
+    ])
+    expect(rows[5]!.action).toBeUndefined()
+    expect(rows[5]!.details?.statusText).toBe('External task')
+    expect(rows[0]!.details).toEqual({
+      title: 'Build feature',
+      statusText: 'running · continuable',
+      description: ['Name: builder'],
+      usage: { tokens: 2_500, durationMs: undefined },
+    })
+    expect(rows[1]!.details?.usage).toEqual({ tokens: undefined, durationMs: 4_000 })
+    expect(rows[2]!.details?.usage).toEqual({ tokens: undefined, durationMs: 2_600 })
+    expect(rows[3]!.details?.usage).toEqual({ tokens: undefined, durationMs: 1_500 })
+    if (rows[0]!.action?.kind === 'goto') rows[0]!.action.onClick()
+    expect(opened).toEqual([{ parentSessionId: PARENT, childSessionId: runningId, mode: 'continuable' }])
+  })
+
+  it('flattens reachable descendants with Name and From hover lines, preserving each immediate parent address and stopping at cycles or migration-required branches', () => {
+    const opened: SubagentAddress[] = []
+    const openHandler = (address: SubagentAddress) => () => { opened.push(address) }
+    const reviewerId = 'rev-1' as SessionId
+    const checkerId = 'chk-1' as SessionId
+    const leafId = 'leaf-1' as SessionId
+    const unnamedParentId = 'unnamed-1' as SessionId
+    const unnamedChildId = 'unnamed-child-1' as SessionId
+    const migSummaryId = 'mig-summary' as SessionId
+    const migProjId = 'mig-proj' as SessionId
+    const hiddenId = 'hidden-1' as SessionId
+    const projections: SessionListState['projectionsBySession'] = {
+      [PARENT]: {
+        state: 'ready',
+        error: null,
+        values: {
+          subagentCatalog: [
+            { id: reviewerId, mode: 'continuable', label: 'Review PR', name: 'reviewer', createdAt: 10 },
+            { id: unnamedParentId, mode: 'one-shot', label: 'Batch runner', createdAt: 15 },
+            { id: migSummaryId, mode: 'continuable', label: 'Legacy A', createdAt: 20 },
+            { id: migProjId, mode: 'continuable', label: 'Legacy B', createdAt: 25 },
+          ],
+        },
+      },
+      [reviewerId]: {
+        state: 'ready',
+        error: null,
+        values: {
+          subagentCatalog: [
+            { id: checkerId, mode: 'continuable', label: 'Verify bounds', name: 'checker', createdAt: 30 },
+            // Cycle back to parent must be ignored.
+            { id: PARENT, mode: 'continuable', label: 'Cycle', createdAt: 31 },
+          ],
+        },
+      },
+      [checkerId]: {
+        state: 'ready',
+        error: null,
+        values: {
+          subagentCatalog: [
+            { id: leafId, mode: 'one-shot', label: 'Run tests', createdAt: 40 },
+          ],
+        },
+      },
+      [unnamedParentId]: {
+        state: 'ready',
+        error: null,
+        values: {
+          subagentCatalog: [
+            { id: unnamedChildId, mode: 'one-shot', createdAt: 45 },
+          ],
+        },
+      },
+      [migSummaryId]: {
+        state: 'ready',
+        error: null,
+        values: { subagentCatalog: [{ id: hiddenId, mode: 'one-shot', label: 'Hidden A', createdAt: 50 }] },
+      },
+      [migProjId]: {
+        state: 'migration-required',
+        error: null,
+        values: { subagentCatalog: [{ id: 'hidden-2' as SessionId, mode: 'one-shot', label: 'Hidden B', createdAt: 55 }] },
+      },
+    }
+    const summaries: SessionListState['byId'] = {
+      [reviewerId]: summary(reviewerId, 100),
+      [checkerId]: { ...summary(checkerId, 200), running: true },
+      [leafId]: summary(leafId, 300),
+      [unnamedParentId]: summary(unnamedParentId, 150),
+      [unnamedChildId]: summary(unnamedChildId, 160),
+      [migSummaryId]: { ...summary(migSummaryId, 170), formatStatus: 'migration-required' },
+      [migProjId]: summary(migProjId, 180),
+    }
+
+    const rows = subagentActivities(projections, summaries, new Map(), PARENT, { openHandler, t: makeTranslate(en) })
+    expect(rows.map(r => r.id)).toEqual([reviewerId, checkerId, leafId, unnamedParentId, unnamedChildId, migSummaryId, migProjId])
+    expect(rows[0]!.details?.description).toEqual(['Name: reviewer'])
+    expect(rows[1]!.details?.description).toEqual(['Name: checker', 'From: reviewer'])
+    expect(rows[2]!.details?.description).toEqual([`Name: ${leafId}`, 'From: reviewer / checker'])
+    expect(rows[4]!.details?.description).toEqual(['From: Batch runner'])
+
+    if (rows[1]!.action?.kind === 'goto') rows[1]!.action.onClick()
+    if (rows[2]!.action?.kind === 'goto') rows[2]!.action.onClick()
+    expect(opened).toEqual([
+      { parentSessionId: reviewerId, childSessionId: checkerId, mode: 'continuable' },
+      { parentSessionId: checkerId, childSessionId: leafId, mode: 'one-shot' },
+    ])
   })
 })
 

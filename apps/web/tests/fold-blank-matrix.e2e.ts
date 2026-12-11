@@ -648,11 +648,47 @@ async function prepareWorld(browser: Browser, scenario: Case, scaffold: WebScaff
   if ('error' in resolved) throw resolved.error
   scaffold.ctx.permissionPresets.set(resolved.agent.session, 'danger-full-access')
   const childId = await createChild(scaffold, sessionId, scenario)
+  const siblingLabel = 'fold matrix sibling'
+  const siblingId = brandString<SessionId>(`${sessionKey(scenario)}-sibling`)
+  const siblingAt = Date.now() - 40_000
+  const siblingHeader: SessionHeader = {
+    version: SESSION_FORMAT_VERSION, id: siblingId, createdAt: siblingAt, isSeeded: false, cwd: scaffold.workspaceCwd,
+    parentSession: sessionId, origin: 'subagent', delegationDepth: 1,
+  }
+  const siblingEvents: SessionEvent[] = [
+    { type: 'turn/start', seq: SessionSeq(0), time: siblingAt, data: { turn: 1 } },
+    {
+      type: 'user/message', seq: SessionSeq(1), time: siblingAt + 1,
+      data: createUserMessage({ content: [{ type: 'text', text: 'Open sibling conversation' }], source: { kind: 'user' } }),
+      surfaceOp: 'append',
+    },
+    {
+      type: 'subagent/descriptor', seq: SessionSeq(2), time: siblingAt + 2,
+      data: snapshotSubagentDescriptor({ mode: 'continuable', provider: 'spawn', label: siblingLabel }),
+    },
+    { type: 'turn/end', seq: SessionSeq(3), time: siblingAt + 3, data: { turn: 1, reason: { kind: 'completed' } } },
+  ]
+  const siblingHandle = await scaffold.ctx.sessionPersistence.create(siblingHeader)
+  await siblingHandle.append(siblingEvents)
+  await siblingHandle.close()
+  await foldStoredSession(scaffold, siblingId)
+  const siblingDeadline = Date.now() + 10_000
+  while (scaffold.ctx.sessionProjections.getProjectionsFromCache(siblingHeader) === undefined) {
+    if (Date.now() >= siblingDeadline) throw new Error('sibling projection cache row did not land')
+    await new Promise<void>(resolve => setTimeout(resolve, 10))
+  }
+  resolved.agent.session.append('subagent/catalog', {
+    version: 0, childId: siblingId, childCreatedAt: siblingAt, mode: 'continuable', label: siblingLabel,
+  })
   await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await openSessionBySearch(page, parentFixture.markers.user(1))
   await choosePreferences(page, scenario)
-  const panel = await showSessionPanel(page)
-  const openAside = panel.getByRole('treeitem', { name: new RegExp(CHILD_LABEL) })
+  const subagents = (await showSessionPanel(page)).locator('[data-session-panel-section="subagents"]')
+  await subagents.locator('[data-activity-row]').filter({ hasText: siblingLabel }).getByRole('button').click()
+  const switcher = page.getByRole('button', { name: `Switch subagent: ${siblingLabel}`, exact: true })
+  await switcher.waitFor({ timeout: 15_000 })
+  await switcher.click()
+  const openAside = page.locator('[data-subagent-panel]').getByRole('treeitem', { name: new RegExp(CHILD_LABEL) })
     .getByRole('button', { name: /^Open .+ in sidebar$/u })
   await expect.poll(() => openAside.count()).toBe(1)
   await openAside.click()

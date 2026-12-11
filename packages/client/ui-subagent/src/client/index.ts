@@ -1,4 +1,4 @@
-/** Web subagent catalog, navigation, and addressed-session composer owner. */
+/** Web subagent catalog, navigation, activity reporting, and addressed-session composer owner. */
 import { createElement, type ReactNode } from 'react'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
@@ -7,8 +7,6 @@ import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation
 import { IconAgentsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { SubagentHeaderLineage } from './SubagentHeaderLineage.tsx'
 import { subagentActivities, type SubagentCatalogInjected } from './SubagentCatalog.tsx'
-import { SubagentsProgress, SubagentsSection } from './SubagentsSection.tsx'
-import { createSubagentsSectionStore } from './subagents-store.ts'
 import {
   SubagentReadOnlyComposer, type SubagentReadOnlyMatch,
 } from './SubagentReadOnlyComposer.tsx'
@@ -17,7 +15,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import type { SessionActivity } from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import type { SessionPanelActivityItem } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -32,14 +30,13 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 export type { SubagentCatalogInjected } from './SubagentCatalog.tsx'
 export type { SubagentHeaderLineageProps } from './SubagentHeaderLineage.tsx'
-export type { SubagentsProgressProps, SubagentsSectionProps } from './SubagentsSection.tsx'
 export type {
   SubagentReadOnlyComposerProps, SubagentReadOnlyMatch,
 } from './SubagentReadOnlyComposer.tsx'
 
 /**
  * Required services for subagent presentation and navigation. `uiSession.sessionStatus` provides the
- * `useSessionStatus` hook the lineage header and the Session panel entries render with, so the plugin unloads and
+ * `useSessionStatus` hook the lineage header and the activity source read from, so the plugin unloads and
  * reloads with it.
  */
 export const inject = ['sessions', 'uiWorkspace', 'slots', 'locale', 'sidebarRight', 'uiSession', 'uiSession.sessionStatus']
@@ -59,45 +56,61 @@ function SubagentActivityIcon(): ReactNode {
 }
 
 /**
- * Client plugin body: register the breadcrumb switcher, the Session panel
- * subagents section, the activity source of its subagents, and the read-only
- * composer.
+ * Client plugin body: register the breadcrumb switcher, the flat subagents
+ * activity source and island icon, and the read-only composer.
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-subagent: dictionaries')
   const t = ctx.locale.bind(NS)
   // The Session panel provides the service; the entries below do not wait for it.
-  ctx.inject(['sessionActivities'], (scope) => {
-    scope.effect(() => scope.sessionActivities.registerSource({
+  ctx.inject(['sessionPanelActivities'], (scope) => {
+    scope.effect(() => scope.sessionPanelActivities.register({
       id: 'subagents',
+      // After change requests (100), before sidechat (220) and shared tasks (250).
+      order: 200,
       title: () => t('section.title'),
-      // The section may not be mounted while the source is observed, so the
-      // snapshot reads the catalog facts the section would; external tasks are left out.
       observe: (sessionId) => {
         let cachedList: ReturnType<typeof ctx.sessions.list.getSnapshot> | undefined
         let cachedStatus: ReturnType<typeof ctx.uiSession.sessionStatus.getSnapshot> | undefined
-        let cached: readonly SessionActivity[] = []
+        let cachedRevision = -1
+        let cached: readonly SessionPanelActivityItem[] = []
+        const openHandlers = new Map<string, () => void>()
+        const openHandler = (address: SubagentAddress): () => void => {
+          const key = `${address.parentSessionId}:${address.childSessionId}:${address.mode}`
+          let handler = openHandlers.get(key)
+          if (handler === undefined) {
+            handler = () => { ctx.uiWorkspace.openSession(address) }
+            openHandlers.set(key, handler)
+          }
+          return handler
+        }
         return {
           getSnapshot: () => {
             const list = ctx.sessions.list.getSnapshot()
             const status = ctx.uiSession.sessionStatus.getSnapshot()
-            if (list !== cachedList || status !== cachedStatus) {
+            const revision = ctx.locale.getSnapshot().revision
+            if (list !== cachedList || status !== cachedStatus || revision !== cachedRevision) {
               cachedList = list
               cachedStatus = status
-              cached = subagentActivities(list.projectionsBySession, list.byId, status, sessionId)
+              cachedRevision = revision
+              cached = subagentActivities(list.projectionsBySession, list.byId, status, sessionId, { openHandler, t })
             }
             return cached
           },
           subscribe: (listener) => {
-            const offs = [ctx.sessions.list.subscribe(listener), ctx.uiSession.sessionStatus.subscribe(listener)]
+            const offs = [
+              ctx.sessions.list.subscribe(listener),
+              ctx.uiSession.sessionStatus.subscribe(listener),
+              ctx.locale.subscribe(listener),
+            ]
             return () => {
               for (const off of offs) off()
             }
           },
         }
       },
-    }), 'ui-subagent: activity source')
+    }), 'ui-subagent: activity')
   })
   ctx.inject(['resources', 'sidebarRightTabs'], (scope) => {
     registerSidebarChat(scope, ctx.locale.bind(NS))
@@ -144,23 +157,6 @@ export function apply(ctx: ClientContext): void {
       inject: catalogActions,
     }, SubagentHeaderLineage),
   )
-  ctx.slots.inject('conversation.session.panel.section', function* () {
-    yield ctx.slots.register({
-      name: 'conversation.session.panel.section',
-      id: 'subagents',
-      // After change requests (100), before shared tasks (250).
-      order: 200,
-      label: () => t('section.title'),
-      locale: NS,
-      store: createSubagentsSectionStore(),
-      inject: catalogActions,
-    }, SubagentsSection)
-    yield ctx.slots.register({
-      name: 'conversation.session.panel.section.actions',
-      key: 'subagents',
-      locale: NS,
-    }, SubagentsProgress)
-  })
   ctx.slots.inject(
     'conversation.composer',
     () => ctx.slots.register({

@@ -173,7 +173,9 @@ describe.skipIf(MODE === 'record')('web e2e: composer interrupt for a running co
     const warningStart = tripwire.warnings.length
     await page.reload({ waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
-    await (await showSessionPanel(page)).getByRole('treeitem', { name: new RegExp(LABEL) }).waitFor({ timeout: 15_000 })
+    await (await showSessionPanel(page))
+      .locator('[data-session-panel-activities="subagents"] [data-activity-row]')
+      .filter({ hasText: LABEL }).waitFor({ timeout: 15_000 })
     acknowledgeReloadConnectionLoss(tripwire, warningStart)
     expect(scaffold.ctx.agents.get(childId)?.status).toBe('running')
   }, 120_000)
@@ -211,7 +213,9 @@ describe.skipIf(MODE === 'record')('web e2e: composer interrupt for a running co
       await page.reload({ waitUntil: 'load' })
       await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
       acknowledgeReloadConnectionLoss(tripwire, warningStart)
-      await (await showSessionPanel(page)).getByRole('treeitem', { name: new RegExp(LABEL) }).press('Enter')
+      await (await showSessionPanel(page))
+        .locator('[data-session-panel-activities="subagents"] [data-activity-row]')
+        .filter({ hasText: LABEL }).getByRole('button').press('Enter')
       await dismissSessionPanel(page)
       const input = page.locator('[data-composer-input]').first()
       await input.waitFor({ timeout: 15_000 })
@@ -271,7 +275,9 @@ describe.skipIf(MODE === 'record')('web e2e: composer interrupt for a running co
     acknowledgeReloadConnectionLoss(tripwire, warningStart)
     await page.getByRole('navigation', { name: 'Session hierarchy' })
       .getByRole('button').first().click()
-    await (await showSessionPanel(page)).getByRole('treeitem', { name: new RegExp(LABEL) }).press('Enter')
+    await (await showSessionPanel(page))
+      .locator('[data-session-panel-activities="subagents"] [data-activity-row]')
+      .filter({ hasText: LABEL }).getByRole('button').press('Enter')
     await dismissSessionPanel(page)
     // A live continuable child advertises the ordinary steer-all gesture, so
     // that placeholder is the composer's accessible name in this window. It

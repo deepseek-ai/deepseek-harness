@@ -10,21 +10,55 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type { SessionPanelActivityItem, SessionPanelActivityItemStatus } from './activities.ts'
 import type { NS } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     /**
-     * Decorative 16px glyph for one `sessionActivities` source in the Session
-     * island, keyed by the source's `id`.
+     * Decorative 16px Session island glyph for one `SessionPanelActivity`,
+     * keyed by its `id`.
      */
     'conversation.session.panel.activity.icon': { kind: 'keyed'; scope: 'session'; inline: true }
     /**
-     * Sections of the Session panel. `id` addresses the section, `order` sorts
-     * the sections ascending until the reader drags them into another order,
-     * and the required `label` is the section title, which the panel draws.
-     * The built-in Environment section always shows first. A section with
-     * nothing to show renders nothing, and the panel hides its title with it.
+     * Optional per-item status override or custom glyph for one activity
+     * section's items, keyed by the activity's `id` (for plugins that need
+     * custom per-item icons such as app icons or custom sub-state glyphs).
+     * When unoccupied for an activity, the panel draws the default
+     * {@link ActivityStatusIcon} for `status`.
+     */
+    'conversation.session.panel.activity.item.status': {
+      kind: 'keyed'
+      scope: 'session'
+      inline: true
+      owner: SessionPanelActivityItemStatusOwnerProps
+    }
+    /**
+     * Optional custom hover-card body for one activity's items, keyed by the
+     * activity's `id`. Rendered inside the row's `HoverCard` below the status
+     * line (for example, a monospace command preview for background jobs).
+     */
+    'conversation.session.panel.activity.item.details': {
+      kind: 'keyed'
+      scope: 'session'
+      owner: SessionPanelActivityItemDetailsOwnerProps
+    }
+    /**
+     * Optional expanded body for an `expand`-action activity item, keyed by
+     * the activity's `id`. Mounted only while the item is expanded.
+     */
+    'conversation.session.panel.activity.item.content': {
+      kind: 'keyed'
+      scope: 'session'
+      owner: SessionPanelActivityItemContentOwnerProps
+    }
+    /**
+     * Custom sections of the Session panel for static environment or workspace
+     * context (such as Environment and Change requests). `id` addresses the
+     * section, `order` sorts ascending until the reader drags sections into
+     * another order, and the required `label` is the section title. The
+     * built-in Environment section always shows first. A section with nothing
+     * to show renders nothing, and the panel hides its title with it.
      */
     'conversation.session.panel.section': {
       kind: 'list'
@@ -52,12 +86,44 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'conversation.session.panel.fold': { scope: 'root'; props: PanelFoldProps }
     /**
      * The details of one panel row, for the content of the row's HoverCard: the
-     * row's full name, secondary lines such as its owner, its state, and its
-     * measures. A row whose single line clips or leaves these out shows them
-     * here.
+     * row's full title, its state (icon, label, and optional time), secondary
+     * description lines, and optional usage measures.
      */
     'conversation.session.panel.details': { scope: 'root'; props: PanelDetailsProps }
   }
+}
+
+/** Owner props passed to `conversation.session.panel.activity.item.status` entries. */
+export interface SessionPanelActivityItemStatusOwnerProps {
+  /** Activity item id within its activity. */
+  readonly itemId: string
+  /** Current lifecycle status of the activity item. */
+  readonly status: SessionPanelActivityItemStatus
+}
+
+/** Owner props passed to `conversation.session.panel.activity.item.details` entries. */
+export interface SessionPanelActivityItemDetailsOwnerProps {
+  /** Activity item id within its activity. */
+  readonly itemId: string
+}
+
+/** Owner props passed to `conversation.session.panel.activity.item.content` entries. */
+export interface SessionPanelActivityItemContentOwnerProps {
+  /** Activity item id within its activity. */
+  readonly itemId: string
+}
+
+/** Current reported activity items indexed by Session, then by activity id. */
+export type SessionPanelActivityItemsBySession = ReadonlyMap<SessionId, ReadonlyMap<string, readonly SessionPanelActivityItem[]>>
+
+/** State row shown in a panel row's hover card. */
+export interface PanelDetailsStatus {
+  /** `StateDot` state shown beside the status label. */
+  readonly state?: StateDotState | undefined
+  /** Localized status text. */
+  readonly label: string
+  /** Optional formatted time shown beside the status label. */
+  readonly time?: string | undefined
 }
 
 /** What a panel row's hover card says about the row. */
@@ -68,11 +134,11 @@ export interface PanelDetailsProps {
    * shows it in full.
    */
   readonly title?: string | undefined
-  /** Lines in secondary type under the title, such as the owner; each stops after six lines. */
+  /** The state row: icon, label, and optional time. */
+  readonly status?: PanelDetailsStatus | undefined
+  /** Lines in secondary type under the state row, such as owner or description; each stops after six lines. */
   readonly lines?: readonly string[] | undefined
-  /** The state, after its dot. */
-  readonly status?: { readonly state: StateDotState; readonly label: string } | undefined
-  /** Measures on one line, at most one of each kind. */
+  /** Usage measures on one line, at most one of each kind. */
   readonly facts?: readonly PanelDetailsFact[] | undefined
 }
 
@@ -96,26 +162,26 @@ export interface PanelFoldProps {
   readonly onToggle: () => void
 }
 
-/** One part of the Session island: what one activity source has ongoing in a Session. */
+/** One part of the Session island: what one activity has ongoing in a Session. */
 export interface SessionIslandPart {
-  /** Id of the activity source, which also keys its icon in `conversation.session.panel.activity.icon`. */
+  /** Id of the activity, which also keys its icon in `conversation.session.panel.activity.icon`. */
   readonly id: string
   /** Name of the work in the active locale, such as "Subagents". */
   readonly title: string
   /**
-   * How many activities are ongoing, which the toggle shows after the title.
-   * Zero means none is, and the toggle shows no part. Absent while work of a
-   * source that reports no number is ongoing; the part then shows the icon and
+   * How many items are ongoing, which the toggle shows after the title.
+   * Zero means none is, and the toggle shows no part. Absent while work of an
+   * activity that reports no number is ongoing; the part then shows the icon and
    * title alone.
    */
   readonly count?: number | undefined
 }
 
 /**
- * The Session island by Session: one part per registered activity source, also
- * while the source has nothing ongoing. Parts of sources that report a Session
- * panel section's work come in the reader's section order, then the others in
- * registration order. A Session whose toggle is not mounted has no entry.
+ * The Session island by Session: one part per registered island-visible
+ * activity, also while the activity has nothing ongoing. Parts come in
+ * the reader's section order, then any remaining activities in registration order.
+ * A Session with no active holder has no entry.
  */
 export type SessionIsland = ReadonlyMap<SessionId, readonly SessionIslandPart[]>
 
@@ -126,7 +192,7 @@ export type SessionPanelPresentation =
   /** Over the transcript, opened from the toggle while the panel has no room to dock. */
   | 'overlay'
 
-/** Values every section receives from the panel. */
+/** Values every custom section receives from the panel. */
 export interface SessionPanelSectionOwnerProps {
   /** Current presentation; sections may lower their density in the overlay. */
   readonly presentation: SessionPanelPresentation
@@ -134,12 +200,17 @@ export interface SessionPanelSectionOwnerProps {
   readonly dismissOverlay: () => void
 }
 
-/** One section the panel draws, projected from the section list's registrations. */
-export interface SessionPanelSectionEntry {
-  /** Registration id. */
+/** One section the panel draws, projected from custom section slots and registered activities. */
+export interface SessionPanelSection {
+  /** Registration id (custom section id or activity id). */
   readonly id: string
   /** Localized title. */
   readonly label: string
+  /**
+   * Whether the panel renders the section from `conversation.session.panel.section`
+   * or as an activity section from `sessionPanelActivities`.
+   */
+  readonly kind: 'slot' | 'activity'
 }
 
 /** Panel visibility shared by the toggle and the panel. */
@@ -175,7 +246,7 @@ export interface SessionPanelToggleInjected {
   /**
    * Hold the Session's activities live while its toggle is mounted. Holds are
    * counted, so several mounted toggles of one Session share one report per
-   * activity source.
+   * activity.
    * @param sessionId - Session whose toggle shows the island.
    * @returns the release for this hold.
    */
@@ -192,14 +263,22 @@ export interface SessionPanelToggleInjected {
 /** Business face of the panel. */
 export interface SessionPanelInjected {
   /**
-   * Shared visibility, the projected section roster, and each dock probe's
-   * room; the renderer binds them as `useVisibility`, `useSections`, and `useProbes`.
+   * Shared visibility, the projected section roster, each dock probe's room,
+   * and live activity items; bound as `useVisibility`, `useSections`,
+   * `useProbes`, and `useActivityItems`.
    */
   readonly hooks: {
     readonly visibility: ObservableSnapshot<SessionPanelVisibility>
-    readonly sections: ObservableSnapshot<readonly SessionPanelSectionEntry[]>
+    readonly sections: ObservableSnapshot<readonly SessionPanelSection[]>
     readonly probes: ObservableSnapshot<SessionPanelProbes>
+    readonly activityItems: ObservableSnapshot<SessionPanelActivityItemsBySession>
   }
+  /**
+   * Hold the Session's activity items live while the panel is mounted.
+   * @param sessionId - Session the panel shows.
+   * @returns the release for this hold.
+   */
+  readonly watchActivityItems: (sessionId: SessionId) => () => void
   /**
    * Create the ref of one mounted panel's dock probe, the element whose
    * stylesheet width says whether the Chat View has room for the docked
@@ -242,7 +321,13 @@ export type SessionPanelToggleProps =
 /** Full props of the panel. */
 export type SessionPanelProps =
   PropsRuntime<'conversation.chat.aside'>
-  & PropsRenderSlots<'conversation.session.panel.section' | 'conversation.session.panel.section.actions'>
+  & PropsRenderSlots<
+    | 'conversation.session.panel.section'
+    | 'conversation.session.panel.section.actions'
+    | 'conversation.session.panel.activity.item.status'
+    | 'conversation.session.panel.activity.item.details'
+    | 'conversation.session.panel.activity.item.content'
+  >
   & InjectFace<SessionPanelInjected>
   & PropsLocale<typeof NS>
 

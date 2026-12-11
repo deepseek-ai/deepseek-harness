@@ -51,7 +51,10 @@ import {
   buildVfsExampleFiles,
 } from '../../../packages/experimental/webworker-runtime/tests/vfs-example-fixture.ts'
 import { captureStableAria, compareOrRefreshGolden, webSnapshotMode } from './scaffold.ts'
-import { expandOwningTurnProcess, hideSessionPanel, newEnglishPage, REPO_ROOT, saveFailureShot, showSessionPanel } from './support.ts'
+import {
+  expandOwningTurnProcess, hideSessionPanel, newEnglishPage, REPO_ROOT, saveFailureShot,
+  showSessionPanel,
+} from './support.ts'
 
 const DIST_ROOT = fileURLToPath(new URL('../dist', import.meta.url))
 /** Optional bundles that compose a profile of their own; the Web plugin page hides them, the Host inventory still reports them. */
@@ -559,9 +562,9 @@ async function bootPreview(site: Site, manifest: ImageManifest, browser: Browser
     await preview.getByRole('heading', { name: 'Preview Workspace', exact: true }).waitFor({ state: 'visible' })
     expect(await preview.locator('[data-dockkit-tab-title]').allTextContents()).toEqual(['PREVIEW.md'])
 
-    const catalog = (await showSessionPanel(page)).getByRole('tree', { name: 'Subagent sessions' })
-    await catalog.getByRole('treeitem', { name: /Review preview architecture/ }).waitFor()
-    await catalog.getByRole('treeitem', { name: /Continue preview verification/ }).waitFor()
+    const subagents = (await showSessionPanel(page)).locator('[data-session-panel-section="subagents"]')
+    await subagents.locator('[data-activity-row]').filter({ hasText: /Review preview architecture/ }).waitFor()
+    await subagents.locator('[data-activity-row]').filter({ hasText: /Continue preview verification/ }).waitFor()
     await hideSessionPanel(page)
 
     // Auto-prefetch may already have published the page, and a pointer click can

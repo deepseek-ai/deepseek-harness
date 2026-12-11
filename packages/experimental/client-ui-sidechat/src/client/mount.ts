@@ -14,17 +14,16 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { IconQueueOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
-import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import type { SessionPanelActivityItem } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { SidechatControl } from './control.ts'
 import { SIDECHAT_SHORTCUT_ID, SidechatGuideArtwork, SidechatGuideEntry, type SidechatGuideInjected } from './guide.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { parseSidechatAddress, SIDECHAT_ADDRESS, sidechatAddress, sidechatResourceProvider } from './resource.ts'
-import {
-  createSidechatSectionStore, observeSidechatActivities, SidechatActivityIcon, SidechatSection, type SidechatSectionInjected,
-} from './section.tsx'
+import { sidechatActivities, SidechatActivityIcon } from './section.tsx'
 import {
   SidechatConversation, SidechatInsertAction, SidechatSelectionAction, SidechatTab, SidechatTitle, SidechatToast,
   type SidechatInsertInjected, type SidechatNoticeInjected, type SidechatSelectionInjected,
@@ -38,8 +37,7 @@ export const inject = [
 
 /**
  * Mount the `sidechat` Remote, then register the `/side` command, the `sidechat.new` shortcut, the child resource,
- * its Sidebar tab and Start entry, the `sidechat` context menu actions, and the Session panel section and activity
- * source until release.
+ * its Sidebar tab and Start entry, the `sidechat` context menu actions, and the Session panel activity until release.
  * @param ctx - Client root with Remote, Session, Workspace, Conversation, resource and right-Sidebar services.
  * @param contribution - generated `sidechat` Remote definitions.
  * @returns the disposer that withdraws the UI, then the Remote.
@@ -158,34 +156,56 @@ function registerUi(ctx: Context): void {
     name: 'conversation.session.panel.activity.icon',
     key: 'sidechat',
   }, SidechatActivityIcon)), 'sidechat: activity icon')
-  // Reading `activityScope.uiSession.sessionStatus` traverses `uiSession`, so Cordis requires both service names.
-  ctx.inject(['uiSession', 'uiSession.sessionStatus', 'sessionActivities'], (activityScope) => {
-    activityScope.effect(() => activityScope.sessionActivities.registerSource({
-      id: 'sidechat',
-      title: () => t('section.title'),
-      observe: sessionId => observeSidechatActivities({
-        sessions: ctx.sessions.list,
-        statuses: activityScope.uiSession.sessionStatus,
-        workspaces: ctx.workspaces.list,
-      }, sessionId),
-    }), 'sidechat: activity source')
-  })
-  // The section reads the `useSessionStatus` seat, so it follows the status service; its rows open the plugin's
-  // `sidechat` context menu, whose `opener` tells each row whether its own menu is open.
-  ctx.inject(['uiSession.sessionStatus'], (scope) => {
-    scope.effect(() => scope.slots.inject('conversation.session.panel.section', () => scope.slots.register({
-      name: 'conversation.session.panel.section',
+  // Reading `scope.uiSession.sessionStatus` traverses `uiSession`, so Cordis requires both service names.
+  ctx.inject(['uiSession', 'uiSession.sessionStatus', 'sessionPanelActivities'], (scope) => {
+    scope.effect(() => scope.sessionPanelActivities.register({
       id: 'sidechat',
       // After subagents (200), before shared tasks (250).
       order: 220,
-      label: () => t('section.title'),
-      locale: NS,
-      store: createSidechatSectionStore(),
-      inject: (): SidechatSectionInjected => ({
-        hooks: { menuOpener: ctx.contextMenus.opener },
-        open: (childId) => { ctx.sidebarRight.openResource(sidechatAddress(childId), { kind: 'sidechat' }) },
-      }),
-    }, SidechatSection)), 'sidechat: Session panel section')
+      title: () => t('section.title'),
+      observe: (sessionId) => {
+        let cachedList: ReturnType<typeof ctx.sessions.list.getSnapshot> | undefined
+        let cachedStatus: ReturnType<typeof scope.uiSession.sessionStatus.getSnapshot> | undefined
+        let cachedWorkspaces: ReturnType<typeof ctx.workspaces.list.getSnapshot> | undefined
+        let cached: readonly SessionPanelActivityItem[] = []
+        const openHandlers = new Map<string, () => void>()
+        const openHandler = (childId: SessionId): () => void => {
+          const key = String(childId)
+          let handler = openHandlers.get(key)
+          if (handler === undefined) {
+            handler = () => { ctx.sidebarRight.openResource(sidechatAddress(childId), { kind: 'sidechat' }) }
+            openHandlers.set(key, handler)
+          }
+          return handler
+        }
+        return {
+          getSnapshot: () => {
+            const list = ctx.sessions.list.getSnapshot()
+            const status = scope.uiSession.sessionStatus.getSnapshot()
+            const workspaces = ctx.workspaces.list.getSnapshot()
+            if (list !== cachedList || status !== cachedStatus || workspaces !== cachedWorkspaces) {
+              cachedList = list
+              cachedStatus = status
+              cachedWorkspaces = workspaces
+              cached = sidechatActivities(
+                list.projectionsBySession, list.byId, status, sessionId, openHandler, workspaces.archivedSessionIds,
+              )
+            }
+            return cached
+          },
+          subscribe: (listener) => {
+            const offs = [
+              ctx.sessions.list.subscribe(listener),
+              scope.uiSession.sessionStatus.subscribe(listener),
+              ctx.workspaces.list.subscribe(listener),
+            ]
+            return () => {
+              for (const off of offs) off()
+            }
+          },
+        }
+      },
+    }), 'sidechat: Session panel activity')
   })
   // A Session held before this plugin loaded received its projections without `sideConversations`, which the Host
   // half registers at load; the Host serves it on request, so each held Session is read again once.

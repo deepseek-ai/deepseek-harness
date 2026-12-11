@@ -15,8 +15,8 @@ import {
   type WebScaffold,
 } from './scaffold.ts'
 import {
-  connectFreshWorkspace, expandOwningTurnProcess, expandTurnProcesses, newEnglishPage, REPO_ROOT, saveFailureShot,
-  showSessionPanel,
+  connectFreshWorkspace, expandOwningTurnProcess, expandTurnProcesses, newEnglishPage,
+  REPO_ROOT, saveFailureShot, showSessionPanel,
 } from './support.ts'
 
 const MODE = webSnapshotMode()
@@ -220,8 +220,8 @@ describe.skipIf(MODE === 'record')('web e2e: durable workflow run in Chat', () =
     await page.getByText(CHILD_PROMPT, { exact: false }).waitFor()
     expect(await page.getByRole('button', { name: /^Open Reply with exactly the word/ }).count()).toBe(0)
 
-    const catalog = (await showSessionPanel(page)).getByRole('tree', { name: 'Subagent sessions' })
-    await catalog.getByRole('treeitem', { name: /snapshot-flow child 1/ }).press('Enter')
+    const subagents = (await showSessionPanel(page)).locator('[data-session-panel-section="subagents"]')
+    await subagents.locator('[data-activity-row]').filter({ hasText: /snapshot-flow child 1/ }).getByRole('button').click()
     await page.getByRole('button', { name: /^Task message received/ }).click()
     await page.getByText(`Agent lead sent a message: ${CHILD_PROMPT}`, { exact: true }).waitFor({ timeout: 15_000 })
     expect(await page.locator('[data-composer-input][contenteditable="true"]').count()).toBe(1)

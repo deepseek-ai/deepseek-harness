@@ -6,11 +6,14 @@ import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { prepareSessionSnapshotFixtureForComparison } from '@deepseek-ai/dsh-llm-replay'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { SESSION_FORMAT_VERSION, SessionSeq, type SessionEvent, type SessionHeader, type SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-agent'
-import type {} from '@deepseek-ai/dsh-subagent'
-import { launchWebScaffold, selectedSessionFixture, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { connectFreshWorkspace, newEnglishPage, openSettings, saveFailureShot, showSessionPanel } from './support.ts'
+import { snapshotSubagentDescriptor } from '@deepseek-ai/dsh-subagent'
+import { foldStoredSession, launchWebScaffold, selectedSessionFixture, webSnapshotMode, type WebScaffold } from './scaffold.ts'
+import {
+  connectFreshWorkspace, newEnglishPage, openSettings, saveFailureShot, showSessionPanel,
+} from './support.ts'
 
 const BASE_FIXTURE = fileURLToPath(new URL('../../../snapshots/web/live-interactions/session.v3.jsonl', import.meta.url))
 const LABEL = 'event-sourcing researcher'
@@ -104,7 +107,32 @@ describe('web e2e: composer paste routing', () => {
       parent,
     })
     await waitForAgentToSettle(scaffold, started.childId)
-    await (await showSessionPanel(page)).getByRole('treeitem', { name: new RegExp(LABEL) })
+    // Open a sibling subagent first so the breadcrumb switcher offers "Open in sidebar" for the target child
+    // while keeping an active continuable composer in the main column.
+    const siblingLabel = 'paste-routing main sibling'
+    const siblingId = brandString<SessionId>('paste-routing-main-sibling')
+    const siblingAt = Date.now() - 10_000
+    const siblingHeader: SessionHeader = {
+      version: SESSION_FORMAT_VERSION, id: siblingId, createdAt: siblingAt, isSeeded: false, cwd: scaffold.workspaceCwd,
+      parentSession: parent.id, origin: 'subagent', delegationDepth: 1,
+    }
+    const siblingEvents: SessionEvent[] = [{
+      type: 'subagent/descriptor', seq: SessionSeq(0), time: siblingAt,
+      data: snapshotSubagentDescriptor({ mode: 'continuable', provider: 'spawn', label: siblingLabel }),
+    }]
+    const siblingHandle = await scaffold.ctx.sessionPersistence.create(siblingHeader)
+    await siblingHandle.append(siblingEvents)
+    await siblingHandle.close()
+    await foldStoredSession(scaffold, siblingId)
+    parent.session.append('subagent/catalog', {
+      version: 0, childId: siblingId, childCreatedAt: siblingAt, mode: 'continuable', label: siblingLabel,
+    })
+    const subagents = (await showSessionPanel(page)).locator('[data-session-panel-section="subagents"]')
+    await subagents.locator('[data-activity-row]').filter({ hasText: siblingLabel }).getByRole('button').click()
+    const switcher = page.getByRole('button', { name: `Switch subagent: ${siblingLabel}`, exact: true })
+    await switcher.waitFor({ timeout: 15_000 })
+    await switcher.click()
+    await page.locator('[data-subagent-panel]').getByRole('treeitem', { name: new RegExp(LABEL) })
       .getByRole('button', { name: `Open ${LABEL} in sidebar`, exact: true }).click()
     await page.locator('[data-sidebar-chat] [data-composer-card]').waitFor({ timeout: 15_000 })
   })

@@ -152,10 +152,15 @@
 .section {
   position: relative;
   padding: 4px 0 6px;
-  /* What its title row offers: nothing, unless the reader can move the section (see the rule before `.head`). */
-  --section-head-cursor: auto;
+  /* What its drag handle offers: nothing, unless the reader can move the section (see the rule before `.titleHeading`). */
+  --section-grip-cursor: auto;
   --section-grip-opacity: 0;
+  --section-grip-pointer-events: none;
   --section-trailing-visibility: visible;
+}
+
+.section[data-section-collapsed] > .body {
+  display: none;
 }
 
 /* Reordering. The dragged section dims, and the section the pointer is over
@@ -192,53 +197,162 @@
 
 /* Only the body outlet counts, not the title's actions. A winner may be
    plain text; an empty item is not content, but a direct error marker is.
-   A shared section forwards its row outlet as its only element. */
-.section:not(:has(> .body > [data-slot] > :not([data-slot-item]:empty))),
+   A shared section forwards its row outlet as its only element. An
+   activity-backed section mounts only while non-empty and marks its list
+   with `data-session-panel-activities`. */
+.section:not(:has(> .body > [data-session-panel-activities])):not(:has(> .body > [data-slot] > :not([data-slot-item]:empty))),
 .section:has(> .body > [data-slot] > * > [data-slot]:only-child:empty),
 .section:has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty))) {
   display: none;
 }
 
-.section:nth-child(n + 2 of .section:has(> .body > [data-slot] > :not([data-slot-item]:empty)):not(
-  :has(> .body > [data-slot] > * > [data-slot]:only-child:empty),
-  :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty)))
+.section:nth-child(n + 2 of .section:is(
+  :has(> .body > [data-session-panel-activities]),
+  :has(> .body > [data-slot] > :not([data-slot-item]:empty)):not(
+    :has(> .body > [data-slot] > * > [data-slot]:only-child:empty),
+    :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty)))
+  )
 )) {
   margin-top: 2px;
   padding-top: 8px;
   border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
-/* The box a title row's drag handle is placed in; the row of a section the reader can move shows the grab cursor. */
+/* Title row: clicking anywhere outside the drag handle or trailing action
+   buttons collapses/expands the section; dragging starts only on `.grip`. */
 .head {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-height: 24px;
   padding: 0 6px;
-  cursor: var(--section-head-cursor);
+  border-radius: var(--dsw-radius-sm);
+  --section-fold-opacity: 0;
+}
+
+.titleHeading {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+}
+
+.headToggle {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.headToggle::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: '';
+}
+
+.headToggle:focus-visible {
+  outline: none;
+}
+
+.head:has(> .titleHeading > .headToggle:focus-visible) {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+  --section-fold-opacity: 1;
+}
+
+.headFoldIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  opacity: var(--section-fold-opacity);
+  pointer-events: none;
+}
+
+.section[data-section-collapsed] > .head > .headFoldIcon {
+  opacity: 1;
+}
+
+/* Compact total count badge beside an activity section title. */
+.badges {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  corner-shape: round;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+
+.badgeTotal {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* A drag changes the order only with another shown, movable section before
    or after this one. Environment's title never has a handle. */
-.section:nth-child(n + 2 of .section:has(> .head > .grip):has(> .body > [data-slot] > :not([data-slot-item]:empty)):not(
-  :has(> .body > [data-slot] > * > [data-slot]:only-child:empty),
-  :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty)))
+.section:nth-child(n + 2 of .section:has(> .head > .grip):is(
+  :has(> .body > [data-session-panel-activities]),
+  :has(> .body > [data-slot] > :not([data-slot-item]:empty)):not(
+    :has(> .body > [data-slot] > * > [data-slot]:only-child:empty),
+    :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty)))
+  )
 )),
-.section:nth-last-child(n + 2 of .section:has(> .head > .grip):has(> .body > [data-slot] > :not([data-slot-item]:empty)):not(
-  :has(> .body > [data-slot] > * > [data-slot]:only-child:empty),
-  :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty)))
+.section:nth-last-child(n + 2 of .section:has(> .head > .grip):is(
+  :has(> .body > [data-session-panel-activities]),
+  :has(> .body > [data-slot] > :not([data-slot-item]:empty)):not(
+    :has(> .body > [data-slot] > * > [data-slot]:only-child:empty),
+    :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty)))
+  )
 )) {
-  --section-head-cursor: grab;
+  --section-grip-cursor: grab;
   --section-grip-opacity: 1;
+  --section-grip-pointer-events: auto;
   --section-trailing-visibility: hidden;
 }
 
 /* Secondary ink at medium weight: apart from the primary rows below and the tertiary counts beside it. */
 .title {
-  flex: 0 1 auto;
   min-width: 0;
-  margin: 0;
   overflow: hidden;
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxs-12);
@@ -258,31 +372,35 @@
   overflow: hidden;
 }
 
+.actions :where(button, a, [role='button']) {
+  position: relative;
+  z-index: 1;
+}
+
 .actions:has(> [data-slot]:empty) {
   display: none;
 }
 
 /* The drag handle lies over the end of a draggable title row, in the column
    of the rows' More buttons: a 24px box whose center is 14px from the row's
-   end. It is a mark, not a control: the whole title row is the drag source,
-   and the mark passes pointer events through to it and, at rest, to the
-   trailing content under it. It takes no room in the row, so the title's
-   trailing content runs to the row's end as it does without the handle. The
-   row's end shows one of the two: the trailing content at rest, and the
-   handle in its place while the pointer is over the title row and during a
-   drag. The hidden content keeps its box, so the title does not move. */
+   end. Only the handle itself is draggable; when two or more movable sections
+   show, it takes pointer events above the title toggle with the grab cursor
+   and fades in while the pointer is over the title row or during a drag. */
 .grip {
   position: absolute;
   top: 0;
   right: 2px;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 24px;
   height: 24px;
+  border-radius: var(--dsw-radius-xs);
   color: var(--dsw-alias-label-tertiary);
   opacity: 0;
-  pointer-events: none;
+  cursor: var(--section-grip-cursor);
+  pointer-events: var(--section-grip-pointer-events);
 }
 
 .section[data-dragging] .grip {
@@ -300,6 +418,14 @@
 
   .head:hover:has(> .grip) > .actions {
     visibility: var(--section-trailing-visibility);
+  }
+
+  .grip:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+
+  .head:hover:not(:has(> .grip:hover)):not(:has(> .actions :where(button, a, [role='button']):hover)) {
+    --section-fold-opacity: 1;
   }
 }
 
