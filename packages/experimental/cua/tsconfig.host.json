@@ -86,6 +86,9 @@
     },
     {
       "path": "../../subagent/subagent"
+    },
+    {
+      "path": "../../core/session"
     }
   ],
   "exclude": [

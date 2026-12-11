@@ -5,14 +5,17 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { PluginEntryId } from '@deepseek-ai/dsh-api-remotes/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import { apply as resourcesApply, inject as resourcesInject } from '@deepseek-ai/dsh-client-resources/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { RemoteError, type RemoteResult, type TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
-import type { CuaApplicationState, CuaSystemPermissionState } from '../src/access-types.ts'
+import { RemoteError, type RemoteResult, type RemoteStreamHandle, type TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
+import type { CuaApplicationState, CuaSessionApp, CuaSystemPermissionState } from '../src/access-types.ts'
 import { expect, it, vi } from 'vitest'
 import type { PermissionFace } from '../src/client/controller.ts'
 import { mountCuaPermissions, inject } from '../src/client/mount.ts'
 import type { ApplicationApprovalProps } from '../src/client/ApplicationApproval.tsx'
+import { appIconAddress } from '../src/client/app-icon-resource.ts'
+import { sessionAppsAddress } from '../src/client/session-apps-resource.ts'
 
 const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-cua', descriptors: [] }
 const value: CuaApplicationState & { system: CuaSystemPermissionState } = {
@@ -56,20 +59,32 @@ async function fixture(fail = false) {
   const openSettings = vi.fn<() => Promise<RemoteResult<void>>>().mockResolvedValue({ ok: true, value: undefined })
   const revoke = vi.fn<() => Promise<RemoteResult<void>>>().mockResolvedValue({ ok: true, value: undefined })
   const retryApproval = vi.fn<() => Promise<RemoteResult<void>>>().mockResolvedValue({ ok: true, value: undefined })
+  const sessionAppIcon = vi.fn<Context['remote']['cuaAccess']['sessionAppIcon']>()
+    .mockResolvedValue({ ok: true, value: null })
+  const makeStream = (
+    gen: (signal?: AbortSignal) => AsyncIterable<readonly CuaSessionApp[]>,
+  ): Context['remote']['cuaAccess']['sessionApps'] => (_sessionId, signal) => ({
+    [Symbol.asyncIterator]: () => gen(signal)[Symbol.asyncIterator](),
+    send: vi.fn(), end: vi.fn(), dispose: vi.fn(),
+  }) satisfies RemoteStreamHandle<readonly CuaSessionApp[], never>
+  const sessionApps = vi.fn<Context['remote']['cuaAccess']['sessionApps']>(makeStream(async function* () { yield [] }))
   ctx.provide('remote.cuaAccess', {
     systemInputConfiguration: vi.fn(async () => ({ ok: true as const, value: { blocked: false, writable: true } })),
     setSystemInputBlocked: vi.fn(),
     previewAvailable: vi.fn(async () => ({ ok: true as const, value: true })),
-    applications: status, systemStatus, applicationIcons, requestPermission, openSettings, revoke, retryApproval })
+    applications: status, systemStatus, applicationIcons, sessionAppIcon, sessionApps,
+    requestPermission, openSettings, revoke, retryApproval,
+  })
   ctx.provide('locale', new LocaleRuntime(ctx))
   await ctx.plugin(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'plugins.bundle.activation': { kind: 'keyed', scope: 'root' },
     'plugins.bundle.config': { kind: 'keyed', scope: 'root' }, 'shell.overlay': { kind: 'list', scope: 'root' },
     'conversation.composer': { kind: 'chain', scope: 'session' },
+    'conversation.session.panel.activity.item.status': { kind: 'keyed', scope: 'session', inline: true },
   } } as never, () => null)
   if (fail) vi.spyOn(ctx.slots, 'inject').mockImplementationOnce(() => { throw new Error('slot unavailable') })
-  return { ctx, changes, unmount, status, systemStatus, applicationIcons, list,
+  return { ctx, changes, unmount, status, systemStatus, applicationIcons, sessionAppIcon, sessionApps, list,
     requestPermission, openSettings, revoke, retryApproval, setBlocked, getForm,
   }
 }
@@ -227,5 +242,74 @@ it('resumes queries when a management operation settles without a mounted permis
     await fiber.dispose()
     f.changes.set(false)
     expect(f.status).toHaveBeenCalledOnce()
+  } finally { await f.ctx.fiber.dispose() }
+})
+
+it('registers the Computer use activity and serves live application and icon resources across reconnects', async () => {
+  const f = await fixture()
+  try {
+    const id = 'a'.repeat(64) as CuaApplicationState['allowedApps'][number]['id']
+    const sample: CuaSessionApp = { appId: id, appName: 'Notes', lastUsedAt: 1000, status: 'running' }
+    await f.ctx.plugin({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
+    // The activity and its per-row icon wait for the resource service.
+    expect(f.ctx.slots.entries('conversation.session.panel.activity.item.status')).toEqual([])
+    const registered: import('@deepseek-ai/dsh-client-ui-session-panel/client').SessionPanelActivity[] = []
+    f.ctx.provide('sessionPanelActivities', {
+      register(activity) {
+        registered.push(activity)
+        return () => {
+          const index = registered.indexOf(activity)
+          if (index >= 0) registered.splice(index, 1)
+        }
+      },
+    })
+    await f.ctx.plugin({ inject: [...resourcesInject], apply: resourcesApply })
+    const iconEntry = f.ctx.slots.entries('conversation.session.panel.activity.item.status')[0]!
+    expect(iconEntry.options.key).toBe('computer-use-apps')
+    expect(registered).toHaveLength(1)
+    const activity = registered[0]!
+    expect(activity.id).toBe('computer-use-apps')
+    expect(activity.order).toBe(400)
+    expect(activity.showOnIsland).toBe(false)
+    expect(activity.title()).toBe('Computer use')
+    f.sessionAppIcon.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'offline', {}) })
+    let appAttempts = 0
+    f.sessionApps.mockImplementation((_sessionId, signal) => ({
+      async *[Symbol.asyncIterator]() {
+        appAttempts += 1
+        if (appAttempts === 1) throw new RemoteError('gateway/internal', 'offline', {})
+        yield [sample]
+        await new Promise<void>((resolve) => { signal?.addEventListener('abort', () => { resolve() }, { once: true }) })
+      },
+      send: vi.fn(), end: vi.fn(), dispose: vi.fn(),
+    }))
+    const held = new AbortController()
+    const iconAddr = appIconAddress('injected-session' as never, id)
+    f.ctx.resources.pin(iconAddr, held.signal)
+    const icon = f.ctx.resources.source(iconAddr)
+    const observed = activity.observe('injected-session' as never)
+    const stopObserving = observed.subscribe(() => {})
+    const apps = f.ctx.resources.source(sessionAppsAddress('injected-session' as never))
+    await vi.waitFor(() => {
+      expect(icon.getSnapshot().status).toBe('failed')
+      expect(apps.getSnapshot().status).toBe('failed')
+    })
+    expect(observed.getSnapshot()).toEqual([])
+    expect(f.sessionAppIcon).toHaveBeenCalledExactlyOnceWith('injected-session', id)
+    f.sessionAppIcon.mockResolvedValueOnce({ ok: true, value: 'data:image/png;base64,AAAA' })
+    f.ctx.emit('connection/reset')
+    await vi.waitFor(() => {
+      expect(icon.getSnapshot()).toMatchObject({ status: 'live', value: 'data:image/png;base64,AAAA' })
+      expect(observed.getSnapshot()).toEqual([
+        {
+          id: String(id),
+          status: 'running',
+          text: 'Notes',
+          time: 'Active',
+        },
+      ])
+    })
+    stopObserving()
+    held.abort()
   } finally { await f.ctx.fiber.dispose() }
 })

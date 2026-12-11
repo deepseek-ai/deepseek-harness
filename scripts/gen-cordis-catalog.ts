@@ -440,6 +440,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   CuaApplicationGrant: 'computer-use.md',
   CuaPermissionProcess: 'computer-use.md',
   CuaApplicationState: 'computer-use.md',
+  CuaSessionApp: 'computer-use.md',
+  CuaSessionAppStatus: 'computer-use.md',
   CuaSystemPermission: 'computer-use.md',
   CuaSystemPermissionState: 'computer-use.md',
   CuaOperationDispatchedEvent: 'computer-use.md',

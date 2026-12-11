@@ -345,7 +345,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
       const windowId = 'windowId' in params ? params.windowId : undefined
       const finished = Promise.withResolvers<void>()
       const event: CuaOperationDispatchedEvent = { sessionId: execution.agent.id, method, finished: finished.promise,
-        ...application && { target: { appName: application.name, ...windowId !== undefined && { windowId } } },
+        ...application && { target: { appId: application.id, appName: application.name, ...windowId !== undefined && { windowId } } },
         ...useSystemInput !== undefined && { useSystemInput } }
       const failed = (error: unknown): void => { ctx.logger.warn('cua/operation-dispatched listener failed: %s', error) }
       for (const listener of ctx.events.dispatch('emit', ['cua/operation-dispatched', event])) {

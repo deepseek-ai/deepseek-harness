@@ -5,6 +5,7 @@ import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { z } from 'zod'
+import type { CuaApplicationId } from './application-types.ts'
 import type { ActionResult, AppsResult, CapabilitiesResult, HoverResult, SystemInputRequest, ShowResult, WindowsResult } from './protocol.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -22,6 +23,8 @@ export interface CuaOperationDispatchedEvent {
   readonly method: CuaOperation['method']
   /** Application selected by the operation's application handle; omitted when the arguments carry no handle. */
   readonly target?: {
+    /** Application whose consent admitted the operation. */
+    readonly appId: CuaApplicationId
     /** Application name from the authorization that admitted the operation; the name its consent decision shows. */
     readonly appName: string
     /** Provider-issued window identifier from the operation's arguments; omitted when they name no window. */

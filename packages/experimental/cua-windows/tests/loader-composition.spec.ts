@@ -36,6 +36,7 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async original => ({
     disposed = false
     request = native.request
     requestCleanup = native.cleanup
+    onFailed() { return () => undefined }
     async dispose() { this.disposed = true; this.channel.close(); await this.channel.waitForClose() }
   },
 }))

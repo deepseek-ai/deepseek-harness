@@ -2,9 +2,9 @@
 import { setImmediate } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-cua/remote'
-import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+import { RemoteError, type RemoteStreamHandle } from '@deepseek-ai/dsh-typert-protocol'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import type { CuaApplicationId, CuaApplicationState, CuaSystemPermissionState } from '../src/access-types.ts'
+import type { CuaApplicationId, CuaApplicationState, CuaSessionApp, CuaSystemPermissionState } from '../src/access-types.ts'
 import { PermissionController } from '../src/client/controller.ts'
 
 const value: CuaSystemPermissionState = { platform: 'darwin' as const, accessibility: true, screenRecording: false, helper: { pid: 9 }, parent: { pid: 8 } }
@@ -20,6 +20,11 @@ function fixture() {
     systemStatus: vi.fn<CuaRemote['systemStatus']>(async () => ({ ok: true, value })),
     applications: vi.fn<CuaRemote['applications']>(async () => ({ ok: true, value: applications })),
     applicationIcons: vi.fn<CuaRemote['applicationIcons']>(async () => ({ ok: true, value: {} })),
+    sessionAppIcon: vi.fn<CuaRemote['sessionAppIcon']>(async () => ({ ok: true, value: null })),
+    sessionApps: vi.fn<CuaRemote['sessionApps']>(() => ({
+      async *[Symbol.asyncIterator]() { yield [] },
+      send: vi.fn(), end: vi.fn(), dispose: vi.fn(),
+    }) satisfies RemoteStreamHandle<readonly CuaSessionApp[], never>),
     requestPermission: vi.fn<CuaRemote['requestPermission']>(async () => ({ ok: true, value })),
     openSettings: vi.fn<CuaRemote['openSettings']>(async () => ({ ok: true, value: undefined })),
     revoke: vi.fn<CuaRemote['revoke']>(async () => ({ ok: true, value: undefined })),

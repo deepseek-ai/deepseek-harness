@@ -850,4 +850,17 @@ describe('native helper transport', () => {
     await expect(failing).rejects.toThrow('close timed out')
     expect(failed.client.cleanupSettled).toBe(true)
   })
+
+  it('notifies active onFailed listeners once when the connection fails and skips disposed listeners', () => {
+    const f = fixture()
+    const notified = vi.fn()
+    const removed = vi.fn()
+    f.client.onFailed(notified)
+    const off = f.client.onFailed(removed)
+    off()
+    f.stdout.emit('end')
+    f.stdout.emit('close')
+    expect(notified).toHaveBeenCalledTimes(1)
+    expect(removed).not.toHaveBeenCalled()
+  })
 })

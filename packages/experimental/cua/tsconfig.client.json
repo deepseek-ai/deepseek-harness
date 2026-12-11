@@ -63,6 +63,15 @@
     },
     {
       "path": "../../client/ui-tool/tsconfig.client.json"
+    },
+    {
+      "path": "../../client/resources"
+    },
+    {
+      "path": "../../core/session"
+    },
+    {
+      "path": "../../client/ui-session-panel/tsconfig.json"
     }
   ]
 }
