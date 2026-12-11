@@ -1,7 +1,7 @@
 /**
  * System-prompt section active while a Session has `origin: 'side'`, telling
  * the model it is answering in a side conversation under a read-only default
- * and withdrawing that guidance once an ordinary conversation branches from it.
+ * and withdrawing that guidance once a non-side conversation branches from it.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-system-prompt'
@@ -27,5 +27,13 @@ export function registerSidechatPrompt(ctx: Context): void {
     order: ctx.systemPrompt.getSectionOrder('PLAN_POLICY') + 2,
     retirement: SIDECHAT_RETIREMENT_TEXT,
     text: context => context.session?.header.origin === 'side' ? SIDECHAT_POLICY_TEXT : '',
+  })
+  ctx.on('system-prompt/assemble', async (assembly, _context, next) => {
+    for (const section of assembly.sections) {
+      if (section.name === SIDECHAT_SECTION_NAME) {
+        section.replacement = section.text === '' ? SIDECHAT_RETIREMENT_TEXT : ''
+      }
+    }
+    return next()
   })
 }

@@ -80,7 +80,7 @@ Host 一半还注册 `sideConversations` [投影](src/projection.ts)，并在侧
 
 #### 模型看到什么
 
-[`src/policy.ts`](src/policy.ts) 注册 `sidechat:policy`，仅在 `session.header.origin === 'side'` 时返回提示文本。侧边对话运行首轮时，`dsh-system-prompt` 将该分段作为 `system/message` 增量消息接纳一次（在不支持对话中途系统消息的路线上渲染为 `<system-reminder>`）；当普通主对话从已接纳 `sidechat:policy` 的历史分支出来时，`dsh-system-prompt` 输出 `The earlier instructions from sidechat:policy no longer apply.`，卸载插件则输出解除默认只读约束的停用说明（`todo/write`、`goal/change` 与 `plugin:client-ui-sidechat/forked` 始终位于模型请求之外，非活动的 `plan/mode` 仅在来源处于 plan mode 时由 `plan-mode` 的状态段读取）。
+[`src/policy.ts`](src/policy.ts) 注册 `sidechat:policy`，仅在 `session.header.origin === 'side'` 时返回提示文本。侧边对话运行首轮时，`dsh-system-prompt` 将该分段作为 `system/message` 增量消息接纳一次（在不支持对话中途系统消息的路线上渲染为 `<system-reminder>`）；当普通主对话从已接纳 `sidechat:policy` 的历史分支出来时，`dsh-system-prompt` 输出下方的自然语言撤回说明（若后续又从该主对话再次开启侧边对话，则抑制通用替换前缀），卸载插件则输出解除默认只读约束的停用说明（`todo/write`、`goal/change` 与 `plugin:client-ui-sidechat/forked` 始终位于模型请求之外，非活动的 `plan/mode` 仅在来源处于 plan mode 时由 `plan-mode` 的状态段读取）。
 
 ##### 生效中的 `sidechat:policy` 分段
 
@@ -88,6 +88,12 @@ Host 一半还注册 `sideConversations` [投影](src/projection.ts)，并在侧
 This is a side conversation forked from the main conversation at the point above.
 Messages and tool calls here do not appear in the main conversation, though workspace edits affect the shared files.
 Answer the user's side question directly using read-only inspection by default; do not modify files or run mutating commands unless the user explicitly asks.
+```
+
+##### 非侧边分支上的撤回说明
+
+```markdown
+The earlier side-conversation read-only default no longer applies; handle requests under this session's normal permissions and instructions.
 ```
 
 ##### 插件卸载时的停用说明

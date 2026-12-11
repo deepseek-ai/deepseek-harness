@@ -31,7 +31,8 @@ const SIDECHAT_POLICY_TEXT = [
   'Messages and tool calls here do not appear in the main conversation, though workspace edits affect the shared files.',
   'Answer the user\'s side question directly using read-only inspection by default; do not modify files or run mutating commands unless the user explicitly asks.',
 ].join('\n')
-const WITHDRAWN_NOTICE = 'The earlier instructions from sidechat:policy no longer apply.'
+const WITHDRAWN_NOTICE =
+  'The earlier side-conversation read-only default no longer applies; handle requests under this session\'s normal permissions and instructions.'
 
 it.skipIf(MODE === 'record')('admits the read-only sidechat:policy prompt section on /side and withdraws it when an ordinary branch forks from the side conversation', async () => {
   const paths = await Promise.all(['session.v4.jsonl', 'session.1.v4.jsonl', 'session.2.v4.jsonl']

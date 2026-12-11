@@ -80,7 +80,7 @@ The [control](src/client/control.ts) calls `sidechat.fork` with the active UI lo
 
 #### What the model sees
 
-[`src/policy.ts`](src/policy.ts) registers `sidechat:policy`, which returns guidance only while `session.header.origin === 'side'`. On a side conversation's first turn, `dsh-system-prompt` admits the section once as a `system/message` delta (rendered as `<system-reminder>` on routes without mid-conversation system messages); when an ordinary main conversation branches from history where `sidechat:policy` was admitted, `dsh-system-prompt` emits `The earlier instructions from sidechat:policy no longer apply.`, and unloading the plugin emits the retirement notice lifting the read-only default (`todo/write`, `goal/change`, and `plugin:client-ui-sidechat/forked` stay outside model requests, and an inactive `plan/mode` is read only by `plan-mode`'s status section when the source was in plan mode).
+[`src/policy.ts`](src/policy.ts) registers `sidechat:policy`, which returns guidance only while `session.header.origin === 'side'`. On a side conversation's first turn, `dsh-system-prompt` admits the section once as a `system/message` delta (rendered as `<system-reminder>` on routes without mid-conversation system messages); when an ordinary main conversation branches from history where `sidechat:policy` was admitted, `dsh-system-prompt` emits the plain-language withdrawal notice below (and suppresses the generic replacement prefix if a new side conversation later branches from that main conversation), while unloading the plugin emits the retirement notice lifting the read-only default (`todo/write`, `goal/change`, and `plugin:client-ui-sidechat/forked` stay outside model requests, and an inactive `plan/mode` is read only by `plan-mode`'s status section when the source was in plan mode).
 
 ##### Active `sidechat:policy` section
 
@@ -88,6 +88,12 @@ The [control](src/client/control.ts) calls `sidechat.fork` with the active UI lo
 This is a side conversation forked from the main conversation at the point above.
 Messages and tool calls here do not appear in the main conversation, though workspace edits affect the shared files.
 Answer the user's side question directly using read-only inspection by default; do not modify files or run mutating commands unless the user explicitly asks.
+```
+
+##### Withdrawal notice on a non-side branch
+
+```markdown
+The earlier side-conversation read-only default no longer applies; handle requests under this session's normal permissions and instructions.
 ```
 
 ##### Retirement notice on plugin unload

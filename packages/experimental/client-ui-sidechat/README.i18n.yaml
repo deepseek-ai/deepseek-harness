@@ -30,11 +30,14 @@
   en: cb7c1e2dfd664b2d
   zh: 5aec6408b36a65d4
 /deepseek-ai-dsh-client-ui-sidechat/model-experience/side-conversation-policy-system-prompt/what-the-model-sees:
-  en: e93944e74da90ec6
-  zh: a67cd1df390f2352
+  en: aa1a29a5668ac103
+  zh: 8d8f32081f503a21
 /deepseek-ai-dsh-client-ui-sidechat/model-experience/side-conversation-policy-system-prompt/what-the-model-sees/active-sidechat-policy-section:
   en: 0ad3c29bbaeec5de
   zh: ef3cb21685ae8124
+/deepseek-ai-dsh-client-ui-sidechat/model-experience/side-conversation-policy-system-prompt/what-the-model-sees/withdrawal-notice-on-a-non-side-branch:
+  en: 34ba7c6f2cde9d42
+  zh: c8226095d3720624
 /deepseek-ai-dsh-client-ui-sidechat/model-experience/side-conversation-policy-system-prompt/what-the-model-sees/retirement-notice-on-plugin-unload:
   en: bea69f7d48ef1919
   zh: 2bd0ebe141ede259
