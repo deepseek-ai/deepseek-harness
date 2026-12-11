@@ -129,6 +129,7 @@ const harness = await vi.hoisted(async () => {
     fullscreen = false
     isFullScreen() { return this.fullscreen }
     readonly setFullScreen = vi.fn((flag: boolean) => { this.fullscreen = flag; this.emit(flag ? 'enter-full-screen' : 'leave-full-screen') })
+    minimize = vi.fn(() => { this.minimized = true })
     minimized = false
     isMinimized() { return this.minimized }
     visible = true
@@ -1869,11 +1870,13 @@ describe('desktop main startup', () => {
 
   it.each([true, false])('uses the Linux workspace tray only when its item is registered (%s)', async (registered) => {
     vi.stubGlobal('process', { ...process, platform: 'linux' })
-    const probe = vi.spyOn(await import('../src/linux-tray.ts'), 'hasLinuxTrayItem').mockResolvedValue(registered)
+    const linuxTray = await import('../src/linux-tray.ts')
+    const watcher = vi.spyOn(linuxTray, 'hasLinuxTrayHost').mockResolvedValue(registered)
+    const probe = vi.spyOn(linuxTray, 'hasLinuxTrayItem').mockResolvedValue(registered)
     try {
       const host = await readyWorkspace()
       const window = harness.windows[0]!
-      expect(harness.trays[0]!.image).toEqual({ path: join('desktop-test-resources', 'icon.png') })
+      expect(harness.trays).toHaveLength(registered ? 1 : 0)
       window.close()
       await vi.advanceTimersByTimeAsync(0)
       if (registered) {
@@ -1882,13 +1885,10 @@ describe('desktop main startup', () => {
         harness.trays[0]!.emit('click')
         expect(window.focus).toHaveBeenCalled()
       } else {
-        expect(host.inspectQuit).toHaveBeenCalledOnce()
-        await host.stopping.promise
-        host.exited.resolve()
-        await harness.quitCompleted.promise
-        expect(harness.trays[0]!.destroy).toHaveBeenCalledOnce()
+        expect(window.minimize).toHaveBeenCalledOnce()
+        expect(host.inspectQuit).not.toHaveBeenCalled()
       }
-    } finally { probe.mockRestore() }
+    } finally { probe.mockRestore(); watcher.mockRestore() }
   })
 
   it('routes closing through the tray confirmation and keeps the Host running', async () => {

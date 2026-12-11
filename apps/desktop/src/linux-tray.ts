@@ -16,6 +16,11 @@ async function trayValue(...args: string[]): Promise<unknown> {
   }
 }
 
+/** @returns Whether the session bus has a StatusNotifier watcher with a registered host. */
+export async function hasLinuxTrayHost(): Promise<boolean> {
+  return await trayValue('get-property', watcher, '/StatusNotifierWatcher', watcher, 'IsStatusNotifierHostRegistered') === true
+}
+
 /** Check the current session's tray host and the Electron process's own registered indicator before hiding the workspace.
  * @returns False when the host, item, or bus query is unavailable.
  */

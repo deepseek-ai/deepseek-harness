@@ -71,7 +71,7 @@ import { DesktopBrowserGuests } from './browser-guests.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
-import { hasLinuxTrayItem } from './linux-tray.ts'
+import { hasLinuxTrayHost, hasLinuxTrayItem } from './linux-tray.ts'
 import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 
@@ -1321,7 +1321,8 @@ async function main(): Promise<void> {
     { type: 'separator' },
     ...hideCommands,
     { role: 'quit', ...(darwin ? { label: currentDesktopLocale().messages.quitApplication }
-      : process.platform === 'win32' ? { label: currentDesktopLocale().messages.exitApplication } : {}) },
+      : process.platform === 'linux' ? { label: currentDesktopLocale().messages.quitApplication, accelerator: 'Ctrl+Q' }
+        : process.platform === 'win32' ? { label: currentDesktopLocale().messages.exitApplication } : {}) },
   ]
   const devToolsF12Shortcut: MenuItemConstructorOptions = { role: 'toggleDevTools', visible: false, accelerator: 'F12' }
   const windowsDevToolsShortcuts: MenuItemConstructorOptions[] = [
@@ -1338,13 +1339,14 @@ async function main(): Promise<void> {
   }
   refreshApplicationMenu()
   const trayIconPath = development ? join(app.getAppPath(), 'resources', 'tray-windows.ico') : join(process.resourcesPath, 'tray.ico')
-  if (process.platform === 'win32' || process.platform === 'linux') {
+  const createDesktopTray = (): void => {
     // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
     try {
       tray = new DesktopTray({ iconPath: process.platform === 'linux' ? applicationIconPath : trayIconPath, locale: currentDesktopLocale,
         open: () => { focusPrimaryWindow() }, quit: () => { app.quit() } })
     } catch (error) { console.warn('desktop tray: unavailable', error) }
   }
+  if (process.platform === 'win32' || (process.platform === 'linux' && desktopSettings.linuxTrayEnabled && await hasLinuxTrayHost())) createDesktopTray()
   const backgroundNotice = process.platform === 'win32'
     ? new DesktopBackgroundNotice({ markerPath: join(app.getPath('userData'), 'background-close-confirmed'),
       locale: () => locale, show: ordinaryMessageBox, focus: () => { updateDialog.focus() } })
@@ -1416,6 +1418,27 @@ async function main(): Promise<void> {
       window.hide()
     }
   }
+  const bindLinuxClose = (window: BrowserWindow, businessClose: () => boolean): void => {
+    let pending = false
+    const allowClose = (): boolean => quitting || shellInstallerOwnsQuit || sessionEnding || recovery.active || businessClose()
+    window.on('close', (event) => {
+      if (allowClose()) return
+      event.preventDefault()
+      if (updateDialog.isOpen) { updateDialog.focus(); return }
+      if (!desktopSettings.linuxTrayEnabled) { window.minimize(); return }
+      if (pending) return
+      pending = true
+      void (async () => {
+        if (tray === undefined && await hasLinuxTrayHost() && !allowClose() && !window.isDestroyed()) createDesktopTray()
+        const registered = tray !== undefined && await hasLinuxTrayItem()
+        pending = false
+        if (allowClose() || window.isDestroyed()) return
+        if (updateDialog.isOpen) { updateDialog.focus(); return }
+        if (registered) window.hide()
+        else window.minimize()
+      })()
+    })
+  }
   const createMainWindow = (): BrowserWindow => {
     const window = createWindow(appPreload, false, true)
     mainWindow = window
@@ -1423,25 +1446,15 @@ async function main(): Promise<void> {
     shortcuts.attach(window)
     window.on('focus', automaticCheck)
     // Closing hides: the page and the Host keep running, and the next show resumes the same document.
-    let checkingTray = false
-    window.on('close', (event) => {
+    if (process.platform === 'linux') bindLinuxClose(window, () => false)
+    else window.on('close', (event) => {
       if (quitting || shellInstallerOwnsQuit || sessionEnding) return
       event.preventDefault()
       if (updateDialog.isOpen) { updateDialog.focus(); return }
       const hide = (): void => {
         if (!quitting && !shellInstallerOwnsQuit && !sessionEnding && !window.isDestroyed()) hideMainWindow(window)
       }
-      if (process.platform === 'linux') {
-        if (checkingTray) return
-        checkingTray = true
-        void hasLinuxTrayItem().then((registered) => {
-          checkingTray = false
-          if (quitting || shellInstallerOwnsQuit || sessionEnding || window.isDestroyed()) return
-          if (updateDialog.isOpen) { updateDialog.focus(); return }
-          if (tray !== undefined && registered) hide()
-          else app.quit()
-        })
-      } else if (backgroundNotice === undefined) hide()
+      if (backgroundNotice === undefined) hide()
       else backgroundNotice.close(hide)
     })
     if (process.platform === 'win32') {
@@ -1553,6 +1566,7 @@ async function main(): Promise<void> {
         skip: enterWorkspace,
       })
       const window = welcomeWindow
+      if (process.platform === 'linux') bindLinuxClose(window, () => enteredWorkspace)
       window.once('closed', () => {
         void welcomeBackend?.account.state().then((state) => {
           if (state.attempt !== null && !enteredWorkspace) return welcomeBackend?.account.cancel(state.attempt.id)
@@ -1561,7 +1575,7 @@ async function main(): Promise<void> {
       })
       window.once('closed', () => {
         if (welcomeWindow === window) welcomeWindow = undefined
-        if (enteredWorkspace || recovery.active) return
+        if (enteredWorkspace || recovery.active || (process.platform === 'linux' && (quitting || shellInstallerOwnsQuit || sessionEnding))) return
         // Nothing runs before the workspace opens. macOS keeps the Dock convention and drops the
         // unused main window so the next activation rebuilds the welcome; elsewhere the close quits.
         if (process.platform === 'darwin') mainWindow?.destroy()
