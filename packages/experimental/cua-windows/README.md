@@ -16,6 +16,7 @@ Discover Windows applications, obtain consent, then inspect and operate their wi
 - [Setup and configuration](#setup)
 - [Interface semantics](#interface-semantics)
 - [Interaction rules](#interaction-rules)
+- [npm release and recovery](#npm-release)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 
@@ -98,6 +99,15 @@ In the Computer Use plugin details, **Allow requests to use the system mouse and
 `useSystemInput` selects the route for one `mouseMove`, `toggleMouse`, `click`, `drag`, `pressKey`, or `sendKeyEvent`. Omitted or false posts window messages to the selected window without changing foreground. True uses the system keyboard and mouse queue and requires the intended foreground window; system pointer actions also check the target window.
 
 `win.toggleMouse(button, direction)` sends one mouse button event at the current pointer. With `useSystemInput: true`, a down requires the selected window to be in the foreground and under the pointer, and an up releases the desktop button without switching focus or moving the pointer. Omitted or false posts window messages to the selected window. Release through the original Window object.
+
+<a id="npm-release"></a>
+## npm release and recovery
+
+For npm releases, the Windows packaging runner signs the helper with Authenticode and verifies the release certificate and timestamp. Before running any npm command, the publisher requires exactly one `@deepseek-ai/dsh-cua-windows` package in `publish-order.txt`. It checks the packaged manifest’s commit against the release checkout, requires Authenticode signing status and verifies the `native/bin/win-x64` files against the manifest. Other native directories are rejected.
+
+In **Release publish (dsh)**, leave `cua_windows_run_id` empty to search the last 14 days for a signed win-x64 ZIP from the same commit and .NET SDK version. A match skips dependency installation, compilation and signing. A miss builds a new ZIP. To require a specific ZIP, enter the original producer run ID from the pack summary. An unavailable or incompatible selection stops the release. Manual helper builds and internal releases produce unsigned ZIPs and cannot supply this input.
+
+After a partial npm publication, rerun only **Publish to npm** with the original `dsh-npm-tarballs` (retained for 7 days). If repacking is unavoidable, specify both original producer IDs, `cua_windows_run_id` and `cua_macos_run_id`. Signing again changes the timestamp and the package hash. Stop if the original artifacts are unavailable or a published version has different bytes.
 
 <a id="model-experience"></a>
 ## Model Experience

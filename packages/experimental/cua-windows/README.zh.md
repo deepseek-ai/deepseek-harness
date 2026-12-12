@@ -16,6 +16,7 @@ kind: "package-reference"
 - [运行条件与配置](#setup)
 - [接口语义](#interface-semantics)
 - [交互规范](#interaction-rules)
+- [npm 发布与失败恢复](#npm-release)
 - [模型体验](#model-experience)
 - [已知限制与后续工作](#known-limitations-and-deferred-work)
 
@@ -98,6 +99,15 @@ inputGap:
 `useSystemInput` 为一次 `mouseMove`、`toggleMouse`、`click`、`drag`、`pressKey` 或 `sendKeyEvent` 选择投递方式。省略或传 false 通过窗口消息投递给所选窗口，不改变前台。传 true 使用系统键盘和鼠标队列，要求目标窗口位于前台；系统指针操作还会检查目标窗口。
 
 `win.toggleMouse(button, direction)` 在当前指针位置发送一次鼠标按键事件。使用 `useSystemInput: true` 时，按下要求所选窗口位于前台且指针命中该窗口，松开释放桌面按钮，不切换焦点也不移动指针。省略或传 false 通过窗口消息投递给所选窗口。请通过原 Window 对象松开。
+
+<a id="npm-release"></a>
+## npm 发布与失败恢复
+
+发布 npm 包时，Windows 打包机使用 Authenticode 对 helper 签名，并验证发布证书和时间戳。执行任何 npm 命令前，发布器要求 `publish-order.txt` 中恰好有一个 `@deepseek-ai/dsh-cua-windows` 包。发布器检查包内清单的提交号与发布检出一致、签名状态为 Authenticode，并按清单逐一核对 `native/bin/win-x64` 下的文件哈希值。其他原生产物目录会被拒绝。
+
+在 **Release publish (dsh)** 中，留空 `cua_windows_run_id` 会查找近 14 天内由同一提交和相同 .NET SDK 版本构建的已签名 win-x64 ZIP。找到后跳过依赖安装、编译和签名，找不到则重新构建。要指定某份 ZIP，请填写打包摘要中原始构建的 run ID。指定的产物不可用或不匹配时，发布流程会停止。手动打包和内部发布生成的未签名 ZIP 不能复用。
+
+npm 发布在上传部分包后失败时，只重跑 **Publish to npm**，复用原始 `dsh-npm-tarballs`（保留 7 天）。如果必须重新打包，同时指定原始构建的 `cua_windows_run_id` 和 `cua_macos_run_id`。重新签名会改变时间戳和包的哈希值。原产物不可用或已发布版本的字节不一致时，应停止重试。
 
 <a id="model-experience"></a>
 ## 模型体验
