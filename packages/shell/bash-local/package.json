@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-bash-local",
   "description": "Local-subprocess implementation of the DeepSeek Harness bash executor seam",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-rc.1",
   "publishConfig": {
     "access": "public"
   },

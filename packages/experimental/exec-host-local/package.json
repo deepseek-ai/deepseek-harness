@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-exec-host-local",
   "description": "Local execution host provider using a managed Node process",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-rc.1",
   "publishConfig": {
     "access": "public"
   },

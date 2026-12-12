@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-office-frame-forwarding-bundle",
   "description": "Experimental native read-only Office preview; disabled by default, renders only in Desktop",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-rc.1",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"

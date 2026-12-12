@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-experimental-voice-input-bundle",
   "description": "Experimental voice input with DeepSeek cloud recognition through a DeepSeek account or API key, and optional local SenseVoice",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-rc.1",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"

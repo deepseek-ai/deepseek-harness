@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-im-session-commands",
   "description": "Slash-command handling at the head of the dsh-im message waterfall",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-rc.1",
   "publishConfig": {
     "access": "public"
   },

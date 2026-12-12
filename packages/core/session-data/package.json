@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-session-data",
   "description": "Session data layer for the DeepSeek Harness: the data views behind ctx.sessions and the abstract ctx.sessionData service that creates and opens them",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-rc.1",
   "publishConfig": {
     "access": "public"
   },

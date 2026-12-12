@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-react",
   "description": "React, React DOM, and TanStack Virtual, provided to the browser module table by one replaceable row",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-rc.1",
   "publishConfig": {
     "access": "public"
   },
