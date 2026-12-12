@@ -57,13 +57,13 @@ it.each(['raw', 'standalone'] as const)('explains when macOS mouse input needs a
 
 it.each(['raw', 'standalone'] as const)('describes level 1 without exposing the system-input option when blocked in %s', (mode) => {
   const guidance = macosGuidance(mode, true)
-  expect(guidance).toContain('You cannot request system input.')
+  expect(guidance).toContain('System input is disabled by the user in Computer Use settings, so you cannot request it.')
   expect(guidance).toContain('level 3')
   expect(guidance).toContain('level 2')
   expect(guidance).not.toMatch(/useSystemInput|system (?:hold|down|input requires)/i)
   const enabled = withSystemInputGuidance(macosGuidance(mode, true, true))
   expect(enabled).toContain('You can request system input.')
-  expect(enabled).not.toContain('You cannot request system input.')
+  expect(enabled).not.toContain('System input is disabled by the user in Computer Use settings, so you cannot request it.')
 })
 
 it('states the macOS accessibility, keyboard, and mouse levels', () => {

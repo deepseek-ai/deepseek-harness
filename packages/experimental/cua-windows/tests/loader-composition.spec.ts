@@ -104,7 +104,7 @@ it.each([false, true])('shows and dispatches explicit Windows system input only 
   if (promptText === undefined) throw new Error('Windows CUA prompt section is missing')
   expect(promptText).toContain('Windows:')
   expect(promptText.includes('You can request system input.')).toBe(allow)
-  expect(promptText.includes('You cannot request system input.')).toBe(!allow)
+  expect(promptText.includes('System input is disabled by the user in Computer Use settings, so you cannot request it.')).toBe(!allow)
   expect(promptText.includes('useSystemInput')).toBe(allow)
   expect(promptText.includes('SendInput')).toBe(allow)
   expect(promptText).toContain('PostMessage')
