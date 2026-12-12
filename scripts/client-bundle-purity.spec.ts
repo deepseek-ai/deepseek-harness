@@ -479,7 +479,6 @@ describe('client bundle purity gate', () => {
     expect(resolveId('@deepseek-ai/dsh-plugin-manager/grammar')).toBeNull()
     expect(() => resolveId('@deepseek-ai/dsh-plugin-manager/grammar/internal')).toThrow(/purity/)
     expect(resolveId('@deepseek-ai/dsh-api-session-controller/client/directories')).toBeNull()
-    expect(() => resolveId('@deepseek-ai/dsh-client-ui-rewind/client')).toThrow(/purity/)
     expect(() => resolveId('@deepseek-ai/dsh-api-session-controller/client')).toThrow(/purity/)
     expect(() => resolveId('@deepseek-ai/dsh-plugin-manager')).toThrow(/purity/)
     expect(() => resolveId('@deepseek-ai/dsh-plugin-manager/registry/internal')).toThrow(/purity/)

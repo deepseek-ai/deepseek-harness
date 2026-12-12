@@ -504,14 +504,6 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Forks a side conversation at its source\'s latest event with the inherited queue canceled, records it on its source, and projects the source\'s list; its Client half calls the fork from `/side` and lists the records in the Session panel.',
   },
   {
-    key: 'rewind',
-    pkg: 'client-ui-rewind',
-    title: 'Conversation rewind Remote',
-    mode: 'core',
-    consumers: ['client-ui-rewind'],
-    note: 'Forks a conversation at the completed prefix before a retracted message\'s Turn with the inherited queue canceled, then archives the source with its running work stopped so the child takes its place.',
-  },
-  {
     key: 'sessionStatus',
     pkg: 'client-ui-session-status',
     title: 'Host Session reading records',
