@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import {
-  CONNECTOR_BUNDLES, EXPERIMENTAL_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES, OFFICIAL_CONNECTOR_CATALOG,
+  CONNECTOR_BUNDLES, EXPERIMENTAL_BUNDLES, EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES, OFFICIAL_CONNECTOR_CATALOG,
   OFFICIAL_ON_DEMAND_CATALOG, ON_DEMAND_BUNDLES, OPTIONAL_BUNDLES, PROFILE_TEMPLATES,
 } from '../src/index.ts'
 
@@ -37,6 +37,19 @@ describe('Optional Office bundle', () => {
     for (const template of Object.values(PROFILE_TEMPLATES)) {
       expect(template.bundles).not.toContain(office)
     }
+  })
+})
+
+describe('Experimental plugin ordering', () => {
+  it('places Computer use first on the main list and moves Auto authorization review to More after Developer tools', () => {
+    const cua = '@deepseek-ai/dsh-cua-bundle'
+    const autoReview = '@deepseek-ai/dsh-experimental-auto-review'
+    expect(EXTENSION_BUNDLES[0]).toBe(cua)
+    expect(MORE_BUNDLES).not.toContain(cua)
+    expect(EXPERIMENTAL_BUNDLES.has(cua)).toBe(true)
+    expect(EXTENSION_BUNDLES).not.toContain(autoReview)
+    expect(MORE_BUNDLES.indexOf(autoReview)).toBe(MORE_BUNDLES.indexOf('@deepseek-ai/dsh-experimental-inspector-profile') + 1)
+    expect(EXPERIMENTAL_BUNDLES.has(autoReview)).toBe(true)
   })
 })
 

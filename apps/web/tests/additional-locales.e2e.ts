@@ -8,14 +8,14 @@ import { acknowledgeReloadConnectionLoss, captureStableAria, compareOrRefreshGol
 import { saveFailureShot } from './support.ts'
 
 const languages = [
-  ['es', 'es-MX', 'Menú de cuenta', 'Configuración', 'Complementos', 'Idioma', 'Español'],
-  ['fr', 'fr-CA', 'Menu du compte', 'Paramètres', 'Plugins', 'Langue', 'Français'],
-  ['de', 'de-DE', 'Kontomenü', 'Einstellungen', 'Plugins', 'Sprache', 'Deutsch'],
-  ['ru', 'ru-RU', 'Меню аккаунта', 'Настройки', 'Плагины', 'Язык', 'Русский'],
-  ['pt', 'pt-BR', 'Menu da conta', 'Configurações', 'Plug-ins', 'Idioma', 'Português'],
+  ['es', 'es-MX', 'Menú de cuenta', 'Configuración', 'Complementos', 'Más', 'Idioma', 'Español'],
+  ['fr', 'fr-CA', 'Menu du compte', 'Paramètres', 'Plugins', 'Plus', 'Langue', 'Français'],
+  ['de', 'de-DE', 'Kontomenü', 'Einstellungen', 'Plugins', 'Mehr', 'Sprache', 'Deutsch'],
+  ['ru', 'ru-RU', 'Меню аккаунта', 'Настройки', 'Плагины', 'Ещё', 'Язык', 'Русский'],
+  ['pt', 'pt-BR', 'Menu da conta', 'Configurações', 'Plug-ins', 'Mais', 'Idioma', 'Português'],
 ] as const
 
-it.each(languages)('selects %s from the browser, localizes metadata and persists an explicit choice', async (id, tag, accountMenu, settings, plugins, language, label) => {
+it.each(languages)('selects %s from the browser, localizes metadata and persists an explicit choice', async (id, tag, accountMenu, settings, plugins, more, language, label) => {
   const resources: { scaffold?: WebScaffold; browser?: Browser } = {}
   onTestFinished(async () => {
     try { await resources.browser?.close() } finally { await resources.scaffold?.close() }
@@ -31,6 +31,7 @@ it.each(languages)('selects %s from the browser, localizes metadata and persists
   await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe(id)
   await page.getByRole('button', { name: plugins, exact: true }).click()
   const panel = page.locator('[data-plugin-panel]')
+  await panel.getByRole('button', { name: more, exact: true }).click()
   const metadata = JSON.parse(await readFile(new URL(`../../../packages/experimental/auto-review/locale/${id}.json`, import.meta.url), 'utf8')) as { meta: { title: string; description: string } }
   await panel.getByText(metadata.meta.title, { exact: true }).waitFor()
   await panel.getByText(metadata.meta.description, { exact: true }).waitFor()
