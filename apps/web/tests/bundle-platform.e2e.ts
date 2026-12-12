@@ -43,11 +43,9 @@ it('disables unsupported bundles, shows the Host restriction, and refuses direct
   expect(beforeRuntime).toBeTypeOf('number')
   expect(scaffold.ctx.ptcRuntime.programFormat).toBe('scoped-repl')
   const refusals: [string, string[]][] = [[name, ['freebsd']]]
-  const cuaSupported = process.platform === 'darwin' || process.platform === 'win32'
-  const cua = page.locator('[data-plugin-package="@deepseek-ai/dsh-cua-bundle"]')
-  expect(await page.locator('[data-plugin-group="extensions"] [data-plugin-package="@deepseek-ai/dsh-cua-bundle"]').count())
-    .toBe(cuaSupported ? 1 : 0)
   await page.locator('[data-plugin-panel]').getByRole('button', { name: '更多', exact: true }).click()
+  const cua = page.locator('[data-plugin-package="@deepseek-ai/dsh-cua-bundle"]')
+  const cuaSupported = process.platform === 'darwin' || process.platform === 'win32'
   expect(await cua.count()).toBe(cuaSupported ? 1 : 0)
   if (!cuaSupported) {
     expect((await scaffold.ctx.pluginManager.listBundles()).find(bundle => bundle.name === '@deepseek-ai/dsh-cua-bundle'))

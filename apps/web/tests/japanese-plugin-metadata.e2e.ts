@@ -20,6 +20,7 @@ it('displays Japanese plugin titles and descriptions from package metadata', asy
   await page.goto(scaffold.authenticatedUrl)
   await page.getByRole('button', { name: 'プラグイン', exact: true }).click()
   const panel = page.locator('[data-plugin-panel]')
+  await panel.getByRole('button', { name: 'その他', exact: true }).click()
   const title = panel.getByRole('button', { name: '自動認可レビューを表示', exact: true })
   await title.waitFor()
   const card = title.locator('xpath=ancestor::li')
