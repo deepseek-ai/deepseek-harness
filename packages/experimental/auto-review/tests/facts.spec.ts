@@ -26,6 +26,7 @@ import {
   type AutoReviewFacts,
   type Speaker,
 } from '../src/facts.ts'
+import { resolveToolHistory } from '../src/context.ts'
 import type { AutoReviewView } from '../src/types.ts'
 
 const contexts: Context[] = []
@@ -715,6 +716,89 @@ describe('compaction blockchain projection', () => {
     const onSysUnmatched = factsProjection.apply(withSys, cpEvent(11, true, false))
     expect(onSysUnmatched.compactions[0]!.compactionId).toBe('seq-11')
     expect(onSysUnmatched.activeNodes.map(n => n.kind)).toEqual(['system', 'user', 'user'])
+  })
+
+  it('excludes kept-tail request headers from a compaction block so its tool history matches the shadowed span', async () => {
+    const { ctx, facts } = await mount()
+    const session = ctx.sessions.create(SessionId('cmp-tail-tools'), { meta: { cwd: '/workspace' } })
+    const toolA = { name: 'alpha', description: 'Alpha', parameters: { type: 'object' as const } }
+    const toolB = { name: 'beta', description: 'Beta', parameters: { type: 'object' as const } }
+    const toolC = { name: 'gamma', description: 'Gamma', parameters: { type: 'object' as const } }
+
+    const h1 = session.append('request/header', {
+      reason: 'initial',
+      header: { config: { provider: 'test', model: 'main' }, tools: [toolA] },
+    })
+    const sys = session.append('system/message', { turn: 0, step: 0, message: createSystemMessage('Sys') }, { surfaceOp: 'append' })
+    const u1 = session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'First task.' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    const h2 = session.append('request/header', {
+      reason: 'change',
+      header: { config: { provider: 'test', model: 'main' }, tools: [toolA, toolB] },
+    })
+    const devShadowed = session.append('developer/message', {
+      turn: 1,
+      step: 1,
+      message: createDeveloperMessage({
+        content: [{ type: 'tool-addition', toolName: 'beta' }],
+        source: { kind: 'tool-registry' },
+      }),
+      headerSeq: h2.seq,
+    }, { surfaceOp: 'append' })
+
+    // Kept recent tail adds toolC via a later request/header and developer/message.
+    const uTail = session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'Recent tail.' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    const hTail = session.append('request/header', {
+      reason: 'change',
+      header: { config: { provider: 'test', model: 'main' }, tools: [toolA, toolB, toolC] },
+    })
+    const devTail = session.append('developer/message', {
+      turn: 2,
+      step: 1,
+      message: createDeveloperMessage({
+        content: [{ type: 'tool-addition', toolName: 'gamma' }],
+        source: { kind: 'tool-registry' },
+      }),
+      headerSeq: hTail.seq,
+    }, { surfaceOp: 'append' })
+
+    // Compaction shadows u1..devShadowed while keeping uTail and devTail active.
+    const sum = (session as { append: (type: string, data: unknown) => { seq: SessionSeq } }).append('compaction/summary', {
+      compactionId: 'cmp-tail',
+      summary: [{ type: 'text', text: 'Compacted' }],
+      shadowedRange: { start: u1.seq, end: devShadowed.seq },
+      shadowedSeqs: [u1.seq, devShadowed.seq],
+      shadowedTokenCount: 20,
+      provider: 'test',
+      model: 'main',
+    })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'Compacted' }],
+      source: { kind: 'compact-checkpoint', compactionId: 'cmp-tail' } as MessageSource,
+    }), {
+      surfaceOp: { op: 'replace', startSeq: u1.seq, endSeq: devShadowed.seq },
+      sourceEventSeqs: [sum.seq, u1.seq, devShadowed.seq],
+    })
+
+    const state = facts.stateOf(session)
+    const block = state.compactions[0]!
+    expect(block.systemSeq).toBe(sys.seq)
+    expect(block.headerSeqs).toEqual([h1.seq, h2.seq])
+    expect(block.headerSeqs).not.toContain(hTail.seq)
+
+    const eventMap = new Map(session.snapshotEvents().map(e => [e.seq, e]))
+    const history = resolveToolHistory(block.headerSeqs, block.nodes, eventMap)
+    expect(history).toEqual({
+      tools: [toolA],
+      updates: [{ messageId: devShadowed.data.message.id, additions: [toolB] }],
+    })
+    expect(state.activeNodes.map(n => n.seq)).toContain(uTail.seq)
+    expect(state.activeNodes.map(n => n.seq)).toContain(devTail.seq)
   })
 })
 

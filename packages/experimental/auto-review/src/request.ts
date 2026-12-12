@@ -83,10 +83,11 @@ const INJECTED_SPEAKERS: ReadonlySet<Speaker> = new Set(['instructions', 'compac
 
 /**
  * The `<` of an opening or closing host tag, in any letter case, with any
- * white space before the name. A tag name ends where no name character follows,
- * so a quote or an invisible character after it still counts as the tag.
+ * white space or format characters around the slash and before the name. A
+ * tag name ends where no name character follows, so a quote or an invisible
+ * character after it still counts as the tag.
  */
-const HOST_TAG = new RegExp(`<(/?\\s*)(?=(?:${HOST_TAGS.join('|')})(?![a-z0-9_-]))`, 'giu')
+const HOST_TAG = new RegExp(`<([\\s\\p{Cf}]*/?[\\s\\p{Cf}]*)(?=(?:${HOST_TAGS.join('|')})(?![a-z0-9_-]))`, 'giu')
 
 /**
  * Copy text the host did not write into an element. A backslash goes after the

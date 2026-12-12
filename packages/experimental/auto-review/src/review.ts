@@ -12,8 +12,10 @@ import {
   ReasoningEffortId,
   type AssistantMessage,
   type GenerateOptions,
+  type LlmFailure,
   type Message,
   type RequestMessage,
+  type ResolvedRetryPolicy,
   type StreamChunk,
   type ToolCallBlock,
 } from '@deepseek-ai/dsh-llm'
@@ -96,16 +98,57 @@ export interface Answer {
   readonly message: AssistantMessage
 }
 
+/** Internal carrier for a provider stream failure so retry backoff can inspect `providerRetryAfterMs`. */
+class ProviderFailureError extends HarnessError {
+  readonly failure: LlmFailure
+  constructor(failure: LlmFailure) {
+    super(failure.message, failure.code)
+    this.name = 'ProviderFailureError'
+    this.failure = failure
+  }
+}
+
 /**
  * Failure codes of a stream that ended before it produced a usable answer;
- * the same request is sent again, as the agent loop retries them.
+ * the same request is sent again under the invalid-answer retry limit.
  */
-const RETRIED_FAILURES: ReadonlySet<string> = new Set(['EMPTY_RESPONSE', 'INVALID_TOOL_ARGUMENTS'])
+const ANSWER_FORMAT_FAILURES: ReadonlySet<string> = new Set(['EMPTY_RESPONSE', 'INVALID_TOOL_ARGUMENTS'])
+
+/** Compute the backoff wait in ms for a transient provider failure under `policy`, or undefined when not retried. */
+function providerRetryDelayMs(policy: ResolvedRetryPolicy, failure: LlmFailure, retryNumber: number): number | undefined {
+  if (policy.mode === 'normal') {
+    if (!policy.retryableCodes.includes(failure.code)) return undefined
+    if (retryNumber > policy.maxRetries) return undefined
+  }
+  const hint = failure.providerRetryAfterMs
+  if (hint !== undefined && Number.isFinite(hint) && hint > 0) {
+    if (hint <= policy.maxDelayMs) return hint
+    if (policy.mode === 'normal') return undefined
+  }
+  const base = Math.min(policy.initialDelayMs * 2 ** Math.min(retryNumber - 1, 1024), policy.maxDelayMs)
+  const factor = 1 - policy.jitterRatio + 2 * policy.jitterRatio * Math.random()
+  return Math.min(base * factor, policy.maxDelayMs)
+}
+
+/** Sleep for `delayMs` or until `signal` aborts; callers check `signal.throwIfAborted()` afterwards. */
+function waitBackoff(delayMs: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, delayMs)
+    function onAbort(): void {
+      clearTimeout(timer)
+      resolve()
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
 
 /**
  * Read one review or compaction stream to its end.
  * @throws the error from `invalid` when the answer is empty, stopped early, or unfinished.
- * @throws {HarnessError} when the stream ends with a non-retried provider error.
+ * @throws {ProviderFailureError} when the stream ends with a provider or transport error.
  */
 async function readAnswer(
   stream: AsyncIterable<StreamChunk>,
@@ -132,11 +175,11 @@ async function readAnswer(
       }
       case 'error':
       case 'aborted': {
-        // The adapters report these answer-format failures as an error finish; like every other
-        // incomplete answer, they earn one more identical request instead of a technical failure.
-        const { code, message } = chunk.reason.failure
-        if (RETRIED_FAILURES.has(code)) throw invalid(message)
-        throw new HarnessError(message, code)
+        // Answer-format errors earn one identical retry under the invalid-answer limit;
+        // other provider/transport errors follow the route's retryPolicy.
+        const { failure } = chunk.reason
+        if (ANSWER_FORMAT_FAILURES.has(failure.code)) throw invalid(failure.message)
+        throw new ProviderFailureError(failure)
       }
       default:
         throw invalid(`the answer stopped early (${chunk.reason.kind})`)
@@ -263,7 +306,8 @@ export type ReviewExchangeResult<T> =
 
 /**
  * Execute one review or compaction exchange against the review model, retrying
- * at most once on invalid answers.
+ * transient provider errors under the route's retry policy and invalid answers
+ * at most once.
  * @param call - route, judging rules, request messages, parser, and correction builder.
  * @returns parsed value on success, or a structured technical failure.
  */
@@ -280,9 +324,13 @@ export async function runReviewExchange<T, E extends HarnessError>(
     + estimateMessages(messages)
   /** The invalid answer and what follows it, appended by a follow-up retry. */
   let correction: RequestMessage[] = []
+  let invalidAttempts = 0
+  let providerRetries = 0
   for (let attempt = 1; ; attempt++) {
+    let retryPolicy: ResolvedRetryPolicy | undefined
     try {
       const prepared = await prepareReviewCall(ctx, route, baseEstimate + estimateMessages(correction), signal)
+      retryPolicy = prepared.retryPolicy
       const options: GenerateOptions = {
         ...prepared.config,
         system: policy,
@@ -303,20 +351,34 @@ export async function runReviewExchange<T, E extends HarnessError>(
       }
     } catch (error) {
       if (signal.aborted) throw signal.reason
-      if (call.isInvalidError(error) && attempt === 1) continue
+      if (call.isInvalidError(error) && invalidAttempts === 0) {
+        invalidAttempts += 1
+        continue
+      }
+      if (error instanceof ProviderFailureError && retryPolicy !== undefined) {
+        const delayMs = providerRetryDelayMs(retryPolicy, error.failure, providerRetries + 1)
+        if (delayMs !== undefined) {
+          providerRetries += 1
+          await waitBackoff(delayMs, signal)
+          signal.throwIfAborted()
+          continue
+        }
+      }
       return { kind: 'failed', failure: failureOf(routeText, error) }
     }
   }
 }
 
 /**
- * Review one response, retrying at most once. Every request carries the
+ * Review one response, retrying transient provider errors under the route's
+ * retry policy and invalid answers at most once. Every request carries the
  * verdict tool. A complete answer that is not a valid verdict is followed by
  * its own assistant message, reasoning and replay state included, an error
  * result for each of its tool calls, and a `review feedback` element naming
  * the problem; an empty, early-stopped or unfinished answer is retried with
- * the identical request. Request failures are not retried here, and a failed
- * retry is a technical failure. Cancellation propagates as a rejection.
+ * the identical request. Non-retryable request failures fail immediately, and
+ * a failed second invalid answer is a technical failure. Cancellation
+ * propagates as a rejection.
  * @param call - route, judging rules, cancellation and the reviewed agent.
  * @param request - the rendered review request; the policy is composed for its transcript format.
  * @returns the verdict, or the technical failure that prevented one.

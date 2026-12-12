@@ -17,6 +17,7 @@ declare module '@deepseek-ai/dsh-llm/types' {
 
 import { Context, FiberState, type Volatile } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { Message, ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
 import type { Session } from '@deepseek-ai/dsh-session'
@@ -121,7 +122,7 @@ function priorRejections(history: readonly Message[], facts: AutoReviewFacts, re
   const results = new Map<string, string | undefined>()
   let responses: ToolCallBlock[][] = []
   for (const message of history) {
-    if (message === reviewed) break
+    if (message.id === reviewed.id) break
     switch (message.role) {
       case 'tool':
         results.set(message.toolCallId, facts.codes[message.id])
@@ -337,12 +338,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     try {
       outcome = await decideResponse(agent, message, signal)
     } catch (error) {
-      /* v8 ignore start -- containment for an unexpected throw: every failure decideResponse can raise
-         for a review is reported by review() itself, so nothing in the harness reaches this arm. */
       if (signal.aborted) return { kind: 'cancel' }
-      const text = error instanceof Error ? error.message : String(error)
-      outcome = { kind: 'failed', failure: { code: 'UNKNOWN', message: `the review failed unexpectedly (${text})` } }
-      /* v8 ignore stop */
+      if (error instanceof HarnessError) {
+        outcome = { kind: 'failed', failure: { code: error.code, message: error.message } }
+      } else {
+        const text = error instanceof Error ? error.message : String(error)
+        outcome = { kind: 'failed', failure: { code: 'UNKNOWN', message: `the review failed unexpectedly (${text})` } }
+      }
     }
     if (outcome.kind !== 'failed') return outcome
     try {

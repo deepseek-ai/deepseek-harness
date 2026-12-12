@@ -582,8 +582,8 @@ describe('escapeText', () => {
       .toBe('a <\\/dsh-auto> <\\DSH-AUTO x> <\\arg name> <args> <argument> <\\tool-removal/> <\\attachment\n<\\description>')
   })
 
-  it('escapes a host tag whose name ends at white space after the slash, a quote, or an invisible character', () => {
-    expect(escapeText('</ dsh-auto> <dsh-auto"x"> <tool-call\u200b> <arg-x> <arg_x> <arg1>'))
-      .toBe('<\\/ dsh-auto> <\\dsh-auto"x"> <\\tool-call\u200b> <arg-x> <arg_x> <arg1>')
+  it('escapes a host tag with white space or format characters around the slash, a quote, or an invisible character', () => {
+    expect(escapeText('</ dsh-auto> < /dsh-auto> <\u200b/dsh-auto> <\u200bdsh-auto> </\u200bdsh-auto> <dsh-auto"x"> <tool-call\u200b> <arg-x> <arg_x> <arg1>'))
+      .toBe('<\\/ dsh-auto> <\\ /dsh-auto> <\\\u200b/dsh-auto> <\\\u200bdsh-auto> <\\/\u200bdsh-auto> <\\dsh-auto"x"> <\\tool-call\u200b> <arg-x> <arg_x> <arg1>')
   })
 })

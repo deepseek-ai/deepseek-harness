@@ -346,12 +346,15 @@ function applyCompactionReplacement(
   const hasTrusted = shadowedNodes.some(node => node.kind === 'user' && TRUSTED_SPEAKERS.has(node.speaker))
   const systemSeq = state.activeNodes[0]?.kind === 'system' ? state.activeNodes[0].seq : null
   const prevCompactionId = state.compactions.at(-1)?.compactionId ?? state.coveredCompaction?.compactionId ?? null
+  // Every developer/message headerSeq is strictly earlier than its node seq, so max node/system seq bounds the span.
+  const maxSpanSeq = shadowedNodes.reduce((max, node) => Math.max(max, node.seq), systemSeq ?? -1)
+  const headerSeqs = state.headerSeqs.filter(seq => seq <= maxSpanSeq)
 
   const block: CompactionBlock = {
     compactionId,
     prevCompactionId,
     summarySeq,
-    headerSeqs: [...state.headerSeqs],
+    headerSeqs,
     systemSeq,
     nodes: shadowedNodes,
     hasTrusted,

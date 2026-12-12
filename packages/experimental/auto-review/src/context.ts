@@ -4,9 +4,13 @@
  * cold resumes, forks, and historical compaction catch-up backfill missing
  * sequences asynchronously via `Session.readEvents()`.
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { ContentBlock, Message, ToolHistory, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { deriveEventMessage, SessionLogOffset, SessionSeq, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ActiveNodeRef, AutoReviewFacts, CompactionBlock, Speaker } from './facts.ts'
+
+/** Failure code raised when a referenced transcript or header event cannot be resolved from the Session log. */
+export const MISSING_TRANSCRIPT_EVENT = 'MISSING_TRANSCRIPT_EVENT'
 
 /** One resolved message in a review or compaction transcript. */
 export interface TranscriptNode {
@@ -103,7 +107,9 @@ export function resolveToolHistory(
 
   for (const seq of ordered) {
     const event = events.get(seq)
-    if (event === undefined) continue
+    if (event === undefined) {
+      throw new HarnessError(`auto-review: referenced event at seq ${seq} could not be resolved`, MISSING_TRANSCRIPT_EVENT)
+    }
     if (event.type === 'request/header') {
       const tools = event.data.header.tools ?? []
       headers.set(event.seq, tools)
@@ -145,6 +151,8 @@ export function resolveToolHistory(
 /**
  * Resolve lightweight node references into transcript nodes using cached or
  * asynchronously fetched events, applying any recorded `image/offload` state.
+ * Fails loudly with {@link MISSING_TRANSCRIPT_EVENT} if any referenced event
+ * is absent or produces no message.
  * @param refs - ordered node references.
  * @param events - resolved session events by seq.
  * @param imageOffloads - offloaded image indexes by stringified seq.
@@ -158,9 +166,16 @@ export function resolveTranscriptNodes(
   const result: TranscriptNode[] = []
   for (const ref of refs) {
     const event = events.get(ref.seq)
-    if (event === undefined) continue
+    if (event === undefined) {
+      throw new HarnessError(`auto-review: transcript event at seq ${ref.seq} could not be resolved`, MISSING_TRANSCRIPT_EVENT)
+    }
     const derived = deriveEventMessage(event)
-    if (derived === null) continue
+    if (derived === null) {
+      throw new HarnessError(
+        `auto-review: transcript event at seq ${ref.seq} (${event.type}) produced no message`,
+        MISSING_TRANSCRIPT_EVENT,
+      )
+    }
     const message = withImageOffloads(derived, ref.seq, imageOffloads)
     result.push(ref.kind === 'user' ? { message, speaker: ref.speaker } : { message })
   }
@@ -187,8 +202,21 @@ export function resolveCompactionSpan(
   events: ReadonlyMap<SessionSeq, SessionEvent>,
   imageOffloads: AutoReviewFacts['imageOffloads'],
 ): ResolvedCompactionSpan {
-  const systemEvent = block.systemSeq === null ? undefined : events.get(block.systemSeq)
-  const system = systemEvent === undefined ? undefined : (deriveEventMessage(systemEvent) ?? undefined)
+  let system: Message | undefined
+  if (block.systemSeq !== null) {
+    const systemEvent = events.get(block.systemSeq)
+    if (systemEvent === undefined) {
+      throw new HarnessError(`auto-review: system event at seq ${block.systemSeq} could not be resolved`, MISSING_TRANSCRIPT_EVENT)
+    }
+    const derived = deriveEventMessage(systemEvent)
+    if (derived === null) {
+      throw new HarnessError(
+        `auto-review: system event at seq ${block.systemSeq} (${systemEvent.type}) produced no message`,
+        MISSING_TRANSCRIPT_EVENT,
+      )
+    }
+    system = derived
+  }
   const tools = resolveToolHistory(block.headerSeqs, block.nodes, events)
   const nodes = resolveTranscriptNodes(block.nodes, events, imageOffloads)
   return { system, tools, nodes }

@@ -1,5 +1,5 @@
 - text: Review model
-- paragraph: The model that reviews the tool calls of each response. Same as conversation uses the model the conversation runs on.
+- paragraph: The model that reviews the tool calls of each response. “Same as conversation” uses the model the conversation runs on.
 - button "Review model": Same as conversation
 - text: Allow safe calls without review
 - paragraph: Skip the review when every call in a response is safe, such as reading files or editing files that workspace write access allows.

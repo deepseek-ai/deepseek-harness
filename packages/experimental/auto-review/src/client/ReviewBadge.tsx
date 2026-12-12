@@ -1,10 +1,12 @@
 /**
  * Auto mode facts of one tool call. The Tool row shows a compact mark: the
- * read-only check shield for a safe call that skipped the review, the slashed
- * shield for a failed review that needs no warning, otherwise the Auto mode
- * shield on a tinted capsule, with one word only when the call did not run
- * because it was rejected, stopped, or could not be reviewed with nobody to ask.
- * Marks without a tint have no capsule.
+ * read-only check shield for a safe call that skipped the review, the Auto
+ * mode shield on a capsule for every reviewed call (neutral for low/medium
+ * allowed, warning for high-risk allowed or stopped, danger for rejected),
+ * and the slashed shield for a failed review (bare when allowed, waiting, or
+ * cancelled; on a danger capsule when rejected by the user or when nobody
+ * could be asked). A single word appears beside the shield when the call did
+ * not run because it was rejected, stopped, or failed with nobody to ask.
  */
 import type { ReactNode } from 'react'
 import {

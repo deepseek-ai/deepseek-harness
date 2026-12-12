@@ -59,9 +59,15 @@ export function parseCompactionSummary(answer: Answer): string {
     throw new InvalidCompactionError(`the answer must wrap the summary in ${USER_INSTRUCTIONS_OPEN}...${USER_INSTRUCTIONS_CLOSE}`)
   }
   const start = open + USER_INSTRUCTIONS_OPEN.length
+  if (answer.text.indexOf(USER_INSTRUCTIONS_OPEN, start) >= 0) {
+    throw new InvalidCompactionError(`the answer must contain only one ${USER_INSTRUCTIONS_OPEN} block`)
+  }
   const close = answer.text.indexOf(USER_INSTRUCTIONS_CLOSE, start)
   if (close < 0) {
     throw new InvalidCompactionError(`the answer is missing the closing ${USER_INSTRUCTIONS_CLOSE} tag`)
+  }
+  if (answer.text.indexOf(USER_INSTRUCTIONS_CLOSE) !== close || answer.text.lastIndexOf(USER_INSTRUCTIONS_CLOSE) !== close) {
+    throw new InvalidCompactionError(`the answer must contain only one ${USER_INSTRUCTIONS_CLOSE} tag`)
   }
   const summary = answer.text.slice(start, close).trim()
   if (summary.length === 0) {

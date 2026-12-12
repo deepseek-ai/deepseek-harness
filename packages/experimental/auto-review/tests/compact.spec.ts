@@ -35,12 +35,18 @@ describe('parseCompactionSummary', () => {
     expect(summary).toBe('Keep edits inside src/.')
   })
 
-  it('rejects tool calls, missing tags, unclosed tags, and empty summaries', () => {
+  it('rejects tool calls, missing tags, unclosed tags, duplicate tags, and empty summaries', () => {
     expect(() => parseCompactionSummary(answerOf('', [{ type: 'tool-call', id: ToolCallId('c1'), name: 'verdict', arguments: '{}' }])))
       .toThrow(InvalidCompactionError)
     expect(() => parseCompactionSummary(answerOf('plain text without tags'))).toThrow(/wrap the summary/)
     expect(() => parseCompactionSummary(answerOf('<user-instructions>unclosed'))).toThrow(/missing the closing/)
     expect(() => parseCompactionSummary(answerOf('<user-instructions>   \n\t </user-instructions>'))).toThrow(/is empty/)
+    expect(() => parseCompactionSummary(answerOf(
+      'I will wrap it in <user-instructions>...</user-instructions>.\n<user-instructions>Keep edits in src/.</user-instructions>',
+    ))).toThrow(/only one/)
+    expect(() => parseCompactionSummary(answerOf('<user-instructions>a <user-instructions>b</user-instructions>'))).toThrow(/only one/)
+    expect(() => parseCompactionSummary(answerOf('</user-instructions><user-instructions>Keep edits.</user-instructions>'))).toThrow(/only one/)
+    expect(() => parseCompactionSummary(answerOf('<user-instructions>Keep edits.</user-instructions></user-instructions>'))).toThrow(/only one/)
   })
 })
 

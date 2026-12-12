@@ -1717,7 +1717,7 @@ export interface Config {
 
 - `inject`: `approval` · `llm` · `permissionPresets` · `sessionProjections` · `sessions` · `tools`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/experimental/auto-review/src/index.ts:75`](../packages/experimental/auto-review/src/index.ts)
+- `source`: [`packages/experimental/auto-review/src/index.ts:76`](../packages/experimental/auto-review/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config. */

@@ -20,9 +20,9 @@ export interface SafeCall {
 }
 
 /**
- * A call whose review could not run. The user decided, or `nobody` did: nobody
- * could be asked, or the turn ended first. `not-run` is a call that did not run
- * without a decision, and `waiting` one that waits for the user's answer.
+ * A call whose review could not run. `user` covers the user's decision, a
+ * cancelled prompt (`not-run`), and a pending prompt (`waiting`); `nobody`
+ * covers unattended failures and unavailable approval channels (`not-run`).
  */
 export interface UnreviewedCall {
   readonly decider: 'user' | 'nobody'

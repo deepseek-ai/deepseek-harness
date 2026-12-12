@@ -1,8 +1,15 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { join } from 'node:path'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createAssistantMessage, createUserMessage, ToolCallId, type GenerateOptions, type MessageSource, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import {
+  createAssistantMessage,
+  createUserMessage,
+  ToolCallId,
+  type GenerateOptions,
+  type MessageSource,
+  type StreamChunk,
+} from '@deepseek-ai/dsh-llm'
 import { SessionId, type Session, type SessionEvent, type SessionSeq } from '@deepseek-ai/dsh-session'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
@@ -10,6 +17,7 @@ import { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
 import type { ApprovalOutcome, ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { ToolExecutionToken } from '@deepseek-ai/dsh-tools'
+import { MISSING_TRANSCRIPT_EVENT } from '../src/context.ts'
 import { reviewPolicy, USER_INSTRUCTIONS_CLOSE, USER_INSTRUCTIONS_OPEN, type JudgingRules } from '../src/policy.ts'
 import type { AutoReviewCompactionRecord } from '../src/types.ts'
 import { STREAK_NOTE } from '../src/texts.ts'
@@ -842,6 +850,154 @@ describe('Auto mode gate', () => {
         })
       })
       expect(failure?.message).toContain('adapter crashed')
+    })
+
+    it('fails closed with MISSING_TRANSCRIPT_EVENT when a referenced event cannot be resolved', async () => {
+      const h = await mount()
+      const agent = await h.agent('missing-event', { never: true })
+      // Populate a response outside Auto so the event cache starts cold, then return empty from readEvents.
+      h.ctx.permissionPresets.set(agent.session, 'read-only')
+      appendResponse(agent.session, 'm1')
+      h.ctx.permissionPresets.set(agent.session, AUTO_PRESET)
+      vi.spyOn(agent.session, 'readEvents').mockResolvedValue([])
+      const result = await executeToolFixture(h.ctx, {
+        callId: ToolCallId('m1'),
+        name: 'probe',
+        arguments: {},
+        agent,
+        signal: new AbortController().signal,
+      })
+      expect(result.isError).toBe(true)
+      expect(h.runs.size).toBe(0)
+      expect(reviewRecords(events(agent))).toMatchObject([{
+        kind: 'failed',
+        failure: { code: MISSING_TRANSCRIPT_EVENT },
+      }])
+    })
+
+    it.each([
+      [new Error('disk offline'), 'the review failed unexpectedly (disk offline)'],
+      ['store closed', 'the review failed unexpectedly (store closed)'],
+    ])('contains unexpected event-read throw %s as an UNKNOWN failure', async (thrown, message) => {
+      const h = await mount()
+      const agent = await h.agent('read-throw', { never: true })
+      h.ctx.permissionPresets.set(agent.session, 'read-only')
+      appendResponse(agent.session, 'r1')
+      h.ctx.permissionPresets.set(agent.session, AUTO_PRESET)
+      vi.spyOn(agent.session, 'readEvents').mockRejectedValue(thrown)
+      const result = await executeToolFixture(h.ctx, {
+        callId: ToolCallId('r1'),
+        name: 'probe',
+        arguments: {},
+        agent,
+        signal: new AbortController().signal,
+      })
+      expect(result.isError).toBe(true)
+      expect(h.runs.size).toBe(0)
+      expect(reviewRecords(events(agent))).toEqual([expect.objectContaining({
+        kind: 'failed',
+        failure: { code: 'UNKNOWN', message },
+      })])
+    })
+  })
+
+  describe('transient provider retries', () => {
+    it('retries transient provider errors under the route retryPolicy and counts all attempts', async () => {
+      const h = await mount({}, {
+        retryPolicy: {
+          mode: 'normal',
+          maxRetries: 2,
+          backoff: { initialDelayMs: 1, maxDelayMs: 5, jitterRatio: 0 },
+        },
+      })
+      const agent = await h.agent('retry-ok', { never: true })
+      respond(h, { id: 'c1', name: 'probe', args: {} })
+      h.adapter.reviews.push(
+        failureChunks('RATE_LIMIT', 'slow down', 1),
+        failureChunks('SERVER', 'upstream 502'),
+        verdictChunks({ index: 1, ...ALLOW }),
+      )
+      await h.turn(agent, 'Probe.')
+      expect(h.runs.get('probe')).toBe(1)
+      expect(h.adapter.reviewRequests).toHaveLength(3)
+      expect(reviewRecords(events(agent))).toEqual([expect.objectContaining({ kind: 'reviewed', attempts: 3 })])
+    })
+
+    it('fails after exhausting maxRetries or when providerRetryAfterMs exceeds maxDelayMs in normal mode', async () => {
+      const h = await mount({}, {
+        retryPolicy: {
+          mode: 'normal',
+          maxRetries: 1,
+          backoff: { initialDelayMs: 1, maxDelayMs: 5, jitterRatio: 0 },
+        },
+      })
+      const a1 = await h.agent('retry-exhaust', { never: true })
+      respond(h, { id: 'c1', name: 'probe', args: {} })
+      h.adapter.reviews.push(
+        failureChunks('RATE_LIMIT', 'first'),
+        failureChunks('RATE_LIMIT', 'second'),
+      )
+      await h.turn(a1, 'Probe.')
+      expect(h.adapter.reviewRequests).toHaveLength(2)
+      expect(reviewRecords(events(a1)).at(-1)).toMatchObject({ kind: 'failed', failure: { code: 'RATE_LIMIT' } })
+
+      const a2 = await h.agent('retry-after-long', { never: true })
+      respond(h, { id: 'c2', name: 'probe', args: {} })
+      h.adapter.reviews.push(failureChunks('RATE_LIMIT', 'wait a minute', 60_000))
+      await h.turn(a2, 'Probe.')
+      expect(h.adapter.reviewRequests).toHaveLength(3)
+      expect(reviewRecords(events(a2)).at(-1)).toMatchObject({ kind: 'failed', failure: { code: 'RATE_LIMIT' } })
+    })
+
+    it('keeps retrying in always mode even beyond maxRetries or long providerRetryAfterMs', async () => {
+      const h = await mount({}, {
+        retryPolicy: {
+          mode: 'always',
+          backoff: { initialDelayMs: 1, maxDelayMs: 5, jitterRatio: 0 },
+        },
+      })
+      const agent = await h.agent('retry-always', { never: true })
+      respond(h, { id: 'c1', name: 'probe', args: {} })
+      h.adapter.reviews.push(
+        failureChunks('RATE_LIMIT', 'long hint', 60_000),
+        failureChunks('TIMEOUT', 'timed out'),
+        verdictChunks({ index: 1, ...ALLOW }),
+      )
+      await h.turn(agent, 'Probe.')
+      expect(h.runs.get('probe')).toBe(1)
+      expect(h.adapter.reviewRequests).toHaveLength(3)
+      expect(reviewRecords(events(agent))).toEqual([expect.objectContaining({ kind: 'reviewed', attempts: 3 })])
+    })
+
+    it('cancels immediately if the turn aborts while waiting in provider retry backoff', async () => {
+      const h = await mount({}, {
+        retryPolicy: {
+          mode: 'normal',
+          maxRetries: 2,
+          backoff: { initialDelayMs: 60_000, maxDelayMs: 60_000, jitterRatio: 0 },
+        },
+      })
+      const agent = await h.agent('retry-abort', { never: true })
+      let failedOnce!: () => void
+      const firstFailed = new Promise<void>((resolve) => { failedOnce = resolve })
+      h.adapter.reviews.push(async function* () {
+        try {
+          yield* failureChunks('SERVER', 'transient')
+        } finally {
+          failedOnce()
+        }
+      })
+      respond(h, { id: 'c1', name: 'probe', args: {} })
+      const turn = h.turn(agent, 'Probe.')
+      await firstFailed
+      // Wait a short tick so runReviewExchange enters waitBackoff before cancelling.
+      await new Promise<void>((resolve) => { setTimeout(resolve, 10) })
+      agent.cancel({ kind: 'user' })
+      await turn
+      expect(h.runs.size).toBe(0)
+      expect(h.adapter.reviewRequests).toHaveLength(1)
+      expect(toolResults(events(agent)).map(result => result.code)).toEqual(['ABORTED_BEFORE_DISPATCH'])
+      expect(reviewRecords(events(agent))).toEqual([])
     })
   })
 

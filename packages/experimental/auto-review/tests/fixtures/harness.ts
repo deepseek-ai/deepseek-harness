@@ -13,10 +13,13 @@ import {
   createUserMessage,
   LlmAdapter,
   ReasoningEffortId,
+  resolveRetryPolicy,
   ToolCallId,
   type GenerateOptions,
   type LlmResolvedModelInfo,
   type MessageSource,
+  type ResolvedRetryPolicy,
+  type RetryPolicyConfig,
   type StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import PermissionPresetService, { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
@@ -48,6 +51,17 @@ export class ScriptedAdapter extends LlmAdapter {
   readonly outputCaps = new Map<string, number>()
   /** Values model resolution rejects with, by model id. */
   readonly broken = new Map<string, unknown>()
+  /** Retry policy for the scripted provider; defaults to no provider retries so error tests fail fast. */
+  readonly retryPolicy: ResolvedRetryPolicy
+
+  constructor(retryPolicy: RetryPolicyConfig = { mode: 'normal', maxRetries: 0 }) {
+    super()
+    this.retryPolicy = resolveRetryPolicy(retryPolicy, 'test retryPolicy')
+  }
+
+  override providerRetryPolicy(_provider: string): ResolvedRetryPolicy {
+    return this.retryPolicy
+  }
 
   override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
     // Reject with the configured value, which need not be an Error.
@@ -110,8 +124,14 @@ export function callChunks(calls: readonly { readonly id: string; readonly name:
 }
 
 /** A request failure. */
-export function failureChunks(code: string, message: string): StreamChunk[] {
-  return [{ type: 'finish', reason: { kind: 'error', failure: { code, message } } }]
+export function failureChunks(code: string, message: string, providerRetryAfterMs?: number): StreamChunk[] {
+  return [{
+    type: 'finish',
+    reason: {
+      kind: 'error',
+      failure: { code, message, ...providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs } },
+    },
+  }]
 }
 
 /** Auto mode plugin config as cordis.yml would supply it. */
@@ -147,11 +167,15 @@ export const FIXTURE_TOOLS = ['probe', 'other', 'read', 'write'] as const
  */
 export async function mountHarness(
   config: AutoReviewTestConfig = {},
-  options: { readonly loadAuto?: boolean; readonly omitPreset?: 'workspace-write' | 'danger-full-access' } = {},
+  options: {
+    readonly loadAuto?: boolean
+    readonly omitPreset?: 'workspace-write' | 'danger-full-access'
+    readonly retryPolicy?: RetryPolicyConfig
+  } = {},
 ): Promise<Harness> {
   const workspace = await realpath(await mkdtemp(join(tmpdir(), 'dsh-auto-review-')))
   const ctx = new Context()
-  const adapter = new ScriptedAdapter()
+  const adapter = new ScriptedAdapter(options.retryPolicy)
   const runs = new Map<string, number>()
   let auto: { dispose(): Promise<void> } = { dispose: () => Promise.resolve() }
   const agents: { dispose(): Promise<void> }[] = []

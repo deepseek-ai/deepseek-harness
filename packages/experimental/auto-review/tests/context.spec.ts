@@ -1,6 +1,7 @@
 /** Unit tests for the discardable runtime event cache and transcript/tool-history resolvers. */
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import {
   createDeveloperMessage,
   createSystemMessage,
@@ -12,6 +13,7 @@ import {
 import { SessionId, SessionLogOffset, SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import {
+  MISSING_TRANSCRIPT_EVENT,
   neededSeqsOf,
   resolveCompactionSpan,
   resolveToolHistory,
@@ -211,12 +213,20 @@ describe('resolveToolHistory', () => {
       ]
 
       // Balanced additions + removals keep baseline [TOOL_A] with updates; unrelated event types are ignored.
-      const balanced = resolveToolHistory([h1.seq, h2.seq, h3.seq, turnStart.seq, SessionSeq(999)], nodes, events)
+      const balanced = resolveToolHistory([h1.seq, h2.seq, h3.seq, turnStart.seq], nodes, events)
       expect(balanced.tools).toEqual([TOOL_A])
       expect(balanced.updates).toEqual([
         { messageId: devAdd.data.message.id, additions: [TOOL_B] },
         { messageId: devRemove.data.message.id, additions: [] },
       ])
+      // Missing referenced seq fails loud with MISSING_TRANSCRIPT_EVENT.
+      expect(() => resolveToolHistory([h1.seq, SessionSeq(999)], nodes, events)).toThrow(HarnessError)
+      try {
+        resolveToolHistory([h1.seq, SessionSeq(999)], nodes, events)
+      } catch (error) {
+        expect(error).toBeInstanceOf(HarnessError)
+        expect((error as HarnessError).code).toBe(MISSING_TRANSCRIPT_EVENT)
+      }
       // Developer message referencing an unknown tool falls back when active/available diverge.
       const withUnknown = resolveToolHistory(
         [h1.seq, h2.seq],
@@ -259,7 +269,7 @@ describe('resolveToolHistory', () => {
 })
 
 describe('resolveTranscriptNodes & resolveCompactionSpan', () => {
-  it('applies image offloads, skips missing/non-message events, and resolves spans', async () => {
+  it('applies image offloads, resolves valid spans, and fails loud on missing or non-message events', async () => {
     const { ctx, session } = await createSession('transcript')
     try {
       const sys = session.append('system/message', { turn: 0, step: 0, message: createSystemMessage('Sys') }, { surfaceOp: 'append' })
@@ -279,19 +289,28 @@ describe('resolveTranscriptNodes & resolveCompactionSpan', () => {
         [u1.seq, u1],
       ])
 
-      const refs: ActiveNodeRef[] = [
-        { kind: 'system', seq: SessionSeq(999) }, // missing event skipped
-        { kind: 'system', seq: turnStart.seq }, // non-message event -> deriveEventMessage returns null, skipped
-        { kind: 'user', seq: u1.seq, id: imgMsg.id, speaker: 'user' },
-      ]
-      const nodes = resolveTranscriptNodes(refs, events, { [String(u1.seq)]: [1] })
+      const nodes = resolveTranscriptNodes(
+        [{ kind: 'user', seq: u1.seq, id: imgMsg.id, speaker: 'user' }],
+        events,
+        { [String(u1.seq)]: [1] },
+      )
       expect(nodes).toHaveLength(1)
       expect(nodes[0]!.speaker).toBe('user')
       expect(nodes[0]!.message.content[1]).toMatchObject({ type: 'image' })
       expect((nodes[0]!.message.content[1] as { offloaded?: boolean }).offloaded).toBeUndefined()
       expect(nodes[0]!.message.content[2]).toMatchObject({ type: 'image', offloaded: true })
 
-      // resolveCompactionSpan with systemSeq: null and with a non-message systemSeq.
+      // Missing event and non-message event fail loud with MISSING_TRANSCRIPT_EVENT.
+      const missingRef: ActiveNodeRef[] = [{ kind: 'system', seq: SessionSeq(999) }]
+      expect(() => resolveTranscriptNodes(missingRef, events, {})).toThrow(
+        expect.objectContaining({ code: MISSING_TRANSCRIPT_EVENT }),
+      )
+      const nonMessageRef: ActiveNodeRef[] = [{ kind: 'system', seq: turnStart.seq }]
+      expect(() => resolveTranscriptNodes(nonMessageRef, events, {})).toThrow(
+        expect.objectContaining({ code: MISSING_TRANSCRIPT_EVENT }),
+      )
+
+      // resolveCompactionSpan with systemSeq: null and valid systemSeq.
       const spanNoSys = resolveCompactionSpan({
         compactionId: 'c1',
         prevCompactionId: null,
@@ -304,16 +323,37 @@ describe('resolveTranscriptNodes & resolveCompactionSpan', () => {
       expect(spanNoSys.system).toBeUndefined()
       expect(spanNoSys.nodes).toHaveLength(1)
 
-      const spanBadSys = resolveCompactionSpan({
+      const spanWithSys = resolveCompactionSpan({
+        compactionId: 'c1b',
+        prevCompactionId: null,
+        summarySeq: SessionSeq(10),
+        headerSeqs: [],
+        systemSeq: sys.seq,
+        nodes: [],
+        hasTrusted: false,
+      }, events, {})
+      expect(spanWithSys.system?.role).toBe('system')
+
+      // Missing or non-message systemSeq fails loud with MISSING_TRANSCRIPT_EVENT.
+      expect(() => resolveCompactionSpan({
         compactionId: 'c2',
         prevCompactionId: 'c1',
         summarySeq: SessionSeq(11),
         headerSeqs: [],
+        systemSeq: SessionSeq(999),
+        nodes: [],
+        hasTrusted: false,
+      }, events, {})).toThrow(expect.objectContaining({ code: MISSING_TRANSCRIPT_EVENT }))
+
+      expect(() => resolveCompactionSpan({
+        compactionId: 'c3',
+        prevCompactionId: 'c1',
+        summarySeq: SessionSeq(12),
+        headerSeqs: [],
         systemSeq: turnStart.seq,
         nodes: [],
         hasTrusted: false,
-      }, events, {})
-      expect(spanBadSys.system).toBeUndefined()
+      }, events, {})).toThrow(expect.objectContaining({ code: MISSING_TRANSCRIPT_EVENT }))
     } finally {
       await ctx.fiber.dispose()
     }
