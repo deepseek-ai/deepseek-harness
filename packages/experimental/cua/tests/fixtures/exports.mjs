@@ -44,8 +44,8 @@ guard.deregister()
 const remote = await import('@deepseek-ai/dsh-cua/remote')
 assert.equal(remote.default.package, '@deepseek-ai/dsh-cua')
 assert.deepEqual(remote.default.descriptors.map(descriptor => descriptor.method).sort(), [
-  'applicationIcons', 'applications', 'enablePersistentPtc', 'openSettings', 'previewAvailable', 'ptcConfiguration',
-  'requestPermission', 'retryApproval', 'revoke', 'sessionAppIcon', 'sessionApps', 'setSystemInputBlocked',
-  'systemInputConfiguration', 'systemStatus',
+  'animationsAvailable', 'applicationIcons', 'applications', 'enablePersistentPtc', 'openSettings', 'previewAvailable',
+  'ptcConfiguration', 'requestPermission', 'retryApproval', 'revoke', 'sessionAppIcon', 'sessionApps',
+  'setSystemInputBlocked', 'systemInputConfiguration', 'systemStatus',
 ])
 process.stdout.write('headless exports and generated Remote passed\n')

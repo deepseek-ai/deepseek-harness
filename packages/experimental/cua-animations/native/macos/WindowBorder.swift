@@ -70,12 +70,20 @@ import QuartzCore
             CATransaction.commit()
             return
         }
+        if !animated, appeared != nil {
+            appeared = nil
+            nextPeriodic = .now
+            if requested == grid {
+                schedule()
+                return
+            }
+        }
         guard requested != grid else { return }
         if requested == nil {
             layer.isHidden = false
+            nextPeriodic = .now
             if animated && !unavailable {
                 appeared = .now
-                nextPeriodic = .now
                 // Bands stay hidden until the first entrance frame is presented.
                 installed = nil
             }

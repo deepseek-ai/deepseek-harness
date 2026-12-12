@@ -1120,7 +1120,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-cua`
 
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/experimental/cua/src/index.ts:591`](../packages/experimental/cua/src/index.ts)
+- `source`: [`packages/experimental/cua/src/index.ts:601`](../packages/experimental/cua/src/index.ts)
 
 ```ts config-catalog
 /** Settings owned by the ui-cua profile entry. */
@@ -1129,6 +1129,8 @@ export interface Config {
   blockSystemInput: Volatile<boolean>
   /** Stop the window previews that other plugins display for CUA operations. */
   blockPreview: Volatile<boolean>
+  /** Switch the border and pointer animations that other plugins display for CUA operations to static reduced motion. */
+  blockAnimations: Volatile<boolean>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-cua -->

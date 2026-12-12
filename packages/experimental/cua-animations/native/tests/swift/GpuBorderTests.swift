@@ -225,6 +225,22 @@ struct GpuBorderTests {
         border.layout(nil, animated: true)
     }
 
+    @MainActor @Test func reducedMotionEndsAnActiveEntranceOnTheSameGrid() async throws {
+        let frames = Frames()
+        let border = WindowBorder { grid, seconds, _ in await frames.draw(grid, seconds) }
+        let grid = BorderGrid(size: CGSize(width: 400, height: 200), scale: 2, radius: 16)
+        border.layout(grid, animated: true)
+        try await Self.eventually(within: 20) { await frames.drawn.count >= 1 }
+        border.layout(grid, animated: false)
+        try await Self.eventually(within: 20) { border.installed == grid }
+        let drawn = await frames.drawn
+        #expect(drawn.first?.grid == grid.banded(96))
+        #expect(drawn.last?.grid == grid && drawn.last?.seconds == BorderLighting.entrance)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(await frames.drawn.count == drawn.count)
+        border.layout(nil, animated: false)
+    }
+
     private actor Frames {
         var drawn: [(grid: BorderGrid, seconds: Double)] = []
         func draw(_ grid: BorderGrid, _ seconds: Double) -> BorderFrame {

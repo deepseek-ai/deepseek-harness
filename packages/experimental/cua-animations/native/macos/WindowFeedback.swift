@@ -58,7 +58,18 @@ import QuartzCore
     private var followLink: CADisplayLink?
     private var followUntil = ContinuousClock.now
     private var pending = false
+    private var reducedMotion = false
     private let server = FeedbackWindowServer()
+
+    private var animated: Bool {
+        !reducedMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    func setReducedMotion(_ reducedMotion: Bool) {
+        guard self.reducedMotion != reducedMotion else { return }
+        self.reducedMotion = reducedMotion
+        refresh()
+    }
 
     /// `nil` for a window that does not exist.
     private func entry(_ window: UInt32) -> Entry? {
@@ -170,7 +181,7 @@ import QuartzCore
         let rows =
             sessionLocked()
             ? nil : CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], 0) as? [[String: Any]]
-        let animated = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let animated = self.animated
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (window, e) in entries {
@@ -271,7 +282,7 @@ import QuartzCore
             return body()
         }
         // Reduced motion never holds the input event; a newer action replaces this one's static state.
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if !animated {
             act { e.pointer.still(at: pt, pressed: taps > 0, to: drag?.end) }
             e.pressed = false
             return

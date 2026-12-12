@@ -205,6 +205,12 @@ export class CuaAccess extends TypertRemoteService {
   @Remote
   previewAvailable(): boolean { return this.ctx.get('cuaPreviewPreference')?.available() ?? false }
 
+  /** Read whether a loaded plugin displays operation animations.
+   * @returns False hides the preference.
+   */
+  @Remote
+  animationsAvailable(): boolean { return this.ctx.get('cuaAnimationPreference')?.available() ?? false }
+
   /** Read PTC execution state separately from native permission checks.
    * @returns Whether the shared runtime retains memory and has an editable profile entry.
    */

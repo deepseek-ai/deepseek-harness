@@ -24,16 +24,19 @@ function fixture() {
   const state = createSnapshotStore<PermissionView>({
     systemInput: { value: { blocked: true, writable: true }, busy: false, error: null },
     previewAvailable: { value: false, busy: false, error: null },
+    animationsAvailable: { value: false, busy: false, error: null },
     windowsProvider: { value: null, busy: false, error: null },
     system: { value: null, busy: true, error: null }, applications: { value: null, busy: true, error: null },
     icons: { value: null, busy: true, error: null }, busy: true, changing: false, toast: null,
   })
   const refresh = vi.fn()
-  const input = createSnapshotStore({ status: 'ready' as const, writable: true, value: { blockSystemInput: true, blockPreview: false },
+  const input = createSnapshotStore({ status: 'ready' as const, writable: true,
+    value: { blockSystemInput: true, blockPreview: false, blockAnimations: false },
     base: {}, user: {}, revision: 0 })
   const props = { useCuaPermissions: bindSnapshotSelector(state), useCuaInputPreference: bindSnapshotSelector(input), t: makeTranslate(en),
     setSystemInputBlocked: vi.fn(async (_blocked: boolean) => true),
     setPreviewBlocked: vi.fn(async (_blocked: boolean) => true),
+    setAnimationsBlocked: vi.fn(async (_blocked: boolean) => true),
     refresh, request: vi.fn(), openSettings: vi.fn(), revoke: vi.fn(),
     retryApproval: vi.fn(), dismissToast: vi.fn(),
   } satisfies PermissionPanelProps
@@ -84,38 +87,54 @@ it('offers retry when the input setting cannot be read and keeps a failed write 
   await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('write refused') })
 })
 
-it('offers the preview switch below the input switch only while a loaded plugin displays previews', async () => {
+it('offers preview and animation switches above system input with positive polarity only while their plugins are loaded', async () => {
   const f = fixture()
   render(<PermissionPanel {...f.props} />)
-  expect(screen.queryByRole('switch', { name: en.blockPreviewTitle })).toBeNull()
-  f.publish({ previewAvailable: { value: null, busy: true, error: null } })
-  expect(screen.getByRole('switch', { name: en.blockPreviewTitle, hidden: true }).hasAttribute('disabled')).toBe(true)
-  f.publish({ previewAvailable: { value: null, busy: false, error: 'offline' } })
-  expect(screen.queryByText(en.blockPreviewTitle)).toBeNull()
-  f.publish({ previewAvailable: { value: true, busy: false, error: null } })
-  const switches = screen.getAllByRole('switch')
-  expect(switches.map(control => control.getAttribute('aria-label'))).toEqual([en.allowInputTitle, en.blockPreviewTitle])
-  const control = switches[1]!
-  expect(control.getAttribute('aria-checked')).toBe('false')
-  expect(screen.getByText(en.blockPreviewBody)).toBeTruthy()
+  expect(screen.queryByRole('switch', { name: en.showPreviewTitle })).toBeNull()
+  expect(screen.queryByRole('switch', { name: en.showAnimationsTitle })).toBeNull()
+  f.publish({ previewAvailable: { value: null, busy: true, error: null }, animationsAvailable: { value: null, busy: true, error: null } })
+  expect(screen.getByRole('switch', { name: en.showPreviewTitle, hidden: true }).hasAttribute('disabled')).toBe(true)
+  expect(screen.getByRole('switch', { name: en.showAnimationsTitle, hidden: true }).hasAttribute('disabled')).toBe(true)
+  f.publish({ previewAvailable: { value: null, busy: false, error: 'offline' }, animationsAvailable: { value: null, busy: false, error: 'offline' } })
+  expect(screen.queryByText(en.showPreviewTitle)).toBeNull()
+  expect(screen.queryByText(en.showAnimationsTitle)).toBeNull()
+  f.publish({ previewAvailable: { value: true, busy: false, error: null }, animationsAvailable: { value: true, busy: false, error: null } })
+  const prefs = screen.getByRole('region', { name: en.preferencesTitle })
+  const switches = within(prefs).getAllByRole('switch')
+  expect(switches.map(control => control.getAttribute('aria-label'))).toEqual([
+    en.showPreviewTitle, en.showAnimationsTitle, en.allowInputTitle,
+  ])
+  const preview = switches[0]!
+  const animations = switches[1]!
+  expect(preview.getAttribute('aria-checked')).toBe('true')
+  expect(animations.getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByText(en.showPreviewBody)).toBeTruthy()
+  expect(screen.getByText(en.showAnimationsBody)).toBeTruthy()
   const write = Promise.withResolvers<boolean>()
   f.props.setPreviewBlocked.mockReturnValueOnce(write.promise)
-  fireEvent.click(control)
-  expect(control.hasAttribute('disabled')).toBe(true)
+  fireEvent.click(preview)
+  expect(preview.hasAttribute('disabled')).toBe(true)
   expect(f.props.setPreviewBlocked).toHaveBeenCalledExactlyOnceWith(true)
   await act(async () => { write.resolve(false); await write.promise })
-  expect(screen.getByRole('alert').textContent).toContain(en.inputNotSaved)
+  expect(screen.getByRole('alert').textContent).toBe(en.settingFailed.replace('{message}', en.inputNotSaved))
   f.props.setPreviewBlocked.mockRejectedValueOnce(new Error('read-only profile'))
-  fireEvent.click(control)
-  await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('read-only profile') })
-  fireEvent.click(control)
+  fireEvent.click(preview)
+  await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe(en.settingFailed.replace('{message}', 'read-only profile')) })
+  fireEvent.click(preview)
   await waitFor(() => { expect(screen.queryByRole('alert')).toBeNull() })
-  act(() => { f.input.set({ ...f.input.getSnapshot(), value: { blockSystemInput: true, blockPreview: true } }) })
-  expect(control.getAttribute('aria-checked')).toBe('true')
-  fireEvent.click(control)
+  act(() => { f.input.set({ ...f.input.getSnapshot(), value: { blockSystemInput: true, blockPreview: true, blockAnimations: false } }) })
+  expect(preview.getAttribute('aria-checked')).toBe('false')
+  fireEvent.click(preview)
   await waitFor(() => { expect(f.props.setPreviewBlocked).toHaveBeenLastCalledWith(false) })
+  fireEvent.click(animations)
+  await waitFor(() => { expect(f.props.setAnimationsBlocked).toHaveBeenCalledExactlyOnceWith(true) })
+  act(() => { f.input.set({ ...f.input.getSnapshot(), value: { blockSystemInput: true, blockPreview: false, blockAnimations: true } }) })
+  expect(animations.getAttribute('aria-checked')).toBe('false')
+  fireEvent.click(animations)
+  await waitFor(() => { expect(f.props.setAnimationsBlocked).toHaveBeenLastCalledWith(false) })
   act(() => { f.input.set({ ...f.input.getSnapshot(), writable: false }) })
-  expect(control.hasAttribute('disabled')).toBe(true)
+  expect(preview.hasAttribute('disabled')).toBe(true)
+  expect(animations.hasAttribute('disabled')).toBe(true)
   expect(f.props.setSystemInputBlocked).not.toHaveBeenCalled()
 })
 
@@ -506,17 +525,21 @@ it('retains a known query failure throughout management and refresh', () => {
   expect(f.state.getSnapshot().changing).toBe(true)
 })
 
-it.each([en, zh])('highlights the experimental notice and keeps the PTC recommendation separate', (dictionary) => {
+it.each([en, zh])('shows the intro caution above the PTC recommendation and outside the system permissions section', (dictionary) => {
   const f = fixture()
   f.publish({ ...observe(value) })
   render(<PermissionPanel {...f.props} t={makeTranslate(dictionary)} />)
-  const note = screen.getByRole('note')
-  expect(within(note).getByText(dictionary.previewNoticeTitle)).toBeTruthy()
-  expect(within(note).getByText(dictionary.previewNotice)).toBeTruthy()
-  expect(within(note).queryByText(dictionary.ptcRecommendation)).toBeNull()
+  expect(screen.queryByRole('note')).toBeNull()
+  const caution = screen.getByText(dictionary.introCaution)
+  expect(caution.tagName).toBe('STRONG')
+  const introParagraph = caution.closest('p')!
+  expect(introParagraph.textContent).toBe(dictionary.intro.replace('{caution}', dictionary.introCaution))
   const ptc = screen.getByText(dictionary.ptcRecommendation)
   const heading = screen.getByRole('heading', { name: dictionary.title })
-  expect(note.compareDocumentPosition(ptc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  const requirements = screen.getByRole('region', { name: dictionary.title })
+  expect(within(requirements).queryByText(dictionary.introCaution)).toBeNull()
+  expect(within(requirements).queryByText(dictionary.ptcRecommendation)).toBeNull()
+  expect(introParagraph.compareDocumentPosition(ptc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(ptc.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
@@ -536,24 +559,29 @@ it('lets a Windows user allow system input requests without macOS permission con
   expect(screen.queryByRole('group', { name: en.accessibility })).toBeNull()
 })
 
-it('keeps the Windows preferences in one card and removes the card when neither applies', () => {
+it('keeps the preferences in one titled section and removes the section when none applies', () => {
   const f = fixture()
   f.publish({ system: { value: { platform: 'windows', sessionLocked: false, captureAvailable: true,
     elevated: false, helper: {} }, error: null, busy: false },
-  previewAvailable: { value: true, busy: false, error: null } })
+  previewAvailable: { value: true, busy: false, error: null },
+  animationsAvailable: { value: true, busy: false, error: null } })
   render(<PermissionPanel {...f.props} />)
-  const input = screen.getByRole('switch', { name: en.allowInputTitle })
-  const preview = screen.getByRole('switch', { name: en.blockPreviewTitle })
-  expect(input.parentElement!.parentElement!.parentElement).toBe(preview.parentElement!.parentElement!.parentElement)
-  f.publish({ systemInput: { value: { blocked: null, writable: false }, busy: false, error: null } })
-  expect(screen.getAllByRole('switch')).toEqual([preview])
-  const card = preview.parentElement!.parentElement!.parentElement!
+  const prefs = screen.getByRole('region', { name: en.preferencesTitle })
+  expect(within(prefs).getByRole('heading', { name: en.preferencesTitle })).toBeTruthy()
+  const switches = within(prefs).getAllByRole('switch')
+  expect(switches.map(control => control.getAttribute('aria-label'))).toEqual([
+    en.showPreviewTitle, en.showAnimationsTitle, en.allowInputTitle,
+  ])
+  f.publish({ systemInput: { value: { blocked: null, writable: false }, busy: false, error: null },
+    animationsAvailable: { value: false, busy: false, error: null } })
+  expect(within(prefs).getAllByRole('switch').map(control => control.getAttribute('aria-label'))).toEqual([en.showPreviewTitle])
   f.publish({ previewAvailable: { value: false, busy: false, error: null } })
   expect(screen.queryByRole('switch')).toBeNull()
-  expect(card.isConnected).toBe(false)
+  expect(screen.queryByRole('region', { name: en.preferencesTitle })).toBeNull()
+  expect(prefs.isConnected).toBe(false)
 })
 
-it.each([true, false, null] as const)('omits system permissions on Windows and places warnings above the experimental notice for lock=%s', (sessionLocked) => {
+it.each([true, false, null] as const)('omits system permissions on Windows and places warnings above the intro for lock=%s', (sessionLocked) => {
   const f = fixture()
   f.publish({ ...observe(value), system: { value: { platform: 'windows', sessionLocked, captureAvailable: true,
     elevated: false, helper: { path: 'C:\\helper.exe' } }, error: null, busy: false } })
@@ -566,21 +594,21 @@ it.each([true, false, null] as const)('omits system permissions on Windows and p
   expect(screen.queryByText('C:\\helper.exe')).toBeNull()
   expect(screen.queryByText(/helperPath/)).toBeNull()
   expect(screen.queryByText(/pnpm run build:native/)).toBeNull()
-  const experimental = screen.getByText(en.previewNoticeTitle)
+  const intro = screen.getByText(en.introCaution)
   const instructions = screen.getByText(en.windowsInstructions)
   const privileges = screen.getByText(en.standardPrivileges)
   const ptc = screen.getByText(en.ptcRecommendation)
-  expect(experimental.compareDocumentPosition(instructions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(intro.compareDocumentPosition(instructions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(instructions.compareDocumentPosition(privileges) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(privileges.compareDocumentPosition(ptc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   if (sessionLocked === true) {
     const note = screen.getByText(en.windowsLockedTitle).closest('[role="note"]')!
     expect(within(note as HTMLElement).getByText(en.windowsLockedBody)).toBeTruthy()
-    expect(note.compareDocumentPosition(experimental) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(note.compareDocumentPosition(intro) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   } else if (sessionLocked === null) {
     const note = screen.getByText(en.windowsSessionUnknownTitle).closest('[role="note"]')!
     expect(within(note as HTMLElement).getByText(en.windowsSessionUnknown)).toBeTruthy()
-    expect(note.compareDocumentPosition(experimental) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(note.compareDocumentPosition(intro) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   }
   // Standing desktop conditions never interrupt assistive technology.
   expect(screen.queryByRole('alert')).toBeNull()
@@ -591,19 +619,19 @@ it.each([true, false, null] as const)('omits system permissions on Windows and p
   expect(screen.queryAllByRole('note').filter(note => note.textContent?.includes('administrator'))).toEqual([])
   const captureNotice = screen.getByText(en.windowsCaptureUnavailableTitle)
   expect(screen.getByText(en.windowsCaptureUnavailableNotice)).toBeTruthy()
-  expect(captureNotice.compareDocumentPosition(experimental) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(captureNotice.compareDocumentPosition(intro) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(screen.queryByText(en.standardPrivileges)).toBeNull()
   f.publish({ system: { ...f.state.getSnapshot().system, error: 'offline' } })
   const helperAlert = screen.getByRole('alert')
   expect(within(helperAlert).getByText(en.windowsHelperFailed.replace('{message}', 'offline'))).toBeTruthy()
   expect(within(helperAlert).getByText(en.queryFailedHint)).toBeTruthy()
-  expect(helperAlert.compareDocumentPosition(experimental) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(helperAlert.compareDocumentPosition(intro) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(screen.queryByText(en.windowsCaptureUnavailableTitle)).toBeNull()
   fireEvent.click(within(helperAlert).getByRole('button', { name: en.retry }))
   expect(f.props.refresh).toHaveBeenCalledTimes(2)
 })
 
-it('shows the Windows helper warning above the experimental notice when startup fails before reporting platform', () => {
+it('shows the Windows helper warning above the intro when startup fails before reporting platform', () => {
   const f = fixture()
   f.publish({ system: { value: null, error: 'Native helper not found', busy: false },
     windowsProvider: { value: true, error: null, busy: false } })
@@ -613,8 +641,8 @@ it('shows the Windows helper warning above the experimental notice when startup 
   const alert = screen.getByRole('alert')
   expect(within(alert).getByText(en.windowsHelperFailed.replace('{message}', 'Native helper not found'))).toBeTruthy()
   expect(within(alert).getByText(en.queryFailedHint)).toBeTruthy()
-  const experimental = screen.getByText(en.previewNoticeTitle)
-  expect(alert.compareDocumentPosition(experimental) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  const intro = screen.getByText(en.introCaution)
+  expect(alert.compareDocumentPosition(intro) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
 it('reports a failed provider lookup instead of the native error until the platform is known', () => {

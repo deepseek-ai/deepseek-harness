@@ -19,6 +19,10 @@ internal static class InstructionChecks
             == new Instruction(8, "settle", "session-1", 66052), "A settle instruction names its owner and window");
         check(Instruction.Parse("""{"id":9,"method":"clear","owner":"session-1"}""", out _) == new Instruction(9, "clear", "session-1"),
             "A clear instruction names its owner");
+        check(Instruction.Parse("""{"id":10,"method":"configure","reducedMotion":true}""", out _)
+            == new Instruction(10, "configure", ReducedMotion: true), "A configure instruction sets reducedMotion");
+        check(Instruction.Parse("""{"id":11,"method":"configure","reducedMotion":false}""", out _)
+            == new Instruction(11, "configure", ReducedMotion: false), "A configure instruction clears reducedMotion");
 
         const string reordered = """{"pointer":{"gesture":{"count":"unused","kind":"move"},"y":0,"x":0},"window":"1","timeoutMs":1,"owner":"a","id":0,"method":"point"}""";
         check(Instruction.Parse(reordered, out _) == new Instruction(0, "point", "a", 1, new Cue(0, 0), 1),
@@ -27,6 +31,7 @@ internal static class InstructionChecks
         foreach (var refused in new[]
         {
             """{"id":3,"method":"blink","owner":"a"}""", """{"id":3,"method":"clear"}""", """{"id":3,"method":"clear","owner":1}""",
+            """{"id":3,"method":"configure"}""", """{"id":3,"method":"configure","reducedMotion":"true"}""",
             """{"id":3,"method":"settle","owner":"a"}""", """{"id":3,"method":"settle","owner":"a","window":66052}""",
             """{"id":3,"method":"settle","owner":"a","window":"0x10204"}""",
             """{"id":3,"method":"point","owner":"a","window":"1","pointer":{"x":1,"y":2,"gesture":{"kind":"move"}}}""",

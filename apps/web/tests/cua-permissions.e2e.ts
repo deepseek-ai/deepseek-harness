@@ -212,13 +212,24 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
     expect(await accessibility.getByRole('button', { name: 'Request permission', exact: true }).count()).toBe(1)
     expect(await panel.getByRole('button', { name: 'Retry', exact: true }).count()).toBe(0)
   }
-  // The bundle loads Application cast by default; its row decides whether the page offers the preview preference.
-  const previewSwitch = panel.getByRole('switch', { name: 'Block preview windows', exact: true })
+  // The bundle loads Application cast and Computer use animations by default; their rows decide whether the page offers those preferences.
+  const preferences = panel.getByRole('region', { name: 'Preferences', exact: true })
+  const previewSwitch = preferences.getByRole('switch', { name: 'Show live previews', exact: true })
+  const animationsSwitch = preferences.getByRole('switch', { name: 'Show operation animations', exact: true })
   expect(scaffold.ctx.cuaAccess.previewAvailable()).toBe(true)
-  for (const blocked of [true, false]) {
+  expect(scaffold.ctx.cuaAccess.animationsAvailable()).toBe(true)
+  expect(await previewSwitch.getAttribute('aria-checked')).toBe('true')
+  expect(await animationsSwitch.getAttribute('aria-checked')).toBe('true')
+  for (const visible of [false, true]) {
     await previewSwitch.click()
-    await expect.poll(() => previewSwitch.getAttribute('aria-checked')).toBe(String(blocked))
-    await expect.poll(() => scaffold.ctx.get('cuaPreviewPreference')?.blocked.get()).toBe(blocked)
+    await expect.poll(() => previewSwitch.getAttribute('aria-checked')).toBe(String(visible))
+    await expect.poll(() => scaffold.ctx.get('cuaPreviewPreference')?.blocked.get()).toBe(!visible)
+    expect(scaffold.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: true, writable: true })
+  }
+  for (const visible of [false, true]) {
+    await animationsSwitch.click()
+    await expect.poll(() => animationsSwitch.getAttribute('aria-checked')).toBe(String(visible))
+    await expect.poll(() => scaffold.ctx.get('cuaAnimationPreference')?.blocked.get()).toBe(!visible)
     expect(scaffold.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: true, writable: true })
   }
   const castRow = plugins.getByRole('switch', { name: 'Enable component Application cast', exact: true })
@@ -230,6 +241,16 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   await castRow.click()
   await expect.poll(() => castRow.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
   await previewSwitch.waitFor()
+  await expect.poll(() => panel.getAttribute('aria-busy'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
+  const animationsRow = plugins.getByRole('switch', { name: 'Enable component Computer use animations', exact: true })
+  expect(await animationsRow.getAttribute('aria-checked')).toBe('true')
+  await animationsRow.click()
+  await expect.poll(() => animationsRow.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
+  await expect.poll(() => animationsSwitch.count(), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(0)
+  expect(scaffold.ctx.cuaAccess.animationsAvailable()).toBe(false)
+  await animationsRow.click()
+  await expect.poll(() => animationsRow.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
+  await animationsSwitch.waitFor()
   await expect.poll(() => panel.getAttribute('aria-busy'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
   try {
     for (const width of [1680, 390]) {
@@ -366,7 +387,7 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   await diagnostic.waitFor()
   const diagnosticText = await diagnostic.innerText()
   const height = await panel.evaluate(element => element.getBoundingClientRect().height)
-  const rowToggle = plugins.getByRole('switch', { name: 'Enable component macOS Computer Use provider', exact: true })
+  const rowToggle = plugins.getByRole('switch', { name: 'Enable component macOS computer use provider', exact: true })
   const release = Promise.withResolvers<undefined>()
   const changeRow = scaffold.ctx.pluginManager.setPluginEnabled.bind(scaffold.ctx.pluginManager)
   let changing: ReturnType<typeof changeRow> | undefined
@@ -417,7 +438,7 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'win32')('shows 
   await page.getByRole('button', { name: 'View Computer use', exact: true }).click()
   const panel = page.locator('[data-cua-settings]')
   const guidance = panel.locator('[data-cua-guidance]')
-  await guidance.getByRole('note').getByText('Experimental feature', { exact: true }).waitFor()
+  await guidance.getByText('Make sure the app allows automation, and use caution.', { exact: true }).waitFor()
   await guidance.getByText(/We recommend using PTC mode/).waitFor()
   expect(await guidance.textContent()).not.toContain('pnpm run build:native')
   expect(await guidance.textContent()).not.toContain('helperPath')

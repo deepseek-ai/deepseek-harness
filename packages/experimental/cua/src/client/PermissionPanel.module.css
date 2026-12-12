@@ -1,16 +1,16 @@
 .panels { display: grid; gap: 32px; margin: 0; font-size: 13px; }
 .panel { display: grid; gap: 12px; min-width: 0; }
 .guidance { display: grid; gap: 12px; overflow-wrap: anywhere; }
-.panelGuidance { margin-bottom: 12px; }
 .guidance p, .panel p { margin: 0; color: var(--dsw-alias-label-secondary); line-height: 1.6; }
+.introCaution { color: var(--dsw-alias-label-primary); font-weight: 500; }
 .caution, .dangerNotice {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
-  border-radius: var(--dsw-radius-md);
+  padding: 12px 14px;
+  border-radius: var(--dsw-radius-lg);
 }
 .caution { background: var(--dsw-alias-state-warn-tertiary); }
 .dangerNotice { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent); }
@@ -44,14 +44,20 @@
   color: var(--dsw-alias-label-primary);
   font-weight: 500;
 }
-.card { min-width: 0; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); }
-.card > * + * { border-top: 0.5px solid var(--dsw-alias-border-l3); }
-.panel h3 { margin: 0; font-size: 14px; font-weight: 500; }
+.card {
+  min-width: 0;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-settings-card-fill);
+}
+.card > * + * { border-top: 0.5px solid var(--dsw-alias-settings-card-stroke); }
+.panel h3 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; }
 .panel h4 { margin: 0; font-size: 13px; font-weight: 500; color: var(--dsw-alias-label-secondary); }
 .permission, .apps li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .permission, .group, .emptyState, .notice { padding: 16px; }
 .permission { min-height: 80px; box-sizing: border-box; }
 .permission > div:first-child, .apps li > div { flex: 1; min-width: 140px; }
+.permission > div:first-child { display: flex; flex-direction: column; gap: 4px; }
 .notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .group { display: grid; gap: 4px; }
 .apps { display: grid; padding: 0; margin: 0; list-style: none; }

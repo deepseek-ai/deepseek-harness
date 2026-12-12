@@ -582,6 +582,16 @@ declare module '@deepseek-ai/cordis' {
       /** Whether a loaded plugin displays previews. */
       available: () => boolean
     }
+    /** ui-cua preference that switches operation animations to static reduced motion, and the plugins that display them. */
+    cuaAnimationPreference: {
+      blocked: Volatile<boolean>
+      /** Observe a change of the preference. Returns the disposer removing the listener. */
+      onChange: (listener: () => void) => () => void
+      /** Declare a loaded plugin that displays operation animations. Returns the disposer withdrawing the declaration. */
+      register: () => () => void
+      /** Whether a loaded plugin displays operation animations. */
+      available: () => boolean
+    }
     /** Companion launch of the loaded platform provider; absent where its helper holds no grant worth sharing. */
     cuaCompanionLauncher: CuaCompanionLauncher
   }
@@ -593,34 +603,42 @@ export interface Config {
   blockSystemInput: Volatile<boolean>
   /** Stop the window previews that other plugins display for CUA operations. */
   blockPreview: Volatile<boolean>
+  /** Switch the border and pointer animations that other plugins display for CUA operations to static reduced motion. */
+  blockAnimations: Volatile<boolean>
 }
 /** Expose the switches through the standard profile configuration form. */
 export const Config = Schema.object({
   blockSystemInput: Schema.boolean().default(true).volatile(),
   blockPreview: Schema.boolean().default(false).volatile(),
+  blockAnimations: Schema.boolean().default(false).volatile(),
 })
 
 /**
  * Publish the profile's preferences: the input policy reloads dependent native tool registrations when the form
- * changes it, and the preview preference reaches the plugins that display previews.
+ * changes it, while the preview and animation preferences reach plugins that display those effects.
  * @param ctx The ui-cua entry context.
  * @param config Validated profile settings.
  */
 export function apply(ctx: Context, config: Config): void {
-  // One preference's consumers do not reload for a change of the other.
+  // One preference's consumers do not reload for a change of another.
   const onChange = (field: keyof Config) => (listener: () => void): () => void =>
     ctx.on('loader/volatile-update', (paths) => { if (paths.some(path => path[0] === field)) listener() })
+  const registerable = (field: 'blockPreview' | 'blockAnimations', label: string) => {
+    const consumers = new Set<symbol>()
+    return {
+      blocked: config[field],
+      onChange: onChange(field),
+      register: () => {
+        const token = Symbol(label)
+        consumers.add(token)
+        return () => { consumers.delete(token) }
+      },
+      available: () => consumers.size > 0,
+    }
+  }
   ctx.provide('cuaInputPreference', {
     blocked: config.blockSystemInput, entry: ctx.fiber.entry, onChange: onChange('blockSystemInput'),
   })
-  const previews = new Set<symbol>()
-  ctx.provide('cuaPreviewPreference', {
-    blocked: config.blockPreview, onChange: onChange('blockPreview'),
-    register: () => {
-      const preview = Symbol('cua-preview')
-      previews.add(preview)
-      return () => { previews.delete(preview) }
-    },
-    available: () => previews.size > 0,
-  })
+  ctx.provide('cuaPreviewPreference', registerable('blockPreview', 'cua-preview'))
+  ctx.provide('cuaAnimationPreference', registerable('blockAnimations', 'cua-animation'))
 }

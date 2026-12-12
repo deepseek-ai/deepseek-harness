@@ -12,14 +12,18 @@ const Reply = z.object({ id: z.number().int(), error: z.string().optional() }).s
  * One instruction to the animator. `owner` names whose drawings a later `clear` removes, and `window` is the
  * provider-issued window identifier.
  *
+ * - `configure` switches whether the animator uses its static reduced-motion presentation (combining with the
+ *   operating system's reduced-motion setting) and refreshes active overlays immediately.
  * - `point` moves the pointer of `window` to `pointer` and plays its gesture. The animator answers when the input that
  *   the gesture stands for should be posted, at most `timeoutMs` after it received the instruction. The Host stops an
  *   animator that has not answered after twice that time.
  * - `settle` reports that the owner's operation on `window` has finished: the pointer stays for its time, the border
- *   of `window` lights for its time, and each then fades out.
- * - `clear` ends the owner's time on every border and pointer; each one that no other owner keeps fades out.
+ *   of `window` lights for its time, and each then fades out (or ends immediately under reduced motion).
+ * - `clear` ends the owner's time on every border and pointer; each one that no other owner keeps fades out (or ends
+ *   immediately under reduced motion).
  */
 export type AnimatorMessage =
+  | { method: 'configure'; reducedMotion: boolean }
   | { method: 'point'; owner: string; window: string; pointer: Omit<Extract<CuaOperationInput, { type: 'pointer' }>, 'type'>; timeoutMs: number }
   | { method: 'settle'; owner: string; window: string }
   | { method: 'clear'; owner: string }

@@ -102,7 +102,19 @@ internal sealed class WindowBorder : Forms.NativeWindow, IDisposable
             Hide();
             return;
         }
-        if (closed || unavailable || desired == next)
+        if (closed || unavailable)
+            return;
+        if (!animated && appearedAtMs != null)
+        {
+            appearedAtMs = null;
+            periodicMs = 0;
+            if (desired == next)
+            {
+                Schedule();
+                return;
+            }
+        }
+        if (desired == next)
             return;
         if (desired == null)
         {

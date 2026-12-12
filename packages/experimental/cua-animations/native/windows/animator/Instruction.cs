@@ -11,9 +11,11 @@ namespace DeepSeek.Cua.Animations;
 internal readonly record struct Cue(double X, double Y, int Count = 0, int Hold = 0, Point? Destination = null,
                                     int Duration = 0);
 
-/// <summary>One JSON line from the Host. <c>point</c> carries <c>Window</c>, <c>Cue</c> and <c>TimeoutMs</c>;
-/// <c>settle</c> carries <c>Window</c>; <c>clear</c> carries neither.</summary>
-internal sealed record Instruction(long Id, string Method, string Owner, nint Window = 0, Cue Cue = default, int TimeoutMs = 0)
+/// <summary>One JSON line from the Host. <c>configure</c> carries <c>ReducedMotion</c>; <c>point</c> carries
+/// <c>Owner</c>, <c>Window</c>, <c>Cue</c> and <c>TimeoutMs</c>; <c>settle</c> carries <c>Owner</c> and <c>Window</c>;
+/// <c>clear</c> carries <c>Owner</c>.</summary>
+internal sealed record Instruction(long Id, string Method, string Owner = "", nint Window = 0, Cue Cue = default,
+                                   int TimeoutMs = 0, bool ReducedMotion = false)
 {
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -22,6 +24,7 @@ internal sealed record Instruction(long Id, string Method, string Owner, nint Wi
     };
 
     [JsonPolymorphic(TypeDiscriminatorPropertyName = "method")]
+    [JsonDerivedType(typeof(ConfigureRequest), "configure")]
     [JsonDerivedType(typeof(PointRequest), "point")]
     [JsonDerivedType(typeof(SettleRequest), "settle")]
     [JsonDerivedType(typeof(ClearRequest), "clear")]
@@ -31,6 +34,7 @@ internal sealed record Instruction(long Id, string Method, string Owner, nint Wi
         public string? Owner { get; init; }
     }
 
+    private sealed record ConfigureRequest(bool? ReducedMotion) : Request;
     private sealed record ClearRequest : Request;
     private sealed record SettleRequest(string? Window) : Request;
     private sealed record PointRequest(string? Window, int? TimeoutMs, Pointer? Pointer) : Request;
@@ -60,7 +64,12 @@ internal sealed record Instruction(long Id, string Method, string Owner, nint Wi
             return null;
         }
         id = request?.Id;
-        if (id is not long value || request?.Owner is not { } owner) return null;
+        if (id is not long value) return null;
+        if (request is ConfigureRequest configure)
+            return configure.ReducedMotion is bool reducedMotion
+                ? new(value, "configure", ReducedMotion: reducedMotion)
+                : null;
+        if (request?.Owner is not { } owner) return null;
         return request switch
         {
             PointRequest point when Handle(point.Window) is { } window && point.TimeoutMs is int timeout and > 0

@@ -39,6 +39,10 @@ import Testing
     animator.accept(#"{"id":5,"method":"clear","owner":"session"}"#)
     // A window that does not exist draws nothing and is not a failure.
     animator.accept(#"{"id":6,"method":"settle","owner":"session","window":"4294967295"}"#)
-    #expect(answers.map { $0["id"] as? Int } == [1, 2, 3, 4, 5, 6])
-    #expect(answers.map { $0["error"] != nil } == [true, true, true, true, false, false])
+    animator.accept(#"{"id":7,"method":"configure","reducedMotion":true}"#)
+    animator.accept(#"{"id":8,"method":"configure","reducedMotion":false}"#)
+    animator.accept(#"{"id":9,"method":"configure"}"#)
+    animator.accept(#"{"id":10,"method":"configure","reducedMotion":"yes"}"#)
+    #expect(answers.map { $0["id"] as? Int } == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    #expect(answers.map { $0["error"] != nil } == [true, true, true, true, false, false, false, false, true, true])
 }

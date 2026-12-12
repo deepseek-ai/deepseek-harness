@@ -101,6 +101,11 @@ Browser controls for provider-owned native permission and application decisions.
  */
 @Remote previewAvailable(): boolean
 
+/** Read whether a loaded plugin displays operation animations.
+ * @returns False hides the preference.
+ */
+@Remote animationsAvailable(): boolean
+
 /** Read PTC execution state separately from native permission checks.
  * @returns Whether the shared runtime retains memory and has an editable profile entry.
  */

@@ -163,6 +163,18 @@ test('an animator failure outside a prepared operation is logged', async () => {
 test('a package without a built animator leaves Computer Use events without listeners', async () => {
   built.animator = false
   const { ctx, p, submit } = await fixture()
+  let registered = 0
+  ctx.provide('cuaAnimationPreference', {
+    blocked: { get: () => true },
+    onChange: () => () => {},
+    register: () => {
+      registered++
+      return () => { registered-- }
+    },
+    available: () => registered > 0,
+  })
+  await Promise.resolve()
+  expect(registered).toBe(0)
   await ctx.parallel('cua/operation-prepare', input)
   submit('click', notes)
   await Promise.resolve()
@@ -203,4 +215,74 @@ test('the Loader composition mounts the plugin with its configured limit once a 
   animator.answer(1)
   await preparing
   expect('default' in Animations).toBe(false)
+})
+
+test('the animation preference declares availability and switches the animator to static reduced-motion mode', async () => {
+  const ctx = new Context()
+  const p = processes()
+  cleanup.push(() => { p.close() }, () => ctx.fiber.dispose())
+  ctx.provide('subprocess', { spawn: p.spawn } as Pick<SubprocessRuntime, 'spawn'> as SubprocessRuntime)
+  let blocked = true
+  let registered = 0
+  const listeners = new Set<() => void>()
+  const notify = (): void => { for (const listener of listeners) listener() }
+  const preference = {
+    blocked: { get: () => blocked },
+    onChange: (listener: () => void) => {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    register: () => {
+      registered++
+      return () => { registered-- }
+    },
+    available: () => registered > 0,
+  }
+  const withdrawPreference = ctx.provide('cuaAnimationPreference', preference)
+  const plugin = await ctx.plugin(Animations, Animations.Config({ timeoutMs: 2500 }))
+  expect(preference.available()).toBe(true)
+  expect(ctx.events.dispatch('parallel', ['cua/operation-prepare'])).toHaveLength(1)
+  // Toggling while no animator is running does not spawn one.
+  blocked = false
+  notify()
+  blocked = true
+  notify()
+  expect(p.spawn).not.toHaveBeenCalled()
+  // The first operation under reduced motion configures the fresh animator before sending the pointer instruction.
+  const first = ctx.parallel('cua/operation-prepare', input)
+  const animator = await p.animator(0)
+  expect(await animator.at(0)).toEqual({ id: 1, method: 'configure', reducedMotion: true })
+  expect(await animator.at(1)).toEqual({ id: 2, method: 'point', owner: session, window: '42', pointer, timeoutMs: 2500 })
+  animator.answer(1)
+  animator.answer(2)
+  await first
+  // Toggling live updates the running animator without restarting it; unchanged updates send nothing.
+  blocked = false
+  notify()
+  expect(await animator.at(2)).toEqual({ id: 3, method: 'configure', reducedMotion: false })
+  animator.answer(3)
+  notify()
+  blocked = true
+  notify()
+  expect(await animator.at(3)).toEqual({ id: 4, method: 'configure', reducedMotion: true })
+  animator.answer(4)
+  expect(p.spawn).toHaveBeenCalledOnce()
+  // After an exit, the next operation re-applies reduced motion to the replacement animator.
+  animator.exit.resolve({ exitCode: 0, signal: null })
+  await vi.waitFor(() => { expect(animator.stdin.writable).toBe(true) })
+  await Promise.resolve()
+  const second = ctx.parallel('cua/operation-prepare', input)
+  const restarted = await p.animator(1)
+  expect(await restarted.at(0)).toEqual({ id: 5, method: 'configure', reducedMotion: true })
+  expect(await restarted.at(1)).toEqual({ id: 6, method: 'point', owner: session, window: '42', pointer, timeoutMs: 2500 })
+  restarted.answer(5)
+  restarted.answer(6)
+  await second
+  // Withdrawing the preference while blocked restores animated mode on the running animator.
+  withdrawPreference()
+  await vi.waitFor(() => { expect(preference.available()).toBe(false) })
+  expect(await restarted.at(2)).toEqual({ id: 7, method: 'configure', reducedMotion: false })
+  restarted.answer(7)
+  await plugin.dispose()
+  expect(ctx.events.dispatch('parallel', ['cua/operation-prepare'])).toHaveLength(0)
 })

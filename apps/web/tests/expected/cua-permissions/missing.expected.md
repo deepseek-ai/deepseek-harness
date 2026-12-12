@@ -1,8 +1,8 @@
+- paragraph:
+  - text: Automate actions in apps you choose, often in the background without bringing them to the foreground.
+  - strong: Make sure the app allows automation, and use caution.
+- paragraph: We recommend using PTC mode so the agent can operate apps and call other tools in the same program. You can set it as the default in Settings → Agent presets.
 - region "System permissions":
-  - note:
-    - paragraph: Experimental feature
-    - paragraph: Computer use is experimental and results are not guaranteed. The agent may click the wrong button or type in the wrong window. Use caution in important or production environments.
-  - paragraph: We recommend using PTC mode so the agent can operate apps and call other tools in the same program. You can set it as the default in Settings → Agent presets.
   - heading "System permissions" [level=3]
   - paragraph: "Computer use requires the following system permissions to run:"
   - group "Accessibility":
@@ -13,12 +13,17 @@
     - strong: Screen Recording
     - paragraph: Allow DSH Computer Use.app to capture the selected application window.
     - button "Request permission"
+- region "Preferences":
+  - heading "Preferences" [level=3]
+  - strong: Show live previews
+  - paragraph: Show live previews of automated app windows inside DeepSeek Harness.
+  - switch "Show live previews" [checked]
+  - strong: Show operation animations
+  - paragraph: Animate the virtual cursor during actions. Adds a brief delay to pointer actions and uses extra resources; turn off for better performance.
+  - switch "Show operation animations" [checked]
   - strong: Allow requests to use the system mouse and keyboard
-  - paragraph: CUA can complete most tasks without using the system mouse or keyboard.
+  - paragraph: Let the agent request control of your mouse and keyboard during a session. Your manual approval is still required once per session.
   - switch "Allow requests to use the system mouse and keyboard"
-  - strong: Block preview windows
-  - paragraph: When on, no live preview window appears while the agent operates an application window.
-  - switch "Block preview windows"
 - region "Saved application permissions":
   - heading "Saved application permissions" [level=3]
   - heading "Always allow" [level=4]

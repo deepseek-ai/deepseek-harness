@@ -104,7 +104,7 @@ internal sealed class WindowFeedback
 
         /// Draws what the owners of the border and of the pointer keep at `now` on the feedback clock. `Gone`
         /// once neither remains, and `Fading` while either fades and needs a frame for each step.
-        internal Stage Update(long now)
+        internal Stage Update(long now, bool animated)
         {
             var h = Target.Handle;
             Win32.Rect r = default;
@@ -112,7 +112,6 @@ internal sealed class WindowFeedback
                 (Win32.DwmGetWindowAttribute(h, 9, out r, 16) == 0 || Win32.GetWindowRect(h, out r));
             var scale = hasBounds ? Win32.DisplayScale(h) : 0;
             var drawable = r.CanShowFeedback(scale);
-            var animated = SystemParameters.ClientAreaAnimation;
             // Only a drawing on screen fades; one whose window has left is gone with it.
             var lit = Lit.At(now, animated && drawable);
             var pointed = Pointed.At(now, animated && drawable);
@@ -202,6 +201,17 @@ internal sealed class WindowFeedback
     private DispatcherTimer? watch;
     private WinEvent? listener;
     private int pending;
+    private bool reducedMotion;
+
+    private bool Animated => !reducedMotion && SystemParameters.ClientAreaAnimation;
+
+    internal void SetReducedMotion(bool reducedMotion)
+    {
+        if (this.reducedMotion == reducedMotion)
+            return;
+        this.reducedMotion = reducedMotion;
+        Refresh();
+    }
 
     private Surface SurfaceFor(TargetWindow target)
     {
@@ -254,7 +264,7 @@ internal sealed class WindowFeedback
         var now = clock.ElapsedMilliseconds;
         var s = SurfaceFor(target);
         s.Lit.Hold(owner, now + GlowMs);
-        s.Update(now);
+        s.Update(now, Animated);
     }
 
     private void Refresh()
@@ -264,7 +274,7 @@ internal sealed class WindowFeedback
         foreach (var item in surfaces.ToArray())
         {
             var s = item.Value;
-            var stage = s.Target.IsCurrent ? s.Update(now) : Stage.Gone;
+            var stage = s.Target.IsCurrent ? s.Update(now, Animated) : Stage.Gone;
             if (stage == Stage.Gone)
             {
                 s.Dispose();
@@ -328,7 +338,7 @@ internal sealed class WindowFeedback
                     // A pointer that is fading out stays and plays this action from where it rests.
                     surface.Acting.Add(owner);
                     surface.Pointed.Hold(owner, long.MaxValue);
-                    surface.Update(clock.ElapsedMilliseconds);
+                    surface.Update(clock.ElapsedMilliseconds, Animated);
                     return surface.PlacedPointer != null ? surface : null;
                 },
                 token);
@@ -345,7 +355,7 @@ internal sealed class WindowFeedback
             var cooldown = await Invoke<double?>(
                 () =>
                 {
-                    if (SystemParameters.ClientAreaAnimation)
+                    if (Animated)
                         return PointerMotion.Cooldown(clock.Elapsed.TotalSeconds - s.HoldEnd, s.Pressed);
                     s.PlacedPointer?.Still(at, cue.Count > 0, to);
                     s.Pressed = false;

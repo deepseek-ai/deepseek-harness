@@ -563,27 +563,38 @@ it('refuses input-policy changes for a provider without explicit system input', 
   await expect(f.ctx.cuaAccess.setSystemInputBlocked(true)).rejects.toThrow('no editable provider entry')
 })
 
-it('reports the preview preference as applicable only while a plugin that displays previews is loaded', async () => {
+it('reports preview and animation preferences as applicable only while a plugin declares itself', async () => {
   const f = await setup()
   expect(f.ctx.cuaAccess.previewAvailable()).toBe(false)
+  expect(f.ctx.cuaAccess.animationsAvailable()).toBe(false)
   const entry = f.ctx.plugin(Cua)
   await entry
   const preference = f.ctx.get('cuaPreviewPreference')!
+  const animation = f.ctx.get('cuaAnimationPreference')!
   expect(preference.blocked.get()).toBe(false)
+  expect(animation.blocked.get()).toBe(false)
   expect(f.ctx.cuaAccess.previewAvailable()).toBe(false)
+  expect(f.ctx.cuaAccess.animationsAvailable()).toBe(false)
   const first = preference.register(), second = preference.register()
+  const anim = animation.register()
   expect(f.ctx.cuaAccess.previewAvailable()).toBe(true)
+  expect(f.ctx.cuaAccess.animationsAvailable()).toBe(true)
   first()
   expect(f.ctx.cuaAccess.previewAvailable()).toBe(true)
   second()
+  anim()
   expect(f.ctx.cuaAccess.previewAvailable()).toBe(false)
-  const preview = vi.fn(), input = vi.fn()
+  expect(f.ctx.cuaAccess.animationsAvailable()).toBe(false)
+  const preview = vi.fn(), animations = vi.fn(), input = vi.fn()
   onTestFinished(preference.onChange(preview))
+  onTestFinished(animation.onChange(animations))
   onTestFinished(f.ctx.get('cuaInputPreference')!.onChange(input))
   entry.ctx.emit('loader/volatile-update', [['blockPreview']])
-  expect([preview.mock.calls.length, input.mock.calls.length]).toEqual([1, 0])
+  expect([preview.mock.calls.length, animations.mock.calls.length, input.mock.calls.length]).toEqual([1, 0, 0])
+  entry.ctx.emit('loader/volatile-update', [['blockAnimations']])
+  expect([preview.mock.calls.length, animations.mock.calls.length, input.mock.calls.length]).toEqual([1, 1, 0])
   entry.ctx.emit('loader/volatile-update', [['blockSystemInput']])
-  expect([preview.mock.calls.length, input.mock.calls.length]).toEqual([1, 1])
+  expect([preview.mock.calls.length, animations.mock.calls.length, input.mock.calls.length]).toEqual([1, 1, 1])
 })
 
 it.each(['function-body', 'repl', 'script', 'scoped-repl'] as const)('enables retention for effective %s semantics with one profile edit', async (programFormat) => {

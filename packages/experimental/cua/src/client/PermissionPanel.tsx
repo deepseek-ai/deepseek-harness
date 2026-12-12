@@ -1,4 +1,4 @@
-/** Native permission status and revocable application consent on the existing plugin page. */
+/** Native permission status, runtime preferences, and revocable application consent on the existing plugin page. */
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Button, IconLayersOutlineRegular, IconSettingsOutlineRegular, IconWarningOutlineRegular, Modal, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -7,7 +7,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { CuaApplicationGrant, CuaSystemPermissionState } from '../access-types.ts'
 import type { PermissionFace, PermissionView } from './controller.ts'
-import type { NS } from './locales.ts'
+import type { CuaPermissionLocaleKey, NS } from './locales.ts'
 import css from './PermissionPanel.module.css'
 
 /** Renderer-bound permission observation and localized controls. */
@@ -21,13 +21,15 @@ export type PermissionSetupProps = PermissionProps
 export interface CuaPreferences {
   blockSystemInput: boolean
   blockPreview: boolean
+  blockAnimations: boolean
 }
 
-/** The permission page lets the user change the provider's input policy and stop window previews. */
+/** The permission page lets the user toggle live previews, operation animations, and system input requests. */
 export type PermissionPanelProps = PermissionProps & InjectFace<{
   hooks: { cuaInputPreference: ConfigForm<CuaPreferences> }
   setSystemInputBlocked: (blocked: boolean) => Promise<boolean>
   setPreviewBlocked: (blocked: boolean) => Promise<boolean>
+  setAnimationsBlocked: (blocked: boolean) => Promise<boolean>
 }>
 
 /** One preference write: whether it is pending, and the failure a refused or failed write leaves. */
@@ -49,9 +51,43 @@ function systemInputShown(state: PermissionView): boolean {
   return state.systemInput.value?.blocked !== null
 }
 
-/** The preview preference applies only while a loaded plugin displays previews; an unanswered query keeps its place. */
-function previewShown({ previewAvailable }: PermissionView): boolean {
-  return previewAvailable.value ?? previewAvailable.error === null
+/** A visual preference applies only while a loaded plugin provides it; an unanswered query keeps its place. */
+function featureShown(query: PermissionView['previewAvailable']): boolean {
+  return query.value ?? query.error === null
+}
+
+function IntroParagraph({ t }: Pick<PermissionProps, 't'>) {
+  const [before, after] = t('intro').split('{caution}')
+  return <p>{before}<strong className={css.introCaution}>{t('introCaution')}</strong>{after}</p>
+}
+
+function TogglePreference({
+  t, useCuaPermissions, useCuaInputPreference, availability, field, titleKey, bodyKey, write,
+}: PermissionPanelProps & {
+  availability: 'previewAvailable' | 'animationsAvailable'
+  field: 'blockPreview' | 'blockAnimations'
+  titleKey: CuaPermissionLocaleKey
+  bodyKey: CuaPermissionLocaleKey
+  write: (blocked: boolean) => Promise<boolean>
+}) {
+  const state = useCuaPermissions(value => value)
+  const form = useCuaInputPreference(value => value)
+  const { saving, error, save } = usePreferenceWrite(write, t)
+  const saveVisible = useCallback((visible: boolean) => { void save(!visible) }, [save])
+  const query = state[availability]
+  if (!featureShown(query)) return null
+  return <div>
+    <div className={css.permission}>
+      <div><strong>{t(titleKey)}</strong><p>{t(bodyKey)}</p></div>
+      <Switch checked={form.value?.[field] !== true} label={t(titleKey)}
+        className={query.value === null ? css.pendingHint : undefined}
+        disabled={form.status !== 'ready' || !form.writable || query.value === null || state.changing || saving}
+        onChange={saveVisible} />
+    </div>
+    {error !== null && <div className={css.notice} role="alert">
+      <span className={css.error}>{t('settingFailed', { message: error })}</span>
+    </div>}
+  </div>
 }
 
 function SystemInputSetting({ t, useCuaPermissions, useCuaInputPreference, setSystemInputBlocked, refresh }: PermissionPanelProps) {
@@ -71,37 +107,26 @@ function SystemInputSetting({ t, useCuaPermissions, useCuaInputPreference, setSy
         onChange={saveAllowed} />
     </div>
     {failure !== null && <div className={css.notice} role="alert">
-      <span className={css.error}>{t('failed', { message: failure })}</span>
+      <span className={css.error}>{t('settingFailed', { message: failure })}</span>
       {systemInput.error !== null && <Button size="sm" variant="outline" onClick={refresh}>{t('retry')}</Button>}
     </div>}
   </div>
 }
 
-function PreviewSetting({ t, useCuaPermissions, useCuaInputPreference, setPreviewBlocked }: PermissionPanelProps) {
-  const state = useCuaPermissions(value => value)
-  const form = useCuaInputPreference(value => value)
-  const { saving, error, save } = usePreferenceWrite(setPreviewBlocked, t)
-  const saveBlocked = useCallback((blocked: boolean) => { void save(blocked) }, [save])
-  if (!previewShown(state)) return null
-  return <div>
-    <div className={css.permission}>
-      <div><strong>{t('blockPreviewTitle')}</strong><p>{t('blockPreviewBody')}</p></div>
-      <Switch checked={form.value?.blockPreview === true} label={t('blockPreviewTitle')}
-        className={state.previewAvailable.value === null ? css.pendingHint : undefined}
-        disabled={form.status !== 'ready' || !form.writable || state.previewAvailable.value === null || state.changing || saving}
-        onChange={saveBlocked} />
+function PreferencesSection(props: PermissionPanelProps) {
+  const state = props.useCuaPermissions(value => value)
+  const visible = featureShown(state.previewAvailable) || featureShown(state.animationsAvailable) || systemInputShown(state)
+  if (!visible) return null
+  return <section className={css.panel} aria-label={props.t('preferencesTitle')}>
+    <h3>{props.t('preferencesTitle')}</h3>
+    <div className={css.card}>
+      <TogglePreference {...props} availability="previewAvailable" field="blockPreview"
+        titleKey="showPreviewTitle" bodyKey="showPreviewBody" write={props.setPreviewBlocked} />
+      <TogglePreference {...props} availability="animationsAvailable" field="blockAnimations"
+        titleKey="showAnimationsTitle" bodyKey="showAnimationsBody" write={props.setAnimationsBlocked} />
+      <SystemInputSetting {...props} />
     </div>
-    {error !== null && <div className={css.notice} role="alert">
-      <span className={css.error}>{t('failed', { message: error })}</span>
-    </div>}
-  </div>
-}
-
-function PreferenceSettings(props: PermissionPanelProps) {
-  return <>
-    <SystemInputSetting {...props} />
-    <PreviewSetting {...props} />
-  </>
+  </section>
 }
 
 function ApplicationIcon({ app, icons, iconsBusy, iconsFailed }: {
@@ -238,7 +263,7 @@ function WindowsGuidance({ system, error, busy, refresh, t }: Pick<PermissionPro
       {system.sessionLocked === false && !system.captureAvailable && <NoticeBox tone="warn" role="note"
         title={t('windowsCaptureUnavailableTitle')} body={t('windowsCaptureUnavailableNotice')} />}
     </>}
-    <NoticeBox tone="warn" role="note" title={t('previewNoticeTitle')} body={t('previewNotice')} />
+    <IntroParagraph t={t} />
     <p>{t('windowsInstructions')}</p>
     {error === null && system !== null && !system.elevated && <p>{t('standardPrivileges')}</p>}
     <p>{t('ptcRecommendation')}</p>
@@ -279,12 +304,13 @@ export function PermissionPanel(props: PermissionPanelProps) {
     return () => { window.removeEventListener('focus', refresh) }
   }, [refresh])
   return <div className={css.panels} data-cua-settings aria-busy={transitioning || state.busy || loading}>
-    {windows ? <WindowsGuidance system={win} error={state.system.error} busy={busy} refresh={refresh} t={t} />
-      : <section className={css.panel} aria-label={t('title')}>
-        <div className={`${css.guidance} ${css.panelGuidance}`} data-cua-guidance>
-          <NoticeBox tone="warn" role="note" title={t('previewNoticeTitle')} body={t('previewNotice')} />
-          <p>{t('ptcRecommendation')}</p>
-        </div>
+    {windows && <WindowsGuidance system={win} error={state.system.error} busy={busy} refresh={refresh} t={t} />}
+    {!windows && <>
+      <div className={css.guidance} data-cua-guidance>
+        <IntroParagraph t={t} />
+        <p>{t('ptcRecommendation')}</p>
+      </div>
+      <section className={css.panel} aria-label={t('title')}>
         <h3>{t('title')}</h3>
         {state.system.error !== null && !platformPending && <NoticeBox tone="danger" role="alert"
           title={providerError === null
@@ -310,12 +336,10 @@ export function PermissionPanel(props: PermissionPanelProps) {
                 granted={state.system.error !== null ? null : mac[permission]}
                 busy={busy} request={props.request} openSettings={props.openSettings} t={t} />
             </div>)}
-          <PreferenceSettings {...props} />
         </div>
-      </section>}
-    {windows && (systemInputShown(state) || previewShown(state)) && <div className={css.panel}>
-      <div className={css.card}><PreferenceSettings {...props} /></div>
-    </div>}
+      </section>
+    </>}
+    <PreferencesSection {...props} />
     <section className={css.panel} aria-label={t('applicationsTitle')}>
       <h3>{t('applicationsTitle')}</h3>
       <div className={css.card}>

@@ -190,8 +190,13 @@ internal sealed class FeedbackPointer : Canvas
     /// `animated` the aura breathes.
     internal void Show(bool shown, bool animated)
     {
-        if (!shown || (breathing && !animated))
+        if (!shown)
             Discard();
+        else if (breathing && !animated)
+        {
+            Stop(breathe, drift[1], drift[2]);
+            breathing = false;
+        }
         if (breathing || !shown || !animated)
             return;
         breathing = true;

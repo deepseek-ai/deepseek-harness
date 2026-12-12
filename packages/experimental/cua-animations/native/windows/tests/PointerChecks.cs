@@ -237,6 +237,10 @@ internal static class PointerChecks
             pointer.Ripple(new Point(10, 20), 1);
             pointer.Tether(new Point(10, 20), new Point(90, 20), pointer.Move(new Point(90, 20), 300));
             check(effects.Children.Count == 2 && Animated(tilt) && Animated(cursor.Children[1]) && Animated(effects), "A drag animates its press, halo, ripple, slide and tether");
+            pointer.Show(true, false);
+            check(!Animated(aura.RenderTransform) && aura.Children.Cast<UIElement>().All(part => !Animated(part.RenderTransform))
+                && effects.Children.Count == 2 && Animated(tilt),
+                "Disabling motion stops the idle aura without cutting an active action short");
             pointer.Show(false, true);
             check(effects.Children.Count == 0 && !Animated(pointer), "A hidden pointer animates nothing");
             pointer.Show(true, false);

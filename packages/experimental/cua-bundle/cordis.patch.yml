@@ -22,3 +22,4 @@
       inject: [cuaPreviewPreference]
     - id: cua-animations
       name: '@deepseek-ai/dsh-cua-animations'
+      inject: [cuaAnimationPreference]

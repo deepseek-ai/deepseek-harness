@@ -72,6 +72,7 @@ async function fixture(fail = false) {
     systemInputConfiguration: vi.fn(async () => ({ ok: true as const, value: { blocked: false, writable: true } })),
     setSystemInputBlocked: vi.fn(),
     previewAvailable: vi.fn(async () => ({ ok: true as const, value: true })),
+    animationsAvailable: vi.fn(async () => ({ ok: true as const, value: true })),
     applications: status, systemStatus, applicationIcons, sessionAppIcon, sessionApps,
     requestPermission, openSettings, revoke, retryApproval,
   })
@@ -170,6 +171,10 @@ it('withdraws the permission Remote and all controls with the optional plugin', 
     const setPreviewBlocked = settings.setPreviewBlocked as (blocked: boolean) => Promise<boolean>
     await expect(setPreviewBlocked(true)).resolves.toBe(true)
     expect(f.setBlocked).toHaveBeenLastCalledWith('blockPreview', true)
+    assert(typeof settings.setAnimationsBlocked === 'function')
+    const setAnimationsBlocked = settings.setAnimationsBlocked as (blocked: boolean) => Promise<boolean>
+    await expect(setAnimationsBlocked(true)).resolves.toBe(true)
+    expect(f.setBlocked).toHaveBeenLastCalledWith('blockAnimations', true)
     await fiber.dispose()
     expect(f.ctx.slots.entries('conversation.composer')).toHaveLength(0)
     expect(f.ctx.slots.entries('plugins.bundle.config')).toHaveLength(0)

@@ -16,6 +16,7 @@ function fixture() {
     systemInputConfiguration: vi.fn(async () => ({ ok: true as const, value: { blocked: false, writable: true } })),
     setSystemInputBlocked: vi.fn(async () => ({ ok: true as const, value: undefined })),
     previewAvailable: vi.fn<CuaRemote['previewAvailable']>(async () => ({ ok: true, value: true })),
+    animationsAvailable: vi.fn<CuaRemote['animationsAvailable']>(async () => ({ ok: true, value: true })),
     ptcConfiguration: vi.fn<CuaRemote['ptcConfiguration']>(async () => ({ ok: true, value: { persistent: false, writable: true } })),
     systemStatus: vi.fn<CuaRemote['systemStatus']>(async () => ({ ok: true, value })),
     applications: vi.fn<CuaRemote['applications']>(async () => ({ ok: true, value: applications })),
@@ -38,16 +39,27 @@ function fixture() {
   return { actions, controller, windowsProvider, face: controller.face(), setLocale: (value: string) => { locale = value } }
 }
 
-it('reads whether the preview preference applies with every refresh and keeps the last answer through a failed read', async () => {
+it('reads whether preview and animation preferences apply with every refresh and keeps the last answer through a failed read', async () => {
   const f = fixture()
   f.face.refresh()
-  await vi.waitFor(() => { expect(f.controller.state.getSnapshot().previewAvailable).toEqual({ value: true, busy: false, error: null }) })
+  await vi.waitFor(() => {
+    expect(f.controller.state.getSnapshot().previewAvailable).toEqual({ value: true, busy: false, error: null })
+    expect(f.controller.state.getSnapshot().animationsAvailable).toEqual({ value: true, busy: false, error: null })
+  })
   f.actions.previewAvailable.mockRejectedValueOnce(new Error('offline'))
+  f.actions.animationsAvailable.mockRejectedValueOnce(new Error('offline'))
   f.face.refresh()
-  await vi.waitFor(() => { expect(f.controller.state.getSnapshot().previewAvailable).toEqual({ value: true, busy: false, error: 'offline' }) })
+  await vi.waitFor(() => {
+    expect(f.controller.state.getSnapshot().previewAvailable).toEqual({ value: true, busy: false, error: 'offline' })
+    expect(f.controller.state.getSnapshot().animationsAvailable).toEqual({ value: true, busy: false, error: 'offline' })
+  })
   f.actions.previewAvailable.mockResolvedValueOnce({ ok: true, value: false })
+  f.actions.animationsAvailable.mockResolvedValueOnce({ ok: true, value: false })
   f.face.refresh()
-  await vi.waitFor(() => { expect(f.controller.state.getSnapshot().previewAvailable).toEqual({ value: false, busy: false, error: null }) })
+  await vi.waitFor(() => {
+    expect(f.controller.state.getSnapshot().previewAvailable).toEqual({ value: false, busy: false, error: null })
+    expect(f.controller.state.getSnapshot().animationsAvailable).toEqual({ value: false, busy: false, error: null })
+  })
 })
 
 it('identifies the enabled provider if the native helper cannot report its platform', async () => {

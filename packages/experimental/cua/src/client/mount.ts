@@ -78,6 +78,7 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
         return saved
       },
       setPreviewBlocked: (blocked: boolean) => inputForm.set('blockPreview', blocked),
+      setAnimationsBlocked: (blocked: boolean) => inputForm.set('blockAnimations', blocked),
     }
     ctx.effect(() => () => controller.dispose())
     ctx.on('connection/reset', face.refresh)

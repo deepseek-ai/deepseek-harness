@@ -19,7 +19,8 @@ extension PointerGesture: Decodable {
     }
 }
 
-/// One JSON line from the Host. `point` requires `window`, `pointer` and `timeoutMs`; `settle` requires `window`.
+/// One JSON line from the Host. `configure` requires `reducedMotion`; `point` requires `owner`, `window`, `pointer`
+/// and `timeoutMs`; `settle` requires `owner` and `window`; `clear` requires `owner`.
 struct Instruction: Decodable {
     struct Pointer: Decodable {
         let x: Double
@@ -28,10 +29,11 @@ struct Instruction: Decodable {
     }
     let id: Int
     let method: String
-    let owner: String
+    let owner: String?
     let window: String?
     let pointer: Pointer?
     let timeoutMs: Int?
+    let reducedMotion: Bool?
 }
 
 /// Runs each instruction and answers it with one JSON line: `{"id"}`, or `{"id","error"}` for a refused instruction.
@@ -53,25 +55,33 @@ struct Instruction: Decodable {
         let id = instruction.id
         let window = instruction.window.flatMap { UInt32($0) }
         switch instruction.method {
+        case "configure":
+            guard let reducedMotion = instruction.reducedMotion else { break }
+            WindowFeedback.shared.setReducedMotion(reducedMotion)
+            reply(["id": id])
+            return
         case "point":
-            guard let window, let pointer = instruction.pointer, let timeout = instruction.timeoutMs, timeout > 0 else { break }
+            guard let owner = instruction.owner, let window, let pointer = instruction.pointer,
+                let timeout = instruction.timeoutMs, timeout > 0
+            else { break }
             let latest = ContinuousClock.now.advanced(by: .milliseconds(timeout))
             Task {
                 // The wait ends early only with this task, which nothing cancels.
                 try? await WindowFeedback.shared.point(
-                    window, at: CGPoint(x: pointer.x, y: pointer.y), gesture: pointer.gesture, owner: instruction.owner,
+                    window, at: CGPoint(x: pointer.x, y: pointer.y), gesture: pointer.gesture, owner: owner,
                     deadline: latest)
                 reply(["id": id])
             }
             return
         case "settle":
-            guard let window else { break }
-            WindowFeedback.shared.finishedInput(owner: instruction.owner)
-            WindowFeedback.shared.light(window, owner: instruction.owner)
+            guard let owner = instruction.owner, let window else { break }
+            WindowFeedback.shared.finishedInput(owner: owner)
+            WindowFeedback.shared.light(window, owner: owner)
             reply(["id": id])
             return
         case "clear":
-            WindowFeedback.shared.clear(owner: instruction.owner)
+            guard let owner = instruction.owner else { break }
+            WindowFeedback.shared.clear(owner: owner)
             reply(["id": id])
             return
         default: break

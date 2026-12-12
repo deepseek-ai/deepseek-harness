@@ -77,7 +77,8 @@ internal static class Animator
             Answer(instruction.Id);
             try
             {
-                if (instruction.Method == "clear") feedback.Clear(instruction.Owner);
+                if (instruction.Method == "configure") feedback.SetReducedMotion(instruction.ReducedMotion);
+                else if (instruction.Method == "clear") feedback.Clear(instruction.Owner);
                 else
                 {
                     feedback.FinishedInput(instruction.Owner);
