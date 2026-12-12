@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-host-directory-picker-auto",
   "description": "Adaptive directory picker: resolves the host situation at boot, mounts the native or browse backend, and advertises that choice to its browser half, which fills ui-workspace's directory flows with the matching surface Factory",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-rc.1",
   "publishConfig": {
     "access": "public"
   },

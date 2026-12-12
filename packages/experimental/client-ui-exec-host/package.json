@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-exec-host",
   "description": "New Session option that chooses the execution host and directory the Session's tool calls run on",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-rc.1",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"

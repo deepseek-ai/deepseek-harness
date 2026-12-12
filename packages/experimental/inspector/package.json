@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-experimental-inspector",
   "description": "Experimental cross-realm CDP hub for Host debugging and Client Runtime inspection",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-rc.1",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"

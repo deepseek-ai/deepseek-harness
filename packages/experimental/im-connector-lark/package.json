@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-im-connector-lark",
   "description": "Feishu / Lark bots for the IM connector: the lark platform, QR-code app registration and readiness checks",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-rc.1",
   "publishConfig": {
     "access": "public"
   },

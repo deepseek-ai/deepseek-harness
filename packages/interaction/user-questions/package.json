@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-user-questions",
   "description": "Abstract user-questions seam (ctx.userQuestions) for asking the human during agent runs",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-rc.1",
   "publishConfig": {
     "access": "public"
   },

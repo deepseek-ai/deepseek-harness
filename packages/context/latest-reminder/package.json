@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-latest-reminder",
   "description": "Durable per-turn user metadata in the DeepSeek chat application's reminder format",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-rc.1",
   "publishConfig": {
     "access": "public"
   },

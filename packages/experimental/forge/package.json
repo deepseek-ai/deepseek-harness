@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-experimental-forge",
   "description": "Provider-neutral change request registry with shared status polling",
-  "version": "0.3.0-alpha.1",
+  "version": "0.3.0-rc.1",
   "publishConfig": {
     "access": "public"
   },
