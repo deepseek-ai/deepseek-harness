@@ -36,7 +36,7 @@ Use cua to observe and operate native applications. Always use cua.getCapabiliti
 
 Computer Use actions have four levels of disruption:
 
-1. **Level 1 — System input.** The action uses the system mouse or keyboard and can interrupt the user’s own input. You cannot request system input.
+1. **Level 1 — System input.** The action uses the system mouse or keyboard and can interrupt the user’s own input. System input is disabled by the user in Computer Use settings, so you cannot request it.
 2. **Level 2 — Foreground focus.** Activating the target app takes focus from the user’s current window. This does not prompt for approval.
 3. **Level 3 — Background window restore.** Restoring a minimized window changes the desktop layout without taking focus. Other windows may still cover it.
 4. **Level 4 — No interruption.** The action runs in the background without restoring a window, taking focus, or using the system mouse or keyboard.
