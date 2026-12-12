@@ -23,13 +23,11 @@ Fix the stored-cut rule in `SessionData`, replace the full child log in `Session
 - **Source and child:** the Session whose stored prefix the fork inherits, and the new Session.
 - **Cut (`at`):** the inclusive `SessionSeq` of the last stored source event the child inherits. A cut of `9` means the child inherits events `0 .. 9`, and `endSeq` and `inheritedEventCount` are both `10`.
 - **Continuation:** the child's own first events, starting at `endSeq`: `session/end-seed { inherited: true }`, then `forked` closers (`tool/result`, `step/end`, `turn/end { reason: { kind: 'forked' } }`) when the cut lies inside an open turn.
-- **Stored, loaded, live:** a stored Session exists only in persistence. A loaded Session has its header and events in memory as `ReadonlySessionData` or `SessionData`. A live Session is entered in `ctx.sessions` and has a published `Agent`.
-- **Setup:** the work `agents.createFromData` runs after the `Session` enters `ctx.sessions` and before the `Agent` is published.
 
 ### Steps of a Host fork
 
 1. `SessionCommandController.forkSession` observes the source through `ctx.sessionQuery.observeSession`. A cold source is opened for reading and no `Agent` is started for it. A missing source is reported as `RemoteError('session/not-found')`.
-2. The caller's `plan(source)` checks `source.header` and returns a cut, child header fields, and optional setup hooks.
+2. The caller's `plan(source)` checks `source.header` and returns a cut, child header fields, and optional setup hooks. Setup is the work `agents.createFromData` runs after the `Session` enters `ctx.sessions` and before the `Agent` is published.
 3. `forkSession` finds the Workspace that owns the source and composes the child's Agent preset, before any child data is written.
 4. `forkSession` resolves the cut to a `SessionSeq` over the stored events and calls `source.data.fork(childId, { at, meta })`.
 5. `ReadonlySessionData.fork` validates the child log and stores the child in one commit.
@@ -56,11 +54,13 @@ Events `10 .. 13` are the continuation.
 
 | Layer | Package | Fork operation | Responsibility | Does not know |
 |---|---|---|---|---|
-| `SessionPersistence` | `packages/session/session-persistence*` | `create` with `parentSource.continuation` | Store the child as the source's first `endSeq` events followed by the continuation, in one commit | Turns, cut selection, features, Agents |
+| `SessionPersistence` | `packages/session/session-persistence*` | `create` with `parentSource.continuation` | Store the child as the source's first `endSeq` events followed by the continuation, in one commit, so a reader sees no child or the complete child | Turns, cut selection, features, Agents |
 | `SessionData` | `packages/core/session-data` | `ReadonlySessionData.fork(childId, { at, meta })` | Reject a cut that is not stored, build the child header and the continuation, validate the complete child log | Which cut a feature wants, `RemoteError`, Agents |
 | `Session` and `Agent` | `packages/core/session-store`, `packages/core/agent` | None; `agents.createFromData` and `agents.resume` | Make writable `SessionData` live | That the data came from a fork |
 | Session Controller | `packages/api/session-controller` | `forkSession(sessionId, plan)` | Observe the source, resolve the cut, compose the Agent preset, publish the child, attach the Workspace, map failures to `RemoteError` | Feature names, feature state |
 | Feature callers | `session.fork`, `sidechat.fork` | `plan(source)` | Source eligibility, cut choice, child header fields, durable resets | The source's event array, `persistedEventCount`, storage |
+
+`CreateAgentOptions.parentSource` stays: the fork subagent in [`dsh-subagent`](../../../../packages/subagent/subagent/src/manager.ts) passes `seed` and `parentSource` to `agents.create` with a cut bounded by its caller. That caller is outside this Note.
 
 #### SessionPersistence
 
@@ -83,7 +83,6 @@ interface SessionPersistenceCreateOptions {
 - With `parentSource`, `endSeq` is the inherited prefix length. `inheritedEventCount`, when also passed, must equal it.
 - A backend that shares the source's stored prefix waits for an open writer of the source to store its accepted events, rejects a missing source and a source with fewer than `endSeq` stored events, and links the prefix. SQLite does this today.
 - A backend that copies applies the same wait and the same two rejections, then reads the source's first `endSeq` stored events as a read open does and writes them before the continuation.
-- The prefix and the continuation are stored in one commit: a reader sees no child or the complete child.
 - Stored formats do not change.
 
 The JSONL backend writes the caller's events and does not read the source; [its test](../../../../packages/session/session-persistence-jsonl/tests/segment-fork-source.spec.ts) records that as intended. Under that rule the two backends accept different requests: SQLite rejects a missing source and a prefix longer than the stored one, and JSONL stores both. No caller in this repository sends either request once `ReadonlySessionData.fork` rejects unstored cuts, so this change corrects no known stored log. It makes both backends accept the same requests and leaves a caller no way to state a prefix that differs from the stored one.
@@ -95,15 +94,9 @@ The JSONL backend writes the caller's events and does not read the source; [its 
 1. It rejects `at >= persistedEventCount` with `SessionForkError` (`INVALID_BOUNDARY`). The in-memory `interrupted` closers of a read open are therefore never inherited, and `inheritedEventCount` always equals `parentSource.endSeq`. A fork that cuts inside the crashed turn still succeeds, and the child closes that turn as `forked`.
 2. The `sessionData` provider validates the complete child log in memory, as it does today, and passes only the events from `endSeq` to `SessionPersistence.create`.
 
-`SessionData` writes the events that make the cut log valid, `session/end-seed` and the `forked` closers, because [the session package](../../../../packages/core/session/src/repair.ts) owns those rules. It writes no feature state.
-
-#### Session and Agent
-
-`packages/core/session-store` and `packages/core/agent` have no fork operation. `CreateAgentOptions.parentSource` stays: the fork subagent in [`dsh-subagent`](../../../../packages/subagent/subagent/src/manager.ts) passes `seed` and `parentSource` to `agents.create`, selects its cut as the last `turn/end` before a caller-supplied bound, and creates an unseeded child when the source has no completed turn. That caller is outside this Note.
-
 #### Session Controller
 
-`forkSession(sessionId, plan)` is an in-process method of the `SessionController` service (`ctx.sessionController`), implemented in `SessionCommandController`. It contains the code `SessionCommandController.fork` and `forkSideConversation` share today and no branch on a feature.
+`forkSession(sessionId, plan)` is an in-process method of the `SessionController` service (`ctx.sessionController`), implemented in `SessionCommandController`.
 
 ```ts ignore-check
 type ForkCut =
@@ -152,7 +145,7 @@ A rejected cut is reported as `RemoteError('session/fork-unavailable')`. The fir
 
 ### Inherited state
 
-Every projection folds inherited events with the same transition rules for every `header.origin`. The `inbox` projection does not skip inherited `agent/inbox/spliced` events: a child that later records a splice with `removedCount` would fail replay with `invalid persisted inbox splice`, a branch forked from a side conversation would restore input the side conversation had discarded, and the Client's steering history, which replays the same events, would lose its markers.
+Every projection folds inherited events with the same transition rules for every `header.origin`; the `inbox` projection does not skip inherited `agent/inbox/spliced` events.
 
 A feature that discards inherited state appends events in setup. `SessionPersistence` and `SessionData.fork` append none.
 
@@ -207,7 +200,7 @@ Steps 2 and 3 are independent of each other.
 
 **Keep inheriting the read-time `interrupted` closers.** Rejected. It keeps the default fork of a crashed, never-reopened Session working with the crashed turn included, which this plan gives up. In exchange, every `SessionPersistence` backend must store a child whose inherited count exceeds its shared prefix, and every projection that scopes by `inheritedEventCount` treats closers the source never stored as inherited.
 
-**Skip inherited `inbox` events in the fold by `header.origin`.** Rejected for the three failures the Inherited state section lists: failed replay of a later `removedCount` splice, discarded input restored in a branch forked from a side conversation, and lost steering markers in the Client.
+**Skip inherited `inbox` events in the fold by `header.origin`.** Rejected. A child that later records a splice with `removedCount` would fail replay with `invalid persisted inbox splice`, a branch forked from a side conversation would restore input the side conversation had discarded, and the Client's steering history, which replays the same events, would lose its markers.
 
 ## Acceptance criteria
 

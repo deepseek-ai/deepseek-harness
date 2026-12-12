@@ -23,13 +23,11 @@ Status: proposed
 - **来源与子 Session：** fork 继承其已存储前缀的 Session，以及新建的 Session。
 - **切点（`at`）：** 子 Session 继承的最后一个已存储来源事件的包含式 `SessionSeq`。切点为 `9` 表示子 Session 继承事件 `0 .. 9`，`endSeq` 与 `inheritedEventCount` 均为 `10`。
 - **续接事件（continuation）：** 子 Session 从 `endSeq` 开始的自有初始事件：`session/end-seed { inherited: true }`，以及切点落在未闭合轮次内时的 `forked` 收尾事件（`tool/result`、`step/end`、`turn/end { reason: { kind: 'forked' } }`）。
-- **已存储、已加载、live：** 已存储的 Session 只存在于持久化中。已加载的 Session 在内存中以 `ReadonlySessionData` 或 `SessionData` 持有 header 与事件。live 的 Session 已进入 `ctx.sessions` 并有已发布的 `Agent`。
-- **setup：** `agents.createFromData` 在 `Session` 进入 `ctx.sessions` 之后、`Agent` 发布之前执行的工作。
 
 ### Host fork 的步骤
 
 1. `SessionCommandController.forkSession` 通过 `ctx.sessionQuery.observeSession` 观察来源。冷来源以只读方式打开，不为它启动 `Agent`。来源不存在时报告 `RemoteError('session/not-found')`。
-2. 调用方的 `plan(source)` 检查 `source.header`，返回切点、子 header 字段与可选的 setup 钩子。
+2. 调用方的 `plan(source)` 检查 `source.header`，返回切点、子 header 字段与可选的 setup 钩子。setup 指 `agents.createFromData` 在 `Session` 进入 `ctx.sessions` 之后、`Agent` 发布之前执行的工作。
 3. `forkSession` 在写入任何子数据之前，找到来源所属的 Workspace 并组装子 Session 的 Agent preset。
 4. `forkSession` 在已存储事件上把切点解析为 `SessionSeq`，并调用 `source.data.fork(childId, { at, meta })`。
 5. `ReadonlySessionData.fork` 校验子日志，并在一次提交中存储子 Session。
@@ -56,11 +54,13 @@ source                              child
 
 | 层 | 所属包 | fork 操作 | 职责 | 它不了解的内容 |
 |---|---|---|---|---|
-| `SessionPersistence` | `packages/session/session-persistence*` | 带 `parentSource.continuation` 的 `create` | 在一次提交中把子 Session 存储为来源的前 `endSeq` 个事件加续接事件 | 轮次、切点选择、功能、Agent |
+| `SessionPersistence` | `packages/session/session-persistence*` | 带 `parentSource.continuation` 的 `create` | 在一次提交中把子 Session 存储为来源的前 `endSeq` 个事件加续接事件，读取方要么看不到子 Session，要么看到完整的子 Session | 轮次、切点选择、功能、Agent |
 | `SessionData` | `packages/core/session-data` | `ReadonlySessionData.fork(childId, { at, meta })` | 拒绝未存储的切点，构造子 header 与续接事件，校验完整子日志 | 功能想要哪个切点、`RemoteError`、Agent |
 | `Session` 与 `Agent` | `packages/core/session-store`、`packages/core/agent` | 无；`agents.createFromData` 与 `agents.resume` | 让可写的 `SessionData` 变为 live | 数据来自 fork |
 | Session Controller | `packages/api/session-controller` | `forkSession(sessionId, plan)` | 观察来源，解析切点，组装 Agent preset，发布子 Session，挂接 Workspace，把失败映射为 `RemoteError` | 功能名称、功能状态 |
 | 功能调用方 | `session.fork`、`sidechat.fork` | `plan(source)` | 来源准入、切点选择、子 header 字段、持久重置 | 来源的事件数组、`persistedEventCount`、存储 |
+
+`CreateAgentOptions.parentSource` 保留：[`dsh-subagent`](../../../../packages/subagent/subagent/src/manager.ts) 中的 fork subagent 向 `agents.create` 传 `seed` 与 `parentSource`，其切点由它的调用方给定上界。该调用方不在本 Note 范围内。
 
 #### SessionPersistence
 
@@ -83,7 +83,6 @@ interface SessionPersistenceCreateOptions {
 - 传入 `parentSource` 时，`endSeq` 就是继承前缀的长度。同时传入 `inheritedEventCount` 时，两者必须相等。
 - 共享来源已存储前缀的后端先等待来源上打开的写入方存储其已接受的事件，拒绝不存在的来源以及已存储事件少于 `endSeq` 的来源，然后链接该前缀。SQLite 目前就是这样做的。
 - 复制前缀的后端执行同样的等待和同样的两种拒绝，然后像只读打开那样读取来源已存储的前 `endSeq` 个事件，并把它们写在续接事件之前。
-- 前缀与续接事件在一次提交中存储：读取方要么看不到子 Session，要么看到完整的子 Session。
 - 存储格式不变。
 
 JSONL 后端写入调用方传入的事件，不读取来源；[它的测试](../../../../packages/session/session-persistence-jsonl/tests/segment-fork-source.spec.ts)把这记录为有意的行为。按这条规则，两个后端接受的请求不同：SQLite 拒绝不存在的来源以及比已存储前缀更长的前缀，JSONL 两者都会存储。`ReadonlySessionData.fork` 拒绝未存储的切点之后，本仓库中没有调用方会发出这两种请求，因此本改动不修正任何已知的已存储日志。它让两个后端接受相同的请求，并使调用方无法表达与已存储前缀不同的前缀。
@@ -95,15 +94,9 @@ JSONL 后端写入调用方传入的事件，不读取来源；[它的测试](..
 1. 它以 `SessionForkError`（`INVALID_BOUNDARY`）拒绝 `at >= persistedEventCount`。只读打开时在内存中补出的 `interrupted` 收尾事件因此永远不会被继承，`inheritedEventCount` 恒等于 `parentSource.endSeq`。切在崩溃轮次内部的 fork 仍然成功，子 Session 以 `forked` 闭合该轮次。
 2. `sessionData` 的 provider 仍像现在一样在内存中校验完整子日志，但只把 `endSeq` 之后的事件传给 `SessionPersistence.create`。
 
-`SessionData` 写入让切出的日志合法的事件，即 `session/end-seed` 与 `forked` 收尾事件，因为这些规则归 [session 包](../../../../packages/core/session/src/repair.ts)所有。它不写入任何功能状态。
-
-#### Session 与 Agent
-
-`packages/core/session-store` 与 `packages/core/agent` 没有 fork 操作。`CreateAgentOptions.parentSource` 保留：[`dsh-subagent`](../../../../packages/subagent/subagent/src/manager.ts) 中的 fork subagent 向 `agents.create` 传 `seed` 与 `parentSource`，把切点选为调用方给定上界之前的最后一个 `turn/end`，并在来源没有已完成轮次时创建不继承事件的子 Session。该调用方不在本 Note 范围内。
-
 #### Session Controller
 
-`forkSession(sessionId, plan)` 是 `SessionController` 服务（`ctx.sessionController`）的进程内方法，由 `SessionCommandController` 实现。它包含 `SessionCommandController.fork` 与 `forkSideConversation` 目前共有的代码，不含任何针对功能的分支。
+`forkSession(sessionId, plan)` 是 `SessionController` 服务（`ctx.sessionController`）的进程内方法，由 `SessionCommandController` 实现。
 
 ```ts ignore-check
 type ForkCut =
@@ -152,7 +145,7 @@ Session Controller 中的一个纯函数在来源的已存储事件（即观察�
 
 ### 继承的状态
 
-所有投影对任何 `header.origin` 都用同一套转移规则折叠继承的事件。`inbox` 投影不跳过继承的 `agent/inbox/spliced` 事件：否则，之后记录了带 `removedCount` 的 splice 的子 Session 会在回放时以 `invalid persisted inbox splice` 失败，从侧栏对话再 fork 出的分支会恢复侧栏对话已丢弃的输入，而回放同一批事件的 Client 插话历史会丢失其标记。
+所有投影对任何 `header.origin` 都用同一套转移规则折叠继承的事件；`inbox` 投影不跳过继承的 `agent/inbox/spliced` 事件。
 
 要丢弃继承状态的功能在 setup 中追加事件。`SessionPersistence` 与 `SessionData.fork` 不追加任何此类事件。
 
@@ -207,7 +200,7 @@ Session Controller 中的一个纯函数在来源的已存储事件（即观察�
 
 **继续继承只读打开时补出的 `interrupted` 收尾事件。** 否决。它能让崩溃后从未重新打开的 Session 的默认 fork 继续成功并包含崩溃的那一轮，这是本方案放弃的。代价是每个 `SessionPersistence` 后端都必须存储继承数大于共享前缀的子 Session，而每个按 `inheritedEventCount` 划定范围的投影都把来源从未存储的收尾事件当作继承事件。
 
-**在折叠中按 `header.origin` 跳过继承的 `inbox` 事件。** 否决，原因是“继承的状态”一节列出的三种失败：之后带 `removedCount` 的 splice 回放失败，从侧栏对话再 fork 出的分支恢复已丢弃的输入，以及 Client 丢失插话标记。
+**在折叠中按 `header.origin` 跳过继承的 `inbox` 事件。** 否决。之后记录了带 `removedCount` 的 splice 的子 Session 会在回放时以 `invalid persisted inbox splice` 失败，从侧栏对话再 fork 出的分支会恢复侧栏对话已丢弃的输入，而回放同一批事件的 Client 插话历史会丢失其标记。
 
 ## 验收标准
 
