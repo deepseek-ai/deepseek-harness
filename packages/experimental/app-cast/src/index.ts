@@ -54,8 +54,8 @@ interface Viewer {
  * Owns native captures and receive channels for the windows that CUA operations access in a viewed Session.
  * A capture ends at dismissal, idle expiry, the deadline that a turn end sets, its Agent's disposal, source loss,
  * the end of its viewing connection or the Computer Use preference that stops previews.
- * Dismissing a preview suppresses that `(windowId, sessionId)` pair in memory until the plugin restarts.
  * While that preference is set, window accesses start no capture.
+ * Dismissing a preview suppresses that `(windowId, sessionId)` pair in memory until the plugin restarts.
  */
 export default class AppCast extends TypertRemoteService {
   static inject = ['subprocess', 'agents']
@@ -309,7 +309,8 @@ export default class AppCast extends TypertRemoteService {
     void this.admit(capture.viewer, capture)
   }
 
-  /** Dismiss a preview window and suppress it in this Session until the plugin restarts.
+  /** Close every viewer's active capture for that `(windowId, sessionId)` and suppress further previews of it in memory
+   * until the plugin restarts; an unknown id changes nothing.
    * @param id Opaque capture identifier delivered to a viewer.
    * @returns Completion after the dismissed streams drain.
    */

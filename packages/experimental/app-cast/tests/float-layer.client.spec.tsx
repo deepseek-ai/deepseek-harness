@@ -88,7 +88,7 @@ it('draws one named panel per capture at its record and raises a pressed panel w
   expect(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
-it('names the close button after the window and closes only that access', () => {
+it('names the close button after the window and dismisses it', () => {
   const f = setup([{ ...streaming('a'), active: true }])
   expect(screen.getByText('App · a · Operating')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Close App · a' }))

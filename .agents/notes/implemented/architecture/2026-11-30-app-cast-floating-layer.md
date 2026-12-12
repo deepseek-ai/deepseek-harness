@@ -6,7 +6,7 @@ English | [中文](2026-11-30-app-cast-floating-layer.zh.md)
 
 ## Problem
 
-[Application casting](../../../../packages/experimental/app-cast/README.md) shows one live preview for each CUA window that the Agent operated during the current turn. A preview needs a panel without a header whose size follows the source window's aspect ratio, placement beside the other previews, and a close control that hides one visit. The right Sidebar's floating panels, which the dock kit draws for Sidebar tabs, hold document tabs: rectangular panels with a header that the user sizes and can dock into the Sidebar. Hosting previews there required new appearance, sizing and placement inputs in both `ui-dockkit` and `ui-sidebar-right`.
+[Application casting](../../../../packages/experimental/app-cast/README.md) shows one live preview for each CUA window that the Agent operated during the current turn. A preview needs a panel without a header whose size follows the source window's aspect ratio, placement beside the other previews, and a close control that dismisses the preview. The right Sidebar's floating panels, which the dock kit draws for Sidebar tabs, hold document tabs: rectangular panels with a header that the user sizes and can dock into the Sidebar. Hosting previews there required new appearance, sizing and placement inputs in both `ui-dockkit` and `ui-sidebar-right`.
 
 ## Decision
 

@@ -647,10 +647,8 @@ test('dismissal is scoped per Session, closes across all viewers of that Session
     await f.service.dismiss(firstShown.id)
     expect(await f.next()).toEqual([])
     expect((await secondViewer.next()).value).toEqual([])
-    // Same window in another Session remains open and can still open previews.
     await f.access('42', { sessionId: otherSession })()
     expect(f.starts().filter(start => start.windowId === '42')).toHaveLength(3)
-    // Turn end, Agent disposal, preference toggle and viewer reconnect do not clear the dismissal.
     f.sessionEvent('turn/end')
     f.ctx.emit('agent/disposed', { agent: { id: session } as Agent })
     preview.set(true)
@@ -672,7 +670,6 @@ test('dismissal is scoped per Session, closes across all viewers of that Session
     otherSessionAbort.abort()
     await Promise.all([secondViewer.return?.(), otherViewer.return?.()])
   }
-  // A restarted AppCast plugin instance starts with empty dismissal memory.
   const restarted = fixture()
   await restarted.next()
   await restarted.access('42')()
