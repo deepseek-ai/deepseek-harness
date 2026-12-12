@@ -213,14 +213,11 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   const animationsSwitch = preferences.getByRole('switch', { name: 'Show operation animations', exact: true })
   expect(scaffold.ctx.cuaAccess.previewAvailable()).toBe(true)
   expect(scaffold.ctx.cuaAccess.animationsAvailable()).toBe(true)
-  expect(await previewSwitch.getAttribute('aria-checked')).toBe('true')
   expect(await animationsSwitch.getAttribute('aria-checked')).toBe('true')
-  for (const visible of [false, true]) {
-    await previewSwitch.click()
-    await expect.poll(() => previewSwitch.getAttribute('aria-checked')).toBe(String(visible))
-    await expect.poll(() => scaffold.ctx.get('cuaPreviewPreference')?.blocked.get()).toBe(!visible)
-    expect(scaffold.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: true, writable: true })
-  }
+  expect(await previewSwitch.count()).toBe(0)
+  expect(await preferences.getByText('Show live previews', { exact: true }).count()).toBe(0)
+  expect(scaffold.ctx.get('cuaPreviewPreference')?.blocked.get()).toBe(false)
+  expect(scaffold.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: true, writable: true })
   for (const visible of [false, true]) {
     await animationsSwitch.click()
     await expect.poll(() => animationsSwitch.getAttribute('aria-checked')).toBe(String(visible))

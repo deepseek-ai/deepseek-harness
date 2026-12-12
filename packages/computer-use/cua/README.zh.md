@@ -76,7 +76,7 @@ Computer Use 详情页的权限与偏好卡片使用共享设置卡片材质（`
 
 在 macOS 或 Windows 的“插件”页打开“内置插件配置”中的“自动电脑操作”。开关将选择保存到当前 profile 的 `ui-cua.enabled`，启用时加载平台驱动和投屏，关闭时撤回工具并保留应用授权。在 macOS 上，“系统权限”先说明运行所需权限，再将辅助功能和屏幕录制放在同一个边框内。每条权限要求显示责任应用的名称和图标。“申请权限”将所选权限和当前界面语言交给 provider；原生拖动引导由 [macOS provider](../cua-macos/README.zh.md)负责。“已允许”描边按钮打开设置以撤销权限；未知状态使用“未确认”。应用访问授权保持独立分组。
 
-macOS 上在“系统权限”下方、Windows 上在平台说明下方展示独立的**偏好设置**分区，按顺序排列**显示实时预览**、**显示操作动画**和**允许请求使用系统鼠标和键盘**。已加载显示窗口预览的插件（如[应用投屏](../app-cast/README.zh.md)）时，**显示实时预览**默认开启，并将开关取反写入当前 profile 的 `ui-cua.blockPreview`（`cuaPreviewPreference.register()` / `previewAvailable()`）。已加载显示操作动画的插件（如[自动电脑操作动画](../cua-animations/README.zh.md)）时，**显示操作动画**默认开启，并将开关取反写入 `ui-cua.blockAnimations`（`cuaAnimationPreference.register()` / `animationsAvailable()`）。切换这两项显示偏好不会更新模型工具，也不影响系统输入授权和已取得的应用句柄。
+macOS 上在“系统权限”下方、Windows 上在平台说明下方展示独立的**偏好设置**分区，按顺序排列**显示实时预览**、**显示操作动画**和**允许请求使用系统鼠标和键盘**。已加载显示窗口预览的插件（如[应用投屏](../app-cast/README.zh.md)）时，**显示实时预览**默认开启，并将开关取反写入当前 profile 的 `ui-cua.blockPreview`（`cuaPreviewPreference.register()` / `previewAvailable()`）。预览依赖桌面端的帧转发，因此只有桌面端显示这项设置。已加载显示操作动画的插件（如[自动电脑操作动画](../cua-animations/README.zh.md)）时，**显示操作动画**默认开启，并将开关取反写入 `ui-cua.blockAnimations`（`cuaAnimationPreference.register()` / `animationsAvailable()`）。切换这两项显示偏好不会更新模型工具，也不影响系统输入授权和已取得的应用句柄。
 
 macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认关闭。一级打扰的说明会告诉模型当前能否申请系统输入。关闭时，模型看到的接口说明和工具参数会隐藏 `useSystemInput`。显式传入该参数会在询问用户和发送输入前报错，之前获准使用系统输入的会话也受此限制。开关写入当前 profile 的 `ui-cua.blockSystemInput`。签名和辅助程序配置保存在原生提供方。原生提供方显式设置的 `blockSystemInput` 优先，开关会显示为只读。如需在面板中管理已有策略，将该字段移至 `ui-cua`。切换开关会更新模型工具，清除会话中的系统输入授权，之前取得的应用句柄也会失效。切换期间，权限页面仍可读取系统权限和应用授权。
 

@@ -52,6 +52,7 @@ async function fixture(fail = false) {
   const setBlocked = vi.fn(async (_field: string, _value: boolean) => true)
   const getForm = vi.fn(() => ({ ...preference, set: setBlocked }))
   ctx.provide('configForms', { get: getForm } as never)
+  ctx.provide('shortcuts', { runtime: 'desktop' } as never)
   const status = vi.fn<() => Promise<RemoteResult<CuaApplicationState>>>().mockResolvedValue({ ok: true, value })
   const systemStatus = vi.fn<() => Promise<RemoteResult<CuaSystemPermissionState>>>().mockResolvedValue({ ok: true, value: value.system })
   const applicationIcons = vi.fn<() => Promise<RemoteResult<Record<string, string>>>>()
@@ -162,6 +163,7 @@ it('withdraws the permission Remote and all controls with the optional plugin', 
       expect(otherActions.hooks.cuaPermissions).toBe(actions.hooks.cuaPermissions)
     }
     const settings = f.ctx.slots.entries('plugins.item')[0]!.inject!()
+    expect(settings.desktopApp).toBe(true)
     assert(typeof settings.setSystemInputBlocked === 'function')
     const setBlocked = settings.setSystemInputBlocked as (blocked: boolean) => Promise<boolean>
     expect(f.getForm).toHaveBeenCalledWith('ui-cua')
