@@ -200,8 +200,14 @@ function completedEntry(entry: SubagentCatalogSnapshot['entries'][number], summa
   return entry.mode !== 'external' && entry.activity === 'inactive' && lastTurnCompleted(summary)
 }
 
-/** Resolve the display labels and mode phrase shared by the tree rows and flat activity rows. */
-function describeCatalogEntry(
+/**
+ * Resolve the display labels and mode phrase shared by the tree rows, the flat activity rows, and their controls.
+ * @param entry - catalog entry.
+ * @param summary - the child's Session list row, when the Client has one.
+ * @param t - subagent dictionary translator.
+ * @returns the row's primary label, the agent name shown beside a description, and the mode phrase.
+ */
+export function describeCatalogEntry(
   entry: SessionProjectionMap['subagentCatalog'][number],
   summary: SessionSummary | undefined,
   t: TranslateNS<typeof NS>,

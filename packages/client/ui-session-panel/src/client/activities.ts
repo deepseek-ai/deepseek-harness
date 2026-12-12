@@ -29,7 +29,11 @@ export type SessionPanelActivityItemStatus =
 export type SessionPanelActivityItemAction =
   /** Toggle this activity's entry in `conversation.session.panel.activity.item.content`. */
   | { readonly kind: 'expand' }
-  /** Invoke `onClick` and close any open panel overlay; draws a top-right navigation arrow. */
+  /**
+   * Invoke `onClick` and close any open panel overlay; draws a top-right
+   * navigation arrow at the row's end unless the activity occupies
+   * `conversation.session.panel.activity.item.actions`.
+   */
   | { readonly kind: 'goto'; readonly onClick: () => void }
 
 /** Optional usage measures shown at the bottom of an activity item's hover card. */
@@ -114,13 +118,15 @@ export interface SessionPanelActivityItem {
  * each item's metadata and callbacks. Its Session island icon registers under
  * `id` in `conversation.session.panel.activity.icon`, optional per-item status
  * override or custom glyph in `conversation.session.panel.activity.item.status`,
- * and optional expanded body in `conversation.session.panel.activity.item.content`.
+ * optional hover-card body in `conversation.session.panel.activity.item.details`,
+ * optional expanded body in `conversation.session.panel.activity.item.content`,
+ * and optional row-end controls in `conversation.session.panel.activity.item.actions`.
  */
 export interface SessionPanelActivity {
   /**
    * Unique id of the activity, which also names its activity section in the
-   * Session panel and keys its entries in the activity icon, item status, and
-   * item content slots.
+   * Session panel and keys its entries in the activity icon, item status, item
+   * details, item content, and item actions slots.
    */
   readonly id: string
   /**

@@ -431,6 +431,15 @@ describe('ActivitySection.module.css row geometry', () => {
     expect(activityRule('.chevronOpen')).toMatch(/transform:\s*rotate\(180deg\)/)
   })
 
+  it('lifts row-end controls above the row body, drops an empty column, and passes presses through the fallback arrow', () => {
+    expect(activityRule('.actions')).toMatch(/position:\s*relative;[\s\S]*z-index:\s*1;/)
+    expect(activityRule('.actions:has(> [data-slot]:empty)')).toMatch(/display:\s*none/)
+    expect(activityRule(".actions:has(> [data-slot] > [data-activity-action='goto'])")).toMatch(/pointer-events:\s*none/)
+    const button = activityRule('.actions :where(button)')
+    expect(button).toMatch(/width:\s*24px;[\s\S]*height:\s*24px;[\s\S]*margin:\s*-4px;/)
+    expect(button).toMatch(/color:\s*var\(--dsw-alias-label-tertiary\)/)
+  })
+
   it('keeps an activity row on one 28px line, with the stop target overhanging it', () => {
     expect(activityRule('.rowLine')).toMatch(/min-height:\s*28px/)
     expect(activityRule('.rowLine')).toMatch(/padding:\s*4px 6px/)

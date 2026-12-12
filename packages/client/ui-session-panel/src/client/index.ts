@@ -39,7 +39,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 export type {
   PanelDetailsFact, PanelDetailsProps, PanelDetailsStatus, PanelFoldProps,
-  SessionPanelActivityItemContentOwnerProps, SessionPanelActivityItemDetailsOwnerProps,
+  SessionPanelActivityItemActionsOwnerProps, SessionPanelActivityItemContentOwnerProps,
+  SessionPanelActivityItemDetailsOwnerProps,
   SessionPanelActivityItemStatusOwnerProps, SessionPanelPresentation, SessionPanelSectionOwnerProps,
 } from './slots.ts'
 export type {
@@ -112,6 +113,7 @@ export function apply(ctx: ClientContext): void {
       'conversation.session.panel.activity.item.status': { kind: 'keyed', scope: 'session', inline: true },
       'conversation.session.panel.activity.item.details': { kind: 'keyed', scope: 'session' },
       'conversation.session.panel.activity.item.content': { kind: 'keyed', scope: 'session' },
+      'conversation.session.panel.activity.item.actions': { kind: 'keyed', scope: 'session', inline: true },
     },
     inject: (): SessionPanelInjected => ({
       hooks: { visibility: state.visibility, sections, probes: state.probes, activityItems: activities.items },

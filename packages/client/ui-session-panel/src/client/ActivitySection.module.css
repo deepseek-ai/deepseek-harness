@@ -187,6 +187,60 @@ button.rowBody:focus-visible {
   transform: rotate(180deg);
 }
 
+/* Row-end controls an activity registers, in the 16px end column the goto
+   arrow takes while the activity registers none. They sit above the row
+   body's press area. */
+.actions {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  gap: 8px;
+}
+
+/* Without an entry or fallback, or with an entry that renders nothing for
+   this item, the column takes no room. */
+.actions:has(> [data-slot]:empty) {
+  display: none;
+}
+
+/* The goto arrow is decoration: a press on it reaches the row body below. */
+.actions:has(> [data-slot] > [data-activity-action='goto']) {
+  pointer-events: none;
+}
+
+/* A plain button gets a 24px target that keeps a 16px footprint, and a
+   tertiary glyph that darkens on hover and focus without a fill. Its own
+   class at one-class specificity adjusts it. */
+.actions :where(button) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.actions :where(button:focus-visible) {
+  outline-offset: -2px;
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .actions :where(button:hover) {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
 .content {
   min-width: 0;
   margin-top: 2px;

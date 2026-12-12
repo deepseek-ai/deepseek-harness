@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
 import { useRef, type ReactNode } from 'react'
-import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Tooltip, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { SlotTestRuntime, bindSnapshotSelector, contextMenuHook, makeTranslate, responsiveHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -16,7 +16,8 @@ import { SessionPanel } from '../src/client/SessionPanel.tsx'
 import panelStyles from '../src/client/SessionPanel.module.css'
 import { SessionPanelToggle } from '../src/client/SessionPanelToggle.tsx'
 import type {
-  EnvironmentSectionProps, ProjectRowProps, SessionPanelActivityItemsBySession, SessionIsland, SessionIslandPart,
+  EnvironmentSectionProps, ProjectRowProps, SessionPanelActivityItemActionsOwnerProps, SessionPanelActivityItemsBySession,
+  SessionIsland, SessionIslandPart,
   SessionPanelDockable, SessionPanelProbes, SessionPanelProps, SessionPanelSection, SessionPanelSectionOwnerProps,
   SessionPanelToggleProps, SessionPanelVisibility,
 } from '../src/client/slots.ts'
@@ -1207,6 +1208,20 @@ describe('ActivitySection', () => {
       const { itemId } = owner as { itemId: string }
       return <div data-expanded-body={itemId}>{`Content:${opts?.entryKey}:${itemId}`}</div>
     }
+    if (key === 'conversation.session.panel.activity.item.actions') {
+      if (opts?.entryKey === 'with-actions') {
+        const { itemId, status, dismissOverlay } = owner as SessionPanelActivityItemActionsOwnerProps
+        if (itemId === 'bare') return null
+        return (
+          <Tooltip label="Open elsewhere" delayMs={500} side="bottom" align="end" portal>
+            <button type="button" data-row-action={itemId} aria-label={`Open ${itemId} elsewhere`} onClick={dismissOverlay}>
+              {status}
+            </button>
+          </Tooltip>
+        )
+      }
+      return opts?.fallback ?? null
+    }
     return null
   }) as SessionPanelProps['renderSlot']
 
@@ -1417,6 +1432,71 @@ describe('ActivitySection', () => {
     fireEvent.pointerLeave(labelAnchor, { pointerType: 'mouse' })
     act(() => { vi.advanceTimersByTime(30_000) })
     expect(view.container.querySelector('[data-activity-row="c1"] [data-activity-time]')?.textContent).toBe('1分钟前')
+  })
+
+  it('puts an activity\'s row-end controls in place of the goto arrow after the stop button and before the expand chevron', () => {
+    vi.useFakeTimers()
+    const dismissOverlay = vi.fn()
+    const onGoto = vi.fn()
+    const items: readonly SessionPanelActivityItem[] = [
+      { id: 'nav', status: 'running', text: 'Navigates', time: null, action: { kind: 'goto', onClick: onGoto }, onStop: vi.fn() },
+      { id: 'drawer', status: 'done', text: 'Expands', time: null, action: { kind: 'expand' } },
+      { id: 'bare', status: 'inactive', text: 'No controls', time: null, action: { kind: 'goto', onClick: onGoto } },
+    ]
+    const view = render(
+      <ActivitySection
+        activityId="with-actions"
+        sectionTitle="Actions"
+        items={items}
+        fold={false}
+        dismissOverlay={dismissOverlay}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />,
+    )
+    const row = (id: string) => view.container.querySelector<HTMLElement>(`[data-activity-row="${id}"]`)!
+    const follows = (earlier: Element, later: Element) => (earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    // An occupied key takes the arrow's place in every row, also where its entry renders nothing.
+    expect(view.container.querySelector('[data-activity-action="goto"]')).toBeNull()
+    expect(row('bare').querySelector('[data-activity-actions]')?.childElementCount).toBe(0)
+    const control = row('nav').querySelector('[data-row-action="nav"]')!
+    expect(follows(row('nav').querySelector('[data-stop-state]')!, control)).toBe(true)
+    expect(follows(row('drawer').querySelector('[data-row-action="drawer"]')!, row('drawer').querySelector('[data-activity-action="expand"]')!))
+      .toBe(true)
+
+    // The entry receives the item's status and the overlay dismissal, and pressing it does not press the row.
+    expect(control.textContent).toBe('running')
+    fireEvent.click(control)
+    expect(dismissOverlay).toHaveBeenCalledOnce()
+    expect(onGoto).not.toHaveBeenCalled()
+
+    // Hovering a row-end control shows only its own tooltip; moving directly from it to the row body
+    // inside the same anchor restarts the hover-card dwell without leaving the row.
+    const rowBody = row('nav').querySelector<HTMLElement>('[data-activity-text]')!.parentElement!
+    fireEvent.pointerEnter(control, { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(document.querySelector('[data-session-panel-details]')).toBeNull()
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('Open elsewhere')
+    fireEvent.pointerLeave(control, { pointerType: 'mouse', relatedTarget: rowBody })
+    expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull()
+    act(() => { vi.advanceTimersByTime(499) })
+    expect(document.querySelector('[data-session-panel-details]')).toBeNull()
+    act(() => { vi.advanceTimersByTime(1) })
+    expect(document.querySelector('[data-session-panel-details]')?.textContent).toContain('Navigates')
+
+    // Moving back onto the control dismisses the hover card and restores the exclusive button tooltip;
+    // leaving from the control to outside the row does not reopen the hover card.
+    fireEvent.pointerLeave(rowBody, { pointerType: 'mouse', relatedTarget: control })
+    fireEvent.pointerEnter(control, { pointerType: 'mouse', relatedTarget: rowBody })
+    expect(document.querySelector('[data-session-panel-details]')).toBeNull()
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(document.querySelector('[data-session-panel-details]')).toBeNull()
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('Open elsewhere')
+    fireEvent.pointerLeave(control, { pointerType: 'mouse', relatedTarget: document.body })
+    expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull()
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(document.querySelector('[data-session-panel-details]')).toBeNull()
   })
 
   it('handles stop confirmation, async stopping state in the duration slot (even when untimed), concurrent stops, sync callbacks, failure/rejection, and status reset', async () => {

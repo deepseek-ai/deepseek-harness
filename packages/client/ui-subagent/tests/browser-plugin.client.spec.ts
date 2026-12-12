@@ -14,6 +14,7 @@ import type { SessionPanelActivities } from '@deepseek-ai/dsh-client-ui-session-
 import { apply as applyLocale, inject as localeInject } from '@deepseek-ai/dsh-client-locale/client'
 import { SubagentHeaderLineage } from '../src/client/SubagentHeaderLineage.tsx'
 import type { SubagentCatalogInjected } from '../src/client/SubagentCatalog.tsx'
+import { SubagentRowActions, type SubagentRowActionsInjected } from '../src/client/SubagentRowActions.tsx'
 import { en } from '../src/client/locales.ts'
 import { IconAgentsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
@@ -77,6 +78,7 @@ async function provideSlotFaces(ctx: Context): Promise<void> {
     children: {
       'conversation.session.header.lineage': { kind: 'single', scope: 'session' },
       'conversation.session.panel.activity.icon': { kind: 'keyed', scope: 'session', inline: true },
+      'conversation.session.panel.activity.item.actions': { kind: 'keyed', scope: 'session', inline: true },
       'conversation.session.panel.section': { kind: 'list', scope: 'session' },
       'conversation.session.panel.section.actions': { kind: 'keyed', scope: 'session' },
       'conversation.composer': { kind: 'chain', scope: 'session' },
@@ -106,8 +108,9 @@ async function fullBench(sessions: SessionSummary[]) {
   ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
   await provideSlotFaces(ctx)
   await ctx.plugin({ inject: localeInject, apply: applyLocale }).await()
-  await ctx.plugin({ inject: [...inject], apply }).await()
-  return { face, ctx, statuses }
+  const plugin = ctx.plugin({ inject: [...inject], apply })
+  await plugin.await()
+  return { face, ctx, statuses, plugin }
 }
 
 const FAMILY: SessionSummary[] = [
@@ -135,6 +138,21 @@ describe('apply', () => {
     await vi.waitFor(() => { expect(registerResource).toHaveBeenCalledOnce() })
     expect(registerTab).toHaveBeenCalledOnce()
     expect(ctx.slots.entries('conversation.session.panel.activity.icon').map(entry => entry.options.key)).toEqual(['subagents'])
+  })
+
+  it('adds the open-in-Sidebar control to subagent rows, and withdraws it with the fiber (HMR safety)', async () => {
+    const { ctx, face, plugin } = await fullBench(FAMILY)
+    onTestFinished(() => ctx.fiber.dispose())
+    const entries = () => ctx.slots.entries('conversation.session.panel.activity.item.actions')
+    expect(entries().map(entry => [entry.options.key, entry.component])).toEqual([['subagents', SubagentRowActions]])
+    const injected = (entries()[0]!.inject as () => SubagentRowActionsInjected)()
+    injected.openChildAside({ parentSessionId: sid('parent'), childSessionId: sid('c1'), mode: 'one-shot' })
+    expect(face.actionCalls).toEqual([{
+      method: 'openResource',
+      args: ['dsh-resource://subagentchat/session/c1?parent=parent&mode=one-shot', { kind: 'subagentchat', preferNewPane: true }],
+    }])
+    await plugin.dispose()
+    expect(entries()).toHaveLength(0)
   })
 
   it('reports a Session\'s direct subagents as flat activities while observed, and leaves with the fiber (HMR safety)', async () => {

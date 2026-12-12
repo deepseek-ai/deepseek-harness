@@ -622,6 +622,47 @@ describe('HoverCard', () => {
     expect(screen.queryByText('card body')).toBeNull()
   })
 
+  it('restarts the dwell delay when disabled turns false while a hover-capable pointer remains inside the anchor', () => {
+    const { view, wrapper } = mount({ disabled: true })
+    // Touch entry while disabled does not mark the anchor as hovered.
+    const touch = new Event('pointerover', { bubbles: true })
+    Object.defineProperty(touch, 'pointerType', { value: 'touch' })
+    fireEvent(wrapper, touch)
+    view.rerender(<HoverCard anchor={<span>row</span>} content={<div>card body</div>} copyLabel="Copy" copiedLabel="Copied" disabled={false} />)
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(screen.queryByText('card body')).toBeNull()
+
+    // A hover-capable pointer entering while disabled restarts the full dwell once re-enabled.
+    view.rerender(<HoverCard anchor={<span>row</span>} content={<div>card body</div>} copyLabel="Copy" copiedLabel="Copied" disabled />)
+    fireEvent.pointerEnter(wrapper, { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(screen.queryByText('card body')).toBeNull()
+    view.rerender(<HoverCard anchor={<span>row</span>} content={<div>card body</div>} copyLabel="Copy" copiedLabel="Copied" disabled={false} />)
+    act(() => { vi.advanceTimersByTime(499) })
+    expect(screen.queryByText('card body')).toBeNull()
+    act(() => { vi.advanceTimersByTime(1) })
+    expect(screen.getByText('card body')).toBeTruthy()
+
+    // Leaving before re-enabling does not open the card.
+    view.rerender(<HoverCard anchor={<span>row</span>} content={<div>card body</div>} copyLabel="Copy" copiedLabel="Copied" disabled />)
+    expect(screen.queryByText('card body')).toBeNull()
+    fireEvent.pointerLeave(wrapper, { pointerType: 'mouse' })
+    view.rerender(<HoverCard anchor={<span>row</span>} content={<div>card body</div>} copyLabel="Copy" copiedLabel="Copied" disabled={false} />)
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(screen.queryByText('card body')).toBeNull()
+
+    // A press inside the anchor (such as opening a row menu) keeps the card dismissed when disabled turns false
+    // until the pointer leaves and re-enters the anchor.
+    fireEvent.pointerEnter(wrapper, { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(screen.getByText('card body')).toBeTruthy()
+    fireEvent.pointerDown(screen.getByText('row'))
+    view.rerender(<HoverCard anchor={<span>row</span>} content={<div>card body</div>} copyLabel="Copy" copiedLabel="Copied" disabled />)
+    view.rerender(<HoverCard anchor={<span>row</span>} content={<div>card body</div>} copyLabel="Copy" copiedLabel="Copied" disabled={false} />)
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(screen.queryByText('card body')).toBeNull()
+  })
+
   it('measures nothing for a compact card: not at open, on scroll, or on resize', () => {
     const { wrapper } = mount()
     const rect = vi.spyOn(wrapper, 'getBoundingClientRect')

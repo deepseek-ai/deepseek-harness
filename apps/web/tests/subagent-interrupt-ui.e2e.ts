@@ -215,7 +215,7 @@ describe.skipIf(MODE === 'record')('web e2e: composer interrupt for a running co
       acknowledgeReloadConnectionLoss(tripwire, warningStart)
       await (await showSessionPanel(page))
         .locator('[data-session-panel-activities="subagents"] [data-activity-row]')
-        .filter({ hasText: LABEL }).getByRole('button').press('Enter')
+        .getByRole('button').filter({ hasText: LABEL }).press('Enter')
       await dismissSessionPanel(page)
       const input = page.locator('[data-composer-input]').first()
       await input.waitFor({ timeout: 15_000 })
@@ -277,7 +277,7 @@ describe.skipIf(MODE === 'record')('web e2e: composer interrupt for a running co
       .getByRole('button').first().click()
     await (await showSessionPanel(page))
       .locator('[data-session-panel-activities="subagents"] [data-activity-row]')
-      .filter({ hasText: LABEL }).getByRole('button').press('Enter')
+      .getByRole('button').filter({ hasText: LABEL }).press('Enter')
     await dismissSessionPanel(page)
     // A live continuable child advertises the ordinary steer-all gesture, so
     // that placeholder is the composer's accessible name in this window. It

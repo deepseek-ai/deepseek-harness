@@ -221,7 +221,7 @@ describe.skipIf(MODE === 'record')('web e2e: durable workflow run in Chat', () =
     expect(await page.getByRole('button', { name: /^Open Reply with exactly the word/ }).count()).toBe(0)
 
     const subagents = (await showSessionPanel(page)).locator('[data-session-panel-section="subagents"]')
-    await subagents.locator('[data-activity-row]').filter({ hasText: /snapshot-flow child 1/ }).getByRole('button').click()
+    await subagents.locator('[data-activity-row]').getByRole('button').filter({ hasText: /snapshot-flow child 1/ }).click()
     await page.getByRole('button', { name: /^Task message received/ }).click()
     await page.getByText(`Agent lead sent a message: ${CHILD_PROMPT}`, { exact: true }).waitFor({ timeout: 15_000 })
     expect(await page.locator('[data-composer-input][contenteditable="true"]').count()).toBe(1)

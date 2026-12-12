@@ -53,6 +53,21 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       owner: SessionPanelActivityItemContentOwnerProps
     }
     /**
+     * Optional controls at the end of one activity's item rows, keyed by the
+     * activity's `id`, for operations besides the row's own `action`, such as
+     * opening the item in another place. While the key is occupied, the entry
+     * renders in that column of every row of the activity instead of the
+     * `goto` arrow, since pressing the row already navigates; an `expand`
+     * chevron stays after it. An entry that renders nothing for an item
+     * leaves that row's column empty.
+     */
+    'conversation.session.panel.activity.item.actions': {
+      kind: 'keyed'
+      scope: 'session'
+      inline: true
+      owner: SessionPanelActivityItemActionsOwnerProps
+    }
+    /**
      * Custom sections of the Session panel for static environment or workspace
      * context (such as Environment and Change requests). `id` addresses the
      * section, `order` sorts ascending until the reader drags sections into
@@ -111,6 +126,16 @@ export interface SessionPanelActivityItemDetailsOwnerProps {
 export interface SessionPanelActivityItemContentOwnerProps {
   /** Activity item id within its activity. */
   readonly itemId: string
+}
+
+/** Owner props passed to `conversation.session.panel.activity.item.actions` entries. */
+export interface SessionPanelActivityItemActionsOwnerProps {
+  /** Activity item id within its activity. */
+  readonly itemId: string
+  /** Current lifecycle status of the activity item. */
+  readonly status: SessionPanelActivityItemStatus
+  /** Close the overlay, for example after a control opened another surface; no effect while docked. */
+  readonly dismissOverlay: () => void
 }
 
 /** Current reported activity items indexed by Session, then by activity id. */
@@ -327,6 +352,7 @@ export type SessionPanelProps =
     | 'conversation.session.panel.activity.item.status'
     | 'conversation.session.panel.activity.item.details'
     | 'conversation.session.panel.activity.item.content'
+    | 'conversation.session.panel.activity.item.actions'
   >
   & InjectFace<SessionPanelInjected>
   & PropsLocale<typeof NS>

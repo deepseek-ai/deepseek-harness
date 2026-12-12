@@ -684,7 +684,7 @@ async function prepareWorld(browser: Browser, scenario: Case, scaffold: WebScaff
   await openSessionBySearch(page, parentFixture.markers.user(1))
   await choosePreferences(page, scenario)
   const subagents = (await showSessionPanel(page)).locator('[data-session-panel-section="subagents"]')
-  await subagents.locator('[data-activity-row]').filter({ hasText: siblingLabel }).getByRole('button').click()
+  await subagents.locator('[data-activity-row]').getByRole('button').filter({ hasText: siblingLabel }).click()
   const switcher = page.getByRole('button', { name: `Switch subagent: ${siblingLabel}`, exact: true })
   await switcher.waitFor({ timeout: 15_000 })
   await switcher.click()
