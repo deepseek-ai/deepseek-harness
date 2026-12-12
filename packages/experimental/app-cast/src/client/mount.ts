@@ -39,7 +39,7 @@ export interface CastLayerInjected {
   move(id: AppCastId, x: number, y: number): void
   /** Record the rectangle a resize leaves a panel at. */
   resize(id: AppCastId, rect: FloatRect): void
-  /** Close the displayed access; a later access to the window opens a panel again. */
+  /** Close the preview and suppress further previews of this window in this Session until the plugin restarts. */
   dismiss(state: AppCastState): void
   /** Restart a failed capture after its cause was corrected. */
   retry(state: AppCastState): void
