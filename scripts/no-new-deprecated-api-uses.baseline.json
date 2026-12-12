@@ -74,9 +74,6 @@
   "packages/experimental/auto-review/src/index.ts": {
     "03abe329fed926cc46f44abfff72d2f97e52b6fcb4017df2251b711201b654f5": 1
   },
-  "packages/experimental/client-ui-rewind/src/fork.ts": {
-    "5011cc2b44d3bcab11ed2a23fcedf5bde65cff1bc99d22a17cf6ad9813b328fe": 1
-  },
   "packages/llm/token-meter/src/index.ts": {
     "d06dd9cb489792ab3cd778598b7190b7b0e6d2d2a10e90c27245b064ac8acd5a": 1
   },

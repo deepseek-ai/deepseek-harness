@@ -277,7 +277,6 @@
     "tests/goal-command-presentation.e2e.ts",
     "tests/subagent-conversation.e2e.ts",
     "tests/sidechat.e2e.ts",
-    "tests/rewind.e2e.ts",
     "tests/subagent-fork-divider.e2e.ts",
     "tests/composer-paste-routing.e2e.ts",
     "tests/subagent-interrupt.e2e.ts",
