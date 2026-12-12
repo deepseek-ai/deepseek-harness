@@ -20,6 +20,9 @@
       "path": "../../client/locale/tsconfig.client.json"
     },
     {
+      "path": "../../client/shortcuts/tsconfig.client.json"
+    },
+    {
       "path": "../../client/store"
     },
     {

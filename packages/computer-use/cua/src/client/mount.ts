@@ -6,6 +6,7 @@ import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
+import type {} from '@deepseek-ai/dsh-client-shortcuts/client'
 import { IconCursorOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -30,8 +31,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
-/** Existing browser registries needed by the optional permission UI. */
-export const inject = ['remote', 'slots', 'locale', 'configForms']
+/** Client services for the permission UI. The preview setting reads shortcuts.runtime to identify the desktop app. */
+export const inject = ['remote', 'slots', 'locale', 'configForms', 'shortcuts']
 
 /** 16px Computer use glyph rendered on the Session header island. */
 function CuaActivityIcon(): ReactNode {
@@ -64,6 +65,7 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
     const settings = {
       ...face,
       hooks: { ...face.hooks, cuaInputPreference: inputForm },
+      desktopApp: ctx.shortcuts.runtime === 'desktop',
       setSystemInputBlocked: async (blocked: boolean) => {
         const saved = await inputForm.set('blockSystemInput', blocked)
         face.refresh()

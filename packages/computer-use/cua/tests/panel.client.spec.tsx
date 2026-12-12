@@ -35,6 +35,7 @@ function fixture() {
     value: { enabled: true, blockSystemInput: true, blockPreview: false, blockAnimations: false },
     base: {}, user: {}, revision: 0 })
   const props = { useCuaPermissions: bindSnapshotSelector(state), useCuaInputPreference: bindSnapshotSelector(input), t: makeTranslate(en),
+    desktopApp: true,
     setSystemInputBlocked: vi.fn(async (_blocked: boolean) => true),
     setPreviewBlocked: vi.fn(async (_blocked: boolean) => true),
     setAnimationsBlocked: vi.fn(async (_blocked: boolean) => true),
@@ -141,6 +142,24 @@ it('offers preview and animation switches above system input with positive polar
   expect(preview.hasAttribute('disabled')).toBe(true)
   expect(animations.hasAttribute('disabled')).toBe(true)
   expect(f.props.setSystemInputBlocked).not.toHaveBeenCalled()
+})
+
+it('keeps live previews off the browser while operation animations stay available there', () => {
+  const f = fixture()
+  f.publish({ previewAvailable: { value: true, busy: false, error: null }, animationsAvailable: { value: true, busy: false, error: null } })
+  render(<PermissionPanel {...f.props} desktopApp={false} t={makeTranslate(zh)} />)
+  expect(screen.queryByText(zh.showPreviewTitle)).toBeNull()
+  expect(screen.queryByText(zh.showPreviewBody)).toBeNull()
+  expect(screen.queryByRole('switch', { name: zh.showPreviewTitle })).toBeNull()
+  const animations = screen.getByRole('switch', { name: zh.showAnimationsTitle })
+  expect(animations.hasAttribute('disabled')).toBe(false)
+  fireEvent.click(animations)
+  expect(f.props.setAnimationsBlocked).toHaveBeenCalledExactlyOnceWith(true)
+  f.publish({
+    animationsAvailable: { value: false, busy: false, error: null },
+    systemInput: { value: { blocked: null, writable: false }, busy: false, error: null },
+  })
+  expect(screen.queryByRole('region', { name: zh.preferencesTitle })).toBeNull()
 })
 
 it('requests only a missing privilege and leaves OS attribution to the system prompt', () => {

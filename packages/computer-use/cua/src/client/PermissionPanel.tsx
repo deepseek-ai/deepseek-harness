@@ -1,5 +1,5 @@
 /** Native permission status, runtime preferences, and revocable application consent on the existing plugin page. */
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import { Button, IconLayersOutlineRegular, IconSettingsOutlineRegular, IconWarningOutlineRegular, Modal, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -27,6 +27,8 @@ export interface CuaPreferences {
 /** The permission page lets the user toggle live previews, operation animations, and system input requests. */
 export type PermissionPanelProps = PermissionProps & InjectFace<{
   hooks: { cuaInputPreference: ConfigForm<CuaPreferences> }
+  /** Whether this Client runs in the Desktop application, the only place live previews are cast. */
+  desktopApp: boolean
   setSystemInputBlocked: (blocked: boolean) => Promise<boolean>
   setPreviewBlocked: (blocked: boolean) => Promise<boolean>
   setAnimationsBlocked: (blocked: boolean) => Promise<boolean>
@@ -74,12 +76,12 @@ function TogglePreference({
   const form = useCuaInputPreference(value => value)
   const { saving, error, save } = usePreferenceWrite(write, t)
   const saveVisible = useCallback((visible: boolean) => { void save(!visible) }, [save])
+  const descriptionId = useId()
   const query = state[availability]
-  if (!featureShown(query)) return null
   return <div>
     <div className={css.permission}>
-      <div><strong>{t(titleKey)}</strong><p>{t(bodyKey)}</p></div>
-      <Switch checked={form.value?.[field] !== true} label={t(titleKey)}
+      <div><strong>{t(titleKey)}</strong><p id={descriptionId}>{t(bodyKey)}</p></div>
+      <Switch checked={form.value?.[field] !== true} label={t(titleKey)} describedBy={descriptionId}
         className={query.value === null ? css.pendingHint : undefined}
         disabled={form.status !== 'ready' || !form.writable || query.value === null || state.changing || saving}
         onChange={saveVisible} />
@@ -115,15 +117,16 @@ function SystemInputSetting({ t, useCuaPermissions, useCuaInputPreference, setSy
 
 function PreferencesSection(props: PermissionPanelProps) {
   const state = props.useCuaPermissions(value => value)
-  const visible = featureShown(state.previewAvailable) || featureShown(state.animationsAvailable) || systemInputShown(state)
-  if (!visible) return null
+  const showPreview = props.desktopApp && featureShown(state.previewAvailable)
+  const showAnimations = featureShown(state.animationsAvailable)
+  if (!showPreview && !showAnimations && !systemInputShown(state)) return null
   return <section className={css.panel} aria-label={props.t('preferencesTitle')}>
     <h3>{props.t('preferencesTitle')}</h3>
     <div className={css.card}>
-      <TogglePreference {...props} availability="previewAvailable" field="blockPreview"
-        titleKey="showPreviewTitle" bodyKey="showPreviewBody" write={props.setPreviewBlocked} />
-      <TogglePreference {...props} availability="animationsAvailable" field="blockAnimations"
-        titleKey="showAnimationsTitle" bodyKey="showAnimationsBody" write={props.setAnimationsBlocked} />
+      {showPreview && <TogglePreference {...props} availability="previewAvailable" field="blockPreview"
+        titleKey="showPreviewTitle" bodyKey="showPreviewBody" write={props.setPreviewBlocked} />}
+      {showAnimations && <TogglePreference {...props} availability="animationsAvailable" field="blockAnimations"
+        titleKey="showAnimationsTitle" bodyKey="showAnimationsBody" write={props.setAnimationsBlocked} />}
       <SystemInputSetting {...props} />
     </div>
   </section>
