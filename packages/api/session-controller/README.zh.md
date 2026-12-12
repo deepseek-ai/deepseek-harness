@@ -27,7 +27,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-fork 保留包含截点的 `atSeq` 请求字段，并默认选择已完成轮次的截点。命令用 `data.fork()` 在截点处 fork 观察的 Session 数据，并以 `create` 模式把子数据交给 `ctx.agents.createFromData()`。子会话 log 依次包含截至截点的父事件、子会话的标记和修复事件。存储共享截至截点的父前缀；冷观察的 `persistedEventCount` 更小时则截至该值，因此冷读取修复事件留在子会话后缀中。共享前缀的后端在引用前先排空父写者；父会话已存储历史短于截点时不会创建子会话。创建参数见 [fork 升级指南](../../../docs/upgrade-guide/v0.2.2-rc.3/session-fork-source/guide.zh.md)。
+fork 保留包含截点的 `atSeq` 请求字段，并默认选择已完成轮次的截点。命令用 `data.fork()` 在截点处 fork 观察的 Session 数据，并以 `create` 模式把子数据交给 `ctx.agents.createFromData()`。子会话 log 依次包含截至截点的父事件、子会话的标记和修复事件。截点是已存储事件：冷观察的 `persistedEventCount` 同时限定默认截点和显式 `atSeq`，因此冷读取在内存中追加的中断轮次结束事件既不会被选为截点，也不会被继承，存储共享的父前缀正好截至截点。共享前缀的后端在引用前先排空父写者；父会话已存储历史短于截点时不会创建子会话。创建参数见 [fork 升级指南](../../../docs/upgrade-guide/v0.2.2-rc.3/session-fork-source/guide.zh.md)。
 
 提示重试按首次已提交入队记录中的请求标识去重，消息被领取或删除后仍然有效。异步附件准备结束后再次检查，因此并发重试只接受一条输入。接受确认入队，不代表执行或完成。
 
@@ -68,7 +68,7 @@ Session 对象还承载本地提交回显：`session.beginSubmission` 在调用�
 
 面向用户调用的 `skills/list` 元数据包含胜出提供方可选的指令文件 `path`。输入框可据此预览文件，无需加载每个 skill 的正文或激活冷态 Agent。
 
-Fork 将 `atSeq` 选定的含边界事件前缀（包括开放轮次内的截点）复制到独立 Session；只有 `side` 子会话把源会话记录为 `parentSession`，其客户端占位项带有对应的 `parentSessionId`。列表缩进仅适用于 subagent 来源的行，side 子会话和保留父 ID 的历史普通 fork 都不缩进。工作区绑定及可选标题递增使用本次操作选定的源会话；递增时会跳过其他由 Host 列出的标题已使用的编号。子会话在合成的 fork 结果和结束事件之前记录继承标记。省略 `atSeq` 时选择最近已结束轮次及其独立尾部，在下一轮次或排队输入之前停止；不存在的事件会被拒绝。聊天操作选择已结束轮次。
+Fork 将 `atSeq` 选定的含边界事件前缀（包括开放轮次内的截点）复制到独立 Session；只有 `side` 子会话把源会话记录为 `parentSession`，其客户端占位项带有对应的 `parentSessionId`。列表缩进仅适用于 subagent 来源的行，side 子会话和保留父 ID 的历史普通 fork 都不缩进。工作区绑定及可选标题递增使用本次操作选定的源会话；递增时会跳过其他由 Host 列出的标题已使用的编号。子会话在合成的 fork 结果和结束事件之前记录继承标记。省略 `atSeq` 时选择最近已存储的已结束轮次及其独立尾部，在下一轮次或排队输入之前停止；不存在或未存储的事件以 `session/fork-unavailable` 拒绝。因此，最后一轮因崩溃中断、此后未以写入方式打开过的已存储 Session，默认在前一轮处 fork；该轮是唯一一轮时请求被拒绝。聊天操作选择已结束轮次。
 
 恢复会话时若已有写句柄占用，返回 `session/writer-held`，并携带会话 id；其他恢复失败仍返回 `gateway/internal`。
 

@@ -222,8 +222,10 @@ export class SessionCommandController {
   /**
    * Create a new ordinary Session from an exact event prefix. An explicit
    * `atSeq` is the inclusive cut; an omitted value selects the latest
-   * completed-turn prefix. An open cut receives synthetic fork closers. A
-   * `side` child records the source Session as its `parentSession`.
+   * completed-turn prefix. The cut is a stored event: the interrupted-turn
+   * closers a cold read appends in memory are neither selected nor inherited.
+   * An open cut receives synthetic fork closers. A `side` child records the
+   * source Session as its `parentSession`.
    * @param request - source Session, optional exact event boundary, and optional child origin.
    * @returns the new Session identity.
    */
@@ -273,15 +275,15 @@ export class SessionCommandController {
       throw new RemoteError('gateway/bad-request', 'a side conversation cannot be the source of another side conversation', {})
     }
     // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    const boundary = atSeq ?? latestCompletedPrefixBoundary(source.events)
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    if (boundary === undefined || source.events[boundary]?.seq !== boundary) {
+    const events = source.events
+    const stored = source.persistedEventCount === undefined ? events : events.slice(0, source.persistedEventCount)
+    const boundary = atSeq ?? latestCompletedPrefixBoundary(stored)
+    if (boundary === undefined || stored[boundary]?.seq !== boundary) {
       throw new RemoteError(
         'session/fork-unavailable',
         request.atSeq === undefined
           ? `session "${request.sessionId}" has no completed turn to fork from`
-          // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-          : `event ${String(request.atSeq)} does not exist in session "${request.sessionId}" (last seq: ${String(source.events.at(-1)?.seq ?? 'none')})`,
+          : `event ${String(request.atSeq)} does not exist in session "${request.sessionId}" (last seq: ${String(stored.at(-1)?.seq ?? 'none')})`,
         { sessionId: request.sessionId },
       )
     }
