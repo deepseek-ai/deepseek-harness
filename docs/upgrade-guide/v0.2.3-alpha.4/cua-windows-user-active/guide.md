@@ -15,5 +15,5 @@ Windows Computer Use checks for a quiet interval before activating or launching 
 
 1. If the Windows provider sets `helperPath`, replace that helper with the executable from the same release as the provider. Its private handshake requires the resolved `inputGap` policies and supports the private watch collector.
 2. Programs that catch CUA failures must stop dependent clicks or typing on any of these three errors. Observe the window before issuing a later action.
-3. Review the [per-action defaults](../../../../packages/experimental/cua-windows/README.md#interaction-rules). `inputGap.show` defaults to `"off"`; a policy object opts into the check. Policy objects independently override `quietForMs`, `maxWaitMs` and `events`.
+3. Review the [per-action defaults](../../../../packages/computer-use/cua-windows/README.md#interaction-rules). `inputGap.show` defaults to `"off"`; a policy object opts into the check. Policy objects independently override `quietForMs`, `maxWaitMs` and `events`.
 4. Continue moving the mouse during a system-input request and confirm it is refused after its wait budget. With continuous keyboard input, default `show` still executes and `activate` is refused. `recentActivityWindowMs: "off"` disables window watches only; a positive value is the watch duration from each use (default 30000 ms).

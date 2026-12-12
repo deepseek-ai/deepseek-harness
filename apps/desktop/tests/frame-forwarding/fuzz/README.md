@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-These libFuzzer harnesses cover the native parsing code in `packages/experimental/frame-forwarding/native`. They feed arbitrary bytes to the parsers for what a producer process sends to the receiver and what a producer reads from a receiver, under AddressSanitizer on Windows and macOS and also UndefinedBehaviorSanitizer on macOS, since MSVC has no UBSan. The targets run only when started by hand; no test suite or CI job runs them.
+These libFuzzer harnesses cover the native parsing code in `packages/shared-texture/frame-forwarding/native`. They feed arbitrary bytes to the parsers for what a producer process sends to the receiver and what a producer reads from a receiver, under AddressSanitizer on Windows and macOS and also UndefinedBehaviorSanitizer on macOS, since MSVC has no UBSan. The targets run only when started by hand; no test suite or CI job runs them.
 
 The harnesses compile the production `transport.cc` into their own translation unit, which reaches its file-local `decode_packet` and `encode_header` without exporting them from the addon. The scripts build a source snapshot such as `git archive HEAD` output, so edits in the working tree do not change a run.
 
@@ -26,9 +26,9 @@ Visual Studio 2022 with the C++ AddressSanitizer component provides the toolchai
 ```powershell
 $root = Join-Path $env:TEMP 'dsh-frame-forwarding-fuzz'
 New-Item -ItemType Directory -Force "$root\src" | Out-Null
-git archive --output "$root\src.tar" HEAD packages/experimental/frame-forwarding/native
+git archive --output "$root\src.tar" HEAD packages/shared-texture/frame-forwarding/native
 tar -x -f "$root\src.tar" -C "$root\src"
-apps/desktop/tests/frame-forwarding/fuzz/run-windows.ps1 -NativeDir "$root\src\packages\experimental\frame-forwarding\native" -MaxTotalTime 600
+apps/desktop/tests/frame-forwarding/fuzz/run-windows.ps1 -NativeDir "$root\src\packages\shared-texture\frame-forwarding\native" -MaxTotalTime 600
 ```
 
 The script locates `vcvarsall.bat`, builds with `/fsanitize=address /fsanitize=fuzzer` because MSVC rejects the comma-separated form, puts the directory holding `clang_rt.asan_dynamic-x86_64.dll` on `PATH`, and runs each target with `-timeout=10 -rss_limit_mb=2048`. `-Build` or `-Run` performs one of the two steps. Binaries, the generated corpus, logs, and crash artifacts go under `%TEMP%\dsh-frame-forwarding-fuzz\work`.
@@ -39,9 +39,9 @@ Apple clang ships no libFuzzer, so the script uses Homebrew LLVM. From the repos
 
 ```bash
 d=$(mktemp -d /tmp/dsh-frame-forwarding-fuzz.XXXXXX)
-git archive HEAD packages/experimental/frame-forwarding/native | tar -x -C "$d"
+git archive HEAD packages/shared-texture/frame-forwarding/native | tar -x -C "$d"
 CXX=/opt/homebrew/opt/llvm/bin/clang++ bash apps/desktop/tests/frame-forwarding/fuzz/run-macos.sh \
-  --native "$d/packages/experimental/frame-forwarding/native" --work "$d/work" --max-total-time 600
+  --native "$d/packages/shared-texture/frame-forwarding/native" --work "$d/work" --max-total-time 600
 ```
 
 The script builds with `-fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined` and links `IOSurface`, `CoreFoundation`, and `libbsm`.

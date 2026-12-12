@@ -48,6 +48,8 @@ export const remoteDefaultResponses: RemoteTable = {
     'account/getNotifications': ok(null),
     'account/getNotificationContent': ok(null),
     'account/reportNotificationEvent': ok(true),
+    // cua reads which native Computer Use providers the Host enabled, on every Host and connection.
+    'pluginInventory/list': ok({ entries: [] }),
   },
   // Stream endpoints the roster opens later than boot; declared so a spec that forgets the script gets a stream miss.
   streams: [

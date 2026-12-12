@@ -119,13 +119,13 @@ jobs:
       - name: Restore locked Windows helper and run protocol checks
         if: steps.retained.outputs.artifact-id == ''
         run: |
-          dotnet restore packages/experimental/cua-windows/native/cua-windows.slnx --locked-mode
+          dotnet restore packages/computer-use/cua-windows/native/cua-windows.slnx --locked-mode
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet run --project packages/experimental/cua-windows/native/tests/Protocol.Tests.csproj --configuration Release --no-restore
+          dotnet run --project packages/computer-use/cua-windows/native/tests/Protocol.Tests.csproj --configuration Release --no-restore
       - name: Publish Windows CUA helper
         if: steps.retained.outputs.artifact-id == ''
         run: >-
-          dotnet publish packages/experimental/cua-windows/native/entry/CuaWindows.csproj
+          dotnet publish packages/computer-use/cua-windows/native/entry/CuaWindows.csproj
           --configuration Release
           --runtime win-x64
           --self-contained true

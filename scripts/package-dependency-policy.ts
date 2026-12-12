@@ -109,6 +109,8 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
 
 /** Runtime exports that require every consumer to resolve the provider's shared peer instance. */
 const PEER_REQUIRED_HOST_EXPORTS = {
+  // A native group registers its children in the running Loader’s entry tree.
+  '@deepseek-ai/cordis-plugin-loader': ['Group'],
   // Agent notifications must use the installed Agent and scope dispatch implementation; a side conversation's
   // setup installs model selection into the installed Agent scope.
   '@deepseek-ai/dsh-agent': ['emitAgentEvent', 'installModelSelection'],

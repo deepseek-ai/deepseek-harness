@@ -341,7 +341,6 @@
     "@deepseek-ai/dsh-exec-host-local": "workspace:*",
     "@deepseek-ai/dsh-exec-host-ssh-config": "workspace:*",
     "@deepseek-ai/dsh-exec-host-ssh": "workspace:*",
-    "@deepseek-ai/dsh-cua-bundle": "workspace:*",
     "@deepseek-ai/dsh-cua-macos": "workspace:*",
     "@deepseek-ai/dsh-cua-windows": "workspace:*",
     "@deepseek-ai/dsh-timeline": "workspace:*",

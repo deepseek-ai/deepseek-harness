@@ -173,7 +173,7 @@ jobs:
         env:
           CUA_BUILD_KEY: ${{ needs.cua-helper-windows.outputs.build-key }}
         run: |
-          dest=packages/experimental/cua-windows/native/bin/win-x64
+          dest=packages/computer-use/cua-windows/native/bin/win-x64
           test ! -e "$dest"
           mkdir -p "$dest"
           unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d "$dest"

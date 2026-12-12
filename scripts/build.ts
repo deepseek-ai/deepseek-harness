@@ -114,7 +114,7 @@ export function parseBuildArguments(args: readonly string[]): BuildArguments {
 }
 
 /** Package whose native build leaves the Computer Use animator of this machine's platform. */
-const ANIMATOR_PACKAGE = 'packages/experimental/cua-animations'
+const ANIMATOR_PACKAGE = 'packages/computer-use/cua-animations'
 
 /** Exit status and error output of the animator build script's `--check-toolchain` run. */
 export interface AnimatorToolchainCheck {

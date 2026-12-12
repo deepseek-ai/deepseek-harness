@@ -39,6 +39,7 @@
     "@deepseek-ai/dsh-official-bundles": "workspace:*",
     "@deepseek-ai/dsh-package-manifest": "workspace:*",
     "@eslint-community/regexpp": "^4.12.2",
+    "yaml": "^2.8.1",
     "ajv": "^8.20.0",
     "node-addon-require-builtin": "^0.1.10",
     "resolve.exports": "^2.0.3",

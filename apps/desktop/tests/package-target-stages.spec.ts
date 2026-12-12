@@ -27,8 +27,8 @@ vi.mock('../scripts/native-package-builds.mjs', () => ({
   nativeBuildEnvironment: vi.fn((arch: string, environment: NodeJS.ProcessEnv) => ({ ...environment, VSCMD_ARG_TGT_ARCH: arch })),
 }))
 
-const buildHelper = '--dir packages/experimental/cua-windows run build:native:x64'
-const buildCaptureHelper = '--dir packages/experimental/app-cast run build:native --arch x64'
+const buildHelper = '--dir packages/computer-use/cua-windows run build:native:x64'
+const buildCaptureHelper = '--dir packages/computer-use/app-cast run build:native --arch x64'
 
 // Keep the real orchestration and manifest reads; this suite owns no release directories or subprocesses.
 vi.mock('node:fs', async importOriginal => ({

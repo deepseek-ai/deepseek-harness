@@ -213,10 +213,11 @@ export const SERVICE_PAGE: Record<string, string> = {
  * subsystems page nor the model-visible runtime catalog publishes it.
  */
 export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
-  cuaInputPreference: 'profile setting internal to the native Computer Use bundle — packages/experimental/cua/README.md owns its storage and precedence',
-  cuaPreviewPreference: 'profile setting internal to the native Computer Use bundle — packages/experimental/cua/README.md owns its storage and the plugins it stops',
-  cuaAnimationPreference: 'profile setting internal to the native Computer Use bundle — packages/experimental/cua/README.md owns its storage and the animation plugin it configures',
-  desktopFrameReceiver: 'internal Desktop receiver for the experimental frame-forwarding plugin — packages/experimental/frame-forwarding/README.md owns its availability and lifecycle',
+  cuaEnabled: 'profile activation for native providers and preview services — packages/computer-use/cua/README.md',
+  cuaInputPreference: 'profile setting for native Computer Use — packages/computer-use/cua/README.md owns its storage and precedence',
+  cuaPreviewPreference: 'profile setting for native Computer Use — packages/computer-use/cua/README.md owns its storage and the plugins it stops',
+  cuaAnimationPreference: 'profile setting for native Computer Use — packages/computer-use/cua/README.md owns its storage and the animation plugin it configures',
+  desktopFrameReceiver: 'internal Desktop receiver for the frame-forwarding plugin — packages/shared-texture/frame-forwarding/README.md owns its availability and lifecycle',
   timeline: 'experimental session data service internal to the bundle — packages/experimental/timeline/README.md owns its behavior',
   contextMenus: 'client-side interface-typed menu registry — packages/client/ui-context-menu/README.md owns the API',
   deviceRecognition: 'client-side evidence request for the active device recognizer — packages/host/device-hub/README.md owns the API',
@@ -268,7 +269,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   sessionPanelActivities: 'client-side Session panel activity registry — packages/client/ui-session-panel/README.md owns the API',
   forgeChanges: 'client-side changes view face for other plugins — docs/subsystems/forge.md#extension-api owns the API',
   documentPreviews: 'client-side document renderer registry — docs/subsystems/sidebar-right.md owns the API',
-  frameForwarding: 'experimental Desktop service whose package README is its only documentation until it stabilizes — packages/experimental/frame-forwarding/README.md owns the API',
+  frameForwarding: 'Desktop frame channel service — packages/shared-texture/frame-forwarding/README.md owns the API',
 }
 
 /**

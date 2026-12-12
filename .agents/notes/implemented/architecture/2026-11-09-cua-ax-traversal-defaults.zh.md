@@ -18,4 +18,4 @@ Status: implemented
 
 ## 影响
 
-调低配置值可以缩小常规读取的范围。显式请求更大的树可能耗时更长，也可能返回更多文本。原生调用仍受超时和响应大小限制。默认值见 [macOS 配置表](../../../../packages/experimental/cua-macos/README.zh.md#use-this-package)。
+调低配置值可以缩小常规读取的范围。显式请求更大的树可能耗时更长，也可能返回更多文本。原生调用仍受超时和响应大小限制。默认值见 [macOS 配置表](../../../../packages/computer-use/cua-macos/README.zh.md#use-this-package)。

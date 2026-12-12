@@ -12,7 +12,7 @@ Status: implemented
 
 ## 决定
 
-[`dsh-cua-animations`](../../../../packages/experimental/cua-animations/README.zh.md) 是持有这些动画的 Host 插件。它把自动电脑操作的事件翻译成给 animator 的指令；animator 是每个平台上只负责绘制的原生进程。
+[`dsh-cua-animations`](../../../../packages/computer-use/cua-animations/README.zh.md) 是持有这些动画的 Host 插件。它把自动电脑操作的事件翻译成给 animator 的指令；animator 是每个平台上只负责绘制的原生进程。
 
 - **helper 发 `prepare` 帧，Host 决定指针输入何时继续。** helper 即将执行某个请求时发 `prepare` 帧，操作有指针位置时一并带上，并且只为指针输入等待。`cua/operation-prepare` 是 `parallel` 事件，因此它的监听器全部完成后 CUA 才告知 helper 执行。helper 最多等待两秒；请求截止时间前一秒再减去点击或拖拽自身所需的时间早于这个时刻时，到那时停止等待，所以监听器不能把输入拖过操作本身的期限。
 - **两个事件，因为它们标记两个时刻。** `cua/operation-submit` 在 helper 看到请求之前为每个操作发出，带着请求的结束时刻，并且从不推迟操作：只关心 Agent 用了哪些窗口的监听器不需要别的。`cua/operation-prepare` 在 helper 接受请求之后才有，因此监听器不会为被拒绝的操作绘制任何内容。

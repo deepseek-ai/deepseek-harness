@@ -104,7 +104,7 @@ async function main(): Promise<void> {
     // environment, the MSVC developer environment for this architecture. Without the helper, previews report it missing.
     if (process.platform === 'win32') {
       try {
-        await run(process.execPath, [join(REPOSITORY_ROOT, 'packages/experimental/app-cast/native/build.mjs'), '--arch', process.arch],
+        await run(process.execPath, [join(REPOSITORY_ROOT, 'packages/computer-use/app-cast/native/build.mjs'), '--arch', process.arch],
           REPOSITORY_ROOT, nativeBuildEnvironment(process.arch))
       } catch (error) {
         console.warn(`desktop development: application capture helper not built: ${error instanceof Error ? error.message : String(error)}`)

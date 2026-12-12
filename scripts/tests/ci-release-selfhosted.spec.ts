@@ -347,7 +347,7 @@ it.each([
   } else {
     expect(stage.env).toEqual({ CUA_BUILD_KEY: '${{ needs.cua-helper-windows.outputs.build-key }}' })
     expect(stage.run).toContain('.signing == "authenticode" and .commit == env.GITHUB_SHA and .buildKey == env.CUA_BUILD_KEY')
-    expect(stage.run).toContain('dest=packages/experimental/cua-windows/native/bin/win-x64')
+    expect(stage.run).toContain('dest=packages/computer-use/cua-windows/native/bin/win-x64')
     expect(stage.run).toContain('unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d "$dest"')
   }
   expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.indexOf(download))

@@ -11,9 +11,8 @@ import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFailed, onTestFinished, vi } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode, watchConsole, type WebScaffold } from './scaffold.ts'
 import { connectFreshWorkspace, newEnglishPage, PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot } from './support.ts'
-import { installNativeFixture, startFixtureHost } from '../../../packages/experimental/cua-macos/tests/native-fixture.ts'
+import { installNativeFixture, startFixtureHost } from '../../../packages/computer-use/cua-macos/tests/native-fixture.ts'
 
-const bundle = fileURLToPath(new URL('../../../packages/experimental/cua-bundle', import.meta.url))
 const expected = fileURLToPath(new URL('./expected/cua-permissions/missing.expected.md', import.meta.url))
 
 // System-permission onboarding belongs to the macOS-only bundle; rendering and policy units remain portable.
@@ -38,12 +37,11 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   // Keep the external helper override above bundle order changes when CUA is re-enabled.
   await writeFile(fixturePatch, JSON.stringify([{ id: 'cua-macos', config: { helperPath: helper } }]))
   const scaffold = await launchWebScaffold({
-    profile: { packages: [{ dir: bundle, enabled: true }] },
     extraOverlayPath: fixturePatch,
   })
   resources.scaffold = scaffold
-  expect((await scaffold.ctx.pluginManager.listBundles()).find(bundle => bundle.name === '@deepseek-ai/dsh-cua-bundle'))
-    .toMatchObject({ availability: 'installation', enabled: true, installed: true })
+  await scaffold.ctx.settings.update('ui-cua', { enabled: true })
+  await scaffold.ctx.loader.await()
   const browser = await chromium.launch()
   resources.browser = browser
   const page = await newEnglishPage(browser), tripwire = watchConsole(page)
@@ -181,14 +179,11 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   expect((await grant).results).toMatchObject([{ result: { isError: false } }])
   await approval.waitFor({ state: 'hidden' })
   await page.getByRole('button', { name: 'Plugins', exact: true }).click()
-  const card = page.locator('[data-plugin-package="@deepseek-ai/dsh-cua-bundle"]')
+  const card = page.locator('[data-plugin-item="ui-cua"]')
   expect(await card.getByRole('button', { name: /Accessibility permission|Screen Recording permission/ }).count()).toBe(0)
   await page.setViewportSize({ width: 1680, height: 600 })
   const plugins = page.locator('[data-plugin-panel]')
-  const openDetails = page.getByRole('button', { name: 'View Computer use', exact: true })
-  await openDetails.scrollIntoViewIfNeeded()
-  expect(await plugins.locator('[data-plugin-body]').evaluate(element => element.scrollTop)).toBeGreaterThan(0)
-  await openDetails.click()
+  await plugins.locator('[data-plugin-group="basic"]').getByRole('button', { name: 'View Computer use', exact: true }).click()
   const panel = page.locator('[data-cua-settings]')
   const accessibility = panel.getByRole('group', { name: 'Accessibility', exact: true })
   await accessibility.getByRole('button', { name: 'Request permission', exact: true }).waitFor()
@@ -232,26 +227,16 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
     await expect.poll(() => scaffold.ctx.get('cuaAnimationPreference')?.blocked.get()).toBe(!visible)
     expect(scaffold.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: true, writable: true })
   }
-  const castRow = plugins.getByRole('switch', { name: 'Enable component Application cast', exact: true })
-  expect(await castRow.getAttribute('aria-checked')).toBe('true')
-  await castRow.click()
-  await expect.poll(() => castRow.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
-  await expect.poll(() => previewSwitch.count(), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(0)
-  expect(scaffold.ctx.cuaAccess.previewAvailable()).toBe(false)
-  await castRow.click()
-  await expect.poll(() => castRow.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
-  await previewSwitch.waitFor()
-  await expect.poll(() => panel.getAttribute('aria-busy'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
-  const animationsRow = plugins.getByRole('switch', { name: 'Enable component Computer use animations', exact: true })
-  expect(await animationsRow.getAttribute('aria-checked')).toBe('true')
-  await animationsRow.click()
-  await expect.poll(() => animationsRow.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
-  await expect.poll(() => animationsSwitch.count(), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(0)
-  expect(scaffold.ctx.cuaAccess.animationsAvailable()).toBe(false)
-  await animationsRow.click()
-  await expect.poll(() => animationsRow.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
-  await animationsSwitch.waitFor()
-  await expect.poll(() => panel.getAttribute('aria-busy'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
+  const castRow = (await scaffold.ctx.pluginManager.listPlugins()).find(row => row.patchId === 'app-cast')!
+  await scaffold.ctx.pluginManager.setPluginEnabled(castRow.entryId, false)
+  await expect.poll(() => scaffold.ctx.cuaAccess.previewAvailable()).toBe(false)
+  await scaffold.ctx.pluginManager.setPluginEnabled(castRow.entryId, true)
+  await expect.poll(() => scaffold.ctx.cuaAccess.previewAvailable()).toBe(true)
+  const animationsRow = (await scaffold.ctx.pluginManager.listPlugins()).find(row => row.patchId === 'cua-animations')!
+  await scaffold.ctx.pluginManager.setPluginEnabled(animationsRow.entryId, false)
+  await expect.poll(() => scaffold.ctx.cuaAccess.animationsAvailable()).toBe(false)
+  await scaffold.ctx.pluginManager.setPluginEnabled(animationsRow.entryId, true)
+  await expect.poll(() => scaffold.ctx.cuaAccess.animationsAvailable()).toBe(true)
   try {
     for (const width of [1680, 390]) {
       await page.setViewportSize({ width, height: 1000 })
@@ -326,7 +311,7 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
     const documents: number[] = []
     let frame = 0
     const measure = () => {
-      const documentHeight = document.querySelector('[data-plugin-detail] [data-detail-document]')?.getBoundingClientRect().height ?? 0
+      const documentHeight = document.querySelector('[data-plugin-item-detail] [data-detail-document]')?.getBoundingClientRect().height ?? 0
       if (documents.at(-1) !== documentHeight) documents.push(documentHeight)
       const settings = document.querySelector('[data-cua-settings]')
       if (settings) {
@@ -349,7 +334,7 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
     return { errors, layouts, documents, stop: () => { observer.disconnect(); cancelAnimationFrame(frame) } }
   })
   try {
-    const toggle = page.locator('[data-plugin-panel]').getByRole('switch', { name: 'Enable Computer use', exact: true })
+    const toggle = page.locator('[data-plugin-panel]').getByRole('switch', { name: 'Enable computer use', exact: true })
     for (const width of [1680, 390]) {
       await page.setViewportSize({ width, height: 1000 })
       if (width === 390) await page.locator('[data-sidebar-collapsed]').waitFor({ state: 'attached' })
@@ -357,9 +342,7 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
       await trace.evaluate((value) => { value.layouts.length = 0; value.documents.length = 0 })
       for (let cycle = 0; cycle < 3; cycle++) {
         await toggle.click()
-        await expect.poll(async () => (await scaffold.ctx.pluginManager.listBundles())
-          .find(bundle => bundle.name === '@deepseek-ai/dsh-cua-bundle'))
-          .toMatchObject({ enabled: false, installed: true })
+        await expect.poll(() => scaffold.ctx.settings.describe().find(row => row.ns === 'ui-cua')?.value).toMatchObject({ enabled: false })
         await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
         await expect.poll(() => toggle.isEnabled(), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(true)
         await toggle.click()
@@ -387,16 +370,15 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   await diagnostic.waitFor()
   const diagnosticText = await diagnostic.innerText()
   const height = await panel.evaluate(element => element.getBoundingClientRect().height)
-  const rowToggle = plugins.getByRole('switch', { name: 'Enable component macOS computer use provider', exact: true })
+  const toggle = plugins.getByRole('switch', { name: 'Enable computer use', exact: true })
   const release = Promise.withResolvers<undefined>()
-  const changeRow = scaffold.ctx.pluginManager.setPluginEnabled.bind(scaffold.ctx.pluginManager)
-  let changing: ReturnType<typeof changeRow> | undefined
-  const hold = vi.spyOn(scaffold.ctx.pluginManager, 'setPluginEnabled').mockImplementationOnce((entryId, enabled) => {
-    changing = release.promise.then(() => changeRow(entryId, enabled))
-    return changing
+  const mutate = scaffold.ctx.settings.mutate.bind(scaffold.ctx.settings)
+  const hold = vi.spyOn(scaffold.ctx.settings, 'mutate').mockImplementationOnce(async (...args) => {
+    await release.promise
+    return mutate(...args)
   })
   try {
-    await rowToggle.click()
+    await toggle.click()
     await expect.poll(() => hold.mock.calls.length, { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(1)
     await expect.poll(() => panel.getAttribute('aria-busy')).toBe('true')
     expect(await diagnostic.innerText()).toBe(diagnosticText)
@@ -405,13 +387,11 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   } finally {
     release.resolve(undefined)
     hold.mockRestore()
-    await changing
   }
-  await expect.poll(() => rowToggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
-  await expect.poll(() => rowToggle.isEnabled(), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(true)
+  await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('false')
   await writeFile(state, JSON.stringify({ platform: 'darwin', accessibility: false, screenRecording: false, launchApplication }))
-  await rowToggle.click()
-  await expect.poll(() => rowToggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
+  await toggle.click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Later', exact: true }).click()
   await expect.poll(() => panel.getAttribute('aria-busy'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
   await diagnostic.waitFor({ state: 'hidden' })
   expect(tripwire.pageErrors).toEqual([])
@@ -429,8 +409,10 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'win32')('shows 
   const row = process.platform === 'win32' ? 'cua-windows' : 'cua-macos'
   await writeFile(patch, JSON.stringify([{ id: row, config: { helperPath: join(root, 'missing.exe') } }]))
   const scaffold = resources.scaffold = await launchWebScaffold({
-    profile: { packages: [{ dir: bundle, enabled: true }] }, extraOverlayPath: patch,
+    extraOverlayPath: patch,
   })
+  await scaffold.ctx.settings.update('ui-cua', { enabled: true })
+  await scaffold.ctx.loader.await()
   const browser = resources.browser = await chromium.launch()
   const page = await newEnglishPage(browser)
   await page.goto(scaffold.authenticatedUrl)

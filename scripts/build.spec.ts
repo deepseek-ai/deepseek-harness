@@ -184,12 +184,12 @@ describe('repository build steps', () => {
     const scripts: string[] = []
     const installed = animatorBuild(root, platform, (script) => { scripts.push(script); return { status: 0, stderr: '' } })
     expect(installed).toEqual({ build: true })
-    expect(scripts).toEqual([resolve(root, 'packages/experimental/cua-animations/native/build.mjs')])
+    expect(scripts).toEqual([resolve(root, 'packages/computer-use/cua-animations/native/build.mjs')])
     for (const scope of ['artifacts', 'complete'] as const) {
       const gates = buildGates(root, scope, compiler, {}, false, installed.build)
       expect(graph(gates)).toMatchObject({ ...artifactGraph, animator: [] })
       expect(gates.find(gate => gate.id === 'animator')?.displayCommand)
-        .toBe('pnpm --dir packages/experimental/cua-animations run build:native')
+        .toBe('pnpm --dir packages/computer-use/cua-animations run build:native')
     }
     // The scopes that write no artifact never build it.
     for (const scope of ['check', 'typecheck'] as const) {
@@ -202,7 +202,7 @@ describe('repository build steps', () => {
     expect(missing).toEqual({
       build: false,
       warning: 'build: skipping the Computer Use animator: cua-animations: the .NET SDK is not installed. Computer Use draws no window '
-        + 'border or pointer until `pnpm --dir packages/experimental/cua-animations run build:native` builds it.',
+        + 'border or pointer until `pnpm --dir packages/computer-use/cua-animations run build:native` builds it.',
     })
     expect(() => animatorBuild(root, 'darwin', () => ({ status: 1, stderr: 'Unknown option\n' })))
       .toThrow('build: the Computer Use animator toolchain check failed (1): Unknown option')

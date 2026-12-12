@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Computer-use providers let models observe and operate a desktop. This group contains the shared registry that prevents multiple providers from being enabled in one composition. DSH's [CUA implementation](../experimental/cua/README.md), platform providers, and opt-in bundle currently live in `experimental`, alongside the Cua Driver adapters. The CUA package documents the platform requirements for promotion to this group.
+DSH Computer Use observes and operates applications on macOS and Windows. Its shared registry allows one desktop provider per composition.
 
 ## Table of Contents
 
@@ -27,13 +27,19 @@ Choose one provider and mount the shared registration service.
 | Package | Role | ctx key |
 |---|---|---|
 | [`computer-use`](computer-use/README.md) | Exclusive named provider registration | `ctx.computerUse` |
+| [CUA](cua/README.md) | Application/window objects, authorized execution, and permission controls. | `ctx.cuaAccess` |
+| [macOS CUA](cua-macos/README.md) | Swift native execution and platform preparation. | `ctx.computerUse` |
+| [Windows CUA](cua-windows/README.md) | Native application and window operations through Windows UI Automation. | `ctx.computerUse` |
+| [`cua-mcp`](cua-mcp/README.md) | Computer Use as an MCP stdio server for external agent harnesses, served by the `cua-mcp` profile | — |
+| [`app-cast`](app-cast/README.md) | Preview the windows operated by a Session in Desktop | — |
+| [`cua-animations`](cua-animations/README.md) | Draw a border and pointer on the windows that Computer Use operates | — |
 
 <a id="related-documentation"></a>
 ## Related documentation
 
 - [Computer use](../../docs/subsystems/computer-use.md) — capability ownership and provider choices.
-- [Computer Use bundle](../experimental/cua-bundle/README.md) — enable native CUA and access its permission controls.
-- [Experimental packages](../experimental/README.md) — native CUA packages and Cua Driver adapters.
+- [Computer Use](cua/README.md) — enable native CUA and access its permission controls.
+- [Experimental packages](../experimental/README.md) — third-party Cua Driver adapters.
 
 <a id="dev-note"></a>
 ## Dev Note

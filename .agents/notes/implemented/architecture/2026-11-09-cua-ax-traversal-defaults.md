@@ -18,4 +18,4 @@ For an accessibility tree read, the Host takes each of `maxElements` and `maxDep
 
 ## Consequences
 
-Lowering a profile default reduces the budget for ordinary reads. An explicit larger request can take longer and produce more text. The native operation deadline and response size limit still apply. The [macOS configuration table](../../../../packages/experimental/cua-macos/README.md#use-this-package) lists the defaults.
+Lowering a profile default reduces the budget for ordinary reads. An explicit larger request can take longer and produce more text. The native operation deadline and response size limit still apply. The [macOS configuration table](../../../../packages/computer-use/cua-macos/README.md#use-this-package) lists the defaults.

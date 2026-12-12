@@ -966,7 +966,7 @@ def smoke_cua_skill(base_url: str, executable: Path | None) -> None:
     from deepseek_harness import DeepSeekHarness
 
     platform = {"darwin": "macos", "win32": "windows"}[sys.platform]
-    asset = Path(__file__).resolve().parents[1] / "packages/experimental/cua/assets/computer-use.md"
+    asset = Path(__file__).resolve().parents[1] / "packages/computer-use/cua/assets/computer-use.md"
     with tempfile.TemporaryDirectory(prefix="dsh-cua-skill-") as temporary:
         root = Path(temporary)
         patch = root / "cua.patch.yml"

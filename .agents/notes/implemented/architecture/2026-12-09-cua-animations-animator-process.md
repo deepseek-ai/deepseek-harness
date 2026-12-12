@@ -12,7 +12,7 @@ The pointer cannot be drawn from the submission of an operation alone. The helpe
 
 ## Decision
 
-[`dsh-cua-animations`](../../../../packages/experimental/cua-animations/README.md) is a Host plugin that owns the animations. It translates Computer Use events into instructions for the animator, a native process on each platform that only draws.
+[`dsh-cua-animations`](../../../../packages/computer-use/cua-animations/README.md) is a Host plugin that owns the animations. It translates Computer Use events into instructions for the animator, a native process on each platform that only draws.
 
 - **The helper sends a `prepare` frame, the Host decides when pointer input proceeds.** A helper that is about to act on a request sends a `prepare` frame, with the pointer position when the operation has one, and waits only for pointer input. `cua/operation-prepare` is a `parallel` event, so its listeners finish before CUA tells the helper to act. The helper stops waiting after two seconds, or earlier at the instant one second before the request's deadline, less the time that the click or drag itself takes, so a listener cannot hold input past the operation.
 - **Two events, because they mark two moments.** `cua/operation-submit` is emitted for every operation before the helper has seen it, carries the completion of the request, and never delays it: a listener that only follows which windows an Agent uses needs nothing else. `cua/operation-prepare` exists only after the helper accepted the request, so a listener draws nothing for an operation that is refused.

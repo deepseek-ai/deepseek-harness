@@ -6,7 +6,7 @@ English | [中文](2026-12-03-app-cast-computer-use-companion.zh.md)
 
 ## Problem
 
-[Application casting](../../../../packages/experimental/app-cast/README.md) captures each preview with its own native helper. macOS attributes screen capture to the responsible process of the capturing process: a helper started by DSH Desktop captures under Desktop's grant, or under the terminal's in a source checkout. Desktop never asks for Screen Recording, a locally packaged build is ad-hoc signed and loses the grant on every repackage, and a person who uses Computer Use already granted Screen Recording to `DSH Computer Use.app` for screenshots. Previews would have asked the same person for the same permission a second time, on an application that cannot keep it.
+[Application casting](../../../../packages/computer-use/app-cast/README.md) captures each preview with its own native helper. macOS attributes screen capture to the responsible process of the capturing process: a helper started by DSH Desktop captures under Desktop's grant, or under the terminal's in a source checkout. Desktop never asks for Screen Recording, a locally packaged build is ad-hoc signed and loses the grant on every repackage, and a person who uses Computer Use already granted Screen Recording to `DSH Computer Use.app` for screenshots. Previews would have asked the same person for the same permission a second time, on an application that cannot keep it.
 
 ## Decision
 

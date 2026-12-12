@@ -1140,7 +1140,7 @@ async function runScenario(scenario: CorpusScenario): Promise<{
       ? records(await readFile(join(dshHome, assertions.modelRequestsFile), 'utf8'))
       : []
     if (scenario.name === 'cua-run-code') {
-      const expected = new URL('../../packages/experimental/app-cast/tests/expected/cua-run-code-window.json', import.meta.url)
+      const expected = new URL('../../packages/computer-use/app-cast/tests/expected/cua-run-code-window.json', import.meta.url)
       expect(JSON.parse(await readFile(join(dshHome, 'window-target.json'), 'utf8')))
         .toEqual(JSON.parse(await readFile(expected, 'utf8')))
     }

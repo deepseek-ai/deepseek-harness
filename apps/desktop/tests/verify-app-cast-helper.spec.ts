@@ -9,7 +9,7 @@ import { pnpmCommand } from '../../../scripts/release/process.ts'
 
 type Arch = 'arm64' | 'x64'
 
-const provider = resolve(import.meta.dirname, '../../../packages/experimental/app-cast')
+const provider = resolve(import.meta.dirname, '../../../packages/computer-use/app-cast')
 
 /** The smallest PE header that names a CPU. */
 function executableFor(arch: Arch): Buffer {

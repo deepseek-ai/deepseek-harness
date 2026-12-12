@@ -31,7 +31,7 @@ vi.mock('../scripts/development-project.ts', () => ({ prepareDevelopmentProject:
 vi.mock('../scripts/prepare-primary-runtime.ts', () => ({ preparePrimaryRuntime: vi.fn(async () => {}) }))
 vi.mock('../scripts/native-package-builds.mjs', () => ({ nativeBuildEnvironment: vi.fn(() => ({ VSCMD_ARG_TGT_ARCH: 'x64' })) }))
 
-const helperBuild = [expect.stringMatching(/packages[\\/]experimental[\\/]app-cast[\\/]native[\\/]build\.mjs$/u), '--arch', 'x64']
+const helperBuild = [expect.stringMatching(/packages[\\/]computer-use[\\/]app-cast[\\/]native[\\/]build\.mjs$/u), '--arch', 'x64']
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); state.nativeStatus = 0; state.helperStatus = 0 })
 
