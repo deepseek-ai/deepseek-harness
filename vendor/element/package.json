@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/cordis-element",
   "description": "Element Manipulation",
-  "version": "0.3.1-alpha.4",
+  "version": "0.3.1",
   "type": "module",
   "exports": {
     ".": {
