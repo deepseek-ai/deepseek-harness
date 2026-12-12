@@ -17,8 +17,8 @@ import {
   launchWebScaffold, seedSession, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
 import {
-  ZH_BROWSER_LOCALE, connectFreshWorkspaceZh, experimentalBundleDescription, newEnglishPage, openSettings,
-  PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot,
+  ZH_BROWSER_LOCALE, connectFreshWorkspaceZh, experimentalBundleDescription, newEnglishPage,
+  normalizePluginPanelCuaSnapshot, openSettings, PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot,
 } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/plugin-manager', import.meta.url))
@@ -566,7 +566,7 @@ describe('web e2e: plugin manager', () => {
         trace.push(phase, await refresh.ariaSnapshot(), JSON.stringify({
           busy: await panel.getAttribute('aria-busy'),
           spinners: await refresh.locator('[data-state="ongoing"]').count(),
-          cards: await cards.count(),
+          cardsKept: await cards.count() === cardText.length,
           skeletons: await panel.locator('[data-plugin-loading]').count(),
           alerts: await panel.getByRole('alert').allTextContents(),
           retry: await panel.getByRole('button', { name: '重试', exact: true }).count(),
@@ -877,14 +877,14 @@ describe('web e2e: plugin manager', () => {
       await card.getAttribute('data-plugin-package'),
       await card.getByText('实验性', { exact: true }).count(),
     ]))).toEqual([
+      ...cuaSupported ? [['@deepseek-ai/dsh-cua-bundle', 1]] : [],
       ['@deepseek-ai/dsh-experimental-voice-input-bundle', 1],
       ['@deepseek-ai/dsh-read-aloud-bundle', 1],
       ['@deepseek-ai/dsh-experimental-plugin-market-bundle', 1],
-      ['@deepseek-ai/dsh-experimental-auto-review', 1],
       ['@deepseek-ai/dsh-experimental-forge-bundle', 1],
       ['@deepseek-ai/dsh-client-ui-connectors', 1],
       ['@deepseek-ai/dsh-experimental-inspector-profile', 1],
-      ...cuaSupported ? [['@deepseek-ai/dsh-cua-bundle', 1]] : [],
+      ['@deepseek-ai/dsh-experimental-auto-review', 1],
       ['@deepseek-ai/dsh-timeline', 1],
       ['@deepseek-ai/dsh-experimental-terminal-bundle', 1],
       ['@deepseek-ai/dsh-experimental-cot-translation-bundle', 1],
@@ -905,7 +905,7 @@ describe('web e2e: plugin manager', () => {
     await panel.getByRole('button', { name: '返回插件' }).click()
     await expect.poll(() => panel.getByRole('button', { name: '卸载 @fixture/bundle' }).count(), { timeout: 5_000 }).toBe(0)
 
-    const snapshot = await captureStableAria(page, '[data-plugin-panel]', scaffold.workspaceCwd)
+    const snapshot = normalizePluginPanelCuaSnapshot(await captureStableAria(page, '[data-plugin-panel]', scaffold.workspaceCwd))
     await compareOrRefreshGolden(MANAGER_EXPECTED, snapshot, MODE)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
@@ -1606,7 +1606,7 @@ describe('web e2e: plugin manager', () => {
     await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
     await expect.poll(() => toggle.isEnabled(), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(true)
     expect(await panel.getByText(/下次启动生效/).count()).toBe(0)
-    const snapshot = await captureStableAria(page, '[data-plugin-panel]', scaffold.workspaceCwd)
+    const snapshot = normalizePluginPanelCuaSnapshot(await captureStableAria(page, '[data-plugin-panel]', scaffold.workspaceCwd))
     await compareOrRefreshGolden(LIVE_EXPECTED, snapshot, MODE)
     // The pack's page lists its rows as the Host runs them, each with a switch that writes the profile patch.
     await panel.getByRole('button', { name: '查看 @fixture/bundle' }).click()

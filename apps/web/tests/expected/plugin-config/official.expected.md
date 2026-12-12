@@ -23,6 +23,11 @@
 - button "更多"
 - list:
   - listitem:
+    - button "查看 自动电脑操作": 自动电脑操作
+    - text: 实验性 允许智能体直接操作电脑上的应用程序。
+    - status
+    - switch "启用 自动电脑操作"
+  - listitem:
     - button "查看 语音输入": 语音输入
     - text: 实验性 登录 DeepSeek 账号或配置 API Key 后使用云端识别转写录音，也可以下载本地 SenseVoice 模型。
     - status
@@ -37,11 +42,6 @@
     - text: 实验性 在插件页添加“发现”标签页，从你添加的插件索引中浏览和安装插件。
     - status
     - switch "启用 自定义插件索引"
-  - listitem:
-    - button "查看 自动授权审查": 自动授权审查
-    - text: 实验性 提供“自动审查”访问模式：每次工具调用前，由模型对照你的要求检查，获准的调用立即运行，被拒绝的调用等你审批。
-    - status
-    - switch "启用 自动授权审查"
   - listitem:
     - button "查看 变更请求与工作树": 变更请求与工作树
     - text: 实验性 在会话侧栏集中跟踪关联的代码变更请求，支持 GitHub PR 以及 GitLab MR：查看检查状态、评审意见与代码差异，并把修改建议交给智能体继续处理。也可查看本地改动，用独立工作树隔离任务。GitHub 功能需要本机安装 gh 并登录。GitLab 合并请求需要本机安装 glab 并登录。
