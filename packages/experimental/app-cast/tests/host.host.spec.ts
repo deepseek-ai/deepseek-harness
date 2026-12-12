@@ -18,7 +18,7 @@ import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subpr
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import AppCast from '../src/index.ts'
 import { Config } from '../src/config.ts'
-import type { AppCastState } from '../src/types.ts'
+import type { AppCastId, AppCastState } from '../src/types.ts'
 
 vi.mock('node:fs', async original => ({ ...await original<typeof import('node:fs')>(), existsSync: vi.fn() }))
 beforeEach(() => { vi.mocked(existsSync).mockReturnValue(true) })
@@ -416,7 +416,7 @@ test.each([9000, 11000])('a menu lookup from before turn end cannot renew or reo
   expect(f.starts()).toHaveLength(1)
 })
 
-test('a menu lookup answered after its document was dismissed does not reopen it, and a later access does', async () => {
+test('a menu lookup answered after its document was dismissed does not reopen it, and neither does a later direct or menu access', async () => {
   const f = fixture(1), request = Promise.withResolvers<Record<string, unknown>>()
   await f.next()
   await f.access('A')()
@@ -424,14 +424,22 @@ test('a menu lookup answered after its document was dismissed does not reopen it
   f.onCommand((cmd) => { if (cmd.windowId === 'menu') request.resolve(cmd); else f.answer(cmd) })
   const finished = f.access('menu')()
   const lookup = await request.promise
-  await f.service.dismiss(shown.id, shown.visit)
+  await f.service.dismiss(shown.id)
   expect(await f.next()).toEqual([])
   f.send({ id: lookup.id, ok: true, result: { windowId: 'A' } })
   await finished
-  expect(f.starts()).toHaveLength(1)
+  const lookupsBeforeDirect = f.commands.filter(cmd => cmd.op === 'resolveWindow').length
   await f.access('A')()
-  expect((await f.state('streaming')).id).not.toBe(shown.id)
-  expect(f.starts()).toHaveLength(2)
+  expect(f.commands.filter(cmd => cmd.op === 'resolveWindow')).toHaveLength(lookupsBeforeDirect)
+  f.onCommand((cmd) => {
+    if (cmd.op === 'resolveWindow' && cmd.windowId === 'menu2') f.send({ id: cmd.id, ok: true, result: { windowId: 'A' } })
+    else f.answer(cmd)
+  })
+  await f.access('menu2')()
+  expect(f.starts()).toHaveLength(1)
+  await f.access('B')()
+  expect((await f.state('streaming')).window?.title).toBe('Window B')
+  expect(f.starts().map(start => start.windowId)).toEqual(['A', 'B'])
 })
 
 test('closing a document and reopening it gives the new preview its own idle deadline', async () => {
@@ -483,10 +491,10 @@ test.each([true, false])('a popup retry follows its owner only while its card re
   await f.access('menu')()
   const failed = await f.state('failed')
   f.onCommand((command) => { if (command.windowId === 'menu') request.resolve(command); else f.answer(command) })
-  f.service.retry(failed.id, failed.visit)
-  f.service.retry(failed.id, failed.visit)
+  f.service.retry(failed.id)
+  f.service.retry(failed.id)
   const resolving = await request.promise
-  if (dismissed) await f.service.dismiss(failed.id, failed.visit)
+  if (dismissed) await f.service.dismiss(failed.id)
   f.send({ id: resolving.id, ok: true, result: { windowId: 'A' } })
   await f.access('B')()
   const roster = await f.until(states => states.some(state => state.window?.title === 'Window B'))
@@ -506,10 +514,19 @@ test('a lookup releases its idle helper and reports shutdown failure without blo
 })
 
 test('names a preview after its CUA authorization', async () => {
-  const f = fixture()
+  const f = fixture(), starting = Promise.withResolvers<Record<string, unknown>>()
+  f.onCommand((command) => {
+    if (command.op === 'start') starting.resolve(command)
+    else f.answer(command)
+  })
   expect(await f.next()).toEqual([])
-  await f.access('42', { appName: '' })()
-  expect((await f.state('streaming')).window?.appName).toBe('')
+  const first = f.access('42', { appName: '' })()
+  const start = await starting.promise
+  await f.access('42', { appName: 'Starting App' })()
+  f.onCommand(f.answer)
+  f.answer(start)
+  await first
+  expect((await f.state('streaming')).window?.appName).toBe('Starting App')
   await f.access('42', { appName: 'Renamed App' })()
   const [renamed] = await f.until(states => states[0]?.window?.appName === 'Renamed App')
   expect(renamed?.window).toEqual({ ...metadata('42'), appName: 'Renamed App' })
@@ -564,21 +581,116 @@ test('at capacity an idle window leaves before a busy one, and the least recentl
   expect((await f.until(states => states.length === 2)).map(state => state.id)).toEqual(f.starts().slice(-2).map(start => start.cast))
 })
 
-test('a close from an older visit preserves the new visit, a current close only lasts until the next access', async () => {
+test('dismissing a preview closes it even after a newer access, ignores duplicate or unknown ids and remembers the dismissal', async () => {
   const f = fixture()
   await f.next()
   await f.access('42')()
   const first = await f.state('streaming')
-  await f.access('42')()
-  await f.service.dismiss(first.id, first.visit)
-  const current = await f.state('streaming')
-  expect(current.id).toBe(first.id)
-  expect(current.visit).toBeGreaterThan(first.visit)
-  await Promise.all([f.service.dismiss(current.id, current.visit), f.service.dismiss(current.id, current.visit)])
-  expect(f.stops()).toEqual([expect.objectContaining({ cast: current.id })])
+  const revisit = f.access('42')
+  await f.until(states => states[0]?.id === first.id && states[0].active)
+  await Promise.all([f.service.dismiss(first.id), f.service.dismiss(first.id)])
+  await revisit()
+  expect(f.stops()).toEqual([expect.objectContaining({ cast: first.id })])
   expect(await f.next()).toEqual([])
+  await f.service.dismiss(first.id)
   await f.access('42')()
-  expect((await f.state('streaming')).id).not.toBe(current.id)
+  expect(f.starts()).toHaveLength(1)
+  await f.access('43')()
+  const other = await f.state('streaming')
+  await f.service.dismiss(other.id)
+  expect(await f.next()).toEqual([])
+  await f.access('43')()
+  expect(f.starts()).toHaveLength(2)
+})
+
+test('dismissing a failed preview also suppresses that window in the Session', async () => {
+  const f = fixture()
+  await f.next()
+  f.onCommand((command) => {
+    if (command.op === 'start' && command.windowId === '42') {
+      f.send({ id: command.id, ok: false, error: { code: 'permission-denied', message: 'Allow Screen Recording.' } })
+    } else f.answer(command)
+  })
+  await f.access('42')()
+  const failed = await f.state('failed')
+  await f.service.dismiss(failed.id)
+  expect(await f.next()).toEqual([])
+  f.onCommand(f.answer)
+  await f.access('42')()
+  expect(f.starts()).toHaveLength(1)
+})
+
+test('dismissal is scoped per Session, closes across all viewers of that Session and clears only on plugin restart', async () => {
+  const f = fixture(), preview = f.preference()
+  await vi.waitFor(() => { expect(preview.registrations()).toBe(1) })
+  await f.next()
+  const secondViewerAbort = new AbortController()
+  const secondViewer = f.service.events(session, secondViewerAbort.signal)[Symbol.asyncIterator]()
+  const otherSessionAbort = new AbortController()
+  const otherViewer = f.service.events(otherSession, otherSessionAbort.signal)[Symbol.asyncIterator]()
+  try {
+    await secondViewer.next()
+    await otherViewer.next()
+    await f.access('42')()
+    const firstShown = await f.state('streaming')
+    await vi.waitFor(async () => {
+      const result = await secondViewer.next()
+      expect(result.done).toBe(false)
+      if (!result.done) expect(result.value[0]?.status).toBe('streaming')
+    })
+    await f.access('42', { sessionId: otherSession })()
+    await vi.waitFor(async () => {
+      const result = await otherViewer.next()
+      expect(result.done).toBe(false)
+      if (!result.done) expect(result.value[0]?.status).toBe('streaming')
+    })
+    await f.service.dismiss(firstShown.id)
+    expect(await f.next()).toEqual([])
+    expect((await secondViewer.next()).value).toEqual([])
+    await f.access('42', { sessionId: otherSession })()
+    expect(f.starts().filter(start => start.windowId === '42')).toHaveLength(3)
+    f.sessionEvent('turn/end')
+    f.ctx.emit('agent/disposed', { agent: { id: session } as Agent })
+    preview.set(true)
+    preview.set(false)
+    secondViewerAbort.abort()
+    await secondViewer.return?.()
+    const reconnectedAbort = new AbortController()
+    const reconnected = f.service.events(session, reconnectedAbort.signal)[Symbol.asyncIterator]()
+    try {
+      expect((await reconnected.next()).value).toEqual([])
+      await f.access('42')()
+      expect(f.starts().filter(start => start.windowId === '42')).toHaveLength(3)
+    } finally {
+      reconnectedAbort.abort()
+      await reconnected.return?.()
+    }
+  } finally {
+    secondViewerAbort.abort()
+    otherSessionAbort.abort()
+    await Promise.all([secondViewer.return?.(), otherViewer.return?.()])
+  }
+  const restarted = fixture()
+  await restarted.next()
+  await restarted.access('42')()
+  expect((await restarted.state('streaming')).window?.title).toBe('Window 42')
+})
+
+test('a queued revisit skips lookup when its window is dismissed before admission runs', async () => {
+  const f = fixture(2)
+  await f.next()
+  await f.access('A')()
+  const a = await f.state('streaming')
+  const lookup = holdLookup(f, 'B')
+  const finishedB = f.access('B')()
+  const b = await lookup
+  const finishedA = f.access('A')()
+  await f.service.dismiss(a.id)
+  f.answer(b)
+  await Promise.all([finishedB, finishedA])
+  const roster = await f.until(states => states.some(state => state.window?.title === 'Window B'))
+  expect(roster.map(state => state.window?.title)).toEqual(['Window B'])
+  expect(f.commands.filter(cmd => cmd.op === 'resolveWindow').map(cmd => cmd.windowId)).toEqual(['A', 'B'])
 })
 
 test('disposing the Session’s Agent removes a capture while its native start is pending', async () => {
@@ -635,8 +747,10 @@ test('accesses, turn ends and Agent disposal in another Session leave this viewe
   f.sessionEvent('turn/end', otherSession)
   f.sessionEvent('turn/start')
   f.ctx.emit('agent/disposed', { agent: { id: otherSession } as Agent })
-  await f.access('42')()
-  expect(await f.until(states => states[0]?.visit === shown.visit + 1)).toEqual([{ ...shown, visit: shown.visit + 1 }])
+  const finish = f.access('42')
+  expect(await f.until(states => states[0]?.active === true)).toEqual([{ ...shown, active: true }])
+  await finish()
+  expect(await f.until(states => states[0]?.active === false)).toEqual([shown])
   expect(f.starts().map(start => start.windowId)).toEqual(['42'])
   expect(f.stops()).toEqual([])
 })
@@ -701,7 +815,7 @@ test('a resize that reaches a dismissed capture while it drains does not republi
     if (command.op === 'stop') stopping.resolve(command)
     else f.answer(command)
   })
-  const dismissed = f.service.dismiss(shown.id, shown.visit)
+  const dismissed = f.service.dismiss(shown.id)
   expect(await f.next()).toEqual([])
   const stop = await stopping.promise
   f.onCommand(f.answer)
@@ -762,14 +876,14 @@ test('a helper refusal is classified by its code and retry restarts the capture'
   const failed = await f.state('failed')
   expect(failed.failure).toEqual({ code: 'screen-recording-required', detail: 'Allow Screen Recording.' })
   f.onCommand(f.answer)
-  // A stale visit changes nothing.
-  f.service.retry(failed.id, failed.visit + 1)
+  // An unknown capture id changes nothing.
+  f.service.retry(brandString<AppCastId>('unknown'))
   expect(f.starts()).toHaveLength(1)
-  f.service.retry(failed.id, failed.visit)
+  f.service.retry(failed.id)
   const [streaming] = await f.until(states => states[0]?.status === 'streaming')
   expect(streaming?.window?.title).toBe('Window 42')
   // A healthy capture ignores a retry.
-  f.service.retry(streaming!.id, streaming!.visit)
+  f.service.retry(streaming!.id)
   expect(f.starts()).toHaveLength(2)
 })
 
@@ -792,7 +906,7 @@ test.each(['before', 'after'] as const)('a failure %s the operation finishes sta
     else if (cmd.op === 'start') start.resolve(cmd)
     else f.answer(cmd)
   })
-  f.service.retry(failed.id, failed.visit)
+  f.service.retry(failed.id)
   const resolving = await lookup.promise
   await vi.advanceTimersByTimeAsync(250)
   f.answer(resolving)
@@ -827,7 +941,7 @@ test('a window that closes during lookup or start leaves the roster without a fa
     if (cmd.op === 'stop') f.answer(cmd)
     else f.send({ id: cmd.id, ok: false, error: { code: 'window-not-found', message: 'Gone' } })
   })
-  f.service.retry(failed.id, failed.visit)
+  f.service.retry(failed.id)
   expect(await f.until(states => states.length === 0)).toEqual([])
   f.onCommand((cmd) => {
     if (cmd.op === 'start') f.send({ id: cmd.id, ok: false, error: { code: 'window-not-found', message: 'Gone' } })
@@ -863,7 +977,7 @@ test('the Computer Use helper starts the capture helper as its companion over a 
   expect(f.launches[0]?.socket).toMatch(/dsh-app-cast-[0-9a-f]{12}(?:\.sock)?$/u)
   expect(f.spawned).toEqual([])
   expect(f.holds[0]?.aborted).toBe(false)
-  await f.service.dismiss(shown.id, shown.visit)
+  await f.service.dismiss(shown.id)
   // Ending the companion's input ends it; its exit releases the hold on the Computer Use helper.
   await vi.waitFor(() => { expect(f.holds[0]?.aborted).toBe(true) })
   expect(f.timeline).toEqual(['spawn 0', 'exit 0'])
@@ -931,7 +1045,7 @@ test('a capture that starts while the idle helper shuts down waits for its exit 
   const first = await f.state('streaming')
   const shutdown = Promise.withResolvers<undefined>()
   f.delayShutdown(() => shutdown.promise)
-  const dismissed = f.service.dismiss(first.id, first.visit)
+  const dismissed = f.service.dismiss(first.id)
   await vi.waitFor(() => { expect(f.stops()).toHaveLength(1) })
   const pending = f.access('43')()
   expect(f.timeline).toEqual(['spawn 0'])
@@ -950,7 +1064,7 @@ test('a failed channel close is logged and replaces the shared helper, failing t
   await f.access('42')()
   await f.access('43')()
   const [dismissed] = await f.until(states => states.length === 2 && states.every(state => state.status === 'streaming'))
-  await f.service.dismiss(dismissed!.id, dismissed!.visit)
+  await f.service.dismiss(dismissed!.id)
   expect(f.warn).toHaveBeenCalledWith(failure)
   expect(f.warn).toHaveBeenCalledWith(expect.objectContaining({ message: 'Application capture shutdown failed', errors: [failure] }))
   expect((await f.until(states => states[0]?.status === 'failed')).map(state => state.window?.title)).toEqual(['Window 43'])
@@ -1073,7 +1187,7 @@ test('companion EOF fails the active preview and a retry starts a replacement', 
   const failed = await f.state('failed')
   expect(f.holds[0]?.aborted).toBe(true)
   expect(failed.media).toBeUndefined()
-  f.service.retry(failed.id, failed.visit)
+  f.service.retry(failed.id)
   await f.state('streaming')
   expect(f.launches).toHaveLength(2)
 })

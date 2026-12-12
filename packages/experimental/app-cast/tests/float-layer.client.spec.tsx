@@ -30,7 +30,7 @@ const Portal: ReturnType<FloatLayerProps['useDocumentPortal']> = ({ children }) 
 
 function streaming(id: string, rx = `rx-${id}`): AppCastState {
   return {
-    id: brandString<AppCastId>(id), visit: 1, active: false, status: 'streaming',
+    id: brandString<AppCastId>(id), active: false, status: 'streaming',
     window: { appName: 'App', title: id, width: 1600, height: 900 }, media: { rx: brandString<FrameRxId>(rx) },
   }
 }
@@ -88,7 +88,7 @@ it('draws one named panel per capture at its record and raises a pressed panel w
   expect(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
-it('names the close button after the window and closes only that access', () => {
+it('names the close button after the window and dismisses it', () => {
   const f = setup([{ ...streaming('a'), active: true }])
   expect(screen.getByText('App · a · Operating')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Close App · a' }))
@@ -97,10 +97,10 @@ it('names the close button after the window and closes only that access', () => 
 
 it('shows a starting capture as loading and a failed capture with its reason and remedies', () => {
   const failed = (title: string, code: AppCastState['failure'] extends infer F | undefined ? F extends { code: infer C } ? C : never : never): AppCastState => ({
-    id: brandString<AppCastId>(title), visit: 1, active: false, status: 'failed', failure: { code },
+    id: brandString<AppCastId>(title), active: false, status: 'failed', failure: { code },
     window: { appName: 'App', title, width: 1800, height: 120 } })
   const states = [failed('c', 'screen-recording-required'), failed('d', 'capture-unavailable'), failed('e', 'capture-failed')]
-  const f = setup([{ id: brandString<AppCastId>('a'), visit: 1, active: true, status: 'starting' }, ...states])
+  const f = setup([{ id: brandString<AppCastId>('a'), active: true, status: 'starting' }, ...states])
   expect(panel('Application cast').getAttribute('aria-busy')).toBe('true')
   expect(screen.getByRole('button', { name: 'Close Application cast' })).toBeTruthy()
   for (const title of ['c', 'd', 'e']) expect(placement(panel(`App · ${title}`)).slice(2)).toEqual(['360px', '202.5px'])

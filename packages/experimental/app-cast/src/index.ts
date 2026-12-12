@@ -28,6 +28,8 @@ interface Capture {
   readonly windowId: string
   /** Name from the CUA authorization of the latest access; empty falls back to the helper's operating-system name. */
   appName: string
+  /** Monotonic per-viewer access order used for least-recently-accessed eviction. */
+  visit: number
   readonly lifetime: AbortController
   state: AppCastState
   pending: number
@@ -40,7 +42,7 @@ interface Viewer {
   readonly sessionId: SessionId
   readonly signal: AbortSignal
   readonly windows: Capture[]
-  /** Lookups in flight and the document IDs each must leave alone: given a turn-end deadline or dismissed during the lookup. */
+  /** Lookups in flight and the document IDs each must leave alone because a turn end set their deadline during the lookup. */
   readonly pending: Map<Access | Capture, { documents: Set<string>; cancel: AbortController }>
   admission: Promise<void>
   sequence: number
@@ -53,6 +55,7 @@ interface Viewer {
  * A capture ends at dismissal, idle expiry, the deadline that a turn end sets, its Agent's disposal, source loss,
  * the end of its viewing connection or the Computer Use preference that stops previews.
  * While that preference is set, window accesses start no capture.
+ * Dismissing a preview suppresses that `(windowId, sessionId)` pair in memory until the plugin restarts.
  */
 export default class AppCast extends TypertRemoteService {
   static inject = ['subprocess', 'agents']
@@ -60,6 +63,7 @@ export default class AppCast extends TypertRemoteService {
   private readonly owner: Context
   private readonly captures = new Map<AppCastId, Capture>()
   private readonly viewers = new Set<Viewer>()
+  private readonly dismissed = new Map<SessionId, Set<string>>()
   private readonly lifetime = new AbortController()
   private readonly output: DesktopCapture
   /** The Computer Use preference stops previews; false while no preference is provided. */
@@ -74,7 +78,8 @@ export default class AppCast extends TypertRemoteService {
     ctx.on('cua/operation-submit', async ({ sessionId, target, finished }) => {
       const session = ctx.agents.get(sessionId)?.session
       if (this.blocked || target?.windowId === undefined || !session
-        || ctx.agents.turnBoundaryOf(session).openTurnStartSeq === null) return
+        || ctx.agents.turnBoundaryOf(session).openTurnStartSeq === null
+        || this.isDismissed(sessionId, target.windowId)) return
       const access: Access = { windowId: target.windowId, appName: target.appName, finished }
       await Promise.all([...this.viewers].filter(viewer => viewer.sessionId === sessionId && !viewer.signal.aborted)
         .map(viewer => this.admit(viewer, access)))
@@ -112,6 +117,19 @@ export default class AppCast extends TypertRemoteService {
     })
   }
 
+  private isDismissed(sessionId: SessionId, windowId: string): boolean {
+    return this.dismissed.get(sessionId)?.has(windowId) ?? false
+  }
+
+  private rememberDismissal(sessionId: SessionId, windowId: string): void {
+    let windows = this.dismissed.get(sessionId)
+    if (!windows) {
+      windows = new Set()
+      this.dismissed.set(sessionId, windows)
+    }
+    windows.add(windowId)
+  }
+
   private changed(capture: Capture, state: AppCastState): void {
     capture.state = state
     capture.viewer.dirty = true
@@ -146,7 +164,7 @@ export default class AppCast extends TypertRemoteService {
     // Apply visits in access order for eviction. A known document already owns its activity and idle deadline.
     viewer.admission = viewer.admission.then(async () => {
       try {
-        if (!current()) return
+        if (!current() || this.isDismissed(viewer.sessionId, event.windowId)) return
         if (streaming && !streaming.lifetime.signal.aborted && streaming.state.status === 'streaming') {
           if (!viewer.pending.get(event)?.documents.has(streaming.windowId)) this.markVisited(streaming, event.appName)
           return
@@ -177,7 +195,7 @@ export default class AppCast extends TypertRemoteService {
       if (capture) this.retire(capture)
       return
     }
-    if (viewer.pending.get(event)?.documents.has(windowId)) return
+    if (viewer.pending.get(event)?.documents.has(windowId) || this.isDismissed(viewer.sessionId, windowId)) return
     let slot = viewer.windows.length
     if (capture?.state.status === 'failed') {
       slot = viewer.windows.indexOf(capture)
@@ -188,15 +206,14 @@ export default class AppCast extends TypertRemoteService {
       if (slot >= this.config.maxWindowsPerSession) {
         const evicted = viewer.windows.reduce((oldest, next) => {
           if (!!oldest.pending !== !!next.pending) return oldest.pending ? next : oldest
-          return oldest.state.visit < next.state.visit ? oldest : next
+          return oldest.visit < next.visit ? oldest : next
         })
         slot = viewer.windows.indexOf(evicted)
         this.retire(evicted)
       }
       const id = brandString<AppCastId>(randomUUID())
-      capture = { id, viewer, appName, windowId, lifetime: new AbortController(), pending: 0, idleUntil: 0,
-        state: { id, visit: ++viewer.sequence, active: !!idleDeadline, status: 'starting' },
-        work: Promise.resolve() }
+      capture = { id, viewer, appName, windowId, visit: ++viewer.sequence, lifetime: new AbortController(), pending: 0,
+        idleUntil: 0, state: { id, active: !!idleDeadline, status: 'starting' }, work: Promise.resolve() }
       viewer.windows.splice(slot, 0, capture)
       this.captures.set(id, capture)
       const owned = capture
@@ -214,9 +231,10 @@ export default class AppCast extends TypertRemoteService {
   }
 
   private markVisited(capture: Capture, appName: string): void {
+    capture.visit = ++capture.viewer.sequence
+    if (capture.appName === appName) return
     capture.appName = appName
-    const window = capture.state.window && { ...capture.state.window, appName }
-    this.changed(capture, { ...capture.state, visit: ++capture.viewer.sequence, ...window && { window } })
+    if (capture.state.window) this.changed(capture, { ...capture.state, window: { ...capture.state.window, appName } })
   }
 
   private trackActivity(capture: Capture, idleDeadline: Promise<number> | undefined): void {
@@ -281,29 +299,32 @@ export default class AppCast extends TypertRemoteService {
       failure: { code: failure.code, detail: failure.message } })
   }
 
-  /** Retry one failed capture in place; a stale visit or a healthy capture changes nothing.
+  /** Retry one failed capture in place; an unknown id or a healthy capture changes nothing.
    * @param id Opaque capture identifier delivered to this viewer.
-   * @param visit Last displayed visit.
    */
   @Remote
-  retry(id: AppCastId, visit: number): void {
+  retry(id: AppCastId): void {
     const capture = this.captures.get(id)
-    if (capture === undefined || capture.state.status !== 'failed' || capture.state.visit !== visit) return
+    if (capture === undefined || capture.state.status !== 'failed') return
     void this.admit(capture.viewer, capture)
   }
 
-  /** Dismiss only the access the viewer saw. An access that begins after the dismissal shows the window again;
-   * a window lookup already in flight does not.
-   * @param id Opaque capture identifier delivered to this viewer.
-   * @param visit Last displayed visit.
-   * @returns Completion after the dismissed stream drains.
+  /** Close every viewer's active capture for that `(windowId, sessionId)` and suppress further previews of it in memory
+   * until the plugin restarts; an unknown id changes nothing.
+   * @param id Opaque capture identifier delivered to a viewer.
+   * @returns Completion after the dismissed streams drain.
    */
   @Remote
-  async dismiss(id: AppCastId, visit: number): Promise<void> {
+  async dismiss(id: AppCastId): Promise<void> {
     const capture = this.captures.get(id)
-    if (!capture || capture.state.visit !== visit) return
-    this.excludeFromLookups(capture)
-    await this.close(capture)
+    if (!capture) return
+    const { sessionId } = capture.viewer
+    const { windowId } = capture
+    this.rememberDismissal(sessionId, windowId)
+    const matching = [...this.captures.values()].filter(
+      item => item.viewer.sessionId === sessionId && item.windowId === windowId,
+    )
+    await Promise.all(matching.map(item => this.close(item)))
   }
 
   private retire(capture: Capture): void {

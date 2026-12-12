@@ -19,13 +19,13 @@ function waitToReconnect(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
-/** Keeps user dismissals local until the Host removes the capture or reports a newer visit. */
+/** Keeps user dismissals local until the Host removes the capture or the subscription ends. */
 export class AppCastClient {
   /** Latest visible capture states for this client; empty while nothing is watched. */
   readonly windows = createSnapshotStore<readonly AppCastState[]>([])
   private session: SessionId | undefined
   private controller: AbortController | undefined
-  private readonly dismissed = new Map<AppCastId, number>()
+  private readonly dismissed = new Set<AppCastId>()
   private readonly pending = new Set<Promise<void>>()
 
   /** @param remote Application casting Remote. @param report Report terminal transport errors.
@@ -59,8 +59,8 @@ export class AppCastClient {
       try {
         for await (const snapshot of this.remote.events(session, signal)) {
           if (signal.aborted) return
-          for (const [id, visit] of this.dismissed) {
-            if (!snapshot.some(state => state.id === id && state.visit <= visit)) this.dismissed.delete(id)
+          for (const id of this.dismissed) {
+            if (!snapshot.some(state => state.id === id)) this.dismissed.delete(id)
           }
           this.windows.set(snapshot.filter(state => !this.dismissed.has(state.id)))
         }
@@ -69,28 +69,30 @@ export class AppCastClient {
         if (!(error instanceof Error && 'code' in error && (error.code === 'gateway/carrier-lost'
           || error.code === 'gateway/invocation-unavailable' || error.code === 'gateway/service-unavailable'))) throw error
       } finally {
-        if (!signal.aborted) this.windows.set([])
+        if (!signal.aborted) {
+          this.dismissed.clear()
+          this.windows.set([])
+        }
       }
       await waitToReconnect(this.reconnectDelay(), signal)
     }
   }
 
-  /** Hide the displayed access and notify its capture owner.
+  /** Hide the displayed preview and notify its capture owner.
    * @param state Capture visible when the user closed its panel. */
   dismiss(state: AppCastState): void {
-    const { id, visit } = state
-    this.dismissed.set(id, visit)
-    this.windows.set(this.windows.getSnapshot().filter(state => state.id !== id))
-    this.track(this.remote.dismiss(id, visit).then((result) => {
+    const { id } = state
+    this.dismissed.add(id)
+    this.windows.set(this.windows.getSnapshot().filter(item => item.id !== id))
+    this.track(this.remote.dismiss(id).then((result) => {
       if (!result.ok) throw result.error
     }))
   }
 
-  /** Restart a failed capture; the Host replaces it only while it still shows this visit.
+  /** Restart a failed capture.
    * @param state Capture whose failure the person asked to retry. */
   retry(state: AppCastState): void {
-    const { id, visit } = state
-    this.track(this.remote.retry(id, visit).then((result) => {
+    this.track(this.remote.retry(state.id).then((result) => {
       if (!result.ok) throw result.error
     }))
   }

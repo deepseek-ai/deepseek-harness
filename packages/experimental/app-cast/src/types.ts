@@ -43,7 +43,6 @@ export interface AppCastFailure {
 /** Live capture state; each event replaces the previous state for this capture. */
 export interface AppCastState {
   readonly id: AppCastId
-  readonly visit: number
   readonly active: boolean
   readonly status: 'starting' | 'streaming' | 'failed'
   readonly window?: AppCastWindow
