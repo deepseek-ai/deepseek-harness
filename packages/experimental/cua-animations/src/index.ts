@@ -11,6 +11,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-cua'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { Animator, animatorExecutable } from './animator.ts'
@@ -70,7 +71,11 @@ export function apply(ctx: Context, config: Config): void {
       if (window !== undefined) return animator.request({ method: 'settle', owner: sessionId, window })
     }).catch(failed)
   })
-  ctx.on('agent/disposed', ({ agent }) => {
-    if (animator.running) animator.request({ method: 'clear', owner: agent.id }).catch(failed)
+  const clear = (owner: SessionId): void => {
+    if (animator.running) animator.request({ method: 'clear', owner }).catch(failed)
+  }
+  ctx.on('session/event', (session, event) => {
+    if (event.type === 'turn/end') clear(session.id)
   })
+  ctx.on('agent/disposed', ({ agent }) => { clear(agent.id) })
 }

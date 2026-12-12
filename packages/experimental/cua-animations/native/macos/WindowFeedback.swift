@@ -84,7 +84,7 @@ import QuartzCore
 
     /// Seconds a border stays after the operation that lit it, and a pointer after its action; each then fades.
     private static let glow = 60.0
-    private static let stay = 10.0
+    private static let stay = 30.0
 
     func light(_ window: UInt32, owner: String) {
         entry(window)?.lit.hold(owner, until: .now.advanced(by: .seconds(Self.glow)))

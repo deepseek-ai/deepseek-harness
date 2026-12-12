@@ -66,6 +66,11 @@ internal static class PointerChecks
 
     internal static void Run(Action<bool, string> check)
     {
+        static bool CanShow(int width, int height, double scale) =>
+            new Win32.Rect { Right = width, Bottom = height }.CanShowFeedback(scale);
+        check(CanShow(80, 80, 1) && CanShow(120, 120, 1.5), "An 80 by 80 DIP window can show feedback at either scale");
+        check(!CanShow(119, 180, 1.5) && !CanShow(180, 119, 1.5), "Both window dimensions must reach 80 DIP");
+        check(!CanShow(120, 120, 0), "Feedback needs a known display scale");
         OnSta(() =>
         {
             Win32.SetThreadDpiAwarenessContext(-4);

@@ -7,6 +7,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CuaOperationPrepareEvent, CuaOperationSubmitEvent } from '@deepseek-ai/dsh-cua'
 import type { CuaApplicationId } from '@deepseek-ai/dsh-cua/types'
+import { SessionSeq, type Session, type SessionId, type TurnEndReason } from '@deepseek-ai/dsh-session'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { afterEach, expect, test, vi } from 'vitest'
 import * as Animations from '../src/index.ts'
@@ -28,6 +29,7 @@ afterEach(async () => {
 })
 
 const session = brandString<Agent['id']>('animated-session')
+const child = brandString<Agent['id']>('animated-child-session')
 const pointer = { x: 120, y: 80, gesture: { kind: 'drag' as const, toX: 300, toY: 90, durationMs: 400 } }
 const input: CuaOperationPrepareEvent = { sessionId: session, method: 'drag', windowId: '42', input: { type: 'pointer', ...pointer } }
 const app = { appId: brandString<CuaApplicationId>('a'.repeat(64)), appName: 'Notes' }
@@ -47,7 +49,12 @@ async function fixture() {
   }
   /** The Session's Agent is disposed. */
   const disposed = (): void => { ctx.emit('agent/disposed', { agent: { id: session } as Agent }) }
-  return { ctx, p, warn, plugin, submit, disposed }
+  /** One turn of `owner` ends. */
+  const turnEnded = (owner: SessionId = session, reason: TurnEndReason = { kind: 'completed' }): void => {
+    ctx.emit('session/event', { id: owner } as Session,
+      { type: 'turn/end', seq: SessionSeq(1), time: 0, data: { turn: 1, reason } })
+  }
+  return { ctx, p, warn, plugin, submit, disposed, turnEnded }
 }
 
 test('the prepared operation waits for the animator to answer its pointer instruction', async () => {
@@ -97,6 +104,33 @@ test('activate and show on an application settle the window that the finished re
   expect(await animator.at(0)).toEqual({ id: 1, method: 'settle', owner: session, window: '7' })
   expect(await animator.at(1)).toEqual({ id: 2, method: 'settle', owner: session, window: '8' })
   expect(animator.received).toHaveLength(2)
+})
+
+test('completed and aborted turns clear only their Session on a running animator', async () => {
+  const { ctx, p, submit, turnEnded } = await fixture()
+  turnEnded()
+  expect(p.spawn).not.toHaveBeenCalled()
+  submit('screenshot', notes)
+  const animator = await p.animator(0)
+  expect(await animator.at(0)).toEqual({ id: 1, method: 'settle', owner: session, window: '42' })
+  ctx.emit('session/event', { id: session } as Session, { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } })
+  turnEnded(child)
+  turnEnded(session, { kind: 'aborted', reason: { kind: 'user' } })
+  expect(await animator.at(1)).toEqual({ id: 2, method: 'clear', owner: child })
+  expect(await animator.at(2)).toEqual({ id: 3, method: 'clear', owner: session })
+})
+
+test('a window operation that completes after a clear still settles its window', async () => {
+  const { p, submit, turnEnded } = await fixture()
+  submit('screenshot', notes)
+  const animator = await p.animator(0)
+  expect(await animator.at(0)).toEqual({ id: 1, method: 'settle', owner: session, window: '42' })
+  const finished = Promise.withResolvers<{ windowId?: string }>()
+  submit('show', app, finished.promise)
+  turnEnded()
+  expect(await animator.at(1)).toEqual({ id: 2, method: 'clear', owner: session })
+  finished.resolve({ windowId: '7' })
+  expect(await animator.at(2)).toEqual({ id: 3, method: 'settle', owner: session, window: '7' })
 })
 
 test('a disposed Agent clears its drawings only when an animator is running', async () => {

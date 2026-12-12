@@ -31,9 +31,9 @@ kind: "package-reference"
 
 读取或操作明确选定的窗口时，操作结束后点亮该窗口的边框。`app.activate()` 和 `app.show()` 不指明窗口；它们点亮被带到前台或被恢复的那个窗口的边框，同样在操作结束后，因此窗口先出现，边框随后出现。边框出现时有 2 秒入场动画：描边从左右两边的中点画向上下两边的中点，光晕再从上下中点向外铺开；之后保持静态。每次操作结束都把边框保留 60 秒，各 Session 分别计时。最后一个 Session 的时间到期后，边框用 1 秒淡出；淡出期间又有操作结束时，边框恢复显示，不重播入场动画。窗口关闭、最小化或离开屏幕时，边框随之消失，不淡出。缩放时，九宫格的角保持原尺寸，边立即贴合窗口；连续缩放期间光照最多每 100 毫秒更新一次，尺寸稳定约 45 毫秒后按最终尺寸补绘。
 
-针对窗口的 `mouseMove`、`click`、`drag`、`scroll`、`setValue`、`performAction` 和 `invoke` 用虚拟指针显示移动、按压和拖拽。指针到达按压点或拖拽终点时，操作的输入才发出，最晚不超过动画开始后两秒：更长的拖拽在输入发出时动画还没有播完。操作结束后指针保留约 10 秒，再用 1 秒淡出。淡出期间该窗口上又有指针操作时，指针保留，并从停留的位置继续。坐标操作使用实际解析的点；元素操作使用元素的中心点，中心点在窗口之外时不显示指针。原生 helper 在发送输入之前拒绝的操作不显示指针。指针播放期间窗口移动或改变大小时，操作以 `WINDOW_CHANGED` 失败，不发送任何输入。指针播放之后 helper 把其余检查再做一遍，因此这期间用户重新开始操作、目标被其他窗口遮挡等情况下，操作同样不发送任何输入。macOS 开启减少动态效果或 Windows 关闭客户区动画时跳过入场动画和两种淡出，指针直接定位，按压和拖拽以短暂的静态画面显示，不延迟输入。
+针对窗口的 `mouseMove`、`click`、`drag`、`scroll`、`setValue`、`performAction` 和 `invoke` 用虚拟指针显示移动、按压和拖拽。指针到达按压点或拖拽终点时，操作的输入才发出，最晚不超过动画开始后两秒：更长的拖拽在输入发出时动画还没有播完。操作结束后指针保留约 30 秒，再用 1 秒淡出。淡出期间该窗口上又有指针操作时，指针保留，并从停留的位置继续。坐标操作使用实际解析的点；元素操作使用元素的中心点，中心点在窗口之外时不显示指针。原生 helper 在发送输入之前拒绝的操作不显示指针。指针播放期间窗口移动或改变大小时，操作以 `WINDOW_CHANGED` 失败，不发送任何输入。指针播放之后 helper 把其余检查再做一遍，因此这期间用户重新开始操作、目标被其他窗口遮挡等情况下，操作同样不发送任何输入。macOS 开启减少动态效果或 Windows 关闭客户区动画时跳过入场动画和两种淡出，指针直接定位，按压和拖拽以短暂的静态画面显示，不延迟输入。
 
-边框和指针让所有点击穿透到下方窗口。Session 结束时，它的边框和指针淡出，其他 Session 仍保留的除外。GPU 光照不可用时，animator 不显示边框，指针继续工作。
+边框和指针让所有点击穿透到下方窗口。一轮对话结束或该 Session 的 Agent 被释放时，属于该 Session 的边框和指针立即开始淡出，其他 Session 仍保留的除外。GPU 光照不可用时，animator 不显示边框，指针继续工作。
 
 ### 配置
 
@@ -57,7 +57,7 @@ animator 无法启动、异常退出或拒绝某条指令时，Host 记录一条
 
 ### 设计思路
 
-Host 插件把 [`cua/*` 事件](../../../docs/subsystems/computer-use.zh.md#cua-events)翻译成给 animator 的指令，自身不做任何绘制。带指针输入且指明窗口的 `cua/operation-prepare` 变为 `point`，其监听器在 animator 应答时完成，此时原生 helper 才被告知执行。其他操作（例如按键或文本输入）的该事件，插件不发送任何指令。已结束的 `cua/operation-submit` 变为 `settle`，窗口取参数指明的那个，否则取已结束的 `activate` 或 `show` 报告的那个；两者都没有时不发送任何指令。animator 运行期间，`agent/disposed` 变为 `clear`。每条指令的 `owner` 都是 Session id。
+Host 插件把 [`cua/*` 事件](../../../docs/subsystems/computer-use.zh.md#cua-events)翻译成给 animator 的指令，自身不做任何绘制。带指针输入且指明窗口的 `cua/operation-prepare` 变为 `point`，其监听器在 animator 应答时完成，此时原生 helper 才被告知执行。其他操作（例如按键或文本输入）的该事件，插件不发送任何指令。已结束的 `cua/operation-submit` 变为 `settle`，窗口取参数指明的那个，否则取已结束的 `activate` 或 `show` 报告的那个；两者都没有时不发送任何指令。animator 运行期间，`turn/end` 和 `agent/disposed` 变为 `clear`，结束该 Session 在所有边框和指针上的时间。每条指令的 `owner` 都是 Session id。
 
 插件在第一条指令时通过 `ctx.subprocess` 启动 animator，它退出后再次启动。可执行文件是 [`native/build.mjs`](native/build.mjs) 产出的 `native/bin/<platform>-<arch>/dsh-cua-animator`，Windows 上带 `.exe`；在打包后的 Desktop 中，它是解包在 `app.asar` 旁的那一份。该文件不存在时，插件不注册任何监听器。animator 自身不需要任何授权：它从系统窗口列表读取窗口位置，不使用辅助功能 API，也不采集屏幕。
 
@@ -68,7 +68,7 @@ animator 从标准输入读取 UTF-8 JSON 行，并为每一行写出一行应�
 | 指令 | 效果 | 应答时机 |
 |---|---|---|
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | 把 `window` 的指针移到窗口坐标中的该位置并演示 `gesture`：`{"kind":"move"}`、`{"kind":"click","count","holdMs"}` 或 `{"kind":"drag","toX","toY","durationMs"}`。 | 该手势所代表的输入应当发出之时，最迟在到达后 `timeoutMs`。 |
-| `{"id","method":"settle","owner","window"}` | 开始该 owner 各指针的 10 秒停留，并把 `window` 的边框点亮 60 秒。时间到期后各用 1 秒淡出。 | 立即。 |
+| `{"id","method":"settle","owner","window"}` | 开始该 owner 各指针的 30 秒停留，并把 `window` 的边框点亮 60 秒。时间到期后各用 1 秒淡出。 | 立即。 |
 | `{"id","method":"clear","owner"}` | 结束该 owner 在所有边框和指针上的计时。没有其他 owner 保留的，各用 1 秒淡出。 | 立即。 |
 
 `window` 是 provider 签发的窗口标识。该协议为本包及其两个 animator 私有；animator 与 Host 插件在同一次构建中发布，因此协议不带版本。
@@ -114,7 +114,7 @@ animator 从标准输入读取 UTF-8 JSON 行，并为每一行写出一行应�
 <a id="known-limitations-and-deferred-work"></a>
 
 - 一次指针动画把其操作的输入推迟动画自身的时长，最长为 `timeoutMs`。
-- 操作结束时，即使原生 helper 拒绝了操作，也可能点亮目标窗口的边框。在 macOS 上，只有宽和高都达到 80 点的窗口才显示边框和指针。
+- 操作结束时，即使原生 helper 拒绝了操作，也可能点亮目标窗口的边框。只有窗口的宽和高都达到 80 点（macOS）或 80 个设备无关像素（Windows）时，才显示边框和指针。
 - 每个覆盖层都是 animator 进程的窗口，紧贴在被操作窗口之上。枚举屏幕上窗口的 helper 代码必须跳过它；macOS helper 读取最前面的窗口时，按可执行文件名 `dsh-cua-animator` 识别 animator。
 - 最后一个边框和指针离开后，animator 继续运行，并保留绘制时分配的内存。插件被释放或 Host 退出时它才退出。
 - animator 运行在 Host 自己的平台上。在 WSL 中驱动 Windows helper 的 Host 没有 animator，不绘制任何内容。

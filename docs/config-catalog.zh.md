@@ -1139,7 +1139,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-cua-animations`
 
 - `inject`: `subprocess`
-- `source`: [`packages/experimental/cua-animations/src/index.ts:24`](../packages/experimental/cua-animations/src/index.ts)
+- `source`: [`packages/experimental/cua-animations/src/index.ts:25`](../packages/experimental/cua-animations/src/index.ts)
 
 ```ts config-catalog
 /** Animation limits. */

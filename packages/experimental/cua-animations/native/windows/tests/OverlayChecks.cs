@@ -59,6 +59,7 @@ internal static class OverlayChecks
         using var target = new Forms.Form
         {
             Text = "DSH overlay check target",
+            FormBorderStyle = Forms.FormBorderStyle.None,
             StartPosition = Forms.FormStartPosition.Manual,
             Location = new System.Drawing.Point(200, 200),
             Size = new System.Drawing.Size(640, 400),
@@ -113,16 +114,17 @@ internal static class OverlayChecks
         var settle = $"\"method\":\"settle\",{window}";
         const string clear = "\"method\":\"clear\",\"owner\":\"session\"";
 
-        Send($"\"method\":\"point\",{window},\"timeoutMs\":1000,\"pointer\":{{\"x\":100,\"y\":100,\"gesture\":{{\"kind\":\"move\"}}}}");
+        var point = $"\"method\":\"point\",{window},\"timeoutMs\":1000,\"pointer\":{{\"x\":20,\"y\":20,\"gesture\":{{\"kind\":\"move\"}}}}";
+        Send(point);
         Send(settle);
         var settled = clock.Elapsed.TotalSeconds;
-        var stay = Record(9.5);
-        Expect(stay.Skip(20).All(sample => sample.Pointer), "The pointer stays for ten seconds after its operation");
+        var stay = Record(29.5);
+        Expect(stay.Skip(20).All(sample => sample.Pointer), "The pointer stays for 30 seconds after its operation");
         Expect(stay.Skip(20).All(sample => sample.Border == 255), "A lit border is opaque");
         var leave = Record(3);
         var left = leave.FirstOrDefault(sample => !sample.Pointer).At - settled;
-        // Ten seconds of stay, up to half a second until the watch sees it end, and a one-second fade.
-        Expect(left is >= 10.9 and <= 12.1 && !leave[^1].Pointer, $"The pointer leaves after its stay and its fade, not after {left:0.00} s");
+        // 30 seconds of stay, up to half a second until the watch sees it end, and a one-second fade.
+        Expect(left is >= 30.9 and <= 32.1 && !leave[^1].Pointer, $"The pointer leaves after its stay and its fade, not after {left:0.00} s");
         Expect(leave.All(sample => sample.Border == 255), "A pointer that leaves keeps the border");
 
         Send(clear);
@@ -148,6 +150,19 @@ internal static class OverlayChecks
         Expect(minimized[^1].Border == null && minimized.All(sample => sample.Border is null or 255), "The border of a minimized window leaves without a fade");
         ShowWindow(target.Handle, 9);
         Expect(Record(1.5)[^1].Border == 255, "The border returns with its window");
+
+        Send(point);
+        Send(settle);
+        var originalSize = target.Size;
+        target.Size = new System.Drawing.Size(originalSize.Width, 40);
+        var small = Record(1)[^1];
+        Expect(small.Border == null && !small.Pointer, "Shrinking a window below the minimum hides both overlays");
+        Send(point);
+        Send(settle);
+        Expect(Record(0.5).All(sample => sample.Border == null && !sample.Pointer), "A small window stays free of overlays during operations");
+        target.Size = originalSize;
+        var restored = Record(1.5)[^1];
+        Expect(restored.Border == 255 && restored.Pointer, "Both overlays return while their owners still hold them");
 
         process.StandardInput.Close();
         Expect(process.WaitForExit(5000) && process.ExitCode == 0, "The animator exits when its input closes");

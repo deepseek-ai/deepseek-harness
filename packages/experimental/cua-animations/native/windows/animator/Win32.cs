@@ -10,6 +10,7 @@ internal static class Win32
         internal int Left, Top, Right, Bottom;
         internal int Width => Right - Left;
         internal int Height => Bottom - Top;
+        internal bool CanShowFeedback(double scale) => scale > 0 && Width >= 80 * scale && Height >= 80 * scale;
     }
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] internal static extern nint GetWindowLongPtr(nint window, int index);

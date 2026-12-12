@@ -29,6 +29,7 @@ internal sealed class WindowFeedback
         internal bool Pressed;
         internal double Scale = 1;
         private Win32.Rect? previousBorderRect, previousPointerRect;
+        internal FeedbackPointer? PlacedPointer => previousPointerRect.HasValue ? Pointer : null;
         private bool disposed;
 
         internal Surface(TargetWindow target)
@@ -107,16 +108,17 @@ internal sealed class WindowFeedback
         {
             var h = Target.Handle;
             Win32.Rect r = default;
-            var onScreen = Target.IsCurrent && TargetWindow.IsOnScreen(h) &&
-                (Win32.DwmGetWindowAttribute(h, 9, out r, 16) == 0 || Win32.GetWindowRect(h, out r)) &&
-                r.Width > 0 && r.Height > 0;
+            var hasBounds = Target.IsCurrent && TargetWindow.IsOnScreen(h) &&
+                (Win32.DwmGetWindowAttribute(h, 9, out r, 16) == 0 || Win32.GetWindowRect(h, out r));
+            var scale = hasBounds ? Win32.DisplayScale(h) : 0;
+            var drawable = r.CanShowFeedback(scale);
             var animated = SystemParameters.ClientAreaAnimation;
             // Only a drawing on screen fades; one whose window has left is gone with it.
-            var lit = Lit.At(now, animated && onScreen);
-            var pointed = Pointed.At(now, animated && onScreen);
+            var lit = Lit.At(now, animated && drawable);
+            var pointed = Pointed.At(now, animated && drawable);
             if (lit.Stage == Stage.Gone && pointed.Stage == Stage.Gone)
                 return Stage.Gone;
-            if (!onScreen)
+            if (!drawable)
             {
                 Border.Hide();
                 Pointer?.Show(false, false);
@@ -127,9 +129,6 @@ internal sealed class WindowFeedback
                 return Stage.Shown;
             }
             var fading = lit.Stage == Stage.Fading || pointed.Stage == Stage.Fading ? Stage.Fading : Stage.Shown;
-            var scale = Win32.DisplayScale(h);
-            if (scale == 0)
-                return fading;
             Scale = scale;
             var top = (Win32.GetWindowLongPtr(h, -20) & 8) != 0;
             double logicalWidth = r.Width / Scale;
@@ -246,7 +245,7 @@ internal sealed class WindowFeedback
     }
 
     /// Milliseconds a border stays after the operation that lit it, and a pointer after its action; each then fades.
-    private const long GlowMs = 60_000, StayMs = 10_000;
+    private const long GlowMs = 60_000, StayMs = 30_000;
 
     internal void Light(TargetWindow target, string owner)
     {
@@ -330,7 +329,7 @@ internal sealed class WindowFeedback
                     surface.Acting.Add(owner);
                     surface.Pointed.Hold(owner, long.MaxValue);
                     surface.Update(clock.ElapsedMilliseconds);
-                    return surface;
+                    return surface.PlacedPointer != null ? surface : null;
                 },
                 token);
             if (s == null)
@@ -348,7 +347,7 @@ internal sealed class WindowFeedback
                 {
                     if (SystemParameters.ClientAreaAnimation)
                         return PointerMotion.Cooldown(clock.Elapsed.TotalSeconds - s.HoldEnd, s.Pressed);
-                    s.EnsurePointer()?.Still(at, cue.Count > 0, to);
+                    s.PlacedPointer?.Still(at, cue.Count > 0, to);
                     s.Pressed = false;
                     return null;
                 },
@@ -362,9 +361,9 @@ internal sealed class WindowFeedback
                 if (next - clock.Elapsed.TotalSeconds is > 0 and var delay)
                     await Task.Delay(TimeSpan.FromSeconds(delay), token);
             }
-            // The target can close during a wait. Its disposed surface draws nothing, and the action ends early.
+            // A target can close or shrink below the minimum size during a wait.
             Task<T?> Draw<T>(Func<FeedbackPointer, T> step) where T : struct =>
-                Invoke<T?>(() => s.EnsurePointer() is { } pointer ? step(pointer) : null, token);
+                Invoke<T?>(() => s.PlacedPointer is { } pointer ? step(pointer) : null, token);
             await Wait(rest);
             if (await Draw(pointer => pointer.Move(at)) is not { } travel)
                 return;
