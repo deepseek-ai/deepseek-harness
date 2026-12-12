@@ -72,8 +72,8 @@ struct GpuBorderTests {
     }
 
     /// Waits until `condition` holds; the test fails when it does not hold `seconds` after the call.
-    @MainActor private static func eventually(within seconds: Int, sourceLocation: SourceLocation = #_sourceLocation,
-                                              _ condition: @MainActor () async -> Bool) async throws {
+    @MainActor static func eventually(within seconds: Int, sourceLocation: SourceLocation = #_sourceLocation,
+                                      _ condition: @MainActor () async -> Bool) async throws {
         let deadline = ContinuousClock.now.advanced(by: .seconds(seconds))
         while !(await condition()) {
             try #require(ContinuousClock.now < deadline, sourceLocation: sourceLocation)

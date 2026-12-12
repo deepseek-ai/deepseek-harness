@@ -15,6 +15,9 @@ struct Presence {
     private var shown = false
     private var fadeEnd: ContinuousClock.Instant?
 
+    /// The next visible change is the last owner expiring or the current fade ending.
+    var expiry: ContinuousClock.Instant? { owners.values.max() ?? fadeEnd }
+
     /// Keeps the drawing for `owner` until `deadline`. The next `phase` ends a fade in progress at full opacity.
     mutating func hold(_ owner: String, until deadline: ContinuousClock.Instant) { owners[owner] = deadline }
 

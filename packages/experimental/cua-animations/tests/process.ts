@@ -13,11 +13,12 @@ export class ScriptedAnimator {
   readonly exit: PromiseWithResolvers<SubprocessOutcome> = Promise.withResolvers()
   readonly stdin = new PassThrough()
   readonly stdout = new PassThrough()
+  readonly stderr = new PassThrough()
   readonly terminate = vi.fn(() => { this.exit.resolve({ exitCode: null, signal: 'SIGTERM' }) })
   readonly waitForExit = vi.fn(() => Promise.resolve(true))
   readonly handle: SubprocessHandle = {
-    stdin: this.stdin, stdout: this.stdout, stderr: undefined, control: undefined,
-    collected: { stderr: { readFrom: () => ({ text: 'device lost', nextOffset: 11, lossy: false }) } },
+    stdin: this.stdin, stdout: this.stdout, stderr: this.stderr, control: undefined,
+    collected: {},
     done: this.exit.promise, terminate: this.terminate, waitForExit: this.waitForExit,
   }
 

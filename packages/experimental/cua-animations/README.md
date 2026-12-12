@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-cua-animations` shows where Computer Use works: a click-through cobalt border around each operated window and a virtual pointer that plays every mouse, scroll and element operation before its input is posted. The drawing runs in the animator, a separate process that this plugin starts from the executable its native build leaves in the package. A pointer animation holds back its operation's input for at most `timeoutMs`. Without the plugin, or without a built animator, Computer Use operates as before and draws nothing.
+`dsh-cua-animations` marks the window that Computer Use operates with a click-through cobalt border and shows the target of pointer actions. A separate native process, the animator, draws both overlays. You can keep the indicators visible with reduced motion or disable the component to hide both. Computer Use continues to work without the plugin or a built animator.
 
 ## Table of Contents
 
@@ -25,27 +25,55 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-The **Computer use animations** row of the [Computer Use bundle](../cua-bundle/README.md) is on by default on macOS and Windows. While loaded with a built animator, the plugin declares itself to [CUA](../cua/README.md)'s `cuaAnimationPreference`, so the **Preferences** section offers **Show operation animations** (backed by `ui-cua.blockAnimations`). Turning off **Show operation animations** switches the animator to static reduced-motion mode so window borders and pointer indicators stay visible without entrance, fade, or travel animations and pointer actions incur no animation wait; switching the component row off disables overlays completely and hides the preference. Computer Use keeps working either way. Desktop builds the animator when it is packaged, and `pnpm run build` builds it in a source checkout. Both need the Swift toolchain on macOS and the .NET SDK on Windows; on a machine without that toolchain, `pnpm run build` prints a warning and skips the animator. An installed package, or a checkout whose build skipped the animator, has none until `pnpm --dir packages/experimental/cua-animations run build:native` builds it for the Host's platform; until then the plugin draws nothing.
+The [Computer Use bundle](../cua-bundle/README.md) enables **Computer use animations** by default on macOS and Windows. When the component is active and the animator executable exists, the plugin registers with [CUA](../cua/README.md)'s `cuaAnimationPreference` and **Show operation animations** appears under **Preferences**.
+
+- Turn off **Show operation animations** (`ui-cua.blockAnimations: true`) to keep the border and pointer in static mode. The same mode applies whenever macOS **Reduce Motion** is on or Windows client-area animations are off. Turning the plugin preference back on respects the system setting.
+- Disable the **Computer use animations** component in the plugin details to remove both overlays and hide the preference.
+
+Desktop builds the animator during packaging. In a source checkout, `pnpm run build` warns and skips the animator if the Swift toolchain on macOS or the .NET SDK on Windows is missing. With the toolchain installed, run `pnpm --dir packages/experimental/cua-animations run build:native` from the repository root or `pnpm run build:native` inside the installed package.
 
 ### What appears
 
-Reading or operating an explicitly selected window lights its border when the operation finishes. `app.activate()` and `app.show()` name no window; they light the border of the window that they brought to the foreground or restored, also when the operation finishes, so the window appears first and its border follows. The border appears with a two-second entrance: the outline draws from the side midpoints toward the top and bottom centers, then the glow spreads back out from those centers; afterwards it is static. Each finished operation keeps the border for 60 seconds, counted separately for each Session. When the last Session's time ends, the border fades out over one second; an operation that finishes during the fade restores the border without replaying the entrance. A border whose window closes, is minimized or leaves the screen disappears with it, without a fade. During resize, fixed corners and stretchable edges follow the new frame immediately; lighting refreshes at most every 100 ms during continuous resizing and catches up to the final geometry after about 45 ms of quiet.
+Reading or operating a selected window lights its border when the operation finishes. When `app.activate()` or `app.show()` names no window, the animator lights the window that the operation brings forward or restores. The border follows the window as it moves or resizes and disappears when the window closes, is minimized or leaves the screen.
 
-`mouseMove`, `click`, `drag`, `scroll`, `setValue`, `performAction` and `invoke` on a window show a virtual pointer for motion, contact and drag. The operation's input is posted when the pointer reaches the point of contact, or the end of a drag, and no later than two seconds after the animation starts: the animation of a longer drag is still playing when its input is posted. The pointer stays for about 30 seconds after the operation and then fades out over one second. A pointer operation on the window during the fade keeps the pointer and continues from where it rests. A coordinate operation uses its resolved point; an element operation uses the center of its element, and shows no pointer when that center lies outside the window. An operation that the native helper refuses before it posts input shows no pointer. If the window moves or resizes while the pointer plays, the operation fails with `WINDOW_CHANGED` and posts nothing. The helper makes its other checks again after the pointer played, so an operation also posts nothing when, for example, the user became active or another window covered the target in the meantime. Turning off **Show operation animations**, enabling Reduced Motion on macOS, or disabling client-area animations on Windows skips the entrance and both fades, places the pointer directly at the target, and shows contact and drag as brief static frames without delaying input.
+For `mouseMove`, `click`, `drag`, `scroll`, `setValue`, `performAction` and `invoke`, the pointer marks the resolved coordinates or the center of the target element. An element whose center lies outside the window has no pointer. Clicks pass through both overlays.
 
-Borders and pointers pass every click through to the window below. When a turn ends or its Session's Agent is disposed, that Session's borders and pointers start fading immediately unless another Session still holds them. If GPU lighting is unavailable, the animator omits the border and continues the pointer.
+| Feedback | Animations on | Static mode |
+|---|---|---|
+| Border | The outline draws from the side midpoints toward the top and bottom centers, then the glow spreads outward. The entrance takes two seconds. | The finished border appears immediately. |
+| Pointer | The pointer travels to the target and its glow pulses while idle. | The pointer jumps to the target and stays still. |
+| Click | The pointer presses down and a ripple expands. | The pointer shrinks and brightens with a fixed ripple for 200 ms. |
+| Drag | The pointer slides along the drag path. | The pointer shows the press at the start for 200 ms, then jumps to the end and shows a dashed line for 260 ms. |
+| Last owner releases the overlay | Fade out over one second. | Hide immediately. |
+
+Each Session keeps the border for 60 seconds after a window operation and the pointer for about 30 seconds after a pointer action. The Session releases both when its turn ends or its Agent is disposed. Other Sessions can keep either overlay visible. During a fade, a new operation can restore the border without replaying its entrance or continue from the pointer's current position.
+
+In static mode, the animator acknowledges a pointer action after scheduling the feedback. Input can still wait for that reply, including process startup and IPC. The helper does not wait for the static frames to finish. A new pointer action in the same window replaces them immediately.
 
 ### Configuration
 
 | Field | Default | Meaning |
 |---|---|---|
-| `timeoutMs` | `10000` | Longest time in milliseconds that one pointer animation holds back the input of its operation, and the time an animator has to exit after the plugin stops it. |
+| `timeoutMs` | `10000` | Animator time limit for a pointer gesture in milliseconds. Also the grace period for stopping the animator. |
 
-The default exceeds the longest animation the protocol admits, a drag of 5000 ms after the pointer's travel. The native helper additionally stops waiting after two seconds, or earlier at the instant one second before the operation's own deadline, less the time that the click or drag itself takes. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-cua-animations) is the exhaustive source for every accepted field.
+In animated mode, the animator normally replies at contact or at the end of a drag. The default limit accommodates pointer travel followed by a 5000 ms drag. The native helper waits at most two seconds for dispatch and reserves the gesture duration plus one second before its own deadline. It can post input while a long animation is still playing. See the [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-cua-animations) for accepted values.
 
 ### Failures
 
-An animator that cannot start, exits unsuccessfully, or refuses an instruction is logged as a Host warning; the operation continues without that animation, and the next operation starts another animator. The plugin stops an animator that has not answered a `point` instruction after twice `timeoutMs`, and one whose answer it cannot read. Unloading the plugin closes the animator's standard input, terminates the process and waits for its exit.
+If the native helper rejects the action before sending a pointer target, no pointer appears. After waiting for dispatch, the helper checks the target again. A move or resize can cause `WINDOW_CHANGED`, and other checks such as user activity or an obscured target can also prevent input. The border can still light when the operation finishes.
+
+If both overlays disappear, look for `CUA_ANIMATOR_DIAGNOSTIC` in the Host log. The Host reads stderr as the animator runs and logs the first warning of each recognized kind per process. Computer Use continues after a tracking failure and retries tracking on the next window operation.
+
+| Warning in the Host log | What failed | Effect |
+|---|---|---|
+| `NATIVE_TRACKING_SYMBOLS` | Required macOS SkyLight functions are unavailable. | The animator closes all overlays. |
+| `NATIVE_TRACKING_SUBSCRIBE` | SkyLight rejected an event subscription. The warning includes the event number and status. | The animator closes all overlays. |
+| `NATIVE_TRACKING_SELECT` | SkyLight rejected the set of windows to track. The warning includes the status. | The animator closes all overlays. |
+| `NATIVE_TRACKING_HOOK` | Windows could not install a WinEvent hook for the reported event range. | The animator releases partial registrations and skips drawing for that target. |
+
+If GPU lighting is unavailable, the pointer can still appear without a border. The Host also warns on startup failure, instruction refusal or unexpected exit. A refused instruction leaves the animator running. An unexpected nonzero exit or signal produces `CUA_ANIMATOR_EXITED` with up to the last 64 KiB of stderr.
+
+The plugin stops the animator on an unreadable reply or a `point` unanswered for twice `timeoutMs`. The next instruction starts a new process if needed. Unloading the plugin closes stdin, terminates the process and waits for it to exit.
 
 -----
 
@@ -57,20 +85,31 @@ An animator that cannot start, exits unsuccessfully, or refuses an instruction i
 
 ### Design concept
 
-The Host plugin translates [`cua/*` events](../../../docs/subsystems/computer-use.md#cua-events) into instructions for the animator and owns no drawing. `cua/operation-prepare` with pointer input in a named window becomes `point`, and its listener settles when the animator answers, which is when the native helper is told to act. The plugin sends nothing for the event of any other operation, such as key or text input. A settled `cua/operation-submit` becomes `settle` for the window that its arguments name, or otherwise for the window that the settled `activate` or `show` reports; one with neither sends nothing. `turn/end` and `agent/disposed` become `clear` while an animator is running, which ends the Session's time on every border and pointer. `cuaAnimationPreference` updates become `configure` on a running animator and are sent before the first operation on a freshly started animator when reduced motion is active. The Session id is the `owner` of every operation instruction.
+The Host plugin translates [`cua/*` events](../../../docs/subsystems/computer-use.md#cua-events) into animator instructions. The Session ID identifies the `owner`.
 
-The plugin starts the animator on the first instruction through `ctx.subprocess`, and again after it exits. The executable is `native/bin/<platform>-<arch>/dsh-cua-animator`, with `.exe` on Windows, where [`native/build.mjs`](native/build.mjs) leaves it; inside a packaged Desktop it is the copy unpacked beside `app.asar`. The plugin registers no listener when that file does not exist. The animator needs no permission of its own: it reads window positions from the system window list, and uses neither the accessibility API nor screen capture.
+- On `cua/operation-prepare`, the plugin sends `point` only for pointer input targeting a window. The listener waits for the reply. If the helper requested a wait and the request is still active, the Host sends `dispatch` once the prepare listeners finish.
+- When the operation reported by `cua/operation-submit` finishes, the plugin sends `settle` for the specified window or the window returned by `activate` or `show`. Without either window ID it sends nothing.
+- On `turn/end` or `agent/disposed`, the plugin sends `clear` to the running animator.
+- Changes to `cuaAnimationPreference` send `configure` to the running animator. If the plugin preference blocks animations, a new animator receives `configure` before its first operation.
+
+The plugin starts the animator through `ctx.subprocess` on the first instruction after plugin load or process exit. The executable is `native/bin/<platform>-<arch>/dsh-cua-animator`, with `.exe` on Windows, where [`native/build.mjs`](native/build.mjs) leaves it; inside a packaged Desktop it is the copy unpacked beside `app.asar`. The plugin registers no listener when that file does not exist. The animator needs no permission of its own: it reads window positions from the system window list, and uses neither the accessibility API nor screen capture.
+
+### Window tracking and expiry
+
+SkyLight notifications on macOS and WinEvent hooks on Windows drive window updates. Both animators react to system motion preferences while overlays are visible. When the overlays are idle, neither animator polls window geometry. During a move or resize, macOS samples geometry on display frames until about 100 ms after the last change. Corners keep their size as edges stretch. After the entrance, lighting redraws at most once per 100 ms during continuous resizing and catches up after about 45 ms of quiet.
+
+For each border and pointer, the last owner's deadline determines when it can disappear. A single wake-up covers the earliest pending change across windows. Core Animation handles fades on macOS. Windows updates opacity about every 16 ms during a fade and schedules the last step at the fade deadline.
 
 ### Animator protocol
 
-The animator reads UTF-8 JSON lines on standard input and writes one answer line for each: `{"id":1}`, or `{"id":1,"error":"…"}` for an instruction it refuses. Instructions may overlap, and answers carry the `id` of their instruction. A window that does not exist is a successful instruction that draws nothing. The animator exits, removing every border and pointer, when standard input closes.
+The animator reads UTF-8 JSON lines from stdin. For each instruction with a numeric `id`, stdout carries one reply, either `{"id":1}` for success or `{"id":1,"error":"…"}` for refusal. Instructions can overlap. Match replies by `id`. An instruction targeting a missing window succeeds without drawing. Closing stdin removes all overlays and ends the process.
 
 | Instruction | Effect | Answered |
 |---|---|---|
 | `{"id","method":"configure","reducedMotion"}` | Switches whether the animator forces its static reduced-motion presentation (combined with the operating system setting) and refreshes active overlays immediately. | At once. |
-| `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | Moves the pointer of `window` to the position in window coordinates and plays `gesture`: `{"kind":"move"}`, `{"kind":"click","count","holdMs"}` or `{"kind":"drag","toX","toY","durationMs"}`. | When the input that the gesture stands for should be posted, at most `timeoutMs` after arrival. |
-| `{"id","method":"settle","owner","window"}` | Starts the 30-second stay of the owner's pointers and lights the border of `window` for 60 seconds. Each fades out over one second when its time ends. | At once. |
-| `{"id","method":"clear","owner"}` | Ends the owner's time on every border and pointer. Each one that no other owner keeps fades out over one second. | At once. |
+| `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | Moves the pointer of `window` to the position in window coordinates and plays `gesture`: `{"kind":"move"}`, `{"kind":"click","count","holdMs"}` or `{"kind":"drag","toX","toY","durationMs"}`. | In static mode, after scheduling the feedback. In animated mode, at the gesture's dispatch point or its time limit. |
+| `{"id","method":"settle","owner","window"}` | Starts the 30-second stay of the owner's pointers and lights the border of `window` for 60 seconds. | At once. |
+| `{"id","method":"clear","owner"}` | Ends the owner's time on every border and pointer. Other owners keep their holds. | At once. |
 
 `window` is the provider-issued window identifier. The protocol is private to this package and its two animators; it carries no version, because the animator ships in the same build as the Host plugin.
 
@@ -79,7 +118,7 @@ The animator reads UTF-8 JSON lines on standard input and writes one answer line
 | Path | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Event listeners and configuration. |
-| [`src/animator.ts`](src/animator.ts) | The animator process: its start and stop, and instruction answers on its standard streams. |
+| [`src/animator.ts`](src/animator.ts) | Process lifetime, instruction replies and forwarding native warnings to the Host. |
 | [`native/macos`](native/macos) | macOS animator: instruction loop, overlay panels, Metal border, pointer layers. |
 | [`native/windows`](native/windows) | Windows animator: instruction loop, overlay windows, D3D12 border, pointer. |
 | [`native/window-border`](native/window-border) | Border color formula that the Metal and HLSL kernels share. |
@@ -114,10 +153,10 @@ None.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- A pointer animation delays the input of its operation by its own length, up to `timeoutMs`.
-- A finished operation can light its window even when the native helper refused the operation. The border and pointer appear only when both window dimensions reach 80 points on macOS or 80 device-independent pixels on Windows.
+- A missed window notification can leave an overlay out of position until the next event, operation or expiry.
+- The border and pointer appear only when both window dimensions reach 80 points on macOS or 80 device-independent pixels on Windows.
 - Each overlay is a window of the animator process directly above the operated window. Helper code that enumerates on-screen windows must skip it; the macOS helper recognizes the animator by its executable name, `dsh-cua-animator`, when it reads the front window.
-- The animator keeps running, with the memory its drawing allocated, after its last border and pointer leave. It exits when the plugin is disposed or the Host exits.
+- After all overlays disappear, the animator stops tracking windows but keeps running and can retain cached drawing resources. It exits when the plugin is disposed or the Host exits.
 - The animator runs on the Host's own platform. A Host in WSL that drives the Windows helper has no animator and draws nothing.
 - The package publishes the animator's sources and no prebuilt executable.
 

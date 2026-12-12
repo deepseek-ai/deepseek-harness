@@ -10,7 +10,7 @@ internal static class Animator
     /// Writes one diagnostic line for an error that the animator survives.
     internal static void Report(string code, Exception error) => Diagnostic($"{code}: {error.GetType().Name}");
 
-    private static void Diagnostic(string line)
+    internal static void Diagnostic(string line)
     {
         try { Console.Error.WriteLine(line); }
         catch (Exception closed) when (closed is IOException or ObjectDisposedException)

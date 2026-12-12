@@ -146,6 +146,18 @@ test('a disposed Agent clears its drawings only when an animator is running', as
   expect(await animator.at(1)).toEqual({ id: 2, method: 'clear', owner: session })
 })
 
+test('a tracking warning reaches the Host before the animator answers without failing pointer input', async () => {
+  const { ctx, p, warn } = await fixture()
+  const preparing = ctx.parallel('cua/operation-prepare', input)
+  const animator = await p.animator(0)
+  const message = 'NATIVE_TRACKING_HOOK: SetWinEventHook failed for events 0x8001-0x800B'
+  animator.stderr.write(message + '\r\n')
+  expect(warn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'CUA_ANIMATOR_DIAGNOSTIC', message }))
+  animator.answer((await animator.at(0)).id)
+  await preparing
+  expect(animator.terminate).not.toHaveBeenCalled()
+})
+
 test('an animator failure outside a prepared operation is logged', async () => {
   const { p, warn, submit, disposed } = await fixture()
   submit('click', notes)

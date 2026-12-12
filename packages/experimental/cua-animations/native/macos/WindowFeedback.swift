@@ -53,7 +53,7 @@ import QuartzCore
         }
     }
     private var entries: [UInt32: Entry] = [:]
-    private var watchdog: Timer?
+    private var expiry: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?
     private var dragMonitor: Any?
     private var followLink: CADisplayLink?
     private var followUntil = ContinuousClock.now
@@ -71,7 +71,7 @@ import QuartzCore
         refresh()
     }
 
-    /// `nil` for a window that does not exist.
+    /// Only show overlays on windows that WindowServer can track.
     private func entry(_ window: UInt32) -> Entry? {
         if let current = entries[window] { return current }
         guard let rows = CGWindowListCopyWindowInfo([.optionIncludingWindow], window) as? [[String: Any]],
@@ -79,13 +79,8 @@ import QuartzCore
         else { return nil }
         let new = Entry(pid: pid)
         entries[window] = new
-        server.observe(Set(entries.keys))
-        if watchdog == nil {
-            let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refresh() }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            watchdog = timer
+        guard updateTracking() else { return nil }
+        if dragMonitor == nil {
             dragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp]) { [weak self] _ in
                 Task { @MainActor in self?.invalidate() }
             }
@@ -238,16 +233,53 @@ import QuartzCore
             }
         }
         CATransaction.commit()
+        guard updateTracking() else { return }
+        let next = entries.values.lazy.flatMap { [$0.lit.expiry, $0.pointed.expiry] }.compactMap { $0 }.min()
+        guard next != expiry?.deadline else { return }
+        expiry?.task.cancel()
+        expiry = next.map { deadline in
+            let task = Task { [weak self] in
+                do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+                guard !Task.isCancelled else { return }
+                self?.expiry = nil
+                self?.refresh()
+            }
+            return (deadline, task)
+        }
+    }
+
+    @objc private nonisolated func displayOptionsChanged(_ notification: Notification) {
+        Task { @MainActor [weak self] in self?.invalidate() }
+    }
+
+    /// A partial subscription could leave the overlay pointing at the wrong window.
+    private func updateTracking() -> Bool {
+        let wasTracking = server.tracking
         server.observe(Set(entries.keys))
-        guard entries.isEmpty else { return }
+        if !entries.isEmpty && server.tracking {
+            if !wasTracking {
+                NSWorkspace.shared.notificationCenter.addObserver(
+                    self, selector: #selector(displayOptionsChanged(_:)),
+                    name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+            }
+            return true
+        }
+        if wasTracking {
+            NSWorkspace.shared.notificationCenter.removeObserver(
+                self, name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        }
+        for entry in entries.values { entry.panel.close() }
+        entries.removeAll()
+        server.observe([])
+        expiry?.task.cancel()
+        expiry = nil
         followLink?.invalidate()
         followLink = nil
-        watchdog?.invalidate()
-        watchdog = nil
         if let dragMonitor {
             NSEvent.removeMonitor(dragMonitor)
             self.dragMonitor = nil
         }
+        return false
     }
 
     func point(
@@ -368,26 +400,40 @@ private final class FeedbackWindowServer {
     private lazy var unsubscribe = symbol("SLSRemoveNotifyProc", Subscribe.self)
     private var watched: Set<UInt32> = []
     private var registrations: [UInt32] = []
+    private(set) var tracking = false
 
     func observe(_ windows: Set<UInt32>) {
         guard windows != watched else { return }
         watched = windows
-        guard let select, let connection, let subscribe, let unsubscribe else { return }
+        tracking = false
+        guard let select, let connection, let subscribe, let unsubscribe else {
+            if !windows.isEmpty { fputs("NATIVE_TRACKING_SYMBOLS: SkyLight window notifications unavailable.\n", stderr) }
+            return
+        }
         if windows.isEmpty {
             for kind in registrations { _ = unsubscribe(feedbackNotification, kind, nil) }
             registrations.removeAll()
 
         } else if registrations.isEmpty {
             // Window destruction, move/resize, ordering, visibility, and Space transitions.
-            registrations = [804, 806, 807, 808, 811, 815, 816, 1401].filter {
-                subscribe(feedbackNotification, $0, nil) == 0
+            registrations = Self.events.filter { kind in
+                let status = subscribe(feedbackNotification, kind, nil)
+                if status != 0 {
+                    fputs("NATIVE_TRACKING_SUBSCRIBE: SkyLight event=\(kind) status=\(status)\n", stderr)
+                }
+                return status == 0
             }
         }
         let ids = Array(windows)
-        _ = ids.withUnsafeBufferPointer {
+        let result = ids.withUnsafeBufferPointer {
             select(connection(), $0.baseAddress, Int32($0.count))
         }
+        if !windows.isEmpty && result != 0 {
+            fputs("NATIVE_TRACKING_SELECT: SkyLight window selection failed status=\(result)\n", stderr)
+        }
+        tracking = result == 0 && registrations.count == Self.events.count
     }
+    private static let events: [UInt32] = [804, 806, 807, 808, 811, 815, 816, 1401]
     typealias Connection = @convention(c) () -> Int32
     typealias Query = @convention(c) (Int32, CFArray, UInt32) -> Unmanaged<CFTypeRef>?
     typealias CopyObject = @convention(c) (CFTypeRef) -> Unmanaged<CFTypeRef>?

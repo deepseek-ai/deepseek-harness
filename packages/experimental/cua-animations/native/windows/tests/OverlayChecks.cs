@@ -123,8 +123,8 @@ internal static class OverlayChecks
         Expect(stay.Skip(20).All(sample => sample.Border == 255), "A lit border is opaque");
         var leave = Record(3);
         var left = leave.FirstOrDefault(sample => !sample.Pointer).At - settled;
-        // 30 seconds of stay, up to half a second until the watch sees it end, and a one-second fade.
-        Expect(left is >= 30.9 and <= 32.1 && !leave[^1].Pointer, $"The pointer leaves after its stay and its fade, not after {left:0.00} s");
+        // 30 seconds of stay and a one-second fade, with scheduling tolerance.
+        Expect(left is >= 30.9 and <= 31.6 && !leave[^1].Pointer, $"The pointer leaves after its stay and its fade, not after {left:0.00} s");
         Expect(leave.All(sample => sample.Border == 255), "A pointer that leaves keeps the border");
 
         Send(clear);
@@ -163,6 +163,19 @@ internal static class OverlayChecks
         target.Size = originalSize;
         var restored = Record(1.5)[^1];
         Expect(restored.Border == 255 && restored.Pointer, "Both overlays return while their owners still hold them");
+
+        Send("\"method\":\"configure\",\"reducedMotion\":true");
+        Send(clear);
+        var gone = Record(0.3)[^1];
+        Expect(gone.Border == null && !gone.Pointer, "Reduced motion clears both drawings without a fade");
+        Send(settle);
+        Expect(Record(1)[^1].Border == 255, "A new operation resumes tracking after the last surface is gone");
+        target.Hide();
+        Expect(Record(0.5)[^1].Border == null, "A hidden target loses its border without another operation");
+        target.Show();
+        Expect(Record(1)[^1].Border == 255, "Showing the target restores its static border");
+        target.Close();
+        Expect(Record(0.5)[^1].Border == null, "Destroying the target removes the static border");
 
         process.StandardInput.Close();
         Expect(process.WaitForExit(5000) && process.ExitCode == 0, "The animator exits when its input closes");

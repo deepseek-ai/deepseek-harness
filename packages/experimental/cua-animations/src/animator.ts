@@ -50,6 +50,33 @@ export function animatorExecutable(packageRoot: string, platform: NodeJS.Platfor
     .replace(/([\\/])app\.asar(?=[\\/])/u, '$1app.asar.unpacked')
 }
 
+/** Forward each known native warning once per process. Keep the last 64 KiB of all stderr for an unexpected exit. */
+function observeDiagnostics(stderr: NonNullable<SubprocessHandle['stderr']>, report: (error: unknown) => void): () => string {
+  const unseen = new Set([
+    'NATIVE_TRACKING_SYMBOLS', 'NATIVE_TRACKING_SUBSCRIBE', 'NATIVE_TRACKING_SELECT', 'NATIVE_TRACKING_HOOK',
+    'NATIVE_BORDER', 'NATIVE_BORDER_WINDOW', 'NATIVE_FEEDBACK_CAPTURE', 'NATIVE_FEEDBACK_POINTER',
+    'NATIVE_FEEDBACK_BORDER', 'NATIVE_FEEDBACK_INPUT', 'CUA border',
+  ])
+  const tailBytes = 65_536
+  const maxLine = 256
+  let tail = Buffer.alloc(0)
+  let partial = ''
+  stderr.on('error', report).on('data', (chunk: Buffer) => {
+    const drop = Math.max(0, tail.length + chunk.length - tailBytes)
+    tail = Buffer.concat([tail.subarray(drop), chunk.subarray(-tailBytes)])
+    // Native diagnostics are short ASCII lines. Bound unterminated platform output independently of the exit tail.
+    const text = partial + chunk.toString('utf8')
+    const complete = text.lastIndexOf('\n') + 1
+    partial = text.slice(complete, complete + maxLine + 1)
+    for (const line of text.slice(0, complete).split('\n')) {
+      const separator = line.indexOf(': ')
+      if (separator < 0 || line.length > maxLine || !unseen.delete(line.slice(0, separator))) continue
+      report(new HarnessError(line.trimEnd(), 'CUA_ANIMATOR_DIAGNOSTIC'))
+    }
+  })
+  return () => tail.toString('utf8')
+}
+
 /**
  * Starts the animator on the first instruction and again after it exits. Each instruction is one JSON line with a
  * numeric `id` on the animator's standard input; the animator answers `{"id"}` or `{"id","error"}` on standard output.
@@ -64,7 +91,7 @@ export class Animator {
    * @param subprocess - Managed process owner of each animator.
    * @param executable - Animator executable.
    * @param graceMs - Termination grace of an animator process.
-   * @param report - Receives an animator that exits on its own unsuccessfully and a failed stop.
+   * @param report - Receives native diagnostics, unexpected exits and failed stops.
    */
   constructor(private readonly subprocess: Pick<SubprocessRuntime, 'spawn'>, private readonly executable: string,
     private readonly graceMs: number, private readonly report: (error: unknown) => void) {}
@@ -93,8 +120,9 @@ export class Animator {
 
   private start(): Running {
     const handle = this.subprocess.spawn({ argv: [this.executable], cwd: dirname(this.executable), graceMs: this.graceMs,
-      stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 65_536 } } })
-    assert(handle.stdin && handle.stdout, 'The animator requires standard input and output')
+      stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' } })
+    assert(handle.stdin && handle.stdout && handle.stderr, 'The animator requires piped standard streams')
+    const stderrTail = observeDiagnostics(handle.stderr, this.report)
     const pending = new Map<number, PromiseWithResolvers<void>>()
     const gone = (): void => {
       if (this.current === running) this.current = undefined
@@ -104,7 +132,7 @@ export class Animator {
     const exited = handle.done.then((outcome) => {
       if (!running.stopping && (outcome.exitCode !== 0 || outcome.signal !== null)) {
         this.report(new HarnessError(`The animator exited (${String(outcome.exitCode)}, ${String(outcome.signal)}): `
-          + `${handle.collected.stderr?.readFrom(0).text}`, 'CUA_ANIMATOR_EXITED'))
+          + stderrTail(), 'CUA_ANIMATOR_EXITED'))
       }
     }, this.report).finally(gone)
     const running: Running = { handle, stdin: handle.stdin, pending, exited }

@@ -44,7 +44,7 @@ test('instructions sent together start one animator, and each settles with its o
   expect(process.received[0]).toEqual({ id: 1, method: 'point', owner: 'session', window: '7',
     pointer: { x: 1, y: 2, gesture: { kind: 'click', count: 2, holdMs: 0 } }, timeoutMs: 500 })
   expect(p.specs).toEqual([{ argv: [executable], cwd: dirname(executable), graceMs: 250,
-    stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 65_536 } } }])
+    stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' } }])
   expect(animator.running).toBe(true)
   process.answer(2, 'The window identifier is invalid.')
   await expect(settle).rejects.toMatchObject({ code: 'CUA_ANIMATOR_FAILED', message: 'The window identifier is invalid.' })
@@ -75,7 +75,9 @@ test('an animator that exits rejects what it left unanswered, and the next instr
 test('an animator that exits unsuccessfully on its own is reported with its error output', async () => {
   const { p, animator, report } = fixture()
   const unanswered = expect(animator.request(clear)).rejects.toMatchObject(exited)
-  ;(await p.animator(0)).exit.resolve({ exitCode: 1, signal: null })
+  const process = await p.animator(0)
+  process.stderr.write('device lost')
+  process.exit.resolve({ exitCode: 1, signal: null })
   await unanswered
   expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     code: 'CUA_ANIMATOR_EXITED', message: 'The animator exited (1, null): device lost' }))
@@ -86,6 +88,44 @@ test('an animator that exits unsuccessfully on its own is reported with its erro
   ;(await p.animator(1)).exit.reject(failure)
   await missing
   expect(report).toHaveBeenLastCalledWith(failure)
+})
+
+test('native warnings are framed, filtered and deduplicated independently for each animator', async () => {
+  const { p, animator, report } = fixture()
+  const first = animator.request(clear)
+  const process = await p.animator(0)
+  process.stderr.write('unrelated output\nNATIVE_TRACKING_HOOK: ' + 'x'.repeat(70_000))
+  process.stderr.write('\nNATIVE_TRACKING_SUB')
+  expect(report).not.toHaveBeenCalled()
+  const subscribe = 'NATIVE_TRACKING_SUBSCRIBE: SkyLight event=804 status=-1'
+  process.stderr.write('SCRIBE: SkyLight event=804 status=-1\r\n' + subscribe + '\nCUA border: Metal lighting unavailable.\n')
+  expect(report.mock.calls.map(([error]) => error)).toMatchObject([
+    { code: 'CUA_ANIMATOR_DIAGNOSTIC', message: subscribe },
+    { code: 'CUA_ANIMATOR_DIAGNOSTIC', message: 'CUA border: Metal lighting unavailable.' },
+  ])
+  process.answer(1)
+  await first
+  process.exit.resolve({ exitCode: 0, signal: null })
+  await vi.waitFor(() => { expect(animator.running).toBe(false) })
+  const second = animator.request(clear)
+  const restarted = await p.animator(1)
+  restarted.stderr.write(subscribe + '\n')
+  expect(report).toHaveBeenCalledTimes(3)
+  restarted.answer(2)
+  await second
+})
+
+test('an unexpected exit retains the last 64 KiB across stderr chunks, including an unfinished line', async () => {
+  const { p, animator, report } = fixture()
+  const pending = expect(animator.request(clear)).rejects.toMatchObject(exited)
+  const process = await p.animator(0)
+  process.stderr.write('x'.repeat(70_000))
+  process.stderr.write('lost')
+  process.exit.resolve({ exitCode: 1, signal: null })
+  await pending
+  expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    code: 'CUA_ANIMATOR_EXITED', message: 'The animator exited (1, null): ' + 'x'.repeat(65_532) + 'lost',
+  }))
 })
 
 test('an answer may arrive in pieces and end with a carriage return before its line feed', async () => {

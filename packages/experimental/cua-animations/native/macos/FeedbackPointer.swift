@@ -20,6 +20,7 @@ enum PointerGesture: Sendable {
     private let body = CALayer()
     private let glyph = CALayer()
     private let glow = CAGradientLayer()
+    private var reset: Task<Void, Never>?
     private var placed = false
     private var breathing = false
     private var lastScale: CGFloat = 0
@@ -184,6 +185,11 @@ enum PointerGesture: Sendable {
     }
 
     private func discard() {
+        if let reset {
+            reset.cancel()
+            self.reset = nil
+            releasePress()
+        }
         for part in [cursor, body, glyph, glow, halo] { part.removeAllAnimations() }
         aura.removeAnimation(forKey: "opacity")
         effects.sublayers = nil
@@ -203,6 +209,7 @@ enum PointerGesture: Sendable {
     /// Travel in a straight line to `end` and return the seconds until the tip arrives; a `drag` slide lasts
     /// its requested milliseconds. The first placement and moves under half a point are immediate.
     func move(to end: CGPoint, drag milliseconds: Int? = nil) -> Double {
+        if reset != nil { discard() }
         let now = CACurrentMediaTime()
         let rest = PointerMotion.Sample(
             time: 0, x: cursor.position.x, y: cursor.position.y, angle: 0, spin: 0, axial: 1)
@@ -254,11 +261,10 @@ enum PointerGesture: Sendable {
     }
 
     /// Expand a ripple from the pointer's target; `size` scales its final 42 pt diameter.
-    func ripple(size: Double) { ripple(at: cursor.position, size: size, from: CACurrentMediaTime()) }
+    func ripple(size: Double) { ripple(at: cursor.position, size: size) }
 
-    /// A nil `size` freezes the ripple at its reduced-motion radius for the 200 ms click frame. `now` is the
-    /// media time at which it starts.
-    private func ripple(at point: CGPoint, size: Double?, from now: CFTimeInterval) {
+    /// A nil `size` freezes the ripple at its reduced-motion radius for the 200 ms click frame.
+    private func ripple(at point: CGPoint, size: Double?) {
         let host = CALayer()
         host.position = point
         host.opacity = 0
@@ -280,20 +286,24 @@ enum PointerGesture: Sendable {
         }
         fill.bounds = Self.circle(15.5).boundingBox
         for part in [fill, soft, ring] { host.addSublayer(part) }
-        let seconds = size == nil ? 0.2 : 0.68
+        guard let size else {
+            host.opacity = 1
+            effects.addSublayer(host)
+            return
+        }
+        let now = CACurrentMediaTime()
+        let seconds = 0.68
         CATransaction.begin()
         CATransaction.setCompletionBlock { host.removeFromSuperlayer() }
         effects.addSublayer(host)
         play(host, "opacity", [1, 1], at: [0, seconds], from: now)
-        if let size {
-            let times = (0...40).map { Double($0) / 40 * seconds }
-            let frames = times.map { PointerMotion.ripple($0 / seconds, size: size) }
-            play(fill, "bounds", frames.map { NSValue(rect: Self.circle($0.radius).boundingBox) }, at: times, from: now)
-            play(fill, "opacity", frames.map(\.fill), at: times, from: now)
-            for part in [soft, ring] {
-                play(part, "path", frames.map { Self.circle($0.radius) }, at: times, from: now)
-                play(part, "opacity", frames.map(\.fade), at: times, from: now)
-            }
+        let times = (0...40).map { Double($0) / 40 * seconds }
+        let frames = times.map { PointerMotion.ripple($0 / seconds, size: size) }
+        play(fill, "bounds", frames.map { NSValue(rect: Self.circle($0.radius).boundingBox) }, at: times, from: now)
+        play(fill, "opacity", frames.map(\.fill), at: times, from: now)
+        for part in [soft, ring] {
+            play(part, "path", frames.map { Self.circle($0.radius) }, at: times, from: now)
+            play(part, "opacity", frames.map(\.fade), at: times, from: now)
         }
         CATransaction.commit()
     }
@@ -334,37 +344,56 @@ enum PointerGesture: Sendable {
     /// static tether for 260 ms.
     func still(at point: CGPoint, pressed: Bool, to end: CGPoint? = nil) {
         discard()
-        cursor.position = end ?? point
+        cursor.position = point
         placed = true
         guard pressed else { return }
-        let now = CACurrentMediaTime()
-        func hold(_ part: CALayer, _ keyPath: String, _ value: Any, from begin: Double = 0, for seconds: Double = 0.2) {
-            play(part, keyPath, [value, value], at: [0, seconds], from: now + begin)
-        }
         let dip = 0.85 / sqrt(2)
-        if end != nil { hold(cursor, "position", NSValue(point: point)) }
-        hold(body, "transform.scale", 0.89)
-        hold(body, "position", NSValue(point: CGPoint(x: dip, y: dip)))
-        if let bright = Self.images[lastScale]?.bright { hold(glyph, "contents", bright) }
+        body.transform = CATransform3DMakeScale(0.89, 0.89, 1)
+        body.position = CGPoint(x: dip, y: dip)
+        glyph.contents = Self.images[lastScale]?.bright
         glow.colors = [Self.color(230, 243, 255), Self.color(184, 220, 255, 0.85), Self.color(156, 203, 255, 0.55)]
         glow.locations = [0, 0.55, 1]
         glow.startPoint = Self.axis(0)
         glow.endPoint = Self.axis(1)
-        hold(glow, "opacity", 0.36)
-        hold(aura, "opacity", 0.54)
-        ripple(at: point, size: nil, from: now)
-        guard let end else { return }
+        glow.opacity = 0.36
+        aura.opacity = 0.54
+        ripple(at: point, size: nil)
+        reset = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.releasePress()
+            self.effects.sublayers = nil
+            if let end {
+                self.cursor.position = end
+                self.showTrace(from: point, to: end)
+            }
+            CATransaction.commit()
+            if end != nil {
+                do { try await Task.sleep(for: .milliseconds(260)) } catch { return }
+                guard !Task.isCancelled else { return }
+                self.effects.sublayers = nil
+            }
+            self.reset = nil
+        }
+    }
+
+    private func releasePress() {
+        body.transform = CATransform3DIdentity
+        body.position = .zero
+        glyph.contents = Self.images[lastScale]?.rest
+        glow.opacity = 0
+        aura.opacity = 0.415
+    }
+
+    private func showTrace(from point: CGPoint, to end: CGPoint) {
         let shape = line(from: point, to: end)
         let dot = CAShapeLayer()
         dot.path = Self.circle(4)
         dot.position = point
         dot.fillColor = Self.color(78, 133, 211, 0.95)
         shape.addSublayer(dot)
-        shape.opacity = 0
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { shape.removeFromSuperlayer() }
         effects.addSublayer(shape)
-        hold(shape, "opacity", 1, from: 0.2, for: 0.26)
-        CATransaction.commit()
     }
 }

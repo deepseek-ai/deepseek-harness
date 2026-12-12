@@ -9,35 +9,38 @@
   en: e339922ac41c6620
   zh: 962d7dfb2e64f39d
 /deepseek-ai-dsh-cua-animations/summary:
-  en: a6d64247a6630dac
-  zh: 0356f9b88b4a97c2
+  en: bf8eef2d49fe801e
+  zh: 0cbc9bfb777901d9
 /deepseek-ai-dsh-cua-animations/table-of-contents:
   en: d152484eb41ac6b4
   zh: 1db86285abf6c499
 /deepseek-ai-dsh-cua-animations/use-this-package:
-  en: f0a321e03999a4e1
-  zh: 8348f88a28dc8bbe
+  en: b73f4fa944afe465
+  zh: beab25e19c738088
 /deepseek-ai-dsh-cua-animations/use-this-package/what-appears:
-  en: 7245b4fe62cca16c
-  zh: 037a6b7e8b559a72
+  en: 0b3eb01927ac5c4e
+  zh: 5df27454f54a22a7
 /deepseek-ai-dsh-cua-animations/use-this-package/configuration:
-  en: 2f766b41df32fd59
-  zh: 35a8d57e52afdf7c
+  en: efd47756abc1217b
+  zh: babe55fd03228b87
 /deepseek-ai-dsh-cua-animations/use-this-package/failures:
-  en: dc5e1fcc9755e692
-  zh: 29ecb207ccd3d5e2
+  en: 0cd3888b906b1c6e
+  zh: eb255a5135540a77
 /deepseek-ai-dsh-cua-animations/understand-the-implementation:
   en: 42b15ac6321706aa
   zh: 7ae097f3abcc5d9c
 /deepseek-ai-dsh-cua-animations/understand-the-implementation/design-concept:
-  en: 7644d1e189a5330b
-  zh: 6a688f065116d34f
+  en: 8ddd6a95ebd7e5e0
+  zh: 9f15081de0cf443a
+/deepseek-ai-dsh-cua-animations/understand-the-implementation/window-tracking-and-expiry:
+  en: e139671aeeb5036a
+  zh: 96a20e0c1b45c0a0
 /deepseek-ai-dsh-cua-animations/understand-the-implementation/animator-protocol:
-  en: 8d65189e88fdcc06
-  zh: b48df23551bb1e30
+  en: ff625c7fe1406acc
+  zh: 459868ca42188eef
 /deepseek-ai-dsh-cua-animations/understand-the-implementation/source-map:
-  en: 7167256a28f4d325
-  zh: c4743f62b5c9d642
+  en: 19005b446bcfa138
+  zh: 66250850d24a364d
 /deepseek-ai-dsh-cua-animations/further-exploration:
   en: d2dd8be5fa0ea0b4
   zh: e60230c0c6ce1e71
@@ -48,8 +51,8 @@
   en: 4f0eadf94828e66e
   zh: 97d3eb3e79199354
 /deepseek-ai-dsh-cua-animations/known-limitations-and-deferred-work:
-  en: 606f97335281709d
-  zh: 2ef96d673ff72f1c
+  en: 1dc2f47695589da9
+  zh: b9745060970a2810
 /deepseek-ai-dsh-cua-animations/known-limitations-and-deferred-work/dev-note:
   en: 15c668c9728eb21e
   zh: 320f6a48cbf13efe

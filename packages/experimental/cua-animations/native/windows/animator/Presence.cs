@@ -19,6 +19,14 @@ internal sealed class Presence
     private bool shown;
     private long? fadeEnd;
 
+    /// The last hold determines visibility. An in-flight action has no deadline until it settles.
+    /// During a fade, step opacity every 16 ms or at the end of the fade, whichever comes first.
+    internal long NextUpdate(long now)
+    {
+        if (owners.Count != 0) return owners.Values.Max();
+        return fadeEnd is { } end ? Math.Min(now + 16, end) : long.MaxValue;
+    }
+
     /// Keeps the drawing for `owner` until `deadline`, in milliseconds on the caller's clock. The next `At` ends
     /// a fade in progress at full opacity.
     internal void Hold(string owner, long deadline) => owners[owner] = deadline;

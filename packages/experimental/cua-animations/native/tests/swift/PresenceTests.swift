@@ -26,11 +26,14 @@ private func at(_ seconds: Double) -> ContinuousClock.Instant { start.advanced(b
     presence.hold("a", until: at(10))
     #expect(presence.phase(at: at(1), fades: true) == .shown)
     #expect(presence.phase(at: at(10.5), fades: true) == .fading(opacity: 1))
+    #expect(presence.expiry == at(11.5))
     #expect(presence.phase(at: at(10.75), fades: true) == .fading(opacity: 0.75))
     presence.hold("b", until: at(20))
     #expect(presence.phase(at: at(11), fades: true) == .shown)
+    #expect(presence.expiry == at(20))
     #expect(presence.phase(at: at(20), fades: true) == .fading(opacity: 1))
     #expect(presence.phase(at: at(21), fades: true) == .gone)
+    #expect(presence.expiry == nil)
 }
 
 @Test func releasedOwnerLeavesAtOnce() {
@@ -55,6 +58,7 @@ private func at(_ seconds: Double) -> ContinuousClock.Instant { start.advanced(b
 
     presence.hold("a", until: at(20))
     #expect(presence.phase(at: at(11), fades: true) == .shown)
+    #expect(presence.expiry == at(20))
     #expect(presence.phase(at: at(20), fades: true) == .fading(opacity: 1))
     #expect(presence.phase(at: at(20.5), fades: false) == .gone)
     #expect(presence.phase(at: at(20.6), fades: true) == .gone)
@@ -83,4 +87,15 @@ private func at(_ seconds: Double) -> ContinuousClock.Instant { start.advanced(b
     layer.play(.fading(opacity: 1))
     layer.play(.gone)
     #expect(layer.opacity == 1 && layer.animationKeys() == nil)
+}
+
+@Test func staticExpiryTracksTheLastRemainingOwner() {
+    var presence = Presence()
+    presence.hold("a", until: at(30))
+    presence.hold("b", until: at(60))
+    #expect(presence.expiry == at(60))
+    presence.release("b")
+    #expect(presence.expiry == at(30))
+    #expect(presence.phase(at: at(30), fades: false) == .gone)
+    #expect(presence.expiry == nil)
 }

@@ -172,21 +172,27 @@ func auraLayersAreBlurredGradients(_ layer: Int, _ center: [UInt8], _ diagonal: 
     #expect(pointer.layer.convert(cursor.position, to: root) == CGPoint(x: 40, y: 150))
 }
 
-@Test @MainActor func reducedMotionActionReplacesTheOneOnScreen() {
+@Test @MainActor func reducedMotionActionReplacesTheOneOnScreen() async throws {
     let pointer = FeedbackPointer()
     pointer.prepare(size: CGSize(width: 300, height: 200), scale: 2)
     let effects = pointer.layer.sublayers![0]
     let cursor = pointer.layer.sublayers![1]
     let body = cursor.sublayers![2]
     pointer.still(at: CGPoint(x: 40, y: 50), pressed: true, to: CGPoint(x: 200, y: 90))
-    #expect(cursor.position == CGPoint(x: 200, y: 90) && cursor.animationKeys() == ["position"])
-    #expect(effects.sublayers?.count == 2 && body.animationKeys()?.count == 2)
-    pointer.still(at: CGPoint(x: 10, y: 20), pressed: false)
-    #expect(cursor.position == CGPoint(x: 10, y: 20) && cursor.animationKeys() == nil)
-    #expect(effects.sublayers == nil && body.animationKeys() == nil)
+    #expect(cursor.position == CGPoint(x: 40, y: 50) && cursor.animationKeys() == nil)
+    #expect(effects.sublayers?.count == 1 && body.animationKeys() == nil && body.transform.m11 == 0.89)
+    let replacement = CGPoint(x: 10, y: 20)
+    pointer.still(at: replacement, pressed: false)
+    #expect(cursor.position == replacement && cursor.animationKeys() == nil)
+    #expect(effects.sublayers == nil && body.animationKeys() == nil && body.transform.m11 == 1)
     #expect(pointer.move(to: CGPoint(x: 500, y: 20)) > 0)
-    pointer.still(at: CGPoint(x: 10, y: 20), pressed: true)
+    pointer.still(at: replacement, pressed: true)
     #expect(cursor.animationKeys() == nil && effects.sublayers?.count == 1)
+    try await GpuBorderTests.eventually(within: 2) {
+        effects.sublayers == nil && body.transform.m11 == 1
+    }
+    // The interrupted drag must not move the pointer back to its destination.
+    #expect(cursor.position == replacement)
 }
 
 @Test @MainActor func auraBreathesOnlyWhileShownWithMotion() {
@@ -203,4 +209,16 @@ func auraLayersAreBlurredGradients(_ layer: Int, _ center: [UInt8], _ diagonal: 
     #expect(aura.sublayers!.allSatisfy { $0.animationKeys() == nil } && cursor.sublayers![2].animationKeys() == nil)
     pointer.show(true, animated: false)
     #expect(!pointer.layer.isHidden && aura.animationKeys() == nil)
+}
+
+@Test @MainActor func staticDragReachesItsDestinationAndClearsItsTrace() async throws {
+    let pointer = FeedbackPointer()
+    pointer.prepare(size: CGSize(width: 300, height: 200), scale: 2)
+    let effects = pointer.layer.sublayers![0]
+    let cursor = pointer.layer.sublayers![1]
+    let destination = CGPoint(x: 200, y: 90)
+    pointer.still(at: CGPoint(x: 40, y: 50), pressed: true, to: destination)
+    try await GpuBorderTests.eventually(within: 2) {
+        cursor.position == destination && cursor.animationKeys() == nil && effects.sublayers == nil
+    }
 }
