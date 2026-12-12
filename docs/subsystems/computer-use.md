@@ -24,7 +24,7 @@ The [shared object API](../../packages/computer-use/cua/README.md) uses `connect
 
 ## Serve Computer Use to another harness
 
-[Computer use MCP server](../../packages/computer-use/cua-mcp/README.md) is a shipped optional bundle that composes the standalone `cua-mcp` profile; a profile manifest that selects it alone is the whole setup. `dsh --profile cua-mcp` serves `cua_get_api_reference`, `cua_run_code`, and `cua_reset` to one MCP client such as Codex or Claude Code; each connection owns one Agent whose programs retain application and window objects, and consent is granted unattended or forwarded to the client as an elicitation. The profile runs no model turn and records no root tool calls in its Session.
+[Computer use MCP server](../../packages/computer-use/cua-mcp/README.md) composes the shipped standalone `cua-mcp` profile, which the launcher initializes from its template on first use. `dsh --profile cua-mcp` serves `cua_get_api_reference`, `cua_run_code`, and `cua_reset` to one MCP client such as Codex or Claude Code; each connection owns one Agent whose programs retain application and window objects, and consent is granted unattended or forwarded to the client as an elicitation. The profile runs no model turn and records no root tool calls in its Session.
 
 ## Choose a provider
 

@@ -10,7 +10,7 @@ Computer Use 的训练数据应来自多个 agent harness，而不只是 DSH 会
 
 ## 决策
 
-`@deepseek-ai/dsh-cua-mcp` 是 `OPTIONAL_BUNDLES` 中的实验性组合包：它在空 profile 根上用一次 insert 组成独立的 `cua-mcp` profile。只选它这一个组合包的 profile manifest 就是全部安装步骤：启动器加载已存在的 manifest 时不查 `PROFILE_TEMPLATES`，而安装本身已自带该组合包，因此不涉及 pnpm 或 registry。这是唯一的 MCP 应用路径；没有包 bin 或 SDK 逃逸，该组合包不进入 `PROFILE_TEMPLATES`，因为模板不能引用实验包。
+`@deepseek-ai/dsh-cua-mcp` 是一个组合包：它在空 profile 根上用一次 insert 组成独立的 `cua-mcp` profile。`PROFILE_TEMPLATES` 把它列为该 profile 的唯一一层，因此启动器在首次 `dsh --profile cua-mcp` 时初始化这个 profile；安装本身已自带该组合包，因此不涉及 pnpm 或 registry。这是唯一的 MCP 应用路径；没有包 bin 或 SDK 逃逸。
 
 服务器运行在 profile 进程内，带着连接的 Agent、不经模型步骤地调用 `ctx.tools.execute`。一个 stdio 连接拥有一个 Agent：在 stdio 传输打开之前创建，stdin EOF 时销毁。每次程序调用都作为该 Agent 的维护活动运行，因此 Agent 销毁时会取消进行中的调用，并等它及其嵌套调用结算之后才关闭 Session。Agent 归属已经决定了保留的程序进程、本机连接和会话级授权，因此连接生命周期与状态生命周期重合。空的默认 preset `cua-mcp` 不组合任何面向模型的条目；该 Agent 不使用 `agentPreset` 指定的 preset，因此提供方为它提供 `cua_run_code`。该 Agent 在专用工作区中工作，即 `DSH_CUA_WORKSPACE`，未设置时为 Harness home 下的 `cua-mcp/workspace`：Agent 的工作目录就是其程序的 `workspace-write` 根，而客户端启动服务器的目录可能是 `/`。
 
@@ -34,9 +34,9 @@ Computer Use 的训练数据应来自多个 agent harness，而不只是 DSH 会
 
 **叠在 `dsh-base` 之上、禁用模型行的 profile 前端。** 组合出的 profile 带着约一百行没有消费者的插件：模型适配器、web 工具、子代理、压缩、遥测和会话管理。显式闭包只有四分之一，且在漂移时大声失败。
 
-**用 `dsh plugin enable|disable` 子命令选中随附组合包。** 它在启动器里重复了插件管理器的仅改 manifest 选择，而且仍然产生以 base 为底的 profile；文档给出的 manifest 只有三行，不需要改启动器。
+**用 `dsh plugin enable|disable` 子命令选中随附组合包。** 它在启动器里重复了插件管理器的仅改 manifest 选择，而且仍然产生以 base 为底的 profile；profile 模板不需要改启动器。
 
-**由 app-boot 在首次 `dsh --profile cua-mcp` 时初始化的 `dsh.bundle.profile` 声明。** 它让首次启动零步可用，代价是为一个实验组合包在 manifest 新增字段，并在 app-boot、CLI `dsh plugin` 命令和插件管理器里加入 `shippedProfileTemplate` 查找；普通 manifest 只多一个有文档的步骤，且不触碰这些包。CUA 从实验状态毕业后，一条 `PROFILE_TEMPLATES` 条目就能得到同样的零步启动。
+**由 app-boot 在首次 `dsh --profile cua-mcp` 时初始化的 `dsh.bundle.profile` 声明。** 它要为一个组合包在 manifest 新增字段，并在 app-boot、CLI `dsh plugin` 命令和插件管理器里加入 `shippedProfileTemplate` 查找；`PROFILE_TEMPLATES` 条目通过这些包已有的模板查找得到同样的零步启动。
 
 **为 `cua_run_code` 手写 MCP schema 与描述。** 第二份定义几天内就漂移了：描述 663 对 2,164 个字符，`description` 可选对必填。投影注册项去掉了这份副本；SDK 的 `registerTool` 只接受 Standard Schema 值，且不允许 `tools/list`、`tools/call` 与自定义 handler 混用，所以两个工具都走低层 handler。
 
@@ -48,8 +48,8 @@ Computer Use 的训练数据应来自多个 agent harness，而不只是 DSH 会
 
 **reset 时更换连接的 Agent。** 新 Agent 意味着新 Session：本机连接关闭，会话授权要重新询问，拒绝记录也被遗忘，这正是重新连接的效果。reset 丢弃的是程序持有的东西；授权和本机连接属于连接，不是程序环境的一部分。销毁 Agent 时，如果正在运行的程序无法被中断，还要等待运行时的停止宽限期，默认三秒。
 
-**`--print-client-config codex|claude-code|json` 选项。** 为当前安装渲染准确命令需要 `node:sea` 来区分单文件可执行程序与脚本启动，而打包全部可选组合包的浏览器 worker 镜像没有注册 `node:sea`；文档给出的配置项带有同样的超时与输出预算，不需要这项依赖。
+**`--print-client-config codex|claude-code|json` 选项。** 为当前安装渲染准确命令需要 `node:sea` 来区分单文件可执行程序与脚本启动；文档给出的配置项带有同样的超时与输出预算，不需要这项依赖。
 
 ## 后果
 
-每个安装都携带该组合包；macOS 与 Windows 两个原生提供方是它的可选依赖，各由一行挂载，且只在对应的 Host 上加载，`verify-default-product-isolation` 让该组合包留在默认模板之外。把组合包叠在 `dsh-base` 之上的 profile 会出现重复的行 id，不受支持；Web 插件页通过 `HIDDEN_BUNDLES` 隐藏该组合包，而 Host 清单仍把它报告为可选组合包。没有提供方的 Host 列出 `cua_get_api_reference` 与 `cua_reset`，二者都指出缺少提供方，调用 `cua_run_code` 以 `unknown tool` 失败。客户端会在进程退出、`cua_reset` 或 Agent 销毁时看到状态丢失并重新创建对象。授权 elicitation 依赖 2025 版 MCP 请求模型；使用 2026-07-28 修订版的客户端改用 `allow`。工具描述、服务器说明与参考文本由 profile 的期望输出测试固定；程序工具的描述和参考随已安装的 CUA 包变化。模型只有调用 `cua_get_api_reference` 才能得到参考，因此不放行该工具的客户端，其模型只有执行规则可用。提供方描述超过 4,096 个字符时，Claude Code 的模型只看到被截断的部分。
+每个安装都携带该组合包；macOS 与 Windows 两个原生提供方是它的可选依赖，各由一行挂载，且只在对应的 Host 上加载，`verify-default-product-isolation` 把它的依赖图与其他模板组合包一起检查。把组合包叠在 `dsh-base` 之上的 profile 会出现重复的行 id，不受支持；插件页通过 `HIDDEN_BUNDLES` 隐藏该组合包。没有提供方的 Host 列出 `cua_get_api_reference` 与 `cua_reset`，二者都指出缺少提供方，调用 `cua_run_code` 以 `unknown tool` 失败。客户端会在进程退出、`cua_reset` 或 Agent 销毁时看到状态丢失并重新创建对象。授权 elicitation 依赖 2025 版 MCP 请求模型；使用 2026-07-28 修订版的客户端改用 `allow`。工具描述、服务器说明与参考文本由 profile 的期望输出测试固定；程序工具的描述和参考随已安装的 CUA 包变化。模型只有调用 `cua_get_api_reference` 才能得到参考，因此不放行该工具的客户端，其模型只有执行规则可用。提供方描述超过 4,096 个字符时，Claude Code 的模型只看到被截断的部分。
