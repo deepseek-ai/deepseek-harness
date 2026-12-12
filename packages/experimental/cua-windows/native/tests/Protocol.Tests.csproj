@@ -26,6 +26,7 @@
     <Compile Include="../entry/WindowActivity.cs" Link="WindowActivity.cs" />
     <Compile Include="../entry/HeldInputs.cs" Link="HeldInputs.cs" />
     <Compile Include="../entry/OperationPrepare.cs" Link="OperationPrepare.cs" />
+	<Compile Include="../entry/SharedJob.cs" Link="SharedJob.cs" />
     <Compile Include="../entry/Win32.cs" Link="Win32.cs" />
   </ItemGroup>
 

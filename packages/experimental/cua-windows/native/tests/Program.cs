@@ -7,6 +7,15 @@ using DeepSeek.Cua.Protocol;
 using DeepSeek.Cua.Windows;
 using Json.Schema;
 
+if (args.Length == 3 && args[0] == "--shared-job-child")
+{
+    if (args[1] == "join") SharedJob.JoinCurrentProcess(args[2]);
+    Console.Out.WriteLine("ready");
+    Console.Out.Flush();
+    Thread.Sleep(TimeSpan.FromMinutes(1));
+    return;
+}
+
 var checks = 0;
 void Check(bool condition, string message)
 {
@@ -109,6 +118,7 @@ NotificationChecks.Run(Check);
 await NotificationCleanupChecks.Run(Check);
 AccessibilityTraversalChecks.Run(Check);
 ApplicationIconChecks.Run(Check);
+SharedJobChecks.Run(Check);
 
 var request = NativeRequest.Parse(WireJson.Parse("""{"id":"one","method":"getState","params":{"appHandle":"app","maxElements":20,"maxDepth":5}}"""));
 Check(request.Method == "getState" && request.Id == "one", "Valid requests retain correlation and method");

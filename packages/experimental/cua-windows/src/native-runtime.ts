@@ -106,7 +106,8 @@ class WindowsHelper {
   private stopTimer: ReturnType<typeof setTimeout> | undefined
   private error: Error | undefined
 
-  constructor(private readonly owner: Owner, private readonly config: NativeClientConfig) {
+  constructor(private readonly owner: Owner, private readonly config: NativeClientConfig,
+    private readonly transport: WindowsTransport) {
     this.logPath = join(dirname(config.helperPath), 'dsh-cua-windows.log')
     this.ready = this.readiness.promise
     void this.ready.catch(() => {})
@@ -140,7 +141,10 @@ class WindowsHelper {
       this.startup.signal.throwIfAborted()
       const handle = this.owner.subprocess.spawn({
         argv: [helperPath, '--serve', '--instance-id', instanceId, '--runtime-key', runtimeKey,
-          '--connect-timeout-ms', String(this.config.connectTimeoutMs), '--grace-ms', String(this.config.graceMs)],
+          '--connect-timeout-ms', String(this.config.connectTimeoutMs), '--grace-ms', String(this.config.graceMs),
+          // The service ends with the last process holding its lifetime Job: this process on Windows,
+          // and the connector under WSL, where this process cannot hold Windows handles.
+          ...this.transport === 'pipe' ? ['--host-pid', String(process.pid)] : []],
         cwd: this.config.cwd, graceMs: this.config.graceMs,
         stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 65_536 } },
       })
@@ -386,7 +390,7 @@ export class WindowsNativeRuntime {
     const acquire = async () => {
       if (this.helper?.ended) await this.helper.done
       if (this.disposal) throw new NativeError('NATIVE_CLOSED', 'Windows Computer Use is disposed')
-      if (!this.helper || this.helper.ended) this.helper = new WindowsHelper(this.owner, config)
+      if (!this.helper || this.helper.ended) this.helper = new WindowsHelper(this.owner, config, this.transport)
       return this.helper
     }
     const channel = new WindowsChannel(acquire(), config, this.pollIntervalMs, this.owner, this.transport)

@@ -10,6 +10,9 @@ namespace DeepSeek.Cua.Windows;
 
 internal static class SharedRuntime
 {
+    private const uint CreateBreakawayFromJob = 0x01000000;
+    private const uint CreateNoWindow = 0x08000000;
+
     internal static string PipeName(string runtime)
     {
         using var identity = WindowsIdentity.GetCurrent();
@@ -19,23 +22,21 @@ internal static class SharedRuntime
         return $"dsh-cua-{scope}-{runtime}";
     }
 
-    internal static async Task Connect(string launcherId, string runtime, int timeoutMs, int graceMs)
+    internal static string JobName(string runtime) => @"Local\" + PipeName(runtime) + "-job";
+
+    internal static async Task Connect(string launcherId, string runtime, int timeoutMs, int graceMs, int hostProcessId)
     {
+        // The service ends when the last Job handle closes. A Windows Host holds a copy until it exits;
+        // a WSL Host cannot hold Windows handles, so this connector's handle is then the only one for that Host.
+        using var job = SharedJob.OpenOrCreate(JobName(runtime));
+        if (hostProcessId != 0) job.HandTo(hostProcessId);
         using var deadline = new CancellationTokenSource(timeoutMs);
         using var pipe = new NamedPipeClientStream(".", PipeName(runtime), PipeDirection.InOut, PipeOptions.Asynchronous);
         try { pipe.Connect(0); }
         catch (TimeoutException)
         {
             deadline.Token.ThrowIfCancellationRequested();
-            var executable = Environment.ProcessPath!;
-            using var process = Process.Start(new ProcessStartInfo
-            {
-                FileName = executable,
-                Arguments = $"--shared-server --runtime-key {runtime} --connect-timeout-ms {timeoutMs} --grace-ms {graceMs}",
-                WorkingDirectory = Path.GetDirectoryName(executable)!,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            }) ?? throw new NativeFailure("NATIVE_STARTUP", "The Windows desktop service could not be started");
+            StartSharedService(Environment.ProcessPath!, runtime, timeoutMs, graceMs);
             await pipe.ConnectAsync(deadline.Token);
         }
         var pid = VerifyServer(pipe, runtime);
@@ -60,6 +61,21 @@ internal static class SharedRuntime
         if (await Task.WhenAny(parent, stopped) == stopped)
             throw new NativeFailure("NATIVE_EXITED", "The shared desktop service stopped; select applications again");
         await parent;
+    }
+
+    // The shared service outlives its connector while other Hosts lease it. Its parent Job permits
+    // explicit breakaway, so the service stays outside this connector's kill-on-close Job and only
+    // the named lifetime Job decides when it ends.
+    private static void StartSharedService(string executable, string runtime, int timeoutMs, int graceMs)
+    {
+        var commandLine = new StringBuilder(
+            $"\"{executable}\" --shared-server --runtime-key {runtime} --connect-timeout-ms {timeoutMs} --grace-ms {graceMs}");
+        var startup = new StartupInfo { Size = Marshal.SizeOf(typeof(StartupInfo)) };
+        if (!CreateProcessW(executable, commandLine, 0, 0, false, CreateBreakawayFromJob | CreateNoWindow,
+                0, Path.GetDirectoryName(executable), ref startup, out var process))
+            throw Marshal.GetExceptionForHR(Marshal.GetHRForLastWin32Error());
+        if (process.Thread != 0) Win32.CloseHandle(process.Thread);
+        if (process.Process != 0) Win32.CloseHandle(process.Process);
     }
 
     // Windows owns the named pipe; WSL forwards the unchanged protocol over standard streams.
@@ -106,11 +122,40 @@ internal static class SharedRuntime
         try { acquired = mutex.WaitOne(0); }
         catch (AbandonedMutexException) { acquired = true; }
         if (!acquired) return;
-        try { NativeServer.Run(Guid.NewGuid().ToString("N"), runtime, timeoutMs, graceMs).GetAwaiter().GetResult(); }
+        try
+        {
+            SharedJob.JoinCurrentProcess(JobName(runtime));
+            NativeServer.Run(Guid.NewGuid().ToString("N"), runtime, timeoutMs, graceMs).GetAwaiter().GetResult();
+        }
         finally { mutex.ReleaseMutex(); }
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint serverProcessId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateProcessW(string applicationName, StringBuilder commandLine,
+        nint processAttributes, nint threadAttributes, [MarshalAs(UnmanagedType.Bool)] bool inheritHandles,
+        uint creationFlags, nint environment, string? currentDirectory,
+        ref StartupInfo startupInfo, out ProcessInfo processInformation);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct StartupInfo
+    {
+        internal int Size;
+        internal string? Reserved, Desktop, Title;
+        internal uint X, Y, XSize, YSize, XCountChars, YCountChars, FillAttribute;
+        internal uint Flags;
+        internal ushort ShowWindow, Reserved2Size;
+        internal nint Reserved2, StdInput, StdOutput, StdError;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessInfo
+    {
+        internal nint Process, Thread;
+        internal uint ProcessId, ThreadId;
+    }
 }

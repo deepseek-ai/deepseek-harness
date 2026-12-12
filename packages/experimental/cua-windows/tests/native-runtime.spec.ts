@@ -434,6 +434,15 @@ it('recognizes fragmented cleanup controls without buffering operation payloads'
   await channel.waitForClose()
 })
 
+it.each([
+  { transport: 'pipe', owner: ['--host-pid', String(process.pid)] },
+  { transport: 'stdio', owner: [] },
+] as const)('names this process as the service lifetime owner only on Windows ($transport)', async ({ transport, owner }) => {
+  const f = await fixture({ transport })
+  await f.client().request('ready', {}, new AbortController().signal)
+  const { argv } = f.spawn.mock.calls.find(([spec]) => spec.argv.includes('--serve'))![0]
+  expect(argv.slice(argv.indexOf('--grace-ms') + 2)).toEqual(owner)
+})
 
 it('joins WSL bridge EOF after cleanup while keeping other Agents usable', async () => {
   const f = await fixture({ transport: 'stdio', split: true })
