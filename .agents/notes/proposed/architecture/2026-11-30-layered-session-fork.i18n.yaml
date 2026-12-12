@@ -6,53 +6,56 @@
   en: 9747b3974e832d53
   zh: eda86257e6e8e48e
 /agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/problem:
-  en: e5d99ac79d5a3b16
-  zh: 49c63c4bff8a0d8b
+  en: 2297a5e76491385c
+  zh: 163a9a6a1492a51f
 /agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal:
-  en: acafef972221e31e
-  zh: 047f8b12726f03dd
+  en: a4507a26aa9c4453
+  zh: 01b46ae44e19cc08
 /agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/terms:
-  en: 75202665447097e5
-  zh: 7ee2282ca37b52b6
-/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/end-to-end-steps-of-a-host-conversation-fork:
-  en: 49ca447019083100
-  zh: 716b49db5724dcfa
-/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/the-five-layers:
-  en: d3b5d511c34cdc53
-  zh: 5f59719e3076e852
-/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/the-five-layers/layer-1-sessionpersistence:
-  en: 84f36c0918fd05f2
-  zh: d76357f858a95142
-/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/the-five-layers/layer-2-sessiondata:
-  en: a8b55f3b1fc15c67
-  zh: 4291d61998eddf56
-/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/the-five-layers/layer-3-pure-session-layer-fork-dsh-session-fork:
-  en: c1565f497f115c94
-  zh: 18083104c9957d2b
-/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/the-five-layers/layer-4-session-and-agent:
-  en: 1eb6b150a235d7fc
-  zh: 5bcfeb52b336f444
-/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/the-five-layers/layer-5-host-api-activation-dsh-api-session-controller-and-feature-callers:
-  en: 8338eb5d187ea1c0
-  zh: f390988ba9c0ea65
-/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/durable-log-state-inheritance:
-  en: 91f88d263ff84c7a
-  zh: bc5fa22b2372d65a
-/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/order-and-failure-guarantees:
-  en: 504e22a73f04b0a6
-  zh: f6811191d2d3ceab
-/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/relation-to-existing-records:
-  en: 5b1cb10b64511f95
-  zh: 9bd3d775852e1be0
+  en: f74bfb81a781f08c
+  zh: 82843f31608d3bcd
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/steps-of-a-host-fork:
+  en: 31e725f0239397f1
+  zh: 394c0cf55bf423a6
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/responsibilities:
+  en: 073592b3dbf80de5
+  zh: 1f5f52b792687bcb
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/responsibilities/sessionpersistence:
+  en: 2fd8b9f8f9e7396c
+  zh: 2d1c8964eddf58d6
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/responsibilities/sessiondata:
+  en: b6219bfc7123e7a1
+  zh: 8fce2947f4db3a3d
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/responsibilities/session-and-agent:
+  en: 1742203d9d8a23c4
+  zh: ed9b7b4532a467e7
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/responsibilities/session-controller:
+  en: 8b6a32740094ea1e
+  zh: ca9796fafea44aeb
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/responsibilities/feature-callers:
+  en: b3ebae918c9baf3e
+  zh: 80b60a7749e96072
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/a-cut-before-a-named-message:
+  en: dc35640d5fccb2bc
+  zh: 9cf107392b19f3e2
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/inherited-state:
+  en: b897ed0edd270c48
+  zh: bc3f8dee2aa4556c
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/order-and-failures:
+  en: 28540ab1d79ef079
+  zh: 2a5dc25ebb017b80
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/relation-to-other-records:
+  en: d95c00a98bd74a70
+  zh: 2efbdf31d3f0fadb
 /agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/pull-request-sequence:
-  en: fe6e0fdbc49552ea
-  zh: 17b2cde23c7d3bbc
+  en: 9073d605ee7b74c8
+  zh: ad35b2de7c8247f5
 /agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/alternatives-considered:
-  en: e1e8ffcd9c5b512b
-  zh: e29b69ad2c1eacd6
+  en: 3d72b305e1d402db
+  zh: aa2906fe336cba6c
 /agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/acceptance-criteria:
-  en: b1b7ade2d8421ca6
-  zh: c579f3d9f8123604
+  en: d24759a151c853b9
+  zh: 2f9be328d79cf320
 /agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/risks:
-  en: f00f58c763428da9
-  zh: 9cc0a71e24cbae85
+  en: 3509aa60c9c9fbee
+  zh: 6b023ddd94d5c237

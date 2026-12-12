@@ -6,39 +6,36 @@ English | [中文](2026-11-30-layered-session-fork.zh.md)
 
 ## Problem
 
-A fork creates a new Session, the child, whose event log starts with a stored prefix of another Session, the source, linked by Segment reference or copied as bytes. Two conversation features on `master` fork a Session by `SessionId`: branching a conversation (`session.fork` in [`packages/api/session-controller`](../../../../packages/api/session-controller/src/commands.ts)) and opening a side conversation (`sidechat.fork` in [`packages/experimental/client-ui-sidechat`](../../../../packages/experimental/client-ui-sidechat/src/fork.ts)).
+A fork creates a new Session, the child, whose event log starts with a stored prefix of another Session, the source. Two conversation features fork a Session by `SessionId`: branching a conversation (`session.fork` in [`packages/api/session-controller`](../../../../packages/api/session-controller/src/commands.ts)) and opening a side conversation (`sidechat.fork` in [`packages/experimental/client-ui-sidechat`](../../../../packages/experimental/client-ui-sidechat/src/fork.ts)).
 
-#9063 introduced [`ReadonlySessionData.fork`](../../../../packages/core/session-data/src/data.ts) and `agents.createFromData` and migrated `SessionCommandController.fork` to them; #9832 removed `SessionStore.fork`. Four structural defects remain on `master`:
+`session.fork` calls [`ReadonlySessionData.fork`](../../../../packages/core/session-data/src/data.ts) and `agents.createFromData`. Three defects remain:
 
-1. **Backend divergence in [`SessionPersistence.create`](../../../../packages/session/session-persistence/src/index.ts).** `PersistedSessionDataService.create` validates the full child log in memory and passes `parentSource.events` (the complete child log) to `persistence.create`. The [SQLite backend](../../../../packages/session/session-persistence-sqlite/src/sqlite.ts) drains any active parent writer, verifies that the parent exists and has at least `endSeq` persisted events, discards `events.slice(0, endSeq)`, and links the parent's stored segments. The [JSONL backend](../../../../packages/session/session-persistence-jsonl/src/index.ts) neither drains an active parent writer nor checks whether the parent exists or has `endSeq` stored events on disk: it writes caller-supplied `parentSource.events` verbatim, allowing the two backends to accept different inputs, store divergent prefixes, or leave a partial child directory on JSONL write failure.
-2. **Unpersisted cold-read repair cuts in `ReadonlySessionData.fork`.** Opening a crashed Session for reading (`mode: 'read'`) synthesizes in-memory `interrupted` turn closers beyond `persistedEventCount`. `SessionCommandController.fork` resolves cuts over `source.events` without bounding to `persistedEventCount`, and `ReadonlySessionData.fork` accepts `at >= persistedEventCount` (clamping `parentSource.endSeq` with `Math.min`), producing a child whose `inheritedEventCount` exceeds `parentSource.endSeq` or fails SQLite's persisted-prefix check.
-3. **Duplicated Host orchestration and manual `seed` assembly in `client-ui-sidechat`.** [`forkSideConversation`](../../../../packages/experimental/client-ui-sidechat/src/fork.ts) still calls `buildForkSeed` and `ctx.agents.create({ seed, parentSource, inheritedEventCount })` directly, duplicating source observation, lineage-aware Workspace resolution, `agentPresets` composition, default model wiring, and Workspace attachment from `SessionCommandController.fork` while manually computing `SessionSeq` cuts in feature code.
-4. **Inconsistent side-origin queue handling on `session.fork`.** `SessionCommandController.fork` accepts `origin: 'side'`, yet unlike `sidechat.fork` it does not cancel inherited pending `inbox` entries during child `setup`, leaving two Host paths that produce `origin: 'side'` children with different queue invariants; `session.fork` also lacks a `'latest'` cut and a cold-fork (`activate: false`) option for callers such as LiveShare viewer forks that materialize a stored branch without eagerly starting a live `Agent`.
+1. **A child can inherit events its source never stored.** Opening a crashed Session for reading appends `interrupted` turn closers in memory after `persistedEventCount`. `SessionCommandController.fork` selects the cut over `source.events`, which includes those closers, and `ReadonlySessionData.fork` accepts the cut and lowers only `parentSource.endSeq` with `Math.min`. The child's `inheritedEventCount` then exceeds the prefix it shares with the source, and the difference is closers that exist only in the child. [A test](../../../../packages/api/session-controller/tests/fork-source.host.spec.ts) records this as intended. Its cost is that `inheritedEventCount` and `parentSource.endSeq` are two values every backend and every `inheritedEventCount` reader must keep apart, and that the child reports a crash for a turn its source may later complete.
+2. **`sidechat.fork` reimplements the Host fork.** [`forkSideConversation`](../../../../packages/experimental/client-ui-sidechat/src/fork.ts) calls `buildForkSeed` and `ctx.agents.create({ seed, parentSource, inheritedEventCount })` and repeats source observation, Workspace lookup through `parentSession` lineage, `agentPresets` composition, default model options, and Workspace attachment from `SessionCommandController.fork`.
+3. **Two Host paths create side conversations with different state.** `session.fork` accepts `origin: 'side'` and records the source, but it clears no inherited input, todo list, plan mode, or goal. `sidechat.fork` clears all four. No caller in this repository passes `origin` to `session.fork`.
 
 ## Proposal
 
-Separate pure Session-log cut resolution and data forking from Host `Agent` activation and feature-specific durable resets across five layers ordered strictly from bottom to top. `SessionPersistence` stores only the child's own continuation after `endSeq` durable parent events; `ReadonlySessionData.fork` enforces `at < (persistedEventCount ?? seq)` and appends structural `continuation` events; `@deepseek-ai/dsh-session-fork` resolves declarative `SessionForkCut` values (`exact`, `latest-completed-turn`, `latest-started`, `message-before`) over `ReadonlySessionData` with zero `sessionQuery`, `RemoteError`, `Agent`, `preset`, or `Workspace` dependencies; and `@deepseek-ai/dsh-api-session-controller` (`ctx.sessionController.forkSession`) owns `observeSession`, `RemoteError` mapping, `ApiSessionAgentController` preset composition, live `agents.createFromData` activation (or cold `child.close()`), and Workspace attachment for both `session.fork` and `sidechat.fork`.
+Fix the stored-cut rule in `SessionData`, replace the full child log in `SessionPersistence.create` with the child's own events, and give `session.fork` and `sidechat.fork` one Host implementation in the Session Controller. The plan adds no package and no wire field, and removes one request field.
 
 ### Terms
 
-- **Session:** an immutable header and an append-only event log numbered `0, 1, 2, …`.
-- **Source and child:** the Session from whose stored prefix the fork copies or links events, and the newly created Session.
-- **Cut (`at`):** the inclusive `SessionSeq` of the last stored source event inherited by the child. A cut of `9` means the child inherits events `0 .. 9` (`endSeq` and `inheritedEventCount` are both `10`).
-- **Continuation:** the child's own initial events starting at `endSeq` — always `session/end-seed { inherited: true }`, followed by `forked` finishing events (`tool/result`, `step/end`, `turn/end { reason: { kind: 'forked' } }`) when `at` lies inside an open turn.
-- **Stored, loaded, live:** a stored Session exists only in persistence; a loaded Session holds its header and events in memory as `ReadonlySessionData` or `SessionData`; a live Session is entered in `ctx.sessions` with a published `Agent` in `ctx.agents`.
-- **Main Session and auxiliary Session:** a main Session has `origin: undefined` in its header; auxiliary Sessions carry `origin: 'side'` (side conversation) or `origin: 'subagent'` (delegated subagent, which cannot be the source of a side conversation).
-- **Setup:** pre-publication work run inside `agents.createFromData` after the `Session` enters `ctx.sessions` and before the `Agent` is published (`installModelSelection`, `agentPresets.mount`, and durable reset events).
+- **Source and child:** the Session whose stored prefix the fork inherits, and the new Session.
+- **Cut (`at`):** the inclusive `SessionSeq` of the last stored source event the child inherits. A cut of `9` means the child inherits events `0 .. 9`, and `endSeq` and `inheritedEventCount` are both `10`.
+- **Continuation:** the child's own first events, starting at `endSeq`: `session/end-seed { inherited: true }`, then `forked` closers (`tool/result`, `step/end`, `turn/end { reason: { kind: 'forked' } }`) when the cut lies inside an open turn.
+- **Stored, loaded, live:** a stored Session exists only in persistence. A loaded Session has its header and events in memory as `ReadonlySessionData` or `SessionData`. A live Session is entered in `ctx.sessions` and has a published `Agent`.
+- **Setup:** the work `agents.createFromData` runs after the `Session` enters `ctx.sessions` and before the `Agent` is published.
 
-### End-to-end steps of a Host conversation fork
+### Steps of a Host fork
 
-1. `ctx.sessionController.forkSession` observes the source through `ctx.sessionQuery.observeSession(sessionId)` without starting an `Agent` for a cold source, mapping missing sources to `RemoteError('session/not-found')`.
-2. The caller's `plan(source)` callback validates `source.header` eligibility (such as refusing `side` or `subagent` sources for a side conversation) and returns a declarative `SessionForkCut` plus activation and `setup` options — never reading `source.events` or computing `SessionSeq` arithmetic itself.
-3. `sessionController` resolves the source's owning `Workspace` (walking `parentSession` lineage when needed) and, when `agentPresets` is mounted, resolves the child's `agentPreset` through `ApiSessionAgentController` before any child data is written.
-4. `forkSessionData` in `@deepseek-ai/dsh-session-fork` reads the source events through `source.cursor + 1`, resolves `SessionForkCut` within `persistedEventCount` (throwing `SessionForkError` when unsatisfied, which `sessionController` maps to `RemoteError('session/fork-unavailable')`), and calls `source.data.fork(childId, { at, meta })`.
-5. `ReadonlySessionData.fork` validates the child log (`[0..at]` plus `continuation`) in memory and commits it atomically through `SessionDataService.create` and `SessionPersistence.create` (`parentSource.continuation`), returning writable child `SessionData`.
-6. For a cold fork (`activate: false`), `sessionController` closes the child `SessionData` handle (`await child.close()`); for a live fork (`activate: true`, default), `sessionController` activates the child via `ctx.agents.createFromData` using `ApiSessionAgentController` (`composeAgent`, `agentOptions`, optional `clearInheritedInbox`, and optional `afterPresetMount` resets), and then attaches `childId` to the resolved `Workspace`.
+1. `SessionCommandController.forkSession` observes the source through `ctx.sessionQuery.observeSession`. A cold source is opened for reading and no `Agent` is started for it. A missing source is reported as `RemoteError('session/not-found')`.
+2. The caller's `plan(source)` checks `source.header` and returns a cut, child header fields, and optional setup hooks.
+3. `forkSession` finds the Workspace that owns the source and composes the child's Agent preset, before any child data is written.
+4. `forkSession` resolves the cut to a `SessionSeq` over the stored events and calls `source.data.fork(childId, { at, meta })`.
+5. `ReadonlySessionData.fork` validates the child log and stores the child in one commit.
+6. `forkSession` publishes the child through `ctx.agents.createFromData` and attaches it to the Workspace.
 
-Example of step 5 when the source has an open turn at events `6 .. 9` and the resolved cut is `9`:
+Example of step 5 when the source has an open turn at events `6 .. 9` and the cut is `9`:
 
 ```text
 source                              child
@@ -48,26 +45,26 @@ source                              child
 8    assistant/message              8    inherited
 9    tool/call  (no result yet)     9    inherited
 10   ... source continues           10   session/end-seed { inherited: true }
-                                    11   tool/result (error: tool outcome not in inherited prefix)
+                                    11   tool/result (error: outcome not in the inherited prefix)
                                     12   step/end
                                     13   turn/end { turn, reason: { kind: 'forked' } }
 ```
 
-Events `10 .. 13` are the child's `continuation`, committed atomically with the `0 .. 9` parent prefix.
+Events `10 .. 13` are the continuation.
 
-### The five layers
+### Responsibilities
 
-| Layer | Package | Responsibility | Fork operation | What it does not know |
+| Layer | Package | Fork operation | Responsibility | Does not know |
 |---|---|---|---|---|
-| 1. `SessionPersistence` | `packages/session/session-persistence*` | Drain active parent writer, verify `endSeq` stored events, link or copy `[0..endSeq)` plus `continuation` | `create` with `parentSource.continuation` | Turns, cut strategies, features, Agents |
-| 2. `SessionData` | `packages/core/session-data` | Validate `at < (persistedEventCount ?? seq)`, build child header and `continuation`, validate full child log in memory, store via `SessionDataService.create` | `ReadonlySessionData.fork(childId, { at, meta })` | Which cut is semantically useful, `RemoteError`, Agents |
-| 3. `dsh-session-fork` | `packages/session/session-fork` | Pure Session-log cut resolution (`SessionForkCut` → `SessionSeq`) over `ReadonlySessionData`, throwing `SessionForkError` when unsatisfied, then delegating to `source.fork` | `forkSessionData(source, childId, options)` and `resolveForkBoundary(log, cut)` | `sessionQuery`, `RemoteError`, `Agent`, `agentPresets`, `agentDefaultModel`, `Workspace`, feature names |
-| 4. `Session` and `Agent` | `packages/core/session-store`, `packages/core/agent` | Turn any writable `SessionData` into a live `Session` and `Agent` | None (`agents.createFromData` / `agents.resume`) | That the `SessionData` came from a fork |
-| 5. Host API and feature callers | `packages/api/session-controller`, `packages/experimental/client-ui-sidechat` | Observe source by `SessionId`, map `SessionForkError` to `RemoteError('session/fork-unavailable')`, compose `agentPreset`, activate live `Agent` (or close cold), run `setup` resets, attach `Workspace` | `ctx.sessionController.forkSession(sessionId, plan)` called by `session.fork` and `sidechat.fork` | Raw `events`, `persistedEventCount`, cut `seq` arithmetic, storage backend internals |
+| `SessionPersistence` | `packages/session/session-persistence*` | `create` with `parentSource.continuation` | Store the child as the source's first `endSeq` events followed by the continuation, in one commit | Turns, cut selection, features, Agents |
+| `SessionData` | `packages/core/session-data` | `ReadonlySessionData.fork(childId, { at, meta })` | Reject a cut that is not stored, build the child header and the continuation, validate the complete child log | Which cut a feature wants, `RemoteError`, Agents |
+| `Session` and `Agent` | `packages/core/session-store`, `packages/core/agent` | None; `agents.createFromData` and `agents.resume` | Make writable `SessionData` live | That the data came from a fork |
+| Session Controller | `packages/api/session-controller` | `forkSession(sessionId, plan)` | Observe the source, resolve the cut, compose the Agent preset, publish the child, attach the Workspace, map failures to `RemoteError` | Feature names, feature state |
+| Feature callers | `session.fork`, `sidechat.fork` | `plan(source)` | Source eligibility, cut choice, child header fields, durable resets | The source's event array, `persistedEventCount`, storage |
 
-#### Layer 1: SessionPersistence
+#### SessionPersistence
 
-`SessionPersistence.create` receives the child header and `parentSource` carrying `{ sessionId, endSeq, continuation }` instead of the full child event array.
+`create` receives the child header and a `parentSource` carrying the source id, the inherited event count, and the continuation.
 
 ```ts ignore-check
 interface SessionPersistenceCreateOptions {
@@ -77,124 +74,155 @@ interface SessionPersistenceCreateOptions {
     readonly sessionId: SessionId
     /** Number of leading stored source events that the child inherits. */
     readonly endSeq: SessionLogOffset
-    /** The child's own first events; `continuation[0].seq` equals `endSeq`. */
+    /** The child's own first events; the first one has seq `endSeq`. */
     readonly continuation: readonly SessionEvent[]
   }
 }
 ```
 
-- When `parentSource` is present, `parentSource.endSeq` defines the inherited prefix length (`inheritedEventCount`, if also passed, must equal `endSeq`; standalone `inheritedEventCount` remains for unparented seeded creation).
-- Both SQLite and JSONL first wait for any open writer handle of `parentSource.sessionId` in this process to flush its accepted events, then verify that the stored parent exists and has at least `endSeq` durable events.
-- SQLite links the child to the parent's stored segments through `endSeq` and writes `continuation` into the child's head segment. JSONL reads the parent's first `endSeq` stored events from disk (using the parent's stored encoding/compression) and writes them followed by `continuation` into the child artifact, cleaning up any created directory or handle state if creation fails before commit.
-- `create` rejects when the parent is absent, requires format migration on JSONL read, has fewer than `endSeq` stored events after draining its writer, has `endSeq === 0` on a seeded header, or collides with an existing child id. Stored on-disk formats do not change.
+- With `parentSource`, `endSeq` is the inherited prefix length. `inheritedEventCount`, when also passed, must equal it.
+- A backend that shares the source's stored prefix waits for an open writer of the source to store its accepted events, rejects a missing source and a source with fewer than `endSeq` stored events, and links the prefix. SQLite does this today.
+- A backend that copies applies the same wait and the same two rejections, then reads the source's first `endSeq` stored events as a read open does and writes them before the continuation.
+- The prefix and the continuation are stored in one commit: a reader sees no child or the complete child.
+- Stored formats do not change.
 
-#### Layer 2: SessionData
+The JSONL backend writes the caller's events and does not read the source; [its test](../../../../packages/session/session-persistence-jsonl/tests/segment-fork-source.spec.ts) records that as intended. Under that rule the two backends accept different requests: SQLite rejects a missing source and a prefix longer than the stored one, and JSONL stores both. No caller in this repository sends either request once `ReadonlySessionData.fork` rejects unstored cuts, so this change corrects no known stored log. It makes both backends accept the same requests and leaves a caller no way to state a prefix that differs from the stored one.
 
-`ReadonlySessionData.fork` takes an exact `SessionSeq` cut `at` and optional `SessionForkMeta`:
+#### SessionData
+
+`ReadonlySessionData.fork` keeps its signature. It changes in two places:
+
+1. It rejects `at >= persistedEventCount` with `SessionForkError` (`INVALID_BOUNDARY`). The in-memory `interrupted` closers of a read open are therefore never inherited, and `inheritedEventCount` always equals `parentSource.endSeq`. A fork that cuts inside the crashed turn still succeeds, and the child closes that turn as `forked`.
+2. The `sessionData` provider validates the complete child log in memory, as it does today, and passes only the events from `endSeq` to `SessionPersistence.create`.
+
+`SessionData` writes the events that make the cut log valid, `session/end-seed` and the `forked` closers, because [the session package](../../../../packages/core/session/src/repair.ts) owns those rules. It writes no feature state.
+
+#### Session and Agent
+
+`packages/core/session-store` and `packages/core/agent` have no fork operation. `CreateAgentOptions.parentSource` stays: the fork subagent in [`dsh-subagent`](../../../../packages/subagent/subagent/src/manager.ts) passes `seed` and `parentSource` to `agents.create`, selects its cut as the last `turn/end` before a caller-supplied bound, and creates an unseeded child when the source has no completed turn. That caller is outside this Note.
+
+#### Session Controller
+
+`forkSession(sessionId, plan)` is an in-process method of the `SessionController` service (`ctx.sessionController`), implemented in `SessionCommandController`. It contains the code `SessionCommandController.fork` and `forkSideConversation` share today and no branch on a feature.
 
 ```ts ignore-check
-interface ReadonlySessionData {
-  fork(childId: SessionId, options: { at: SessionSeq, meta?: SessionForkMeta, signal?: AbortSignal }): Promise<SessionData>
+type ForkCut =
+  | { readonly kind: 'exact', readonly seq: SessionSeq }
+  | { readonly kind: 'latest-completed-turn' }
+  | { readonly kind: 'latest-started' }
+  | { readonly kind: 'message-before', readonly messageId: MessageId }
+
+interface ForkPlan {
+  readonly cut: ForkCut
+  readonly meta?: Pick<SessionForkMeta, 'origin' | 'parentSession'>
+  /** Runs first in setup, before the Agent preset mounts. */
+  readonly beforePresetMount?: AgentSetup
+  /** Runs last in setup, after the Agent preset mounts. */
+  readonly afterPresetMount?: AgentSetup
 }
 ```
 
-1. Verify `0 <= at < (this.persistedEventCount ?? this.seq)` and `events[at]?.seq === at`. Any `at` pointing at or beyond `persistedEventCount` (the in-memory `interrupted` closers synthesized during a read-only open) throws `SessionForkError` (`INVALID_BOUNDARY`), guaranteeing `inheritedEventCount === parentSource.endSeq === at + 1` without clamping.
-2. Build the child header from `meta` (inheriting `source.header.cwd` unless overridden) with `isSeeded: true`.
-3. Build `continuation`: `session/end-seed { inherited: true }` at `at + 1`, plus `openTurnClosers` with reason `forked` if `[0..at]` leaves an open turn.
-4. Validate the complete in-memory child log (`[0..at]` + `continuation`) in `SessionDataService.create`, pass `continuation = log.events.slice(parentSource.endSeq)` to `SessionPersistence.create`, and return writable `SessionData`.
+A pure function in the Session Controller resolves `ForkCut` over the source's stored events, that is, the observed events below `persistedEventCount`:
 
-Layer 2 guarantees structural log validity and atomic `forked` closure so a later cold open never misclassifies an intentionally mid-turn fork as a crash (`interrupted`). It touches no business state (`inbox`, `todos`, `plan`, `goal`) and makes no guarantee about what conversation content or UI presentation results from a caller-chosen `at`.
-
-#### Layer 3: Pure Session-layer fork (`dsh-session-fork`)
-
-`@deepseek-ai/dsh-session-fork` (`packages/session/session-fork`) depends only on `@deepseek-ai/dsh-session`, `@deepseek-ai/dsh-session-data`, and `@deepseek-ai/dsh-util-values` (plus type-only `MessageId` from `@deepseek-ai/dsh-llm`). Because it takes `ReadonlySessionData` rather than `ctx.sessionQuery` and throws `SessionForkError` rather than `RemoteError`, it pulls in neither `session-store` / `session-title` / `tool-todo` nor `dsh-typert-protocol`, and any non-HTTP caller holding `ReadonlySessionData` can reuse it directly.
-
-`resolveForkBoundary(log, cut)` resolves `SessionForkCut` over `stored = events.slice(0, persistedEventCount)` (excluding read-only in-memory `interrupted` closers), and `forkSessionData(source, childId, { cut, toSeqExclusive, meta, signal })` reads `source.readEvents(0, toSeqExclusive)` (bounded by `source.persistedEventCount`), throws `SessionForkError` when `cut` has no valid target, and delegates to `source.fork(childId, { at, meta, signal })`:
-
-- **`{ kind: 'exact', seq }`:** caller-selected `SessionSeq`. Rejects only when `stored` is empty or `seq` lies outside `0 .. stored.length - 1`. Any open step or turn at `seq` is closed structurally with `forked` events; the caller owns the semantic and UI result (including whether cutting at `turn/start` before any visible `user/message` renders as an empty conversation).
-- **`{ kind: 'latest-completed-turn' }`:** turn-granularity cut at the last `turn/end` in `stored`, extended across trailing standalone metadata events (`session/title`, between-turn compaction replacements, `compaction/end`) and stopping before the next `turn/start`, appended `user/message`, or `agent/inbox/spliced`; rejects when `stored` contains no `turn/end`.
-- **`{ kind: 'latest-started' }`:** `stored.at(-1)!.seq` once `stored` contains at least one `turn/start`; rejects on an empty or metadata-only Session that has not started a turn. On a live source (`persistedEventCount === undefined`), `toSeqExclusive` bounds selection to the observed in-memory cursor rather than an unflushed disk counter so a turn already completed in memory is never sliced mid-turn while Layer 1 drains the writer.
-- **`{ kind: 'message-before', messageId }`:** log-structural cut immediately before a specific `user/message` inside a Turn within `stored`, provided as a reusable cut primitive for message-targeted branching/retraction:
-
-| Position of `user/message` `messageId` in `stored` | Resolved cut `at` | Notes |
+| Cut | Resolved `at` | Rejects when |
 |---|---|---|
-| Absent, outside every Turn (e.g. post-`turn/end` compaction replacement), or only queued in `agent/inbox/spliced` | Rejects (`SessionForkError`) | Target is not an admitted in-turn `user/message` |
-| First input `user/message` of Turn `T`, Step `1` | Completed prefix of Turn `T - 1` strictly before Turn `T`'s `turn/start` (rejects when `T === 1` has no preceding `turn/end`) | Drops Turn `T`'s opening `turn/start` / `step/start` shell |
-| First input `user/message` of Step `k > 1` inside Turn `T` (mid-turn steering after Step `k - 1`'s `step/end`) | Step `k - 1`'s `step/end` plus any standalone non-`step/start`, non-`inbox/spliced` event before Step `k` | Preserves Turn `T`'s completed steps `1 .. k - 1` and tool results; Layer 2 closes Turn `T` with `forked` |
-| Second or later input `user/message` inside the same Step `k` | Last non-`runtime-context` event before `messageId` in Step `k` | Preserves earlier message(s) in Step `k` and closes Step `k` / Turn `T` with `forked` (leaving those earlier messages without an assistant reply until a new turn runs) |
+| `exact` | `seq` | `seq` is not a stored event |
+| `latest-completed-turn` | The last `turn/end`, extended over the following events up to the next `turn/start`, appended `user/message`, or `agent/inbox/spliced` | No `turn/end` is stored |
+| `latest-started` | The last stored event | No `turn/start` is stored |
 
-#### Layer 4: Session and Agent
+A rejected cut is reported as `RemoteError('session/fork-unavailable')`. The first two rules are `latestCompletedPrefixBoundary` and the `atSeq` check in `SessionCommandController.fork`; the third is `latestStartedBoundary` in `client-ui-sidechat`. The section "A cut before a named message" gives the rules of `message-before`.
 
-`packages/core/session-store` and `packages/core/agent` expose no fork method. `ctx.agents.createFromData(child, { mode: 'create', agentOptions, setup })` activates writable `SessionData`, and cold children closed at creation later activate through `ctx.agents.resume`. (`dsh-subagent` remains the sole non-conversation caller of `CreateAgentOptions.parentSource` on `master` and is outside this Note's scope.)
+`forkSession` reports failures with the codes the two callers use today: `session/not-found`, `session/fork-unavailable`, `session/workspace-attach-failed` carrying the child id, and `gateway/internal`. It passes the Agent options every other Session Controller activation uses, which read the provider, model, and reasoning effort from `agentDefaultModel` on each access; `session.fork` copies the provider and model once and omits the reasoning effort today.
 
-#### Layer 5: Host API activation (`dsh-api-session-controller`) and feature callers
+#### Feature callers
 
-No separate `agent-fork` package or stateful `ctx.sessionForks` service is introduced: activating a forked `SessionData` is ordinary Host Agent composition, already owned by [`ApiSessionAgentController`](../../../../packages/api/session-controller/src/agent.ts) (`composeAgent` for `installModelSelection` and `agentPresets`, and `agentOptions` with dynamic getters for `provider`, `model`, and `reasoningEffort` from `agentDefaultModel`).
+- **`session.fork`:** an omitted `atSeq` selects `latest-completed-turn` and a numeric `atSeq` selects `exact`. Its `allowMigration` check stays before the call. The request no longer accepts `origin`; the field is removed from `SessionForkRequest` and from the Client `sessions.fork` options.
+- **`sidechat.fork`:** `plan(source)` refuses `side` and `subagent` sources and returns `latest-started`, `{ origin: 'side', parentSession }`, a `beforePresetMount` that cancels inherited input and records the initial title, and an `afterPresetMount` that clears the inherited todo list, plan mode, and goal. Both hooks read inherited state from the child `Agent` they receive, whose log holds the inherited prefix, not from the source's events. Title numbering and the record on the source stay in `client-ui-sidechat`.
 
-`ctx.sessionController.forkSession(sessionId, plan)` runs the linear Host pipeline: observe `source` via `ctx.sessionQuery.observeSession` → invoke `plan(source)` → reject `activate: false` with `RemoteError('session/fork-unavailable')` when `sessionPersistence` is unmounted → resolve the owning `Workspace` across `parentSession` lineage → resolve `agentPreset` linearly through `ApiSessionAgentController` → call `forkSessionData(source.data, childId, { cut, toSeqExclusive: source.cursor + 1, meta })` (mapping `SessionForkError` to `RemoteError('session/fork-unavailable', error.message, { sessionId })`) → either close `child` cold (`activate: false`) or publish a live `Agent` via `ctx.agents.createFromData` (running `clearInheritedInbox` before `agentPresets.mount` and optional `afterPresetMount` after `agentPresets.mount`) → attach `childId` to the `Workspace`.
+### A cut before a named message
 
-- **`session.fork` (Branch, in `dsh-api-session-controller`):** maps omitted `atSeq` to `{ kind: 'latest-completed-turn' }`, `atSeq: 'latest'` to `{ kind: 'latest-started' }`, and numeric `atSeq` to `{ kind: 'exact', seq }`. Supports `activate: false` for cold main-Session branches (such as LiveShare viewer forks or background branch creation that defer `Agent` startup until opened). When `origin: 'side'` is requested on `session.fork`, it requires `activate !== false`, refuses `side` and `subagent` sources, sets `{ origin: 'side', parentSession }`, and sets `clearInheritedInbox: true` so generic `session.fork` never produces a side child with lingering queued parent input.
-- **`sidechat.fork` (Side conversation, in `dsh-client-ui-sidechat`):** refuses `side` and `subagent` sources in `plan(source)` and delegates to `ctx.sessionController.forkSession` with `cut: { kind: 'latest-started' }`, `meta: { origin: 'side', parentSession }`, `clearInheritedInbox: true`, initial side-title assignment (`initialSideTitle` via `sessionTitle.rename`), and `afterPresetMount` clearing inherited `todos` (`todo/write []`), `plan` (`plan/mode { active: false }`), and `goal` (`goal/change` `operation: 'clear'`).
+`{ kind: 'message-before', messageId }` cuts immediately before one `user/message` inside a turn. Neither `session.fork` nor `sidechat.fork` selects it; it is available to in-process callers of `forkSession`. It resolves by the position of `messageId` in the stored events:
 
-### Durable log state inheritance
-
-Every projection folds inherited events (`seq < inheritedEventCount`) with the same pure transition rules regardless of `header.origin`. Projections never skip inherited `agent/inbox/spliced` events based on `origin`: skipping `< inheritedEventCount` insertions breaks replay of existing logs that later recorded `removedCount` splices, resurrects discarded queued input when an ordinary branch is later forked from a side conversation, strips historical steering markers from Client transcript views, and blocks parent-child Segment checkpoint sharing.
-
-All durable state resets therefore happen as explicit events appended during live `Agent` `setup`, never inside `SessionPersistence` or `SessionData.fork`:
-
-| Durable state | Main Session branch (`origin: undefined`) | Side conversation (`origin: 'side'`) |
+| Position of `messageId` in the stored events | Resolved `at` | Result |
 |---|---|---|
-| Messages, compaction summaries, request header, system prompt sections, tool history | Inherited | Inherited |
-| Model selection, Agent preset, permission preset, sandbox mode, approval policy, `cwd` | Inherited (live route uses dynamic `provider` / `model` / `reasoningEffort` fallback) | Inherited (same dynamic default model fallback) |
-| Title, token usage, statistics, turn outline | Inherited (Client may rename live branch) | Token usage/outline inherited; `sidechat.fork` records numbered initial side title in `setup` |
-| Worktree records | Inherited, marked as not created by the child | Same |
-| Queued input (`inbox`) | `latest-completed-turn` stops before post-turn `agent/inbox/spliced`; `exact` cuts preserve point-in-time `inbox` (identical across cold and live branches) | Cleared in `setup` by durable `canceled` `agent/inbox/spliced` events (`agent.inbox.clear()`) on both `sidechat.fork` and `session.fork({ origin: 'side' })` |
-| Todo list, plan mode, and goal | Inherited in log (process-local goal continuation stays disarmed until resumed; todo resets on next turn) | Cleared on demand in `sidechat.fork` `setup` via durable `todo/write []`, `plan/mode { active: false }`, and `goal/change` (`operation: 'clear'`); `session.fork({ origin: 'side' })` clears `inbox` only |
-| Unopened step claims (`session/end-seed`), retry counters, open user questions, action cards, subagent catalog, team tasks | Not inherited (scoped to own events `>= inheritedEventCount` or reset at `session/end-seed`) | Not inherited |
+| Absent, outside every turn (such as a compaction replacement after `turn/end`), or still queued in `agent/inbox/spliced` | Rejected | The target is not a `user/message` admitted into a turn |
+| First input message of turn `T`, step `1` | The completed prefix before turn `T`'s `turn/start`; rejected when no `turn/end` precedes it | Turn `T`'s `turn/start` and `step/start` are not inherited |
+| First input message of step `k > 1` in turn `T`, a steering message admitted after step `k - 1` ended | Step `k - 1`'s `step/end`, extended over the following events up to step `k`'s `step/start` or an `agent/inbox/spliced` | Steps `1 .. k - 1` and their tool results are inherited; `SessionData` closes turn `T` as `forked` |
+| Second or later input message of the same step `k` | The last event before `messageId` in step `k` that is not a `runtime-context` message | The earlier messages of step `k` are inherited; `SessionData` closes step `k` and turn `T` as `forked` |
 
-Parent and child coexist independently for both Branch and Side conversation; neither feature mutates or archives the source Session's log or transfers process-local handles (terminals, schedules, file-change baselines, LiveShare rooms) away from the source (`sidechat` only records the new side conversation id on the source asynchronously after publication).
+### Inherited state
 
-### Order and failure guarantees
+Every projection folds inherited events with the same transition rules for every `header.origin`. The `inbox` projection does not skip inherited `agent/inbox/spliced` events: a child that later records a splice with `removedCount` would fail replay with `invalid persisted inbox splice`, a branch forked from a side conversation would restore input the side conversation had discarded, and the Client's steering history, which replays the same events, would lose its markers.
 
-- If `plan(source)`, preset resolution, cut resolution (`SessionForkError`), or `SessionPersistence.create` fails before commit, no child artifact or directory remains on disk and no write handle leaks.
-- If `ctx.agents.createFromData` fails after `forkSessionData` commits the child, `createFromData` closes the child `SessionData` write handle; the child remains a valid balanced stored Session on disk.
-- If `workspace.attachSession(childId)` fails after publication (or after cold close), the error is reported as `RemoteError('session/workspace-attach-failed', ..., { sessionId: childId, workspaceId })`.
+A feature that discards inherited state appends events in setup. `SessionPersistence` and `SessionData.fork` append none.
 
-### Relation to existing records
+| State | Branch | Side conversation |
+|---|---|---|
+| Messages, compaction summaries, request header, tool history | Inherited | Inherited |
+| Model selection, Agent preset, permission preset, sandbox mode, approval policy, working directory | Inherited | Inherited |
+| Title | Inherited; the Client may rename the branch | Replaced in setup by a numbered side title |
+| Queued input (`inbox`) | Inherited as of the cut. `latest-completed-turn` stops before input queued after the last turn | Canceled in setup by `agent.inbox.clear()`, which records `agent/inbox/spliced` with `outcome: 'canceled'` |
+| Todo list, plan mode, goal | Inherited; goal continuation starts disarmed, as for every newly created `Agent` | Cleared in setup by `todo/write`, `plan/mode`, and `goal/change` events when the inherited prefix left one in effect |
+| Input claimed by a step that had not started | Not inherited; `session/end-seed` clears the claim | Same |
+| Worktree records, open user questions, action cards, Team mode | Scoped by `inheritedEventCount` in the owning projection | Same |
 
-- #9063 landed `SessionData`, `SessionDataService`, `ReadonlySessionData.fork`, `agents.createFromData`, and `SessionCommandController.fork`; #9832 removed `SessionStore.fork`.
-- The [Session capability protocols](2026-09-10-session-capability-protocols.md) proposal placed `fork` on a live-session service; this Note places data fork on `ReadonlySessionData` (with cut resolution in `@deepseek-ai/dsh-session-fork`) and keeps live Agent activation in `@deepseek-ai/dsh-api-session-controller`.
+Neither feature moves a terminal, schedule, or other process-local resource to the child. A branch appends nothing to the source; `sidechat` appends the child's id to the source after the child's first use.
+
+### Order and failures
+
+- A failure in `plan(source)`, Workspace lookup, preset composition, or cut resolution stores nothing.
+- If `SessionPersistence.create` fails before its commit, no child is stored. Every failed create releases the child's write handle.
+- If `agents.createFromData` fails after the child is stored, it closes the child's write handle. The child remains a complete stored Session and the error is `gateway/internal`.
+- If Workspace attachment fails, the child is live and the error is `session/workspace-attach-failed` with the child id. The side conversation Client opens that child.
+
+### Relation to other records
+
+- [Session construction consumes Session data](../../implemented/architecture/2026-12-04-session-construction-over-data.md) places fork on `ReadonlySessionData`. This Note keeps that and narrows which cuts it accepts.
+- [A side conversation records its source as `parentSession`](../../implemented/architecture/2026-11-26-side-conversation-source.md) defines `origin: 'side'` and `parentSession`. This Note leaves the header fields unchanged and makes `sidechat.fork` their only writer.
+- The [Session capability protocols](2026-09-10-session-capability-protocols.md) proposal placed `fork` on a live-session service. This Note keeps data fork on `ReadonlySessionData` and Agent activation in the Session Controller.
 
 ### Pull request sequence
 
 | Step | Change | Kind | Requires |
 |---|---|---|---|
-| 1 | Replace `parentSource.events` with `parentSource.continuation` in `SessionPersistence.create` (both SQLite and JSONL drain active parent writers, verify `endSeq` stored events, and clean up failed creates) and reject `at >= persistedEventCount` in `ReadonlySessionData.fork` | Interface | Nothing (#9063 and #9832 are merged) |
-| 2 | Add pure Session-layer `@deepseek-ai/dsh-session-fork` (`resolveForkBoundary` and `forkSessionData` over `ReadonlySessionData` supporting `exact`, `latest-completed-turn`, `latest-started`, and `message-before`), expose `ctx.sessionController.forkSession` (with `atSeq: 'latest'`, `activate: false` cold fork, dynamic `reasoningEffort` model fallback, and `origin: 'side'` `inbox` clearing), and migrate `client-ui-sidechat` onto it | Behavior | Step 1 |
+| 1 | `ReadonlySessionData.fork` rejects `at >= persistedEventCount`; `SessionCommandController.fork` selects its cut over stored events | Behavior | Nothing |
+| 2 | Add `SessionCommandController.forkSession` with the four cut kinds; `session.fork` and `sidechat.fork` call it; remove `origin` from `SessionForkRequest` and from the Client `sessions.fork` options | Refactor and wire change | Step 1 |
+| 3 | `SessionPersistence.create` takes `parentSource.continuation`; JSONL reads the source prefix | Interface | Step 1 |
+
+Steps 2 and 3 are independent of each other.
 
 ## Alternatives considered
 
-**Have `SessionPersistence` synthesize `forked` turn-closing events, or store a cut without `continuation` and append closers afterward.** Rejected. Turn-closing rules and model-facing tool-error wording belong to `@deepseek-ai/dsh-session`, not storage backends; writing closers in a second step would expose an unfinished turn between writes that a write open would misclassify as `interrupted`.
+**Persistence builds the `forked` closers, or stores the cut and lets a higher layer append them.** Rejected. The closers and their model-facing wording belong to `@deepseek-ai/dsh-session`. Appending them in a second write leaves a stored child with an open turn, which a write open would close as `interrupted`.
 
-**Put `ctx.sessionQuery`, `RemoteError`, `Agent` activation, `agentPresets`, or a separate `agent-fork` package in Layer 3.** Rejected. `dsh-session-query` depends on `session-store`, `session-title`, and `tool-todo`, and `RemoteError('session/fork-unavailable')` belongs to the API protocol. Keeping `@deepseek-ai/dsh-session-fork` strictly over `ReadonlySessionData` and `SessionForkError` keeps `packages/session/` free of API, Agent, preset, and Workspace dependencies, while reusing `ApiSessionAgentController` in `dsh-api-session-controller` avoids duplicating `composeAgent` in a separate `agent-fork` package.
+**A separate `@deepseek-ai/dsh-session-fork` package for cut resolution.** Rejected for now. Its only caller would be `forkSession`. The cut rules read `agent/inbox/spliced`, which `@deepseek-ai/dsh-agent` declares, so the package would depend on the Agent package it was meant to stay independent of. A package becomes worthwhile when a second caller needs the same rules without the Session Controller; the fork subagent is the candidate, and its bounded cut is not one of the four.
 
-**Discard the entire enclosing Turn when `message-before` targets a mid-turn steering message.** Rejected. A steering `user/message` opening step `k > 1` runs after steps `1 .. k - 1` and their tool results have already completed in the log; cutting at step `k - 1`'s `step/end` preserves completed work and closes Turn `T` cleanly with `forked`.
+**Drop the whole enclosing turn when `message-before` names a steering message.** Rejected. A steering message that starts step `k > 1` is admitted after steps `1 .. k - 1` and their tool results are complete in the log. Cutting at step `k - 1`'s `step/end` keeps that work and closes the turn as `forked`.
 
-**Skip inherited `inbox` events inside the `inbox` projection fold by reading `header.origin` instead of writing durable `canceled` splices.** Rejected. Skipping `< inheritedEventCount` insertions breaks replay of logs with subsequent `removedCount` splices, resurrects discarded queued input when branching from a side conversation, strips steering markers from Client views, and prevents parent-child Segment checkpoint sharing.
+**Keep `origin: 'side'` on `session.fork` and make it clear inherited input.** Rejected. It would leave two Host paths that create side conversations, of which only one clears the todo list, plan mode, and goal, and it would place a side-conversation rule in the Session Controller, which [carries generic orchestration only](../../../../docs/defensive-patterns/remote-and-api.md).
 
-**Define `{ kind: 'latest-started' }` on a live Session by the unflushed on-disk event count.** Rejected. Live writers buffer accepted events asynchronously; cutting at the last flushed disk offset can slice into a turn that already emitted `turn/end` in memory. Bounding to the observed in-memory cursor while Layer 1 drains the active writer preserves completed turns.
+**A cold fork that stores the child without starting an `Agent`.** Not included. Neither feature in this Note needs it: both publish the child as a live `Agent`. A stored child that is never opened also stays in persistence, because Session deletion does not exist.
+
+**Keep `parentSource.events` and add the source checks to JSONL.** Rejected. A caller could still pass a prefix that differs from the stored one, and the backend would have to read the source and compare event by event to detect it. Reading the prefix costs the same read and removes the second copy.
+
+**Keep inheriting the read-time `interrupted` closers.** Rejected. It keeps the default fork of a crashed, never-reopened Session working with the crashed turn included, which this plan gives up. In exchange, every `SessionPersistence` backend must store a child whose inherited count exceeds its shared prefix, and every projection that scopes by `inheritedEventCount` treats closers the source never stored as inherited.
+
+**Skip inherited `inbox` events in the fold by `header.origin`.** Rejected for the three failures the Inherited state section lists: failed replay of a later `removedCount` splice, discarded input restored in a branch forked from a side conversation, and lost steering markers in the Client.
 
 ## Acceptance criteria
 
-- `SessionPersistence.create` with `parentSource` receives only `{ sessionId, endSeq, continuation }`, drains any active parent writer, verifies `endSeq` stored events on both SQLite and JSONL, leaves no partial child artifact on failure, and produces identical child logs across both backends.
-- `ReadonlySessionData.fork` rejects `at >= persistedEventCount` with `SessionForkError` (`INVALID_BOUNDARY`), so `inheritedEventCount` always equals `parentSource.endSeq`.
-- `@deepseek-ai/dsh-session-fork` depends on no `session-query`, `typert-protocol`, `Agent`, `agentPresets`, `agentDefaultModel`, or `Workspace` package; unsatisfied semantic cuts (`latest-completed-turn`, `latest-started`, `message-before`) and out-of-range `exact` cuts throw `SessionForkError`, mapped by `ctx.sessionController.forkSession` to `RemoteError('session/fork-unavailable')`.
-- `client-ui-sidechat` no longer calls `buildForkSeed` or `ctx.agents.create({ seed, parentSource })`; both `session.fork` and `sidechat.fork` route through `ctx.sessionController.forkSession` and `@deepseek-ai/dsh-session-fork`.
-- `session.fork` supports `atSeq: 'latest'` and cold `activate: false` main-Session forks (closing `SessionData` without starting an `Agent`), and clears inherited pending `inbox` whenever `origin === 'side'`; `sidechat.fork` preserves its numbered initial title and durable `inbox`, `todo`, `plan`, and `goal` resets.
+- `ReadonlySessionData.fork` rejects `at >= persistedEventCount` with `SessionForkError` (`INVALID_BOUNDARY`), and no fork child has an `inheritedEventCount` different from the prefix it shares with its source.
+- A default `session.fork` of a crashed Session that was only opened for reading inherits stored events only: it selects the last stored `turn/end`, and is rejected with `session/fork-unavailable` when none is stored. The test that expects the inherited `interrupted` closer changes with it.
+- `client-ui-sidechat` calls neither `buildForkSeed` nor `ctx.agents.create`; `session.fork` and `sidechat.fork` both run `SessionCommandController.forkSession`.
+- `SessionForkRequest` has no `origin` field, and no `session.fork` request creates a child with `origin: 'side'`.
+- A side conversation child has an empty input queue, no todo list, no active plan mode, and no goal, and keeps its numbered initial title. A branch child keeps the source's queue as of the cut.
+- `message-before` resolves every row of its table to the stated cut or rejection; a cut before a steering message keeps the earlier completed steps of its turn and closes the turn as `forked`.
+- `SessionPersistence.create` with `parentSource` receives `{ sessionId, endSeq, continuation }`. SQLite and JSONL store identical child logs, and JSONL rejects a missing source and a source with fewer than `endSeq` stored events.
+- Opening a new fork child, for reading or writing, appends no `interrupted` closer.
 
 ## Risks
 
-- **Crashed source opened read-only vs resumed for write:** because `persistedEventCount` excludes in-memory `interrupted` closers, `{ kind: 'latest-completed-turn' }` on an unrepaired crashed Session selects the previous persisted `turn/end` (omitting the crashed final turn) until a write open durably repairs that turn with `interrupted`, whereas `{ kind: 'latest-started' }` includes the crashed turn up to `persistedEventCount - 1` and closes the child with `forked`.
-- **JSONL parent read on fork creation:** JSONL `create` with `parentSource` now opens and sequentially reads (and decompresses, when compressed) the parent's first `endSeq` stored events instead of writing caller-supplied `events`, so an unmigrated or unreadable parent log on disk fails fork creation immediately just as cold read and SQLite do.
-- **Same-step `message-before` cuts:** cutting before a second or later input `user/message` inside step `k` closes step `k` and Turn `T` with `forked`, leaving the earlier input message(s) of step `k` in a closed turn without an assistant reply until a subsequent turn is started.
-- **Cold-forked Sessions without deletion:** a child created with `activate: false` and never resumed remains in persistence until Session deletion is supported.
+- **The default branch of a crashed Session loses its last turn until the Session is reopened.** While the `interrupted` closers exist only in memory, the default `session.fork` inherits up to the previous completed turn and omits the crashed turn; today it includes that turn. When the crashed turn is the only turn, the fork is rejected with `session/fork-unavailable`; today it succeeds. After a write open stores the closers, the same request includes the turn again. `latest-started` always includes the crashed turn and closes it as `forked`.
+- **JSONL fork creation reads the source.** Each fork adds one sequential read of the source's prefix, with decompression for a compressed log; a cold source is read once for the observation and once for the create. A live source whose stored log cannot be read fails the fork, where today the fork succeeds from the events in memory.
+- **`message-before` has no caller in this plan.** Tests of the cut function are its only coverage until a feature selects it. Its same-step rule leaves the earlier messages of step `k` in a closed turn with no assistant reply until the child runs another turn.
+- **Removing `origin` from `session.fork` is a wire change.** External callers that create side conversations through `session.fork` must call `sidechat.fork`, and the change needs an upgrade guide.
