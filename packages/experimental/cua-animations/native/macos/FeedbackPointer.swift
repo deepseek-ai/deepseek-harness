@@ -24,7 +24,7 @@ enum PointerGesture: Sendable {
     private var placed = false
     private var breathing = false
     private var lastScale: CGFloat = 0
-    private var ribbon: CAShapeLayer?
+    private weak var ribbon: CAShapeLayer?
     private var motion: (start: CFTimeInterval, samples: [PointerMotion.Sample])?
     private static let box = CGRect(x: -3, y: -3, width: 24, height: 24)
     /// The 40-unit artwork view box shown in 21 pt, with its (-3, -3) corner 1.5 pt up and left of the tip.
@@ -210,6 +210,7 @@ enum PointerGesture: Sendable {
     /// its requested milliseconds. The first placement and moves under half a point are immediate.
     func move(to end: CGPoint, drag milliseconds: Int? = nil) -> Double {
         if reset != nil { discard() }
+        clearTether()
         let now = CACurrentMediaTime()
         let rest = PointerMotion.Sample(
             time: 0, x: cursor.position.x, y: cursor.position.y, angle: 0, spin: 0, axial: 1)
@@ -321,17 +322,22 @@ enum PointerGesture: Sendable {
         return shape
     }
 
-    /// Draw the dashed drag line from `start` in step with a slide of `duration` seconds to `end`.
+    /// Draw the dashed drag line from `start` in step with a slide of `duration` seconds to `end`, removing it
+    /// when the slide finishes.
     func tether(from start: CGPoint, to end: CGPoint, duration: Double) {
         clearTether()
+        guard duration > 0 else { return }
         let shape = line(from: start, to: end)
         let draw = CABasicAnimation(keyPath: "strokeEnd")
         draw.fromValue = 0
         draw.toValue = 1
         draw.duration = duration
         draw.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0, 0.2, 1)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { shape.removeFromSuperlayer() }
         effects.addSublayer(shape)
         shape.add(draw, forKey: "drag")
+        CATransaction.commit()
         ribbon = shape
     }
     func clearTether() {

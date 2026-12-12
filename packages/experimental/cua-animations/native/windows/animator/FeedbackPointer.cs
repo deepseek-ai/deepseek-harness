@@ -218,6 +218,7 @@ internal sealed class FeedbackPointer : Canvas
     /// its requested `dragMs`. The first placement and moves under half a pixel are immediate.
     internal double Move(Point end, int? dragMs = null)
     {
+        ClearTether();
         var now = watch.Elapsed.TotalSeconds;
         var from = motion is { } earlier
             ? PointerMotion.State(earlier.Samples, now - earlier.Start)
@@ -307,20 +308,33 @@ internal sealed class FeedbackPointer : Canvas
         StrokeDashArray = [5 / 1.6, 4 / 1.6]
     };
 
-    /// Draw the dashed drag line from `from` in step with a slide of `seconds` to `to`.
+    /// Draw the dashed drag line from `from` in step with a slide of `seconds` to `to`, removing it when the
+    /// slide finishes.
     internal void Tether(Point from, Point to, double seconds)
     {
         ClearTether();
-        tether = Trace(from, to);
-        effects.Children.Add(tether);
+        if (seconds <= 0)
+            return;
+        var line = Trace(from, to);
+        tether = line;
+        effects.Children.Add(line);
         var head = new KeySpline(.2, 0, .2, 1);
-        Play(Glide(from.X, to.X, seconds, head), tether, Line.X2Property);
-        Play(Glide(from.Y, to.Y, seconds, head), tether, Line.Y2Property);
+        var draw = Play(Glide(from.X, to.X, seconds, head), line, Line.X2Property);
+        Play(Glide(from.Y, to.Y, seconds, head), line, Line.Y2Property);
+        draw.Completed += (_, _) =>
+        {
+            effects.Children.Remove(line);
+            if (ReferenceEquals(tether, line))
+                tether = null;
+        };
     }
     internal void ClearTether()
     {
         if (tether != null)
+        {
+            Stop(tether);
             effects.Children.Remove(tether);
+        }
         tether = null;
     }
 

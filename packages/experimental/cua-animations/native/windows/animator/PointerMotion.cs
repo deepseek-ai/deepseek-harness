@@ -198,13 +198,15 @@ internal static class PointerMotion
     }
 
     /// Seconds after arrival at which the real input event may be dispatched: the last press bottom, or for a
-    /// drag the end of its `slide` seconds. A move (`count` 0) dispatches on arrival.
-    internal static double Hold(int count, double? slide = null) =>
-        Contacts(count).Select(contact => contact.At).LastOrDefault() + (slide is { } seconds ? Grip + seconds : 0);
+    /// drag the end of its grip before the slide starts. A move (`count` 0) dispatches on arrival.
+    internal static double Hold(int count, bool drag = false) =>
+        Contacts(count).Select(contact => contact.At).LastOrDefault() + (drag ? Grip : 0);
 
     /// Seconds an action requested `elapsed` seconds after the previous dispatch waits before it starts moving.
-    /// Only an action that `pressed` is followed by the 200 ms in which its release and ripple play in place.
-    internal static double Cooldown(double elapsed, bool pressed) => Math.Max(0, (pressed ? 0.2 : 0) - elapsed);
+    /// Only an action that `pressed` delays the next one: for its `releaseDelay` (a click's hold or a drag's
+    /// slide) plus the 200 ms in which its release and ripple play in place.
+    internal static double Cooldown(double elapsed, bool pressed, double releaseDelay = 0) =>
+        pressed ? Math.Max(0, Math.Max(0, releaseDelay) + 0.2 - elapsed) : 0;
 
     /// Aura layers from bottom to top: ellipse scale of the 76 px container and gradient stops as
     /// (offset, red, green, blue, alpha), where offset 1 is the corner of the layer's box.

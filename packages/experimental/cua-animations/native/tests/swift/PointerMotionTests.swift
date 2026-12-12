@@ -132,7 +132,7 @@ func rippleExpandsAndFades(_ u: Double, _ size: Double, _ radius: Double, _ fade
     let double = PointerMotion.contacts(count: 2)
     #expect(near(double[1].at, 0.1935, 1e-12) && double.map(\.size) == [1, 1.25])
     #expect(near(PointerMotion.hold(count: 2), 0.1935, 1e-12))
-    #expect(near(PointerMotion.hold(count: 1, slide: 0.4), 0.075 + 0.2 + 0.4, 1e-12))
+    #expect(near(PointerMotion.hold(count: 1, drag: true), 0.075 + 0.2, 1e-12))
 }
 
 @Test func onlyPressesDelayTheNextAction() {
@@ -141,6 +141,12 @@ func rippleExpandsAndFades(_ u: Double, _ size: Double, _ radius: Double, _ fade
     #expect(PointerMotion.cooldown(elapsed: 0.2, pressed: true) == 0)
     #expect(PointerMotion.cooldown(elapsed: 30, pressed: true) == 0)
     #expect(PointerMotion.cooldown(elapsed: 0, pressed: false) == 0)
+    #expect(PointerMotion.cooldown(elapsed: 0, pressed: false, releaseDelay: 0.5) == 0)
+    #expect(near(PointerMotion.cooldown(elapsed: 0, pressed: true, releaseDelay: 0.4), 0.6, 1e-12))
+    #expect(near(PointerMotion.cooldown(elapsed: 0.4, pressed: true, releaseDelay: 0.4), 0.2, 1e-12))
+    #expect(near(PointerMotion.cooldown(elapsed: 0.5, pressed: true, releaseDelay: 0.4), 0.1, 1e-12))
+    #expect(near(PointerMotion.cooldown(elapsed: 0.6, pressed: true, releaseDelay: 0.4), 0, 1e-12))
+    #expect(PointerMotion.cooldown(elapsed: 0.7, pressed: true, releaseDelay: 0.4) == 0)
 }
 
 @Test(arguments: [
@@ -209,6 +215,20 @@ func auraLayersAreBlurredGradients(_ layer: Int, _ center: [UInt8], _ diagonal: 
     #expect(aura.sublayers!.allSatisfy { $0.animationKeys() == nil } && cursor.sublayers![2].animationKeys() == nil)
     pointer.show(true, animated: false)
     #expect(!pointer.layer.isHidden && aura.animationKeys() == nil)
+}
+
+@Test @MainActor func dragTetherSkipsZeroDurationAndClearsOnNextMove() {
+    let pointer = FeedbackPointer()
+    pointer.prepare(size: CGSize(width: 300, height: 200), scale: 2)
+    let effects = pointer.layer.sublayers![0]
+    _ = pointer.move(to: CGPoint(x: 40, y: 50))
+    pointer.tether(from: CGPoint(x: 40, y: 50), to: CGPoint(x: 40, y: 50), duration: 0)
+    #expect(effects.sublayers == nil)
+    let slide = pointer.move(to: CGPoint(x: 200, y: 90), drag: 300)
+    pointer.tether(from: CGPoint(x: 40, y: 50), to: CGPoint(x: 200, y: 90), duration: slide)
+    #expect(effects.sublayers?.count == 1)
+    _ = pointer.move(to: CGPoint(x: 100, y: 100))
+    #expect(effects.sublayers == nil)
 }
 
 @Test @MainActor func staticDragReachesItsDestinationAndClearsItsTrace() async throws {

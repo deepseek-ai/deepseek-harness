@@ -185,15 +185,17 @@ enum PointerMotion {
     }
 
     /// Seconds after arrival at which the real input event may be dispatched: the last press bottom, or for a
-    /// drag the end of its `slide` seconds. A move (`count` 0) dispatches on arrival.
-    static func hold(count: Int, slide: Double? = nil) -> Double {
-        (contacts(count: count).last?.at ?? 0) + (slide.map { grip + $0 } ?? 0)
+    /// drag the end of its grip before the slide starts. A move (`count` 0) dispatches on arrival.
+    static func hold(count: Int, drag: Bool = false) -> Double {
+        (contacts(count: count).last?.at ?? 0) + (drag ? grip : 0)
     }
 
     /// Seconds an action requested `elapsed` seconds after the previous dispatch waits before it starts moving.
-    /// Only an action that `pressed` is followed by the 200 ms in which its release and ripple play in place.
-    static func cooldown(elapsed: Double, pressed: Bool) -> Double {
-        max(0, (pressed ? 0.2 : 0) - elapsed)
+    /// Only an action that `pressed` delays the next one: for its `releaseDelay` (a click's hold or a drag's
+    /// slide) plus the 200 ms in which its release and ripple play in place.
+    static func cooldown(elapsed: Double, pressed: Bool, releaseDelay: Double = 0) -> Double {
+        guard pressed else { return 0 }
+        return max(0, max(0, releaseDelay) + 0.2 - elapsed)
     }
 
     /// Aura layers from bottom to top: ellipse scale of the 76 pt container and gradient stops as

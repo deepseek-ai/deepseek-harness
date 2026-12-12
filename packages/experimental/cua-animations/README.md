@@ -56,7 +56,7 @@ In static mode, the animator acknowledges a pointer action after scheduling the 
 |---|---|---|
 | `timeoutMs` | `10000` | Animator time limit for a pointer gesture in milliseconds. Also the grace period for stopping the animator. |
 
-In animated mode, the animator normally replies at contact or at the end of a drag. The default limit accommodates pointer travel followed by a 5000 ms drag. The native helper waits at most two seconds for dispatch and reserves the gesture duration plus one second before its own deadline. It can post input while a long animation is still playing. See the [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-cua-animations) for accepted values.
+In animated mode, the animator normally replies on arrival for a move, at contact for a click, or as the slide begins after the 200 ms grip for a drag. A following action waits out any remaining click hold or drag slide plus a 200 ms cooldown before moving, and the default limit accommodates that wait after a 5000 ms hold or drag. The native helper waits at most two seconds for dispatch and reserves the gesture duration plus one second before its own deadline. It can post input while a long animation is still playing. See the [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-cua-animations) for accepted values.
 
 ### Failures
 

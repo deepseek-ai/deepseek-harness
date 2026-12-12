@@ -24,9 +24,11 @@ import QuartzCore
         var pointed = Presence()
         /// Owners whose pointer action has not finished; `finishedInput` starts the stay of their pointer.
         var activePointers = Set<String>()
-        /// When the latest pointer action dispatched its input, and whether that action pressed.
+        /// When the latest pointer action dispatched its input, whether it pressed, and the seconds from dispatch
+        /// until its release starts (a click's hold or a drag's slide).
         var holdEnd = ContinuousClock.now
         var pressed = false
+        var releaseDelay = 0.0
         var lastSize: CGSize?
         var radius: CGFloat = 0
 
@@ -317,6 +319,7 @@ import QuartzCore
         if !animated {
             act { e.pointer.still(at: pt, pressed: taps > 0, to: drag?.end) }
             e.pressed = false
+            e.releaseDelay = 0
             return
         }
         var next = ContinuousClock.now
@@ -326,7 +329,8 @@ import QuartzCore
             try Task.checkCancellation()
         }
         try await wait(
-            PointerMotion.cooldown(elapsed: e.holdEnd.duration(to: next) / .seconds(1), pressed: e.pressed))
+            PointerMotion.cooldown(
+                elapsed: e.holdEnd.duration(to: next) / .seconds(1), pressed: e.pressed, releaseDelay: e.releaseDelay))
         try await wait(act { e.pointer.move(to: pt) })
         var elapsed = 0.0
         func reach(_ offset: Double) async throws {
@@ -334,23 +338,24 @@ import QuartzCore
             elapsed = offset
         }
         if taps > 0 { act { e.pointer.press(count: taps, hold: hold) } }
-        defer { e.pointer.clearTether() }
         for contact in PointerMotion.contacts(count: taps) {
             try await reach(contact.at)
             act { e.pointer.ripple(size: contact.size) }
         }
-        var slide: Double?
+        var releaseDelay = hold ?? 0
         if let drag {
-            try await reach(elapsed + PointerMotion.grip)
-            slide = act {
+            try await reach(PointerMotion.hold(count: taps, drag: true))
+            releaseDelay = act {
                 let seconds = e.pointer.move(to: drag.end, drag: drag.milliseconds)
-                e.pointer.tether(from: pt, to: drag.end, duration: seconds)
+                if seconds > 0 { e.pointer.tether(from: pt, to: drag.end, duration: seconds) }
                 return seconds
             }
+        } else {
+            try await reach(PointerMotion.hold(count: taps))
         }
-        try await reach(PointerMotion.hold(count: taps, slide: slide))
         e.holdEnd = .now
         e.pressed = taps > 0
+        e.releaseDelay = releaseDelay
     }
 }
 

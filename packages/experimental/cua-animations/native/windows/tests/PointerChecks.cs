@@ -177,11 +177,16 @@ internal static class PointerChecks
         var taps = PointerMotion.Contacts(2);
         check(Near(taps[1].At, 0.1935, 1e-12) && taps.Select(contact => contact.Size).SequenceEqual([1, 1.25]) && Near(PointerMotion.Hold(2), 0.1935, 1e-12),
             "A double-click dispatches its input at the second press bottom");
-        check(Near(PointerMotion.Hold(1, 0.4), 0.075 + 0.2 + 0.4, 1e-12), "A drag dispatches its input when the slide ends");
+        check(Near(PointerMotion.Hold(1, drag: true), 0.075 + 0.2, 1e-12), "A drag dispatches its input when its grip ends and the slide begins");
 
         check(PointerMotion.Cooldown(0, true) == 0.2 && Near(PointerMotion.Cooldown(0.05, true), 0.15, 1e-12), "An action waits out the 200 ms after a press");
         check(PointerMotion.Cooldown(0.2, true) == 0 && PointerMotion.Cooldown(30, true) == 0, "A caller that already waited is not delayed");
-        check(PointerMotion.Cooldown(0, false) == 0, "A move does not delay the next action");
+        check(PointerMotion.Cooldown(0, false) == 0 && PointerMotion.Cooldown(0, false, 0.5) == 0, "A move does not delay the next action");
+        check(Near(PointerMotion.Cooldown(0, true, 0.4), 0.6, 1e-12) && Near(PointerMotion.Cooldown(0.4, true, 0.4), 0.2, 1e-12),
+            "A held click or drag delays the next action until 200 ms after release");
+        check(Near(PointerMotion.Cooldown(0.5, true, 0.4), 0.1, 1e-12) && Near(PointerMotion.Cooldown(0.6, true, 0.4), 0, 1e-12)
+            && PointerMotion.Cooldown(0.7, true, 0.4) == 0,
+            "Cooldown drains after release until 200 ms have passed");
 
         (int Layer, byte[] Center, byte[] Diagonal, int Alpha)[] auras =
         [
@@ -235,12 +240,16 @@ internal static class PointerChecks
                 "The aura breathes while the pointer is shown");
             pointer.Press(1, 0.5);
             pointer.Ripple(new Point(10, 20), 1);
+            pointer.Tether(new Point(10, 20), new Point(10, 20), 0);
+            check(effects.Children.Count == 1, "A zero-duration tether draws nothing");
             pointer.Tether(new Point(10, 20), new Point(90, 20), pointer.Move(new Point(90, 20), 300));
             check(effects.Children.Count == 2 && Animated(tilt) && Animated(cursor.Children[1]) && Animated(effects), "A drag animates its press, halo, ripple, slide and tether");
             pointer.Show(true, false);
             check(!Animated(aura.RenderTransform) && aura.Children.Cast<UIElement>().All(part => !Animated(part.RenderTransform))
                 && effects.Children.Count == 2 && Animated(tilt),
                 "Disabling motion stops the idle aura without cutting an active action short");
+            _ = pointer.Move(new Point(120, 40));
+            check(effects.Children.Count == 1, "A later move clears an active drag tether");
             pointer.Show(false, true);
             check(effects.Children.Count == 0 && !Animated(pointer), "A hidden pointer animates nothing");
             pointer.Show(true, false);

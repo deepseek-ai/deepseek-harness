@@ -23,10 +23,11 @@ internal sealed class WindowFeedback
         internal HwndSource? PointerSource;
         internal Canvas? PointerRoot;
         internal FeedbackPointer? Pointer;
-        /// Seconds on the feedback clock at which the latest pointer action dispatched its input, and whether
-        /// that action pressed.
+        /// Seconds on the feedback clock at which the latest pointer action dispatched its input, whether it
+        /// pressed, and the seconds from dispatch until its release starts (a click's hold or a drag's slide).
         internal double HoldEnd;
         internal bool Pressed;
+        internal double ReleaseDelay;
         internal double Scale = 1;
         private Win32.Rect? previousBorderRect, previousPointerRect;
         internal FeedbackPointer? PlacedPointer => previousPointerRect.HasValue ? Pointer : null;
@@ -402,9 +403,10 @@ internal sealed class WindowFeedback
                 () =>
                 {
                     if (Animated)
-                        return PointerMotion.Cooldown(clock.Elapsed.TotalSeconds - s.HoldEnd, s.Pressed);
+                        return PointerMotion.Cooldown(clock.Elapsed.TotalSeconds - s.HoldEnd, s.Pressed, s.ReleaseDelay);
                     s.PlacedPointer?.Still(at, cue.Count > 0, to);
                     s.Pressed = false;
+                    s.ReleaseDelay = 0;
                     return null;
                 },
                 token);
@@ -438,25 +440,31 @@ internal sealed class WindowFeedback
                 if (await Draw(pointer => { pointer.Ripple(at, contact.Size); return true; }) == null)
                     return;
             }
-            double? slide = null;
+            var releaseDelay = hold ?? 0;
             if (to is { } end)
             {
-                await Reach(elapsed + PointerMotion.Grip);
-                slide = await Draw(pointer =>
+                await Reach(PointerMotion.Hold(cue.Count, drag: true));
+                var slide = await Draw(pointer =>
                 {
                     var seconds = pointer.Move(end, cue.Duration);
-                    pointer.Tether(at, end, seconds);
+                    if (seconds > 0)
+                        pointer.Tether(at, end, seconds);
                     return seconds;
                 });
                 if (slide == null)
                     return;
+                releaseDelay = slide.Value;
             }
-            await Reach(PointerMotion.Hold(cue.Count, slide));
+            else
+            {
+                await Reach(PointerMotion.Hold(cue.Count));
+            }
             await Invoke(
                 () =>
                 {
                     s.HoldEnd = clock.Elapsed.TotalSeconds;
                     s.Pressed = cue.Count > 0;
+                    s.ReleaseDelay = releaseDelay;
                 },
                 token);
         }
@@ -467,16 +475,6 @@ internal sealed class WindowFeedback
         catch (Exception e)
         {
             Animator.Report("NATIVE_FEEDBACK_POINTER", e);
-        }
-        finally
-        {
-            if (s != null)
-                await Invoke(
-                    () =>
-                    {
-                        s.Pointer?.ClearTether();
-                    },
-                    CancellationToken.None);
         }
         token.ThrowIfCancellationRequested();
     }
