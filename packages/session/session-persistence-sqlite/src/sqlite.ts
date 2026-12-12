@@ -13,7 +13,9 @@ import { z } from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, KNOWN_SESSION_EVENT_TYPES, SessionLogOffset, SessionId as sessionIdentity } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
-import { assertContiguous, materializeAppendBatch, validateStoredEvents, SessionAlreadyExistsError,
+import {
+  SESSION_FORK_INHERITED_COUNT_MISMATCH, assertContiguous, checkForkSource, materializeAppendBatch, validateStoredEvents,
+  SessionAlreadyExistsError,
   SessionAlreadyOwnedError, SessionFormatUnsupportedError, SessionHandleClosedError, SessionPersistenceCorruptionError,
   SessionPersistenceNotFoundError, SessionPersistenceRevision, SessionReadOnlyError,
   sessionFormatVersionRefusal } from '@deepseek-ai/dsh-session-persistence'
@@ -899,8 +901,9 @@ export class SqliteStore {
     const writer = this.writers.get(source.sessionId)
     if (writer !== undefined) await (writer.closeCompletion ?? writer.flush())
     signal?.throwIfAborted()
-    const events = materializeAppendBatch(source.events.slice(source.endSeq))
-    assertContiguous(header.id, events, source.endSeq)
+    const events = materializeAppendBatch(source.continuation)
+    const mismatch = checkForkSource(header.id, header, inheritedCount, { endSeq: source.endSeq, continuation: events })
+    if (mismatch !== undefined) throw new HarnessError(mismatch, SESSION_FORK_INHERITED_COUNT_MISMATCH)
     const encoded = await this.encodeBatch(events)
     const db = await this.database()
     const handle = await this.admit(header, 'write', inheritedCount, false,

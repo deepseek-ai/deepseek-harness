@@ -70,7 +70,7 @@ const entry = session.readonlyView().getState('turnCount')
 
 ### Fork child data
 
-`fork(childId, { at, meta? })` creates writable child data through the `sessionData` service of the data's context. The child log inherits events `[0..at]`, marks the inherited cut, and closes a turn left open at `at` with forked results; the backend receives the complete child log at creation. The child header inherits the source `cwd` unless `meta.cwd` overrides it; other header fields come only from `meta`. The shared parent prefix ends at `at + 1`, the child's `inheritedEventCount`; a cut at or beyond `persistedEventCount` is not stored and is rejected with `SessionForkError` code `INVALID_BOUNDARY`. Hand the child to `ctx.agents.createFromData(child, { mode: 'create', ... })`.
+`fork(childId, { at, meta? })` creates writable child data through the `sessionData` service of the data's context. The child log inherits events `[0..at]`, marks the inherited cut, and closes a turn left open at `at` with forked results; the backend commits the complete child log at creation. The child header inherits the source `cwd` unless `meta.cwd` overrides it; other header fields come only from `meta`. The shared parent prefix ends at `at + 1`, the child's `inheritedEventCount`; a cut at or beyond `persistedEventCount` is not stored and is rejected with `SessionForkError` code `INVALID_BOUNDARY`. Hand the child to `ctx.agents.createFromData(child, { mode: 'create', ... })`.
 
 ### Errors
 

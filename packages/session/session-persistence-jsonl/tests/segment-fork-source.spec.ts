@@ -1,4 +1,4 @@
-/** Explicit fork source sharing, JSONL copying, and creation ownership. @module */
+/** Fork creation from a parent's stored prefix: SQLite sharing, JSONL copying, and creation ownership. @module */
 import { Context } from '@deepseek-ai/cordis'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -8,6 +8,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { SessionId, SessionSeq, SessionLogOffset, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import { SessionPersistenceNotFoundError } from '@deepseek-ai/dsh-session-persistence'
+import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
 import * as plugin from '../src/index.ts'
 import * as sqlitePersistence from '@deepseek-ai/dsh-session-persistence-sqlite'
 import { eventLines, generationLogPath, toHeaderLine } from '../src/format.ts'
@@ -18,7 +19,12 @@ const header = (id: typeof parentId, isSeeded = false): SessionHeader => ({ vers
 const first: SessionEvent<'turn/start'> = { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } }
 const marker: SessionEvent<'session/end-seed'> = { type: 'session/end-seed', seq: SessionSeq(1), time: 0, data: { inherited: true } }
 const options = { inheritedEventCount: SessionLogOffset(1), parentSource: { sessionId: parentId,
-  endSeq: SessionLogOffset(1), events: [first, marker] } }
+  endSeq: SessionLogOffset(1), continuation: [marker] } }
+/** Read every stored event of one Session through a read handle. */
+async function stored(storage: SessionPersistence, id: SessionId): Promise<readonly SessionEvent[]> {
+  const reader = await storage.open(id, 'read')
+  try { return (await reader.read()).events } finally { await reader.close() }
+}
 async function fixture(storage: 'sqlite' | 'jsonl' = 'sqlite') {
   const root = await mkdtemp(join(tmpdir(), 'dsh-fork-event-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
@@ -70,7 +76,7 @@ async function closingParent() {
     fail: (error: Error) => { failure = error },
     events: [first, completed],
     options: { inheritedEventCount: SessionLogOffset(2), parentSource: { sessionId: id,
-      endSeq: SessionLogOffset(2), events: [first, completed, { ...marker, seq: SessionSeq(2) }] } },
+      endSeq: SessionLogOffset(2), continuation: [{ ...marker, seq: SessionSeq(2) }] } },
   }
 }
 
@@ -93,15 +99,62 @@ it('reads a closing JSONL parent only after its final drain', async () => {
   }
 })
 
-it('copies a JSONL fork from the supplied history without waiting for the closing parent', async () => {
+it('forks a closing JSONL parent only after its final drain stored the inherited prefix', async () => {
   const f = await closingParent()
-  const child = await f.storage.create(header(childId, true), f.options)
-  await child.close()
-  expect(f.observedCount()).toBe(0)
-  const reader = await f.storage.open(childId, 'read')
-  try { expect((await reader.read()).events).toEqual(f.options.parentSource.events) } finally { await reader.close() }
+  const creation = f.storage.create(header(childId, true), f.options)
+  const outcome = creation.then(() => 'created', (error: unknown) => error)
+  try {
+    // Neither parent event is stored yet: the fork waits for the close instead of failing or copying early.
+    const stage = await Promise.race([f.waiting.promise.then(() => 'waiting'), outcome])
+    expect(stage).toBe('waiting')
+    // The creating process already observes the child, as for any JSONL creation; it holds no event yet.
+    expect((await f.storage.stat(childId))?.eventCount ?? 0).toBe(0)
+    f.release.resolve(undefined)
+    await f.closing
+    const child = await creation
+    await child.close()
+    expect(await stored(f.storage, childId)).toEqual([...f.events, { ...marker, seq: SessionSeq(2) }])
+  } finally {
+    f.release.resolve(undefined)
+    await outcome
+  }
+})
+
+it('stores no JSONL child when the closing parent fails to store the inherited prefix', async () => {
+  const f = await closingParent()
+  const failure = new Error('parent drain failed')
+  f.fail(failure)
+  const creation = f.storage.create(header(childId, true), f.options).then(() => undefined, (error: unknown) => error)
+  await f.waiting.promise
   f.release.resolve(undefined)
-  await f.closing
+  expect(await f.closed).toBe(failure)
+  expect(await creation).toBe(failure)
+  expect(await f.storage.stat(childId)).toBeUndefined()
+})
+
+it('stores the routed live events of an open JSONL parent before copying its prefix', async () => {
+  const { storage } = await fixture('jsonl')
+  const id = SessionId('live-parent')
+  const writer = await storage.create(header(id)) as JsonlSessionHandle
+  const completed: SessionEvent<'turn/end'> = {
+    type: 'turn/end', seq: SessionSeq(1), time: 0, data: { turn: 1, reason: { kind: 'completed' } },
+  }
+  // Both events are accepted and still in the writer's live buffer; nothing is on disk.
+  writer.enqueueLive(first, () => {})
+  writer.enqueueLive(completed, () => {})
+  try {
+    const child = await storage.create(header(childId, true), {
+      inheritedEventCount: SessionLogOffset(2),
+      parentSource: { sessionId: id, endSeq: SessionLogOffset(2), continuation: [{ ...marker, seq: SessionSeq(2) }] },
+    })
+    await child.close()
+    expect(await stored(storage, childId)).toEqual([first, completed, { ...marker, seq: SessionSeq(2) }])
+    // The parent keeps its writer and continues after the fork.
+    const next: SessionEvent<'turn/start'> = { type: 'turn/start', seq: SessionSeq(2), time: 0, data: { turn: 2 } }
+    await writer.append([next])
+    expect(await stored(storage, id)).toEqual([first, completed, next])
+    expect(await stored(storage, childId)).toEqual([first, completed, { ...marker, seq: SessionSeq(2) }])
+  } finally { await writer.close() }
 })
 
 it('leaves no JSONL child when creation is cancelled before its first write', async () => {
@@ -155,7 +208,7 @@ it.each(['sqlite', 'jsonl'] as const)('forks an empty parent after its durabilit
   await parent.flush(); await parent.close()
   const child = await storage.create(header(childId, true), {
     inheritedEventCount: SessionLogOffset(0), parentSource: { sessionId: pendingId, endSeq: SessionLogOffset(0),
-      events: [{ ...marker, seq: SessionSeq(0) }] },
+      continuation: [{ ...marker, seq: SessionSeq(0) }] },
   })
   await child.close()
   const reader = await storage.open(childId, 'read')
@@ -166,47 +219,91 @@ it.each(['sqlite', 'jsonl'] as const)('forks an empty parent after its durabilit
 it.each(['sqlite', 'jsonl'] as const)('materializes an empty child from a zero-length parent prefix (%s)', async (backend) => {
   const { storage } = await fixture(backend)
   const child = await storage.create(header(childId), {
-    parentSource: { sessionId: parentId, endSeq: SessionLogOffset(0), events: [] },
+    parentSource: { sessionId: parentId, endSeq: SessionLogOffset(0), continuation: [] },
   })
   await child.close()
   const reader = await storage.open(childId, 'read')
   try { expect((await reader.read()).events).toEqual([]) } finally { await reader.close() }
 })
 
-it('refuses an absent parent even for an empty prefix and releases child ownership (sqlite)', async () => {
-  const { storage } = await fixture('sqlite')
+it.each(['sqlite', 'jsonl'] as const)('refuses an absent parent even for an empty prefix and releases child ownership (%s)', async (backend) => {
+  const { storage } = await fixture(backend)
   await expect(storage.create(header(childId, true), {
     inheritedEventCount: SessionLogOffset(0), parentSource: {
-      sessionId: SessionId('absent'), endSeq: SessionLogOffset(0), events: [{ ...marker, seq: SessionSeq(0) }],
+      sessionId: SessionId('absent'), endSeq: SessionLogOffset(0), continuation: [{ ...marker, seq: SessionSeq(0) }],
     },
   })).rejects.toBeInstanceOf(SessionPersistenceNotFoundError)
   expect(await storage.stat(childId)).toBeUndefined()
   const child = await storage.create(header(childId, true), options)
   await child.close()
-  const reader = await storage.open(childId, 'read')
-  try { expect((await reader.read()).events).toEqual([first, marker]) } finally { await reader.close() }
+  expect(await stored(storage, childId)).toEqual([first, marker])
 })
 
-it('copies a JSONL fork without consulting the parent artifact', async () => {
-  const { storage } = await fixture('jsonl')
-  const completed: SessionEvent<'turn/end'> = {
+it.each(['sqlite', 'jsonl'] as const)('refuses a prefix longer than the parent stores and releases child ownership (%s)', async (backend) => {
+  const { storage } = await fixture(backend)
+  // The stored parent holds one event.
+  await expect(storage.create(header(childId, true), {
+    inheritedEventCount: SessionLogOffset(2),
+    parentSource: { sessionId: parentId, endSeq: SessionLogOffset(2), continuation: [{ ...marker, seq: SessionSeq(2) }] },
+  })).rejects.toMatchObject({
+    code: 'SESSION_FORK_PREFIX_NOT_PERSISTED', message: 'Parent Session "parent" is not persisted through 2 events',
+  })
+  expect(await storage.stat(childId)).toBeUndefined()
+  const child = await storage.create(header(childId, true), options)
+  await child.close()
+  expect(await stored(storage, childId)).toEqual([first, marker])
+})
+
+it.each(['sqlite', 'jsonl'] as const)('copies or shares the stored parent prefix, not events the parent adds later (%s)', async (backend) => {
+  const { storage } = await fixture(backend)
+  const child = await storage.create(header(childId, true), options)
+  await child.close()
+  const parent = await storage.open(parentId, 'write')
+  const later: SessionEvent<'turn/end'> = {
     type: 'turn/end', seq: SessionSeq(1), time: 0, data: { turn: 1, reason: { kind: 'completed' } },
   }
-  // The stored parent holds one event and the named parent of the second child does not exist at all.
-  const beyond = await storage.create(header(childId, true), {
-    inheritedEventCount: SessionLogOffset(2), parentSource: { sessionId: parentId,
-      endSeq: SessionLogOffset(2), events: [first, completed, { ...marker, seq: SessionSeq(2) }] },
+  try { await parent.append([later]) } finally { await parent.close() }
+  expect(await stored(storage, parentId)).toEqual([first, later])
+  expect(await stored(storage, childId)).toEqual([first, marker])
+})
+
+it.each(['sqlite', 'jsonl'] as const)('refuses a fork whose inherited count differs from its shared prefix before reading the parent (%s)', async (backend) => {
+  const { storage } = await fixture(backend)
+  const open = vi.spyOn(storage, 'open')
+  onTestFinished(() => { open.mockRestore() })
+  await expect(storage.create(header(childId, true), {
+    inheritedEventCount: SessionLogOffset(2),
+    parentSource: { sessionId: parentId, endSeq: SessionLogOffset(1), continuation: [marker] },
+  })).rejects.toMatchObject({
+    name: 'HarnessError', code: 'SESSION_FORK_INHERITED_COUNT_MISMATCH',
+    message: 'session "child": fork inherits 2 events but shares 1 with its parent',
   })
-  await beyond.close()
-  const absentId = SessionId('child-of-absent')
-  const absent = await storage.create(header(absentId, true), {
-    inheritedEventCount: SessionLogOffset(1), parentSource: { sessionId: SessionId('absent'), endSeq: SessionLogOffset(1), events: [first, marker] },
-  })
-  await absent.close()
-  for (const [id, events] of [[childId, [first, completed, { ...marker, seq: SessionSeq(2) }]], [absentId, [first, marker]]] as const) {
-    const reader = await storage.open(id, 'read')
-    try { expect((await reader.read()).events).toEqual(events) } finally { await reader.close() }
-  }
+  await expect(storage.create(header(childId, true), {
+    inheritedEventCount: SessionLogOffset(1),
+    parentSource: { sessionId: parentId, endSeq: SessionLogOffset(1), continuation: [{ ...marker, seq: SessionSeq(2) }] },
+  })).rejects.toThrow('append seq mismatch for "child": expected 1 at index 0, got 2')
+  expect(open).not.toHaveBeenCalled()
+  expect(await storage.stat(childId)).toBeUndefined()
+})
+
+it('materializes a JSONL parent created in this process before forking its empty prefix', async () => {
+  const { storage } = await fixture('jsonl')
+  const pendingId = SessionId('unmaterialized')
+  const parent = await storage.create(header(pendingId))
+  try {
+    const child = await storage.create(header(childId, true), {
+      inheritedEventCount: SessionLogOffset(0),
+      parentSource: { sessionId: pendingId, endSeq: SessionLogOffset(0), continuation: [{ ...marker, seq: SessionSeq(0) }] },
+    })
+    await child.close()
+    expect(await stored(storage, childId)).toEqual([{ ...marker, seq: SessionSeq(0) }])
+    // The fork stored the parent's header, so the parent is a stored, empty Session other handles can read.
+    expect(await stored(storage, pendingId)).toEqual([])
+    await expect(storage.create(header(SessionId('beyond'), true), {
+      inheritedEventCount: SessionLogOffset(1),
+      parentSource: { sessionId: pendingId, endSeq: SessionLogOffset(1), continuation: [marker] },
+    })).rejects.toMatchObject({ code: 'SESSION_FORK_PREFIX_NOT_PERSISTED' })
+  } finally { await parent.close() }
 })
 
 it('releases JSONL child ownership when initial materialization fails', async () => {

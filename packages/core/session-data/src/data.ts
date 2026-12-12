@@ -214,7 +214,7 @@ export interface ReadonlySessionData {
    * inherited cut, and closes a turn left open at `at` with forked results.
    * Service-backed data creates the child through the `create` of the
    * `sessionData` service bound at its construction, with this Session as the
-   * parent source, so storage receives the complete child log at creation; the
+   * parent source, so storage commits the complete child log at creation; the
    * child binds that same service. The shared parent prefix ends at `at + 1`,
    * which is also the child's `inheritedEventCount`. The child inherits the
    * source header's `cwd` unless `options.meta.cwd` overrides it; other header
@@ -285,7 +285,7 @@ export interface SessionDataCreateOptions {
   readonly seed?: readonly SessionEvent[]
   /** Exact fork-inherited prefix length; required when `header.isSeeded`. */
   readonly inheritedEventCount?: SessionLogOffset
-  /** Fork parent: storage receives the complete child log, including the inherited marker, at creation. */
+  /** Fork parent: storage commits the complete child log, including the inherited marker, at creation. */
   readonly parentSource?: {
     /** Parent Session identity. */
     readonly sessionId: SessionId
