@@ -29,7 +29,7 @@ internal static class Animator
         int pid = process.Id;
         var feedback = new WindowFeedback((watch, handle) => Write(JsonSerializer.Serialize(new
         {
-            @event = "cursor", watch, pid, cursor = handle?.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture),
+            @event = "cursor", watch, pid, cursor = handle.HasValue ? ((long)handle.Value).ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
         })));
 
         void Write(string line)
