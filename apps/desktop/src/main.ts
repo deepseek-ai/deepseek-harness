@@ -31,6 +31,7 @@ import {
 import { resolveDesktopPaths } from './paths.ts'
 import { DesktopProjectManager } from './project-manager.ts'
 import { createDesktopSharedTextures } from './shared-texture/main.ts'
+import { createDesktopWindowChannel } from './desktop-window.ts'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
 import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-view.ts'
 import { installDesktopFileDrag } from './file-drag.ts'
@@ -84,6 +85,7 @@ function appImageDataHome(): string {
 }
 
 let focusPrimaryWindow = (_secondLaunch?: boolean): void => {}
+let activatePrimaryWindow = (): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
 let shuttingDown = false
 /**
@@ -579,7 +581,13 @@ async function main(): Promise<void> {
       primaryRuntime,
       packageManager: resources,
       frameReceiverPath: resources.frameReceiverPath,
-      channels: [textures.channel],
+      channels: [
+        textures.channel,
+        createDesktopWindowChannel({
+          isFocused: () => BrowserWindow.getFocusedWindow() !== null,
+          focus: () => { activatePrimaryWindow() },
+        }),
+      ],
       onFailure(error) {
         void textures.dispose().catch((closeError: unknown) => { console.error('Shared texture cleanup failed', closeError) })
         onFailure(error)
@@ -1717,6 +1725,18 @@ async function main(): Promise<void> {
     }
     window.show()
     window.focus()
+  }
+  activatePrimaryWindow = () => {
+    if (quitting) return
+    if (isMandatory()) {
+      mandatoryUI?.focus()
+      if (process.platform === 'darwin') app.focus({ steal: true })
+      return
+    }
+    const window = welcomeWindow ?? mainWindow
+    if (window === mainWindow && !enteredWorkspace) return
+    focusPrimaryWindow()
+    if (process.platform === 'darwin') app.focus({ steal: true })
   }
 
   app.on('open-url', (event, url) => {

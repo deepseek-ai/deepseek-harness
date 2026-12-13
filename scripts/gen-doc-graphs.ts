@@ -401,6 +401,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Desktop Host implements the exclusive Host claim that submits GPU-backed frames to Desktop; the Client half of the package provides the Desktop preload bridge as the Client service. Consumers never touch Mach ports, Win32 handles, or Electron.',
   },
   {
+    key: 'desktopWindow',
+    pkg: 'app-boot',
+    title: 'Desktop primary window control',
+    mode: 'seam',
+    consumers: ['cua'],
+    note: 'Desktop Host implements primary-window focus queries and foreground activation over the parent Electron IPC channel; absent outside Desktop.',
+  },
+  {
     key: 'officeKit', pkg: 'office-kit', title: 'Office rendering, conversion, and recalculation',
     mode: 'core', consumers: ['client-ui-sidebar-documentpreview', 'tool-document'],
     note: 'Authorized Office bytes are rendered as PDFs or images, converted, or recalculated on the Host using the declared native target engine, or Node WASM when no native target is declared.',

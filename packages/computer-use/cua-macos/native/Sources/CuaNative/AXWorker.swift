@@ -29,6 +29,7 @@ struct CaptureTarget: Sendable {
 struct ForegroundPlan: Sendable {
     let appHandle: String
     let identity: ProcessIdentity
+    let windowID: UInt32?
 }
 struct ForegroundObservation: Sendable {
     let frontPID: Int32?
@@ -435,7 +436,9 @@ actor AXWorker {
                 return .result(result)
             }
         case "activate":
-            return ResolvedOperation { .foreground(ForegroundPlan(appHandle: handle, identity: identity)) }
+            let windowID = try params.optionalWindowID()
+            if let windowID { _ = try NativePlatform.ownedWindow(identity.pid, windowID) }
+            return ResolvedOperation { .foreground(ForegroundPlan(appHandle: handle, identity: identity, windowID: windowID)) }
         case "getState":
             let window = try params.optionalWindowID()
             if let window { _ = try NativePlatform.ownedWindow(identity.pid, window) }
@@ -804,6 +807,15 @@ actor AXWorker {
         let top = NativePlatform.frontWindow()
         return ForegroundObservation(frontPID: NativePlatform.frontPID(), focusedWindowID: try ax().focusedWindowID(plan.identity.pid),
                                      frontWindowID: top?.windowID, frontWindowPID: top?.pid)
+    }
+    func raiseWindow(_ plan: ForegroundPlan, windowID: UInt32) throws -> Bool {
+        let identity = try validateIdentity(plan.appHandle)
+        try NativePlatform.requireUnlocked(observeSession())
+        var recovery = AXChildRecoveryBudget(maxElements: NativeProtocol.elementRange.upperBound, timeout: axTimeout)
+        guard let window = try ax().windowElement(windowID, owner: identity, budget: &recovery, requireComplete: false) else {
+            return false
+        }
+        return try ax().raiseForShow(window)
     }
     func finishCapture(_ target: CaptureTarget, image: CapturedPNG, trace: ScreenshotTrace? = nil) throws -> JSONValue {
         trace?.mark("postflight.begin")

@@ -182,6 +182,10 @@
             "appHandle": {
               "type": "string",
               "minLength": 1
+            },
+            "windowId": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "required": [
@@ -1644,6 +1648,32 @@
         "method": {
           "type": "string",
           "const": "releaseHeldInputs"
+        },
+        "params": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "prepare": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string",
+          "const": "waitInputGap"
         },
         "params": {
           "type": "object",

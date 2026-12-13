@@ -556,7 +556,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
           const { nativeClient, coordinates } = connection
           const followsPress = !!heldInputs && request.method === 'toggleMouse' && request.params.direction === 'up'
           const route = followsPress
-            ? undefined : systemInputControl?.resolve(agent, 'useSystemInput' in request.params && request.params.useSystemInput === true)
+            ? undefined : systemInputControl?.resolve(agent, 'useSystemInput' in request.params && request.params.useSystemInput === true, nativeClient)
           if (route?.prepare) coordinates.parameters(request)
           const dispatch = async (signal: AbortSignal) => {
             const scoped = { ...execution, agent, signal, nativeClient, coordinates }
@@ -564,8 +564,19 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
             signal.throwIfAborted()
             return result
           }
-          const result = 'appHandle' in request.params
-            ? access.run(nativeClient, request.params.appHandle as CuaAppHandle, signal, dispatch, route?.prepare)
+          const targetAppHandle = 'appHandle' in request.params ? request.params.appHandle : undefined
+          const targetWindowId = 'windowId' in request.params ? request.params.windowId : undefined
+          const result = targetAppHandle !== undefined
+            ? access.run(nativeClient, targetAppHandle as CuaAppHandle, signal, async (authorized) => {
+              if (route?.prepare && backend.capabilities.methods.includes('activate')) {
+                coordinates.parameters(request)
+                const activateParams: Record<string, JsonValue> = { appHandle: targetAppHandle }
+                if (targetWindowId !== undefined) activateParams.windowId = targetWindowId
+                await nativeClient.request('activate', activateParams, authorized)
+                authorized.throwIfAborted()
+              }
+              return dispatch(authorized)
+            }, route?.prepare)
             : dispatch(signal)
           return result.finally(() => {
             if (nativeClient.cleanupSettled) retire(agent, nativeClient)

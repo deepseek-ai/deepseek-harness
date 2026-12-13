@@ -138,7 +138,9 @@ it.each([false, true])('shows and dispatches explicit Windows system input only 
     const params = { ...key, useSystemInput: true }
     expect((await call({ method: 'pressKey', params })).isError).toBe(false)
     expect(ask.mock.calls.map(([request]) => request.questions[0]?.id)).toEqual(['cua-system-input'])
-    expect(native.request).toHaveBeenCalledExactlyOnceWith('pressKey', params, expect.any(AbortSignal), expect.any(String), undefined)
+    expect(native.request).toHaveBeenCalledTimes(2)
+    expect(native.request).toHaveBeenNthCalledWith(1, 'activate', { appHandle: 'app', windowId: '7' }, expect.any(AbortSignal))
+    expect(native.request).toHaveBeenNthCalledWith(2, 'pressKey', params, expect.any(AbortSignal), expect.any(String), undefined)
   } else {
     for (const useSystemInput of [false, true]) {
       const blocked = await call({ method: 'pressKey', params: { ...key, useSystemInput } })

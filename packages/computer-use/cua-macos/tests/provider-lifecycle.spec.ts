@@ -1691,7 +1691,9 @@ it('requires an explicit system-pointer request on every move and asks only once
     expect((await f.execute('mouseMove', params)).isError).toBe(false)
     expect(native.request).toHaveBeenLastCalledWith('mouseMove', { ...hoverTarget, useSystemInput: physical }, expect.any(AbortSignal), expect.any(String), undefined)
   }
-  expect(native.request.mock.calls[1]?.[1]).toEqual(physicalHover)
+  expect(native.request.mock.calls[1]?.[0]).toBe('activate')
+  expect(native.request.mock.calls[1]?.[1]).toEqual({ appHandle: 'app-one' })
+  expect(native.request.mock.calls[2]?.[1]).toEqual(physicalHover)
   expect(f.ask).toHaveBeenCalledTimes(1)
 })
 
@@ -1721,7 +1723,8 @@ it.each([true, false])('shares the system input decision for a system button wit
   if (allow) {
     expect(results.every(result => !result.isError)).toBe(true)
     expect(native.request.mock.calls.map(([method, params]) => [method, params.useSystemInput]))
-      .toEqual([['toggleMouse', true], ['mouseMove', true], ['toggleMouse', undefined]])
+      .toEqual([['activate', undefined], ['toggleMouse', true], ['mouseMove', true], ['toggleMouse', undefined]])
+    expect(native.request.mock.calls[0]?.[1]).toEqual({ appHandle: 'app-one', windowId: '7' })
     expect(routes).toEqual([['toggleMouse', true], ['mouseMove', true], ['toggleMouse', undefined]])
     f.handle.agent.cancel({ kind: 'user' })
     await f.handle.agent.whenIdle()
@@ -1749,7 +1752,9 @@ it.each([true, false])('asks before a system drag and shares the session decisio
   if (allow) {
     expect(drag.isError).toBe(false)
     expect(hover.isError).toBe(false)
-    expect(native.request.mock.calls.map(([method, params]) => [method, params.useSystemInput])).toEqual([['drag', true], ['mouseMove', true]])
+    expect(native.request.mock.calls.map(([method, params]) => [method, params.useSystemInput]))
+      .toEqual([['activate', undefined], ['drag', true], ['mouseMove', true]])
+    expect(native.request.mock.calls[0]?.[1]).toEqual({ appHandle: 'app-one', windowId: '7' })
   } else {
     for (const result of [drag, hover]) expect(JSON.stringify(result.content)).toContain('SYSTEM_INPUT_DENIED')
     expect(native.request).not.toHaveBeenCalled()
@@ -1846,6 +1851,124 @@ it('drops dismissal, aborted answers and missing human answerers without allowin
   await f.select()
   await f.questions.dispose()
   expect(JSON.stringify((await f.execute('mouseMove', physicalHover)).content)).toContain('SYSTEM_INPUT_APPROVAL_UNAVAILABLE')
+})
+
+it('waits the input gap and focuses Desktop before asking for system input, then implicitly activates the target', async () => {
+  const f = await hoverFixture()
+  const order: string[] = []
+  const isFocused = vi.fn(async () => { order.push('isFocused'); return false })
+  const focus = vi.fn(async () => { order.push('focus') })
+  f.ctx.provide('desktopWindow', { isFocused, focus })
+  native.request.mockImplementation(async (method) => {
+    order.push(`native:${method}`)
+    return { dispatched: true }
+  })
+  f.ask.mockImplementationOnce(async () => {
+    order.push('ask')
+    return f.approved
+  })
+  const target = { appHandle: 'app-one', windowId: '7', mouseButton: 'left', direction: 'down', useSystemInput: true }
+  expect((await f.execute('toggleMouse', target)).isError).toBe(false)
+  expect(order).toEqual(['isFocused', 'native:waitInputGap', 'focus', 'ask', 'native:activate', 'native:toggleMouse'])
+  expect(native.request).toHaveBeenNthCalledWith(1, 'waitInputGap', {}, expect.any(AbortSignal))
+  expect(native.request).toHaveBeenNthCalledWith(2, 'activate', { appHandle: 'app-one', windowId: '7' }, expect.any(AbortSignal))
+  // A second system-input call reuses the session grant without focusing Desktop or activating implicitly.
+  order.length = 0
+  expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
+  expect(order).toEqual(['native:mouseMove'])
+  expect(isFocused).toHaveBeenCalledTimes(1)
+  expect(focus).toHaveBeenCalledTimes(1)
+})
+
+it('skips waitInputGap and focus when Desktop is already focused, and still activates the target after approval', async () => {
+  const f = await hoverFixture()
+  const isFocused = vi.fn(async () => true)
+  const focus = vi.fn(async () => undefined)
+  f.ctx.provide('desktopWindow', { isFocused, focus })
+  expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
+  expect(isFocused).toHaveBeenCalledTimes(1)
+  expect(focus).not.toHaveBeenCalled()
+  expect(f.ask).toHaveBeenCalledTimes(1)
+  expect(native.request.mock.calls.map(([method]) => method)).toEqual(['activate', 'mouseMove'])
+})
+
+it.each(['USER_ACTIVE', 'INPUT_GAP_TIMEOUT', 'DESKTOP_QUEUE_TIMEOUT', 'UNSUPPORTED'] as const)(
+  'still asks quietly without focusing Desktop when waitInputGap returns %s',
+  async (code) => {
+    const f = await hoverFixture()
+    const focus = vi.fn(async () => undefined)
+    f.ctx.provide('desktopWindow', { isFocused: async () => false, focus })
+    native.request.mockRejectedValueOnce(new NativeError(code, 'busy'))
+    expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
+    expect(focus).not.toHaveBeenCalled()
+    expect(f.ask).toHaveBeenCalledTimes(1)
+    expect(native.request.mock.calls.map(([method]) => method)).toEqual(['waitInputGap', 'activate', 'mouseMove'])
+  },
+)
+
+it('propagates fatal waitInputGap failures and clears pending state, while tolerating Desktop IPC errors', async () => {
+  const f = await hoverFixture()
+  const isFocused = vi.fn<() => Promise<boolean>>()
+  const focus = vi.fn<() => Promise<void>>()
+  f.ctx.provide('desktopWindow', { isFocused, focus })
+
+  isFocused.mockResolvedValueOnce(false)
+  native.request.mockRejectedValueOnce(new NativeError('NATIVE_CLOSED', 'helper closed'))
+  expect(JSON.stringify((await f.execute('mouseMove', physicalHover)).content)).toContain('NATIVE_CLOSED')
+  expect(focus).not.toHaveBeenCalled()
+  expect(f.ask).not.toHaveBeenCalled()
+
+  isFocused.mockRejectedValueOnce(new Error('ipc lost'))
+  f.ask.mockResolvedValueOnce({ answers: [{ id: 'cua-system-input', selected: ['Deny'] }] })
+  expect(JSON.stringify((await f.execute('mouseMove', physicalHover)).content)).toContain('SYSTEM_INPUT_DENIED')
+  expect(focus).not.toHaveBeenCalled()
+  expect(f.ask).toHaveBeenCalledTimes(1)
+
+  const second = await hoverFixture()
+  const focusFail = vi.fn(async () => { throw new Error('focus ipc lost') })
+  second.ctx.provide('desktopWindow', { isFocused: async () => false, focus: focusFail })
+  native.request.mockClear()
+  expect((await second.execute('mouseMove', physicalHover)).isError).toBe(false)
+  expect(focusFail).toHaveBeenCalledTimes(1)
+  expect(second.ask).toHaveBeenCalledTimes(1)
+  expect(native.request.mock.calls.map(([method]) => method)).toEqual(['waitInputGap', 'activate', 'mouseMove'])
+})
+
+it('aborts cleanly if cancelled during Desktop focus checks, input-gap wait, or focus request', async () => {
+  const f = await hoverFixture()
+  const abortInFocusCheck = new AbortController()
+  f.ctx.provide('desktopWindow', {
+    isFocused: async (signal) => {
+      abortInFocusCheck.abort(new Error('cancelled during check'))
+      signal?.throwIfAborted()
+      return false
+    },
+    focus: vi.fn(async () => undefined),
+  })
+  await expect(f.execute('mouseMove', physicalHover, abortInFocusCheck.signal)).resolves.toMatchObject({ isError: true })
+  expect(f.ask).not.toHaveBeenCalled()
+
+  const abortInGap = new AbortController()
+  const f2 = await hoverFixture()
+  f2.ctx.provide('desktopWindow', { isFocused: async () => false, focus: vi.fn(async () => undefined) })
+  native.request.mockImplementationOnce(async () => {
+    abortInGap.abort(new Error('cancelled during gap'))
+    throw new NativeError('NATIVE_CANCELLED', 'cancelled')
+  })
+  await expect(f2.execute('mouseMove', physicalHover, abortInGap.signal)).resolves.toMatchObject({ isError: true })
+  expect(f2.ask).not.toHaveBeenCalled()
+
+  const abortInFocus = new AbortController()
+  const f3 = await hoverFixture()
+  f3.ctx.provide('desktopWindow', {
+    isFocused: async () => false,
+    focus: async (signal) => {
+      abortInFocus.abort(new Error('cancelled during focus'))
+      signal?.throwIfAborted()
+    },
+  })
+  await expect(f3.execute('mouseMove', physicalHover, abortInFocus.signal)).resolves.toMatchObject({ isError: true })
+  expect(f3.ask).not.toHaveBeenCalled()
 })
 
 it('allows only the explicitly requested physical move when approval is disabled', async () => {

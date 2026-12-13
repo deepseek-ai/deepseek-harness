@@ -1426,6 +1426,25 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'desktopWindow',
+    summary: 'Control of the Desktop application window presenting this Host; absent outside Desktop.',
+    description: 'Control of the Desktop application window presenting this Host; absent outside Desktop.',
+    methods: [
+      {
+        signature: 'isFocused(signal?: AbortSignal): Promise<boolean>',
+        description: 'Report whether any window of the Desktop application currently holds focus.',
+        parameters: [{ name: 'signal', description: 'Optional cancellation while awaiting the Desktop main process reply.' }],
+        returns: 'True when a Desktop window is focused, false otherwise.',
+      },
+      {
+        signature: 'focus(signal?: AbortSignal): Promise<void>',
+        description: 'Bring the primary Desktop window to the foreground, restoring it if minimized.',
+        parameters: [{ name: 'signal', description: 'Optional cancellation while awaiting the Desktop main process reply.' }],
+        returns: 'Completion once the Desktop main process has processed the focus request.',
+      },
+    ],
+  },
+  {
     key: 'deviceHub',
     summary: 'Registers provider-attested devices and reports the presence of their authenticated streams.',
     description: 'Registers provider-attested devices and reports the presence of their authenticated streams.',

@@ -343,6 +343,30 @@ Streams and changes the MCP server rows of the profile's composition for the Con
 
 Source: [`packages/experimental/client-ui-connectors/src/index.ts`](../../packages/experimental/client-ui-connectors/src/index.ts)
 
+<a id="ctxdesktopwindow--desktopwindow"></a>
+
+### `ctx.desktopWindow` — `DesktopWindow`
+
+Control of the Desktop application window presenting this Host; absent outside Desktop.
+
+```ts cordis-catalog
+/**
+ * Report whether any window of the Desktop application currently holds focus.
+ * @param signal - Optional cancellation while awaiting the Desktop main process reply.
+ * @returns True when a Desktop window is focused, false otherwise.
+ */
+isFocused(signal?: AbortSignal): Promise<boolean>
+
+/**
+ * Bring the primary Desktop window to the foreground, restoring it if minimized.
+ * @param signal - Optional cancellation while awaiting the Desktop main process reply.
+ * @returns Completion once the Desktop main process has processed the focus request.
+ */
+focus(signal?: AbortSignal): Promise<void>
+```
+
+Source: [`packages/boot/app-boot/src/index.ts`](../../packages/boot/app-boot/src/index.ts)
+
 <a id="ctxheadlessstartup--headlessstartupvalues"></a>
 
 ### `ctx.headlessStartup` — `HeadlessStartupValues`

@@ -70,6 +70,12 @@ it('admits useSystemInput on exactly the six input methods', () => {
   expect(methods.sort()).toEqual(['click', 'drag', 'mouseMove', 'pressKey', 'sendKeyEvent', 'toggleMouse'])
 })
 
+it('admits native-only waitInputGap and optional windowId on native activate', () => {
+  const native = nativeProtocol()
+  expect(native.fields.get('waitInputGap')).toEqual(new Set())
+  expect(native.fields.get('activate')).toEqual(new Set(['appHandle', 'windowId']))
+})
+
 it('accepts a parameter-free object schema without a properties dictionary', () => {
   replacements.values.set(0, { properties: { method: { const: 'getCapabilities' }, params: { type: 'object' } } })
   expect(nativeProtocol().fields.get('getCapabilities')).toEqual(new Set())

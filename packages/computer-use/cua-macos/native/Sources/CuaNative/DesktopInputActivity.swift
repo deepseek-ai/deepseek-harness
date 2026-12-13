@@ -83,7 +83,7 @@ final class SystemInputEvents: @unchecked Sendable {
     typealias Submit = (_ queueDeadline: ContinuousClock.Instant?, _ check: @escaping @MainActor () throws -> Void) async throws -> JSONValue
 
     static func protection(_ method: String, params: RequestParameters) -> Protection {
-        if method == "activate" || method == "show" { return .window }
+        if method == "activate" || method == "show" || method == "waitInputGap" { return .window }
         if ["sendKeyEvent", "toggleMouse"].contains(method), params.values["direction"] == .string("up") { return .background }
         return params.values["useSystemInput"] == .bool(true) ? .system : .background
     }
@@ -127,7 +127,7 @@ final class SystemInputEvents: @unchecked Sendable {
         switch protection {
         case .background: return try await submit(nil) {}
         case .system: gap = configuration.inputGap.useSystemInput
-        case .window: gap = method == "activate" ? configuration.inputGap.activate : configuration.inputGap.show
+        case .window: gap = method == "show" ? configuration.inputGap.show : configuration.inputGap.activate
         }
         switch try await findGap(quietFor: gap.quietForMs, maxWait: gap.maxWaitMs, type: gap.events, submit: submit) {
         case .success(let result): return result

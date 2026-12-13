@@ -190,6 +190,7 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
             case "getHeldInputs": return Acting(() => inputs.Get(state.Connection));
             case "releaseHeldInputs":
                 return new(async () => await sta.Invoke(_ => inputs.Release(state.Connection, cancellation), cancellation));
+            case "waitInputGap": return Acting(() => new { ready = true });
             case "sendKeyEvent":
             {
                 var handle = String(parameters, "appHandle");
@@ -333,7 +334,7 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
             }
             case "activate":
             {
-                var target = Windows.ShowTarget(app, null, context);
+                var target = Windows.ShowTarget(app, WindowId(parameters), context);
                 return Acting(() =>
                 {
                     if (Windows.Activate(app, target, context)) record(target);

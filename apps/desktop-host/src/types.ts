@@ -44,3 +44,23 @@ export interface SharedTextureMainReply {
   value?: unknown
   error?: string
 }
+
+/** Host control request for the primary Desktop window; Main validates every field before touching Electron. */
+export type DesktopWindowHostRequest =
+  | { op: 'is-focused' }
+  | { op: 'focus' }
+
+/** Host → Main message for Desktop window control; `requestId` is a positive safe integer unique per Host. */
+export interface DesktopWindowHostMessage {
+  type: 'desktop-window'
+  requestId: number
+  request: DesktopWindowHostRequest
+}
+
+/** Main → Host reply correlated by `requestId`; `error` is present when the request failed. */
+export interface DesktopWindowMainReply {
+  type: 'desktop-window'
+  requestId: number
+  value?: unknown
+  error?: string
+}

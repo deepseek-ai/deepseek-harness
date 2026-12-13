@@ -111,6 +111,7 @@ export const SystemInputRequest = requestSchema(systemInputOption)
 
 /** Native resource fields supplied or completed by the Host before dispatch. */
 export const NativeResourceParameters = {
+  activate: z.object({ windowId: windowId.optional() }).strict(),
   getState: nativeTraversalLimits,
   drag: z.object({ durationMs: z.number().int().min(1).max(5000), steps: z.number().int().min(1).max(240) }).strict(),
   paste: z.object({ maxClipboardBytes: z.number().int().min(1024), pasteReadTimeoutMs: z.number().int().min(1).max(2 ** 31 - 1),
@@ -118,13 +119,14 @@ export const NativeResourceParameters = {
   }).strict(),
   findApps: z.object({ maxAppMatches: z.number().int().min(1).max(1000) }).strict(),
 }
-/** Native permission, application-icon, and held-input operations; absent from model arguments. */
+/** Native permission, application-icon, input-gap, and held-input operations; absent from model arguments. */
 export const NativeOnlyOperations = [
   operation('permissionStatus', {}),
   operation('applicationIcons', { paths: z.array(z.string().min(1)) }),
   operation('requestPermission', { permission: z.enum(['accessibility', 'screenRecording']) }),
   operation('openPermissionSettings', { permission: z.enum(['accessibility', 'screenRecording']) }),
   operation('getHeldInputs', {}), operation('releaseHeldInputs', {}),
+  operation('waitInputGap', {}),
 ] as const
 
 /** Application selection returned only after a successful app selection. */

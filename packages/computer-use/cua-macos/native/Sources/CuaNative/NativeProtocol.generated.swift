@@ -3,7 +3,7 @@ enum NativeProtocol {
     static let elementRange = 1...100000
     static let depthRange = 1...512
     static let fields: [String: Set<String>] = [
-        "activate": ["appHandle"],
+        "activate": ["appHandle", "windowId"],
         "applicationIcons": ["paths"],
         "click": ["appHandle", "clickCount", "elementId", "holdMs", "modifiers", "mouseButton", "snapshotId", "useSystemInput", "windowId", "x", "y"],
         "drag": ["appHandle", "durationMs", "fromX", "fromY", "modifiers", "mouseButton", "snapshotId", "steps", "toX", "toY", "useSystemInput", "windowId"],
@@ -36,6 +36,7 @@ enum NativeProtocol {
         "takeWindowActivity": ["readKey"],
         "toggleMouse": ["appHandle", "direction", "mouseButton", "useSystemInput", "windowId"],
         "typeText": ["appHandle", "text", "windowId"],
+        "waitInputGap": [],
     ]
     static let stringEnums: [String: [String: Set<String>]] = [
         "click": ["modifiers": ["alt", "command", "control", "ctrl", "fn", "option", "shift", "win"], "mouseButton": ["left", "middle", "right"]],

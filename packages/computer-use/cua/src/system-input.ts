@@ -1,10 +1,13 @@
 /** Session approval for explicit system input, shared by capable CUA providers. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-app-boot'
 import { UserQuestionError } from '@deepseek-ai/dsh-user-questions'
-import { NativeError } from './native-client.ts'
+import { NativeError, type NativeClient } from './native-client.ts'
 import { sessionApplicationAccessDisplay } from './locales.ts'
 import { systemInputControlPrompt } from './system-input-locales.ts'
+
+const skippedInputGapCodes = new Set(['USER_ACTIVE', 'INPUT_GAP_TIMEOUT', 'DESKTOP_QUEUE_TIMEOUT', 'UNSUPPORTED'])
 
 /** Access is scoped to the live Session and never grants application access. */
 export class SystemInputControl {
@@ -20,18 +23,51 @@ export class SystemInputControl {
    * Select the per-call route and any approval required before dispatch.
    * @param agent Agent owning the live Session.
    * @param requested Whether the caller explicitly requested system input.
+   * @param nativeClient Native connection used to wait for an activation input gap before focusing Desktop.
    * @returns Native pointer mode and an optional preparation that must succeed before input.
    */
-  resolve(agent: Agent, requested: boolean): { useSystemInput: boolean; prepare?: (signal: AbortSignal) => Promise<void> } {
+  resolve(
+    agent: Agent,
+    requested: boolean,
+    nativeClient: NativeClient,
+  ): { useSystemInput: boolean; prepare?: (signal: AbortSignal) => Promise<void> } {
     if (!requested) return { useSystemInput: false }
     if (agent.session.header.origin === 'subagent') {
       throw new NativeError('SYSTEM_INPUT_UNAVAILABLE', 'Delegated tasks cannot control the system keyboard or mouse. Use a window-directed action or report the required system input to the main task.')
     }
     if (!this.requireApproval || this.decisions.get(agent) === true) return { useSystemInput: true }
-    return { useSystemInput: true, prepare: signal => this.approve(agent, signal) }
+    return { useSystemInput: true, prepare: signal => this.approve(agent, nativeClient, signal) }
   }
 
-  private async approve(agent: Agent, signal: AbortSignal): Promise<void> {
+  private async focusHarness(nativeClient: NativeClient, signal: AbortSignal): Promise<void> {
+    const desktopWindow = this.ctx.get('desktopWindow')
+    if (desktopWindow === undefined) return
+    let alreadyFocused = false
+    try {
+      alreadyFocused = await desktopWindow.isFocused(signal)
+    } catch (error) {
+      if (signal.aborted) throw error
+      this.ctx.logger.warn('Desktop window focus check failed before system input approval: %s', error)
+      return
+    }
+    if (alreadyFocused) return
+    try {
+      await nativeClient.request('waitInputGap', {}, signal)
+    } catch (error) {
+      if (signal.aborted) throw error
+      if (error instanceof NativeError && skippedInputGapCodes.has(error.code)) return
+      throw error
+    }
+    signal.throwIfAborted()
+    try {
+      await desktopWindow.focus(signal)
+    } catch (error) {
+      if (signal.aborted) throw error
+      this.ctx.logger.warn('Desktop window focus failed before system input approval: %s', error)
+    }
+  }
+
+  private async approve(agent: Agent, nativeClient: NativeClient, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
     const decision = this.decisions.get(agent)
     if (decision === 'asking') throw new NativeError('SYSTEM_INPUT_PENDING', 'Wait for the outstanding system input request')
@@ -46,6 +82,8 @@ export class SystemInputControl {
       const timeoutMs = this.approvalTimeoutMs
       this.decisions.set(agent, 'asking')
       try {
+        await this.focusHarness(nativeClient, signal)
+        signal.throwIfAborted()
         const result = await questions.ask({ agent, signal,
           ...(timeoutMs === undefined ? {} : { timeoutMs }),
           questions: [{

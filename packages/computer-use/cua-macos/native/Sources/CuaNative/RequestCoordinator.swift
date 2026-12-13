@@ -256,6 +256,9 @@ struct AXReadDelivery {
         if request.method == "releaseHeldInputs" {
             return .array(try scheduler.heldInputs.release(connection: connectionID))
         }
+        if request.method == "waitInputGap" {
+            return .object(["ready": .bool(true)])
+        }
         if request.method == "screenshot" { try capture.requireAvailable() }
         // A dispatched action can invalidate the snapshot that identifies its window.
         let track = configuration.recentActivityWindowMs != nil || activity.hasInterests
@@ -381,11 +384,19 @@ struct AXReadDelivery {
     }
     private func performForeground(_ plan: ForegroundPlan, requestID: String, deadline: ContinuousClock.Instant) async throws -> JSONValue {
         let before = try await worker.foregroundObservation(plan)
-        let activationRequested = before.frontPID != plan.identity.pid
-        if activationRequested {
+        let appActivationRequested = before.frontPID != plan.identity.pid
+        let windowRaiseNeeded = plan.windowID.map { before.frontWindowPID != plan.identity.pid || before.frontWindowID != $0 } ?? false
+        let activationRequested = appActivationRequested || windowRaiseNeeded
+        if appActivationRequested {
             try cancellation.check()
             try ApplicationCatalog.activate(plan.identity)
             try await settleActivation(plan, deadline: deadline)
+        }
+        if let windowID = plan.windowID, NativePlatform.topVisibleWindow(plan.identity.pid) != windowID {
+            try cancellation.check()
+            if try await worker.raiseWindow(plan, windowID: windowID) {
+                try await settleActivation(plan, deadline: deadline)
+            }
         }
         let after = try await worker.foregroundObservation(plan)
         let changed = ForegroundObservation.change(beforePID: before.frontPID, beforeWindow: before.frontWindowID,

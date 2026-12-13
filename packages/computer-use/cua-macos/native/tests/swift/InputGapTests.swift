@@ -101,6 +101,7 @@ import Testing
         return try DesktopInputActivity.protection(method, params: RequestParameters(NativeRequest(data: data)))
     }
     #expect(try route("activate") == .window)
+    #expect(try route("waitInputGap") == .window)
     #expect(try route("show") == .window)
     for method in ["pressKey", "mouseMove", "click", "drag", "sendKeyEvent", "toggleMouse"] {
         #expect(try route(method, ["useSystemInput": .bool(true)]) == .system)
