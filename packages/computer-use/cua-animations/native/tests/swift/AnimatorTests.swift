@@ -68,3 +68,20 @@ import Testing
     #expect(answers.map { $0["id"] as? Int } == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
     #expect(answers.map { $0["error"] != nil } == [true, true, true, true, false, false, false, false, true, true])
 }
+
+@MainActor @Test func cursorWatchesPublishChangesOnlyForTheMatchingOwnerAndWindow() {
+    let sharing = CursorSharing()
+    var updates: [String] = []
+    sharing.publish = { key, panel in updates.append("\(key):\(panel ?? 0)") }
+    sharing.watch(1, owner: "a", target: 42)
+    sharing.watch(2, owner: "b", target: 42)
+    #expect(sharing.requested(42, by: "a"))
+    #expect(!sharing.requested(24, by: "a"))
+    #expect(!sharing.requested(42, by: nil))
+    for _ in 0..<2 { sharing.update { _, owner in owner == "a" ? 7 : nil } }
+    sharing.update { _, owner in owner == "b" ? 9 : nil }
+    sharing.unwatch(2)
+    sharing.update { _, _ in nil }
+    #expect(updates.sorted() == ["1:0", "1:7", "2:9"])
+    #expect(!sharing.requested(42, by: "b"))
+}

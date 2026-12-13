@@ -135,7 +135,11 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         configuration.scalesToFit = true
         configuration.preservesAspectRatio = false
         configuration.ignoreShadowsSingleWindow = true
-        if #available(macOS 14.2, *) { configuration.includeChildWindows = true }
+        if #available(macOS 14.2, *) { configuration.includeChildWindows = !selected.isCursor }
+        if selected.isCursor {
+            configuration.backgroundColor = CGColor.clear
+            configuration.shouldBeOpaque = false
+        }
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.minimumFrameInterval = CMTime(seconds: 1 / frameRate, preferredTimescale: 1_000_000_000)
         configuration.showsCursor = false

@@ -90,7 +90,7 @@ private final class HelperController {
         job.task = Task {
             do {
                 try job.cancellation.check()
-                let selected = try await resolveWindow(windowId)
+                let selected = try await resolveWindow(windowId, cursorPid: request.cursorPid)
                 try job.cancellation.check()
                 let session = try CaptureSession(selected: selected, resizeSettleMs: settle, frameRate: frameRate, cast: cast, output: output) { reason, message in
                     Task { @MainActor in

@@ -11,10 +11,11 @@ import QuartzCore
 
 @MainActor final class WindowFeedback: NSObject {
     static let shared = WindowFeedback()
+    let sharing = CursorSharing()
     @MainActor private final class Entry {
-        let panel = FeedbackPanel(
-            contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
-            defer: false)
+        let panel: FeedbackPanel
+        private(set) var cursorPanel: FeedbackPanel?
+        var pointerOwner: String?
         let border = WindowBorder()
         let pointer = FeedbackPointer()
         /// Process that owned the window when its first instruction arrived; a reused window identifier draws nothing.
@@ -32,13 +33,14 @@ import QuartzCore
         var lastSize: CGSize?
         var radius: CGFloat = 0
 
-        @MainActor init(pid: Int32) {
-            self.pid = pid
+        @MainActor private static func makePanel(shared: Bool) -> FeedbackPanel {
+            let panel = FeedbackPanel(
+                contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = false
             panel.ignoresMouseEvents = true
-            panel.sharingType = .none
+            panel.sharingType = shared ? .readOnly : .none
             panel.hidesOnDeactivate = false
             panel.isReleasedWhenClosed = false
             panel.collectionBehavior = [
@@ -49,9 +51,41 @@ import QuartzCore
             host.layer = root
             host.wantsLayer = true
             panel.contentView = host
-            root.addSublayer(border.layer)
-            root.addSublayer(pointer.layer)
+            return panel
+        }
+
+        @MainActor init(pid: Int32) {
+            self.pid = pid
+            panel = Self.makePanel(shared: false)
+            panel.contentView?.layer?.addSublayer(border.layer)
+            panel.contentView?.layer?.addSublayer(pointer.layer)
             pointer.layer.isHidden = true
+        }
+
+        /// Move the existing animated layer to a transparent child panel only while a preview needs it.
+        /// The border remains in the private parent. Both panels cover the same target rectangle.
+        @MainActor func share(_ enabled: Bool) {
+            if enabled {
+                if cursorPanel == nil {
+                    let child = Self.makePanel(shared: true)
+                    child.setFrame(panel.frame, display: false)
+                    child.contentView?.layer?.addSublayer(pointer.layer)
+                    child.level = panel.level
+                    panel.addChildWindow(child, ordered: .above)
+                    cursorPanel = child
+                }
+                if let child = cursorPanel, child.frame != panel.frame { child.setFrame(panel.frame, display: false) }
+            } else if let child = cursorPanel {
+                panel.contentView?.layer?.addSublayer(pointer.layer)
+                panel.removeChildWindow(child)
+                child.close()
+                cursorPanel = nil
+            }
+        }
+
+        @MainActor func close() {
+            share(false)
+            panel.close()
         }
     }
     private var entries: [UInt32: Entry] = [:]
@@ -111,6 +145,7 @@ import QuartzCore
     /// The owner's borders and pointers fade out, unless another owner keeps them.
     func clear(owner: String) {
         for entry in entries.values {
+            if entry.pointerOwner == owner { entry.pointerOwner = nil }
             entry.lit.release(owner)
             entry.activePointers.remove(owner)
             entry.pointed.release(owner)
@@ -120,7 +155,7 @@ import QuartzCore
 
     fileprivate func changed(window: UInt32, destroyed: Bool) {
         guard window == 0 || entries[window] != nil else { return }
-        if destroyed { entries.removeValue(forKey: window)?.panel.close() }
+        if destroyed { entries.removeValue(forKey: window)?.close() }
         invalidate()
     }
     // Interactive resize can deliver move notifications in batches. Sample only during a geometry burst.
@@ -175,7 +210,7 @@ import QuartzCore
         return (i, frame, screen)
     }
 
-    private func refresh() {
+    func refresh() {
         let now = ContinuousClock.now
         // A locked session shows no window.
         let rows =
@@ -191,11 +226,12 @@ import QuartzCore
             let lit = e.lit.phase(at: now, fades: fades)
             let pointed = e.pointed.phase(at: now, fades: fades)
             if lit == .gone && pointed == .gone {
-                e.panel.close()
+                e.close()
                 entries.removeValue(forKey: window)
                 continue
             }
             guard let (i, frame, screen) = place else {
+                e.share(false)
                 e.panel.orderOut(nil)
                 e.border.layout(nil, animated: false)
                 e.pointer.show(false, animated: false)
@@ -236,9 +272,15 @@ import QuartzCore
             {
                 e.panel.order(.above, relativeTo: Int(window))
             }
+            e.share(pointed != .gone && sharing.requested(window, by: e.pointerOwner))
         }
         CATransaction.commit()
-        guard updateTracking() else { return }
+        let tracking = updateTracking()
+        sharing.update { target, owner in
+            guard let entry = entries[target], entry.pointerOwner == owner else { return nil }
+            return entry.cursorPanel?.windowNumber
+        }
+        guard tracking else { return }
         let next = entries.values.lazy.flatMap { [$0.lit.expiry, $0.pointed.expiry] }.compactMap { $0 }.min()
         guard next != expiry?.deadline else { return }
         expiry?.task.cancel()
@@ -273,7 +315,7 @@ import QuartzCore
             NSWorkspace.shared.notificationCenter.removeObserver(
                 self, name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         }
-        for entry in entries.values { entry.panel.close() }
+        for entry in entries.values { entry.close() }
         entries.removeAll()
         server.observe([])
         expiry?.task.cancel()
@@ -292,6 +334,7 @@ import QuartzCore
         deadline: ContinuousClock.Instant
     ) async throws {
         guard let e = entry(window) else { return }
+        e.pointerOwner = owner
         e.activePointers.insert(owner)
         // A pointer that is fading out stays and plays this action from where it rests.
         e.pointed.hold(owner, until: deadline.advanced(by: .seconds(Self.stay)))

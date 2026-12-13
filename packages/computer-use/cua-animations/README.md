@@ -105,6 +105,8 @@ For each border and pointer, the last owner's deadline determines when it can di
 
 ### Animator protocol
 
+On macOS, a preview can subscribe to the pointer of a Session and target window. The animator moves the live pointer layer into a separate transparent panel while that Session owns the visible pointer. The border stays private. The animator reports panel changes separately from instruction replies as `{"event":"cursor","watch":1,"pid":123,"cursor":"456"}` or with a null cursor when the panel disappears.
+
 The animator reads UTF-8 JSON lines from stdin. For each instruction with a numeric `id`, stdout carries one reply, either `{"id":1}` for success or `{"id":1,"error":"…"}` for refusal. Instructions can overlap. Match replies by `id`. An instruction targeting a missing window succeeds without drawing. Closing stdin removes all overlays and ends the process.
 
 | Instruction | Effect | Answered |
@@ -113,6 +115,8 @@ The animator reads UTF-8 JSON lines from stdin. For each instruction with a nume
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | Moves the pointer of `window` to the position in window coordinates and plays `gesture`: `{"kind":"move"}`, `{"kind":"click","count","holdMs"}` or `{"kind":"drag","toX","toY","durationMs"}`. | In static mode, after scheduling the feedback. In animated mode, at the gesture's dispatch point or its time limit. |
 | `{"id","method":"settle","owner","window"}` | Starts the 30-second stay of the owner's pointers and lights the border of `window` for 60 seconds. | At once. |
 | `{"id","method":"clear","owner"}` | Ends the owner's time on every border and pointer. Other owners keep their holds. | At once. |
+| `{"id","method":"watch","watch","owner","window"}` | Subscribe to the current pointer panel and its replacements under this numeric watch ID. | At once. |
+| `{"id","method":"unwatch","watch"}` | Stop the subscription and release the panel when its last viewer leaves. | At once. |
 
 `window` is the provider-issued window identifier. The protocol is private to this package and its two animators; it carries no version, because the animator ships in the same build as the Host plugin.
 

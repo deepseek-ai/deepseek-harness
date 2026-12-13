@@ -34,6 +34,7 @@ struct Instruction: Decodable {
     let pointer: Pointer?
     let timeoutMs: Int?
     let reducedMotion: Bool?
+    let watch: Int?
 }
 
 /// Runs each instruction and answers it with one JSON line: `{"id"}`, or `{"id","error"}` for a refused instruction.
@@ -55,6 +56,18 @@ struct Instruction: Decodable {
         let id = instruction.id
         let window = instruction.window.flatMap { UInt32($0) }
         switch instruction.method {
+        case "watch":
+            guard let key = instruction.watch, let owner = instruction.owner, let window else { break }
+            WindowFeedback.shared.sharing.watch(key, owner: owner, target: window)
+            WindowFeedback.shared.refresh()
+            reply(["id": id])
+            return
+        case "unwatch":
+            guard let key = instruction.watch else { break }
+            WindowFeedback.shared.sharing.unwatch(key)
+            WindowFeedback.shared.refresh()
+            reply(["id": id])
+            return
         case "configure":
             guard let reducedMotion = instruction.reducedMotion else { break }
             WindowFeedback.shared.setReducedMotion(reducedMotion)
@@ -95,11 +108,15 @@ struct Instruction: Decodable {
         signal(SIGPIPE, SIG_IGN)
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
-        let animator = Animator { answer in
+        func write(_ answer: [String: Any]) {
             guard var line = try? JSONSerialization.data(withJSONObject: answer) else { return }
             line.append(0x0A)
             // A Host that has gone closes standard input next, which ends this process.
             try? FileHandle.standardOutput.write(contentsOf: line)
+        }
+        let animator = Animator(reply: write)
+        WindowFeedback.shared.sharing.publish = { watch, cursor in
+            write(["event": "cursor", "watch": watch, "pid": getpid(), "cursor": cursor.map { String($0) as Any } ?? NSNull()])
         }
         DispatchQueue.global(qos: .userInitiated).async {
             while let line = readLine(strippingNewline: true) {
