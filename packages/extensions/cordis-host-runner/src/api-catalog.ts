@@ -6603,12 +6603,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['`worktreeUi/invalid-branch` when `from` is empty; `worktreeUi/invalid-name` when `name` breaks a branch-name rule; `worktreeUi/branch-exists` when the checkout has a local branch named `name`; `worktreeUi/not-a-checkout` when a name is checked outside a checkout; `worktreeUi/session-started` after a turn started or the worktree was created; `worktreeUi/session-busy` while the worktree is being created.'],
       },
       {
-        signature: '@Remote async requestFromCheckout(session: Session, signal: AbortSignal): Promise<void>',
-        description: 'Request that the Session start in a new worktree from the branch its checkout has checked out, or from HEAD while HEAD is detached, on a generated branch name, replacing an open request. The checkout is read for this request, so a branch switched outside the Session after the last published state is the base. Followers then receive the checkout the request read.',
-        parameters: [{ name: 'session', description: 'Session without a started turn.' }, { name: 'signal', description: 'request cancellation.' }],
-        throws: ['`worktreeUi/not-a-checkout` outside a checkout; `worktreeUi/session-started` after a turn started or the worktree was created; `worktreeUi/session-busy` while the worktree is being created; the worktree service\'s error when Git fails.'],
-      },
-      {
         signature: '@Remote async cancelWorktree(session: Session, signal: AbortSignal): Promise<void>',
         description: 'Withdraw the open worktree request of a Session with its failed attempt, which lets a waiting message go on in the current checkout; without a request the Session is unchanged.',
         parameters: [{ name: 'session', description: 'Session without a started turn.' }, { name: 'signal', description: 'request cancellation.' }],

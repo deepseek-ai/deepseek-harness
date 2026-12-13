@@ -351,7 +351,7 @@ interface WorktreeBases {
 
 ## Worktree surfaces
 
-`ctx.worktreeUi` is the Host Remote of the [worktree surfaces](../../packages/experimental/client-ui-worktree/README.md#use-this-package): the New Session option, the creation card in the conversation, and the worktree settings. Following a Session streams a `WorktreeUiState`: the Session's directory, the checkout a new worktree would start from while the request can still change, why that checkout cannot host one, and the facts `ctx.worktrees.sessionState` reports. The Remote reads the checkout again on `revisit`, which the option calls when the window regains focus, and for `requestFromCheckout`, which records a request from the branch the checkout has when the option is checked. It forwards the option's other requests and the card's actions to the service, gives each `WORKTREE_*` code a surface tells apart a `worktreeUi/*` Remote error, names each remote's repository by the path of its fetch URL, or by the URL without its user information when it has no path, so that credentials in a URL stay on the Host, and calls `ctx.worktrees.holdTurn` for each message that enters a Session's next-turn queue. Stopping the Remote lets waiting messages go on. In the Session list the surfaces mark a Session that works in the worktree it started in with a branch icon in its row and the worktree's branch and base in the row's hover card; both read the `forgeWorktree` value of the Session summary, so a listed Session opens no stream.
+`ctx.worktreeUi` is the Host Remote of the [worktree surfaces](../../packages/experimental/client-ui-worktree/README.md#use-this-package): the New Session option, the creation card in the conversation, and the worktree settings. Following a Session streams a `WorktreeUiState`: the Session's directory, the checkout a new worktree would start from while the request can still change, why that checkout cannot host one, and the facts `ctx.worktrees.sessionState` reports. The Remote reads the checkout again on `revisit`, which the option calls when the window regains focus. It forwards the option's requests and the card's actions to the service, gives each `WORKTREE_*` code a surface tells apart a `worktreeUi/*` Remote error, names each remote's repository by the path of its fetch URL, or by the URL without its user information when it has no path, so that credentials in a URL stay on the Host, and calls `ctx.worktrees.holdTurn` for each message that enters a Session's next-turn queue. Stopping the Remote lets waiting messages go on. In the Session list the surfaces mark a Session that works in the worktree it started in with a branch icon in its row and the worktree's branch and base in the row's hover card; both read the `forgeWorktree` value of the Session summary, so a listed Session opens no stream.
 
 ```ts type-equiv
 /** Inspection result for the checkout a Session works in, as the source of a new worktree. */
@@ -708,19 +708,6 @@ Serves the worktree surfaces. Following a Session reads the request, creation, a
  * turn started or the worktree was created; `worktreeUi/session-busy` while the worktree is being created.
  */
 @Remote async requestWorktree(session: Session, from: string | null, name: string | null, signal: AbortSignal): Promise<void>
-
-/**
- * Request that the Session start in a new worktree from the branch its checkout has checked out, or from HEAD
- * while HEAD is detached, on a generated branch name, replacing an open request. The checkout is read for this
- * request, so a branch switched outside the Session after the last published state is the base. Followers then
- * receive the checkout the request read.
- * @param session - Session without a started turn.
- * @param signal - request cancellation.
- * @throws `worktreeUi/not-a-checkout` outside a checkout; `worktreeUi/session-started` after a turn started or
- * the worktree was created; `worktreeUi/session-busy` while the worktree is being created; the worktree service's
- * error when Git fails.
- */
-@Remote async requestFromCheckout(session: Session, signal: AbortSignal): Promise<void>
 
 /**
  * Withdraw the open worktree request of a Session with its failed attempt, which lets a waiting message go on in

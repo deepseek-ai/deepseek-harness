@@ -1812,6 +1812,37 @@ it.skipIf(MODE === 'record')('creates the requested worktree for the first messa
   expect(tripwire.warnings).toEqual([])
 })
 
+it.skipIf(MODE === 'record')('starts the Session in a worktree when the first message is sent right after the option is checked', async () => {
+  const { scaffold, page, project, tripwire } = await launchPanel('web-e2e-forge-panel-check-then-send')
+  const option = page.locator('[data-forge-worktree]')
+  await option.waitFor({ timeout: 20_000 })
+  const [prompt] = fixtureUserPrompts(await readFile(FIXTURE, 'utf8'))
+  if (prompt === undefined) throw new Error('The borrowed scenario requires a user prompt')
+  const composer = page.locator('[data-composer-input]').first()
+  await writeComposerDraft(page, composer, prompt)
+  const settled = scaffold.whenTurnSettled()
+
+  // The message leaves the page before the Host answers the request, so nothing waits for the option's next state.
+  await option.getByRole('checkbox', { name: '新建工作树', exact: true }).check()
+  await composer.press('Enter')
+
+  const sessionId = await settled
+  await page.getByText('LIGHTHOUSE', { exact: true }).waitFor()
+  const session = scaffold.ctx.sessions.get(sessionId)
+  if (session === undefined) throw new Error('The worktree Session must stay loaded')
+  const directory = scaffold.ctx.workingDirectory.get(session)
+  const branch = basename(directory)
+  expect(directory).toBe(join(project, '.agents', 'worktrees', branch))
+  expect(await git(directory, 'rev-parse', 'HEAD')).toBe(await git(project, 'rev-parse', 'main'))
+  expect(worktreeRecords(await readPersistedEvents(scaffold, sessionId))).toEqual([
+    { action: 'request', from: 'refs/heads/main' },
+    { created: { path: directory, branch, baseCommit: await git(project, 'rev-parse', 'main'), repositoryRoot: project } },
+  ])
+  expect(await page.getByText('会话已开始，无法再改用工作树', { exact: true }).count()).toBe(0)
+  expect(tripwire.pageErrors).toEqual([])
+  expect(tripwire.warnings).toEqual([])
+})
+
 it.skipIf(MODE === 'record')('keeps the first message waiting when the worktree cannot be created, tries again, and sends it without the worktree', async () => {
   const { scaffold, page, project, tripwire } = await requestReleaseWorktree('web-e2e-forge-panel-failure')
   await git(project, 'branch', '--quiet', '-D', 'release')

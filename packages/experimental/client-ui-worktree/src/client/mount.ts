@@ -177,8 +177,6 @@ function registerUi(ctx: Context): void {
   const toggleFace = (sessionId: SessionId): WorktreeToggleInjected => ({
     hooks: sourceOf(sessionId).hooks,
     request: async (from, name) => await requestWorktree(sessionId, from, name),
-    requestCurrent: async () => settled(await ctx.remote.worktreeUi.requestFromCheckout(sessionId), 'toast.worktreeFailed',
-      { 'worktreeUi/session-started': 'toast.worktreeStarted' }),
     refresh: () => { revisit(sessionId) },
     prefixChoice,
     cancel: async () => settled(await ctx.remote.worktreeUi.cancelWorktree(sessionId), 'toast.worktreeFailed',

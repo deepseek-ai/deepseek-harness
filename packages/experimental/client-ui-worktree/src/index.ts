@@ -46,9 +46,6 @@ function remoteFailure(error: unknown): unknown {
   return code === undefined ? error : new RemoteError(code, error.message, {}, { cause: error })
 }
 
-/** Prefix of the full names of local branches. */
-const LOCAL_REFS = 'refs/heads/'
-
 /** A network remote URL: `scheme://[user@]host[:port]/path`, or the scp-like `[user@]host:path` that is no Windows drive path. */
 const NETWORK_URL = /^(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/]+\/|(?![A-Za-z]:[\\/])[^/:]+:(?!\/))(?<path>.+)$/
 
@@ -179,27 +176,6 @@ export class WorktreeUiController extends TypertRemoteService {
     signal.throwIfAborted()
     if (from?.length === 0) throw new RemoteError('worktreeUi/invalid-branch', 'The base branch name is empty', {})
     await this.calling(() => this.home.worktrees.request(session, from, name, signal))
-  }
-
-  /**
-   * Request that the Session start in a new worktree from the branch its checkout has checked out, or from HEAD
-   * while HEAD is detached, on a generated branch name, replacing an open request. The checkout is read for this
-   * request, so a branch switched outside the Session after the last published state is the base. Followers then
-   * receive the checkout the request read.
-   * @param session - Session without a started turn.
-   * @param signal - request cancellation.
-   * @throws `worktreeUi/not-a-checkout` outside a checkout; `worktreeUi/session-started` after a turn started or
-   * the worktree was created; `worktreeUi/session-busy` while the worktree is being created; the worktree service's
-   * error when Git fails.
-   */
-  @Remote
-  async requestFromCheckout(session: Session, signal: AbortSignal): Promise<void> {
-    signal.throwIfAborted()
-    const source = await this.calling(() => this.home.worktrees.inspectSource(session, signal))
-    if (source === undefined) throw new RemoteError('worktreeUi/not-a-checkout', 'The Session directory is not inside a Git checkout', {})
-    const from = source.branch === null ? null : `${LOCAL_REFS}${source.branch}`
-    await this.calling(() => this.home.worktrees.request(session, from, null, signal))
-    void this.watches.get(session)?.revisit()
   }
 
   /* oxlint-disable typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect */

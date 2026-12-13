@@ -150,7 +150,7 @@ it('persists the unified review and worktree switch and retains checkouts after 
   expect(tripwire.pageErrors).toEqual([])
 })
 
-it('offers the worktree option without the forge rows and requests the branch the checkout has when it is checked', async () => {
+it('offers the worktree option without the forge rows and requests the branch it shows after a read on window focus', async () => {
   const { scaffold, page, tripwire, agent, repository, git } = await openWorkspace(['./worktree-only.overlay.yml'], 'web-e2e-worktree-only')
   const commit = async (file: string): Promise<void> => {
     await writeFile(join(repository, file), `${file}\n`)
@@ -172,9 +172,11 @@ it('offers the worktree option without the forge rows and requests the branch th
   await page.evaluate(() => { window.dispatchEvent(new Event('focus')) })
   await option.getByText('main', { exact: true }).waitFor({ timeout: 20_000 })
 
-  // A branch switched outside the Session after that read is the base of the request, which the Host reads when the option is checked.
+  // A branch switched outside the Session shows after the next read, and checking the option requests the branch it shows.
   await git('checkout', '-b', 'other')
   await commit('other.txt')
+  await page.evaluate(() => { window.dispatchEvent(new Event('focus')) })
+  await option.getByText('other', { exact: true }).waitFor({ timeout: 20_000 })
   await option.getByRole('checkbox', { name: 'New worktree', exact: true }).check()
   await expect.poll(() => scaffold.ctx.worktrees.sessionState(agent.session).request, { timeout: 20_000 })
     .toEqual({ from: 'refs/heads/other', name: null })

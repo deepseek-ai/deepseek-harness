@@ -253,6 +253,21 @@ describe('worktreeUi worktree creation while a message waits', () => {
     expect(opened.records).toEqual([{ action: 'request', from: null }])
   })
 
+  it('starts the Session in the worktree when the first message is sent before the request call returns', async () => {
+    const { repo } = await project()
+    const opened = await open(repo)
+
+    const requested = opened.ctx.worktreeUi.requestWorktree(opened.session, 'refs/heads/main', null, signal)
+    sendPrompt(opened.agent, 'first')
+    await requested
+    await opened.agent.whenIdle()
+
+    const created = facts(opened).created
+    expect(created).toMatchObject({ from: 'refs/heads/main', repositoryRoot: repo })
+    expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created?.path)
+    expect(opened.records).toEqual([{ action: 'request', from: 'refs/heads/main' }])
+  })
+
   it('starts no wait for a notice queued for the next step, and creates the worktree when the first message arrives', async () => {
     const { repo } = await project()
     const opened = await open(repo)
@@ -606,11 +621,12 @@ describe('worktreeUi checkout changes outside the Session', () => {
   const shown = (state: WorktreeUiState): string | null | undefined =>
     state.checkout.state === 'ready' ? state.checkout.checkout.branch : undefined
 
-  /** Check out a new branch `other` with one more commit, as a terminal outside the Session does. */
-  async function switchOutside(repo: string): Promise<{ before: string; after: string }> {
+  /** Check out a new branch `other` with one more commit, as a terminal outside the Session does; returns the commit it left. */
+  async function switchOutside(repo: string): Promise<string> {
     const before = await git(repo, 'rev-parse', 'HEAD')
     await git(repo, 'checkout', '-b', 'other')
-    return { before, after: await commitAt(repo, 'other.txt', '2026-11-30T00:00:00Z') }
+    await commitAt(repo, 'other.txt', '2026-11-30T00:00:00Z')
+    return before
   }
 
   it('reads the checkout again on a revisit and gives followers the branch it finds', async () => {
@@ -636,43 +652,13 @@ describe('worktreeUi checkout changes outside the Session', () => {
     expect(opened.sandbox.calls).toEqual([])
   })
 
-  it('requests the branch the checkout has when the option is checked, although the stream still shows the earlier one', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const follower = reader(opened)
-    await follower.until(ready)
-    const { before, after } = await switchOutside(repo)
-    expect(shown(follower.states.at(-1)!)).toBe('main')
-
-    await opened.ctx.worktreeUi.requestFromCheckout(opened.session, signal)
-
-    expect(opened.records).toEqual([{ action: 'request', from: 'refs/heads/other' }])
-    expect(shown(await follower.until(state => shown(state) === 'other'))).toBe('other')
-    sendPrompt(opened.agent, 'first')
-    await opened.agent.whenIdle()
-    const created = facts(opened).created
-    expect(created).toMatchObject({ from: 'refs/heads/other', baseCommit: after })
-    expect(await git(created!.path, 'rev-parse', 'HEAD')).toBe(after)
-    expect(after).not.toBe(before)
-  })
-
-  it('requests HEAD while the checkout has no branch checked out', async () => {
-    const { repo } = await project()
-    await git(repo, 'checkout', '--detach')
-    const opened = await open(repo)
-
-    await opened.ctx.worktreeUi.requestFromCheckout(opened.session, signal)
-
-    expect(opened.records).toEqual([{ action: 'request', from: null }])
-  })
-
   it('keeps a base the user chose when the checkout changes afterwards', async () => {
     const { repo } = await project()
     const opened = await open(repo)
     const follower = reader(opened)
     await follower.until(ready)
     await opened.ctx.worktreeUi.requestWorktree(opened.session, 'refs/heads/main', null, signal)
-    const { before } = await switchOutside(repo)
+    const before = await switchOutside(repo)
 
     await opened.ctx.worktreeUi.revisit(opened.session, signal)
 
@@ -681,20 +667,6 @@ describe('worktreeUi checkout changes outside the Session', () => {
     await opened.agent.whenIdle()
     expect(facts(opened).created).toMatchObject({ from: 'refs/heads/main', baseCommit: before })
     expect(opened.records).toEqual([{ action: 'request', from: 'refs/heads/main' }])
-  })
-
-  it('refuses the request outside a checkout and after the first turn started, recording nothing', async () => {
-    const outside = await open(await plain())
-    const { repo } = await project()
-    const started = await open(repo)
-    startTurn(started.session, 1)
-
-    await expect(outside.ctx.worktreeUi.requestFromCheckout(outside.session, signal))
-      .rejects.toMatchObject({ code: 'worktreeUi/not-a-checkout', details: {} })
-    await expect(started.ctx.worktreeUi.requestFromCheckout(started.session, signal))
-      .rejects.toMatchObject({ code: 'worktreeUi/session-started', cause: SERVICE_FAILURE })
-    expect(outside.records).toEqual([])
-    expect(started.records).toEqual([])
   })
 })
 
@@ -843,7 +815,6 @@ describe('worktreeUi caller cancellation', () => {
     await expect(ui.revisit(opened.session, controller.signal)).rejects.toThrow('closed')
     await expect(ui.worktreeBases(opened.session, '', controller.signal)).rejects.toThrow('closed')
     await expect(ui.requestWorktree(opened.session, null, null, controller.signal)).rejects.toThrow('closed')
-    await expect(ui.requestFromCheckout(opened.session, controller.signal)).rejects.toThrow('closed')
     await expect(ui.cancelWorktree(opened.session, controller.signal)).rejects.toThrow('closed')
     await expect(ui.stopCreation(opened.session, controller.signal)).rejects.toThrow('closed')
     await expect(ui.retryWorktree(opened.session, true, controller.signal)).rejects.toThrow('closed')

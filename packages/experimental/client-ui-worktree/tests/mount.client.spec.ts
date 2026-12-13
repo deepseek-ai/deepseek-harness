@@ -99,7 +99,6 @@ async function base() {
       ({ ok: true, value: BASES })),
     revisit: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<WorktreeUiState | null>> => ({ ok: true, value: null })),
     requestWorktree: vi.fn(async (_sessionId: SessionId, _from: string | null, _name: string | null): Promise<RemoteResult<void>> => OK),
-    requestFromCheckout: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
     cancelWorktree: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
     stopCreation: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
     retryWorktree: vi.fn(async (_sessionId: SessionId, _fetch: boolean): Promise<RemoteResult<void>> => OK),
@@ -411,24 +410,6 @@ describe('mountWorktreeUi option actions', () => {
     expect(f.notice()).toMatchObject({ key, tone: 'failure', seq: 2 })
     f.toast().dismiss()
     expect(f.notice()).toBeNull()
-    await f.dispose()
-  })
-
-  it('asks the Host to request a worktree from the checkout\'s branch, reporting a refusal', async () => {
-    const f = await fixture()
-    const option = f.toggle(S1)
-
-    expect(await option.requestCurrent()).toBe(true)
-    expect(f.notice()).toBeNull()
-    f.worktreeUi.requestFromCheckout.mockResolvedValueOnce(REFUSED.started)
-    expect(await option.requestCurrent()).toBe(false)
-    expect(f.notice()).toMatchObject({ key: 'toast.worktreeStarted', tone: 'failure' })
-    f.worktreeUi.requestFromCheckout.mockResolvedValueOnce(REFUSED.failed)
-    expect(await option.requestCurrent()).toBe(false)
-    expect(f.notice()).toMatchObject({ key: 'toast.worktreeFailed', tone: 'failure' })
-
-    expect(f.worktreeUi.requestFromCheckout.mock.calls).toEqual([[S1], [S1], [S1]])
-    expect(f.worktreeUi.requestWorktree).not.toHaveBeenCalled()
     await f.dispose()
   })
 
