@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-14-share-local-shell-execution.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/proposed/simplification/2026-12-14-share-local-shell-execution.md
+/agent-note-share-one-shot-command-execution-between-bash-and-powershell:
+  en: 632015e95e0a25af
+  zh: 13ee63b6c17569ca
+/agent-note-share-one-shot-command-execution-between-bash-and-powershell/problem:
+  en: c98dc102d78f4965
+  zh: fd3b7b3ad739db6e
+/agent-note-share-one-shot-command-execution-between-bash-and-powershell/proposal:
+  en: b515c1b48c7cb4c8
+  zh: 8d0a6b2f9a96e515
+/agent-note-share-one-shot-command-execution-between-bash-and-powershell/alternatives-considered:
+  en: 3333cf80dd1ed6ce
+  zh: ca8233631e1e0fa2
+/agent-note-share-one-shot-command-execution-between-bash-and-powershell/acceptance-criteria:
+  en: 19c6c76ef3ffeea0
+  zh: 9c4ca7b1788c5cd3
+/agent-note-share-one-shot-command-execution-between-bash-and-powershell/risks:
+  en: 7f7b734859da64ca
+  zh: c92f65f17934a7a1

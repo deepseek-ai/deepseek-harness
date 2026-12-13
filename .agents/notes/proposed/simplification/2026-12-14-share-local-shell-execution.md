@@ -2,6 +2,8 @@
 
 Status: proposed
 
+English | [中文](2026-12-14-share-local-shell-execution.zh.md)
+
 ## Problem
 
 The two local shell providers implement the same deadlines, output cursors, spill limits and child settlement. A cancellation fix has to reach two copies. If one falls behind, the same timeout can report a command failure on one platform and a cancellation on another.

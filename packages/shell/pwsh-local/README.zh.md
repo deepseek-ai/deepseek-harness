@@ -92,6 +92,7 @@ if (result.timedOut) console.log('timed out after', result.timeoutMs)
 
 | 文件 | 职责 |
 |---|---|
+| [`executeLocalCommand`](../shell/src/local.ts) | 两种 shell 共用的 deadline、输出收集和进程结算逻辑 |
 | [`src/index.ts`](src/index.ts) | 插件入口：`PwshLocalExecutor`、`Config`、设置接线、argv seam |
 | [`src/resolve.ts`](src/resolve.ts) | 纯函数 `resolvePwshPath`/`candidatePwshPaths` 可执行文件解析 |
 | `tests/` | 已演练的行为：预算、分类、解析、后台句柄 |
