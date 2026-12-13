@@ -1736,55 +1736,46 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'forge',
-    summary: 'Registry of forge providers.',
-    description: 'Registry of forge providers. Watchers of one change request share a single polling loop, which reads its snapshot while a snapshot watcher remains and its brief otherwise. Each forge has at most one snapshot fetch and one brief fetch in flight; each batches every due change request of that forge at its level, and those past the midpoint of the wait after a status, so change requests that became due at different times come to share one fetch. A fetch calls a provider that names a batch size once per that many change requests of a host, and settles the results of each call when it returns.',
+    summary: 'Type of `ctx.forge`: the ForgeService registry plus the domain services the forge plugin provides beneath it.',
+    description: 'Type of `ctx.forge`: the ForgeService registry plus the domain services the forge plugin provides beneath it. A plugin injects `forge` and each domain service it reads, such as `forge.status`.',
     methods: [
       {
-        signature: 'register(provider: ForgeProvider): ForgeRegistrationHandle',
-        description: 'Register the provider of one forge family as an effect on the calling fiber. Watches of that forge receive an `unavailable` failure when the registration ends. Unregistering cancels and awaits its in-flight calls; results from the withdrawn registration are discarded.',
-        parameters: [{ name: 'provider', description: 'provider to serve `provider.forge` on `provider.hosts`.' }],
-        returns: 'the disposer that unregisters the provider and waits for its calls to finish, carrying {@link ForgeRegistrationHandle.replace}.',
-        throws: ['when another provider already serves the same forge or one of the same hosts, compared without case, and when the provider names a batch size that is not a positive safe integer.'],
+        signature: 'readonly status: ForgeStatusService',
+        description: 'Status polling of watched change requests.',
+        parameters: [],
       },
       {
-        signature: 'describe(forge: string): ForgeDescription | undefined',
-        description: 'Name a forge family and its change requests for readers.',
-        parameters: [{ name: 'forge', description: 'forge family name, such as `github`.' }],
-        returns: 'the registered provider\'s description, or undefined when no provider serves the family.',
+        signature: 'readonly actions: ForgeActionService',
+        description: 'Changes to a change request itself.',
+        parameters: [],
       },
       {
-        signature: 'repositoryFromRemote(url: string): ForgeRepository | undefined',
-        description: 'Map a Git remote URL to a repository through the provider that serves its host.',
-        parameters: [{ name: 'url', description: 'fetch or push URL as Git reports it.' }],
-        returns: 'the repository, or undefined when no provider serves the URL.',
+        signature: 'readonly code: ForgeCodeService',
+        description: 'Reads of a change request\'s code.',
+        parameters: [],
       },
       {
-        signature: 'changeRequestFromUrl(url: string): ChangeRequestRef | undefined',
-        description: 'Map a change request web URL through the provider that serves its host.',
-        parameters: [{ name: 'url', description: 'web URL of a pull or merge request.' }],
-        returns: 'the change request, or undefined when no provider serves the URL.',
+        signature: 'readonly review: ForgeReviewService',
+        description: 'Review threads, submitted reviews, and viewed marks.',
+        parameters: [],
       },
       {
-        signature: 'changeRequestUrl(ref: ChangeRequestRef): string',
-        description: 'Build the canonical web URL of a change request.',
-        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }],
-        returns: 'the provider\'s canonical URL.',
-        throws: ['when no provider serves the change request\'s forge.'],
+        signature: 'readonly discussion: ForgeDiscussionService',
+        description: 'Description, activity, and conversation comments.',
+        parameters: [],
       },
       {
-        signature: 'async findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[]>',
-        description: 'Find open change requests whose head is `branch`, excluding the default branch and forks.',
-        parameters: [{ name: 'repository', description: 'repository served by a registered provider.' }, { name: 'branch', description: 'head branch name on the host.' }, { name: 'signal', description: 'cancellation for the lookup.' }],
-        returns: 'matching change requests, newest first as the provider reports them.',
-        throws: ['when no provider serves the repository\'s forge or the lookup fails.'],
+        signature: 'readonly viewer: ForgeViewerService',
+        description: 'Lists of the signed-in user\'s change requests.',
+        parameters: [],
       },
-      {
-        signature: 'async readiness(repository: Pick<ForgeRepository, \'forge\' | \'host\'>, signal: AbortSignal): Promise<ForgeReadiness>',
-        description: 'Report whether a provider can reach one host with current credentials. A provider replaced while it is probed gives no answer; its successor is probed instead.',
-        parameters: [{ name: 'repository', description: 'forge family of a registered provider and the host to probe; a repository names both.' }, { name: 'signal', description: 'cancellation for the probe.' }],
-        returns: 'the provider\'s readiness for the host.',
-        throws: ['when no provider serves the forge.'],
-      },
+    ],
+  },
+  {
+    key: 'forge.actions',
+    summary: 'Changes to a change request itself, provided as `forge.actions` and read as `ctx.forge.actions`: its state, merge, automatic merge, head branch, failed checks, and requested reviewers.',
+    description: 'Changes to a change request itself, provided as `forge.actions` and read as `ctx.forge.actions`: its state, merge, automatic merge, head branch, failed checks, and requested reviewers.',
+    methods: [
       {
         signature: 'async markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined>',
         description: 'Mark a draft change request ready for review, then poll it at once when it is watched.',
@@ -1804,6 +1795,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Merge a change request while its head is still `request.headSha`, then poll it at once when it is watched.',
         parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'request', description: 'merge method and the head commit the user confirmed.' }, { name: 'signal', description: 'cancellation of the request.' }],
         returns: 'undefined once the host merged it, or why it did not.',
+        throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
+      },
+      {
+        signature: 'async setAutoMerge( ref: ChangeRequestRef, request: AutoMergeRequest, signal: AbortSignal, ): Promise<ForgeActionFailure | undefined>',
+        description: 'Turn the host\'s automatic merge of a change request on, while its head is still the request\'s `headSha`, or off, then poll it at once when it is watched.',
+        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'request', description: 'on with the merge method and the head commit the user confirmed, or off.' }, { name: 'signal', description: 'cancellation of the request.' }],
+        returns: 'undefined once the host accepted it, or why it did not; a provider that sets no automatic merge fails.',
+        throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
+      },
+      {
+        signature: 'async updateBranch(ref: ChangeRequestRef, request: BranchUpdateRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>',
+        description: 'Bring the base branch\'s new commits into a change request\'s head branch while its head is still `request.headSha`, then poll it at once when it is watched.',
+        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'request', description: 'update method and the head commit the user confirmed.' }, { name: 'signal', description: 'cancellation of the request.' }],
+        returns: 'undefined once the host accepted the update, or why it did not; a provider that updates no branches fails.',
         throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
       },
       {
@@ -1827,60 +1832,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the accounts, the host\'s suggestions first, or why the host did not list them; a provider that requests no reviews returns `unsupported`.',
         throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
       },
-      {
-        signature: 'async updateBranch(ref: ChangeRequestRef, request: BranchUpdateRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>',
-        description: 'Bring the base branch\'s new commits into a change request\'s head branch while its head is still `request.headSha`, then poll it at once when it is watched.',
-        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'request', description: 'update method and the head commit the user confirmed.' }, { name: 'signal', description: 'cancellation of the request.' }],
-        returns: 'undefined once the host accepted the update, or why it did not; a provider that updates no branches fails.',
-        throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
-      },
-      {
-        signature: 'async setAutoMerge( ref: ChangeRequestRef, request: AutoMergeRequest, signal: AbortSignal, ): Promise<ForgeActionFailure | undefined>',
-        description: 'Turn the host\'s automatic merge of a change request on, while its head is still the request\'s `headSha`, or off, then poll it at once when it is watched.',
-        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'request', description: 'on with the merge method and the head commit the user confirmed, or off.' }, { name: 'signal', description: 'cancellation of the request.' }],
-        returns: 'undefined once the host accepted it, or why it did not; a provider that sets no automatic merge fails.',
-        throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
-      },
-      {
-        signature: 'async fetchChecks(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestSnapshot | ForgeFailure>',
-        description: 'Read complete check details independently of periodic polling.',
-        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'signal', description: 'cancellation of the detail view.' }],
-        returns: 'a complete snapshot or the provider\'s failure; unsupported providers return unavailable.',
-        throws: ['on cancellation, provider disposal, or expiry of this read\'s own `fetchTimeoutMs` deadline.'],
-      },
+    ],
+  },
+  {
+    key: 'forge.code',
+    summary: 'Reads of a change request\'s code, provided as `forge.code` and read as `ctx.forge.code`: its diff, its commits, the changes between two commits, and the text of its files.',
+    description: 'Reads of a change request\'s code, provided as `forge.code` and read as `ctx.forge.code`: its diff, its commits, the changes between two commits, and the text of its files.',
+    methods: [
       {
         signature: 'async diff(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<string | ForgeFailure>',
         description: 'Read the changes of a change request at one head commit as its host computes them. The first `stale` failure at a head commit polls a watched change request again at once, so its next status names the current head; later stale reads at the same commit wait for the regular poll, which bounds the reads while the host\'s answers disagree. When the latest status of a watched change request names `headSha`, its `baseSha` goes to the provider, which may then read the patch while it confirms the head.',
         parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'headSha', description: 'head commit the patch must describe, usually the head of the latest status.' }, { name: 'signal', description: 'cancellation of the read.' }],
         returns: 'one unified patch with `a/` and `b/` path prefixes, or why the host did not provide it at `headSha`.',
-        throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
-      },
-      {
-        signature: 'async readReview(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure>',
-        description: 'Read the review threads of a change request at one head commit. A `stale` failure polls a watched change request again as ForgeService.diff does.',
-        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'headSha', description: 'head commit the threads must be read at, usually the head of the displayed diff.' }, { name: 'signal', description: 'cancellation of the read.' }],
-        returns: 'the threads read at `headSha`, or why the host did not provide them; `unsupported` when the provider cannot read reviews.',
-        throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
-      },
-      {
-        signature: 'async writeReview(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult>',
-        description: 'Write to the review threads or the pending review of a change request while its head is still `write.headSha`, then poll the change request at once when it is watched, unless the provider cannot write reviews. A `stale` result polls it as a stale read does; a write the host took is announced with `forge/review-changed`.',
-        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'write', description: 'the write and the head commit the user saw.' }, { name: 'signal', description: 'cancellation of the write.' }],
-        returns: 'whether the host took the write; `unsupported` when the provider cannot write reviews, and `unknown` when the outcome must be checked on the host before the write is tried again.',
-        throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
-      },
-      {
-        signature: 'async viewedFiles(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeViewedFiles | ForgeFailure | undefined>',
-        description: 'Read the signed-in user\'s viewed marks on the files of a change request at one head commit. A `stale` failure polls a watched change request again as ForgeService.diff does.',
-        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'headSha', description: 'head commit the marks must be read at, usually the head of the displayed diff.' }, { name: 'signal', description: 'cancellation of the read.' }],
-        returns: 'the marks read at `headSha`, why the host did not provide them, or undefined when the provider keeps no viewed marks.',
-        throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
-      },
-      {
-        signature: 'async setViewed(ref: ChangeRequestRef, request: ForgeViewedRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>',
-        description: 'Set or clear the signed-in user\'s viewed mark on one file of a change request while its head is still `request.headSha`. A `stale` failure polls a watched change request again as ForgeService.diff does; a saved mark is announced with `forge/review-changed`.',
-        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'request', description: 'the file, its mark, and the head commit the user saw.' }, { name: 'signal', description: 'cancellation of the request.' }],
-        returns: 'undefined once the host saved the mark, or why it did not; a provider that keeps no viewed marks fails.',
         throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
       },
       {
@@ -1905,25 +1868,26 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
       },
       {
-        signature: 'viewerSources(): ForgeViewerSource[]',
-        description: 'List the viewer lists every registered provider offers; `forge/providers-changed` announces a change.',
-        parameters: [],
-        returns: 'one source per provider that declares viewer lists and reads them, in registration order.',
+        signature: 'async fileText(ref: ChangeRequestRef, commit: string, path: string, signal: AbortSignal): Promise<string | ForgeFailure>',
+        description: 'Read the text of one file at a commit of a change request\'s repository.',
+        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'commit', description: 'commit object name.' }, { name: 'path', description: 'path relative to the repository root.' }, { name: 'signal', description: 'cancellation of the read.' }],
+        returns: 'the text, or why the host did not provide it.',
+        throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
       },
       {
-        signature: 'async listForViewer(forge: string, query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure>',
-        description: 'Read the change requests of one list, in one state, that involve the signed-in user.',
-        parameters: [{ name: 'forge', description: 'forge family of a registered provider.' }, { name: 'query', description: 'host, list, state, order, repository, author, and limit of the read.' }, { name: 'signal', description: 'cancellation of the read.' }],
-        returns: 'the list, or why the host did not provide it; `unsupported` when the provider does not offer the host or list.',
-        throws: ['when no provider serves `forge`, or with `signal.reason` when it aborts.'],
+        signature: 'fileUrl(ref: ChangeRequestRef, commit: string, path: string): string',
+        description: 'Build the web page of one file at a commit of a change request\'s repository.',
+        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'commit', description: 'commit object name.' }, { name: 'path', description: 'path relative to the repository root.' }],
+        returns: 'the provider\'s URL.',
+        throws: ['when no provider serves the change request\'s forge.'],
       },
-      {
-        signature: 'async countForViewer(forge: string, host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure>',
-        description: 'Count the change requests in each viewer list a provider offers on one host.',
-        parameters: [{ name: 'forge', description: 'forge family of a registered provider.' }, { name: 'host', description: 'lowercase host name the provider lists on.' }, { name: 'signal', description: 'cancellation of the read.' }],
-        returns: 'the count of each list, or why the host did not provide them; `unsupported` when the provider does not list on `host`.',
-        throws: ['when no provider serves `forge`, or with `signal.reason` when it aborts.'],
-      },
+    ],
+  },
+  {
+    key: 'forge.discussion',
+    summary: 'Description, activity, and conversation comments of a change request, provided as `forge.discussion` and read as `ctx.forge.discussion`.',
+    description: 'Description, activity, and conversation comments of a change request, provided as `forge.discussion` and read as `ctx.forge.discussion`.',
+    methods: [
       {
         signature: 'async readDescription(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestDescription | ForgeFailure>',
         description: 'Read the description and labels of a change request.',
@@ -1945,26 +1909,54 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'undefined once the host saved the comment, or why it did not; a provider that adds no comments fails.',
         throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
       },
+    ],
+  },
+  {
+    key: 'forge.review',
+    summary: 'Review threads, submitted reviews, and viewed marks of a change request, provided as `forge.review` and read as `ctx.forge.review`.',
+    description: 'Review threads, submitted reviews, and viewed marks of a change request, provided as `forge.review` and read as `ctx.forge.review`. Reads and writes name the head commit the caller saw; a change the host accepted is announced with `forge/review-changed`.',
+    methods: [
       {
-        signature: 'async submitReview(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult>',
+        signature: 'async read(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure>',
+        description: 'Read the review threads of a change request at one head commit. A `stale` failure polls a watched change request again as `ctx.forge.code.diff` does.',
+        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'headSha', description: 'head commit the threads must be read at, usually the head of the displayed diff.' }, { name: 'signal', description: 'cancellation of the read.' }],
+        returns: 'the threads read at `headSha`, or why the host did not provide them; `unsupported` when the provider cannot read reviews.',
+        throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
+      },
+      {
+        signature: 'async write(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult>',
+        description: 'Write to the review threads or the pending review of a change request while its head is still `write.headSha`, then poll the change request at once when it is watched, unless the provider cannot write reviews. A `stale` result polls it as a stale read does; a write the host took is announced with `forge/review-changed`.',
+        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'write', description: 'the write and the head commit the user saw.' }, { name: 'signal', description: 'cancellation of the write.' }],
+        returns: 'whether the host took the write; `unsupported` when the provider cannot write reviews, and `unknown` when the outcome must be checked on the host before the write is tried again.',
+        throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
+      },
+      {
+        signature: 'async submit(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult>',
         description: 'Publish one comment or a completed review, then refresh the watched status; a publication the host took is announced with `forge/review-changed`.',
         parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'request', description: 'explicitly selected commit, comments, and review decision.' }, { name: 'signal', description: 'request cancellation.' }],
         returns: 'a publication URL or a failure, including an unknown write outcome.',
       },
       {
-        signature: 'async fileText(ref: ChangeRequestRef, commit: string, path: string, signal: AbortSignal): Promise<string | ForgeFailure>',
-        description: 'Read the text of one file at a commit of a change request\'s repository.',
-        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'commit', description: 'commit object name.' }, { name: 'path', description: 'path relative to the repository root.' }, { name: 'signal', description: 'cancellation of the read.' }],
-        returns: 'the text, or why the host did not provide it.',
+        signature: 'async viewedFiles(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeViewedFiles | ForgeFailure | undefined>',
+        description: 'Read the signed-in user\'s viewed marks on the files of a change request at one head commit. A `stale` failure polls a watched change request again as `ctx.forge.code.diff` does.',
+        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'headSha', description: 'head commit the marks must be read at, usually the head of the displayed diff.' }, { name: 'signal', description: 'cancellation of the read.' }],
+        returns: 'the marks read at `headSha`, why the host did not provide them, or undefined when the provider keeps no viewed marks.',
         throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
       },
       {
-        signature: 'fileUrl(ref: ChangeRequestRef, commit: string, path: string): string',
-        description: 'Build the web page of one file at a commit of a change request\'s repository.',
-        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'commit', description: 'commit object name.' }, { name: 'path', description: 'path relative to the repository root.' }],
-        returns: 'the provider\'s URL.',
-        throws: ['when no provider serves the change request\'s forge.'],
+        signature: 'async setViewed(ref: ChangeRequestRef, request: ForgeViewedRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>',
+        description: 'Set or clear the signed-in user\'s viewed mark on one file of a change request while its head is still `request.headSha`. A `stale` failure polls a watched change request again as `ctx.forge.code.diff` does; a saved mark is announced with `forge/review-changed`.',
+        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'request', description: 'the file, its mark, and the head commit the user saw.' }, { name: 'signal', description: 'cancellation of the request.' }],
+        returns: 'undefined once the host saved the mark, or why it did not; a provider that keeps no viewed marks fails.',
+        throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
       },
+    ],
+  },
+  {
+    key: 'forge.status',
+    summary: 'Status polling of watched change requests, provided as `forge.status` and read as `ctx.forge.status`.',
+    description: 'Status polling of watched change requests, provided as `forge.status` and read as `ctx.forge.status`. Watchers of one change request share a single polling loop, which reads its snapshot while a snapshot watcher remains and its brief otherwise. Each forge has at most one snapshot fetch and one brief fetch in flight; each batches every due change request of that forge at its level, and those past the midpoint of the wait after a status, so change requests that became due at different times come to share one fetch. A fetch calls a provider that names a batch size once per that many change requests of a host, and settles the results of each call when it returns.',
+    methods: [
       {
         signature: 'watch(ref: ChangeRequestRef, listener: ChangeRequestListener, options: ChangeRequestWatchOptions = {}): () => void',
         description: 'Watch the snapshot of one change request as an effect on the calling fiber. Its first snapshot watcher polls it at once, and a later one does when `options.maxAgeMs` is given and the latest result is older. Listeners receive every later snapshot poll result, and `latest` returns the current one. While a snapshot watcher remains, polls read the snapshot; polling stops when the last watcher of the snapshot and the brief leaves. Listeners must not throw; a thrown error is logged and skipped.',
@@ -1978,6 +1970,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the disposer that stops this watch.',
       },
       {
+        signature: 'latest(ref: ChangeRequestRef): ChangeRequestUpdate | undefined',
+        description: 'Read the latest snapshot poll result of a watched change request.',
+        parameters: [{ name: 'ref', description: 'change request to read.' }],
+        returns: 'the latest result, or undefined before the first snapshot poll settled or without a watch.',
+      },
+      {
         signature: 'refresh(ref: ChangeRequestRef, options: ChangeRequestWatchOptions = {}): void',
         description: 'Poll a watched change request at once, including after a terminal state. A fetch already in flight is followed immediately by another fetch; an unwatched change request is unchanged. With `options.maxAgeMs`, the caller needs a status no older than that many milliseconds: a change request whose latest poll at either level, in flight or settled, started within them is left alone, and so is a merged one, whose status is final.',
         parameters: [{ name: 'ref', description: 'change request to poll.' }, { name: 'options', description: 'when the caller needs a status newer than the latest one.' }],
@@ -1988,10 +1986,38 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'ref', description: 'change request the caller expects to change.' }],
       },
       {
-        signature: 'latest(ref: ChangeRequestRef): ChangeRequestUpdate | undefined',
-        description: 'Read the latest snapshot poll result of a watched change request.',
-        parameters: [{ name: 'ref', description: 'change request to read.' }],
-        returns: 'the latest result, or undefined before the first snapshot poll settled or without a watch.',
+        signature: 'async fetchChecks(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestSnapshot | ForgeFailure>',
+        description: 'Read complete check details independently of periodic polling.',
+        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'signal', description: 'cancellation of the detail view.' }],
+        returns: 'a complete snapshot or the provider\'s failure; unsupported providers return unavailable.',
+        throws: ['on cancellation, provider disposal, or expiry of this read\'s own `fetchTimeoutMs` deadline.'],
+      },
+    ],
+  },
+  {
+    key: 'forge.viewer',
+    summary: 'Lists of the signed-in user\'s change requests across repositories, provided as `forge.viewer` and read as `ctx.forge.viewer`.',
+    description: 'Lists of the signed-in user\'s change requests across repositories, provided as `forge.viewer` and read as `ctx.forge.viewer`.',
+    methods: [
+      {
+        signature: 'sources(): ForgeViewerSource[]',
+        description: 'List the viewer lists every registered provider offers; `forge/providers-changed` announces a change.',
+        parameters: [],
+        returns: 'one source per provider that reads viewer lists, in registration order.',
+      },
+      {
+        signature: 'async list(forge: string, query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure>',
+        description: 'Read the change requests of one list, in one state, that involve the signed-in user.',
+        parameters: [{ name: 'forge', description: 'forge family of a registered provider.' }, { name: 'query', description: 'host, list, state, order, repository, author, and limit of the read.' }, { name: 'signal', description: 'cancellation of the read.' }],
+        returns: 'the list, or why the host did not provide it; `unsupported` when the provider does not offer the host or list.',
+        throws: ['when no provider serves `forge`, or with `signal.reason` when it aborts.'],
+      },
+      {
+        signature: 'async count(forge: string, host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure>',
+        description: 'Count the change requests in each viewer list a provider offers on one host.',
+        parameters: [{ name: 'forge', description: 'forge family of a registered provider.' }, { name: 'host', description: 'lowercase host name the provider lists on.' }, { name: 'signal', description: 'cancellation of the read.' }],
+        returns: 'the count of each list, or why the host did not provide them; `unsupported` when the provider does not list on `host`.',
+        throws: ['when no provider serves `forge`, or with `signal.reason` when it aborts.'],
       },
     ],
   },
@@ -9078,6 +9104,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ForgeActionFailure {\n    readonly code: \'unauthenticated\' | \'stale\' | \'failed\' | \'unknown\';\n    readonly message: string;\n}',
   },
   {
+    name: 'ForgeActionProvider',
+    declaration: 'export interface ForgeActionProvider {\n    markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    merge(ref: ChangeRequestRef, request: MergeRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    changeState?(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    setAutoMerge?(ref: ChangeRequestRef, request: AutoMergeRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    updateBranch?(ref: ChangeRequestRef, request: BranchUpdateRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    rerunChecks?(ref: ChangeRequestRef, request: ForgeRerunRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    readonly reviewers?: ForgeReviewersProvider;\n}',
+  },
+  {
+    name: 'ForgeActionService',
+    declaration: 'export class ForgeActionService extends Service {\n    constructor(ctx: Context, private readonly core: ForgeCore);\n    async markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    async merge(ref: ChangeRequestRef, request: MergeRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    async setAutoMerge(ref: ChangeRequestRef, request: AutoMergeRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    async updateBranch(ref: ChangeRequestRef, request: BranchUpdateRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    async rerunChecks(ref: ChangeRequestRef, request: ForgeRerunRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    async requestReviews(ref: ChangeRequestRef, request: ForgeReviewersRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    async reviewerCandidates(ref: ChangeRequestRef, query: string, signal: AbortSignal): Promise<readonly ForgeReviewerCandidate[] | ForgeFailure>;\n}',
+  },
+  {
     name: 'ForgeAnchor',
     declaration: 'export interface ForgeAnchor {\n    readonly commit: string;\n    readonly startLine: number;\n    readonly endLine: number;\n}',
   },
@@ -9092,6 +9126,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ForgeBaseBranches',
     declaration: 'export interface ForgeBaseBranches {\n    readonly automatic: ForgeAutomaticBase | null;\n    readonly remote: readonly ForgeBaseBranch[];\n    readonly local: readonly ForgeBaseBranch[];\n}',
+  },
+  {
+    name: 'ForgeBriefsProvider',
+    declaration: 'export interface ForgeBriefsProvider {\n    fetchBriefs(refs: readonly ChangeRequestRef[], signal: AbortSignal): Promise<ReadonlyMap<ChangeRequestKey, ChangeRequestBrief | ForgeFailure>>;\n    readonly briefBatchSize?: number;\n}',
   },
   {
     name: 'ForgeChangeCommits',
@@ -9124,6 +9162,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ForgeCheckoutState',
     declaration: 'export type ForgeCheckoutState = {\n    readonly state: \'pending\';\n} | {\n    readonly state: \'none\';\n} | {\n    readonly state: \'failed\';\n    readonly message: string;\n} | {\n    readonly state: \'ready\';\n    readonly checkout: ForgeCheckout;\n};',
+  },
+  {
+    name: 'ForgeCodeProvider',
+    declaration: 'export interface ForgeCodeProvider {\n    diff(ref: ChangeRequestRef, headSha: string, signal: AbortSignal, base?: string): Promise<string | ForgeFailure>;\n    fileText(ref: ChangeRequestRef, commit: string, path: string, signal: AbortSignal): Promise<string | ForgeFailure>;\n    fileUrl(ref: ChangeRequestRef, commit: string, path: string): string;\n    mergeBase?(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure>;\n    readonly history?: ForgeHistoryProvider;\n}',
+  },
+  {
+    name: 'ForgeCodeService',
+    declaration: 'export class ForgeCodeService extends Service {\n    constructor(ctx: Context, private readonly core: ForgeCore);\n    async diff(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<string | ForgeFailure>;\n    async commits(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeCommitList | ForgeFailure | undefined>;\n    async compare(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure>;\n    async mergeBase(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure>;\n    async fileText(ref: ChangeRequestRef, commit: string, path: string, signal: AbortSignal): Promise<string | ForgeFailure>;\n    fileUrl(ref: ChangeRequestRef, commit: string, path: string): string;\n}',
   },
   {
     name: 'ForgeCommandArguments',
@@ -9166,6 +9212,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ForgeCommitsUpTo {\n    readonly upTo: string;\n}',
   },
   {
+    name: 'ForgeCore',
+    declaration: 'export class ForgeCore {\n    readonly providers;\n    readonly watches;\n    constructor(private readonly ctx: Context, readonly config: Required<Config>);\n    async stop(reason: Error): Promise<void>;\n    refresh(ref: ChangeRequestRef, options: ChangeRequestWatchOptions = {}): void;\n    open(ref: ChangeRequestRef, timing: WatchTiming): Watch;\n    close(watch: Watch): void;\n    staleRead(ref: ChangeRequestRef, headSha: string, code: ForgeFailure[\'code\']): void;\n    async act<A>(ref: ChangeRequestRef, signal: AbortSignal, pick: (provider: ForgeProvider) => A | undefined, missing: string, run: (action: A, signal: AbortSignal) => Promise<ForgeActionFailure | undefined>): Promise<ForgeActionFailure | undefined>;\n    provider(forge: string): ForgeProvider;\n    providersChanged(ctx: Context, forge: string): void;\n    reviewChanged(ctx: Context, ref: ChangeRequestRef, change: ForgeReviewChange): void;\n    registration(forge: string): Registration;\n    async invoke<T>(registration: Registration, signal: AbortSignal, action: (provider: ForgeProvider, signal: AbortSignal) => Promise<T>): Promise<T>;\n    missing(forge: string): ForgeFailure;\n    schedule(): void;\n    settle(ctx: Context, watch: Watch, outcome: Outcome, refreshAt: number | undefined): void;\n}',
+  },
+  {
     name: 'ForgeDescription',
     declaration: 'export interface ForgeDescription {\n    readonly forge: string;\n    readonly label: string;\n    readonly changeRequestNoun: ChangeRequestNoun;\n}',
   },
@@ -9182,6 +9232,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ForgeDiffStatus = \'added\' | \'deleted\' | \'modified\' | \'renamed\';',
   },
   {
+    name: 'ForgeDiscussionProvider',
+    declaration: 'export interface ForgeDiscussionProvider {\n    readDescription?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestDescription | ForgeFailure>;\n    readActivity?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestActivity | ForgeFailure>;\n    addComment?(ref: ChangeRequestRef, body: string, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n}',
+  },
+  {
+    name: 'ForgeDiscussionService',
+    declaration: 'export class ForgeDiscussionService extends Service {\n    constructor(ctx: Context, private readonly core: ForgeCore);\n    async readDescription(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestDescription | ForgeFailure>;\n    async readActivity(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestActivity | ForgeFailure>;\n    async addComment(ref: ChangeRequestRef, body: string, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n}',
+  },
+  {
     name: 'ForgeExtensionState',
     declaration: 'export interface ForgeExtensionState {\n    readonly lenses: readonly ForgeRegisteredLens[];\n    readonly maxAnnotationsPerFile: number;\n}',
   },
@@ -9192,6 +9250,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ForgeFileLayer',
     declaration: 'export type ForgeFileLayer = \'interface\' | \'implementation\' | \'test\';',
+  },
+  {
+    name: 'ForgeHistoryProvider',
+    declaration: 'export interface ForgeHistoryProvider {\n    commits(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeCommitList | ForgeFailure>;\n    compare(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure>;\n}',
   },
   {
     name: 'ForgeLens',
@@ -9287,7 +9349,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ForgeProvider',
-    declaration: 'export interface ForgeProvider {\n    readonly forge: string;\n    readonly hosts: readonly string[];\n    readonly label: string;\n    readonly changeRequestNoun: ChangeRequestNoun;\n    readonly viewer?: ForgeViewerCapability;\n    listForViewer?(query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure>;\n    countForViewer?(host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure>;\n    readDescription?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestDescription | ForgeFailure>;\n    readActivity?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestActivity | ForgeFailure>;\n    addComment?(ref: ChangeRequestRef, body: string, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    submitReview?(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult>;\n    readReview?(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure>;\n    writeReview?(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult>;\n    repositoryFromRemote(url: string): ForgeRepository | undefined;\n    changeRequestFromUrl(url: string): ChangeRequestRef | undefined;\n    changeRequestUrl(ref: ChangeRequestRef): string;\n    fetch(refs: readonly ChangeRequestRef[], signal: AbortSignal): Promise<ReadonlyMap<ChangeRequestKey, ChangeRequestSnapshot | ForgeFailure>>;\n    fetchBrie /* …truncated — full shape in source */',
+    declaration: 'export interface ForgeProvider extends ForgeDescription {\n    readonly forge: string;\n    readonly hosts: readonly string[];\n    readonly status: ForgeStatusProvider;\n    readonly actions: ForgeActionProvider;\n    readonly code: ForgeCodeProvider;\n    readonly review?: ForgeReviewProvider;\n    readonly discussion?: ForgeDiscussionProvider;\n    readonly viewer?: ForgeViewerProvider;\n    repositoryFromRemote(url: string): ForgeRepository | undefined;\n    changeRequestFromUrl(url: string): ChangeRequestRef | undefined;\n    changeRequestUrl(ref: ChangeRequestRef): string;\n    findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[] | ForgeFailure>;\n    readiness(host: string, signal: AbortSignal): Promise<ForgeReadiness>;\n}',
   },
   {
     name: 'ForgeProviderHosts',
@@ -9304,10 +9366,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ForgeRegisteredLens',
     declaration: 'export interface ForgeRegisteredLens {\n    readonly id: string;\n    readonly version: string;\n}',
-  },
-  {
-    name: 'ForgeRegistrationHandle',
-    declaration: 'export interface ForgeRegistrationHandle {\n    (): Promise<void>;\n    replace(provider: ForgeProvider): void;\n}',
   },
   {
     name: 'ForgeRemoteBranches',
@@ -9350,6 +9408,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ForgeReviewerCandidate {\n    readonly login: string;\n    readonly name: string | null;\n    readonly avatarUrl: string | null;\n    readonly suggested: boolean;\n}',
   },
   {
+    name: 'ForgeReviewersProvider',
+    declaration: 'export interface ForgeReviewersProvider {\n    requestReviews(ref: ChangeRequestRef, request: ForgeReviewersRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    reviewerCandidates(ref: ChangeRequestRef, query: string, signal: AbortSignal): Promise<readonly ForgeReviewerCandidate[] | ForgeFailure>;\n}',
+  },
+  {
     name: 'ForgeReviewersRequest',
     declaration: 'export interface ForgeReviewersRequest {\n    readonly reviewers: readonly Pick<ChangeRequestReviewer, \'kind\' | \'login\'>[];\n}',
   },
@@ -9374,6 +9436,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ForgeReviewList {\n    readonly items: readonly ChangeRequestSummary[] | null;\n    readonly total: number;\n    readonly fetchedAt: number | null;\n    readonly failure: ForgeFailure | null;\n}',
   },
   {
+    name: 'ForgeReviewProvider',
+    declaration: 'export interface ForgeReviewProvider {\n    read?(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure>;\n    write?(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult>;\n    submit?(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult>;\n    readonly viewed?: ForgeViewedProvider;\n}',
+  },
+  {
     name: 'ForgeReviewQuery',
     declaration: 'export interface ForgeReviewQuery {\n    readonly repository: ForgeReviewRepository | null;\n    readonly states: readonly ChangeRequestState[];\n    readonly order: ForgeViewerOrder;\n    readonly author: string | null;\n}',
   },
@@ -9388,6 +9454,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ForgeReviewResult',
     declaration: 'export type ForgeReviewResult = {\n    readonly ok: true;\n    readonly url: string;\n} | {\n    readonly ok: false;\n    readonly code: \'unsupported\' | \'stale\' | \'failed\' | \'unknown\';\n    readonly message: string;\n};',
+  },
+  {
+    name: 'ForgeReviewService',
+    declaration: 'export class ForgeReviewService extends Service {\n    constructor(ctx: Context, private readonly core: ForgeCore);\n    async read(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure>;\n    async write(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult>;\n    async submit(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult>;\n    async viewedFiles(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeViewedFiles | ForgeFailure | undefined>;\n    async setViewed(ref: ChangeRequestRef, request: ForgeViewedRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n}',
   },
   {
     name: 'ForgeReviewThread',
@@ -9406,12 +9476,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ForgeSessionWorktree {\n    readonly path: string;\n    readonly branch: string;\n    readonly from: string | null;\n    readonly baseCommit: string;\n    readonly repositoryRoot: string;\n}',
   },
   {
+    name: 'ForgeStatusProvider',
+    declaration: 'export interface ForgeStatusProvider {\n    fetch(refs: readonly ChangeRequestRef[], signal: AbortSignal): Promise<ReadonlyMap<ChangeRequestKey, ChangeRequestSnapshot | ForgeFailure>>;\n    readonly snapshotBatchSize?: number;\n    readonly briefs?: ForgeBriefsProvider;\n    fetchChecks?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestSnapshot | ForgeFailure>;\n}',
+  },
+  {
+    name: 'ForgeStatusService',
+    declaration: 'export class ForgeStatusService extends Service {\n    constructor(ctx: Context, private readonly core: ForgeCore);\n    watch(ref: ChangeRequestRef, listener: ChangeRequestListener, options: ChangeRequestWatchOptions = {}): () => void;\n    watchBrief(ref: ChangeRequestRef, listener: ChangeRequestBriefListener, known?: ChangeRequestKnownState): () => void;\n    latest(ref: ChangeRequestRef): ChangeRequestUpdate | undefined;\n    refresh(ref: ChangeRequestRef, options: ChangeRequestWatchOptions = {}): void;\n    expectChange(ref: ChangeRequestRef): void;\n    async fetchChecks(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestSnapshot | ForgeFailure>;\n}',
+  },
+  {
     name: 'ForgeThreadId',
     declaration: 'export type ForgeThreadId = Branded<\'ForgeThreadId\'>;',
   },
   {
     name: 'ForgeViewedFiles',
     declaration: 'export interface ForgeViewedFiles {\n    readonly headSha: string;\n    readonly files: Readonly<Record<string, ForgeViewedState>>;\n    readonly truncated: boolean;\n}',
+  },
+  {
+    name: 'ForgeViewedProvider',
+    declaration: 'export interface ForgeViewedProvider {\n    viewedFiles(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeViewedFiles | ForgeFailure>;\n    setViewed(ref: ChangeRequestRef, request: ForgeViewedRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n}',
   },
   {
     name: 'ForgeViewedRequest',
@@ -9438,8 +9520,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ForgeViewerOrder = \'updated\' | \'newest\' | \'oldest\';',
   },
   {
+    name: 'ForgeViewerProvider',
+    declaration: 'export interface ForgeViewerProvider extends ForgeViewerCapability {\n    list(query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure>;\n    count(host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure>;\n}',
+  },
+  {
     name: 'ForgeViewerQuery',
     declaration: 'export interface ForgeViewerQuery {\n    readonly host: string;\n    readonly filter: ForgeViewerFilter;\n    readonly repository: Pick<ForgeRepository, \'owner\' | \'name\'> | null;\n    readonly limit: number;\n    readonly state: ChangeRequestState;\n    readonly order: ForgeViewerOrder;\n    readonly author: string | null;\n}',
+  },
+  {
+    name: 'ForgeViewerService',
+    declaration: 'export class ForgeViewerService extends Service {\n    constructor(ctx: Context, private readonly core: ForgeCore);\n    sources(): ForgeViewerSource[];\n    async list(forge: string, query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure>;\n    async count(forge: string, host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure>;\n}',
   },
   {
     name: 'ForgeViewerSource',
@@ -10874,6 +10964,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type OTelEventScalar = string | number | boolean;',
   },
   {
+    name: 'Outcome',
+    declaration: 'export type Outcome = {\n    readonly snapshot: ChangeRequestSnapshot;\n} | {\n    readonly brief: ChangeRequestBrief;\n} | {\n    readonly failure: ForgeFailure;\n    readonly level: StatusLevel;\n};',
+  },
+  {
     name: 'OwnerIdentityRequest',
     declaration: 'export interface OwnerIdentityRequest {\n    readonly relay?: string;\n}',
   },
@@ -11408,6 +11502,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RedactedSecret',
     declaration: 'export interface RedactedSecret {\n    path: string[];\n    set: boolean;\n}',
+  },
+  {
+    name: 'Registration',
+    declaration: 'export interface Registration {\n    readonly provider: ForgeProvider;\n    readonly lifetime: AbortController;\n    readonly pending: Set<Promise<void>>;\n}',
   },
   {
     name: 'Registry',
@@ -12954,6 +13052,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface StallProfileSummary {\n    readonly id: InspectorId<\'StallProfileId\'>;\n    readonly capturedAt: number;\n    readonly durationMs: number;\n}',
   },
   {
+    name: 'StatusLevel',
+    declaration: 'export type StatusLevel = \'brief\' | \'snapshot\';',
+  },
+  {
     name: 'StopShareRequest',
     declaration: 'export interface StopShareRequest {\n    readonly shareId: string;\n}',
   },
@@ -13912,6 +14014,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'VoiceSelection',
     declaration: 'export interface VoiceSelection {\n    readonly voice: string;\n}',
+  },
+  {
+    name: 'Watch',
+    declaration: 'export interface Watch {\n    readonly key: ChangeRequestKey;\n    readonly ref: ChangeRequestRef;\n    readonly listeners: Set<ChangeRequestListener>;\n    readonly briefListeners: Set<ChangeRequestBriefListener>;\n    latest: ChangeRequestUpdate | undefined;\n    dueAt: number | undefined;\n    joinAt: number | undefined;\n    reading: StatusLevel | undefined;\n    polledAt: number | undefined;\n    unknownMergeability: boolean;\n    expectingUntil: number | undefined;\n    failures: number;\n    staleHead: string | undefined;\n}',
+  },
+  {
+    name: 'WatchTiming',
+    declaration: 'export type WatchTiming = Pick<Watch, \'dueAt\' | \'joinAt\' | \'polledAt\' | \'unknownMergeability\'>;',
   },
   {
     name: 'WebAdmission',

@@ -12,7 +12,7 @@ Status: implemented
 
 ## Decision
 
-**两个层级的状态。** 简报包含列表显示的内容：标题、状态、草稿标记、可合并性、评审结论与检查汇总结果。`ctx.forge.watchBrief` 监听简报；`ctx.forge.watch` 监听快照。被监听的变更请求在有快照监听方时轮询快照，否则轮询简报。快照包含简报，所以简报监听方能收到每一次结果。提供方通过可选的 `fetchBriefs` 读取简报；提供方没有该方法时，注册表从它读取快照。
+**两个层级的状态。** 简报包含列表显示的内容：标题、状态、草稿标记、可合并性、评审结论与检查汇总结果。`ctx.forge.status.watchBrief` 监听简报；`ctx.forge.status.watch` 监听快照。被监听的变更请求在有快照监听方时轮询快照，否则轮询简报。快照包含简报，所以简报监听方能收到每一次结果。提供方通过可选的 `status.briefs` 分组读取简报；提供方没有该分组时，注册表从它读取快照。
 
 **GitHub 简报查询。** forge-github 从 pull request 自身的标量字段和 head 提交的 `statusCheckRollup.state` 读出简报，每个查询 25 个 pull request（`briefBatchSize`）。通过 `gh` 在 deepseek-harness 的 pull request 上实测，10 个的查询用 1.6 至 2.0 s，25 个的用 2.5 至 3.4 s，50 个的用 2.9 至 6.8 s，速率配额各消耗 1 点；25 个比 50 个离 GitHub 的 10 秒上限更远。快照查询里检查 context 占比最大：8 个 pull request 时占 186 KB 中的 174 KB、3.8 s 中的 1.4 s。
 
@@ -30,7 +30,7 @@ Status: implemented
 
 **比最近一次更新的状态。** 快照监听方和 `refresh` 都可以传入 `maxAgeMs`。会话面板和评审页开始时传入 `statusMaxAgeMs`（10 秒），所以打开 Session 会立即读取它的变更请求，除非刚刚读过；再次显示面板和窗口获得焦点时调用 `revisit` Remote，它按同样的上限轮询，读者手动刷新则仍然强制读取。两个同类产品已安装的桌面应用也是这样做的：Codex 在线程挂载且数据超过 15 秒时重新读取它的 pull request，Claude 在会话行被按下时预读它的 pull request，新鲜期为 10 秒。
 
-**Agent 的命令之后的读取。** 收到推送结果后，forge-session 为被推送仓库里可见的变更请求调用 `ctx.forge.expectChange`：被监听的变更请求立即轮询，之后按活跃间隔轮询，直到状态报告检查正在运行为止，最长持续一个空闲间隔。有过工具结果的回合结束时，forge-session 刷新该 Session 可见的变更请求，以那个结果距今的时间作为 `maxAgeMs`。
+**Agent 的命令之后的读取。** 收到推送结果后，forge-session 为被推送仓库里可见的变更请求调用 `ctx.forge.status.expectChange`：被监听的变更请求立即轮询，之后按活跃间隔轮询，直到状态报告检查正在运行为止，最长持续一个空闲间隔。有过工具结果的回合结束时，forge-session 刷新该 Session 可见的变更请求，以那个结果距今的时间作为 `maxAgeMs`。
 
 **不为隐藏的页面读取。** 页面隐藏满 30 秒后，客户端关闭面板流、列表的状态流和评审计数流，页面再次显示时重新打开。Host 只在有流打开时轮询，所以不需要页面上报可见性；只要页面有一个标签页可见，它就继续轮询。
 

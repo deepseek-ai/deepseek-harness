@@ -12,7 +12,7 @@ Status: implemented
 
 [`dsh-experimental-client-ui-forge`](../../../../packages/experimental/client-ui-forge/README.zh.md) 在左侧导航中加入“代码评审”页，列出三个登录用户列表，并完整显示一个变更请求。
 
-- **列表**——可选的 `ForgeProvider` 能力（`viewer`、`listForViewer`、`countForViewer`）返回未关闭变更请求的摘要；GitHub 每个列表用一次 GraphQL 搜索回答，因为在一个文档中放多个搜索会超时。Host 只在页面流或计数流存在时读取列表，不经过 forge 的状态轮询，因为几十个变更请求的批量快照会超过 GitHub 的查询时限；只有显示中的变更请求经 `ForgeService.watch` 轮询。
+- **列表**——可选的 `ForgeProvider` 分组 `viewer`（含 `list` 与 `count` 两个读取）返回未关闭变更请求的摘要；GitHub 每个列表用一次 GraphQL 搜索回答，因为在一个文档中放多个搜索会超时。Host 只在页面流或计数流存在时读取列表，不经过 forge 的状态轮询，因为几十个变更请求的批量快照会超过 GitHub 的查询时限；只有显示中的变更请求经 `ForgeService.watch` 轮询。
 - **按 URL 读取**——页面的 `forgePanel/review*` 方法以 URL 而不是会话指定变更请求；它们与会话绑定的方法共用实现，只有可以使用 Host 代码托管凭据的调用方能访问。
 - **描述**——`readDescription` 返回 Markdown 正文、标签以及私有附件的签名地址，页面替换这些地址后以省略 HTML 的方式渲染。
 - **动态**——另外两个可选的 `ForgeProvider` 方法 `readActivity` 与 `addComment` 为概要标签页提供变更请求的评论、已提交的评审、提交和状态变化，以及一个添加评论的输入框。提供方把所在主机的记录映射为同一种条目类型，所以页面用读者的语言表述每个条目，只有该类型没有对应种类的记录才显示主机自己的句子。评审在行上留下的评论仍在变更标签页，那里已经能读取、回复和解决它们；动态只显示条数并打开该标签页。

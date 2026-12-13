@@ -1698,7 +1698,7 @@ export interface CotTranslationPreferences {
 
 ## `@deepseek-ai/dsh-experimental-client-ui-forge`
 
-- `inject`: `forge` · `forgeSession` · `sessionProjections` · `workingDirectory` · `fs` · `subprocess` · `sandbox` · `sandboxPolicy` · `agents`
+- `inject`: `forge` · `forge.status` · `forge.actions` · `forge.code` · `forge.review` · `forge.discussion` · `forge.viewer` · `forgeSession` · `sessionProjections` · `workingDirectory` · `fs` · `subprocess` · `sandbox` · `sandboxPolicy` · `agents`
 - `source`: [`packages/experimental/client-ui-forge/src/types.ts:708`](../packages/experimental/client-ui-forge/src/types.ts)
 
 ```ts config-catalog
@@ -1807,7 +1807,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-experimental-forge`
 
-- `source`: [`packages/experimental/forge/src/types.ts:970`](../packages/experimental/forge/src/types.ts)
+- `source`: [`packages/experimental/forge/src/types.ts:1026`](../packages/experimental/forge/src/types.ts)
 
 ```ts config-catalog
 /** Poll cadence and fetch deadline for watched change requests. */
@@ -1874,7 +1874,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-experimental-forge-session`
 
-- `inject`: `forge` · `sessions` · `sessionProjections`
+- `inject`: `forge` · `forge.status` · `sessions` · `sessionProjections`
 - `source`: [`packages/experimental/forge-session/src/types.ts:160`](../packages/experimental/forge-session/src/types.ts)
 
 ```ts config-catalog

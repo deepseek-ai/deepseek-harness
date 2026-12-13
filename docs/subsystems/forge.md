@@ -8,6 +8,8 @@ The experimental forge capability seam reads change requests, meaning pull reque
 
 A provider serves one forge family, such as `github`, on the hosts it lists in `hosts`; no two registered providers may list the same host, so each remote and change request URL has at most one provider. It maps Git remote URLs to repositories and change request URLs to references, builds canonical change request URLs, finds open change requests by head branch, and reads status in batches. `changeRequestKey` derives one case-insensitive key from a reference, so watchers of differently spelled URLs share one polling loop.
 
+`ctx.forge` registers providers, maps URLs, finds change requests by head branch, and probes readiness. Six sub-services hold the calls on one change request: `ctx.forge.status` for status polling and checks, `ctx.forge.actions` for changes to the change request itself, `ctx.forge.code` for diffs, commits, and files, `ctx.forge.review` for review threads, submitted reviews, and viewed marks, `ctx.forge.discussion` for the description, activity, and conversation comments, and `ctx.forge.viewer` for the lists of the signed-in user's change requests. A plugin lists `forge` and each sub-service it calls, such as `forge.status`, in its `inject`. `ForgeProvider` groups its members under the same six names.
+
 ```ts type-equiv
 /** One repository on a code host, identified the way its provider addresses it. */
 interface ForgeRepository {
@@ -40,9 +42,10 @@ type ChangeRequestKey = Branded<'ChangeRequestKey'>
 ```ts type-equiv
 /**
  * Host-specific access registered with `ctx.forge`. One provider serves one
- * forge family on the hosts it lists; methods that take a signal must stop work when it aborts.
+ * forge family on the hosts it lists; methods that take a signal must stop work when it aborts. The registry calls
+ * each method on the group that holds it, so a method reads its `this` as that group.
  */
-interface ForgeProvider {
+interface ForgeProvider extends ForgeDescription {
   /** Forge family name stored in every repository this provider returns. */
   readonly forge: string
   /**
@@ -50,22 +53,213 @@ interface ForgeProvider {
    * return only these hosts, and no other registered provider may list one of them.
    */
   readonly hosts: readonly string[]
-  /** Product name readers know this provider's hosts by, such as `GitHub`. */
-  readonly label: string
-  /** What this provider's hosts call a change request. */
-  readonly changeRequestNoun: ChangeRequestNoun
+  /** Status reads of the provider's change requests. */
+  readonly status: ForgeStatusProvider
+  /** Changes to a change request itself. */
+  readonly actions: ForgeActionProvider
+  /** Reads of a change request's code. */
+  readonly code: ForgeCodeProvider
   /**
-   * Where and which lists of the signed-in user's change requests this provider reads. A provider declares `viewer` and
-   * implements `listForViewer` and `countForViewer` together; omitting any declares that it reads no viewer lists.
+   * Review threads, submitted reviews, and viewed marks. Omission declares that this provider reads and writes no
+   * reviews and keeps no viewed marks.
    */
-  readonly viewer?: ForgeViewerCapability
+  readonly review?: ForgeReviewProvider
   /**
-   * Read the change requests of one viewer list that are in the query's state, in the query's order, of the query's
-   * author when it names one. A query outside {@link ForgeProvider.viewer} resolves to an `unsupported` failure.
+   * Description, activity, and conversation comments. Omission declares that this provider reads no descriptions and
+   * no activity and adds no comments.
    */
-  listForViewer?(query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure>
-  /** Count the open change requests in every list of {@link ForgeViewerCapability.filters} on one of its hosts. */
-  countForViewer?(host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure>
+  readonly discussion?: ForgeDiscussionProvider
+  /** Lists of the signed-in user's change requests. Omission declares that this provider reads no viewer lists. */
+  readonly viewer?: ForgeViewerProvider
+  /** Map a Git remote URL to its repository, or undefined when this provider does not serve it. */
+  repositoryFromRemote(url: string): ForgeRepository | undefined
+  /** Map a change request web URL to its reference, or undefined when this provider does not serve it. */
+  changeRequestFromUrl(url: string): ChangeRequestRef | undefined
+  /** Build the canonical web URL of a change request this provider serves. */
+  changeRequestUrl(ref: ChangeRequestRef): string
+  /**
+   * Find open change requests whose head is `branch` in `repository`, excluding the default branch and forks. A host
+   * this provider does not serve, a refusal, and an answer it cannot read are failures.
+   */
+  findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[] | ForgeFailure>
+  /** Report whether the provider can reach `host` with current credentials. */
+  readiness(host: string, signal: AbortSignal): Promise<ForgeReadiness>
+}
+```
+
+Each group of a provider is one interface. `status`, `actions`, and `code` are required; a provider omits `review`, `discussion`, or `viewer` when it has none of that group's capabilities. Members that only work together form one optional group whose members are all required: `status.briefs`, `actions.reviewers`, `code.history`, and `review.viewed`.
+
+```ts type-equiv
+/** Status reads of a provider's change requests. */
+interface ForgeStatusProvider {
+  /** Read the status of several change requests, returning one result per requested key. */
+  fetch(
+    refs: readonly ChangeRequestRef[],
+    signal: AbortSignal,
+  ): Promise<ReadonlyMap<ChangeRequestKey, ChangeRequestSnapshot | ForgeFailure>>
+  /**
+   * Most change requests of one host that one polling call of {@link ForgeStatusProvider.fetch} reads, a positive safe
+   * integer. The registry then calls `fetch` once for every that many due change requests of a host, one call after
+   * another, each within its own fetch deadline, and publishes the results of a call when it returns. Omission
+   * declares that one call reads every due change request of the forge.
+   */
+  readonly snapshotBatchSize?: number
+  /** Brief reads. Omission declares that the provider reads briefs as snapshots through {@link ForgeStatusProvider.fetch}. */
+  readonly briefs?: ForgeBriefsProvider
+  /** Read all checks for one change request on demand; omission declares that only the polling preview is available. */
+  fetchChecks?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestSnapshot | ForgeFailure>
+}
+```
+
+```ts type-equiv
+/** Brief reads of a provider, which poll the change requests that have no snapshot watcher. */
+interface ForgeBriefsProvider {
+  /** Read the briefs of several change requests, returning one result per requested key. */
+  fetchBriefs(
+    refs: readonly ChangeRequestRef[],
+    signal: AbortSignal,
+  ): Promise<ReadonlyMap<ChangeRequestKey, ChangeRequestBrief | ForgeFailure>>
+  /**
+   * Most change requests of one host that one polling call of {@link ForgeBriefsProvider.fetchBriefs} reads, with the
+   * meaning of {@link ForgeStatusProvider.snapshotBatchSize}.
+   */
+  readonly briefBatchSize?: number
+}
+```
+
+```ts type-equiv
+/** Changes a provider makes to a change request itself. */
+interface ForgeActionProvider {
+  /** Mark a draft change request ready for review, resolving to undefined once the host accepted it. */
+  markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
+  /** Merge a change request while its head is still `request.headSha`, resolving to undefined once merged. */
+  merge(ref: ChangeRequestRef, request: MergeRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
+  /**
+   * Change the state of a change request, resolving to undefined once the host accepted it; `ready` is the change of
+   * {@link ForgeActionProvider.markReady}. Omission declares that the provider makes no other change of state, and its
+   * snapshots then carry no `stateChanges`.
+   */
+  changeState?(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
+  /**
+   * Turn the host's automatic merge of a change request on, while its head is still the request's `headSha`, or off,
+   * resolving to undefined once the host accepted it. Omission declares that the provider sets no automatic merge, and
+   * its snapshots then carry no `autoMerge`.
+   */
+  setAutoMerge?(
+    ref: ChangeRequestRef, request: AutoMergeRequest, signal: AbortSignal,
+  ): Promise<ForgeActionFailure | undefined>
+  /**
+   * Bring the base branch's new commits into the head branch while its head is still `request.headSha`, resolving to
+   * undefined once the host accepted the update. A host whose update names the expected head checks it with the update;
+   * for one whose update cannot, the provider reads the head just before it, so a push between the read and the update
+   * is updated too. Omission declares that the provider updates no branches, and its snapshots then offer no
+   * `branchUpdates`.
+   */
+  updateBranch?(ref: ChangeRequestRef, request: BranchUpdateRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
+  /**
+   * Rerun the failed checks of the head commit that name a `rerun` none of whose checks is pending, while the head is
+   * still `request.headSha`, resolving to undefined once the host accepted every rerun. Omission declares that the
+   * provider reruns no checks, and its snapshots then name none.
+   */
+  rerunChecks?(ref: ChangeRequestRef, request: ForgeRerunRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
+  /**
+   * Review requests. Omission declares that the provider requests no reviews, and its snapshots then deny
+   * `canRequestReviews`.
+   */
+  readonly reviewers?: ForgeReviewersProvider
+}
+```
+
+```ts type-equiv
+/** Review requests of a provider. */
+interface ForgeReviewersProvider {
+  /** Request reviews from more reviewers, resolving to undefined once the host accepted the request. */
+  requestReviews(ref: ChangeRequestRef, request: ForgeReviewersRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
+  /** List accounts whose login or name matches `query`, the host's suggestions first, for a review request. */
+  reviewerCandidates(ref: ChangeRequestRef, query: string, signal: AbortSignal): Promise<readonly ForgeReviewerCandidate[] | ForgeFailure>
+}
+```
+
+```ts type-equiv
+/** Reads of a change request's code. */
+interface ForgeCodeProvider {
+  /**
+   * Read the changes of a change request at head commit `headSha` as the host computes them, as one unified
+   * patch with `a/` and `b/` path prefixes. A patch is returned only when it describes `headSha`; once the
+   * head is another commit, the read resolves to a `stale` failure. `base`, when given, is the `baseSha` the
+   * latest status recorded with `headSha`; a provider may start reading from it before it confirms the head.
+   */
+  diff(ref: ChangeRequestRef, headSha: string, signal: AbortSignal, base?: string): Promise<string | ForgeFailure>
+  /** Read the text of `path` at `commit` in the change request's repository. */
+  fileText(ref: ChangeRequestRef, commit: string, path: string, signal: AbortSignal): Promise<string | ForgeFailure>
+  /** Build the web page of `path` at `commit` in the change request's repository. */
+  fileUrl(ref: ChangeRequestRef, commit: string, path: string): string
+  /**
+   * Find the merge base of commits `base` and `head` in the change request's repository, as a full object name: the
+   * commit whose files the old side of a change request's diff shows. Omission declares that the provider cannot name
+   * it, so readers of the old side get `unsupported`.
+   */
+  mergeBase?(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure>
+  /** Reads by commit. Omission declares that the change request can be read only as a whole. */
+  readonly history?: ForgeHistoryProvider
+}
+```
+
+```ts type-equiv
+/** Reads of a change request by commit. */
+interface ForgeHistoryProvider {
+  /** List the commits of a change request at its current head. */
+  commits(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeCommitList | ForgeFailure>
+  /**
+   * Read the changes from commit `base` to commit `head` in the change request's repository, as one unified patch
+   * with `a/` and `b/` path prefixes. Both are full object names; `head` descends from `base`.
+   */
+  compare(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure>
+}
+```
+
+```ts type-equiv
+/** Review threads, submitted reviews, and viewed marks of a provider. */
+interface ForgeReviewProvider {
+  /**
+   * Read the review threads of a change request at head commit `headSha`. The threads are returned only when the
+   * read names `headSha` as the head; once the head is another commit, the read resolves to a `stale` failure.
+   * Omission declares that this provider cannot read reviews.
+   */
+  read?(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure>
+  /**
+   * Write to the review threads or the pending review of a change request while its head is `write.headSha`; once the
+   * head is another commit, the write resolves to `stale` without writing. A write is never retried. Omission declares
+   * that this provider cannot write reviews, and its `read` then reports no viewer permission.
+   */
+  write?(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult>
+  /** Publish a comment or completed review. Omission declares that this provider cannot write reviews. */
+  submit?(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult>
+  /** The signed-in user's viewed marks. Omission declares that the host keeps no viewed marks. */
+  readonly viewed?: ForgeViewedProvider
+}
+```
+
+```ts type-equiv
+/** The signed-in user's viewed marks on the files of a change request. */
+interface ForgeViewedProvider {
+  /**
+   * Read the signed-in user's viewed marks on the change request's files at head commit `headSha`. The marks are
+   * returned only when the read names `headSha` as the head; once the head is another commit, the read resolves to a
+   * `stale` failure.
+   */
+  viewedFiles(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeViewedFiles | ForgeFailure>
+  /**
+   * Set or clear the signed-in user's viewed mark on one file while the head is still `request.headSha`, resolving to
+   * undefined once the host saved it.
+   */
+  setViewed(ref: ChangeRequestRef, request: ForgeViewedRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
+}
+```
+
+```ts type-equiv
+/** Description, activity, and conversation comments of a provider. */
+interface ForgeDiscussionProvider {
   /** Read the description and labels of a change request. Omission declares that this provider reads no descriptions. */
   readDescription?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestDescription | ForgeFailure>
   /**
@@ -79,133 +273,19 @@ interface ForgeProvider {
    * then denies `viewerCanComment`.
    */
   addComment?(ref: ChangeRequestRef, body: string, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
-  /** Publish a comment or completed review. Omission declares that this provider cannot write reviews. */
-  submitReview?(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult>
+}
+```
+
+```ts type-equiv
+/** Lists of the signed-in user's change requests: where and which lists a provider reads, and the reads. */
+interface ForgeViewerProvider extends ForgeViewerCapability {
   /**
-   * Read the review threads of a change request at head commit `headSha`. The threads are returned only when the
-   * read names `headSha` as the head; once the head is another commit, the read resolves to a `stale` failure.
-   * Omission declares that this provider cannot read reviews.
+   * Read the change requests of one viewer list that are in the query's state, in the query's order, of the query's
+   * author when it names one. A query outside this group's hosts and filters resolves to an `unsupported` failure.
    */
-  readReview?(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure>
-  /**
-   * Write to the review threads or the pending review of a change request while its head is `write.headSha`; once the
-   * head is another commit, the write resolves to `stale` without writing. A write is never retried. Omission declares
-   * that this provider cannot write reviews, and its `readReview` then reports no viewer permission.
-   */
-  writeReview?(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult>
-  /** Map a Git remote URL to its repository, or undefined when this provider does not serve it. */
-  repositoryFromRemote(url: string): ForgeRepository | undefined
-  /** Map a change request web URL to its reference, or undefined when this provider does not serve it. */
-  changeRequestFromUrl(url: string): ChangeRequestRef | undefined
-  /** Build the canonical web URL of a change request this provider serves. */
-  changeRequestUrl(ref: ChangeRequestRef): string
-  /** Read the status of several change requests, returning one result per requested key. */
-  fetch(
-    refs: readonly ChangeRequestRef[],
-    signal: AbortSignal,
-  ): Promise<ReadonlyMap<ChangeRequestKey, ChangeRequestSnapshot | ForgeFailure>>
-  /**
-   * Read the briefs of several change requests, returning one result per requested key. Omission declares that the
-   * provider reads briefs as snapshots through {@link ForgeProvider.fetch}.
-   */
-  fetchBriefs?(
-    refs: readonly ChangeRequestRef[],
-    signal: AbortSignal,
-  ): Promise<ReadonlyMap<ChangeRequestKey, ChangeRequestBrief | ForgeFailure>>
-  /**
-   * Most change requests of one host that one polling call of {@link ForgeProvider.fetch} reads, a positive safe
-   * integer. The registry then calls `fetch` once for every that many due change requests of a host, one call after
-   * another, each within its own fetch deadline, and publishes the results of a call when it returns. Omission
-   * declares that one call reads every due change request of the forge.
-   */
-  readonly snapshotBatchSize?: number
-  /** The same bound for one polling call of {@link ForgeProvider.fetchBriefs}. */
-  readonly briefBatchSize?: number
-  /** Read all checks for one change request on demand; omission declares that only the polling preview is available. */
-  fetchChecks?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestSnapshot | ForgeFailure>
-  /** Find open change requests whose head is `branch` in `repository`, excluding the default branch and forks. */
-  findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[]>
-  /** Report whether the provider can reach `host` with current credentials. */
-  readiness(host: string, signal: AbortSignal): Promise<ForgeReadiness>
-  /** Mark a draft change request ready for review, resolving to undefined once the host accepted it. */
-  markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
-  /**
-   * Change the state of a change request, resolving to undefined once the host accepted it; `ready` is the change of
-   * {@link ForgeProvider.markReady}. Omission declares that the provider makes no other change of state, and its
-   * snapshots then carry no `stateChanges`.
-   */
-  changeState?(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
-  /** Merge a change request while its head is still `request.headSha`, resolving to undefined once merged. */
-  merge(ref: ChangeRequestRef, request: MergeRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
-  /**
-   * Turn the host's automatic merge of a change request on, while its head is still the request's `headSha`, or off,
-   * resolving to undefined once the host accepted it. Omission declares that the provider sets no automatic merge, and
-   * its snapshots then carry no `autoMerge`.
-   */
-  setAutoMerge?(
-    ref: ChangeRequestRef, request: AutoMergeRequest, signal: AbortSignal,
-  ): Promise<ForgeActionFailure | undefined>
-  /**
-   * Read the changes of a change request at head commit `headSha` as the host computes them, as one unified
-   * patch with `a/` and `b/` path prefixes. A patch is returned only when it describes `headSha`; once the
-   * head is another commit, the read resolves to a `stale` failure. `base`, when given, is the `baseSha` the
-   * latest status recorded with `headSha`; a provider may start reading from it before it confirms the head.
-   */
-  diff(ref: ChangeRequestRef, headSha: string, signal: AbortSignal, base?: string): Promise<string | ForgeFailure>
-  /** Read the text of `path` at `commit` in the change request's repository. */
-  fileText(ref: ChangeRequestRef, commit: string, path: string, signal: AbortSignal): Promise<string | ForgeFailure>
-  /** Build the web page of `path` at `commit` in the change request's repository. */
-  fileUrl(ref: ChangeRequestRef, commit: string, path: string): string
-  /**
-   * List the commits of a change request at its current head. A provider implements `commits` and `compare`
-   * together; omitting either declares that the change request can be read only as a whole.
-   */
-  commits?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeCommitList | ForgeFailure>
-  /**
-   * Read the changes from commit `base` to commit `head` in the change request's repository, as one unified patch
-   * with `a/` and `b/` path prefixes. Both are full object names; `head` descends from `base`.
-   */
-  compare?(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure>
-  /**
-   * Find the merge base of commits `base` and `head` in the change request's repository, as a full object name: the
-   * commit whose files the old side of a change request's diff shows. Omission declares that the provider cannot name
-   * it, so readers of the old side get `unsupported`.
-   */
-  mergeBase?(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure>
-  /**
-   * Read the signed-in user's viewed marks on the change request's files at head commit `headSha`. The marks are
-   * returned only when the read names `headSha` as the head; once the head is another commit, the read resolves to a
-   * `stale` failure. A provider implements `viewedFiles` and `setViewed` together; omitting either declares that the
-   * host keeps no viewed marks.
-   */
-  viewedFiles?(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeViewedFiles | ForgeFailure>
-  /**
-   * Set or clear the signed-in user's viewed mark on one file while the head is still `request.headSha`, resolving to
-   * undefined once the host saved it.
-   */
-  setViewed?(ref: ChangeRequestRef, request: ForgeViewedRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
-  /**
-   * Rerun the failed checks of the head commit that name a `rerun` none of whose checks is pending, while the head is
-   * still `request.headSha`, resolving to undefined once the host accepted every rerun. Omission declares that the
-   * provider reruns no checks, and its snapshots then name none.
-   */
-  rerunChecks?(ref: ChangeRequestRef, request: ForgeRerunRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
-  /**
-   * Request reviews from more reviewers, resolving to undefined once the host accepted the request. A provider implements
-   * `requestReviews` and `reviewerCandidates` together; omitting either declares that it requests no reviews, and its
-   * snapshots then deny `canRequestReviews`.
-   */
-  requestReviews?(ref: ChangeRequestRef, request: ForgeReviewersRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
-  /** List accounts whose login or name matches `query`, the host's suggestions first, for a review request. */
-  reviewerCandidates?(ref: ChangeRequestRef, query: string, signal: AbortSignal): Promise<readonly ForgeReviewerCandidate[] | ForgeFailure>
-  /**
-   * Bring the base branch's new commits into the head branch while its head is still `request.headSha`, resolving to
-   * undefined once the host accepted the update. A host whose update names the expected head checks it with the update;
-   * for one whose update cannot, the provider reads the head just before it, so a push between the read and the update
-   * is updated too. Omission declares that the provider updates no branches, and its snapshots then offer no
-   * `branchUpdates`.
-   */
-  updateBranch?(ref: ChangeRequestRef, request: BranchUpdateRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
+  list(query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure>
+  /** Count the open change requests in every list of {@link ForgeViewerCapability.filters} on one of its hosts. */
+  count(host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure>
 }
 ```
 
@@ -259,7 +339,7 @@ interface ForgeCommitList {
 }
 ```
 
-`ctx.forge.commits` and `ctx.forge.compare` delegate to a provider that implements both; otherwise `commits` resolves to undefined and `compare` to an `unavailable` failure, so the forge panel offers its commit picker only where the provider reads commits.
+`ctx.forge.code.commits` and `ctx.forge.code.compare` delegate to a provider that declares `code.history`; otherwise `commits` resolves to undefined and `compare` to an `unavailable` failure, so the forge panel offers its commit picker only where the provider reads commits.
 
 ```ts type-equiv
 /** Whether a provider can reach one host with the current credentials. */
@@ -297,7 +377,7 @@ interface ForgeDescription {
 
 ## Status polling
 
-`ctx.forge.watch` and `ctx.forge.watchBrief` share one polling loop among the watchers of a change request. A poll reads the snapshot while the change request has a snapshot watcher and the brief otherwise, and delivers its result as an update to each kind of watcher it serves. Each forge has at most one snapshot fetch and one brief fetch in flight. The [registry README](../../packages/experimental/forge/README.md#use-this-package) owns the poll cadence, backoff, and timeout rules.
+`ctx.forge.status.watch` and `ctx.forge.status.watchBrief` share one polling loop among the watchers of a change request. A poll reads the snapshot while the change request has a snapshot watcher and the brief otherwise, and delivers its result as an update to each kind of watcher it serves. Each forge has at most one snapshot fetch and one brief fetch in flight. The [registry README](../../packages/experimental/forge/README.md#use-this-package) owns the poll cadence, backoff, and timeout rules.
 
 ```ts type-equiv
 /** Lifecycle state of a change request. */
@@ -545,7 +625,7 @@ interface ChangeRequestKnownState extends Pick<ChangeRequestBrief, 'state' | 'me
 
 ## Change request actions
 
-`ctx.forge.markReady` marks a draft ready for review, `ctx.forge.changeState` asks a provider that has the operation for one change of state, `ready`, `draft`, `close`, or `reopen`, and `ctx.forge.merge` merges a change request only while its head is still the commit the user confirmed. They resolve to a `ForgeActionFailure` instead of throwing when the host refuses, and poll a watched change request at once afterwards. A snapshot's `mergeReady` and `mergeMethods` tell a consumer when to offer a merge and with which methods; the [GitHub provider README](../../packages/experimental/forge-github/README.md#use-this-package) owns how GitHub answers both.
+`ctx.forge.actions.markReady` marks a draft ready for review, `ctx.forge.actions.changeState` asks a provider that has the operation for one change of state, `ready`, `draft`, `close`, or `reopen`, and `ctx.forge.actions.merge` merges a change request only while its head is still the commit the user confirmed. They resolve to a `ForgeActionFailure` instead of throwing when the host refuses, and poll a watched change request at once afterwards. A snapshot's `mergeReady` and `mergeMethods` tell a consumer when to offer a merge and with which methods; the [GitHub provider README](../../packages/experimental/forge-github/README.md#use-this-package) owns how GitHub answers both.
 
 ```ts type-equiv
 /** A merge the user confirmed for the head commit they saw. */
@@ -557,7 +637,7 @@ interface MergeRequest {
 }
 ```
 
-`ctx.forge.setAutoMerge` turns the host's automatic merge of a change request on, for the head commit the user confirmed and with one of the snapshot's `mergeMethods`, or off; the host then merges the change request by itself once its merge requirements are met. A snapshot's `autoMerge` says whether it is on, with which method and turned on by whom when the host names them, and whether the signed-in user can turn it on or off now. A provider that sets no automatic merge omits both, and `setAutoMerge` then fails without asking the host.
+`ctx.forge.actions.setAutoMerge` turns the host's automatic merge of a change request on, for the head commit the user confirmed and with one of the snapshot's `mergeMethods`, or off; the host then merges the change request by itself once its merge requirements are met. A snapshot's `autoMerge` says whether it is on, with which method and turned on by whom when the host names them, and whether the signed-in user can turn it on or off now. A provider that sets no automatic merge omits both, and `setAutoMerge` then fails without asking the host.
 
 ```ts type-equiv
 /** How a change request stands with its host's automatic merge. */
@@ -598,7 +678,7 @@ interface ForgeActionFailure {
 }
 ```
 
-`ctx.forge.submitReview` delegates an explicit comment or completed review to the provider. A provider that omits this capability returns unsupported. Consumers reconcile unknown write outcomes before resubmitting; comments kept for a later review go to the code host's pending review through `ctx.forge.writeReview`.
+`ctx.forge.review.submit` delegates an explicit comment or completed review to the provider. A provider that omits this capability returns unsupported. Consumers reconcile unknown write outcomes before resubmitting; comments kept for a later review go to the code host's pending review through `ctx.forge.review.write`.
 
 ```ts type-equiv
 /** One inline comment addressed to the old or new side of a pull request diff. */
@@ -631,7 +711,7 @@ type ForgeReviewResult =
 
 ## Review threads
 
-`ctx.forge.readReview(ref, headSha, signal)` reads the review threads of a change request at one head commit. The provider returns `ForgeReviewData` only when the read names `headSha` as the head; otherwise it returns `stale`, which polls a watched change request again at once, as a stale diff read does. For a provider without `readReview` the service returns `unsupported`, so consumers show no threads instead of a failure. A line thread has two positions: `original` on the commit it was written on, and `current` on the head of the read, which is null once the host no longer places the thread on that commit. A consumer that shows the head's diff places a thread at `current` and shows the others with their `diffHunk`; reading the file at `original.commit` through `fileText` shows the whole file the thread was written on. The [GitHub provider README](../../packages/experimental/forge-github/README.md#use-this-package) and the [GitLab provider README](../../packages/experimental/forge-gitlab/README.md#use-this-package) own how each host's fields map onto these positions; GitLab keeps only the last position a thread's lines were unchanged at, which becomes its `original`.
+`ctx.forge.review.read(ref, headSha, signal)` reads the review threads of a change request at one head commit. The provider returns `ForgeReviewData` only when the read names `headSha` as the head; otherwise it returns `stale`, which polls a watched change request again at once, as a stale diff read does. For a provider without `review.read` the service returns `unsupported`, so consumers show no threads instead of a failure. A line thread has two positions: `original` on the commit it was written on, and `current` on the head of the read, which is null once the host no longer places the thread on that commit. A consumer that shows the head's diff places a thread at `current` and shows the others with their `diffHunk`; reading the file at `original.commit` through `fileText` shows the whole file the thread was written on. The [GitHub provider README](../../packages/experimental/forge-github/README.md#use-this-package) and the [GitLab provider README](../../packages/experimental/forge-gitlab/README.md#use-this-package) own how each host's fields map onto these positions; GitLab keeps only the last position a thread's lines were unchanged at, which becomes its `original`.
 
 ```ts type-equiv
 /** Opaque host identity of one review thread. */
@@ -685,9 +765,9 @@ interface ForgeReviewComment {
   readonly pending: boolean
   /** Web page of the comment, or null when the host reports none. */
   readonly url: string | null
-  /** Whether the signed-in user can replace the comment's text through `writeReview`; false for a provider without it. */
+  /** Whether the signed-in user can replace the comment's text through `review.write`; false for a provider without it. */
   readonly viewerCanEdit: boolean
-  /** Whether the signed-in user can delete the comment through `writeReview`; false for a provider without it. */
+  /** Whether the signed-in user can delete the comment through `review.write`; false for a provider without it. */
   readonly viewerCanDelete: boolean
 }
 ```
@@ -719,10 +799,10 @@ interface ForgeReviewThread {
   readonly diffHunk: string | null
   /** Whether the thread is marked resolved. */
   readonly resolved: boolean
-  /** Whether the signed-in user can reply to the thread through `writeReview`; false for a provider without it. */
+  /** Whether the signed-in user can reply to the thread through `review.write`; false for a provider without it. */
   readonly viewerCanReply: boolean
   /**
-   * Whether the signed-in user can mark the thread resolved, or unresolved when `resolved`, through `writeReview`; false
+   * Whether the signed-in user can mark the thread resolved, or unresolved when `resolved`, through `review.write`; false
    * for a provider without it.
    */
   readonly viewerCanResolve: boolean
@@ -745,7 +825,7 @@ interface ForgeReviewData {
   /** The signed-in user's pending review, or null without one. */
   readonly pendingReview: ForgePendingReview | null
   /**
-   * Whether the signed-in user can add comments to a pending review and submit or discard it through `writeReview`;
+   * Whether the signed-in user can add comments to a pending review and submit or discard it through `review.write`;
    * false for a provider without it.
    */
   readonly viewerCanReview: boolean
@@ -757,7 +837,7 @@ interface ForgeReviewData {
 }
 ```
 
-`ctx.forge.writeReview(ref, write, signal)` writes to the review threads and the signed-in user's pending review: a reply, at once or with `pending` inside the pending review; resolving or unresolving a thread; editing or deleting a comment; a line comment at the head added to the pending review; and submitting or discarding the pending review. A pending reply or comment starts a pending review when the user has none. Every write carries the head commit the user saw; the provider checks it first and returns `stale` without writing once the head moved, which polls a watched change request as a stale read does, and the service polls a watched change request at once after any other result. Writes are never retried, and an `unknown` result must be checked on the host before the write is tried again. For a provider without `writeReview` the service returns `unsupported`. `ForgeReviewData` carries the pending review and the user's permissions for each thread, comment, and the pending review, which a provider without `writeReview` reports as absent, so consumers offer only the writes that can succeed. The [GitHub provider README](../../packages/experimental/forge-github/README.md#use-this-package) owns the GraphQL mutations and how their outcomes map onto these results.
+`ctx.forge.review.write(ref, write, signal)` writes to the review threads and the signed-in user's pending review: a reply, at once or with `pending` inside the pending review; resolving or unresolving a thread; editing or deleting a comment; a line comment at the head added to the pending review; and submitting or discarding the pending review. A pending reply or comment starts a pending review when the user has none. Every write carries the head commit the user saw; the provider checks it first and returns `stale` without writing once the head moved, which polls a watched change request as a stale read does, and the service polls a watched change request at once after any other result. Writes are never retried, and an `unknown` result must be checked on the host before the write is tried again. For a provider without `review.write` the service returns `unsupported`. `ForgeReviewData` carries the pending review and the user's permissions for each thread, comment, and the pending review, which a provider without `review.write` reports as absent, so consumers offer only the writes that can succeed. The [GitHub provider README](../../packages/experimental/forge-github/README.md#use-this-package) owns the GraphQL mutations and how their outcomes map onto these results.
 
 ```ts type-equiv
 /** Opaque host identity of one review. */
@@ -811,7 +891,7 @@ type ForgeReviewWriteResult =
 
 ## Overview and viewed marks
 
-A snapshot also carries the overview of a change request: its `reviewers` with each one's latest verdict, the `closingIssues` the host closes once it merges, the `branchUpdates` that would bring a head behind its base up to date, whether the signed-in user may request reviews or rerun checks, and the `rerun` each check names. `ctx.forge.rerunChecks`, `ctx.forge.requestReviews`, and `ctx.forge.updateBranch` act on it and resolve to a `ForgeActionFailure` as the actions above do, `unknown` when the host's answer did not confirm the outcome, polling a watched change request once the provider answered; a rerun and an update name the head commit the user saw and are refused with `stale` once the head moved. A provider implements `requestReviews` together with `reviewerCandidates`, which `ctx.forge.reviewerCandidates` uses to list the accounts a review can be requested from; an action the provider lacks fails with `failed`, and `reviewerCandidates` returns `unsupported`. The [GitHub provider README](../../packages/experimental/forge-github/README.md#use-this-package) owns how GitHub fills and acts on each field.
+A snapshot also carries the overview of a change request: its `reviewers` with each one's latest verdict, the `closingIssues` the host closes once it merges, the `branchUpdates` that would bring a head behind its base up to date, whether the signed-in user may request reviews or rerun checks, and the `rerun` each check names. `ctx.forge.actions.rerunChecks`, `ctx.forge.actions.requestReviews`, and `ctx.forge.actions.updateBranch` act on it and resolve to a `ForgeActionFailure` as the actions above do, `unknown` when the host's answer did not confirm the outcome, polling a watched change request once the provider answered; a rerun and an update name the head commit the user saw and are refused with `stale` once the head moved. A provider that requests reviews declares `actions.reviewers`, whose `reviewerCandidates` `ctx.forge.actions.reviewerCandidates` uses to list the accounts a review can be requested from; an action the provider lacks fails with `failed`, and `reviewerCandidates` returns `unsupported`. The [GitHub provider README](../../packages/experimental/forge-github/README.md#use-this-package) owns how GitHub fills and acts on each field.
 
 ```ts type-equiv
 /** Opaque host identity of a status check that a rerun names. */
@@ -904,7 +984,7 @@ interface BranchUpdateRequest {
 }
 ```
 
-`ctx.forge.viewedFiles` and `ctx.forge.setViewed` read and change the signed-in user's viewed marks on the files of a change request at one head commit. A provider keeps viewed marks only when it implements both methods; otherwise `viewedFiles` returns undefined and `setViewed` fails, so a consumer keeps marks itself. A `stale` answer polls a watched change request as a stale diff read does.
+`ctx.forge.review.viewedFiles` and `ctx.forge.review.setViewed` read and change the signed-in user's viewed marks on the files of a change request at one head commit. A provider keeps viewed marks only when it declares `review.viewed`; otherwise `viewedFiles` returns undefined and `setViewed` fails, so a consumer keeps marks itself. A `stale` answer polls a watched change request as a stale diff read does.
 
 ```ts type-equiv
 /**
@@ -940,9 +1020,9 @@ interface ForgeViewedRequest {
 
 ## Viewer lists and descriptions
 
-A provider that declares `viewer` reads three lists of change requests that involve the signed-in user on each of its hosts: `review-requested`, `authored`, and `involved`, which never share a change request. `ctx.forge.viewerSources()` names each provider's hosts, lists, and `maxItems`; `ctx.forge.listForViewer` reads the change requests of one list that are in one state (`open`, `merged`, or `closed`, which leaves out the merged ones), in one order (`updated`, `newest`, or `oldest`), of one author or of every author, as `ChangeRequestSummary` items without the checks, reviewers, and merge state of a snapshot; and `ctx.forge.countForViewer` reads the number of open change requests in every list on one host. A caller that shows several states reads the list once for each. Neither read joins status polling: a caller polls a list itself and watches each change request it shows in full. A provider, host, or list that offers no viewer list resolves to `unsupported`, and a host that refuses under its rate limit resolves to `rate-limited`.
+A provider that declares `viewer` reads three lists of change requests that involve the signed-in user on each of its hosts: `review-requested`, `authored`, and `involved`, which never share a change request. `ctx.forge.viewer.sources()` names each provider's hosts, lists, and `maxItems`; `ctx.forge.viewer.list` reads the change requests of one list that are in one state (`open`, `merged`, or `closed`, which leaves out the merged ones), in one order (`updated`, `newest`, or `oldest`), of one author or of every author, as `ChangeRequestSummary` items without the checks, reviewers, and merge state of a snapshot; and `ctx.forge.viewer.count` reads the number of open change requests in every list on one host. A caller that shows several states reads the list once for each. Neither read joins status polling: a caller polls a list itself and watches each change request it shows in full. A provider, host, or list that offers no viewer list resolves to `unsupported`, and a host that refuses under its rate limit resolves to `rate-limited`.
 
-`ctx.forge.readDescription` reads the Markdown description and labels of a change request; raw HTML in its `body` must not render as HTML. `images` maps each image address a browser cannot load without the user's host session to an address the host issued for loading that image without one; those addresses stop loading at `imagesExpireAt`, after which a reader reads the description again. The [GitHub provider README](../../packages/experimental/forge-github/README.md#use-this-package) owns the searches and the image pairing.
+`ctx.forge.discussion.readDescription` reads the Markdown description and labels of a change request; raw HTML in its `body` must not render as HTML. `images` maps each image address a browser cannot load without the user's host session to an address the host issued for loading that image without one; those addresses stop loading at `imagesExpireAt`, after which a reader reads the description again. The [GitHub provider README](../../packages/experimental/forge-github/README.md#use-this-package) owns the searches and the image pairing.
 
 ```ts type-equiv
 /**
@@ -1083,7 +1163,7 @@ interface ChangeRequestLabel {
 
 ## Activity and comments
 
-`ctx.forge.readActivity` reads what happened on a change request: the comments in its conversation, its submitted reviews, its commits, and the changes of its state, oldest first, at most the provider's limit with the latest entries kept. `ctx.forge.addComment` adds a comment to the conversation and then polls the change request at once when it is watched. A provider implements either method or both: `readActivity` of a provider without it returns `unsupported`, `addComment` of one without it fails, and an activity's `viewerCanComment` says whether the signed-in user can add a comment. The text of a comment or review is Markdown source whose raw HTML must not render as HTML. The [GitHub](../../packages/experimental/forge-github/README.md#use-this-package) and [GitLab](../../packages/experimental/forge-gitlab/README.md#use-this-package) provider READMEs own the requests and how each host's records become entries.
+`ctx.forge.discussion.readActivity` reads what happened on a change request: the comments in its conversation, its submitted reviews, its commits, and the changes of its state, oldest first, at most the provider's limit with the latest entries kept. `ctx.forge.discussion.addComment` adds a comment to the conversation and then polls the change request at once when it is watched. A provider implements either method or both: `readActivity` of a provider without it returns `unsupported`, `addComment` of one without it fails, and an activity's `viewerCanComment` says whether the signed-in user can add a comment. The text of a comment or review is Markdown source whose raw HTML must not render as HTML. The [GitHub](../../packages/experimental/forge-github/README.md#use-this-package) and [GitLab](../../packages/experimental/forge-gitlab/README.md#use-this-package) provider READMEs own the requests and how each host's records become entries.
 
 ```ts type-equiv
 /**
@@ -1550,13 +1630,13 @@ type ForgeChangeRequestStatesFrame =
   | { readonly type: 'changed'; readonly states: readonly ForgeChangeRequestListState[] }
 ```
 
-The changes view reads through the same Remote. `localDiff` reads one `ForgeLocalScope` of the Session's checkout or of the head branch the scope names, and `changeRequestDiff` reads a bound change request at the head of its latest status through the provider's `diff`, which returns a patch only for that head commit, the `ForgeCommitRange` it names through the provider's `compare`, or the changes up to the commit a `ForgeCommitsUpTo` names, compared from the provider's `mergeBase` of the status's `baseSha` with that commit, which the provider reads by name whether or not the change request still lists it; both return files that the Host parsed into `ForgeDiffFile` hunks, each with its review layer and change digest. `localCommits` and `changeRequestCommits` list the commits a range can name, the latter as null when the provider does not read commits. `localText` and `changeRequestText` read the new side of one file, which supplies the unchanged lines between hunks. Each inspection also sizes the `branch` scope as `ForgePanelState.local` for the Session panel's local changes row, always against the automatic fork point. A `branch` scope whose `base` names a ref compares with the merge base of HEAD and that branch instead; `diffBases` lists the branches the view offers, with the automatic fork point. When the head moved past the latest status, the provider returns `stale` and `ctx.forge.diff` polls the change request at once, once per head commit; `changeRequestDiff` rejects with `forgePanel/stale-head` and caches nothing, and the changes view keeps loading until a later status arrives, then reads again at that status's head. Review comments therefore always address the commit whose lines the view shows.
+The changes view reads through the same Remote. `localDiff` reads one `ForgeLocalScope` of the Session's checkout or of the head branch the scope names, and `changeRequestDiff` reads a bound change request at the head of its latest status through the provider's `diff`, which returns a patch only for that head commit, the `ForgeCommitRange` it names through the provider's `compare`, or the changes up to the commit a `ForgeCommitsUpTo` names, compared from the provider's `mergeBase` of the status's `baseSha` with that commit, which the provider reads by name whether or not the change request still lists it; both return files that the Host parsed into `ForgeDiffFile` hunks, each with its review layer and change digest. `localCommits` and `changeRequestCommits` list the commits a range can name, the latter as null when the provider does not read commits. `localText` and `changeRequestText` read the new side of one file, which supplies the unchanged lines between hunks. Each inspection also sizes the `branch` scope as `ForgePanelState.local` for the Session panel's local changes row, always against the automatic fork point. A `branch` scope whose `base` names a ref compares with the merge base of HEAD and that branch instead; `diffBases` lists the branches the view offers, with the automatic fork point. When the head moved past the latest status, the provider returns `stale` and `ctx.forge.code.diff` polls the change request at once, once per head commit; `changeRequestDiff` rejects with `forgePanel/stale-head` and caches nothing, and the changes view keeps loading until a later status arrives, then reads again at that status's head. Review comments therefore always address the commit whose lines the view shows.
 
 `changeRequestReview(session, url, headSha, fresh)` reads the threads of a bound change request at the head of the diff the view shows and refuses another head with `forgePanel/stale-head`, `forgePanel/review-unsupported` for a provider without review reads, and `forgePanel/review-failed` otherwise. It keeps one read per change request in memory, keyed by head commit and the status's update time and bounded by `maxCachedReviewBytes`, and reads again once the kept read is `reviewRefreshMs` old or when `fresh` asks for it, as the first read after the reader refreshes the view does: on GitHub a new comment or reply changes a pull request's update time, but resolving a thread does not. The changes view asks again at every status it receives while visible, and overlays the threads on the files the [panel README](../../packages/experimental/client-ui-forge/README.md#use-this-package) describes.
 
 `changeRequestViewed(session, url, headSha)` reads the viewed marks of a bound change request at the head of the diff the view shows, returns null when the provider keeps none, and refuses another head with `forgePanel/stale-head` and any other failure with `forgePanel/viewed-failed`; `setFileViewed` saves one file's mark at that head. `rerunChecks`, `requestReviews`, and `updateBranch` act on a bound change request and refuse an outcome the host did not confirm with `forgePanel/action-unknown`, and `reviewerCandidates` lists accounts for a review request, refusing with `forgePanel/reviewers-failed` when the host lists none. The changes view reads the marks of a whole change request beside its diff and keeps the marks of local changes and chosen commits in the browser; the [panel README](../../packages/experimental/client-ui-forge/README.md#use-this-package) describes both and the card rows that offer the actions.
 
-`changeRequestReviewWrite(session, url, write)` passes one `ForgeReviewWrite` for a bound change request to `ctx.forge.writeReview` after checking its head commit, ids, text, and line range, and returns the `ForgeReviewWriteResult`. Once the provider answers, whatever the answer, it drops the kept threads of that change request and every read that started before, so the next `changeRequestReview` reads the host; `submitReview` drops them as well. The changes view sends one write at a time and reads the threads again after each write that may have changed them.
+`changeRequestReviewWrite(session, url, write)` passes one `ForgeReviewWrite` for a bound change request to `ctx.forge.review.write` after checking its head commit, ids, text, and line range, and returns the `ForgeReviewWriteResult`. Once the provider answers, whatever the answer, it drops the kept threads of that change request and every read that started before, so the next `changeRequestReview` reads the host; `submitReview` drops them as well. The changes view sends one write at a time and reads the threads again after each write that may have changed them.
 
 ```ts type-equiv
 /**
@@ -1967,75 +2047,21 @@ interface ForgeAnnotationSource {
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
-<a id="ctxforge--forgeservice"></a>
+<a id="ctxforge--forgeservices"></a>
 
-### `ctx.forge` — `ForgeService`
+### `ctx.forge` — `ForgeServices`
 
-Registry of forge providers. Watchers of one change request share a single polling loop, which reads its snapshot while a snapshot watcher remains and its brief otherwise. Each forge has at most one snapshot fetch and one brief fetch in flight; each batches every due change request of that forge at its level, and those past the midpoint of the wait after a status, so change requests that became due at different times come to share one fetch. A fetch calls a provider that names a batch size once per that many change requests of a host, and settles the results of each call when it returns.
+Type of `ctx.forge`: the ForgeService registry plus the domain services the forge plugin provides beneath it. A plugin injects `forge` and each domain service it reads, such as `forge.status`.
+
+Source: [`packages/experimental/forge/src/index.ts`](../../packages/experimental/forge/src/index.ts)
+
+<a id="ctxforgeactions--forgeactionservice"></a>
+
+### `ctx.forge.actions` — `ForgeActionService`
+
+Changes to a change request itself, provided as `forge.actions` and read as `ctx.forge.actions`: its state, merge, automatic merge, head branch, failed checks, and requested reviewers.
 
 ```ts cordis-catalog
-/**
- * Register the provider of one forge family as an effect on the calling
- * fiber. Watches of that forge receive an `unavailable` failure when the
- * registration ends. Unregistering cancels and awaits its in-flight calls;
- * results from the withdrawn registration are discarded.
- * @param provider - provider to serve `provider.forge` on `provider.hosts`.
- * @returns the disposer that unregisters the provider and waits for its calls to finish, carrying
- *   {@link ForgeRegistrationHandle.replace}.
- * @throws when another provider already serves the same forge or one of the same hosts, compared without case, and
- * when the provider names a batch size that is not a positive safe integer.
- */
-register(provider: ForgeProvider): ForgeRegistrationHandle
-
-/**
- * Name a forge family and its change requests for readers.
- * @param forge - forge family name, such as `github`.
- * @returns the registered provider's description, or undefined when no provider serves the family.
- */
-describe(forge: string): ForgeDescription | undefined
-
-/**
- * Map a Git remote URL to a repository through the provider that serves its host.
- * @param url - fetch or push URL as Git reports it.
- * @returns the repository, or undefined when no provider serves the URL.
- */
-repositoryFromRemote(url: string): ForgeRepository | undefined
-
-/**
- * Map a change request web URL through the provider that serves its host.
- * @param url - web URL of a pull or merge request.
- * @returns the change request, or undefined when no provider serves the URL.
- */
-changeRequestFromUrl(url: string): ChangeRequestRef | undefined
-
-/**
- * Build the canonical web URL of a change request.
- * @param ref - change request served by a registered provider.
- * @returns the provider's canonical URL.
- * @throws when no provider serves the change request's forge.
- */
-changeRequestUrl(ref: ChangeRequestRef): string
-
-/**
- * Find open change requests whose head is `branch`, excluding the default branch and forks.
- * @param repository - repository served by a registered provider.
- * @param branch - head branch name on the host.
- * @param signal - cancellation for the lookup.
- * @returns matching change requests, newest first as the provider reports them.
- * @throws when no provider serves the repository's forge or the lookup fails.
- */
-async findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[]>
-
-/**
- * Report whether a provider can reach one host with current credentials. A provider replaced while it is probed gives
- * no answer; its successor is probed instead.
- * @param repository - forge family of a registered provider and the host to probe; a repository names both.
- * @param signal - cancellation for the probe.
- * @returns the provider's readiness for the host.
- * @throws when no provider serves the forge.
- */
-async readiness(repository: Pick<ForgeRepository, 'forge' | 'host'>, signal: AbortSignal): Promise<ForgeReadiness>
-
 /**
  * Mark a draft change request ready for review, then poll it at once when it is watched.
  * @param ref - change request served by a registered provider.
@@ -2065,6 +2091,28 @@ async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signa
  * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
  */
 async merge(ref: ChangeRequestRef, request: MergeRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
+
+/**
+ * Turn the host's automatic merge of a change request on, while its head is still the request's `headSha`, or off,
+ * then poll it at once when it is watched.
+ * @param ref - change request served by a registered provider.
+ * @param request - on with the merge method and the head commit the user confirmed, or off.
+ * @param signal - cancellation of the request.
+ * @returns undefined once the host accepted it, or why it did not; a provider that sets no automatic merge fails.
+ * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+ */
+async setAutoMerge( ref: ChangeRequestRef, request: AutoMergeRequest, signal: AbortSignal, ): Promise<ForgeActionFailure | undefined>
+
+/**
+ * Bring the base branch's new commits into a change request's head branch while its head is still
+ * `request.headSha`, then poll it at once when it is watched.
+ * @param ref - change request served by a registered provider.
+ * @param request - update method and the head commit the user confirmed.
+ * @param signal - cancellation of the request.
+ * @returns undefined once the host accepted the update, or why it did not; a provider that updates no branches fails.
+ * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+ */
+async updateBranch(ref: ChangeRequestRef, request: BranchUpdateRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
 
 /**
  * Rerun the failed checks of a change request's head commit while the head is still `request.headSha`, then poll it
@@ -2097,38 +2145,17 @@ async requestReviews( ref: ChangeRequestRef, request: ForgeReviewersRequest, sig
  * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
  */
 async reviewerCandidates( ref: ChangeRequestRef, query: string, signal: AbortSignal, ): Promise<readonly ForgeReviewerCandidate[] | ForgeFailure>
+```
 
-/**
- * Bring the base branch's new commits into a change request's head branch while its head is still
- * `request.headSha`, then poll it at once when it is watched.
- * @param ref - change request served by a registered provider.
- * @param request - update method and the head commit the user confirmed.
- * @param signal - cancellation of the request.
- * @returns undefined once the host accepted the update, or why it did not; a provider that updates no branches fails.
- * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
- */
-async updateBranch(ref: ChangeRequestRef, request: BranchUpdateRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
+Source: [`packages/experimental/forge/src/actions.ts`](../../packages/experimental/forge/src/actions.ts)
 
-/**
- * Turn the host's automatic merge of a change request on, while its head is still the request's `headSha`, or off,
- * then poll it at once when it is watched.
- * @param ref - change request served by a registered provider.
- * @param request - on with the merge method and the head commit the user confirmed, or off.
- * @param signal - cancellation of the request.
- * @returns undefined once the host accepted it, or why it did not; a provider that sets no automatic merge fails.
- * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
- */
-async setAutoMerge( ref: ChangeRequestRef, request: AutoMergeRequest, signal: AbortSignal, ): Promise<ForgeActionFailure | undefined>
+<a id="ctxforgecode--forgecodeservice"></a>
 
-/**
- * Read complete check details independently of periodic polling.
- * @param ref - change request served by a registered provider.
- * @param signal - cancellation of the detail view.
- * @returns a complete snapshot or the provider's failure; unsupported providers return unavailable.
- * @throws on cancellation, provider disposal, or expiry of this read's own `fetchTimeoutMs` deadline.
- */
-async fetchChecks(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestSnapshot | ForgeFailure>
+### `ctx.forge.code` — `ForgeCodeService`
 
+Reads of a change request's code, provided as `forge.code` and read as `ctx.forge.code`: its diff, its commits, the changes between two commits, and the text of its files.
+
+```ts cordis-catalog
 /**
  * Read the changes of a change request at one head commit as its host
  * computes them. The first `stale` failure at a head commit polls a watched
@@ -2143,54 +2170,6 @@ async fetchChecks(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeReq
  * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
  */
 async diff(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<string | ForgeFailure>
-
-/**
- * Read the review threads of a change request at one head commit. A
- * `stale` failure polls a watched change request again as {@link ForgeService.diff} does.
- * @param ref - change request served by a registered provider.
- * @param headSha - head commit the threads must be read at, usually the head of the displayed diff.
- * @param signal - cancellation of the read.
- * @returns the threads read at `headSha`, or why the host did not provide them; `unsupported` when the provider cannot read reviews.
- * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
- */
-async readReview(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure>
-
-/**
- * Write to the review threads or the pending review of a change request while its head is still `write.headSha`, then
- * poll the change request at once when it is watched, unless the provider cannot write reviews. A `stale` result polls
- * it as a stale read does; a write the host took is announced with `forge/review-changed`.
- * @param ref - change request served by a registered provider.
- * @param write - the write and the head commit the user saw.
- * @param signal - cancellation of the write.
- * @returns whether the host took the write; `unsupported` when the provider cannot write reviews, and `unknown` when the
- * outcome must be checked on the host before the write is tried again.
- * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
- */
-async writeReview(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult>
-
-/**
- * Read the signed-in user's viewed marks on the files of a change request at one head commit. A `stale` failure
- * polls a watched change request again as {@link ForgeService.diff} does.
- * @param ref - change request served by a registered provider.
- * @param headSha - head commit the marks must be read at, usually the head of the displayed diff.
- * @param signal - cancellation of the read.
- * @returns the marks read at `headSha`, why the host did not provide them, or undefined when the provider keeps no
- * viewed marks.
- * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
- */
-async viewedFiles(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeViewedFiles | ForgeFailure | undefined>
-
-/**
- * Set or clear the signed-in user's viewed mark on one file of a change request while its head is still
- * `request.headSha`. A `stale` failure polls a watched change request again as {@link ForgeService.diff} does; a saved
- * mark is announced with `forge/review-changed`.
- * @param ref - change request served by a registered provider.
- * @param request - the file, its mark, and the head commit the user saw.
- * @param signal - cancellation of the request.
- * @returns undefined once the host saved the mark, or why it did not; a provider that keeps no viewed marks fails.
- * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
- */
-async setViewed(ref: ChangeRequestRef, request: ForgeViewedRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
 
 /**
  * List the commits of a change request at its current head.
@@ -2227,31 +2206,36 @@ async compare(ref: ChangeRequestRef, base: string, head: string, signal: AbortSi
 async mergeBase(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure>
 
 /**
- * List the viewer lists every registered provider offers; `forge/providers-changed` announces a change.
- * @returns one source per provider that declares viewer lists and reads them, in registration order.
+ * Read the text of one file at a commit of a change request's repository.
+ * @param ref - change request served by a registered provider.
+ * @param commit - commit object name.
+ * @param path - path relative to the repository root.
+ * @param signal - cancellation of the read.
+ * @returns the text, or why the host did not provide it.
+ * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
  */
-viewerSources(): ForgeViewerSource[]
+async fileText(ref: ChangeRequestRef, commit: string, path: string, signal: AbortSignal): Promise<string | ForgeFailure>
 
 /**
- * Read the change requests of one list, in one state, that involve the signed-in user.
- * @param forge - forge family of a registered provider.
- * @param query - host, list, state, order, repository, author, and limit of the read.
- * @param signal - cancellation of the read.
- * @returns the list, or why the host did not provide it; `unsupported` when the provider does not offer the host or list.
- * @throws when no provider serves `forge`, or with `signal.reason` when it aborts.
+ * Build the web page of one file at a commit of a change request's repository.
+ * @param ref - change request served by a registered provider.
+ * @param commit - commit object name.
+ * @param path - path relative to the repository root.
+ * @returns the provider's URL.
+ * @throws when no provider serves the change request's forge.
  */
-async listForViewer(forge: string, query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure>
+fileUrl(ref: ChangeRequestRef, commit: string, path: string): string
+```
 
-/**
- * Count the change requests in each viewer list a provider offers on one host.
- * @param forge - forge family of a registered provider.
- * @param host - lowercase host name the provider lists on.
- * @param signal - cancellation of the read.
- * @returns the count of each list, or why the host did not provide them; `unsupported` when the provider does not list on `host`.
- * @throws when no provider serves `forge`, or with `signal.reason` when it aborts.
- */
-async countForViewer(forge: string, host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure>
+Source: [`packages/experimental/forge/src/code.ts`](../../packages/experimental/forge/src/code.ts)
 
+<a id="ctxforgediscussion--forgediscussionservice"></a>
+
+### `ctx.forge.discussion` — `ForgeDiscussionService`
+
+Description, activity, and conversation comments of a change request, provided as `forge.discussion` and read as `ctx.forge.discussion`.
+
+```ts cordis-catalog
 /**
  * Read the description and labels of a change request.
  * @param ref - change request served by a registered provider.
@@ -2279,6 +2263,40 @@ async readActivity(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRe
  * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
  */
 async addComment(ref: ChangeRequestRef, body: string, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
+```
+
+Source: [`packages/experimental/forge/src/discussion.ts`](../../packages/experimental/forge/src/discussion.ts)
+
+<a id="ctxforgereview--forgereviewservice"></a>
+
+### `ctx.forge.review` — `ForgeReviewService`
+
+Review threads, submitted reviews, and viewed marks of a change request, provided as `forge.review` and read as `ctx.forge.review`. Reads and writes name the head commit the caller saw; a change the host accepted is announced with `forge/review-changed`.
+
+```ts cordis-catalog
+/**
+ * Read the review threads of a change request at one head commit. A
+ * `stale` failure polls a watched change request again as `ctx.forge.code.diff` does.
+ * @param ref - change request served by a registered provider.
+ * @param headSha - head commit the threads must be read at, usually the head of the displayed diff.
+ * @param signal - cancellation of the read.
+ * @returns the threads read at `headSha`, or why the host did not provide them; `unsupported` when the provider cannot read reviews.
+ * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+ */
+async read(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure>
+
+/**
+ * Write to the review threads or the pending review of a change request while its head is still `write.headSha`, then
+ * poll the change request at once when it is watched, unless the provider cannot write reviews. A `stale` result polls
+ * it as a stale read does; a write the host took is announced with `forge/review-changed`.
+ * @param ref - change request served by a registered provider.
+ * @param write - the write and the head commit the user saw.
+ * @param signal - cancellation of the write.
+ * @returns whether the host took the write; `unsupported` when the provider cannot write reviews, and `unknown` when the
+ * outcome must be checked on the host before the write is tried again.
+ * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+ */
+async write(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult>
 
 /**
  * Publish one comment or a completed review, then refresh the watched status; a publication the host took is announced
@@ -2288,29 +2306,42 @@ async addComment(ref: ChangeRequestRef, body: string, signal: AbortSignal): Prom
  * @param signal - request cancellation.
  * @returns a publication URL or a failure, including an unknown write outcome.
  */
-async submitReview(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult>
+async submit(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult>
 
 /**
- * Read the text of one file at a commit of a change request's repository.
+ * Read the signed-in user's viewed marks on the files of a change request at one head commit. A `stale` failure
+ * polls a watched change request again as `ctx.forge.code.diff` does.
  * @param ref - change request served by a registered provider.
- * @param commit - commit object name.
- * @param path - path relative to the repository root.
+ * @param headSha - head commit the marks must be read at, usually the head of the displayed diff.
  * @param signal - cancellation of the read.
- * @returns the text, or why the host did not provide it.
+ * @returns the marks read at `headSha`, why the host did not provide them, or undefined when the provider keeps no
+ * viewed marks.
  * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
  */
-async fileText(ref: ChangeRequestRef, commit: string, path: string, signal: AbortSignal): Promise<string | ForgeFailure>
+async viewedFiles(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeViewedFiles | ForgeFailure | undefined>
 
 /**
- * Build the web page of one file at a commit of a change request's repository.
+ * Set or clear the signed-in user's viewed mark on one file of a change request while its head is still
+ * `request.headSha`. A `stale` failure polls a watched change request again as `ctx.forge.code.diff` does; a saved
+ * mark is announced with `forge/review-changed`.
  * @param ref - change request served by a registered provider.
- * @param commit - commit object name.
- * @param path - path relative to the repository root.
- * @returns the provider's URL.
- * @throws when no provider serves the change request's forge.
+ * @param request - the file, its mark, and the head commit the user saw.
+ * @param signal - cancellation of the request.
+ * @returns undefined once the host saved the mark, or why it did not; a provider that keeps no viewed marks fails.
+ * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
  */
-fileUrl(ref: ChangeRequestRef, commit: string, path: string): string
+async setViewed(ref: ChangeRequestRef, request: ForgeViewedRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
+```
 
+Source: [`packages/experimental/forge/src/review.ts`](../../packages/experimental/forge/src/review.ts)
+
+<a id="ctxforgestatus--forgestatusservice"></a>
+
+### `ctx.forge.status` — `ForgeStatusService`
+
+Status polling of watched change requests, provided as `forge.status` and read as `ctx.forge.status`. Watchers of one change request share a single polling loop, which reads its snapshot while a snapshot watcher remains and its brief otherwise. Each forge has at most one snapshot fetch and one brief fetch in flight; each batches every due change request of that forge at its level, and those past the midpoint of the wait after a status, so change requests that became due at different times come to share one fetch. A fetch calls a provider that names a batch size once per that many change requests of a host, and settles the results of each call when it returns.
+
+```ts cordis-catalog
 /**
  * Watch the snapshot of one change request as an effect on the calling fiber. Its first snapshot watcher polls it at
  * once, and a later one does when `options.maxAgeMs` is given and the latest result is older. Listeners receive every
@@ -2337,6 +2368,13 @@ watch(ref: ChangeRequestRef, listener: ChangeRequestListener, options: ChangeReq
 watchBrief(ref: ChangeRequestRef, listener: ChangeRequestBriefListener, known?: ChangeRequestKnownState): () => void
 
 /**
+ * Read the latest snapshot poll result of a watched change request.
+ * @param ref - change request to read.
+ * @returns the latest result, or undefined before the first snapshot poll settled or without a watch.
+ */
+latest(ref: ChangeRequestRef): ChangeRequestUpdate | undefined
+
+/**
  * Poll a watched change request at once, including after a terminal state.
  * A fetch already in flight is followed immediately by another fetch; an
  * unwatched change request is unchanged. With `options.maxAgeMs`, the caller
@@ -2358,14 +2396,52 @@ refresh(ref: ChangeRequestRef, options: ChangeRequestWatchOptions = {}): void
 expectChange(ref: ChangeRequestRef): void
 
 /**
- * Read the latest snapshot poll result of a watched change request.
- * @param ref - change request to read.
- * @returns the latest result, or undefined before the first snapshot poll settled or without a watch.
+ * Read complete check details independently of periodic polling.
+ * @param ref - change request served by a registered provider.
+ * @param signal - cancellation of the detail view.
+ * @returns a complete snapshot or the provider's failure; unsupported providers return unavailable.
+ * @throws on cancellation, provider disposal, or expiry of this read's own `fetchTimeoutMs` deadline.
  */
-latest(ref: ChangeRequestRef): ChangeRequestUpdate | undefined
+async fetchChecks(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestSnapshot | ForgeFailure>
 ```
 
-Source: [`packages/experimental/forge/src/index.ts`](../../packages/experimental/forge/src/index.ts)
+Source: [`packages/experimental/forge/src/status.ts`](../../packages/experimental/forge/src/status.ts)
+
+<a id="ctxforgeviewer--forgeviewerservice"></a>
+
+### `ctx.forge.viewer` — `ForgeViewerService`
+
+Lists of the signed-in user's change requests across repositories, provided as `forge.viewer` and read as `ctx.forge.viewer`.
+
+```ts cordis-catalog
+/**
+ * List the viewer lists every registered provider offers; `forge/providers-changed` announces a change.
+ * @returns one source per provider that reads viewer lists, in registration order.
+ */
+sources(): ForgeViewerSource[]
+
+/**
+ * Read the change requests of one list, in one state, that involve the signed-in user.
+ * @param forge - forge family of a registered provider.
+ * @param query - host, list, state, order, repository, author, and limit of the read.
+ * @param signal - cancellation of the read.
+ * @returns the list, or why the host did not provide it; `unsupported` when the provider does not offer the host or list.
+ * @throws when no provider serves `forge`, or with `signal.reason` when it aborts.
+ */
+async list(forge: string, query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure>
+
+/**
+ * Count the change requests in each viewer list a provider offers on one host.
+ * @param forge - forge family of a registered provider.
+ * @param host - lowercase host name the provider lists on.
+ * @param signal - cancellation of the read.
+ * @returns the count of each list, or why the host did not provide them; `unsupported` when the provider does not list on `host`.
+ * @throws when no provider serves `forge`, or with `signal.reason` when it aborts.
+ */
+async count(forge: string, host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure>
+```
+
+Source: [`packages/experimental/forge/src/viewer.ts`](../../packages/experimental/forge/src/viewer.ts)
 
 <a id="ctxforgepanel--forgepanelcontroller"></a>
 
