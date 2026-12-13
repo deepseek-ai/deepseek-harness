@@ -6,6 +6,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path'
 import { expect, it } from 'vitest'
 import {
   assertSessionFixtureVersion,
+  assertUniqueSnapshotContents,
   captureExpectedWorkspaceSnapshot,
   EMPTY_WORKSPACE_MARKER,
   parseSnapshotManifest,
@@ -15,13 +16,10 @@ import {
   scrubToolSchemas,
   sessionFixtureFiles,
   sessionFixtureNames,
+  type NamedSnapshotContent,
   type SnapshotManifest,
 } from '@deepseek-ai/dsh-session-snapshot'
-import {
-  assertSnapshotCorpusPolicy,
-  assertUniqueSnapshotSidecars,
-  type SnapshotSidecarEntry,
-} from './session-snapshot-corpus-policy.ts'
+import { assertSnapshotCorpusPolicy } from './session-snapshot-corpus-policy.ts'
 
 const repoRoot = resolve(import.meta.dirname, '..')
 const corpusRoot = join(repoRoot, 'snapshots')
@@ -228,13 +226,18 @@ it('keeps V3 replay input plus bounded declared historical migration coverage', 
 
 it('commits each distinct prompt and tool-schema sidecar once across the corpus', async () => {
   const all = await scenarios()
-  const owned: SnapshotSidecarEntry[] = []
+  const prompts: NamedSnapshotContent[] = []
+  const schemas: NamedSnapshotContent[] = []
   for (const scenario of all) {
-    for (const kind of ['system-prompt.expected.md', 'tool-schemas.expected.json'] as const) {
+    for (const [kind, target] of [
+      ['system-prompt.expected.md', prompts],
+      ['tool-schemas.expected.json', schemas],
+    ] as const) {
       const path = join(scenario.dir, kind)
       if (!existsSync(path) || (await lstat(path)).isSymbolicLink()) continue
-      owned.push({ key: scenario.key, kind, content: await readFile(path, 'utf8') })
+      target.push({ path: `${scenario.key}/${kind}`, content: await readFile(path, 'utf8') })
     }
   }
-  assertUniqueSnapshotSidecars(owned)
+  assertUniqueSnapshotContents('system-prompt.expected.md', prompts, 'header.systemPromptSource')
+  assertUniqueSnapshotContents('tool-schemas.expected.json', schemas, 'header.toolSchemasSource')
 })
