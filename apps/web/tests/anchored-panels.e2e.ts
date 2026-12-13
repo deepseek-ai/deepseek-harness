@@ -23,8 +23,17 @@ const PANELS = [
 
 const COMPOSER_PANELS = PANELS.filter(panel => /(?:ContextMeter|stat-dialog|ModelSelect)/.test(panel.file))
 
-/** The model menu reads its anchor name from a custom property that its trigger also sets. */
-const anchorStyle = (file: string) => file.includes('ModelSelect') ? '--dsh-model-anchor: --probe' : 'position-anchor: --probe'
+/**
+ * Mount a panel as its owner does: the model menu sits in a box-less document portal and reads its
+ * anchor name from a custom property that its trigger also sets.
+ * @param panel - Panel styles and class names.
+ * @param attributes - Extra attributes for the panel element.
+ * @param content - Panel children.
+ * @returns Panel markup for the synthetic page.
+ */
+const mountPanel = (panel: (typeof PANELS)[number], attributes: string, content: string) => panel.file.includes('ModelSelect')
+  ? `<div data-document-portal style="display: contents"><div id="panel" class="${panel.classes}" ${attributes} style="--dsh-model-anchor: --probe">${content}</div></div>`
+  : `<div id="panel" class="${panel.classes}" ${attributes} style="position-anchor: --probe">${content}</div>`
 
 it.each([{ name: 'Chromium', engine: chromium }, { name: 'WebKit', engine: webkit }])(
   'keeps composer panels on a sticky trigger while the transcript grows ($name)', async ({ engine }) => {
@@ -45,7 +54,7 @@ it.each([{ name: 'Chromium', engine: chromium }, { name: 'WebKit', engine: webki
       #content { height: 80px; width: 180px; }
       </style><div id="scroller"><div id="transcript">${'<p></p>'.repeat(30)}</div>
         <div id="seat"><button id="trigger">Trigger</button></div></div>
-      <div id="panel" class="${panel.classes}" style="${anchorStyle(panel.file)}"><div id="content">Details</div></div>`)
+      ${mountPanel(panel, '', '<div id="content">Details</div>')}`)
       await page.locator('#scroller').evaluate((node) => { node.scrollTop = node.scrollHeight })
       const gap = () => page.evaluate((align) => {
         const trigger = document.querySelector('#trigger')!.getBoundingClientRect()
@@ -77,9 +86,7 @@ it.each([{ name: 'Chromium', engine: chromium }, { name: 'WebKit', engine: webki
       #content { height: 2000px; width: 180px; flex: none; }
       #trigger { position: absolute; left: 700px; top: 286px; width: 100px; height: 28px; anchor-name: --probe; }
       </style><button id="trigger">Trigger</button>
-      <div id="panel" class="${panel.classes}" data-anchor-align="${panel.align}" style="${anchorStyle(panel.file)}">
-        <div id="scroller"><div id="content">Long list</div></div>
-      </div>`)
+      ${mountPanel(panel, `data-anchor-align="${panel.align}"`, '<div id="scroller"><div id="content">Long list</div></div>')}`)
       const card = page.locator('#panel')
       const horizontalError = () => card.evaluate((node, align) => {
         const bounds = node.getBoundingClientRect()

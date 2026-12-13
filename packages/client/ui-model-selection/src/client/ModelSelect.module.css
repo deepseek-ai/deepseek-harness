@@ -95,17 +95,15 @@
   box-sizing: border-box;
   position: fixed;
   position-anchor: var(--dsh-model-anchor);
-  top: max(12px, var(--dsh-frame-overlay-top, 12px));
-  left: 12px;
-  /* Anchor insets stay linear because scroll compensation runs after layout. */
-  right: anchor(right);
-  bottom: calc(anchor(top) + 8px);
-  /* A fallback list also makes WebKit re-place the card when its sticky
-     trigger moves while the transcript grows; without one the card drifts. */
-  position-try-fallbacks: --dsh-model-window, --dsh-model-opposite, --dsh-model-wide-opposite, --dsh-model-tall, --dsh-model-viewport;
+  /* Insets stay auto and margins hold the 8px gap and the window edges: WebKit
+     keeps a card in a `display: contents` portal on a sticky trigger that moves
+     while the transcript grows only when position-area places it; anchor()
+     insets, with or without fallbacks, leave it behind. */
+  position-area: top span-left;
+  margin: max(12px, var(--dsh-frame-overlay-top, 12px)) 0 8px 12px;
   align-self: safe end;
   justify-self: safe end;
-  margin: 0;
+  position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline, --dsh-model-tall, --dsh-model-tall flip-inline, --dsh-model-viewport;
   z-index: 1100;
   display: flex;
   flex-direction: column;
@@ -137,41 +135,18 @@
 }
 
 /* Fallbacks keep the card inside the window: above the trigger, below it, then
-   over it, each first on the trigger's right edge and then across the window.
-   The last option always fits, so a resize never keeps an earlier choice. */
-@position-try --dsh-model-window {
-  left: 12px;
-  right: 12px;
-  justify-self: safe start;
-}
-
-@position-try --dsh-model-opposite {
-  top: calc(anchor(bottom) + 8px);
-  bottom: 12px;
-  align-self: start;
-}
-
-@position-try --dsh-model-wide-opposite {
-  top: calc(anchor(bottom) + 8px);
-  bottom: 12px;
-  left: 12px;
-  right: 12px;
-  align-self: start;
-  justify-self: safe start;
-}
-
+   over it, first on the trigger's right edge and then on its left edge. The
+   last option always fits, so a resize never keeps an earlier choice. */
 @position-try --dsh-model-tall {
-  top: max(12px, var(--dsh-frame-overlay-top, 12px));
-  bottom: 12px;
-  left: 12px;
-  right: anchor(right);
+  position-area: span-all span-left;
+  margin: max(12px, var(--dsh-frame-overlay-top, 12px)) 0 12px 12px;
   align-self: safe start;
-  justify-self: safe end;
   max-height: min(360px, calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px))));
 }
 
 @position-try --dsh-model-viewport {
-  inset: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 12px;
+  position-area: span-all;
+  margin: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 12px;
   align-self: safe start;
   justify-self: safe start;
   max-height: min(360px, calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px))));
