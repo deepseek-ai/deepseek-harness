@@ -1246,7 +1246,8 @@ function repoLink(path: string, label: string, up = '..'): string {
 }
 
 function sourceLink(source: string, up = '..'): string {
-  return repoLink(source.split(':')[0] ?? source, `\`${source}\``, up)
+  const file = source.split(':')[0] ?? source
+  return repoLink(file, `\`${file}\``, up)
 }
 
 function pkgLink(pkg: Pkg | undefined, fallback: string, up = '..'): string {
