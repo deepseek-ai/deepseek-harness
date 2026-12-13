@@ -1,7 +1,7 @@
 /** Stateful behavior of the app-owned RemoteMock scenario. */
 
 import { expect, it } from 'vitest'
-import { createAssembledRemote } from './assembled-remote.ts'
+import { createAssembledRemote } from './assembled-remote.client.ts'
 
 it('advances turns and updates the Session summary after accepted prompts', async () => {
   const { mock } = createAssembledRemote()

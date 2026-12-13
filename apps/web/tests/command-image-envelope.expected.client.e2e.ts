@@ -9,7 +9,7 @@
 // when the image is the whole `/plan` task.
 import { fireEvent, waitFor } from '@testing-library/react'
 import { expect, it } from 'vitest'
-import { createAssembledSessionComposer, installAssembledBootEnv, mountAssembledApp } from './assembled-boot.ts'
+import { createAssembledSessionComposer, installAssembledBootEnv, mountAssembledApp } from './assembled-boot.client.ts'
 
 installAssembledBootEnv()
 

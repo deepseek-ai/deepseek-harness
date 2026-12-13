@@ -8,7 +8,7 @@
 // URL Chat resolved — one sessions.attachment read per session attachment.
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
-import { installAssembledBootEnv, mountAssembledApp } from './assembled-boot.ts'
+import { installAssembledBootEnv, mountAssembledApp } from './assembled-boot.client.ts'
 
 installAssembledBootEnv()
 

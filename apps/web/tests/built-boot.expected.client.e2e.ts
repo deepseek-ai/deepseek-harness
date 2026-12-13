@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The built-bundle boot smoke: the assembled-jsdom test that owns the boot
-// graph itself. Other files share the same scaffolding (assembled-boot.ts) to
+// graph itself. Other files share the same scaffolding (assembled-boot.client.ts) to
 // reach a surface only the built bundles expose; this one asserts that the
 // graph assembles at all — activation across the immediately tier and
 // the inject layers, renderer-owned module styles, and a rendered journey reaching
@@ -14,7 +14,7 @@
 import { resolve } from 'node:path'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, it } from 'vitest'
-import { installAssembledBootEnv, mountAssembledApp } from './assembled-boot.ts'
+import { installAssembledBootEnv, mountAssembledApp } from './assembled-boot.client.ts'
 
 installAssembledBootEnv()
 
