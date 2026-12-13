@@ -344,11 +344,11 @@ export function assertUniqueSnapshotContents(
   }
   const groups = [...pathsByContent.values()]
     .filter(paths => paths.length > 1)
-    .map(paths => [...paths].sort())
-    .sort((left, right) => (left[0] ?? '').localeCompare(right[0] ?? ''))
+    .map(paths => [...paths].sort().join(', '))
+    .sort((left, right) => left.localeCompare(right))
   if (groups.length === 0) return
   const guidance = reuseHint === undefined ? 'reuse one source' : `reuse one source via ${reuseHint}`
-  const details = groups.map(paths => `  ${paths.join(', ')}`).join('\n')
+  const details = groups.map(group => `  ${group}`).join('\n')
   throw new Error(
     `session-snapshot: identical ${kind} snapshots appear at multiple paths (${guidance}):\n${details}`,
   )
