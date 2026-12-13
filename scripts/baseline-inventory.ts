@@ -5,9 +5,11 @@
  * inventory, and rejects a finding the inventory does not allow. Keying by repository path and by
  * the finding's syntax tokens keeps an allowance across formatting and comment edits, while a
  * changed form is a new finding. Fixing a recorded finding leaves a stale allowance that ordinary
- * checks tolerate so unrelated changes do not have to edit the shared baseline file; `--prune`
- * retires stale allowances when no new finding exists. A partial fix that leaves a changed finding
- * is a new finding, so a finding is fixed completely before pruning. No command adds an allowance.
+ * checks tolerate and report with the `--prune` command so unrelated changes do not have to edit
+ * the shared baseline file; `--prune` retires stale allowances when no new finding exists. Until
+ * pruned, a stale allowance remains matchable if the exact same form is reintroduced in the same
+ * file. A partial fix that leaves a changed finding is a new finding, so a finding is fixed
+ * completely before pruning. No command adds an allowance.
  */
 
 import { execFileSync } from 'node:child_process'
@@ -153,19 +155,11 @@ export function countInventory(findings: readonly InventoryFinding[]): Inventory
     .map(([file, counts]) => [file, Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)))]))
 }
 
-/**
- * Enforce one gate's recorded inventory, optionally deleting retired allowances.
- * @param gate - the gate to enforce.
- * @param repoRoot - repository root to scan.
- * @param prune - remove stale entries only after establishing that no new finding exists.
- * @returns the number of findings still present.
- * @throws for new findings or malformed inventories.
- */
-export function verifyInventory<T extends InventoryFinding>(
+function checkInventory<T extends InventoryFinding>(
   gate: InventoryGate<T>,
   repoRoot: string,
-  prune = false,
-): number {
+  prune: boolean,
+): { remaining: number; stale: string[] } {
   const baseline = readInventoryBaseline(gate, repoRoot)
   const findings = gate.scan(repoRoot)
   const remaining = structuredClone(baseline)
@@ -180,30 +174,56 @@ export function verifyInventory<T extends InventoryFinding>(
     throw new Error(`${gate.name}: ${gate.rejection}\n`
       + added.map(finding => `  ${gate.describe(finding)}`).join('\n'))
   }
-  if (prune) {
-    const hasStale = Object.values(remaining).some(counts => Object.values(counts).some(count => count > 0))
-    if (hasStale) {
-      writeFileSync(resolve(repoRoot, gate.baselinePath), `${JSON.stringify(countInventory(findings), null, 2)}\n`)
-    }
+  const stale = Object.entries(remaining)
+    .flatMap(([file, counts]) => Object.entries(counts)
+      .filter(([, count]) => count > 0)
+      .map(([fingerprint, count]) => `${file} (${fingerprint.slice(0, 12)} x${String(count)})`))
+    .sort((left, right) => left.localeCompare(right))
+  if (prune && stale.length > 0) {
+    writeFileSync(resolve(repoRoot, gate.baselinePath), `${JSON.stringify(countInventory(findings), null, 2)}\n`)
   }
-  return findings.length
+  return { remaining: findings.length, stale }
 }
 
 /**
- * Run one gate as a command: `--prune` retires stale entries, no argument verifies, anything else
- * fails the process.
+ * Enforce one gate's recorded inventory, optionally deleting retired allowances.
+ * @param gate - the gate to enforce.
+ * @param repoRoot - repository root to scan.
+ * @param prune - remove stale entries only after establishing that no new finding exists.
+ * @returns the number of findings still present.
+ * @throws for new findings or malformed inventories.
+ */
+export function verifyInventory<T extends InventoryFinding>(
+  gate: InventoryGate<T>,
+  repoRoot: string,
+  prune = false,
+): number {
+  return checkInventory(gate, repoRoot, prune).remaining
+}
+
+/**
+ * Run one gate as a command: `--prune` retires stale entries, no argument verifies and reports
+ * stale entries with the prune command, anything else fails the process.
  * @param gate - the gate to enforce.
  * @param root - repository root to scan.
+ * @param args - command-line arguments after the script path.
  */
-export function runInventoryGate<T extends InventoryFinding>(gate: InventoryGate<T>, root: string): void {
+export function runInventoryGate<T extends InventoryFinding>(
+  gate: InventoryGate<T>,
+  root: string,
+  args: readonly string[] = process.argv.slice(2),
+): void {
   try {
-    const args = process.argv.slice(2)
-    if (args.length === 1 && args[0] === '--prune') {
-      console.log(gate.success(verifyInventory(gate, root, true)))
-    } else if (args.length === 0) {
-      console.log(gate.success(verifyInventory(gate, root)))
-    } else {
+    const prune = args.length === 1 && args[0] === '--prune'
+    if (!prune && args.length !== 0) {
       throw new Error(`Usage: pnpm run ${gate.name} [--prune]`)
+    }
+    const { remaining, stale } = checkInventory(gate, root, prune)
+    console.log(gate.success(remaining))
+    if (!prune && stale.length > 0) {
+      const noun = stale.length === 1 ? 'entry' : 'entries'
+      console.log(`${gate.name}: ${String(stale.length)} stale baseline ${noun} can be retired with \`pnpm run ${gate.name} --prune\`:\n`
+        + stale.map(entry => `  ${entry}`).join('\n'))
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))

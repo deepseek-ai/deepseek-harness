@@ -461,14 +461,10 @@ export function compareBaseline(findings: readonly CssSelectorFinding[], baselin
 
 const REMEDY = `Name the element and state the design means: key the rightmost compound with a class or data/aria attribute the component sets, use a sibling combinator between keyed compounds, or let a parent set a custom property that a keyed child reads (docs/defensive-patterns/client-components.md#keyed-selectors). A rule that cannot be keyed states why in a "/* ${EXCEPTION_PREFIX} <reason> */" comment directly above it.`
 
-/**
- * Verify the repository against the baseline.
- * @param repoRoot - repository root to scan.
- * @param prune - rewrite the baseline without retired occurrences once no new finding exists.
- * @returns the number of recorded occurrences still present.
- * @throws for new findings or a malformed baseline.
- */
-export function verifyCssSelectors(repoRoot: string, prune = false): number {
+function checkCssSelectors(
+  repoRoot: string,
+  prune: boolean,
+): { remaining: number; stale: Array<[string, BaselineDefect, string, number]> } {
   const baseline = parseBaseline(JSON.parse(readFileSync(resolve(repoRoot, BASELINE_PATH), 'utf8')))
   const findings = listStylesheets(repoRoot).flatMap(file => checkStylesheet(file, readFileSync(resolve(repoRoot, file), 'utf8')))
   const { added, stale } = compareBaseline(findings, baseline)
@@ -479,19 +475,38 @@ export function verifyCssSelectors(repoRoot: string, prune = false): number {
   if (prune && stale.length > 0) {
     writeFileSync(resolve(repoRoot, BASELINE_PATH), `${JSON.stringify(countFindings(findings), null, 2)}\n`)
   }
-  return findings.length
+  return { remaining: findings.length, stale }
 }
 
 /**
- * Run the gate as a command: `--prune` retires stale entries, no argument verifies.
+ * Verify the repository against the baseline. Until pruned with `--prune`, retired occurrences
+ * remain matchable by an identical reintroduction in the same stylesheet.
+ * @param repoRoot - repository root to scan.
+ * @param prune - rewrite the baseline without retired occurrences once no new finding exists.
+ * @returns the number of recorded occurrences still present.
+ * @throws for new findings or a malformed baseline.
+ */
+export function verifyCssSelectors(repoRoot: string, prune = false): number {
+  return checkCssSelectors(repoRoot, prune).remaining
+}
+
+/**
+ * Run the gate as a command: `--prune` retires stale entries, no argument verifies and reports
+ * stale entries with the prune command.
  * @param args - command-line arguments after the script path.
  * @param repoRoot - repository root to scan.
  */
 export function main(args: readonly string[], repoRoot: string = root): void {
   try {
     if (args.length > 1 || (args.length === 1 && args[0] !== '--prune')) throw new Error(`Usage: pnpm run ${GATE} [--prune]`)
-    const remaining = verifyCssSelectors(repoRoot, args[0] === '--prune')
+    const prune = args[0] === '--prune'
+    const { remaining, stale } = checkCssSelectors(repoRoot, prune)
     console.log(`${GATE}: OK (${remaining} recorded selector occurrence(s) remain)`)
+    if (!prune && stale.length > 0) {
+      const noun = stale.length === 1 ? 'entry' : 'entries'
+      console.log(`${GATE}: ${String(stale.length)} stale baseline ${noun} can be retired with \`pnpm run ${GATE} --prune\`:\n`
+        + stale.map(([file, defect, selector, count]) => `  ${file} [${defect}] ${selector} (x${String(count)})`).join('\n'))
+    }
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exitCode = 1

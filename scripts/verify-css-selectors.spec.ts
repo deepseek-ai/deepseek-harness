@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createInventoryRepo, removeInventoryRepos, writeFixture } from './baseline-inventory.fixture.ts'
 import {
   BASELINE_PATH,
@@ -8,6 +8,7 @@ import {
   compareBaseline,
   countFindings,
   listStylesheets,
+  main,
   parseBaseline,
   verifyCssSelectors,
   type CssSelectorDefect,
@@ -161,7 +162,18 @@ describe('verify-css-selectors', () => {
       writeFixture(repo, file, '.a > .f { color: red }\n.b > :empty { color: red }\n')
       expect(verifyCssSelectors(repo)).toBe(1)
       expect(readFileSync(join(repo, BASELINE_PATH), 'utf8')).toBe(initial)
-      expect(verifyCssSelectors(repo, true)).toBe(1)
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+      try {
+        main([], repo)
+        expect(logSpy.mock.calls.map(call => call.join(' ')).join('\n'))
+          .toMatch(/1 stale baseline entry can be retired with `pnpm run verify-css-selectors --prune`:[\s\S]*\.a > :empty/u)
+        expect(readFileSync(join(repo, BASELINE_PATH), 'utf8')).toBe(initial)
+        logSpy.mockClear()
+        main(['--prune'], repo)
+        expect(logSpy.mock.calls.map(call => call.join(' ')).join('\n')).not.toMatch(/stale baseline/u)
+      } finally {
+        logSpy.mockRestore()
+      }
       expect(JSON.parse(readFileSync(join(repo, BASELINE_PATH), 'utf8')))
         .toEqual(countFindings(checkStylesheet(file, '.a > .f { color: red }\n.b > :empty { color: red }\n')))
       writeFixture(repo, file, '.a > :empty { color: red }\n.b > :empty { color: red }\n')
