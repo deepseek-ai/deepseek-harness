@@ -49,8 +49,8 @@ export interface CuaConfig {
    */
   agentPreset: string | false
   /**
-   * While this provider runs and a skill registry is mounted, register the `computer-use` skill. Off by default. No
-   * settings form shows the field; a Cordis configuration file sets it, and a change reloads the provider.
+   * Register the `computer-use` skill by default while this provider runs and a skill registry is mounted.
+   * Set this field in Cordis configuration files. It is absent from settings forms and changes reload the provider.
    */
   offerSkill: boolean
   /** Dedicated persistent program limits, independent of the profile's PTC runtime. */

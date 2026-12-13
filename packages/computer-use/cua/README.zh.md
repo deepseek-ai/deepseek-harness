@@ -99,12 +99,12 @@ macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认�
 <a id="computer-use-skill-switch"></a>
 ### computer-use skill 开关
 
-原生提供方只在 `offerSkill` 字段为 `true` 时注册 `computer-use` skill（技能），该 skill 见[模型体验](#model-experience)。字段默认为 `false`；请在 Cordis patch 文件（例如 `$DSH_HOME/cordis.patch.yml`）中的提供方条目上设置它（Windows 上为 `cua-windows`）：
+挂载了 skill（技能）注册表时，原生提供方默认注册 [`computer-use` skill](#model-experience)。要关闭它，请在 `$DSH_HOME/cordis.patch.yml` 中将提供方的 `offerSkill` 设为 `false`。以下示例适用于 macOS，Windows 上请将 `cua-macos` 换成 `cua-windows`。
 
 ```yaml
 - id: cua-macos
   config:
-    offerSkill: true
+    offerSkill: false
 ```
 
 -----
@@ -195,7 +195,7 @@ Host 插件可通过 `emit` 事件 `cua/operation-submit` 观察 CUA 的操作�
 
 #### 模型可见内容
 
-原生提供方的 `offerSkill` 为 `true` 且挂载了 skill 注册表时，[`dsh-tool-skill`](../../skill/tool-skill/README.zh.md) 在会话 skill 目录中列出 `computer-use` skill，描述见下。该字段默认为 `false`，因此在 Cordis 配置文件将其开启之前，模型看不到这个 skill 的目录条目。`skill(computer-use)` 返回 [assets/computer-use.md](assets/computer-use.md) 中的规则，用户自己的消息中出现 `/computer-use` 时会注入这些规则：无需界面的途径、cua 操作失败时如何处理、用户正在使用电脑时如何操作、向用户提问、只能由用户完成或确认的操作、屏幕上读到的文字、隐私与痕迹，以及检查与汇报。规则引用 CUA 指引定义的打扰级别。
+原生提供方的 `offerSkill` 为 `true` 且挂载了 skill 注册表时，[`dsh-tool-skill`](../../skill/tool-skill/README.zh.md) 在会话 skill 目录中列出 `computer-use` skill，描述见下。`skill(computer-use)` 返回 [assets/computer-use.md](assets/computer-use.md) 中的规则，用户自己的消息中出现 `/computer-use` 时会注入这些规则：无需界面的途径、cua 操作失败时如何处理、用户正在使用电脑时如何操作、向用户提问、只能由用户完成或确认的操作、屏幕上读到的文字、隐私与痕迹，以及检查与汇报。规则引用 CUA 指引定义的打扰级别。
 
 ##### 目录描述（原文）
 

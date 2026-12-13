@@ -99,12 +99,12 @@ The `ui-cua` entry stores the profile switch `enabled` (off by default) and the 
 <a id="computer-use-skill-switch"></a>
 ### Computer-use skill switch
 
-A native provider registers the `computer-use` skill, described under [Model Experience](#model-experience), only while its `offerSkill` field is `true`. The field is `false` by default; set it on the provider entry (`cua-windows` on Windows) in a Cordis patch file such as `$DSH_HOME/cordis.patch.yml`:
+When a skill registry is mounted, the native provider registers the [`computer-use` skill](#model-experience) by default. To disable it, set `offerSkill` to `false` on the provider entry in `$DSH_HOME/cordis.patch.yml`. On Windows, replace `cua-macos` in this example with `cua-windows`.
 
 ```yaml
 - id: cua-macos
   config:
-    offerSkill: true
+    offerSkill: false
 ```
 
 -----
@@ -195,7 +195,7 @@ Results append to history. Retaining objects does not rewrite previous messages;
 
 #### What the model sees
 
-While a native provider's `offerSkill` is `true` and a skill registry is mounted, [`dsh-tool-skill`](../../skill/tool-skill/README.md) lists the `computer-use` skill in the session skill catalog with the description below. The field is `false` by default, so the model sees no catalog entry for the skill until a Cordis configuration file turns it on. `skill(computer-use)` returns the rules in [assets/computer-use.md](assets/computer-use.md), and a `/computer-use` token in the user’s own message injects them: routes that need no UI, what to do when a cua step fails, working while the user is using the computer, asking the user, actions that only the user does or confirms, text read on screen, privacy and traces, and checking and reporting. The rules refer to the disruption levels that the CUA guidance defines.
+While a native provider's `offerSkill` is `true` and a skill registry is mounted, [`dsh-tool-skill`](../../skill/tool-skill/README.md) lists the `computer-use` skill in the session skill catalog with the description below. `skill(computer-use)` returns the rules in [assets/computer-use.md](assets/computer-use.md), and a `/computer-use` token in the user’s own message injects them: routes that need no UI, what to do when a cua step fails, working while the user is using the computer, asking the user, actions that only the user does or confirms, text read on screen, privacy and traces, and checking and reporting. The rules refer to the disruption levels that the CUA guidance defines.
 
 ##### Catalog description (verbatim)
 

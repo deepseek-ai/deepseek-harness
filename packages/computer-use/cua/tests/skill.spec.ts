@@ -45,20 +45,20 @@ async function host(): Promise<Context> {
   return ctx
 }
 
-it('registers no skill by default', async () => {
+it('registers no skill when offerSkill is false', async () => {
   const ctx = await host()
   await ctx.plugin(SkillRegistry)
-  const entry = await ctx.plugin(provider, {})
+  const entry = await ctx.plugin(provider, { offerSkill: false })
 
   expect(entry.state).toBe(FiberState.ACTIVE)
   expect(await ctx.skills.list()).toEqual([])
   expect(await ctx.skills.get('computer-use')).toBeUndefined()
 })
 
-it('lists the skill while offerSkill is on, loads the packaged rules, and withdraws both with the provider', async () => {
+it('lists the skill by default, loads the packaged rules, and withdraws both with the provider', async () => {
   const ctx = await host()
   await ctx.plugin(SkillRegistry)
-  const entry = await ctx.plugin(provider, { offerSkill: true })
+  const entry = await ctx.plugin(provider, {})
 
   expect(await ctx.skills.list()).toEqual([SUMMARY])
   const packaged = await readFile(new URL('../assets/computer-use.md', import.meta.url), 'utf8')
