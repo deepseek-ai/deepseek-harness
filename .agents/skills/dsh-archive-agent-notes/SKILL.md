@@ -61,7 +61,7 @@ For rejected notes:
 4. Search for inbound links from active prose. Redirect them to current authority, retarget them to the archived path only when the historical snapshot is intentionally cited, or delete them. Never verify or repair links out of the archived note.
 5. Run `pnpm run verify-archived-agent-notes --write`. Its append-only mode first proves every existing seal still matches, then adds only the new triplet hashes. Run the normal verifier afterward.
 
-After the triplet is sealed, never edit, move, translate, reformat, or delete it. Archived notes remain valid inbound-link targets but are historical snapshots, not authority for current behavior.
+Never edit, move, translate or reformat a sealed triplet. Cite it only as history. For deletion, review both languages against the implemented deletion rule above. Explain each removal in the PR, remove the three files and their `manifest.json` entries together, repair active references and run the normal verifier.
 
 ## Validate and report
 

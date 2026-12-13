@@ -89,6 +89,17 @@ describe('archived Agent Notes', () => {
     )
   })
 
+  it('accepts removing a complete triplet and its seals together', () => {
+    const artifacts = fixture()
+    const empty: ArchiveManifest = { version: 1, files: {} }
+    const baseline: ArchiveManifest = { version: 1, files: extendArchiveManifest(empty, artifacts).files }
+    expect(validateArchiveManifestExtension(baseline, empty, new Map())).toEqual([])
+    expect(validateArchiveManifestExtension(baseline, empty, artifacts)).toHaveLength(3)
+    expect(extendArchiveManifest(baseline, new Map()).errors).toHaveLength(3)
+    const moved = new Map([...artifacts].map(([path, bytes]) => [path.replace('process/', 'testing/'), bytes]))
+    expect(validateArchiveManifestExtension(baseline, empty, moved).join('\n')).toMatch(/sealed artifact moved/)
+  })
+
   it('rejects replacing manifest seals alongside changed archive content', () => {
     const artifacts = fixture()
     const initial = extendArchiveManifest({ version: 1, files: {} }, artifacts)
@@ -100,14 +111,14 @@ describe('archived Agent Notes', () => {
     const current: ArchiveManifest = { version: 1, files: replacement.files }
 
     expect(extendArchiveManifest(current, changedArtifacts).errors).toEqual([])
-    expect(validateArchiveManifestExtension(baseline, current)).toEqual([
+    expect(validateArchiveManifestExtension(baseline, current, changedArtifacts)).toEqual([
       `${path}: sealed manifest hash changed`,
     ])
     const removed: ArchiveManifest = {
       version: 1,
       files: Object.fromEntries(Object.entries(current.files).filter(([candidate]) => candidate !== path)),
     }
-    expect(validateArchiveManifestExtension(baseline, removed)).toContain(
+    expect(validateArchiveManifestExtension(baseline, removed, changedArtifacts)).toContain(
       `${path}: sealed manifest entry is missing`,
     )
   })
@@ -130,16 +141,18 @@ describe('archived Agent Notes', () => {
     },
   ])('accepts only the authorized seal transition for $path', ({ path, before, after }) => {
     const manifest = (hash: string): ArchiveManifest => ({ version: 1, files: { [path]: hash } })
-    expect(validateArchiveManifestExtension(manifest(before), manifest(after))).toEqual([])
-    expect(validateArchiveManifestExtension(manifest(after), manifest(before))).toEqual([
+    const artifacts = new Map([[path, Buffer.alloc(0)]])
+    expect(validateArchiveManifestExtension(manifest(before), manifest(after), artifacts)).toEqual([])
+    expect(validateArchiveManifestExtension(manifest(after), manifest(before), artifacts)).toEqual([
       `${path}: sealed manifest hash changed`,
     ])
-    expect(validateArchiveManifestExtension(manifest(before), manifest('sha256:' + '0'.repeat(64)))).toHaveLength(1)
-    expect(validateArchiveManifestExtension(manifest('sha256:' + '0'.repeat(64)), manifest(after))).toHaveLength(1)
-    expect(validateArchiveManifestExtension(manifest(before), { version: 1, files: {} })).toHaveLength(1)
+    expect(validateArchiveManifestExtension(manifest(before), manifest('sha256:' + '0'.repeat(64)), artifacts)).toHaveLength(1)
+    expect(validateArchiveManifestExtension(manifest('sha256:' + '0'.repeat(64)), manifest(after), artifacts)).toHaveLength(1)
+    expect(validateArchiveManifestExtension(manifest(before), { version: 1, files: {} }, artifacts)).toHaveLength(1)
     expect(validateArchiveManifestExtension(
       { version: 1, files: { 'process/other.md': before } },
       { version: 1, files: { 'process/other.md': after } },
+      artifacts,
     )).toHaveLength(1)
   })
 

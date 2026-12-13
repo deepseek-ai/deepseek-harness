@@ -72,16 +72,30 @@ const figmaLinkRemovals = [
   },
 ]
 
-/** Reject sealed changes except the exact authorized Figma-link removal hashes. */
+/**
+ * Check surviving seals before --write can add new ones.
+ * @param baseline - Seals at the PR base or local HEAD.
+ * @param current - Seals in the proposed manifest.
+ * @param artifacts - Files on disk, including unsealed additions.
+ * @returns Missing or changed seals and moves of unchanged files.
+ */
 export function validateArchiveManifestExtension(
   baseline: ArchiveManifest,
   current: ArchiveManifest,
+  artifacts: ReadonlyMap<string, Buffer>,
 ): string[] {
   const errors: string[] = []
+  const addedHashes = new Set<string>()
+  for (const [path, content] of artifacts) {
+    if (baseline.files[path] === undefined) addedHashes.add(archiveContentHash(content))
+  }
   for (const [path, expected] of Object.entries(baseline.files)) {
     const actual = current.files[path]
-    if (actual === undefined) errors.push(`${path}: sealed manifest entry is missing`)
-    else if (actual !== expected && !figmaLinkRemovals.some(change =>
+    if (actual === undefined) {
+      // validateArchiveArtifacts already rejects partial triplets.
+      if (artifacts.has(path)) errors.push(`${path}: sealed manifest entry is missing`)
+      else if (addedHashes.has(expected)) errors.push(`${path}: sealed artifact moved`)
+    } else if (actual !== expected && !figmaLinkRemovals.some(change =>
       change.path === path && change.before === expected && change.after === actual,
     )) errors.push(`${path}: sealed manifest hash changed`)
   }
