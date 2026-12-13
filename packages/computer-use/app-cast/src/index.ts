@@ -375,14 +375,14 @@ export default class AppCast extends TypertRemoteService {
     }
   }
 
-  private unsubscribe(capture: Capture, source: AppCastOverlaySource): Promise<void> | undefined {
+  private async unsubscribe(capture: Capture, source: AppCastOverlaySource): Promise<void> {
     const slot = capture.overlays.get(source)
     if (!slot) return
     capture.overlays.delete(source)
     this.stopOverlay(capture, slot)
     try { slot.unwatch?.() } catch (error) { this.owner.logger.warn(error) }
     capture.draining.add(slot.work)
-    return slot.work.then(() => { capture.draining.delete(slot.work) })
+    try { await slot.work } finally { capture.draining.delete(slot.work) }
   }
 
   private stopOverlay(capture: Capture, slot: OverlaySlot): void {
