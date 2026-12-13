@@ -75,4 +75,4 @@ Hunt these in any doc; [dsh-doc-writing](../.agents/skills/dsh-doc-writing/SKILL
 
 ## Repository references
 
-Use relative Markdown links for current files and tags or PR numbers for historical references. `verify-md-links` checks local targets. [Reference validation](../scripts/verify-repository-references.ts) rejects commit identifiers containing a hexadecimal letter and disallowed organization URLs in maintained files. Decimal-only tokens are ignored to avoid collisions with numeric data, even when they identify commits.
+Use relative Markdown links without line numbers for current files and tags or PR numbers for historical references. `verify-md-links` checks local targets and rejects line references. [Reference validation](../scripts/verify-repository-references.ts) rejects hex-letter commit ids and disallowed organization URLs in maintained files; decimal-only tokens are ignored to avoid numeric collisions.
