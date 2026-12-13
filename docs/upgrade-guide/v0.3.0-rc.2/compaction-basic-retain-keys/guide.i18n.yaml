@@ -1,13 +1,13 @@
 # Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/compaction-basic-retain-keys/guide.md
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.2/compaction-basic-retain-keys/guide.md
 /:
   en: be70e7393866a081
   zh: fefd2466f957095d
 /deepseek-ai-dsh-compaction-basic-quotes-recent-dialogue-in-the-checkpoint-and-drops-compactionretries:
-  en: 58fd7de4f38df9b9
-  zh: 8361e1db6d33d08d
+  en: 0b8b7181e67528a7
+  zh: 9cae1cf32eb5c242
 /deepseek-ai-dsh-compaction-basic-quotes-recent-dialogue-in-the-checkpoint-and-drops-compactionretries/change:
   en: 1e761555ae7fdb0c
   zh: 2cc8600f8eea68e9
