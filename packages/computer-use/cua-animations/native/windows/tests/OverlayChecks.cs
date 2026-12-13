@@ -115,16 +115,21 @@ internal static class OverlayChecks
         const string clear = "\"method\":\"clear\",\"owner\":\"session\"";
 
         var point = $"\"method\":\"point\",{window},\"timeoutMs\":1000,\"pointer\":{{\"x\":20,\"y\":20,\"gesture\":{{\"kind\":\"move\"}}}}";
+        Send($"\"method\":\"watch\",\"watch\":1,{window}");
         Send(point);
         Send(settle);
         var settled = clock.Elapsed.TotalSeconds;
         var stay = Record(29.5);
+        Expect(answers.Any(line => line.Contains("\"event\":\"cursor\"") && line.Contains("\"cursor\":\"")),
+            "The active Session receives a cursor window");
         Expect(stay.Skip(20).All(sample => sample.Pointer), "The pointer stays for 30 seconds after its operation");
         Expect(stay.Skip(20).All(sample => sample.Border == 255), "A lit border is opaque");
         var leave = Record(3);
         var left = leave.FirstOrDefault(sample => !sample.Pointer).At - settled;
         // 30 seconds of stay and a one-second fade, with scheduling tolerance.
         Expect(left is >= 30.9 and <= 31.6 && !leave[^1].Pointer, $"The pointer leaves after its stay and its fade, not after {left:0.00} s");
+        Expect(answers.Any(line => line.Contains("\"cursor\":null")), "The subscription observes the pointer leaving");
+        Send("\"method\":\"unwatch\",\"watch\":1");
         Expect(leave.All(sample => sample.Border == 255), "A pointer that leaves keeps the border");
 
         Send(clear);

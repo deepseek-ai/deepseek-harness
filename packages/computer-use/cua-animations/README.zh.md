@@ -105,7 +105,7 @@ macOS 通过 SkyLight 通知、Windows 通过 WinEvent 钩子跟踪窗口变化�
 
 ### animator 协议
 
-预览通过可选服务的 `cuaCursorSurfaces.watch` 方法按会话和目标窗口订阅当前指针面板及其变更。调用返回取消订阅的函数。单独订阅不会启动 animator。在 macOS 上，Host 在 animator 启动时发送已有订阅。该会话的指针可见时，animator 将正在播放动画的指针图层移到独立的透明面板中，边框留在原窗口里。面板变化时，animator 在指令应答之外发送 `{"event":"cursor","watch":1,"pid":123,"cursor":"456"}`。面板消失时，消息里的 cursor 为 null。
+预览通过可选服务的 `cuaCursorSurfaces.watch` 方法按会话和目标窗口订阅当前指针面板及其变更。调用返回取消订阅的函数。单独订阅不会启动 animator。Host 在 animator 启动时发送已有订阅。预览订阅的会话指针可见时，macOS 将正在播放动画的指针图层移到独立的透明面板中，Windows 允许采集指针窗口。此时其他录屏软件也可能看到指针。边框仍保留排除采集的设置。面板变化时，animator 在指令应答之外发送 `{"event":"cursor","watch":1,"pid":123,"cursor":"456"}`。面板消失时，消息里的 cursor 为 null。
 
 animator 从标准输入读取 UTF-8 JSON 行。对于每条带数字 `id` 的指令，animator 向标准输出写一行应答，成功时写 `{"id":1}`，拒绝时写 `{"id":1,"error":"…"}`。多条指令可以同时执行，通过 `id` 匹配应答。目标窗口不存在时，指令成功但不绘制任何内容。标准输入关闭后，animator 移除所有覆盖层并退出。
 

@@ -114,7 +114,7 @@ public:
     // The caller keeps the newest frame checked out until the next one arrives, so the pool holds three buffers and WGC
     // always has two to write. Windows 11 24H2 lets the session itself deliver at most one frame per `interval`;
     // earlier systems deliver at the compositor's rate and the caller's loop drops the extra frames.
-    void start(capture::GraphicsCaptureItem const& item, SizeInt32 size, std::chrono::nanoseconds interval) {
+    void start(capture::GraphicsCaptureItem const& item, SizeInt32 size, std::chrono::nanoseconds interval, bool includeSecondary) {
         stop();
         pool = capture::Direct3D11CaptureFramePool::CreateFreeThreaded(captureDevice,
             dx::DirectXPixelFormat::B8G8R8A8UIntNormalized, 3, size);
@@ -122,7 +122,7 @@ public:
         if (auto cursor = session.try_as<capture::IGraphicsCaptureSession2>())
             cursor.IsCursorCaptureEnabled(false);
         if (auto secondary = session.try_as<capture::IGraphicsCaptureSession6>())
-            secondary.IncludeSecondaryWindows(true);
+            secondary.IncludeSecondaryWindows(includeSecondary);
         if (winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
                 L"Windows.Graphics.Capture.GraphicsCaptureSession", L"MinUpdateInterval"))
             session.MinUpdateInterval(std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(interval));

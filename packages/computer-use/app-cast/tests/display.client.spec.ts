@@ -22,9 +22,10 @@ function fixture() {
   const connect = vi.fn(() => rx as Partial<FrameRx> as FrameRx)
   const report = vi.fn()
   const failed = vi.fn()
-  const attach = frameAttacher({ connect, discardReason: vi.fn() }, report)
+  const discardReason = vi.fn()
+  const attach = frameAttacher({ connect, discardReason }, report)
   return {
-    rx, connect, report, failed, unmount, unsubscribe,
+    rx, connect, report, failed, unmount, unsubscribe, discardReason,
     attach: () => attach(document.createElement('div'), media, failed),
     emit: (event: FrameRxEvent) => { for (const listener of listeners) listener(event) },
     fail: (error: Error) => { for (const failure of failures) failure(error) },
@@ -98,6 +99,10 @@ it('draws transparent cursor frames at the video viewport and detaches the two c
   await vi.waitFor(() => { expect(clearRect).toHaveBeenCalledOnce() })
   setViewport.mockImplementationOnce(() => { throw new Error('closed') })
   f.emit({ kind: 'viewport', viewport: { ...viewport, version: 3 } })
+  f.discardReason.mockReturnValueOnce('cancelled')
+  setViewport.mockRejectedValueOnce(new Error('withdrawn'))
+  f.emit({ kind: 'viewport', viewport: { ...viewport, version: 4 } })
+  await vi.waitFor(() => { expect(f.discardReason).toHaveBeenCalledTimes(2) })
   expect(clearRect).toHaveBeenCalledTimes(2)
   expect(f.failed).not.toHaveBeenCalled()
   detach()

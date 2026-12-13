@@ -78,6 +78,10 @@ test('a visible cast reports its window, redraws during resizing, settles at the
     await until(() => messages.some(message => message.id === 'start'), 'capture start answered')
     assert.deepEqual(messages.find(message => message.id === 'start'),
       { id: 'start', ok: true, result: { title: 'DSH capture test', width: 320, height: 240 } })
+    helper.child.stdin.write(JSON.stringify({ op: 'start', id: 'wrong-owner', cast: 'other', tx: 'unused',
+      windowId: identity.windowId, cursorPid: process.pid, frameRate: 60, resizeSettleMs: 0, connectTimeoutMs: 3000 }) + '\n')
+    await until(() => messages.some(message => message.id === 'wrong-owner'), 'a foreign cursor window was rejected')
+    assert.equal(messages.find(message => message.id === 'wrong-owner')?.error?.code, 'window-not-found')
     await until(() => frames.some(frame => frame.version === 1), 'first source frame arrived')
     source.child.stdin.write('h')
     await until(() => hidden, 'nested menus hidden while the document remains open')

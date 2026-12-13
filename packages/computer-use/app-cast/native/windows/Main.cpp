@@ -69,6 +69,7 @@ int main() {
             Request req{id, cast, field(command, L"tx"), {reinterpret_cast<HWND>(UINT_PTR(windowId(field(command, L"windowId")))), 0},
                 command.GetNamedNumber(L"frameRate"), uint32_t(integer(command, L"resizeSettleMs", 0, UINT32_MAX)),
                 uint32_t(integer(command, L"connectTimeoutMs", 1, UINT32_MAX))};
+            if (command.HasKey(L"cursorPid")) req.cursorPid = DWORD(integer(command, L"cursorPid", 1, UINT32_MAX));
             if (req.tx.empty() || !std::isfinite(req.fps) || req.fps <= 0) throw std::invalid_argument("Invalid capture configuration.");
             if (jobs.count(cast)) { reply(id, FailureCode::busy, "This cast is already active."); continue; }
             auto job = std::make_unique<Job>();

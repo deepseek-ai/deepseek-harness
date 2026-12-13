@@ -1,5 +1,5 @@
 /** One capture's floating preview panel: the picture moves it, a corner resizes it, and a round button closes it. */
-import { useCallback, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { IconCloseOutlineRegular, IconLoadingOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AppCastCursor, AppCastMedia, AppCastState, AppCastWindow } from '../types.ts'
 import type { AttachDisplay, Display } from './display.ts'
@@ -159,8 +159,9 @@ function Screen({ media, attach, failure, cursor, source }: {
     return () => { display.current = undefined; mounted.detach() }
   })
   const rx = cursor?.rx
-  const overlay = useCallback((canvas: HTMLCanvasElement) => {
-    if (rx) return display.current?.cursor(canvas, { rx })
+  const overlay = useMemo(() => {
+    if (!rx) return undefined
+    return (canvas: HTMLCanvasElement) => display.current?.cursor(canvas, { rx })
   }, [rx])
   const rect = cursor?.rect
   const placement = rect && source && {

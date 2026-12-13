@@ -1,6 +1,7 @@
 // Draws the operated-window border and the virtual pointer for a Host that writes one JSON instruction per line to
 // standard input and reads one answer per line from standard output. Closing standard input ends the process.
 using System.Text;
+using System.Text.Json;
 using System.Windows.Threading;
 
 namespace DeepSeek.Cua.Animations;
@@ -23,16 +24,21 @@ internal static class Animator
     private static void Main()
     {
         var ui = Dispatcher.CurrentDispatcher;
-        var feedback = new WindowFeedback();
         var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { NewLine = "\n" };
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        int pid = process.Id;
+        var feedback = new WindowFeedback((watch, handle) => Write(JsonSerializer.Serialize(new
+        {
+            @event = "cursor", watch, pid, cursor = handle?.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture),
+        })));
 
-        void Answer(long id, string? error = null)
+        void Write(string line)
         {
             try
             {
                 lock (output)
                 {
-                    output.WriteLine(Instruction.Answer(id, error));
+                    output.WriteLine(line);
                     output.Flush();
                 }
             }
@@ -41,6 +47,8 @@ internal static class Animator
                 _ = closed; // A Host that has gone closes standard input next, which ends this process.
             }
         }
+
+        void Answer(long id, string? error = null) => Write(Instruction.Answer(id, error));
 
         // Answers when the input that the cue stands for should be posted, at the latest when the instruction's bound passes.
         async Task Point(Instruction instruction)
@@ -78,6 +86,8 @@ internal static class Animator
             try
             {
                 if (instruction.Method == "configure") feedback.SetReducedMotion(instruction.ReducedMotion);
+                else if (instruction.Method == "watch") feedback.Watch(instruction.Watch, instruction.Owner, instruction.Window);
+                else if (instruction.Method == "unwatch") feedback.Unwatch(instruction.Watch);
                 else if (instruction.Method == "clear") feedback.Clear(instruction.Owner);
                 else
                 {

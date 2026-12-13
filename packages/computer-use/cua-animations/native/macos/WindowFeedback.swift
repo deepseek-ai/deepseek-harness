@@ -17,7 +17,7 @@ import QuartzCore
         private(set) var cursorPanel: FeedbackPanel?
         var pointerOwner: String?
         let border = WindowBorder()
-        let pointer = FeedbackPointer()
+        private(set) var pointer = FeedbackPointer()
         /// Process that owned the window when its first instruction arrived; a reused window identifier draws nothing.
         let pid: Int32
         /// The owners of the border and of the pointer, and the fade of each after its last owner leaves.
@@ -81,6 +81,19 @@ import QuartzCore
                 child.close()
                 cursorPanel = nil
             }
+        }
+
+        /// A subscriber holding the previous panel must never receive another Session's frames.
+        @MainActor func takePointer(_ owner: String) {
+            guard owner != pointerOwner else { return }
+            share(false)
+            if !pointer.layer.isHidden {
+                pointer.show(false, animated: false)
+                pointer.layer.removeFromSuperlayer()
+                pointer = FeedbackPointer()
+                panel.contentView?.layer?.addSublayer(pointer.layer)
+            }
+            pointerOwner = owner
         }
 
         @MainActor func close() {
@@ -334,7 +347,8 @@ import QuartzCore
         deadline: ContinuousClock.Instant
     ) async throws {
         guard let e = entry(window) else { return }
-        e.pointerOwner = owner
+        e.takePointer(owner)
+        let pointer = e.pointer
         e.activePointers.insert(owner)
         // A pointer that is fading out stays and plays this action from where it rests.
         e.pointed.hold(owner, until: deadline.advanced(by: .seconds(Self.stay)))
@@ -373,6 +387,7 @@ import QuartzCore
             next = next.advanced(by: .seconds(seconds))
             try await Task.sleep(until: min(next, deadline), clock: .continuous)
             try Task.checkCancellation()
+            guard e.pointer === pointer, e.pointerOwner == owner else { throw CancellationError() }
         }
         try await wait(
             PointerMotion.cooldown(

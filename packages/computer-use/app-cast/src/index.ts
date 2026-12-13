@@ -352,7 +352,7 @@ export default class AppCast extends TypertRemoteService {
           ended: () => { controller.abort() },
         }, surface.pid)
       } catch (error) {
-        if (!signal.aborted) this.owner.logger.warn(error)
+        this.owner.logger.warn(error)
       } finally {
         if (capture.cursorStream === controller) this.stopCursor(capture)
       }

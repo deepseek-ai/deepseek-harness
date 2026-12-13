@@ -21,6 +21,32 @@ internal sealed class WindowFeedback
         /// Owners whose pointer action has not finished; `FinishedInput` starts the stay of their pointer.
         internal readonly HashSet<string> Acting = [];
         internal HwndSource? PointerSource;
+        internal string? PointerOwner;
+        private bool shared;
+
+        // A capture that already holds the old HWND must not see another Session's pointer.
+        internal void TakePointer(string owner)
+        {
+            if (PointerOwner != owner && shared) ClosePointer();
+            PointerOwner = owner;
+        }
+
+        internal nint? Share(bool requested)
+        {
+            if (PointerSource == null) return null;
+            bool enable = requested && PlacedPointer != null;
+            if (enable != shared)
+            {
+                if (!SetWindowDisplayAffinity(PointerSource.Handle, enable ? 0u : 0x11u))
+                {
+                    Animator.Report("NATIVE_FEEDBACK_CAPTURE", new Win32Exception());
+                    if (!enable) ClosePointer();
+                    return null;
+                }
+                shared = enable;
+            }
+            return shared ? PointerSource.Handle : null;
+        }
         internal Canvas? PointerRoot;
         internal FeedbackPointer? Pointer;
         /// Seconds on the feedback clock at which the latest pointer action dispatched its input, whether it
@@ -69,6 +95,7 @@ internal sealed class WindowFeedback
             Pointer?.Show(false, false);
             PointerSource.Dispose();
             PointerSource = null;
+            shared = false;
             PointerRoot = null;
             Pointer = null;
             previousPointerRect = null;
@@ -192,7 +219,48 @@ internal sealed class WindowFeedback
         }
     }
 
+    private sealed record Subscription(string Owner, nint Target)
+    {
+        internal nint? Announced;
+    }
+
+    private readonly Dictionary<long, Subscription> watches = [];
+    private readonly Action<long, nint?> publish;
     private readonly Dictionary<nint, Surface> surfaces = [];
+
+    internal void Watch(long id, string owner, nint target)
+    {
+        watches[id] = new Subscription(owner, target);
+        PublishPointers();
+    }
+
+    internal void Unwatch(long id)
+    {
+        watches.Remove(id);
+        PublishPointers();
+    }
+
+    private void PublishPointers()
+    {
+        foreach (var pair in surfaces)
+        {
+            var target = pair.Key;
+            var surface = pair.Value;
+            var handle = surface.Share(watches.Values.Any(w => w.Target == target && w.Owner == surface.PointerOwner));
+            foreach (var watch in watches)
+                if (watch.Value.Target == target)
+                    Notify(watch.Key, watch.Value, watch.Value.Owner == surface.PointerOwner ? handle : null);
+        }
+        foreach (var watch in watches)
+            if (!surfaces.ContainsKey(watch.Value.Target)) Notify(watch.Key, watch.Value, null);
+    }
+
+    private void Notify(long id, Subscription watch, nint? handle)
+    {
+        if (watch.Announced == handle) return;
+        watch.Announced = handle;
+        publish(id, handle);
+    }
     // Scope object events to the followed processes so unrelated cursor moves do not wake this STA.
     private readonly Dictionary<uint, nint[]> hooks = [];
     private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -213,8 +281,9 @@ internal sealed class WindowFeedback
         Refresh();
     }
 
-    internal WindowFeedback()
+    internal WindowFeedback(Action<long, nint?> publish)
     {
+        this.publish = publish;
         watch.Tick += (_, _) =>
         {
             watch.Stop();
@@ -288,6 +357,7 @@ internal sealed class WindowFeedback
     /// Arm one wake-up for the earliest change across all windows. Window events update geometry separately.
     private void Schedule()
     {
+        PublishPointers();
         var now = clock.ElapsedMilliseconds;
         var next = long.MaxValue;
         foreach (var s in surfaces.Values)
@@ -355,6 +425,7 @@ internal sealed class WindowFeedback
     {
         foreach (var s in surfaces.Values)
         {
+            if (s.PointerOwner == owner) s.PointerOwner = null;
             s.Lit.Release(owner);
             s.Acting.Remove(owner);
             s.Pointed.Release(owner);
@@ -382,6 +453,7 @@ internal sealed class WindowFeedback
                     var surface = SurfaceFor(target);
                     if (surface == null) return null;
                     // A pointer that is fading out stays and plays this action from where it rests.
+                    surface.TakePointer(owner);
                     surface.Acting.Add(owner);
                     surface.Pointed.Hold(owner, long.MaxValue);
                     surface.Update(clock.ElapsedMilliseconds, Animated);
@@ -402,6 +474,7 @@ internal sealed class WindowFeedback
             var cooldown = await Invoke<double?>(
                 () =>
                 {
+                    if (s.PointerOwner != owner) return null;
                     if (Animated)
                         return PointerMotion.Cooldown(clock.Elapsed.TotalSeconds - s.HoldEnd, s.Pressed, s.ReleaseDelay);
                     s.PlacedPointer?.Still(at, cue.Count > 0, to);
@@ -421,7 +494,7 @@ internal sealed class WindowFeedback
             }
             // A target can close or shrink below the minimum size during a wait.
             Task<T?> Draw<T>(Func<FeedbackPointer, T> step) where T : struct =>
-                Invoke<T?>(() => s.PlacedPointer is { } pointer ? step(pointer) : null, token);
+                Invoke<T?>(() => s.PointerOwner == owner && s.PlacedPointer is { } pointer ? step(pointer) : null, token);
             await Wait(rest);
             if (await Draw(pointer => pointer.Move(at)) is not { } travel)
                 return;
