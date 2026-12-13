@@ -323,7 +323,9 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
         type="button"
         className={styles['addModelButton']}
         disabled={props.disabled}
-        onClick={() => { props.onChange([...props.models.map(model => ({ ...model })), { id: '' }]) }}
+        // An added row declares image input explicitly: the adapter reads an
+        // omitted `inputModalities` as text-only, while current DeepSeek models accept images.
+        onClick={() => { props.onChange([...props.models.map(model => ({ ...model })), { id: '', inputModalities: ['text', 'image'] }]) }}
       >
         <IconPlusOutlineRegular size={14} />
         {props.t('addModel')}
