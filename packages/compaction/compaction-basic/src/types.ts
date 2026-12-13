@@ -47,8 +47,36 @@ export interface CompactionPolicyConfig {
   summarizationModel?: string
   /** Provider generation cap for summarization. Defaults to the resolved `headroomTokens`; an explicit cap must be positive. */
   maxTokens?: number
+  /**
+   * Smallest output cap a summary request is sent with; an input that leaves less in the summary model's context
+   * window is made smaller first. Defaults to `16384`, or `maxTokens` when lower; an explicit value must be positive
+   * and at most `maxTokens`.
+   */
+  minSummaryTokens?: number
+  /** Most times one compaction drops its oldest messages from a summary request that did not fit; `0` never drops. Defaults to `3`. */
+  maxSummaryOmissions?: number
+  /**
+   * Budgets for cutting long tool results in a summary request that did not fit; the session keeps them whole.
+   * Missing budgets inherit the default policy, then `2048`, `1536`, and `448`.
+   */
+  summaryToolResultLimits?: Partial<ToolResultLimits>
+  /**
+   * Consecutive failed step-boundary compactions on one routed model before steps stop requesting summaries; a
+   * committed compaction or a model change resumes them. Positive integer; defaults to `3`.
+   */
+  maxPressureFailures?: number
   /** Maximum retries after canonical context overflow; `0` disables recovery. Defaults to `1`. */
   maxOverflowRetries?: number
+}
+
+/** Character budgets for one tool result in a summary request, counted in Unicode code points. */
+export interface ToolResultLimits {
+  /** Text length above which the middle of a result is cut. Positive integer. */
+  readonly thresholdChars: number
+  /** Leading characters kept. Non-negative integer. */
+  readonly headChars: number
+  /** Trailing characters kept. Non-negative integer; head, the cut marker, and tail must fit `thresholdChars`. */
+  readonly tailChars: number
 }
 
 /** Exact provider/model override merged over the default compaction policy. */
@@ -84,6 +112,10 @@ interface ResolvedPolicyFields {
   readonly summarizationProvider: string
   readonly summarizationModel: string
   readonly maxTokens: number
+  readonly minSummaryTokens: number
+  readonly maxSummaryOmissions: number
+  readonly summaryToolResultLimits: ToolResultLimits
+  readonly maxPressureFailures: number
   readonly maxOverflowRetries: number
 }
 

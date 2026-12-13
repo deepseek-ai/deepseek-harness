@@ -14,6 +14,7 @@ import type {
   ResolvedConfig,
   ResolvedRetention,
   ResolvedTargetPolicy,
+  ToolResultLimits,
 } from './types.ts'
 
 /** Default request-pressure fraction for every routed model. */
@@ -27,6 +28,9 @@ const DEFAULT_QUOTE_RATIO = 0.16
 
 /** Default absolute cap on that dialogue for every routed model. */
 const DEFAULT_QUOTE_TOKENS = 32_768
+
+const DEFAULT_MIN_SUMMARY_TOKENS = 16_384
+const DEFAULT_SUMMARY_TOOL_RESULT_LIMITS = { thresholdChars: 2048, headChars: 1536, tailChars: 448 }
 
 /** Fields shared by top-level defaults and exact-target overrides. */
 const POLICY_CONFIG_KEYS = [
@@ -42,6 +46,10 @@ const POLICY_CONFIG_KEYS = [
   'summarizationProvider',
   'summarizationModel',
   'maxTokens',
+  'minSummaryTokens',
+  'maxSummaryOmissions',
+  'summaryToolResultLimits',
+  'maxPressureFailures',
   'maxOverflowRetries',
 ] as const
 
@@ -106,6 +114,11 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
         `BasicCompactionConfig: modelPolicies[${index}]`,
       )
     }
+    policy.minSummaryTokens = resolveMinSummaryTokens(
+      `BasicCompactionConfig: modelPolicies[${index}]`,
+      policy.minSummaryTokens ?? config.minSummaryTokens,
+      policy.maxTokens ?? maxTokens,
+    )
   }
 
   return deepFreeze({
@@ -120,6 +133,10 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
     summarizationProvider: config.summarizationProvider ?? '',
     summarizationModel: config.summarizationModel ?? '',
     maxTokens,
+    minSummaryTokens: resolveMinSummaryTokens('BasicCompactionConfig', config.minSummaryTokens, maxTokens),
+    maxSummaryOmissions: config.maxSummaryOmissions ?? 3,
+    summaryToolResultLimits: mergeToolResultLimits(DEFAULT_SUMMARY_TOOL_RESULT_LIMITS, config.summaryToolResultLimits),
+    maxPressureFailures: config.maxPressureFailures ?? 3,
     maxOverflowRetries: config.maxOverflowRetries ?? 1,
     modelPolicies,
     auto: config.auto ?? true,
@@ -155,6 +172,10 @@ export function resolveTargetPolicy(
     summarizationProvider: override?.summarizationProvider ?? config.summarizationProvider,
     summarizationModel: override?.summarizationModel ?? config.summarizationModel,
     maxTokens: override?.maxTokens ?? config.maxTokens,
+    minSummaryTokens: override?.minSummaryTokens ?? config.minSummaryTokens,
+    maxSummaryOmissions: override?.maxSummaryOmissions ?? config.maxSummaryOmissions,
+    summaryToolResultLimits: mergeToolResultLimits(config.summaryToolResultLimits, override?.summaryToolResultLimits),
+    maxPressureFailures: override?.maxPressureFailures ?? config.maxPressureFailures,
     maxOverflowRetries: override?.maxOverflowRetries ?? config.maxOverflowRetries,
   })
 }
@@ -240,6 +261,10 @@ export function resolveCompactSpec(
     summarizationProvider: policy.summarizationProvider,
     summarizationModel: policy.summarizationModel,
     maxTokens: policy.maxTokens,
+    minSummaryTokens: policy.minSummaryTokens,
+    maxSummaryOmissions: policy.maxSummaryOmissions,
+    summaryToolResultLimits: policy.summaryToolResultLimits,
+    maxPressureFailures: policy.maxPressureFailures,
     maxOverflowRetries: policy.maxOverflowRetries,
   })
 }
@@ -281,6 +306,16 @@ export function resolveQuoteTokens(
   if (policy.retainTail) return 0
   if (contextWindow === undefined) return policy.quoteTokens
   return Math.min(policy.quoteTokens, Math.floor(contextWindow * policy.quoteRatio))
+}
+
+function resolveMinSummaryTokens(name: string, configured: number | undefined, maxTokens: number): number {
+  if (configured === undefined) return Math.min(DEFAULT_MIN_SUMMARY_TOKENS, maxTokens)
+  if (configured > maxTokens) {
+    throw /* plain-error: Plugin load-time config validation matching sibling checks. */ new Error(
+      `${name}.minSummaryTokens (${configured}) must not exceed maxTokens (${maxTokens})`,
+    )
+  }
+  return configured
 }
 
 /** Validate, detach, and reject duplicate exact-target policies. */
@@ -331,6 +366,10 @@ function validatePolicy(
   const quoteBeforeSummary = config.quoteBeforeSummary
   const includeFailedToolCalls = config.includeFailedToolCalls
   const maxTokens = config.maxTokens
+  const minSummaryTokens = config.minSummaryTokens
+  const maxSummaryOmissions = config.maxSummaryOmissions
+  const summaryToolResultLimits = config.summaryToolResultLimits
+  const maxPressureFailures = config.maxPressureFailures
   const maxOverflowRetries = config.maxOverflowRetries
   if (thresholdRatio !== undefined) assertRatio(`${name}.thresholdRatio`, thresholdRatio)
   if (headroomTokens !== undefined) assertNonNegativeInteger(`${name}.headroomTokens`, headroomTokens)
@@ -345,6 +384,24 @@ function validatePolicy(
   if (quoteBeforeSummary !== undefined) assertBoolean(`${name}.quoteBeforeSummary`, quoteBeforeSummary)
   if (includeFailedToolCalls !== undefined) assertBoolean(`${name}.includeFailedToolCalls`, includeFailedToolCalls)
   if (maxTokens !== undefined) assertPositiveInteger(`${name}.maxTokens`, maxTokens)
+  if (minSummaryTokens !== undefined) assertPositiveInteger(`${name}.minSummaryTokens`, minSummaryTokens)
+  if (maxSummaryOmissions !== undefined) {
+    assertNonNegativeInteger(`${name}.maxSummaryOmissions`, maxSummaryOmissions)
+  }
+  if (summaryToolResultLimits !== undefined) {
+    if (!isUnknownRecord(summaryToolResultLimits)) {
+      throw /* plain-error: Plugin load-time config validation matching sibling checks. */ new Error(
+        `${name}.summaryToolResultLimits must be an object`,
+      )
+    }
+    const { thresholdChars, headChars, tailChars } = summaryToolResultLimits
+    if (thresholdChars !== undefined) {
+      assertPositiveInteger(`${name}.summaryToolResultLimits.thresholdChars`, thresholdChars)
+    }
+    if (headChars !== undefined) assertNonNegativeInteger(`${name}.summaryToolResultLimits.headChars`, headChars)
+    if (tailChars !== undefined) assertNonNegativeInteger(`${name}.summaryToolResultLimits.tailChars`, tailChars)
+  }
+  if (maxPressureFailures !== undefined) assertPositiveInteger(`${name}.maxPressureFailures`, maxPressureFailures)
   if (maxOverflowRetries !== undefined) {
     assertNonNegativeInteger(`${name}.maxOverflowRetries`, maxOverflowRetries)
   }
@@ -379,6 +436,14 @@ function validateSummarizationPair(
 function validateKeys(config: object, keys: ReadonlySet<string>, name: string): void {
   for (const key of Object.keys(config)) {
     if (!keys.has(key)) throw new Error(`${name}: unknown key "${key}"`)
+  }
+}
+
+function mergeToolResultLimits(base: ToolResultLimits, override: Partial<ToolResultLimits> | undefined): ToolResultLimits {
+  return {
+    thresholdChars: override?.thresholdChars ?? base.thresholdChars,
+    headChars: override?.headChars ?? base.headChars,
+    tailChars: override?.tailChars ?? base.tailChars,
   }
 }
 

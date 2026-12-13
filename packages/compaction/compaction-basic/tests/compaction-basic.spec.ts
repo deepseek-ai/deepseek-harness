@@ -5,7 +5,7 @@ import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
 import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
 import { selectCompactableRange } from '@deepseek-ai/dsh-compaction-basic/src/region.ts'
 import { answeredRouteProjectionDefinition } from '@deepseek-ai/dsh-compaction-basic/src/answered-route.ts'
-import { frameSummary } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
+import { frameSummary, SummaryTooLargeError } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
 import type { SummarizationInput, SummaryResult } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
@@ -16,7 +16,7 @@ import {
   resolveTargetPolicy,
 } from '@deepseek-ai/dsh-compaction-basic/src/config.ts'
 import type { CompactionResult } from '@deepseek-ai/dsh-compaction'
-import LlmRuntime, { createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, createSystemMessage, createToolResultMessage, LlmAdapter , createMessage } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, createSystemMessage, createToolResultMessage, LlmAdapter , createMessage, LlmError } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed, LlmAttemptId, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type {
   ContentBlock,
@@ -35,7 +35,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { agentEvents, type Agent, type RequestFinishAction } from '@deepseek-ai/dsh-agent'
-import ToolResultPruner from '@deepseek-ai/dsh-compaction-tool-result-pruner'
+import ToolResultPruner, { PRUNE_MARKER } from '@deepseek-ai/dsh-compaction-tool-result-pruner'
 import { checkpointRowsOf, createDetachedSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { CheckpointRows } from '@deepseek-ai/dsh-agent-loop-testkit'
 
@@ -100,10 +100,11 @@ function createContext(contextWindow = 1_000): Context {
   return ctx
 }
 
-function agent(session: SessionInterface, model?: string): Agent {
+function agent(session: SessionInterface, model?: string, selected?: { provider: string; model: string }): Agent {
   return {
     session,
     options: model === undefined ? {} : { provider: model, model },
+    model: { current: () => selected },
   } as Agent
 }
 
@@ -121,12 +122,12 @@ function checkpointText(session: SessionInterface): string {
   return checkpoint.content.map(block => block.type === 'text' ? block.text : '').join('')
 }
 
-/** A minimal replayed prefix carrying one user message of the given text. */
-function promptInput(text: string): SummarizationInput {
+/** A minimal replayed prefix carrying one user message of the given text, priced at `inputTokens`. */
+function promptInput(text: string, inputTokens = 0): SummarizationInput {
   return { messages: [createUserMessage({
     content: [{ type: 'text', text }],
     source: { kind: 'test' },
-  })] }
+  })], inputTokens }
 }
 
 /**
@@ -350,6 +351,10 @@ describe('compact configuration and defaults', () => {
       summarizationProvider: '',
       summarizationModel: '',
       maxTokens: 65_536,
+      minSummaryTokens: 16_384,
+      maxSummaryOmissions: 3,
+      summaryToolResultLimits: { thresholdChars: 2048, headChars: 1536, tailChars: 448 },
+      maxPressureFailures: 3,
       maxOverflowRetries: 1,
       modelPolicies: [],
       auto: true,
@@ -379,6 +384,77 @@ describe('compact configuration and defaults', () => {
     expect(() => resolveConfig({
       modelPolicies: [{ provider: MODEL, model: MODEL, headroomTokens: 0 }],
     })).toThrow(/modelPolicies\[0\].maxTokens.*positive integer/)
+  })
+
+  it('defaults the minimum summary output to the summary cap and merges the retry limits per model', () => {
+    const target = { provider: MODEL, model: MODEL }
+    expect(resolveConfig({ headroomTokens: 0, maxTokens: 4_096 }).minSummaryTokens).toBe(4_096)
+    expect(resolveConfig({ headroomTokens: 0, maxTokens: 4_096, minSummaryTokens: 4_096 }).minSummaryTokens).toBe(4_096)
+
+    const config = resolveConfig({
+      minSummaryTokens: 2_048,
+      maxSummaryOmissions: 0,
+      summaryToolResultLimits: { thresholdChars: 1_000 },
+      maxPressureFailures: 1,
+      modelPolicies: [
+        { ...target, maxSummaryOmissions: 5, summaryToolResultLimits: { tailChars: 10 }, maxPressureFailures: 2 },
+        { provider: 'small', model: 'small', headroomTokens: 0, maxTokens: 1_024, minSummaryTokens: 512 },
+      ],
+    })
+    expect(config).toMatchObject({
+      minSummaryTokens: 2_048,
+      maxSummaryOmissions: 0,
+      summaryToolResultLimits: { thresholdChars: 1_000, headChars: 1_536, tailChars: 448 },
+      maxPressureFailures: 1,
+    })
+    const routed = resolveTargetPolicy(config, target)
+    expect(routed).toMatchObject({
+      minSummaryTokens: 2_048,
+      maxSummaryOmissions: 5,
+      summaryToolResultLimits: { thresholdChars: 1_000, headChars: 1_536, tailChars: 10 },
+      maxPressureFailures: 2,
+    })
+    expect(resolveTargetPolicy(config, { provider: 'small', model: 'small' })).toMatchObject({
+      minSummaryTokens: 512,
+      maxSummaryOmissions: 0,
+      summaryToolResultLimits: { thresholdChars: 1_000, headChars: 1_536, tailChars: 448 },
+      maxPressureFailures: 1,
+    })
+    expect(resolveCompactSpec(routed, 1_000_000, 0)).toMatchObject({
+      minSummaryTokens: 2_048,
+      maxSummaryOmissions: 5,
+      summaryToolResultLimits: { thresholdChars: 1_000, headChars: 1_536, tailChars: 10 },
+      maxPressureFailures: 2,
+    })
+    // A policy with a smaller summary cap and no minimum of its own takes the default under that cap.
+    expect(resolveTargetPolicy(resolveConfig({
+      modelPolicies: [{ ...target, headroomTokens: 0, maxTokens: 1_024 }],
+    }), target).minSummaryTokens).toBe(1_024)
+  })
+
+  it('rejects a minimum summary output above the summary cap it applies to', () => {
+    const target = { provider: MODEL, model: MODEL }
+    expect(() => resolveConfig({ headroomTokens: 0, maxTokens: 100, minSummaryTokens: 101 }))
+      .toThrow('BasicCompactionConfig.minSummaryTokens (101) must not exceed maxTokens (100)')
+    expect(() => resolveConfig({ modelPolicies: [{ ...target, maxTokens: 50, minSummaryTokens: 60 }] }))
+      .toThrow('BasicCompactionConfig: modelPolicies[0].minSummaryTokens (60) must not exceed maxTokens (50)')
+    // An explicit top-level minimum also applies to a policy that lowers the cap.
+    expect(() => resolveConfig({ minSummaryTokens: 4_096, modelPolicies: [{ ...target, maxTokens: 1_024 }] }))
+      .toThrow('BasicCompactionConfig: modelPolicies[0].minSummaryTokens (4096) must not exceed maxTokens (1024)')
+  })
+
+  it.each([
+    [{ minSummaryTokens: 0 }, /minSummaryTokens \(0\) must be a positive integer/],
+    [{ maxSummaryOmissions: -1 }, /maxSummaryOmissions \(-1\) must be a non-negative integer/],
+    [{ maxSummaryOmissions: 1.5 }, /maxSummaryOmissions \(1\.5\) must be a non-negative integer/],
+    [{ maxPressureFailures: 0 }, /maxPressureFailures \(0\) must be a positive integer/],
+    [{ summaryToolResultLimits: [] }, /summaryToolResultLimits must be an object/],
+    [{ summaryToolResultLimits: { thresholdChars: 0 } }, /summaryToolResultLimits\.thresholdChars \(0\) must be a positive integer/],
+    [{ summaryToolResultLimits: { headChars: -1 } }, /summaryToolResultLimits\.headChars \(-1\) must be a non-negative integer/],
+    [{ summaryToolResultLimits: { tailChars: 0.5 } }, /summaryToolResultLimits\.tailChars \(0\.5\) must be a non-negative integer/],
+  ] as Array<[BasicCompactionConfig, RegExp]>)('rejects the invalid summary retry setting %j at the top level and in a model policy', (setting, message) => {
+    expect(() => resolveConfig(setting)).toThrow(message)
+    expect(() => resolveConfig({ modelPolicies: [{ provider: MODEL, model: MODEL, ...setting }] })).toThrow(message)
   })
 
   it('resolves threshold, quote, and retention overrides independently', () => {
@@ -827,6 +903,108 @@ describe('pressure measurement and retention', () => {
       reason: 'change',
     })
     await expect(compactIfNeeded(compact, session)).resolves.not.toBeNull()
+  })
+
+  /** One agent over a conversation above the threshold, with the engine's warnings collected. */
+  async function pressured(config: BasicCompactionConfig) {
+    const ctx = createContext()
+    onTestFinished(() => ctx.fiber.dispose())
+    const warnings: string[] = []
+    ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof ctx.logger.warn
+    const compact = service({ ...compactConfig, ...config }, ctx)
+    const session = await conversation(ctx)
+    const owner = agent(session, MODEL)
+    const step = (signal = SIGNAL) => compact.compactIfNeeded(owner, 'pressure', signal)
+    return { compact, session, owner, warnings, step }
+  }
+
+  it('stops sending summary requests at step boundaries after maxPressureFailures consecutive failures', async () => {
+    const { compact, session, owner, warnings, step } = await pressured({ maxPressureFailures: 2 })
+    compact.error = new Error('summary unavailable')
+
+    await expect(step()).rejects.toThrow('summary unavailable')
+    expect(warnings).toEqual([])
+    await expect(step()).rejects.toThrow('summary unavailable')
+    expect(warnings).toEqual([
+      'step compaction is paused after 2 consecutive failures until a compaction succeeds or the model changes',
+    ])
+
+    // Paused: the history is still above the threshold, and no third request is sent.
+    compact.error = undefined
+    await expect(step()).resolves.toBeNull()
+    await expect(step()).resolves.toBeNull()
+    expect(compact.calls).toHaveLength(2)
+    expect(warnings).toHaveLength(1)
+
+    // A compaction that commits on another entry ends the pause.
+    const nodes = session.surface.nodes
+    await compact.compactRegion(nodes[0]!, nodes[1]!, owner, SIGNAL)
+    await expect(step()).resolves.not.toBeNull()
+    expect(compact.calls).toHaveLength(4)
+  })
+
+  it('counts failures per routed model and starts over when the route changes', async () => {
+    const { compact, session, step } = await pressured({ maxPressureFailures: 1 })
+    compact.error = new Error('summary unavailable')
+    await expect(step()).rejects.toThrow('summary unavailable')
+    await expect(step()).resolves.toBeNull()
+    expect(compact.calls).toHaveLength(1)
+
+    session.append('request/header', {
+      header: { config: { provider: 'actual', model: MODEL } },
+      reason: 'change',
+    })
+    await expect(step()).rejects.toThrow('summary unavailable')
+    expect(compact.calls).toHaveLength(2)
+  })
+
+  it('still prunes tool results while summary requests are paused', async () => {
+    const ctx = createContext()
+    onTestFinished(() => ctx.fiber.dispose())
+    new ToolResultPruner(ctx, { thresholdChars: 200, headChars: 60, tailChars: 40 })
+    const compact = service({ auto: false, thresholdRatio: 0.2, maxPressureFailures: 1 }, ctx)
+    const session = await oversizedToolResult(ctx, 3_000, true)
+    const owner = agent(session, MODEL)
+    compact.error = new Error('summary unavailable')
+    await expect(compact.compactIfNeeded(owner, 'pressure', SIGNAL)).rejects.toThrow('summary unavailable')
+    const pruned = session.snapshotEvents().filter(event => event.type === 'compaction/prune').length
+    session.append('tool/result', {
+      turn: 2,
+      step: 1,
+      message: createToolResultMessage({
+        callId: brandString<ToolCallId>('second'),
+        content: [{ type: 'text', text: 'Y'.repeat(3_000) }],
+        isError: false,
+      }),
+    }, { surfaceOp: 'append' })
+
+    await expect(compact.compactIfNeeded(owner, 'pressure', SIGNAL)).resolves.toBeNull()
+
+    expect(compact.calls).toHaveLength(1)
+    expect(session.snapshotEvents().filter(event => event.type === 'compaction/prune')).toHaveLength(pruned + 1)
+  })
+
+  it('does not count a cancelled attempt or a pressure configuration error as a failure', async () => {
+    const { compact, session, step } = await pressured({ maxPressureFailures: 1 })
+    const controller = new AbortController()
+    compact.mutateDuringSummary = () => { controller.abort() }
+    compact.error = new Error('cancelled')
+    await expect(step(controller.signal)).rejects.toBeDefined()
+
+    // A request that reserves the whole 1,000-token window cannot be priced.
+    session.append('request/header', {
+      header: { config: { provider: MODEL, model: MODEL, maxTokens: 1_000 } },
+      reason: 'change',
+    })
+    await expect(step()).rejects.toThrow(/leaving no message budget/)
+
+    session.append('request/header', {
+      header: { config: { provider: MODEL, model: MODEL } },
+      reason: 'change',
+    })
+    compact.mutateDuringSummary = undefined
+    compact.error = undefined
+    await expect(step()).resolves.not.toBeNull()
   })
 
   it('gates pressure on the reserve the routed envelope records', async () => {
@@ -1855,7 +2033,8 @@ describe('compaction region transaction', () => {
     await compact.compactRegion(nodes[1]!, nodes[2]!, agent(session, MODEL), SIGNAL)
 
     const { input } = compact.calls[0]!
-    expect(input).toEqual({ messages: prefix, tools })
+    expect(input).toEqual({ messages: prefix, tools, inputTokens: input.inputTokens })
+    expect(input.inputTokens).toBeGreaterThan(0)
   })
 
   it('omits the summarizer system prompt for an empty system head or a system-less surface', async () => {
@@ -2129,6 +2308,226 @@ describe('compaction region transaction', () => {
   })
 })
 
+/** How one summary request is refused: the provider's context-window rejection, or the input budget reported for the sent estimate. */
+type SummaryRefusal = 'reject' | ((sentTokens: number) => number)
+
+/** Report a budget of `ratio` times the estimate of the refused request. */
+function share(ratio: number): SummaryRefusal {
+  return sentTokens => Math.floor(sentTokens * ratio)
+}
+
+/** Refuses the summary requests planned by call order for lack of space; an unplanned request is summarized. */
+class RefusingCompactionEngine extends TestCompactionEngine {
+  refusals: Array<SummaryRefusal | undefined> = []
+
+  override async summarize(input: SummarizationInput, owner: Agent, signal?: AbortSignal): ReturnType<TestCompactionEngine['summarize']> {
+    const refusal = this.refusals[this.calls.length]
+    if (refusal === undefined) return super.summarize(input, owner, signal)
+    this.calls.push({ input, signal })
+    if (refusal === 'reject') throw new LlmError('provider: request too large', CONTEXT_WINDOW_EXCEEDED_CODE)
+    throw new SummaryTooLargeError('summary input too large', refusal(input.inputTokens))
+  }
+}
+
+/** Messages of one summary request, and how many of its tool results had their middle cut. */
+function sentRequest(input: SummarizationInput): { messages: number; results: number; cut: number } {
+  const results = input.messages.filter(message => message.role === 'tool')
+  return {
+    messages: input.messages.length,
+    results: results.length,
+    cut: results.filter(message => message.content.some(block => block.type === 'text' && block.text.includes(PRUNE_MARKER))).length,
+  }
+}
+
+describe('summary request that does not fit the summary route', () => {
+  const LIMITS = { thresholdChars: 200, headChars: 60, tailChars: 40 }
+
+  /** An engine that refuses requests as planned; `pruner: false` leaves the tool-result pruner out of the composition. */
+  function refusing(
+    refusals: Array<SummaryRefusal | undefined>,
+    config: BasicCompactionConfig = {},
+    pruner = true,
+  ): { ctx: Context; compact: RefusingCompactionEngine } {
+    const ctx = createContext(100_000)
+    onTestFinished(() => ctx.fiber.dispose())
+    if (pruner) new ToolResultPruner(ctx, {})
+    const compact = new RefusingCompactionEngine(ctx, {
+      headroomTokens: 0, maxTokens: 8192, auto: false, quoteTokens: 3_200, summaryToolResultLimits: LIMITS, ...config,
+    })
+    compact.refusals = refusals
+    return { ctx, compact }
+  }
+
+  function summaryEvent(session: Session) {
+    return session.snapshotEvents().findLast(event => event.type === 'compaction/summary')?.data
+  }
+
+  it('resends once with the middle of long tool results cut, in the request only', async () => {
+    const { ctx, compact } = refusing([share(0.9)])
+    const session = await toolConversation(ctx)
+    const nodes = [...session.surface.nodes]
+    const logged = session.snapshotEvents().length
+
+    const result = await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+
+    const [whole, shortened] = compact.calls.map(call => call.input)
+    expect(compact.calls.map(call => sentRequest(call.input))).toEqual([
+      { messages: 9, results: 3, cut: 0 },
+      { messages: 9, results: 3, cut: 3 },
+    ])
+    const text = 'result 1 '.repeat(300)
+    expect(shortened!.messages[2]).toEqual({
+      ...whole!.messages[2],
+      content: [{ type: 'text', text: `${text.slice(0, 60)}${PRUNE_MARKER}${text.slice(-40)}` }],
+    })
+    // The estimate of the resent request falls by exactly what the cut removed.
+    const saved = whole!.messages.reduce((total, message, index) => total
+      + ctx.tokenMeter.estimateMessage(message) - ctx.tokenMeter.estimateMessage(shortened!.messages[index]!), 0)
+    expect(saved).toBeGreaterThan(0)
+    expect(shortened!.inputTokens).toBe(whole!.inputTokens - saved)
+
+    expect(result.shadowedSeqs).toEqual(nodes)
+    expect(summaryEvent(session)).toMatchObject({ shadowedSeqs: nodes, toolResultLimits: LIMITS })
+    expect(summaryEvent(session)).not.toHaveProperty('omittedSeqs')
+    // The session keeps its tool results whole: the log gains no prune and no replaced result.
+    expect(session.snapshotEvents().slice(logged).map(event => event.type))
+      .toEqual(['compaction/start', 'compaction/summary', 'user/message', 'compaction/end'])
+  })
+
+  it('then drops the oldest messages from the request, and still replaces and quotes the whole span', async () => {
+    const { ctx, compact } = refusing([share(0.5), share(0.5)])
+    const session = await toolConversation(ctx)
+    const nodes = [...session.surface.nodes]
+
+    const result = await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+
+    expect(compact.calls.map(call => sentRequest(call.input))).toEqual([
+      { messages: 9, results: 3, cut: 0 },
+      { messages: 9, results: 3, cut: 3 },
+      { messages: 3, results: 1, cut: 1 },
+    ])
+    const sent = summarizedText(compact.calls[2]!.input)
+    expect(sent).toContain('request 3')
+    expect(sent).not.toContain('request 2')
+    expect(result.shadowedSeqs).toEqual(nodes)
+    expect(summaryEvent(session)).toMatchObject({
+      shadowedSeqs: nodes,
+      omittedSeqs: nodes.slice(0, 6),
+      toolResultLimits: LIMITS,
+    })
+    expect(session.surface.nodes).toHaveLength(1)
+    // The quote is taken from the replaced span, not from the request: the result the request cut is whole.
+    expect(checkpointText(session)).toContain(`[Tool result] ${'result 3 '.repeat(300).trim()}\n</recent-messages>`)
+
+    const replay = await createDetachedSession(ctx, { id: brandString<SessionId>('shortened-replay'), seed: session.snapshotEvents() })
+    expect(replay.deriveMessages()).toEqual(session.deriveMessages())
+  })
+
+  it('takes half of the sent estimate as the budget after a provider rejection', async () => {
+    const { ctx, compact } = refusing(['reject', 'reject'])
+    const session = await toolConversation(ctx)
+    const nodes = [...session.surface.nodes]
+
+    await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+
+    expect(compact.calls.map(call => sentRequest(call.input))).toEqual([
+      { messages: 9, results: 3, cut: 0 },
+      { messages: 9, results: 3, cut: 3 },
+      { messages: 3, results: 1, cut: 1 },
+    ])
+    const [, shortened, dropped] = compact.calls.map(call => call.input.inputTokens)
+    expect(dropped).toBeLessThanOrEqual(Math.floor(shortened! / 2))
+    expect(summaryEvent(session)).toMatchObject({ omittedSeqs: nodes.slice(0, 6) })
+  })
+
+  it.each([
+    ['the tool-result pruner is not installed', {}, false],
+    ['no tool result exceeds the threshold', { summaryToolResultLimits: { thresholdChars: 100_000 } }, true],
+  ] as Array<[string, BasicCompactionConfig, boolean]>)('does not resend an unchanged request when %s', async (_case, config, pruner) => {
+    const { ctx, compact } = refusing(['reject'], config, pruner)
+    const session = await toolConversation(ctx)
+    const nodes = [...session.surface.nodes]
+
+    await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+
+    expect(compact.calls.map(call => sentRequest(call.input))).toEqual([
+      { messages: 9, results: 3, cut: 0 },
+      { messages: 3, results: 1, cut: 0 },
+    ])
+    expect(summaryEvent(session)).toMatchObject({ omittedSeqs: nodes.slice(0, 6) })
+    expect(summaryEvent(session)).not.toHaveProperty('toolResultLimits')
+  })
+
+  it('cuts inside the last turn, never between a tool call and its result, when no whole turn fits', async () => {
+    const { ctx, compact } = refusing([share(0.3), share(0.3)])
+    const session = await toolConversation(ctx)
+    const nodes = [...session.surface.nodes]
+
+    await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+
+    const kept = compact.calls[2]!.input.messages
+    expect(kept.map(message => message.role)).toEqual(['assistant', 'tool'])
+    expect(summaryEvent(session)).toMatchObject({ omittedSeqs: nodes.slice(0, 7) })
+    expect(checkpointText(session)).toContain(`[User] ${'request 3 '.repeat(300).trim()}`)
+  })
+
+  it('keeps an earlier checkpoint in the request and drops the messages after it', async () => {
+    const { ctx, compact } = refusing([undefined, share(0.7)])
+    const session = await conversation(ctx, 6)
+    const first = [...session.surface.nodes]
+    await compact.compactRegion(first[0]!, first[3]!, agent(session, MODEL), SIGNAL)
+    const nodes = [...session.surface.nodes]
+
+    await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+
+    expect(nodes).toHaveLength(9)
+    expect(summaryEvent(session)).toMatchObject({ shadowedSeqs: nodes, omittedSeqs: nodes.slice(1, 5) })
+    const kept = compact.calls[2]!.input.messages
+    expect(kept.map(message => message.source.kind)).toEqual(['compact-checkpoint', 'user', 'model', 'user', 'model'])
+    expect(summarizedText(compact.calls[2]!.input)).not.toContain('user 4')
+  })
+
+  it.each([
+    // The default allows three drops; each leaves at most 70% of the refused estimate.
+    [undefined, [16, 10, 6, 4]],
+    [1, [16, 10]],
+    [0, [16]],
+  ] as Array<[number | undefined, number[]]>)('drops at most maxSummaryOmissions %j times, then fails and leaves the session as it was', async (maxSummaryOmissions, requests) => {
+    const { ctx, compact } = refusing(
+      Array.from({ length: 8 }, () => share(0.7)),
+      maxSummaryOmissions === undefined ? {} : { maxSummaryOmissions },
+    )
+    const session = await conversation(ctx, 8)
+    const nodes = [...session.surface.nodes]
+
+    await expect(compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL))
+      .rejects.toThrow('summary input too large')
+
+    expect(compact.calls.map(call => call.input.messages.length)).toEqual(requests)
+    expect(session.surface.nodes).toEqual(nodes)
+    const events = session.snapshotEvents()
+    expect(events.some(event => event.type === 'compaction/summary')).toBe(false)
+    expect(events.filter(event => event.type === 'compaction/start')).toHaveLength(1)
+    expect(events.findLast(event => event.type === 'compaction/end')?.data).toMatchObject({ error: 'summary input too large' })
+  })
+
+  it.each([
+    ['the newest message alone exceeds the budget', 1, [16]],
+    ['a repeated budget selects the same messages', 400, [16, 4]],
+  ] as Array<[string, number, number[]]>)('stops when dropping cannot shrink the request: %s', async (_case, budgetTokens, requests) => {
+    const budget: SummaryRefusal = () => budgetTokens
+    const { ctx, compact } = refusing([budget, budget, budget])
+    const session = await conversation(ctx, 8)
+    const nodes = [...session.surface.nodes]
+
+    await expect(compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL))
+      .rejects.toBeInstanceOf(SummaryTooLargeError)
+
+    expect(compact.calls.map(call => call.input.messages.length)).toEqual(requests)
+    expect(session.surface.nodes).toEqual(nodes)
+  })
+})
+
 class ScriptedAdapter extends LlmAdapter {
   lastOptions: GenerateOptions | undefined
   usage: TokenUsage | undefined
@@ -2154,6 +2553,15 @@ class ScriptedAdapter extends LlmAdapter {
     }
     if (this.usage !== undefined) yield { type: 'usage', usage: this.usage }
     yield { type: 'finish', reason: this.finish }
+  }
+}
+
+/** A scripted adapter whose models report a context window. */
+class WindowedScriptedAdapter extends ScriptedAdapter {
+  contextWindow = 20_000
+
+  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+    return Promise.resolve({ provider, id: model, name: model, context: { contextWindow: this.contextWindow } })
   }
 }
 
@@ -2300,6 +2708,7 @@ describe('default one-shot summarizer', () => {
     await compact.runSummarize({
       tools,
       messages: [system, prefix],
+      inputTokens: 0,
     }, agent(await conversation(ctx, 1), MODEL))
 
     expect(adapter.lastOptions).not.toHaveProperty('system')
@@ -2352,6 +2761,7 @@ describe('default one-shot summarizer', () => {
     const system = createSystemMessage('WARM SYSTEM')
     const output = await compact.runSummarize({
       messages: [system, prefix],
+      inputTokens: 0,
     }, agent(await conversation(ctx, 1), 'fallback'))
 
     expect(output).toMatchObject({
@@ -2602,6 +3012,102 @@ describe('default one-shot summarizer', () => {
     }])
     await expect(compact.runSummarize(promptInput('history'), agent(await conversation(ctx, 1), MODEL)))
       .rejects.toMatchObject({ code: 'UNSUPPORTED_CONTENT' })
+  })
+
+  it('fits the summary output cap to the room the input leaves in a known context window', async () => {
+    const { ctx, compact } = await summarizerHarness([{ type: 'text', text: 'unused' }], undefined, 'unused-route', {
+      auto: false, headroomTokens: 0, maxTokens: 8_192, minSummaryTokens: 3_000,
+    })
+    const adapter = new WindowedScriptedAdapter([{ type: 'text', text: 'summary' }])
+    ctx.llm.registerAdapter([MODEL], adapter)
+    const owner = agent(await conversation(ctx, 1), MODEL)
+
+    // An input that leaves less than a third more than the minimum is refused before anything is sent.
+    const refused = await compact.runSummarize(promptInput('history', 19_000), owner).catch((error: unknown) => error)
+    expect(refused).toBeInstanceOf(SummaryTooLargeError)
+    expect(refused).toMatchObject({
+      name: 'SummaryTooLargeError',
+      code: 'COMPACTION_SUMMARY_TOO_LARGE',
+      message: 'summarization input of about 19000 tokens leaves fewer than 3000 output tokens '
+        + 'in the 20000-token context window of test-model/test-model',
+    })
+    expect(adapter.lastOptions).toBeUndefined()
+
+    // The reported budget is the largest input still sent: there a quarter of the 4,000-token room stays free.
+    const budget = (refused as SummaryTooLargeError).inputBudgetTokens
+    await expect(compact.runSummarize(promptInput('history', budget + 1), owner)).rejects.toBeInstanceOf(SummaryTooLargeError)
+    await expect(compact.runSummarize(promptInput('history', budget), owner)).resolves.toMatchObject({ maxTokens: 3_000 })
+    expect(adapter.lastOptions).toMatchObject({ maxTokens: 3_000 })
+    await expect(compact.runSummarize(promptInput('history', budget - 400), owner)).resolves.toMatchObject({ maxTokens: 3_300 })
+
+    // A window with room to spare leaves the configured cap as it is.
+    adapter.contextWindow = 1_048_576
+    await expect(compact.runSummarize(promptInput('history', budget), owner)).resolves.toMatchObject({ maxTokens: 8_192 })
+    expect(adapter.lastOptions).toMatchObject({ maxTokens: 8_192 })
+  })
+
+  /** A conversation answered on `MODEL`, whose summary request fails, while the agent has `selected` chosen for its next request. */
+  async function failingRoute(
+    failure: LlmFailure,
+    selected: { provider: string; model: string } | undefined = { provider: 'selected', model: 'selected-model' },
+    config: BasicCompactionConfig = {},
+  ) {
+    const harness = await summarizerHarness([], { kind: 'error', failure }, MODEL, {
+      auto: false,
+      modelPolicies: [{ provider: 'selected', model: 'selected-model', headroomTokens: 0, maxTokens: 77 }],
+      ...config,
+    })
+    const fallback = new ScriptedAdapter([{ type: 'text', text: 'summary from the selected model' }])
+    harness.ctx.llm.registerAdapter(['selected'], fallback)
+    const warnings: string[] = []
+    harness.ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof harness.ctx.logger.warn
+    return { ...harness, fallback, warnings, owner: agent(await conversation(harness.ctx, 1), MODEL, selected) }
+  }
+
+  it('retries once on the currently selected model when the answered route fails', async () => {
+    const { compact, adapter, fallback, warnings, owner } = await failingRoute({ message: 'provider failed', code: 'PROVIDER' })
+
+    await expect(compact.runSummarize(promptInput('history'), owner, SIGNAL)).resolves.toMatchObject({
+      summary: [{ type: 'text', text: 'summary from the selected model' }],
+      provider: 'selected',
+      model: 'selected-model',
+      maxTokens: 77,
+    })
+    expect(adapter.lastOptions).toMatchObject({ provider: MODEL, model: MODEL })
+    // The retry runs under the selected route's own policy.
+    expect(fallback.lastOptions).toMatchObject({ provider: 'selected', model: 'selected-model', maxTokens: 77 })
+    expect(warnings).toEqual([
+      'compaction summary on test-model/test-model failed: provider failed; '
+      + 'retrying on the selected model selected/selected-model',
+    ])
+  })
+
+  it.each([
+    ['the request did not fit the context window', { message: 'too long', code: CONTEXT_WINDOW_EXCEEDED_CODE }, undefined, {}],
+    ['the request needs an image offload', { message: 'image offload required', code: 'IMAGE_OFFLOAD_REQUIRED' }, undefined, {}],
+    ['the selected model is the failed route', { message: 'provider failed', code: 'PROVIDER' }, { provider: MODEL, model: MODEL }, {}],
+    [
+      'a summary model is configured',
+      { message: 'provider failed', code: 'PROVIDER' },
+      undefined,
+      { summarizationProvider: MODEL, summarizationModel: MODEL },
+    ],
+  ] as Array<[string, LlmFailure, { provider: string; model: string } | undefined, BasicCompactionConfig]>)(
+    'does not retry on the selected model when %s',
+    async (_case, failure, selected, config) => {
+      const { compact, fallback, warnings, owner } = await failingRoute(failure, selected, config)
+
+      await expect(compact.runSummarize(promptInput('history'), owner)).rejects.toMatchObject({ code: failure.code })
+      expect(fallback.lastOptions).toBeUndefined()
+      expect(warnings).toEqual([])
+    },
+  )
+
+  it('does not retry on the selected model after cancellation', async () => {
+    const { compact, fallback, owner } = await failingRoute({ message: 'provider failed', code: 'PROVIDER' })
+
+    await expect(compact.runSummarize(promptInput('history'), owner, AbortSignal.abort())).rejects.toBeDefined()
+    expect(fallback.lastOptions).toBeUndefined()
   })
 })
 
