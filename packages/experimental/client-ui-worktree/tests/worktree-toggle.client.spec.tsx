@@ -10,7 +10,6 @@ import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-tes
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { en, zh } from '../src/client/locales.ts'
 import type { WorktreeSnapshot } from '../src/client/source.ts'
-import type { WorktreeRequestResult } from '../src/client/WorktreeNameDialog.tsx'
 import { WorktreeToggle, type WorktreeToggleInjected } from '../src/client/WorktreeToggle.tsx'
 import type { WorktreeUiBases, WorktreeUiBlocker, WorktreeUiCheckout, WorktreeUiState, WorktreeUiWorktree } from '../src/types.ts'
 import { creation, failure, ready, worktree } from './fixtures.client.ts'
@@ -57,12 +56,16 @@ async function settle(ms = 0): Promise<void> {
 function option(state: WorktreeUiState | null, translate = t) {
   const source = createSnapshotStore<WorktreeSnapshot>({ state })
   const request = vi.fn<WorktreeToggleInjected['request']>(async () => 'accepted')
+  const requestCurrent = vi.fn<WorktreeToggleInjected['requestCurrent']>(async () => true)
+  const refresh = vi.fn<WorktreeToggleInjected['refresh']>()
   const cancel = vi.fn(async () => true)
   const bases = vi.fn<WorktreeToggleInjected['bases']>(async () => ok(BASES))
   const view = render(
     <WorktreeToggle
       useWorktree={bindSnapshotSelector(source)}
       request={request}
+      requestCurrent={requestCurrent}
+      refresh={refresh}
       prefixChoice={{ get: () => true, set: () => {} }}
       cancel={cancel}
       bases={bases}
@@ -83,7 +86,7 @@ function option(state: WorktreeUiState | null, translate = t) {
   }
   const rows = (): string[] => screen.queryAllByRole('menuitem').map(row => row.textContent ?? '')
   const search = (): HTMLElement => screen.getByRole('searchbox', { name: en['bases.search'] })
-  return { view, request, cancel, bases, checkbox, base, publish, rows, search }
+  return { view, request, requestCurrent, refresh, cancel, bases, checkbox, base, publish, rows, search }
 }
 
 /** Open the base menu and wait for its branches; returns the menu card. */
@@ -208,19 +211,20 @@ describe('WorktreeToggle checkbox', () => {
     expect(b.bases).not.toHaveBeenCalled()
   })
 
-  it('requests a worktree from the current branch and holds the checked state until the Host answers', async () => {
+  it('asks the Host for a worktree from the branch its checkout has and holds the checked state until the Host answers', async () => {
     const b = option(editable())
-    const answer = deferred<WorktreeRequestResult>()
-    b.request.mockReturnValueOnce(answer.promise)
+    const answer = deferred<boolean>()
+    b.requestCurrent.mockReturnValueOnce(answer.promise)
 
     fireEvent.click(b.checkbox())
-    expect(b.request).toHaveBeenCalledWith('refs/heads/main', null)
+    expect(b.requestCurrent).toHaveBeenCalledOnce()
+    expect(b.request).not.toHaveBeenCalled()
     expect(b.checkbox().checked).toBe(true)
     expect(b.checkbox().disabled).toBe(true)
     expect(b.base()?.textContent).toBe('From main')
 
     b.publish(editable({ request: { from: 'main', name: null } }))
-    await act(async () => { answer.resolve('accepted') })
+    await act(async () => { answer.resolve(true) })
     expect(b.checkbox().checked).toBe(true)
     expect(b.checkbox().disabled).toBe(false)
     expect(b.base()?.textContent).toBe('From main')
@@ -230,18 +234,53 @@ describe('WorktreeToggle checkbox', () => {
     const b = option(ready({ worktree: worktree({ editable: true }) }, { branch: null }))
     expect(b.view.getByText(`${en['worktree.detached']} · 0a1b2c3`)).toBeTruthy()
     await act(async () => { fireEvent.click(b.checkbox()) })
-    expect(b.request).toHaveBeenCalledWith(null, null)
+    expect(b.requestCurrent).toHaveBeenCalledOnce()
     b.publish(ready({ worktree: worktree({ editable: true, request: { from: null, name: null } }) }, { branch: null }))
     expect(b.base()?.textContent).toBe(en['worktree.baseHead'])
   })
 
   it('returns to the Host state when the Host refuses the request', async () => {
     const b = option(editable())
-    b.request.mockResolvedValueOnce('failed')
+    b.requestCurrent.mockResolvedValueOnce(false)
     await act(async () => { fireEvent.click(b.checkbox()) })
     expect(b.checkbox().checked).toBe(false)
     expect(b.checkbox().disabled).toBe(false)
     expect(b.base()).toBeNull()
+  })
+
+  it('shows the branch the Host read for the request, which can differ from the branch shown before', async () => {
+    const b = option(editable())
+
+    await act(async () => { fireEvent.click(b.checkbox()) })
+    b.publish(editable({ request: { from: 'refs/heads/other', name: null } }, { state: 'ready', checkout: { branch: 'other', commit: '0a1b2c3' } }))
+
+    expect(b.checkbox().checked).toBe(true)
+    expect(b.base()?.textContent).toBe('From other')
+  })
+
+  it('asks for a fresh read of the checkout when the window regains focus or the page shows again, until it unmounts', () => {
+    let visibility: DocumentVisibilityState = 'visible'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
+    try {
+      const b = option(editable())
+      expect(b.refresh).not.toHaveBeenCalled()
+
+      window.dispatchEvent(new Event('focus'))
+      expect(b.refresh).toHaveBeenCalledTimes(1)
+      visibility = 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(b.refresh).toHaveBeenCalledTimes(1)
+      visibility = 'visible'
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(b.refresh).toHaveBeenCalledTimes(2)
+
+      b.view.unmount()
+      window.dispatchEvent(new Event('focus'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(b.refresh).toHaveBeenCalledTimes(2)
+    } finally {
+      Reflect.deleteProperty(document, 'visibilityState')
+    }
   })
 
   it('withdraws an open request and shows the current branch until the Host answers', async () => {

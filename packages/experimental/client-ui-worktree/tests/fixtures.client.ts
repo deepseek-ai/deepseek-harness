@@ -1,6 +1,7 @@
 /** Worktree state builders and hand-fed streams shared by the browser-side tests. */
 
 import { vi } from 'vitest'
+import type { Mock } from 'vitest'
 import type {
   SessionWorktree, SessionWorktreeCreation, SessionWorktreeFailure,
 } from '@deepseek-ai/dsh-experimental-worktree/types'
@@ -70,14 +71,34 @@ export function removed(
 }
 
 /** A Host stream the test feeds by hand: frames, a failure, an end, and the disposal the reader asks for. */
-export function feed<F = WorktreeUiState>(signal?: AbortSignal) {
+export interface FedStream<F> extends AsyncIterable<F> {
+  /** The signal the reader opened the stream with. */
+  readonly signal: AbortSignal | undefined
+  /** Called once for each disposal the reader asked for. */
+  readonly disposed: Mock<() => void>
+  /** Deliver one frame. */
+  push(frame: F): void
+  /** End the stream with a failure. */
+  fail(error: unknown): void
+  /** End the stream. */
+  close(): void
+  /** What the reader calls to close the stream. */
+  dispose(): void
+}
+
+/**
+ * Open a hand-fed Host stream.
+ * @param signal - the signal the reader opened the stream with.
+ * @returns the stream and its controls.
+ */
+export function feed<F = WorktreeUiState>(signal?: AbortSignal): FedStream<F> {
   const queue: F[] = []
   let wake: (() => void) | undefined
   let closed = false
   let failed: { readonly error: unknown } | undefined
-  const stream = {
+  const stream: FedStream<F> = {
     signal,
-    disposed: vi.fn(),
+    disposed: vi.fn<() => void>(),
     push(frame: F) { queue.push(frame); wake?.() },
     fail(error: unknown) { failed = { error }; wake?.() },
     close() { closed = true; wake?.() },

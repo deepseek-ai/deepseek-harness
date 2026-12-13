@@ -1,0 +1,49 @@
+/* The worktree icon in the Session row's resting seat, sized to the row's 20px line. */
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* Hover card section: the card keeps one dark surface in both themes, so it
+ * uses the hover card label tokens. The card's own 8px gap separates this
+ * section from the sections beside it. */
+.hoverItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hoverIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 16px;
+  color: var(--dsw-alias-hovercard-label-tertiary);
+}
+
+.hoverBody {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hoverBranch {
+  overflow: hidden;
+  color: var(--dsw-alias-hovercard-label-primary);
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hoverNote {
+  color: var(--dsw-alias-hovercard-label-tertiary);
+  font-size: 12px;
+  line-height: 16px;
+}

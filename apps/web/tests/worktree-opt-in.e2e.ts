@@ -1,4 +1,7 @@
-/** Unified review and worktree opt-in through the shipped plugin manager, profile, and Loader. */
+/**
+ * Unified review and worktree opt-in through the shipped plugin manager, profile, and Loader, and the worktree rows
+ * without the forge rows.
+ */
 
 import { execFile } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -11,6 +14,7 @@ import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-experimental-worktree'
 import type {} from '@deepseek-ai/dsh-experimental-client-ui-forge'
 import type {} from '@deepseek-ai/dsh-client-ui-worktree'
+import type { Page } from 'playwright'
 import { chromium } from 'playwright'
 import { expect, it, onTestFailed, onTestFinished } from 'vitest'
 import { launchWebScaffold, watchConsole } from './scaffold.ts'
@@ -20,9 +24,16 @@ const BUNDLE = '@deepseek-ai/dsh-experimental-forge-bundle'
 const STANDALONE = '@deepseek-ai/dsh-experimental-tool-worktree'
 const exec = promisify(execFile)
 
-it('persists the unified review and worktree switch and retains checkouts after disabling', async () => {
+/**
+ * Launch the Web app with the in-page directory picker and the given overlays, connect a fresh Workspace, and run
+ * Git in its directory without the machine's configuration. The test's teardown closes the browser and the app.
+ * @param overlays - overlay files beside this spec, applied after the directory picker's.
+ * @param failureShot - name of the screenshot a failed test saves.
+ * @returns the app, the page with its console watch, the Workspace's Agent and directory, and the Git runner.
+ */
+async function openWorkspace(overlays: readonly string[], failureShot: string) {
   const scaffold = await launchWebScaffold({
-    extraOverlayPath: fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)),
+    extraOverlayPath: ['./pin-browse-picker.overlay.yml', ...overlays].map(overlay => fileURLToPath(new URL(overlay, import.meta.url))),
   })
   const browserPromise = chromium.launch()
   onTestFinished(async () => {
@@ -33,9 +44,9 @@ it('persists the unified review and worktree switch and retains checkouts after 
     }
   })
   const browser = await browserPromise
-  const page = await newEnglishPage(browser)
+  const page: Page = await newEnglishPage(browser)
   const tripwire = watchConsole(page)
-  onTestFailed(() => saveFailureShot(page, 'web-e2e-worktree-opt-in'))
+  onTestFailed(() => saveFailureShot(page, failureShot))
   await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
   await connectFreshWorkspace(page, scaffold.workspaceCwd)
@@ -50,6 +61,11 @@ it('persists the unified review and worktree switch and retains checkouts after 
       GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined,
     },
   })
+  return { scaffold, page, tripwire, agent, repository, git }
+}
+
+it('persists the unified review and worktree switch and retains checkouts after disabling', async () => {
+  const { scaffold, page, tripwire, agent, repository, git } = await openWorkspace([], 'web-e2e-worktree-opt-in')
   await git('init', '-b', 'main')
   await git('config', 'core.autocrlf', 'false')
   await writeFile(join(repository, 'retained.txt'), 'retained checkout\n')
@@ -131,5 +147,37 @@ it('persists the unified review and worktree switch and retains checkouts after 
     .getAttribute('aria-checked')).toBe('false')
   expect(tools()).not.toContain('enter_worktree')
   expect(await selectedBundles()).not.toContain(BUNDLE)
+  expect(tripwire.pageErrors).toEqual([])
+})
+
+it('offers the worktree option without the forge rows and requests the branch the checkout has when it is checked', async () => {
+  const { scaffold, page, tripwire, agent, repository, git } = await openWorkspace(['./worktree-only.overlay.yml'], 'web-e2e-worktree-only')
+  const commit = async (file: string): Promise<void> => {
+    await writeFile(join(repository, file), `${file}\n`)
+    await git('add', file)
+    await git('-c', 'user.name=Worktree fixture', '-c', 'user.email=worktree@example.invalid', '-c', 'commit.gpgSign=false',
+      'commit', '-m', file)
+  }
+
+  expect(scaffold.ctx.get('worktrees')).toBeDefined()
+  expect(scaffold.ctx.get('worktreeUi')).toBeDefined()
+  expect(scaffold.ctx.get('forgePanel')).toBeUndefined()
+  expect(scaffold.ctx.get('forge')).toBeUndefined()
+  // The directory becomes a checkout after the page opened it; the option reads it again when the window regains focus.
+  const option = page.locator('[data-forge-worktree]')
+  expect(await option.count()).toBe(0)
+  await git('init', '-b', 'main')
+  await git('config', 'core.autocrlf', 'false')
+  await commit('main.txt')
+  await page.evaluate(() => { window.dispatchEvent(new Event('focus')) })
+  await option.getByText('main', { exact: true }).waitFor({ timeout: 20_000 })
+
+  // A branch switched outside the Session after that read is the base of the request, which the Host reads when the option is checked.
+  await git('checkout', '-b', 'other')
+  await commit('other.txt')
+  await option.getByRole('checkbox', { name: 'New worktree', exact: true }).check()
+  await expect.poll(() => scaffold.ctx.worktrees.sessionState(agent.session).request, { timeout: 20_000 })
+    .toEqual({ from: 'refs/heads/other', name: null })
+  await option.getByRole('button', { name: 'From other', exact: true }).waitFor({ timeout: 20_000 })
   expect(tripwire.pageErrors).toEqual([])
 })

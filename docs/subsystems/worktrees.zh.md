@@ -351,7 +351,7 @@ interface WorktreeBases {
 
 ## 工作树界面
 
-`ctx.worktreeUi` 是[工作树界面](../../packages/experimental/client-ui-worktree/README.zh.md#use-this-package)的宿主 Remote，界面包括新会话选项、对话中的创建卡片和工作树设置。跟随一个 Session 时，它以流的形式推送 `WorktreeUiState`：Session 的目录、请求仍可更改时新工作树将从中开始的检出目录、该检出目录不能承载工作树的原因，以及 `ctx.worktrees.sessionState` 报告的各项情况。该 Remote 把选项的请求和卡片的操作转给服务，把界面需要区分的每个 `WORKTREE_*` code 映射为 `worktreeUi/*` Remote 错误，用远程获取 URL 的路径命名各远程的仓库，使 URL 中的凭据留在宿主上，并对进入 Session 下一轮队列的每条消息调用 `ctx.worktrees.holdTurn`。停止该 Remote 后，等待中的消息继续执行。
+`ctx.worktreeUi` 是[工作树界面](../../packages/experimental/client-ui-worktree/README.zh.md#use-this-package)的宿主 Remote，界面包括新会话选项、对话中的创建卡片和工作树设置。跟随一个 Session 时，它以流的形式推送 `WorktreeUiState`：Session 的目录、请求仍可更改时新工作树将从中开始的检出目录、该检出目录不能承载工作树的原因，以及 `ctx.worktrees.sessionState` 报告的各项情况。该 Remote 在 `revisit` 时重新读取检出（选项在窗口重新获得焦点时调用它），`requestFromCheckout` 也会读取检出，并以勾选选项那一刻检出所在的分支记录请求。它把选项的其他请求和卡片的操作转给服务，把界面需要区分的每个 `WORKTREE_*` code 映射为 `worktreeUi/*` Remote 错误，用远程获取 URL 的路径命名各远程的仓库（没有路径时用去掉用户信息的 URL），使 URL 中的凭据留在宿主上，并对进入 Session 下一轮队列的每条消息调用 `ctx.worktrees.holdTurn`。停止该 Remote 后，等待中的消息继续执行。在会话列表中，界面为在起始工作树中工作的 Session 在会话行显示分支图标，并在会话行的悬浮卡片中写出工作树的分支与基准；两者都读取 Session 摘要中的 `forgeWorktree` 值，因此列表中的 Session 不会打开任何流。
 
 ```ts type-equiv
 /** Inspection result for the checkout a Session works in, as the source of a new worktree. */
@@ -612,7 +612,8 @@ retry(session: Session, fetch: boolean): void
  * Check the worktree a Session started in out again at its recorded directory when that directory is gone: its
  * branch when the branch still exists, otherwise a new branch of the same name at the base commit. Changes that
  * were never committed are not recovered. Runs as Agent maintenance, inside the wait of a message that waits for
- * the restoration, which then goes on; a worktree whose directory is usable is left unchanged.
+ * the restoration, which then goes on; a worktree whose directory is usable is left unchanged and is no longer
+ * reported as missing.
  * @param agent - Agent of the Session whose worktree directory is gone.
  * @param signal - cancellation, which aborts the restoration.
  * @throws {WorktreeError} `WORKTREE_NOT_REQUESTED` without a created worktree; `WORKTREE_SESSION_BUSY` while the
@@ -666,6 +667,15 @@ Serves the worktree surfaces. Following a Session reads the request, creation, a
 @Remote({ mode: 'stream' }) async *follow(session: Session, signal: AbortSignal): AsyncIterable<WorktreeUiState>
 
 /**
+ * Inspect the checkout of a followed Session again, which picks up a change made outside the Session, such as a
+ * branch switched in a terminal. Followers receive the state it finds.
+ * @param session - Session whose state a reader follows.
+ * @param signal - request cancellation.
+ * @returns the state after the inspection, or null while no reader follows the Session.
+ */
+@Remote async revisit(session: Session, signal: AbortSignal): Promise<WorktreeUiState | null>
+
+/**
  * Read or await the worktree service's archive cleanup of the Session's checkout.
  * @param sessionId - Session whose cleanup is visible to the caller; reading neither loads nor resumes it.
  * @param revision - null reads now; a matching revision waits for completion.
@@ -698,6 +708,19 @@ Serves the worktree surfaces. Following a Session reads the request, creation, a
  * turn started or the worktree was created; `worktreeUi/session-busy` while the worktree is being created.
  */
 @Remote async requestWorktree(session: Session, from: string | null, name: string | null, signal: AbortSignal): Promise<void>
+
+/**
+ * Request that the Session start in a new worktree from the branch its checkout has checked out, or from HEAD
+ * while HEAD is detached, on a generated branch name, replacing an open request. The checkout is read for this
+ * request, so a branch switched outside the Session after the last published state is the base. Followers then
+ * receive the checkout the request read.
+ * @param session - Session without a started turn.
+ * @param signal - request cancellation.
+ * @throws `worktreeUi/not-a-checkout` outside a checkout; `worktreeUi/session-started` after a turn started or
+ * the worktree was created; `worktreeUi/session-busy` while the worktree is being created; the worktree service's
+ * error when Git fails.
+ */
+@Remote async requestFromCheckout(session: Session, signal: AbortSignal): Promise<void>
 
 /**
  * Withdraw the open worktree request of a Session with its failed attempt, which lets a waiting message go on in

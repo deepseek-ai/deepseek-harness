@@ -1681,8 +1681,15 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
   await row.hover()
   const rowHover = page.locator('[data-forge-session-hover]')
   await rowHover.getByText('#7 Add the pull request panel', { exact: true }).waitFor({ timeout: 20_000 })
+  // The worktree surfaces and the forge panel each add their own lines to the card, the worktree's first.
+  await compareOrRefreshGolden(join(EXPECTED, 'session-row-hover-worktree.expected.md'),
+    await captureStableAria(page, '[data-forge-session-hover-worktree]', scaffold.workspaceCwd, { replacements: [[branch, 'dsh-{{worktree}}']] }),
+    MODE)
   await compareOrRefreshGolden(join(EXPECTED, 'session-row-hover.expected.md'),
-    await captureStableAria(page, '[data-forge-session-hover]', scaffold.workspaceCwd, { replacements: [[branch, 'dsh-{{worktree}}']] }), MODE)
+    await captureStableAria(page, '[data-forge-session-hover]', scaffold.workspaceCwd), MODE)
+  expect(await page.locator('[data-forge-session-hover-worktree], [data-forge-session-hover]').evaluateAll(sections =>
+    sections.map(section => section.hasAttribute('data-forge-session-hover-worktree') ? 'worktree' : 'change requests')))
+    .toEqual(['worktree', 'change requests'])
   await page.mouse.move(0, 0)
   await rowHover.waitFor({ state: 'detached' })
   // The Host's sign-in probe has answered once the panel state names a readiness, so a later probe would come from showing the panel.

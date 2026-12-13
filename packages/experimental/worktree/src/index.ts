@@ -513,7 +513,8 @@ export class WorktreeService extends Service {
    * Check the worktree a Session started in out again at its recorded directory when that directory is gone: its
    * branch when the branch still exists, otherwise a new branch of the same name at the base commit. Changes that
    * were never committed are not recovered. Runs as Agent maintenance, inside the wait of a message that waits for
-   * the restoration, which then goes on; a worktree whose directory is usable is left unchanged.
+   * the restoration, which then goes on; a worktree whose directory is usable is left unchanged and is no longer
+   * reported as missing.
    * @param agent - Agent of the Session whose worktree directory is gone.
    * @param signal - cancellation, which aborts the restoration.
    * @throws {WorktreeError} `WORKTREE_NOT_REQUESTED` without a created worktree; `WORKTREE_SESSION_BUSY` while the
@@ -524,7 +525,7 @@ export class WorktreeService extends Service {
     const created = this.startedIn(session)
     await this.maintain(agent, async (held, work) => {
       await this.creations.restore(held, created, AbortSignal.any([signal, work]),
-        () => { this.missing.delete(session) },
+        () => { this.recordMissing(session, null) },
         async check => await this.readMissing(session, created.path, check) === null)
     })
   }

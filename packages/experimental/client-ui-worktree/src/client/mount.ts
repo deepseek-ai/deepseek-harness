@@ -15,6 +15,7 @@ import type { RemoteResult, TypertRemoteContribution } from '@deepseek-ai/dsh-ty
 import type { WorktreeUiState } from '../types.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type WorktreeUiKey } from './locales.ts'
 import { createWorktreeNotices } from './notices.ts'
+import { SessionHoverWorktree, SessionRowWorktree } from './SessionListWorktree.tsx'
 import { createWorktreeSource, type WorktreeSource, type WorktreeStream } from './source.ts'
 import type { WorktreeRequestResult } from './WorktreeNameDialog.tsx'
 import { createWorktreePrefixChoice } from './worktree-prefix-store.ts'
@@ -165,9 +166,20 @@ function registerUi(ctx: Context): void {
       void ctx.remote.worktreeUi.continueInProject(sessionId).then(result => settled(result, 'toast.leaveFailed'))
     },
   })
+  const revisiting = new Set<SessionId>()
+  /** Ask the Host to read a Session's checkout again; a call while one runs for the Session is dropped. */
+  const revisit = (sessionId: SessionId): void => {
+    if (revisiting.has(sessionId)) return
+    revisiting.add(sessionId)
+    const done = (): void => { revisiting.delete(sessionId) }
+    void ctx.remote.worktreeUi.revisit(sessionId).then(done, done)
+  }
   const toggleFace = (sessionId: SessionId): WorktreeToggleInjected => ({
     hooks: sourceOf(sessionId).hooks,
     request: async (from, name) => await requestWorktree(sessionId, from, name),
+    requestCurrent: async () => settled(await ctx.remote.worktreeUi.requestFromCheckout(sessionId), 'toast.worktreeFailed',
+      { 'worktreeUi/session-started': 'toast.worktreeStarted' }),
+    refresh: () => { revisit(sessionId) },
     prefixChoice,
     cancel: async () => settled(await ctx.remote.worktreeUi.cancelWorktree(sessionId), 'toast.worktreeFailed',
       { 'worktreeUi/session-started': 'toast.worktreeStarted' }),
@@ -183,6 +195,14 @@ function registerUi(ctx: Context): void {
     name: 'shell.overlay', id: 'worktree-ui.toast', locale: NS,
     inject: () => ({ hooks: notices.hooks, dismiss: notices.dismiss }),
   }, WorktreeToast))
+  // Both row entries read the Session list's stored summary, so a listed Session opens no stream. They order
+  // before the change request entries that share the two seats.
+  ctx.slots.inject('sidebar.session.row.trailing', () => ctx.slots.register({
+    name: 'sidebar.session.row.trailing', id: 'worktree-ui.row', order: 5, locale: NS,
+  }, SessionRowWorktree))
+  ctx.slots.inject('sidebar.session.row.hover', () => ctx.slots.register({
+    name: 'sidebar.session.row.hover', id: 'worktree-ui.row', order: 15, locale: NS,
+  }, SessionHoverWorktree))
   const settings = new WorktreeSettingsForm(ctx.configForms.get<WorktreeSettingsFields>(WORKTREE_ENTRY))
   ctx.effect(() => () => { settings.dispose() }, 'worktree-ui: worktree settings form')
   ctx.slots.inject('plugins.row.config', () => ctx.slots.register({

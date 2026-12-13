@@ -436,7 +436,8 @@ export class WorktreeCreations {
    * @param agent - Agent of the Session.
    * @param created - the worktree the Session created.
    * @param signal - cancellation of the restoration.
-   * @param restored - runs once the checkout is back, before the restoration ends, so both changes publish together.
+   * @param restored - runs once the checkout is usable: at once when it already is, else after the restoration and
+   * before it ends, so both changes publish together.
    * @param available - checks whether the recorded checkout is already usable, within this operation's lifetime.
    * @throws the restoration's error when it fails; the cancellation reason once `signal` aborts.
    */
@@ -450,7 +451,8 @@ export class WorktreeCreations {
     await this.run(signal, async (operation) => {
       const usable = await available(operation)
       operation.throwIfAborted()
-      if (!usable) await this.restoreCheckout(agent, created, operation, restored)
+      if (usable) restored()
+      else await this.restoreCheckout(agent, created, operation, restored)
     })
   }
 

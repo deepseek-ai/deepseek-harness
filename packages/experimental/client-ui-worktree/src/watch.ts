@@ -115,6 +115,17 @@ export class SessionWatch {
   }
 
   /**
+   * Inspect again after something outside the Session's events may have changed the checkout, such as a branch
+   * switched in a terminal.
+   * @returns the state once an inspection that started after the call has ended.
+   */
+  async revisit(): Promise<WorktreeUiState> {
+    this.inspect()
+    await this.inspecting
+    return this.current
+  }
+
+  /**
    * Stop inspections, end every follower, and wait for pending work.
    * @returns settles once pending inspections have ended.
    */

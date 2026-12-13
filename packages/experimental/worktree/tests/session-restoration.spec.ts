@@ -409,6 +409,21 @@ describe('restoring the removed worktree of a Session', () => {
     expect(await git(created.path, 'symbolic-ref', '--short', 'HEAD')).toBe(created.branch)
   })
 
+  it('stops reporting the worktree as missing when a restoration finds it checked out again outside the Session', async () => {
+    const opened = await opening()
+    const created = await startInWorktree(opened)
+    await git(opened.repo, 'worktree', 'remove', created.path)
+    await opened.ctx.worktrees.checkMissing(opened.session, signal)
+    await git(opened.repo, 'worktree', 'add', created.path, created.branch)
+    const watcher = watch(opened.ctx, opened.session)
+
+    await opened.ctx.worktrees.restoreMissing(opened.agent, signal)
+
+    expect(stateOf(opened)).toEqual(startedIn(created))
+    expect(watcher.states).toEqual([{ ...startedIn(created), missing: { branchExists: true } }, startedIn(created)])
+    expect(actions(opened)).toEqual(['request'])
+  })
+
   it('restores as Agent maintenance while no message waits', async () => {
     const opened = await opening()
     const created = await startInWorktree(opened)

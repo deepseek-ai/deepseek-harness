@@ -1,6 +1,6 @@
 /** New Session option: start the Session in a new worktree, on a chosen or generated branch, from a local or remote branch. */
 
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   IconBranchOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular,
@@ -29,6 +29,14 @@ export interface WorktreeToggleInjected {
    * @returns the outcome; a failure other than a refused name is already reported.
    */
   readonly request: (from: string | null, name: string | null) => Promise<WorktreeRequestResult>
+  /**
+   * Request a worktree on a generated branch name from the branch the checkout has checked out, which the Host
+   * reads for the request.
+   * @returns whether the Host accepted it; a failure is already reported.
+   */
+  readonly requestCurrent: () => Promise<boolean>
+  /** Ask the Host to read the checkout again, which picks up a branch switched outside the Session. */
+  readonly refresh: () => void
   /** Whether the naming dialog starts a new name with the prefix, as the browser last chose. */
   readonly prefixChoice: WorktreePrefixChoice
   /**
@@ -257,12 +265,16 @@ function optionOf(state: WorktreeUiState | null): {
  * opens the naming dialog. A blocked request keeps its selected base visible
  * without a menu; the checkbox only withdraws it. Branch details support
  * pointer, touch, and keyboard access. The request stays fixed while the
- * worktree is being created.
- * @param props - worktree snapshot hook, request actions, the remembered prefix choice, the base listing, and copy.
+ * worktree is being created. While mounted, the option asks for a fresh read
+ * of the checkout each time the window regains focus or the page shows again,
+ * and checking it requests the branch the Host reads at that moment.
+ * @param props - worktree snapshot hook, request and refresh actions, the remembered prefix choice, the base listing, and copy.
  * @returns the option, or nothing outside a known Git checkout, once a turn started
  * or the request settled, and before the Host's first state.
  */
-export function WorktreeToggle({ useWorktree, request, prefixChoice, cancel, bases, t }: WorktreeToggleProps): ReactNode {
+export function WorktreeToggle({
+  useWorktree, request, requestCurrent, refresh, prefixChoice, cancel, bases, t,
+}: WorktreeToggleProps): ReactNode {
   const state = useWorktree(snapshot => snapshot.state)
   const [pending, setPending] = useState<boolean | null>(null)
   const [naming, setNaming] = useState(false)
@@ -274,6 +286,13 @@ export function WorktreeToggle({ useWorktree, request, prefixChoice, cancel, bas
   const closeNaming = useCallback((): void => { setNaming(false) }, [])
   const chooseBase = useCallback((ref: string): void => { void request(ref, name) }, [name, request])
   const openNaming = useCallback((): void => { setNaming(true) }, [])
+  useEffect(() => {
+    const mounted = new AbortController()
+    const shown = (): void => { if (document.visibilityState === 'visible') refresh() }
+    window.addEventListener('focus', shown, { signal: mounted.signal })
+    document.addEventListener('visibilitychange', shown, { signal: mounted.signal })
+    return () => { mounted.abort() }
+  }, [refresh])
   if (state === null || option === undefined) return null
   const held = state.worktree.creation !== null
   const requested = pending ?? state.worktree.request !== null
@@ -285,7 +304,7 @@ export function WorktreeToggle({ useWorktree, request, prefixChoice, cancel, bas
   const branchTip = requested || option.current === null ? branchText : t('worktree.currentBranchTip', { branch: option.current })
   const change = (checked: boolean): void => {
     setPending(checked)
-    void (checked ? request(currentRef, null) : cancel()).then(() => { setPending(null) })
+    void (checked ? requestCurrent() : cancel()).then(() => { setPending(null) })
   }
   return (
     <span className={css.root} data-forge-worktree="">

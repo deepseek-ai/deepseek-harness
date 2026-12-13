@@ -16,12 +16,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { de, en, NS } from '../src/client/locales.ts'
 import { inject, mountWorktreeUi } from '../src/client/mount.ts'
 import type { WorktreeNotices } from '../src/client/notices.ts'
+import { SessionHoverWorktree, SessionRowWorktree } from '../src/client/SessionListWorktree.tsx'
 import { WorktreeProgress, type WorktreeProgressInjected } from '../src/client/WorktreeProgress.tsx'
 import { WorktreeSettings } from '../src/client/WorktreeSettings.tsx'
 import type { WorktreeSettingsInjected, WorktreeSettings as WorktreeSettingsFields } from '../src/client/worktree-settings-form.ts'
 import { WorktreeToast } from '../src/client/WorktreeToast.tsx'
 import { WorktreeToggle, type WorktreeToggleInjected } from '../src/client/WorktreeToggle.tsx'
-import type { WorktreeUiBases } from '../src/types.ts'
+import type { WorktreeUiBases, WorktreeUiState } from '../src/types.ts'
 import { feed, ready, requested, settle } from './fixtures.client.ts'
 
 afterEach(() => {
@@ -96,7 +97,9 @@ async function base() {
     worktreeCleanup: vi.fn(async (_sessionId: SessionId, _revision: number | null): Promise<Cleanup> => ({ ok: true, value: null })),
     worktreeBases: vi.fn(async (_sessionId: SessionId, _query: string, _signal?: AbortSignal): Promise<RemoteResult<WorktreeUiBases>> =>
       ({ ok: true, value: BASES })),
+    revisit: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<WorktreeUiState | null>> => ({ ok: true, value: null })),
     requestWorktree: vi.fn(async (_sessionId: SessionId, _from: string | null, _name: string | null): Promise<RemoteResult<void>> => OK),
+    requestFromCheckout: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
     cancelWorktree: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
     stopCreation: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
     retryWorktree: vi.fn(async (_sessionId: SessionId, _fetch: boolean): Promise<RemoteResult<void>> => OK),
@@ -134,6 +137,8 @@ async function base() {
       'conversation.input.dock': { kind: 'list', scope: 'session' },
       'shell.overlay': { kind: 'list', scope: 'root' },
       'plugins.row.config': { kind: 'keyed', scope: 'root' },
+      'sidebar.session.row.trailing': { kind: 'list', scope: 'root', inline: true },
+      'sidebar.session.row.hover': { kind: 'list', scope: 'root' },
     },
   } as never, () => null)
   return { ctx, remote, unmount, streams, worktreeUi, sessions, scopes, worktreeForm, formNames }
@@ -191,6 +196,23 @@ describe('mountWorktreeUi registration', () => {
     expect(f.notice()).toBeNull()
     expect(f.worktreeUi.follow).not.toHaveBeenCalled()
     await f.dispose()
+  })
+
+  it('registers the Session row icon and hover section ahead of orders 10 and 20, without a face or a stream, and withdraws them on unload', async () => {
+    const f = await fixture()
+    const row = f.entry('sidebar.session.row.trailing', SessionRowWorktree)
+    const hover = f.entry('sidebar.session.row.hover', SessionHoverWorktree)
+
+    expect(row).toMatchObject({ options: { id: 'worktree-ui.row', order: 5 }, locale: NS })
+    expect(hover).toMatchObject({ options: { id: 'worktree-ui.row', order: 15 }, locale: NS })
+    expect(row?.inject).toBeUndefined()
+    expect(hover?.inject).toBeUndefined()
+    expect(f.worktreeUi.follow).not.toHaveBeenCalled()
+
+    await f.dispose()
+
+    expect(f.entry('sidebar.session.row.trailing', SessionRowWorktree)).toBeUndefined()
+    expect(f.entry('sidebar.session.row.hover', SessionHoverWorktree)).toBeUndefined()
   })
 
   it('registers its copy in every shipped language', async () => {
@@ -388,6 +410,51 @@ describe('mountWorktreeUi option actions', () => {
     expect(await option.cancel()).toBe(false)
     expect(f.notice()).toMatchObject({ key, tone: 'failure', seq: 2 })
     f.toast().dismiss()
+    expect(f.notice()).toBeNull()
+    await f.dispose()
+  })
+
+  it('asks the Host to request a worktree from the checkout\'s branch, reporting a refusal', async () => {
+    const f = await fixture()
+    const option = f.toggle(S1)
+
+    expect(await option.requestCurrent()).toBe(true)
+    expect(f.notice()).toBeNull()
+    f.worktreeUi.requestFromCheckout.mockResolvedValueOnce(REFUSED.started)
+    expect(await option.requestCurrent()).toBe(false)
+    expect(f.notice()).toMatchObject({ key: 'toast.worktreeStarted', tone: 'failure' })
+    f.worktreeUi.requestFromCheckout.mockResolvedValueOnce(REFUSED.failed)
+    expect(await option.requestCurrent()).toBe(false)
+    expect(f.notice()).toMatchObject({ key: 'toast.worktreeFailed', tone: 'failure' })
+
+    expect(f.worktreeUi.requestFromCheckout.mock.calls).toEqual([[S1], [S1], [S1]])
+    expect(f.worktreeUi.requestWorktree).not.toHaveBeenCalled()
+    await f.dispose()
+  })
+
+  it('asks the Host to read a Session\'s checkout again, once at a time for each Session, also after a failed call', async () => {
+    const f = await fixture()
+    const first = Promise.withResolvers<RemoteResult<WorktreeUiState | null>>()
+    const second = Promise.withResolvers<RemoteResult<WorktreeUiState | null>>()
+    f.worktreeUi.revisit.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const option = f.toggle(S1)
+
+    option.refresh()
+    option.refresh()
+    f.toggle(S2).refresh()
+    expect(f.worktreeUi.revisit.mock.calls).toEqual([[S1], [S2]])
+    first.resolve({ ok: true, value: null })
+    await settle()
+    option.refresh()
+    expect(f.worktreeUi.revisit.mock.calls).toEqual([[S1], [S2], [S1]])
+    f.worktreeUi.revisit.mockRejectedValueOnce(new Error('transport closed'))
+    second.resolve({ ok: true, value: null })
+    await settle()
+    f.toggle(S2).refresh()
+    await settle()
+    f.toggle(S2).refresh()
+
+    expect(f.worktreeUi.revisit.mock.calls).toEqual([[S1], [S2], [S1], [S2], [S2]])
     expect(f.notice()).toBeNull()
     await f.dispose()
   })
