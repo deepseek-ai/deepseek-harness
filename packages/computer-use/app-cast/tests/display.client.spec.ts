@@ -3,7 +3,7 @@
 import { expect, it, vi } from 'vitest'
 import { brandNumber, brandString } from '@deepseek-ai/dsh-brand'
 import type { FrameConnectionId, FrameRxId } from '@deepseek-ai/dsh-frame-forwarding/types'
-import type { FrameForwardingFrame, FrameRx, FrameRxEvent } from '@deepseek-ai/dsh-frame-forwarding/client'
+import type { FrameRx, FrameRxEvent } from '@deepseek-ai/dsh-frame-forwarding/client'
 import { frameAttacher } from '../src/client/display.ts'
 import type { AppCastMedia } from '../src/types.ts'
 
@@ -89,14 +89,16 @@ it('draws transparent cursor frames at the video viewport and detaches the two c
   const viewport = { width: 640, height: 480, version: 1, visible: true, deviceScaleFactor: 2 }
   f.emit({ kind: 'viewport', viewport })
   expect(setViewport).toHaveBeenCalledWith(viewport)
-  const image = { displayWidth: 640, displayHeight: 480 }
+  const metadata = { rx: media.rx, connectionId: brandNumber<FrameConnectionId>(1), requestId: 'stream', generation: 1,
+    frameId: 1, revision: 1, width: 640, height: 480 }
+  const image = { displayWidth: 640, displayHeight: 480 } as VideoFrame
   const [present] = consume.mock.calls[0]!
-  const tile = { displayWidth: 64, displayHeight: 48 }
-  await present({ image: tile, metadata: { crop: [320, 120, 640, 480] } } as FrameForwardingFrame)
+  const tile = { displayWidth: 64, displayHeight: 48 } as VideoFrame
+  await present({ image: tile, metadata: { ...metadata, width: 64, height: 48, crop: [320, 120, 640, 480] } })
   expect([canvas.width, canvas.height]).toEqual([64, 48])
   expect([canvas.style.left, canvas.style.top, canvas.style.width, canvas.style.height]).toEqual(['50%', '25%', '10%', '10%'])
   expect(drawImage).toHaveBeenCalledWith(tile, 0, 0)
-  for (let i = 0; i < 2; i++) await present({ image, metadata: {} } as FrameForwardingFrame)
+  for (let i = 0; i < 2; i++) await present({ image, metadata })
   expect([canvas.style.left, canvas.style.top, canvas.style.width, canvas.style.height]).toEqual(['0%', '0%', '100%', '100%'])
   expect([canvas.width, canvas.height, context.globalCompositeOperation]).toEqual([640, 480, 'copy'])
   expect(drawImage).toHaveBeenCalledWith(image, 0, 0)

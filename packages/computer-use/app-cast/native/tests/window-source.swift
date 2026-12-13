@@ -5,7 +5,7 @@ final class SourceView: NSView {
     var shade: CGFloat = 0.2
     override func draw(_ dirtyRect: NSRect) {
         NSColor(red: shade, green: 0.4, blue: 0.8, alpha: 1).setFill()
-        dirtyRect.fill()
+        bounds.fill()
     }
 }
 
