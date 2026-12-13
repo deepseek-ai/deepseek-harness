@@ -48,6 +48,8 @@ const AGENTS_DISCOVERY_EXCLUDES = [
   'website/.generated/**',
   'website/.cache/**',
   '.agents/worktrees/**',
+  '.worktrees/**',
+  'worktrees/**',
   'snapshots/*/**',
 ] as const
 

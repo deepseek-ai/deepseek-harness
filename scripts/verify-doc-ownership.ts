@@ -34,40 +34,59 @@ function normalize(path: string): string {
   return path.split(sep).join('/')
 }
 
+/** Collect every active link URL in a Markdown document, resolving referenced definitions. */
+function collectActiveLinkUrls(source: string): string[] {
+  const urls: string[] = []
+  const referenceIds: string[] = []
+  const definitions = new Map<string, string>()
+  visitMarkdown(parseMarkdown(source), (node) => {
+    if (node.type === 'link') {
+      urls.push(node.url)
+    } else if (node.type === 'linkReference') {
+      referenceIds.push(node.identifier)
+    } else if (node.type === 'definition' && !definitions.has(node.identifier)) {
+      definitions.set(node.identifier, node.url)
+    }
+  })
+  for (const id of referenceIds) {
+    const resolved = definitions.get(id)
+    if (resolved !== undefined) urls.push(resolved)
+  }
+  return urls
+}
+
 /**
  * Extract sorted unique direct child directory names linked as `(<dir>/README.md)`
- * from one Markdown document using syntax-aware AST traversal.
+ * from one Markdown document using syntax-aware AST traversal (inline and reference links).
  * @param source - Markdown source to inspect.
  * @returns sorted unique child directory names linked to `README.md`.
  */
 export function extractDirectReadmeLinks(source: string): string[] {
   const dirs = new Set<string>()
-  visitMarkdown(parseMarkdown(source), (node) => {
-    if (node.type !== 'link') return
-    const { path } = splitMarkdownUrlTarget(node.url)
+  for (const url of collectActiveLinkUrls(source)) {
+    const { path } = splitMarkdownUrlTarget(url)
     const match = /^(?:\.\/)?([a-z0-9-]+)\/README\.md$/.exec(path)
     if (match?.[1] !== undefined) dirs.add(match[1])
-  })
+  }
   return [...dirs].sort()
 }
 
 /**
  * Extract sorted unique English subsystem page filenames linked directly from
- * `docs/subsystems/README.md`, excluding `README.md` and `*.zh.md`.
+ * `docs/subsystems/README.md`, excluding `README.md` and `*.zh.md` (inline and reference links).
  * @param source - Markdown source to inspect.
  * @returns sorted unique subsystem filenames (for example `core.md`).
  */
 export function extractSubsystemLinks(source: string): string[] {
   const pages = new Set<string>()
-  visitMarkdown(parseMarkdown(source), (node) => {
-    if (node.type !== 'link') return
-    const { path } = splitMarkdownUrlTarget(node.url)
+  for (const url of collectActiveLinkUrls(source)) {
+    const { path } = splitMarkdownUrlTarget(url)
     const match = /^(?:\.\/)?([a-z0-9-]+\.md)$/.exec(path)
     const file = match?.[1]
     if (file !== undefined && file !== 'README.md' && !file.endsWith('.zh.md')) {
       pages.add(file)
     }
-  })
+  }
   return [...pages].sort()
 }
 

@@ -364,36 +364,36 @@ describe('gate graph validation', () => {
     }
   })
 
-  it('requires complete Session format references locally and in CI', () => {
+  it.each([
+    {
+      name: 'requires complete Session format references locally and in CI',
+      id: 'persistence-formats',
+      script: 'verify-persistence-formats',
+      command: 'tsx scripts/persistence-formats.ts',
+    },
+    {
+      name: 'checks documentation single-home ownership in doc-sync, doc-quick, and ci-static',
+      id: 'doc-ownership',
+      script: 'verify-doc-ownership',
+      command: 'tsx scripts/verify-doc-ownership.ts',
+    },
+  ])('$name', ({ id, script, command }) => {
     const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
       scripts: Record<string, string>
     }
     for (const mode of ['doc-sync', 'doc-quick', 'ci-static'] as const) {
       expect(withPnpmEntrypoint(() => gatesForMode(mode))).toContainEqual(expect.objectContaining({
-        id: 'persistence-formats',
-        displayCommand: 'pnpm run verify-persistence-formats',
+        id,
+        displayCommand: `pnpm run ${script}`,
       }))
     }
-    expect(scripts['verify-persistence-formats']).toBe('tsx scripts/persistence-formats.ts')
+    expect(scripts[script]).toBe(command)
   })
 
   it('keeps package-group subsystem ownership in the documentation gate', () => {
     const ids = withPnpmEntrypoint(() => gatesForMode('doc-sync').map(subject => subject.id))
 
     expect(ids).toContain('subsystem-pages')
-  })
-
-  it('checks documentation single-home ownership in doc-sync, doc-quick, and ci-static', () => {
-    const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
-      scripts: Record<string, string>
-    }
-    for (const mode of ['doc-sync', 'doc-quick', 'ci-static'] as const) {
-      expect(withPnpmEntrypoint(() => gatesForMode(mode))).toContainEqual(expect.objectContaining({
-        id: 'doc-ownership',
-        displayCommand: 'pnpm run verify-doc-ownership',
-      }))
-    }
-    expect(scripts['verify-doc-ownership']).toBe('tsx scripts/verify-doc-ownership.ts')
   })
 
   it('keeps the package README Summary limit in the documentation gate', () => {

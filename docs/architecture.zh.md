@@ -22,7 +22,7 @@
 
 大多数随附 profile 在 [`dsh-base`](../packages/bundle/base/README.zh.md)（提供模型适配器、工具、持久化、沙箱与审批策略、设置、凭据、遥测以及[插件管理器](../packages/boot/plugin-manager/README.zh.md)）之上叠放应用模式组合包，而独立 profile 不应用 `dsh-base`，自行拥有完整的显式配置树。[`dsh-official-bundles`](../packages/util/official-bundles/README.zh.md) 负责随附 profile 及其组合包元组的权威列表，[`packages/bundle`](../packages/bundle/README.zh.md) 映射各组合包。
 
-各层按固定顺序应用在空条目列表之上，由最终 YAML 组合决定 `dsh-hmr` 是否监视配置，或更改需要重启。确切的分层优先级与各 profile 的默认 HMR 策略以 [CLI profile 启动参考](../apps/cli/reference/README.zh.md#profile-boot)为准；组装机制见 [app-boot](../packages/boot/app-boot/README.zh.md#profiles)，配置字段见生成的[配置目录](config-catalog.zh.md)。
+各层按固定顺序应用在空条目列表之上；最终 YAML 组合决定 `dsh-hmr` 是否监视配置，未启用时更改需在重启后生效。确切的分层优先级与各 profile 的默认 HMR 策略以 [CLI profile 启动参考](../apps/cli/reference/README.zh.md#profile-boot)为准；组装机制见 [app-boot](../packages/boot/app-boot/README.zh.md#profiles)，配置字段见生成的[配置目录](config-catalog.zh.md)。
 
 要查看你的机器启动的配置树（它打印出的任何条目都可以由你自己的 patch 替换）：
 

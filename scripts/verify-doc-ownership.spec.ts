@@ -76,7 +76,7 @@ function makeValidRepo(): string {
 }
 
 describe('verify-doc-ownership helpers', () => {
-  it('extracts direct child README links while ignoring code blocks, parent links, and Chinese counterparts', () => {
+  it('extracts direct child README links including reference-style links while ignoring code blocks, unreferenced definitions, parent links, and Chinese counterparts', () => {
     const md = [
       '```md',
       '[fake](ignored/README.md)',
@@ -84,23 +84,31 @@ describe('verify-doc-ownership helpers', () => {
       '',
       '[alpha](alpha/README.md)',
       '[beta](./beta/README.md#section)',
+      '[delta][delta-doc]',
       '[cross](../other/gamma/README.md)',
       '[zh](alpha/README.zh.md)',
       '[deep](alpha/nested/README.md)',
+      '',
+      '[delta-doc]: delta/README.md#summary',
+      '[unused-doc]: unused/README.md',
     ].join('\n')
-    expect(extractDirectReadmeLinks(md)).toEqual(['alpha', 'beta'])
+    expect(extractDirectReadmeLinks(md)).toEqual(['alpha', 'beta', 'delta'])
   })
 
-  it('extracts direct English subsystem links while ignoring README, Chinese counterparts, and external paths', () => {
+  it('extracts direct English subsystem links including reference-style links while ignoring README, Chinese counterparts, unreferenced definitions, and external paths', () => {
     const md = [
       'English | [中文](README.zh.md)',
       '[Core](core.md)',
       '[Tools](./tools.md#pipeline)',
+      '[Sandbox][sandbox-doc]',
       '[Self](README.md)',
       '[Core ZH](core.zh.md)',
       '[Arch](../architecture.md)',
+      '',
+      '[sandbox-doc]: ./sandbox.md',
+      '[unused-sub]: unused.md',
     ].join('\n')
-    expect(extractSubsystemLinks(md)).toEqual(['core.md', 'tools.md'])
+    expect(extractSubsystemLinks(md)).toEqual(['core.md', 'sandbox.md', 'tools.md'])
   })
 
   it('rejects a duplicated packages/ group tree in code blocks and nested lists', () => {
@@ -217,6 +225,33 @@ describe('auditDocOwnership', () => {
       'docs/subsystems/README.md: missing subsystem link (session.md)',
       'docs/subsystems/README.md: stale subsystem link (removed.md) does not exist',
     ])
+  })
+
+  it('accepts reference-style Markdown links in index documents', () => {
+    const dir = makeValidRepo()
+    writeFiles(dir, {
+      'packages/core/README.md': [
+        '# packages/core',
+        '',
+        '- [`agent/`][agent-doc]',
+        '- [`session/`][session-doc]',
+        '',
+        '[agent-doc]: agent/README.md',
+        '[session-doc]: ./session/README.md#overview',
+        '',
+      ].join('\n'),
+      'docs/subsystems/README.md': [
+        '# Subsystems',
+        '',
+        '- [Core][core-sub]',
+        '- [Session][session-sub]',
+        '',
+        '[core-sub]: core.md',
+        '[session-sub]: ./session.md#events',
+        '',
+      ].join('\n'),
+    })
+    expect(auditDocOwnership(dir).violations).toEqual([])
   })
 
   it('guards against an empty corpus', () => {

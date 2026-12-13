@@ -57,7 +57,7 @@ When the gate goes red:
 2. **Condense** content that belongs here but can be shorter.
 3. **Raise** the ceiling only when the words need the space; justify the manifest diff in the PR. A too-low ceiling is a budget bug.
 
-Ceilings are guardrails, not reduction targets. At or below target, retain at least 5% headroom; above target, freeze the ceiling until relocation or condensation brings the document under target. Lower a ceiling only when the document still has room. Specific per-file targets and ceilings live in [scripts/doc-budgets.manifest.json](../scripts/doc-budgets.manifest.json); review governs unbudgeted tiers.
+Ceilings are guardrails, not reduction targets. At or below target, retain at least 5% headroom; above target, freeze the ceiling until relocation or condensation brings the document under target. Lower a ceiling only when the document still has room. Other standing docs (such as subsystem pages and cookbooks) are not discovered by this check; review governs their size.
 
 ## The slop checklist
 
