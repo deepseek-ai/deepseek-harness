@@ -14,12 +14,15 @@
 
 // Match the visible frame bounds used by CUA input, including on scaled monitors.
 static bool inputBounds(HWND window, RECT& rect) {
-    return SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &rect, sizeof(rect)))
-        || GetWindowRect(window, &rect);
+    if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &rect, sizeof(rect)))) return true;
+    auto previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (!previous) return false;
+    bool found = GetWindowRect(window, &rect) != FALSE;
+    SetThreadDpiAwarenessContext(previous);
+    return found;
 }
 
 int main() {
-    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
     auto ready = object();
     str(ready, L"event", "ready");

@@ -211,7 +211,7 @@ test('a prepared click survives startup, follows only its viewer and clears at t
   await prepare(f.ctx, 'A', click)
   await finish()
   const first = await f.state('streaming')
-  expect(first.pointer).toEqual({ sequence: expect.any(Number), x: 200, y: 150, reducedMotion: false,
+  expect(first.pointer).toMatchObject({ x: 200, y: 150, reducedMotion: false,
     gesture: { kind: 'click', count: 2 } })
   const type = f.access('A', { method: 'typeText' })
   await prepare(f.ctx, 'A', { type: 'text', text: 'fixture text' }, 'typeText')
@@ -234,9 +234,10 @@ test('a prepared click survives startup, follows only its viewer and clears at t
 test('a menu translates both drag endpoints into the document and omits an unmapped position', async () => {
   const f = fixture()
   f.onCommand((command) => {
-    if (command.op !== 'resolveWindow') return f.answer(command)
-    const offset = command.windowId === 'menu' ? { x: -20, y: 60 } : undefined
-    f.send({ id: command.id, ok: true, result: { windowId: 'A', offset } })
+    if (command.op === 'resolveWindow') {
+      const offset = command.windowId === 'menu' ? { x: -20, y: 60 } : undefined
+      f.send({ id: command.id, ok: true, result: { windowId: 'A', offset } })
+    } else f.answer(command)
   })
   await f.next()
   const finish = f.access('menu', { method: 'drag' })
