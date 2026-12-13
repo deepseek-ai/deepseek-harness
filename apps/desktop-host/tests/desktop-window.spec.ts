@@ -1,6 +1,6 @@
 /**
  * The Desktop Host window control service queries and focuses the primary Desktop window over the child-process IPC
- * channel, honoring cancellation, deadlines, and disconnect cleanup.
+ * channel, attaching expiry deadlines to focus requests and sending cancellations on abort or timeout.
  */
 import { EventEmitter } from 'node:events'
 import { Context } from '@deepseek-ai/cordis'
@@ -42,7 +42,9 @@ afterEach(async () => {
 })
 
 describe('desktop-window host service', () => {
-  it('queries focus state and sends focus requests over the parent IPC channel', async () => {
+  it('queries focus state and sends expiring focus requests over the parent IPC channel', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(10_000)
     await ctx.plugin(plugin)
     const focused = ctx.desktopWindow.isFocused()
     expect(send).toHaveBeenCalledTimes(1)
@@ -55,7 +57,11 @@ describe('desktop-window host service', () => {
 
     const raised = ctx.desktopWindow.focus()
     expect(send).toHaveBeenCalledTimes(2)
-    expect(send.mock.calls[1]?.[0]).toEqual({ type: DESKTOP_WINDOW_MESSAGE, requestId: 2, request: { op: 'focus' } })
+    expect(send.mock.calls[1]?.[0]).toEqual({
+      type: DESKTOP_WINDOW_MESSAGE,
+      requestId: 2,
+      request: { op: 'focus', expiresAt: 12_000 },
+    })
     process.emit('message', { type: DESKTOP_WINDOW_MESSAGE, requestId: 2, value: null }, undefined)
     await expect(raised).resolves.toBeUndefined()
   })
@@ -71,7 +77,7 @@ describe('desktop-window host service', () => {
     await expect(failed).rejects.toThrow('Desktop window control is unavailable')
   })
 
-  it('honors pre-aborted and in-flight AbortSignals and IPC send failures', async () => {
+  it('honors pre-aborted and in-flight AbortSignals, sends cancel for focus, and handles IPC send failures', async () => {
     await ctx.plugin(plugin)
     const aborted = new AbortController()
     aborted.abort(new Error('cancelled before send'))
@@ -82,11 +88,25 @@ describe('desktop-window host service', () => {
     const pending = ctx.desktopWindow.isFocused(inFlight.signal)
     inFlight.abort('stop')
     await expect(pending).rejects.toThrow('Desktop window request aborted')
+    // Non-focus queries do not send a focus-cancellation control message.
+    expect(send).toHaveBeenCalledTimes(1)
 
-    const inFlightError = new AbortController()
-    const pendingError = ctx.desktopWindow.focus(inFlightError.signal)
-    inFlightError.abort(new Error('explicit abort'))
-    await expect(pendingError).rejects.toThrow('explicit abort')
+    const inFlightFocus = new AbortController()
+    const pendingFocus = ctx.desktopWindow.focus(inFlightFocus.signal)
+    inFlightFocus.abort(new Error('explicit abort'))
+    await expect(pendingFocus).rejects.toThrow('explicit abort')
+    expect(send).toHaveBeenLastCalledWith(
+      { type: DESKTOP_WINDOW_MESSAGE, requestId: 3, request: { op: 'cancel', targetRequestId: 2 } },
+      expect.any(Function),
+    )
+
+    // Cancel skips sending when the parent channel is already disconnected.
+    const disconnectedFocus = new AbortController()
+    const pendingDisconnected = ctx.desktopWindow.focus(disconnectedFocus.signal)
+    channel.connected = false
+    disconnectedFocus.abort(new Error('aborted after disconnect'))
+    await expect(pendingDisconnected).rejects.toThrow('aborted after disconnect')
+    channel.connected = true
 
     send.mockImplementationOnce((_message, callback) => {
       callback(new Error('write failed'))
@@ -98,12 +118,20 @@ describe('desktop-window host service', () => {
     await expect(ctx.desktopWindow.isFocused()).rejects.toThrow('Desktop window control is unavailable')
   })
 
-  it('rejects pending and later requests on malformed replies, disconnect, disposal, or timeout', async () => {
+  it('sends cancel on focus timeout and rejects pending/later requests on malformed replies', async () => {
     vi.useFakeTimers()
     await ctx.plugin(plugin)
-    const timedOut = ctx.desktopWindow.focus()
+    const timedOutFocus = ctx.desktopWindow.focus()
+    vi.advanceTimersByTime(2_000)
+    await expect(timedOutFocus).rejects.toThrow('Desktop window request timed out')
+    expect(send).toHaveBeenLastCalledWith(
+      { type: DESKTOP_WINDOW_MESSAGE, requestId: 2, request: { op: 'cancel', targetRequestId: 1 } },
+      expect.any(Function),
+    )
+
+    const timedOutQuery = ctx.desktopWindow.isFocused()
     vi.advanceTimersByTime(5_000)
-    await expect(timedOut).rejects.toThrow('Desktop window request timed out')
+    await expect(timedOutQuery).rejects.toThrow('Desktop window request timed out')
 
     const malformed = ctx.desktopWindow.isFocused()
     process.emit('message', { type: DESKTOP_WINDOW_MESSAGE, requestId: 1.5 }, undefined)

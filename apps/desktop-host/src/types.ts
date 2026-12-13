@@ -48,7 +48,16 @@ export interface SharedTextureMainReply {
 /** Host control request for the primary Desktop window; Main validates every field before touching Electron. */
 export type DesktopWindowHostRequest =
   | { op: 'is-focused' }
-  | { op: 'focus' }
+  | {
+    op: 'focus'
+    /** Unix timestamp in milliseconds after which Main must drop a delayed focus request instead of stealing focus. */
+    expiresAt: number
+  }
+  | {
+    op: 'cancel'
+    /** Positive request identifier of an earlier in-flight focus request to suppress if not yet executed. */
+    targetRequestId: number
+  }
 
 /** Host → Main message for Desktop window control; `requestId` is a positive safe integer unique per Host. */
 export interface DesktopWindowHostMessage {

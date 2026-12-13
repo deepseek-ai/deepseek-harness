@@ -14,7 +14,8 @@ const DESKTOP_WINDOW_MESSAGE = 'desktop-window' satisfies DesktopWindowHostMessa
 
 const hostRequest = z.discriminatedUnion('op', [
   z.object({ op: z.literal('is-focused') }).strict(),
-  z.object({ op: z.literal('focus') }).strict(),
+  z.object({ op: z.literal('focus'), expiresAt: z.number().int().positive() }).strict(),
+  z.object({ op: z.literal('cancel'), targetRequestId: z.number().int().positive() }).strict(),
 ])
 
 /** Electron Main operations backing the Desktop Host window control channel. */
@@ -23,6 +24,19 @@ export interface DesktopWindowHandlers {
   isFocused(): boolean
   /** Bring the primary Desktop window to the foreground when allowed by shell lifecycle state. */
   focus(): void
+}
+
+/** Optional timing and scheduling overrides for testing expiry and cancellation suppression. */
+export interface DesktopWindowChannelOptions {
+  /** Wall-clock timestamp source in milliseconds; defaults to `Date.now`. */
+  now?: () => number
+  /** Defer focus execution until queued IPC messages in the current turn drain; returns a cancellation handle. */
+  schedule?: (run: () => void) => () => void
+}
+
+function defaultSchedule(run: () => void): () => void {
+  const handle = setImmediate(run)
+  return () => { clearImmediate(handle) }
 }
 
 /**
@@ -37,12 +51,23 @@ export function parseDesktopWindowHostRequest(value: unknown): DesktopWindowHost
 /**
  * Route `desktop-window` messages from each Host process to Main's window handlers.
  * @param handlers - Electron Main focus query and activation callbacks.
+ * @param options - Optional clock and scheduler overrides.
  * @returns A Host channel that claims `desktop-window` messages and replies by `requestId`. A malformed envelope
- *   fails and terminates the Host; an invalid request or a request during teardown receives an error reply.
+ *   fails and terminates the Host; expired, cancelled, invalid, or teardown requests never focus the window and receive
+ *   error replies.
  */
-export function createDesktopWindowChannel(handlers: DesktopWindowHandlers): DesktopHostChannel {
+export function createDesktopWindowChannel(
+  handlers: DesktopWindowHandlers,
+  options: DesktopWindowChannelOptions = {},
+): DesktopHostChannel {
+  const now = options.now ?? Date.now
+  const schedule = options.schedule ?? defaultSchedule
   return {
     attach(child: DesktopHostChild, host) {
+      const pendingFocus = new Map<number, { cancel: () => void }>()
+      const sendReply = (reply: DesktopWindowMainReply): void => {
+        if (child.connected) child.send(reply, (error) => { if (error !== null) host.fail(error) })
+      }
       return (message) => {
         if (typeof message !== 'object' || message === null || !('type' in message) || message.type !== DESKTOP_WINDOW_MESSAGE) {
           return false
@@ -58,7 +83,6 @@ export function createDesktopWindowChannel(handlers: DesktopWindowHandlers): Des
           return true
         }
         const { requestId, request } = message
-        let reply: DesktopWindowMainReply
         try {
           if (host.stopping()) {
             throw /* plain-error: Caught below and serialized into the Desktop IPC reply error string. */ new Error(
@@ -67,15 +91,59 @@ export function createDesktopWindowChannel(handlers: DesktopWindowHandlers): Des
           }
           const parsed = parseDesktopWindowHostRequest(request)
           if (parsed.op === 'is-focused') {
-            reply = { type: DESKTOP_WINDOW_MESSAGE, requestId, value: handlers.isFocused() }
+            sendReply({ type: DESKTOP_WINDOW_MESSAGE, requestId, value: handlers.isFocused() })
+          } else if (parsed.op === 'cancel') {
+            const target = pendingFocus.get(parsed.targetRequestId)
+            if (target !== undefined) {
+              pendingFocus.delete(parsed.targetRequestId)
+              target.cancel()
+              sendReply({
+                type: DESKTOP_WINDOW_MESSAGE,
+                requestId: parsed.targetRequestId,
+                error: 'Desktop window focus request cancelled',
+              })
+            }
+            sendReply({ type: DESKTOP_WINDOW_MESSAGE, requestId, value: null })
           } else {
-            handlers.focus()
-            reply = { type: DESKTOP_WINDOW_MESSAGE, requestId, value: null }
+            if (now() > parsed.expiresAt) {
+              throw /* plain-error: Caught below and serialized into the Desktop IPC reply error string. */ new Error(
+                'Desktop window focus request expired',
+              )
+            }
+            const state = { completed: false }
+            const cancel = schedule(() => {
+              state.completed = true
+              pendingFocus.delete(requestId)
+              try {
+                if (host.stopping() || !child.connected) {
+                  throw /* plain-error: Caught below and serialized into the Desktop IPC reply error string. */ new Error(
+                    'Desktop window control is unavailable',
+                  )
+                }
+                if (now() > parsed.expiresAt) {
+                  throw /* plain-error: Caught below and serialized into the Desktop IPC reply error string. */ new Error(
+                    'Desktop window focus request expired',
+                  )
+                }
+                handlers.focus()
+                sendReply({ type: DESKTOP_WINDOW_MESSAGE, requestId, value: null })
+              } catch (error) {
+                sendReply({
+                  type: DESKTOP_WINDOW_MESSAGE,
+                  requestId,
+                  error: error instanceof Error ? error.message : String(error),
+                })
+              }
+            })
+            if (!state.completed) pendingFocus.set(requestId, { cancel })
           }
         } catch (error) {
-          reply = { type: DESKTOP_WINDOW_MESSAGE, requestId, error: error instanceof Error ? error.message : String(error) }
+          sendReply({
+            type: DESKTOP_WINDOW_MESSAGE,
+            requestId,
+            error: error instanceof Error ? error.message : String(error),
+          })
         }
-        if (child.connected) child.send(reply, (error) => { if (error !== null) host.fail(error) })
         return true
       }
     },

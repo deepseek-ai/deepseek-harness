@@ -12,6 +12,7 @@ import type {
 
 const DESKTOP_WINDOW_MESSAGE = 'desktop-window' satisfies DesktopWindowHostMessage['type']
 const DESKTOP_WINDOW_TIMEOUT_MS = 5_000
+const DESKTOP_WINDOW_FOCUS_TIMEOUT_MS = 2_000
 
 interface Pending {
   resolve(value: unknown): void
@@ -33,8 +34,11 @@ export class DesktopWindowClient implements DesktopWindow {
   private readonly pending = new Map<number, Pending>()
   private closed = false
 
-  /** @param ctx - Desktop Host scope owning message listeners and request lifetimes. */
-  constructor(ctx: Context) {
+  /**
+   * @param ctx - Desktop Host scope owning message listeners and request lifetimes.
+   * @param now - Wall-clock timestamp source in milliseconds for focus expiry deadlines.
+   */
+  constructor(ctx: Context, private readonly now: () => number = Date.now) {
     const receive = (message: unknown): void => { this.receive(message) }
     const disconnect = (): void => { this.rejectAll() }
     ctx.effect(() => {
@@ -50,7 +54,7 @@ export class DesktopWindowClient implements DesktopWindow {
 
   /** @inheritdoc */
   async isFocused(signal?: AbortSignal): Promise<boolean> {
-    const value = await this.request({ op: 'is-focused' }, signal)
+    const value = await this.request({ op: 'is-focused' }, DESKTOP_WINDOW_TIMEOUT_MS, signal)
     if (typeof value !== 'boolean') {
       throw /* plain-error: Private Electron parent-child IPC reply validation; callers log and degrade gracefully. */ new Error(
         'Invalid Desktop window focus reply',
@@ -61,7 +65,23 @@ export class DesktopWindowClient implements DesktopWindow {
 
   /** @inheritdoc */
   async focus(signal?: AbortSignal): Promise<void> {
-    await this.request({ op: 'focus' }, signal)
+    await this.request(
+      { op: 'focus', expiresAt: this.now() + DESKTOP_WINDOW_FOCUS_TIMEOUT_MS },
+      DESKTOP_WINDOW_FOCUS_TIMEOUT_MS,
+      signal,
+    )
+  }
+
+  private sendCancel(targetRequestId: number): void {
+    if (this.closed || !process.connected || process.send === undefined) return
+    const message: DesktopWindowHostMessage = {
+      type: DESKTOP_WINDOW_MESSAGE,
+      requestId: this.nextRequestId++,
+      request: { op: 'cancel', targetRequestId },
+    }
+    process.send(message, (_error) => {
+      // Best-effort cancellation; Main still enforces the focus expiresAt deadline if the channel broke.
+    })
   }
 
   private rejectAll(): void {
@@ -90,7 +110,7 @@ export class DesktopWindowClient implements DesktopWindow {
     }
   }
 
-  private async request(request: DesktopWindowHostRequest, signal?: AbortSignal): Promise<unknown> {
+  private async request(request: DesktopWindowHostRequest, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
     signal?.throwIfAborted()
     if (this.closed) {
       throw /* plain-error: Private Electron parent-child IPC is closed; callers treat as unavailable. */ new Error(
@@ -112,15 +132,17 @@ export class DesktopWindowClient implements DesktopWindow {
         }
         this.pending.set(requestId, { resolve, reject })
         timeout = setTimeout(() => {
+          if (request.op === 'focus') this.sendCancel(requestId)
           reject(
             /* plain-error: Private Electron parent-child IPC deadline exceeded; callers degrade quietly. */ new Error(
               'Desktop window request timed out',
             ),
           )
-        }, DESKTOP_WINDOW_TIMEOUT_MS)
+        }, timeoutMs)
         timeout.unref()
         if (signal !== undefined) {
           onAbort = () => {
+            if (request.op === 'focus') this.sendCancel(requestId)
             const reason: unknown = signal.reason
             reject(
               reason instanceof Error
