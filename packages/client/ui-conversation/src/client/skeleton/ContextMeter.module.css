@@ -80,7 +80,7 @@
   margin: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 8px 0;
   align-self: end;
   justify-self: start;
-  position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline, --dsh-context-tall, --dsh-context-tall flip-inline, --dsh-context-viewport;
+  position-try-fallbacks: --dsh-context-window, flip-block, --dsh-context-window flip-block, --dsh-context-tall, --dsh-context-viewport;
   height: fit-content;
   min-height: 0;
 }
@@ -177,8 +177,17 @@
 }
 
 /* Fallbacks keep the panel inside the window: above the trigger, below it, then
-   over it, first on the trigger's left edge and then on its right edge. The
-   last option always fits, so a resize never keeps an earlier choice. */
+   over it, first on the trigger's left edge and then across the window. The
+   last option always fits, so a resize never keeps an earlier choice.
+   Chromium stops trying after five fallbacks once it remembers an earlier
+   choice, so the list holds five. */
+@position-try --dsh-context-window {
+  position-area: top span-all;
+  margin: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 8px;
+  align-self: safe end;
+  justify-self: safe end;
+}
+
 @position-try --dsh-context-tall {
   position-area: span-all span-right;
   margin: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 12px 0;
