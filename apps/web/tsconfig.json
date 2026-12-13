@@ -20,11 +20,7 @@
   // by glob without per-file lists.
   "include": [
     "src",
-    "tests/**/*.client.ts",
-    "tests/**/*.client.tsx",
-    "tests/**/*.client.spec.ts",
-    "tests/**/*.client.spec.tsx",
-    "tests/**/*.client.e2e.ts"
+    "tests/**/*.client.*"
   ],
   "references": [
     { "path": "../../packages/experimental/auto-review" },

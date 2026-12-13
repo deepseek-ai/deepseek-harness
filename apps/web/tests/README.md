@@ -42,7 +42,7 @@ Question-composer resize assertions wait for overflow, the clipping mask, and to
 
 They type-check in the root `tsconfig.host.json`, not in the Client aggregate, because they read Host services directly: `ctx.connection`, the Host `SessionStore`, and `ctx.sessionProjectionCache`. Driving a browser at runtime does not make a file part of the Client program — the two faces merge Cordis `Context` under the same keys with different services, so one program cannot see both. Moving these files into the Client aggregate makes every Host-service access fail to compile.
 
-Both programs partition `apps/web/tests/` by filename glob rather than per-file lists: `tsconfig.host.json` includes `apps/web/tests/**/*.ts{,x}` and excludes `*.client.*`, while `apps/web/tsconfig.json` includes only `tests/**/*.client.*`. Ordinary Host-face browser scenarios join `tsconfig.host.json` automatically with no tsconfig edits; Client-face tests and harnesses use the `*.client.*` suffix so they join `apps/web/tsconfig.json` instead.
+Both programs partition `apps/web/tests/` by filename glob rather than per-file lists: `tsconfig.host.json` includes `apps/web/tests/**/*.ts` and `apps/web/tests/**/*.tsx` and excludes `apps/web/tests/**/*.client.*`, while `apps/web/tsconfig.json` includes only `tests/**/*.client.*`. Ordinary Host-face browser scenarios join `tsconfig.host.json` automatically with no tsconfig edits; Client-face tests and harnesses use the `*.client.*` suffix so they join `apps/web/tsconfig.json` instead.
 
 ## Do not import `@deepseek-ai/dsh-client-*` here
 

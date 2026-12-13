@@ -125,7 +125,12 @@ describe('Project Reference compiler faces', () => {
     expect(webTestFiles.length).toBeGreaterThan(0)
     const uncovered = webTestFiles.filter(file => !host.files.has(file) && !web.files.has(file))
     const duplicated = webTestFiles.filter(file => host.files.has(file) && web.files.has(file))
+    const wrongFace = webTestFiles.filter((file) => {
+      const isClient = /\.client\.[^/]+$/.test(file)
+      return isClient ? !web.files.has(file) : !host.files.has(file)
+    })
     expect(uncovered).toEqual([])
     expect(duplicated).toEqual([])
+    expect(wrongFace).toEqual([])
   })
 })

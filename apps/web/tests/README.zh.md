@@ -42,7 +42,7 @@ pnpm --filter @deepseek-ai/dsh-web-frontend exec playwright install --with-deps 
 
 它们在根 `tsconfig.host.json` 中做类型检查，而不在 Client aggregate 中，因为它们直接读取 Host 服务：`ctx.connection`、Host 侧 `SessionStore` 与 `ctx.sessionProjectionCache`。运行时驱动浏览器并不使一个文件成为 Client 程序的一部分——两个 face 在相同的键上以不同服务合并 Cordis `Context`，因此单个程序无法同时看见两者。把这些文件挪进 Client aggregate 会让每一处 Host 服务访问都无法编译。
 
-两个程序通过文件名 glob 而不是逐文件清单来划分 `apps/web/tests/`：`tsconfig.host.json` 包含 `apps/web/tests/**/*.ts{,x}` 并排除 `*.client.*`，而 `apps/web/tsconfig.json` 只包含 `tests/**/*.client.*`。普通的 Host 面浏览器场景会自动归入 `tsconfig.host.json`，无需编辑 tsconfig；Client 面的测试与 harness 使用 `*.client.*` 后缀以归入 `apps/web/tsconfig.json`。
+两个程序通过文件名 glob 而不是逐文件清单来划分 `apps/web/tests/`：`tsconfig.host.json` 包含 `apps/web/tests/**/*.ts` 与 `apps/web/tests/**/*.tsx` 并排除 `apps/web/tests/**/*.client.*`，而 `apps/web/tsconfig.json` 只包含 `tests/**/*.client.*`。普通的 Host 面浏览器场景会自动归入 `tsconfig.host.json`，无需编辑 tsconfig；Client 面的测试与 harness 使用 `*.client.*` 后缀以归入 `apps/web/tsconfig.json`。
 
 ## 不要在此 import `@deepseek-ai/dsh-client-*`
 
