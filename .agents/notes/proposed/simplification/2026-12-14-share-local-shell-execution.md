@@ -1,0 +1,29 @@
+# Agent Note: Share one-shot command execution between Bash and PowerShell
+
+Status: proposed
+
+## Problem
+
+The two local shell providers implement the same deadlines, output cursors, spill limits and child settlement. A cancellation fix has to reach two copies. If one falls behind, the same timeout can report a command failure on one platform and a cancellation on another.
+
+## Proposal
+
+Give [LocalShellExecutor](../../../../packages/shell/shell/src/local.ts) the lifetime of a single command, including asynchronous preparation under the caller’s deadline. Keep the provider-managed process range with `ctx.subprocess`. Both local plugins retain their configuration schemas, executable selection, command arguments and terminal environment. Their sandbox subclasses still prepare confined arguments and classify denials.
+
+The prototype stops at the process handle. The `bash` and `pwsh` tools still own job admission, foreground promotion and rendering. A later change can share those operations after checking Bash’s remote job path. Persistent terminals have a different owner and teardown point.
+
+## Alternatives considered
+
+**Make PowerShell inherit the Bash provider.** This would give Windows compositions a Bash dependency and make Bash defaults available to PowerShell by accident.
+
+**Merge the tools.** A single tool name leaves the model guessing which command grammar, paths and quoting rules the host accepts.
+
+## Acceptance criteria
+
+- Run both local and sandbox provider suites. Compare command argument boundaries, Unicode output, per-stream limits, incremental reads, timeout versus caller abort, and provider failure.
+- Confirm cancellation during preparation cannot start a late command. A background child must survive executor reload and exit on subprocess disposal.
+- Exercise real PowerShell on Windows and real Bash on POSIX before release.
+
+## Risks
+
+An error in the shared implementation affects both dialects. PowerShell needs its encoding preamble and must omit the Bash `TERM` override. Captured spawn arguments can check these choices on any platform, but only a real Windows process exercises native argument parsing and output decoding.

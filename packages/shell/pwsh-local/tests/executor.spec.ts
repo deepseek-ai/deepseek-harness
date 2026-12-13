@@ -230,6 +230,22 @@ describe('spawn construction (pure, every platform)', () => {
     }
   }
 
+  it('applies the resolved output budgets without inheriting Bash terminal settings', async () => {
+    const ctx = createContext()
+    const subprocess = new CapturingSubprocessRuntime(ctx)
+    await ctx.plugin(PwshLocalExecutor, { maxOutputBytes: 128, maxSpillBytes: 4096, maxTimeoutMs: 5000 })
+    const spec = ctx.shell.resolve({ command: 'Write-Output ok', stdoutMaxBytes: 512, timeoutMs: 8000 })
+    const result = await run(ctx.shell, spec)
+    expect(result.timeoutMs).toBe(5000)
+    const spawn = subprocess.specs[0]!
+    expect(spawn.stdio).toMatchObject({
+      stdout: { maxBytes: 512, spill: { maxBytes: 4096 } },
+      stderr: { maxBytes: 128, spill: { maxBytes: 4096 } },
+    })
+    expect(spawn.env).toMatchObject({ NO_COLOR: '1', PAGER: 'cat', GIT_PAGER: 'cat' })
+    expect(spawn.env).not.toHaveProperty('TERM')
+  })
+
   it('runs every command as ONE argv element under the UTF-8 encoding preamble', async () => {
     const ctx = createContext()
     const subprocess = new CapturingSubprocessRuntime(ctx)

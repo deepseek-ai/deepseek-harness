@@ -19,6 +19,9 @@
     },
     {
       "path": "../../sandbox/sandbox"
+    },
+    {
+      "path": "../../util/timeout"
     }
   ]
 }
