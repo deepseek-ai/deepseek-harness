@@ -97,7 +97,7 @@ harness 由 `packages/` 下的 npm 包组装而成，按能力系列分组：会
 <a id="dependencies"></a>
 ## 依赖
 
-依赖图由工具生成：[docs/module-graph.md](../docs/module-graph.zh.md)（`pnpm run gen-module-graph`，CI 中有新鲜度门禁）。
+可按需运行 `pnpm run gen-module-graph` 生成 peer 依赖关系图（传入 `--out <path>` 可写入文件）。
 
 **扩展插件依赖 Service Definition，绝不依赖具体提供方。** `dsh-agent-loop` 可替换；UI、钩子和工具插件使用 `dsh-agent`。组合包可以依赖主干插件。能力在需要独立演进时分离 Service Definition／Service Provider／Consumer 角色；详见[能力 seam](../.agents/notes/implemented/architecture/2026-06-13-capability-seams.zh.md)。
 

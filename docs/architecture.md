@@ -72,7 +72,7 @@ Subagent Activations own runtime tree membership.
 
 AgentLoop rolls back failed initialization and awaits serial `agent/created` before queued work; shutdown cancels and awaits active work despite queue-cleanup failures before releasing resources ([ordering](../packages/core/agent-loop/README.md#understand-the-implementation)).
 
-[Event producers and consumers](event-producer-consumer.md).
+Event matrix: `pnpm gen-doc-graphs --print=event-producer-consumer`.
 
 <a id="turn-flow"></a>
 

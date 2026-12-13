@@ -72,7 +72,7 @@ Subagent Activation 拥有运行时树成员关系。
 
 AgentLoop 回滚失败的初始化，并在启动已排队工作前等待串行 `agent/created`；关闭时即使队列清理失败，也会取消并等待当前工作，再释放资源（[顺序](../packages/core/agent-loop/README.zh.md#understand-the-implementation)）。
 
-[事件生产者与消费者](event-producer-consumer.zh.md)。
+事件矩阵：`pnpm gen-doc-graphs --print=event-producer-consumer`。
 
 <a id="turn-flow"></a>
 

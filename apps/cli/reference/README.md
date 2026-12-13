@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 This reference defines the profile, plugin-management, and config-dump command modes. Argv is parsed once through [`src/args.ts`](../src/args.ts), and [`src/bin.ts`](../src/bin.ts) dynamically imports only the selected runner.
 
-The [generated command help](../../../docs/cli-help.md) contains complete launcher, plugin-management, and shipped-profile help. Run `pnpm run gen-cli-help` to refresh it; `pnpm run verify-cli-help` checks it against the current CLI.
+Run `dsh --help`, `dsh plugin --help`, or `dsh --profile <name> --help` for authoritative command help, or run `pnpm run gen-cli-help` in a source checkout to print all shipped help pages on demand.
 
 <a id="profile-boot"></a>
 

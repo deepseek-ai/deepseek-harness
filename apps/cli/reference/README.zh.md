@@ -4,7 +4,7 @@
 
 本参考定义 profile 启动、插件管理和配置 dump 等命令模式。argv 由 [`src/args.ts`](../src/args.ts) 统一解析一次，[`src/bin.ts`](../src/bin.ts) 只会动态导入选中的运行器。
 
-[生成的命令帮助](../../../docs/cli-help.zh.md)包含启动器、插件管理和随附 profile 的完整帮助。运行 `pnpm run gen-cli-help` 刷新，运行 `pnpm run verify-cli-help` 检查它是否与当前 CLI 一致。
+运行 `dsh --help`、`dsh plugin --help` 或 `dsh --profile <name> --help` 获取权威的命令帮助，或在源码检出目录运行 `pnpm run gen-cli-help` 按需输出全部随附帮助页面。
 
 <a id="profile-boot"></a>
 

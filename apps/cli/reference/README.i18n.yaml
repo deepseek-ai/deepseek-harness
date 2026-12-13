@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write apps/cli/reference/README.md
 /dsh-cli-behavior-reference:
-  en: abffba1bcc44698c
-  zh: d58c479481cfa5fe
+  en: 0525f3e89e873346
+  zh: 2ec8f686aa5da83d
 /dsh-cli-behavior-reference/profile-boot:
   en: 6e2bf8813c0aee1d
   zh: 7c8dc0e42a051ee0
