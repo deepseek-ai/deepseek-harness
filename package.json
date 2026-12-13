@@ -188,6 +188,7 @@
     "gen-sdk-preset-patches": "tsx scripts/gen-sdk-preset-patches.ts",
     "verify-sdk-preset-patches": "tsx scripts/gen-sdk-preset-patches.ts --check",
     "gen-cli-help": "tsx scripts/gen-cli-help.ts",
+    "verify-cli-help": "tsx scripts/gen-cli-help.ts --check",
     "gen-cordis-catalog": "tsx scripts/gen-cordis-catalog.ts",
     "verify-cordis-catalog": "tsx scripts/gen-cordis-catalog.ts --check",
     "gen-cordis-api": "tsx scripts/gen-cordis-api.ts",

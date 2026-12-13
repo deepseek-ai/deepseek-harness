@@ -14,7 +14,7 @@ CLI 参考采集受支持的 `dsh` 启动器帮助、插件转发器帮助和各
 
 生成过程使用临时 Harness home 和 Agents home。帮助在应用开始工作前退出，不需要服务器或模型。插件转发器在 pnpm 参数之前提供自己的帮助；pnpm 命令之后的选项仍作为 pnpm 输入。
 
-生成的 Markdown 保留 CLI 输出的原始语言。`pnpm run gen-cli-help` 按需把所选语言（`--locale en|zh`）的帮助页输出到 stdout 或 `--out <path>`，不再维护已提交的双语页面或新鲜度门禁。
+生成的双语页面保留 CLI 输出的原始语言。`verify-cli-help` 比较完整页面和配对记录，并随文档检查一起运行。
 
 ## Alternatives considered
 
@@ -22,4 +22,4 @@ CLI 参考采集受支持的 `dsh` 启动器帮助、插件转发器帮助和各
 
 ## Consequences
 
-命令变化直接体现在 `dsh --help` 与 `dsh --profile <name> --help` 中，而 `pnpm run gen-cli-help` 可按需输出完整参考，无需自行拼接各个命令的调用结果。
+命令变化通过同一个生成器更新参考文档。审阅者可以直接比较完整帮助，无需自行拼接各个命令的调用结果。
