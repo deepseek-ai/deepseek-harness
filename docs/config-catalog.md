@@ -517,25 +517,12 @@ type Route = Pick<LlmCallConfig, 'provider' | 'model'>
 ## `@deepseek-ai/dsh-bash-local`
 
 - `inject`: `subprocess`
-- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `refs`: [`LocalShellConfig`](../packages/shell/shell/src/index.ts)
 - `source`: [`packages/shell/bash-local/src/index.ts`](../packages/shell/bash-local/src/index.ts)
 
 ```ts config-catalog
 /** Validated plugin configuration with live command budgets. */
-export interface Config {
-  /** Default working directory for commands (default: process.cwd()). */
-  cwd: Volatile<string | undefined>
-  /** Default foreground timeout in milliseconds. */
-  timeoutMs: Volatile<number>
-  /** Upper bound for per-call timeout overrides. */
-  maxTimeoutMs: Volatile<number>
-  /** Per-stream in-memory output cap; overflow spills to a temp file. */
-  maxOutputBytes: Volatile<number>
-  /** Per-stream spill-file cap; larger streams retain only their in-memory tail. */
-  maxSpillBytes: Volatile<number>
-  /** Grace period for kill escalation and inherited pipes; at most `MAX_TIMER_DELAY_MS`. */
-  graceMs: Volatile<number>
-}
+export type Config = LocalShellConfig
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-bash-local -->
 
@@ -4209,24 +4196,12 @@ export type LaunchConfig = {
 ## `@deepseek-ai/dsh-pwsh-local`
 
 - `inject`: `subprocess`
-- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `refs`: [`LocalShellConfig`](../packages/shell/shell/src/index.ts) · `Volatile` (`@deepseek-ai/cordis`)
 - `source`: [`packages/shell/pwsh-local/src/index.ts`](../packages/shell/pwsh-local/src/index.ts)
 
 ```ts config-catalog
 /** Validated plugin configuration with live command budgets. */
-export interface Config {
-  /** Default working directory for commands (default: process.cwd()). */
-  cwd: Volatile<string | undefined>
-  /** Default foreground timeout in milliseconds. */
-  timeoutMs: Volatile<number>
-  /** Upper bound for per-call timeout overrides. */
-  maxTimeoutMs: Volatile<number>
-  /** Per-stream in-memory output cap; overflow spills to a temp file. */
-  maxOutputBytes: Volatile<number>
-  /** Per-stream spill-file cap; larger streams retain only their in-memory tail. */
-  maxSpillBytes: Volatile<number>
-  /** Grace period for kill escalation and inherited pipes; at most `MAX_TIMER_DELAY_MS`. */
-  graceMs: Volatile<number>
+export interface Config extends LocalShellConfig {
   /**
    * Explicit pwsh executable. When omitted, well-known Windows install
    * locations and PATH entries are probed in order (PowerShell 7 install,

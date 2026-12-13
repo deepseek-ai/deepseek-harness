@@ -21900,6 +21900,10 @@ importers:
         version: link:../../subprocess/subprocess-local
 
   packages/shell/shell:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~

@@ -7,7 +7,7 @@
 
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { LocalShellExecutor, assertServiceableShellConfig } from '@deepseek-ai/dsh-shell'
+import { LocalShellConfigFields, LocalShellExecutor, assertServiceableShellConfig } from '@deepseek-ai/dsh-shell'
 import type { LocalShellConfig, ShellExecSpec, ShellProgram } from '@deepseek-ai/dsh-shell'
 import { resolvePwshPath } from './resolve.ts'
 
@@ -32,12 +32,6 @@ export const ENV_OVERRIDES = {
  */
 export const ENCODING_PREAMBLE =
   '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $OutputEncoding = [System.Text.UTF8Encoding]::new($false); '
-
-/** Default SIGTERM→SIGKILL grace period (the `graceMs` config). */
-const DEFAULT_GRACE_MS = 3_000
-
-/** Default per-stream spill cap (the `maxSpillBytes` config). */
-const DEFAULT_MAX_SPILL_BYTES = 64 * 1024 * 1024
 
 /** Validated plugin configuration with live command budgets. */
 export interface Config extends LocalShellConfig {
@@ -74,12 +68,7 @@ export class PwshLocalExecutor extends LocalShellExecutor<Config> {
   static inject = ['subprocess']
 
   static Config = z.object({
-    cwd: z.string().volatile(),
-    timeoutMs: z.number().default(120_000).volatile(),
-    maxTimeoutMs: z.number().default(600_000).volatile(),
-    maxOutputBytes: z.number().default(64_000).volatile(),
-    maxSpillBytes: z.number().default(DEFAULT_MAX_SPILL_BYTES).volatile(),
-    graceMs: z.number().default(DEFAULT_GRACE_MS).volatile(),
+    ...LocalShellConfigFields,
     pwshPath: z.string().volatile(),
   })
 

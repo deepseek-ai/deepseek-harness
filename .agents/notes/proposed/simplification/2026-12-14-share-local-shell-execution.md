@@ -8,7 +8,7 @@ The two local shell providers implement the same deadlines, output cursors, spil
 
 ## Proposal
 
-Give [LocalShellExecutor](../../../../packages/shell/shell/src/local.ts) the lifetime of a single command, including asynchronous preparation under the caller’s deadline. Keep the provider-managed process range with `ctx.subprocess`. Both local plugins retain their configuration schemas, executable selection, command arguments and terminal environment. Their sandbox subclasses still prepare confined arguments and classify denials.
+Give [executeLocalCommand](../../../../packages/shell/shell/src/local.ts) the lifetime of a single command, including asynchronous preparation under the caller’s deadline. Keep the provider-managed process range with `ctx.subprocess`. Both plugins build their schemas from the same [working directory and budget fields](../../../../packages/shell/shell/src/index.ts). PowerShell adds its own `pwshPath`. Each plugin still chooses the executable, command arguments and terminal environment. Their sandbox subclasses still prepare confined arguments and classify denials.
 
 The prototype stops at the process handle. The `bash` and `pwsh` tools still own job admission, foreground promotion and rendering. A later change can share those operations after checking Bash’s remote job path. Persistent terminals have a different owner and teardown point.
 
