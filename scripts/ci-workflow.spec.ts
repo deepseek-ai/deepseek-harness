@@ -2169,10 +2169,27 @@ describe('Weighted approval machine workflow', () => {
       repositories: 'deepseek-harness',
       'permission-pull-requests': 'write',
     })
+    const teamToken = steps.find(step => step.id === 'team-token')
+    expect(teamToken).toMatchObject({
+      name: 'Create team read token',
+      if: "vars.DSH_PRODUCT_APPROVAL_TEAM != ''",
+      'continue-on-error': true,
+      uses: 'actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1',
+    })
+    expect(teamToken?.with).toEqual({
+      'client-id': '${{ vars.DSH_APPROVAL_APP_CLIENT_ID }}',
+      'private-key': '${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}',
+      owner: 'deepseek-harness',
+      repositories: 'deepseek-harness',
+      'permission-members': 'read',
+    })
     const setupIndex = steps.findIndex(step => typeof step.uses === 'string' && step.uses.startsWith('actions/setup-python@'))
     const tokenIndex = steps.indexOf(token!)
+    const teamTokenIndex = steps.indexOf(teamToken!)
     expect(tokenIndex).toBeGreaterThan(steps.indexOf(checkout!))
     expect(tokenIndex).toBeLessThan(setupIndex)
+    expect(teamTokenIndex).toBeGreaterThan(steps.indexOf(checkout!))
+    expect(teamTokenIndex).toBeLessThan(setupIndex)
     expect(setupIndex).toBeGreaterThan(steps.indexOf(checkout!))
     expect(steps[setupIndex]?.if).toBeUndefined()
     expect(steps[setupIndex]?.uses).toBe('actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1')
@@ -2194,19 +2211,22 @@ describe('Weighted approval machine workflow', () => {
     // for the status comment; no job token is available to fall back to.
     expect(steps.at(-1)?.env).toEqual({
       READ_TOKEN: '${{ steps.read-token.outputs.token }}',
+      TEAM_READ_TOKEN: '${{ steps.team-token.outputs.token }}',
       APPROVAL_TOKEN: '${{ secrets.DSH_APPROVAL_BOT_TOKEN }}',
       COMMENT_TOKEN: '${{ steps.comment-token.outputs.token }}',
       COMMENT_APP_SLUG: '${{ steps.comment-token.outputs.app-slug }}',
       REVIEW_RESULT_JSON: '${{ needs.review_coverage.outputs.review_result }}',
       REVIEW_RESULT_HEAD_SHA: '${{ needs.review_coverage.outputs.head_sha }}',
       DSH_APPROVAL_REVIEW_SCOPE: '${{ vars.DSH_APPROVAL_REVIEW_SCOPE }}',
+      DSH_PRODUCT_APPROVAL_TEAM: '${{ vars.DSH_PRODUCT_APPROVAL_TEAM }}',
     })
     expect(steps.at(-1)?.env).not.toHaveProperty('GITHUB_TOKEN')
     expect(steps.filter(step => typeof step.run === 'string' && step.run.startsWith('node .github/review-ownership/publish-approval.mjs'))).toHaveLength(1)
     expect(JSON.stringify(publisher)).not.toContain('GITHUB_RUN_URL')
     expect(JSON.stringify(steps.slice(0, -1))).not.toContain('DSH_APPROVAL_BOT_TOKEN')
-    expect(steps.filter(step => JSON.stringify(step).includes('DSH_APPROVAL_APP_PRIVATE_KEY'))).toEqual([readToken, token])
+    expect(steps.filter(step => JSON.stringify(step).includes('DSH_APPROVAL_APP_PRIVATE_KEY'))).toEqual([readToken, token, teamToken])
     expect(JSON.stringify(steps.slice(0, -1))).not.toContain('COMMENT_TOKEN')
+    expect(JSON.stringify(steps.slice(0, -1))).not.toContain('TEAM_READ_TOKEN')
     expect(JSON.stringify(publisher)).not.toContain('permission-issues')
     expect(JSON.stringify(publisher)).not.toContain('github.event.pull_request.head')
     expect(JSON.stringify(publisher)).not.toContain('github.token')
