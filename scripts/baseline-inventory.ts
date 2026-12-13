@@ -4,9 +4,10 @@
  * A gate scans first-party source, records the findings that predate its rule as a fingerprint
  * inventory, and rejects a finding the inventory does not allow. Keying by repository path and by
  * the finding's syntax tokens keeps an allowance across formatting and comment edits, while a
- * changed form is a new finding. Fixing a recorded finding leaves a stale allowance, which
- * `--prune` retires; a partial fix that leaves a changed finding is a new finding, so a finding is
- * fixed completely before pruning. No command adds an allowance.
+ * changed form is a new finding. Fixing a recorded finding leaves a stale allowance that ordinary
+ * checks tolerate so unrelated changes do not have to edit the shared baseline file; `--prune`
+ * retires stale allowances when no new finding exists. A partial fix that leaves a changed finding
+ * is a new finding, so a finding is fixed completely before pruning. No command adds an allowance.
  */
 
 import { execFileSync } from 'node:child_process'
@@ -158,7 +159,7 @@ export function countInventory(findings: readonly InventoryFinding[]): Inventory
  * @param repoRoot - repository root to scan.
  * @param prune - remove stale entries only after establishing that no new finding exists.
  * @returns the number of findings still present.
- * @throws for new findings, malformed inventories, or stale entries without pruning.
+ * @throws for new findings or malformed inventories.
  */
 export function verifyInventory<T extends InventoryFinding>(
   gate: InventoryGate<T>,
@@ -179,14 +180,11 @@ export function verifyInventory<T extends InventoryFinding>(
     throw new Error(`${gate.name}: ${gate.rejection}\n`
       + added.map(finding => `  ${gate.describe(finding)}`).join('\n'))
   }
-  const stale = Object.entries(remaining).flatMap(([file, counts]) => Object.entries(counts)
-    .filter(([, count]) => count > 0).map(([fingerprint]) => `  ${file} (${fingerprint})`))
-  if (stale.length > 0) {
-    if (!prune) {
-      throw new Error(`${gate.name}: remove retired baseline entries with pnpm run ${gate.name} --prune.\n`
-        + stale.join('\n'))
+  if (prune) {
+    const hasStale = Object.values(remaining).some(counts => Object.values(counts).some(count => count > 0))
+    if (hasStale) {
+      writeFileSync(resolve(repoRoot, gate.baselinePath), `${JSON.stringify(countInventory(findings), null, 2)}\n`)
     }
-    writeFileSync(resolve(repoRoot, gate.baselinePath), `${JSON.stringify(countInventory(findings), null, 2)}\n`)
   }
   return findings.length
 }

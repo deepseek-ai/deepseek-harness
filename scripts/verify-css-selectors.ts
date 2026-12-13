@@ -28,8 +28,8 @@
  *
  * Existing selectors are recorded in `scripts/css-selectors.baseline.json` by file, defect and
  * serialized selector, with the number of occurrences. A finding beyond its recorded count fails;
- * a recorded occurrence that no longer exists also fails until `--prune` removes it, so the list
- * only shrinks.
+ * retired occurrences are tolerated during ordinary checks and removed on demand with `--prune`,
+ * so the list only shrinks without forcing unrelated PRs to edit the shared baseline.
  */
 
 import { execFileSync } from 'node:child_process'
@@ -466,7 +466,7 @@ const REMEDY = `Name the element and state the design means: key the rightmost c
  * @param repoRoot - repository root to scan.
  * @param prune - rewrite the baseline without retired occurrences once no new finding exists.
  * @returns the number of recorded occurrences still present.
- * @throws for new findings, a malformed baseline, or retired occurrences without `prune`.
+ * @throws for new findings or a malformed baseline.
  */
 export function verifyCssSelectors(repoRoot: string, prune = false): number {
   const baseline = parseBaseline(JSON.parse(readFileSync(resolve(repoRoot, BASELINE_PATH), 'utf8')))
@@ -476,11 +476,7 @@ export function verifyCssSelectors(repoRoot: string, prune = false): number {
     throw new Error(`${GATE}: ${added.length} new finding(s). ${REMEDY}\n`
       + added.map(finding => `  ${finding.file}:${finding.line}: ${finding.selector}\n    ${MESSAGES[finding.defect]}`).join('\n'))
   }
-  if (stale.length > 0) {
-    if (!prune) {
-      throw new Error(`${GATE}: remove retired baseline entries with pnpm run ${GATE} --prune.\n`
-        + stale.map(([file, defect, selector, count]) => `  ${file}: ${defect}: ${selector} (${count})`).join('\n'))
-    }
+  if (prune && stale.length > 0) {
     writeFileSync(resolve(repoRoot, BASELINE_PATH), `${JSON.stringify(countFindings(findings), null, 2)}\n`)
   }
   return findings.length

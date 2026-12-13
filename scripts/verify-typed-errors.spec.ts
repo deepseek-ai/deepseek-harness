@@ -95,12 +95,14 @@ describe('typed error enforcement', () => {
     expect(() => verifyTypedErrors(root)).toThrow(`${packageSource}:1`)
   })
 
-  it('requires retirement of an allowance when a failure becomes typed', () => {
+  it('tolerates a retired allowance during ordinary checks and prunes it on demand', () => {
     const root = fixture()
     writeFixture(root, packageSource, plain)
-    writeFixture(root, baselinePath, JSON.stringify(countInventory(scanUntypedErrors(root))))
+    const baseline = `${JSON.stringify(countInventory(scanUntypedErrors(root)), null, 2)}\n`
+    writeFixture(root, baselinePath, baseline)
     writeFixture(root, packageSource, "throw new ToolArgsError('Unknown tool')\n")
-    expect(() => verifyTypedErrors(root)).toThrow(/remove retired baseline entries/u)
+    expect(verifyTypedErrors(root)).toBe(0)
+    expect(readFileSync(join(root, baselinePath), 'utf8')).toBe(baseline)
     expect(verifyTypedErrors(root, true)).toBe(0)
     expect(readFileSync(join(root, baselinePath), 'utf8')).toBe('{}\n')
   })

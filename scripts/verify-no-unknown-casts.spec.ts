@@ -128,14 +128,15 @@ describe('unknown assertion inventory', () => {
     expect(() => verifyNoUnknownCasts(root)).toThrow(`${sourcePath}:1`)
   })
 
-  it('requires pruning retired counts while preserving the remaining assertion', () => {
+  it('tolerates retired counts during ordinary checks and prunes them on demand', () => {
     const root = fixture()
     write(root, sourcePath, `${assertion}${assertion}`)
     write(root, 'apps/retired.ts', 'const retired = input as unknown\n')
-    recordBaseline(root)
+    const baseline = recordBaseline(root)
     write(root, sourcePath, assertion)
     unlinkSync(join(root, 'apps/retired.ts'))
-    expect(() => verifyNoUnknownCasts(root)).toThrow(/remove retired baseline entries/u)
+    expect(verifyNoUnknownCasts(root)).toBe(1)
+    expect(readFileSync(join(root, baselinePath), 'utf8')).toBe(baseline)
     expect(verifyNoUnknownCasts(root, true)).toBe(1)
     expect(JSON.parse(readFileSync(join(root, baselinePath), 'utf8'))).toEqual(
       countUnknownCasts(findUnknownCasts(sourcePath, assertion)),
@@ -143,13 +144,14 @@ describe('unknown assertion inventory', () => {
     expect(verifyNoUnknownCasts(root)).toBe(1)
   })
 
-  it('prunes a deleted tracked file without treating it as a discovery failure', () => {
+  it('tolerates and prunes a deleted tracked file without treating it as a discovery failure', () => {
     const root = fixture()
     write(root, sourcePath, assertion)
     git(root, 'add', sourcePath)
-    recordBaseline(root)
+    const baseline = recordBaseline(root)
     unlinkSync(join(root, sourcePath))
-    expect(() => verifyNoUnknownCasts(root)).toThrow(/remove retired baseline entries/u)
+    expect(verifyNoUnknownCasts(root)).toBe(0)
+    expect(readFileSync(join(root, baselinePath), 'utf8')).toBe(baseline)
     expect(verifyNoUnknownCasts(root, true)).toBe(0)
     expect(readFileSync(join(root, baselinePath), 'utf8')).toBe('{}\n')
   })
