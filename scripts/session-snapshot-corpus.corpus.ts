@@ -17,7 +17,11 @@ import {
   sessionFixtureNames,
   type SnapshotManifest,
 } from '@deepseek-ai/dsh-session-snapshot'
-import { assertSnapshotCorpusPolicy } from './session-snapshot-corpus-policy.ts'
+import {
+  assertSnapshotCorpusPolicy,
+  assertUniqueSnapshotSidecars,
+  type SnapshotSidecarEntry,
+} from './session-snapshot-corpus-policy.ts'
 
 const repoRoot = resolve(import.meta.dirname, '..')
 const corpusRoot = join(repoRoot, 'snapshots')
@@ -167,14 +171,18 @@ it('keeps every recorded session owned, pinned, redacted, and header-scrubbed', 
       expect(schemaSource, `${key}: tool-schema source`).toBeDefined()
       expect(existsSync(join((promptSource as Scenario).dir, 'system-prompt.expected.md')), `${key}: system-prompt sidecar`).toBe(true)
       expect(existsSync(join((schemaSource as Scenario).dir, 'tool-schemas.expected.json')), `${key}: tool-schema sidecar`).toBe(true)
-      for (const [field, source] of [
-        ['system-prompt.expected.md', promptSource],
-        ['tool-schemas.expected.json', schemaSource],
+      for (const [field, source, declaredSource] of [
+        ['system-prompt.expected.md', promptSource, manifest.header.systemPromptSource],
+        ['tool-schemas.expected.json', schemaSource, manifest.header.toolSchemasSource],
       ] as const) {
         const local = join(dir, field)
-        if (!existsSync(local) || !(await lstat(local)).isSymbolicLink()) continue
-        expect(await realpath(local), `${key}: ${field} symlink follows its manifest source`)
-          .toBe(await realpath(join((source as Scenario).dir, field)))
+        if (!existsSync(local)) continue
+        if ((await lstat(local)).isSymbolicLink()) {
+          expect(await realpath(local), `${key}: ${field} symlink follows its manifest source`)
+            .toBe(await realpath(join((source as Scenario).dir, field)))
+        } else {
+          expect(declaredSource, `${key}: ${field} borrower must not keep a duplicate local copy`).toBeUndefined()
+        }
       }
     }
 
@@ -216,4 +224,17 @@ it('keeps V3 replay input plus bounded declared historical migration coverage', 
     retainedRoles: 13,
     retainedScenarios: 10,
   })
+})
+
+it('commits each distinct prompt and tool-schema sidecar once across the corpus', async () => {
+  const all = await scenarios()
+  const owned: SnapshotSidecarEntry[] = []
+  for (const scenario of all) {
+    for (const kind of ['system-prompt.expected.md', 'tool-schemas.expected.json'] as const) {
+      const path = join(scenario.dir, kind)
+      if (!existsSync(path) || (await lstat(path)).isSymbolicLink()) continue
+      owned.push({ key: scenario.key, kind, content: await readFile(path, 'utf8') })
+    }
+  }
+  assertUniqueSnapshotSidecars(owned)
 })

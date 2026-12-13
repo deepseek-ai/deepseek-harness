@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
-import { assertSnapshotCorpusPolicy } from './session-snapshot-corpus-policy.ts'
+import {
+  assertSnapshotCorpusPolicy,
+  assertUniqueSnapshotSidecars,
+  findDuplicateSnapshotSidecars,
+} from './session-snapshot-corpus-policy.ts'
 
 const completeV0 = {
   key: 'session/v0',
@@ -142,5 +146,32 @@ describe('recorded-session corpus policy', () => {
     expect(() => assertSnapshotCorpusPolicy([
       { ...baseline, selectedVersions: [3] }, completeV0, ...adjacent,
     ])).toThrow(`Session corpus requires a baseline/current majority; baseline=1, current=0, retained=${1 + adjacent.length}`)
+  })
+
+  it('accepts unique sidecars and rejects byte-identical prompt or tool-schema copies', () => {
+    expect(() => assertUniqueSnapshotSidecars([
+      { key: 'session/a', kind: 'system-prompt.expected.md', content: 'prompt a\n' },
+      { key: 'session/b', kind: 'system-prompt.expected.md', content: 'prompt b\n' },
+      { key: 'session/a', kind: 'tool-schemas.expected.json', content: '[]\n' },
+    ])).not.toThrow()
+
+    const duplicates = findDuplicateSnapshotSidecars([
+      { key: 'web/b', kind: 'system-prompt.expected.md', content: 'same prompt\n' },
+      { key: 'session/a', kind: 'system-prompt.expected.md', content: 'same prompt\n' },
+      { key: 'web/d', kind: 'tool-schemas.expected.json', content: '{"tools":[]}\n' },
+      { key: 'session/c', kind: 'tool-schemas.expected.json', content: '{"tools":[]}\n' },
+    ])
+    expect(duplicates).toEqual([
+      { kind: 'system-prompt.expected.md', keys: ['session/a', 'web/b'] },
+      { kind: 'tool-schemas.expected.json', keys: ['session/c', 'web/d'] },
+    ])
+    expect(() => assertUniqueSnapshotSidecars([
+      { key: 'web/b', kind: 'system-prompt.expected.md', content: 'same prompt\n' },
+      { key: 'session/a', kind: 'system-prompt.expected.md', content: 'same prompt\n' },
+    ])).toThrow(/system-prompt\.expected\.md \(share via header\.systemPromptSource\): session\/a, web\/b/u)
+    expect(() => assertUniqueSnapshotSidecars([
+      { key: 'web/d', kind: 'tool-schemas.expected.json', content: '{"tools":[]}\n' },
+      { key: 'session/c', kind: 'tool-schemas.expected.json', content: '{"tools":[]}\n' },
+    ])).toThrow(/tool-schemas\.expected\.json \(share via header\.toolSchemasSource\): session\/c, web\/d/u)
   })
 })
