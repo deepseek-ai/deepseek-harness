@@ -144,7 +144,7 @@ export class FakeProvider implements ForgeProvider {
     return `https://${target.repository.host}/${target.repository.owner}/${target.repository.name}/change/${target.number}`
   }
 
-  async findByHead(repository: ForgeRepository, branch: string): Promise<readonly ChangeRequestRef[]> {
+  async findByHead(repository: ForgeRepository, branch: string): Promise<readonly ChangeRequestRef[] | ForgeFailure> {
     return this.heads.get(`${repository.owner}/${repository.name}:${branch}`) ?? []
   }
 

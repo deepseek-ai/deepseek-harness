@@ -12,7 +12,8 @@ import { ForgeReviewService } from './review.ts'
 import { ForgeStatusService } from './status.ts'
 import { ForgeViewerService } from './viewer.ts'
 import type {
-  ChangeRequestRef, Config, ForgeDescription, ForgeProvider, ForgeReadiness, ForgeRegistrationHandle, ForgeRepository, ForgeReviewChange,
+  ChangeRequestRef, Config, ForgeDescription, ForgeFailure, ForgeProvider, ForgeReadiness, ForgeRegistrationHandle, ForgeRepository,
+  ForgeReviewChange,
 } from './types.ts'
 
 export { ForgeActionService } from './actions.ts'
@@ -248,10 +249,10 @@ export class ForgeService extends Service {
    * @param repository - repository served by a registered provider.
    * @param branch - head branch name on the host.
    * @param signal - cancellation for the lookup.
-   * @returns matching change requests, newest first as the provider reports them.
-   * @throws when no provider serves the repository's forge or the lookup fails.
+   * @returns matching change requests, newest first as the provider reports them, or the provider's failure.
+   * @throws when no provider serves the repository's forge.
    */
-  async findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[]> {
+  async findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[] | ForgeFailure> {
     return await this.core.invoke(this.core.registration(repository.forge), signal,
       (provider, operation) => provider.findByHead(repository, branch, operation))
   }

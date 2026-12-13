@@ -251,7 +251,7 @@ describe('GitHub provider fetch', () => {
     const gh = fakeGh(() => output(body, exitCode, stderr))
     const subject = provider(gh.run)
     expect([...(await subject.status.fetch([pull(1)], signal)).values()]).toEqual([{ code, message }])
-    await expect(subject.findByHead(demo, 'topic', signal)).rejects.toThrow(`head branch lookup failed: ${message}`)
+    await expect(subject.findByHead(demo, 'topic', signal)).resolves.toEqual({ code, message: `forge-github: head branch lookup failed: ${message}` })
   })
 
   it('reports a GraphQL rate limit error on a pull request as rate-limited', async () => {
@@ -273,7 +273,8 @@ describe('GitHub provider fetch', () => {
     const retained = provider(gh.run).changeRequestFromUrl('https://ghe.corp.example/team/svc/pull/2')!
     const replacement = new GitHubProvider(gh.run, ['github.com'], limits)
     const results = await replacement.status.fetch([retained], signal)
-    await expect(replacement.findByHead(retained.repository, 'topic', signal)).rejects.toThrow('is not configured')
+    await expect(replacement.findByHead(retained.repository, 'topic', signal))
+      .resolves.toEqual({ code: 'unavailable', message: 'forge-github: host "ghe.corp.example" is not configured' })
     expect(results.get(changeRequestKey(retained))).toMatchObject({ code: 'unavailable' })
     expect(gh.calls).toEqual([])
   })
@@ -451,9 +452,17 @@ describe('GitHub provider head branch lookup', () => {
 
   it('reports gh diagnostics when the lookup prints no JSON', async () => {
     await expect(provider(fakeGh(() => output('', 1, 'HTTP 502')).run).findByHead(demo, 'topic', signal))
-      .rejects.toThrow('forge-github: head branch lookup failed: HTTP 502')
+      .resolves.toEqual({ code: 'unavailable', message: 'forge-github: head branch lookup failed: HTTP 502' })
     await expect(provider(fakeGh(() => output('', 2)).run).findByHead(demo, 'topic', signal))
-      .rejects.toThrow('forge-github: head branch lookup failed: gh exited with 2')
+      .resolves.toEqual({ code: 'unavailable', message: 'forge-github: head branch lookup failed: gh exited with 2' })
+  })
+
+  it('reports a gh that cannot start and passes every other rejection on', async () => {
+    await expect(provider(() => Promise.reject(new GhMissingError('gh was not found: gh'))).findByHead(demo, 'topic', signal))
+      .resolves.toEqual({ code: 'tool-missing', message: 'gh was not found: gh' })
+    await expect(provider(() => Promise.reject(new GhUnavailableError('gh could not start: spawn gh EACCES'))).findByHead(demo, 'topic', signal))
+      .resolves.toEqual({ code: 'unavailable', message: 'gh could not start: spawn gh EACCES' })
+    await expect(provider(() => Promise.reject(new GhTimeoutError('gh timed out'))).findByHead(demo, 'topic', signal)).rejects.toThrow('gh timed out')
   })
 })
 

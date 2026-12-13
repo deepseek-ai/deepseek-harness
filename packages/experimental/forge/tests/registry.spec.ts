@@ -76,6 +76,9 @@ describe('forge registry', () => {
 
     expect(ctx.forge.changeRequestUrl(ref(3))).toBe('https://fake.test/Octo/Demo/change/3')
     await expect(ctx.forge.findByHead(demo, 'topic', signal)).resolves.toEqual([ref(3)])
+    const refused = { code: 'rate-limited' as const, message: 'fake: head branch lookup failed: slow down' }
+    vi.spyOn(provider, 'findByHead').mockResolvedValueOnce(refused)
+    await expect(ctx.forge.findByHead(demo, 'topic', signal)).resolves.toEqual(refused)
     await expect(ctx.forge.readiness(demo, signal)).resolves.toEqual({ state: 'unauthenticated', message: 'run gh auth login', signIn: { command: 'gh auth login' } })
   })
 

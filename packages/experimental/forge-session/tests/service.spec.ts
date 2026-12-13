@@ -233,6 +233,18 @@ describe('forgeSession discovery', () => {
     expect(records(session)).toEqual([])
   })
 
+  it('logs a lookup the host refused', async () => {
+    const { ctx, provider, session } = await open()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    provider.findImpl = () => Promise.resolve({ code: 'unauthenticated', message: 'fake: head branch lookup failed: Bad credentials' })
+    push(session, 'push', 'feat')
+
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith('forge-session: change request lookup for feat failed: fake: head branch lookup failed: Bad credentials')
+    })
+    expect(records(session)).toEqual([])
+  })
+
   it('times out a lookup', async () => {
     const { ctx, provider, session } = await open({ discoveryTimeoutMs: 20 })
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})

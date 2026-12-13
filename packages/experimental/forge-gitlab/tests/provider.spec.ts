@@ -223,15 +223,19 @@ describe('GitLab provider lookups and readiness', () => {
   })
 
   it.each([
-    [(path: string) => path.endsWith('app') ? output('', 1, 'glab: (HTTP 404)') : json([]), 'forge-gitlab: head branch lookup failed: (HTTP 404)'],
-    [(path: string) => path.endsWith('app') ? json({ default_branch: null }) : output('', 1, 'glab: (HTTP 500)'), 'forge-gitlab: head branch lookup failed: (HTTP 500)'],
-    [(path: string) => path.endsWith('app') ? json({}) : json([]), 'forge-gitlab: unexpected GitLab response to the head branch lookup'],
-  ])('rejects a lookup GitLab did not answer', async (answer, message) => {
-    await expect(provider(answer).subject.findByHead(app, 'feat', signal)).rejects.toThrow(message)
+    [(path: string) => path.endsWith('app') ? output('', 1, 'glab: (HTTP 404)') : json([]),
+      'not-found', 'forge-gitlab: head branch lookup failed: (HTTP 404)'],
+    [(path: string) => path.endsWith('app') ? json({ default_branch: null }) : output('', 1, 'glab: (HTTP 500)'),
+      'unavailable', 'forge-gitlab: head branch lookup failed: (HTTP 500)'],
+    [(path: string) => path.endsWith('app') ? json({}) : json([]),
+      'unavailable', 'forge-gitlab: unexpected GitLab response to the head branch lookup'],
+  ])('reports a lookup GitLab did not answer', async (answer, code, message) => {
+    await expect(provider(answer).subject.findByHead(app, 'feat', signal)).resolves.toEqual({ code, message })
   })
 
-  it('rejects a lookup on an unserved host', async () => {
-    await expect(provider(() => json([])).subject.findByHead({ ...app, host: 'elsewhere.test' }, 'feat', signal)).rejects.toThrow('does not serve elsewhere.test')
+  it('reports a lookup on an unserved host', async () => {
+    await expect(provider(() => json([])).subject.findByHead({ ...app, host: 'elsewhere.test' }, 'feat', signal))
+      .resolves.toEqual({ code: 'unavailable', message: "forge-gitlab does not serve elsewhere.test; add it to the provider's hosts setting" })
   })
 
   it('reports readiness with the sign-in command glab needs', async () => {

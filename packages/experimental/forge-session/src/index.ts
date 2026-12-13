@@ -3,7 +3,9 @@
 import { Context, FiberState, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
-import type { ChangeRequestKey, ChangeRequestRef, ChangeRequestWatchOptions, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
+import type {
+  ChangeRequestKey, ChangeRequestRef, ChangeRequestWatchOptions, ForgeFailure, ForgeRepository,
+} from '@deepseek-ai/dsh-experimental-forge'
 import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
@@ -402,18 +404,26 @@ export class ForgeSessionService extends Service {
       this.sessionLifetimes.set(session, lifetime)
     }
     const signal = AbortSignal.any([this.lifetime.signal, lifetime.signal])
-    const task = this.lookup(session, repository, branch, signal).catch((error: unknown) => {
+    const report = (message: string): void => {
       if (signal.aborted) return
-      this.home.logger.warn(`forge-session: change request lookup for ${branch} failed: ${error instanceof Error ? error.message : String(error)}`)
-    })
+      this.home.logger.warn(`forge-session: change request lookup for ${branch} failed: ${message}`)
+    }
+    const task = this.lookup(session, repository, branch, signal).then(
+      (failure) => { if (failure !== undefined) report(failure.message) },
+      (error: unknown) => { report(error instanceof Error ? error.message : String(error)) },
+    )
     this.discoveries.add(task)
     void task.then(() => this.discoveries.delete(task))
     return task
   }
 
-  private async lookup(session: Session, repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<void> {
+  /** Bind the open change requests of `branch`; resolves to the failure of a lookup the host refused or did not answer. */
+  private async lookup(
+    session: Session, repository: ForgeRepository, branch: string, signal: AbortSignal,
+  ): Promise<ForgeFailure | undefined> {
     using timeout = deadline(signal, this.discoveryTimeoutMs, 'FORGE_DISCOVERY_TIMEOUT')
     const refs = await this.home.forge.findByHead(repository, branch, timeout.signal)
+    if ('code' in refs) return refs
     for (const ref of refs) {
       if (signal.aborted || this.home.sessions.get(session.id) !== session) return
       const url = this.home.forge.changeRequestUrl(ref)

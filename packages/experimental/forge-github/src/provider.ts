@@ -1,7 +1,7 @@
 /** GitHub implementation of the forge provider contract. */
 
-import type { ChangeRequestRef, ForgeProvider, ForgeReadiness, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
-import { firstLine, GitHubClient, parseJson, responseFailure } from './client.ts'
+import type { ChangeRequestRef, ForgeFailure, ForgeProvider, ForgeReadiness, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
+import { firstLine, GitHubClient, parseJson, responseFailure, startFailure } from './client.ts'
 import { GhMissingError, GhUnavailableError } from './gh.ts'
 import type { GhRunner } from './gh.ts'
 import { hasGraphqlFields, HEAD_QUERY, mapHeadResponse } from './graphql.ts'
@@ -64,15 +64,19 @@ export class GitHubProvider implements ForgeProvider {
     return `https://${host}/${owner}/${name}/pull/${ref.number}`
   }
 
-  async findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[]> {
+  async findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[] | ForgeFailure> {
     const failure = this.client.hostFailure(repository.host)
-    if (failure !== undefined) throw new Error(failure.message)
-    const output = await this.client.gh([
+    if (failure !== undefined) return failure
+    const output = await this.client.attempt([
       'api', 'graphql', '--hostname', repository.host,
       '-f', `query=${HEAD_QUERY}`, '-f', `owner=${repository.owner}`, '-f', `name=${repository.name}`, '-f', `branch=${branch}`,
     ], signal)
+    if (output instanceof GhUnavailableError) return startFailure(output)
     const body = parseJson(output.stdout)
-    if (!hasGraphqlFields(body)) throw new Error(`forge-github: head branch lookup failed: ${responseFailure(output, body).message}`)
+    if (!hasGraphqlFields(body)) {
+      const refused = responseFailure(output, body)
+      return { code: refused.code, message: `forge-github: head branch lookup failed: ${refused.message}` }
+    }
     return mapHeadResponse(body, repository, branch)
   }
 

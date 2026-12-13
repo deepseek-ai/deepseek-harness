@@ -1,8 +1,8 @@
 import { Context } from '@deepseek-ai/cordis'
 import ForgeService, { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
-  ChangeRequestRef, ChangeRequestSnapshot, ForgeActionProvider, ForgeCodeProvider, ForgeProvider, ForgeReadiness, ForgeRepository,
-  ForgeStatusProvider,
+  ChangeRequestRef, ChangeRequestSnapshot, ForgeActionProvider, ForgeCodeProvider, ForgeFailure, ForgeProvider, ForgeReadiness,
+  ForgeRepository, ForgeStatusProvider,
 } from '@deepseek-ai/dsh-experimental-forge'
 import { createAssistantMessage, createToolResultMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -98,7 +98,7 @@ export class FakeProvider implements ForgeProvider {
   /** Every fetch batch in call order. */
   readonly fetches: (readonly number[])[] = []
   /** Replaces the head lookup when set. */
-  findImpl: ((branch: string, signal: AbortSignal) => Promise<readonly ChangeRequestRef[]>) | undefined
+  findImpl: ((branch: string, signal: AbortSignal) => Promise<readonly ChangeRequestRef[] | ForgeFailure>) | undefined
 
   repositoryFromRemote(url: string): ForgeRepository | undefined {
     const match = /^fake\.test:([^/]+)\/([^/]+?)(?:\.git)?$/.exec(url)
@@ -114,7 +114,7 @@ export class FakeProvider implements ForgeProvider {
     return `https://fake.test/${ref.repository.owner}/${ref.repository.name}/pull/${ref.number}`
   }
 
-  findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[]> {
+  findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[] | ForgeFailure> {
     this.lookups.push({ repository, branch, signal })
     if (this.findImpl !== undefined) return this.findImpl(branch, signal)
     return Promise.resolve(this.heads.get(branch) ?? [])

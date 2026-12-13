@@ -1,6 +1,6 @@
 /** GitLab implementation of the forge provider contract, read and written through the GitLab CLI on the host. */
 
-import type { ChangeRequestRef, ForgeProvider, ForgeReadiness, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
+import type { ChangeRequestRef, ForgeFailure, ForgeProvider, ForgeReadiness, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
 import { z } from 'zod'
 import { GitLabClient } from './client.ts'
 import type { GlabRunner } from './glab.ts'
@@ -65,21 +65,24 @@ export class GitLabProvider implements ForgeProvider {
     return `https://${host}/${owner}/${name}/-/merge_requests/${ref.number}`
   }
 
-  async findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[]> {
+  async findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[] | ForgeFailure> {
     const failure = this.client.hostFailure(repository.host)
-    if (failure !== undefined) throw new Error(failure.message)
+    if (failure !== undefined) return failure
     const project = encodeURIComponent(checkedProject({ repository, number: 1 }))
     const [settings, listing] = await Promise.all([
       this.client.api.rest(repository.host, `projects/${project}`, signal),
       this.client.api.rest(repository.host, `projects/${project}/merge_requests?state=opened&source_branch=${encodeURIComponent(branch)}`
         + `&order_by=created_at&sort=desc&per_page=${HEAD_LOOKUP}`, signal),
     ])
-    if (!settings.ok) throw new Error(`forge-gitlab: head branch lookup failed: ${settings.failure.message}`)
-    if (!listing.ok) throw new Error(`forge-gitlab: head branch lookup failed: ${listing.failure.message}`)
+    const refused = ({ code, message }: ForgeFailure): ForgeFailure => ({ code, message: `forge-gitlab: head branch lookup failed: ${message}` })
+    if (!settings.ok) return refused(settings.failure)
+    if (!listing.ok) return refused(listing.failure)
     const defaults = z.object({ default_branch: z.string().nullable() }).safeParse(settings.body)
     const requests = z.array(z.object({ iid: z.number(), source_project_id: z.number(), target_project_id: z.number() }))
       .safeParse(listing.body)
-    if (!defaults.success || !requests.success) throw new Error('forge-gitlab: unexpected GitLab response to the head branch lookup')
+    if (!defaults.success || !requests.success) {
+      return { code: 'unavailable', message: 'forge-gitlab: unexpected GitLab response to the head branch lookup' }
+    }
     if (defaults.data.default_branch === branch) return []
     return requests.data.filter(request => request.source_project_id === request.target_project_id)
       .map(request => ({ repository, number: request.iid }))
