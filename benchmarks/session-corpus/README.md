@@ -24,7 +24,7 @@ From the repository root, build the libraries and workers with `pnpm run build:b
 
 ## Measurements
 
-[corpus-shape.ts](corpus-shape.ts) holds the measured quantile anchors. [synthetic-corpus.ts](synthetic-corpus.ts) authors one event body per anchor and stores each Session as its own header frame followed by that body. [The Agent Note](../../.agents/notes/implemented/testing/2026-09-28-session-corpus-performance.md) owns the workload derivation, timing endpoints, calibration, and exclusions; [the Workspace startup Agent Note](../../.agents/notes/implemented/testing/2026-12-01-workspace-startup-io.md) owns that case.
+[corpus-shape.ts](corpus-shape.ts) holds the measured quantile anchors. [synthetic-corpus.ts](synthetic-corpus.ts) authors one event body per anchor and stores each Session as its own header frame followed by that body. The [archived Agent Note](../../.agents/notes/archived/testing/2026-09-28-session-corpus-performance.md) records the workload derivation, timing endpoints, calibration, and exclusions; the [archived Workspace startup Agent Note](../../.agents/notes/archived/testing/2026-12-01-workspace-startup-io.md) records that case.
 
 | Case | Corpus | Timed endpoints |
 |---|---|---|

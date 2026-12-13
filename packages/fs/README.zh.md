@@ -43,11 +43,11 @@ kind: "package-group"
 <a id="related-documentation"></a>
 ## 相关文档
 
-先从子系统参考文档了解共享词汇与错误分类体系，再看塑造该家族的设计决策。
+先从子系统参考文档了解共享词汇与错误分类体系，再看相关的沙箱与架构参考。
 
 - [文件系统子系统](../../docs/subsystems/filesystem.zh.md)——目标、结果、防护、策略事件与错误分类体系。
 - [跨能力族 fs 沙箱参考](../sandbox/sandbox-policy/README.zh.md)——文件系统 seam 上共享的沙箱模式围栏。
-- [可移植执行世界消费方决策](../../.agents/notes/implemented/architecture/2026-07-28-portable-execution-world-consumers.zh.md)——文件系统与子进程提供方为何共享一个执行世界。
+- [系统架构](../../docs/architecture.zh.md)——能力 seam，以及文件系统与子进程提供方如何共享同一个执行世界。
 
 <a id="dev-note"></a>
 ## 开发备注

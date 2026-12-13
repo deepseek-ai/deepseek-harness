@@ -6,4 +6,4 @@
 
 运行时提供 `Uint8Array.fromBase64` 时，`base64ToBytes` 使用它，否则使用 `atob` 加按下标的循环；CI 使用的 Node 24 没有 `fromBase64`。参考预期 1 MiB 为 4 ms、4 MiB 为 12 ms，描述的是 `atob` 路径；共享的 2× CI 时间倍率与 1.25× 余量得到 10 ms 和 30 ms。用 `Uint8Array.from` 逐字符映射 `atob` 结果的解码方式两个预算都不通过。
 
-先运行 `pnpm run build:bench` 构建，再运行 `pnpm exec vitest run --config vitest.bench.config.ts benchmarks/historical-image`。计时区间不包括传输、Host 读取、Blob URL，以及浏览器中的图片解码和绘制。[历史图片解码](../../.agents/notes/implemented/testing/2026-12-01-historical-image-base64-decoding.zh.md)记录校准与替代方案。
+先运行 `pnpm run build:bench` 构建，再运行 `pnpm exec vitest run --config vitest.bench.config.ts benchmarks/historical-image`。计时区间不包括传输、Host 读取、Blob URL，以及浏览器中的图片解码和绘制。[已归档的历史图片解码记录](../../.agents/notes/archived/testing/2026-12-01-historical-image-base64-decoding.md)记录了校准与替代方案。

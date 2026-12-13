@@ -55,7 +55,6 @@ Agent 步骤使用 [agent-loop 并发配置](../agent-loop/README.zh.md)，循�
 - [工具注册表](../tools/README.zh.md)
 - [Agent 循环](../agent-loop/README.zh.md)
 - [PTC 工具注册表](../tool-registry-ptc/README.zh.md)
-- [可组合工具注册表决策](../../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.zh.md)
 
 -----
 

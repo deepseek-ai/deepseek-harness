@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-10-16-separate-instruction-chain-budgets.md
+2026-10-16-separate-instruction-chain-budgets.md: 900ccf6758da11ee00a6105da3794385f92caea6
+2026-10-16-separate-instruction-chain-budgets.zh.md: 2339eb5f1616401c2f5e87fb148bf1f4c9790c6e

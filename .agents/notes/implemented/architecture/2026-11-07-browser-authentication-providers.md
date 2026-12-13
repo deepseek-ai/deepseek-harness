@@ -26,7 +26,7 @@ An AuthenticationProvider synchronously returns an existing live Peer or `undefi
 | Desktop | The Desktop Provider verifies the private credential delivered over parent–Host IPC | One Peer belongs to the Provider for that owned Host process |
 | Remote | The same Provider interface accepts a product's invitation or pairing verifier | The product determines its own principal, credentials, and Peer lifetime; the Remote product itself is not implemented |
 
-The shared authentication extension is complete independently of the future Remote product. The [integration note](2026-11-07-browser-authentication-development.md) gives a typed Provider example and the route and event usage.
+The [Connection package](../../../../packages/client/connection/README.md#browser-authentication-and-request-trust) documents how authentication providers participate in request admission. Registering a provider does not grant access to a resource.
 
 ### Identity, authorization, and lifetime remain separate
 

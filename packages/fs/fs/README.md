@@ -92,7 +92,7 @@ Read these pages when the package-level contract is not enough. They move from t
 - [fs-sandbox](../fs-sandbox/README.md) — the sandbox-enforcing backend implementing this contract.
 - [tool-fs](../tool-fs/README.md) — the model-facing tools that consume `ctx.fs`.
 - [fs-observation-policy](../fs-observation-policy/README.md) — the policy plugin that guards mutations through the `fs/*` events.
-- [Capability seams note](../../../.agents/notes/implemented/architecture/2026-06-13-capability-seams.md) — why the filesystem stack splits into contract, provider, policy, and tools.
+- [Capability seam](../../../docs/glossary.md#capability-seam) — why the filesystem stack splits into contract, provider, policy, and tools.
 
 -----
 

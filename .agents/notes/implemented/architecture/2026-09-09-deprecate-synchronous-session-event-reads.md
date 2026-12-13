@@ -48,4 +48,4 @@ Calls outside test files carry line-scoped `typescript/no-deprecated` waivers th
 
 ## Related decisions
 
-The [session immutability decision](2026-06-11-dev-invariants-over-deep-readonly.md) continues to own event ownership and freezing; this decision supersedes its recommendation to use synchronous historical readers. The [required projection reader decision](2026-08-19-session-projection-mandatory-seam.md) continues to own missing-state failures and typed state reads. The [recallable compaction proposal](../../proposed/feature/2026-07-06-recallable-compaction.md) retains its recall design while replacing its proposed synchronous history access with paged reads.
+The [Session Store](../../../../packages/core/session-store/README.md) preserves event ownership and freezing. [Required projection readers](2026-08-19-session-projection-mandatory-seam.md) define missing-state failures and typed reads. The [recallable compaction proposal](../../proposed/feature/2026-07-06-recallable-compaction.md) uses paged history reads for recall.

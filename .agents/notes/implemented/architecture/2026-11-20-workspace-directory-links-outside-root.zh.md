@@ -14,7 +14,7 @@ Status: implemented
 
 列举结果以解析后的位置命名工作区根内的目录，以其在根下的子项名称命名工作区根外的目录。工作区根外的绝对目录、后端由 `~` 展开的主目录，以及解析到根外的 `..` 路径仍是 `workspace-file/outside-workspace`。搜索不跟随链接，文件方法保持不变。
 
-本记录取代此前的两项选择。[Workspace Files 服务](2026-09-05-workspace-files-service.zh.md)与[工作区文件读取权限](2026-09-09-workspace-file-read-authority.zh.md)让 `list` 与 `changes` 只按解析后的包含关系判定目录，[已归档的目录链接列举记录](../../archived/bug-fix/2026-09-18-windows-directory-junction-listing.md)拒绝解析到工作区外的链接。
+[工作区文件服务](../../../../packages/api/workspace-files/README.zh.md)继续[区分文件读取与目录访问](2026-09-09-workspace-file-read-authority.zh.md)。[早期的目录列举规则](../../archived/bug-fix/2026-09-18-windows-directory-junction-listing.md)拒绝所有解析目标位于工作区外的链接。
 
 ## Alternatives considered
 

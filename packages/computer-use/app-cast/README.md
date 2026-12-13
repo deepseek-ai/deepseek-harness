@@ -97,9 +97,9 @@ Target and viewport updates do not modify model requests or their cached prefixe
 - A short operation can finish before a new capture produces its first frame.
 
 
-- Acceptance of a release-signed macOS build is outstanding. It requires a same-team signature: a team-signed `DSH Computer Use.app` starts its bundled capture helper only when the helper carries that team's signature. It also requires real window frames in a preview while Computer Use holds the only Screen Recording grant, with none for DSH Desktop ([decision](../../../.agents/notes/implemented/architecture/2026-12-03-app-cast-computer-use-companion.md)). The **Application cast** row is on by default, so a release-signed build that misses either requirement shows the failure in each preview until **Show live previews** is switched off.
+- Acceptance of a release-signed macOS build is outstanding. It requires a same-team signature: a team-signed `DSH Computer Use.app` starts its bundled capture helper only when the helper carries that team's signature. It also requires real window frames in a preview while Computer Use holds the only Screen Recording grant, with none for DSH Desktop. The **Application cast** row is on by default, so a release-signed build that misses either requirement shows the failure in each preview until **Show live previews** is switched off.
 
-- The helper resolves a window's owning process only when its capture starts. If the window closes and the operating system reuses its identifier before then, the preview shows the window that now holds the identifier until capture stops; previews need no separate consent ([decision](../../../.agents/notes/implemented/architecture/2026-11-30-app-cast-window-access-events.md)).
+- The helper resolves a window's owning process only when its capture starts. If the window closes and the operating system reuses its identifier before then, the preview shows the window that now holds the identifier until capture stops; previews need no separate consent.
 
 <a id="dev-note"></a>
 ### Dev Note

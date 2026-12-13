@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-07-19-cooperative-tool-cancellation.md
+2026-07-19-cooperative-tool-cancellation.md: c25790934be1faad755d590b42ed5930c2fe3d91
+2026-07-19-cooperative-tool-cancellation.zh.md: 69430edd00f3a2025fe4beb2660eb9a4965d8bc1

@@ -58,9 +58,9 @@ Python 运行时 wheel 将 [`python/sdk-runtime/runtime-bootstrap.mjs`](../../..
 
 [CLI 参考](../../../../apps/cli/reference/README.zh.md)说明每个 profile 的命令简写；本 Note 继续负责应用组合与生命周期的所有权。
 
-本决策取代 [profile 插件组合包](2026-08-05-profile-plugin-bundles.zh.md)、[TypeScript SDK 客户端与 SDK subagent 后端](../../archived/feature/2026-07-27-typescript-sdk-and-sdk-subagent-backend.md)、[移除 SDK 项目工具链](../../archived/simplification/2026-08-11-remove-sdk-project-toolchain.md)和[单文件 Python SDK 运行时分发](2026-07-10-single-file-executable-sdk-runtime-distribution.zh.md)中的应用启动与包名事实。这些 Note 对 profile 分层、客户端／协议语义、已删除的项目工具链与原生打包仍分别具有独立权威。
+[启动规则](../../../../docs/architecture.zh.md#application-launch)与 [Python SDK 打包决策](2026-07-10-single-file-executable-sdk-runtime-distribution.zh.md)适用于同一个启动器。[早期 SDK 设计](../../archived/feature/2026-07-27-typescript-sdk-and-sdk-subagent-backend.md)与[项目工具链移除记录](../../archived/simplification/2026-08-11-remove-sdk-project-toolchain.md)说明了先前的入口。
 
-[ACP 仅自动化协议](../simplification/2026-07-23-acp-automation-only-protocol.zh.md)继续负责 ACP 协议格式与交互范围。[添加包实操手册](../../../../docs/cookbook/adding-a-package.zh.md)负责基于角色的包名。[独立 sdk-minimal profile](../../archived/architecture/2026-08-24-standalone-sdk-minimal-profile.md)部分取代本 Note 的 base 优先规则与完整配置树替代方案，同时保留本 Note 对 launcher 所有权的决策。没有任何活跃 Note 被完全取代，也没有 Note 符合归档条件。
+[ACP 包](../../../../packages/acp/acp/README.zh.md)规定支持的交互方式。[添加包实操手册](../../../../docs/cookbook/adding-a-package.zh.md)说明如何按角色命名。[独立 SDK profile 的历史决策](../../archived/architecture/2026-08-24-standalone-sdk-minimal-profile.md)说明了 profile 如何在使用共享启动器的同时拥有完整配置。
 
 ## 考虑过的替代方案
 

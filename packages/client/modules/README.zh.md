@@ -89,7 +89,7 @@ application combo 脚本只携带每个插件的 `client.js` 入口，并在启�
 
 包入口的登记可以带 `provides`：一组模块 id，每个 id 对应一个与 `factory` 同签名、返回该模块的函数。模块系统把每个 id 记为由登记的包提供。`require` 或 `import` 的说明符与该 id 完全相同，且没有 record 或 factory 持有它时，模块系统用该包自己的 `require` 调用这个函数一次，并把结果缓存为 `ownerId` 是该包的 record。被提供的 id 没有 `/client` 形式：`<被提供的 id>/client` 不会被改写成它，本身以 `/client` 结尾的被提供的 id 也不会被当作包入口。包被失效、替换或逐出时，它提供的 id 及其 record 一并丢弃，其脚本下次执行时重新提供；只要还有保留下来的 entry 请求过它提供的模块，清理就会保留提供方包。
 
-提供模块 id 是本包的一个受限机制，不是给插件用的别名或替换能力。消费者同步 require 被提供的 id，且不指明提供方，所以只有第一阶段（`immediately`）层的包可以提供，因为它的脚本先于任何其他 bundle 的导入执行。以下情形的 `provides` 字段在登记时被拒绝，报错会指明是哪个包：分片登记、其包不是当前 boot graph row 的登记，以及非 `immediately` row 的登记。登记还会拒绝已经是已登记模块、boot graph row 或另一个包所提供 id 的 id，也拒绝之后以某个被提供的 id 进行的登记。被拒绝的登记不留下任何登记。只有 [`ui-react`](../ui-react/README.zh.md) 提供模块 id；它的构建使用 [Client 预设的 `provides` 选项](../AGENTS.md#shared-modules-and-the-module-graph)，该选项为每个被提供的模块构建一个包内分片文件，并在入口登记中列出这些文件（[决策](../../../.agents/notes/implemented/architecture/2026-11-28-react-runtime-as-a-client-row.zh.md)）。
+提供模块 id 是本包的一个受限机制，不是给插件用的别名或替换能力。消费者同步 require 被提供的 id，且不指明提供方，所以只有第一阶段（`immediately`）层的包可以提供，因为它的脚本先于任何其他 bundle 的导入执行。以下情形的 `provides` 字段在登记时被拒绝，报错会指明是哪个包：分片登记、其包不是当前 boot graph row 的登记，以及非 `immediately` row 的登记。登记还会拒绝已经是已登记模块、boot graph row 或另一个包所提供 id 的 id，也拒绝之后以某个被提供的 id 进行的登记。被拒绝的登记不留下任何登记。只有 [`ui-react`](../ui-react/README.zh.md) 提供模块 id；它的构建使用 [Client 预设的 `provides` 选项](../AGENTS.md#shared-modules-and-the-module-graph)，该选项为每个被提供的模块构建一个包内分片文件，并在入口登记中列出这些文件。
 
 ### Main 执行环境
 

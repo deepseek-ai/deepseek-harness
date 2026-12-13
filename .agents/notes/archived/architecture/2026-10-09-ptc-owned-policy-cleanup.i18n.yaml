@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-10-09-ptc-owned-policy-cleanup.md
+2026-10-09-ptc-owned-policy-cleanup.md: 55d9020a0bed2e9aaafcec1e1cdea630de1b7f28
+2026-10-09-ptc-owned-policy-cleanup.zh.md: 2415b173e59e59b55b646ae0e915c69b908cabba

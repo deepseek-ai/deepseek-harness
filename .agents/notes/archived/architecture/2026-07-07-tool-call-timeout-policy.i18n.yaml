@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-07-07-tool-call-timeout-policy.md
+2026-07-07-tool-call-timeout-policy.md: ca16f8bf5a66ee464242378c5680d3f92fa81d22
+2026-07-07-tool-call-timeout-policy.zh.md: b8f1a7f4327bf8bc75459e9b7ccb2ec2010fc436
