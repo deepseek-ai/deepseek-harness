@@ -76,7 +76,6 @@ export default class AppCast extends TypertRemoteService {
   private readonly dismissed = new Map<SessionId, Set<string>>()
   private readonly lifetime = new AbortController()
   private readonly output: DesktopCapture
-  private readonly cursorOutput: DesktopCapture
   private cursors: CursorSource | undefined
   /** The Computer Use preference stops previews; false while no preference is provided. */
   private blocked = false
@@ -85,10 +84,9 @@ export default class AppCast extends TypertRemoteService {
   constructor(ctx: Context, readonly config: Config) {
     super(ctx, 'appCast')
     this.owner = ctx
-    const root = fileURLToPath(new URL('..', import.meta.url))
-    this.output = new DesktopCapture(ctx, config, root)
-    // A timeout or exit of the optional cursor helper must never terminate a document stream.
-    this.cursorOutput = new DesktopCapture(ctx, config, root)
+    // ScreenCaptureKit can interrupt a sibling's streams when another capture companion exits.
+    // Keep the two channels in the same helper so stopping a pointer never exits the document's companion.
+    this.output = new DesktopCapture(ctx, config, fileURLToPath(new URL('..', import.meta.url)))
     ctx.inject(['cuaCursorSurfaces'], (scope) => {
       this.cursors = scope.cuaCursorSurfaces
       for (const capture of this.captures.values()) this.watchCursor(capture)
@@ -344,7 +342,7 @@ export default class AppCast extends TypertRemoteService {
     capture.cursorWork = capture.cursorWork.then(async () => {
       if (signal.aborted) return
       try {
-        await this.cursorOutput.run(brandString<AppCastId>(randomUUID()), surface.windowId, signal, {
+        await this.output.run(brandString<AppCastId>(randomUUID()), surface.windowId, signal, {
           ready: (media, window) => { show(media.rx, window.width, window.height) },
           resize: (width, height) => {
             if (!signal.aborted && capture.state.cursor) show(capture.state.cursor.rx, width, height)

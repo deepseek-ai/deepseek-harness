@@ -53,8 +53,7 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
     send({ id: command.id, ok: true, result })
   }
   let handler = answer
-  let answering: PassThrough | undefined
-  function send(message: object): void { (answering ?? processes.at(-1))?.write(JSON.stringify(message) + '\n') }
+  function send(message: object): void { processes.at(-1)?.write(JSON.stringify(message) + '\n') }
   function spawn(spec: Parameters<SubprocessRuntime['spawn']>[0]): SubprocessHandle {
     const index = processes.length
     const stdout = new PassThrough(), done = Promise.withResolvers<{ exitCode: number; signal: null }>()
@@ -71,7 +70,7 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
     processes.push(stdout)
     const stdin = new Writable({ write(chunk: Buffer, _encoding, callback) {
       const command = JSON.parse(chunk.toString()) as Record<string, unknown>
-      commands.push(command); answering = stdout; handler(command); answering = undefined; callback()
+      commands.push(command); handler(command); callback()
     }, final(callback) {
       if (waitForShutdown) void waitForShutdown().then(() => { exit(); callback() })
       else { exit(); callback() }
@@ -267,7 +266,7 @@ test('a transient pointer has its own bounds and cannot outlive the document or 
   expect(f.frames.close).toHaveBeenCalledTimes(3)
 })
 
-test('a lost cursor helper leaves the document alive and another panel can start a fresh stream', async () => {
+test('a failed pointer stream leaves the document alive in the same capture process', async () => {
   const f = fixture()
   const service = cursorService(f.ctx)
   await f.next()
@@ -276,9 +275,10 @@ test('a lost cursor helper leaves the document alive and another panel can start
   await vi.waitFor(() => { expect(service.watch).toHaveBeenCalledOnce() })
   service.show('111')
   await f.until(states => !!states[0]?.cursor)
-  f.exits[1]!()
-  const [afterExit] = await f.until(states => !states[0]?.cursor)
-  expect(afterExit?.media).toEqual(main.media)
+  expect(f.spawned).toHaveLength(1)
+  f.send({ event: 'ended', cast: f.starts().at(-1)!.cast, reason: 'error', message: 'Pointer lost' })
+  const [restored] = await f.until(states => !states[0]?.cursor)
+  expect(restored?.media).toEqual(main.media)
   expect(f.warn).toHaveBeenCalled()
   service.show('112')
   await f.until(states => !!states[0]?.cursor)
@@ -286,6 +286,10 @@ test('a lost cursor helper leaves the document alive and another panel can start
   await f.until(states => !states[0]?.cursor)
   f.sessionEvent('turn/end')
   expect(service.stop).toHaveBeenCalledOnce()
+  f.send({ event: 'resized', cast: main.id, width: 640, height: 400 })
+  expect((await f.state('streaming')).window?.width).toBe(640)
+  expect(f.spawned).toHaveLength(1)
+  expect(f.frames.close).not.toHaveBeenCalledWith(main.media!.rx)
 })
 
 test('a first visit to a menu opens its document, nested menus reuse it and another document owns its own stream', async () => {
