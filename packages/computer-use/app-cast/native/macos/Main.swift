@@ -55,7 +55,11 @@ private final class HelperController {
                     defer { lookups.removeValue(forKey: operationId) }
                     if shuttingDown { lookup.cancel() }
                     let window = try await lookup.value
-                    output.result(request.id, ["windowId": window.map { String($0) as Any } ?? NSNull()])
+                    var result: [String: Any] = ["windowId": window.map { String($0) as Any } ?? NSNull()]
+                    if let window, window != id, let offset = presentationOffset(id, in: window) {
+                        result["offset"] = ["x": offset.x, "y": offset.y]
+                    }
+                    output.result(request.id, result)
                 case "stop":
                     guard let cast = request.cast, !cast.isEmpty else {
                         throw HelperFailure(code: "invalid-request", message: "stop requires a nonempty cast id.")

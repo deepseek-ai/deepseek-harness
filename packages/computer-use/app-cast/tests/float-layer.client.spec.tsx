@@ -233,3 +233,32 @@ it('renders nothing without a displayed capture, including a record whose captur
   act(() => { f.floats.sync([streaming('a')]) })
   expect(f.container.innerHTML).toBe('')
 })
+
+it('positions the pointer relative to the picture and replays only a new gesture on the same channel', () => {
+  const state = streaming('a')
+  const pointer = { sequence: 1, x: 400, y: 450, gesture: { kind: 'click', count: 2 }, reducedMotion: false } as const
+  const f = setup([{ ...state, pointer }, streaming('b')])
+  const target = panel('App · a')
+  const cue = target.querySelector<HTMLElement>('[data-gesture="click"]')!
+  expect(cue.style.transform).toBe('translate(25%, 50%)')
+  expect(cue.getAttribute('aria-hidden')).toBe('true')
+  expect(panel('App · b').querySelector('[data-gesture]')).toBeNull()
+  const motion = cue.firstElementChild
+  expect(cue.querySelector('span')?.style.animationIterationCount).toBe('2')
+  drag(target.querySelector('[data-corner="se"]')!, [520, 322], [420, 300])
+  expect(cue.firstElementChild).toBe(motion)
+  expect(cue.style.transform).toBe('translate(25%, 50%)')
+  f.show([{ ...state, window: { ...state.window!, width: 800 }, pointer: { ...pointer, sequence: 2 } }])
+  expect(cue.style.transform).toBe('translate(50%, 50%)')
+  expect(cue.firstElementChild).not.toBe(motion)
+  f.show([{ ...state, pointer: { ...pointer, sequence: 3, reducedMotion: true,
+    gesture: { kind: 'drag', toX: 1200, toY: 225, durationMs: 400 } } }])
+  expect(cue.dataset.static).toBe('true')
+  expect(cue.style.transform).toBe('translate(75%, 25%)')
+  const slide = cue.firstElementChild as HTMLElement
+  expect(slide.style.getPropertyValue('--drag-from')).toBe('translate(-50%, 25%)')
+  expect(slide.style.animationDuration).toBe('400ms')
+  expect(f.attach).toHaveBeenCalledTimes(2)
+  act(() => { f.attach.mock.calls[0]![2]('GPU lost') })
+  expect(target.querySelector('[data-gesture]')).toBeNull()
+})

@@ -69,7 +69,9 @@ test('a visible cast reports its window, redraws during resizing, settles at the
       [identity.document, identity.document], [identity.windowId, identity.windowId], [identity.empty, null]]) {
       helper.child.stdin.write(JSON.stringify({ op: 'resolveWindow', id: sourceId, windowId: sourceId, minWindowSize: 80 }) + '\n')
       await until(() => messages.some(message => message.id === sourceId), 'presentation window resolved')
-      assert.deepEqual(messages.find(message => message.id === sourceId)?.result, { windowId: expected })
+      const transient = sourceId === identity.menu || sourceId === identity.nested
+      assert.deepEqual(messages.find(message => message.id === sourceId)?.result,
+        { windowId: expected, ...transient && { offset: { x: 20, y: 20 } } })
     }
     helper.child.stdin.write(JSON.stringify({ op: 'start', id: 'start', cast: 'test', tx: receiver.tx, windowId: identity.windowId,
       frameRate: 30, resizeSettleMs: 500, connectTimeoutMs: 3000 }) + '\n')

@@ -8,7 +8,7 @@ import type {} from '@deepseek-ai/dsh-subprocess'
 import { startCompanion } from './companion.ts'
 import { AppCastError, failureOf } from './failure.ts'
 import { Helper, type HelperProcess } from './helper.ts'
-import { HelperError, startResultSchema } from './protocol.ts'
+import { HelperError, presentationSchema, startResultSchema, type Presentation } from './protocol.ts'
 import type { Config } from '../config.ts'
 import type { AppCastId, AppCastMedia, AppCastWindow } from '../types.ts'
 
@@ -51,15 +51,16 @@ export class DesktopCapture {
   /** Resolve an accessed window before reserving a preview or GPU channel.
    * @param windowId CUA operation target.
    * @param signal Admission lifetime.
-   * @returns Its presentation window, or null for a transient without an identifiable document.
+   * @returns Document selection and optional transient offset. A null window ID selects no preview.
    */
-  async resolveWindow(windowId: string, signal: AbortSignal): Promise<string | null> {
+  async resolveWindow(windowId: string, signal: AbortSignal): Promise<Presentation> {
     this.users++
     try {
       const helper = await this.availableHelper()
       const result = await helper.request({ op: 'resolveWindow', windowId, lookupTimeoutMs: this.config.helperTimeoutMs,
         axTimeoutMs: this.config.axTimeoutMs, minWindowSize: this.config.minWindowSize }, signal)
-      if (result.windowId === null || typeof result.windowId === 'string' && result.windowId.length > 0) return result.windowId
+      const parsed = presentationSchema.safeParse(result)
+      if (parsed.success) return parsed.data
       throw new AppCastError('capture-failed', 'Application capture helper returned an invalid presentation window.')
     } finally {
       this.users--

@@ -9,9 +9,17 @@
 #include <thread>
 #include "CaptureSession.h"
 #include "PresentationWindow.h"
+#include <dwmapi.h>
 #include "Protocol.h"
 
+// Match the visible frame bounds used by CUA input, including on scaled monitors.
+static bool inputBounds(HWND window, RECT& rect) {
+    return SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &rect, sizeof(rect)))
+        || GetWindowRect(window, &rect);
+}
+
 int main() {
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
     auto ready = object();
     str(ready, L"event", "ready");
@@ -41,6 +49,13 @@ int main() {
                 auto result = object();
                 if (window) str(result, L"windowId", std::to_string(reinterpret_cast<uintptr_t>(window)));
                 else result.Insert(L"windowId", JsonValue::CreateNullValue());
+                RECT target{}, document{};
+                if (window && window != accessed && inputBounds(accessed, target) && inputBounds(window, document)) {
+                    auto offset = object();
+                    num(offset, L"x", double(target.left) - document.left);
+                    num(offset, L"y", double(target.top) - document.top);
+                    result.Insert(L"offset", offset);
+                }
                 reply(id, result);
                 continue;
             }

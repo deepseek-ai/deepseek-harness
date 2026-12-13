@@ -67,6 +67,7 @@ test('the window-sharing indicator presents the window it marks and a window too
     if (skipped) { t.skip('screen recording is not permitted for this process'); return }
     // The system draws the indicator inside the shared window; it presents that window rather than a document of its own.
     assert.equal(merged, identity.windowId)
+    assert.deepEqual(messages.find(message => message.id === 'indicator').result.offset, { x: 16, y: 204 })
     assert.equal(await resolve('indicator-smallest', indicator, 10), identity.windowId)
     assert.equal(await resolve('tiny', tiny, 80), null)
     // A window passes the same lookup when the bound is below its size, so size alone decides the answer.

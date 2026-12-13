@@ -61,6 +61,74 @@
   inset: 0;
 }
 
+/* The pointer sits over the video and under the panel controls. Only the gesture restarts on a repeated click. */
+.pointer,
+.travel {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pointer[data-gesture='move'],
+.pointer[data-gesture='click'] {
+  transition: transform 200ms cubic-bezier(0.2, 0, 0.2, 1);
+}
+
+.pointer[data-gesture='drag'] .travel {
+  animation: slide 0s cubic-bezier(0.2, 0, 0.2, 1) 200ms both;
+}
+
+@keyframes slide {
+  from {
+    transform: var(--drag-from);
+  }
+  to {
+    transform: translate(0, 0);
+  }
+}
+
+/* The native CUA pointer outline, with the tip at the input position. */
+.tip {
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  width: 21px;
+  height: 21px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-3 -3 40 40'%3E%3Cdefs%3E%3ClinearGradient id='blue' x2='85%25' y2='100%25'%3E%3Cstop stop-color='%232855a1'/%3E%3Cstop offset='.6' stop-color='%233972cb'/%3E%3Cstop offset='1' stop-color='%236096e4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23blue)' stroke='%23f0f6ff' stroke-width='2.8' paint-order='stroke' d='M1.833 4.652Q0 0 4.652 1.833L27.883 10.984Q33 13 27.945 15.167L21.941 17.739Q19 19 17.739 21.941L15.167 27.945Q13 33 10.984 27.883Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  filter: drop-shadow(0 1px 2px rgb(5 14 35 / 30%));
+}
+
+.ripple {
+  position: absolute;
+  top: -10px;
+  left: -10px;
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border: 2px solid #3972cb;
+  border-radius: 50%;
+  corner-shape: round;
+  background: rgb(96 150 228 / 25%);
+  animation: ripple 360ms ease-out 200ms both;
+}
+
+@keyframes ripple {
+  from { transform: scale(0.7); }
+  to { transform: scale(1.5); opacity: 0; }
+}
+
+.pointer[data-static] {
+  transition: none;
+}
+
+.pointer[data-static] .travel {
+  animation: none;
+}
+
+.pointer[data-static] .ripple {
+  animation: ripple 200ms step-end forwards;
+}
+
 .spinner,
 .notice {
   position: relative;
@@ -218,10 +286,19 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .pointer[data-gesture],
   .panel[data-returning],
   .caption,
   .close {
     transition: none;
+  }
+
+  .pointer[data-gesture] .travel {
+    animation: none;
+  }
+
+  .pointer .ripple {
+    animation: ripple 200ms step-end forwards;
   }
 
   .spinner {

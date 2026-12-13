@@ -16,6 +16,16 @@ private func windowInfo(_ id: CGWindowID) -> [String: Any]? {
     (CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]])?.first
 }
 
+/// Offset of a transient's top-left corner in the document, in the same Quartz points as CUA input.
+func presentationOffset(_ target: CGWindowID, in document: CGWindowID) -> CGPoint? {
+    func origin(_ window: CGWindowID) -> CGPoint? {
+        guard let bounds = windowInfo(window)?[kCGWindowBounds as String] as? [String: Any] else { return nil }
+        return CGRect(dictionaryRepresentation: bounds as CFDictionary)?.origin
+    }
+    guard let target = origin(target), let document = origin(document) else { return nil }
+    return CGPoint(x: target.x - document.x, y: target.y - document.y)
+}
+
 /// Resolve only explicit accessibility relationships within the accessed process. Normal-layer windows can
 /// still be captured when the application has no AX representation; a detached menu has no document to infer.
 /// The window-sharing indicator that the system adds to the captured application while its window is shared

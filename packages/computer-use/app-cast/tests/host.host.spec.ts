@@ -10,7 +10,7 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { CuaApplicationId } from '@deepseek-ai/dsh-cua/types'
-import type {} from '@deepseek-ai/dsh-cua'
+import type { CuaOperationInput, CuaOperationSubmitEvent } from '@deepseek-ai/dsh-cua'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FrameChannel, FrameRxId, FrameTx, FrameForwardingService } from '@deepseek-ai/dsh-frame-forwarding'
@@ -157,10 +157,10 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
     for (const stdout of processes) stdout.destroy()
   })
   /** Emit one CUA operation on a window; the returned function ends its native request. */
-  type AccessOptions = { appName?: string; sessionId?: SessionId }
-  function access(windowId: string, { appName = 'Consented App', sessionId = session }: AccessOptions = {}) {
+  type AccessOptions = { appName?: string; sessionId?: SessionId; method?: CuaOperationSubmitEvent['method'] }
+  function access(windowId: string, { appName = 'Consented App', sessionId = session, method = 'click' }: AccessOptions = {}) {
     const operation = Promise.withResolvers<Record<string, never>>()
-    const admission = ctx.parallel('cua/operation-submit', { sessionId, method: 'click', target: { appId, appName, windowId },
+    const admission = ctx.parallel('cua/operation-submit', { sessionId, method, target: { appId, appName, windowId },
       finished: operation.promise })
     return async (): Promise<void> => {
       operation.resolve({})
@@ -193,6 +193,102 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
     delayShutdown: (wait: () => Promise<void>) => { waitForShutdown = wait },
     onCommand: (replace: typeof handler) => { handler = replace } }
 }
+
+const click = { type: 'pointer', x: 200, y: 150, gesture: { kind: 'click', count: 2, holdMs: 0 } } as const
+const move = { type: 'pointer', x: 120, y: 50, gesture: { kind: 'move' } } as const
+
+function prepare(ctx: Context, windowId: string, input: CuaOperationInput, method: CuaOperationSubmitEvent['method'] = 'click') {
+  return ctx.parallel('cua/operation-prepare', { sessionId: session, windowId, method, input })
+}
+
+test('a prepared click survives startup, follows only its viewer and clears at turn end', async () => {
+  const f = fixture()
+  await f.next()
+  const finish = f.access('A')
+  await f.ctx.parallel('cua/operation-prepare', { sessionId: otherSession, method: 'click', windowId: 'A', input: move })
+  await f.ctx.parallel('cua/operation-prepare', { sessionId: session, method: 'click', input: move })
+  await prepare(f.ctx, 'B', move)
+  await prepare(f.ctx, 'A', click)
+  await finish()
+  const first = await f.state('streaming')
+  expect(first.pointer).toEqual({ sequence: expect.any(Number), x: 200, y: 150, reducedMotion: false,
+    gesture: { kind: 'click', count: 2 } })
+  const type = f.access('A', { method: 'typeText' })
+  await prepare(f.ctx, 'A', { type: 'text', text: 'fixture text' }, 'typeText')
+  await type()
+  expect((await f.state('streaming')).pointer).toEqual(first.pointer)
+  f.ctx.provide('cuaAnimationPreference', {
+    blocked: { get: () => true }, register: () => () => {}, onChange: () => () => {}, available: () => true,
+  })
+  const again = f.access('A', { method: 'mouseMove' })
+  await prepare(f.ctx, 'A', move, 'mouseMove')
+  const second = await f.state('streaming')
+  expect(second.pointer).toMatchObject({ x: 120, y: 50, reducedMotion: true, gesture: { kind: 'move' } })
+  expect(second.pointer?.sequence).toBeGreaterThan(first.pointer!.sequence)
+  expect(second.media).toEqual(first.media)
+  await again()
+  f.sessionEvent('turn/end')
+  expect((await f.state('streaming')).pointer).toBeUndefined()
+})
+
+test('a menu translates both drag endpoints into the document and omits an unmapped position', async () => {
+  const f = fixture()
+  f.onCommand((command) => {
+    if (command.op !== 'resolveWindow') return f.answer(command)
+    const offset = command.windowId === 'menu' ? { x: -20, y: 60 } : undefined
+    f.send({ id: command.id, ok: true, result: { windowId: 'A', offset } })
+  })
+  await f.next()
+  const finish = f.access('menu', { method: 'drag' })
+  const initial = await f.state('streaming')
+  expect(initial.pointer).toBeUndefined()
+  await prepare(f.ctx, 'menu', { type: 'pointer', x: 40, y: 80,
+    gesture: { kind: 'drag', toX: 320, toY: 140, durationMs: 400 } }, 'drag')
+  await finish()
+  const moved = await f.state('streaming')
+  expect(moved.pointer).toMatchObject({ x: 20, y: 140, gesture: { kind: 'drag', toX: 300, toY: 200, durationMs: 400 } })
+  const another = f.access('gone')
+  await prepare(f.ctx, 'gone', click)
+  await another()
+  expect((await f.state('streaming')).pointer).toEqual(moved.pointer)
+})
+
+test('a slow menu lookup cannot replace a newer pointer on the same document', async () => {
+  const f = fixture()
+  await f.next()
+  await f.access('A')()
+  await f.state('streaming')
+  const lookup = Promise.withResolvers<Record<string, unknown>>()
+  f.onCommand((command) => { if (command.op === 'resolveWindow') lookup.resolve(command); else f.answer(command) })
+  const menu = f.access('menu')
+  await prepare(f.ctx, 'menu', click)
+  const early = menu()
+  const command = await lookup.promise
+  const direct = f.access('A', { method: 'mouseMove' })
+  await prepare(f.ctx, 'A', move, 'mouseMove')
+  const newest = await f.state('streaming')
+  expect(newest.pointer?.x).toBe(move.x)
+  f.send({ id: command.id, ok: true, result: { windowId: 'A', offset: { x: 10, y: 10 } } })
+  await Promise.all([early, direct()])
+  expect((await f.state('streaming')).pointer).toEqual(newest.pointer)
+})
+
+test('a closed or failed preview does not receive late pointer input', async () => {
+  const f = fixture()
+  await f.next()
+  const finish = f.access('A')
+  const first = await f.state('streaming')
+  await f.service.dismiss(first.id)
+  await prepare(f.ctx, 'A', click)
+  await finish()
+  expect(await f.next()).toEqual([])
+  f.onCommand((command) => { f.send({ id: command.id, ok: true, result: { windowId: 'B', offset: { x: 'bad' } } }) })
+  const failed = f.access('B')
+  await f.state('failed')
+  await prepare(f.ctx, 'B', click)
+  await failed()
+  expect((await f.state('failed')).pointer).toBeUndefined()
+})
 
 test('a first visit to a menu opens its document, nested menus reuse it and another document owns its own stream', async () => {
   const f = fixture(2)

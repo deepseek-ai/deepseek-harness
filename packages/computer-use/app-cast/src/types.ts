@@ -40,6 +40,19 @@ export interface AppCastFailure {
   readonly detail?: string
 }
 
+/** A virtual pointer action in document coordinates, measured from the top left in macOS points or Windows pixels. */
+export interface AppCastPointer {
+  /** Distinguishes repeated actions at the same position in this preview. */
+  readonly sequence: number
+  readonly x: number
+  readonly y: number
+  readonly reducedMotion: boolean
+  readonly gesture:
+    | { readonly kind: 'move' }
+    | { readonly kind: 'click'; readonly count: number }
+    | { readonly kind: 'drag'; readonly toX: number; readonly toY: number; readonly durationMs: number }
+}
+
 /** Live capture state; each event replaces the previous state for this capture. */
 export interface AppCastState {
   readonly id: AppCastId
@@ -47,6 +60,8 @@ export interface AppCastState {
   readonly status: 'starting' | 'streaming' | 'failed'
   readonly window?: AppCastWindow
   readonly media?: AppCastMedia
+  /** Most recent pointer action in this turn, absent until a target can be placed in this document. */
+  readonly pointer?: AppCastPointer
   readonly failure?: AppCastFailure
 }
 
