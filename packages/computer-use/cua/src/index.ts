@@ -566,14 +566,35 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
           }
           const targetAppHandle = 'appHandle' in request.params ? request.params.appHandle : undefined
           const targetWindowId = 'windowId' in request.params ? request.params.windowId : undefined
+          const systemInputApprovedFallback = (cause: unknown): NativeError => new NativeError(
+            'SYSTEM_INPUT_APPROVED',
+            'The user approved system input for this session, so you may now use useSystemInput: true. No input was sent for this call because the target window could not be reactivated automatically after approval and its focus or state may have changed. Recheck the window state, reactivate it if needed, and retry.',
+            { cause },
+          )
           const result = targetAppHandle !== undefined
             ? access.run(nativeClient, targetAppHandle as CuaAppHandle, signal, async (authorized) => {
               if (route?.prepare && backend.capabilities.methods.includes('activate')) {
                 coordinates.parameters(request)
                 const activateParams: Record<string, JsonValue> = { appHandle: targetAppHandle }
                 if (targetWindowId !== undefined) activateParams.windowId = targetWindowId
-                await nativeClient.request('activate', activateParams, authorized)
+                try {
+                  await nativeClient.request('activate', activateParams, authorized)
+                } catch (error) {
+                  if (!authorized.aborted && error instanceof NativeError
+                    && error.code !== 'SESSION_LOCKED' && !error.code.startsWith('NATIVE_')) {
+                    throw systemInputApprovedFallback(error)
+                  }
+                  throw error
+                }
                 authorized.throwIfAborted()
+                try {
+                  return await dispatch(authorized)
+                } catch (error) {
+                  if (!authorized.aborted && error instanceof NativeError && error.code === 'FOREGROUND_REQUIRED') {
+                    throw systemInputApprovedFallback(error)
+                  }
+                  throw error
+                }
               }
               return dispatch(authorized)
             }, route?.prepare)

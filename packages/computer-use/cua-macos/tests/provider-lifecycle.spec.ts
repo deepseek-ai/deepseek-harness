@@ -1971,6 +1971,69 @@ it('aborts cleanly if cancelled during Desktop focus checks, input-gap wait, or 
   expect(f3.ask).not.toHaveBeenCalled()
 })
 
+it.each(['FOREGROUND_DENIED', 'USER_ACTIVE', 'WINDOW_NOT_FOUND'] as const)(
+  'falls back to SYSTEM_INPUT_APPROVED when post-approval activation fails with %s',
+  async (code) => {
+    const f = await hoverFixture()
+    const submitted: string[] = []
+    f.ctx.on('cua/operation-submit', ({ method }) => { submitted.push(method) })
+    native.request.mockRejectedValueOnce(new NativeError(code, 'activation failed'))
+    const first = await f.execute('mouseMove', physicalHover)
+    expect(first.isError).toBe(true)
+    expect(JSON.stringify(first.content)).toContain('SYSTEM_INPUT_APPROVED')
+    expect(native.request.mock.calls.map(([method]) => method)).toEqual(['activate'])
+    expect(submitted).toEqual([])
+    // The approval is retained, so the next system-input call dispatches directly without asking again.
+    expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
+    expect(f.ask).toHaveBeenCalledTimes(1)
+    expect(native.request.mock.calls.map(([method]) => method)).toEqual(['activate', 'mouseMove'])
+    expect(submitted).toEqual(['mouseMove'])
+  },
+)
+
+it('falls back to SYSTEM_INPUT_APPROVED when post-approval dispatch still reports FOREGROUND_REQUIRED', async () => {
+  const f = await hoverFixture()
+  native.request
+    .mockResolvedValueOnce({ dispatched: true, foregroundChanged: false })
+    .mockRejectedValueOnce(new NativeError('FOREGROUND_REQUIRED', 'target is still behind Desktop'))
+  const first = await f.execute('mouseMove', physicalHover)
+  expect(first.isError).toBe(true)
+  expect(JSON.stringify(first.content)).toContain('SYSTEM_INPUT_APPROVED')
+  expect(native.request.mock.calls.map(([method]) => method)).toEqual(['activate', 'mouseMove'])
+  expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
+  expect(f.ask).toHaveBeenCalledTimes(1)
+})
+
+it('propagates fatal, locked, aborted, and non-foreground errors after post-approval activation', async () => {
+  for (const code of ['SESSION_LOCKED', 'NATIVE_CLOSED'] as const) {
+    const f = await hoverFixture()
+    native.request.mockRejectedValueOnce(new NativeError(code, 'fatal'))
+    const result = await f.execute('mouseMove', physicalHover)
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result.content)).toContain(code)
+    expect(JSON.stringify(result.content)).not.toContain('SYSTEM_INPUT_APPROVED')
+  }
+
+  const abortedFixture = await hoverFixture()
+  const controller = new AbortController()
+  native.request.mockImplementationOnce(async () => {
+    controller.abort(new Error('cancelled during activate'))
+    throw new NativeError('FOREGROUND_DENIED', 'aborted')
+  })
+  const aborted = await abortedFixture.execute('mouseMove', physicalHover, controller.signal)
+  expect(aborted.isError).toBe(true)
+  expect(JSON.stringify(aborted.content)).not.toContain('SYSTEM_INPUT_APPROVED')
+
+  const obscuredFixture = await hoverFixture()
+  native.request
+    .mockResolvedValueOnce({ dispatched: true })
+    .mockRejectedValueOnce(new NativeError('WINDOW_OBSCURED', 'covered by another window'))
+  const obscured = await obscuredFixture.execute('mouseMove', physicalHover)
+  expect(obscured.isError).toBe(true)
+  expect(JSON.stringify(obscured.content)).toContain('WINDOW_OBSCURED')
+  expect(JSON.stringify(obscured.content)).not.toContain('SYSTEM_INPUT_APPROVED')
+})
+
 it('allows only the explicitly requested physical move when approval is disabled', async () => {
   const f = await hoverFixture(false)
   for (const [target, expected] of [[hoverTarget, false], [physicalHover, true], [hoverTarget, false]] as const) {
