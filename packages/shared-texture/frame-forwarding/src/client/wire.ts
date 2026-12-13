@@ -32,7 +32,8 @@ function frameMetadata(value: unknown): FrameForwardingFrameMetadata | undefined
     requestId, frameId, generation, revision, width, height }
   if (crop === undefined) return fields
   if (!Array.isArray(crop) || crop.length !== 4) return undefined
-  const [x, y, sourceWidth, sourceHeight]: unknown[] = crop
+  const coordinates: readonly unknown[] = crop
+  const [x, y, sourceWidth, sourceHeight] = coordinates
   if (!natural(x) || !natural(y) || !natural(sourceWidth) || !natural(sourceHeight)
     || !width || !height || x + width > sourceWidth || y + height > sourceHeight) return undefined
   return { ...fields, crop: [x, y, sourceWidth, sourceHeight] }

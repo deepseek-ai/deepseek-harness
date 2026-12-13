@@ -164,7 +164,9 @@ describe.skipIf(!supported)('Desktop sink bridge of the built frame-forwarding r
       // Invalid metadata is reported only after the last gated frame returned its credit.
       for (const crop of [false, [0, 0, 64], [-1, 0, 64, 64], [0, 1, 64, 64]]) {
         context.render({ ...frame('invalid'), crop })
-        expect(await context.next('presentation-error')).toMatchObject({ source: 'producer', text: expect.stringContaining('crop') })
+        const error = await context.next('presentation-error')
+        expect(error.source).toBe('producer')
+        expect(error.text).toContain('crop')
       }
       context.render('not json')
       expect(await context.next('presentation-error')).toMatchObject({ source: 'producer', text: 'Invalid native frame metadata: metadata is not valid JSON' })
