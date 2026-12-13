@@ -245,6 +245,30 @@ describe('PiAiAdapter provider routing', () => {
     expect(server.requests).toHaveLength(2)
   })
 
+  it('disables thinking or sends the configured budget on Qwen Token Plan', async () => {
+    const server = await mockServer([{ events: textEvents }, { events: textEvents }])
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(LlmRuntime)
+    const provider = 'qwen-token-plan'
+    await ctx.plugin(LlmPiAi, { providers: {
+      [provider]: { apiKeyEnv: 'PI_TEST_KEY', baseURL: server.url, reasoning: 'high', thinkingBudgets: { high: 2500 } },
+    } })
+
+    const off = await assemble(ctx, {
+      provider, model: 'deepseek-v4.1-flash', messages: [], reasoningEffort: brandString<ReasoningEffortId>('off'),
+    })
+    expect(off.finish).toEqual({ kind: 'stop' })
+    expect(server.requests[0]).toMatchObject({ enable_thinking: false })
+    expect(server.requests[0]).not.toHaveProperty('reasoning_effort')
+    expect(server.requests[0]).not.toHaveProperty('thinking_budget')
+
+    const enabled = await assemble(ctx, { provider, model: 'qwen3.7-max', messages: [] })
+    expect(enabled.finish).toEqual({ kind: 'stop' })
+    expect(server.requests[1]).toMatchObject({ enable_thinking: true, thinking_budget: 2500 })
+    expect(server.requests[1]).not.toHaveProperty('reasoning_effort')
+  })
+
   it('preserves omitted profile options when constructing the adapter directly', async () => {
     const server = await mockServer([{ events: textEvents }])
     const ctx = new Context()
@@ -647,6 +671,15 @@ describe('provider profile lifecycle', () => {
     expect(models.every(model => model.provider === 'openai')).toBe(true)
     const info = await ctx.llm.resolveModelInfo('openai', 'gpt-4.1')
     expect(typeof info.context?.contextWindow).toBe('number')
+  })
+
+  it.each([
+    { provider: 'openai', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    { provider: 'openai-codex', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] },
+  ])('offers the reasoning levels and conversation updates of GPT-6.3 Astra on $provider', async ({ provider, efforts }) => {
+    const info = await adapterOf({ [provider]: {} }).resolveModel(provider, 'gpt-6.3-astra')
+    expect(info.reasoning?.efforts.map(effort => effort.id)).toEqual(efforts)
+    expect(info).toMatchObject({ systemPromptUpdate: 'in-history', toolUpdate: 'addition-only' })
   })
 
   it('exposes pi-ai model thinking levels verbatim', async () => {
