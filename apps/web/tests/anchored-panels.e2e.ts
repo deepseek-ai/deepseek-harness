@@ -24,16 +24,17 @@ const PANELS = [
 const COMPOSER_PANELS = PANELS.filter(panel => /(?:ContextMeter|stat-dialog|ModelSelect)/.test(panel.file))
 
 /**
- * Mount a panel as its owner does: the model menu sits in a box-less document portal and reads its
- * anchor name from a custom property that its trigger also sets.
+ * Mount a panel as its owner does: the model menu and the context panel sit in a box-less document
+ * portal, and the model menu reads its anchor name from a custom property that its trigger also sets.
  * @param panel - Panel styles and class names.
  * @param attributes - Extra attributes for the panel element.
  * @param content - Panel children.
  * @returns Panel markup for the synthetic page.
  */
-const mountPanel = (panel: (typeof PANELS)[number], attributes: string, content: string) => panel.file.includes('ModelSelect')
-  ? `<div data-document-portal style="display: contents"><div id="panel" class="${panel.classes}" ${attributes} style="--dsh-model-anchor: --probe">${content}</div></div>`
-  : `<div id="panel" class="${panel.classes}" ${attributes} style="position-anchor: --probe">${content}</div>`
+const mountPanel = (panel: (typeof PANELS)[number], attributes: string, content: string) => {
+  const card = `<div id="panel" class="${panel.classes}" ${attributes} style="${panel.file.includes('ModelSelect') ? '--dsh-model-anchor' : 'position-anchor'}: --probe">${content}</div>`
+  return /(?:ModelSelect|ContextMeter)/.test(panel.file) ? `<div data-document-portal style="display: contents">${card}</div>` : card
+}
 
 it.each([{ name: 'Chromium', engine: chromium }, { name: 'WebKit', engine: webkit }])(
   'keeps composer panels on a sticky trigger while the transcript grows ($name)', async ({ engine }) => {
