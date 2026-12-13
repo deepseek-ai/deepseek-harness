@@ -283,7 +283,8 @@ export class SessionController extends TypertRemoteService {
    * @param plan - inspects the observed source and returns its fork; a refusal is thrown as a `RemoteError`.
    * @returns the new Session identity.
    * @throws {RemoteError} `session/not-found`, whatever `plan` throws, `session/fork-unavailable` when no stored
-   *   event satisfies the cut, `gateway/internal`, or `session/workspace-attach-failed` once the child is published.
+   *   event satisfies the cut, the `agent-preset/*` refusal of the source's Agent preset, `gateway/internal`, or
+   *   `session/workspace-attach-failed` once the child is published.
    */
   forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue> {
     return this.commands.forkSession(sessionId, plan)

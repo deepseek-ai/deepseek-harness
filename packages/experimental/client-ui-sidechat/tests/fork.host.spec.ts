@@ -338,7 +338,7 @@ describe('sidechat.fork', () => {
     expect(readFailed?.message).toContain('log read failed')
   })
 
-  it('reports an observation without projections, which Agent composition requires, and stores no child', async () => {
+  it('refuses an observation without projections, which Agent composition requires, before storing a child', async () => {
     const ctx = await composed()
     const source = await liveAgent(ctx, 'session-unprojected-observation', 1)
     const observe = ctx.sessionQuery.observeSession.bind(ctx.sessionQuery)
@@ -347,9 +347,11 @@ describe('sidechat.fork', () => {
       return observation
     })
     const create = vi.spyOn(ctx.sessionPersistence, 'create')
-    const unprojected = await failure(ctx.sidechat.fork({ sessionId: source.id }))
-    expect(unprojected?.code).toBe('gateway/internal')
-    expect(unprojected?.message).toContain('requires a projected Session observation')
+    // The default observation always carries projections, so this is a defect and keeps its own error.
+    // An exact message: a `gateway/internal` wrapper would prefix it with the fork failure.
+    const refusal = await ctx.sidechat.fork({ sessionId: source.id }).then(() => undefined, (error: unknown) => error)
+    expect(refusal).toHaveProperty('message', 'api-session: Agent activation requires a projected Session observation')
+    expect(refusal).not.toHaveProperty('code')
     expect(create).not.toHaveBeenCalled()
   })
 

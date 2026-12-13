@@ -269,8 +269,9 @@ export class SessionCommandController {
    * @param plan - inspects the observed source and returns the cut, child header fields, and setup hooks.
    * @returns the new Session identity.
    * @throws {RemoteError} `session/not-found`; whatever `plan` throws; `session/fork-unavailable` when no stored
-   *   event satisfies the cut; `gateway/internal` when the source cannot be read, its Workspace cannot be resolved,
-   *   or the child cannot be stored or published, in which case a stored child stays a complete stored Session; or
+   *   event satisfies the cut; the `agent-preset/*` refusal of the source's Agent preset, before any child is
+   *   stored; `gateway/internal` when the source cannot be read, its Workspace cannot be resolved, or the child
+   *   cannot be stored or published, in which case a stored child stays a complete stored Session; or
    *   `session/workspace-attach-failed`, carrying the child id, once the child is published.
    */
   async forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue> {
@@ -304,8 +305,8 @@ export class SessionCommandController {
       throw new RemoteError('gateway/internal', `failed to resolve fork workspace for session "${sessionId}": ${String(error)}`, {})
     }
     const childId = brandString<SessionId>(`session-${randomUUID()}`)
+    const composition = await this.agents.composeAgent(this.agents.presetForObservation(source))
     try {
-      const composition = await this.agents.composeAgent(this.agents.presetForObservation(source))
       const child = await source.data.fork(childId, {
         at: boundary,
         meta: {
@@ -323,6 +324,7 @@ export class SessionCommandController {
         },
       })
     } catch (error) {
+      // TODO: once Sessions can be deleted, delete `childId` here when `createFromData` failed after `data.fork` stored it.
       throw new RemoteError('gateway/internal', `failed to fork session "${sessionId}": ${String(error)}`, {})
     }
     if (workspace !== undefined) {
