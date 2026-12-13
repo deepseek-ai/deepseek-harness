@@ -1,7 +1,7 @@
 /** Generate the shared-instance package graph on demand from workspace peer dependencies. */
 
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { dirname, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import {
   collectPackageGraph,
@@ -39,17 +39,19 @@ const GROUP_ORDER = [
   'ui',
 ]
 
-function packageLink(pkg: Pkg): string {
-  return `[\`${pkg.short}\`](../${pkg.rel})`
+function packageLink(pkg: Pkg, baseDir: string): string {
+  const target = relative(baseDir, resolve(root, pkg.rel)).replaceAll('\\', '/')
+  return `[\`${pkg.short}\`](${target})`
 }
 
 /**
  * Render one locale of the complete deterministic package graph.
  * @param pkgs - Dependency-first package nodes.
  * @param locale - Output document language.
+ * @param baseDir - Base directory for relative package links (defaults to the repository root).
  * @returns Complete generated Markdown.
  */
-export function renderModuleGraph(pkgs: readonly Pkg[], locale: Locale): string {
+export function renderModuleGraph(pkgs: readonly Pkg[], locale: Locale, baseDir: string = root): string {
   const edges: string[] = []
   for (const pkg of pkgs) {
     for (const dependency of pkg.deps) edges.push(`  ${nodeId('pkg', pkg.short)} --> ${nodeId('pkg', dependency)}`)
@@ -75,10 +77,10 @@ export function renderModuleGraph(pkgs: readonly Pkg[], locale: Locale): string 
     const dependencies = pkg.deps.length > 0
       ? pkg.deps.map((dependency) => {
         const target = byShort.get(dependency)
-        return target ? packageLink(target) : `\`${dependency}\``
+        return target ? packageLink(target, baseDir) : `\`${dependency}\``
       }).join(', ')
       : '—'
-    return `| ${packageLink(pkg)} | \`${pkg.group}\` | ${dependencies} |`
+    return `| ${packageLink(pkg, baseDir)} | \`${pkg.group}\` | ${dependencies} |`
   })
   const chinese = locale === 'zh'
   return [
@@ -121,15 +123,15 @@ export function main(): void {
   })
   const locale = parseLocale(values.locale)
   const packages = collectPackageGraph(root, GROUP_ORDER, 'gen-module-graph')
-  const content = renderModuleGraph(packages, locale)
   if (values.out !== undefined) {
     const destination = resolve(values.out)
+    const content = renderModuleGraph(packages, locale, dirname(destination))
     mkdirSync(dirname(destination), { recursive: true })
     writeFileSync(destination, content)
     console.log(`gen-module-graph: wrote ${values.out}.`)
     return
   }
-  process.stdout.write(content)
+  process.stdout.write(renderModuleGraph(packages, locale))
 }
 
 if (process.argv[1] !== undefined && import.meta.filename === resolve(process.argv[1])) main()

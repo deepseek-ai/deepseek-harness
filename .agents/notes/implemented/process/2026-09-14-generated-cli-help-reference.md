@@ -14,7 +14,7 @@ The CLI reference captures the supported `dsh` launcher's help, the plugin forwa
 
 Generation uses temporary Harness and Agents homes. Help exits before application work starts and requires no server or model. The plugin forwarder exposes its own help before pnpm arguments; flags after the pnpm command remain pnpm input.
 
-The generated bilingual pages retain CLI output in its original language. `verify-cli-help` compares the complete pages and pairing record and runs with the documentation checks.
+The generated Markdown retains CLI output in its original language. `pnpm run gen-cli-help` renders one selected locale (`--locale en|zh`) on demand to stdout or `--out <path>`, without committed bilingual pages or a freshness gate.
 
 ## Alternatives considered
 
@@ -22,4 +22,4 @@ A second command inventory or help-specific runtime API would duplicate the pars
 
 ## Consequences
 
-Command changes update the reference through the same generator. Reviewers can compare complete help without assembling separate command invocations.
+Command changes appear directly in `dsh --help` and `dsh --profile <name> --help`, while `pnpm run gen-cli-help` renders the complete reference on demand without assembling separate command invocations.
