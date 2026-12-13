@@ -32,6 +32,8 @@ Claude Code、Cursor、VS Code 等应用可以借助 DeepSeek Harness（DSH）�
 
 在 macOS 上，请参考[开启自动电脑操作](./computer-use.zh.md#enable-computer-use)中的说明完成辅助功能和屏幕录制授权；若此前已在 DSH 中授权，无需重复操作。
 
+如果只通过 npm 安装了 `dsh` 命令行工具，请先在终端运行 `dsh web`，在打开的页面中按上述说明完成授权，之后可以关闭它。`dsh web` 与 MCP 服务器使用同一个辅助程序，授权一次即可。
+
 <a id="connect-your-mcp-client"></a>
 ## 接入 MCP 客户端
 

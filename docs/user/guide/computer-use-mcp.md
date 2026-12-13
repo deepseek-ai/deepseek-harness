@@ -32,6 +32,8 @@ If you already use computer use directly inside DSH, see [Computer use](./comput
 
 On macOS, follow [Enable computer use](./computer-use.md#enable-computer-use) to grant Accessibility and Screen Recording permissions. If you have already done so in DSH, you can skip this step.
 
+If you installed only the `dsh` npm CLI, run `dsh web` in a terminal first, follow the same steps on the page it opens, and close it afterwards. `dsh web` and the MCP server use the same helper, so you grant the permissions once.
+
 <a id="connect-your-mcp-client"></a>
 ## Connect your MCP client
 
