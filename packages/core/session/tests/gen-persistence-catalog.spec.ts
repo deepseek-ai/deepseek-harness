@@ -270,7 +270,7 @@ describe('gen-persistence-catalog annotateSurface + render', () => {
     payload: '{ turn: number }',
     doc: `Records ${name}.`,
     declaration: `/** Records ${name}. */\n'${name}': { turn: number }`,
-    source: 'packages/core/fix/src/types.ts:3',
+    source: 'packages/core/fix/src/types.ts',
   })
 
   const envelopeTypes = [
@@ -281,7 +281,7 @@ describe('gen-persistence-catalog annotateSurface + render', () => {
   ].map(name => ({
     name: name as 'SessionEventType' | 'SurfaceEventType' | 'SurfaceOp' | 'SessionEvent',
     declaration: `/** ${name}. */\nexport type ${name} = never`,
-    source: 'packages/core/fix/src/types.ts:1',
+    source: 'packages/core/fix/src/types.ts',
   }))
 
   it('badges union members surface and everything else log-only', () => {

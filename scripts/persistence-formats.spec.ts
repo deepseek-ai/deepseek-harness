@@ -6,7 +6,6 @@ import { join } from 'node:path'
 import { dump } from 'js-yaml'
 import { afterEach, describe, expect, it } from 'vitest'
 import { loadPersistenceFormats, runPersistenceFormats } from './persistence-formats.ts'
-import { withoutPersistenceSourceLines } from './persistence-source-metadata.ts'
 import { parseHistoricalPersistenceSnapshot } from './persistence-changes.ts'
 import { canonicalizeSchema, encodePersistenceSnapshot, schemaDigest } from './persistence-schema-model.ts'
 import type { PersistenceRoot, PersistenceSchemaInventory, PersistenceType, SchemaNode } from './persistence-schema-model.ts'
@@ -144,25 +143,6 @@ describe('archive current persistence format', () => {
     write(root, 'packages/core/session/src/types.ts', 'export const SESSION_FORMAT_VERSION = 4 as const\n')
     saveReference(root, 4, 4)
     expect(loadPersistenceFormats(root).entries[3]?.inventory).toEqual(archived)
-  })
-
-  it('strips line coordinates and deduplicates paths in withoutPersistenceSourceLines', () => {
-    const original = inventory(3)
-    const withLines = {
-      ...original,
-      types: original.types.map(type => ({
-        ...type,
-        sources: [
-          'packages/example/src/types.ts:12', 'packages/other/src/types.ts:8:2', 'packages/example/src/types.ts:34:5',
-          'packages/plain/src/types.ts', 'packages/fragment/src/types.ts#L8', 'packages/fragment/src/types.ts#L8-L12',
-        ],
-      })),
-    }
-    expect(withoutPersistenceSourceLines(withLines).types.map(type => type.sources)).toEqual(
-      original.types.map(() => [
-        'packages/example/src/types.ts', 'packages/other/src/types.ts', 'packages/plain/src/types.ts', 'packages/fragment/src/types.ts',
-      ]),
-    )
   })
 
   it('creates the first archive directory and honors --root', () => {

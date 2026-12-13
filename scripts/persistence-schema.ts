@@ -82,7 +82,7 @@ export function extractPersistenceSchema(root: string): PersistenceSchemaInvento
       : originalGetSourceFile(path, languageVersion, onError, shouldCreateNewSourceFile)
   const files = [...new Set([
     ...hostSourceFiles(root, configPath),
-    ...events.map(event => resolve(root, event.source.split(':')[0] ?? event.source)),
+    ...events.map(event => resolve(root, event.source)),
   ])]
   const program = ts.createProgram({ rootNames: [filename, ...files], options, host })
   const rootSource = program.getSourceFile(filename)

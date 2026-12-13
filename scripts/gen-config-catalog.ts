@@ -916,7 +916,7 @@ export function collectConfigCatalog(scanRoot: string = root): CatalogEntry[] {
     }
     const allKeys = foldComposed(entry)
     const mainPaste = entry.pastes?.[0]
-    const mainFile = mainPaste?.source.split(':')[0]
+    const mainFile = mainPaste?.source
     const mainCtx = mainFile !== undefined ? cache.get(resolve(scanRoot, mainFile)) : undefined
     const mainDecl = mainCtx && entry.configTypeName !== undefined ? findTypeDecl(mainCtx, entry.configTypeName) : null
     if (!mainCtx || !mainDecl) {
@@ -1016,8 +1016,7 @@ function codeList(values: readonly string[]): string {
   return values.map(value => `\`${value}\``).join(' · ')
 }
 
-function sourceLink(source: string): string {
-  const file = source.split(':')[0] ?? source
+function sourceLink(file: string): string {
   return `[\`${file}\`](../${file})`
 }
 

@@ -355,8 +355,7 @@ function declarationPaste(ctx: RenderContext, rel: string, symbol: string): { do
   return { doc, code, source: rel }
 }
 
-function sourceLink(source: string): string {
-  const file = source.split(':')[0] ?? source
+function sourceLink(file: string): string {
   return `[Source](../../${file})`
 }
 
