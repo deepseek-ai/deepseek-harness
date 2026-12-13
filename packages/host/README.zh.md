@@ -26,6 +26,8 @@ kind: "package-group"
 
 | 包 | 职责 | ctx 键 |
 |---|---|---|
+| [`authentication-desktop/`](authentication-desktop/README.zh.md) | Desktop 私有通道认证提供方，使用绝不暴露给 renderer 的内存凭据 | 注册到 `ctx.connection.authentication` |
+| [`authentication-token/`](authentication-token/README.zh.md) | 默认启动 Token 认证提供方与绑定 authority 的 HTTP Cookie 交换 | 注册到 `ctx.connection.authentication` |
 | [`device-hub/`](device-hub/README.zh.md) | 已认证设备的目录和连接状态 | `ctx.deviceHub` |
 | [`webserver/`](webserver/README.zh.md) | 浏览器 HTTP 服务器：具名路由、upgrade、index 转换与回退席位 | `ctx.webServer` |
 | [`frontend-static/`](frontend-static/README.zh.md) | 占据 webserver 回退席位的 SPA dist 服务器 | 消费 `ctx.webServer` |

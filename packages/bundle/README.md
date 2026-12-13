@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This group maps the installable patch layers used by `dsh --profile`. Each package declares `dsh.bundle.patch`; the launcher stacks those patch documents to assemble a named profile. The `web`, `headless`, `acp`, `sdk`, and `sdk-preset` profiles build on `dsh-base`, while `sdk-minimal` supplies its complete tree in one bundle. Domain packages can declare additional layers outside this directory; [`dsh-cua-mcp`](../computer-use/cua-mcp/README.md) there supplies the complete tree of the `cua-mcp` profile.
+This group maps the installable patch layers used by `dsh --profile`. Each package declares `dsh.bundle.patch`; the launcher stacks those patch documents to assemble a named profile. See [`@deepseek-ai/dsh-official-bundles`](../util/official-bundles/README.md) for the shipped profile list and bundle tuples, and [CLI profile boot](../../apps/cli/reference/README.md#profile-boot) for layer precedence and live-reload defaults. Domain packages can also declare standalone layers outside this directory (such as [`dsh-cua-mcp`](../computer-use/cua-mcp/README.md)).
 
 ## Table of Contents
 

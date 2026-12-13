@@ -20,28 +20,20 @@ A **bundle** is a distribution format for Cordis config rows and the code they m
 
 Each declares itself in its own `package.json` under a `dsh` field: `dsh.profile` lists a profile's bundles, and `dsh.bundle` points at a bundle's patch file.
 
-[`dsh-base`](../packages/bundle/base/README.md) is the shared first layer of the `web`, `headless`, `sdk`, and `acp` profiles: model adapters, tools, persistence, sandbox and approval policy, settings, credentials, telemetry. [`dsh-web-app`](../packages/bundle/web-app/README.md) adds the browser application, [`dsh-headless`](../packages/bundle/headless/README.md) adds a one-shot runner with no server, [`dsh-sdk-app`](../packages/bundle/sdk-app/README.md) adds the SDK JSON-RPC server, and [`dsh-acp-app`](../packages/bundle/acp-app/README.md) adds the automation-only ACP server. [`dsh-sdk-minimal`](../packages/bundle/sdk-minimal/README.md) and [`dsh-cua-mcp`](../packages/computer-use/cua-mcp/README.md) are the deliberate exceptions: each owns its complete explicit tree and does not apply `dsh-base`.
+Most shipped profiles stack an app-mode bundle over [`dsh-base`](../packages/bundle/base/README.md) (which contributes model adapters, tools, persistence, sandbox and approval policy, settings, credentials, telemetry, and [Plugin Manager](../packages/boot/plugin-manager/README.md)), while standalone profiles own their complete explicit tree without `dsh-base`. [`dsh-official-bundles`](../packages/util/official-bundles/README.md) owns the authoritative list of shipped profiles and their bundle tuples, and [`packages/bundle`](../packages/bundle/README.md) maps the bundle packages.
 
-Layers apply to an empty entry list: the profile's ordered bundles, its `cordis.patch.yml`, the home patch, then `--patch` overlays. A patch targets a row by id and replaces its whole config, or inserts new rows.
+Layers apply over an empty entry list in a fixed order, and the final YAML composition decides whether `dsh-hmr` watches configuration or changes require restart. The [CLI profile-boot reference](../apps/cli/reference/README.md#profile-boot) owns exact layer precedence and per-profile HMR defaults; composition mechanics live in [app-boot](../packages/boot/app-boot/README.md#profiles), and config fields live in the generated [config catalog](config-catalog.md).
 
-YAML controls HMR: base enables config-only `dsh-hmr`; headless, `sdk` and ACP disable it; `sdk-preset` restores it; `sdk-minimal` and `cua-mcp` omit it. Profile patches override these defaults. HMR coordinates watching and reloads; the launcher provides profile data and readiness.
-
-Base includes [Plugin Manager](../packages/boot/plugin-manager/README.md) for Web and agents.
-
-To see the tree your machine boots:
+To see the tree your machine boots (any row it prints can be replaced by a patch of your own):
 
 ```sh
 dsh --profile web --dump-config
 ```
 
-Any row it prints can be replaced by a patch of your own.
-
-Composition mechanics are in [app-boot](../packages/boot/app-boot/README.md#profiles); config fields are in the generated [config catalog](config-catalog.md).
-
 <a id="application-launch"></a>
 ## Application launch
 
-Supported Node applications launch through named `dsh` profiles. The shipped profiles are `web`, `headless`, `sdk`, `sdk-preset`, `sdk-minimal`, `acp`, and `cua-mcp`, selected with `dsh --profile <name>` or `dsh <name>`. `plugin` names the management command; a profile with that name requires `--profile plugin`. The TypeScript SDK resolves its same-version `dsh` dependency and selects `sdk`; custom plugin composition remains a profile plus ordered patch files, not another executable or inline application tree. `sdk-minimal` is a repository-owned standalone bundle behind the same launcher, not a caller-supplied Cordis tree.
+Supported Node applications launch through named `dsh` profiles selected with `dsh --profile <name>` or `dsh <name>` (see [`dsh-official-bundles`](../packages/util/official-bundles/README.md) for the shipped profile templates). `plugin` names the management command; a profile with that name requires `--profile plugin`. The TypeScript SDK resolves its same-version `dsh` dependency and selects `sdk`; custom plugin composition remains a profile plus ordered patch files, not another executable or inline application tree. `sdk-minimal` is a repository-owned standalone bundle behind the same launcher, not a caller-supplied Cordis tree.
 
 Vendored CLIs, build-only and test-only executables, direct in-process plugin mounting, and the private browser WebWorker preview are not Harness application launchers. [`verify-application-entrypoints`](../scripts/verify-application-entrypoints.ts) keeps every package bin, executable source, root demo, and the root `start:web` and `dev:web` scripts in an explicit class and rejects a Node application path that bypasses `dsh`.
 
@@ -53,6 +45,7 @@ The [Electron desktop application](../apps/desktop/README.md) ships its exact ds
 
 Electron starts the private Desktop Host in Electron Node mode. The Host invokes the shared CLI profile runner and complete Web application. The window immediately loads packaged Web assets and waits for boot injections before activating client plugins in the same document. Web owns RPC and streams; the desktop carrier connects the local page to the authenticated Host. Node IPC carries boot injections, readiness, fatal errors, and shutdown. Desktop listens on an OS-assigned port by default; profile configuration can override it. Shell-owned UI runs plugin transactions through bundled pnpm with normal user and profile configuration.
 
+<a id="core-packages"></a>
 ## Core packages
 
 | Package | Owns | `ctx` key |

@@ -383,6 +383,19 @@ describe('gate graph validation', () => {
     expect(ids).toContain('subsystem-pages')
   })
 
+  it('checks documentation single-home ownership in doc-sync, doc-quick, and ci-static', () => {
+    const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+      scripts: Record<string, string>
+    }
+    for (const mode of ['doc-sync', 'doc-quick', 'ci-static'] as const) {
+      expect(withPnpmEntrypoint(() => gatesForMode(mode))).toContainEqual(expect.objectContaining({
+        id: 'doc-ownership',
+        displayCommand: 'pnpm run verify-doc-ownership',
+      }))
+    }
+    expect(scripts['verify-doc-ownership']).toBe('tsx scripts/verify-doc-ownership.ts')
+  })
+
   it('keeps the package README Summary limit in the documentation gate', () => {
     const ids = withPnpmEntrypoint(() => gatesForMode('doc-sync').map(subject => subject.id))
 

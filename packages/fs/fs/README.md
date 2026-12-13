@@ -70,14 +70,7 @@ Every operation uses a target from `resolve(path, { cwd })`; aliases share an op
 
 ### The `fs/*` policy events
 
-The package declares four events shared by consumers and observation policy. Intent waterfalls have one decision owner; observation recording is synchronous and carries an opaque actor. Callers dispatch the applicable intent before a mutation and record completed effects afterwards.
-
-| Event | Use |
-|---|---|
-| `fs/write-intent` | Write and move destination guards. |
-| `fs/edit-intent` | Literal edit, patch, and move source guards. |
-| `fs/delete-intent` | Delete source guard. |
-| `fs/observed` | Patch/write: present with version; delete: absent; move: destination present and source absent only if removed. |
+The package declares four events shared by consumers and observation policy; intent waterfalls have one decision owner, and observation recording is synchronous with an opaque actor. Callers dispatch the applicable intent before a mutation and record completed effects afterwards. See [the filesystem subsystem](../../../docs/subsystems/filesystem.md#fs-events) for the event list and signatures.
 
 ### Invariants
 
