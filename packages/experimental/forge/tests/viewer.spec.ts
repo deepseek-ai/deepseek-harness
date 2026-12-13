@@ -23,7 +23,7 @@ function withViewer(provider: FakeProvider): { listForViewer: ReturnType<typeof 
   const listForViewer = vi.fn(async () => list)
   const countForViewer = vi.fn(async () => new Map<ForgeViewerFilter, number>([['review-requested', 3], ['authored', 1]]))
   provider.viewer = {
-    hosts: ['fake.test'], filters: new Set(['review-requested', 'authored']), maxItems: 40, listForViewer, countForViewer,
+    hosts: ['fake.test'], filters: new Set(['review-requested', 'authored']), maxItems: 40, list: listForViewer, count: countForViewer,
   }
   return { listForViewer, countForViewer }
 }
@@ -37,7 +37,7 @@ describe('forge viewer lists', () => {
     await provide(ctx, plain)
     await provide(ctx, lister)
 
-    expect(ctx.forge.viewer.viewerSources()).toEqual([
+    expect(ctx.forge.viewer.sources()).toEqual([
       { forge: 'fake', hosts: ['fake.test'], filters: new Set(['review-requested', 'authored']), maxItems: 40 },
     ])
   })
@@ -48,9 +48,9 @@ describe('forge viewer lists', () => {
     const { listForViewer, countForViewer } = withViewer(provider)
     await provide(ctx, provider)
 
-    await expect(ctx.forge.viewer.listForViewer('fake', query, signal)).resolves.toBe(list)
+    await expect(ctx.forge.viewer.list('fake', query, signal)).resolves.toBe(list)
     expect(listForViewer).toHaveBeenCalledWith(query, expect.any(AbortSignal))
-    await expect(ctx.forge.viewer.countForViewer('fake', 'fake.test', signal)).resolves.toEqual(new Map([['review-requested', 3], ['authored', 1]]))
+    await expect(ctx.forge.viewer.count('fake', 'fake.test', signal)).resolves.toEqual(new Map([['review-requested', 3], ['authored', 1]]))
     expect(countForViewer).toHaveBeenCalledWith('fake.test', expect.any(AbortSignal))
   })
 
@@ -62,15 +62,15 @@ describe('forge viewer lists', () => {
     await provide(ctx, bare)
     await provide(ctx, provider)
 
-    await expect(ctx.forge.viewer.listForViewer('bare', query, signal))
+    await expect(ctx.forge.viewer.list('bare', query, signal))
       .resolves.toEqual({ code: 'unsupported', message: 'This provider does not read viewer lists' })
-    await expect(ctx.forge.viewer.countForViewer('bare', 'fake.test', signal))
+    await expect(ctx.forge.viewer.count('bare', 'fake.test', signal))
       .resolves.toEqual({ code: 'unsupported', message: 'This provider does not read viewer lists' })
-    await expect(ctx.forge.viewer.listForViewer('fake', { ...query, host: 'other.test' }, signal))
+    await expect(ctx.forge.viewer.list('fake', { ...query, host: 'other.test' }, signal))
       .resolves.toEqual({ code: 'unsupported', message: 'This provider does not list change requests on other.test' })
-    await expect(ctx.forge.viewer.countForViewer('fake', 'other.test', signal))
+    await expect(ctx.forge.viewer.count('fake', 'other.test', signal))
       .resolves.toEqual({ code: 'unsupported', message: 'This provider does not list change requests on other.test' })
-    await expect(ctx.forge.viewer.listForViewer('fake', { ...query, filter: 'involved' }, signal))
+    await expect(ctx.forge.viewer.list('fake', { ...query, filter: 'involved' }, signal))
       .resolves.toEqual({ code: 'unsupported', message: 'This provider does not read the involved list' })
     expect(listForViewer).not.toHaveBeenCalled()
     expect(countForViewer).not.toHaveBeenCalled()
@@ -78,7 +78,7 @@ describe('forge viewer lists', () => {
 
   it('rejects a viewer read for a forge without a provider', async () => {
     ctx = await forgeContext()
-    await expect(ctx.forge.viewer.listForViewer('missing', query, signal)).rejects.toThrow('no provider is registered for "missing"')
+    await expect(ctx.forge.viewer.list('missing', query, signal)).rejects.toThrow('no provider is registered for "missing"')
   })
 })
 

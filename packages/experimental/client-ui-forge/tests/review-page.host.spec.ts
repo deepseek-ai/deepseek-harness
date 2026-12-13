@@ -131,11 +131,11 @@ class ViewerProvider implements ForgeProvider {
 
   readonly viewer: ForgeViewerProvider = {
     hosts: this.hosts, filters: new Set<ForgeViewerFilter>(['review-requested', 'authored']), maxItems: 30,
-    listForViewer: (query) => {
+    list: (query) => {
       this.queries.push(query)
       return this.list(query)
     },
-    countForViewer: () => this.count(),
+    count: () => this.count(),
   }
 
   readonly status: ForgeStatusProvider = {
@@ -238,7 +238,7 @@ describe('forgePanel.reviewChangeRequest', () => {
 
   it('publishes a streamed change request again with the count of review changes announced for it', async () => {
     const opened = await page()
-    Object.assign(opened.provider.review, { writeReview: (): Promise<ForgeReviewWriteResult> => Promise.resolve({ ok: true }) })
+    Object.assign(opened.provider.review, { write: (): Promise<ForgeReviewWriteResult> => Promise.resolve({ ok: true }) })
     const seven = changeRequest(opened, pullUrl(7))
     const eight = changeRequest(opened, pullUrl(8))
     await seven.until(polled)
@@ -248,7 +248,7 @@ describe('forgePanel.reviewChangeRequest', () => {
     await expect(opened.ctx.forgePanel.reviewThreadWrite(pullUrl(7), write, signal)).resolves.toEqual({ ok: true })
     await seven.until(frame => frame.reviewRevision === 1)
     // A write of another plugin through `ctx.forge` counts as well.
-    await opened.ctx.forge.review.writeReview(ref(7), write, signal)
+    await opened.ctx.forge.review.write(ref(7), write, signal)
     await seven.until(frame => frame.reviewRevision === 2)
 
     await expect(changeRequest(opened, pullUrl(7)).pull()).resolves.toMatchObject({ reviewRevision: 2 })
@@ -331,8 +331,8 @@ describe('forgePanel review page reads', () => {
     const opened = await page()
     const panel = opened.ctx.forgePanel
     const url = pullUrl(7)
-    const readReview = vi.fn<NonNullable<ForgeReviewProvider['readReview']>>((_ref, headSha) => Promise.resolve(review(headSha)))
-    Object.assign(opened.provider.review, { readReview, writeReview: (): Promise<ForgeReviewWriteResult> => Promise.resolve({ ok: true }) })
+    const readReview = vi.fn<NonNullable<ForgeReviewProvider['read']>>((_ref, headSha) => Promise.resolve(review(headSha)))
+    Object.assign(opened.provider.review, { read: readReview, write: (): Promise<ForgeReviewWriteResult> => Promise.resolve({ ok: true }) })
     opened.provider.patches.set(7, PATCH)
 
     await expect(panel.reviewDiff(url, null, signal))
@@ -454,9 +454,9 @@ describe('forgePanel review page actions', () => {
     await expect(panel.reviewSubmit(url, comment, signal)).resolves.toMatchObject({ ok: false, code: 'unsupported' })
     await expect(panel.reviewThreadWrite(url, write, signal))
       .resolves.toEqual({ ok: false, code: 'unsupported', message: 'This provider does not support review writes' })
-    const submitReview = vi.fn<NonNullable<ForgeReviewProvider['submitReview']>>(() => Promise.resolve({ ok: true, url: `${url}#discussion_r1` }))
-    const writeReview = vi.fn<NonNullable<ForgeReviewProvider['writeReview']>>(() => Promise.resolve({ ok: true }))
-    Object.assign(opened.provider.review, { submitReview, writeReview })
+    const submitReview = vi.fn<NonNullable<ForgeReviewProvider['submit']>>(() => Promise.resolve({ ok: true, url: `${url}#discussion_r1` }))
+    const writeReview = vi.fn<NonNullable<ForgeReviewProvider['write']>>(() => Promise.resolve({ ok: true }))
+    Object.assign(opened.provider.review, { submit: submitReview, write: writeReview })
     await expect(panel.reviewSubmit(url, comment, signal)).resolves.toEqual({ ok: true, url: `${url}#discussion_r1` })
     await expect(panel.reviewThreadWrite(url, write, signal)).resolves.toEqual({ ok: true })
 

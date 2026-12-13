@@ -282,7 +282,7 @@ describe.skipIf(process.platform === 'win32')('forge-gitlab plugin signed-in hos
 
   /** The hosts the GitLab provider lists change requests on. */
   function served(context: Context): readonly string[] {
-    return context.forge.viewer.viewerSources().find(source => source.forge === 'gitlab')?.hosts ?? []
+    return context.forge.viewer.sources().find(source => source.forge === 'gitlab')?.hosts ?? []
   }
 
   async function mounted(): Promise<Context> {
@@ -379,6 +379,6 @@ describe.skipIf(process.platform === 'win32')('forge-gitlab plugin signed-in hos
 
     await fiber.dispose()
 
-    expect(context.forge.viewer.viewerSources()).toEqual([])
+    expect(context.forge.viewer.sources()).toEqual([])
   })
 })

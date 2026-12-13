@@ -66,7 +66,7 @@ describe('forge-github plugin', () => {
     const context = await forge()
     await context.plugin(ForgeGitHub, { hosts: ['github.com', 'ghe.corp.example'] })
 
-    expect(context.forge.viewer.viewerSources()).toEqual([{
+    expect(context.forge.viewer.sources()).toEqual([{
       forge: 'github', hosts: ['github.com', 'ghe.corp.example'], filters: new Set(['review-requested', 'authored', 'involved']), maxItems: 50,
     }])
   })

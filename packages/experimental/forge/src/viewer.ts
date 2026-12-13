@@ -24,7 +24,7 @@ export class ForgeViewerService extends Service {
    * List the viewer lists every registered provider offers; `forge/providers-changed` announces a change.
    * @returns one source per provider that reads viewer lists, in registration order.
    */
-  viewerSources(): ForgeViewerSource[] {
+  sources(): ForgeViewerSource[] {
     const sources: ForgeViewerSource[] = []
     for (const { provider } of this.core.providers.values()) {
       const { viewer } = provider
@@ -42,7 +42,7 @@ export class ForgeViewerService extends Service {
    * @returns the list, or why the host did not provide it; `unsupported` when the provider does not offer the host or list.
    * @throws when no provider serves `forge`, or with `signal.reason` when it aborts.
    */
-  async listForViewer(forge: string, query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure> {
+  async list(forge: string, query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure> {
     return await this.core.invoke(this.core.registration(forge), signal, (provider, operation) => {
       const reads = viewerReads(provider, query.host, query.filter)
       return 'code' in reads ? Promise.resolve(reads) : reads.list(query, operation)
@@ -57,7 +57,7 @@ export class ForgeViewerService extends Service {
    * @returns the count of each list, or why the host did not provide them; `unsupported` when the provider does not list on `host`.
    * @throws when no provider serves `forge`, or with `signal.reason` when it aborts.
    */
-  async countForViewer(forge: string, host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure> {
+  async count(forge: string, host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure> {
     return await this.core.invoke(this.core.registration(forge), signal, (provider, operation) => {
       const reads = viewerReads(provider, host, undefined)
       return 'code' in reads ? Promise.resolve(reads) : reads.count(host, operation)
@@ -69,8 +69,8 @@ const UNSUPPORTED_VIEWER: ForgeFailure = { code: 'unsupported', message: 'This p
 
 /** The viewer reads of one provider, bound to it. */
 interface ViewerReads {
-  readonly list: ForgeViewerProvider['listForViewer']
-  readonly count: ForgeViewerProvider['countForViewer']
+  readonly list: ForgeViewerProvider['list']
+  readonly count: ForgeViewerProvider['count']
 }
 
 /**
@@ -85,5 +85,5 @@ function viewerReads(provider: ForgeProvider, host: string, filter: ForgeViewerF
   if (viewer === undefined) return UNSUPPORTED_VIEWER
   if (!viewer.hosts.includes(host)) return { code: 'unsupported', message: `This provider does not list change requests on ${host}` }
   if (filter !== undefined && !viewer.filters.has(filter)) return { code: 'unsupported', message: `This provider does not read the ${filter} list` }
-  return { list: viewer.listForViewer.bind(viewer), count: viewer.countForViewer.bind(viewer) }
+  return { list: viewer.list.bind(viewer), count: viewer.count.bind(viewer) }
 }

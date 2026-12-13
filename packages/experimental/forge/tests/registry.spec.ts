@@ -18,10 +18,10 @@ describe('forge registry', () => {
     await provide(ctx, provider)
     const signal = new AbortController().signal
     const request = { kind: 'review' as const, headSha: 'a'.repeat(40), event: 'comment' as const, body: 'Check the guard', comments: [] }
-    await expect(ctx.forge.review.submitReview(ref(3), request, signal)).resolves.toMatchObject({ ok: false, code: 'unsupported' })
+    await expect(ctx.forge.review.submit(ref(3), request, signal)).resolves.toMatchObject({ ok: false, code: 'unsupported' })
     const submitReview = vi.fn(async () => ({ ok: true as const, url: 'https://fake.test/Octo/Demo/change/3#review' }))
-    provider.review = { submitReview }
-    await expect(ctx.forge.review.submitReview(ref(3), request, signal)).resolves.toMatchObject({ ok: true })
+    provider.review = { submit: submitReview }
+    await expect(ctx.forge.review.submit(ref(3), request, signal)).resolves.toMatchObject({ ok: true })
     expect(submitReview).toHaveBeenCalledWith(ref(3), request, expect.any(AbortSignal))
   })
 
@@ -148,14 +148,14 @@ describe('forge registry', () => {
     await provide(ctx, provider)
     const signal = new AbortController().signal
 
-    await expect(ctx.forge.review.readReview(ref(3), 'a'.repeat(40), signal))
+    await expect(ctx.forge.review.read(ref(3), 'a'.repeat(40), signal))
       .resolves.toEqual({ code: 'unsupported', message: 'This provider does not support review reads' })
     const review: ForgeReviewData = {
       headSha: 'a'.repeat(40), viewer: 'octo', threads: [], truncated: false, pendingReview: null, viewerCanReview: false, reviewEvents: [],
     }
     const readReview = vi.fn(async () => review)
-    provider.review = { readReview }
-    await expect(ctx.forge.review.readReview(ref(3), 'a'.repeat(40), signal)).resolves.toBe(review)
+    provider.review = { read: readReview }
+    await expect(ctx.forge.review.read(ref(3), 'a'.repeat(40), signal)).resolves.toBe(review)
     expect(readReview).toHaveBeenCalledWith(ref(3), 'a'.repeat(40), expect.any(AbortSignal))
   })
 
@@ -166,11 +166,11 @@ describe('forge registry', () => {
     const signal = new AbortController().signal
     const write: ForgeReviewWrite = { kind: 'resolve', headSha: 'a'.repeat(40), thread: 'thread-1' as ForgeThreadId, resolved: true }
 
-    await expect(ctx.forge.review.writeReview(ref(3), write, signal))
+    await expect(ctx.forge.review.write(ref(3), write, signal))
       .resolves.toEqual({ ok: false, code: 'unsupported', message: 'This provider does not support review writes' })
     const writeReview = vi.fn(async () => ({ ok: true as const }))
-    provider.review = { writeReview }
-    await expect(ctx.forge.review.writeReview(ref(3), write, signal)).resolves.toEqual({ ok: true })
+    provider.review = { write: writeReview }
+    await expect(ctx.forge.review.write(ref(3), write, signal)).resolves.toEqual({ ok: true })
     expect(writeReview).toHaveBeenCalledWith(ref(3), write, expect.any(AbortSignal))
   })
 

@@ -372,9 +372,9 @@ export interface ForgeReviewComment {
   readonly pending: boolean
   /** Web page of the comment, or null when the host reports none. */
   readonly url: string | null
-  /** Whether the signed-in user can replace the comment's text through `writeReview`; false for a provider without it. */
+  /** Whether the signed-in user can replace the comment's text through `review.write`; false for a provider without it. */
   readonly viewerCanEdit: boolean
-  /** Whether the signed-in user can delete the comment through `writeReview`; false for a provider without it. */
+  /** Whether the signed-in user can delete the comment through `review.write`; false for a provider without it. */
   readonly viewerCanDelete: boolean
 }
 
@@ -404,10 +404,10 @@ export interface ForgeReviewThread {
   readonly diffHunk: string | null
   /** Whether the thread is marked resolved. */
   readonly resolved: boolean
-  /** Whether the signed-in user can reply to the thread through `writeReview`; false for a provider without it. */
+  /** Whether the signed-in user can reply to the thread through `review.write`; false for a provider without it. */
   readonly viewerCanReply: boolean
   /**
-   * Whether the signed-in user can mark the thread resolved, or unresolved when `resolved`, through `writeReview`; false
+   * Whether the signed-in user can mark the thread resolved, or unresolved when `resolved`, through `review.write`; false
    * for a provider without it.
    */
   readonly viewerCanResolve: boolean
@@ -436,7 +436,7 @@ export interface ForgeReviewData {
   /** The signed-in user's pending review, or null without one. */
   readonly pendingReview: ForgePendingReview | null
   /**
-   * Whether the signed-in user can add comments to a pending review and submit or discard it through `writeReview`;
+   * Whether the signed-in user can add comments to a pending review and submit or discard it through `review.write`;
    * false for a provider without it.
    */
   readonly viewerCanReview: boolean
@@ -869,15 +869,15 @@ export interface ForgeReviewProvider {
    * read names `headSha` as the head; once the head is another commit, the read resolves to a `stale` failure.
    * Omission declares that this provider cannot read reviews.
    */
-  readReview?(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure>
+  read?(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure>
   /**
    * Write to the review threads or the pending review of a change request while its head is `write.headSha`; once the
    * head is another commit, the write resolves to `stale` without writing. A write is never retried. Omission declares
-   * that this provider cannot write reviews, and its `readReview` then reports no viewer permission.
+   * that this provider cannot write reviews, and its `read` then reports no viewer permission.
    */
-  writeReview?(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult>
+  write?(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult>
   /** Publish a comment or completed review. Omission declares that this provider cannot write reviews. */
-  submitReview?(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult>
+  submit?(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult>
   /** The signed-in user's viewed marks. Omission declares that the host keeps no viewed marks. */
   readonly viewed?: ForgeViewedProvider
 }
@@ -920,9 +920,9 @@ export interface ForgeViewerProvider extends ForgeViewerCapability {
    * Read the change requests of one viewer list that are in the query's state, in the query's order, of the query's
    * author when it names one. A query outside this group's hosts and filters resolves to an `unsupported` failure.
    */
-  listForViewer(query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure>
+  list(query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure>
   /** Count the open change requests in every list of {@link ForgeViewerCapability.filters} on one of its hosts. */
-  countForViewer(host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure>
+  count(host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure>
 }
 
 /**

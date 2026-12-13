@@ -29,7 +29,7 @@ export class GitHubViewer implements ForgeViewerProvider {
    * @see readViewerList
    * @throws when the limit is not a positive integer no greater than `maxViewerItems`.
    */
-  async listForViewer(query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure> {
+  async list(query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure> {
     const failure = this.client.hostFailure(query.host)
     if (failure !== undefined) return failure
     if (!Number.isSafeInteger(query.limit) || query.limit <= 0 || query.limit > this.limits.maxViewerItems) {
@@ -42,7 +42,7 @@ export class GitHubViewer implements ForgeViewerProvider {
    * Count the signed-in user's open pull requests in every list through one GraphQL request.
    * @see countViewerLists
    */
-  async countForViewer(host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure> {
+  async count(host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure> {
     const failure = this.client.hostFailure(host)
     if (failure !== undefined) return failure
     return await countViewerLists(this.client.graphql, host, signal)

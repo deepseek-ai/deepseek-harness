@@ -29,7 +29,7 @@ export class GitHubReview implements ForgeReviewProvider {
    * Read the review threads of a pull request at `headSha` through GraphQL, each page naming the head it was read at.
    * @see readReviewThreads
    */
-  async readReview(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure> {
+  async read(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure> {
     const failure = this.client.hostFailure(ref.repository.host)
     if (failure !== undefined) return failure
     if (!isCommit(headSha)) throw new ForgeError(`forge-github: invalid head commit ${JSON.stringify(headSha)}`, 'FORGE_INVALID_ARGUMENT')
@@ -40,14 +40,14 @@ export class GitHubReview implements ForgeReviewProvider {
    * Write to the review threads or the pending review of a pull request through GraphQL mutations after a check of its head.
    * @see writeGitHubReview
    */
-  async writeReview(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult> {
+  async write(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult> {
     const failure = this.client.hostFailure(ref.repository.host)
     if (failure !== undefined) return { ok: false, code: 'failed', message: failure.message }
     if (!isCommit(write.headSha)) throw new ForgeError(`forge-github: invalid head commit ${JSON.stringify(write.headSha)}`, 'FORGE_INVALID_ARGUMENT')
     return await writeGitHubReview(this.client.graphql, this.client.gh, ref, write, signal)
   }
 
-  async submitReview(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult> {
+  async submit(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult> {
     const failure = this.client.hostFailure(ref.repository.host)
     if (failure !== undefined) return { ok: false, code: 'failed', message: failure.message }
     return await submitGitHubReview(this.client.gh, ref, request, signal)

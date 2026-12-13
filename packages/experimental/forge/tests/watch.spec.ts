@@ -114,7 +114,7 @@ describe('forge watch', () => {
     expect(provider.fetches).toHaveLength(3)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(provider.fetches).toHaveLength(3)
-    await context.forge.review.submitReview(ref(1), { kind: 'review', headSha: 'a'.repeat(40), event: 'comment', body: 'Summary', comments: [] }, new AbortController().signal)
+    await context.forge.review.submit(ref(1), { kind: 'review', headSha: 'a'.repeat(40), event: 'comment', body: 'Summary', comments: [] }, new AbortController().signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(4)
   })
@@ -278,17 +278,17 @@ describe('forge watch', () => {
     const provider = new FakeProvider()
     provider.results.set(key, snapshot(ref(1)))
     const readReview = vi.fn(async (): Promise<ForgeReviewData | ForgeFailure> => ({ code: 'unavailable', message: 'down' }))
-    provider.review = { readReview }
+    provider.review = { read: readReview }
     const context = await setup(provider)
     collect(context)
     await vi.advanceTimersByTimeAsync(0)
     const signal = new AbortController().signal
 
-    await context.forge.review.readReview(ref(1), 'a'.repeat(40), signal)
+    await context.forge.review.read(ref(1), 'a'.repeat(40), signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(1)
     readReview.mockResolvedValue({ code: 'stale', message: 'the head moved' })
-    await expect(context.forge.review.readReview(ref(1), 'a'.repeat(40), signal)).resolves.toEqual({ code: 'stale', message: 'the head moved' })
+    await expect(context.forge.review.read(ref(1), 'a'.repeat(40), signal)).resolves.toEqual({ code: 'stale', message: 'the head moved' })
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(2)
     provider.readResult = { code: 'stale', message: 'the head moved' }
@@ -301,29 +301,29 @@ describe('forge watch', () => {
     const provider = new FakeProvider()
     provider.results.set(key, snapshot(ref(1)))
     const writeReview = vi.fn(async (): Promise<ForgeReviewWriteResult> => ({ ok: true }))
-    provider.review = { writeReview }
+    provider.review = { write: writeReview }
     const context = await setup(provider)
     collect(context)
     await vi.advanceTimersByTimeAsync(0)
     const signal = new AbortController().signal
     const write: ForgeReviewWrite = { kind: 'reply', headSha: 'a'.repeat(40), thread: 'thread-1' as ForgeThreadId, body: 'Done', pending: false }
 
-    await expect(context.forge.review.writeReview(ref(1), write, signal)).resolves.toEqual({ ok: true })
+    await expect(context.forge.review.write(ref(1), write, signal)).resolves.toEqual({ ok: true })
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(2)
     writeReview.mockResolvedValue({ ok: false, code: 'unknown', message: 'connection reset' })
-    await context.forge.review.writeReview(ref(1), write, signal)
+    await context.forge.review.write(ref(1), write, signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(3)
     writeReview.mockResolvedValue({ ok: false, code: 'stale', message: 'the head moved' })
-    await expect(context.forge.review.writeReview(ref(1), write, signal)).resolves.toEqual({ ok: false, code: 'stale', message: 'the head moved' })
+    await expect(context.forge.review.write(ref(1), write, signal)).resolves.toEqual({ ok: false, code: 'stale', message: 'the head moved' })
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(4)
-    await context.forge.review.writeReview(ref(1), write, signal)
+    await context.forge.review.write(ref(1), write, signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(4)
     writeReview.mockResolvedValue({ ok: false, code: 'unsupported', message: 'no writes' })
-    await context.forge.review.writeReview(ref(1), write, signal)
+    await context.forge.review.write(ref(1), write, signal)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(4)
   })

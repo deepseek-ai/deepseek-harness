@@ -37,7 +37,7 @@ export class GitLabReview implements ForgeReviewProvider {
    */
   constructor(private readonly client: GitLabClient, private readonly limits: GitLabLimits) {}
 
-  async readReview(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure> {
+  async read(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure> {
     const failure = this.client.hostFailure(ref.repository.host)
     if (failure !== undefined) return failure
     const patchOf = async (file: PositionFile): Promise<string | null> => await this.positionPatch(ref, file, signal)
@@ -48,7 +48,7 @@ export class GitLabReview implements ForgeReviewProvider {
    * Write to the discussions or the draft notes of a merge request after a check of the head.
    * @see writeGitLabReview
    */
-  async writeReview(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult> {
+  async write(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult> {
     const refused = this.client.writable(ref, write.headSha)
     if (refused !== undefined) return { ok: false, code: 'failed', message: refused.message }
     return await writeGitLabReview(this.client.api, this.filesOf(ref, signal), ref, write, signal)
@@ -58,7 +58,7 @@ export class GitLabReview implements ForgeReviewProvider {
    * Publish a comment or a complete review through discussions and draft notes after a check of the head.
    * @see submitGitLabReview
    */
-  async submitReview(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult> {
+  async submit(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult> {
     const refused = this.client.writable(ref, request.headSha)
     if (refused !== undefined) return { ok: false, code: 'failed', message: refused.message }
     return await submitGitLabReview(this.client.api, this.filesOf(ref, signal), ref, request, signal)

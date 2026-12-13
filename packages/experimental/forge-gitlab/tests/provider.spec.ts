@@ -390,7 +390,7 @@ describe('GitLab provider reads', () => {
     const { subject } = provider(() => json({}))
     for (const read of [
       subject.code.diff(unserved, sha('a'), signal), subject.code.fileText(unserved, sha('a'), 'a', signal), subject.code.history.commits(unserved, signal),
-      subject.code.history.compare(unserved, sha('a'), sha('b'), signal), subject.code.mergeBase(unserved, sha('a'), sha('b'), signal), subject.review.readReview(unserved, sha('a'), signal),
+      subject.code.history.compare(unserved, sha('a'), sha('b'), signal), subject.code.mergeBase(unserved, sha('a'), sha('b'), signal), subject.review.read(unserved, sha('a'), signal),
     ]) await expect(read).resolves.toMatchObject({ code: 'unavailable' })
     await expect(subject.code.diff(merge(6), 'HEAD', signal)).rejects.toThrow('forge-gitlab: invalid head commit "HEAD"')
     await expect(subject.code.fileText(merge(6), 'HEAD', 'a', signal)).rejects.toThrow('forge-gitlab: invalid commit "HEAD"')
@@ -437,24 +437,24 @@ describe('GitLab provider reads', () => {
 
   it('cuts an outdated thread\'s hunk from its version and keeps the version for later reads', async () => {
     const { subject, calls } = provider(outdated('collected', () => files('--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n'), () => output('')))
-    expect(hunkOf(await subject.review.readReview(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
-    expect(hunkOf(await subject.review.readReview(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
+    expect(hunkOf(await subject.review.read(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
+    expect(hunkOf(await subject.review.read(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
     expect(calls.filter(call => call.args.at(-1)?.includes('/versions/40'))).toHaveLength(1)
   })
 
   it('compares the file\'s texts when GitLab dropped the version\'s files or the version lacks the file', async () => {
     const raw = (path: string): GlabOutput => output(path.includes(sha('8')) ? 'a\nb\n' : 'a\nB\n')
     const dropped = provider(outdated('without_files', () => output('', 1, 'not read'), raw))
-    expect(hunkOf(await dropped.subject.review.readReview(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
+    expect(hunkOf(await dropped.subject.review.read(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
     expect(dropped.calls.some(call => call.args.at(-1)?.includes('/versions/40'))).toBe(false)
     const empty = provider(outdated('collected', () => files(''), raw))
-    expect(hunkOf(await empty.subject.review.readReview(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
+    expect(hunkOf(await empty.subject.review.read(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
     const unreadable = provider(outdated('collected', () => output('', 1, 'glab: (HTTP 500)'), raw))
-    expect(hunkOf(await unreadable.subject.review.readReview(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
+    expect(hunkOf(await unreadable.subject.review.read(merge(6), sha('a'), signal))).toBe('@@ -1,2 +1,2 @@\n a\n-b\n+B')
     const added = provider(outdated('without_files', () => json({}), path => path.includes(sha('8')) ? output('', 1, 'glab: (HTTP 404)') : output('a\nB\n')))
-    expect(hunkOf(await added.subject.review.readReview(merge(6), sha('a'), signal))).toBe('@@ -0,0 +1,2 @@\n+a\n+B')
+    expect(hunkOf(await added.subject.review.read(merge(6), sha('a'), signal))).toBe('@@ -0,0 +1,2 @@\n+a\n+B')
     const failing = provider(outdated('without_files', () => json({}), () => output('', 1, 'glab: (HTTP 500)')))
-    expect(hunkOf(await failing.subject.review.readReview(merge(6), sha('a'), signal))).toBeNull()
+    expect(hunkOf(await failing.subject.review.read(merge(6), sha('a'), signal))).toBeNull()
   })
 
   it('shares one cache fill among threads on one file and drops the least recently read entries over its limit', async () => {
@@ -476,7 +476,7 @@ describe('GitLab provider reads', () => {
       return new Promise((resolve) => { releases.push(() => { resolve(versionBody([{ old_path: file, new_path: file, diff: `@@ -0,0 +1 @@\n+${'x'.repeat(40)}\n` }])) }) })
     }
     const { subject } = provider(answer, { maxCachedVersionBytes: 60, maxConcurrentRequests: 3 })
-    const first = subject.review.readReview(merge(6), sha('a'), signal)
+    const first = subject.review.read(merge(6), sha('a'), signal)
     await new Promise(resolve => setTimeout(resolve, 20))
     for (const release of releases) release()
     releases = []
@@ -484,7 +484,7 @@ describe('GitLab provider reads', () => {
     if ('code' in read) throw new Error(read.message)
     expect(read.threads.map(thread => thread.diffHunk?.split('\n')[0])).toEqual(['@@ -0,0 +1,1 @@', '@@ -0,0 +1,1 @@', '@@ -0,0 +1,1 @@'])
     expect(reads.filter(path => path.includes('/versions/40'))).toHaveLength(1)
-    const again = subject.review.readReview(merge(6), sha('a'), signal)
+    const again = subject.review.read(merge(6), sha('a'), signal)
     await new Promise(resolve => setTimeout(resolve, 20))
     for (const release of releases) release()
     await again
@@ -504,8 +504,8 @@ describe('GitLab provider writes', () => {
       if (path.endsWith('/discussions')) return json({ id: 'd', notes: [{ id: 9 }] })
       return json({ id: 3 })
     })
-    await expect(subject.review.writeReview(merge(6), { kind: 'add-pending', headSha: sha('a'), comment }, signal)).resolves.toEqual({ ok: true })
-    await expect(subject.review.submitReview(merge(6), { kind: 'comment', headSha: sha('a'), comment }, signal))
+    await expect(subject.review.write(merge(6), { kind: 'add-pending', headSha: sha('a'), comment }, signal)).resolves.toEqual({ ok: true })
+    await expect(subject.review.submit(merge(6), { kind: 'comment', headSha: sha('a'), comment }, signal))
       .resolves.toEqual({ ok: true, url: `https://${HOST}/group/sub/app/-/merge_requests/6#note_9` })
     expect(calls.filter(call => call.args.at(-1)?.endsWith('/versions/41?unidiff=true'))).toHaveLength(1)
     expect(JSON.parse(calls.find(call => pathOf(call.args).endsWith('/draft_notes'))?.input ?? '{}')).toMatchObject({
@@ -518,7 +518,7 @@ describe('GitLab provider writes', () => {
     const { subject, calls } = provider(path => path.endsWith('versions?per_page=1') ? versions : path.endsWith('/versions/41?unidiff=true') ? big : json({ id: 3 }),
       { maxCachedVersionBytes: 32 })
     for (let write = 0; write < 2; write++) {
-      await expect(subject.review.writeReview(merge(6), { kind: 'add-pending', headSha: sha('a'), comment }, signal)).resolves.toEqual({ ok: true })
+      await expect(subject.review.write(merge(6), { kind: 'add-pending', headSha: sha('a'), comment }, signal)).resolves.toEqual({ ok: true })
     }
     expect(calls.filter(call => call.args.at(-1)?.endsWith('/versions/41?unidiff=true'))).toHaveLength(2)
   })
@@ -529,7 +529,7 @@ describe('GitLab provider writes', () => {
       { old_path: 'b.txt', new_path: 'c.txt', renamed_file: true, diff: '@@ -1,1 +1,1 @@\n-x\n+c\n' },
     ])
     const { subject, calls } = provider(path => path.endsWith('versions?per_page=1') ? versions : path.endsWith('/versions/41?unidiff=true') ? renamed : json({ id: 3 }))
-    await expect(subject.review.writeReview(merge(6), { kind: 'add-pending', headSha: sha('a'), comment: { ...comment, path: 'b.txt' } }, signal))
+    await expect(subject.review.write(merge(6), { kind: 'add-pending', headSha: sha('a'), comment: { ...comment, path: 'b.txt' } }, signal))
       .resolves.toEqual({ ok: true })
     expect(JSON.parse(calls.find(call => pathOf(call.args).endsWith('/draft_notes'))?.input ?? '{}')).toMatchObject({
       position: { old_path: 'a.txt', new_path: 'b.txt', new_line: 1, old_line: null },
@@ -541,13 +541,13 @@ describe('GitLab provider writes', () => {
     const answer = (raw: (path: string) => GlabOutput) => (path: string): GlabOutput => path.endsWith('versions?per_page=1') ? versions
       : path.endsWith('/versions/41?unidiff=true') ? collapsed : path.includes('/raw?ref=') ? raw(path) : json({ id: 3 })
     const readable = provider(answer(path => output(path.includes(sha('b')) ? 'a\n' : 'a\nb\n')))
-    await expect(readable.subject.review.writeReview(merge(6), { kind: 'add-pending', headSha: sha('a'), comment: { ...comment, startLine: 2, endLine: 2 } }, signal))
+    await expect(readable.subject.review.write(merge(6), { kind: 'add-pending', headSha: sha('a'), comment: { ...comment, startLine: 2, endLine: 2 } }, signal))
       .resolves.toEqual({ ok: true })
     expect(JSON.parse(readable.calls.find(call => pathOf(call.args).endsWith('/draft_notes'))?.input ?? '{}')).toMatchObject({
       position: { new_line: 2, old_line: null },
     })
     const unreadable = provider(answer(() => output('', 1, 'glab: (HTTP 500)')))
-    await expect(unreadable.subject.review.writeReview(merge(6), { kind: 'add-pending', headSha: sha('a'), comment }, signal))
+    await expect(unreadable.subject.review.write(merge(6), { kind: 'add-pending', headSha: sha('a'), comment }, signal))
       .resolves.toEqual({ ok: false, code: 'failed', message: 'GitLab did not list the changed files of the merge request' })
   })
 
@@ -578,15 +578,15 @@ describe('GitLab provider writes', () => {
     const unserved = merge(6, { ...app, host: 'elsewhere.test' })
     const { subject, calls } = provider(() => json({}))
     const refused = { ok: false, code: 'failed', message: 'forge-gitlab does not serve elsewhere.test; add it to the provider\'s hosts setting' }
-    await expect(subject.review.writeReview(unserved, { kind: 'add-pending', headSha: sha('a'), comment }, signal)).resolves.toEqual(refused)
-    await expect(subject.review.submitReview(unserved, { kind: 'comment', headSha: sha('a'), comment }, signal)).resolves.toEqual(refused)
+    await expect(subject.review.write(unserved, { kind: 'add-pending', headSha: sha('a'), comment }, signal)).resolves.toEqual(refused)
+    await expect(subject.review.submit(unserved, { kind: 'comment', headSha: sha('a'), comment }, signal)).resolves.toEqual(refused)
     for (const action of [
       subject.actions.rerunChecks(unserved, { headSha: sha('a') }, signal), subject.actions.reviewers.requestReviews(unserved, { reviewers: [] }, signal),
       subject.actions.updateBranch(unserved, { method: 'rebase', headSha: sha('a') }, signal),
     ]) await expect(action).resolves.toMatchObject({ code: 'failed' })
     await expect(subject.actions.reviewers.reviewerCandidates(unserved, '', signal)).resolves.toMatchObject({ code: 'unavailable' })
-    await expect(subject.review.writeReview(merge(6), { kind: 'add-pending', headSha: 'HEAD', comment }, signal)).rejects.toThrow('forge-gitlab: invalid head commit "HEAD"')
-    await expect(subject.review.submitReview(merge(6), { kind: 'comment', headSha: 'HEAD', comment }, signal)).rejects.toThrow('invalid head commit')
+    await expect(subject.review.write(merge(6), { kind: 'add-pending', headSha: 'HEAD', comment }, signal)).rejects.toThrow('forge-gitlab: invalid head commit "HEAD"')
+    await expect(subject.review.submit(merge(6), { kind: 'comment', headSha: 'HEAD', comment }, signal)).rejects.toThrow('invalid head commit')
     await expect(subject.actions.rerunChecks(merge(6), { headSha: 'HEAD' }, signal)).rejects.toThrow('invalid head commit')
     await expect(subject.actions.updateBranch(merge(6), { method: 'rebase', headSha: 'HEAD' }, signal)).rejects.toThrow('invalid head commit')
     expect(calls).toEqual([])
@@ -635,8 +635,8 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
   it('refuses lists, counts, descriptions, and activity on an unserved host without a request', async () => {
     const { subject, calls } = provider(() => json({}))
     const refused = { code: 'unavailable', message: 'forge-gitlab does not serve elsewhere.test; add it to the provider\'s hosts setting' }
-    await expect(subject.viewer.listForViewer({ ...involved, host: 'elsewhere.test' }, signal)).resolves.toEqual(refused)
-    await expect(subject.viewer.countForViewer('elsewhere.test', signal)).resolves.toEqual(refused)
+    await expect(subject.viewer.list({ ...involved, host: 'elsewhere.test' }, signal)).resolves.toEqual(refused)
+    await expect(subject.viewer.count('elsewhere.test', signal)).resolves.toEqual(refused)
     await expect(subject.discussion.readDescription(merge(6, { ...app, host: 'elsewhere.test' }), signal)).resolves.toEqual(refused)
     await expect(subject.discussion.readActivity(merge(6, { ...app, host: 'elsewhere.test' }), signal)).resolves.toEqual(refused)
     expect(calls).toEqual([])
@@ -644,7 +644,7 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
 
   it.each([0, -1, 1.5, 101])('rejects a list limit of %s outside 1 to 100', async (limit) => {
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, 'lin'))
-    await expect(subject.viewer.listForViewer({ ...involved, filter: 'authored', limit }, signal))
+    await expect(subject.viewer.list({ ...involved, filter: 'authored', limit }, signal))
       .rejects.toThrow('forge-gitlab: viewer list limit must be a positive integer no greater than 100')
     expect(calls).toEqual([])
   })
@@ -652,15 +652,15 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
   it('reads a list of 100 merge requests in one request', async () => {
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, 'lin'))
     const authored = { ...involved, filter: 'authored', repository: { owner: 'group/sub', name: 'app' }, limit: 100 } as const
-    await expect(subject.viewer.listForViewer(authored, signal)).resolves.toEqual({ viewer: 'lin', items: [], total: 0 })
+    await expect(subject.viewer.list(authored, signal)).resolves.toEqual({ viewer: 'lin', items: [], total: 0 })
     expect(viewerRequests(calls)).toEqual([['authored', { first: 100, project: 'group/sub/app', ...opened }]])
   })
 
   it('reads the username once for the reads that name the user, and keeps it for later ones', async () => {
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, 'lin'))
-    await expect(subject.viewer.countForViewer(HOST, signal)).resolves.toEqual(counts(1))
-    await expect(subject.viewer.listForViewer(involved, signal)).resolves.toEqual({ viewer: 'lin', items: [], total: 0 })
-    await expect(subject.viewer.countForViewer(HOST, signal)).resolves.toEqual(counts(1))
+    await expect(subject.viewer.count(HOST, signal)).resolves.toEqual(counts(1))
+    await expect(subject.viewer.list(involved, signal)).resolves.toEqual({ viewer: 'lin', items: [], total: 0 })
+    await expect(subject.viewer.count(HOST, signal)).resolves.toEqual(counts(1))
     expect(viewerRequests(calls)).toEqual([
       ['name', {}], ['count', { me: 'lin' }], ['involved', { first: 20, project: null, ...opened, author: null, me: 'lin' }], ['count', { me: 'lin' }],
     ])
@@ -668,9 +668,9 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
 
   it('keeps the username a list answered as, per host', async () => {
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, call.args.includes(HOST) ? 'lin' : 'zhou'))
-    await subject.viewer.listForViewer({ ...involved, filter: 'review-requested' }, signal)
-    await expect(subject.viewer.countForViewer(HOST, signal)).resolves.toEqual(counts(1))
-    await expect(subject.viewer.countForViewer('gitlab.com', signal)).resolves.toEqual(counts(10))
+    await subject.viewer.list({ ...involved, filter: 'review-requested' }, signal)
+    await expect(subject.viewer.count(HOST, signal)).resolves.toEqual(counts(1))
+    await expect(subject.viewer.count('gitlab.com', signal)).resolves.toEqual(counts(10))
     expect(viewerRequests(calls)).toEqual([
       ['review-requested', { first: 20, project: null, ...opened, author: null }], ['count', { me: 'lin' }], ['name', {}], ['count', { me: 'zhou' }],
     ])
@@ -680,10 +680,10 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
   it('reads once more as the user GitLab answered as when it is another one, and keeps that user', async () => {
     let user = 'lin'
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, user))
-    await subject.viewer.countForViewer(HOST, signal)
+    await subject.viewer.count(HOST, signal)
     user = 'zhou'
-    await expect(subject.viewer.countForViewer(HOST, signal)).resolves.toEqual(counts(10))
-    await expect(subject.viewer.listForViewer(involved, signal)).resolves.toMatchObject({ viewer: 'zhou' })
+    await expect(subject.viewer.count(HOST, signal)).resolves.toEqual(counts(10))
+    await expect(subject.viewer.list(involved, signal)).resolves.toMatchObject({ viewer: 'zhou' })
     expect(viewerRequests(calls).slice(2)).toEqual([
       ['count', { me: 'lin' }], ['count', { me: 'zhou' }], ['involved', { first: 20, project: null, ...opened, author: null, me: 'zhou' }],
     ])
@@ -692,7 +692,7 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
   it('reads at most twice when every answer names another user', async () => {
     const users = ['lin', 'zhou', 'wang']
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, users.shift() ?? 'chen'))
-    await expect(subject.viewer.listForViewer(involved, signal)).resolves.toMatchObject({ viewer: 'wang' })
+    await expect(subject.viewer.list(involved, signal)).resolves.toMatchObject({ viewer: 'wang' })
     expect(viewerRequests(calls)).toEqual([
       ['name', {}], ['involved', { first: 20, project: null, ...opened, author: null, me: 'lin' }], ['involved', { first: 20, project: null, ...opened, author: null, me: 'zhou' }],
     ])
@@ -702,12 +702,12 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
     let user: string | null = null
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, user))
     const signedOut = { code: 'unauthenticated', message: `GitLab named no signed-in user on ${HOST}` }
-    await expect(subject.viewer.listForViewer({ ...involved, filter: 'authored' }, signal)).resolves.toEqual(signedOut)
-    await expect(subject.viewer.countForViewer(HOST, signal)).resolves.toEqual(signedOut)
+    await expect(subject.viewer.list({ ...involved, filter: 'authored' }, signal)).resolves.toEqual(signedOut)
+    await expect(subject.viewer.count(HOST, signal)).resolves.toEqual(signedOut)
     user = 'lin'
-    await expect(subject.viewer.countForViewer(HOST, signal)).resolves.toEqual(counts(1))
+    await expect(subject.viewer.count(HOST, signal)).resolves.toEqual(counts(1))
     user = null
-    await expect(subject.viewer.listForViewer(involved, signal)).resolves.toEqual(signedOut)
+    await expect(subject.viewer.list(involved, signal)).resolves.toEqual(signedOut)
     expect(viewerRequests(calls)).toEqual([
       ['authored', { first: 20, project: null, ...opened }], ['name', {}], ['name', {}], ['count', { me: 'lin' }],
       ['involved', { first: 20, project: null, ...opened, author: null, me: 'lin' }],

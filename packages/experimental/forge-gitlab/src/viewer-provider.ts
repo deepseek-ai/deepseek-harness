@@ -32,7 +32,7 @@ export class GitLabViewer implements ForgeViewerProvider {
    * @see GitLabViewer.asViewer
    * @throws when the limit is not a positive integer no greater than {@link VIEWER_PAGE}.
    */
-  async listForViewer(query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure> {
+  async list(query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure> {
     const { host, filter, limit } = query
     const failure = this.client.hostFailure(host)
     if (failure !== undefined) return failure
@@ -50,7 +50,7 @@ export class GitLabViewer implements ForgeViewerProvider {
    * @see countViewerLists
    * @see GitLabViewer.asViewer
    */
-  async countForViewer(host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure> {
+  async count(host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure> {
     const failure = this.client.hostFailure(host)
     if (failure !== undefined) return failure
     const counted = await this.asViewer(host, async me => await countViewerLists(this.client.api, host, me, signal), signal)

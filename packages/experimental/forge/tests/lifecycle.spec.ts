@@ -258,7 +258,7 @@ it('refuses to replace the provider of a withdrawn registration', async () => {
   expect(ctx.forge.repositoryFromRemote('fake://fake.test/Octo/Demo')).toBeUndefined()
 })
 
-it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submitReview', 'fetchChecks', 'commits', 'compare'] as const)(
+it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submit', 'fetchChecks', 'commits', 'compare'] as const)(
   'cancels and drains %s when its provider stops', async (method) => {
     ctx = await forgeContext()
     const provider = new FakeProvider()
@@ -278,7 +278,7 @@ it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submitReview', 
     vi.spyOn(provider.code, 'diff').mockImplementation(async (_ref, _headSha, signal) => { await hold(signal); return 'diff' })
     vi.spyOn(provider.code, 'fileText').mockImplementation(async (_ref, _commit, _path, signal) => { await hold(signal); return 'file' })
     provider.review = {
-      submitReview: async (_ref, _request, signal) => { await hold(signal); return { ok: true, url: 'https://fake.test/review' } },
+      submit: async (_ref, _request, signal) => { await hold(signal); return { ok: true, url: 'https://fake.test/review' } },
     }
     provider.status.fetchChecks = async (target, signal) => { await hold(signal); return snapshot(target) }
     provider.code.history = {
@@ -290,7 +290,7 @@ it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submitReview', 
     const signal = new AbortController().signal
     const calls = {
       fetchChecks: () => service.status.fetchChecks(ref(1), signal),
-      submitReview: () => service.review.submitReview(ref(1), { kind: 'review', headSha: 'a'.repeat(40), event: 'approve', body: '', comments: [] }, signal),
+      submit: () => service.review.submit(ref(1), { kind: 'review', headSha: 'a'.repeat(40), event: 'approve', body: '', comments: [] }, signal),
       readiness: () => service.readiness(demo, signal),
       markReady: () => service.actions.markReady(ref(1), signal),
       merge: () => service.actions.merge(ref(1), { method: 'squash', headSha: 'a'.repeat(40) }, signal),

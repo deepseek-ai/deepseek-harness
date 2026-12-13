@@ -91,7 +91,7 @@ describe('GitHub provider review threads', () => {
   it('reads the first page with the head, the viewer, and the pull request as variables, and maps a thread placed at the head', async () => {
     const gh = review(firstPage(page([threadNode('t1', { isResolved: true })])))
 
-    await expect(provider(gh.run).review.readReview(pull(7), head, signal)).resolves.toEqual({
+    await expect(provider(gh.run).review.read(pull(7), head, signal)).resolves.toEqual({
       headSha: head,
       viewer: 'octo',
       truncated: false,
@@ -121,7 +121,7 @@ describe('GitHub provider review threads', () => {
   it('places a thread GitHub moved to the head at its current lines and keeps the lines it was written on', async () => {
     const gh = review(firstPage(page([threadNode('moved', { line: 136, originalLine: 135 }, { originalCommit: { oid: older } })])))
 
-    const result = await provider(gh.run).review.readReview(pull(7), head, signal)
+    const result = await provider(gh.run).review.read(pull(7), head, signal)
 
     expect(result).toMatchObject({ threads: [{
       current: { commit: head, startLine: 136, endLine: 136 }, original: { commit: older, startLine: 135, endLine: 135 },
@@ -137,7 +137,7 @@ describe('GitHub provider review threads', () => {
   ] as const)('gives a thread no current position when %s', async (_label, thread, root) => {
     const gh = review(firstPage(page([threadNode('old', { originalLine: 9, ...thread }, root)])))
 
-    const result = await provider(gh.run).review.readReview(pull(7), head, signal)
+    const result = await provider(gh.run).review.read(pull(7), head, signal)
 
     expect(result).toMatchObject({ threads: [{ current: null, original: { startLine: 9, endLine: 9 } }] })
   })
@@ -150,7 +150,7 @@ describe('GitHub provider review threads', () => {
       threadNode('reversed', { startLine: 8, line: 6, originalStartLine: 0, originalLine: 6 }),
     ])))
 
-    const result = await provider(gh.run).review.readReview(pull(7), head, signal)
+    const result = await provider(gh.run).review.read(pull(7), head, signal)
 
     expect(result).toMatchObject({ threads: [
       { id: 'file', subject: 'file', side: 'R', current: null, original: null, diffHunk: null },
@@ -169,7 +169,7 @@ describe('GitHub provider review threads', () => {
       threadNode('empty', { comments: page([]) }, { diffHunk: '' }),
     ])))
 
-    const result = await provider(gh.run).review.readReview(pull(7), head, signal)
+    const result = await provider(gh.run).review.read(pull(7), head, signal)
 
     expect(result).toMatchObject({ threads: [{ id: 't1', comments: [
       { id: 'c1', author: { login: 'ci', avatarUrl: null, bot: true }, pending: false },
@@ -186,7 +186,7 @@ describe('GitHub provider review threads', () => {
       threadNode('settled', { isResolved: true, viewerCanResolve: false, viewerCanUnresolve: true }),
     ])))
 
-    const result = await provider(gh.run).review.readReview(pull(7), head, signal)
+    const result = await provider(gh.run).review.read(pull(7), head, signal)
 
     expect(result).toMatchObject({ threads: [
       { id: 'open', viewerCanReply: false, viewerCanResolve: true, comments: [{ id: 'mine', viewerCanEdit: true, viewerCanDelete: true }] },
@@ -197,7 +197,7 @@ describe('GitHub provider review threads', () => {
   it('reports no viewer when GitHub names none', async () => {
     const gh = review(firstPage(page([]), head, null))
 
-    await expect(provider(gh.run).review.readReview(pull(7), head, signal)).resolves.toMatchObject({ viewer: null })
+    await expect(provider(gh.run).review.read(pull(7), head, signal)).resolves.toMatchObject({ viewer: null })
   })
 
   it('reports the pending review the viewer authored with its comment count, after another user\'s', async () => {
@@ -207,7 +207,7 @@ describe('GitHub provider review threads', () => {
     ] }
     const gh = review(firstPage(page([]), head, { login: 'octo' }, { reviews }))
 
-    await expect(provider(gh.run).review.readReview(pull(7), head, signal))
+    await expect(provider(gh.run).review.read(pull(7), head, signal))
       .resolves.toEqual(expect.objectContaining({ pendingReview: { id: 'review-1', comments: 2 } }))
   })
 
@@ -215,7 +215,7 @@ describe('GitHub provider review threads', () => {
     const node = { id: 'review-2', viewerDidAuthor: false, comments: { totalCount: 1 } }
     const gh = review(firstPage(page([]), head, { login: 'octo' }, { reviews: { nodes: [node] } }))
 
-    await expect(provider(gh.run).review.readReview(pull(7), head, signal)).resolves.toMatchObject({ pendingReview: null })
+    await expect(provider(gh.run).review.read(pull(7), head, signal)).resolves.toMatchObject({ pendingReview: null })
   })
 
   it.each([
@@ -227,7 +227,7 @@ describe('GitHub provider review threads', () => {
   ] as const)('reports whether the viewer can review in %s', async (_label, pullFields, repository, expected) => {
     const gh = review(firstPage(page([]), head, { login: 'octo' }, pullFields, repository))
 
-    await expect(provider(gh.run).review.readReview(pull(7), head, signal)).resolves.toMatchObject({
+    await expect(provider(gh.run).review.read(pull(7), head, signal)).resolves.toMatchObject({
       viewerCanReview: expected, reviewEvents: expected ? ['comment', 'approve', 'request-changes'] : [],
     })
   })
@@ -235,7 +235,7 @@ describe('GitHub provider review threads', () => {
   it('lets the author of the pull request only comment, as GitHub allows', async () => {
     const gh = review(firstPage(page([]), head, { login: 'octo' }, { viewerDidAuthor: true }))
 
-    await expect(provider(gh.run).review.readReview(pull(7), head, signal)).resolves.toMatchObject({ viewerCanReview: true, reviewEvents: ['comment'] })
+    await expect(provider(gh.run).review.read(pull(7), head, signal)).resolves.toMatchObject({ viewerCanReview: true, reviewEvents: ['comment'] })
   })
 
   it('reads the following thread and comment pages, asking only for the threads left under maxReviewThreads', async () => {
@@ -245,7 +245,7 @@ describe('GitHub provider review threads', () => {
       { 'comments-1': { data: { node: { comments: page([commentNode('c2')]) } } } },
     )
 
-    const result = await provider(gh.run, { maxReviewThreads: 2 }).review.readReview(pull(7), head, signal)
+    const result = await provider(gh.run, { maxReviewThreads: 2 }).review.read(pull(7), head, signal)
 
     expect(result).toMatchObject({ truncated: true, threads: [
       { id: 't1', comments: [{ id: 'c1' }, { id: 'c2' }] }, { id: 't2' },
@@ -259,11 +259,11 @@ describe('GitHub provider review threads', () => {
 
   it('reports a head other than the requested commit as stale, on the first page or on a later one', async () => {
     const moved = review(firstPage(page([threadNode('t1')]), pushed))
-    await expect(provider(moved.run).review.readReview(pull(7), head, signal))
+    await expect(provider(moved.run).review.read(pull(7), head, signal))
       .resolves.toEqual({ code: 'stale', message: `the pull request head moved from ${head} to ${pushed}` })
 
     const later = review(firstPage(page([threadNode('t1')], 'threads-1')), { 'threads-1': nextPage(page([threadNode('t2')]), pushed) })
-    await expect(provider(later.run).review.readReview(pull(7), head.toUpperCase(), signal))
+    await expect(provider(later.run).review.read(pull(7), head.toUpperCase(), signal))
       .resolves.toEqual({ code: 'stale', message: `the pull request head moved from ${head.toUpperCase()} to ${pushed}` })
   })
 
@@ -274,19 +274,19 @@ describe('GitHub provider review threads', () => {
     const threads = { 'threads-1': nextPage(page([threadNode('t2')])) }
 
     const byComments = review(first, threads, comments)
-    await expect(provider(byComments.run, { maxOutputBytes: size + 10 }).review.readReview(pull(7), head, signal))
+    await expect(provider(byComments.run, { maxOutputBytes: size + 10 }).review.read(pull(7), head, signal))
       .resolves.toEqual({ headSha: head, viewer: 'octo', threads: [], truncated: true, pendingReview: null, viewerCanReview: true, reviewEvents: ['comment', 'approve', 'request-changes'] })
 
     const commentBytes = JSON.stringify(comments['comments-1']).length
     const byThreads = review(first, threads, comments)
-    await expect(provider(byThreads.run, { maxOutputBytes: size + commentBytes + 10 }).review.readReview(pull(7), head, signal))
+    await expect(provider(byThreads.run, { maxOutputBytes: size + commentBytes + 10 }).review.read(pull(7), head, signal))
       .resolves.toMatchObject({ threads: [{ id: 't1' }], truncated: true })
   })
 
   it('fails a read whose first page alone passes maxOutputBytes as too-large', async () => {
     const run: GhRunner = async () => { throw new GhOutputLimitError('gh output exceeds maxOutputBytes') }
 
-    await expect(provider(run).review.readReview(pull(7), head, signal)).resolves.toEqual({ code: 'too-large', message: 'gh output exceeds maxOutputBytes' })
+    await expect(provider(run).review.read(pull(7), head, signal)).resolves.toEqual({ code: 'too-large', message: 'gh output exceeds maxOutputBytes' })
   })
 
   it.each([
@@ -305,38 +305,38 @@ describe('GitHub provider review threads', () => {
   ] as const)('reports %s as unavailable', async (_label, first, later, comments, message) => {
     const gh = review(first, later, comments)
 
-    await expect(provider(gh.run).review.readReview(pull(7), head, signal)).resolves.toEqual({ code: 'unavailable', message })
+    await expect(provider(gh.run).review.read(pull(7), head, signal)).resolves.toEqual({ code: 'unavailable', message })
   })
 
   it.each([
     ['a pull request', { data: { viewer: { login: 'octo' }, repository: { isArchived: false, viewerPermission: 'READ', pullRequest: null } } }],
     ['a repository', { data: { viewer: { login: 'octo' }, repository: null } }],
   ])('reports %s GitHub does not have as not-found, as the commit listing does', async (_label, first) => {
-    await expect(provider(review(first).run).review.readReview(pull(7), head, signal))
+    await expect(provider(review(first).run).review.read(pull(7), head, signal))
       .resolves.toEqual({ code: 'not-found', message: 'pull request 7 was not found' })
   })
 
   it('passes on the failure of any page read and of a response that is not JSON', async () => {
     const missing = review({ raw: output('', 1, 'gh: Could not resolve to a PullRequest with the number of 7.') })
-    await expect(provider(missing.run).review.readReview(pull(7), head, signal))
+    await expect(provider(missing.run).review.read(pull(7), head, signal))
       .resolves.toEqual({ code: 'not-found', message: 'gh: Could not resolve to a PullRequest with the number of 7.' })
 
     const garbled = review({ raw: output('not json') })
-    await expect(provider(garbled.run).review.readReview(pull(7), head, signal)).resolves.toEqual({ code: 'unavailable', message: 'unexpected GitHub response' })
+    await expect(provider(garbled.run).review.read(pull(7), head, signal)).resolves.toEqual({ code: 'unavailable', message: 'unexpected GitHub response' })
 
     const refused = review({ raw: output({ data: null, errors: [{ type: 'FORBIDDEN', message: 'Resource not accessible by integration' }] }) })
-    await expect(provider(refused.run).review.readReview(pull(7), head, signal))
+    await expect(provider(refused.run).review.read(pull(7), head, signal))
       .resolves.toEqual({ code: 'unavailable', message: 'Resource not accessible by integration' })
 
     const failing = fakeGh(args => args.includes(`query=${REVIEW_QUERY}`)
       ? output(firstPage(page([threadNode('t1', { comments: page([], 'comments-1') })], 'threads-1')))
       : output('', 1, 'gh: Server Error (HTTP 502)'))
-    await expect(provider(failing.run).review.readReview(pull(7), head, signal)).resolves.toEqual({ code: 'unavailable', message: 'gh: Server Error (HTTP 502)' })
+    await expect(provider(failing.run).review.read(pull(7), head, signal)).resolves.toEqual({ code: 'unavailable', message: 'gh: Server Error (HTTP 502)' })
 
     const failingThreads = fakeGh(args => args.includes(`query=${REVIEW_QUERY}`)
       ? output(firstPage(page([threadNode('t1')], 'threads-1')))
       : output('', 1, 'gh: Server Error (HTTP 502)'))
-    await expect(provider(failingThreads.run).review.readReview(pull(7), head, signal))
+    await expect(provider(failingThreads.run).review.read(pull(7), head, signal))
       .resolves.toEqual({ code: 'unavailable', message: 'gh: Server Error (HTTP 502)' })
   })
 
@@ -344,9 +344,9 @@ describe('GitHub provider review threads', () => {
     const gh = review(firstPage(page([])))
     const elsewhere = { ...demo, host: 'ghe.other.example' }
 
-    await expect(provider(gh.run).review.readReview(pull(7, elsewhere), head, signal))
+    await expect(provider(gh.run).review.read(pull(7, elsewhere), head, signal))
       .resolves.toEqual({ code: 'unavailable', message: 'forge-github: host "ghe.other.example" is not configured' })
-    await expect(provider(gh.run).review.readReview(pull(7), 'main', signal)).rejects.toThrow('forge-github: invalid head commit "main"')
+    await expect(provider(gh.run).review.read(pull(7), 'main', signal)).rejects.toThrow('forge-github: invalid head commit "main"')
     expect(gh.calls).toEqual([])
   })
 })

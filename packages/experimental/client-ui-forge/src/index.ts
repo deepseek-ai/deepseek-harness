@@ -218,9 +218,9 @@ export class ForgePanelController extends TypertRemoteService {
       await this.states?.dispose()
     }, 'forge-panel: stop change request states')
     this.viewerLists = new ViewerLists({
-      sources: () => ctx.forge.viewer.viewerSources(),
-      list: async (forge, query, signal) => await ctx.forge.viewer.listForViewer(forge, query, signal),
-      count: async (forge, host, signal) => await ctx.forge.viewer.countForViewer(forge, host, signal),
+      sources: () => ctx.forge.viewer.sources(),
+      list: async (forge, query, signal) => await ctx.forge.viewer.list(forge, query, signal),
+      count: async (forge, host, signal) => await ctx.forge.viewer.count(forge, host, signal),
       signIn: async (forge, host, signal) => (await ctx.forge.readiness({ forge, host }, signal)).signIn?.command ?? null,
       report: (error) => { ctx.logger.warn(`forge-panel: reading a review list failed: ${String(error)}`) },
     }, {
@@ -369,7 +369,7 @@ export class ForgePanelController extends TypertRemoteService {
   }
 
   private providerHostsFrame(): ForgeProviderHostsFrame {
-    return { providers: this.home.forge.viewer.viewerSources().map(({ forge, hosts }) => ({ forge, hosts })) }
+    return { providers: this.home.forge.viewer.sources().map(({ forge, hosts }) => ({ forge, hosts })) }
   }
 
   /**
@@ -1789,7 +1789,7 @@ export class ForgePanelController extends TypertRemoteService {
     const kept = fresh ? undefined : this.reviews.get(key, version, readAt)
     if (kept !== undefined) return kept
     const token = this.reviews.token()
-    const review = await this.home.forge.review.readReview(ref, headSha, signal)
+    const review = await this.home.forge.review.read(ref, headSha, signal)
     if ('code' in review) throw reviewError(review)
     this.reviews.set(key, version, review, readAt, token)
     return review
@@ -1802,7 +1802,7 @@ export class ForgePanelController extends TypertRemoteService {
     if (!comments.every(validComment)) throw new Error('Invalid review comment')
     if (request.kind === 'review' && request.event !== 'approve' && request.body.trim() === '' && comments.length === 0) throw new Error('Empty review')
     try {
-      return await this.home.forge.review.submitReview(ref, request, signal)
+      return await this.home.forge.review.submit(ref, request, signal)
     } finally {
       this.reviews.drop(changeRequestKey(ref))
     }
@@ -1813,7 +1813,7 @@ export class ForgePanelController extends TypertRemoteService {
     if (!isCommit(write.headSha)) throw new Error('Invalid review commit')
     if (!validWrite(write)) throw new Error('Invalid review write')
     try {
-      return await this.home.forge.review.writeReview(ref, write, signal)
+      return await this.home.forge.review.write(ref, write, signal)
     } finally {
       this.reviews.drop(changeRequestKey(ref))
     }

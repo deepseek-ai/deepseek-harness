@@ -2238,8 +2238,8 @@ describe('forgePanel actions', () => {
     const threads: ForgeReviewData = {
       headSha: head, viewer: null, threads: [], truncated: false, pendingReview: null, viewerCanReview: false, reviewEvents: [],
     }
-    const readReview = vi.fn<NonNullable<ForgeReviewProvider['readReview']>>(async () => threads)
-    Object.assign(opened.provider.review, { viewed: { viewedFiles, setViewed }, readReview })
+    const readReview = vi.fn<NonNullable<ForgeReviewProvider['read']>>(async () => threads)
+    Object.assign(opened.provider.review, { viewed: { viewedFiles, setViewed }, read: readReview })
     const panel = opened.ctx.forgePanel
     const read = (headSha = head, fresh = false): Promise<ForgeViewedFiles | null> =>
       panel.changeRequestViewed(opened.session, pullUrl(7), headSha, fresh, signal)
@@ -2341,7 +2341,7 @@ describe('forgePanel actions', () => {
     expect(await opened.ctx.forgePanel.submitReview(opened.session, pullUrl(7), request, signal))
       .toMatchObject({ ok: false, code: 'unsupported' })
     const submit = vi.fn(async () => ({ ok: true as const, url: pullUrl(7) }))
-    Object.assign(opened.provider.review, { submitReview: submit })
+    Object.assign(opened.provider.review, { submit })
     expect(await opened.ctx.forgePanel.submitReview(opened.session, pullUrl(7), request, signal))
       .toEqual({ ok: true, url: pullUrl(7) })
     expect(submit).toHaveBeenCalledTimes(1)

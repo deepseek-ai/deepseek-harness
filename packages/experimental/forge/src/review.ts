@@ -31,9 +31,9 @@ export class ForgeReviewService extends Service {
    * @returns the threads read at `headSha`, or why the host did not provide them; `unsupported` when the provider cannot read reviews.
    * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
    */
-  async readReview(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure> {
+  async read(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure> {
     const result = await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.review?.readReview?.(ref, headSha, operation)
+      (provider, operation) => provider.review?.read?.(ref, headSha, operation)
         ?? Promise.resolve({ code: 'unsupported', message: 'This provider does not support review reads' } as const))
     if ('code' in result) this.core.staleRead(ref, headSha, result.code)
     return result
@@ -50,9 +50,9 @@ export class ForgeReviewService extends Service {
    * outcome must be checked on the host before the write is tried again.
    * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
    */
-  async writeReview(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult> {
+  async write(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult> {
     const result = await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.review?.writeReview?.(ref, write, operation)
+      (provider, operation) => provider.review?.write?.(ref, write, operation)
         ?? Promise.resolve({ ok: false, code: 'unsupported', message: 'This provider does not support review writes' } as const))
     if (!result.ok && result.code === 'stale') this.core.staleRead(ref, write.headSha, result.code)
     else if (result.ok || result.code !== 'unsupported') this.core.refresh(ref)
@@ -68,9 +68,9 @@ export class ForgeReviewService extends Service {
    * @param signal - request cancellation.
    * @returns a publication URL or a failure, including an unknown write outcome.
    */
-  async submitReview(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult> {
+  async submit(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult> {
     const result = await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.review?.submitReview?.(ref, request, operation)
+      (provider, operation) => provider.review?.submit?.(ref, request, operation)
         ?? Promise.resolve({ ok: false, code: 'unsupported', message: 'This provider does not support review submission' } as const))
     this.core.refresh(ref)
     if (result.ok) this.core.reviewChanged(this.ctx, ref, { kind: 'submit', headSha: request.headSha })
