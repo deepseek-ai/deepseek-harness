@@ -79,13 +79,13 @@ kind: "package-reference"
 | `maxTokens` | `headroomTokens`（`65536`） | 正数摘要输出上限，包含提供方计入的推理 token。显式模型上限覆盖显式全局上限；否则跟随解析后的余量。 |
 | `minSummaryTokens` | `min(16384, maxTokens)` | 摘要请求发出时输出上限的最小值；正整数，且不超过 `maxTokens`。请求的输入在摘要模型的上下文窗口里留下的空间不足这个值时，请求不会发出，而是先缩小。 |
 | `maxSummaryOmissions` | `3` | 一次压缩中，放不下的摘要请求最多可以丢弃最旧消息的次数；非负整数。`0` 表示不丢弃。 |
-| `summaryToolResultLimits` | `{ thresholdChars: 2048, headChars: 1536, tailChars: 448 }` | 摘要请求放不下时，截去长工具结果中段所用的预算，含义与[修剪器的设置](../compaction-tool-result-pruner/README.zh.md)相同。可以只设置三项中的任意几项，其余继承。 |
+| `summaryToolResultLimits` | `{ thresholdChars: 2048, headChars: 1536, tailChars: 448 }` | 摘要请求放不下时，截去长工具结果中段所用的预算，含义与[修剪器的设置](../compaction-tool-result-pruner/README.zh.md)相同。可以只设置三项中的任意几项，其余继承；合并后的头部、39 个字符的截断标记与尾部之和不得超过 `thresholdChars`。 |
 | `maxPressureFailures` | `3` | 同一模型上自动压缩连续失败多少次后，步骤不再请求摘要；正整数。 |
 | `maxOverflowRetries` | `1` | 已确认上下文窗口溢出后的最大重试次数；`0` 只禁用恢复。 |
 | `modelPolicies` | `[]` | 针对个别模型路由的精确 `{ provider, model, ...partialPolicy }` 覆盖。 |
 | `auto` | `true` | 启用自动压缩与溢出恢复；设为 `false` 则仅手动执行。 |
 
-配置错误会快速失败：未知设置、重复的按模型覆盖、无效 token 数、不在 `(0, 1]` 内的比例、不是布尔值的 `retainTail`、`quoteBeforeSummary` 或 `includeFailedToolCalls`、同时设置 `retainRatio` 与 `retainTokens`，或 `minSummaryTokens` 高于它所对应的 `maxTokens`，都会在加载时拒绝插件。保留尾部的路由如果 `retainRatio` 不小于其 `thresholdRatio`，也会在加载时被拒绝。模型首次使用时，`W − O − B` 必须为正，尾部预算必须低于触发阈值。余量为零时，必须在全局或对应模型策略中显式设置正数 `maxTokens`。小窗口部署必须配置适合其容量的余量；降低 `thresholdRatio` 可以提早压缩。
+配置错误会快速失败：未知设置、重复的按模型覆盖、无效 token 数、不在 `(0, 1]` 内的比例、不是布尔值的 `retainTail`、`quoteBeforeSummary` 或 `includeFailedToolCalls`、同时设置 `retainRatio` 与 `retainTokens`、`summaryToolResultLimits` 的头部加截断标记加尾部超过阈值，或 `minSummaryTokens` 高于它所对应的 `maxTokens`，都会在加载时拒绝插件。保留尾部的路由如果 `retainRatio` 不小于其 `thresholdRatio`，也会在加载时被拒绝。模型首次使用时，`W − O − B` 必须为正，尾部预算必须低于触发阈值。余量为零时，必须在全局或对应模型策略中显式设置正数 `maxTokens`。小窗口部署必须配置适合其容量的余量；降低 `thresholdRatio` 可以提早压缩。
 
 ### 压缩运行时会发生什么
 
@@ -269,7 +269,7 @@ Be concise, structured, and focused on helping the next LLM seamlessly continue 
 - **每次都先尝试已不可用的回答模型**——即使产生最新助手消息的模型已无法处理请求（例如凭据被撤销或额度用尽），摘要仍先发给它。每次压缩随后在当前选中的模型上重试，失败不留记录，因此在选中的模型给出回答之前，下一次压缩还会先尝试原来的回答模型。配置了 `summarizationModel` 时没有回退；失败只报告最后一个错误，不列出尝试过的模型。
 - **摘要请求只会缩短，不会拆分**——当摘要模型装不下所选范围加压缩指令时，请求先截去长工具结果的中段，再去掉最旧的消息；摘要只覆盖发出的内容，其余部分不会另行摘要。只剩最新的消息仍放不下，或丢弃了 `maxSummaryOmissions` 次之后，请求失败，不写入检查点；请配置窗口更大的 `summarizationModel`。
 - **输出留出的空间和重试预算是固定的**——`room` 的四分之一、最多 32,768 tokens 留作估算误差；提供方拒绝时不报告预算，引擎把估算值减半。两者都没有配置项。
-- **`summaryToolResultLimits` 在使用时才完整校验**——每项预算在加载时校验，但「头部、标记与尾部之和不超过阈值」这条规则属于修剪器，在摘要请求第一次需要截短时才检查；违反时，那次压缩以修剪器的错误失败。没有挂载修剪器时，截短会被跳过，不给出警告。
+- **没有挂载修剪器时，摘要请求的截短会被跳过，不给出警告**——此时 `summaryToolResultLimits` 不起作用。修剪器是可选依赖，所以加载时的校验重复了它的规则和标记长度，没有直接引用。
 - **连续失败后的暂停保存在内存中，只写入日志**——进程重启后重新计数，没有会话事件或界面提示记录它。
 - **溢出分类由适配器维护**——提供方措辞可能改变；两个 DeepSeek 适配器将可识别的上下文限制失败规范化为 `CONTEXT_WINDOW_EXCEEDED`。
 - **仅 envelope 的溢出与未回答输入的溢出仍不在表层压缩范围内**——恢复无法缩减系统／工具／前缀，也无法缩减尚未得到回答的输入；没有助手消息的会话没有可压缩的范围。

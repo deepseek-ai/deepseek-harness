@@ -32,6 +32,12 @@ const DEFAULT_QUOTE_TOKENS = 32_768
 const DEFAULT_MIN_SUMMARY_TOKENS = 16_384
 const DEFAULT_SUMMARY_TOOL_RESULT_LIMITS = { thresholdChars: 2048, headChars: 1536, tailChars: 448 }
 
+/**
+ * Code points of the marker `dsh-compaction-tool-result-pruner` puts in place of a removed middle.
+ * The pruner is an optional peer, so load-time validation cannot import the value.
+ */
+const PRUNE_MARKER_CHARS = 39
+
 /** Fields shared by top-level defaults and exact-target overrides. */
 const POLICY_CONFIG_KEYS = [
   'thresholdRatio',
@@ -97,6 +103,11 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
   const retainTail = config.retainTail ?? false
   const retention = resolveRetention(config, { retainRatio: DEFAULT_RETAIN_RATIO })
   if (retainTail) validateRatioRetention(thresholdRatio, retention, 'BasicCompactionConfig')
+  const summaryToolResultLimits = mergeToolResultLimits(
+    DEFAULT_SUMMARY_TOOL_RESULT_LIMITS,
+    config.summaryToolResultLimits,
+  )
+  assertToolResultLimitsFit('BasicCompactionConfig', summaryToolResultLimits)
   const modelPolicies = resolveModelPolicies(config.modelPolicies)
   for (const [index, policy] of modelPolicies.entries()) {
     if (policy.maxTokens === undefined && config.maxTokens === undefined
@@ -119,6 +130,10 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
       policy.minSummaryTokens ?? config.minSummaryTokens,
       policy.maxTokens ?? maxTokens,
     )
+    assertToolResultLimitsFit(
+      `BasicCompactionConfig: modelPolicies[${index}]`,
+      mergeToolResultLimits(summaryToolResultLimits, policy.summaryToolResultLimits),
+    )
   }
 
   return deepFreeze({
@@ -135,7 +150,7 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
     maxTokens,
     minSummaryTokens: resolveMinSummaryTokens('BasicCompactionConfig', config.minSummaryTokens, maxTokens),
     maxSummaryOmissions: config.maxSummaryOmissions ?? 3,
-    summaryToolResultLimits: mergeToolResultLimits(DEFAULT_SUMMARY_TOOL_RESULT_LIMITS, config.summaryToolResultLimits),
+    summaryToolResultLimits,
     maxPressureFailures: config.maxPressureFailures ?? 3,
     maxOverflowRetries: config.maxOverflowRetries ?? 1,
     modelPolicies,
@@ -436,6 +451,20 @@ function validateSummarizationPair(
 function validateKeys(config: object, keys: ReadonlySet<string>, name: string): void {
   for (const key of Object.keys(config)) {
     if (!keys.has(key)) throw new Error(`${name}: unknown key "${key}"`)
+  }
+}
+
+/**
+ * Reject budgets the pruner refuses when a summary request needs the cut: the kept head, the
+ * marker, and the kept tail together must not exceed the threshold.
+ */
+function assertToolResultLimitsFit(name: string, limits: ToolResultLimits): void {
+  const keptChars = limits.headChars + PRUNE_MARKER_CHARS + limits.tailChars
+  if (keptChars > limits.thresholdChars) {
+    throw /* plain-error: Plugin load-time config validation matching sibling checks. */ new Error(
+      `${name}.summaryToolResultLimits: headChars + marker + tailChars (${keptChars}) `
+      + `must be at most thresholdChars (${limits.thresholdChars})`,
+    )
   }
 }
 

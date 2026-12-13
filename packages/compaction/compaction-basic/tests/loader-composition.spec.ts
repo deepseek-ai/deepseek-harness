@@ -88,7 +88,7 @@ describe('real Loader composition', () => {
       '    minSummaryTokens: 2000',
       '    maxSummaryOmissions: 2',
       '    summaryToolResultLimits:',
-      '      thresholdChars: 1000',
+      '      thresholdChars: 4000',
       '    maxPressureFailures: 4',
       '    auto: false',
     ])
@@ -111,7 +111,7 @@ describe('real Loader composition', () => {
       minSummaryTokens: 2000,
       maxSummaryOmissions: 2,
       // A partly given limits object keeps the defaults of the budgets it leaves out.
-      summaryToolResultLimits: { thresholdChars: 1000, headChars: 1536, tailChars: 448 },
+      summaryToolResultLimits: { thresholdChars: 4000, headChars: 1536, tailChars: 448 },
       maxPressureFailures: 4,
       auto: false,
     })

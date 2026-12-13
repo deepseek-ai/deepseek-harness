@@ -35,7 +35,9 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { agentEvents, type Agent, type RequestFinishAction } from '@deepseek-ai/dsh-agent'
-import ToolResultPruner, { PRUNE_MARKER } from '@deepseek-ai/dsh-compaction-tool-result-pruner'
+import ToolResultPruner, {
+  codePointLength, PRUNE_MARKER, resolveConfig as resolvePruneConfig,
+} from '@deepseek-ai/dsh-compaction-tool-result-pruner'
 import { checkpointRowsOf, createDetachedSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { CheckpointRows } from '@deepseek-ai/dsh-agent-loop-testkit'
 
@@ -394,7 +396,7 @@ describe('compact configuration and defaults', () => {
     const config = resolveConfig({
       minSummaryTokens: 2_048,
       maxSummaryOmissions: 0,
-      summaryToolResultLimits: { thresholdChars: 1_000 },
+      summaryToolResultLimits: { thresholdChars: 4_000 },
       maxPressureFailures: 1,
       modelPolicies: [
         { ...target, maxSummaryOmissions: 5, summaryToolResultLimits: { tailChars: 10 }, maxPressureFailures: 2 },
@@ -404,26 +406,26 @@ describe('compact configuration and defaults', () => {
     expect(config).toMatchObject({
       minSummaryTokens: 2_048,
       maxSummaryOmissions: 0,
-      summaryToolResultLimits: { thresholdChars: 1_000, headChars: 1_536, tailChars: 448 },
+      summaryToolResultLimits: { thresholdChars: 4_000, headChars: 1_536, tailChars: 448 },
       maxPressureFailures: 1,
     })
     const routed = resolveTargetPolicy(config, target)
     expect(routed).toMatchObject({
       minSummaryTokens: 2_048,
       maxSummaryOmissions: 5,
-      summaryToolResultLimits: { thresholdChars: 1_000, headChars: 1_536, tailChars: 10 },
+      summaryToolResultLimits: { thresholdChars: 4_000, headChars: 1_536, tailChars: 10 },
       maxPressureFailures: 2,
     })
     expect(resolveTargetPolicy(config, { provider: 'small', model: 'small' })).toMatchObject({
       minSummaryTokens: 512,
       maxSummaryOmissions: 0,
-      summaryToolResultLimits: { thresholdChars: 1_000, headChars: 1_536, tailChars: 448 },
+      summaryToolResultLimits: { thresholdChars: 4_000, headChars: 1_536, tailChars: 448 },
       maxPressureFailures: 1,
     })
     expect(resolveCompactSpec(routed, 1_000_000, 0)).toMatchObject({
       minSummaryTokens: 2_048,
       maxSummaryOmissions: 5,
-      summaryToolResultLimits: { thresholdChars: 1_000, headChars: 1_536, tailChars: 10 },
+      summaryToolResultLimits: { thresholdChars: 4_000, headChars: 1_536, tailChars: 10 },
       maxPressureFailures: 2,
     })
     // A policy with a smaller summary cap and no minimum of its own takes the default under that cap.
@@ -452,9 +454,45 @@ describe('compact configuration and defaults', () => {
     [{ summaryToolResultLimits: { thresholdChars: 0 } }, /summaryToolResultLimits\.thresholdChars \(0\) must be a positive integer/],
     [{ summaryToolResultLimits: { headChars: -1 } }, /summaryToolResultLimits\.headChars \(-1\) must be a non-negative integer/],
     [{ summaryToolResultLimits: { tailChars: 0.5 } }, /summaryToolResultLimits\.tailChars \(0\.5\) must be a non-negative integer/],
+    // A partly given value conflicts through the budgets it inherits.
+    [
+      { summaryToolResultLimits: { thresholdChars: 1_000 } },
+      /summaryToolResultLimits: headChars \+ marker \+ tailChars \(2023\) must be at most thresholdChars \(1000\)/,
+    ],
+    [
+      { summaryToolResultLimits: { headChars: 2_010 } },
+      /summaryToolResultLimits: headChars \+ marker \+ tailChars \(2497\) must be at most thresholdChars \(2048\)/,
+    ],
   ] as Array<[BasicCompactionConfig, RegExp]>)('rejects the invalid summary retry setting %j at the top level and in a model policy', (setting, message) => {
     expect(() => resolveConfig(setting)).toThrow(message)
     expect(() => resolveConfig({ modelPolicies: [{ provider: MODEL, model: MODEL, ...setting }] })).toThrow(message)
+  })
+
+  it('rejects a model policy whose tool-result budgets conflict with the ones it inherits', () => {
+    expect(() => resolveConfig({
+      summaryToolResultLimits: { thresholdChars: 4_000 },
+      modelPolicies: [{ provider: MODEL, model: MODEL, summaryToolResultLimits: { headChars: 3_600 } }],
+    })).toThrow(
+      'BasicCompactionConfig: modelPolicies[0].summaryToolResultLimits: '
+      + 'headChars + marker + tailChars (4087) must be at most thresholdChars (4000)',
+    )
+  })
+
+  it.each([
+    [{ thresholdChars: 2_023, headChars: 1_536, tailChars: 448 }, true],
+    [{ thresholdChars: 2_022, headChars: 1_536, tailChars: 448 }, false],
+    [{ thresholdChars: codePointLength(PRUNE_MARKER), headChars: 0, tailChars: 0 }, true],
+    [{ thresholdChars: codePointLength(PRUNE_MARKER) - 1, headChars: 0, tailChars: 0 }, false],
+  ])('accepts the summary tool-result budgets %j at load exactly when the pruner accepts them: %s', (limits, accepted) => {
+    const load = () => resolveConfig({ summaryToolResultLimits: limits }).summaryToolResultLimits
+    const prune = () => resolvePruneConfig(limits)
+    if (accepted) {
+      expect(load()).toEqual(limits)
+      expect(prune()).toEqual(limits)
+    } else {
+      expect(load).toThrow(/must be at most thresholdChars/)
+      expect(prune).toThrow(/must be at most thresholdChars/)
+    }
   })
 
   it('resolves threshold, quote, and retention overrides independently', () => {
