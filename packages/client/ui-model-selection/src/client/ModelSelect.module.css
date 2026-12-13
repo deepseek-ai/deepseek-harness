@@ -100,6 +100,9 @@
   /* Anchor insets stay linear because scroll compensation runs after layout. */
   right: anchor(right);
   bottom: calc(anchor(top) + 8px);
+  /* A fallback list also makes WebKit re-place the card when its sticky
+     trigger moves while the transcript grows; without one the card drifts. */
+  position-try-fallbacks: --dsh-model-window, --dsh-model-opposite, --dsh-model-wide-opposite, --dsh-model-tall, --dsh-model-viewport;
   align-self: safe end;
   justify-self: safe end;
   margin: 0;
@@ -131,6 +134,47 @@
 
 .settingsMenu {
   width: min(240px, calc(100vw - 24px));
+}
+
+/* Fallbacks keep the card inside the window: above the trigger, below it, then
+   over it, each first on the trigger's right edge and then across the window.
+   The last option always fits, so a resize never keeps an earlier choice. */
+@position-try --dsh-model-window {
+  left: 12px;
+  right: 12px;
+  justify-self: safe start;
+}
+
+@position-try --dsh-model-opposite {
+  top: calc(anchor(bottom) + 8px);
+  bottom: 12px;
+  align-self: start;
+}
+
+@position-try --dsh-model-wide-opposite {
+  top: calc(anchor(bottom) + 8px);
+  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  align-self: start;
+  justify-self: safe start;
+}
+
+@position-try --dsh-model-tall {
+  top: max(12px, var(--dsh-frame-overlay-top, 12px));
+  bottom: 12px;
+  left: 12px;
+  right: anchor(right);
+  align-self: safe start;
+  justify-self: safe end;
+  max-height: min(360px, calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px))));
+}
+
+@position-try --dsh-model-viewport {
+  inset: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 12px;
+  align-self: safe start;
+  justify-self: safe start;
+  max-height: min(360px, calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px))));
 }
 
 .status,
