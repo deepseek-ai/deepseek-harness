@@ -15,7 +15,7 @@ import type { RemoteResult, TypertRemoteContribution } from '@deepseek-ai/dsh-ty
 import type { WorktreeUiState } from '../types.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type WorktreeUiKey } from './locales.ts'
 import { createWorktreeNotices } from './notices.ts'
-import { SessionHoverWorktree, SessionRowWorktree } from './SessionListWorktree.tsx'
+import { SessionHoverWorktree } from './SessionListWorktree.tsx'
 import { createWorktreeSource, type WorktreeSource, type WorktreeStream } from './source.ts'
 import type { WorktreeRequestResult } from './WorktreeNameDialog.tsx'
 import { createWorktreePrefixChoice } from './worktree-prefix-store.ts'
@@ -193,11 +193,8 @@ function registerUi(ctx: Context): void {
     name: 'shell.overlay', id: 'worktree-ui.toast', locale: NS,
     inject: () => ({ hooks: notices.hooks, dismiss: notices.dismiss }),
   }, WorktreeToast))
-  // Both row entries read the Session list's stored summary, so a listed Session opens no stream. They order
-  // before the change request entries that share the two seats.
-  ctx.slots.inject('sidebar.session.row.trailing', () => ctx.slots.register({
-    name: 'sidebar.session.row.trailing', id: 'worktree-ui.row', order: 5, locale: NS,
-  }, SessionRowWorktree))
+  // The hover lines read the Session list's stored summary, so a listed Session opens no stream. They order before
+  // the change request lines of the same card.
   ctx.slots.inject('sidebar.session.row.hover', () => ctx.slots.register({
     name: 'sidebar.session.row.hover', id: 'worktree-ui.row', order: 15, locale: NS,
   }, SessionHoverWorktree))

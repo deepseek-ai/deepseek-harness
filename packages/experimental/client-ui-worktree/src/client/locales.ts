@@ -94,7 +94,6 @@ export const zh = {
   'toast.worktreeFailed': '无法更改工作树选项',
   'toast.worktreeStarted': '会话已开始，无法再改用工作树',
   'toast.restored': '工作树已恢复',
-  'list.worktree': '在自己的工作树中',
   'list.worktreeFrom': '工作树 · 基于 {base}',
   'toast.leaveFailed': '无法切换到项目目录，请稍后重试',
 } as const
@@ -200,7 +199,6 @@ export const en: Record<WorktreeUiKey, string> = {
   'toast.worktreeFailed': 'The worktree option could not change',
   'toast.worktreeStarted': 'This Session has started, so it can no longer use a worktree',
   'toast.restored': 'Worktree restored',
-  'list.worktree': 'In its own worktree',
   'list.worktreeFrom': 'Worktree · from {base}',
   'toast.leaveFailed': 'Could not switch to the project directory; try again',
 }
@@ -296,7 +294,6 @@ export const ja: Record<WorktreeUiKey, string> = {
   'toast.worktreeFailed': 'ワークツリーの設定を変更できませんでした',
   'toast.worktreeStarted': 'セッションが開始済みのため、ワークツリーに切り替えられません',
   'toast.restored': 'ワークツリーを復元しました',
-  'list.worktree': '専用のワークツリー内',
   'list.worktreeFrom': 'ワークツリー · 基点 {base}',
   'toast.leaveFailed': 'プロジェクトディレクトリに切り替えられませんでした。再試行してください',
 }
@@ -392,7 +389,6 @@ export const es: Record<WorktreeUiKey, string> = {
   'toast.worktreeFailed': 'No se pudo cambiar la opción del árbol de trabajo',
   'toast.worktreeStarted': 'Esta sesión ya empezó y no puede pasar a un árbol de trabajo',
   'toast.restored': 'Árbol de trabajo restaurado',
-  'list.worktree': 'En su propio árbol de trabajo',
   'list.worktreeFrom': 'Árbol de trabajo · desde {base}',
   'toast.leaveFailed': 'No se pudo cambiar al directorio del proyecto; inténtalo de nuevo',
 }
@@ -488,7 +484,6 @@ export const fr: Record<WorktreeUiKey, string> = {
   'toast.worktreeFailed': 'Impossible de modifier l’option de l’arbre de travail',
   'toast.worktreeStarted': 'Cette session a déjà commencé et ne peut plus passer à un arbre de travail',
   'toast.restored': 'Arbre de travail restauré',
-  'list.worktree': 'Dans son propre arbre de travail',
   'list.worktreeFrom': 'Arbre de travail · depuis {base}',
   'toast.leaveFailed': 'Impossible de passer au dossier du projet ; réessayez',
 }
@@ -584,7 +579,6 @@ export const de: Record<WorktreeUiKey, string> = {
   'toast.worktreeFailed': 'Die Arbeitsbaum-Option konnte nicht geändert werden',
   'toast.worktreeStarted': 'Diese Sitzung wurde bereits gestartet und kann nicht mehr zu einem Arbeitsbaum wechseln',
   'toast.restored': 'Arbeitsbaum wiederhergestellt',
-  'list.worktree': 'Im eigenen Arbeitsbaum',
   'list.worktreeFrom': 'Arbeitsbaum · aus {base}',
   'toast.leaveFailed': 'Wechsel zum Projektverzeichnis fehlgeschlagen; erneut versuchen',
 }
@@ -680,7 +674,6 @@ export const ru: Record<WorktreeUiKey, string> = {
   'toast.worktreeFailed': 'Не удалось изменить настройку рабочего дерева',
   'toast.worktreeStarted': 'Сеанс уже начат, переключение на рабочее дерево недоступно',
   'toast.restored': 'Рабочее дерево восстановлено',
-  'list.worktree': 'В собственном рабочем дереве',
   'list.worktreeFrom': 'Рабочее дерево · на основе {base}',
   'toast.leaveFailed': 'Не удалось перейти в каталог проекта; повторите попытку',
 }
@@ -776,7 +769,6 @@ export const pt: Record<WorktreeUiKey, string> = {
   'toast.worktreeFailed': 'Não foi possível alterar a opção da árvore de trabalho',
   'toast.worktreeStarted': 'Esta sessão já começou e não pode mais usar uma árvore de trabalho',
   'toast.restored': 'Árvore de trabalho restaurada',
-  'list.worktree': 'Na sua própria árvore de trabalho',
   'list.worktreeFrom': 'Árvore de trabalho · a partir de {base}',
   'toast.leaveFailed': 'Não foi possível mudar para o diretório do projeto; tente novamente',
 }

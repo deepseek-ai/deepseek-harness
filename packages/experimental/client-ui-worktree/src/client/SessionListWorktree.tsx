@@ -1,7 +1,7 @@
 /**
- * Session list marks of a Session that works in the worktree it started in: a branch icon after the row's time
- * label, and the worktree's branch with what it started from in the row's hover card. Both read the `forgeWorktree`
- * value of the Session list's stored summary, so a listed Session needs no stream and is not opened.
+ * Session list lines of a Session that works in the worktree it started in: the worktree's branch with what it
+ * started from, in the row's hover card. The lines read the `forgeWorktree` value of the Session list's stored
+ * summary, so a listed Session needs no stream and is not opened.
  */
 
 import type { ReactNode } from 'react'
@@ -15,26 +15,8 @@ import { branchLabel } from './branch-name.ts'
 import type { NS } from './locales.ts'
 import css from './SessionListWorktree.module.css'
 
-/** Full props of the row icon. */
-export type SessionRowWorktreeProps = PropsRuntime<'sidebar.session.row.trailing'> & PropsLocale<typeof NS>
-
 /** Full props of the hover card section. */
 export type SessionHoverWorktreeProps = PropsRuntime<'sidebar.session.row.hover'> & PropsLocale<typeof NS>
-
-/**
- * Render a Session row's worktree icon.
- * @param props - the row's Session, the Session list hook, and copy.
- * @returns the icon, or nothing for a Session that does not work in the worktree it started in.
- */
-export function SessionRowWorktree({ sessionId, useSessions, t }: SessionRowWorktreeProps): ReactNode {
-  const worktree = useSessions(state => state.byId[sessionId]?.projectionValues?.forgeWorktree ?? null)
-  if (worktree === null) return null
-  return (
-    <span className={css.icon} role="img" aria-label={t('list.worktree')} data-forge-row-worktree="">
-      <IconBranchOutlineRegular size={13} />
-    </span>
-  )
-}
 
 /**
  * Render the worktree section of a Session's hover card: the worktree's branch, and the base it started from, or

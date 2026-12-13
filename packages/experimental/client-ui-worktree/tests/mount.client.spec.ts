@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { de, en, NS } from '../src/client/locales.ts'
 import { inject, mountWorktreeUi } from '../src/client/mount.ts'
 import type { WorktreeNotices } from '../src/client/notices.ts'
-import { SessionHoverWorktree, SessionRowWorktree } from '../src/client/SessionListWorktree.tsx'
+import { SessionHoverWorktree } from '../src/client/SessionListWorktree.tsx'
 import { WorktreeProgress, type WorktreeProgressInjected } from '../src/client/WorktreeProgress.tsx'
 import { WorktreeSettings } from '../src/client/WorktreeSettings.tsx'
 import type { WorktreeSettingsInjected, WorktreeSettings as WorktreeSettingsFields } from '../src/client/worktree-settings-form.ts'
@@ -197,20 +197,17 @@ describe('mountWorktreeUi registration', () => {
     await f.dispose()
   })
 
-  it('registers the Session row icon and hover section ahead of orders 10 and 20, without a face or a stream, and withdraws them on unload', async () => {
+  it('registers the hover section of the Session row ahead of order 20 and nothing in the row itself, without a face or a stream, and withdraws it on unload', async () => {
     const f = await fixture()
-    const row = f.entry('sidebar.session.row.trailing', SessionRowWorktree)
     const hover = f.entry('sidebar.session.row.hover', SessionHoverWorktree)
 
-    expect(row).toMatchObject({ options: { id: 'worktree-ui.row', order: 5 }, locale: NS })
     expect(hover).toMatchObject({ options: { id: 'worktree-ui.row', order: 15 }, locale: NS })
-    expect(row?.inject).toBeUndefined()
     expect(hover?.inject).toBeUndefined()
+    expect(f.ctx.slots.entries('sidebar.session.row.trailing')).toEqual([])
     expect(f.worktreeUi.follow).not.toHaveBeenCalled()
 
     await f.dispose()
 
-    expect(f.entry('sidebar.session.row.trailing', SessionRowWorktree)).toBeUndefined()
     expect(f.entry('sidebar.session.row.hover', SessionHoverWorktree)).toBeUndefined()
   })
 

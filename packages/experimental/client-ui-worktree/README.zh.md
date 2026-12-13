@@ -33,7 +33,7 @@ kind: "package-reference"
 - **创建卡片**——创建 worktree 期间，输入框上方的卡片显示新分支及其步骤：获取远程基准分支、创建分支、检出文件；“更多详情”会列出分支与基准。“取消”停止这次尝试。尝试被停止或失败后，消息继续等待，失败时卡片显示原因：“重试”再试一次，使用指定的名称或新的自动名称；“不使用工作树”撤回请求，消息在当前检出中继续发送。获取失败时还提供“使用上次获取的版本”，从上次获取的远程分支开始。指定的分支或其目录已存在时，“更改名称”打开命名对话框，其中的“重试”保存新名称并再试一次。
 - **工作树已被删除**——Session 所在的 worktree 在 Session 之外被删除后，输入框上方的卡片会说明这一点；此期间发送的消息会等待、不开始这一轮，直到该 worktree 被恢复或离开，卡片也会说明消息之后会接着发送。“恢复工作树”（[forge 面板](../client-ui-forge/README.zh.md#use-this-package)检出行中的“恢复”与之相同）在原目录重新检出该分支；分支也已删除时，从它开始时的提交重新创建分支；恢复期间卡片显示“准备工作树”“检出文件”两个步骤，检出行中的“恢复”变为加载状态。“在项目目录继续”把 Session 移回源检出。此期间检出行显示警示图标。
 - **归档清理**——归档一个会话后，由[工作树服务](../worktree/README.zh.md)回收它创建的干净且无人引用的工作树，无论来自新会话选项还是模型的 `enter_worktree` 工具，分支及其提交保留。清理排队后，归档提示为“已归档，工作树将被清理”；最终保留时恢复为普通归档提示，失败时替换为警告而会话仍保持归档。撤销归档会取消尚未获准的删除，或等待已获准的删除结束；已移除的工作树使用现有的“恢复工作树”流程。插件页上该套件的 worktree 行提供“归档时不删除工作树”开关：保存后，归档会保留所有工作树并显示普通归档提示；开关在每次归档时读取，不影响已排队的清理。在工作区上「归档所有会话」时仍只显示归档数量提示；某个会话的清理立即失败或排队后失败时，会单独为该会话显示警告。
-- **会话列表**——Session 在它起始的工作树中工作时，会话行的时间之后显示分支图标，会话行的悬浮卡片写出工作树的分支及其起点：基准分支，或从分离的 HEAD 开始时的提交缩写。两者都读取 Session 已保存的摘要，因此未打开的 Session 也会显示；Session 离开工作树后不再显示。
+- **会话列表**——Session 在它起始的工作树中工作时，会话行的悬浮卡片写出工作树的分支及其起点：基准分支，或从分离的 HEAD 开始时的提交缩写。会话行本身不显示工作树标记。这两行读取 Session 已保存的摘要，因此未打开的 Session 也会显示；Session 离开工作树后不再显示。
 
 -----
 
@@ -62,7 +62,7 @@ kind: "package-reference"
 
 服务的失败以这些 Remote 错误码到达浏览器：`worktreeUi/session-started`、基准为空时的 `worktreeUi/invalid-branch`、`worktreeUi/invalid-name`、`worktreeUi/branch-exists`、`worktreeUi/not-a-checkout`、`worktreeUi/no-worktree`、`worktreeUi/session-busy`、`worktreeUi/not-waiting` 与 `worktreeUi/restore-failed`。
 
-浏览器入口先挂载 Remote，再挂载界面。每个 Session 一条流，供给选项与卡片；第一个订阅方出现时，先由一个 `worktreeUi` Session 引用打开该 Session 的历史再打开流，最后一个离开时关闭，传输重置后重新打开。选项是 `conversation.hero.options` 的 `worktree-ui.option` 条目，卡片是 `conversation.input.dock` 中 order 为 5 的 `worktree-ui.progress` 条目，toast 是 `shell.overlay` 的 `worktree-ui.toast` 条目。会话列表中的标记是 `sidebar.session.row.trailing` 中 order 为 5、`sidebar.session.row.hover` 中 order 为 15 的 `worktree-ui.row` 条目，排在 [forge 面板](../client-ui-forge/README.zh.md)在这两处注册的变更请求条目之前；它们读取会话列表的 `projectionValues.forgeWorktree`，不打开任何流。卡片显示正在进行的创建，有消息在等待时“取消”调用 `stopCreation`；或显示消息等待时失败或被停止的那次尝试，“重试”调用 `retryWorktree`，“不使用工作树”调用 `cancelWorktree`。设置表单是 forge 套件 `worktree` 行的 `plugins.row.config` 条目，编辑该行的 `retainOnArchive`。命名对话框把前缀复选框的选择保存在 `localStorage` 的 `dsh.forge.worktreeNamePrefixed` 下。
+浏览器入口先挂载 Remote，再挂载界面。每个 Session 一条流，供给选项与卡片；第一个订阅方出现时，先由一个 `worktreeUi` Session 引用打开该 Session 的历史再打开流，最后一个离开时关闭，传输重置后重新打开。选项是 `conversation.hero.options` 的 `worktree-ui.option` 条目，卡片是 `conversation.input.dock` 中 order 为 5 的 `worktree-ui.progress` 条目，toast 是 `shell.overlay` 的 `worktree-ui.toast` 条目。会话列表中的两行信息是 `sidebar.session.row.hover` 中 order 为 15 的 `worktree-ui.row` 条目，排在 [forge 面板](../client-ui-forge/README.zh.md)在该处注册的变更请求条目之前；它读取会话列表的 `projectionValues.forgeWorktree`，不打开任何流。卡片显示正在进行的创建，有消息在等待时“取消”调用 `stopCreation`；或显示消息等待时失败或被停止的那次尝试，“重试”调用 `retryWorktree`，“不使用工作树”调用 `cancelWorktree`。设置表单是 forge 套件 `worktree` 行的 `plugins.row.config` 条目，编辑该行的 `retainOnArchive`。命名对话框把前缀复选框的选择保存在 `localStorage` 的 `dsh.forge.worktreeNamePrefixed` 下。
 
 | 源码 | 职责 |
 |---|---|

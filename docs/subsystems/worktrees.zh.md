@@ -351,7 +351,7 @@ interface WorktreeBases {
 
 ## 工作树界面
 
-`ctx.worktreeUi` 是[工作树界面](../../packages/experimental/client-ui-worktree/README.zh.md#use-this-package)的宿主 Remote，界面包括新会话选项、对话中的创建卡片和工作树设置。跟随一个 Session 时，它以流的形式推送 `WorktreeUiState`：Session 的目录、请求仍可更改时新工作树将从中开始的检出目录、该检出目录不能承载工作树的原因，以及 `ctx.worktrees.sessionState` 报告的各项情况。该 Remote 在 `revisit` 时重新读取检出（选项在窗口重新获得焦点时调用它）。它把选项的请求和卡片的操作转给服务，把界面需要区分的每个 `WORKTREE_*` code 映射为 `worktreeUi/*` Remote 错误，用远程获取 URL 的路径命名各远程的仓库（没有路径时用去掉用户信息的 URL），使 URL 中的凭据留在宿主上，并对进入 Session 下一轮队列的每条消息调用 `ctx.worktrees.holdTurn`。停止该 Remote 后，等待中的消息继续执行。在会话列表中，界面为在起始工作树中工作的 Session 在会话行显示分支图标，并在会话行的悬浮卡片中写出工作树的分支与基准；两者都读取 Session 摘要中的 `forgeWorktree` 值，因此列表中的 Session 不会打开任何流。
+`ctx.worktreeUi` 是[工作树界面](../../packages/experimental/client-ui-worktree/README.zh.md#use-this-package)的宿主 Remote，界面包括新会话选项、对话中的创建卡片和工作树设置。跟随一个 Session 时，它以流的形式推送 `WorktreeUiState`：Session 的目录、请求仍可更改时新工作树将从中开始的检出目录、该检出目录不能承载工作树的原因，以及 `ctx.worktrees.sessionState` 报告的各项情况。该 Remote 在 `revisit` 时重新读取检出（选项在窗口重新获得焦点时调用它）。它把选项的请求和卡片的操作转给服务，把界面需要区分的每个 `WORKTREE_*` code 映射为 `worktreeUi/*` Remote 错误，用远程获取 URL 的路径命名各远程的仓库（没有路径时用去掉用户信息的 URL），使 URL 中的凭据留在宿主上，并对进入 Session 下一轮队列的每条消息调用 `ctx.worktrees.holdTurn`。停止该 Remote 后，等待中的消息继续执行。在会话列表中，界面为在起始工作树中工作的 Session 在会话行的悬浮卡片中写出工作树的分支与基准；这两行读取 Session 摘要中的 `forgeWorktree` 值，因此列表中的 Session 不会打开任何流。
 
 ```ts type-equiv
 /** Inspection result for the checkout a Session works in, as the source of a new worktree. */

@@ -1,13 +1,3 @@
-/* The worktree icon in the Session row's resting seat, sized to the row's 20px line. */
-.icon {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  height: 20px;
-  color: var(--dsw-alias-label-tertiary);
-}
-
 /* Hover card section: the card keeps one dark surface in both themes, so it
  * uses the hover card label tokens. The card's own 8px gap separates this
  * section from the sections beside it. */

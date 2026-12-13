@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Session list marks of a Session that works in the worktree it started in: the row icon and the hover card section. */
+/** Session list lines of a Session that works in the worktree it started in: the hover card section. */
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -9,9 +9,7 @@ import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-tes
 import type { SessionWorktree } from '@deepseek-ai/dsh-experimental-worktree/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { en } from '../src/client/locales.ts'
-import {
-  SessionHoverWorktree, SessionRowWorktree, type SessionHoverWorktreeProps, type SessionRowWorktreeProps,
-} from '../src/client/SessionListWorktree.tsx'
+import { SessionHoverWorktree, type SessionHoverWorktreeProps } from '../src/client/SessionListWorktree.tsx'
 import { created } from './fixtures.client.ts'
 
 afterEach(cleanup)
@@ -40,36 +38,6 @@ function entry(worktree?: SessionWorktree | null, sessionId: SessionId = S1) {
   return { sessions, props: { sessionId, useSessions: bindSnapshotSelector(sessions), t } }
 }
 
-describe('SessionRowWorktree', () => {
-  it('marks a Session that works in the worktree it started in', () => {
-    const { props } = entry(created())
-    render(<SessionRowWorktree {...props as SessionRowWorktreeProps} />)
-
-    expect(screen.getByRole('img', { name: 'In its own worktree' }).getAttribute('data-forge-row-worktree')).toBe('')
-  })
-
-  it.each([
-    ['whose summary names no worktree', null, S1],
-    ['without listed values', undefined, S1],
-    ['beside a Session that has one', created(), S2],
-  ] as const)('shows nothing for a Session %s', (_case, worktree, sessionId) => {
-    const { props } = entry(worktree, sessionId)
-
-    expect(render(<SessionRowWorktree {...props as SessionRowWorktreeProps} />).container.innerHTML).toBe('')
-  })
-
-  it('follows the listed value as the Session leaves its worktree and returns to it', () => {
-    const { sessions, props } = entry(created())
-    render(<SessionRowWorktree {...props as SessionRowWorktreeProps} />)
-
-    act(() => { sessions.set(listed(null)) })
-    expect(screen.queryByRole('img')).toBeNull()
-
-    act(() => { sessions.set(listed(created())) })
-    screen.getByRole('img', { name: 'In its own worktree' })
-  })
-})
-
 describe('SessionHoverWorktree', () => {
   it.each([
     ['a short branch name an earlier release recorded', 'main', 'main'],
@@ -92,11 +60,23 @@ describe('SessionHoverWorktree', () => {
   })
 
   it.each([
-    ['whose summary names no worktree', null],
-    ['without listed values', undefined],
-  ] as const)('shows nothing for a Session %s', (_case, worktree) => {
-    const { props } = entry(worktree)
+    ['whose summary names no worktree', null, S1],
+    ['without listed values', undefined, S1],
+    ['beside a Session that has one', created(), S2],
+  ] as const)('shows nothing for a Session %s', (_case, worktree, sessionId) => {
+    const { props } = entry(worktree, sessionId)
 
     expect(render(<SessionHoverWorktree {...props as SessionHoverWorktreeProps} />).container.innerHTML).toBe('')
+  })
+
+  it('follows the listed value as the Session leaves its worktree and returns to it', () => {
+    const { sessions, props } = entry(created())
+    const { container } = render(<SessionHoverWorktree {...props as SessionHoverWorktreeProps} />)
+
+    act(() => { sessions.set(listed(null)) })
+    expect(container.innerHTML).toBe('')
+
+    act(() => { sessions.set(listed(created())) })
+    screen.getByText('dsh/0a1b2c3d')
   })
 })

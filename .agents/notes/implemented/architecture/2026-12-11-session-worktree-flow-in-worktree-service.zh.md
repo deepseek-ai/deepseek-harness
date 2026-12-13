@@ -16,7 +16,7 @@ Status: implemented
 
 [worktree 服务](../../../../packages/experimental/worktree/README.zh.md)负责 Session 起始 worktree 的整个流程：`plugin:worktree/request` 记录、`forgeWorktree` 投影、在第一个步骤提议时创建、暂留、恢复，以及选项所需的只读 Git 查询。`ctx.worktrees` 以 `request`、`cancel`、`stopCreation`、`retry`、`restoreMissing`、`continueInProject`、`sessionState`、`inspectSource`、`checkMissing`、`baseBranches` 与 `holdTurn` 提供这些能力，并用 `worktree/session-changed` 通知变化。
 
-[`dsh-client-ui-worktree`](../../../../packages/experimental/client-ui-worktree/README.zh.md) 放置界面：`worktreeUi` Remote 不保存 worktree 状态，只把调用转给服务；此外还有新会话选项、创建卡片、设置表单、归档提示，以及会话列表中的 worktree 标记；该标记读取已保存的 Session 摘要中的 `forgeWorktree` 值，因此没有 forge 面板时也会显示。[forge 套件](../../../../packages/experimental/forge-bundle/README.zh.md)把它挂载为 `worktree-ui` 行，因此插件页为这两个功能显示一个入口。
+[`dsh-client-ui-worktree`](../../../../packages/experimental/client-ui-worktree/README.zh.md) 放置界面：`worktreeUi` Remote 不保存 worktree 状态，只把调用转给服务；此外还有新会话选项、创建卡片、设置表单、归档提示，以及会话行悬浮卡片中的 worktree 信息；它读取已保存的 Session 摘要中的 `forgeWorktree` 值，因此没有 forge 面板时也会显示。[forge 套件](../../../../packages/experimental/forge-bundle/README.zh.md)把它挂载为 `worktree-ui` 行，因此插件页为这两个功能显示一个入口。
 
 forge 面板是该服务的消费方。它从 `ctx.worktrees.sessionState` 读取已创建的 worktree、缺失的 worktree 与正在进行的恢复，检出行的“恢复”调用 `ctx.worktrees.restoreMissing`，代码评审页中需要 worktree 的提示调用 `ctx.worktrees.request`。它用 `ctx.get('worktrees')` 读取服务，因此没有该服务时也能运行，此时不报告 worktree 情况。
 

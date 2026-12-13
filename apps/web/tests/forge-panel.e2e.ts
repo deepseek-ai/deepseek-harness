@@ -1669,9 +1669,8 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
   scaffold.ctx.forgeSession.track(session, PULL)
   expect(await sessionPanelToggle(page).getAttribute('aria-expanded')).toBe('false')
 
-  // The Session row marks the worktree and its change request's state, and its hover card names both.
+  // The Session row marks only its change request's state; its hover card names the worktree and the change request.
   const row = page.locator(`[data-row-key="session:${sessionId}"]`)
-  await row.getByRole('img', { name: '在自己的工作树中', exact: true }).waitFor({ timeout: 20_000 })
   await row.getByRole('img', { name: '变更请求状态：需要处理 · 检查失败', exact: true }).waitFor({ timeout: 20_000 })
   // A fresh page cannot retain the previous browser source's status values.
   await page.goto('about:blank')
@@ -1692,6 +1691,9 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
     .toEqual(['worktree', 'change requests'])
   await page.mouse.move(0, 0)
   await rowHover.waitFor({ state: 'detached' })
+  // The card showed the worktree lines, so the list holds the worktree summary while the row carries no mark for it.
+  expect(await row.getByRole('img').evaluateAll(marks => marks.map(mark => mark.getAttribute('aria-label'))))
+    .toEqual(['变更请求状态：需要处理 · 检查失败'])
   // The Host's sign-in probe has answered once the panel state names a readiness, so a later probe would come from showing the panel.
   for await (const state of scaffold.ctx.forgePanel.follow(session, AbortSignal.timeout(20_000))) if (state.readiness !== null) break
   const probes = (await readFile(join(root, 'calls.jsonl'), 'utf8')).split('\n').filter(line => line.startsWith('["auth"')).length
