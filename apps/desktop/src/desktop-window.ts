@@ -49,14 +49,22 @@ export function createDesktopWindowChannel(handlers: DesktopWindowHandlers): Des
         }
         if (!('requestId' in message) || typeof message.requestId !== 'number' || !Number.isSafeInteger(message.requestId)
           || message.requestId < 1 || !('request' in message)) {
-          host.fail(new Error('dsh desktop host sent invalid desktop-window control'))
+          host.fail(
+            /* plain-error: Untrusted child-process IPC protocol violation terminates the Host child. */ new Error(
+              'dsh desktop host sent invalid desktop-window control',
+            ),
+          )
           child.kill('SIGTERM')
           return true
         }
         const { requestId, request } = message
         let reply: DesktopWindowMainReply
         try {
-          if (host.stopping()) throw new Error('Desktop window control is unavailable')
+          if (host.stopping()) {
+            throw /* plain-error: Caught below and serialized into the Desktop IPC reply error string. */ new Error(
+              'Desktop window control is unavailable',
+            )
+          }
           const parsed = parseDesktopWindowHostRequest(request)
           if (parsed.op === 'is-focused') {
             reply = { type: DESKTOP_WINDOW_MESSAGE, requestId, value: handlers.isFocused() }

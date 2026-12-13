@@ -51,7 +51,11 @@ export class DesktopWindowClient implements DesktopWindow {
   /** @inheritdoc */
   async isFocused(signal?: AbortSignal): Promise<boolean> {
     const value = await this.request({ op: 'is-focused' }, signal)
-    if (typeof value !== 'boolean') throw new Error('Invalid Desktop window focus reply')
+    if (typeof value !== 'boolean') {
+      throw /* plain-error: Private Electron parent-child IPC reply validation; callers log and degrade gracefully. */ new Error(
+        'Invalid Desktop window focus reply',
+      )
+    }
     return value
   }
 
@@ -62,7 +66,13 @@ export class DesktopWindowClient implements DesktopWindow {
 
   private rejectAll(): void {
     this.closed = true
-    for (const pending of this.pending.values()) pending.reject(new Error('Desktop window control disconnected'))
+    for (const pending of this.pending.values()) {
+      pending.reject(
+        /* plain-error: Private Electron parent-child IPC disconnect failure; not a model-facing tool error. */ new Error(
+          'Desktop window control disconnected',
+        ),
+      )
+    }
     this.pending.clear()
   }
 
@@ -73,28 +83,50 @@ export class DesktopWindowClient implements DesktopWindow {
     const pending = this.pending.get(parsed.requestId)
     if (pending === undefined) return
     if (parsed.error === undefined) pending.resolve(parsed.value)
-    else pending.reject(new Error(parsed.error))
+    else {
+      pending.reject(
+        /* plain-error: Private Electron parent-child IPC error reply forwarded to internal callers. */ new Error(parsed.error),
+      )
+    }
   }
 
   private async request(request: DesktopWindowHostRequest, signal?: AbortSignal): Promise<unknown> {
     signal?.throwIfAborted()
-    if (this.closed) throw new Error('Desktop window control disconnected')
+    if (this.closed) {
+      throw /* plain-error: Private Electron parent-child IPC is closed; callers treat as unavailable. */ new Error(
+        'Desktop window control disconnected',
+      )
+    }
     const requestId = this.nextRequestId++
     let timeout: ReturnType<typeof setTimeout> | undefined
     let onAbort: (() => void) | undefined
     try {
       return await new Promise<unknown>((resolve, reject) => {
         if (!process.connected || process.send === undefined) {
-          reject(new Error('Desktop window control is unavailable'))
+          reject(
+            /* plain-error: Private Electron parent-child IPC is unavailable outside connected Desktop Host. */ new Error(
+              'Desktop window control is unavailable',
+            ),
+          )
           return
         }
         this.pending.set(requestId, { resolve, reject })
-        timeout = setTimeout(() => { reject(new Error('Desktop window request timed out')) }, DESKTOP_WINDOW_TIMEOUT_MS)
+        timeout = setTimeout(() => {
+          reject(
+            /* plain-error: Private Electron parent-child IPC deadline exceeded; callers degrade quietly. */ new Error(
+              'Desktop window request timed out',
+            ),
+          )
+        }, DESKTOP_WINDOW_TIMEOUT_MS)
         timeout.unref()
         if (signal !== undefined) {
           onAbort = () => {
             const reason: unknown = signal.reason
-            reject(reason instanceof Error ? reason : new Error('Desktop window request aborted'))
+            reject(
+              reason instanceof Error
+                ? reason
+                : /* plain-error: Fallback when AbortSignal.reason is a non-Error value. */ new Error('Desktop window request aborted'),
+            )
           }
           signal.addEventListener('abort', onAbort, { once: true })
         }
