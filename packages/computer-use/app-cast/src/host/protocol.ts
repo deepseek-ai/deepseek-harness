@@ -12,13 +12,6 @@ export const messageSchema = z.union([
     code: z.enum(['permission-denied', 'window-not-found', 'cancelled', 'busy', 'invalid-request', 'native-error']), message: z.string(),
   }) }),
 ])
-/** A transient may disappear before the helper can read its offset from the selected document. */
-export const presentationSchema = z.object({
-  windowId: z.string().min(1).nullable(),
-  offset: z.object({ x: z.number(), y: z.number() }).optional(),
-})
-/** Document selected for one window access, with its offset when the target is a transient. */
-export type Presentation = z.infer<typeof presentationSchema>
 /** Display metadata that the helper reads from the operating system after a capture starts. */
 export const startResultSchema = z.object({
   title: z.string(), width: z.number().positive(), height: z.number().positive(),

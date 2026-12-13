@@ -23,7 +23,7 @@ struct Request {
     Target target;
     double fps;
     uint32_t settle, timeout;
-    DWORD cursorPid{};
+    DWORD overlayPid{};
 };
 struct Viewport {
     string request;
@@ -119,7 +119,7 @@ static void captureLoop(Request const& req, Job& job, bool& started) {
             } else if (!current || !current->visible) {
                 source = item.Size();
                 if (source.Width <= 0 || source.Height <= 0) throw Failure(FailureCode::windowClosed, "The selected window closed.");
-                graphics.start(item, source, interval, !req.cursorPid);
+                graphics.start(item, source, interval, !req.overlayPid);
                 outputWidth = pending->width;
                 outputHeight = pending->height;
             }
@@ -192,8 +192,8 @@ static void run(Request req, Job& job) {
     };
     try {
         req.target = windowTarget(req.target.hwnd);
-        if (req.cursorPid && req.target.pid != req.cursorPid)
-            throw Failure(FailureCode::windowNotFound, "The animator no longer owns the pointer window.");
+        if (req.overlayPid && req.target.pid != req.overlayPid)
+            throw Failure(FailureCode::windowNotFound, "The provider no longer owns the overlay window.");
         captureLoop(req, job, started);
     }
     catch (Failure const& e) { fail(e.code, e.what()); }

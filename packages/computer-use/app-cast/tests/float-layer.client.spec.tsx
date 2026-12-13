@@ -42,7 +42,7 @@ function setup(initial: readonly AppCastState[], reduce = false) {
   windows.subscribe(() => { floats.sync(windows.getSnapshot()) })
   const detach = vi.fn()
   const unlink = vi.fn()
-  const cursor = vi.fn(() => unlink)
+  const overlay = vi.fn(() => unlink)
   const actions = {
     raise: vi.fn((id: AppCastId) => { floats.raise(id) }),
     move: vi.fn((id: AppCastId, x: number, y: number) => { floats.move(id, x, y) }),
@@ -50,7 +50,7 @@ function setup(initial: readonly AppCastState[], reduce = false) {
     dismiss: vi.fn(),
     retry: vi.fn(),
     openPermissions: vi.fn(),
-    attach: vi.fn((_element: HTMLElement, _media: AppCastMedia, _failed: (message: string) => void) => ({ detach, cursor })),
+    attach: vi.fn((_element: HTMLElement, _media: AppCastMedia, _failed: (message: string) => void) => ({ detach, overlay })),
     reducedMotion: () => reduce,
   }
   const props = {
@@ -63,7 +63,7 @@ function setup(initial: readonly AppCastState[], reduce = false) {
     return element
   }
   const show = (next: readonly AppCastState[]): void => { act(() => { windows.set(next) }) }
-  return { ...view, ...actions, windows, floats, detach, cursor, unlink, picture, show }
+  return { ...view, ...actions, windows, floats, detach, overlay, unlink, picture, show }
 }
 
 const panel = (name: string): HTMLElement => screen.getByRole('region', { name })
@@ -236,18 +236,25 @@ it('renders nothing without a displayed capture, including a record whose captur
   expect(f.container.innerHTML).toBe('')
 })
 
-it('mounts a stream over the document and moves a transient without remounting either channel', () => {
+it('moves a transient without remounting its channel or the other overlays', () => {
   const window = streaming('a')
   const cursor = { rx: brandString<FrameRxId>('cursor') }
-  const f = setup([{ ...window, cursor }])
-  const canvas = panel('App · a').querySelector('canvas')!
-  expect(f.cursor).toHaveBeenCalledWith(canvas, cursor)
-  expect(canvas.getAttribute('aria-hidden')).toBe('true')
-  f.show([{ ...window, cursor: { ...cursor, rect: { x: 400, y: 90, width: 320, height: 450 } } }])
-  expect(placement(canvas)).toEqual(['25%', '10%', '20%', '50%'])
-  expect(f.cursor).toHaveBeenCalledOnce()
-  f.show([window])
+  const highlight = { rx: brandString<FrameRxId>('highlight') }
+  const f = setup([{ ...window, overlays: [highlight, cursor] }])
+  const canvases = () => [...panel('App · a').querySelectorAll('canvas')]
+  const [lower, upper] = canvases()
+  expect(f.overlay).toHaveBeenCalledWith(lower, highlight)
+  expect(f.overlay).toHaveBeenCalledWith(upper, cursor)
+  expect(upper!.getAttribute('aria-hidden')).toBe('true')
+  const moved = { ...cursor, rect: { x: 400, y: 90, width: 320, height: 450 } }
+  f.show([{ ...window, overlays: [highlight, moved] }])
+  expect(placement(upper!)).toEqual(['25%', '10%', '20%', '50%'])
+  f.show([{ ...window, overlays: [moved] }])
+  expect(canvases()[0]).toBe(upper)
   expect(f.unlink).toHaveBeenCalledOnce()
+  expect(f.overlay).toHaveBeenCalledTimes(2)
+  f.show([window])
+  expect(f.unlink).toHaveBeenCalledTimes(2)
   expect(f.attach).toHaveBeenCalledOnce()
   expect(f.detach).not.toHaveBeenCalled()
 })

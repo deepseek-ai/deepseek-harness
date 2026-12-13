@@ -72,16 +72,50 @@ import Testing
 @MainActor @Test func cursorWatchesPublishChangesOnlyForTheMatchingOwnerAndWindow() {
     let sharing = CursorSharing()
     var updates: [String] = []
-    sharing.publish = { key, panel in updates.append("\(key):\(panel ?? 0)") }
-    sharing.watch(1, owner: "a", target: 42)
-    sharing.watch(2, owner: "b", target: 42)
+    sharing.publish = { key, panel in updates.append("\(key):\(panel?.number ?? 0)") }
+    sharing.watch(1, owner: "a", target: 42, document: nil)
+    sharing.watch(2, owner: "b", target: 42, document: nil)
     #expect(sharing.requested(42, by: "a"))
     #expect(!sharing.requested(24, by: "a"))
     #expect(!sharing.requested(42, by: nil))
-    for _ in 0..<2 { sharing.update { _, owner in owner == "a" ? 7 : nil } }
-    sharing.update { _, owner in owner == "b" ? 9 : nil }
+    for _ in 0..<2 { sharing.update { _, owner, _ in owner == "a" ? CursorPanel(7, frame: .zero, document: nil) : nil } }
+    sharing.update { _, owner, _ in owner == "b" ? CursorPanel(9, frame: .zero, document: nil) : nil }
     sharing.unwatch(2)
-    sharing.update { _, _ in nil }
+    sharing.update { _, _, _ in nil }
     #expect(updates.sorted() == ["1:0", "1:7", "2:9"])
     #expect(!sharing.requested(42, by: "b"))
+}
+
+@MainActor @Test func transientFollowsBothWindowsAndReportsOnlyRelativeChanges() {
+    let sharing = CursorSharing()
+    var updates: [CGRect] = []
+    sharing.publish = { _, panel in if let rect = panel?.rect { updates.append(rect) } }
+    sharing.watch(7, owner: "a", target: 42, document: 21)
+    #expect(sharing.trackedWindows([42]) == [42, 21])
+    var frame = CGRect(x: 60, y: 140, width: 140, height: 100)
+    var document = CGRect(x: 20, y: 40, width: 640, height: 400)
+    func refresh() {
+        sharing.update { target, _, parent in
+            #expect(target == 42 && parent == 21)
+            return CursorPanel(9, frame: frame, document: document)
+        }
+    }
+    refresh()
+    frame.origin.x += 100
+    refresh()
+    document.origin.y -= 30
+    refresh()
+    frame.size.height += 50
+    refresh()
+    frame.origin.x -= 50
+    document.origin.x -= 50
+    refresh()
+    #expect(updates == [
+        CGRect(x: 40, y: 200, width: 140, height: 100),
+        CGRect(x: 140, y: 200, width: 140, height: 100),
+        CGRect(x: 140, y: 170, width: 140, height: 100),
+        CGRect(x: 140, y: 120, width: 140, height: 150),
+    ])
+    sharing.unwatch(7)
+    #expect(sharing.trackedWindows([42]) == [42])
 }

@@ -84,7 +84,7 @@ it('draws transparent cursor frames at the video viewport and detaches the two c
   const close = vi.fn(async () => {})
   const rx = { consume, setViewport, close } as Partial<FrameRx> as FrameRx
   f.connect.mockReturnValue(rx)
-  const detach = display.cursor(canvas, media)
+  const detach = display.overlay(canvas, media)
   f.emit({ kind: 'content', submittedGeneration: 1 })
   const viewport = { width: 640, height: 480, version: 1, visible: true, deviceScaleFactor: 2 }
   f.emit({ kind: 'viewport', viewport })
@@ -118,10 +118,10 @@ it('a missing cursor canvas or a failed cursor consumer leaves the document moun
   const canvas = document.createElement('canvas')
   const getContext = vi.fn().mockReturnValueOnce(null).mockReturnValue({ clearRect: vi.fn() })
   Object.defineProperty(canvas, 'getContext', { value: getContext })
-  display.cursor(canvas, media)()
-  display.cursor(canvas, media)()
+  display.overlay(canvas, media)()
+  display.overlay(canvas, media)()
   f.connect.mockImplementationOnce(() => { throw new Error('closed') })
-  display.cursor(canvas, media)()
+  display.overlay(canvas, media)()
   expect(f.report).toHaveBeenCalledTimes(3)
   expect(f.failed).not.toHaveBeenCalled()
   display.detach()

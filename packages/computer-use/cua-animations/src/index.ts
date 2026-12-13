@@ -11,34 +11,11 @@ import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-cua'
+import type {} from '@deepseek-ai/dsh-app-cast'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { Animator, animatorExecutable, type AnimatorMessage, type CursorSurface } from './animator.ts'
-
-export type { CursorSurface } from './animator.ts'
-
-/**
- * Subscribe to a Session's native pointer without starting an animator. Only the newest owner of a window's
- * pointer receives its panel. A running animator reports its current panel even if motion has finished.
- */
-export interface CuaCursorSurfaces {
-  /**
-   * Watch one target until the caller unsubscribes. A listener failure is logged and leaves other watches intact.
-   * @param owner Viewing Session.
-   * @param window CUA target window.
-   * @param changed Receives the visible panel or undefined on loss, including animator exit.
-   * @returns Disposer ending only this subscription.
-   */
-  watch(owner: SessionId, window: string, changed: (surface: CursorSurface | undefined) => void): () => void
-}
-
-declare module '@deepseek-ai/cordis' {
-  interface Context {
-    /** Optional native cursor window subscriptions, available only with a built animator. */
-    cuaCursorSurfaces: CuaCursorSurfaces
-  }
-}
+import { Animator, animatorExecutable, type AnimatorMessage } from './animator.ts'
 
 /** Loader identity of the animation plugin. */
 export const name = 'dsh-cua-animations'
@@ -72,7 +49,9 @@ export function apply(ctx: Context, config: Config): void {
   if (!existsSync(executable)) return
   const failed = (error: unknown): void => { ctx.logger.warn(error) }
   const animator = new Animator(ctx.subprocess, executable, config.timeoutMs, failed)
-  ctx.provide('cuaCursorSurfaces', { watch: animator.watch.bind(animator) })
+  ctx.inject(['appCastOverlays'], (scope) => {
+    scope.effect(() => scope.appCastOverlays.register({ watch: animator.watch.bind(animator) }))
+  })
   let reducedMotion = false
   ctx.inject(['cuaAnimationPreference'], (scope) => {
     const preference = scope.cuaAnimationPreference

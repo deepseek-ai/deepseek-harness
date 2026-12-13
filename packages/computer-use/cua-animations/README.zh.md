@@ -105,7 +105,9 @@ macOS 通过 SkyLight 通知、Windows 通过 WinEvent 钩子跟踪窗口变化�
 
 ### animator 协议
 
-预览通过可选服务的 `cuaCursorSurfaces.watch` 方法按会话和目标窗口订阅当前指针面板及其变更。调用返回取消订阅的函数。单独订阅不会启动 animator。Host 在 animator 启动时发送已有订阅。预览订阅的会话指针可见时，macOS 将正在播放动画的指针图层移到独立的透明面板中，Windows 允许采集指针窗口。此时其他录屏软件也可能看到指针。边框仍保留排除采集的设置。面板变化时，animator 在指令应答之外发送 `{"event":"cursor","watch":1,"pid":123,"cursor":"456"}`。面板消失时，消息里的 cursor 为 null。
+加载[应用投屏](../app-cast/README.zh.md)时，插件通过 `ctx.appCastOverlays` 注册指针图层。订阅不会启动 animator，Host 会在 animator 启动时发送已有订阅。当前会话的指针可见且有人订阅时，macOS 将指针图层移到独立透明面板，Windows 允许采集指针窗口。此时其他录屏软件也可能看到指针。边框仍保留排除采集的设置。
+
+animator 在应答之外发送 `{"event":"cursor","watch":1,"pid":123,"cursor":"456"}`。附属面板另带 `rect`，其中 `x`、`y` 相对文档左上角，`width`、`height` 表示面板大小。macOS 使用点，Windows 使用物理像素。面板或文档移动、缩放时，animator 重新计算相对矩形，仅在矩形或面板标识变化时发送更新。面板不可用时，`cursor` 为 null。
 
 animator 从标准输入读取 UTF-8 JSON 行。对于每条带数字 `id` 的指令，animator 向标准输出写一行应答，成功时写 `{"id":1}`，拒绝时写 `{"id":1,"error":"…"}`。多条指令可以同时执行，通过 `id` 匹配应答。目标窗口不存在时，指令成功但不绘制任何内容。标准输入关闭后，animator 移除所有覆盖层并退出。
 
@@ -115,7 +117,7 @@ animator 从标准输入读取 UTF-8 JSON 行。对于每条带数字 `id` 的�
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | 把 `window` 的指针移到窗口坐标中的该位置并演示 `gesture`：`{"kind":"move"}`、`{"kind":"click","count","holdMs"}` 或 `{"kind":"drag","toX","toY","durationMs"}`。 | 静态模式在安排反馈后应答，动画模式在手势应派发时或达到时限时应答。 |
 | `{"id","method":"settle","owner","window"}` | 开始该 owner 各指针的 30 秒停留，并把 `window` 的边框点亮 60 秒。 | 立即。 |
 | `{"id","method":"clear","owner"}` | 结束该 owner 在所有边框和指针上的计时。其他 owner 的计时不受影响。 | 立即。 |
-| `{"id","method":"watch","watch","owner","window"}` | 用数字标识订阅当前指针面板及其变更。 | 立即。 |
+| `{"id","method":"watch","watch","owner","window"}` | 按会话和窗口订阅指针面板，附属面板另传所属窗口 `document`。 | 立即。 |
 | `{"id","method":"unwatch","watch"}` | 取消订阅。最后一名观看者离开时释放面板。 | 立即。 |
 
 `window` 是 provider 签发的窗口标识。该协议为本包及其两个 animator 私有；animator 与 Host 插件在同一次构建中发布，因此协议不带版本。

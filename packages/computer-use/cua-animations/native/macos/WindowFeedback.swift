@@ -167,7 +167,7 @@ import QuartzCore
     }
 
     fileprivate func changed(window: UInt32, destroyed: Bool) {
-        guard window == 0 || entries[window] != nil else { return }
+        guard window == 0 || server.observes(window) else { return }
         if destroyed { entries.removeValue(forKey: window)?.close() }
         invalidate()
     }
@@ -202,19 +202,24 @@ import QuartzCore
         size.width >= 80 && size.height >= 80
     }
 
-    /// The on-screen row, frame and screen for a window large enough to draw on and still owned by `pid`.
-    private func placement(of window: UInt32, pid: Int32, in rows: [[String: Any]]) -> (row: Int, frame: CGRect, screen: NSScreen)? {
+    /// Read the target and document from the same WindowServer snapshot and check their common owner.
+    private func geometry(of window: UInt32, pid: Int32, in rows: [[String: Any]]) -> (row: Int, frame: CGRect)? {
         guard
             let i = rows.firstIndex(where: {
                 ($0[kCGWindowNumber as String] as? UInt32) == window
             }),
             rows[i][kCGWindowOwnerPID as String] as? Int32 == pid,
             let bounds = rows[i][kCGWindowBounds as String] as? NSDictionary,
-            let cg = CGRect(dictionaryRepresentation: bounds), Self.canDraw(in: cg.size)
+            let cg = CGRect(dictionaryRepresentation: bounds)
         else { return nil }
         // Quartz and AppKit use opposite Y directions anchored to the primary display.
         let frame = CGRect(
             origin: CGPoint(x: cg.minX, y: CGDisplayBounds(CGMainDisplayID()).height - cg.maxY), size: cg.size)
+        return (i, frame)
+    }
+
+    private func placement(of window: UInt32, pid: Int32, in rows: [[String: Any]]) -> (row: Int, frame: CGRect, screen: NSScreen)? {
+        guard let (i, frame) = geometry(of: window, pid: pid, in: rows), Self.canDraw(in: frame.size) else { return nil }
         let screens = NSScreen.screens.map { ($0, $0.frame.intersection(frame)) }.filter {
             !$0.1.isEmpty
         }
@@ -289,9 +294,14 @@ import QuartzCore
         }
         CATransaction.commit()
         let tracking = updateTracking()
-        sharing.update { target, owner in
-            guard let entry = entries[target], entry.pointerOwner == owner else { return nil }
-            return entry.cursorPanel?.windowNumber
+        sharing.update { target, owner, document in
+            guard let entry = entries[target], entry.pointerOwner == owner, let panel = entry.cursorPanel else { return nil }
+            var parent: CGRect?
+            if let document {
+                guard let rows, let bounds = geometry(of: document, pid: entry.pid, in: rows) else { return nil }
+                parent = bounds.frame
+            }
+            return CursorPanel(panel.windowNumber, frame: panel.frame, document: parent)
         }
         guard tracking else { return }
         let next = entries.values.lazy.flatMap { [$0.lit.expiry, $0.pointed.expiry] }.compactMap { $0 }.min()
@@ -315,7 +325,7 @@ import QuartzCore
     /// A partial subscription could leave the overlay pointing at the wrong window.
     private func updateTracking() -> Bool {
         let wasTracking = server.tracking
-        server.observe(Set(entries.keys))
+        server.observe(sharing.trackedWindows(Set(entries.keys)))
         if !entries.isEmpty && server.tracking {
             if !wasTracking {
                 NSWorkspace.shared.notificationCenter.addObserver(
@@ -486,6 +496,8 @@ private final class FeedbackWindowServer {
     private var watched: Set<UInt32> = []
     private var registrations: [UInt32] = []
     private(set) var tracking = false
+
+    func observes(_ window: UInt32) -> Bool { watched.contains(window) }
 
     func observe(_ windows: Set<UInt32>) {
         guard windows != watched else { return }

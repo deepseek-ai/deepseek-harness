@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { dirname, resolve } from 'node:path'
 import type { Branded } from '@deepseek-ai/dsh-brand'
+import type { AppCastSurface, AppCastTarget } from '@deepseek-ai/dsh-app-cast'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { CuaOperationInput } from '@deepseek-ai/dsh-cua'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -10,20 +11,16 @@ import { z } from 'zod'
 
 const Cursor = z.object({
   event: z.literal('cursor'), watch: z.number().int().positive(), pid: z.number().int().positive(),
-  cursor: z.string().regex(/^[1-9]\d*$/u).transform(value => value as Branded<'CursorWindowId'>).nullable(),
+  rect: z.object({ x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive() }).strict().nullish(),
+  cursor: z.string().regex(/^[1-9]\d*$/u).transform(value => value as Branded<'AppCastOverlayWindowId'>).nullable(),
 }).strict()
 const Reply = z.union([Cursor, z.object({ id: z.number().int(), error: z.string().optional() }).strict()])
-
-/** Visible native pointer window and the process whose ownership the capture helper must verify. */
-export interface CursorSurface {
-  readonly windowId: Branded<'CursorWindowId'>
-  readonly pid: number
-}
 
 interface Watch {
   readonly owner: SessionId
   readonly window: string
-  readonly changed: (surface: CursorSurface | undefined) => void
+  readonly document: string | undefined
+  readonly changed: (surface: AppCastSurface | undefined) => void
 }
 
 /**
@@ -41,7 +38,7 @@ interface Watch {
  *   immediately under reduced motion).
  */
 export type AnimatorMessage =
-  | { method: 'watch'; watch: number; owner: SessionId; window: string }
+  | { method: 'watch'; watch: number; owner: SessionId; window: string; document: string | undefined }
   | { method: 'unwatch'; watch: number }
   | { method: 'configure'; reducedMotion: boolean }
   | { method: 'point'; owner: string; window: string; pointer: Omit<Extract<CuaOperationInput, { type: 'pointer' }>, 'type'>; timeoutMs: number }
@@ -119,21 +116,22 @@ export class Animator {
 
   /**
    * Observe the current pointer surface and replacements. Watching alone never launches the animator.
-   * @param owner Viewing Session.
-   * @param window CUA target window.
-   * @param changed Receives a visible panel or undefined on loss, including animator exit.
+   * @param target Session, target window and preview document.
+   * @param changed Receives panel and geometry changes, or undefined on loss, including animator exit.
    * @returns Disposer ending this watch without affecting other viewers.
    */
-  watch(owner: SessionId, window: string, changed: Watch['changed']): () => void {
+  watch(target: AppCastTarget, changed: Watch['changed']): () => void {
+    const { sessionId: owner, windowId: window, documentId } = target
+    const document = window === documentId ? undefined : documentId
     const watch = ++this.sequence
-    this.watches.set(watch, { owner, window, changed })
-    if (this.current) void this.request({ method: 'watch', watch, owner, window }).catch(this.report)
+    this.watches.set(watch, { owner, window, document, changed })
+    if (this.current) void this.request({ method: 'watch', watch, owner, window, document }).catch(this.report)
     return () => {
       if (this.watches.delete(watch) && this.current) void this.request({ method: 'unwatch', watch }).catch(this.report)
     }
   }
 
-  private notify(watch: Watch, surface: CursorSurface | undefined): void {
+  private notify(watch: Watch, surface: AppCastSurface | undefined): void {
     try { watch.changed(surface) } catch (error) { this.report(error) }
   }
 
@@ -156,8 +154,8 @@ export class Animator {
     this.lifetime.signal.throwIfAborted()
     if (!this.current) {
       this.current = this.start()
-      for (const [watch, { owner, window }] of this.watches) {
-        void this.request({ method: 'watch', watch, owner, window }).catch(this.report)
+      for (const [watch, { owner, window, document }] of this.watches) {
+        void this.request({ method: 'watch', watch, owner, window, document }).catch(this.report)
       }
     }
     const running = this.current
@@ -202,7 +200,7 @@ export class Animator {
         const watch = this.watches.get(reply.watch)
         if (this.current === running && watch) {
           if (reply.cursor === null) this.notify(watch, undefined)
-          else this.notify(watch, { windowId: reply.cursor, pid: reply.pid })
+          else this.notify(watch, { windowId: reply.cursor, pid: reply.pid, ...reply.rect && { rect: reply.rect } })
         }
         return
       }

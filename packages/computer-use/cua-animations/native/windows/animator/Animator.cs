@@ -27,10 +27,13 @@ internal static class Animator
         var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { NewLine = "\n" };
         using var process = System.Diagnostics.Process.GetCurrentProcess();
         int pid = process.Id;
-        var feedback = new WindowFeedback((watch, handle) => Write(JsonSerializer.Serialize(new
+        var json = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+        var feedback = new WindowFeedback((watch, panel) => Write(JsonSerializer.Serialize(new
         {
-            @event = "cursor", watch, pid, cursor = handle.HasValue ? ((long)handle.Value).ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
-        })));
+            @event = "cursor", watch, pid,
+            cursor = panel == null ? null : ((long)panel.Handle).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            rect = panel?.Rect,
+        }, json)));
 
         void Write(string line)
         {
@@ -86,7 +89,7 @@ internal static class Animator
             try
             {
                 if (instruction.Method == "configure") feedback.SetReducedMotion(instruction.ReducedMotion);
-                else if (instruction.Method == "watch") feedback.Watch(instruction.Watch, instruction.Owner, instruction.Window);
+                else if (instruction.Method == "watch") feedback.Watch(instruction.Watch, instruction.Owner, instruction.Window, instruction.Document);
                 else if (instruction.Method == "unwatch") feedback.Unwatch(instruction.Watch);
                 else if (instruction.Method == "clear") feedback.Clear(instruction.Owner);
                 else

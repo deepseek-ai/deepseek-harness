@@ -2,10 +2,10 @@
 import type { FrameForwardingClient, FrameRx } from '@deepseek-ai/dsh-frame-forwarding/client'
 import type { AppCastMedia } from '../types.ts'
 
-/** The document mount owns its viewport. A cursor channel can leave without detaching the video. */
+/** The document mount owns its viewport. An overlay channel can leave without detaching the video. */
 export interface Display {
-  /** Subscribe a transparent canvas to the pointer stream and return its disposer. */
-  cursor(canvas: HTMLCanvasElement, media: AppCastMedia): () => void
+  /** Subscribe a transparent canvas to the overlay stream and return its disposer. */
+  overlay(canvas: HTMLCanvasElement, media: AppCastMedia): () => void
   /** Release the document mount and its channel. */
   detach(): void
 }
@@ -15,7 +15,7 @@ export interface Display {
  * @param element Element the frames fill.
  * @param media Transport the capture's Host issued.
  * @param failed Receives the message of a failure that ends the display.
- * @returns Handle for the document video and any pointer stream it displays.
+ * @returns Handle for the document video and any overlay stream it displays.
  */
 export type AttachDisplay = (element: HTMLElement, media: AppCastMedia, failed: (message: string) => void) => Display
 
@@ -42,7 +42,7 @@ export function frameAttacher(frames: FrameForwardingClient, report: (error: unk
       unmount = rx.mount(element, (error) => { failed(error.message) })
     } catch (error) { failed(messageOf(error)) }
     return {
-      cursor: (canvas, pointer) => attachCursor(frames, rx, canvas, pointer, report),
+      overlay: (canvas, layer) => attachOverlay(frames, rx, canvas, layer, report),
       detach() {
         unmount?.()
         unsubscribe()
@@ -53,14 +53,14 @@ export function frameAttacher(frames: FrameForwardingClient, report: (error: unk
 }
 
 /** A Chromium video track flattens transparent pixels to black. Drawing the borrowed frame directly keeps alpha. */
-function attachCursor(frames: FrameForwardingClient, document: FrameRx, canvas: HTMLCanvasElement,
+function attachOverlay(frames: FrameForwardingClient, document: FrameRx, canvas: HTMLCanvasElement,
   media: AppCastMedia, report: (error: unknown) => void): () => void {
   const context = canvas.getContext('2d', { alpha: true })
   if (!context) {
-    report('Application cast could not create a transparent cursor canvas.')
+    report('Application cast could not create a transparent overlay canvas.')
     return () => {}
   }
-  let cursor: FrameRx | undefined
+  let overlay: FrameRx | undefined
   const failed = (error: unknown): void => {
     context.clearRect(0, 0, canvas.width, canvas.height)
     report(error)
@@ -68,7 +68,7 @@ function attachCursor(frames: FrameForwardingClient, document: FrameRx, canvas: 
   let stop: (() => void) | undefined
   let unsubscribe: (() => void) | undefined
   try {
-    const channel = cursor = frames.connect(media.rx)
+    const channel = overlay = frames.connect(media.rx)
     stop = channel.consume(({ image }) => {
       if (canvas.width !== image.displayWidth) canvas.width = image.displayWidth
       if (canvas.height !== image.displayHeight) canvas.height = image.displayHeight
@@ -87,6 +87,6 @@ function attachCursor(frames: FrameForwardingClient, document: FrameRx, canvas: 
   return () => {
     unsubscribe?.()
     stop?.()
-    void cursor?.close().catch(report)
+    void overlay?.close().catch(report)
   }
 }

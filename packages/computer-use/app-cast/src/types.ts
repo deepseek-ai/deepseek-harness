@@ -27,9 +27,9 @@ export interface AppCastMedia {
   readonly rx: FrameRxId
 }
 
-/** Transparent native pointer frames. A transient covers only its rectangle within the document. */
-export interface AppCastCursor extends AppCastMedia {
-  /** Omitted when the pointer panel covers the entire captured window. */
+/** Transparent native frames displayed above the document in registration order. */
+export interface AppCastOverlay extends AppCastMedia {
+  /** Bounds from the document's top left, omitted for a full-window layer. */
   readonly rect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 }
 
@@ -53,8 +53,8 @@ export interface AppCastState {
   readonly status: 'starting' | 'streaming' | 'failed'
   readonly window?: AppCastWindow
   readonly media?: AppCastMedia
-  /** Present only while this Session has a live native pointer over the preview. */
-  readonly cursor?: AppCastCursor
+  /** Live overlays in back-to-front order, omitted when no source is displaying a window. */
+  readonly overlays?: readonly AppCastOverlay[]
   readonly failure?: AppCastFailure
 }
 

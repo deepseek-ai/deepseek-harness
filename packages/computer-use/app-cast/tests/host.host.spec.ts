@@ -11,13 +11,12 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { CuaApplicationId } from '@deepseek-ai/dsh-cua/types'
 import type {} from '@deepseek-ai/dsh-cua'
-import type { CursorSurface } from '@deepseek-ai/dsh-cua-animations'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FrameChannel, FrameRxId, FrameTx, FrameForwardingService } from '@deepseek-ai/dsh-frame-forwarding'
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import AppCast from '../src/index.ts'
+import AppCast, { type AppCastSurface, type AppCastOverlaySource } from '../src/index.ts'
 import { Config } from '../src/config.ts'
 import type { AppCastId, AppCastState } from '../src/types.ts'
 
@@ -195,13 +194,14 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
     onCommand: (replace: typeof handler) => { handler = replace } }
 }
 
-function cursorService(ctx: Context) {
-  const stop = vi.fn()
-  const watch = vi.fn<Context['cuaCursorSurfaces']['watch']>(() => stop)
-  const remove = ctx.provide('cuaCursorSurfaces', { watch })
-  function show(id?: string): void {
-    const notify = watch.mock.calls.at(-1)![2]
-    notify(id ? { windowId: brandString<CursorSurface['windowId']>(id), pid: 123 } : undefined)
+function overlaySource(ctx: Context) {
+  const stop = vi.fn<() => void>()
+  const watch = vi.fn<AppCastOverlaySource['watch']>(() => stop)
+  const remove = ctx.get('appCastOverlays')!.register({ watch })
+  function show(id?: string, rect?: AppCastSurface['rect']): void {
+    const notify = watch.mock.calls.at(-1)![1]
+    if (id) notify({ windowId: brandString<AppCastSurface['windowId']>(id), pid: 123, ...rect && { rect } })
+    else notify(undefined)
   }
   return { watch, stop, remove, show }
 }
@@ -211,79 +211,116 @@ test('loading and unloading the optional animator adds and removes only the poin
   await f.next()
   await f.access('7')()
   const main = await f.state('streaming')
-  expect(main.cursor).toBeUndefined()
-  const service = cursorService(f.ctx)
-  await vi.waitFor(() => { expect(service.watch).toHaveBeenCalledWith(session, '7', expect.any(Function)) })
+  expect(main.overlays).toBeUndefined()
+  const service = overlaySource(f.ctx)
+  expect(service.watch).toHaveBeenCalledWith({ sessionId: session, windowId: '7', documentId: '7' }, expect.any(Function))
   service.show('100')
-  const [both] = await f.until(states => !!states[0]?.cursor)
-  expect(both?.cursor).toEqual({ rx: 'rx-2' })
-  expect(f.starts()[1]).toMatchObject({ cursorPid: 123, windowId: '100', frameRate: 60 })
-  expect(JSON.stringify(both)).not.toContain('cursorPid')
+  const [both] = await f.until(states => !!states[0]?.overlays?.[0])
+  expect(both?.overlays?.[0]).toEqual({ rx: 'rx-2' })
+  expect(f.starts()[1]).toMatchObject({ overlayPid: 123, windowId: '100', frameRate: 60 })
+  expect(JSON.stringify(both)).not.toContain('overlayPid')
   await f.access('7')()
   expect(service.watch).toHaveBeenCalledOnce()
   service.show()
-  expect((await f.state('streaming')).cursor).toBeUndefined()
+  expect((await f.state('streaming')).overlays).toBeUndefined()
   f.onCommand((command) => {
-    if (command.cursorPid) f.send({ event: 'resized', cast: command.cast, width: 100, height: 200 })
+    if (command.overlayPid) f.send({ event: 'resized', cast: command.cast, width: 100, height: 200 })
     f.answer(command)
   })
   service.show('101')
-  await f.until(states => !!states[0]?.cursor)
-  service.remove()
-  const [restored] = await f.until(states => !states[0]?.cursor)
+  await f.until(states => !!states[0]?.overlays?.[0])
+  await service.remove()
+  const [restored] = await f.until(states => !states[0]?.overlays?.[0])
   expect(restored?.media).toEqual(main.media)
   expect(service.stop).toHaveBeenCalledOnce()
   expect(f.frames.close).not.toHaveBeenCalledWith(main.media!.rx)
 })
 
-test('a transient pointer has its own bounds and cannot outlive the document or a change of target', async () => {
+test('a transient moves before and after its stream opens without another CUA access or channel', async () => {
   const f = fixture()
-  const service = cursorService(f.ctx)
+  const service = overlaySource(f.ctx)
+  const starting = Promise.withResolvers<Record<string, unknown>>()
   f.onCommand((command) => {
-    if (command.op === 'resolveWindow') {
-      f.send({ id: command.id, ok: true, result: { windowId: '7', offset: { x: 40, y: -10 } } })
-    } else f.answer(command)
+    if (command.op === 'resolveWindow') f.send({ id: command.id, ok: true, result: { windowId: '7' } })
+    else if (command.overlayPid) starting.resolve(command)
+    else f.answer(command)
   })
   await f.next()
   await f.access('menu')()
   const main = await f.state('streaming')
-  await vi.waitFor(() => { expect(service.watch).toHaveBeenCalledWith(session, 'menu', expect.any(Function)) })
-  service.show('101')
-  service.show('102')
-  const [both] = await f.until(states => !!states[0]?.cursor)
-  expect(f.starts().map(command => command.windowId)).toEqual(['7', '102'])
-  expect(both?.cursor?.rect).toEqual({ x: 40, y: -10, width: 800, height: 600 })
-  const cursor = f.starts()[1]!
-  f.send({ event: 'resized', cast: cursor.cast, width: 150, height: 80 })
-  expect((await f.state('streaming')).cursor?.rect).toEqual({ x: 40, y: -10, width: 150, height: 80 })
+  expect(service.watch).toHaveBeenCalledWith({ sessionId: session, windowId: 'menu', documentId: '7' }, expect.any(Function))
+  const initial = { x: 40, y: -10, width: 140, height: 100 }
+  service.show('101', initial)
+  service.show('102', initial)
+  const command = await starting.promise
+  service.show('102', { ...initial, x: 140 })
+  f.answer(command)
+  const [both] = await f.until(states => !!states[0]?.overlays)
+  const overlay = both!.overlays![0]!
+  expect(overlay.rect).toEqual({ ...initial, x: 140 })
+  const moved = { x: 110, y: 20, width: 160, height: 75 }
+  service.show('102', moved)
+  expect((await f.state('streaming')).overlays).toEqual([{ rx: overlay.rx, rect: moved }])
+  expect(f.starts().map(item => item.windowId)).toEqual(['7', '102'])
+  expect(f.stops()).toHaveLength(0)
+  f.onCommand(f.answer)
   await f.access('7')()
-  expect((await f.state('streaming')).cursor).toBeUndefined()
+  expect((await f.state('streaming')).overlays).toBeUndefined()
   expect(service.stop).toHaveBeenCalledOnce()
   service.show('103')
-  await f.until(states => !!states[0]?.cursor)
+  await f.until(states => !!states[0]?.overlays)
   await f.service.dismiss(main.id)
   expect(service.stop).toHaveBeenCalledTimes(2)
   expect(f.frames.close).toHaveBeenCalledTimes(3)
 })
 
+test('two providers can load, fail and withdraw independently without reviving a stale callback', async () => {
+  const f = fixture()
+  const first = overlaySource(f.ctx)
+  const second = overlaySource(f.ctx)
+  await f.next()
+  await f.access('A')()
+  const main = await f.state('streaming')
+  second.show('202')
+  const [one] = await f.until(states => !!states[0]?.overlays)
+  first.show('101')
+  const [both] = await f.until(states => states[0]?.overlays?.length === 2)
+  expect(both?.overlays).toEqual([{ rx: 'rx-3' }, { rx: 'rx-2' }])
+  const failure = new Error('provider failed')
+  const withdraw = f.ctx.get('appCastOverlays')!.register({ watch() { throw failure } })
+  expect(f.warn).toHaveBeenCalledWith(failure)
+  await withdraw()
+  first.stop.mockImplementationOnce(() => { throw failure })
+  await first.remove()
+  first.show('303')
+  const [left] = await f.next()
+  expect(left?.overlays).toEqual(one?.overlays)
+  expect(left?.media).toEqual(main.media)
+  expect(f.warn).toHaveBeenCalledTimes(2)
+  expect(f.frames.close).toHaveBeenCalledExactlyOnceWith('rx-3')
+  expect(f.starts()).toHaveLength(3)
+  await second.remove()
+  expect((await f.state('streaming')).overlays).toBeUndefined()
+})
+
 test('a failed pointer stream leaves the document alive in the same capture process', async () => {
   const f = fixture()
-  const service = cursorService(f.ctx)
+  const service = overlaySource(f.ctx)
   await f.next()
   await f.access('7')()
   const main = await f.state('streaming')
   await vi.waitFor(() => { expect(service.watch).toHaveBeenCalledOnce() })
   service.show('111')
-  await f.until(states => !!states[0]?.cursor)
+  await f.until(states => !!states[0]?.overlays?.[0])
   expect(f.spawned).toHaveLength(1)
   f.send({ event: 'ended', cast: f.starts().at(-1)!.cast, reason: 'error', message: 'Pointer lost' })
-  const [restored] = await f.until(states => !states[0]?.cursor)
+  const [restored] = await f.until(states => !states[0]?.overlays?.[0])
   expect(restored?.media).toEqual(main.media)
   expect(f.warn).toHaveBeenCalled()
   service.show('112')
-  await f.until(states => !!states[0]?.cursor)
+  await f.until(states => !!states[0]?.overlays?.[0])
   f.send({ event: 'ended', cast: f.starts().at(-1)!.cast, reason: 'window-closed' })
-  await f.until(states => !states[0]?.cursor)
+  await f.until(states => !states[0]?.overlays?.[0])
   f.sessionEvent('turn/end')
   expect(service.stop).toHaveBeenCalledOnce()
   f.send({ event: 'resized', cast: main.id, width: 640, height: 400 })

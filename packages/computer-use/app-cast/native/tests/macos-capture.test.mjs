@@ -67,7 +67,6 @@ test('the window-sharing indicator presents the window it marks and a window too
     if (skipped) { t.skip('screen recording is not permitted for this process'); return }
     // The system draws the indicator inside the shared window; it presents that window rather than a document of its own.
     assert.equal(merged, identity.windowId)
-    assert.deepEqual(messages.find(message => message.id === 'indicator').result.offset, { x: 16, y: 204 })
     assert.equal(await resolve('indicator-smallest', indicator, 10), identity.windowId)
     assert.equal(await resolve('tiny', tiny, 80), null)
     // A window passes the same lookup when the bound is below its size, so size alone decides the answer.
@@ -127,8 +126,8 @@ test('a visible cast arrives at the preview size, pauses while the preview resiz
     assert.deepEqual(started, { id: 'start', ok: true, result: { title: 'DSH capture test', width: 320, height: 240 } })
     // The window is 320x240 points; a 160x160 viewport bounds the frame to 160x120 whatever the display scale.
     helper.child.stdin.write(JSON.stringify({ op: 'start', id: 'wrong-owner', cast: 'other', tx: 'unused',
-      windowId: identity.windowId, cursorPid: process.pid, frameRate: 60, resizeSettleMs: 0, connectTimeoutMs: 3000 }) + '\n')
-    await until(() => messages.some(message => message.id === 'wrong-owner'), 'a foreign cursor window was rejected')
+      windowId: identity.windowId, overlayPid: process.pid, frameRate: 60, resizeSettleMs: 0, connectTimeoutMs: 3000 }) + '\n')
+    await until(() => messages.some(message => message.id === 'wrong-owner'), 'a foreign overlay window was rejected')
     assert.equal(messages.find(message => message.id === 'wrong-owner')?.error?.code, 'window-not-found')
     await until(() => frames.some(frame => frame.version === 1), 'first frame arrived')
     assert.deepEqual(frames.find(frame => frame.version === 1), { version: 1, width: 160, height: 120 })

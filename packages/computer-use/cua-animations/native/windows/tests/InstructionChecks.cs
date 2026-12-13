@@ -26,6 +26,8 @@ internal static class InstructionChecks
 
         check(Instruction.Parse("""{"id":12,"method":"watch","watch":7,"owner":"a","window":"44"}""", out _)
             == new Instruction(12, "watch", "a", 44, Watch: 7), "A watch follows its Session and target window");
+        check(Instruction.Parse("""{"id":14,"method":"watch","watch":7,"owner":"a","window":"44","document":"21"}""", out _)
+            == new Instruction(14, "watch", "a", 44, Watch: 7, Document: 21), "A transient names its document");
         check(Instruction.Parse("""{"id":13,"method":"unwatch","watch":7}""", out _)
             == new Instruction(13, "unwatch", Watch: 7), "An unwatch removes only the specified subscription");
 
@@ -35,6 +37,7 @@ internal static class InstructionChecks
 
         foreach (var refused in new[]
         {
+            """{"id":3,"method":"watch","watch":1,"owner":"a","window":"44","document":"invalid"}""",
             """{"id":3,"method":"watch","watch":0,"owner":"a","window":"44"}""", """{"id":3,"method":"unwatch"}""",
             """{"id":3,"method":"blink","owner":"a"}""", """{"id":3,"method":"clear"}""", """{"id":3,"method":"clear","owner":1}""",
             """{"id":3,"method":"configure"}""", """{"id":3,"method":"configure","reducedMotion":"true"}""",

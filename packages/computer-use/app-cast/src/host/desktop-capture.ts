@@ -8,13 +8,14 @@ import type {} from '@deepseek-ai/dsh-subprocess'
 import { startCompanion } from './companion.ts'
 import { AppCastError, failureOf } from './failure.ts'
 import { Helper, type HelperProcess } from './helper.ts'
-import { HelperError, presentationSchema, startResultSchema, type Presentation } from './protocol.ts'
+import { HelperError, startResultSchema } from './protocol.ts'
 import type { Config } from '../config.ts'
 import type { AppCastId, AppCastMedia, AppCastWindow } from '../types.ts'
 
 interface Display {
   ready(media: AppCastMedia, window: Omit<AppCastWindow, 'appName'>): void
-  resize(width: number, height: number): void
+  /** Only the document stream supplies layout dimensions. The animator positions its own panel. */
+  resize?(width: number, height: number): void
   ended(): void
 }
 
@@ -51,16 +52,15 @@ export class DesktopCapture {
   /** Resolve an accessed window before reserving a preview or GPU channel.
    * @param windowId CUA operation target.
    * @param signal Admission lifetime.
-   * @returns Document selection and optional transient offset. A null window ID selects no preview.
+   * @returns Its presentation window, or null for a transient without an identifiable document.
    */
-  async resolveWindow(windowId: string, signal: AbortSignal): Promise<Presentation> {
+  async resolveWindow(windowId: string, signal: AbortSignal): Promise<string | null> {
     this.users++
     try {
       const helper = await this.availableHelper()
       const result = await helper.request({ op: 'resolveWindow', windowId, lookupTimeoutMs: this.config.helperTimeoutMs,
         axTimeoutMs: this.config.axTimeoutMs, minWindowSize: this.config.minWindowSize }, signal)
-      const parsed = presentationSchema.safeParse(result)
-      if (parsed.success) return parsed.data
+      if (result.windowId === null || typeof result.windowId === 'string' && result.windowId.length > 0) return result.windowId
       throw new AppCastError('capture-failed', 'Application capture helper returned an invalid presentation window.')
     } finally {
       this.users--
@@ -80,21 +80,21 @@ export class DesktopCapture {
    * @param windowId Provider-issued window identifier from the CUA access.
    * @param signal Capture lifetime.
    * @param display Receives presentation state without access to producer credentials.
-   * @param cursorPid Expected owner of a cursor panel. Omission selects ordinary window capture.
+   * @param overlayPid Expected owner of an overlay window. Omission selects ordinary window capture.
    * @returns Completion after the channel and native producer close. Rejects with a classified failure when the helper
    * cannot start the window, returns invalid display metadata or fails while streaming.
    */
-  async run(id: AppCastId, windowId: string, signal: AbortSignal, display: Display, cursorPid?: number): Promise<void> {
+  async run(id: AppCastId, windowId: string, signal: AbortSignal, display: Display, overlayPid?: number): Promise<void> {
     this.users++
     try {
-      await this.stream(id, windowId, signal, display, cursorPid)
+      await this.stream(id, windowId, signal, display, overlayPid)
     } finally {
       this.users--
       await this.closeIfIdle()
     }
   }
 
-  private async stream(id: AppCastId, windowId: string, signal: AbortSignal, display: Display, cursorPid?: number): Promise<void> {
+  private async stream(id: AppCastId, windowId: string, signal: AbortSignal, display: Display, overlayPid?: number): Promise<void> {
     const frames = this.ctx.get('frameForwarding')
     if (!frames) throw new AppCastError('capture-unavailable', 'Desktop frame forwarding was unloaded.')
     const helper = await this.availableHelper()
@@ -113,8 +113,8 @@ export class DesktopCapture {
       if (signal.aborted) return
       this.producers.set(id, { helper, display, fail: (error) => { deliveryError = failureOf(error); stop() } })
       const started = startResultSchema.safeParse(await helper.request({ op: 'start', cast: id, tx: channel.tx, windowId,
-        ...cursorPid !== undefined && { cursorPid },
-        frameRate: cursorPid === undefined ? this.config.frameRate : this.config.cursorFrameRate,
+        ...overlayPid !== undefined && { overlayPid },
+        frameRate: overlayPid === undefined ? this.config.frameRate : this.config.overlayFrameRate,
         resizeSettleMs: this.config.resizeSettleMs, connectTimeoutMs: this.config.connectTimeoutMs }))
       if (!started.success) throw new AppCastError('capture-failed', 'Application capture helper returned invalid window metadata.')
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- The capture can end while the native start is pending.
@@ -159,7 +159,7 @@ export class DesktopCapture {
     const helper = new Helper(this.start(), this.config.helperTimeoutMs, (event) => {
       const producer = this.producers.get(event.cast as AppCastId)
       if (!producer || producer.helper !== helper) return
-      if (event.event === 'resized') producer.display.resize(event.width, event.height)
+      if (event.event === 'resized') producer.display.resize?.(event.width, event.height)
       else if (event.reason === 'error') producer.fail(new HelperError('native-error', event.message ?? 'Application capture failed.'))
       else if (event.reason !== 'stopped') producer.display.ended()
     }, () => {

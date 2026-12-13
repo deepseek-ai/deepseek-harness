@@ -55,11 +55,7 @@ private final class HelperController {
                     defer { lookups.removeValue(forKey: operationId) }
                     if shuttingDown { lookup.cancel() }
                     let window = try await lookup.value
-                    var result: [String: Any] = ["windowId": window.map { String($0) as Any } ?? NSNull()]
-                    if let window, window != id, let offset = presentationOffset(id, in: window) {
-                        result["offset"] = ["x": offset.x, "y": offset.y]
-                    }
-                    output.result(request.id, result)
+                    output.result(request.id, ["windowId": window.map { String($0) as Any } ?? NSNull()])
                 case "stop":
                     guard let cast = request.cast, !cast.isEmpty else {
                         throw HelperFailure(code: "invalid-request", message: "stop requires a nonempty cast id.")
@@ -90,7 +86,7 @@ private final class HelperController {
         job.task = Task {
             do {
                 try job.cancellation.check()
-                let selected = try await resolveWindow(windowId, cursorPid: request.cursorPid)
+                let selected = try await resolveWindow(windowId, overlayPid: request.overlayPid)
                 try job.cancellation.check()
                 let session = try CaptureSession(selected: selected, resizeSettleMs: settle, frameRate: frameRate, cast: cast, output: output) { reason, message in
                     Task { @MainActor in

@@ -61,7 +61,7 @@
   inset: 0;
 }
 
-.cursor {
+.overlay {
   position: absolute;
   top: 0;
   left: 0;

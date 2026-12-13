@@ -57,6 +57,23 @@ Host 插件通过 [`cua/*` 事件](#cua-events)观察 CUA 的操作。`cua/opera
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxappcastoverlays--appcastoverlays"></a>
+
+### `ctx.appCastOverlays` — `AppCastOverlays`
+
+Hosts independent overlay sources in registration order. Removing a source leaves the other channels running.
+
+```ts cordis-catalog
+/**
+ * Subscribe a source to current and future preview targets. Errors are logged per subscription.
+ * @param source Provider of transparent windows for eligible targets.
+ * @returns Disposer withdrawing the source and draining its capture channels.
+ */
+register(source: AppCastOverlaySource): () => Promise<void>
+```
+
+Source: [`packages/computer-use/app-cast/src/index.ts`](../../packages/computer-use/app-cast/src/index.ts)
+
 <a id="ctxcomputeruse--computeruseregistry"></a>
 
 ### `ctx.computerUse` — `ComputerUseRegistry`
@@ -204,27 +221,6 @@ startCompanion(kind: 'app-cast', socket: string, signal: AbortSignal): Promise<v
 ```
 
 Source: [`packages/computer-use/cua/src/types.ts`](../../packages/computer-use/cua/src/types.ts)
-
-<a id="ctxcuacursorsurfaces--cuacursorsurfaces"></a>
-
-### `ctx.cuaCursorSurfaces` — `CuaCursorSurfaces`
-
-Subscribe to a Session's native pointer without starting an animator. Only the newest owner of a window's pointer receives its panel. A running animator reports its current panel even if motion has finished.
-
-```ts cordis-catalog
-/**
- * Watch one target until the caller unsubscribes. A listener failure is logged and leaves other watches intact.
- * @param owner Viewing Session.
- * @param window CUA target window.
- * @param changed Receives the visible panel or undefined on loss, including animator exit.
- * @returns Disposer ending only this subscription.
- */
-watch(owner: SessionId, window: string, changed: (surface: CursorSurface | undefined) => void): () => void
-```
-
-Types: [SessionId](core.zh.md)
-
-Source: [`packages/computer-use/cua-animations/src/index.ts`](../../packages/computer-use/cua-animations/src/index.ts)
 
 <a id="ctxcuaprograms--cuaprograms"></a>
 

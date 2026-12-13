@@ -9,6 +9,7 @@
     { "path": "../../util/error" },
     { "path": "../../util/values" },
     { "path": "../cua/tsconfig.host.json" },
+    { "path": "../app-cast/tsconfig.host.json" },
     { "path": "../../core/agent" },
     { "path": "../../subprocess/subprocess" }
   ]

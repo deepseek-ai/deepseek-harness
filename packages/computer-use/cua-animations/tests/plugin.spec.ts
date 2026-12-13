@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
+import type { AppCastOverlaySource } from '@deepseek-ai/dsh-app-cast'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CuaOperationPrepareEvent, CuaOperationSubmitEvent } from '@deepseek-ai/dsh-cua'
@@ -301,23 +302,29 @@ test('the animation preference declares availability and switches the animator t
 
 test('cursor watches do not launch the animator, follow replacements and end independently', async () => {
   const { ctx, p, warn } = await fixture()
-  const service = ctx.get('cuaCursorSurfaces')!
+  const unregister = vi.fn(async () => {})
+  const register = vi.fn<Context['appCastOverlays']['register']>(() => unregister)
+  const withdraw = ctx.provide('appCastOverlays', { register })
+  await vi.waitFor(() => { expect(register).toHaveBeenCalledOnce() })
+  const service: AppCastOverlaySource = register.mock.calls[0]![0]
+  const target = { sessionId: session, windowId: '42', documentId: '21' }
   const changed = vi.fn()
-  const stop = service.watch(session, '42', changed)
+  const stop = service.watch(target, changed)
   expect(p.spawn).not.toHaveBeenCalled()
   const pending = ctx.parallel('cua/operation-prepare', input)
   const animator = await p.animator(0)
-  expect(await animator.at(0)).toEqual({ id: 2, method: 'watch', watch: 1, owner: session, window: '42' })
+  expect(await animator.at(0)).toEqual({ id: 2, method: 'watch', watch: 1, owner: session, window: '42', document: '21' })
   animator.answer(2)
+  const rect = { x: 40, y: 10, width: 90, height: 100 }
   const announce = (watch: number, cursor: string | null) => {
-    animator.stdout.write(JSON.stringify({ event: 'cursor', watch, pid: 123, cursor }) + '\n')
+    animator.stdout.write(JSON.stringify({ event: 'cursor', watch, pid: 123, cursor, rect: watch === 1 ? rect : null }) + '\n')
   }
   announce(1, '301')
-  expect(changed).toHaveBeenCalledWith({ pid: 123, windowId: '301' })
+  expect(changed).toHaveBeenCalledWith({ pid: 123, windowId: '301', rect })
   animator.answer(3)
   await pending
   const failing = new Error('viewer failed')
-  const other = service.watch(child, '42', () => { throw failing })
+  const other = service.watch({ ...target, sessionId: child, documentId: '42' }, () => { throw failing })
   animator.answer((await animator.at(2)).id)
   announce(4, '302')
   expect(warn).toHaveBeenCalledWith(failing)
@@ -341,9 +348,11 @@ test('cursor watches do not launch the animator, follow replacements and end ind
   stop()
   restarted.answer((await restarted.at(2)).id)
   expect(restarted.received).toHaveLength(3)
-  const leave = service.watch(session, '42', changed)
+  const leave = service.watch(target, changed)
   restarted.answer((await restarted.at(3)).id)
   restarted.exit.resolve({ exitCode: 0, signal: null })
   await vi.waitFor(() => { expect(changed).toHaveBeenCalledTimes(5) })
   leave()
+  withdraw()
+  await vi.waitFor(() => { expect(unregister).toHaveBeenCalledOnce() })
 })

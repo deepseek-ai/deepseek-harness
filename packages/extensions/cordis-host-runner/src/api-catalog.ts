@@ -404,6 +404,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'appCastOverlays',
+    summary: 'Hosts independent overlay sources in registration order.',
+    description: 'Hosts independent overlay sources in registration order. Removing a source leaves the other channels running.',
+    methods: [
+      {
+        signature: 'register(source: AppCastOverlaySource): () => Promise<void>',
+        description: 'Subscribe a source to current and future preview targets. Errors are logged per subscription.',
+        parameters: [{ name: 'source', description: 'Provider of transparent windows for eligible targets.' }],
+        returns: 'Disposer withdrawing the source and draining its capture channels.',
+      },
+    ],
+  },
+  {
     key: 'approval',
     summary: 'Approval service that applies session policy before answerers and logs every ask/outcome pair to the requesting session.',
     description: 'Approval service that applies session policy before answerers and logs every ask/outcome pair to the requesting session. It exposes deterministic policy changes to the model through the runtime-context snapshot and switch notices.',
@@ -1163,19 +1176,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Start one companion under the platform helper and hold it for the signal lifetime.',
         parameters: [{ name: 'kind', description: 'Bundled companion to start.' }, { name: 'socket', description: 'Listening Host socket for the companion\'s standard input and output.' }, { name: 'signal', description: 'Abandons startup or stops the running companion and releases the helper connection.' }],
         returns: 'Completion after the child writes its startup handshake to the socket. A failed start rejects with the helper error.',
-      },
-    ],
-  },
-  {
-    key: 'cuaCursorSurfaces',
-    summary: 'Subscribe to a Session\'s native pointer without starting an animator.',
-    description: 'Subscribe to a Session\'s native pointer without starting an animator. Only the newest owner of a window\'s pointer receives its panel. A running animator reports its current panel even if motion has finished.',
-    methods: [
-      {
-        signature: 'watch(owner: SessionId, window: string, changed: (surface: CursorSurface | undefined) => void): () => void',
-        description: 'Watch one target until the caller unsubscribes. A listener failure is logged and leaves other watches intact.',
-        parameters: [{ name: 'owner', description: 'Viewing Session.' }, { name: 'window', description: 'CUA target window.' }, { name: 'changed', description: 'Receives the visible panel or undefined on loss, including animator exit.' }],
-        returns: 'Disposer ending only this subscription.',
       },
     ],
   },
@@ -7687,6 +7687,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ApiSessionAgentResult = {\n    readonly agent: Agent;\n} | {\n    readonly error: ApiSessionAgentError;\n};',
   },
   {
+    name: 'AppCastMedia',
+    declaration: 'export interface AppCastMedia {\n    readonly rx: FrameRxId;\n}',
+  },
+  {
+    name: 'AppCastOverlay',
+    declaration: 'export interface AppCastOverlay extends AppCastMedia {\n    readonly rect?: {\n        readonly x: number;\n        readonly y: number;\n        readonly width: number;\n        readonly height: number;\n    };\n}',
+  },
+  {
+    name: 'AppCastOverlaySource',
+    declaration: 'export interface AppCastOverlaySource {\n    watch(target: AppCastTarget, changed: (surface: AppCastSurface | undefined) => void): () => void;\n}',
+  },
+  {
+    name: 'AppCastSurface',
+    declaration: 'export interface AppCastSurface {\n    readonly windowId: Branded<\'AppCastOverlayWindowId\'>;\n    readonly pid: number;\n    readonly rect?: AppCastOverlay[\'rect\'];\n}',
+  },
+  {
+    name: 'AppCastTarget',
+    declaration: 'export interface AppCastTarget {\n    readonly sessionId: SessionId;\n    readonly windowId: string;\n    readonly documentId: string;\n}',
+  },
+  {
     name: 'ApprovalOutcome',
     declaration: 'export type ApprovalOutcome = \'allowed-once\' | \'rejected\' | \'cancelled\' | \'unavailable\';',
   },
@@ -8545,10 +8565,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CuaSystemPermissionState',
     declaration: 'export type CuaSystemPermissionState = {\n    platform: \'darwin\';\n    accessibility: boolean;\n    screenRecording: boolean;\n    helper: CuaPermissionProcess;\n    parent: CuaPermissionProcess;\n    launchApplication?: {\n        name: string;\n        path: string;\n        icon?: string | undefined;\n    } | undefined;\n} | {\n    platform: \'windows\';\n    sessionLocked: boolean | null;\n    captureAvailable: boolean;\n    elevated: boolean;\n    helper: Omit<CuaPermissionProcess, \'pid\'>;\n};',
-  },
-  {
-    name: 'CursorSurface',
-    declaration: 'export interface CursorSurface {\n    readonly windowId: Branded<\'CursorWindowId\'>;\n    readonly pid: number;\n}',
   },
   {
     name: 'CustomServersList',
@@ -9489,6 +9505,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ForgeWorktreeWaiting',
     declaration: 'export type ForgeWorktreeWaiting = \'creation\' | \'restoration\';',
+  },
+  {
+    name: 'FrameRxId',
+    declaration: 'export type FrameRxId = Branded<\'FrameRxId\'>;',
   },
   {
     name: 'FsDeleteOutcome',

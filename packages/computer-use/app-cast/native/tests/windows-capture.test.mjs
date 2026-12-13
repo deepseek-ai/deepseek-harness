@@ -69,9 +69,7 @@ test('a visible cast reports its window, redraws during resizing, settles at the
       [identity.document, identity.document], [identity.windowId, identity.windowId], [identity.empty, null]]) {
       helper.child.stdin.write(JSON.stringify({ op: 'resolveWindow', id: sourceId, windowId: sourceId, minWindowSize: 80 }) + '\n')
       await until(() => messages.some(message => message.id === sourceId), 'presentation window resolved')
-      const transient = sourceId === identity.menu || sourceId === identity.nested
-      assert.deepEqual(messages.find(message => message.id === sourceId)?.result,
-        { windowId: expected, ...transient && { offset: { x: 20, y: 20 } } })
+      assert.deepEqual(messages.find(message => message.id === sourceId)?.result, { windowId: expected })
     }
     helper.child.stdin.write(JSON.stringify({ op: 'start', id: 'start', cast: 'test', tx: receiver.tx, windowId: identity.windowId,
       frameRate: 30, resizeSettleMs: 500, connectTimeoutMs: 3000 }) + '\n')
@@ -79,8 +77,8 @@ test('a visible cast reports its window, redraws during resizing, settles at the
     assert.deepEqual(messages.find(message => message.id === 'start'),
       { id: 'start', ok: true, result: { title: 'DSH capture test', width: 320, height: 240 } })
     helper.child.stdin.write(JSON.stringify({ op: 'start', id: 'wrong-owner', cast: 'other', tx: 'unused',
-      windowId: identity.windowId, cursorPid: process.pid, frameRate: 60, resizeSettleMs: 0, connectTimeoutMs: 3000 }) + '\n')
-    await until(() => messages.some(message => message.id === 'wrong-owner'), 'a foreign cursor window was rejected')
+      windowId: identity.windowId, overlayPid: process.pid, frameRate: 60, resizeSettleMs: 0, connectTimeoutMs: 3000 }) + '\n')
+    await until(() => messages.some(message => message.id === 'wrong-owner'), 'a foreign overlay window was rejected')
     assert.equal(messages.find(message => message.id === 'wrong-owner')?.error?.code, 'window-not-found')
     await until(() => frames.some(frame => frame.version === 1), 'first source frame arrived')
     source.child.stdin.write('h')

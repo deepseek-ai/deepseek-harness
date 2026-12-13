@@ -105,7 +105,6 @@
     "react-dom": "^19.3.1",
     "@testing-library/react": "^16.3.3",
     "@deepseek-ai/dsh-cua": "workspace:*",
-    "@deepseek-ai/dsh-cua-animations": "workspace:*",
     "@deepseek-ai/dsh-agent": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-remote-mock": "workspace:*",

@@ -21,6 +21,8 @@ extension PointerGesture: Decodable {
 
 /// One JSON line from the Host. `configure` requires `reducedMotion`; `point` requires `owner`, `window`, `pointer`
 /// and `timeoutMs`; `settle` requires `owner` and `window`; `clear` requires `owner`.
+/// `watch` requires `watch`, `owner` and `window`. Its optional `document` is the origin for a transient.
+/// `unwatch` requires only `watch` in addition to the instruction ID and method.
 struct Instruction: Decodable {
     struct Pointer: Decodable {
         let x: Double
@@ -31,6 +33,7 @@ struct Instruction: Decodable {
     let method: String
     let owner: String?
     let window: String?
+    let document: String?
     let pointer: Pointer?
     let timeoutMs: Int?
     let reducedMotion: Bool?
@@ -57,13 +60,15 @@ struct Instruction: Decodable {
         let window = instruction.window.flatMap { UInt32($0) }
         switch instruction.method {
         case "watch":
-            guard let key = instruction.watch, let owner = instruction.owner, let window else { break }
-            WindowFeedback.shared.sharing.watch(key, owner: owner, target: window)
+            let document = instruction.document.flatMap { UInt32($0) }
+            guard let key = instruction.watch, key > 0, let owner = instruction.owner, let window,
+                  instruction.document == nil || document != nil else { break }
+            WindowFeedback.shared.sharing.watch(key, owner: owner, target: window, document: document)
             WindowFeedback.shared.refresh()
             reply(["id": id])
             return
         case "unwatch":
-            guard let key = instruction.watch else { break }
+            guard let key = instruction.watch, key > 0 else { break }
             WindowFeedback.shared.sharing.unwatch(key)
             WindowFeedback.shared.refresh()
             reply(["id": id])
@@ -115,8 +120,13 @@ struct Instruction: Decodable {
             try? FileHandle.standardOutput.write(contentsOf: line)
         }
         let animator = Animator(reply: write)
-        WindowFeedback.shared.sharing.publish = { watch, cursor in
-            write(["event": "cursor", "watch": watch, "pid": getpid(), "cursor": cursor.map { String($0) as Any } ?? NSNull()])
+        WindowFeedback.shared.sharing.publish = { watch, panel in
+            var event: [String: Any] = ["event": "cursor", "watch": watch, "pid": getpid(),
+                                       "cursor": panel.map { String($0.number) as Any } ?? NSNull()]
+            if let rect = panel?.rect {
+                event["rect"] = ["x": rect.minX, "y": rect.minY, "width": rect.width, "height": rect.height]
+            }
+            write(event)
         }
         DispatchQueue.global(qos: .userInitiated).async {
             while let line = readLine(strippingNewline: true) {

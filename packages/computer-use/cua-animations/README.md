@@ -105,7 +105,9 @@ For each border and pointer, the last owner's deadline determines when it can di
 
 ### Animator protocol
 
-The optional `cuaCursorSurfaces.watch` service method subscribes to the current pointer panel and its replacements for one Session and window. It returns a disposer. Watching alone never starts an animator. The Host sends current subscriptions when the animator starts. While a preview watches the visible pointer of its Session, macOS moves the live pointer layer to a transparent panel and Windows allows capture of the pointer window. Other screen recorders may also see the pointer during that time. The border keeps its capture exclusion. The animator reports panel changes separately from instruction replies as `{"event":"cursor","watch":1,"pid":123,"cursor":"456"}` or with a null cursor when the panel disappears.
+When [Application cast](../app-cast/README.md) is loaded, this plugin registers a pointer layer through `ctx.appCastOverlays`. Watching alone never starts an animator. The Host sends active subscriptions when the animator starts. While a preview watches its Session's visible pointer, macOS moves the pointer layer into a transparent panel and Windows allows capture of the pointer window. Other screen recorders may also see the pointer during that time. The border keeps its capture exclusion.
+
+The animator sends `{"event":"cursor","watch":1,"pid":123,"cursor":"456"}` separately from replies. For a transient, `rect` includes `x` and `y` relative to the document's top left and the panel's `width` and `height`, in macOS points or Windows physical pixels. Moving or resizing either window recomputes the rectangle. Only changes to the rectangle or panel identity produce an update. An unavailable panel has a null `cursor`.
 
 The animator reads UTF-8 JSON lines from stdin. For each instruction with a numeric `id`, stdout carries one reply, either `{"id":1}` for success or `{"id":1,"error":"…"}` for refusal. Instructions can overlap. Match replies by `id`. An instruction targeting a missing window succeeds without drawing. Closing stdin removes all overlays and ends the process.
 
@@ -115,7 +117,7 @@ The animator reads UTF-8 JSON lines from stdin. For each instruction with a nume
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | Moves the pointer of `window` to the position in window coordinates and plays `gesture`: `{"kind":"move"}`, `{"kind":"click","count","holdMs"}` or `{"kind":"drag","toX","toY","durationMs"}`. | In static mode, after scheduling the feedback. In animated mode, at the gesture's dispatch point or its time limit. |
 | `{"id","method":"settle","owner","window"}` | Starts the 30-second stay of the owner's pointers and lights the border of `window` for 60 seconds. | At once. |
 | `{"id","method":"clear","owner"}` | Ends the owner's time on every border and pointer. Other owners keep their holds. | At once. |
-| `{"id","method":"watch","watch","owner","window"}` | Subscribe to the current pointer panel and its replacements under this numeric watch ID. | At once. |
+| `{"id","method":"watch","watch","owner","window"}` | Watch a Session’s pointer panel. For a transient, also pass its enclosing `document` window ID. | At once. |
 | `{"id","method":"unwatch","watch"}` | Stop the subscription and release the panel when its last viewer leaves. | At once. |
 
 `window` is the provider-issued window identifier. The protocol is private to this package and its two animators; it carries no version, because the animator ships in the same build as the Host plugin.

@@ -1,7 +1,7 @@
 /** One capture's floating preview panel: the picture moves it, a corner resizes it, and a round button closes it. */
-import { useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useRef, useState, type RefObject, type PointerEvent, type ReactNode } from 'react'
 import { IconCloseOutlineRegular, IconLoadingOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { AppCastCursor, AppCastMedia, AppCastState, AppCastWindow } from '../types.ts'
+import type { AppCastOverlay, AppCastMedia, AppCastState, AppCastWindow } from '../types.ts'
 import type { AttachDisplay, Display } from './display.ts'
 import type { FloatLayerProps } from './FloatLayer.tsx'
 import type { CastPanel } from './floats.ts'
@@ -115,7 +115,7 @@ export function Panel({
       <div className={css.surface} onPointerDown={press(undefined)}>
         {state.status === 'streaming' && state.media !== undefined && (
           <Screen key={state.media.rx} media={state.media} attach={attach} failure={t('failureDisplay')}
-            cursor={state.cursor} source={state.window} />
+            overlays={state.overlays} source={state.window} />
         )}
         {state.status === 'starting' && <IconLoadingOutlineRegular className={css.spinner} size={24} />}
         {state.status === 'failed' && state.failure !== undefined && (
@@ -142,11 +142,11 @@ export function Panel({
 /**
  * The capture's frames. The element attaches the receive channel when it mounts and detaches it when it unmounts, so
  * one instance shows one channel for its whole life.
- * @param props Document and pointer channels, source dimensions, attach operation and localized failure prefix.
+ * @param props Document and overlay channels, source dimensions, attach operation and localized failure prefix.
  * @returns The frame element and any failure that ended the display.
  */
-function Screen({ media, attach, failure, cursor, source }: {
-  readonly cursor: AppCastCursor | undefined
+function Screen({ media, attach, failure, overlays, source }: {
+  readonly overlays: readonly AppCastOverlay[] | undefined
   readonly source: AppCastWindow | undefined
   readonly media: AppCastMedia
   readonly attach: AttachDisplay
@@ -158,19 +158,26 @@ function Screen({ media, attach, failure, cursor, source }: {
     const mounted = display.current = attach(element, media, setError)
     return () => { display.current = undefined; mounted.detach() }
   })
-  const rx = cursor?.rx
-  const overlay = useMemo(() => {
-    if (!rx) return undefined
-    return (canvas: HTMLCanvasElement) => display.current?.cursor(canvas, { rx })
-  }, [rx])
-  const rect = cursor?.rect
-  const placement = rect && source && {
+  return <>
+    <div ref={connect} className={css.screen} />
+    {error === undefined && source && overlays?.map(layer => (
+      <Overlay key={layer.rx} layer={layer} source={source} display={display} />
+    ))}
+    {error !== undefined && <p className={css.notice} role="alert">{failure} {error}</p>}
+  </>
+}
+
+/** The receive channel identifies the canvas. Moving a surface updates its CSS without reconnecting the channel. */
+function Overlay({ layer, source, display }: {
+  readonly layer: AppCastOverlay
+  readonly source: AppCastWindow
+  readonly display: RefObject<Display | undefined>
+}): ReactNode {
+  const { rect, rx } = layer
+  const [connect] = useState(() => (canvas: HTMLCanvasElement) => display.current?.overlay(canvas, { rx }))
+  const placement = rect && {
     left: `${rect.x / source.width * 100}%`, top: `${rect.y / source.height * 100}%`,
     width: `${rect.width / source.width * 100}%`, height: `${rect.height / source.height * 100}%`,
   }
-  return <>
-    <div ref={connect} className={css.screen} />
-    {rx && !error && <canvas key={rx} ref={overlay} className={css.cursor} style={placement} aria-hidden="true" />}
-    {error !== undefined && <p className={css.notice} role="alert">{failure} {error}</p>}
-  </>
+  return <canvas ref={connect} className={css.overlay} style={placement} aria-hidden="true" />
 }

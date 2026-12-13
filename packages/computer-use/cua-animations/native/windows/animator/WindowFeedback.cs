@@ -89,6 +89,14 @@ internal sealed class WindowFeedback
             return Pointer;
         }
 
+        internal Panel? Placement(nint? handle, nint? document)
+        {
+            if (handle is not { } pointer || previousPointerRect is not { } frame) return null;
+            if (document is not { } parent) return new Panel(pointer, null);
+            if (!new TargetWindow(parent, Target.ProcessId).TryBounds(out var bounds)) return null;
+            return new Panel(pointer, new Region(frame.Left - bounds.Left, frame.Top - bounds.Top, frame.Width, frame.Height));
+        }
+
         private void ClosePointer()
         {
             if (PointerSource == null) return;
@@ -134,9 +142,7 @@ internal sealed class WindowFeedback
         internal bool Update(long now, bool animated)
         {
             var h = Target.Handle;
-            Win32.Rect r = default;
-            var hasBounds = Target.IsCurrent && TargetWindow.IsOnScreen(h) &&
-                (Win32.DwmGetWindowAttribute(h, 9, out r, 16) == 0 || Win32.GetWindowRect(h, out r));
+            var hasBounds = Target.TryBounds(out var r);
             var scale = hasBounds ? Win32.DisplayScale(h) : 0;
             var drawable = r.CanShowFeedback(scale);
             // Only a drawing on screen fades; one whose window has left is gone with it.
@@ -219,18 +225,20 @@ internal sealed class WindowFeedback
         }
     }
 
-    private sealed record Subscription(string Owner, nint Target)
+    internal sealed record Region(int X, int Y, int Width, int Height);
+    internal sealed record Panel(nint Handle, Region? Rect);
+    private sealed record Subscription(string Owner, nint Target, nint? Document)
     {
-        internal nint? Announced;
+        internal Panel? Announced;
     }
 
     private readonly Dictionary<long, Subscription> watches = [];
-    private readonly Action<long, nint?> publish;
+    private readonly Action<long, Panel?> publish;
     private readonly Dictionary<nint, Surface> surfaces = [];
 
-    internal void Watch(long id, string owner, nint target)
+    internal void Watch(long id, string owner, nint target, nint? document)
     {
-        watches[id] = new Subscription(owner, target);
+        watches[id] = new Subscription(owner, target, document);
         PublishPointers();
     }
 
@@ -249,17 +257,18 @@ internal sealed class WindowFeedback
             var handle = surface.Share(watches.Values.Any(w => w.Target == target && w.Owner == surface.PointerOwner));
             foreach (var watch in watches)
                 if (watch.Value.Target == target)
-                    Notify(watch.Key, watch.Value, watch.Value.Owner == surface.PointerOwner ? handle : null);
+                    Notify(watch.Key, watch.Value, watch.Value.Owner == surface.PointerOwner
+                        ? surface.Placement(handle, watch.Value.Document) : null);
         }
         foreach (var watch in watches)
             if (!surfaces.ContainsKey(watch.Value.Target)) Notify(watch.Key, watch.Value, null);
     }
 
-    private void Notify(long id, Subscription watch, nint? handle)
+    private void Notify(long id, Subscription watch, Panel? panel)
     {
-        if (watch.Announced == handle) return;
-        watch.Announced = handle;
-        publish(id, handle);
+        if (watch.Announced == panel) return;
+        watch.Announced = panel;
+        publish(id, panel);
     }
     // Scope object events to the followed processes so unrelated cursor moves do not wake this STA.
     private readonly Dictionary<uint, nint[]> hooks = [];
@@ -281,7 +290,7 @@ internal sealed class WindowFeedback
         Refresh();
     }
 
-    internal WindowFeedback(Action<long, nint?> publish)
+    internal WindowFeedback(Action<long, Panel?> publish)
     {
         this.publish = publish;
         watch.Tick += (_, _) =>
@@ -292,7 +301,7 @@ internal sealed class WindowFeedback
         };
         listener = (_, kind, handle, obj, child, _, _) =>
         {
-            if (obj != 0 || child != 0 || !surfaces.ContainsKey(handle))
+            if (obj != 0 || child != 0 || (!surfaces.ContainsKey(handle) && !watches.Values.Any(w => w.Document == handle)))
                 return;
             if (kind == 0x8001 && surfaces.Remove(handle, out var old))
                 old.Dispose();

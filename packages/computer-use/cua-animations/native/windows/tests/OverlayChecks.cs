@@ -65,6 +65,12 @@ internal static class OverlayChecks
             Size = new System.Drawing.Size(640, 400),
             ShowInTaskbar = false,
         };
+        using var document = new Forms.Form
+        {
+            FormBorderStyle = Forms.FormBorderStyle.None, StartPosition = Forms.FormStartPosition.Manual,
+            Location = new System.Drawing.Point(160, 140), Size = new System.Drawing.Size(720, 560), ShowInTaskbar = false,
+        };
+        document.Show();
         target.Show();
         using var process = Process.Start(new ProcessStartInfo(animator)
         {
@@ -117,6 +123,24 @@ internal static class OverlayChecks
         var point = $"\"method\":\"point\",{window},\"timeoutMs\":1000,\"pointer\":{{\"x\":20,\"y\":20,\"gesture\":{{\"kind\":\"move\"}}}}";
         Send($"\"method\":\"watch\",\"watch\":1,{window}");
         Send(point);
+        Send($"\"method\":\"watch\",\"watch\":2,{window},\"document\":\"{document.Handle.ToInt64()}\"");
+        void ExpectOffset(int x)
+        {
+            var expected = $"\"rect\":{{\"x\":{x},\"y\":60,";
+            var deadline = clock.Elapsed.TotalSeconds + 5;
+            while (!answers.Any(line => line.Contains(expected)))
+            {
+                Forms.Application.DoEvents();
+                if (clock.Elapsed.TotalSeconds > deadline) throw new Exception($"Missing pointer offset {x}");
+                Thread.Sleep(15);
+            }
+        }
+        ExpectOffset(40);
+        target.Left += 100;
+        ExpectOffset(140);
+        document.Left += 30;
+        ExpectOffset(110);
+        Send("\"method\":\"unwatch\",\"watch\":2");
         Send(settle);
         var settled = clock.Elapsed.TotalSeconds;
         var stay = Record(29.5);
