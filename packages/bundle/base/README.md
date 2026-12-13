@@ -113,7 +113,6 @@ Read these pages when you want to go deeper into profiles, the surfaces built on
 - [app-boot profile section](../../boot/app-boot/README.md) — how profiles are resolved, layered, and customized.
 - [Bundle package map](../README.md) — the surfaces built on this core.
 - [Base bundle patch](cordis.patch.yml) — the exact base plugin rows (inspect any shipped profile with `dsh --profile <name> --dump-default-config`, or render the base graph with `pnpm run gen-doc-graphs --print composition`).
-- [Profile plugin bundles note](../../../.agents/notes/implemented/architecture/2026-08-05-profile-plugin-bundles.md) — the profile and bundle composition design.
 - [Codex and Claude Code provider bundles](../../subagent/README.md) — optional provider bundles you can install on top.
 
 -----

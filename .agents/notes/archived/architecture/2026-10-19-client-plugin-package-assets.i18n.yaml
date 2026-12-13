@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-10-19-client-plugin-package-assets.md
+2026-10-19-client-plugin-package-assets.md: cb3f5c732331361586bb12f95ed3908b6dbeb552
+2026-10-19-client-plugin-package-assets.zh.md: 36ff29a9ca741c22ea78a5c0c20f0441db48ac82

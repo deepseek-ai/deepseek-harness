@@ -309,7 +309,7 @@ Credit frames wait until a consumer that needs sustained high-volume uplink appe
 | Peer | Admitted at upgrade as one `PeerScope`; `invocation.peer` of every stream on that socket is that Peer |
 | Item validation | With an uplink codec, every item is decoded strictly, and a failure fails the whole stream with the existing `gateway/input-invalid` (details `{ endpoint, field: 'uplink' }`); without a codec, only JSON-safety validation applies |
 | Frame size | A single frame keeps the `maxPayload` of `ws`; the inbox limit bounds the accumulated total |
-| Frame compression | Each connection negotiates `permessage-deflate` when the Gateway config `websocketCompression` is `'deflate'` (the default); frames below 1,024 characters are sent uncompressed. See [the compression decision](2026-10-18-websocket-permessage-deflate.md) |
+| Frame compression | Each connection negotiates `permessage-deflate` when the Gateway config `websocketCompression` is `'deflate'` (the default); frames below 1,024 characters are sent uncompressed. See [the Gateway reference](../../../../packages/api/gateway/README.md) |
 
 ### In-process and worker carriers
 
@@ -615,5 +615,5 @@ Retention cases in `gateway-stream.host.spec.ts` and `gateway.client.spec.ts` co
 ## Related
 
 - [Remote event delivery](../../../../packages/api/remotes/README.md): the unary `$events/result` answer path; the duplex `$events` item under Deferred partially supersedes it once it lands.
-- [Session history and event transport](2026-08-18-session-history-and-event-transport.md): the `$stream()` supervisor and the journal / snapshot protocols above it, which this note leaves unchanged.
-- [Web sidebar terminal](../feature/2026-09-09-web-sidebar-terminal.md): the `attach` stream carries input commands, provider acknowledgements and per-attachment writable state; reconnect never replays input.
+- [Session history and event transport](../../../../packages/api/session-controller/README.md): the `$stream()` supervisor and the journal / snapshot protocols above it, which this note leaves unchanged.
+- [Web sidebar terminal](../../../../packages/client/ui-sidebar-terminal/README.md): the `attach` stream carries input commands, provider acknowledgements and per-attachment writable state; reconnect never replays input.

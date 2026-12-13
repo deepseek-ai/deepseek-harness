@@ -98,13 +98,12 @@ The service reserves a session synchronously for one active send before returnin
 <a id="further-exploration"></a>
 ## Further Exploration
 
-Read these pages when the package-level contract is not enough. They move from the shared terminal model to the shipped backend, the tools, and the design evidence.
+Read these pages when the package-level contract is not enough. They move from the shared terminal model to the shipped backend and the tools.
 
 - [Terminal subsystem reference](../../../docs/subsystems/terminal.md) — shared types, backend and session contracts, and the generated `ctx.terminals` surface.
 - [terminal/ package map](../README.md) — the three-package family and how it composes.
 - [terminal-bash backend](../terminal-bash/README.md) — the shipped shell backend that provides the `shell` type.
 - [tool-terminal tools](../../experimental/tool-terminal/README.md) — the six model-facing tools that operate sessions.
-- [Persistent PTY Agent Note](../../../.agents/notes/implemented/feature/2026-07-16-persistent-pty-sessions.md) — design rationale, alternatives, and deferred boundaries.
 
 -----
 
@@ -142,7 +141,7 @@ These limits define when the service is a poor fit. They are current package con
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-This Dev Note is working context for maintainers and is explicitly non-authoritative: shipped behavior, limits, and accepted rationale live in the sections above, the package code, and the linked Agent Notes.
+This Dev Note is working context for maintainers and is explicitly non-authoritative: shipped behavior and limits live in the sections above and in the package code.
 
 #### Undecided directions
 

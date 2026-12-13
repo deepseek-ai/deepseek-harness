@@ -14,7 +14,7 @@ PTC mode 过去会把每个嵌套工具的结果从 `ContentBlock[]` 重新投�
 
 ## 决策
 
-PTC mode 是可见工具注册表的类型化投影。普通成功绑定调用解析为 post-execute 策略处理后的最终规范 `JsonValue`，失败的绑定调用则以真正的 `ToolCallError` 拒绝 Promise。中间值保留在运行中，并完整跨越进程边界。[显式输出决策](../architecture/2026-11-09-explicit-ptc-output.zh.md)负责 TypeScript Image 绑定、完成值抑制及可见文本和图片的选择。[仅支持 TypeScript 的 PTC 决定](../simplification/2026-11-12-typescript-only-ptc.zh.md)拥有受支持语言。
+PTC mode 是可见工具注册表的类型化投影。普通成功绑定调用解析为 post-execute 策略处理后的最终规范 `JsonValue`，失败的绑定调用则以真正的 `ToolCallError` 拒绝 Promise。中间值保留在运行中，并完整跨越进程边界。[PTC 注册表](../../../../packages/core/tool-registry-ptc/README.zh.md)负责 TypeScript Image 绑定、完成值抑制及可见文本和图片的选择。[仅支持 TypeScript 的 PTC 决定](../simplification/2026-11-12-typescript-only-ptc.zh.md)拥有受支持语言。
 
 本文档定义叠加在原始 [PTC mode 基础](2026-06-15-ptc.zh.md)之上的返回值与失败约定。统一 schema 词汇由 [JSON 值 schema DSL reference](../../../../packages/core/tools/README.zh.md)负责定义；Native 渲染与策略投影仍由规范输出 Agent Note 负责定义。
 
@@ -59,7 +59,7 @@ PTC mode 通过运行时请求中的 `{ name: "ToolCallError", memberNamePropert
 
 保留完成值的运行时消费方接收精确无损 JSON：`undefined` 省略完成值，`null` 是显式结果。TypeScript `run_code` 请求丢弃完成值，将捕获日志和可选沙箱信息作为规范值返回；所选图片单独进入渲染内容。
 
-`NodePtcRuntime` 使用可配置的 `maxOutputBytes` 组合负载预算，默认值为 `67_108_864` 字节。必需完成值保持无损 JSON：不支持的值以 `invalid-output` 失败，无法容纳的值以 `output-limit` 失败。[输出截断决策](../architecture/2026-11-13-ptc-output-truncation.zh.md)负责捕获输出保留和诊断优先级。固定的 `PtcRunResult` 字段名、花括号、有界元数据和后续展示空白仍不计入可变负载账本。宿主独立校验不可信进程通信和原生管道写入；两端都不会序列化过大的完成值。
+`NodePtcRuntime` 使用可配置的 `maxOutputBytes` 组合负载预算，默认值为 `67_108_864` 字节。必需完成值保持无损 JSON：不支持的值以 `invalid-output` 失败，无法容纳的值以 `output-limit` 失败。[输出策略](../../../../packages/ptc-runtime/ptc-runtime-node/README.zh.md)负责捕获输出保留和诊断优先级。固定的 `PtcRunResult` 字段名、花括号、有界元数据和后续展示空白仍不计入可变负载账本。宿主独立校验不可信进程通信和原生管道写入；两端都不会序列化过大的完成值。
 
 日志会在产生时立即流出，因此运行被终止时仍可保留已经纳入额度的输出。绕过 worker 中已改写流写入入口的原生 stdout 和 stderr 写入会经由彼此独立的管道传输，因此运行时在终态结算期间仍会继续在上限内捕获输出，直至 worker 完全终止，然后才组装结果。超过上限后，捕获输出会截断为可容纳的前缀并标记 `outputTruncated`，执行继续。最终结算先为必需完成值或诊断预留预算，再保留输出；只有无法容纳的必需完成值才会导致 `output-limit`。该外层结果随后通过普通的 `run_code` 渲染与 spill 策略；策略可以保存已捕获的文本，并暴露其配置指定的头尾预览。spill 层无法恢复运行时在硬上限之外拒绝的字节。
 

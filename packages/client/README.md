@@ -115,10 +115,10 @@ The kernel packages boot and serve the page; the UI feature packages present it.
 <a id="related-documentation"></a>
 ## Related documentation
 
-Start with the subsystem reference and the two notes that own the cross-package composition decisions, then the host half that serves this page.
+Start with the subsystem references that own cross-package composition, then the host half that serves this page.
 
 - [Client modules subsystem](../../docs/subsystems/client-modules.md) — the web plugin table: `dsh.client` declarations, the boot graph wire, and the bundle route.
-- [Slot system standard](../../.agents/notes/implemented/architecture/2026-07-22-slot-type-chain-implementation.md) — the definitive slot model: registration, props shares, and stores.
+- [Web Client Slots subsystem](../../docs/subsystems/slots.md) — the slot model: declarations, cardinality, component inputs, and framework hooks.
 - [Web client architecture reference](../../docs/subsystems/web-client.md) — the loading chain, object layer, and client services.
 - [Host group map](../host/README.md) — the host half that serves this browser half.
 

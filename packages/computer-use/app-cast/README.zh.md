@@ -97,9 +97,9 @@ Client 注册一个 `shell.overlay` 条目，在 portal 到文档 body 的图层
 - 首次连接需要等待原生采集提供首帧，耗时很短的操作可能在首帧前完成。
 
 
-- 正式签名的 macOS 构建尚未完成验收。验收要求同一团队的签名：带团队签名的 `DSH Computer Use.app` 只在内置采集 helper 带有该团队的签名时启动它。验收还要求在只有 Computer use 持有屏幕录制授权、DSH Desktop 没有该授权时，预览显示真实的窗口画面（[决策记录](../../../.agents/notes/implemented/architecture/2026-12-03-app-cast-computer-use-companion.zh.md)）。「应用投屏」行默认开启，因此不满足任一要求的正式签名构建会在每个预览里显示失败原因，直到关闭**显示实时预览**。
+- 正式签名的 macOS 构建尚未完成验收。验收要求同一团队的签名：带团队签名的 `DSH Computer Use.app` 只在内置采集 helper 带有该团队的签名时启动它。验收还要求在只有 Computer use 持有屏幕录制授权、DSH Desktop 没有该授权时，预览显示真实的窗口画面。「应用投屏」行默认开启，因此不满足任一要求的正式签名构建会在每个预览里显示失败原因，直到关闭**显示实时预览**。
 
-- helper 只在开始采集时解析窗口所属进程。如果窗口在此之前关闭且操作系统复用了它的标识，预览会显示当前持有该标识的窗口，直到采集停止；预览不需要单独授权（[决策记录](../../../.agents/notes/implemented/architecture/2026-11-30-app-cast-window-access-events.zh.md)）。
+- helper 只在开始采集时解析窗口所属进程。如果窗口在此之前关闭且操作系统复用了它的标识，预览会显示当前持有该标识的窗口，直到采集停止；预览不需要单独授权。
 
 <a id="dev-note"></a>
 ### 开发备注

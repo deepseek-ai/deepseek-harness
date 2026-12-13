@@ -6,7 +6,7 @@ English | [中文](2026-11-19-conversation-file-references-after-directory-moves
 
 ## Problem
 
-A Session's directory moves during its life: `enter_worktree`, `exit_worktree`, and Host operations each record a `workspace-root/change` ([Session working directory](../architecture/2026-09-13-session-working-directory.md)). Tool rows, produced-file mentions, presented files, and changed-file cards store the absolute path of the operation that produced them, so they keep naming their file. References that stored only relative text did not:
+A Session's directory moves during its life: `enter_worktree`, `exit_worktree`, and Host operations each record a `workspace-root/change` ([Session working directory](../../../../docs/subsystems/working-directory.md)). Tool rows, produced-file mentions, presented files, and changed-file cards store the absolute path of the operation that produced them, so they keep naming their file. References that stored only relative text did not:
 
 - A relative Markdown link in an earlier reply, and a picked `@file` in an earlier message, were resolved against the directory at the click. After a move they opened the same path in another checkout or reported a missing file.
 - A relative inline image was resolved against the header directory, so an image written in a worktree did not load even before a later move.

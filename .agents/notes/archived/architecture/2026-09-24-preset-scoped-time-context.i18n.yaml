@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-09-24-preset-scoped-time-context.md
+2026-09-24-preset-scoped-time-context.md: 2a98f40d2bef80560e7c882c3833fd36a2f94ebc
+2026-09-24-preset-scoped-time-context.zh.md: b10553430b014bbce4d7627e966aba58a14010f9

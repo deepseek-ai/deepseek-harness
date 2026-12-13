@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/process/2026-09-17-windows-signature-completion.md
+2026-09-17-windows-signature-completion.md: fc4ba569b8fd263ab64b2a7010cc6d1cd1bfd627
+2026-09-17-windows-signature-completion.zh.md: f675b175378e2b6844bee1d5318f53d02a2d835d
