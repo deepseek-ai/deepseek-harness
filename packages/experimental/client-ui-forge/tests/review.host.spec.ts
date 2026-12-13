@@ -52,7 +52,7 @@ describe('forgePanel change request reviews', () => {
   it('reports each accepted review change of any plugin on the bound entry and reads the threads again after it', async () => {
     const { opened: panel, follower } = await opened()
     const readReview = vi.fn(async (_ref: ChangeRequestRef, headSha: string): Promise<ForgeReviewData | ForgeFailure> => review(headSha))
-    Object.assign(panel.provider, { readReview, writeReview: async () => ({ ok: true }) })
+    Object.assign(panel.provider.review, { readReview, writeReview: async () => ({ ok: true }) })
     shellTurn(panel.session, 1, [{ callId: 'create', command: 'gh pr create --fill', output: `${pullUrl(7)}\n` }])
     const polled = await follower.until(state => polledAt(state, pullUrl(7)))
     expect(polled.changeRequests[0]?.reviewRevision).toBe(0)
@@ -71,7 +71,7 @@ describe('forgePanel change request reviews', () => {
   it('reads threads at the displayed head and reuses them for every Session until the update time changes', async () => {
     const { opened: panel, follower, repo } = await opened()
     const readReview = vi.fn(async (_ref: ChangeRequestRef, headSha: string): Promise<ForgeReviewData | ForgeFailure> => review(headSha))
-    Object.assign(panel.provider, { readReview })
+    Object.assign(panel.provider.review, { readReview })
     shellTurn(panel.session, 1, [{ callId: 'create', command: 'gh pr create --fill', output: `${pullUrl(7)}\n` }])
     await follower.until(state => polledAt(state, pullUrl(7)))
 
@@ -93,7 +93,7 @@ describe('forgePanel change request reviews', () => {
   it('reads from the host for a fresh read and keeps its result for later reads', async () => {
     const { opened: panel, follower } = await opened()
     const readReview = vi.fn(async (_ref: ChangeRequestRef, headSha: string): Promise<ForgeReviewData | ForgeFailure> => review(headSha))
-    Object.assign(panel.provider, { readReview })
+    Object.assign(panel.provider.review, { readReview })
     shellTurn(panel.session, 1, [{ callId: 'create', command: 'gh pr create --fill', output: `${pullUrl(7)}\n` }])
     await follower.until(state => polledAt(state, pullUrl(7)))
 
@@ -109,7 +109,7 @@ describe('forgePanel change request reviews', () => {
   it('reads again once the kept threads reach reviewRefreshMs', async () => {
     const { opened: panel, follower } = await opened({ reviewRefreshMs: 1 })
     const readReview = vi.fn(async (_ref: ChangeRequestRef, headSha: string): Promise<ForgeReviewData | ForgeFailure> => review(headSha))
-    Object.assign(panel.provider, { readReview })
+    Object.assign(panel.provider.review, { readReview })
     shellTurn(panel.session, 1, [{ callId: 'create', command: 'gh pr create --fill', output: `${pullUrl(7)}\n` }])
     await follower.until(state => polledAt(state, pullUrl(7)))
 
@@ -123,7 +123,7 @@ describe('forgePanel change request reviews', () => {
     const { opened: panel, follower } = await opened()
     const pushed = 'b'.repeat(40)
     const readReview = vi.fn(async (): Promise<ForgeReviewData | ForgeFailure> => ({ code: 'stale', message: `head moved to ${pushed}` }))
-    Object.assign(panel.provider, { readReview })
+    Object.assign(panel.provider.review, { readReview })
     shellTurn(panel.session, 1, [{ callId: 'create', command: 'gh pr create --fill', output: `${pullUrl(7)}\n` }])
     await follower.until(state => polledAt(state, pullUrl(7)))
 
@@ -157,7 +157,7 @@ describe('forgePanel change request reviews', () => {
       .rejects.toMatchObject({ code: 'forgePanel/review-unsupported', message: 'This provider does not support review reads' })
     const codes = ['too-large', 'not-found', 'unauthenticated', 'unavailable'] as const
     const readReview = vi.fn(async (): Promise<ForgeReviewData | ForgeFailure> => ({ code: 'unavailable', message: 'down' }))
-    Object.assign(panel.provider, { readReview })
+    Object.assign(panel.provider.review, { readReview })
     for (const code of codes) {
       readReview.mockResolvedValueOnce({ code, message: `threads ${code}` })
       await expect(read(pullUrl(7))).rejects.toMatchObject({ code: 'forgePanel/review-failed', message: `threads ${code}` })
@@ -169,7 +169,7 @@ describe('forgePanel change request reviews', () => {
     const { opened: panel, follower } = await opened()
     const readReview = vi.fn(async (_ref: ChangeRequestRef, headSha: string): Promise<ForgeReviewData | ForgeFailure> => review(headSha))
     const writeReview = vi.fn(async (): Promise<ForgeReviewWriteResult> => ({ ok: true }))
-    Object.assign(panel.provider, { readReview, writeReview })
+    Object.assign(panel.provider.review, { readReview, writeReview })
     shellTurn(panel.session, 1, [{ callId: 'create', command: 'gh pr create --fill', output: `${pullUrl(7)}\n` }])
     await follower.until(state => polledAt(state, pullUrl(7)))
     const write: ForgeReviewWrite = { kind: 'resolve', headSha: HEAD, thread: 'thread-1' as ForgeThreadId, resolved: true }
@@ -191,7 +191,7 @@ describe('forgePanel change request reviews', () => {
     const reading = Promise.withResolvers<ForgeReviewData>()
     const readReview = vi.fn(async (_ref: ChangeRequestRef, headSha: string): Promise<ForgeReviewData | ForgeFailure> => review(headSha))
     readReview.mockReturnValueOnce(reading.promise)
-    Object.assign(panel.provider, { readReview, writeReview: async (): Promise<ForgeReviewWriteResult> => ({ ok: true }) })
+    Object.assign(panel.provider.review, { readReview, writeReview: async (): Promise<ForgeReviewWriteResult> => ({ ok: true }) })
     shellTurn(panel.session, 1, [{ callId: 'create', command: 'gh pr create --fill', output: `${pullUrl(7)}\n` }])
     await follower.until(state => polledAt(state, pullUrl(7)))
 
@@ -254,7 +254,7 @@ describe('forgePanel change request reviews', () => {
   it('drops the kept threads after publishing a comment so the next read shows it', async () => {
     const { opened: panel, follower } = await opened()
     const readReview = vi.fn(async (_ref: ChangeRequestRef, headSha: string): Promise<ForgeReviewData | ForgeFailure> => review(headSha))
-    Object.assign(panel.provider, { readReview, submitReview: async () => ({ ok: true as const, url: `${pullUrl(7)}#discussion_r1` }) })
+    Object.assign(panel.provider.review, { readReview, submitReview: async () => ({ ok: true as const, url: `${pullUrl(7)}#discussion_r1` }) })
     shellTurn(panel.session, 1, [{ callId: 'create', command: 'gh pr create --fill', output: `${pullUrl(7)}\n` }])
     await follower.until(state => polledAt(state, pullUrl(7)))
 

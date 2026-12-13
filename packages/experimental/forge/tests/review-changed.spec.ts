@@ -26,12 +26,14 @@ describe('forge/review-changed', () => {
   it('announces each review write, submission, and viewed mark the host accepted', async () => {
     ctx = await forgeContext()
     const provider = new FakeProvider()
-    Object.assign(provider, {
+    provider.review = {
       writeReview: async () => ({ ok: true }),
       submitReview: async () => ({ ok: true, url: 'https://fake.test/Octo/Demo/change/3#review' }),
-      viewedFiles: async () => ({ headSha: head, files: {}, truncated: false }),
-      setViewed: async () => undefined,
-    })
+      viewed: {
+        viewedFiles: async () => ({ headSha: head, files: {}, truncated: false }),
+        setViewed: async () => undefined,
+      },
+    }
     await provide(ctx, provider)
     const changes = record(ctx)
     const signal = new AbortController().signal
@@ -52,7 +54,7 @@ describe('forge/review-changed', () => {
     ctx = await forgeContext()
     const provider = new FakeProvider()
     const result: ForgeReviewWriteResult = { ok: false, code, message: code }
-    if (code !== 'unsupported') Object.assign(provider, { writeReview: async () => result })
+    if (code !== 'unsupported') provider.review = { writeReview: async () => result }
     await provide(ctx, provider)
     const changes = record(ctx)
 
@@ -69,7 +71,7 @@ describe('forge/review-changed', () => {
     ctx = await forgeContext()
     const warning = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const provider = new FakeProvider()
-    Object.assign(provider, { writeReview: async () => ({ ok: true }) })
+    provider.review = { writeReview: async () => ({ ok: true }) }
     await provide(ctx, provider)
     ctx.on('forge/review-changed', () => { throw new Error('listener failed') })
     const changes = record(ctx)
@@ -82,7 +84,7 @@ describe('forge/review-changed', () => {
   it('stops calling a listener once its plugin fiber is disposed', async () => {
     ctx = await forgeContext()
     const provider = new FakeProvider()
-    Object.assign(provider, { writeReview: async () => ({ ok: true }) })
+    provider.review = { writeReview: async () => ({ ok: true }) }
     await provide(ctx, provider)
     const listener = vi.fn()
     const fiber = ctx.plugin({ inject: ['forge'], apply(child: Context) { child.on('forge/review-changed', listener) } })
@@ -107,7 +109,7 @@ describe('mergeBase', () => {
     await expect(ctx.forge.code.mergeBase(ref(3), 'b'.repeat(40), head, signal))
       .resolves.toEqual({ code: 'unsupported', message: 'This provider does not name merge bases' })
     const mergeBase = vi.fn(async () => 'c'.repeat(40))
-    Object.assign(provider, { mergeBase })
+    provider.code.mergeBase = mergeBase
     await expect(ctx.forge.code.mergeBase(ref(3), 'b'.repeat(40), head, signal)).resolves.toBe('c'.repeat(40))
     expect(mergeBase).toHaveBeenCalledWith(ref(3), 'b'.repeat(40), head, expect.any(AbortSignal))
   })

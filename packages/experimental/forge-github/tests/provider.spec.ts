@@ -66,7 +66,7 @@ describe('GitHub provider addressing', () => {
     const repository = subject.repositoryFromRemote('https://ghe.example.com:8443/team/repo.git')!
     const ref = { repository, number: 1 }
     expect(subject.changeRequestFromUrl(subject.changeRequestUrl(ref))).toEqual(ref)
-    await subject.fetch([ref], signal)
+    await subject.status.fetch([ref], signal)
     expect(gh.calls[0]?.[3]).toBe('ghe.example.com:8443')
   })
 })
@@ -79,7 +79,7 @@ describe('GitHub provider fetch', () => {
 
   it('publishes the first page and other PRs without requesting check continuations', async () => {
     const gh = fakeGh(() => output({ data: { r0: { p0: firstPage(), p1: pullRequestNode(2) } } }))
-    const results = await provider(gh.run).fetch([pull(1), pull(2)], signal)
+    const results = await provider(gh.run).status.fetch([pull(1), pull(2)], signal)
     expect(results.get(changeRequestKey(pull(1)))).toMatchObject({ checksTruncated: true, checksRollup: 'success', checks: [{ state: 'failure' }] })
     expect(results.get(changeRequestKey(pull(2)))).toMatchObject({ title: 'Change 2', checksTruncated: false })
     expect(gh.calls).toHaveLength(1)
@@ -91,7 +91,7 @@ describe('GitHub provider fetch', () => {
       ? output({ data: { node: { reviewThreads: threadPage([false, false], 'threads-2') } } })
       : output({ data: { r0: { p0: many, p1: pullRequestNode(2) } } }))
 
-    const results = await new GitHubProvider(gh.run, ['github.com'], { ...limits, maxReviewThreads: 102 }).fetch([pull(1), pull(2)], signal)
+    const results = await new GitHubProvider(gh.run, ['github.com'], { ...limits, maxReviewThreads: 102 }).status.fetch([pull(1), pull(2)], signal)
 
     expect(results.get(changeRequestKey(pull(1)))).toMatchObject({ unresolvedThreads: 2, threadsTruncated: true })
     expect(results.get(changeRequestKey(pull(2)))).toMatchObject({ unresolvedThreads: 2, threadsTruncated: false })
@@ -111,7 +111,7 @@ describe('GitHub provider fetch', () => {
       return output({ data: { r0: { p0: many, p1: pullRequestNode(2) } } })
     })
 
-    const results = await provider(gh.run).fetch([pull(1), pull(2)], signal)
+    const results = await provider(gh.run).status.fetch([pull(1), pull(2)], signal)
 
     expect(results.get(changeRequestKey(pull(1)))).toEqual({ code, message: error.message })
     expect(results.get(changeRequestKey(pull(2)))).toMatchObject({ title: 'Change 2' })
@@ -122,7 +122,7 @@ describe('GitHub provider fetch', () => {
       ? output({ message: 'API rate limit exceeded' }, 1, 'gh: API rate limit exceeded (HTTP 403)')
       : output({ data: { r0: { p0: pullRequestNode(1, { reviewThreads: threadPage([true], 'threads-1') }) } } }))
 
-    await expect(provider(gh.run).fetchChecks(pull(1), signal))
+    await expect(provider(gh.run).status.fetchChecks(pull(1), signal))
       .resolves.toEqual({ code: 'rate-limited', message: 'gh: API rate limit exceeded (HTTP 403)' })
   })
 
@@ -132,13 +132,13 @@ describe('GitHub provider fetch', () => {
     [new GhUnavailableError('gh could not start: spawn gh EACCES'), 'unavailable'],
     [new GhMissingError('gh was not found: gh'), 'tool-missing'],
   ] as const)('reports an initial check-detail process failure', async (error, code) => {
-    await expect(provider(fakeGh(() => { throw error }).run).fetchChecks(pull(1), signal))
+    await expect(provider(fakeGh(() => { throw error }).run).status.fetchChecks(pull(1), signal))
       .resolves.toEqual({ code, message: error.message })
   })
 
   it('refuses unconfigured hosts before starting a detail read', async () => {
     const gh = fakeGh(() => output(''))
-    await expect(provider(gh.run).fetchChecks(pull(1, { ...demo, host: 'unconfigured.example' }), signal))
+    await expect(provider(gh.run).status.fetchChecks(pull(1, { ...demo, host: 'unconfigured.example' }), signal))
       .resolves.toMatchObject({ code: 'unavailable' })
     expect(gh.calls).toEqual([])
   })
@@ -150,7 +150,7 @@ describe('GitHub provider fetch', () => {
     const total = Buffer.byteLength(first.stdout) + Buffer.byteLength(last.stdout)
     for (const limit of [total, total - 1, Buffer.byteLength(first.stdout) - 1]) {
       const gh = fakeGh(args => args.includes('id=fixed-rollup') ? last : first)
-      const result = await new GitHubProvider(gh.run, ['github.com'], { ...limits, maxOutputBytes: limit }).fetchChecks(pull(1), signal)
+      const result = await new GitHubProvider(gh.run, ['github.com'], { ...limits, maxOutputBytes: limit }).status.fetchChecks(pull(1), signal)
       if (limit === total) expect(result).toMatchObject({ checksTruncated: false })
       else expect(result).toMatchObject({ code: 'too-large' })
       expect(gh.calls).toHaveLength(limit < Buffer.byteLength(first.stdout) ? 1 : 2)
@@ -164,10 +164,10 @@ describe('GitHub provider fetch', () => {
     for (const limit of [total, total - 1]) {
       const gh = fakeGh(args => args.includes(`query=${THREADS_QUERY}`) ? page : first)
       const subject = new GitHubProvider(gh.run, ['github.com'], { ...limits, maxOutputBytes: limit })
-      const result = await subject.fetchChecks(pull(1), signal)
+      const result = await subject.status.fetchChecks(pull(1), signal)
       if (limit === total) expect(result).toMatchObject({ unresolvedThreads: 2, threadsTruncated: false })
       else expect(result).toEqual({ code: 'too-large', message: 'GitHub check details exceed the output size limit' })
-      expect((await subject.fetch([pull(1)], signal)).get(changeRequestKey(pull(1)))).toMatchObject({ unresolvedThreads: 2 })
+      expect((await subject.status.fetch([pull(1)], signal)).get(changeRequestKey(pull(1)))).toMatchObject({ unresolvedThreads: 2 })
     }
   })
 
@@ -177,7 +177,7 @@ describe('GitHub provider fetch', () => {
         { ...checkRun('lint', 'COMPLETED', 'SUCCESS'), databaseId: 101 }, checkRun('test', 'COMPLETED', 'SUCCESS'),
       ] } } } }
       : { data: { r0: { p0: firstPage() } } }))
-    const result = await provider(gh.run).fetchChecks(pull(1), signal)
+    const result = await provider(gh.run).status.fetchChecks(pull(1), signal)
     expect(result).toMatchObject({ checks: [{ name: 'lint', state: 'success' }, { name: 'test', state: 'success' }], checksTruncated: false })
     expect(gh.calls).toHaveLength(2)
     expect(gh.calls[1]).toContain('cursor=page-1')
@@ -194,8 +194,8 @@ describe('GitHub provider fetch', () => {
   ])('rejects an incomplete check read without losing another pull request', async (page, code, message) => {
     const gh = fakeGh(args => args.includes('id=fixed-rollup') ? page : output({ data: { r0: { p0: firstPage(), p1: pullRequestNode(2) } } }))
     const subject = provider(gh.run)
-    const results = await subject.fetch([pull(1), pull(2)], signal)
-    const details = await subject.fetchChecks(pull(1), signal)
+    const results = await subject.status.fetch([pull(1), pull(2)], signal)
+    const details = await subject.status.fetchChecks(pull(1), signal)
     expect(details).toEqual({ code, message })
     expect(results.get(changeRequestKey(pull(2)))).toMatchObject({ title: 'Change 2' })
     expect(gh.calls).toHaveLength(3)
@@ -204,7 +204,7 @@ describe('GitHub provider fetch', () => {
   it('stops before requesting another check page when cancelled', async () => {
     const controller = new AbortController()
     const gh = fakeGh(() => { controller.abort(new Error('cancelled')); return output({ data: { r0: { p0: firstPage() } } }) })
-    await expect(provider(gh.run).fetchChecks(pull(1), controller.signal)).rejects.toThrow('cancelled')
+    await expect(provider(gh.run).status.fetchChecks(pull(1), controller.signal)).rejects.toThrow('cancelled')
     expect(gh.calls).toHaveLength(1)
   })
 
@@ -219,8 +219,8 @@ describe('GitHub provider fetch', () => {
         return output({ data: { r0: { p0: firstPage(), p1: pullRequestNode(2) } } })
       })
       const subject = provider(gh.run)
-      const results = await subject.fetch([pull(1), pull(2)], signal)
-      const details = await subject.fetchChecks(pull(1), signal)
+      const results = await subject.status.fetch([pull(1), pull(2)], signal)
+      const details = await subject.status.fetchChecks(pull(1), signal)
       expect(details).toEqual({ code, message: error.message })
       expect(results.get(changeRequestKey(pull(2)))).toMatchObject({ title: 'Change 2' })
     },
@@ -236,7 +236,7 @@ describe('GitHub provider fetch', () => {
         }
         return output({ data: { r0: { p0: firstPage() } } })
       })
-      await expect(provider(gh.run).fetchChecks(pull(1), controller.signal)).rejects.toThrow(cancel ? 'cancelled' : 'unexpected')
+      await expect(provider(gh.run).status.fetchChecks(pull(1), controller.signal)).rejects.toThrow(cancel ? 'cancelled' : 'unexpected')
     }
   })
 
@@ -250,19 +250,19 @@ describe('GitHub provider fetch', () => {
   ])('preserves HTTP failure diagnostics for %j', async (body, exitCode, stderr, code, message) => {
     const gh = fakeGh(() => output(body, exitCode, stderr))
     const subject = provider(gh.run)
-    expect([...(await subject.fetch([pull(1)], signal)).values()]).toEqual([{ code, message }])
+    expect([...(await subject.status.fetch([pull(1)], signal)).values()]).toEqual([{ code, message }])
     await expect(subject.findByHead(demo, 'topic', signal)).rejects.toThrow(`head branch lookup failed: ${message}`)
   })
 
   it('reports a GraphQL rate limit error on a pull request as rate-limited', async () => {
     const gh = fakeGh(() => output({ data: { r0: null }, errors: [{ type: 'RATE_LIMITED', path: ['r0'], message: 'API rate limit exceeded' }] }))
-    expect([...(await provider(gh.run).fetch([pull(1)], signal)).values()]).toEqual([{ code: 'rate-limited', message: 'API rate limit exceeded' }])
+    expect([...(await provider(gh.run).status.fetch([pull(1)], signal)).values()]).toEqual([{ code: 'rate-limited', message: 'API rate limit exceeded' }])
   })
 
   it('rejects unconfigured hosts without querying them and still fetches allowed hosts', async () => {
     const gh = fakeGh(() => output({ data: { r0: { p0: pullRequestNode(1) } } }))
     const denied = pull(2, { ...enterprise, host: 'unconfigured.example' })
-    const results = await provider(gh.run).fetch([denied, pull(1)], signal)
+    const results = await provider(gh.run).status.fetch([denied, pull(1)], signal)
     expect(gh.calls.map(call => call[3])).toEqual(['github.com'])
     expect(results.get(changeRequestKey(denied))).toEqual({ code: 'unavailable', message: 'forge-github: host "unconfigured.example" is not configured' })
     expect(results.get(changeRequestKey(pull(1)))).toMatchObject({ title: 'Change 1' })
@@ -272,7 +272,7 @@ describe('GitHub provider fetch', () => {
     const gh = fakeGh(() => output(''))
     const retained = provider(gh.run).changeRequestFromUrl('https://ghe.corp.example/team/svc/pull/2')!
     const replacement = new GitHubProvider(gh.run, ['github.com'], limits)
-    const results = await replacement.fetch([retained], signal)
+    const results = await replacement.status.fetch([retained], signal)
     await expect(replacement.findByHead(retained.repository, 'topic', signal)).rejects.toThrow('is not configured')
     expect(results.get(changeRequestKey(retained))).toMatchObject({ code: 'unavailable' })
     expect(gh.calls).toEqual([])
@@ -284,7 +284,7 @@ describe('GitHub provider fetch', () => {
       return output({ data: { r0: { p0: pullRequestNode(host === 'github.com' ? 1 : 2) } } })
     })
 
-    const results = await provider(gh.run).fetch([pull(1), pull(2, enterprise)], signal)
+    const results = await provider(gh.run).status.fetch([pull(1), pull(2, enterprise)], signal)
 
     expect(gh.calls.map(call => call.slice(0, 5))).toEqual([
       ['api', 'graphql', '--hostname', 'github.com', '-f'],
@@ -301,7 +301,7 @@ describe('GitHub provider fetch', () => {
       errors: [{ type: 'NOT_FOUND', path: ['r0', 'p0'], message: 'Could not resolve to a PullRequest with the number of 1.' }],
     }, 1, 'gh: Could not resolve to a PullRequest with the number of 1.'))
 
-    const results = await provider(gh.run).fetch([pull(1)], signal)
+    const results = await provider(gh.run).status.fetch([pull(1)], signal)
 
     expect(results.get(changeRequestKey(pull(1)))).toEqual({ code: 'not-found', message: 'Could not resolve to a PullRequest with the number of 1.' })
   })
@@ -313,13 +313,13 @@ describe('GitHub provider fetch', () => {
   ])('classifies a failure without JSON: %s', async (stderr, code) => {
     const gh = fakeGh(() => output('', 1, `\n${stderr}\n`))
 
-    const results = await provider(gh.run).fetch([pull(1), pull(2)], signal)
+    const results = await provider(gh.run).status.fetch([pull(1), pull(2)], signal)
 
     expect([...results.values()]).toEqual([{ code, message: stderr }, { code, message: stderr }])
   })
 
   it('names the exit code when gh prints nothing', async () => {
-    const results = await provider(fakeGh(() => output('', 4)).run).fetch([pull(1)], signal)
+    const results = await provider(fakeGh(() => output('', 4)).run).status.fetch([pull(1)], signal)
 
     expect(results.get(changeRequestKey(pull(1)))).toEqual({ code: 'unavailable', message: 'gh exited with 4' })
   })
@@ -329,7 +329,7 @@ describe('GitHub provider fetch', () => {
       throw new Error('aborted')
     })
 
-    await expect(subject.fetch([pull(1)], signal)).rejects.toThrow('aborted')
+    await expect(subject.status.fetch([pull(1)], signal)).rejects.toThrow('aborted')
   })
 })
 
@@ -337,7 +337,7 @@ describe('GitHub provider snapshot queries', () => {
   it('names the sizes of its queries to the registry', () => {
     const subject = provider(fakeGh(() => output('')).run, { snapshotBatchSize: 3, briefBatchSize: 7 })
 
-    expect([subject.snapshotBatchSize, subject.briefBatchSize]).toEqual([3, 7])
+    expect([subject.status.snapshotBatchSize, subject.status.briefs.briefBatchSize]).toEqual([3, 7])
   })
 
   /** Pull request numbers one snapshot query reads, in alias order. */
@@ -366,7 +366,7 @@ describe('GitHub provider snapshot queries', () => {
     const gh = fakeGh(answer)
     const refs = pulls(count)
 
-    const results = await provider(gh.run, overrides).fetch(refs, signal)
+    const results = await provider(gh.run, overrides).status.fetch(refs, signal)
 
     expect(gh.calls.map(call => documentNumbers(call).length)).toEqual(sizes)
     expect(gh.calls.flatMap(documentNumbers)).toEqual(refs.map(ref => ref.number))
@@ -380,7 +380,7 @@ describe('GitHub provider snapshot queries', () => {
       return answer(args)
     })
 
-    const read = provider(gh.run).fetch(pulls(9), signal)
+    const read = provider(gh.run).status.fetch(pulls(9), signal)
     await new Promise(resolve => setImmediate(resolve))
     expect(gh.calls).toHaveLength(1)
     first.resolve(undefined)
@@ -404,7 +404,7 @@ describe('GitHub provider snapshot queries', () => {
     const gh = fakeGh(args => documentNumbers(args)[0] === 9 ? fail() : answer(args))
     const refs = pulls(17)
 
-    const results = await provider(gh.run).fetch(refs, signal)
+    const results = await provider(gh.run).status.fetch(refs, signal)
 
     expect(gh.calls).toHaveLength(3)
     for (const ref of refs) {
@@ -425,7 +425,7 @@ describe('GitHub provider snapshot queries', () => {
       return answer(args)
     })
 
-    await expect(provider(gh.run).fetch(pulls(17), controller.signal)).rejects.toThrow('cancelled')
+    await expect(provider(gh.run).status.fetch(pulls(17), controller.signal)).rejects.toThrow('cancelled')
     expect(gh.calls).toHaveLength(2)
   })
 
@@ -435,7 +435,7 @@ describe('GitHub provider snapshot queries', () => {
   ])('rejects a reference it cannot inline %s before the first request', async (_, refs) => {
     const gh = fakeGh(answer)
 
-    await expect(provider(gh.run).fetch(refs(), signal)).rejects.toThrow('invalid repository')
+    await expect(provider(gh.run).status.fetch(refs(), signal)).rejects.toThrow('invalid repository')
     expect(gh.calls).toEqual([])
   })
 })
@@ -489,7 +489,7 @@ describe('GitHub provider actions', () => {
   it('marks a pull request ready for review through gh pr ready on its host', async () => {
     const gh = fakeGh(() => output(''))
 
-    await expect(provider(gh.run).markReady(pull(7, enterprise), signal)).resolves.toBeUndefined()
+    await expect(provider(gh.run).actions.markReady(pull(7, enterprise), signal)).resolves.toBeUndefined()
     expect(gh.calls).toEqual([['pr', 'ready', '7', '--repo', 'ghe.corp.example/team/svc']])
   })
 
@@ -501,14 +501,14 @@ describe('GitHub provider actions', () => {
   ] as const)('makes the change of state %s through gh pr', async (change, command) => {
     const gh = fakeGh(() => output(''))
 
-    await expect(provider(gh.run).changeState(pull(7), change, signal)).resolves.toBeUndefined()
+    await expect(provider(gh.run).actions.changeState(pull(7), change, signal)).resolves.toBeUndefined()
     expect(gh.calls).toEqual([['pr', ...command, '7', '--repo', 'github.com/octo/demo']])
   })
 
   it('merges a pull request through the REST merge endpoint with the confirmed head', async () => {
     const gh = fakeGh(() => output({ sha: 'd'.repeat(40), merged: true, message: 'Pull Request successfully merged' }))
 
-    await expect(provider(gh.run).merge(pull(7), { method: 'squash', headSha: head }, signal)).resolves.toBeUndefined()
+    await expect(provider(gh.run).actions.merge(pull(7), { method: 'squash', headSha: head }, signal)).resolves.toBeUndefined()
     expect(gh.calls).toEqual([[
       'api', '--hostname', 'github.com', '--method', 'PUT', 'repos/octo/demo/pulls/7/merge', '-f', 'merge_method=squash', '-f', `sha=${head}`,
     ]])
@@ -524,30 +524,30 @@ describe('GitHub provider actions', () => {
     ['an empty message', { message: ' ' }, 'gh: Not Found (HTTP 404)', { code: 'failed', message: 'gh: Not Found (HTTP 404)' }],
     ['no output', '', '', { code: 'failed', message: 'gh exited with 1' }],
   ])('reports a merge refused for %s', async (_label, body, stderr, failure) => {
-    await expect(provider(fakeGh(() => output(body, 1, stderr)).run).merge(pull(7), { method: 'merge', headSha: head }, signal)).resolves.toEqual(failure)
+    await expect(provider(fakeGh(() => output(body, 1, stderr)).run).actions.merge(pull(7), { method: 'merge', headSha: head }, signal)).resolves.toEqual(failure)
   })
 
   it('reports a failed ready mark by the first diagnostic line, recognizing a missing sign-in', async () => {
     await expect(provider(fakeGh(() => output('', 1, '\nGraphQL: Resource not accessible by integration (markPullRequestReadyForReview)\n')).run)
-      .markReady(pull(7), signal)).resolves.toEqual({ code: 'failed', message: 'GraphQL: Resource not accessible by integration (markPullRequestReadyForReview)' })
-    await expect(provider(fakeGh(() => output('', 4, 'To get started with GitHub CLI, please run:  gh auth login')).run).markReady(pull(7), signal))
+      .actions.markReady(pull(7), signal)).resolves.toEqual({ code: 'failed', message: 'GraphQL: Resource not accessible by integration (markPullRequestReadyForReview)' })
+    await expect(provider(fakeGh(() => output('', 4, 'To get started with GitHub CLI, please run:  gh auth login')).run).actions.markReady(pull(7), signal))
       .resolves.toEqual({ code: 'unauthenticated', message: 'To get started with GitHub CLI, please run:  gh auth login' })
   })
 
   it('reports an action as failed when gh cannot start and rethrows other failures', async () => {
-    await expect(provider(() => Promise.reject(new GhUnavailableError('gh could not start: spawn gh ENOENT'))).markReady(pull(7), signal))
+    await expect(provider(() => Promise.reject(new GhUnavailableError('gh could not start: spawn gh ENOENT'))).actions.markReady(pull(7), signal))
       .resolves.toEqual({ code: 'failed', message: 'gh could not start: spawn gh ENOENT' })
-    await expect(provider(() => Promise.reject(new Error('aborted'))).merge(pull(7), { method: 'rebase', headSha: head }, signal)).rejects.toThrow('aborted')
+    await expect(provider(() => Promise.reject(new Error('aborted'))).actions.merge(pull(7), { method: 'rebase', headSha: head }, signal)).rejects.toThrow('aborted')
   })
 
   it('refuses to address a pull request or head commit that cannot be inlined', async () => {
     const gh = fakeGh(() => output(''))
     const subject = provider(gh.run)
 
-    await expect(subject.markReady(pull(7, { ...demo, owner: 'oc/to' }), signal)).rejects.toThrow('forge-github: invalid repository "oc/to/demo"')
-    await expect(subject.merge(pull(0), { method: 'merge', headSha: head }, signal)).rejects.toThrow('forge-github: invalid pull request number 0')
-    await expect(subject.merge(pull(7), { method: 'merge', headSha: 'HEAD' }, signal)).rejects.toThrow('forge-github: invalid head commit "HEAD"')
-    await expect(subject.merge(pull(7), { method: 'merge', headSha: 'e'.repeat(64) }, signal)).resolves.toBeUndefined()
+    await expect(subject.actions.markReady(pull(7, { ...demo, owner: 'oc/to' }), signal)).rejects.toThrow('forge-github: invalid repository "oc/to/demo"')
+    await expect(subject.actions.merge(pull(0), { method: 'merge', headSha: head }, signal)).rejects.toThrow('forge-github: invalid pull request number 0')
+    await expect(subject.actions.merge(pull(7), { method: 'merge', headSha: 'HEAD' }, signal)).rejects.toThrow('forge-github: invalid head commit "HEAD"')
+    await expect(subject.actions.merge(pull(7), { method: 'merge', headSha: 'e'.repeat(64) }, signal)).resolves.toBeUndefined()
     expect(gh.calls).toHaveLength(1)
   })
 })
@@ -571,7 +571,7 @@ describe('GitHub provider reads', () => {
   it('reads the diff between the recorded base and the requested head through the compare API after one commit read', async () => {
     const gh = pinned()
 
-    await expect(provider(gh.run).diff(pull(7, enterprise), head, signal)).resolves.toBe('diff --git a/x b/x\n')
+    await expect(provider(gh.run).code.diff(pull(7, enterprise), head, signal)).resolves.toBe('diff --git a/x b/x\n')
     expect(gh.calls).toEqual([
       ['api', 'graphql', '--hostname', 'ghe.corp.example',
         '-f', `query=${PULL_REQUEST_COMMITS_QUERY}`, '-f', 'owner=team', '-f', 'name=svc', '-F', 'number=7'],
@@ -583,7 +583,7 @@ describe('GitHub provider reads', () => {
   it('compares the head commit without regard to case and addresses the requested spelling', async () => {
     const gh = pinned()
 
-    await expect(provider(gh.run).diff(pull(7), head.toUpperCase(), signal)).resolves.toBe('diff --git a/x b/x\n')
+    await expect(provider(gh.run).code.diff(pull(7), head.toUpperCase(), signal)).resolves.toBe('diff --git a/x b/x\n')
     expect(gh.calls[1]?.at(-1)).toBe(`repos/octo/demo/compare/${base}...${head.toUpperCase()}`)
   })
 
@@ -592,7 +592,7 @@ describe('GitHub provider reads', () => {
     const gh = fakeGh(args => args.includes(`query=${PULL_REQUEST_COMMITS_QUERY}`)
       ? confirmed.promise : output('diff --git a/x b/x\n'))
 
-    const read = provider(gh.run).diff(pull(7), head, signal, base)
+    const read = provider(gh.run).code.diff(pull(7), head, signal, base)
     await vi.waitFor(() => { expect(gh.calls).toHaveLength(2) })
     expect(gh.calls.map(call => call.at(-1))).toContain(`repos/octo/demo/compare/${base}...${head}`)
     confirmed.resolve(output({ data: { repository: { pullRequest: { headRefOid: head, baseRefOid: base.toUpperCase() } } } }))
@@ -622,7 +622,7 @@ describe('GitHub provider reads', () => {
         throw operation.reason
       }
 
-      await expect(provider(run).diff(pull(7), head, signal, base)).resolves.toEqual(expected)
+      await expect(provider(run).code.diff(pull(7), head, signal, base)).resolves.toEqual(expected)
       expect(calls.map(call => String(call.at(-1))).filter(target => target.includes('/compare/'))
         .map(target => target.split('/compare/')[1]?.split('...')[0])).toEqual(compares)
       expect(cancelled).toEqual([`repos/octo/demo/compare/${base}...${head}`])
@@ -632,14 +632,14 @@ describe('GitHub provider reads', () => {
   it('refuses a base that is not a full commit object name before starting gh', async () => {
     const gh = pinned()
 
-    await expect(provider(gh.run).diff(pull(7), head, signal, 'HEAD~1')).rejects.toThrow('forge-github: invalid base commit "HEAD~1"')
+    await expect(provider(gh.run).code.diff(pull(7), head, signal, 'HEAD~1')).rejects.toThrow('forge-github: invalid base commit "HEAD~1"')
     expect(gh.calls).toEqual([])
   })
 
   it('reports a head that moved past the requested commit as stale without reading the diff', async () => {
     const gh = pinned({ head: pushed, base })
 
-    await expect(provider(gh.run).diff(pull(7), head, signal))
+    await expect(provider(gh.run).code.diff(pull(7), head, signal))
       .resolves.toEqual({ code: 'stale', message: `the pull request head moved from ${head} to ${pushed}` })
     expect(gh.calls).toHaveLength(1)
   })
@@ -656,7 +656,7 @@ describe('GitHub provider reads', () => {
   ] as const)('reports a commit read that fails with %s without reading the diff', async (_label, answer, failure) => {
     const gh = pinned(answer)
 
-    await expect(provider(gh.run).diff(pull(7), head, signal)).resolves.toEqual(failure)
+    await expect(provider(gh.run).code.diff(pull(7), head, signal)).resolves.toEqual(failure)
     expect(gh.calls).toHaveLength(1)
   })
 
@@ -666,21 +666,21 @@ describe('GitHub provider reads', () => {
       ? output('', 1, 'unknown flag: --allow-escape-sequences\n\nUsage:  gh api <endpoint> [flags]\n')
       : output('diff --git a/x b/x\n'))
 
-    await expect(provider(gh.run).diff(pull(7), head, signal)).resolves.toBe('diff --git a/x b/x\n')
+    await expect(provider(gh.run).code.diff(pull(7), head, signal)).resolves.toBe('diff --git a/x b/x\n')
     expect(gh.calls.map(call => call.includes('--allow-escape-sequences'))).toEqual([false, true, false])
   })
 
   it('refuses a head that is not a full commit object name before starting gh', async () => {
     const gh = pinned()
 
-    await expect(provider(gh.run).diff(pull(7), 'HEAD', signal)).rejects.toThrow('forge-github: invalid head commit "HEAD"')
+    await expect(provider(gh.run).code.diff(pull(7), 'HEAD', signal)).rejects.toThrow('forge-github: invalid head commit "HEAD"')
     expect(gh.calls).toEqual([])
   })
 
   it('reads a file at a commit through the raw contents API, encoding each path segment', async () => {
     const gh = fakeGh(() => output('line\n'))
 
-    await expect(provider(gh.run).fileText(pull(7), head, 'docs/中文 notes/#1.md', signal)).resolves.toBe('line\n')
+    await expect(provider(gh.run).code.fileText(pull(7), head, 'docs/中文 notes/#1.md', signal)).resolves.toBe('line\n')
     expect(gh.calls).toEqual([[
       'api', '--hostname', 'github.com', '-H', 'Accept: application/vnd.github.raw+json',
       `repos/octo/demo/contents/docs/${encodeURIComponent('中文 notes')}/%231.md?ref=${head}`,
@@ -688,7 +688,7 @@ describe('GitHub provider reads', () => {
   })
 
   it('builds the web page of a file at a commit', () => {
-    expect(provider(fakeGh(() => output('')).run).fileUrl(pull(7), head, 'src/a b.ts')).toBe(`https://github.com/octo/demo/blob/${head}/src/a%20b.ts`)
+    expect(provider(fakeGh(() => output('')).run).code.fileUrl(pull(7), head, 'src/a b.ts')).toBe(`https://github.com/octo/demo/blob/${head}/src/a%20b.ts`)
   })
 
   it.each([
@@ -720,22 +720,22 @@ describe('GitHub provider reads', () => {
       { code: 'unauthenticated', message: 'To get started with GitHub CLI, please run:  gh auth login' }],
     ['no output', '', '', { code: 'unavailable', message: 'gh exited with 1' }],
   ])('reports a read refused for %s', async (_label, body, stderr, failure) => {
-    await expect(provider(pinned(undefined, () => output(body, 1, stderr)).run).diff(pull(7), head, signal)).resolves.toEqual(failure)
+    await expect(provider(pinned(undefined, () => output(body, 1, stderr)).run).code.diff(pull(7), head, signal)).resolves.toEqual(failure)
   })
 
   it('reports a read as unavailable when gh cannot start, rethrows other failures, and refuses an invalid commit', async () => {
-    await expect(provider(() => Promise.reject(new GhUnavailableError('gh could not start: spawn gh ENOENT'))).diff(pull(7), head, signal))
+    await expect(provider(() => Promise.reject(new GhUnavailableError('gh could not start: spawn gh ENOENT'))).code.diff(pull(7), head, signal))
       .resolves.toEqual({ code: 'unavailable', message: 'gh could not start: spawn gh ENOENT' })
-    await expect(provider(() => Promise.reject(new Error('aborted'))).fileText(pull(7), head, 'a', signal)).rejects.toThrow('aborted')
-    await expect(provider(fakeGh(() => output('')).run).fileText(pull(7), 'main', 'a', signal)).rejects.toThrow('forge-github: invalid commit "main"')
+    await expect(provider(() => Promise.reject(new Error('aborted'))).code.fileText(pull(7), head, 'a', signal)).rejects.toThrow('aborted')
+    await expect(provider(fakeGh(() => output('')).run).code.fileText(pull(7), 'main', 'a', signal)).rejects.toThrow('forge-github: invalid commit "main"')
   })
 
   it('reports output over maxOutputBytes as too large and a run past timeoutMs as unavailable', async () => {
     const overLimit = pinned(undefined, () => { throw new GhOutputLimitError('gh api output exceeds maxOutputBytes') })
-    await expect(provider(overLimit.run).diff(pull(7), head, signal))
+    await expect(provider(overLimit.run).code.diff(pull(7), head, signal))
       .resolves.toEqual({ code: 'too-large', message: 'gh api output exceeds maxOutputBytes' })
     expect(overLimit.calls).toHaveLength(2)
-    await expect(provider(() => Promise.reject(new GhTimeoutError('gh api timed out after 30000ms'))).fileText(pull(7), head, 'a', signal))
+    await expect(provider(() => Promise.reject(new GhTimeoutError('gh api timed out after 30000ms'))).code.fileText(pull(7), head, 'a', signal))
       .resolves.toEqual({ code: 'unavailable', message: 'gh api timed out after 30000ms' })
   })
 })
@@ -753,7 +753,7 @@ describe('GitHub provider commits', () => {
   it('lists the commits oldest first across pages pinned to one head, bounded by maxCommits', async () => {
     const gh = fakeGh(args => args.includes('cursor=page-1') ? page([node(3, { name: 'Ann', user: null })], null) : page([node(1), node(2, null)], 'page-1'))
 
-    await expect(provider(gh.run).commits(pull(7), signal)).resolves.toEqual({
+    await expect(provider(gh.run).code.history.commits(pull(7), signal)).resolves.toEqual({
       headSha: sha(3),
       truncated: false,
       commits: [
@@ -767,7 +767,7 @@ describe('GitHub provider commits', () => {
     expect(gh.calls[1]).toEqual(expect.arrayContaining(['cursor=page-1']))
 
     const bounded = fakeGh(() => page([node(1), node(2)], 'page-1'))
-    await expect(new GitHubProvider(bounded.run, ['github.com'], { ...limits, maxCommits: 2 }).commits(pull(7), signal))
+    await expect(new GitHubProvider(bounded.run, ['github.com'], { ...limits, maxCommits: 2 }).code.history.commits(pull(7), signal))
       .resolves.toMatchObject({ truncated: true, commits: [{ sha: sha(1) }, { sha: sha(2) }] })
     expect(bounded.calls).toHaveLength(1)
     expect(bounded.calls[0]).toEqual(expect.arrayContaining(['first=2']))
@@ -775,54 +775,55 @@ describe('GitHub provider commits', () => {
 
   it('refuses a listing whose head or count moves between pages, or whose pages do not advance', async () => {
     const moved = fakeGh(args => args.includes('cursor=page-1') ? page([node(3)], null, sha(4)) : page([node(1)], 'page-1'))
-    await expect(provider(moved.run).commits(pull(7), signal))
+    await expect(provider(moved.run).code.history.commits(pull(7), signal))
       .resolves.toEqual({ code: 'unavailable', message: 'The pull request head changed while its commits were read' })
     const recounted = fakeGh(args => args.includes('cursor=page-1') ? page([node(3)], null, sha(3), 4) : page([node(1)], 'page-1'))
-    await expect(provider(recounted.run).commits(pull(7), signal))
+    await expect(provider(recounted.run).code.history.commits(pull(7), signal))
       .resolves.toEqual({ code: 'unavailable', message: 'The pull request head changed while its commits were read' })
     // A page that repeats the cursor it was read after would be requested again forever.
     const stuck = fakeGh(args => page(args.includes('cursor=page-1') ? [] : [node(1)], 'page-1'))
-    await expect(provider(stuck.run).commits(pull(7), signal))
+    await expect(provider(stuck.run).code.history.commits(pull(7), signal))
       .resolves.toEqual({ code: 'unavailable', message: 'GitHub commit pagination did not advance' })
     expect(stuck.calls).toHaveLength(2)
     const endless = fakeGh(() => output({ data: { repository: { pullRequest: {
       headRefOid: sha(3), commits: { totalCount: 3, pageInfo: { hasNextPage: true, endCursor: null }, nodes: [node(1)] },
     } } } }))
-    await expect(provider(endless.run).commits(pull(7), signal))
+    await expect(provider(endless.run).code.history.commits(pull(7), signal))
       .resolves.toEqual({ code: 'unavailable', message: 'GitHub commit pagination did not advance' })
   })
 
   it('refuses a missing pull request and an unexpected response', async () => {
-    await expect(provider(fakeGh(() => output({ data: { repository: { pullRequest: null } } })).run).commits(pull(7), signal))
+    await expect(provider(fakeGh(() => output({ data: { repository: { pullRequest: null } } })).run).code.history.commits(pull(7), signal))
       .resolves.toEqual({ code: 'not-found', message: 'pull request 7 was not found' })
-    await expect(provider(fakeGh(() => output({ data: { repository: null } })).run).commits(pull(7), signal))
+    await expect(provider(fakeGh(() => output({ data: { repository: null } })).run).code.history.commits(pull(7), signal))
       .resolves.toEqual({ code: 'not-found', message: 'pull request 7 was not found' })
-    await expect(provider(fakeGh(() => output({ data: { repository: { pullRequest: { headRefOid: 1 } } } })).run).commits(pull(7), signal))
+    const malformed = provider(fakeGh(() => output({ data: { repository: { pullRequest: { headRefOid: 1 } } } })).run)
+    await expect(malformed.code.history.commits(pull(7), signal))
       .resolves.toEqual({ code: 'unavailable', message: 'unexpected GitHub response to the commit listing' })
   })
 
   it('reports GraphQL errors, a body that is not GraphQL, and a refused request as failures', async () => {
-    await expect(provider(fakeGh(() => output({ errors: [{ type: 'FORBIDDEN', message: 'Resource not accessible' }] })).run).commits(pull(7), signal))
+    await expect(provider(fakeGh(() => output({ errors: [{ type: 'FORBIDDEN', message: 'Resource not accessible' }] })).run).code.history.commits(pull(7), signal))
       .resolves.toEqual({ code: 'unavailable', message: 'Resource not accessible' })
-    await expect(provider(fakeGh(() => output('not json')).run).commits(pull(7), signal))
+    await expect(provider(fakeGh(() => output('not json')).run).code.history.commits(pull(7), signal))
       .resolves.toEqual({ code: 'unavailable', message: 'unexpected GitHub response' })
-    await expect(provider(fakeGh(() => output('', 1, 'To get started with GitHub CLI, please run:  gh auth login')).run).commits(pull(7), signal))
+    await expect(provider(fakeGh(() => output('', 1, 'To get started with GitHub CLI, please run:  gh auth login')).run).code.history.commits(pull(7), signal))
       .resolves.toEqual({ code: 'unauthenticated', message: 'To get started with GitHub CLI, please run:  gh auth login' })
   })
 
   it('reads the changes between two commits through the compare API in its diff form', async () => {
     const gh = fakeGh(() => output('diff --git a/x b/x\n'))
 
-    await expect(provider(gh.run).compare(pull(7, enterprise), sha(1), sha(3), signal)).resolves.toBe('diff --git a/x b/x\n')
+    await expect(provider(gh.run).code.history.compare(pull(7, enterprise), sha(1), sha(3), signal)).resolves.toBe('diff --git a/x b/x\n')
     expect(gh.calls).toEqual([[
       'api', '--hostname', 'ghe.corp.example', '--allow-escape-sequences', '-H', 'Accept: application/vnd.github.diff',
       `repos/team/svc/compare/${sha(1)}...${sha(3)}`,
     ]])
     const refused = 'gh: Sorry, this diff is taking too long to generate. (HTTP 406)'
     await expect(provider(fakeGh(() => output({ message: 'Sorry, this diff is taking too long to generate.' }, 1, refused)).run)
-      .compare(pull(7), sha(1), sha(3), signal)).resolves.toEqual({ code: 'too-large', message: 'Sorry, this diff is taking too long to generate.' })
-    await expect(provider(gh.run).compare(pull(7), 'main', sha(3), signal)).rejects.toThrow('forge-github: invalid commit "main"')
-    await expect(provider(gh.run).compare(pull(7), sha(1), 'HEAD~1', signal)).rejects.toThrow('forge-github: invalid commit "HEAD~1"')
+      .code.history.compare(pull(7), sha(1), sha(3), signal)).resolves.toEqual({ code: 'too-large', message: 'Sorry, this diff is taking too long to generate.' })
+    await expect(provider(gh.run).code.history.compare(pull(7), 'main', sha(3), signal)).rejects.toThrow('forge-github: invalid commit "main"')
+    await expect(provider(gh.run).code.history.compare(pull(7), sha(1), 'HEAD~1', signal)).rejects.toThrow('forge-github: invalid commit "HEAD~1"')
   })
 })
 
@@ -832,21 +833,21 @@ it('rejects readiness, actions, and content reads for an unconfigured host witho
   const target = pull(7, { ...demo, host: 'unconfigured.example' })
   const message = 'forge-github: host "unconfigured.example" is not configured'
   await expect(subject.readiness(target.repository.host, signal)).resolves.toEqual({ state: 'unavailable', message, signIn: null })
-  await expect(subject.markReady(target, signal)).resolves.toEqual({ code: 'failed', message })
-  await expect(subject.merge(target, { method: 'squash', headSha: 'a'.repeat(40) }, signal)).resolves.toEqual({ code: 'failed', message })
-  await expect(subject.diff(target, 'a'.repeat(40), signal)).resolves.toEqual({ code: 'unavailable', message })
-  await expect(subject.fileText(target, 'a'.repeat(40), 'file.txt', signal)).resolves.toEqual({ code: 'unavailable', message })
-  await expect(subject.commits(target, signal)).resolves.toEqual({ code: 'unavailable', message })
-  await expect(subject.compare(target, 'a'.repeat(40), 'b'.repeat(40), signal)).resolves.toEqual({ code: 'unavailable', message })
-  await expect(subject.mergeBase(target, 'a'.repeat(40), 'b'.repeat(40), signal)).resolves.toEqual({ code: 'unavailable', message })
+  await expect(subject.actions.markReady(target, signal)).resolves.toEqual({ code: 'failed', message })
+  await expect(subject.actions.merge(target, { method: 'squash', headSha: 'a'.repeat(40) }, signal)).resolves.toEqual({ code: 'failed', message })
+  await expect(subject.code.diff(target, 'a'.repeat(40), signal)).resolves.toEqual({ code: 'unavailable', message })
+  await expect(subject.code.fileText(target, 'a'.repeat(40), 'file.txt', signal)).resolves.toEqual({ code: 'unavailable', message })
+  await expect(subject.code.history.commits(target, signal)).resolves.toEqual({ code: 'unavailable', message })
+  await expect(subject.code.history.compare(target, 'a'.repeat(40), 'b'.repeat(40), signal)).resolves.toEqual({ code: 'unavailable', message })
+  await expect(subject.code.mergeBase(target, 'a'.repeat(40), 'b'.repeat(40), signal)).resolves.toEqual({ code: 'unavailable', message })
   // A repository that cannot name a request is refused before its host, as every read refuses it.
   const unsafe = pull(7, { ...demo, host: 'unconfigured.example', owner: 'oc/to' })
   const invalid = 'forge-github: invalid repository "oc/to/demo"'
-  await expect(subject.diff(unsafe, 'a'.repeat(40), signal)).rejects.toThrow(invalid)
-  await expect(subject.fileText(unsafe, 'a'.repeat(40), 'file.txt', signal)).rejects.toThrow(invalid)
-  await expect(subject.commits(unsafe, signal)).rejects.toThrow(invalid)
-  await expect(subject.compare(unsafe, 'a'.repeat(40), 'b'.repeat(40), signal)).rejects.toThrow(invalid)
-  await expect(subject.mergeBase(unsafe, 'a'.repeat(40), 'b'.repeat(40), signal)).rejects.toThrow(invalid)
+  await expect(subject.code.diff(unsafe, 'a'.repeat(40), signal)).rejects.toThrow(invalid)
+  await expect(subject.code.fileText(unsafe, 'a'.repeat(40), 'file.txt', signal)).rejects.toThrow(invalid)
+  await expect(subject.code.history.commits(unsafe, signal)).rejects.toThrow(invalid)
+  await expect(subject.code.history.compare(unsafe, 'a'.repeat(40), 'b'.repeat(40), signal)).rejects.toThrow(invalid)
+  await expect(subject.code.mergeBase(unsafe, 'a'.repeat(40), 'b'.repeat(40), signal)).rejects.toThrow(invalid)
   expect(gh.calls).toEqual([])
 })
 
@@ -857,23 +858,23 @@ describe('GitHub provider merge bases', () => {
   it('reads the merge base from the compare page that lists no files', async () => {
     const gh = fakeGh(() => output(`${'A'.repeat(40)}\n`))
 
-    await expect(provider(gh.run).mergeBase(pull(7, enterprise), base, head, signal)).resolves.toBe('a'.repeat(40))
+    await expect(provider(gh.run).code.mergeBase(pull(7, enterprise), base, head, signal)).resolves.toBe('a'.repeat(40))
     expect(gh.calls).toEqual([
       ['api', '--hostname', 'ghe.corp.example', '--jq', '.merge_base_commit.sha', `repos/team/svc/compare/${base}...${head}?page=2&per_page=1`],
     ])
   })
 
   it('reports a refused read as a failure and an answer that names no commit as unavailable', async () => {
-    await expect(provider(fakeGh(() => output('', 1, 'gh: No common ancestor (HTTP 404)')).run).mergeBase(pull(7), base, head, signal))
+    await expect(provider(fakeGh(() => output('', 1, 'gh: No common ancestor (HTTP 404)')).run).code.mergeBase(pull(7), base, head, signal))
       .resolves.toMatchObject({ code: 'not-found' })
-    await expect(provider(fakeGh(() => output('null\n')).run).mergeBase(pull(7), base, head, signal))
+    await expect(provider(fakeGh(() => output('null\n')).run).code.mergeBase(pull(7), base, head, signal))
       .resolves.toEqual({ code: 'unavailable', message: 'unexpected GitHub response to the merge base read' })
   })
 
   it('refuses commits that cannot be inlined without starting gh', async () => {
     const gh = fakeGh(() => output(''))
-    await expect(provider(gh.run).mergeBase(pull(7), 'main', head, signal)).rejects.toThrow('forge-github: invalid commit "main"')
-    await expect(provider(gh.run).mergeBase(pull(7), base, 'HEAD~1', signal)).rejects.toThrow('forge-github: invalid commit "HEAD~1"')
+    await expect(provider(gh.run).code.mergeBase(pull(7), 'main', head, signal)).rejects.toThrow('forge-github: invalid commit "main"')
+    await expect(provider(gh.run).code.mergeBase(pull(7), base, 'HEAD~1', signal)).rejects.toThrow('forge-github: invalid commit "HEAD~1"')
     expect(gh.calls).toEqual([])
   })
 })
@@ -907,13 +908,13 @@ describe('GitHub provider overview and viewed marks', () => {
       totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ path: 'a.ts', viewerViewedState: 'VIEWED' }],
     } } } } } : {})
     const subject = new GitHubProvider(gh.run, ['github.com'], { ...limits, maxViewedFiles: 7 })
-    await expect(subject.viewedFiles(pull(1), HEAD, signal)).resolves.toEqual({ headSha: HEAD, files: { 'a.ts': 'viewed' }, truncated: false })
+    await expect(subject.review.viewed.viewedFiles(pull(1), HEAD, signal)).resolves.toEqual({ headSha: HEAD, files: { 'a.ts': 'viewed' }, truncated: false })
     expect(gh.calls[0]).toContain('first=7')
   })
 
   it('writes a viewed mark as JSON on standard input, never in the arguments', async () => {
     const gh = double(() => node)
-    await expect(provider(gh.run).setViewed(pull(1), { path: 'src/$(x).ts', viewed: true, headSha: HEAD }, signal)).resolves.toBeUndefined()
+    await expect(provider(gh.run).review.viewed.setViewed(pull(1), { path: 'src/$(x).ts', viewed: true, headSha: HEAD }, signal)).resolves.toBeUndefined()
     expect(gh.calls[1]).toEqual(['api', 'graphql', '--hostname', 'github.com', '--input', '-'])
     expect(gh.inputs[0]).toMatchObject({ variables: { id: 'PR_1', path: 'src/$(x).ts' } })
     expect(gh.calls.flat().some(arg => arg.includes('$(x)'))).toBe(false)
@@ -928,7 +929,7 @@ describe('GitHub provider overview and viewed marks', () => {
     ['a body that is not GraphQL', output({ message: 'Not Found' }), { code: 'unknown', message: 'unexpected GitHub response to unmarkFileAsViewed' }],
   ])('reports a mutation answered with %s as refused or as of unknown outcome', async (_label, answer, failure) => {
     const gh = double(() => node, () => answer)
-    await expect(provider(gh.run).setViewed(pull(1), { path: 'a', viewed: false, headSha: HEAD }, signal)).resolves.toEqual(failure)
+    await expect(provider(gh.run).review.viewed.setViewed(pull(1), { path: 'a', viewed: false, headSha: HEAD }, signal)).resolves.toEqual(failure)
   })
 
   it('reports a mutation as failed when gh cannot start', async () => {
@@ -938,7 +939,7 @@ describe('GitHub provider overview and viewed marks', () => {
       reads++
       return output(node)
     }
-    await expect(provider(run).setViewed(pull(1), { path: 'a', viewed: true, headSha: HEAD }, signal))
+    await expect(provider(run).review.viewed.setViewed(pull(1), { path: 'a', viewed: true, headSha: HEAD }, signal))
       .resolves.toEqual({ code: 'failed', message: 'gh could not start' })
     expect(reads).toBe(1)
   })
@@ -948,9 +949,9 @@ describe('GitHub provider overview and viewed marks', () => {
       ? { data: { repository: { assignableUsers: { nodes: [{ login: 'mona', name: null, avatarUrl: null }] }, pullRequest: null } } }
       : query.startsWith('query($u0') ? { data: { u0: { id: 'U_mona' } } } : node)
     const subject = provider(gh.run)
-    await expect(subject.requestReviews(pull(1), { reviewers: [{ kind: 'user', login: 'mona' }] }, signal)).resolves.toBeUndefined()
-    await expect(subject.reviewerCandidates(pull(1), 'mo', signal)).resolves.toEqual([{ login: 'mona', name: null, avatarUrl: null, suggested: false }])
-    await expect(subject.updateBranch(pull(1), { method: 'rebase', headSha: HEAD }, signal)).resolves.toBeUndefined()
+    await expect(subject.actions.reviewers.requestReviews(pull(1), { reviewers: [{ kind: 'user', login: 'mona' }] }, signal)).resolves.toBeUndefined()
+    await expect(subject.actions.reviewers.reviewerCandidates(pull(1), 'mo', signal)).resolves.toEqual([{ login: 'mona', name: null, avatarUrl: null, suggested: false }])
+    await expect(subject.actions.updateBranch(pull(1), { method: 'rebase', headSha: HEAD }, signal)).resolves.toBeUndefined()
     expect(gh.inputs.map(body => (body as { variables: unknown }).variables)).toEqual([
       { input: { pullRequestId: 'PR_1', union: true, userIds: ['U_mona'] } },
       { input: { pullRequestId: 'PR_1', expectedHeadOid: HEAD, updateMethod: 'REBASE' } },
@@ -960,8 +961,8 @@ describe('GitHub provider overview and viewed marks', () => {
   it('turns auto-merge on for the confirmed head and off, each through one mutation on standard input', async () => {
     const gh = double(() => node)
     const subject = provider(gh.run)
-    await expect(subject.setAutoMerge(pull(1), { enabled: true, method: 'rebase', headSha: HEAD }, signal)).resolves.toBeUndefined()
-    await expect(subject.setAutoMerge(pull(1), { enabled: false }, signal)).resolves.toBeUndefined()
+    await expect(subject.actions.setAutoMerge(pull(1), { enabled: true, method: 'rebase', headSha: HEAD }, signal)).resolves.toBeUndefined()
+    await expect(subject.actions.setAutoMerge(pull(1), { enabled: false }, signal)).resolves.toBeUndefined()
     expect(gh.inputs).toEqual([
       { query: ENABLE_AUTO_MERGE_MUTATION, variables: { input: { pullRequestId: 'PR_1', mergeMethod: 'REBASE', expectedHeadOid: HEAD } } },
       { query: DISABLE_AUTO_MERGE_MUTATION, variables: { input: { pullRequestId: 'PR_1' } } },
@@ -992,7 +993,7 @@ describe('GitHub provider overview and viewed marks', () => {
       if (answer instanceof Error) throw answer
       return answer
     })
-    await expect(provider(gh.run).setAutoMerge(pull(1), squash, signal)).resolves.toEqual(failure)
+    await expect(provider(gh.run).actions.setAutoMerge(pull(1), squash, signal)).resolves.toEqual(failure)
     expect(gh.inputs).toHaveLength(1)
     expect(read).toBe(reads)
   })
@@ -1003,7 +1004,7 @@ describe('GitHub provider overview and viewed marks', () => {
     ['a pull request GitHub does not show', () => output({ data: { repository: { pullRequest: null } } }), 'failed'],
   ] as const)('refuses to turn auto-merge on after %s, without a mutation', async (_label, answer, code) => {
     const gh = fakeGh(answer)
-    await expect(provider(gh.run).setAutoMerge(pull(1), squash, signal)).resolves.toMatchObject({ code })
+    await expect(provider(gh.run).actions.setAutoMerge(pull(1), squash, signal)).resolves.toMatchObject({ code })
     expect(gh.calls).toHaveLength(1)
   })
 
@@ -1013,7 +1014,7 @@ describe('GitHub provider overview and viewed marks', () => {
     const contexts = [actions('lint', 'FAILURE', 41), actions('test', 'FAILURE', 41), actions('e2e', 'FAILURE', 42), actions('docs', 'SUCCESS', 43),
       actions('other', 'FAILURE', null)]
     const gh = fakeGh(args => args[1] === 'graphql' ? output({ data: { r0: { p0: pullRequestNode(1, {}, contexts) } } }) : output(''))
-    await expect(provider(gh.run).rerunChecks(pull(1), { headSha: HEAD }, signal)).resolves.toBeUndefined()
+    await expect(provider(gh.run).actions.rerunChecks(pull(1), { headSha: HEAD }, signal)).resolves.toBeUndefined()
     expect(gh.calls.filter(args => args[0] === 'api' && args[1] !== 'graphql')).toEqual([
       ['api', '--hostname', 'github.com', '--method', 'POST', 'repos/octo/demo/actions/runs/41/rerun-failed-jobs'],
       ['api', '--hostname', 'github.com', '--method', 'POST', 'repos/octo/demo/actions/runs/42/rerun-failed-jobs'],
@@ -1028,7 +1029,7 @@ describe('GitHub provider overview and viewed marks', () => {
     // A conflict names no new commit here, since the head was checked first.
     const gh = fakeGh(args => args[1] === 'graphql' ? output({ data: { r0: { p0: pullRequestNode(1, {}, contexts) } } })
       : args[5]?.includes('/runs/1/') === true ? output({ message: 'Conflict' }, 1, 'gh: Conflict (HTTP 409)') : output(''))
-    await expect(provider(gh.run).rerunChecks(pull(1), { headSha: HEAD }, signal))
+    await expect(provider(gh.run).actions.rerunChecks(pull(1), { headSha: HEAD }, signal))
       .resolves.toEqual({ code: 'failed', message: 'GitHub refused to rerun 1 of 2 workflow runs: run 1: Conflict' })
     expect(gh.calls.filter(args => args[4] === 'POST').map(args => args[5])).toEqual([
       'repos/octo/demo/actions/runs/1/rerun-failed-jobs', 'repos/octo/demo/actions/runs/2/rerun-failed-jobs',
@@ -1040,9 +1041,9 @@ describe('GitHub provider overview and viewed marks', () => {
       checkSuite: { app: { id: 'github-actions' }, workflowRun: { databaseId: 5, event: 'pull_request', workflow: { id: 'w', name: 'w' } } } })
     const finished = fakeGh(args => args[1] === 'graphql' ? output({ data: { r0: { p0: pullRequestNode(1, {}, [check('lint', 'COMPLETED', 'FAILURE')]) } } })
       : output({ message: 'Bad credentials' }, 1, 'gh: Bad credentials (HTTP 401)'))
-    await expect(provider(finished.run).rerunChecks(pull(1), { headSha: HEAD }, signal)).resolves.toMatchObject({ code: 'unauthenticated' })
+    await expect(provider(finished.run).actions.rerunChecks(pull(1), { headSha: HEAD }, signal)).resolves.toMatchObject({ code: 'unauthenticated' })
     const running = fakeGh(() => output({ data: { r0: { p0: pullRequestNode(1, {}, [check('lint', 'COMPLETED', 'FAILURE'), check('e2e', 'QUEUED', null)]) } } }))
-    await expect(provider(running.run).rerunChecks(pull(1), { headSha: HEAD }, signal))
+    await expect(provider(running.run).actions.rerunChecks(pull(1), { headSha: HEAD }, signal))
       .resolves.toEqual({ code: 'failed', message: 'Every workflow run with a failed job is still running; rerun it once it finishes' })
     expect(running.calls.filter(args => args[4] === 'POST')).toEqual([])
   })
@@ -1054,11 +1055,11 @@ describe('GitHub provider overview and viewed marks', () => {
     ['an unreadable status', () => output('', 1, 'gh: HTTP 401: Bad credentials'), { code: 'unauthenticated' }],
     ['a status read that failed', () => output({ data: { r0: { p0: null } } }), { code: 'failed', message: 'pull request not found' }],
   ])('refuses a rerun after %s', async (_label, answer, failure) => {
-    await expect(provider(fakeGh(answer).run).rerunChecks(pull(1), { headSha: HEAD }, signal)).resolves.toMatchObject(failure)
+    await expect(provider(fakeGh(answer).run).actions.rerunChecks(pull(1), { headSha: HEAD }, signal)).resolves.toMatchObject(failure)
   })
 
   it('refuses a rerun at a head that is not a full commit object name', async () => {
-    await expect(provider(fakeGh(() => output('')).run).rerunChecks(pull(1), { headSha: 'main' }, signal))
+    await expect(provider(fakeGh(() => output('')).run).actions.rerunChecks(pull(1), { headSha: 'main' }, signal))
       .rejects.toThrow('forge-github: invalid head commit "main"')
   })
 
@@ -1066,13 +1067,13 @@ describe('GitHub provider overview and viewed marks', () => {
     const gh = fakeGh(() => output(''))
     const subject = provider(gh.run)
     const failure = { code: 'failed', message: 'forge-github: host "gitlab.com" is not configured' }
-    await expect(subject.viewedFiles(unconfigured, HEAD, signal)).resolves.toEqual({ ...failure, code: 'unavailable' })
-    await expect(subject.setViewed(unconfigured, { path: 'a', viewed: true, headSha: HEAD }, signal)).resolves.toEqual(failure)
-    await expect(subject.rerunChecks(unconfigured, { headSha: HEAD }, signal)).resolves.toEqual(failure)
-    await expect(subject.requestReviews(unconfigured, { reviewers: [{ kind: 'user', login: 'mona' }] }, signal)).resolves.toEqual(failure)
-    await expect(subject.reviewerCandidates(unconfigured, '', signal)).resolves.toEqual({ ...failure, code: 'unavailable' })
-    await expect(subject.updateBranch(unconfigured, { method: 'merge', headSha: HEAD }, signal)).resolves.toEqual(failure)
-    await expect(subject.setAutoMerge(unconfigured, { enabled: false }, signal)).resolves.toEqual(failure)
+    await expect(subject.review.viewed.viewedFiles(unconfigured, HEAD, signal)).resolves.toEqual({ ...failure, code: 'unavailable' })
+    await expect(subject.review.viewed.setViewed(unconfigured, { path: 'a', viewed: true, headSha: HEAD }, signal)).resolves.toEqual(failure)
+    await expect(subject.actions.rerunChecks(unconfigured, { headSha: HEAD }, signal)).resolves.toEqual(failure)
+    await expect(subject.actions.reviewers.requestReviews(unconfigured, { reviewers: [{ kind: 'user', login: 'mona' }] }, signal)).resolves.toEqual(failure)
+    await expect(subject.actions.reviewers.reviewerCandidates(unconfigured, '', signal)).resolves.toEqual({ ...failure, code: 'unavailable' })
+    await expect(subject.actions.updateBranch(unconfigured, { method: 'merge', headSha: HEAD }, signal)).resolves.toEqual(failure)
+    await expect(subject.actions.setAutoMerge(unconfigured, { enabled: false }, signal)).resolves.toEqual(failure)
     expect(gh.calls).toEqual([])
   })
 })

@@ -4,7 +4,7 @@ import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ForgeCore } from './core.ts'
 import type {
-  ForgeFailure, ForgeProvider, ForgeViewerFilter, ForgeViewerList, ForgeViewerQuery, ForgeViewerSource,
+  ForgeFailure, ForgeProvider, ForgeViewerProvider, ForgeViewerFilter, ForgeViewerList, ForgeViewerQuery, ForgeViewerSource,
 } from './types.ts'
 
 /**
@@ -22,15 +22,14 @@ export class ForgeViewerService extends Service {
 
   /**
    * List the viewer lists every registered provider offers; `forge/providers-changed` announces a change.
-   * @returns one source per provider that declares viewer lists and reads them, in registration order.
+   * @returns one source per provider that reads viewer lists, in registration order.
    */
   viewerSources(): ForgeViewerSource[] {
     const sources: ForgeViewerSource[] = []
     for (const { provider } of this.core.providers.values()) {
       const { viewer } = provider
-      if (viewer !== undefined && provider.listForViewer !== undefined && provider.countForViewer !== undefined) {
-        sources.push({ forge: provider.forge, hosts: viewer.hosts, filters: viewer.filters, maxItems: viewer.maxItems })
-      }
+      if (viewer === undefined) continue
+      sources.push({ forge: provider.forge, hosts: viewer.hosts, filters: viewer.filters, maxItems: viewer.maxItems })
     }
     return sources
   }
@@ -70,8 +69,8 @@ const UNSUPPORTED_VIEWER: ForgeFailure = { code: 'unsupported', message: 'This p
 
 /** The viewer reads of one provider, bound to it. */
 interface ViewerReads {
-  readonly list: NonNullable<ForgeProvider['listForViewer']>
-  readonly count: NonNullable<ForgeProvider['countForViewer']>
+  readonly list: ForgeViewerProvider['listForViewer']
+  readonly count: ForgeViewerProvider['countForViewer']
 }
 
 /**
@@ -83,10 +82,8 @@ interface ViewerReads {
  */
 function viewerReads(provider: ForgeProvider, host: string, filter: ForgeViewerFilter | undefined): ViewerReads | ForgeFailure {
   const { viewer } = provider
-  const list = provider.listForViewer?.bind(provider)
-  const count = provider.countForViewer?.bind(provider)
-  if (viewer === undefined || list === undefined || count === undefined) return UNSUPPORTED_VIEWER
+  if (viewer === undefined) return UNSUPPORTED_VIEWER
   if (!viewer.hosts.includes(host)) return { code: 'unsupported', message: `This provider does not list change requests on ${host}` }
   if (filter !== undefined && !viewer.filters.has(filter)) return { code: 'unsupported', message: `This provider does not read the ${filter} list` }
-  return { list, count }
+  return { list: viewer.listForViewer.bind(viewer), count: viewer.countForViewer.bind(viewer) }
 }

@@ -77,7 +77,7 @@ function activityBody(nodes: readonly unknown[], overrides: Overrides = {}): Rec
 }
 
 async function kinds(body: unknown): Promise<unknown> {
-  const result = await provider(fakeGh(() => output(body)).run).readActivity(pull(7), signal)
+  const result = await provider(fakeGh(() => output(body)).run).discussion.readActivity(pull(7), signal)
   return 'code' in result ? result : result.items.map(item => item.kind)
 }
 
@@ -111,7 +111,7 @@ describe('GitHub activity reads', () => {
       event('MergedEvent', '2026-11-03T08:05:00Z'),
     ])))
 
-    const result = await provider(gh.run).readActivity(pull(7), signal)
+    const result = await provider(gh.run).discussion.readActivity(pull(7), signal)
 
     expect(gh.calls).toEqual([{ input: undefined, args: ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${ACTIVITY_QUERY}`,
       '-f', 'owner=octo', '-f', 'name=demo', '-F', 'number=7'] }])
@@ -184,7 +184,7 @@ describe('GitHub activity reads', () => {
 
   it('marks the activity truncated when the pull request has older entries', async () => {
     const read = async (hasPreviousPage: boolean): Promise<unknown> =>
-      await provider(fakeGh(() => output(activityBody([], { hasPreviousPage }))).run).readActivity(pull(7), signal)
+      await provider(fakeGh(() => output(activityBody([], { hasPreviousPage }))).run).discussion.readActivity(pull(7), signal)
     await expect(read(true)).resolves.toEqual({ items: [], truncated: true, viewerCanComment: true })
     await expect(read(false)).resolves.toEqual({ items: [], truncated: false, viewerCanComment: true })
   })
@@ -196,7 +196,7 @@ describe('GitHub activity reads', () => {
     ['a locked conversation for a user without a permission', { locked: true, viewerPermission: null }, false],
     ['a locked conversation for a writer', { locked: true, viewerPermission: 'WRITE' }, true],
   ] as const)('tells whether the viewer may comment on %s', async (_label, overrides, viewerCanComment) => {
-    await expect(provider(fakeGh(() => output(activityBody([], overrides))).run).readActivity(pull(7), signal))
+    await expect(provider(fakeGh(() => output(activityBody([], overrides))).run).discussion.readActivity(pull(7), signal))
       .resolves.toMatchObject({ viewerCanComment })
   })
 
@@ -211,12 +211,12 @@ describe('GitHub activity reads', () => {
     ['a refusal', output('', 1, 'gh: Something went wrong (HTTP 502)'),
       { code: 'unavailable', message: 'gh: Something went wrong (HTTP 502)' }],
   ])('reports %s', async (_label, answer, failure) => {
-    await expect(provider(fakeGh(() => answer).run).readActivity(pull(7), signal)).resolves.toEqual(failure)
+    await expect(provider(fakeGh(() => answer).run).discussion.readActivity(pull(7), signal)).resolves.toEqual(failure)
   })
 
   it('refuses an unconfigured host without asking GitHub', async () => {
     const gh = fakeGh(() => output(''))
-    await expect(provider(gh.run).readActivity(pull(1, { ...demo, host: 'other.example' }), signal))
+    await expect(provider(gh.run).discussion.readActivity(pull(1, { ...demo, host: 'other.example' }), signal))
       .resolves.toEqual({ code: 'unavailable', message: 'forge-github: host "other.example" is not configured' })
     expect(gh.calls).toEqual([])
   })
@@ -229,7 +229,7 @@ describe('GitHub comments', () => {
     const gh = fakeGh(() => output(saved))
     const body = 'Looks right\n\n- [ ] one "quoted" `-F field=@file`'
 
-    await expect(provider(gh.run).addComment(pull(7), body, signal)).resolves.toBeUndefined()
+    await expect(provider(gh.run).discussion.addComment(pull(7), body, signal)).resolves.toBeUndefined()
 
     expect(gh.calls).toEqual([{
       args: ['api', '--hostname', 'github.com', '--method', 'POST', 'repos/octo/demo/issues/7/comments', '--input', '-'],
@@ -249,7 +249,7 @@ describe('GitHub comments', () => {
     ['a gh that is not signed in', output('', 4, 'To get started with GitHub CLI, please run:  gh auth login'),
       { code: 'unauthenticated', message: 'To get started with GitHub CLI, please run:  gh auth login' }],
   ])('reports %s as a refusal that changed nothing', async (_label, answer, failure) => {
-    await expect(provider(fakeGh(() => answer).run).addComment(pull(7), 'Looks right', signal)).resolves.toEqual(failure)
+    await expect(provider(fakeGh(() => answer).run).discussion.addComment(pull(7), 'Looks right', signal)).resolves.toEqual(failure)
   })
 
   it.each([
@@ -262,13 +262,13 @@ describe('GitHub comments', () => {
     ['a request cancelled after it was sent', (): GhOutput => { throw 'the user left the page' }, 'the user left the page'],
   ])('reports %s as an unknown outcome without sending the comment again', async (_label, answer, message) => {
     const gh = fakeGh(answer)
-    await expect(provider(gh.run).addComment(pull(7), 'Looks right', signal)).resolves.toEqual({ code: 'unknown', message })
+    await expect(provider(gh.run).discussion.addComment(pull(7), 'Looks right', signal)).resolves.toEqual({ code: 'unknown', message })
     expect(gh.calls).toHaveLength(1)
   })
 
   it('reports a gh that cannot start as a failure', async () => {
     const run: GhRunner = () => Promise.reject(new GhUnavailableError('gh could not start: spawn gh ENOENT'))
-    await expect(provider(run).addComment(pull(7), 'Looks right', signal))
+    await expect(provider(run).discussion.addComment(pull(7), 'Looks right', signal))
       .resolves.toEqual({ code: 'failed', message: 'gh could not start: spawn gh ENOENT' })
   })
 
@@ -278,10 +278,10 @@ describe('GitHub comments', () => {
     const cancelled = new AbortController()
     cancelled.abort(new Error('cancelled before the request'))
 
-    await expect(subject.addComment(pull(7), 'Looks right', cancelled.signal)).rejects.toThrow('cancelled before the request')
-    await expect(subject.addComment(pull(7, { ...demo, host: 'other.example' }), 'Looks right', signal))
+    await expect(subject.discussion.addComment(pull(7), 'Looks right', cancelled.signal)).rejects.toThrow('cancelled before the request')
+    await expect(subject.discussion.addComment(pull(7, { ...demo, host: 'other.example' }), 'Looks right', signal))
       .resolves.toEqual({ code: 'failed', message: 'forge-github: host "other.example" is not configured' })
-    await expect(subject.addComment(pull(7, { ...demo, name: 'de/mo' }), 'Looks right', signal))
+    await expect(subject.discussion.addComment(pull(7, { ...demo, name: 'de/mo' }), 'Looks right', signal))
       .rejects.toThrow('forge-github: invalid repository "octo/de/mo"')
     expect(gh.calls).toEqual([])
   })

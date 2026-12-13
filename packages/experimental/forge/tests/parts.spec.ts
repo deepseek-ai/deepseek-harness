@@ -27,7 +27,9 @@ afterEach(async () => {
 
 /** A provider of two hosts that reads briefs, holding an open snapshot whose checks passed for the numbered change requests of `demo`. */
 function provider(sizes: { readonly snapshotBatchSize?: number; readonly briefBatchSize?: number }, ...numbers: number[]): BriefProvider {
-  const created = Object.assign(new BriefProvider('fake', ['fake.test', 'second.test']), sizes)
+  const created = new BriefProvider('fake', ['fake.test', 'second.test'])
+  if (sizes.snapshotBatchSize !== undefined) created.status.snapshotBatchSize = sizes.snapshotBatchSize
+  if (sizes.briefBatchSize !== undefined) created.briefs.briefBatchSize = sizes.briefBatchSize
   for (const number of numbers) created.results.set(changeRequestKey(ref(number)), snapshot(ref(number)))
   return created
 }
@@ -93,7 +95,8 @@ describe('forge fetches in parts', () => {
   })
 
   it('reads briefs in calls of snapshotBatchSize through a provider that reads no briefs', async () => {
-    const reader = Object.assign(new FakeProvider(), { snapshotBatchSize: 2, briefBatchSize: 1 })
+    const reader = new FakeProvider()
+    reader.status.snapshotBatchSize = 2
     ctx = await forgeContext(config)
     await provide(ctx, reader)
     for (const number of [1, 2, 3]) ctx.forge.status.watchBrief(ref(number), ignore)
@@ -283,7 +286,7 @@ describe('forge fetches in parts', () => {
   ] as const)('refuses a provider whose %s is %s', async (key, size) => {
     ctx = await forgeContext(config)
 
-    await expect(provide(ctx, Object.assign(new FakeProvider(), { [key]: size })))
+    await expect(provide(ctx, provider(key === 'snapshotBatchSize' ? { snapshotBatchSize: size } : { briefBatchSize: size })))
       .rejects.toThrow(`forge: ${key} of the "fake" provider must be a positive safe integer`)
     expect(ctx.forge.describe('fake')).toBeUndefined()
   })

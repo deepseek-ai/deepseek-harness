@@ -174,8 +174,9 @@ export class ForgeService extends Service {
    * serves one of `provider.hosts`, compared without case; the registry is unchanged.
    */
   private admit(provider: ForgeProvider): Registration {
+    const sizes = { snapshotBatchSize: provider.status.snapshotBatchSize, briefBatchSize: provider.status.briefs?.briefBatchSize }
     for (const key of ['snapshotBatchSize', 'briefBatchSize'] as const) {
-      const size = provider[key]
+      const size = sizes[key]
       if (size !== undefined && (!Number.isSafeInteger(size) || size <= 0)) {
         throw new Error(`forge: ${key} of the "${provider.forge}" provider must be a positive safe integer`)
       }

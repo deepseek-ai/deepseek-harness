@@ -389,9 +389,9 @@ export class ForgeCore {
       using timeout = deadline(this.lifetime.signal, this.config.fetchTimeoutMs, 'FORGE_FETCH_TIMEOUT')
       const refs = part.map(watch => watch.ref)
       return await this.invoke(registration, timeout.signal, async (provider, operation): Promise<Reading> =>
-        level === 'brief' && provider.fetchBriefs !== undefined
-          ? { kind: 'brief', results: await provider.fetchBriefs(refs, operation) }
-          : { kind: 'snapshot', results: await provider.fetch(refs, operation) })
+        level === 'brief' && provider.status.briefs !== undefined
+          ? { kind: 'brief', results: await provider.status.briefs.fetchBriefs(refs, operation) }
+          : { kind: 'snapshot', results: await provider.status.fetch(refs, operation) })
     } catch (error) {
       return { code: 'unavailable', message: error instanceof Error ? error.message : String(error) }
     }
@@ -471,7 +471,8 @@ export function waitOf(settledAt: number, delay: number | undefined): Pick<Watch
  * then the watches of each host, compared without case, in parts of at most that size.
  */
 function partsOf(batch: readonly Watch[], provider: ForgeProvider | undefined, level: StatusLevel): readonly (readonly Watch[])[] {
-  const size = level === 'brief' && provider?.fetchBriefs !== undefined ? provider.briefBatchSize : provider?.snapshotBatchSize
+  const briefs = provider?.status.briefs
+  const size = level === 'brief' && briefs !== undefined ? briefs.briefBatchSize : provider?.status.snapshotBatchSize
   if (size === undefined) return [batch]
   const parts: Watch[][] = []
   for (const hosted of Map.groupBy(batch, watch => watch.ref.repository.host.toLowerCase()).values()) {

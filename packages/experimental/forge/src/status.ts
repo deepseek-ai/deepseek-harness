@@ -139,7 +139,7 @@ export class ForgeStatusService extends Service {
   async fetchChecks(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestSnapshot | ForgeFailure> {
     using timeout = deadline(signal, this.core.config.fetchTimeoutMs, 'FORGE_FETCH_TIMEOUT')
     return await this.core.invoke(this.core.registration(ref.repository.forge), timeout.signal,
-      (provider, operation) => provider.fetchChecks?.(ref, operation)
+      (provider, operation) => provider.status.fetchChecks?.(ref, operation)
         ?? Promise.resolve({ code: 'unavailable', message: 'This provider does not support complete check reads' } as const))
   }
 }

@@ -2,7 +2,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ForgeService, { changeRequestKey } from '../src/index.ts'
 import type {
-  ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestUpdate, ForgeFailure, ForgeProvider, ForgeRepository,
+  ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestUpdate, ForgeFailure, ForgeRepository, ForgeViewedProvider,
   ForgeReviewData, ForgeReviewWrite, ForgeReviewWriteResult, ForgeThreadId,
 } from '../src/types.ts'
 import { FakeProvider, forgeContext, provide, ref, snapshot } from './fake-provider.ts'
@@ -221,7 +221,7 @@ describe('forge watch', () => {
     const context = await setup(provider)
     collect(context)
     await vi.advanceTimersByTimeAsync(0)
-    const diff = vi.spyOn(provider, 'diff')
+    const diff = vi.spyOn(provider.code, 'diff')
     const signal = new AbortController().signal
 
     await context.forge.code.diff(ref(1), 'a'.repeat(40), signal)
@@ -278,7 +278,7 @@ describe('forge watch', () => {
     const provider = new FakeProvider()
     provider.results.set(key, snapshot(ref(1)))
     const readReview = vi.fn(async (): Promise<ForgeReviewData | ForgeFailure> => ({ code: 'unavailable', message: 'down' }))
-    Object.assign(provider, { readReview })
+    provider.review = { readReview }
     const context = await setup(provider)
     collect(context)
     await vi.advanceTimersByTimeAsync(0)
@@ -301,7 +301,7 @@ describe('forge watch', () => {
     const provider = new FakeProvider()
     provider.results.set(key, snapshot(ref(1)))
     const writeReview = vi.fn(async (): Promise<ForgeReviewWriteResult> => ({ ok: true }))
-    Object.assign(provider, { writeReview })
+    provider.review = { writeReview }
     const context = await setup(provider)
     collect(context)
     await vi.advanceTimersByTimeAsync(0)
@@ -331,14 +331,14 @@ describe('forge watch', () => {
   it('polls at once after the first stale viewed read or write at a head, and not for other outcomes', async () => {
     const provider = new FakeProvider()
     provider.results.set(key, snapshot(ref(1)))
-    const viewedFiles = vi.fn<NonNullable<ForgeProvider['viewedFiles']>>()
+    const viewedFiles = vi.fn<ForgeViewedProvider['viewedFiles']>()
       .mockResolvedValueOnce({ headSha: 'a'.repeat(40), files: {}, truncated: false })
       .mockResolvedValueOnce({ code: 'stale', message: 'the head moved' })
-    const setViewed = vi.fn<NonNullable<ForgeProvider['setViewed']>>()
+    const setViewed = vi.fn<ForgeViewedProvider['setViewed']>()
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce({ code: 'failed', message: 'refused' })
       .mockResolvedValueOnce({ code: 'stale', message: 'the head moved' })
-    Object.assign(provider, { viewedFiles, setViewed })
+    provider.review = { viewed: { viewedFiles, setViewed } }
     const context = await setup(provider)
     collect(context)
     await vi.advanceTimersByTimeAsync(0)
@@ -363,14 +363,13 @@ describe('forge watch', () => {
   it.each(['rerunChecks', 'requestReviews', 'updateBranch', 'addComment', 'setAutoMerge'] as const)('polls at once after %s, whatever the host answered', async (action) => {
     const provider = new FakeProvider()
     provider.results.set(key, snapshot(ref(1)))
-    Object.assign(provider, {
+    Object.assign(provider.actions, {
       rerunChecks: vi.fn(async () => ({ code: 'failed', message: 'refused' })),
-      requestReviews: vi.fn(async () => undefined),
-      reviewerCandidates: vi.fn(async () => []),
+      reviewers: { requestReviews: vi.fn(async () => undefined), reviewerCandidates: vi.fn(async () => []) },
       updateBranch: vi.fn(async () => ({ code: 'stale', message: 'moved' })),
-      addComment: vi.fn(async () => ({ code: 'unknown', message: 'no answer' })),
       setAutoMerge: vi.fn(async () => ({ code: 'failed', message: 'refused' })),
     })
+    provider.discussion = { addComment: vi.fn(async () => ({ code: 'unknown' as const, message: 'no answer' })) }
     const context = await setup(provider)
     collect(context)
     await vi.advanceTimersByTimeAsync(0)

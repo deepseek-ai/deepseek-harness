@@ -29,7 +29,7 @@ export class ForgeDiscussionService extends Service {
    */
   async readDescription(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestDescription | ForgeFailure> {
     return await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.readDescription?.(ref, operation)
+      (provider, operation) => provider.discussion?.readDescription?.(ref, operation)
         ?? Promise.resolve({ code: 'unsupported', message: 'This provider does not read descriptions' } as const))
   }
 
@@ -42,7 +42,7 @@ export class ForgeDiscussionService extends Service {
    */
   async readActivity(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestActivity | ForgeFailure> {
     return await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.readActivity?.(ref, operation)
+      (provider, operation) => provider.discussion?.readActivity?.(ref, operation)
         ?? Promise.resolve({ code: 'unsupported', message: 'This provider does not read activity' } as const))
   }
 
@@ -55,7 +55,7 @@ export class ForgeDiscussionService extends Service {
    * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
    */
   async addComment(ref: ChangeRequestRef, body: string, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
-    return await this.core.act(ref, signal, provider => provider.addComment?.bind(provider), 'adds no comments',
+    return await this.core.act(ref, signal, provider => provider.discussion?.addComment?.bind(provider.discussion), 'adds no comments',
       (action, operation) => action(ref, body, operation))
   }
 }

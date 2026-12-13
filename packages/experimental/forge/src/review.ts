@@ -33,7 +33,7 @@ export class ForgeReviewService extends Service {
    */
   async readReview(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure> {
     const result = await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.readReview?.(ref, headSha, operation)
+      (provider, operation) => provider.review?.readReview?.(ref, headSha, operation)
         ?? Promise.resolve({ code: 'unsupported', message: 'This provider does not support review reads' } as const))
     if ('code' in result) this.core.staleRead(ref, headSha, result.code)
     return result
@@ -52,7 +52,7 @@ export class ForgeReviewService extends Service {
    */
   async writeReview(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult> {
     const result = await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.writeReview?.(ref, write, operation)
+      (provider, operation) => provider.review?.writeReview?.(ref, write, operation)
         ?? Promise.resolve({ ok: false, code: 'unsupported', message: 'This provider does not support review writes' } as const))
     if (!result.ok && result.code === 'stale') this.core.staleRead(ref, write.headSha, result.code)
     else if (result.ok || result.code !== 'unsupported') this.core.refresh(ref)
@@ -70,7 +70,7 @@ export class ForgeReviewService extends Service {
    */
   async submitReview(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult> {
     const result = await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.submitReview?.(ref, request, operation)
+      (provider, operation) => provider.review?.submitReview?.(ref, request, operation)
         ?? Promise.resolve({ ok: false, code: 'unsupported', message: 'This provider does not support review submission' } as const))
     this.core.refresh(ref)
     if (result.ok) this.core.reviewChanged(this.ctx, ref, { kind: 'submit', headSha: request.headSha })
@@ -89,8 +89,8 @@ export class ForgeReviewService extends Service {
    */
   async viewedFiles(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeViewedFiles | ForgeFailure | undefined> {
     const result = await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.viewedFiles === undefined || provider.setViewed === undefined
-        ? Promise.resolve(undefined) : provider.viewedFiles(ref, headSha, operation))
+      (provider, operation) => provider.review?.viewed === undefined
+        ? Promise.resolve(undefined) : provider.review.viewed.viewedFiles(ref, headSha, operation))
     if (result !== undefined && 'code' in result) this.core.staleRead(ref, headSha, result.code)
     return result
   }
@@ -107,9 +107,9 @@ export class ForgeReviewService extends Service {
    */
   async setViewed(ref: ChangeRequestRef, request: ForgeViewedRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
     const failure = await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.viewedFiles === undefined || provider.setViewed === undefined
+      (provider, operation) => provider.review?.viewed === undefined
         ? Promise.resolve({ code: 'failed', message: 'This provider keeps no viewed marks' } as const)
-        : provider.setViewed(ref, request, operation))
+        : provider.review.viewed.setViewed(ref, request, operation))
     if (failure?.code === 'stale') this.core.staleRead(ref, request.headSha, failure.code)
     if (failure === undefined) this.core.reviewChanged(this.ctx, ref, { kind: 'viewed', path: request.path, viewed: request.viewed, headSha: request.headSha })
     return failure

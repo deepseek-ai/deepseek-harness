@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import type { ChangeRequestUpdate, ForgeProvider, ForgeReadiness } from '../src/types.ts'
+import type { ChangeRequestUpdate, ForgeProvider, ForgeReadiness, ForgeStatusProvider } from '../src/types.ts'
 import ForgeService, { changeRequestKey } from '../src/index.ts'
 import { demo, FakeProvider, forgeContext, provide, ref, snapshot } from './fake-provider.ts'
 
@@ -16,7 +16,7 @@ it('cancels and drains a provider fetch before its fiber finishes unloading', as
   vi.useFakeTimers()
   ctx = await forgeContext()
   const provider = new FakeProvider()
-  const result = Promise.withResolvers<Awaited<ReturnType<ForgeProvider['fetch']>>>()
+  const result = Promise.withResolvers<Awaited<ReturnType<ForgeStatusProvider['fetch']>>>()
   const aborted = Promise.withResolvers<undefined>()
   provider.fetchImpl = (_refs, signal) => {
     signal.addEventListener('abort', () => { aborted.resolve(undefined) }, { once: true })
@@ -261,7 +261,7 @@ it('refuses to replace the provider of a withdrawn registration', async () => {
 it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submitReview', 'fetchChecks', 'commits', 'compare'] as const)(
   'cancels and drains %s when its provider stops', async (method) => {
     ctx = await forgeContext()
-    const provider: ForgeProvider = new FakeProvider()
+    const provider = new FakeProvider()
     const entered = Promise.withResolvers<undefined>()
     const aborted = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
@@ -273,14 +273,18 @@ it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submitReview', 
     vi.spyOn(provider, 'readiness').mockImplementation(async (_host, signal) => {
       await hold(signal); return { state: 'ready', message: null, signIn: null }
     })
-    vi.spyOn(provider, 'markReady').mockImplementation(async (_ref, signal) => { await hold(signal); return undefined })
-    vi.spyOn(provider, 'merge').mockImplementation(async (_ref, _request, signal) => { await hold(signal); return undefined })
-    vi.spyOn(provider, 'diff').mockImplementation(async (_ref, _headSha, signal) => { await hold(signal); return 'diff' })
-    vi.spyOn(provider, 'fileText').mockImplementation(async (_ref, _commit, _path, signal) => { await hold(signal); return 'file' })
-    provider.submitReview = async (_ref, _request, signal) => { await hold(signal); return { ok: true, url: 'https://fake.test/review' } }
-    provider.fetchChecks = async (target, signal) => { await hold(signal); return snapshot(target) }
-    provider.commits = async (_ref, signal) => { await hold(signal); return { headSha: 'a'.repeat(40), commits: [], truncated: false } }
-    provider.compare = async (_ref, _base, _head, signal) => { await hold(signal); return 'diff' }
+    vi.spyOn(provider.actions, 'markReady').mockImplementation(async (_ref, signal) => { await hold(signal); return undefined })
+    vi.spyOn(provider.actions, 'merge').mockImplementation(async (_ref, _request, signal) => { await hold(signal); return undefined })
+    vi.spyOn(provider.code, 'diff').mockImplementation(async (_ref, _headSha, signal) => { await hold(signal); return 'diff' })
+    vi.spyOn(provider.code, 'fileText').mockImplementation(async (_ref, _commit, _path, signal) => { await hold(signal); return 'file' })
+    provider.review = {
+      submitReview: async (_ref, _request, signal) => { await hold(signal); return { ok: true, url: 'https://fake.test/review' } },
+    }
+    provider.status.fetchChecks = async (target, signal) => { await hold(signal); return snapshot(target) }
+    provider.code.history = {
+      commits: async (_ref, signal) => { await hold(signal); return { headSha: 'a'.repeat(40), commits: [], truncated: false } },
+      compare: async (_ref, _base, _head, signal) => { await hold(signal); return 'diff' },
+    }
     const fiber = await provide(ctx, provider)
     const service = ctx.forge
     const signal = new AbortController().signal
@@ -315,11 +319,11 @@ it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submitReview', 
 it('a check-detail deadline does not replace successfully polled snapshots', async () => {
   vi.useFakeTimers()
   ctx = await forgeContext({ fetchTimeoutMs: 30 })
-  const provider: ForgeProvider = new FakeProvider()
+  const provider = new FakeProvider()
   const a = snapshot(ref(1))
   const b = snapshot(ref(2))
-  vi.spyOn(provider, 'fetch').mockResolvedValue(new Map([[changeRequestKey(ref(1)), a], [changeRequestKey(ref(2)), b]]))
-  provider.fetchChecks = (_target, signal) => new Promise((_resolve, reject) => {
+  vi.spyOn(provider.status, 'fetch').mockResolvedValue(new Map([[changeRequestKey(ref(1)), a], [changeRequestKey(ref(2)), b]]))
+  provider.status.fetchChecks = (_target, signal) => new Promise((_resolve, reject) => {
     signal.addEventListener('abort', () => { reject(new Error(String(signal.reason))) }, { once: true })
   })
   await provide(ctx, provider)

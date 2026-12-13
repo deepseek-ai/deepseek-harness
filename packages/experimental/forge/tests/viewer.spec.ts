@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ChangeRequestActivity, ChangeRequestDescription, ForgeViewerList, ForgeViewerQuery } from '../src/types.ts'
+import type { ChangeRequestActivity, ChangeRequestDescription, ForgeViewerFilter, ForgeViewerList, ForgeViewerQuery } from '../src/types.ts'
 import { FakeProvider, forgeContext, provide, ref } from './fake-provider.ts'
 
 let ctx: Context | undefined
@@ -21,25 +21,20 @@ const list: ForgeViewerList = { viewer: 'octo', items: [], total: 0 }
 /** Give the fake provider viewer lists on `fake.test`: review requests and authored change requests. */
 function withViewer(provider: FakeProvider): { listForViewer: ReturnType<typeof vi.fn>; countForViewer: ReturnType<typeof vi.fn> } {
   const listForViewer = vi.fn(async () => list)
-  const countForViewer = vi.fn(async () => new Map([['review-requested', 3], ['authored', 1]]))
-  Object.assign(provider, {
-    viewer: { hosts: ['fake.test'], filters: new Set(['review-requested', 'authored']), maxItems: 40 },
-    listForViewer,
-    countForViewer,
-  })
+  const countForViewer = vi.fn(async () => new Map<ForgeViewerFilter, number>([['review-requested', 3], ['authored', 1]]))
+  provider.viewer = {
+    hosts: ['fake.test'], filters: new Set(['review-requested', 'authored']), maxItems: 40, listForViewer, countForViewer,
+  }
   return { listForViewer, countForViewer }
 }
 
 describe('forge viewer lists', () => {
-  it('lists the viewer sources of providers that declare and read viewer lists, in registration order', async () => {
+  it('lists the viewer sources of providers that read viewer lists, in registration order', async () => {
     ctx = await forgeContext()
     const plain = new FakeProvider('plain')
-    const declaredOnly = new FakeProvider('declared')
-    Object.assign(declaredOnly, { viewer: { hosts: ['declared.test'], filters: new Set(['authored']), maxItems: 5 } })
     const lister = new FakeProvider()
     withViewer(lister)
     await provide(ctx, plain)
-    await provide(ctx, declaredOnly)
     await provide(ctx, lister)
 
     expect(ctx.forge.viewer.viewerSources()).toEqual([
@@ -99,7 +94,7 @@ describe('forge descriptions', () => {
       body: 'Body', labels: [], labelsTruncated: false, images: {}, imagesExpireAt: null, createdAt: '2026-11-10T00:00:00Z',
     }
     const readDescription = vi.fn(async () => description)
-    Object.assign(provider, { readDescription })
+    provider.discussion = { readDescription }
     await expect(ctx.forge.discussion.readDescription(ref(4), signal)).resolves.toBe(description)
     expect(readDescription).toHaveBeenCalledWith(ref(4), expect.any(AbortSignal))
   })
@@ -117,7 +112,7 @@ describe('forge activity', () => {
       items: [{ kind: 'comment', at: '2026-11-10T00:00:00Z', actor: null, body: 'Looks good', url: null }], truncated: false, viewerCanComment: true,
     }
     const readActivity = vi.fn(async () => activity)
-    Object.assign(provider, { readActivity })
+    provider.discussion = { readActivity }
     await expect(ctx.forge.discussion.readActivity(ref(4), signal)).resolves.toBe(activity)
     expect(readActivity).toHaveBeenCalledWith(ref(4), expect.any(AbortSignal))
   })
@@ -129,7 +124,7 @@ describe('forge activity', () => {
 
     await expect(ctx.forge.discussion.addComment(ref(4), 'Thanks', signal)).resolves.toEqual({ code: 'failed', message: 'This provider adds no comments' })
     const addComment = vi.fn(async () => undefined)
-    Object.assign(provider, { addComment })
+    provider.discussion = { addComment }
     await expect(ctx.forge.discussion.addComment(ref(4), 'Thanks', signal)).resolves.toBeUndefined()
     expect(addComment).toHaveBeenCalledWith(ref(4), 'Thanks', expect.any(AbortSignal))
     addComment.mockResolvedValueOnce({ code: 'unknown', message: 'no answer' } as never)

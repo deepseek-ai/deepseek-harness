@@ -1,8 +1,8 @@
 import { Context } from '@deepseek-ai/cordis'
 import ForgeService, { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
-  ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure, ForgeFailure, ForgeProvider, ForgeReadiness,
-  ForgeRepository,
+  ChangeRequestRef, ChangeRequestSnapshot, ForgeActionProvider, ForgeCodeProvider, ForgeProvider, ForgeReadiness, ForgeRepository,
+  ForgeStatusProvider,
 } from '@deepseek-ai/dsh-experimental-forge'
 import { createAssistantMessage, createToolResultMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -114,11 +114,6 @@ export class FakeProvider implements ForgeProvider {
     return `https://fake.test/${ref.repository.owner}/${ref.repository.name}/pull/${ref.number}`
   }
 
-  fetch(refs: readonly ChangeRequestRef[]): Promise<ReadonlyMap<ChangeRequestKey, ChangeRequestSnapshot | ForgeFailure>> {
-    this.fetches.push(refs.map(ref => ref.number))
-    return Promise.resolve(new Map(refs.map(ref => [changeRequestKey(ref), snapshot(ref)])))
-  }
-
   findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[]> {
     this.lookups.push({ repository, branch, signal })
     if (this.findImpl !== undefined) return this.findImpl(branch, signal)
@@ -129,24 +124,22 @@ export class FakeProvider implements ForgeProvider {
     return Promise.resolve({ state: 'ready', message: null, signIn: null })
   }
 
-  markReady(): Promise<ForgeActionFailure | undefined> {
-    return Promise.resolve(undefined)
+  readonly status: ForgeStatusProvider = {
+    fetch: (refs) => {
+      this.fetches.push(refs.map(ref => ref.number))
+      return Promise.resolve(new Map(refs.map(ref => [changeRequestKey(ref), snapshot(ref)])))
+    },
   }
 
-  merge(): Promise<ForgeActionFailure | undefined> {
-    return Promise.resolve(undefined)
+  readonly actions: ForgeActionProvider = {
+    markReady: () => Promise.resolve(undefined),
+    merge: () => Promise.resolve(undefined),
   }
 
-  diff(): Promise<string | ForgeFailure> {
-    return Promise.resolve('')
-  }
-
-  fileText(): Promise<string | ForgeFailure> {
-    return Promise.resolve('')
-  }
-
-  fileUrl(ref: ChangeRequestRef, commit: string, path: string): string {
-    return `https://fake.test/${ref.repository.owner}/${ref.repository.name}/blob/${commit}/${path}`
+  readonly code: ForgeCodeProvider = {
+    diff: () => Promise.resolve(''),
+    fileText: () => Promise.resolve(''),
+    fileUrl: (ref, commit, path) => `https://fake.test/${ref.repository.owner}/${ref.repository.name}/blob/${commit}/${path}`,
   }
 }
 

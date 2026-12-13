@@ -30,7 +30,7 @@ export class ForgeActionService extends Service {
    */
   async markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
     const failure = await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.markReady(ref, operation))
+      (provider, operation) => provider.actions.markReady(ref, operation))
     this.core.refresh(ref)
     return failure
   }
@@ -44,7 +44,7 @@ export class ForgeActionService extends Service {
    * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
    */
   async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
-    return await this.core.act(ref, signal, provider => provider.changeState?.bind(provider), 'changes no state',
+    return await this.core.act(ref, signal, provider => provider.actions.changeState?.bind(provider.actions), 'changes no state',
       (action, operation) => action(ref, change, operation))
   }
 
@@ -59,7 +59,7 @@ export class ForgeActionService extends Service {
    */
   async merge(ref: ChangeRequestRef, request: MergeRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
     const failure = await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.merge(ref, request, operation))
+      (provider, operation) => provider.actions.merge(ref, request, operation))
     this.core.refresh(ref)
     return failure
   }
@@ -76,7 +76,7 @@ export class ForgeActionService extends Service {
   async setAutoMerge(
     ref: ChangeRequestRef, request: AutoMergeRequest, signal: AbortSignal,
   ): Promise<ForgeActionFailure | undefined> {
-    return await this.core.act(ref, signal, provider => provider.setAutoMerge?.bind(provider), 'sets no automatic merge',
+    return await this.core.act(ref, signal, provider => provider.actions.setAutoMerge?.bind(provider.actions), 'sets no automatic merge',
       (action, operation) => action(ref, request, operation))
   }
 
@@ -90,7 +90,7 @@ export class ForgeActionService extends Service {
    * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
    */
   async updateBranch(ref: ChangeRequestRef, request: BranchUpdateRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
-    return await this.core.act(ref, signal, provider => provider.updateBranch?.bind(provider), 'updates no branches',
+    return await this.core.act(ref, signal, provider => provider.actions.updateBranch?.bind(provider.actions), 'updates no branches',
       (action, operation) => action(ref, request, operation))
   }
 
@@ -104,7 +104,7 @@ export class ForgeActionService extends Service {
    * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
    */
   async rerunChecks(ref: ChangeRequestRef, request: ForgeRerunRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
-    return await this.core.act(ref, signal, provider => provider.rerunChecks?.bind(provider), 'reruns no checks',
+    return await this.core.act(ref, signal, provider => provider.actions.rerunChecks?.bind(provider.actions), 'reruns no checks',
       (action, operation) => action(ref, request, operation))
   }
 
@@ -120,7 +120,7 @@ export class ForgeActionService extends Service {
     ref: ChangeRequestRef, request: ForgeReviewersRequest, signal: AbortSignal,
   ): Promise<ForgeActionFailure | undefined> {
     return await this.core.act(ref, signal,
-      provider => provider.reviewerCandidates === undefined ? undefined : provider.requestReviews?.bind(provider), 'requests no reviews',
+      provider => provider.actions.reviewers?.requestReviews.bind(provider.actions.reviewers), 'requests no reviews',
       (action, operation) => action(ref, request, operation))
   }
 
@@ -137,8 +137,8 @@ export class ForgeActionService extends Service {
     ref: ChangeRequestRef, query: string, signal: AbortSignal,
   ): Promise<readonly ForgeReviewerCandidate[] | ForgeFailure> {
     return await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.reviewerCandidates === undefined || provider.requestReviews === undefined
+      (provider, operation) => provider.actions.reviewers === undefined
         ? Promise.resolve({ code: 'unsupported', message: 'This provider requests no reviews' } as const)
-        : provider.reviewerCandidates(ref, query, operation))
+        : provider.actions.reviewers.reviewerCandidates(ref, query, operation))
   }
 }

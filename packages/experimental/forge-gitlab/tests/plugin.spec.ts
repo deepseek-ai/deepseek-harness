@@ -167,8 +167,9 @@ function otherProvider(): Parameters<Context['forge']['register']>[0] {
   const never = (): never => { throw new Error('not called') }
   return {
     forge: 'github', hosts: [], label: 'GitHub', changeRequestNoun: 'pull-request',
-    repositoryFromRemote: () => undefined, changeRequestFromUrl: () => undefined, changeRequestUrl: never, fetch: never,
-    findByHead: never, readiness: never, markReady: never, merge: never, diff: never, fileText: never, fileUrl: never,
+    repositoryFromRemote: () => undefined, changeRequestFromUrl: () => undefined, changeRequestUrl: never,
+    findByHead: never, readiness: never,
+    status: { fetch: never }, actions: { markReady: never, merge: never }, code: { diff: never, fileText: never, fileUrl: never },
   }
 }
 

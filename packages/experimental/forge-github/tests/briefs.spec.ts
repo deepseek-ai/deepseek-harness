@@ -143,7 +143,7 @@ describe('GitHub provider briefs', () => {
     const gh = fakeGh(answer)
     const refs = pulls(count)
 
-    const results = await provider(gh.run, { briefBatchSize }).fetchBriefs(refs, signal)
+    const results = await provider(gh.run, { briefBatchSize }).status.briefs.fetchBriefs(refs, signal)
 
     expect(gh.calls.map(call => queried(call).length)).toEqual(sizes)
     expect(gh.calls.flatMap(queried)).toEqual(refs.map(ref => ref.number))
@@ -158,7 +158,7 @@ describe('GitHub provider briefs', () => {
       return answer(args)
     })
 
-    const read = provider(gh.run, { briefBatchSize: 2 }).fetchBriefs(pulls(3), signal)
+    const read = provider(gh.run, { briefBatchSize: 2 }).status.briefs.fetchBriefs(pulls(3), signal)
     await new Promise(resolve => setImmediate(resolve))
     expect(gh.calls).toHaveLength(1)
     first.resolve(undefined)
@@ -179,7 +179,7 @@ describe('GitHub provider briefs', () => {
     const gh = fakeGh(args => queried(args)[0] === 3 ? fail() : answer(args))
     const refs = pulls(6)
 
-    const results = await provider(gh.run, { briefBatchSize: 2 }).fetchBriefs(refs, signal)
+    const results = await provider(gh.run, { briefBatchSize: 2 }).status.briefs.fetchBriefs(refs, signal)
 
     expect(gh.calls).toHaveLength(3)
     expect([...results.values()]).toEqual([
@@ -199,20 +199,20 @@ describe('GitHub provider briefs', () => {
       return answer(args)
     })
 
-    await expect(provider(gh.run, { briefBatchSize: 2 }).fetchBriefs(pulls(6), controller.signal)).rejects.toThrow('cancelled')
+    await expect(provider(gh.run, { briefBatchSize: 2 }).status.briefs.fetchBriefs(pulls(6), controller.signal)).rejects.toThrow('cancelled')
     expect(gh.calls).toHaveLength(2)
   })
 
   it('passes on a runner defect', async () => {
     const gh = fakeGh(() => { throw new Error('defect') })
 
-    await expect(provider(gh.run).fetchBriefs(pulls(1), signal)).rejects.toThrow('defect')
+    await expect(provider(gh.run).status.briefs.fetchBriefs(pulls(1), signal)).rejects.toThrow('defect')
   })
 
   it('builds every query before the first request, across hosts', async () => {
     const gh = fakeGh(answer)
 
-    await expect(provider(gh.run).fetchBriefs([pull(1), pull(2, { ...enterprise, owner: 'te"am' })], signal)).rejects.toThrow('invalid repository')
+    await expect(provider(gh.run).status.briefs.fetchBriefs([pull(1), pull(2, { ...enterprise, owner: 'te"am' })], signal)).rejects.toThrow('invalid repository')
     expect(gh.calls).toEqual([])
   })
 
@@ -220,7 +220,7 @@ describe('GitHub provider briefs', () => {
     const gh = fakeGh(answer)
     const denied = pull(9, { ...demo, host: 'unconfigured.example' })
 
-    const results = await provider(gh.run).fetchBriefs([pull(1), denied, pull(2, enterprise), pull(3)], signal)
+    const results = await provider(gh.run).status.briefs.fetchBriefs([pull(1), denied, pull(2, enterprise), pull(3)], signal)
 
     expect(gh.calls.map(call => [call[3], queried(call)])).toEqual([['github.com', [1, 3]], ['ghe.corp.example', [2]]])
     expect(results.get(changeRequestKey(denied))).toEqual({ code: 'unavailable', message: 'forge-github: host "unconfigured.example" is not configured' })

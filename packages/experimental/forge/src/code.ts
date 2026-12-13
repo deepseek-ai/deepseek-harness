@@ -38,7 +38,7 @@ export class ForgeCodeService extends Service {
     const latest = this.core.watches.get(changeRequestKey(ref))?.latest
     const base = latest !== undefined && 'snapshot' in latest && latest.snapshot.headSha === headSha ? latest.snapshot.baseSha : undefined
     const result = await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.diff(ref, headSha, operation, base))
+      (provider, operation) => provider.code.diff(ref, headSha, operation, base))
     if (typeof result !== 'string') this.core.staleRead(ref, headSha, result.code)
     return result
   }
@@ -52,8 +52,8 @@ export class ForgeCodeService extends Service {
    */
   async commits(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeCommitList | ForgeFailure | undefined> {
     return await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.commits === undefined || provider.compare === undefined
-        ? Promise.resolve(undefined) : provider.commits(ref, operation))
+      (provider, operation) => provider.code.history === undefined
+        ? Promise.resolve(undefined) : provider.code.history.commits(ref, operation))
   }
 
   /**
@@ -68,9 +68,9 @@ export class ForgeCodeService extends Service {
    */
   async compare(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure> {
     return await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.commits === undefined || provider.compare === undefined
+      (provider, operation) => provider.code.history === undefined
         ? Promise.resolve({ code: 'unavailable', message: 'This provider does not read commits' } as const)
-        : provider.compare(ref, base, head, operation))
+        : provider.code.history.compare(ref, base, head, operation))
   }
 
   /**
@@ -86,7 +86,7 @@ export class ForgeCodeService extends Service {
    */
   async mergeBase(ref: ChangeRequestRef, base: string, head: string, signal: AbortSignal): Promise<string | ForgeFailure> {
     return await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.mergeBase?.(ref, base, head, operation)
+      (provider, operation) => provider.code.mergeBase?.(ref, base, head, operation)
         ?? Promise.resolve({ code: 'unsupported', message: 'This provider does not name merge bases' } as const))
   }
 
@@ -101,7 +101,7 @@ export class ForgeCodeService extends Service {
    */
   async fileText(ref: ChangeRequestRef, commit: string, path: string, signal: AbortSignal): Promise<string | ForgeFailure> {
     return await this.core.invoke(this.core.registration(ref.repository.forge), signal,
-      (provider, operation) => provider.fileText(ref, commit, path, operation))
+      (provider, operation) => provider.code.fileText(ref, commit, path, operation))
   }
 
   /**
@@ -113,6 +113,6 @@ export class ForgeCodeService extends Service {
    * @throws when no provider serves the change request's forge.
    */
   fileUrl(ref: ChangeRequestRef, commit: string, path: string): string {
-    return this.core.provider(ref.repository.forge).fileUrl(ref, commit, path)
+    return this.core.provider(ref.repository.forge).code.fileUrl(ref, commit, path)
   }
 }
