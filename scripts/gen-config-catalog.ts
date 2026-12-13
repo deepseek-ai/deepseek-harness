@@ -62,7 +62,7 @@ interface TypeRef {
 interface Paste {
   /** Full source text: leading JSDoc (when present) through the closing token. */
   text: string
-  /** Source pointer `packages/…/file.ts:line` of the declaration. */
+  /** Repository-relative source file of the declaration. */
   source: string
 }
 
@@ -871,7 +871,7 @@ export function collectConfigCatalog(scanRoot: string = root): CatalogEntry[] {
         continue
       }
       pastedDeclByName.set(name, declKey)
-      pastes.push({ text: pasteText(resolved.ctx, resolved.decl), source: declKey })
+      pastes.push({ text: pasteText(resolved.ctx, resolved.decl), source: resolved.ctx.rel })
       checkMemberDocs(resolved.ctx, resolved.decl, violations)
       const names = new Set<string>()
       collectTypeNames(resolved.decl, names)
@@ -1017,7 +1017,8 @@ function codeList(values: readonly string[]): string {
 }
 
 function sourceLink(source: string): string {
-  return `[\`${source}\`](../${source.split(':')[0]})`
+  const file = source.split(':')[0] ?? source
+  return `[\`${file}\`](../${file})`
 }
 
 /** Render one configurable plugin as a generated region shared by both languages. */

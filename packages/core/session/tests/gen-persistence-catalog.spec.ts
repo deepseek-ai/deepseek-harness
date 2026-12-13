@@ -71,7 +71,7 @@ describe('gen-persistence-catalog collectLogEvents', () => {
       doc: 'A thing was recorded.',
       payload: '{ turn: number }',
       declaration: '/** A thing was recorded. */\n\'fix/happened\': { turn: number }',
-      source: 'packages/core/fix/src/types.ts:3',
+      source: 'packages/core/fix/src/types.ts',
     })
   })
 
@@ -206,7 +206,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = { type
     ])
     expect(entries[3]).toMatchObject({
       declaration: '/** One persisted event. */\nexport type SessionEvent<T extends SessionEventType = SessionEventType> = { type: T }',
-      source: 'packages/core/fix/src/types.ts:8',
+      source: 'packages/core/fix/src/types.ts',
     })
   })
 
@@ -302,5 +302,9 @@ describe('gen-persistence-catalog annotateSurface + render', () => {
     expect(out).toContain('#### `fix/message` — surface')
     expect(out).toContain('#### `fix/marker` — log-only')
     expect(out).toContain('```ts persistence-catalog\n/** Records fix/marker. */\n\'fix/marker\': { turn: number }\n```')
+    expect(out).toContain('Sources: [`packages/core/fix/src/types.ts`](../packages/core/fix/src/types.ts)')
+    expect(out).toContain('Source: [`packages/core/fix/src/types.ts`](../packages/core/fix/src/types.ts)')
+    expect(out).not.toContain('types.ts:1')
+    expect(out).not.toContain('types.ts:3')
   })
 })

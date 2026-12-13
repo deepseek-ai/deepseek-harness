@@ -84,7 +84,8 @@ describe('persistence schema catalog', () => {
     expect(index).toContain('[Historical schema](v0.schema.json)')
     expect(index).toContain('### Persistence type fingerprints')
     expect(index).not.toContain('(persistence-schema.json)')
-    expect(renderPersistenceSchemaDefinitions(current)).toContain('[`packages/core/example/src/types.ts:8`](../packages/core/example/src/types.ts)')
+    expect(renderPersistenceSchemaDefinitions(current)).toContain('[`packages/core/example/src/types.ts`](../packages/core/example/src/types.ts)')
+    expect(renderPersistenceSchemaDefinitions(current)).not.toContain('types.ts:8')
   })
 
   it('refuses a current inventory that omits a referenced definition', () => {

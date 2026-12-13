@@ -313,6 +313,8 @@ describe('config catalog rendering', () => {
     ])
     expect(generatedRegions(render(entries(['jobs']), 'zh')).map(region => region.text)).toEqual(en)
     expect(en[0]).toContain('- `inject`: `jobs`')
+    expect(en[0]).toContain('- `source`: [`packages/demo/demo/src/index.ts`](../packages/demo/demo/src/index.ts)')
+    expect(en[0]).not.toContain('index.ts:3')
   })
 
   it('leaves the consistency record unchanged when only package data changes', () => {

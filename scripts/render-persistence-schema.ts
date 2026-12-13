@@ -196,9 +196,10 @@ function definition(
   const node = nodeAt(schema, 0)
   const lines = [...[entry.anchor, ...entry.aliases].flatMap(anchor => [`<a id="${anchor}"></a>`, '']), `${'#'.repeat(headingLevel)} ${code(entry.label)}`, '', `SHA-256: ${code(entry.type.digest)}`, '']
   if (entry.type.sources.length > 0) {
-    lines.push(`${text.sources}${entry.type.sources.map((source) => {
-      const href = sourceLink(sourcePath(source))
-      return href === undefined ? code(source) : `[${code(source)}](${href})`
+    const files = [...new Set(entry.type.sources.map(sourcePath))]
+    lines.push(`${text.sources}${files.map((file) => {
+      const href = sourceLink(file)
+      return href === undefined ? code(file) : `[${code(file)}](${href})`
     }).join(' · ')}`, '')
   }
   const expression = (index: number): string => typeExpression(schema, index, entries, locale)
