@@ -323,14 +323,16 @@ test.each([80, 100])('a lookup delayed by %i ms uses the original operation dead
   const f = fixture(1, { idleTimeoutMs: 100 }), request = Promise.withResolvers<Record<string, unknown>>()
   f.onCommand((command) => { if (command.op === 'resolveWindow') request.resolve(command); else f.answer(command) })
   await f.next()
-  const finished = f.access('menu')()
+  const finish = f.access('menu')
+  await prepare(f.ctx, 'menu', click)
+  const finished = finish()
   const resolving = await request.promise
   f.sessionEvent('turn/end')
   await vi.advanceTimersByTimeAsync(delay)
-  f.send({ id: resolving.id, ok: true, result: { windowId: 'A' } })
+  f.send({ id: resolving.id, ok: true, result: { windowId: 'A', offset: { x: 12, y: 30 } } })
   await finished
   if (delay < 100) {
-    await f.state('streaming')
+    expect((await f.state('streaming')).pointer).toBeUndefined()
     await vi.advanceTimersByTimeAsync(100 - delay)
     expect(await f.next()).toEqual([])
   } else expect(f.frames.channel).not.toHaveBeenCalled()
@@ -590,6 +592,7 @@ test.each([true, false])('a popup retry follows its owner only while its card re
   f.service.retry(failed.id)
   f.service.retry(failed.id)
   const resolving = await request.promise
+  f.sessionEvent('turn/end')
   if (dismissed) await f.service.dismiss(failed.id)
   f.send({ id: resolving.id, ok: true, result: { windowId: 'A' } })
   await f.access('B')()
