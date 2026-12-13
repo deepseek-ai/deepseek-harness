@@ -6,3 +6,4 @@ recording: authored
 header:
   class: tencent-docs-plugin
   pin: true
+  toolSchemasSource: mcp-resources

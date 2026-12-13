@@ -152,7 +152,7 @@ In the same change as the rule:
 - Register the gate in `scripts/run-gates.ts`.
 - Name the gate in the rule's `Enforcement` section.
 
-The gate also fails when a list entry no longer matches any code. Reviewers reject changes that add entries to the list, so the list only shrinks.
+Ordinary checks tolerate stale list entries and report them with the `--prune` command; run `--prune` on demand to remove them. Reviewers reject changes that add entries to the list, so the list only shrinks.
 
 For a TypeScript or JavaScript syntax form, build the gate on `scripts/baseline-inventory.ts`. It records each violation by file and syntax fingerprint, and `--prune` removes entries that no longer match code.
 

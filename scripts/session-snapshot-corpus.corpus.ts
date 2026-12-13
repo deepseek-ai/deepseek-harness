@@ -6,6 +6,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path'
 import { expect, it } from 'vitest'
 import {
   assertSessionFixtureVersion,
+  assertUniqueSnapshotContents,
   captureExpectedWorkspaceSnapshot,
   EMPTY_WORKSPACE_MARKER,
   parseSnapshotManifest,
@@ -15,6 +16,7 @@ import {
   scrubToolSchemas,
   sessionFixtureFiles,
   sessionFixtureNames,
+  type NamedSnapshotContent,
   type SnapshotManifest,
 } from '@deepseek-ai/dsh-session-snapshot'
 import { assertSnapshotCorpusPolicy } from './session-snapshot-corpus-policy.ts'
@@ -167,14 +169,18 @@ it('keeps every recorded session owned, pinned, redacted, and header-scrubbed', 
       expect(schemaSource, `${key}: tool-schema source`).toBeDefined()
       expect(existsSync(join((promptSource as Scenario).dir, 'system-prompt.expected.md')), `${key}: system-prompt sidecar`).toBe(true)
       expect(existsSync(join((schemaSource as Scenario).dir, 'tool-schemas.expected.json')), `${key}: tool-schema sidecar`).toBe(true)
-      for (const [field, source] of [
-        ['system-prompt.expected.md', promptSource],
-        ['tool-schemas.expected.json', schemaSource],
+      for (const [field, source, declaredSource] of [
+        ['system-prompt.expected.md', promptSource, manifest.header.systemPromptSource],
+        ['tool-schemas.expected.json', schemaSource, manifest.header.toolSchemasSource],
       ] as const) {
         const local = join(dir, field)
-        if (!existsSync(local) || !(await lstat(local)).isSymbolicLink()) continue
-        expect(await realpath(local), `${key}: ${field} symlink follows its manifest source`)
-          .toBe(await realpath(join((source as Scenario).dir, field)))
+        if (!existsSync(local)) continue
+        if ((await lstat(local)).isSymbolicLink()) {
+          expect(await realpath(local), `${key}: ${field} symlink follows its manifest source`)
+            .toBe(await realpath(join((source as Scenario).dir, field)))
+        } else {
+          expect(declaredSource, `${key}: ${field} borrower must not keep a duplicate local copy`).toBeUndefined()
+        }
       }
     }
 
@@ -216,4 +222,22 @@ it('keeps V3 replay input plus bounded declared historical migration coverage', 
     retainedRoles: 13,
     retainedScenarios: 10,
   })
+})
+
+it('commits each distinct prompt and tool-schema sidecar once across the corpus', async () => {
+  const all = await scenarios()
+  const prompts: NamedSnapshotContent[] = []
+  const schemas: NamedSnapshotContent[] = []
+  for (const scenario of all) {
+    for (const [kind, target] of [
+      ['system-prompt.expected.md', prompts],
+      ['tool-schemas.expected.json', schemas],
+    ] as const) {
+      const path = join(scenario.dir, kind)
+      if (!existsSync(path) || (await lstat(path)).isSymbolicLink()) continue
+      target.push({ path: `${scenario.key}/${kind}`, content: await readFile(path, 'utf8') })
+    }
+  }
+  assertUniqueSnapshotContents('system-prompt.expected.md', prompts, 'header.systemPromptSource')
+  assertUniqueSnapshotContents('tool-schemas.expected.json', schemas, 'header.toolSchemasSource')
 })

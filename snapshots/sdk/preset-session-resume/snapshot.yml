@@ -6,4 +6,5 @@ recording: authored
 header:
   class: sdk-preset-standard
   pin: true
+  systemPromptSource: desktop-context
   changes: 1

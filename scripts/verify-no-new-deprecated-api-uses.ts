@@ -348,7 +348,7 @@ const gate: InventoryGate<DeprecatedApiUse> = {
  * @param repoRoot - repository root to scan.
  * @param prune - remove stale entries only after establishing that no new reference exists.
  * @returns the number of existing references still present.
- * @throws for new references, malformed inventories, production sources outside both compiler faces, or stale entries without pruning.
+ * @throws for new references, malformed inventories, or production sources outside both compiler faces.
  */
 export function verifyDeprecatedApiUses(repoRoot: string, prune = false): number {
   return verifyInventory(gate, repoRoot, prune)

@@ -482,10 +482,25 @@ describe('shared snapshot content', () => {
     ])
     expect(() => {
       assertUniqueSnapshotContents('prompt', [
-        { path: 'one/system-prompt.expected.md', content: 'same\n' },
         { path: 'two/system-prompt.expected.md', content: 'same\n' },
+        { path: 'one/system-prompt.expected.md', content: 'same\n' },
       ])
-    }).toThrow(/identical prompt snapshots appear in one\/system-prompt\.expected\.md and two\/system-prompt\.expected\.md/)
+    }).toThrow(
+      'session-snapshot: identical prompt snapshots appear at multiple paths (reuse one source):\n'
+      + '  one/system-prompt.expected.md, two/system-prompt.expected.md',
+    )
+    expect(() => {
+      assertUniqueSnapshotContents('system-prompt.expected.md', [
+        { path: 'web/d/system-prompt.expected.md', content: 'group-b\n' },
+        { path: 'web/b/system-prompt.expected.md', content: 'group-a\n' },
+        { path: 'session/c/system-prompt.expected.md', content: 'group-b\n' },
+        { path: 'session/a/system-prompt.expected.md', content: 'group-a\n' },
+      ], 'header.systemPromptSource')
+    }).toThrow(
+      'session-snapshot: identical system-prompt.expected.md snapshots appear at multiple paths (reuse one source via header.systemPromptSource):\n'
+      + '  session/a/system-prompt.expected.md, web/b/system-prompt.expected.md\n'
+      + '  session/c/system-prompt.expected.md, web/d/system-prompt.expected.md',
+    )
   })
 })
 

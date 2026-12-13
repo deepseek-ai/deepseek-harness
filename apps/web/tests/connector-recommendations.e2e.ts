@@ -133,7 +133,6 @@ describe('official connector recommendation for a task that needs the app', () =
     expect(tripwire.warnings).toEqual([])
     if (scaffold.mode === 'replay') await assertFixtureInventory(directory, [
       'session.v4.jsonl', 'offered.expected.md', 'builds-blocked.expected.md', 'enabled.expected.md',
-      'system-prompt.expected.md', 'tool-schemas.expected.json',
     ])
   })
 })
