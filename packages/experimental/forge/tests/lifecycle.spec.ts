@@ -24,7 +24,7 @@ it('cancels and drains a provider fetch before its fiber finishes unloading', as
   }
   const fiber = await provide(ctx, provider)
   const updates: ChangeRequestUpdate[] = []
-  ctx.forge.watch(ref(1), (update) => { updates.push(update) })
+  ctx.forge.status.watch(ref(1), (update) => { updates.push(update) })
   let disposed = false
   try {
     await vi.advanceTimersByTimeAsync(0)
@@ -39,7 +39,7 @@ it('cancels and drains a provider fetch before its fiber finishes unloading', as
     await disposal
     await vi.advanceTimersByTimeAsync(0)
     expect(updates).toHaveLength(1)
-    expect(ctx.forge.latest(ref(1))).toMatchObject({ failure: { code: 'unavailable' } })
+    expect(ctx.forge.status.latest(ref(1))).toMatchObject({ failure: { code: 'unavailable' } })
   } finally {
     result.resolve(new Map())
   }
@@ -96,8 +96,8 @@ it('immediately polls existing watches only for the provider being registered', 
   vi.useFakeTimers()
   ctx = await forgeContext()
   const updates: ChangeRequestUpdate[] = []
-  ctx.forge.watch(ref(1), (update) => { updates.push(update) })
-  ctx.forge.watch(ref(2, { ...demo, forge: 'other' }), () => {})
+  ctx.forge.status.watch(ref(1), (update) => { updates.push(update) })
+  ctx.forge.status.watch(ref(2, { ...demo, forge: 'other' }), () => {})
   await vi.advanceTimersByTimeAsync(0)
   expect(updates.at(-1)).toMatchObject({ failure: { code: 'unavailable' } })
   const provider = new FakeProvider()
@@ -127,7 +127,7 @@ it('replaces a registered provider in one step and polls its watches at once', a
   first.results.set(changeRequestKey(ref(1)), snapshot(ref(1)))
   const registration = ctx.forge.register(first)
   const titles: string[] = []
-  ctx.forge.watch(ref(1), (update) => { titles.push('snapshot' in update ? update.snapshot.title : update.failure.code) })
+  ctx.forge.status.watch(ref(1), (update) => { titles.push('snapshot' in update ? update.snapshot.title : update.failure.code) })
   await vi.advanceTimersByTimeAsync(0)
   const changes: string[] = []
   ctx.on('forge/providers-changed', (forge) => { changes.push(forge) })
@@ -285,15 +285,15 @@ it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submitReview', 
     const service = ctx.forge
     const signal = new AbortController().signal
     const calls = {
-      fetchChecks: () => service.fetchChecks(ref(1), signal),
-      submitReview: () => service.submitReview(ref(1), { kind: 'review', headSha: 'a'.repeat(40), event: 'approve', body: '', comments: [] }, signal),
+      fetchChecks: () => service.status.fetchChecks(ref(1), signal),
+      submitReview: () => service.review.submitReview(ref(1), { kind: 'review', headSha: 'a'.repeat(40), event: 'approve', body: '', comments: [] }, signal),
       readiness: () => service.readiness(demo, signal),
-      markReady: () => service.markReady(ref(1), signal),
-      merge: () => service.merge(ref(1), { method: 'squash', headSha: 'a'.repeat(40) }, signal),
-      diff: () => service.diff(ref(1), 'a'.repeat(40), signal),
-      fileText: () => service.fileText(ref(1), 'a'.repeat(40), 'file.txt', signal),
-      commits: () => service.commits(ref(1), signal),
-      compare: () => service.compare(ref(1), 'a'.repeat(40), 'b'.repeat(40), signal),
+      markReady: () => service.actions.markReady(ref(1), signal),
+      merge: () => service.actions.merge(ref(1), { method: 'squash', headSha: 'a'.repeat(40) }, signal),
+      diff: () => service.code.diff(ref(1), 'a'.repeat(40), signal),
+      fileText: () => service.code.fileText(ref(1), 'a'.repeat(40), 'file.txt', signal),
+      commits: () => service.code.commits(ref(1), signal),
+      compare: () => service.code.compare(ref(1), 'a'.repeat(40), 'b'.repeat(40), signal),
     }
     const rejected = expect(calls[method]()).rejects.toThrow('was unregistered')
     let disposed = false
@@ -325,19 +325,19 @@ it('a check-detail deadline does not replace successfully polled snapshots', asy
   await provide(ctx, provider)
   const first: ChangeRequestUpdate[] = []
   const second: ChangeRequestUpdate[] = []
-  ctx.forge.watch(ref(1), (update) => { first.push(update) })
-  ctx.forge.watch(ref(2), (update) => { second.push(update) })
+  ctx.forge.status.watch(ref(1), (update) => { first.push(update) })
+  ctx.forge.status.watch(ref(2), (update) => { second.push(update) })
   await vi.advanceTimersByTimeAsync(0)
   expect(first.at(-1)).toMatchObject({ snapshot: a })
   expect(second.at(-1)).toMatchObject({ snapshot: b })
   const beforeRefresh = second.length
-  const rejected = expect(ctx.forge.fetchChecks(ref(1), new AbortController().signal)).rejects.toThrow('FORGE_FETCH_TIMEOUT')
-  ctx.forge.refresh(ref(2))
+  const rejected = expect(ctx.forge.status.fetchChecks(ref(1), new AbortController().signal)).rejects.toThrow('FORGE_FETCH_TIMEOUT')
+  ctx.forge.status.refresh(ref(2))
   await vi.advanceTimersByTimeAsync(0)
   expect(second.length).toBe(beforeRefresh + 1)
   const initialCounts = [first.length, second.length]
   await vi.advanceTimersByTimeAsync(30)
   await rejected
   expect([first.length, second.length]).toEqual(initialCounts)
-  expect(ctx.forge.latest(ref(2))).toMatchObject({ snapshot: b })
+  expect(ctx.forge.status.latest(ref(2))).toMatchObject({ snapshot: b })
 })

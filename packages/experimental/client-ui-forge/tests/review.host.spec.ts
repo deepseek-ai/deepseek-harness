@@ -61,7 +61,7 @@ describe('forgePanel change request reviews', () => {
     if (ref === null || ref === undefined) throw new Error('unbound')
 
     // Another plugin writes through `ctx.forge`, not through this panel.
-    await panel.ctx.forge.writeReview(ref, { kind: 'resolve', headSha: HEAD, thread: 'thread-1' as ForgeThreadId, resolved: true }, signal)
+    await panel.ctx.forge.review.writeReview(ref, { kind: 'resolve', headSha: HEAD, thread: 'thread-1' as ForgeThreadId, resolved: true }, signal)
     await follower.until(state => state.changeRequests[0]?.reviewRevision === 1)
     await panel.ctx.forgePanel.changeRequestReview(panel.session, pullUrl(7), HEAD, false, signal)
     expect(readReview).toHaveBeenCalledTimes(2)

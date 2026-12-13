@@ -52,7 +52,7 @@ interface SessionWatch {
  * visible change requests through `ctx.forge`.
  */
 export class ForgeSessionService extends Service {
-  static inject = ['forge', 'sessions', 'sessionProjections']
+  static inject = ['forge', 'forge.status', 'sessions', 'sessionProjections']
 
   static Config: z<Config> = z.object({
     discoveryTimeoutMs: z.number().default(30_000),
@@ -310,7 +310,7 @@ export class ForgeSessionService extends Service {
     for (const binding of bindings) {
       if (binding.dismissed) continue
       const ref = this.home.forge.changeRequestFromUrl(binding.url) ?? null
-      const update = ref === null ? null : this.home.forge.latest(ref) ?? null
+      const update = ref === null ? null : this.home.forge.status.latest(ref) ?? null
       entries.push({ url: binding.url, origin: binding.origin, ref, update })
     }
     return entries
@@ -350,7 +350,7 @@ export class ForgeSessionService extends Service {
     this.toolResults.delete(session)
     const maxAgeMs = Date.now() - since
     for (const { ref } of this.entries(this.state(session).bindings)) {
-      if (ref !== null) this.home.forge.refresh(ref, { maxAgeMs })
+      if (ref !== null) this.home.forge.status.refresh(ref, { maxAgeMs })
     }
   }
 
@@ -360,7 +360,8 @@ export class ForgeSessionService extends Service {
     if (repository === undefined) return
     for (const { ref } of this.entries(bindings)) {
       // Keys compare repositories without case.
-      if (ref !== null && changeRequestKey(ref) === changeRequestKey({ repository, number: ref.number })) this.home.forge.expectChange(ref)
+      if (ref === null || changeRequestKey(ref) !== changeRequestKey({ repository, number: ref.number })) continue
+      this.home.forge.status.expectChange(ref)
     }
   }
 
@@ -376,7 +377,8 @@ export class ForgeSessionService extends Service {
       watch.forgeWatches.delete(key)
     }
     for (const [key, ref] of wanted) {
-      if (!watch.forgeWatches.has(key)) watch.forgeWatches.set(key, this.home.forge.watch(ref, () => { this.notify(watch) }, watch.options))
+      if (watch.forgeWatches.has(key)) continue
+      watch.forgeWatches.set(key, this.home.forge.status.watch(ref, () => { this.notify(watch) }, watch.options))
     }
   }
 

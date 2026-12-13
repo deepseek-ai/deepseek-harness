@@ -113,7 +113,8 @@ type ControllerConfig = PanelConfig & {
  */
 export class ForgePanelController extends TypertRemoteService {
   static inject = [
-    'forge', 'forgeSession', 'sessionProjections', 'workingDirectory', 'fs', 'subprocess', 'sandbox', 'sandboxPolicy', 'agents',
+    'forge', 'forge.status', 'forge.actions', 'forge.code', 'forge.review', 'forge.discussion', 'forge.viewer',
+    'forgeSession', 'sessionProjections', 'workingDirectory', 'fs', 'subprocess', 'sandbox', 'sandboxPolicy', 'agents',
   ]
 
   static Config: z<Config> = z.object({
@@ -217,9 +218,9 @@ export class ForgePanelController extends TypertRemoteService {
       await this.states?.dispose()
     }, 'forge-panel: stop change request states')
     this.viewerLists = new ViewerLists({
-      sources: () => ctx.forge.viewerSources(),
-      list: async (forge, query, signal) => await ctx.forge.listForViewer(forge, query, signal),
-      count: async (forge, host, signal) => await ctx.forge.countForViewer(forge, host, signal),
+      sources: () => ctx.forge.viewer.viewerSources(),
+      list: async (forge, query, signal) => await ctx.forge.viewer.listForViewer(forge, query, signal),
+      count: async (forge, host, signal) => await ctx.forge.viewer.countForViewer(forge, host, signal),
       signIn: async (forge, host, signal) => (await ctx.forge.readiness({ forge, host }, signal)).signIn?.command ?? null,
       report: (error) => { ctx.logger.warn(`forge-panel: reading a review list failed: ${String(error)}`) },
     }, {
@@ -368,7 +369,7 @@ export class ForgePanelController extends TypertRemoteService {
   }
 
   private providerHostsFrame(): ForgeProviderHostsFrame {
-    return { providers: this.home.forge.viewerSources().map(({ forge, hosts }) => ({ forge, hosts })) }
+    return { providers: this.home.forge.viewer.viewerSources().map(({ forge, hosts }) => ({ forge, hosts })) }
   }
 
   /**
@@ -414,7 +415,7 @@ export class ForgePanelController extends TypertRemoteService {
   // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect
   async reviewPoll(url: string, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    this.home.forge.refresh(this.served(url).ref)
+    this.home.forge.status.refresh(this.served(url).ref)
   }
 
   /**
@@ -433,7 +434,7 @@ export class ForgePanelController extends TypertRemoteService {
     const { ref } = this.served(url)
     const key = changeRequestKey(ref)
     const reader = new Reader<ForgeReviewChangeRequest>(signal)
-    let update: ChangeRequestUpdate | null = this.home.forge.latest(ref) ?? null
+    let update: ChangeRequestUpdate | null = this.home.forge.status.latest(ref) ?? null
     let snapshot = update !== null && 'snapshot' in update ? update.snapshot : null
     const emit = (): void => {
       const forge = this.home.forge.describe(ref.repository.forge) ?? null
@@ -441,7 +442,7 @@ export class ForgePanelController extends TypertRemoteService {
     }
     const follower = { key, emit }
     this.reviewFollowers.add(follower)
-    const stop = this.home.forge.watch(ref, (next) => {
+    const stop = this.home.forge.status.watch(ref, (next) => {
       update = next
       if ('snapshot' in next) snapshot = next.snapshot
       emit()
@@ -467,7 +468,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async reviewDescription(url: string, signal: AbortSignal): Promise<ChangeRequestDescription> {
     signal.throwIfAborted()
-    const result = await this.home.forge.readDescription(this.served(url).ref, signal)
+    const result = await this.home.forge.discussion.readDescription(this.served(url).ref, signal)
     if ('code' in result) throw new RemoteError('forgePanel/description-failed', result.message, {})
     return result
   }
@@ -484,7 +485,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async reviewActivity(url: string, signal: AbortSignal): Promise<ChangeRequestActivity | null> {
     signal.throwIfAborted()
-    const result = await this.home.forge.readActivity(this.served(url).ref, signal)
+    const result = await this.home.forge.discussion.readActivity(this.served(url).ref, signal)
     if (!('code' in result)) return result
     if (result.code === 'unsupported') return null
     throw new RemoteError('forgePanel/activity-failed', result.message, {})
@@ -503,7 +504,7 @@ export class ForgePanelController extends TypertRemoteService {
     signal.throwIfAborted()
     const { ref } = this.served(url)
     if (body.trim() === '') throw new RemoteError('forgePanel/action-failed', 'The comment is empty', {})
-    const failure = await this.home.forge.addComment(ref, body, signal)
+    const failure = await this.home.forge.discussion.addComment(ref, body, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
@@ -592,7 +593,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async reviewCommits(url: string, signal: AbortSignal): Promise<ForgeCommitList | null> {
     signal.throwIfAborted()
-    const list = await this.home.forge.commits(this.served(url).ref, signal)
+    const list = await this.home.forge.code.commits(this.served(url).ref, signal)
     if (list !== undefined && 'code' in list) throw readError(list)
     return list ?? null
   }
@@ -610,7 +611,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async reviewText(url: string, commit: string, path: string, signal: AbortSignal): Promise<string> {
     signal.throwIfAborted()
-    const text = await this.home.forge.fileText(this.served(url).ref, commit, path, signal)
+    const text = await this.home.forge.code.fileText(this.served(url).ref, commit, path, signal)
     if (typeof text !== 'string') throw readError(text)
     return text
   }
@@ -656,7 +657,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async reviewMarkReady(url: string, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    const failure = await this.home.forge.markReady(this.served(url).ref, signal)
+    const failure = await this.home.forge.actions.markReady(this.served(url).ref, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
@@ -672,7 +673,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async reviewChangeState(url: string, change: ChangeRequestStateChange, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    const failure = await this.home.forge.changeState(this.served(url).ref, change, signal)
+    const failure = await this.home.forge.actions.changeState(this.served(url).ref, change, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
@@ -688,7 +689,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async reviewMerge(url: string, method: MergeMethod, headSha: string, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    const failure = await this.home.forge.merge(this.served(url).ref, { method, headSha }, signal)
+    const failure = await this.home.forge.actions.merge(this.served(url).ref, { method, headSha }, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
@@ -704,7 +705,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async reviewSetAutoMerge(url: string, request: AutoMergeRequest, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    const failure = await this.home.forge.setAutoMerge(this.served(url).ref, request, signal)
+    const failure = await this.home.forge.actions.setAutoMerge(this.served(url).ref, request, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
@@ -719,7 +720,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async reviewRerunChecks(url: string, request: ForgeRerunRequest, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    const failure = await this.home.forge.rerunChecks(this.served(url).ref, request, signal)
+    const failure = await this.home.forge.actions.rerunChecks(this.served(url).ref, request, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
@@ -764,7 +765,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async reviewUpdateBranch(url: string, method: BranchUpdateMethod, headSha: string, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    const failure = await this.home.forge.updateBranch(this.served(url).ref, { method, headSha }, signal)
+    const failure = await this.home.forge.actions.updateBranch(this.served(url).ref, { method, headSha }, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
@@ -1033,7 +1034,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async changeRequestCommits(session: Session, url: string, signal: AbortSignal): Promise<ForgeCommitList | null> {
     signal.throwIfAborted()
-    const list = await this.home.forge.commits(this.bound(session, url).ref, signal)
+    const list = await this.home.forge.code.commits(this.bound(session, url).ref, signal)
     if (list !== undefined && 'code' in list) throw readError(list)
     return list ?? null
   }
@@ -1095,7 +1096,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async changeRequestText(session: Session, url: string, commit: string, path: string, signal: AbortSignal): Promise<string> {
     signal.throwIfAborted()
-    const text = await this.home.forge.fileText(this.bound(session, url).ref, commit, path, signal)
+    const text = await this.home.forge.code.fileText(this.bound(session, url).ref, commit, path, signal)
     if (typeof text !== 'string') throw readError(text)
     return text
   }
@@ -1292,7 +1293,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async markReady(session: Session, url: string, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    const failure = await this.home.forge.markReady(this.bound(session, url).ref, signal)
+    const failure = await this.home.forge.actions.markReady(this.bound(session, url).ref, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
@@ -1311,7 +1312,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async merge(session: Session, url: string, method: MergeMethod, headSha: string, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    const failure = await this.home.forge.merge(this.bound(session, url).ref, { method, headSha }, signal)
+    const failure = await this.home.forge.actions.merge(this.bound(session, url).ref, { method, headSha }, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
@@ -1330,7 +1331,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async setAutoMerge(session: Session, url: string, request: AutoMergeRequest, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    const failure = await this.home.forge.setAutoMerge(this.bound(session, url).ref, request, signal)
+    const failure = await this.home.forge.actions.setAutoMerge(this.bound(session, url).ref, request, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
@@ -1349,7 +1350,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async rerunChecks(session: Session, url: string, request: ForgeRerunRequest, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    const failure = await this.home.forge.rerunChecks(this.bound(session, url).ref, request, signal)
+    const failure = await this.home.forge.actions.rerunChecks(this.bound(session, url).ref, request, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
@@ -1404,7 +1405,7 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote
   async updateBranch(session: Session, url: string, method: BranchUpdateMethod, headSha: string, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    const failure = await this.home.forge.updateBranch(this.bound(session, url).ref, { method, headSha }, signal)
+    const failure = await this.home.forge.actions.updateBranch(this.bound(session, url).ref, { method, headSha }, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
@@ -1590,7 +1591,7 @@ export class ForgePanelController extends TypertRemoteService {
     const version = JSON.stringify([headSha, baseBranch])
     let read = this.patches.get(key, version)
     if (read === undefined) {
-      read = await this.patchAt(ref, headSha, async operation => await this.home.forge.diff(ref, headSha, operation), signal)
+      read = await this.patchAt(ref, headSha, async operation => await this.home.forge.code.diff(ref, headSha, operation), signal)
       this.patches.set(key, version, read)
     }
     return this.layers.classify(parseDiff(read.patch), read.attributes)
@@ -1600,7 +1601,7 @@ export class ForgePanelController extends TypertRemoteService {
   private async commitFiles(
     ref: ChangeRequestRef, commits: ForgeCommitRange, signal: AbortSignal,
   ): Promise<{ readonly files: ForgeDiffFile[]; readonly parent: string }> {
-    const list = await this.home.forge.commits(ref, signal)
+    const list = await this.home.forge.code.commits(ref, signal)
     if (list === undefined) throw new RemoteError('forgePanel/diff-failed', 'The code host provider does not read commits', {})
     if ('code' in list) throw readError(list)
     const start = rangeStart(list.commits, commits)
@@ -1609,7 +1610,7 @@ export class ForgePanelController extends TypertRemoteService {
     const parent = start.parent
     if (parent === null) throw new RemoteError('forgePanel/diff-failed', 'The first chosen commit has no parent to compare with', {})
     const { patch, attributes } = await this.patchAt(
-      ref, commits.to, async operation => await this.home.forge.compare(ref, parent, commits.to, operation), signal,
+      ref, commits.to, async operation => await this.home.forge.code.compare(ref, parent, commits.to, operation), signal,
     )
     return { files: this.layers.classify(parseDiff(patch), attributes), parent }
   }
@@ -1626,10 +1627,10 @@ export class ForgePanelController extends TypertRemoteService {
     if (snapshot.baseSha === undefined) {
       throw new RemoteError('forgePanel/diff-failed', 'The code host provider reports no base commit to compare from', {})
     }
-    const base = await this.home.forge.mergeBase(ref, snapshot.baseSha, commit, signal)
+    const base = await this.home.forge.code.mergeBase(ref, snapshot.baseSha, commit, signal)
     if (typeof base !== 'string') throw upToError(base)
     const { patch, attributes } = await this.patchAt(ref, commit, async (operation) => {
-      const compared = await this.home.forge.compare(ref, base, commit, operation)
+      const compared = await this.home.forge.code.compare(ref, base, commit, operation)
       if (typeof compared !== 'string') throw upToError(compared)
       return compared
     }, signal)
@@ -1672,7 +1673,7 @@ export class ForgePanelController extends TypertRemoteService {
 
   /** The root `.gitattributes` of a change request's repository at a commit, empty when the commit has none. */
   private async attributesAt(ref: ChangeRequestRef, commit: string, signal: AbortSignal): Promise<string> {
-    const attributes = await this.home.forge.fileText(ref, commit, ATTRIBUTES_PATH, signal)
+    const attributes = await this.home.forge.code.fileText(ref, commit, ATTRIBUTES_PATH, signal)
     if (typeof attributes === 'string') return attributes
     if (attributes.code === 'not-found') return ''
     throw readError(attributes)
@@ -1722,7 +1723,7 @@ export class ForgePanelController extends TypertRemoteService {
   private async readChecks(
     ref: ChangeRequestRef, headSha: string, signal: AbortSignal, recheck: () => void,
   ): Promise<ChangeRequestSnapshot> {
-    const result = await this.home.forge.fetchChecks(ref, signal)
+    const result = await this.home.forge.status.fetchChecks(ref, signal)
     recheck()
     if ('code' in result) throw new RemoteError('forgePanel/checks-failed', result.message, {})
     if (result.headSha !== headSha) throw new RemoteError('forgePanel/stale-head', 'The change request head changed; refresh its status', {})
@@ -1741,14 +1742,14 @@ export class ForgePanelController extends TypertRemoteService {
     if (commits !== null) {
       const { files } = await this.chosenFiles(ref, update.snapshot, commits, signal)
       const end = lastOf(commits)
-      const fileUrls = Object.fromEntries(files.map(file => [file.path, this.home.forge.fileUrl(ref, end, file.path)]))
+      const fileUrls = Object.fromEntries(files.map(file => [file.path, this.home.forge.code.fileUrl(ref, end, file.path)]))
       return { headSha: end, files, localAhead: null, fileUrls }
     }
     const { headSha, headBranch } = update.snapshot
     const files = await this.headFiles(ref, update.snapshot, signal)
     const localAhead = await ahead(headBranch, headSha)
     signal.throwIfAborted()
-    const fileUrls = Object.fromEntries(files.map(file => [file.path, this.home.forge.fileUrl(ref, headSha, file.path)]))
+    const fileUrls = Object.fromEntries(files.map(file => [file.path, this.home.forge.code.fileUrl(ref, headSha, file.path)]))
     return { headSha, files, localAhead, fileUrls }
   }
 
@@ -1759,7 +1760,7 @@ export class ForgePanelController extends TypertRemoteService {
     const kept = fresh ? undefined : this.viewed.get(key, headSha, readAt)
     if (kept !== undefined) return kept
     const token = this.viewed.token()
-    const result = await this.home.forge.viewedFiles(ref, headSha, signal)
+    const result = await this.home.forge.review.viewedFiles(ref, headSha, signal)
     if (result === undefined) return null
     if ('code' in result) throw new RemoteError(result.code === 'stale' ? 'forgePanel/stale-head' : 'forgePanel/viewed-failed', result.message, {})
     this.viewed.set(key, headSha, result, readAt, token)
@@ -1769,7 +1770,7 @@ export class ForgePanelController extends TypertRemoteService {
   /** Set or clear a viewed mark. */
   private async writeViewed(ref: ChangeRequestRef, request: ForgeViewedRequest, signal: AbortSignal): Promise<void> {
     if (request.path === '') throw new Error('Invalid viewed file')
-    const failure = await this.home.forge.setViewed(ref, request, signal)
+    const failure = await this.home.forge.review.setViewed(ref, request, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
@@ -1788,7 +1789,7 @@ export class ForgePanelController extends TypertRemoteService {
     const kept = fresh ? undefined : this.reviews.get(key, version, readAt)
     if (kept !== undefined) return kept
     const token = this.reviews.token()
-    const review = await this.home.forge.readReview(ref, headSha, signal)
+    const review = await this.home.forge.review.readReview(ref, headSha, signal)
     if ('code' in review) throw reviewError(review)
     this.reviews.set(key, version, review, readAt, token)
     return review
@@ -1801,7 +1802,7 @@ export class ForgePanelController extends TypertRemoteService {
     if (!comments.every(validComment)) throw new Error('Invalid review comment')
     if (request.kind === 'review' && request.event !== 'approve' && request.body.trim() === '' && comments.length === 0) throw new Error('Empty review')
     try {
-      return await this.home.forge.submitReview(ref, request, signal)
+      return await this.home.forge.review.submitReview(ref, request, signal)
     } finally {
       this.reviews.drop(changeRequestKey(ref))
     }
@@ -1812,7 +1813,7 @@ export class ForgePanelController extends TypertRemoteService {
     if (!isCommit(write.headSha)) throw new Error('Invalid review commit')
     if (!validWrite(write)) throw new Error('Invalid review write')
     try {
-      return await this.home.forge.writeReview(ref, write, signal)
+      return await this.home.forge.review.writeReview(ref, write, signal)
     } finally {
       this.reviews.drop(changeRequestKey(ref))
     }
@@ -1824,13 +1825,13 @@ export class ForgePanelController extends TypertRemoteService {
     ref: ChangeRequestRef, reviewers: readonly Pick<ChangeRequestReviewer, 'kind' | 'login'>[], signal: AbortSignal,
   ): Promise<void> {
     if (reviewers.length === 0 || reviewers.some(reviewer => reviewer.login.trim() === '')) throw new Error('Invalid reviewers')
-    const failure = await this.home.forge.requestReviews(ref, { reviewers }, signal)
+    const failure = await this.home.forge.actions.requestReviews(ref, { reviewers }, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
   /** List accounts a review of a change request can be requested from, failing with the host's reason. */
   private async candidatesOf(ref: ChangeRequestRef, query: string, signal: AbortSignal): Promise<readonly ForgeReviewerCandidate[]> {
-    const result = await this.home.forge.reviewerCandidates(ref, query, signal)
+    const result = await this.home.forge.actions.reviewerCandidates(ref, query, signal)
     if ('code' in result) throw new RemoteError('forgePanel/reviewers-failed', result.message, {})
     return result
   }
@@ -1838,7 +1839,7 @@ export class ForgePanelController extends TypertRemoteService {
   private served(url: string): ChangeRequestTarget {
     const ref = this.home.forge.changeRequestFromUrl(url)
     if (ref === undefined) throw new RemoteError('forgePanel/unrecognized-url', 'No provider serves this change request URL', {})
-    return { ref, update: this.home.forge.latest(ref) ?? null }
+    return { ref, update: this.home.forge.status.latest(ref) ?? null }
   }
 
   /** Bind the change request a review conversation staged once the Session's message enters its inbox. */
@@ -1942,7 +1943,7 @@ export class ForgePanelController extends TypertRemoteService {
         if (key === 'forgeChangeRequests') listener(session.id, visibleUrls(session))
       }),
       refOf: url => ctx.forge.changeRequestFromUrl(url),
-      watch: (ref, listener, known) => ctx.forge.watchBrief(ref, listener, known),
+      watch: (ref, listener, known) => ctx.forge.status.watchBrief(ref, listener, known),
       open: async () => {
         const domain = await storage.open(changeRequestStatesDomain)
         return { table: domain.table('states'), close: () => domain.close() }
@@ -2044,7 +2045,7 @@ export class ForgePanelController extends TypertRemoteService {
       read: async (side, file, inner) => {
         if (file.binary || (side === 'old' ? file.status === 'added' : file.status === 'deleted')) return null
         const commit = side === 'new' ? newCommit : await oldCommit(inner)
-        const text = await this.home.forge.fileText(ref, commit, side === 'new' ? file.path : file.previousPath ?? file.path, inner)
+        const text = await this.home.forge.code.fileText(ref, commit, side === 'new' ? file.path : file.previousPath ?? file.path, inner)
         if (typeof text === 'string') return text
         if (text.code === 'not-found') return null
         throw new Error(text.message)
@@ -2055,7 +2056,7 @@ export class ForgePanelController extends TypertRemoteService {
   /** The merge base whose files the old side of a change request's diff at the status's head shows. */
   private async mergeBaseOf(ref: ChangeRequestRef, snapshot: ChangeRequestSnapshot, signal: AbortSignal): Promise<string> {
     if (snapshot.baseSha === undefined) throw new Error('The code host provider reports no base commit to read the old side at')
-    const base = await this.home.forge.mergeBase(ref, snapshot.baseSha, snapshot.headSha, signal)
+    const base = await this.home.forge.code.mergeBase(ref, snapshot.baseSha, snapshot.headSha, signal)
     if (typeof base !== 'string') throw new Error(base.message)
     return base
   }

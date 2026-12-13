@@ -18,10 +18,10 @@ describe('forge registry', () => {
     await provide(ctx, provider)
     const signal = new AbortController().signal
     const request = { kind: 'review' as const, headSha: 'a'.repeat(40), event: 'comment' as const, body: 'Check the guard', comments: [] }
-    await expect(ctx.forge.submitReview(ref(3), request, signal)).resolves.toMatchObject({ ok: false, code: 'unsupported' })
+    await expect(ctx.forge.review.submitReview(ref(3), request, signal)).resolves.toMatchObject({ ok: false, code: 'unsupported' })
     const submitReview = vi.fn(async () => ({ ok: true as const, url: 'https://fake.test/Octo/Demo/change/3#review' }))
     Object.assign(provider, { submitReview })
-    await expect(ctx.forge.submitReview(ref(3), request, signal)).resolves.toMatchObject({ ok: true })
+    await expect(ctx.forge.review.submitReview(ref(3), request, signal)).resolves.toMatchObject({ ok: true })
     expect(submitReview).toHaveBeenCalledWith(ref(3), request, expect.any(AbortSignal))
   })
 
@@ -87,12 +87,12 @@ describe('forge registry', () => {
     expect(() => ctx!.forge.changeRequestUrl(ref(1, elsewhere))).toThrow('forge: no provider is registered for "missing"')
     await expect(ctx.forge.findByHead(elsewhere, 'topic', signal)).rejects.toThrow('forge: no provider is registered for "missing"')
     await expect(ctx.forge.readiness(elsewhere, signal)).rejects.toThrow('forge: no provider is registered for "missing"')
-    await expect(ctx.forge.markReady(ref(1, elsewhere), signal)).rejects.toThrow('forge: no provider is registered for "missing"')
-    await expect(ctx.forge.merge(ref(1, elsewhere), { method: 'squash', headSha: 'a'.repeat(40) }, signal))
+    await expect(ctx.forge.actions.markReady(ref(1, elsewhere), signal)).rejects.toThrow('forge: no provider is registered for "missing"')
+    await expect(ctx.forge.actions.merge(ref(1, elsewhere), { method: 'squash', headSha: 'a'.repeat(40) }, signal))
       .rejects.toThrow('forge: no provider is registered for "missing"')
-    await expect(ctx.forge.diff(ref(1, elsewhere), 'a'.repeat(40), signal)).rejects.toThrow('forge: no provider is registered for "missing"')
-    await expect(ctx.forge.fileText(ref(1, elsewhere), 'a'.repeat(40), 'x', signal)).rejects.toThrow('forge: no provider is registered for "missing"')
-    expect(() => ctx!.forge.fileUrl(ref(1, elsewhere), 'a'.repeat(40), 'x')).toThrow('forge: no provider is registered for "missing"')
+    await expect(ctx.forge.code.diff(ref(1, elsewhere), 'a'.repeat(40), signal)).rejects.toThrow('forge: no provider is registered for "missing"')
+    await expect(ctx.forge.code.fileText(ref(1, elsewhere), 'a'.repeat(40), 'x', signal)).rejects.toThrow('forge: no provider is registered for "missing"')
+    expect(() => ctx!.forge.code.fileUrl(ref(1, elsewhere), 'a'.repeat(40), 'x')).toThrow('forge: no provider is registered for "missing"')
   })
 
   it('reads complete check details when supported without changing polling state', async () => {
@@ -100,11 +100,11 @@ describe('forge registry', () => {
     const provider = new FakeProvider()
     await provide(ctx, provider)
     const signal = new AbortController().signal
-    await expect(ctx.forge.fetchChecks(ref(3), signal)).resolves.toMatchObject({ code: 'unavailable' })
+    await expect(ctx.forge.status.fetchChecks(ref(3), signal)).resolves.toMatchObject({ code: 'unavailable' })
     const result = snapshot(ref(3))
     const fetchChecks = vi.fn(async () => result)
     Object.assign(provider, { fetchChecks })
-    await expect(ctx.forge.fetchChecks(ref(3), signal)).resolves.toEqual(result)
+    await expect(ctx.forge.status.fetchChecks(ref(3), signal)).resolves.toEqual(result)
     expect(fetchChecks).toHaveBeenCalledWith(ref(3), expect.any(AbortSignal))
     expect(provider.fetches).toEqual([])
   })
@@ -116,10 +116,10 @@ describe('forge registry', () => {
     await provide(ctx, provider)
     const signal = new AbortController().signal
 
-    await expect(ctx.forge.diff(ref(3), 'a'.repeat(40), signal)).resolves.toBe('diff --git a/x b/x')
+    await expect(ctx.forge.code.diff(ref(3), 'a'.repeat(40), signal)).resolves.toBe('diff --git a/x b/x')
     provider.readResult = { code: 'not-found', message: 'gone' }
-    await expect(ctx.forge.fileText(ref(3), 'b'.repeat(40), 'src/a.ts', signal)).resolves.toEqual({ code: 'not-found', message: 'gone' })
-    expect(ctx.forge.fileUrl(ref(3), 'b'.repeat(40), 'src/a.ts')).toBe(`https://fake.test/Octo/Demo/file/${'b'.repeat(40)}/src/a.ts`)
+    await expect(ctx.forge.code.fileText(ref(3), 'b'.repeat(40), 'src/a.ts', signal)).resolves.toEqual({ code: 'not-found', message: 'gone' })
+    expect(ctx.forge.code.fileUrl(ref(3), 'b'.repeat(40), 'src/a.ts')).toBe(`https://fake.test/Octo/Demo/file/${'b'.repeat(40)}/src/a.ts`)
     expect(provider.actions).toEqual([`diff 3 ${'a'.repeat(40)}`, `text 3 ${'b'.repeat(40)} src/a.ts`])
   })
 
@@ -130,16 +130,16 @@ describe('forge registry', () => {
     const signal = new AbortController().signal
     const list = { headSha: 'b'.repeat(40), truncated: false, commits: [] }
 
-    await expect(ctx.forge.commits(ref(3), signal)).resolves.toBeUndefined()
-    await expect(ctx.forge.compare(ref(3), 'a'.repeat(40), 'b'.repeat(40), signal))
+    await expect(ctx.forge.code.commits(ref(3), signal)).resolves.toBeUndefined()
+    await expect(ctx.forge.code.compare(ref(3), 'a'.repeat(40), 'b'.repeat(40), signal))
       .resolves.toEqual({ code: 'unavailable', message: 'This provider does not read commits' })
     const commits = vi.fn(async () => list)
     Object.assign(provider, { commits })
-    await expect(ctx.forge.commits(ref(3), signal)).resolves.toBeUndefined()
+    await expect(ctx.forge.code.commits(ref(3), signal)).resolves.toBeUndefined()
     const compare = vi.fn(async () => 'diff --git a/x b/x')
     Object.assign(provider, { compare })
-    await expect(ctx.forge.commits(ref(3), signal)).resolves.toBe(list)
-    await expect(ctx.forge.compare(ref(3), 'a'.repeat(40), 'b'.repeat(40), signal)).resolves.toBe('diff --git a/x b/x')
+    await expect(ctx.forge.code.commits(ref(3), signal)).resolves.toBe(list)
+    await expect(ctx.forge.code.compare(ref(3), 'a'.repeat(40), 'b'.repeat(40), signal)).resolves.toBe('diff --git a/x b/x')
     expect(commits).toHaveBeenCalledWith(ref(3), expect.any(AbortSignal))
     expect(compare).toHaveBeenCalledWith(ref(3), 'a'.repeat(40), 'b'.repeat(40), expect.any(AbortSignal))
   })
@@ -150,14 +150,14 @@ describe('forge registry', () => {
     await provide(ctx, provider)
     const signal = new AbortController().signal
 
-    await expect(ctx.forge.readReview(ref(3), 'a'.repeat(40), signal))
+    await expect(ctx.forge.review.readReview(ref(3), 'a'.repeat(40), signal))
       .resolves.toEqual({ code: 'unsupported', message: 'This provider does not support review reads' })
     const review: ForgeReviewData = {
       headSha: 'a'.repeat(40), viewer: 'octo', threads: [], truncated: false, pendingReview: null, viewerCanReview: false, reviewEvents: [],
     }
     const readReview = vi.fn(async () => review)
     Object.assign(provider, { readReview })
-    await expect(ctx.forge.readReview(ref(3), 'a'.repeat(40), signal)).resolves.toBe(review)
+    await expect(ctx.forge.review.readReview(ref(3), 'a'.repeat(40), signal)).resolves.toBe(review)
     expect(readReview).toHaveBeenCalledWith(ref(3), 'a'.repeat(40), expect.any(AbortSignal))
   })
 
@@ -168,11 +168,11 @@ describe('forge registry', () => {
     const signal = new AbortController().signal
     const write: ForgeReviewWrite = { kind: 'resolve', headSha: 'a'.repeat(40), thread: 'thread-1' as ForgeThreadId, resolved: true }
 
-    await expect(ctx.forge.writeReview(ref(3), write, signal))
+    await expect(ctx.forge.review.writeReview(ref(3), write, signal))
       .resolves.toEqual({ ok: false, code: 'unsupported', message: 'This provider does not support review writes' })
     const writeReview = vi.fn(async () => ({ ok: true as const }))
     Object.assign(provider, { writeReview })
-    await expect(ctx.forge.writeReview(ref(3), write, signal)).resolves.toEqual({ ok: true })
+    await expect(ctx.forge.review.writeReview(ref(3), write, signal)).resolves.toEqual({ ok: true })
     expect(writeReview).toHaveBeenCalledWith(ref(3), write, expect.any(AbortSignal))
   })
 
@@ -184,15 +184,15 @@ describe('forge registry', () => {
     const marks = { headSha: 'a'.repeat(40), files: { 'src/a.ts': 'viewed' as const }, truncated: false }
     const request = { path: 'src/a.ts', viewed: true, headSha: 'a'.repeat(40) }
 
-    await expect(ctx.forge.viewedFiles(ref(3), 'a'.repeat(40), signal)).resolves.toBeUndefined()
-    await expect(ctx.forge.setViewed(ref(3), request, signal)).resolves.toEqual({ code: 'failed', message: 'This provider keeps no viewed marks' })
+    await expect(ctx.forge.review.viewedFiles(ref(3), 'a'.repeat(40), signal)).resolves.toBeUndefined()
+    await expect(ctx.forge.review.setViewed(ref(3), request, signal)).resolves.toEqual({ code: 'failed', message: 'This provider keeps no viewed marks' })
     const viewedFiles = vi.fn(async () => marks)
     Object.assign(provider, { viewedFiles })
-    await expect(ctx.forge.viewedFiles(ref(3), 'a'.repeat(40), signal)).resolves.toBeUndefined()
+    await expect(ctx.forge.review.viewedFiles(ref(3), 'a'.repeat(40), signal)).resolves.toBeUndefined()
     const setViewed = vi.fn(async () => undefined)
     Object.assign(provider, { setViewed })
-    await expect(ctx.forge.viewedFiles(ref(3), 'a'.repeat(40), signal)).resolves.toBe(marks)
-    await expect(ctx.forge.setViewed(ref(3), request, signal)).resolves.toBeUndefined()
+    await expect(ctx.forge.review.viewedFiles(ref(3), 'a'.repeat(40), signal)).resolves.toBe(marks)
+    await expect(ctx.forge.review.setViewed(ref(3), request, signal)).resolves.toBeUndefined()
     expect(viewedFiles).toHaveBeenCalledWith(ref(3), 'a'.repeat(40), expect.any(AbortSignal))
     expect(setViewed).toHaveBeenCalledWith(ref(3), request, expect.any(AbortSignal))
   })
@@ -206,19 +206,19 @@ describe('forge registry', () => {
     const reviewers = { reviewers: [{ kind: 'user' as const, login: 'mona' }] }
     const update = { method: 'rebase' as const, headSha: 'a'.repeat(40) }
 
-    await expect(ctx.forge.rerunChecks(ref(3), rerun, signal)).resolves.toEqual({ code: 'failed', message: 'This provider reruns no checks' })
-    await expect(ctx.forge.requestReviews(ref(3), reviewers, signal)).resolves.toEqual({ code: 'failed', message: 'This provider requests no reviews' })
-    await expect(ctx.forge.reviewerCandidates(ref(3), 'mo', signal))
+    await expect(ctx.forge.actions.rerunChecks(ref(3), rerun, signal)).resolves.toEqual({ code: 'failed', message: 'This provider reruns no checks' })
+    await expect(ctx.forge.actions.requestReviews(ref(3), reviewers, signal)).resolves.toEqual({ code: 'failed', message: 'This provider requests no reviews' })
+    await expect(ctx.forge.actions.reviewerCandidates(ref(3), 'mo', signal))
       .resolves.toEqual({ code: 'unsupported', message: 'This provider requests no reviews' })
-    await expect(ctx.forge.updateBranch(ref(3), update, signal)).resolves.toEqual({ code: 'failed', message: 'This provider updates no branches' })
+    await expect(ctx.forge.actions.updateBranch(ref(3), update, signal)).resolves.toEqual({ code: 'failed', message: 'This provider updates no branches' })
     const auto = { enabled: true as const, method: 'squash' as const, headSha: 'a'.repeat(40) }
-    await expect(ctx.forge.setAutoMerge(ref(3), auto, signal)).resolves.toEqual({ code: 'failed', message: 'This provider sets no automatic merge' })
-    await expect(ctx.forge.changeState(ref(3), 'close', signal)).resolves.toEqual({ code: 'failed', message: 'This provider changes no state' })
+    await expect(ctx.forge.actions.setAutoMerge(ref(3), auto, signal)).resolves.toEqual({ code: 'failed', message: 'This provider sets no automatic merge' })
+    await expect(ctx.forge.actions.changeState(ref(3), 'close', signal)).resolves.toEqual({ code: 'failed', message: 'This provider changes no state' })
     // Requests need both halves of the review request capability.
     const requestReviews = vi.fn(async () => undefined)
     Object.assign(provider, { requestReviews })
-    await expect(ctx.forge.requestReviews(ref(3), reviewers, signal)).resolves.toMatchObject({ code: 'failed' })
-    await expect(ctx.forge.reviewerCandidates(ref(3), 'mo', signal)).resolves.toMatchObject({ code: 'unsupported' })
+    await expect(ctx.forge.actions.requestReviews(ref(3), reviewers, signal)).resolves.toMatchObject({ code: 'failed' })
+    await expect(ctx.forge.actions.reviewerCandidates(ref(3), 'mo', signal)).resolves.toMatchObject({ code: 'unsupported' })
 
     const candidates = [{ login: 'mona', name: 'Mona', avatarUrl: null, suggested: true }]
     const reviewerCandidates = vi.fn(async () => candidates)
@@ -227,16 +227,16 @@ describe('forge registry', () => {
     const setAutoMerge = vi.fn(async () => undefined)
     const changeState = vi.fn(async () => undefined)
     Object.assign(provider, { reviewerCandidates, rerunChecks, updateBranch, setAutoMerge, changeState })
-    await expect(ctx.forge.changeState(ref(3), 'reopen', signal)).resolves.toBeUndefined()
+    await expect(ctx.forge.actions.changeState(ref(3), 'reopen', signal)).resolves.toBeUndefined()
     expect(changeState).toHaveBeenCalledWith(ref(3), 'reopen', expect.any(AbortSignal))
-    await expect(ctx.forge.setAutoMerge(ref(3), auto, signal)).resolves.toBeUndefined()
-    await expect(ctx.forge.setAutoMerge(ref(3), { enabled: false }, signal)).resolves.toBeUndefined()
+    await expect(ctx.forge.actions.setAutoMerge(ref(3), auto, signal)).resolves.toBeUndefined()
+    await expect(ctx.forge.actions.setAutoMerge(ref(3), { enabled: false }, signal)).resolves.toBeUndefined()
     expect(setAutoMerge.mock.calls)
       .toEqual([[ref(3), auto, expect.any(AbortSignal)], [ref(3), { enabled: false }, expect.any(AbortSignal)]])
-    await expect(ctx.forge.rerunChecks(ref(3), rerun, signal)).resolves.toBeUndefined()
-    await expect(ctx.forge.requestReviews(ref(3), reviewers, signal)).resolves.toBeUndefined()
-    await expect(ctx.forge.reviewerCandidates(ref(3), 'mo', signal)).resolves.toBe(candidates)
-    await expect(ctx.forge.updateBranch(ref(3), update, signal)).resolves.toEqual({ code: 'stale', message: 'moved' })
+    await expect(ctx.forge.actions.rerunChecks(ref(3), rerun, signal)).resolves.toBeUndefined()
+    await expect(ctx.forge.actions.requestReviews(ref(3), reviewers, signal)).resolves.toBeUndefined()
+    await expect(ctx.forge.actions.reviewerCandidates(ref(3), 'mo', signal)).resolves.toBe(candidates)
+    await expect(ctx.forge.actions.updateBranch(ref(3), update, signal)).resolves.toEqual({ code: 'stale', message: 'moved' })
     expect(rerunChecks).toHaveBeenCalledWith(ref(3), rerun, expect.any(AbortSignal))
     expect(requestReviews).toHaveBeenCalledWith(ref(3), reviewers, expect.any(AbortSignal))
     expect(reviewerCandidates).toHaveBeenCalledWith(ref(3), 'mo', expect.any(AbortSignal))
@@ -249,9 +249,9 @@ describe('forge registry', () => {
     await provide(ctx, provider)
     const signal = new AbortController().signal
 
-    await expect(ctx.forge.markReady(ref(3), signal)).resolves.toBeUndefined()
+    await expect(ctx.forge.actions.markReady(ref(3), signal)).resolves.toBeUndefined()
     provider.actionResult = { code: 'stale', message: 'Head branch was modified' }
-    await expect(ctx.forge.merge(ref(3), { method: 'rebase', headSha: 'b'.repeat(40) }, signal))
+    await expect(ctx.forge.actions.merge(ref(3), { method: 'rebase', headSha: 'b'.repeat(40) }, signal))
       .resolves.toEqual({ code: 'stale', message: 'Head branch was modified' })
     expect(provider.actions).toEqual(['ready 3', `merge 3 rebase ${'b'.repeat(40)}`])
   })

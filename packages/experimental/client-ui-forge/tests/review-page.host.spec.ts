@@ -221,7 +221,7 @@ describe('forgePanel.reviewChangeRequest', () => {
 
     await Promise.all([stream.stop(), joined.stop(), late.stop()])
     await expect(stream.pull()).resolves.toBeUndefined()
-    expect(opened.ctx.forge.latest(ref(7))).toBeUndefined()
+    expect(opened.ctx.forge.status.latest(ref(7))).toBeUndefined()
   })
 
   it('reads a change request at once for a stream that starts once its latest status is older than statusMaxAgeMs', async () => {
@@ -263,7 +263,7 @@ describe('forgePanel.reviewChangeRequest', () => {
     await expect(opened.ctx.forgePanel.reviewThreadWrite(pullUrl(7), write, signal)).resolves.toEqual({ ok: true })
     await seven.until(frame => frame.reviewRevision === 1)
     // A write of another plugin through `ctx.forge` counts as well.
-    await opened.ctx.forge.writeReview(ref(7), write, signal)
+    await opened.ctx.forge.review.writeReview(ref(7), write, signal)
     await seven.until(frame => frame.reviewRevision === 2)
 
     await expect(changeRequest(opened, pullUrl(7)).pull()).resolves.toMatchObject({ reviewRevision: 2 })

@@ -200,7 +200,7 @@ describe('forgePanel.follow', () => {
     const opened = await open(repo, config)
     shellTurn(opened.session, 1, [{ callId: 'create', command: 'gh pr create --fill', output: `${pullUrl(7)}\n` }])
     // Another watcher, as the review page is, read the status before the panel starts; it ends with the context.
-    opened.ctx.forge.watch({ repository: demo, number: 7 }, () => {})
+    opened.ctx.forge.status.watch({ repository: demo, number: 7 }, () => {})
     await vi.waitFor(() => { expect(opened.provider.fetches).toEqual([[7]]) })
     await new Promise(resolve => setTimeout(resolve, 5))
 
@@ -399,9 +399,9 @@ describe('forgePanel.follow', () => {
     const ref = { repository: demo, number: 7 }
 
     await first.stop()
-    expect(opened.ctx.forge.latest(ref)).toBeDefined()
+    expect(opened.ctx.forge.status.latest(ref)).toBeDefined()
     await second.stop()
-    expect(opened.ctx.forge.latest(ref)).toBeUndefined()
+    expect(opened.ctx.forge.status.latest(ref)).toBeUndefined()
 
     const third = reader(opened)
     await expect(third.until(() => true)).resolves.toMatchObject({

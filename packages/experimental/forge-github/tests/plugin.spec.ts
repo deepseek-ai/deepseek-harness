@@ -66,7 +66,7 @@ describe('forge-github plugin', () => {
     const context = await forge()
     await context.plugin(ForgeGitHub, { hosts: ['github.com', 'ghe.corp.example'] })
 
-    expect(context.forge.viewerSources()).toEqual([{
+    expect(context.forge.viewer.viewerSources()).toEqual([{
       forge: 'github', hosts: ['github.com', 'ghe.corp.example'], filters: new Set(['review-requested', 'authored', 'involved']), maxItems: 50,
     }])
   })
@@ -223,8 +223,8 @@ describe.skipIf(process.platform === 'win32')('forge-github plugin status querie
     const seen = new Set<ChangeRequestKey>()
 
     for (const ref of Array.from({ length: count }, (_, index) => pull(index + 1))) {
-      if (level === 'brief') context.forge.watchBrief(ref, update => void ('brief' in update && seen.add(update.key)))
-      else context.forge.watch(ref, update => void ('snapshot' in update && seen.add(update.key)))
+      if (level === 'brief') context.forge.status.watchBrief(ref, update => void ('brief' in update && seen.add(update.key)))
+      else context.forge.status.watch(ref, update => void ('snapshot' in update && seen.add(update.key)))
     }
 
     await vi.waitFor(() => { expect(seen.size).toBe(count) }, { timeout: 10_000 })
@@ -242,7 +242,7 @@ describe.skipIf(process.platform === 'win32')('forge-github plugin status querie
     const outcomes = new Map<number, string>()
 
     for (const number of [1, 2, 3, 4]) {
-      context.forge.watch(pull(number), (update) => { outcomes.set(number, 'failure' in update ? update.failure.code : 'snapshot') })
+      context.forge.status.watch(pull(number), (update) => { outcomes.set(number, 'failure' in update ? update.failure.code : 'snapshot') })
     }
 
     await vi.waitFor(() => { expect(outcomes.size).toBe(4) }, { timeout: 30_000 })

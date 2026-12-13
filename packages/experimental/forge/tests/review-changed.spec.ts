@@ -36,9 +36,9 @@ describe('forge/review-changed', () => {
     const changes = record(ctx)
     const signal = new AbortController().signal
 
-    await ctx.forge.writeReview(ref(3), resolve, signal)
-    await ctx.forge.submitReview(ref(3), { kind: 'review', headSha: head, event: 'approve', body: '', comments: [] }, signal)
-    await ctx.forge.setViewed(ref(3), { path: 'src/a.ts', viewed: false, headSha: head }, signal)
+    await ctx.forge.review.writeReview(ref(3), resolve, signal)
+    await ctx.forge.review.submitReview(ref(3), { kind: 'review', headSha: head, event: 'approve', body: '', comments: [] }, signal)
+    await ctx.forge.review.setViewed(ref(3), { path: 'src/a.ts', viewed: false, headSha: head }, signal)
 
     await vi.waitFor(() => { expect(changes).toHaveLength(3) })
     expect(changes).toEqual([
@@ -56,10 +56,10 @@ describe('forge/review-changed', () => {
     await provide(ctx, provider)
     const changes = record(ctx)
 
-    await ctx.forge.writeReview(ref(3), resolve, new AbortController().signal)
-    await ctx.forge.submitReview(ref(3), { kind: 'comment', headSha: head, comment: { path: 'a', side: 'R', startLine: 1, endLine: 1, body: 'x' } },
+    await ctx.forge.review.writeReview(ref(3), resolve, new AbortController().signal)
+    await ctx.forge.review.submitReview(ref(3), { kind: 'comment', headSha: head, comment: { path: 'a', side: 'R', startLine: 1, endLine: 1, body: 'x' } },
       new AbortController().signal)
-    await ctx.forge.setViewed(ref(3), { path: 'src/a.ts', viewed: true, headSha: head }, new AbortController().signal)
+    await ctx.forge.review.setViewed(ref(3), { path: 'src/a.ts', viewed: true, headSha: head }, new AbortController().signal)
     await new Promise(settled => setTimeout(settled, 0))
 
     expect(changes).toEqual([])
@@ -74,7 +74,7 @@ describe('forge/review-changed', () => {
     ctx.on('forge/review-changed', () => { throw new Error('listener failed') })
     const changes = record(ctx)
 
-    await expect(ctx.forge.writeReview(ref(3), resolve, new AbortController().signal)).resolves.toEqual({ ok: true })
+    await expect(ctx.forge.review.writeReview(ref(3), resolve, new AbortController().signal)).resolves.toEqual({ ok: true })
     await vi.waitFor(() => { expect(warning).toHaveBeenCalledWith(expect.stringContaining('review change listener failed')) })
     expect(changes).toHaveLength(1)
   })
@@ -87,11 +87,11 @@ describe('forge/review-changed', () => {
     const listener = vi.fn()
     const fiber = ctx.plugin({ inject: ['forge'], apply(child: Context) { child.on('forge/review-changed', listener) } })
     await fiber
-    await ctx.forge.writeReview(ref(3), resolve, new AbortController().signal)
+    await ctx.forge.review.writeReview(ref(3), resolve, new AbortController().signal)
     await vi.waitFor(() => { expect(listener).toHaveBeenCalledTimes(1) })
 
     await fiber.dispose()
-    await ctx.forge.writeReview(ref(3), resolve, new AbortController().signal)
+    await ctx.forge.review.writeReview(ref(3), resolve, new AbortController().signal)
     await new Promise(settled => setTimeout(settled, 0))
     expect(listener).toHaveBeenCalledTimes(1)
   })
@@ -104,11 +104,11 @@ describe('mergeBase', () => {
     await provide(ctx, provider)
     const signal = new AbortController().signal
 
-    await expect(ctx.forge.mergeBase(ref(3), 'b'.repeat(40), head, signal))
+    await expect(ctx.forge.code.mergeBase(ref(3), 'b'.repeat(40), head, signal))
       .resolves.toEqual({ code: 'unsupported', message: 'This provider does not name merge bases' })
     const mergeBase = vi.fn(async () => 'c'.repeat(40))
     Object.assign(provider, { mergeBase })
-    await expect(ctx.forge.mergeBase(ref(3), 'b'.repeat(40), head, signal)).resolves.toBe('c'.repeat(40))
+    await expect(ctx.forge.code.mergeBase(ref(3), 'b'.repeat(40), head, signal)).resolves.toBe('c'.repeat(40))
     expect(mergeBase).toHaveBeenCalledWith(ref(3), 'b'.repeat(40), head, expect.any(AbortSignal))
   })
 })

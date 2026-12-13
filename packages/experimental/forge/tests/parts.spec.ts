@@ -34,12 +34,12 @@ function provider(sizes: { readonly snapshotBatchSize?: number; readonly briefBa
 
 function snapshots(context: Context, target: ChangeRequestRef): { updates: ChangeRequestUpdate[]; unwatch: () => void } {
   const updates: ChangeRequestUpdate[] = []
-  return { updates, unwatch: context.forge.watch(target, (update) => { updates.push(update) }) }
+  return { updates, unwatch: context.forge.status.watch(target, (update) => { updates.push(update) }) }
 }
 
 function briefs(context: Context, target: ChangeRequestRef): { updates: ChangeRequestBriefUpdate[]; unwatch: () => void } {
   const updates: ChangeRequestBriefUpdate[] = []
-  return { updates, unwatch: context.forge.watchBrief(target, (update) => { updates.push(update) }) }
+  return { updates, unwatch: context.forge.status.watchBrief(target, (update) => { updates.push(update) }) }
 }
 
 /** Make every call of `target` at one level stay pending until released or until its signal aborts. */
@@ -70,7 +70,7 @@ describe('forge fetches in parts', () => {
     ctx = await forgeContext(config)
     await provide(ctx, reader)
     const refs = [ref(1), ref(2, second), ref(3, { ...demo, host: 'FAKE.test' }), ref(4), ref(5, second), ref(6, second)]
-    for (const target of refs) ctx.forge.watch(target, ignore)
+    for (const target of refs) ctx.forge.status.watch(target, ignore)
 
     await vi.advanceTimersByTimeAsync(0)
 
@@ -84,7 +84,7 @@ describe('forge fetches in parts', () => {
     const reader = provider(sizes, 1, 2, 3)
     ctx = await forgeContext(config)
     await provide(ctx, reader)
-    for (const number of [1, 2, 3]) ctx.forge.watchBrief(ref(number), ignore)
+    for (const number of [1, 2, 3]) ctx.forge.status.watchBrief(ref(number), ignore)
 
     await vi.advanceTimersByTimeAsync(0)
 
@@ -96,7 +96,7 @@ describe('forge fetches in parts', () => {
     const reader = Object.assign(new FakeProvider(), { snapshotBatchSize: 2, briefBatchSize: 1 })
     ctx = await forgeContext(config)
     await provide(ctx, reader)
-    for (const number of [1, 2, 3]) ctx.forge.watchBrief(ref(number), ignore)
+    for (const number of [1, 2, 3]) ctx.forge.status.watchBrief(ref(number), ignore)
 
     await vi.advanceTimersByTimeAsync(0)
 
@@ -175,7 +175,7 @@ describe('forge fetches in parts', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(numbers(reader.fetches)).toEqual([[1, 2]])
 
-    ctx.forge.watch(ref(4), ignore)
+    ctx.forge.status.watch(ref(4), ignore)
     await vi.advanceTimersByTimeAsync(0)
     expect(numbers(reader.fetches)).toEqual([[1, 2], [4]])
   })
@@ -185,12 +185,12 @@ describe('forge fetches in parts', () => {
     const release = hold(reader, 'brief')
     ctx = await forgeContext(config)
     await provide(ctx, reader)
-    ctx.forge.watchBrief(ref(1), ignore)
+    ctx.forge.status.watchBrief(ref(1), ignore)
     const list = briefs(ctx, ref(2))
     await vi.advanceTimersByTimeAsync(0)
 
     // A panel opens on the waiting change request: its snapshot is read at once, beside the brief call in flight.
-    ctx.forge.watch(ref(2), ignore)
+    ctx.forge.status.watch(ref(2), ignore)
     await vi.advanceTimersByTimeAsync(0)
     expect(numbers(reader.fetches)).toEqual([[2]])
     expect(list.updates).toHaveLength(1)
@@ -206,8 +206,8 @@ describe('forge fetches in parts', () => {
     const release = hold(reader, 'brief')
     ctx = await forgeContext(config)
     await provide(ctx, reader)
-    ctx.forge.watchBrief(ref(1), ignore)
-    ctx.forge.watchBrief(ref(2), ignore)
+    ctx.forge.status.watchBrief(ref(1), ignore)
+    ctx.forge.status.watchBrief(ref(2), ignore)
     await vi.advanceTimersByTimeAsync(0)
 
     // The call before its own returns before the timer of the new watcher runs.
@@ -227,7 +227,7 @@ describe('forge fetches in parts', () => {
     const release = hold(reader, 'snapshot')
     ctx = await forgeContext(config)
     await provide(ctx, reader)
-    ctx.forge.watch(ref(1), ignore)
+    ctx.forge.status.watch(ref(1), ignore)
     const panel = snapshots(ctx, ref(2))
     const list = briefs(ctx, ref(2))
     await vi.advanceTimersByTimeAsync(0)
@@ -246,11 +246,11 @@ describe('forge fetches in parts', () => {
     const release = hold(reader, 'snapshot')
     ctx = await forgeContext(config)
     await provide(ctx, reader)
-    ctx.forge.watch(ref(1), ignore)
-    ctx.forge.watch(ref(2), ignore)
+    ctx.forge.status.watch(ref(1), ignore)
+    ctx.forge.status.watch(ref(2), ignore)
     await vi.advanceTimersByTimeAsync(0)
 
-    ctx.forge.refresh(ref(2))
+    ctx.forge.status.refresh(ref(2))
     release()
     await vi.advanceTimersByTimeAsync(0)
     release()
