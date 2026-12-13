@@ -171,6 +171,11 @@ test('exempts line comments, block comments, JSDoc, and whitespace-only script c
       'const re = /foo\\/bar/gi // new\nconst d = "10" / 2 // new\n',
     ],
     [
+      'comment edit beside unchanged triple-slash directive, export default regex, and for await regex',
+      '/// <reference path="./a  b.d.ts" />\n// old\nasync function f(xs) { for await (const x of xs) /[//]x/.test(x) }\nexport default /[//]y/\n',
+      '/// <reference path="./a  b.d.ts" />\n// new\nasync function f(xs) { for await (const x of xs) /[//]x/.test(x) }\nexport default /[//]y/\n',
+    ],
+    [
       'CRLF vs LF line endings only',
       'export const x = 1\r\nexport const y = 2\r\n',
       'export const x = 1\nexport const y = 2\n',
@@ -208,6 +213,31 @@ test('fails closed on code, string, template, regex, ASI, directive, binary, and
       'if (ok) /foo\\/\\/new/g.test(s)\n',
     ],
     [
+      'regex literal containing // inside char class after export default',
+      'export default /[//]old/.test(x) ? 1 : 2\n',
+      'export default /[//]new/.test(x) ? 999 : 0\n',
+    ],
+    [
+      'regex literal containing // inside char class after instanceof',
+      'const ok = x instanceof /[//]old/\n',
+      'const ok = x instanceof /[//]new/\n',
+    ],
+    [
+      'regex literal containing // inside char class after for await control paren',
+      'async function f(xs) { for await (const x of xs) /[//]old/.test(x) }\n',
+      'async function f(xs) { for await (const x of xs) /[//]new/.test(x) }\n',
+    ],
+    [
+      'Unicode line separator U+2028 after line comment fails closed',
+      '// note\u2028export const x = 1\n',
+      '// note\u2028export const x = 2\n',
+    ],
+    [
+      'Unicode paragraph separator U+2029 inside block comment fails closed',
+      'function f() { return /*\u2029*/ 1 }\n',
+      'function f() { return 1 }\n',
+    ],
+    [
       'regex literal flags changed',
       'const re = /foo/g\n',
       'const re = /foo/i\n',
@@ -231,6 +261,11 @@ test('fails closed on code, string, template, regex, ASI, directive, binary, and
       'TypeScript triple-slash reference directive changed',
       '/// <reference types="node" />\nexport const x = 1\n',
       '/// <reference types="vite/client" />\nexport const x = 1\n',
+    ],
+    [
+      'TypeScript triple-slash reference attribute whitespace changed',
+      '/// <reference path="./a  b.d.ts" />\nexport const x = 1\n',
+      '/// <reference path="./a b.d.ts" />\nexport const x = 1\n',
     ],
     [
       'whitespace inside string literal changed',
@@ -268,6 +303,18 @@ test('fails closed on code, string, template, regex, ASI, directive, binary, and
 
   assert.equal(scanScript('/* unclosed'), null)
   assert.equal(scanScript('const r = /unclosed\n'), null)
+  assert.equal(scanScript('// line\u2028const x = 1\n'), null)
+  assert.equal(scanScript('// line\u2029const x = 1\n'), null)
+  // Linear scan check: a 200 KB single code segment without comments or strings must scan cleanly.
+  const largeBody = 'export const identifierName = otherIdentifier + 12345\n'.repeat(4000)
+  assert.equal(
+    isCommentOrWhitespaceOnlyScriptChange(
+      Buffer.from(`// before\n${largeBody}`, 'utf8'),
+      Buffer.from(`// after\n${largeBody}`, 'utf8'),
+    ),
+    true,
+    'large single-segment file scans linearly and exempts comment-only edit',
+  )
   assert.equal(
     isCommentOrWhitespaceOnlyScriptChange(Buffer.from([0x61, 0x00, 0x62]), Buffer.from([0x61, 0x00, 0x63])),
     false,

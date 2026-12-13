@@ -1290,6 +1290,25 @@ test('holds approval and renders matched files in status comment when Product Ap
   assert.doesNotMatch(String(body), /pkg-21/u)
   assert.match(String(body), /- …and 2 more files/u)
   assert.ok(output.some(line => line.includes('Product approval (product-approvers) required for files:')))
+
+  // PR-controlled paths with backticks, mentions, or control chars are sanitized in the Markdown comment
+  const injected = 'packages/client/a/src/` [click](https://example.invalid) @team\n\r\u0007file.ts'
+  const sanitizedRun = pilotApis({ reviews: [review('imccyu', 'APPROVED')] })
+  await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    productApprovalTeamSource: 'product-approvers',
+    teamApi: productTeamApi('product-reviewer'),
+    getOwnership: noOwnership,
+    getProductApproval: async () => ({ files: [injected] }),
+    readApi: sanitizedRun.readApi,
+    commentApi: sanitizedRun.commentApi,
+    reviewApi: sanitizedRun.reviewApi,
+    write: () => {},
+  })
+  const sanitizedBody = sanitizedRun.commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
+  assert.match(String(sanitizedBody), /- `packages\/client\/a\/src\/ \[click\]\(https:\/\/example\.invalid\) teamfile\.ts`\n/u)
+  assert.doesNotMatch(String(sanitizedBody), /@team/u)
 })
 
 test('records direct Product Approver in the submitted approval review body', async () => {

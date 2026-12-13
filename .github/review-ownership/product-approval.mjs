@@ -32,7 +32,7 @@ const COMMENT_EXEMPT_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.ts', '.mts',
 const REGULAR_FILE_MODES = new Set(['100644', '100755'])
 const TRIPLE_SLASH_DIRECTIVE = /^\/\/\/\s*<(?:reference|amd-module|amd-dependency)\b/u
 const REGEX_PRECEDERS = new Set(['', '(', ',', '=', ':', '[', '!', '&', '|', '?', '{', '}', ';', '~', '+', '-', '*', '%', '<', '>', '^'])
-const REGEX_KEYWORDS = new Set(['return', 'typeof', 'case', 'do', 'else', 'in', 'of', 'new', 'delete', 'void', 'throw', 'yield', 'await'])
+const REGEX_KEYWORDS = new Set(['return', 'typeof', 'case', 'default', 'do', 'else', 'in', 'instanceof', 'of', 'new', 'delete', 'void', 'throw', 'yield', 'await'])
 const CONTROL_KEYWORDS = new Set(['if', 'while', 'for', 'with'])
 const INITIAL_FETCH_DEPTH = 150
 const UTF8_FATAL = new TextDecoder('utf-8', { fatal: true })
@@ -152,6 +152,8 @@ export function isCommentExemptScriptPath(path) {
  * @returns {Array<{type: 'code' | 'comment' | 'multiline-comment' | 'string', text: string}> | null} Lexical segments or null.
  */
 export function scanScript(source) {
+  // ECMAScript treats U+2028 and U+2029 as line terminators; fail closed so comment/ASI boundaries stay exact.
+  if (/[\u2028\u2029]/u.test(source)) return null
   const text = source.replace(/\r\n?/gu, '\n')
   const segments = []
   const templates = []
@@ -160,6 +162,7 @@ export function scanScript(source) {
   let lastTokenKind = 'start'
   let lastNonWsChar = ''
   let lastWord = ''
+  let isForAwait = false
   let index = 0
 
   const flush = () => {
@@ -190,13 +193,15 @@ export function scanScript(source) {
     if (char === '/' && next === '/') {
       const end = lineEnd(text, index)
       const body = text.slice(index, end)
+      flush()
       if (TRIPLE_SLASH_DIRECTIVE.test(body)) {
-        code += body
+        // Preserve triple-slash directives verbatim so whitespace inside attributes fails closed.
+        segments.push({ type: 'string', text: body })
         lastTokenKind = 'code'
         lastNonWsChar = body.trimEnd().slice(-1)
         lastWord = ''
+        isForAwait = false
       } else {
-        flush()
         segments.push({ type: 'comment', text: body })
       }
       index = end
@@ -215,6 +220,7 @@ export function scanScript(source) {
       lastTokenKind = 'value'
       lastNonWsChar = char
       lastWord = ''
+      isForAwait = false
       index = end
     } else if (char === '`' || (char === '}' && templates.at(-1) === 0)) {
       if (char === '}') templates.pop()
@@ -231,6 +237,7 @@ export function scanScript(source) {
         lastNonWsChar = '`'
       }
       lastWord = ''
+      isForAwait = false
       index = end
     } else if (char === '/' && canStartRegex()) {
       const end = closeRegex(text, index)
@@ -240,28 +247,49 @@ export function scanScript(source) {
       lastTokenKind = 'value'
       lastNonWsChar = '/'
       lastWord = ''
+      isForAwait = false
+      index = end
+    } else if (/[A-Za-z_$]/u.test(char)) {
+      let end = index + 1
+      while (end < text.length && /[A-Za-z0-9_$]/u.test(text[end] ?? '')) end++
+      const word = text.slice(index, end)
+      const precededByDot = lastNonWsChar === '.'
+      isForAwait = !precededByDot && lastWord === 'for' && word === 'await'
+      lastWord = precededByDot ? '' : word
+      lastTokenKind = 'code'
+      lastNonWsChar = word[word.length - 1] ?? ''
+      code += word
+      index = end
+    } else if (/[0-9]/u.test(char)) {
+      let end = index + 1
+      while (end < text.length && /[A-Za-z0-9_$]/u.test(text[end] ?? '')) end++
+      const token = text.slice(index, end)
+      lastTokenKind = 'code'
+      lastNonWsChar = token[token.length - 1] ?? ''
+      lastWord = ''
+      isForAwait = false
+      code += token
       index = end
     } else {
       if (templates.length > 0 && char === '{') templates[templates.length - 1] = (templates.at(-1) ?? 0) + 1
       if (templates.length > 0 && char === '}') templates[templates.length - 1] = (templates.at(-1) ?? 1) - 1
       if (char === '(') {
-        parenIsControl.push(lastWord !== '' && CONTROL_KEYWORDS.has(lastWord))
+        parenIsControl.push(isForAwait || (lastWord !== '' && CONTROL_KEYWORDS.has(lastWord)))
         lastTokenKind = 'code'
         lastNonWsChar = '('
         lastWord = ''
+        isForAwait = false
       } else if (char === ')') {
         const closedControl = parenIsControl.pop() ?? false
         lastTokenKind = closedControl ? 'control-close' : 'code'
         lastNonWsChar = ')'
         lastWord = ''
+        isForAwait = false
       } else if (!/\s/u.test(char)) {
         lastTokenKind = 'code'
         lastNonWsChar = char
-        if (/[A-Za-z0-9_$]/u.test(char)) {
-          lastWord = /(?:^|[^\w$.])([A-Za-z_$][\w$]*)$/u.exec(`${code}${char}`)?.[1] ?? ''
-        } else {
-          lastWord = ''
-        }
+        lastWord = ''
+        isForAwait = false
       }
       code += char
       index++

@@ -301,7 +301,7 @@ function statusCommentBody(result, reviewResult) {
     const noun = count === 1 ? 'non-comment product file' : 'non-comment product files'
     lines.push('', `Product approval is required from a member of the \`${result.productApproval.team}\` team (${count} ${noun} changed):`)
     for (const file of result.productApproval.files.slice(0, MAX_DISPLAYED_PRODUCT_FILES)) {
-      lines.push(`- \`${file}\``)
+      lines.push(`- \`${sanitizeDisplayPath(file)}\``)
     }
     const overflow = count - MAX_DISPLAYED_PRODUCT_FILES
     if (overflow > 0) lines.push(`- …and ${overflow} more ${overflow === 1 ? 'file' : 'files'}`)
@@ -349,6 +349,18 @@ function writeProductApprovalLog(write, productApproval, draft) {
   } else {
     writeList(write, `Product approval (${productApproval.team}) required for files`, productApproval.files)
   }
+}
+
+function sanitizeDisplayPath(file) {
+  // Strip backticks, mention triggers, and ASCII control characters so PR-controlled file paths
+  // cannot break Markdown code spans or mention accounts in the bot status comment.
+  let out = ''
+  for (const ch of file) {
+    const code = ch.charCodeAt(0)
+    if (ch === '`' || ch === '@' || code < 0x20 || code === 0x7f) continue
+    out += ch
+  }
+  return out
 }
 
 function countedApprovalLines(result) {
