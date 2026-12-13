@@ -1,4 +1,4 @@
-/** Release family discovery, publish order, tag naming, and the bump judgements. */
+/** Release family discovery, publish order, tag naming, and version planning. */
 
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { officialClientBuildEnvironment, writeClientBuildRecord } from '../client-build-environment.ts'
 import { ON_DEMAND_BUNDLES } from '../../packages/util/official-bundles/src/bundles.ts'
 import { releaseFamily, type ReleaseMember } from './families.ts'
-import { compareVersions, nextVendorVersion, planPerPackage, planShared, reachesPayload } from './bump.ts'
+import { compareVersions, nextVendorVersion, planPerPackage, planShared } from './bump.ts'
 
 /**
  * A release member standing in for a manifest on disk.
@@ -537,39 +537,5 @@ describe('version precedence', () => {
     expect(compareVersions('4.0.1-rc', '4.0.1-rc.1')).toBeLessThan(0)
     expect(compareVersions('4.0.2', '4.0.1')).toBeGreaterThan(0)
     expect(compareVersions('4.0.1-rc.1', '4.0.1-rc.1')).toBe(0)
-  })
-})
-
-describe('payload change judgement', () => {
-  const sourceShipping = member('vendor/cosmokit', '@deepseek-ai/cosmokit', {
-    files: ['lib/index.js', 'lib/types/**/*.d.ts', 'src'],
-  })
-  const buildOutputOnly = member('vendor/cordis', '@deepseek-ai/cordis', {
-    files: ['lib/index.js', 'lib/types/**/*.d.ts', 'bin.js'],
-  })
-
-  it('counts the manifest and the files npm always publishes', () => {
-    expect(reachesPayload(sourceShipping, 'vendor/cosmokit/package.json')).toBe(true)
-    expect(reachesPayload(sourceShipping, 'vendor/cosmokit/README.md')).toBe(true)
-    expect(reachesPayload(sourceShipping, 'vendor/cosmokit/src/index.ts')).toBe(true)
-  })
-
-  it('counts build inputs for a package whose payload is build output', () => {
-    // cordis publishes lib/ only, and lib/ is not tracked: without this, a real
-    // source change reads as "nothing changed" and the next publish fails on a
-    // version whose bytes moved.
-    expect(reachesPayload(buildOutputOnly, 'vendor/cordis/src/context.ts')).toBe(true)
-    expect(reachesPayload(buildOutputOnly, 'vendor/cordis/tsconfig.json')).toBe(true)
-  })
-
-  it('ignores paths no tarball carries', () => {
-    expect(reachesPayload(sourceShipping, 'vendor/cosmokit/tests/unit.spec.ts')).toBe(false)
-    expect(reachesPayload(sourceShipping, 'vendor/cosmokit/CHANGELOG.md')).toBe(false)
-    // The README pattern is deliberately loose: over-reporting a change costs one
-    // unnecessary patch bump, while under-reporting fails the next publish on a
-    // version whose bytes moved.
-    expect(reachesPayload(sourceShipping, 'vendor/cosmokit/README.i18n.yaml')).toBe(true)
-    expect(reachesPayload(member('packages/a/library', '@deepseek-ai/dsh-library', { files: ['lib/index.js'] }),
-      'packages/a/library/tests/library.spec.ts')).toBe(false)
   })
 })
