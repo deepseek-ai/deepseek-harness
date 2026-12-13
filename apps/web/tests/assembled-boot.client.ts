@@ -22,7 +22,7 @@ import {
 } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import {
   createAssembledRemote, type AssembledRemote, type AssembledRemoteOptions,
-} from './assembled-remote.ts'
+} from './assembled-remote.client.ts'
 
 // Dynamic plugins use built bundles; this in-process shell seeds the modules the product shell seeds, and the page
 // mounts the test React provider row in place of the product `ui-react` row (see mountAssembledApp).
@@ -78,7 +78,7 @@ const workspacePackageManifests = new Map(globSync('packages/*/*/package.json', 
   if (pkg.name === undefined) throw new Error(`assembled boot: workspace package has no name: ${path}`)
   return [pkg.name, path]
 }))
-const appBoot = await import(pathToFileURL(webBundleResolver.resolve('@deepseek-ai/dsh-app-boot')).href) as unknown as BootComposition
+const appBoot = await import(pathToFileURL(webBundleResolver.resolve('@deepseek-ai/dsh-app-boot')).href) as BootComposition
 
 function resolvePackageManifest(specifier: string): string | undefined {
   return workspacePackageManifests.get(specifier)
@@ -246,7 +246,7 @@ export function installAssembledBootEnv(): void {
     document.title = 'DeepSeek Harness'
     vi.stubGlobal('ResizeObserver', ResizeObserverStub)
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
-      setTimeout(() => { callback(0) }, 0) as unknown as number)
+      window.setTimeout(() => { callback(0) }, 0))
     vi.stubGlobal('cancelAnimationFrame', (id: number) => { clearTimeout(id) })
   })
 
@@ -273,11 +273,9 @@ export function installAssembledBootEnv(): void {
     document.head.querySelectorAll('style[data-plugin]').forEach((style) => { style.remove() })
     document.title = ''
     history.replaceState(null, '', '/')
-    // Deleting the own properties uncovers jsdom's own accessors again
-    // (Navigator declares both readonly, hence the erased receiver).
-    const ownNavigator = navigator as unknown as Record<string, unknown>
-    delete ownNavigator.languages
-    delete ownNavigator.language
+    // Deleting the own properties uncovers jsdom's own accessors again.
+    Reflect.deleteProperty(navigator, 'languages')
+    Reflect.deleteProperty(navigator, 'language')
     vi.unstubAllGlobals()
     if (fontsDescriptor === undefined) Reflect.deleteProperty(document, 'fonts')
     else Object.defineProperty(document, 'fonts', fontsDescriptor)
