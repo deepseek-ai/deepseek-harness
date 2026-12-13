@@ -165,7 +165,8 @@ export function responseFailure(output: GhOutput, body: unknown): ForgeFailure {
   const message = firstLine(output.stderr) ?? detail
     ?? (output.exitCode === 0 ? 'unexpected GitHub response' : `gh exited with ${output.exitCode}`)
   const limited = typeof body === 'object' && body !== null && 'type' in body && body.type === 'RATE_LIMITED'
-  return { code: AUTHENTICATION.test(message) ? 'unauthenticated' : limited || RATE_LIMIT.test(message) ? 'rate-limited' : 'unavailable', message }
+  if (AUTHENTICATION.test(message)) return { code: 'unauthenticated', message }
+  return { code: limited || RATE_LIMIT.test(message) ? 'rate-limited' : 'unavailable', message }
 }
 
 /**

@@ -19,7 +19,7 @@ import type {
 export { ForgeActionService } from './actions.ts'
 export { ForgeCodeService } from './code.ts'
 export { ForgeDiscussionService } from './discussion.ts'
-export { FORGE_ERROR_CODES, ForgeError } from './errors.ts'
+export { ForgeError } from './errors.ts'
 export type { ForgeErrorCode } from './errors.ts'
 export { changeRequestKey } from './keys.ts'
 export { ForgeReviewService } from './review.ts'

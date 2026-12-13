@@ -500,8 +500,10 @@ function outcomeOf(key: ChangeRequestKey, level: StatusLevel, reading: Reading):
   const missing: Outcome = { failure: { code: 'unavailable', message: `provider returned no result for ${key}` }, level }
   if (reading.kind === 'snapshot') {
     const result = reading.results.get(key)
-    return result === undefined ? missing : 'code' in result ? { failure: result, level } : { snapshot: result }
+    if (result === undefined) return missing
+    return 'code' in result ? { failure: result, level } : { snapshot: result }
   }
   const result = reading.results.get(key)
-  return result === undefined ? missing : 'code' in result ? { failure: result, level } : { brief: result }
+  if (result === undefined) return missing
+  return 'code' in result ? { failure: result, level } : { brief: result }
 }

@@ -78,7 +78,8 @@ export class GitLabReview implements ForgeReviewProvider {
     const files = await this.cached(`${changeRequestKey(ref)}:${file.baseSha}..${file.headSha}:${file.newPath}`, async () => {
       const text = async (commit: string, path: string): Promise<string | undefined> => {
         const read = await fileTextOf(this.client.api, ref, commit, path, signal)
-        return typeof read === 'string' ? read : read.code === 'not-found' ? '' : undefined
+        if (typeof read === 'string') return read
+        return read.code === 'not-found' ? '' : undefined
       }
       const [before, after] = await Promise.all([text(file.baseSha, file.oldPath), text(file.headSha, file.newPath)])
       if (before === undefined || after === undefined) return undefined

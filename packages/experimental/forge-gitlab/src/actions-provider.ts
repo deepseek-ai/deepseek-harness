@@ -21,6 +21,7 @@ const STATE_MUTATION: Record<ChangeRequestStateChange, readonly [mutation: strin
 export class GitLabActions implements ForgeActionProvider {
   readonly reviewers: ForgeReviewersProvider
 
+  /* jscpd:ignore-start -- the GitLab and GitHub providers build this group the same way; no package below both holds provider classes. */
   /**
    * @param client - host check and GitLab access of the provider.
    * @param readChecks - reads the complete checks of one merge request, which a retry of its failed jobs starts from.
@@ -36,6 +37,7 @@ export class GitLabActions implements ForgeActionProvider {
   async markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
     return await this.changeState(ref, 'ready', signal)
   }
+  /* jscpd:ignore-end */
 
   /**
    * Change a merge request's state through GraphQL: its draft flag with `mergeRequestSetDraft`, and closing and
