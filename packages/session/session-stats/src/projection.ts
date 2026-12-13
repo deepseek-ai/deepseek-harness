@@ -1,5 +1,5 @@
 /**
- * The `sessionStats` projection unit: a pure fold of step boundaries, stream
+ * The `sessionStats` projection unit: a pure fold of step boundaries,
  * embedded streams, tool pairs, and assembled assistant messages into whole-log counts
  * and wall times.
  *
@@ -10,15 +10,11 @@
  * max-tokens usage-host messages (empty content, excluded from the surface)
  * and undercount cancelled steps (aborted before the message assembles).
  *
- * The wall-time folds mirror the client window fold field by field
- * (`deriveStats` in dsh-client-ui-conversation, that fold's whole-window
- * fallback role): model time is `step/start` → `assistant/message`, first
- * token is the first non-empty delta chunk and survives an in-step
- * `llm/retry`, decode spans first token → assembled message on steps that
- * also report output tokens, and tool time pairs `tool/call` → `tool/result`
- * by callId. A cancelled step assembles no message, so its partial stream
- * time stays uncounted in every time figure — matching the window, which
- * renders it as an untimed interrupted node.
+ * Model time spans step/start to assistant/message. The first non-empty
+ * delta survives an in-step retry. Decode time runs from that delta to
+ * the assembled message on steps reporting output tokens. A cancelled
+ * request without a message contributes no model timing. Tool time pairs
+ * tool/call and tool/result by callId.
  *
  * @module @deepseek-ai/dsh-session-stats/projection
  */
@@ -92,8 +88,7 @@ const sessionStatsStateSchema = sessionStatsSchema.extend({
 })
 
 /**
- * Provider-reported completion tokens, guarded the way the window fold guards
- * node usage.
+ * Read the provider-reported completion token count.
  * @param usage - the assistant/message event's optional usage record.
  * @returns the output-token count, or null when unreported or invalid.
  */

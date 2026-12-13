@@ -214,7 +214,7 @@ describe('sessionStats wall-time fold (controlled timestamps)', () => {
     }))
   })
 
-  it('keeps the first attempt token boundary across an in-step retry (window resetForRetry parity)', () => {
+  it('keeps the first attempt token boundary across an in-step retry', () => {
     expect(fold([
       at(1_000, 'step/start', { turn: 1, step: 1 }),
       attemptAt(1_100, [{
@@ -335,7 +335,6 @@ describe('sessionStats wall-time fold (controlled timestamps)', () => {
   it('skips decode for an invalid usage report and ignores a duplicate assembled message', () => {
     const events = [
       at(1_000, 'step/start', { turn: 1, step: 1 }),
-      // A malformed provider report: guarded like the window fold guards node usage.
       messageAt(2_000, [{
         time: 1_400, chunk: { type: 'text-delta', index: 0, text: 'a' },
       }], { inputTokens: 1, outputTokens: -5 }),

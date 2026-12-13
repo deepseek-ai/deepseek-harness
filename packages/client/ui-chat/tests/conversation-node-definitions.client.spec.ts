@@ -1364,12 +1364,12 @@ describe('built-in conversation node Definitions', () => {
     const toolOnlySnapshot = snapshot(toolOnlyValue)
     expect(toolOnlySnapshot.order.map(key => toolOnlySnapshot.nodes.get(key)?.kind)).toEqual(['turn-process', 'tool-call'])
     expect(node(toolOnlySnapshot, 'tool-call')?.data).toMatchObject({ root: { phase: 'preparing' } })
-    expect(node(toolOnlySnapshot, 'assistant-step')?.visibility).toBe('hidden')
-    expect(toolOnlySnapshot.legacy.nodes).toMatchObject([{
-      kind: 'assistant',
-      seq: 33,
-      timing: { firstTokenTime: 1_700_000_000_032 },
-    }])
+    expect(node(toolOnlySnapshot, 'assistant-step')).toMatchObject({
+      visibility: 'hidden',
+      data: {
+        finalNode: { kind: 'assistant', seq: 33, timing: { firstTokenTime: 1_700_000_000_032 } },
+      },
+    })
 
     const interruptedToolOnlyValue = assembler([
       at(35, 'turn/start', { turn: 5 }),
@@ -1598,7 +1598,6 @@ describe('built-in conversation node Definitions', () => {
         { kind: 'tool-call', callId: 'call-1', name: '', argsRaw: '' },
       ],
     })
-    expect(snapshot(packed).legacy.partial).toBeNull()
     expect(node(snapshot(packed), 'assistant-step')).toBeUndefined()
 
     for (const value of [scalar, packed]) {
@@ -1615,7 +1614,6 @@ describe('built-in conversation node Definitions', () => {
       at(14, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
     ]
     const partialPacked = snapshot(assembler(packedInputs(partialHistory), true))
-    expect(partialPacked.legacy.partial).toBeNull()
     expect(node(partialPacked, 'assistant-step')).toBeUndefined()
 
     const finalizedHistory = [
@@ -2636,7 +2634,6 @@ describe('built-in conversation node Definitions', () => {
     expect(nodes.map(candidate => candidate.kind)).toEqual(['user', 'context'])
     expect(nodes[0]?.key).toBe(before?.key)
     expect(nodes[0]?.data).toMatchObject({ referenceLabels: ['Research notes'] })
-    expect(current.legacy.nodes[0]).toMatchObject({ referenceLabels: ['Research notes'] })
   })
 
   it('associates a claimed steering message with its following recall', () => {
