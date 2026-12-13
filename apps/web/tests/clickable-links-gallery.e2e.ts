@@ -15,7 +15,7 @@
 //   grep card's fold-only file headers, a failing bash card's exit status, and
 //   a generic tool card's IN/OUT surfaces.
 // Image thumbnails and subagent rows stay out: the first needs real attachment
-// bytes (image-display.expected.e2e.ts owns that route) and the second needs a
+// bytes (image-display.expected.client.e2e.ts owns that route) and the second needs a
 // child session (subagent-conversation owns it).
 import { fileURLToPath } from 'node:url'
 import type { Browser, Page } from 'playwright'

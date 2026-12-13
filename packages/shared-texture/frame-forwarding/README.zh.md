@@ -72,7 +72,7 @@ Desktop 在 macOS 和 Windows 的安装包中预装帧接收器。预览 bundle 
 <a id="understand-the-implementation"></a>
 ## 实现说明
 
-工作区将[原生接收器](native/receiver.cc)和传输源码放在插件目录，由 Desktop 按目标架构编译。插件 npm 包不含原生源码和二进制文件。每个通道是一个稳定的监听端；每个 producer 连接拥有自己的 Mach 端口或管道实例、帧与分配、信用和中继状态，[通道记录](../../../.agents/notes/implemented/architecture/2026-10-18-frame-forwarding-channels.zh.md)持有交接的理由。producer 的 GPU 与 Chromium 的不同时，Windows 接收器把每一帧读回并上传到 Chromium 的 adapter，读回后即归还 producer 的信用；producer 标记为可替换的帧（`frame_replaceable`，由 `dsh_frame_forwarding_submit_latest` 设置）随后会替换尚未开始上传的已暂存可替换帧，而请求帧按顺序保持排队。
+工作区将[原生接收器](native/receiver.cc)和传输源码放在插件目录，由 Desktop 按目标架构编译。插件 npm 包不含原生源码和二进制文件。每个通道是一个稳定的监听端；每个 producer 连接拥有自己的 Mach 端口或管道实例、帧与分配、信用和中继状态。producer 的 GPU 与 Chromium 的不同时，Windows 接收器把每一帧读回并上传到 Chromium 的 adapter，读回后即归还 producer 的信用；producer 标记为可替换的帧（`frame_replaceable`，由 `dsh_frame_forwarding_submit_latest` 设置）随后会替换尚未开始上传的已暂存可替换帧，而请求帧按顺序保持排队。
 
 Windows 中继按分配保留跨 staging 槽使用的导入纹理，仅为同一 NT 对象且尺寸一致的帧复用。分配退役时先清除缓存导入再返还额度；未完成的 GPU 复制继续持有其源纹理直至完成。
 

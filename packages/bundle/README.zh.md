@@ -37,7 +37,6 @@ kind: "package-group"
 
 - [dsh 应用](../../apps/cli/README.zh.md)——启动 profile 的 `dsh` 命令。
 - [app-boot](../boot/app-boot/README.zh.md)——profile 如何解析、分层与定制。
-- [Profile 插件组合包设计笔记](../../.agents/notes/implemented/architecture/2026-08-05-profile-plugin-bundles.zh.md)——profile 与组合包的组合设计。
 - [基础组合包 patch](base/cordis.patch.yml)——共享基础插件行（可运行 `pnpm run gen-doc-graphs --print composition` 按需渲染组合图）。
 
 <a id="dev-note"></a>

@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/simplification/2026-08-30-jsonl-only-session-persistence.md
+2026-08-30-jsonl-only-session-persistence.md: 2ae70c5ab71ddd43bef1d06a34a315ef83ddf12b
+2026-08-30-jsonl-only-session-persistence.zh.md: 9fe95658517b59c63999eb1d075b6f8c1e699c75

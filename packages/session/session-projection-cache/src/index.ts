@@ -14,8 +14,8 @@
  * it. The `sessionData` provider reads the rows back through the service's two
  * identity-checked reads: {@link SessionProjectionCache.checkpointRowsFor} for
  * the data view it opens and {@link SessionProjectionCache.checkpointRowsForHeader}
- * for zero-I/O snapshots. Design authority: the session-projection RFC
- * (.agents/notes/proposed/architecture/2026-07-27-session-projection-and-command-log.md).
+ * for zero-I/O snapshots. Design rationale: the session-projection decision
+ * (.agents/notes/implemented/architecture/2026-07-27-session-projection-and-command-log.md).
  * @module @deepseek-ai/dsh-session-projection-cache
  */
 

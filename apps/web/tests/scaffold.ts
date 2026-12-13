@@ -1,5 +1,4 @@
-// Shared scaffold for the keyless browser e2e lane (Agent Note:
-// .agents/notes/implemented/testing/2026-07-24-web-gui-browser-e2e-lane.md).
+// Shared scaffold for the keyless browser e2e lane (apps/web/tests/README.md).
 // Boots the REAL web composition — the dsh-base and dsh-web-app bundle
 // patches over the empty profile root through the vendored Loader (the same
 // layer stack the profile boot composes), patched the
@@ -1302,15 +1301,40 @@ async function assertReplaySession(
     .split(webUrl).join('{{webUrl}}')
   const prompts = normalizedSystemPrompts(actual, actualContext).map(normalizePrompt)
   const schemas = normalizedToolSchemas(actual, actualContext)
-  const promptPath = join(fixtureDir, 'system-prompt.expected.md')
-  const schemaPath = join(fixtureDir, 'tool-schemas.expected.json')
+  const promptSidecar = resolveWebSidecar(fixtureDir, manifest.header.systemPromptSource, 'system-prompt.expected.md')
+  const schemaSidecar = resolveWebSidecar(fixtureDir, manifest.header.toolSchemasSource, 'tool-schemas.expected.json')
   const promptSnapshot = formatSystemPromptSnapshot(prompts[0] as string, prompts.slice(1))
   const schemaSnapshot = formatToolSchemasSnapshot(schemas[0] as unknown[], schemas.slice(1))
   if (mode === 'refresh') {
-    await Promise.all([writeFile(promptPath, promptSnapshot), writeFile(schemaPath, schemaSnapshot)])
+    const writes: Promise<void>[] = []
+    if (promptSidecar.owned) writes.push(writeFile(promptSidecar.path, promptSnapshot))
+    if (schemaSidecar.owned) writes.push(writeFile(schemaSidecar.path, schemaSnapshot))
+    await Promise.all(writes)
   }
-  expect(promptSnapshot, `${fixturePath}: system-prompt pin`).toBe(await readFile(promptPath, 'utf8'))
-  expect(schemaSnapshot, `${fixturePath}: tool-schema pin`).toBe(await readFile(schemaPath, 'utf8'))
+  expect(promptSnapshot, `${fixturePath}: system-prompt pin`).toBe(await readFile(promptSidecar.path, 'utf8'))
+  expect(schemaSnapshot, `${fixturePath}: tool-schema pin`).toBe(await readFile(schemaSidecar.path, 'utf8'))
+}
+
+const SNAPSHOTS_ROOT = join(REPO_ROOT, 'snapshots')
+
+/**
+ * Resolve a pinned scenario's prompt or tool-schema sidecar, following an optional manifest
+ * source (single-segment same-suite name or `<suite>/<scenario>` cross-suite key).
+ * @param fixtureDir - scenario directory owning `snapshot.yml`.
+ * @param source - optional `header.systemPromptSource` or `header.toolSchemasSource`.
+ * @param filename - sidecar filename (`system-prompt.expected.md` or `tool-schemas.expected.json`).
+ * @returns absolute sidecar path and whether this scenario owns the sidecar directly.
+ */
+export function resolveWebSidecar(
+  fixtureDir: string,
+  source: string | undefined,
+  filename: 'system-prompt.expected.md' | 'tool-schemas.expected.json',
+): { path: string; owned: boolean } {
+  if (source === undefined) return { path: join(fixtureDir, filename), owned: true }
+  const targetDir = source.includes('/')
+    ? join(SNAPSHOTS_ROOT, source)
+    : join(dirname(fixtureDir), source)
+  return { path: join(targetDir, filename), owned: false }
 }
 
 /**

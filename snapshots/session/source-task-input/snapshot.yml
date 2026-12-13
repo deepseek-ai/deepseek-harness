@@ -6,3 +6,4 @@ recording: live
 header:
   class: source-task-input
   pin: true
+  toolSchemasSource: web-fetch

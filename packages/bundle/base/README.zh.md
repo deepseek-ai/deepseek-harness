@@ -113,7 +113,6 @@ patch 在自身上按平台门控两个 shell 栈：`bash-sandbox` 与 `tool-bas
 - [app-boot 的 profile 章节](../../boot/app-boot/README.zh.md)——profile 如何解析、分层与定制。
 - [组合包索引](../README.zh.md)——基于本核心构建的表层。
 - [基础组合包 patch](cordis.patch.yml)——确切的基础插件行（可用 `dsh --profile <name> --dump-default-config` 查看任意随附 profile，或运行 `pnpm run gen-doc-graphs --print composition` 渲染基础组合图）。
-- [Profile 组合包设计笔记](../../../.agents/notes/implemented/architecture/2026-08-05-profile-plugin-bundles.zh.md)——profile 与组合包的组合设计。
 - [Codex 与 Claude Code 提供方组合包](../../subagent/README.zh.md)——可叠加安装的可选提供方组合包。
 
 -----

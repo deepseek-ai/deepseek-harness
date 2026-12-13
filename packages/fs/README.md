@@ -43,11 +43,11 @@ The policy is a plugin, not a service the tools inject: removing it leaves the b
 <a id="related-documentation"></a>
 ## Related documentation
 
-Start with the subsystem reference for the shared vocabulary and error taxonomy, then the decisions that shaped the family.
+Start with the subsystem reference for the shared vocabulary and error taxonomy, then the related sandbox and architecture references.
 
 - [Filesystem subsystem](../../docs/subsystems/filesystem.md) — targets, outcomes, guards, policy events, and the error taxonomy.
 - [Cross-family fs sandbox reference](../sandbox/sandbox-policy/README.md) — the shared sandbox mode fence over the filesystem seam.
-- [Portable execution world consumers decision](../../.agents/notes/implemented/architecture/2026-07-28-portable-execution-world-consumers.md) — why filesystem and subprocess providers share one execution world.
+- [Architecture](../../docs/architecture.md) — capability seams and how filesystem and subprocess providers share one execution world.
 
 <a id="dev-note"></a>
 ## Dev Note

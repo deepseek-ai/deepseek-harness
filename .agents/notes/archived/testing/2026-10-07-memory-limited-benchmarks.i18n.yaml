@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/testing/2026-10-07-memory-limited-benchmarks.md
+2026-10-07-memory-limited-benchmarks.md: d550fe03e5e09407d98508e72e83965c5865ea12
+2026-10-07-memory-limited-benchmarks.zh.md: 203a25bf517c5e106577fd7df9ee331ad751ebac

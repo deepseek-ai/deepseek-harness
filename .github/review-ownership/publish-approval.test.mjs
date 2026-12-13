@@ -1254,3 +1254,121 @@ test('manual dispatch resolves only a canonical number to the live PR', async ()
     }), /workflow dispatch/u)
   }
 })
+
+const productTeamApi = (...logins) => async path => {
+  assert.equal(path, '/orgs/deepseek-harness/teams/product-approvers/members?per_page=100&page=1')
+  return logins.map((login, index) => ({ id: 3000 + index, login }))
+}
+
+test('holds approval and renders matched files in status comment when Product Approval is missing at 2/2 points', async () => {
+  const files = Array.from({ length: 22 }, (_, i) => `packages/client/pkg-${String(i + 1).padStart(2, '0')}/src/index.ts`)
+  const { readApi, commentApi, reviewApi, commentCalls, reviewCalls } = pilotApis({
+    reviews: [review('imccyu', 'APPROVED'), publisherReview('APPROVED', 200)],
+  })
+  const output = []
+  const result = await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    productApprovalTeamSource: 'product-approvers',
+    teamApi: productTeamApi('product-reviewer'),
+    getOwnership: noOwnership,
+    getProductApproval: async () => ({ files }),
+    readApi,
+    commentApi,
+    reviewApi,
+    write: line => output.push(line),
+  })
+  assert.equal(result.state, 'pending')
+  assert.equal(result.points, 2)
+  assert.ok(reviewCalls.some(call => call.method === 'PUT' && call.path.endsWith('/reviews/200/dismissals')))
+  const body = commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
+  assert.match(String(body), /## Weighted approval: 2\/2 points/u)
+  assert.doesNotMatch(String(body), /more approval point/u)
+  assert.match(String(body), /Product approval is required from a member of the `product-approvers` team \(22 non-comment product files changed\):/u)
+  assert.match(String(body), /- `packages\/client\/pkg-01\/src\/index\.ts`/u)
+  assert.match(String(body), /- `packages\/client\/pkg-20\/src\/index\.ts`/u)
+  assert.doesNotMatch(String(body), /pkg-21/u)
+  assert.match(String(body), /- …and 2 more files/u)
+  assert.ok(output.some(line => line.includes('Product approval (product-approvers) required for files:')))
+
+  // PR-controlled paths with backticks, mentions, or control chars are sanitized in the Markdown comment
+  const injected = 'packages/client/a/src/` [click](https://example.invalid) @team\n\r\u0007file.ts'
+  const sanitizedRun = pilotApis({ reviews: [review('imccyu', 'APPROVED')] })
+  await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    productApprovalTeamSource: 'product-approvers',
+    teamApi: productTeamApi('product-reviewer'),
+    getOwnership: noOwnership,
+    getProductApproval: async () => ({ files: [injected] }),
+    readApi: sanitizedRun.readApi,
+    commentApi: sanitizedRun.commentApi,
+    reviewApi: sanitizedRun.reviewApi,
+    write: () => {},
+  })
+  const sanitizedBody = sanitizedRun.commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
+  assert.match(String(sanitizedBody), /- `packages\/client\/a\/src\/ \[click\]\(https:\/\/example\.invalid\) teamfile\.ts`\n/u)
+  assert.doesNotMatch(String(sanitizedBody), /@team/u)
+})
+
+test('records direct Product Approver in the submitted approval review body', async () => {
+  const { readApi, commentApi, reviewApi, reviewCalls } = pilotApis({
+    reviews: [review('imccyu', 'APPROVED'), review('product-reviewer', 'APPROVED')],
+  })
+  const result = await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    productApprovalTeamSource: 'product-approvers',
+    teamApi: productTeamApi('product-reviewer'),
+    getOwnership: noOwnership,
+    getProductApproval: async () => assert.fail('must skip diff lookup after direct Product Approver review'),
+    readApi,
+    commentApi,
+    reviewApi,
+    write: () => {},
+  })
+  assert.equal(result.state, 'success')
+  const post = reviewCalls.find(call => call.method === 'POST' && call.path.endsWith('/pulls/42/reviews'))
+  assert.match(String(post?.body.body), /Product approval: @product-reviewer\./u)
+})
+
+test('retracts a stale approval when product-scope inspection or team lookup fails', async () => {
+  const { readApi, commentApi, reviewApi, reviewCalls } = pilotApis({
+    reviews: [review('imccyu', 'APPROVED'), publisherReview('APPROVED', 200)],
+  })
+  await assert.rejects(
+    runApprovalCheck({
+      event: pullRequestEvent(),
+      policySource,
+      productApprovalTeamSource: 'product-approvers',
+      teamApi: productTeamApi('product-reviewer'),
+      getOwnership: noOwnership,
+      getProductApproval: async () => { throw new Error('git fetch failed') },
+      readApi,
+      commentApi,
+      reviewApi,
+      write: () => {},
+    }),
+    /git fetch failed/u,
+  )
+  assert.ok(reviewCalls.some(call => call.method === 'PUT' && call.path.endsWith('/reviews/200/dismissals')))
+
+  const missingToken = pilotApis({
+    reviews: [review('imccyu', 'APPROVED'), publisherReview('APPROVED', 201)],
+  })
+  await assert.rejects(
+    runApprovalCheck({
+      event: pullRequestEvent(),
+      policySource,
+      productApprovalTeamSource: 'product-approvers',
+      getOwnership: noOwnership,
+      getProductApproval: async () => ({ files: [] }),
+      readApi: missingToken.readApi,
+      commentApi: missingToken.commentApi,
+      reviewApi: missingToken.reviewApi,
+      write: () => {},
+    }),
+    /TEAM_READ_TOKEN is not set/u,
+  )
+  assert.ok(missingToken.reviewCalls.some(call => call.method === 'PUT' && call.path.endsWith('/reviews/201/dismissals')))
+})

@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/bug-fix/2026-10-26-malformed-charset-declaration.md
+2026-10-26-malformed-charset-declaration.md: 984ed25f088c3dcfc909373a6e15d23fd9f16b10
+2026-10-26-malformed-charset-declaration.zh.md: 5d6113ff0bec689e4da7f74a40305ff83192e96d

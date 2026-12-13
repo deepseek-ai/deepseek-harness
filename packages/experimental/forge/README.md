@@ -91,7 +91,6 @@ One timer covers all watched change requests. When it fires, the service groups 
 - [Forge subsystem](../../../docs/subsystems/forge.md) — provider contract, change request types, and service reference.
 - [GitHub provider](../forge-github/README.md) — the provider for GitHub hosts.
 - [Session bindings](../forge-session/README.md) — the consumer that binds change requests to Sessions.
-- [Binding decision](../../../.agents/notes/implemented/feature/2026-10-09-session-change-request-bindings.md) — why bindings derive from shell results and status stays on the host.
 
 -----
 

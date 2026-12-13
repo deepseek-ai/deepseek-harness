@@ -152,7 +152,7 @@ Review: flag a direct assertion to `unknown`.
 - 在 `scripts/run-gates.ts` 中注册门禁。
 - 在规则的 `检查方式` 中写明门禁名称。
 
-列表中的条目不再匹配任何代码时，门禁也会失败。审查会拒绝向列表添加条目的变更，所以列表只减不增。
+常规检查容忍已失效的列表条目，并附带 `--prune` 命令将其打印出来；按需运行 `--prune` 将其移除。审查会拒绝向列表添加条目的变更，所以列表只减不增。
 
 对 TypeScript 或 JavaScript 语法形式，基于 `scripts/baseline-inventory.ts` 编写门禁。它按文件和语法指纹记录每处违规，`--prune` 会删除不再匹配代码的条目。
 
