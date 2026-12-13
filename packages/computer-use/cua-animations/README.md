@@ -105,7 +105,7 @@ For each border and pointer, the last owner's deadline determines when it can di
 
 ### Animator protocol
 
-On macOS, a preview can subscribe to the pointer of a Session and target window. The animator moves the live pointer layer into a separate transparent panel while that Session owns the visible pointer. The border stays private. The animator reports panel changes separately from instruction replies as `{"event":"cursor","watch":1,"pid":123,"cursor":"456"}` or with a null cursor when the panel disappears.
+The optional `cuaCursorSurfaces.watch` service method subscribes to the current pointer panel and its replacements for one Session and window. It returns a disposer. Watching alone never starts an animator. On macOS, the Host sends these subscriptions to the animator when it starts. The animator moves the live pointer layer into a separate transparent panel while that Session owns the visible pointer. The border stays private. The animator reports panel changes separately from instruction replies as `{"event":"cursor","watch":1,"pid":123,"cursor":"456"}` or with a null cursor when the panel disappears.
 
 The animator reads UTF-8 JSON lines from stdin. For each instruction with a numeric `id`, stdout carries one reply, either `{"id":1}` for success or `{"id":1,"error":"…"}` for refusal. Instructions can overlap. Match replies by `id`. An instruction targeting a missing window succeeds without drawing. Closing stdin removes all overlays and ends the process.
 

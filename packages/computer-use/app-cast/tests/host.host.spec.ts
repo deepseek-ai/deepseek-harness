@@ -10,7 +10,8 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { CuaApplicationId } from '@deepseek-ai/dsh-cua/types'
-import type { CuaOperationInput, CuaOperationSubmitEvent } from '@deepseek-ai/dsh-cua'
+import type {} from '@deepseek-ai/dsh-cua'
+import type { CursorSurface } from '@deepseek-ai/dsh-cua-animations'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FrameChannel, FrameRxId, FrameTx, FrameForwardingService } from '@deepseek-ai/dsh-frame-forwarding'
@@ -52,7 +53,8 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
     send({ id: command.id, ok: true, result })
   }
   let handler = answer
-  function send(message: object): void { processes.at(-1)?.write(JSON.stringify(message) + '\n') }
+  let answering: PassThrough | undefined
+  function send(message: object): void { (answering ?? processes.at(-1))?.write(JSON.stringify(message) + '\n') }
   function spawn(spec: Parameters<SubprocessRuntime['spawn']>[0]): SubprocessHandle {
     const index = processes.length
     const stdout = new PassThrough(), done = Promise.withResolvers<{ exitCode: number; signal: null }>()
@@ -69,7 +71,7 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
     processes.push(stdout)
     const stdin = new Writable({ write(chunk: Buffer, _encoding, callback) {
       const command = JSON.parse(chunk.toString()) as Record<string, unknown>
-      commands.push(command); handler(command); callback()
+      commands.push(command); answering = stdout; handler(command); answering = undefined; callback()
     }, final(callback) {
       if (waitForShutdown) void waitForShutdown().then(() => { exit(); callback() })
       else { exit(); callback() }
@@ -157,10 +159,10 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
     for (const stdout of processes) stdout.destroy()
   })
   /** Emit one CUA operation on a window; the returned function ends its native request. */
-  type AccessOptions = { appName?: string; sessionId?: SessionId; method?: CuaOperationSubmitEvent['method'] }
-  function access(windowId: string, { appName = 'Consented App', sessionId = session, method = 'click' }: AccessOptions = {}) {
+  type AccessOptions = { appName?: string; sessionId?: SessionId }
+  function access(windowId: string, { appName = 'Consented App', sessionId = session }: AccessOptions = {}) {
     const operation = Promise.withResolvers<Record<string, never>>()
-    const admission = ctx.parallel('cua/operation-submit', { sessionId, method, target: { appId, appName, windowId },
+    const admission = ctx.parallel('cua/operation-submit', { sessionId, method: 'click', target: { appId, appName, windowId },
       finished: operation.promise })
     return async (): Promise<void> => {
       operation.resolve({})
@@ -194,101 +196,92 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
     onCommand: (replace: typeof handler) => { handler = replace } }
 }
 
-const click = { type: 'pointer', x: 200, y: 150, gesture: { kind: 'click', count: 2, holdMs: 0 } } as const
-const move = { type: 'pointer', x: 120, y: 50, gesture: { kind: 'move' } } as const
-
-function prepare(ctx: Context, windowId: string, input: CuaOperationInput, method: CuaOperationSubmitEvent['method'] = 'click') {
-  return ctx.parallel('cua/operation-prepare', { sessionId: session, windowId, method, input })
+function cursorService(ctx: Context) {
+  const stop = vi.fn()
+  const watch = vi.fn<Context['cuaCursorSurfaces']['watch']>(() => stop)
+  const remove = ctx.provide('cuaCursorSurfaces', { watch })
+  function show(id?: string): void {
+    const notify = watch.mock.calls.at(-1)![2]
+    notify(id ? { windowId: brandString<CursorSurface['windowId']>(id), pid: 123 } : undefined)
+  }
+  return { watch, stop, remove, show }
 }
 
-test('a prepared click survives startup, follows only its viewer and clears at turn end', async () => {
+test('loading and unloading the optional animator adds and removes only the pointer channel', async () => {
   const f = fixture()
   await f.next()
-  const finish = f.access('A')
-  await f.ctx.parallel('cua/operation-prepare', { sessionId: otherSession, method: 'click', windowId: 'A', input: move })
-  await f.ctx.parallel('cua/operation-prepare', { sessionId: session, method: 'click', input: move })
-  await prepare(f.ctx, 'B', move)
-  await prepare(f.ctx, 'A', click)
-  await finish()
-  const first = await f.state('streaming')
-  expect(first.pointer).toMatchObject({ x: 200, y: 150, reducedMotion: false,
-    gesture: { kind: 'click', count: 2 } })
-  const type = f.access('A', { method: 'typeText' })
-  await prepare(f.ctx, 'A', { type: 'text', text: 'fixture text' }, 'typeText')
-  await type()
-  expect((await f.state('streaming')).pointer).toEqual(first.pointer)
-  f.ctx.provide('cuaAnimationPreference', {
-    blocked: { get: () => true }, register: () => () => {}, onChange: () => () => {}, available: () => true,
-  })
-  const again = f.access('A', { method: 'mouseMove' })
-  await prepare(f.ctx, 'A', move, 'mouseMove')
-  const second = await f.state('streaming')
-  expect(second.pointer).toMatchObject({ x: 120, y: 50, reducedMotion: true, gesture: { kind: 'move' } })
-  expect(second.pointer?.sequence).toBeGreaterThan(first.pointer!.sequence)
-  expect(second.media).toEqual(first.media)
-  await again()
-  f.sessionEvent('turn/end')
-  expect((await f.state('streaming')).pointer).toBeUndefined()
+  await f.access('7')()
+  const main = await f.state('streaming')
+  expect(main.cursor).toBeUndefined()
+  const service = cursorService(f.ctx)
+  await vi.waitFor(() => { expect(service.watch).toHaveBeenCalledWith(session, '7', expect.any(Function)) })
+  service.show('100')
+  const [both] = await f.until(states => !!states[0]?.cursor)
+  expect(both?.cursor).toEqual({ rx: 'rx-2' })
+  expect(f.starts()[1]).toMatchObject({ cursorPid: 123, windowId: '100', frameRate: 60 })
+  expect(JSON.stringify(both)).not.toContain('cursorPid')
+  await f.access('7')()
+  expect(service.watch).toHaveBeenCalledOnce()
+  service.show()
+  expect((await f.state('streaming')).cursor).toBeUndefined()
+  service.show('101')
+  await f.until(states => !!states[0]?.cursor)
+  await service.remove()
+  const [restored] = await f.until(states => !states[0]?.cursor)
+  expect(restored?.media).toEqual(main.media)
+  expect(service.stop).toHaveBeenCalledOnce()
+  expect(f.frames.close).not.toHaveBeenCalledWith(main.media!.rx)
 })
 
-test('a menu translates both drag endpoints into the document and omits an unmapped position', async () => {
+test('a transient pointer has its own bounds and cannot outlive the document or a change of target', async () => {
   const f = fixture()
+  const service = cursorService(f.ctx)
   f.onCommand((command) => {
     if (command.op === 'resolveWindow') {
-      const offset = command.windowId === 'menu' ? { x: -20, y: 60 } : undefined
-      f.send({ id: command.id, ok: true, result: { windowId: 'A', offset } })
+      f.send({ id: command.id, ok: true, result: { windowId: '7', offset: { x: 40, y: -10 } } })
     } else f.answer(command)
   })
   await f.next()
-  const finish = f.access('menu', { method: 'drag' })
-  const initial = await f.state('streaming')
-  expect(initial.pointer).toBeUndefined()
-  await prepare(f.ctx, 'menu', { type: 'pointer', x: 40, y: 80,
-    gesture: { kind: 'drag', toX: 320, toY: 140, durationMs: 400 } }, 'drag')
-  await finish()
-  const moved = await f.state('streaming')
-  expect(moved.pointer).toMatchObject({ x: 20, y: 140, gesture: { kind: 'drag', toX: 300, toY: 200, durationMs: 400 } })
-  const another = f.access('gone')
-  await prepare(f.ctx, 'gone', click)
-  await another()
-  expect((await f.state('streaming')).pointer).toEqual(moved.pointer)
+  await f.access('menu')()
+  const main = await f.state('streaming')
+  await vi.waitFor(() => { expect(service.watch).toHaveBeenCalledWith(session, 'menu', expect.any(Function)) })
+  service.show('101')
+  service.show('102')
+  const [both] = await f.until(states => !!states[0]?.cursor)
+  expect(f.starts().map(command => command.windowId)).toEqual(['7', '102'])
+  expect(both?.cursor?.rect).toEqual({ x: 40, y: -10, width: 800, height: 600 })
+  const cursor = f.starts()[1]!
+  f.send({ event: 'resized', cast: cursor.cast, width: 150, height: 80 })
+  expect((await f.state('streaming')).cursor?.rect).toEqual({ x: 40, y: -10, width: 150, height: 80 })
+  await f.access('7')()
+  expect((await f.state('streaming')).cursor).toBeUndefined()
+  expect(service.stop).toHaveBeenCalledOnce()
+  service.show('103')
+  await f.until(states => !!states[0]?.cursor)
+  await f.service.dismiss(main.id)
+  expect(service.stop).toHaveBeenCalledTimes(2)
+  expect(f.frames.close).toHaveBeenCalledTimes(3)
 })
 
-test('a slow menu lookup cannot replace a newer pointer on the same document', async () => {
+test('a lost cursor helper leaves the document alive and another panel can start a fresh stream', async () => {
   const f = fixture()
+  const service = cursorService(f.ctx)
   await f.next()
-  await f.access('A')()
-  await f.state('streaming')
-  const lookup = Promise.withResolvers<Record<string, unknown>>()
-  f.onCommand((command) => { if (command.op === 'resolveWindow') lookup.resolve(command); else f.answer(command) })
-  const menu = f.access('menu')
-  await prepare(f.ctx, 'menu', click)
-  const early = menu()
-  const command = await lookup.promise
-  const direct = f.access('A', { method: 'mouseMove' })
-  await prepare(f.ctx, 'A', move, 'mouseMove')
-  const newest = await f.state('streaming')
-  expect(newest.pointer?.x).toBe(move.x)
-  f.send({ id: command.id, ok: true, result: { windowId: 'A', offset: { x: 10, y: 10 } } })
-  await Promise.all([early, direct()])
-  expect((await f.state('streaming')).pointer).toEqual(newest.pointer)
-})
-
-test('a closed or failed preview does not receive late pointer input', async () => {
-  const f = fixture()
-  await f.next()
-  const finish = f.access('A')
-  const first = await f.state('streaming')
-  await f.service.dismiss(first.id)
-  await prepare(f.ctx, 'A', click)
-  await finish()
-  expect(await f.next()).toEqual([])
-  f.onCommand((command) => { f.send({ id: command.id, ok: true, result: { windowId: 'B', offset: { x: 'bad' } } }) })
-  const failed = f.access('B')
-  await f.state('failed')
-  await prepare(f.ctx, 'B', click)
-  await failed()
-  expect((await f.state('failed')).pointer).toBeUndefined()
+  await f.access('7')()
+  const main = await f.state('streaming')
+  await vi.waitFor(() => { expect(service.watch).toHaveBeenCalledOnce() })
+  service.show('111')
+  await f.until(states => !!states[0]?.cursor)
+  f.exits[1]!()
+  const [afterExit] = await f.until(states => !states[0]?.cursor)
+  expect(afterExit?.media).toEqual(main.media)
+  expect(f.warn).toHaveBeenCalled()
+  service.show('112')
+  await f.until(states => !!states[0]?.cursor)
+  f.send({ event: 'ended', cast: f.starts().at(-1)!.cast, reason: 'window-closed' })
+  await f.until(states => !states[0]?.cursor)
+  f.sessionEvent('turn/end')
+  expect(service.stop).toHaveBeenCalledOnce()
 })
 
 test('a first visit to a menu opens its document, nested menus reuse it and another document owns its own stream', async () => {
@@ -324,16 +317,14 @@ test.each([80, 100])('a lookup delayed by %i ms uses the original operation dead
   const f = fixture(1, { idleTimeoutMs: 100 }), request = Promise.withResolvers<Record<string, unknown>>()
   f.onCommand((command) => { if (command.op === 'resolveWindow') request.resolve(command); else f.answer(command) })
   await f.next()
-  const finish = f.access('menu')
-  await prepare(f.ctx, 'menu', click)
-  const finished = finish()
+  const finished = f.access('menu')()
   const resolving = await request.promise
   f.sessionEvent('turn/end')
   await vi.advanceTimersByTimeAsync(delay)
-  f.send({ id: resolving.id, ok: true, result: { windowId: 'A', offset: { x: 12, y: 30 } } })
+  f.send({ id: resolving.id, ok: true, result: { windowId: 'A' } })
   await finished
   if (delay < 100) {
-    expect((await f.state('streaming')).pointer).toBeUndefined()
+    await f.state('streaming')
     await vi.advanceTimersByTimeAsync(100 - delay)
     expect(await f.next()).toEqual([])
   } else expect(f.frames.channel).not.toHaveBeenCalled()
@@ -593,7 +584,6 @@ test.each([true, false])('a popup retry follows its owner only while its card re
   f.service.retry(failed.id)
   f.service.retry(failed.id)
   const resolving = await request.promise
-  f.sessionEvent('turn/end')
   if (dismissed) await f.service.dismiss(failed.id)
   f.send({ id: resolving.id, ok: true, result: { windowId: 'A' } })
   await f.access('B')()

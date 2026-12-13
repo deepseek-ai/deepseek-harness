@@ -41,6 +41,8 @@ function setup(initial: readonly AppCastState[], reduce = false) {
   floats.sync(initial)
   windows.subscribe(() => { floats.sync(windows.getSnapshot()) })
   const detach = vi.fn()
+  const unlink = vi.fn()
+  const cursor = vi.fn(() => unlink)
   const actions = {
     raise: vi.fn((id: AppCastId) => { floats.raise(id) }),
     move: vi.fn((id: AppCastId, x: number, y: number) => { floats.move(id, x, y) }),
@@ -48,7 +50,7 @@ function setup(initial: readonly AppCastState[], reduce = false) {
     dismiss: vi.fn(),
     retry: vi.fn(),
     openPermissions: vi.fn(),
-    attach: vi.fn((_element: HTMLElement, _media: AppCastMedia, _failed: (message: string) => void) => detach),
+    attach: vi.fn((_element: HTMLElement, _media: AppCastMedia, _failed: (message: string) => void) => ({ detach, cursor })),
     reducedMotion: () => reduce,
   }
   const props = {
@@ -61,7 +63,7 @@ function setup(initial: readonly AppCastState[], reduce = false) {
     return element
   }
   const show = (next: readonly AppCastState[]): void => { act(() => { windows.set(next) }) }
-  return { ...view, ...actions, windows, floats, detach, picture, show }
+  return { ...view, ...actions, windows, floats, detach, cursor, unlink, picture, show }
 }
 
 const panel = (name: string): HTMLElement => screen.getByRole('region', { name })
@@ -234,31 +236,18 @@ it('renders nothing without a displayed capture, including a record whose captur
   expect(f.container.innerHTML).toBe('')
 })
 
-it('positions the pointer relative to the picture and replays only a new gesture on the same channel', () => {
-  const state = streaming('a')
-  const pointer = { sequence: 1, x: 400, y: 450, gesture: { kind: 'click', count: 2 }, reducedMotion: false } as const
-  const f = setup([{ ...state, pointer }, streaming('b')])
-  const target = panel('App · a')
-  const cue = target.querySelector<HTMLElement>('[data-gesture="click"]')!
-  expect(cue.style.transform).toBe('translate(25%, 50%)')
-  expect(cue.getAttribute('aria-hidden')).toBe('true')
-  expect(panel('App · b').querySelector('[data-gesture]')).toBeNull()
-  const motion = cue.firstElementChild
-  expect(cue.querySelector('span')?.style.animationIterationCount).toBe('2')
-  drag(target.querySelector('[data-corner="se"]')!, [520, 322], [420, 300])
-  expect(cue.firstElementChild).toBe(motion)
-  expect(cue.style.transform).toBe('translate(25%, 50%)')
-  f.show([{ ...state, window: { ...state.window!, width: 800 }, pointer: { ...pointer, sequence: 2 } }])
-  expect(cue.style.transform).toBe('translate(50%, 50%)')
-  expect(cue.firstElementChild).not.toBe(motion)
-  f.show([{ ...state, pointer: { ...pointer, sequence: 3, reducedMotion: true,
-    gesture: { kind: 'drag', toX: 1200, toY: 225, durationMs: 400 } } }])
-  expect(cue.dataset.static).toBe('true')
-  expect(cue.style.transform).toBe('translate(75%, 25%)')
-  const slide = cue.firstElementChild as HTMLElement
-  expect(slide.style.getPropertyValue('--drag-from')).toBe('translate(-50%, 25%)')
-  expect(slide.style.animationDuration).toBe('400ms')
-  expect(f.attach).toHaveBeenCalledTimes(2)
-  act(() => { f.attach.mock.calls[0]![2]('GPU lost') })
-  expect(target.querySelector('[data-gesture]')).toBeNull()
+it('mounts a stream over the document and moves a transient without remounting either channel', () => {
+  const window = streaming('a')
+  const cursor = { rx: brandString<FrameRxId>('cursor') }
+  const f = setup([{ ...window, cursor }])
+  const canvas = panel('App · a').querySelector('canvas')!
+  expect(f.cursor).toHaveBeenCalledWith(canvas, cursor)
+  expect(canvas.getAttribute('aria-hidden')).toBe('true')
+  f.show([{ ...window, cursor: { ...cursor, rect: { x: 400, y: 90, width: 320, height: 450 } } }])
+  expect(placement(canvas)).toEqual(['25%', '10%', '20%', '50%'])
+  expect(f.cursor).toHaveBeenCalledOnce()
+  f.show([window])
+  expect(f.unlink).toHaveBeenCalledOnce()
+  expect(f.attach).toHaveBeenCalledOnce()
+  expect(f.detach).not.toHaveBeenCalled()
 })

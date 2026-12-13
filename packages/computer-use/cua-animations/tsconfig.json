@@ -5,6 +5,7 @@
   "references": [
     { "path": "../../../vendor/cordis" },
     { "path": "../../../vendor/schemastery" },
+    { "path": "../../util/brand" },
     { "path": "../../util/error" },
     { "path": "../../util/values" },
     { "path": "../cua/tsconfig.host.json" },

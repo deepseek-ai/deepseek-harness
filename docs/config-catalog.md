@@ -431,6 +431,8 @@ export interface SearchLimits {
 export interface Config extends AppCastClientConfig {
   /** Maximum captured frames per second while visible. */
   frameRate: number
+  /** Maximum frames per second for the separate native pointer stream. */
+  cursorFrameRate: number
   /** Delay before applying changed capture dimensions; visibility changes apply immediately. */
   resizeSettleMs: number
   /** Maximum recent windows displayed in a Session. */

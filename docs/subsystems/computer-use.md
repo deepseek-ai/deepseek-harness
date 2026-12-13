@@ -205,6 +205,27 @@ startCompanion(kind: 'app-cast', socket: string, signal: AbortSignal): Promise<v
 
 Source: [`packages/computer-use/cua/src/types.ts`](../../packages/computer-use/cua/src/types.ts)
 
+<a id="ctxcuacursorsurfaces--cuacursorsurfaces"></a>
+
+### `ctx.cuaCursorSurfaces` — `CuaCursorSurfaces`
+
+Subscribe to a Session's native pointer without starting an animator. Only the newest owner of a window's pointer receives its panel. A running animator reports its current panel even if motion has finished.
+
+```ts cordis-catalog
+/**
+ * Watch one target until the caller unsubscribes. A listener failure is logged and leaves other watches intact.
+ * @param owner Viewing Session.
+ * @param window CUA target window.
+ * @param changed Receives the visible panel or undefined on loss, including animator exit.
+ * @returns Disposer ending only this subscription.
+ */
+watch(owner: SessionId, window: string, changed: (surface: CursorSurface | undefined) => void): () => void
+```
+
+Types: [SessionId](core.md)
+
+Source: [`packages/computer-use/cua-animations/src/index.ts`](../../packages/computer-use/cua-animations/src/index.ts)
+
 <a id="ctxcuaprograms--cuaprograms"></a>
 
 ### `ctx.cuaPrograms` — `CuaPrograms`

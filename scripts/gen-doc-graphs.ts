@@ -389,6 +389,11 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'The macOS helper application starts its bundled app-cast companion so previews use its Screen Recording grant.',
   },
   {
+    key: 'cuaCursorSurfaces', pkg: 'cua-animations', title: 'Computer Use pointer windows',
+    mode: 'core', consumers: ['app-cast'],
+    note: 'The optional animator publishes the visible pointer panel for a Session and target window. Each preview captures it separately.',
+  },
+  {
     key: 'sharedTexture',
     pkg: 'shared-texture',
     title: 'Shared-texture presentation',

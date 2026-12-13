@@ -9176,6 +9176,9 @@ importers:
       '@deepseek-ai/dsh-cua':
         specifier: workspace:*
         version: link:../cua
+      '@deepseek-ai/dsh-cua-animations':
+        specifier: workspace:*
+        version: link:../cua-animations
       '@deepseek-ai/dsh-error':
         specifier: workspace:*
         version: link:../../util/error

@@ -80,20 +80,21 @@ export class DesktopCapture {
    * @param windowId Provider-issued window identifier from the CUA access.
    * @param signal Capture lifetime.
    * @param display Receives presentation state without access to producer credentials.
+   * @param cursorPid Expected owner of a cursor panel. Omission selects ordinary window capture.
    * @returns Completion after the channel and native producer close. Rejects with a classified failure when the helper
    * cannot start the window, returns invalid display metadata or fails while streaming.
    */
-  async run(id: AppCastId, windowId: string, signal: AbortSignal, display: Display): Promise<void> {
+  async run(id: AppCastId, windowId: string, signal: AbortSignal, display: Display, cursorPid?: number): Promise<void> {
     this.users++
     try {
-      await this.stream(id, windowId, signal, display)
+      await this.stream(id, windowId, signal, display, cursorPid)
     } finally {
       this.users--
       await this.closeIfIdle()
     }
   }
 
-  private async stream(id: AppCastId, windowId: string, signal: AbortSignal, display: Display): Promise<void> {
+  private async stream(id: AppCastId, windowId: string, signal: AbortSignal, display: Display, cursorPid?: number): Promise<void> {
     const frames = this.ctx.get('frameForwarding')
     if (!frames) throw new AppCastError('capture-unavailable', 'Desktop frame forwarding was unloaded.')
     const helper = await this.availableHelper()
@@ -112,7 +113,9 @@ export class DesktopCapture {
       if (signal.aborted) return
       this.producers.set(id, { helper, display, fail: (error) => { deliveryError = failureOf(error); stop() } })
       const started = startResultSchema.safeParse(await helper.request({ op: 'start', cast: id, tx: channel.tx, windowId,
-        frameRate: this.config.frameRate, resizeSettleMs: this.config.resizeSettleMs, connectTimeoutMs: this.config.connectTimeoutMs }))
+        ...cursorPid !== undefined && { cursorPid },
+        frameRate: cursorPid === undefined ? this.config.frameRate : this.config.cursorFrameRate,
+        resizeSettleMs: this.config.resizeSettleMs, connectTimeoutMs: this.config.connectTimeoutMs }))
       if (!started.success) throw new AppCastError('capture-failed', 'Application capture helper returned invalid window metadata.')
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- The capture can end while the native start is pending.
       if (!signal.aborted && !deliveryError) {

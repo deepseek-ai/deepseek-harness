@@ -1167,6 +1167,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'cuaCursorSurfaces',
+    summary: 'Subscribe to a Session\'s native pointer without starting an animator.',
+    description: 'Subscribe to a Session\'s native pointer without starting an animator. Only the newest owner of a window\'s pointer receives its panel. A running animator reports its current panel even if motion has finished.',
+    methods: [
+      {
+        signature: 'watch(owner: SessionId, window: string, changed: (surface: CursorSurface | undefined) => void): () => void',
+        description: 'Watch one target until the caller unsubscribes. A listener failure is logged and leaves other watches intact.',
+        parameters: [{ name: 'owner', description: 'Viewing Session.' }, { name: 'window', description: 'CUA target window.' }, { name: 'changed', description: 'Receives the visible panel or undefined on loss, including animator exit.' }],
+        returns: 'Disposer ending only this subscription.',
+      },
+    ],
+  },
+  {
     key: 'cuaPrograms',
     summary: 'Host control over the dedicated `cua_run_code` environments; registered as `ctx.cuaPrograms`.',
     description: 'Host control over the dedicated `cua_run_code` environments; registered as `ctx.cuaPrograms`.',
@@ -8532,6 +8545,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CuaSystemPermissionState',
     declaration: 'export type CuaSystemPermissionState = {\n    platform: \'darwin\';\n    accessibility: boolean;\n    screenRecording: boolean;\n    helper: CuaPermissionProcess;\n    parent: CuaPermissionProcess;\n    launchApplication?: {\n        name: string;\n        path: string;\n        icon?: string | undefined;\n    } | undefined;\n} | {\n    platform: \'windows\';\n    sessionLocked: boolean | null;\n    captureAvailable: boolean;\n    elevated: boolean;\n    helper: Omit<CuaPermissionProcess, \'pid\'>;\n};',
+  },
+  {
+    name: 'CursorSurface',
+    declaration: 'export interface CursorSurface {\n    readonly windowId: Branded<\'CursorWindowId\'>;\n    readonly pid: number;\n}',
   },
   {
     name: 'CustomServersList',

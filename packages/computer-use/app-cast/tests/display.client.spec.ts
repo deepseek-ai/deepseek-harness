@@ -3,7 +3,7 @@
 import { expect, it, vi } from 'vitest'
 import { brandNumber, brandString } from '@deepseek-ai/dsh-brand'
 import type { FrameConnectionId, FrameRxId } from '@deepseek-ai/dsh-frame-forwarding/types'
-import type { FrameRx, FrameRxEvent } from '@deepseek-ai/dsh-frame-forwarding/client'
+import type { FrameForwardingFrame, FrameRx, FrameRxEvent } from '@deepseek-ai/dsh-frame-forwarding/client'
 import { frameAttacher } from '../src/client/display.ts'
 import type { AppCastMedia } from '../src/types.ts'
 
@@ -34,7 +34,7 @@ function fixture() {
 it('mounts the channel in the element, routes its failures and closes it on detach', () => {
   const f = fixture()
   const element = document.createElement('div')
-  const detach = frameAttacher({ connect: f.connect, discardReason: vi.fn() }, f.report)(element, media, f.failed)
+  const display = frameAttacher({ connect: f.connect, discardReason: vi.fn() }, f.report)(element, media, f.failed)
   expect(f.connect).toHaveBeenCalledWith(media.rx)
   expect(f.rx.mount.mock.calls[0]?.[0]).toBe(element)
   f.emit({ kind: 'error', connectionId: brandNumber<FrameConnectionId>(1), source: 'producer', error: 'frame dropped' })
@@ -44,7 +44,7 @@ it('mounts the channel in the element, routes its failures and closes it on deta
   f.emit({ kind: 'failure', error: 'channel lost' })
   f.fail(new Error('GPU lost'))
   expect(f.failed.mock.calls).toEqual([['channel lost'], ['GPU lost']])
-  detach()
+  display.detach()
   expect(f.unmount).toHaveBeenCalledOnce()
   expect(f.unsubscribe).toHaveBeenCalledOnce()
   expect(f.rx.close).toHaveBeenCalledOnce()
@@ -53,9 +53,9 @@ it('mounts the channel in the element, routes its failures and closes it on deta
 it('reports a mount that throws and still releases the channel', () => {
   const f = fixture()
   f.rx.mount.mockImplementationOnce(() => { throw new Error('busy') })
-  f.attach()()
+  f.attach().detach()
   f.rx.mount.mockImplementationOnce(() => { throw 'no element' })
-  f.attach()()
+  f.attach().detach()
   expect(f.failed.mock.calls).toEqual([['busy'], ['no element']])
   expect(f.unmount).not.toHaveBeenCalled()
   expect(f.unsubscribe).toHaveBeenCalledTimes(2)
@@ -66,6 +66,58 @@ it('reports a channel that fails to close', async () => {
   const f = fixture()
   const error = new Error('close failed')
   f.rx.close.mockRejectedValueOnce(error)
-  f.attach()()
+  f.attach().detach()
   await vi.waitFor(() => { expect(f.report).toHaveBeenCalledWith(error) })
+})
+
+it('draws transparent cursor frames at the video viewport and detaches the two consumers separately', async () => {
+  const f = fixture()
+  const display = f.attach()
+  const drawImage = vi.fn(), clearRect = vi.fn()
+  const canvas = document.createElement('canvas')
+  const context = { drawImage, clearRect, globalCompositeOperation: 'source-over' }
+  Object.defineProperty(canvas, 'getContext', { value: () => context })
+  const stop = vi.fn()
+  const consume = vi.fn<FrameRx['consume']>(() => stop)
+  const setViewport = vi.fn<FrameRx['setViewport']>(async () => {})
+  const close = vi.fn(async () => {})
+  const rx = { consume, setViewport, close } as Partial<FrameRx> as FrameRx
+  f.connect.mockReturnValue(rx)
+  const detach = display.cursor(canvas, media)
+  f.emit({ kind: 'content', submittedGeneration: 1 })
+  const viewport = { width: 640, height: 480, version: 1, visible: true, deviceScaleFactor: 2 }
+  f.emit({ kind: 'viewport', viewport })
+  expect(setViewport).toHaveBeenCalledWith(viewport)
+  const image = { displayWidth: 640, displayHeight: 480 }
+  const [present] = consume.mock.calls[0]!
+  for (let i = 0; i < 2; i++) await present({ image } as FrameForwardingFrame)
+  expect([canvas.width, canvas.height, context.globalCompositeOperation]).toEqual([640, 480, 'copy'])
+  expect(drawImage).toHaveBeenCalledWith(image, 0, 0)
+  setViewport.mockRejectedValueOnce(new Error('lost'))
+  f.emit({ kind: 'viewport', viewport: { ...viewport, version: 2 } })
+  await vi.waitFor(() => { expect(clearRect).toHaveBeenCalledOnce() })
+  setViewport.mockImplementationOnce(() => { throw new Error('closed') })
+  f.emit({ kind: 'viewport', viewport: { ...viewport, version: 3 } })
+  expect(clearRect).toHaveBeenCalledTimes(2)
+  expect(f.failed).not.toHaveBeenCalled()
+  detach()
+  expect(stop).toHaveBeenCalledOnce()
+  expect(close).toHaveBeenCalledOnce()
+  expect(f.unmount).not.toHaveBeenCalled()
+  display.detach()
+})
+
+it('a missing cursor canvas or a failed cursor consumer leaves the document mounted', () => {
+  const f = fixture()
+  const display = f.attach()
+  const canvas = document.createElement('canvas')
+  const getContext = vi.fn().mockReturnValueOnce(null).mockReturnValue({ clearRect: vi.fn() })
+  Object.defineProperty(canvas, 'getContext', { value: getContext })
+  display.cursor(canvas, media)()
+  display.cursor(canvas, media)()
+  f.connect.mockImplementationOnce(() => { throw new Error('closed') })
+  display.cursor(canvas, media)()
+  expect(f.report).toHaveBeenCalledTimes(3)
+  expect(f.failed).not.toHaveBeenCalled()
+  display.detach()
 })

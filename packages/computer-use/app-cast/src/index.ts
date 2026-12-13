@@ -4,27 +4,29 @@ import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { CuaOperationSubmitEvent } from '@deepseek-ai/dsh-cua'
+import type {} from '@deepseek-ai/dsh-cua'
+import type { CursorSurface } from '@deepseek-ai/dsh-cua-animations'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { Config } from './config.ts'
 import { DesktopCapture } from './host/desktop-capture.ts'
 import { type AppCastError, failureOf } from './host/failure.ts'
-import type { AppCastId, AppCastPointer, AppCastState } from './types.ts'
+import type { AppCastCursor, AppCastId, AppCastState } from './types.ts'
 
 export type * from './types.ts'
 export type { Config } from './config.ts'
 
 /** One CUA operation on a window during an open turn. */
 interface Access {
-  readonly method: CuaOperationSubmitEvent['method']
-  /** Native input preparation and preview lookup can finish in either order. */
-  pointer?: AppCastPointer
-  destination?: { capture: Capture; x: number; y: number }
   readonly windowId: string
   readonly appName: string
   readonly finished: Promise<unknown>
+}
+type CursorSource = Context['cuaCursorSurfaces']
+interface CursorTarget {
+  readonly windowId: string
+  readonly offset?: { x: number; y: number }
 }
 interface Capture {
   readonly id: AppCastId
@@ -41,13 +43,15 @@ interface Capture {
   idleTimer?: ReturnType<typeof setTimeout>
   closing?: Promise<void>
   work: Promise<void>
+  cursorTarget?: CursorTarget
+  unwatch?: () => void
+  cursorStream?: AbortController
+  cursorWork: Promise<void>
 }
 interface Viewer {
   readonly sessionId: SessionId
   readonly signal: AbortSignal
   readonly windows: Capture[]
-  /** Submitted requests that can still receive their native input position. */
-  readonly operations: Set<Access>
   /** Lookups in flight and the document IDs each must leave alone because a turn end set their deadline during the lookup. */
   readonly pending: Map<Access | Capture, { documents: Set<string>; cancel: AbortController }>
   admission: Promise<void>
@@ -72,6 +76,8 @@ export default class AppCast extends TypertRemoteService {
   private readonly dismissed = new Map<SessionId, Set<string>>()
   private readonly lifetime = new AbortController()
   private readonly output: DesktopCapture
+  private readonly cursorOutput: DesktopCapture
+  private cursors: CursorSource | undefined
   /** The Computer Use preference stops previews; false while no preference is provided. */
   private blocked = false
 
@@ -79,48 +85,35 @@ export default class AppCast extends TypertRemoteService {
   constructor(ctx: Context, readonly config: Config) {
     super(ctx, 'appCast')
     this.owner = ctx
-    this.output = new DesktopCapture(ctx, config, fileURLToPath(new URL('..', import.meta.url)))
+    const root = fileURLToPath(new URL('..', import.meta.url))
+    this.output = new DesktopCapture(ctx, config, root)
+    // A timeout or exit of the optional cursor helper must never terminate a document stream.
+    this.cursorOutput = new DesktopCapture(ctx, config, root)
+    ctx.inject(['cuaCursorSurfaces'], (scope) => {
+      this.cursors = scope.cuaCursorSurfaces
+      for (const capture of this.captures.values()) this.watchCursor(capture)
+      scope.effect(() => () => {
+        this.cursors = undefined
+        for (const capture of this.captures.values()) this.watchCursor(capture)
+      })
+    })
     // oxlint-disable-next-line typescript/no-misused-promises -- CUA observes asynchronous listener failures without delaying input.
-    ctx.on('cua/operation-submit', async ({ sessionId, method, target, finished }) => {
+    ctx.on('cua/operation-submit', async ({ sessionId, target, finished }) => {
       const session = ctx.agents.get(sessionId)?.session
       if (this.blocked || target?.windowId === undefined || !session
         || ctx.agents.turnBoundaryOf(session).openTurnStartSeq === null
         || this.isDismissed(sessionId, target.windowId)) return
-      const { windowId, appName } = target
+      const access: Access = { windowId: target.windowId, appName: target.appName, finished }
       await Promise.all([...this.viewers].filter(viewer => viewer.sessionId === sessionId && !viewer.signal.aborted)
-        .map((viewer) => {
-          const access: Access = { windowId, appName, method, finished }
-          viewer.operations.add(access)
-          void finished.then(() => { viewer.operations.delete(access) })
-          return this.admit(viewer, access)
-        }))
-    })
-    ctx.on('cua/operation-prepare', ({ sessionId, method, windowId, input }) => {
-      if (input?.type !== 'pointer' || windowId === undefined) return
-      const { x, y, gesture } = input
-      const reducedMotion = ctx.get('cuaAnimationPreference')?.blocked.get() ?? false
-      for (const viewer of this.viewers) {
-        if (viewer.sessionId !== sessionId) continue
-        // A Session's native client dispatches one request at a time.
-        const access = [...viewer.operations].find(item => item.windowId === windowId && item.method === method)
-        if (!access) continue
-        viewer.operations.delete(access)
-        access.pointer = { sequence: ++viewer.sequence, x, y, reducedMotion, gesture }
-        this.showPointer(access)
-      }
+        .map(viewer => this.admit(viewer, access)))
     })
     ctx.on('session/event', (session, event) => {
       if (event.type !== 'turn/end') return
       for (const viewer of this.viewers) {
         if (viewer.sessionId !== session.id) continue
-        viewer.operations.clear()
-        for (const pending of viewer.pending.keys()) if ('finished' in pending) delete pending.pointer
         for (const capture of viewer.windows) {
-          if (capture.state.pointer) {
-            const { pointer: _pointer, ...state } = capture.state
-            this.changed(capture, state)
-          }
           if (capture.state.status === 'failed' || capture.idleUntil === 'on-ready') continue
+          this.targetCursor(capture, undefined)
           this.expireAfter(capture, this.config.turnEndTimeoutMs)
           this.excludeFromLookups(capture)
         }
@@ -167,17 +160,6 @@ export default class AppCast extends TypertRemoteService {
     capture.viewer.wake?.()
   }
 
-  private showPointer({ pointer, destination }: Access): void {
-    if (!pointer || !destination) return
-    const { capture, x, y } = destination
-    if (capture.lifetime.signal.aborted || capture.state.status === 'failed'
-      || (capture.state.pointer && capture.state.pointer.sequence > pointer.sequence)) return
-    let { gesture } = pointer
-    if (gesture.kind === 'click') gesture = { kind: 'click', count: gesture.count }
-    if (gesture.kind === 'drag') gesture = { ...gesture, toX: gesture.toX + x, toY: gesture.toY + y }
-    this.changed(capture, { ...capture.state, pointer: { ...pointer, x: pointer.x + x, y: pointer.y + y, gesture } })
-  }
-
   private admit(viewer: Viewer, event: Access | Capture): Promise<void> {
     // The operation can finish while its document lookup is still queued.
     if (viewer.pending.has(event)) return viewer.admission
@@ -192,9 +174,10 @@ export default class AppCast extends TypertRemoteService {
     })
     const streaming = viewer.windows.find(capture => capture.windowId === event.windowId && capture.state.status === 'streaming')
     if (streaming) {
-      this.trackActivity(streaming, idleDeadline, event)
+      this.trackActivity(streaming, idleDeadline)
       if (!viewer.pending.size) {
         this.markVisited(streaming, event.appName)
+        this.targetCursor(streaming, event)
         return Promise.resolve()
       }
     }
@@ -208,7 +191,10 @@ export default class AppCast extends TypertRemoteService {
       try {
         if (!current() || this.isDismissed(viewer.sessionId, event.windowId)) return
         if (streaming && !streaming.lifetime.signal.aborted && streaming.state.status === 'streaming') {
-          if (!viewer.pending.get(event)?.documents.has(streaming.windowId)) this.markVisited(streaming, event.appName)
+          if (!viewer.pending.get(event)?.documents.has(streaming.windowId)) {
+            this.markVisited(streaming, event.appName)
+            this.targetCursor(streaming, event)
+          }
           return
         }
         const { windowId, offset } = await this.output.resolveWindow(event.windowId, signal)
@@ -230,7 +216,7 @@ export default class AppCast extends TypertRemoteService {
   }
 
   private visit(viewer: Viewer, event: Access | Capture, windowId: string,
-    idleDeadline: Promise<number> | undefined, offset?: { x: number; y: number }, failure?: AppCastError): void {
+    idleDeadline: Promise<number> | undefined, offset?: CursorTarget['offset'], failure?: AppCastError): void {
     const { appName } = event
     let capture = viewer.windows.find(item => item.windowId === windowId)
     if (failure?.code === 'window-not-found') {
@@ -255,7 +241,7 @@ export default class AppCast extends TypertRemoteService {
       }
       const id = brandString<AppCastId>(randomUUID())
       capture = { id, viewer, appName, windowId, visit: ++viewer.sequence, lifetime: new AbortController(), pending: 0,
-        idleUntil: 0, state: { id, active: !!idleDeadline, status: 'starting' }, work: Promise.resolve() }
+        idleUntil: 0, state: { id, active: !!idleDeadline, status: 'starting' }, work: Promise.resolve(), cursorWork: Promise.resolve() }
       viewer.windows.splice(slot, 0, capture)
       this.captures.set(id, capture)
       const owned = capture
@@ -264,7 +250,12 @@ export default class AppCast extends TypertRemoteService {
         this.failure(owned, error)
       })
     } else this.markVisited(capture, appName)
-    this.trackActivity(capture, idleDeadline, event, offset)
+    if (!failure) {
+      if (event.windowId === windowId) this.targetCursor(capture, event)
+      else if (offset) this.targetCursor(capture, { windowId: event.windowId, offset })
+      else this.targetCursor(capture, undefined)
+    }
+    this.trackActivity(capture, idleDeadline)
   }
 
   /** Keep lookups already in flight from revisiting or reopening the capture's document. */
@@ -279,12 +270,7 @@ export default class AppCast extends TypertRemoteService {
     if (capture.state.window) this.changed(capture, { ...capture.state, window: { ...capture.state.window, appName } })
   }
 
-  private trackActivity(capture: Capture, idleDeadline: Promise<number> | undefined, event: Access | Capture,
-    offset?: { x: number; y: number }): void {
-    if ('finished' in event && (event.windowId === capture.windowId || offset)) {
-      event.destination = { capture, x: offset?.x ?? 0, y: offset?.y ?? 0 }
-      this.showPointer(event)
-    }
+  private trackActivity(capture: Capture, idleDeadline: Promise<number> | undefined): void {
     clearTimeout(capture.idleTimer)
     delete capture.idleTimer
     if (idleDeadline) capture.pending++
@@ -316,6 +302,63 @@ export default class AppCast extends TypertRemoteService {
     capture.idleTimer = setTimeout(() => { this.retire(capture) }, delay)
   }
 
+  private targetCursor(capture: Capture, target: CursorTarget | undefined): void {
+    const current = capture.cursorTarget
+    if (current?.windowId === target?.windowId && current?.offset?.x === target?.offset?.x
+      && current?.offset?.y === target?.offset?.y) return
+    if (target) capture.cursorTarget = { windowId: target.windowId, ...target.offset && { offset: target.offset } }
+    else delete capture.cursorTarget
+    this.watchCursor(capture)
+  }
+
+  private watchCursor(capture: Capture): void {
+    capture.unwatch?.()
+    delete capture.unwatch
+    this.stopCursor(capture)
+    const target = capture.cursorTarget
+    if (!this.cursors || !target) return
+    capture.unwatch = this.cursors.watch(capture.viewer.sessionId, target.windowId, (surface) => {
+      this.stopCursor(capture)
+      if (surface) this.startCursor(capture, target, surface)
+    })
+  }
+
+  private stopCursor(capture: Capture): void {
+    capture.cursorStream?.abort()
+    delete capture.cursorStream
+    if (capture.state.cursor) {
+      const { cursor: _cursor, ...state } = capture.state
+      this.changed(capture, state)
+    }
+  }
+
+  /** One producer per panel lifetime. Replacing a panel drains its channel before opening the next. */
+  private startCursor(capture: Capture, target: CursorTarget, surface: CursorSurface): void {
+    const controller = new AbortController()
+    capture.cursorStream = controller
+    const { signal } = controller
+    const show = (rx: AppCastCursor['rx'], width: number, height: number): void => {
+      const cursor: AppCastCursor = { rx, ...target.offset && { rect: { ...target.offset, width, height } } }
+      this.changed(capture, { ...capture.state, cursor })
+    }
+    capture.cursorWork = capture.cursorWork.then(async () => {
+      if (signal.aborted) return
+      try {
+        await this.cursorOutput.run(brandString<AppCastId>(randomUUID()), surface.windowId, signal, {
+          ready: (media, window) => { show(media.rx, window.width, window.height) },
+          resize: (width, height) => {
+            if (!signal.aborted && capture.state.cursor) show(capture.state.cursor.rx, width, height)
+          },
+          ended: () => { controller.abort() },
+        }, surface.pid)
+      } catch (error) {
+        if (!signal.aborted) this.owner.logger.warn(error)
+      } finally {
+        if (capture.cursorStream === controller) this.stopCursor(capture)
+      }
+    })
+  }
+
   private start(capture: Capture): Promise<void> {
     const signal = capture.lifetime.signal
     return this.output.run(capture.id, capture.windowId, signal, {
@@ -341,7 +384,8 @@ export default class AppCast extends TypertRemoteService {
     this.owner.logger.warn(error)
     if (capture.lifetime.signal.aborted) return
     clearTimeout(capture.idleTimer)
-    const { media: _closedChannel, pointer: _pointer, ...state } = capture.state
+    this.targetCursor(capture, undefined)
+    const { media: _closedChannel, ...state } = capture.state
     this.changed(capture, { ...state, status: 'failed',
       failure: { code: failure.code, detail: failure.message } })
   }
@@ -389,7 +433,8 @@ export default class AppCast extends TypertRemoteService {
   private close(capture: Capture): Promise<void> {
     if (capture.closing) return capture.closing
     clearTimeout(capture.idleTimer)
-    capture.closing = capture.work.finally(() => { this.captures.delete(capture.id) })
+    this.targetCursor(capture, undefined)
+    capture.closing = Promise.all([capture.work, capture.cursorWork]).then(() => { this.captures.delete(capture.id) })
     capture.lifetime.abort()
     const index = capture.viewer.windows.indexOf(capture)
     /* v8 ignore else -- a capture leaves its viewer's roster only here, during its first close. */
@@ -407,7 +452,7 @@ export default class AppCast extends TypertRemoteService {
   async *events(sessionId: SessionId, signal: AbortSignal): AsyncIterable<AppCastState[]> {
     await this.output.check()
     const lifetime = AbortSignal.any([signal, this.lifetime.signal])
-    const viewer: Viewer = { sessionId, signal: lifetime, windows: [], operations: new Set(), pending: new Map(),
+    const viewer: Viewer = { sessionId, signal: lifetime, windows: [], pending: new Map(),
       admission: Promise.resolve(), dirty: true, sequence: 0 }
     const wake = (): void => viewer.wake?.()
     lifetime.addEventListener('abort', wake, { once: true })

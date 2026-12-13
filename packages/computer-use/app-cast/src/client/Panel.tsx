@@ -1,8 +1,8 @@
 /** One capture's floating preview panel: the picture moves it, a corner resizes it, and a round button closes it. */
-import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import { useCallback, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { IconCloseOutlineRegular, IconLoadingOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { AppCastMedia, AppCastPointer, AppCastState, AppCastWindow } from '../types.ts'
-import type { AttachDisplay } from './display.ts'
+import type { AppCastCursor, AppCastMedia, AppCastState, AppCastWindow } from '../types.ts'
+import type { AttachDisplay, Display } from './display.ts'
 import type { FloatLayerProps } from './FloatLayer.tsx'
 import type { CastPanel } from './floats.ts'
 import { failureKey } from './locales.ts'
@@ -115,7 +115,7 @@ export function Panel({
       <div className={css.surface} onPointerDown={press(undefined)}>
         {state.status === 'streaming' && state.media !== undefined && (
           <Screen key={state.media.rx} media={state.media} attach={attach} failure={t('failureDisplay')}
-            pointer={state.pointer} source={state.window} />
+            cursor={state.cursor} source={state.window} />
         )}
         {state.status === 'starting' && <IconLoadingOutlineRegular className={css.spinner} size={24} />}
         {state.status === 'failed' && state.failure !== undefined && (
@@ -142,40 +142,34 @@ export function Panel({
 /**
  * The capture's frames. The element attaches the receive channel when it mounts and detaches it when it unmounts, so
  * one instance shows one channel for its whole life.
- * @param props Transport, attach operation, failure prefix and virtual pointer in source window coordinates.
+ * @param props Document and pointer channels, source dimensions, attach operation and localized failure prefix.
  * @returns The frame element and any failure that ended the display.
  */
-function Screen({ media, attach, failure, pointer, source }: {
-  readonly pointer: AppCastPointer | undefined
+function Screen({ media, attach, failure, cursor, source }: {
+  readonly cursor: AppCastCursor | undefined
   readonly source: AppCastWindow | undefined
   readonly media: AppCastMedia
   readonly attach: AttachDisplay
   readonly failure: string
 }): ReactNode {
   const [error, setError] = useState<string>()
-  const [connect] = useState(() => (element: HTMLDivElement) => attach(element, media, setError))
+  const display = useRef<Display | undefined>(undefined)
+  const [connect] = useState(() => (element: HTMLDivElement) => {
+    const mounted = display.current = attach(element, media, setError)
+    return () => { display.current = undefined; mounted.detach() }
+  })
+  const rx = cursor?.rx
+  const overlay = useCallback((canvas: HTMLCanvasElement) => {
+    if (rx) return display.current?.cursor(canvas, { rx })
+  }, [rx])
+  const rect = cursor?.rect
+  const placement = rect && source && {
+    left: `${rect.x / source.width * 100}%`, top: `${rect.y / source.height * 100}%`,
+    width: `${rect.width / source.width * 100}%`, height: `${rect.height / source.height * 100}%`,
+  }
   return <>
     <div ref={connect} className={css.screen} />
-    {error === undefined && pointer && source && <Pointer pointer={pointer} source={source} />}
+    {rx && !error && <canvas key={rx} ref={overlay} className={css.cursor} style={placement} aria-hidden="true" />}
     {error !== undefined && <p className={css.notice} role="alert">{failure} {error}</p>}
   </>
-}
-
-/** Both translated boxes span the picture. Resizing the panel scales travel distances but keeps the tip legible. */
-function Pointer({ pointer, source }: { readonly pointer: AppCastPointer; readonly source: AppCastWindow }): ReactNode {
-  const { x, y, gesture, reducedMotion } = pointer
-  const translate = (dx: number, dy: number): string => `translate(${dx / source.width * 100}%, ${dy / source.height * 100}%)`
-  const drag = gesture.kind === 'drag' ? gesture : undefined
-  const endX = drag?.toX ?? x
-  const endY = drag?.toY ?? y
-  return (
-    <div aria-hidden="true" className={css.pointer} data-gesture={gesture.kind} data-static={reducedMotion || undefined}
-      style={{ transform: translate(endX, endY) }}>
-      <div key={pointer.sequence} className={css.travel}
-        style={drag && { '--drag-from': translate(x - endX, y - endY), animationDuration: `${drag.durationMs}ms` } as CSSProperties}>
-        {gesture.kind === 'click' && <span className={css.ripple} style={{ animationIterationCount: gesture.count }} />}
-        <span className={css.tip} />
-      </div>
-    </div>
-  )
 }

@@ -38,6 +38,9 @@
       "path": "../cua/tsconfig.host.json"
     },
     {
+      "path": "../cua-animations"
+    },
+    {
       "path": "../../core/agent"
     },
     {
