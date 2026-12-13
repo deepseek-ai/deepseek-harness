@@ -30,6 +30,7 @@ The packages below provide filesystem access and patch parsing; the subsystem re
 | [`fs-patch/`](fs-patch/README.md) | Pure Codex-style patch parsing and hunk application | none |
 | [`fs-local/`](fs-local/README.md) | Host-filesystem backend: reads, writes, edits, patches, deletes, and moves real files on the local machine | registers on `ctx.fs` |
 | [`fs-sandbox/`](fs-sandbox/README.md) | Sandbox-enforcing backend: fences every mutation by the per-call sandbox mode while reads pass through | registers on `ctx.fs` |
+| [`fs-exec-host/`](fs-exec-host/README.md) | Execution-host backend: runs `ctx.fs` operations on a registered execution host through `ctx.execHosts` | registers on `ctx.fs` |
 | [`fs-observation-policy/`](fs-observation-policy/README.md) | Read-before-edit policy: records observed presence or absence and guards mutations through the `fs/*` events | `fs/*` listeners |
 | [`tool-fs/`](tool-fs/README.md) | Model-facing `read`, `read_image`, `write`, `edit`, and `apply_patch` tools plus their executor | registers on `ctx.tools` |
 | [`tool-fs-search/`](tool-fs-search/README.md) | Model-facing `glob` and `grep` discovery tools backed by the packaged ripgrep binary | registers on `ctx.tools` |

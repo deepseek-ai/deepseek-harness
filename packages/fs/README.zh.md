@@ -30,6 +30,7 @@ kind: "package-group"
 | [`fs-patch/`](fs-patch/README.zh.md) | Codex 风格补丁的纯解析与 hunk 应用 | 无 |
 | [`fs-local/`](fs-local/README.zh.md) | 宿主文件系统后端：读取、写入、编辑、打补丁、删除并移动本机上的真实文件 | 注册到 `ctx.fs` |
 | [`fs-sandbox/`](fs-sandbox/README.zh.md) | 沙箱强制后端：按每次调用的沙箱模式约束全部变更，读取直接通过 | 注册到 `ctx.fs` |
+| [`fs-exec-host/`](fs-exec-host/README.zh.md) | 执行主机后端：通过 `ctx.execHosts` 在已注册的执行主机上运行 `ctx.fs` 操作 | 注册到 `ctx.fs` |
 | [`fs-observation-policy/`](fs-observation-policy/README.zh.md) | 编辑前读取策略：记录观测到的存在或缺失，并通过 `fs/*` 事件防护变更 | `fs/*` 监听器 |
 | [`tool-fs/`](tool-fs/README.zh.md) | 面向模型的 `read`、`read_image`、`write`、`edit` 与 `apply_patch` 工具及其执行器 | 注册到 `ctx.tools` |
 | [`tool-fs-search/`](tool-fs-search/README.zh.md) | 由打包 ripgrep 二进制支持的面向模型 `glob` 与 `grep` 发现工具 | 注册到 `ctx.tools` |
