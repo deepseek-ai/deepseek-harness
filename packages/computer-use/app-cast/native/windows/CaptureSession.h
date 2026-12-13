@@ -163,14 +163,22 @@ static void captureLoop(Request const& req, Job& job, bool& started) {
         if (dirty && last) {
             double scale = std::min({1., double(outputWidth) / source.Width, double(outputHeight) / source.Height});
             SizeInt32 out{std::max(1, int(source.Width * scale)), std::max(1, int(source.Height * scale))};
-            if (auto surface = dsh_frame_forwarding_acquire(client, out.Width, out.Height)) {
-                graphics.render(last, source, out, surface, req.timeout);
+            auto resource = graphics.sample(last, source);
+            auto tile = req.overlayPid ? graphics.crop(resource.get(), source, out) : OverlayCrop{0, 0, out.Width, out.Height};
+            if (auto surface = dsh_frame_forwarding_acquire(client, tile.width, tile.height)) {
+                graphics.render(resource.get(), out, tile, surface, req.timeout);
                 dirty = false;
                 if (++revision > 9007199254740991ULL) throw std::runtime_error("Frame identifier limit exceeded.");
                 auto metadata = object();
                 str(metadata, L"requestId", "stream");
                 num(metadata, L"generation", double(current->version));
                 num(metadata, L"revision", double(revision));
+                if (req.overlayPid) {
+                    JsonArray crop;
+                    for (auto value : {tile.x, tile.y, out.Width, out.Height})
+                        crop.Append(JsonValue::CreateNumberValue(value));
+                    metadata.Insert(L"crop", crop);
+                }
                 if (!dsh_frame_forwarding_submit_latest(client, surface, revision, to_string(metadata.Stringify()).c_str()))
                     throw Failure(FailureCode::channelClosed, "Frame-forwarding channel closed.");
             }

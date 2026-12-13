@@ -217,7 +217,7 @@ test('loading and unloading the optional animator adds and removes only the poin
   service.show('100')
   const [both] = await f.until(states => !!states[0]?.overlays?.[0])
   expect(both?.overlays?.[0]).toEqual({ rx: 'rx-2' })
-  expect(f.starts()[1]).toMatchObject({ overlayPid: 123, windowId: '100', frameRate: 60 })
+  expect(f.starts()[1]).toMatchObject({ overlayPid: 123, windowId: '100', frameRate: 15 })
   expect(JSON.stringify(both)).not.toContain('overlayPid')
   await f.access('7')()
   expect(service.watch).toHaveBeenCalledOnce()

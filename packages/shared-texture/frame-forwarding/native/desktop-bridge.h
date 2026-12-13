@@ -8,7 +8,7 @@
  *
  * Per frame, once the receiver still accepts frames of its connection, the frame is marked delivered and then:
  * metadata other than a JSON object with a `requestId` string of 1-512 UTF-16 units and `generation` and `revision`
- * integers from 0 to 2^53-1 releases the delivery and emits `presentation-error` with source `producer`; a frame of
+ * integers from 0 to 2^53-1, or an optional crop outside its source image, releases the delivery and emits `presentation-error` with source `producer`; a frame of
  * another connection than the deliverable state, while it is invisible or absent, or whose generation exceeds
  * `maxGeneration` releases the delivery silently; otherwise the frame is presented with the producer fields plus `rx`,
  * `connectionId`, `frameId`, `width`, and `height` as metadata. When `present` returns nonzero, the bridge releases the
@@ -95,13 +95,15 @@ struct ProducerFrame {
   /** `requestId` as a JSON string literal. */
   std::string request_id;
   uint64_t generation = 0, revision = 0;
+  /** Optional crop (left, top, full width, full height) serialized after validation. */
+  std::string crop;
 };
 
 /**
  * Validate producer metadata as `JSON.parse` followed by the Host's producer-frame schema would.
  * @returns Empty when valid, otherwise the reason.
  */
-std::string parse_producer_frame(const char* text, ProducerFrame& frame);
+std::string parse_producer_frame(const char* text, ProducerFrame& frame, uint32_t width, uint32_t height);
 /** @returns `text`, read as UTF-8 with invalid sequences replaced, as the JSON string literal `JSON.stringify` writes. */
 std::string json_string(const std::string& text);
 /** @returns `presentation-error` event text. `request_id` is a JSON string literal or empty. */
@@ -243,7 +245,7 @@ template <class Receiver, class Event> bool take_frame(Receiver& receiver, Bridg
   const auto delivery = frame->delivery, connection = frame->connection;
   const auto& packet = frame->packet;
   ProducerFrame producer;
-  const auto invalid = parse_producer_frame(packet.text, producer);
+  const auto invalid = parse_producer_frame(packet.text, producer, packet.width, packet.height);
   if (!invalid.empty()) {
     receiver.release(delivery);
     presentation_error<Event>(frame->source, error_text("producer", {}, "Invalid native frame metadata: " + invalid));
@@ -264,11 +266,11 @@ template <class Receiver, class Event> bool take_frame(Receiver& receiver, Bridg
     return true;
   }
   const auto& attached = *lease.attached;
-  // At most 3072 bytes of request identifier, 128 of rx, and 200 of names and numbers: within the 4096-byte limit.
+  // At most 3072 bytes of request identifier, 128 of rx, and 300 of names and numbers including the crop: within the 4096-byte limit.
   const auto metadata = "{\"requestId\":" + producer.request_id + ",\"generation\":" + std::to_string(producer.generation)
     + ",\"revision\":" + std::to_string(producer.revision) + ",\"rx\":" + attached.rx_json + ",\"connectionId\":"
     + std::to_string(connection) + ",\"frameId\":" + std::to_string(packet.frame_id) + ",\"width\":"
-    + std::to_string(packet.width) + ",\"height\":" + std::to_string(packet.height) + "}";
+    + std::to_string(packet.width) + ",\"height\":" + std::to_string(packet.height) + producer.crop + "}";
   const dsh_shared_texture_frame_v2 texture{frame->resource, packet.width, packet.height, attached.timeout_ms, 0,
     metadata.data(), metadata.size()};
   auto request = new Request<Receiver, Event>{std::static_pointer_cast<Receiver>(lease.owner), delivery, connection, producer.request_id, adapters,

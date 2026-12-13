@@ -42,6 +42,8 @@ Desktop 在 macOS 和 Windows 的安装包中预装帧接收器。预览 bundle 
 
 `FrameRx.submittedWindow` 返回最后写入已挂载轨道的内容窗口，请求更新视口后仍保留该窗口。尚未提交图像、使用铺满模式或卸载后，其值为 `undefined`。视频按已提交帧所属的内容窗口和最新视图定位。调整大小时，等待下一帧期间文档画面保持原有宽高比。未指定内容映射时，帧铺满容器。切回曾从页面移除的标签页时，原视频轨道恢复播放。
 
+生产者可在帧元数据中提供 `crop: [x, y, sourceWidth, sourceHeight]`。前两项是纹理左上角相对于完整画面左上角的像素偏移，后两项是完整画面的像素宽高。纹理必须落在完整画面内。通过 `consume` 接收裁剪帧的消费者应替换上一帧，并把纹理以外的区域视为透明。
+
 每个消费者回调收到一个 `FrameForwardingFrame`，即 `{ image, metadata }`，借用期持续到回调返回或其 Promise 结束；随后帧转发关闭 `image`，把它占用的资源归还 Host。请在借用期内绘制、上传或复制 `image`。Desktop 共享纹理只有在 Desktop 报告渲染进程的引用消失后才回到 producer，而 Electron 在使用该图像的 GPU 工作完成后才作此报告（[`getVideoFrame`](https://www.electronjs.org/docs/latest/api/structures/shared-texture-imported)）；Desktop 自己对该纹理的导入会留给它之后的帧，不占用该纹理。保留 `image` 或其克隆会让它占用的资源一直处于使用中，直到它被关闭。`image` 的底层存储和像素 `format` 取决于 Host，因此读取像素只能通过 `drawImage`，或通过显式指定 `format` 的 `copyTo`。消费者不传队列大小，也不逐帧释放；`close()` 停止消费，并在所有借出的帧都释放后完成。帧元数据携带 `rx`、`connectionId`、`requestId`、`frameId`、`generation`、`revision`、`width` 和 `height`；`generation` 是 viewport 版本，`requestId` 由消费者选择、producer 回显。
 
 配置只由 Host 插件读取：`maxFrames`（producer、Host、Desktop 与 renderer 合计持有的每通道帧数，默认 3，范围 3–16）、`maxBytes`（窗口内所有通道共享的分配预算：默认值 `auto` 取物理内存的一半且不低于 256 MiB；预算不超过物理内存，更大的字节数在第一个通道打开时降为物理内存，并在 Host 日志中警告）、`requestTimeoutMs`（adapter 探测、帧交付（含每次 Desktop 共享纹理交换）、producer 握手和 producer 确认的期限；一帧经 Desktop 呈现最多等待 30000 ms，这是 Desktop 的上限）、`maxPendingRequests`（每个连接等待确认的控制请求数）和 `maxQueuedEvents`（为尚未读取的 renderer 保留的通道事件数；通道的新状态替换其排队中的状态，超出上限时未读事件改为一份所有通道状态的快照，其中保留已拆除通道最新的至多 `maxQueuedEvents` 个未读关闭状态，未读的帧错误和更早的关闭状态被丢弃）。连续流 producer 若始终让 `maxFrames` 个 surface 中的一个不在途，就总有渲染目标，因此其状态无需等待信用即可推进，surface 归还时即发出其最新的完整帧。

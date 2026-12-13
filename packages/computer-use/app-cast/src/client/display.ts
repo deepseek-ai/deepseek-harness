@@ -69,7 +69,12 @@ function attachOverlay(frames: FrameForwardingClient, document: FrameRx, canvas:
   let unsubscribe: (() => void) | undefined
   try {
     const channel = overlay = frames.connect(media.rx)
-    stop = channel.consume(({ image }) => {
+    stop = channel.consume(({ image, metadata }) => {
+      const [x, y, width, height] = metadata.crop ?? [0, 0, image.displayWidth, image.displayHeight]
+      canvas.style.left = `${x / width * 100}%`
+      canvas.style.top = `${y / height * 100}%`
+      canvas.style.width = `${image.displayWidth / width * 100}%`
+      canvas.style.height = `${image.displayHeight / height * 100}%`
       if (canvas.width !== image.displayWidth) canvas.width = image.displayWidth
       if (canvas.height !== image.displayHeight) canvas.height = image.displayHeight
       context.globalCompositeOperation = 'copy'

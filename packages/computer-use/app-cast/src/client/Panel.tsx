@@ -179,5 +179,7 @@ function Overlay({ layer, source, display }: {
     left: `${rect.x / source.width * 100}%`, top: `${rect.y / source.height * 100}%`,
     width: `${rect.width / source.width * 100}%`, height: `${rect.height / source.height * 100}%`,
   }
-  return <canvas ref={connect} className={css.overlay} style={placement} aria-hidden="true" />
+  return <div className={css.overlay} style={placement}>
+    <canvas ref={connect} className={css.overlay} aria-hidden="true" />
+  </div>
 }

@@ -25,11 +25,22 @@ fflush(stdout)
 var tinyWindow: NSWindow?
 var indicatorWindow: NSWindow?
 var nestedWindow: NSWindow?
+var overlayWindow: NSWindow?
 DispatchQueue.global().async {
     while let line = readLine() {
         DispatchQueue.main.async {
             if line.hasPrefix("u") { view.shade = min(1, view.shade + 0.2); view.needsDisplay = true }
             if line.hasPrefix("c") { window.close(); print("{\"closed\":true}"); fflush(stdout) }
+            if line.hasPrefix("p") {
+                let overlay = NSWindow(contentRect: window.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+                overlay.isOpaque = false
+                overlay.hasShadow = false
+                overlay.backgroundColor = .clear
+                overlay.contentView?.addSubview(SourceView(frame: NSRect(x: 296, y: 8, width: 16, height: 16)))
+                overlay.orderFrontRegardless()
+                overlayWindow = overlay
+                print("{\"overlay\":\"\(overlay.windowNumber)\"}"); fflush(stdout)
+            }
             if line.hasPrefix("s") {
                 let tiny = NSWindow(contentRect: NSRect(x: 600, y: 600, width: 60, height: 50), styleMask: [.titled],
                                     backing: .buffered, defer: false)

@@ -7,6 +7,32 @@
 #include <iostream>
 #include <thread>
 
+// A premultiplied-alpha surface with a single visible square near the bottom right.
+static HWND overlayWindow() {
+    HWND window = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP,
+        20, 20, 320, 240, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    BITMAPINFO info{};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), 320, -240, 1, 32, BI_RGB};
+    void* data = nullptr;
+    HDC dc = CreateCompatibleDC(nullptr);
+    HBITMAP image = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &data, nullptr, 0);
+    if (!image) return nullptr;
+    auto old = SelectObject(dc, image);
+    ZeroMemory(data, 320 * 240 * 4);
+    for (int y = 216; y < 232; ++y)
+        for (int x = 296; x < 312; ++x) static_cast<uint32_t*>(data)[320 * y + x] = 0xff3366cc;
+    POINT origin{};
+    SIZE size{320, 240};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    auto ok = UpdateLayeredWindow(window, nullptr, nullptr, &size, dc, &origin, 0, &blend, ULW_ALPHA);
+    SelectObject(dc, old);
+    DeleteObject(image);
+    DeleteDC(dc);
+    if (!ok) return nullptr;
+    ShowWindow(window, SW_SHOWNOACTIVATE);
+    return window;
+}
+
 int main() {
     Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
     Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
@@ -38,6 +64,7 @@ int main() {
     std::thread commands([thread = GetCurrentThreadId()] {
         char command;
         while (std::cin.get(command)) {
+            if (command == 'p') PostThreadMessageW(thread, WM_APP + 2, 0, 0);
             if (command == 'c') PostThreadMessageW(thread, WM_APP, 0, 0);
             if (command == 'h') PostThreadMessageW(thread, WM_APP + 1, 0, 0);
         }
@@ -45,7 +72,9 @@ int main() {
     });
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
-        if (message.message == WM_APP) {
+        if (message.message == WM_APP + 2) {
+            std::cout << "{\"overlay\":\"" << reinterpret_cast<uintptr_t>(overlayWindow()) << "\"}" << std::endl;
+        } else if (message.message == WM_APP) {
             DestroyWindow(hwnd);
             std::cout << "{\"closed\":true}" << std::endl;
         } else if (message.message == WM_APP + 1) {

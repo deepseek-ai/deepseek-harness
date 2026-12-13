@@ -248,7 +248,7 @@ it('moves a transient without remounting its channel or the other overlays', () 
   expect(upper!.getAttribute('aria-hidden')).toBe('true')
   const moved = { ...cursor, rect: { x: 400, y: 90, width: 320, height: 450 } }
   f.show([{ ...window, overlays: [highlight, moved] }])
-  expect(placement(upper!)).toEqual(['25%', '10%', '20%', '50%'])
+  expect(placement(upper!.parentElement!)).toEqual(['25%', '10%', '20%', '50%'])
   f.show([{ ...window, overlays: [moved] }])
   expect(canvases()[0]).toBe(upper)
   expect(f.unlink).toHaveBeenCalledOnce()

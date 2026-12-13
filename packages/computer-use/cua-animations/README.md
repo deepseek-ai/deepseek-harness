@@ -41,7 +41,7 @@ For `mouseMove`, `click`, `drag`, `scroll`, `setValue`, `performAction` and `inv
 | Feedback | Animations on | Static mode |
 |---|---|---|
 | Border | The outline draws from the side midpoints toward the top and bottom centers, then the glow spreads outward. The entrance takes two seconds. | The finished border appears immediately. |
-| Pointer | The pointer travels to the target and its glow pulses while idle. | The pointer jumps to the target and stays still. |
+| Pointer | The pointer travels to the target. Its idle glow pulses except while the pointer is shared with a preview. | The pointer jumps to the target and stays still. |
 | Click | The pointer presses down and a ripple expands. | The pointer shrinks and brightens with a fixed ripple for 200 ms. |
 | Drag | The pointer slides along the drag path. | The pointer shows the press at the start for 200 ms, then jumps to the end and shows a dashed line for 260 ms. |
 | Last owner releases the overlay | Fade out over one second. | Hide immediately. |

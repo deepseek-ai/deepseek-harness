@@ -91,7 +91,13 @@ it('draws transparent cursor frames at the video viewport and detaches the two c
   expect(setViewport).toHaveBeenCalledWith(viewport)
   const image = { displayWidth: 640, displayHeight: 480 }
   const [present] = consume.mock.calls[0]!
-  for (let i = 0; i < 2; i++) await present({ image } as FrameForwardingFrame)
+  const tile = { displayWidth: 64, displayHeight: 48 }
+  await present({ image: tile, metadata: { crop: [320, 120, 640, 480] } } as FrameForwardingFrame)
+  expect([canvas.width, canvas.height]).toEqual([64, 48])
+  expect([canvas.style.left, canvas.style.top, canvas.style.width, canvas.style.height]).toEqual(['50%', '25%', '10%', '10%'])
+  expect(drawImage).toHaveBeenCalledWith(tile, 0, 0)
+  for (let i = 0; i < 2; i++) await present({ image, metadata: {} } as FrameForwardingFrame)
+  expect([canvas.style.left, canvas.style.top, canvas.style.width, canvas.style.height]).toEqual(['0%', '0%', '100%', '100%'])
   expect([canvas.width, canvas.height, context.globalCompositeOperation]).toEqual([640, 480, 'copy'])
   expect(drawImage).toHaveBeenCalledWith(image, 0, 0)
   setViewport.mockRejectedValueOnce(new Error('lost'))

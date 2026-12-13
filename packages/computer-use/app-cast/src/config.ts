@@ -7,8 +7,6 @@ import type { AppCastClientConfig } from './types.ts'
 export interface Config extends AppCastClientConfig {
   /** Maximum captured frames per second while visible. */
   frameRate: number
-  /** Maximum frames per second for each transparent overlay stream. */
-  overlayFrameRate: number
   /** Delay before applying changed capture dimensions; visibility changes apply immediately. */
   resizeSettleMs: number
   /** Maximum recent windows displayed in a Session. */
@@ -29,7 +27,6 @@ export interface Config extends AppCastClientConfig {
 /** Settings accepted by the application casting plugin. */
 export const Config = Schema.object({
   frameRate: Schema.natural().min(1).max(120).default(15),
-  overlayFrameRate: Schema.natural().min(1).max(120).default(60),
   resizeSettleMs: Schema.natural().max(2000).default(120),
   maxWindowsPerSession: Schema.natural().min(1).default(3),
   minWindowSize: Schema.natural().min(1).max(2147483647).default(80),

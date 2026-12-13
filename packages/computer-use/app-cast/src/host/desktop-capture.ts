@@ -114,7 +114,7 @@ export class DesktopCapture {
       this.producers.set(id, { helper, display, fail: (error) => { deliveryError = failureOf(error); stop() } })
       const started = startResultSchema.safeParse(await helper.request({ op: 'start', cast: id, tx: channel.tx, windowId,
         ...overlayPid !== undefined && { overlayPid },
-        frameRate: overlayPid === undefined ? this.config.frameRate : this.config.overlayFrameRate,
+        frameRate: this.config.frameRate,
         resizeSettleMs: this.config.resizeSettleMs, connectTimeoutMs: this.config.connectTimeoutMs }))
       if (!started.success) throw new AppCastError('capture-failed', 'Application capture helper returned invalid window metadata.')
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- The capture can end while the native start is pending.

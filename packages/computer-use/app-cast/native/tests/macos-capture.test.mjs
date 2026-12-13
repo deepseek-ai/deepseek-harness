@@ -10,6 +10,7 @@ import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { checkOverlay } from './overlay-capture.mjs'
 
 const path = relative => fileURLToPath(new URL(relative, import.meta.url))
 
@@ -92,9 +93,10 @@ test('a visible cast arrives at the preview size, pauses while the preview resiz
   let source, helper, receiver, addon
   try {
     execFileSync('swiftc', ['-O', path('window-source.swift'), '-o', fixture], { cwd: dir, stdio: 'inherit' })
-    let identity, closed = false
+    let identity, overlay, closed = false
     source = launch(fixture, message => {
       if (message.closed) closed = true
+      else if (message.overlay) overlay = message.overlay
       else identity = message
     })
     await until(() => identity, 'test window opened')
@@ -126,10 +128,11 @@ test('a visible cast arrives at the preview size, pauses while the preview resiz
     assert.deepEqual(started, { id: 'start', ok: true, result: { title: 'DSH capture test', width: 320, height: 240 } })
     // The window is 320x240 points; a 160x160 viewport bounds the frame to 160x120 whatever the display scale.
     helper.child.stdin.write(JSON.stringify({ op: 'start', id: 'wrong-owner', cast: 'other', tx: 'unused',
-      windowId: identity.windowId, overlayPid: process.pid, frameRate: 60, resizeSettleMs: 0, connectTimeoutMs: 3000 }) + '\n')
+      windowId: identity.windowId, overlayPid: process.pid, frameRate: 15, resizeSettleMs: 0, connectTimeoutMs: 3000 }) + '\n')
     await until(() => messages.some(message => message.id === 'wrong-owner'), 'a foreign overlay window was rejected')
     assert.equal(messages.find(message => message.id === 'wrong-owner')?.error?.code, 'window-not-found')
     await until(() => frames.some(frame => frame.version === 1), 'first frame arrived')
+    await checkOverlay({ source, helper, addon, adapter: '', windowId: () => overlay, until, messages })
     assert.deepEqual(frames.find(frame => frame.version === 1), { version: 1, width: 160, height: 120 })
     // The helper configures the stream at the capture size instead of letting WindowServer capture at native pixels
     // and scaling afterwards; a regression to native pixels shows up here even when forwarded frame sizes match.

@@ -133,14 +133,14 @@ describe.skipIf(!supported)('Desktop sink bridge of the built frame-forwarding r
         .toEqual({ width: 64, height: 64, timeoutMs: 5000, pixelFormat: 0 })
       expect(presented!.handle.readBigUInt64LE()).not.toBe(0n)
       // Desktop holds the only credit, so the producer cannot submit its next frame.
-      context.render(frame('second', 3, 3))
+      context.render({ ...frame('second', 3, 3), crop: [64, 8, 128, 72] })
       await new Promise(resolve => setTimeout(resolve, 300))
       expect(context.presented()).toHaveLength(1)
       fakes.answer(fake.native, presented!.id, 'delivered', null)
       fakes.answer(fake.native, presented!.id, 'settled', false)
       await context.submitted(3)
       await vi.waitFor(() => { expect(context.presented()).toHaveLength(2) })
-      expect(JSON.parse(context.presented()[1]!.metadata)).toMatchObject({ requestId: 'second', frameId: 3 })
+      expect(JSON.parse(context.presented()[1]!.metadata)).toMatchObject({ requestId: 'second', frameId: 3, crop: [64, 8, 128, 72] })
       // The attach holds the only reference the bridge takes; presenting frames retains nothing more.
       expect(fakes.references(fake.native)).toEqual({ refs: 2, retains: 1, releases: 0 })
       expect(context.queued.filter(event => event.type === 'frame' || event.type === 'presentation-error')).toEqual([])
@@ -162,6 +162,10 @@ describe.skipIf(!supported)('Desktop sink bridge of the built frame-forwarding r
         await context.submitted(index + 2)
       }
       // Invalid metadata is reported only after the last gated frame returned its credit.
+      for (const crop of [false, [0, 0, 64], [-1, 0, 64, 64], [0, 1, 64, 64]]) {
+        context.render({ ...frame('invalid'), crop })
+        expect(await context.next('presentation-error')).toMatchObject({ source: 'producer', text: expect.stringContaining('crop') })
+      }
       context.render('not json')
       expect(await context.next('presentation-error')).toMatchObject({ source: 'producer', text: 'Invalid native frame metadata: metadata is not valid JSON' })
       receiver.setDeliverable(open(3))

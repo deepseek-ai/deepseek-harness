@@ -1,3 +1,4 @@
+#include "../OverlayCrop.h"
 #include "dsh_frame_forwarding.h"
 
 /* Swift cannot import the SDK event's 16 KiB fixed-size C array. */

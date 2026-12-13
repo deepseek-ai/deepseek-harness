@@ -23,12 +23,19 @@ function natural(value: unknown): value is number {
 /** Metadata crosses two process boundaries before the renderer reads it; a texture without frame metadata is released. */
 function frameMetadata(value: unknown): FrameForwardingFrameMetadata | undefined {
   if (typeof value !== 'object' || value === null) return undefined
-  const { rx, connectionId, requestId, frameId, generation, revision, width, height } = value as Record<string, unknown>
+  const { rx, connectionId, requestId, frameId, generation, revision, width, height, crop } = value as Record<string, unknown>
   if (typeof rx !== 'string' || rx === '' || !natural(connectionId) || connectionId === 0 || typeof requestId !== 'string'
     || !natural(frameId) || !natural(generation) || !natural(revision) || !natural(width) || !natural(height)) {
     return undefined
   }
-  return { rx: rx as FrameRxId, connectionId: connectionId as FrameConnectionId, requestId, frameId, generation, revision, width, height }
+  const fields = { rx: rx as FrameRxId, connectionId: connectionId as FrameConnectionId,
+    requestId, frameId, generation, revision, width, height }
+  if (crop === undefined) return fields
+  if (!Array.isArray(crop) || crop.length !== 4) return undefined
+  const [x, y, sourceWidth, sourceHeight]: unknown[] = crop
+  if (!natural(x) || !natural(y) || !natural(sourceWidth) || !natural(sourceHeight)
+    || !width || !height || x + width > sourceWidth || y + height > sourceHeight) return undefined
+  return { ...fields, crop: [x, y, sourceWidth, sourceHeight] }
 }
 
 /**

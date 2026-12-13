@@ -31,7 +31,7 @@ internal sealed class WindowFeedback
             PointerOwner = owner;
         }
 
-        internal nint? Share(bool requested)
+        internal nint? Share(bool requested, bool animated)
         {
             if (PointerSource == null) return null;
             bool enable = requested && PlacedPointer != null;
@@ -44,6 +44,7 @@ internal sealed class WindowFeedback
                     return null;
                 }
                 shared = enable;
+                PlacedPointer?.Show(true, animated && !shared);
             }
             return shared ? PointerSource.Handle : null;
         }
@@ -198,7 +199,7 @@ internal sealed class WindowFeedback
 
             if (pointed.Stage != Stage.Gone)
             {
-                EnsurePointer()?.Show(true, animated);
+                EnsurePointer()?.Show(true, animated && !shared);
                 if (PointerRoot != null && PointerSource != null)
                 {
                     PointerRoot.Width = logicalWidth;
@@ -254,7 +255,7 @@ internal sealed class WindowFeedback
         {
             var target = pair.Key;
             var surface = pair.Value;
-            var handle = surface.Share(watches.Values.Any(w => w.Target == target && w.Owner == surface.PointerOwner));
+            var handle = surface.Share(watches.Values.Any(w => w.Target == target && w.Owner == surface.PointerOwner), Animated);
             foreach (var watch in watches)
                 if (watch.Value.Target == target)
                     Notify(watch.Key, watch.Value, watch.Value.Owner == surface.PointerOwner

@@ -10,6 +10,7 @@ import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { checkOverlay } from './overlay-capture.mjs'
 
 const path = relative => fileURLToPath(new URL(relative, import.meta.url))
 
@@ -36,11 +37,12 @@ test('a visible cast reports its window, redraws during resizing, settles at the
   let source, helper, receiver, addon
   try {
     execFileSync('cl.exe', ['/nologo', '/EHsc', '/std:c++17', path('window-source.cpp'), '/Fe' + fixture,
-      '/link', 'user32.lib', 'dxgi.lib'], { cwd: dir, stdio: 'inherit' })
-    let identity, destroyed = false, hidden = false
+      '/link', 'user32.lib', 'gdi32.lib', 'dxgi.lib'], { cwd: dir, stdio: 'inherit' })
+    let identity, overlay, destroyed = false, hidden = false
     source = launch(fixture, message => {
       if (message.closed) destroyed = true
       else if (message.hidden) hidden = true
+      else if (message.overlay) overlay = message.overlay
       else identity = message
     })
     await until(() => identity, 'test window opened')
@@ -77,10 +79,11 @@ test('a visible cast reports its window, redraws during resizing, settles at the
     assert.deepEqual(messages.find(message => message.id === 'start'),
       { id: 'start', ok: true, result: { title: 'DSH capture test', width: 320, height: 240 } })
     helper.child.stdin.write(JSON.stringify({ op: 'start', id: 'wrong-owner', cast: 'other', tx: 'unused',
-      windowId: identity.windowId, overlayPid: process.pid, frameRate: 60, resizeSettleMs: 0, connectTimeoutMs: 3000 }) + '\n')
+      windowId: identity.windowId, overlayPid: process.pid, frameRate: 15, resizeSettleMs: 0, connectTimeoutMs: 3000 }) + '\n')
     await until(() => messages.some(message => message.id === 'wrong-owner'), 'a foreign overlay window was rejected')
     assert.equal(messages.find(message => message.id === 'wrong-owner')?.error?.code, 'window-not-found')
     await until(() => frames.some(frame => frame.version === 1), 'first source frame arrived')
+    await checkOverlay({ source, helper, addon, adapter: identity.adapter, windowId: () => overlay, until, messages })
     source.child.stdin.write('h')
     await until(() => hidden, 'nested menus hidden while the document remains open')
     const deadline = performance.now() + 5000

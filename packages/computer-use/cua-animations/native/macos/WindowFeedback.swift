@@ -281,7 +281,8 @@ import QuartzCore
             }
             e.border.layer.play(lit)
             if pointed != .gone { e.pointer.prepare(size: frame.size, scale: screen.backingScaleFactor) }
-            e.pointer.show(pointed != .gone, animated: animated)
+            let shared = pointed != .gone && sharing.requested(window, by: e.pointerOwner)
+            e.pointer.show(pointed != .gone, animated: animated && !shared)
             e.pointer.layer.play(pointed)
             let level = NSWindow.Level(rawValue: rows?[i][kCGWindowLayer as String] as? Int ?? 0)
             if e.panel.level != level { e.panel.level = level }
@@ -290,7 +291,7 @@ import QuartzCore
             {
                 e.panel.order(.above, relativeTo: Int(window))
             }
-            e.share(pointed != .gone && sharing.requested(window, by: e.pointerOwner))
+            e.share(shared)
         }
         CATransaction.commit()
         let tracking = updateTracking()
