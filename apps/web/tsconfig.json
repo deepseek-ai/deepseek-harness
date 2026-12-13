@@ -23,6 +23,7 @@
   // this client-registered project must not also hold them (one program
   // cannot see both sides of the cordis Context merges).
   "exclude": [
+    "tests/browser-device-profiles.e2e.ts",
     "tests/device-pairing.e2e.ts",
     "tests/pairing-completion.e2e.ts",
     "tests/pairing-recovery.e2e.ts",
@@ -92,6 +93,7 @@
     "tests/message-feedback-protocol.snapshot.ts",
     "tests/preset-migration.snapshot.ts",
     "tests/session-send-message.snapshot.ts",
+    "tests/sidechat-branch-reminder.snapshot.ts",
     "tests/subagent-fork-schedule.snapshot.ts",
     "tests/live-interactions.e2e.ts",
     "tests/question-composer.e2e.ts",
@@ -275,7 +277,6 @@
     "tests/goal-command-presentation.e2e.ts",
     "tests/subagent-conversation.e2e.ts",
     "tests/sidechat.e2e.ts",
-    "tests/rewind.e2e.ts",
     "tests/subagent-fork-divider.e2e.ts",
     "tests/composer-paste-routing.e2e.ts",
     "tests/subagent-interrupt.e2e.ts",

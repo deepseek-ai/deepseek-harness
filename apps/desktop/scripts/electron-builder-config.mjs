@@ -1,7 +1,6 @@
 import { readInstallerLocales, renderInstallerStrings } from './installer-locales.mjs'
 import { officePackageDirectories } from '../../../scripts/libreoffice-packages.mjs'
 import { sharedTextureAddonNames, verifySharedTextureAddons } from './verify-shared-texture.mjs'
-import { nativeExecutablePatterns } from './native-package-builds.mjs'
 import { X509Certificate } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -86,7 +85,10 @@ export function createElectronBuilderConfig(
     '**/node_modules/@deepseek-ai/dsh-cua-macos/native/bin/**/*',
     // Windows starts the Computer Use helper from its publish directory, where the executable reads the
     // configuration files beside it from disk. ASAR entries are invisible to that process.
-    '**/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/**/*']
+    '**/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/**/*',
+    // The animator reads the files its build leaves beside it from disk: the border shader on macOS, and its
+    // configuration file on Windows.
+    '**/node_modules/@deepseek-ai/dsh-cua-animations/native/bin/**/*']
   const windowsSigner = packagesWindows && !unsigned
     ? createWindowsTokenSigner({
         certificateFile: env.DSH_DESKTOP_WINDOWS_CER_FILE,
@@ -200,9 +202,7 @@ export function createElectronBuilderConfig(
     beforePack: async context => {
       await verifySharedTextureAddons(fileURLToPath(new URL('..', import.meta.url)), { platform: resolvedPlatform, arch: resolvedArch })
       const office = await officePackageDirectories(buildPaths.dsh, { platform: resolvedPlatform, arch: resolvedArch })
-      // Declared executables run as their own processes, which cannot read inside app.asar.
-      const patterns = [...office.map(directory => `**/${relative(buildPaths.dsh, directory).split(sep).join('/')}/**/*`),
-        ...nativeExecutablePatterns(buildPaths.dsh, { platform: resolvedPlatform, arch: resolvedArch })]
+      const patterns = office.map(directory => `**/${relative(buildPaths.dsh, directory).split(sep).join('/')}/**/*`)
       const existing = context.packager.config.asarUnpack ?? []
       context.packager.config.asarUnpack = [...(typeof existing === 'string' ? [existing] : existing), ...patterns]
       if (packagesWindows) windowsCode = await prepareWindowsAsarUnpack(context, buildPaths.dsh)

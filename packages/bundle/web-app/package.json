@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-web-app",
   "description": "The dsh browser-surface bundle: the web patch layer over dsh-base plus the runtime glue plugin (frontend dist serving, bash runtime variables, URL line)",
-  "version": "0.2.3-alpha.4",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
@@ -22,6 +22,7 @@
       "types": "./lib/types/startup.d.ts",
       "default": "./lib/startup.js"
     },
+    "./cua.patch.yml": "./cua.patch.yml",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./presets/*.patch.yml": "./presets/*.patch.yml",
     "./src/*": "./src/*",
@@ -35,6 +36,7 @@
     "lib/index.js",
     "lib/startup.js",
     "cordis.patch.yml",
+    "cua.patch.yml",
     "presets/standard.patch.yml",
     "presets/chat.patch.yml",
     "presets/ptc.patch.yml",
@@ -51,6 +53,7 @@
     "bundle": {
       "patch": [
         "./cordis.patch.yml",
+        "./cua.patch.yml",
         "./presets/standard.patch.yml",
         "./presets/chat.patch.yml",
         "./presets/ptc.patch.yml",
@@ -60,6 +63,11 @@
     }
   },
   "dependencies": {
+    "@deepseek-ai/dsh-frame-forwarding": "workspace:*",
+    "@deepseek-ai/dsh-cua": "workspace:*",
+    "@deepseek-ai/dsh-computer-use": "workspace:*",
+    "@deepseek-ai/dsh-app-cast": "workspace:*",
+    "@deepseek-ai/dsh-cua-animations": "workspace:*",
     "@deepseek-ai/dsh-host-authentication-token": "workspace:*",
     "@deepseek-ai/dsh-agent-instructions": "workspace:*",
     "@deepseek-ai/dsh-agent-preset": "workspace:*",
@@ -214,6 +222,8 @@
     "@deepseek-ai/schemastery": "workspace:~",
     "commander": "^15.0.0",
     "open": "^11.0.2",
+    "@deepseek-ai/dsh-device-hub": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-device-info": "workspace:*",
     "@deepseek-ai/dsh-client-remote-connection": "workspace:*",
     "@deepseek-ai/dsh-action-cards": "workspace:*",
     "@deepseek-ai/dsh-client-ui-action-cards": "workspace:*",
@@ -226,6 +236,10 @@
     "@deepseek-ai/dsh-client-ui-primitives": "workspace:*",
     "@deepseek-ai/dsh-client-ui-dockkit": "workspace:*",
     "@deepseek-ai/dsh-deepseek-chat-import": "workspace:*"
+  },
+  "optionalDependencies": {
+    "@deepseek-ai/dsh-cua-macos": "workspace:*",
+    "@deepseek-ai/dsh-cua-windows": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",

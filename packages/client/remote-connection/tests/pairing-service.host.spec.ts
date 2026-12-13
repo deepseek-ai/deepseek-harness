@@ -1,14 +1,17 @@
 /** Anonymous HTTP requests, owner-only approval, and independent Remote browser authentication. */
 
 import { randomBytes, randomUUID } from 'node:crypto'
-import { request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http'
+import { request as httpRequest, IncomingMessage, type ServerResponse } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import { Socket } from 'node:net'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { CredentialKey, CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import * as Connection from '@deepseek-ai/dsh-client-connection'
+import DeviceHub from '@deepseek-ai/dsh-device-hub'
+import { newDeviceId } from '@deepseek-ai/dsh-device-hub/identity'
 import * as Token from '@deepseek-ai/dsh-host-authentication-token'
 import WebServer, { type WebEntryUrl, type WebResourceRoute, type WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import type { Principal, RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
@@ -124,16 +127,20 @@ async function mounted(
     send(`/pairing/${operation}`, method, additional, body)
   const post = (operation: 'request' | 'status' | 'cancel', body?: object, additional: Record<string, string> = {}) =>
     exchange(operation, 'POST', JSON.stringify(body ?? (operation === 'request' ? { id: randomUUID(), secret: randomBytes(32).toString('base64url') } : undefined)), additional)
-  const caller = (principal: Principal = { kind: 'owner' }) => {
-    const peer = ctx.connection.createPeer({ principal })
+  const asPeer = (peer: RemoteInvocation['peer']) => {
     const invocation: RemoteInvocation = {
       service: 'remoteConnection', request: { namespace: 'remoteConnection', method: 'pairingRequests', args: {} }, signal: peer.signal, peer,
       uplink: <In>(): AsyncIterable<In> => ({
         [Symbol.asyncIterator]: () => ({ next: () => Promise.resolve({ done: true, value: undefined }) }),
       }),
     }
-    return { service: ctx.extend({ invocation }).remoteConnection, signal: peer.signal }
+    const scope = ctx.extend({ invocation })
+    return {
+      service: scope.remoteConnection, hub: () => scope.deviceHub,
+      devices: () => scope.deviceHub.list(peer.signal).devices, signal: peer.signal,
+    }
   }
+  const caller = (principal: Principal = { kind: 'owner' }) => asPeer(ctx.connection.createPeer({ principal }))
   const create = async () => {
     const response = await post('request')
     expect(response.status).toBe(200)
@@ -158,7 +165,7 @@ async function mounted(
     await received.promise
     return { response: pending.response, finish: () => { pending.request.end(body.slice(-1)) } }
   }
-  return { ctx, service, fiber, token, routes, post, exchange, send, holdPost, create, caller, url, headers, onceRequest }
+  return { ctx, service, fiber, token, routes, post, exchange, send, holdPost, create, caller, asPeer, url, headers, onceRequest }
 }
 
 it.each(['http:', 'https:'] as const)('delivers a valid Remote Cookie without Token only to the approved applicant over %s', async (protocol) => {
@@ -193,6 +200,30 @@ it.each(['http:', 'https:'] as const)('delivers a valid Remote Cookie without To
   expect(await retry.json()).toEqual({ status: 'completed' })
 })
 
+it('renews the same Remote Peer on approved pairing when the browser still holds its Cookie', async () => {
+  const { ctx, caller, post } = await mounted()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const owner = caller()
+  async function collect(cookie?: string): Promise<string> {
+    const headers = cookie === undefined ? undefined : { cookie }
+    const created = await post('request', undefined, headers)
+    expect(created.status).toBe(200)
+    const { id, secret } = await created.json() as PairingTicket
+    expect(owner.service.decidePairing(id, 'allow', owner.signal)).toBe('approved')
+    vi.setSystemTime(Date.now() + config.pairing.pollIntervalMs)
+    const response = await post('status', { id, secret }, headers)
+    expect(await response.json()).toEqual({ status: 'completed' })
+    return response.headers.getSetCookie()[0]!.split(';', 1)[0]!
+  }
+  const first = await collect()
+  const admit = (cookie: string) => ctx.connection.admit({ headers: { host: 'pair.test', cookie } })
+  const original = admit(first)
+  expect(original).toHaveProperty('peer')
+  const renewed = await collect(first)
+  expect(renewed).toMatch(/^dsh-remote-.*=v3\./u)
+  expect(admit(renewed)).toEqual(original)
+})
+
 it('keeps anonymous polls pending until approval and validates their authority', async () => {
   const { create, post, caller } = await mounted()
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -213,26 +244,348 @@ it('keeps anonymous polls pending until approval and validates their authority',
   expect(denied.headers.get('set-cookie')).toBeNull()
 })
 
-it('shares Remote authentication with QR behind an advertised HTTPS proxy while retaining the listener authority', async () => {
-  const { ctx, create, caller, post, send } = await mounted('http:', new Map(), false, 'https://pair.test/')
+it('assigns a separate Peer to each approval collected in the same millisecond and reuses it on retry', async () => {
+  const { ctx, create, post, caller } = await mounted()
+  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const owner = caller()
+  const first = await create()
+  vi.setSystemTime(Date.now() + config.pairing.requestIntervalMs)
+  const second = await create()
+  for (const ticket of [first, second]) owner.service.decidePairing(ticket.id, 'allow', owner.signal)
+  const collect = async ({ id, secret }: PairingTicket) => {
+    const delivered = await post('status', { id, secret })
+    const cookie = delivered.headers.getSetCookie()[0]!.split(';', 1)[0]!
+    const admission = ctx.connection.admit({ headers: { host: 'pair.test', cookie } })
+    if ('rejection' in admission) throw new Error('Approved login was rejected')
+    return admission.peer
+  }
+  vi.setSystemTime(Date.now() + config.pairing.pollIntervalMs)
+  const [one, two] = await Promise.all([collect(first), collect(second)])
+  expect(one).not.toBe(two)
+  const directory = owner.devices().map(device => device.id)
+  expect(directory).toHaveLength(2)
+  expect(directory).toContain(ctx.deviceHub.lookup(one)?.id)
+  expect(directory).toContain(ctx.deviceHub.lookup(two)?.id)
+  vi.setSystemTime(Date.now() + config.pairing.pollIntervalMs)
+  expect(await collect(first)).toBe(one)
+  expect(await collect(second)).toBe(two)
+})
+
+it('restores an uncollected applicant across Hub reload and binds its original phone identity on delivery', async () => {
+  const { ctx, caller, post, send } = await mounted()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const applied = await post('request', undefined, { 'user-agent': 'Mozilla/5.0 (iPhone)' })
+  const ticket = await applied.json() as PairingTicket
+  const owner = caller()
+  const hub = ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await hub.await()
+  const [applicant] = owner.devices()
+  expect(applicant).toMatchObject({
+    kind: 'phone', platform: 'ios', secure: false, states: [{ source: 'dsh/admission', status: 'pending' }],
+  })
+  expect(applicant!.id).not.toBe(ticket.id)
+  expect(owner.service.decidePairing(ticket.id, 'allow', owner.signal)).toBe('approved')
+  await hub.dispose()
+  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  expect(owner.devices()).toEqual([applicant])
+
+  const held = { id: ticket.id, secret: ticket.secret }
+  vi.setSystemTime(Date.now() + config.pairing.pollIntervalMs)
+  const issuedAt = Date.now()
+  const collected = await post('status', held, { 'user-agent': 'Mozilla/5.0 (Macintosh)' })
+  expect(await collected.json()).toEqual({ status: 'completed' })
+  expect(owner.devices()).toEqual([])
+  const [login] = collected.headers.getSetCookie()
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact', path: '/paired-device',
+    handler(_request, response, peer) {
+      response.end(JSON.stringify(peer && ctx.deviceHub.lookup(peer)))
+    },
+  }))
+  const admitted = await send('/paired-device', 'GET', { cookie: login!.split(';', 1)[0]!, 'user-agent': 'Mozilla/5.0 (Macintosh)' })
+  expect(await admitted.json()).toMatchObject({
+    id: applicant!.id, kind: 'phone', platform: 'ios', secure: false, lastLoginAt: issuedAt,
+  })
+
+  vi.setSystemTime(Date.now() + config.pairing.pollIntervalMs)
+  const retry = await post('status', held, { cookie: 'another=present' })
+  expect(retry.headers.getSetCookie()).toEqual([login])
+})
+
+it('displays available browser hints for a pending applicant and records login at cookie delivery', async () => {
+  const { ctx, caller, post } = await mounted('https:')
+  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const hinted = {
+    'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Mobile Safari/537.36',
+    'sec-ch-ua-model': '"Pixel 9 Pro"', 'sec-ch-ua-platform': '"Android"', 'sec-ch-ua-platform-version': '"16.0.0"',
+    'sec-ch-ua-full-version-list': '"Google Chrome";v="145.0.7212.18"',
+  }
+  const applied = await post('request', undefined, hinted)
+  const ticket = await applied.json() as PairingTicket
+  const owner = caller()
+  const [pending] = owner.devices()
+  const display = {
+    model: 'Pixel 9 Pro', platform: 'android', platformVersion: '16.0.0',
+    browser: { name: 'Chrome', version: '145.0.7212.18' },
+  }
+  expect(pending).toMatchObject(display)
+  expect(pending).not.toHaveProperty('lastLoginAt')
+  expect(owner.service.decidePairing(ticket.id, 'allow', owner.signal)).toBe('approved')
+  const deliveredAt = Date.now() + config.pairing.pollIntervalMs
+  vi.setSystemTime(deliveredAt)
+  const collected = await post('status', { id: ticket.id, secret: ticket.secret }, hinted)
+  expect(await collected.json()).toEqual({ status: 'completed' })
+  vi.setSystemTime(deliveredAt + 1_000)
+  const cookie = collected.headers.getSetCookie()[0]!.split(';', 1)[0]!
+  const admission = ctx.connection.admit({ headers: { ...hinted, host: 'pair.test', cookie } })
+  if ('rejection' in admission) throw new Error('Remote pairing credential was rejected')
+  expect(ctx.deviceHub.lookup(admission.peer)).toMatchObject({ ...display, id: pending!.id, lastLoginAt: deliveredAt })
+})
+
+it('revokes a disconnected paired login after Remote and Hub reload', async () => {
+  const { ctx, fiber, caller, asPeer, create, post, send } = await mounted()
+  const hub = ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await hub
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const owner = caller()
+  async function pair() {
+    const ticket = await create()
+    owner.service.decidePairing(ticket.id, 'allow', owner.signal)
+    vi.setSystemTime(Date.now() + config.pairing.pollIntervalMs)
+    const delivery = await post('status', { id: ticket.id, secret: ticket.secret })
+    expect(delivery.status).toBe(200)
+    return delivery.headers.getSetCookie()[0]!.split(';', 1)[0]!
+  }
+  const actorCookie = await pair()
+  const targetCookie = await pair()
+  const actorProfile = randomUUID()
+  const targetProfile = randomUUID()
+  async function connect(cookie: string, profile: string) {
+    const socket = new Socket()
+    cleanups.push(async () => { socket.destroy() })
+    const admission = ctx.connection.admit({ headers: { host: 'pair.test', cookie }, socket })
+    if ('rejection' in admission) throw new Error('Paired browser could not reconnect')
+    const api = asPeer(admission.peer)
+    const presence = api.hub().presence(api.signal)[Symbol.asyncIterator]()
+    expect((await presence.next()).value).toMatchObject({ recognition: 'browser-profile' })
+    await api.hub().reportRecognition('browser-profile', profile, api.signal)
+    return { api, presence, id: ctx.deviceHub.lookup(admission.peer)!.id }
+  }
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact', path: '/paired-session', handler(_request, response) { response.end() },
+  }))
+  const access = (cookie: string) => send('/paired-session', 'GET', { cookie, connection: 'close' })
+  const target = await connect(targetCookie, targetProfile)
+  await target.presence.return?.()
+  await connect(actorCookie, actorProfile)
+  await fiber.dispose()
+  await hub.dispose()
+  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await ctx.plugin(RemoteConnection, config)
+  const { api: resumed } = await connect(actorCookie, actorProfile)
+  expect(ctx.deviceHub.get(target.id)).toBeUndefined()
+  const warn = vi.spyOn(ctx.logger, 'warn')
+  const write = vi.spyOn(ctx.credentials, 'modifyRecord').mockRejectedValueOnce(new Error('private storage error'))
+  try {
+    expect(await resumed.hub().requestLogout(target.id, resumed.signal)).toEqual({
+      status: 'failed', deviceId: target.id, issuers: [{ issuer: 'client-remote-connection', state: 'failed' }],
+    })
+    expect(warn).toHaveBeenCalledWith('Remote device logout failed', expect.objectContaining({ code: 'DEVICE_HUB_REVOKE_FAILED' }))
+  } finally { write.mockRestore() }
+  await expect.poll(async () => (await access(actorCookie)).status).toBe(200)
+  expect(await resumed.hub().requestLogout(target.id, resumed.signal)).toEqual({
+    status: 'completed', deviceId: target.id, issuers: [{ issuer: 'client-remote-connection', state: 'revoked' }],
+  })
+  expect((await access(targetCookie)).status).toBe(401)
+})
+
+it('reports failed Remote transport cleanup and stops a pending mux upgrade after device logout', async () => {
+  const { ctx, caller, asPeer, create, post } = await mounted()
+  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const owner = caller()
+  const ticket = await create()
+  owner.service.decidePairing(ticket.id, 'allow', owner.signal)
+  vi.setSystemTime(Date.now() + config.pairing.pollIntervalMs)
+  const delivery = await post('status', { id: ticket.id, secret: ticket.secret })
+  const cookie = delivery.headers.getSetCookie()[0]!.split(';', 1)[0]!
+  const manager = ctx.connection.createPeer({ principal: { kind: 'owner' } })
+  ctx.deviceHub.bind(manager, { id: newDeviceId(), kind: 'browser', secure: false })
+  const actor = asPeer(manager)
+
+  function upgradeRequest() {
+    const request = new IncomingMessage(new Socket())
+    request.headers = { host: 'pair.test', cookie, upgrade: 'websocket' }
+    request.url = '/api/remote.mux'
+    cleanups.push(async () => { request.socket.destroy() })
+    return request
+  }
+  const open = upgradeRequest()
+  const pending = upgradeRequest()
+  const paused = upgradeRequest()
+  const admitUpgrade = (request: IncomingMessage) => ctx.connection.admit(request)
+  const admitted = admitUpgrade(open)
+  if ('rejection' in admitted) throw new Error('Paired browser was not admitted')
+  const peer = admitted.peer
+  expect(admitUpgrade(pending)).toEqual({ peer })
+  expect(admitUpgrade(paused)).toEqual({ peer })
+  const target = asPeer(peer)
+  const presence = target.hub().presence(peer.signal)[Symbol.asyncIterator]()
+  expect((await presence.next()).value).toMatchObject({ recognition: 'browser-profile' })
+  await target.hub().reportRecognition('browser-profile', randomUUID(), peer.signal)
+  cleanups.push(async () => { await presence.return?.() })
+  const deviceId = ctx.deviceHub.lookup(peer)!.id
+  const delegate = vi.fn(async () => {})
+  await ctx.waterfall(ctx.webServer, 'webserver/upgrade', open, open.socket, Buffer.alloc(0), peer, delegate)
+  expect(delegate).toHaveBeenCalledOnce()
+  expect(open.socket.destroyed).toBe(false)
+
+  const entered = Promise.withResolvers<undefined>()
+  const resume = Promise.withResolvers<undefined>()
+  ctx.on('webserver/upgrade', async (_request, _socket, _head, _peer, next) => {
+    entered.resolve(undefined)
+    await resume.promise
+    await next()
+  })
+  const handshake = vi.fn()
+  const upgrading = ctx.waterfall(ctx.webServer, 'webserver/upgrade', paused, paused.socket, Buffer.alloc(0), peer, async () => {
+    if (!paused.socket.destroyed) handshake()
+  })
+  await entered.promise
+
+  // The signed Cookie expires while the original mux is still serving this device.
+  vi.setSystemTime(Date.now() + config.cookieMaxAgeDays * 86_400_000)
+  expect(ctx.connection.admit({ headers: { host: 'pair.test', cookie } })).toEqual({ rejection: 401 })
+  expect(open.socket.destroyed).toBe(false)
+  const cleanupError = new Error('Peer cleanup failed')
+  vi.spyOn(peer, 'dispose').mockRejectedValueOnce(cleanupError)
+  const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+  expect(await actor.hub().requestLogout(deviceId, actor.signal)).toMatchObject({
+    status: 'failed', issuers: [{ issuer: 'client-remote-connection', state: 'partial' }],
+  })
+  expect(warn).toHaveBeenCalledWith('Remote could not close a revoked connection', cleanupError)
+  expect(open.socket.destroyed).toBe(true)
+  expect(paused.socket.destroyed).toBe(true)
+  resume.resolve(undefined)
+  await upgrading
+  expect(handshake).not.toHaveBeenCalled()
+  await ctx.waterfall(ctx.webServer, 'webserver/upgrade', pending, pending.socket, Buffer.alloc(0), peer, delegate)
+  expect(pending.socket.destroyed).toBe(true)
+  expect(delegate).toHaveBeenCalledOnce()
+
+  const unrelated = new IncomingMessage(new Socket())
+  delete unrelated.url
+  cleanups.push(async () => { unrelated.socket.destroy() })
+  await ctx.waterfall(ctx.webServer, 'webserver/upgrade', unrelated, unrelated.socket, Buffer.alloc(0), manager, delegate)
+  expect(unrelated.socket.destroyed).toBe(false)
+  expect(delegate).toHaveBeenCalledTimes(2)
+})
+
+it('keeps one device while a QR login reconnects and when active logins rejoin a reloaded Hub', async () => {
+  const { ctx, caller, asPeer, send } = await mounted('http:', new Map(), false, 'https://pair.test/')
+  const config = DeviceHub.Config({ browserProfileRecognition: false })
+  const firstHub = ctx.plugin(DeviceHub, config)
+  await firstHub
+  const inventory = ctx.deviceHub.registerRecognition('test/inventory')
+  const owner = caller()
+  async function qrCookie() {
+    const ticket = owner.service.create()
+    const response = await send('/?login=qr', 'POST', { 'content-type': 'text/plain' }, new URL(ticket.url).hash.slice(1))
+    expect(response.status).toBe(204)
+    return response.headers.get('set-cookie')!.split(';', 1)[0]!
+  }
+  function admit(cookie: string, signal?: AbortSignal) {
+    const result = ctx.connection.admit({ headers: { host: 'pair.test', cookie }, signal })
+    if ('rejection' in result) throw new Error('QR credential was rejected')
+    return result.peer
+  }
+
+  const firstCookie = await qrCookie()
+  const carrier = new AbortController()
+  const first = admit(firstCookie, carrier.signal)
+  const sibling = admit(await qrCookie())
+  inventory.identify(first, 'asset-19')
+  inventory.identify(sibling, 'asset-19')
+  const [device] = owner.devices()
+  expect(device).toBeDefined()
+  carrier.abort()
+  const returning = admit(firstCookie)
+  expect(returning).not.toBe(first)
+  expect(asPeer(returning).hub().list(returning.signal)).toMatchObject({ currentDeviceId: null, devices: [{ id: device!.id }] })
+  inventory.identify(returning, 'asset-19')
+
+  await firstHub.dispose()
+  await ctx.plugin(DeviceHub, config)
+  const restored = ctx.deviceHub.registerRecognition('test/inventory')
+  restored.identify(returning, 'asset-19')
+  const directory = asPeer(sibling).hub()
+  expect(directory.list(sibling.signal)).toMatchObject({ currentDeviceId: null, devices: [{ id: device!.id }] })
+  restored.identify(sibling, 'asset-19')
+  expect(directory.list(sibling.signal)).toMatchObject({ currentDeviceId: device!.id, devices: [{ id: device!.id }] })
+})
+
+it('revokes distinct QR and pairing logins for one Host-recognized device behind an HTTPS proxy', async () => {
+  const { ctx, create, asPeer, post, send } = await mounted('http:', new Map(), false, 'https://pair.test/')
+  await ctx.plugin(DeviceHub, DeviceHub.Config({ browserProfileRecognition: false }))
+  const inventory = ctx.deviceHub.registerRecognition('test/inventory')
   vi.useFakeTimers({ toFake: ['Date'] })
   const ticket = await create()
   expect(ticket.authority).toBe('http://pair.test')
-  const owner = caller()
+  const manager = ctx.connection.createPeer({ principal: { kind: 'owner' } })
+  ctx.deviceHub.bind(manager, { id: newDeviceId(), kind: 'desktop', secure: true })
+  const owner = asPeer(manager)
   owner.service.decidePairing(ticket.id, 'allow', owner.signal)
   vi.setSystemTime(Date.now() + config.pairing.pollIntervalMs)
-  const response = await post('status', { id: ticket.id, secret: ticket.secret }, { 'x-forwarded-proto': 'https' })
+  const response = await post('status', { id: ticket.id, secret: ticket.secret }, { origin: 'https://pair.test' })
   expect(await response.json()).toEqual({ status: 'completed' })
   const cookie = response.headers.get('set-cookie')!
   expect(cookie).toContain('; Secure')
-  const paired = ctx.connection.admit({ headers: { host: 'pair.test', cookie: cookie.split(';', 1)[0]! } })
-  if ('rejection' in paired) throw new Error('Remote pairing Cookie was rejected at the listener authority')
+  const pairedCookie = cookie.split(';', 1)[0]!
   const qr = owner.service.create()
   const exchanged = await send('/?login=qr', 'POST', { 'content-type': 'text/plain' }, new URL(qr.url).hash.slice(1))
   expect(exchanged.status).toBe(204)
   const qrCookie = exchanged.headers.get('set-cookie')!.split(';', 1)[0]!
-  expect(ctx.connection.admit({ headers: { host: 'pair.test', cookie: qrCookie } })).toEqual({ peer: paired.peer })
+  const admit = (credential: string, socket?: Socket) => {
+    const headers = { host: 'pair.test', cookie: credential }
+    const admitted = ctx.connection.admit(socket ? { headers, socket } : { headers })
+    if ('rejection' in admitted) throw new Error('Remote Cookie was rejected at the listener authority')
+    return admitted.peer
+  }
+  const paired = admit(pairedCookie)
+  const scanned = admit(qrCookie)
+  expect(scanned).not.toBe(paired)
+  const pairedDevice = ctx.deviceHub.lookup(paired)
+  const scannedDevice = ctx.deviceHub.lookup(scanned)
+  expect(pairedDevice).toBeDefined()
+  expect(scannedDevice).toBeDefined()
+  expect(scannedDevice?.id).not.toBe(pairedDevice?.id)
+
+  const socket = new Socket()
+  cleanups.push(async () => { socket.destroy() })
+  expect(admit(pairedCookie, socket)).toBe(paired)
+  expect(admit(qrCookie, socket)).toBe(scanned)
+  expect(admit(pairedCookie)).toBe(paired)
+  expect(admit(qrCookie)).toBe(scanned)
   expect(() => owner.service.loginUrl()).toThrow(expect.objectContaining({ code: 'remote-connection/token-unavailable' }))
+
+  const presence = asPeer(paired).hub().presence(paired.signal)[Symbol.asyncIterator]()
+  try {
+    expect((await presence.next()).value).toMatchObject({ recognition: null })
+    inventory.identify(paired, 'asset-19')
+    inventory.identify(scanned, 'asset-19')
+    const device = ctx.deviceHub.lookup(paired)!
+    expect(ctx.deviceHub.lookup(scanned)?.id).toBe(device.id)
+    expect(await owner.hub().requestLogout(device.id, owner.signal)).toMatchObject({
+      status: 'completed', issuers: [{ issuer: 'client-remote-connection', state: 'revoked' }],
+    })
+    expect(paired.signal.aborted).toBe(true)
+    expect(scanned.signal.aborted).toBe(true)
+    for (const credential of [pairedCookie, qrCookie]) {
+      expect(ctx.connection.admit({ headers: { host: 'pair.test', cookie: credential } })).toEqual({ rejection: 401 })
+    }
+  } finally { await presence.return?.() }
 })
 
 it.each(['allow', 'deny'] as const)('delivers the first owner decision %s when opposite decisions precede an in-flight poll body', async (first) => {
@@ -451,6 +804,8 @@ it('keeps paired Remote credentials independent from Token through provider unlo
     kind: 'exact', path: '/private',
     handler(_request, response, peer) { response.end(peer?.id) },
   }))
+  const socket = new Socket()
+  cleanups.push(async () => { socket.destroy() })
   const entries: WebEntryUrl[] = []
   ctx.emit(ctx.webServer, 'webserver/entry-url', 'http://pair.test/', entries)
   const entry = entries.find(candidate => new URL(candidate.url).searchParams.has('token'))
@@ -458,7 +813,7 @@ it('keeps paired Remote credentials independent from Token through provider unlo
   const tokenResponse = await send(new URL(entry.url).pathname + new URL(entry.url).search)
   expect(tokenResponse.status).toBe(303)
   const tokenCookie = tokenResponse.headers.get('set-cookie')!.split(';', 1)[0]!
-  const tokenAdmission = ctx.connection.admit({ headers: { host: 'pair.test', cookie: tokenCookie } })
+  const tokenAdmission = ctx.connection.admit({ headers: { host: 'pair.test', cookie: tokenCookie }, socket })
   if ('rejection' in tokenAdmission) throw new Error('Token Cookie was rejected')
 
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -470,7 +825,7 @@ it('keeps paired Remote credentials independent from Token through provider unlo
   expect(await paired.json()).toEqual({ status: 'completed' })
   const remoteCookie = paired.headers.get('set-cookie')!.split(';', 1)[0]!
   expect(remoteCookie.split('=', 1)[0]).not.toBe(tokenCookie.split('=', 1)[0])
-  const remoteAdmission = ctx.connection.admit({ headers: { host: 'pair.test', cookie: remoteCookie } })
+  const remoteAdmission = ctx.connection.admit({ headers: { host: 'pair.test', cookie: remoteCookie }, socket })
   if ('rejection' in remoteAdmission) throw new Error('Remote pairing Cookie was rejected')
   expect(remoteAdmission.peer).not.toBe(tokenAdmission.peer)
   expect(await (await send('/private', 'GET', { cookie: remoteCookie })).text()).toBe(remoteAdmission.peer.id)
@@ -481,7 +836,7 @@ it('keeps paired Remote credentials independent from Token through provider unlo
   expect((await send('/private', 'GET', { cookie: remoteCookie })).status).toBe(401)
   expect(await (await send('/private', 'GET', { cookie: tokenCookie })).text()).toBe(tokenAdmission.peer.id)
   await ctx.plugin(RemoteConnection, config)
-  const restored = ctx.connection.admit({ headers: { host: 'pair.test', cookie: remoteCookie } })
+  const restored = ctx.connection.admit({ headers: { host: 'pair.test', cookie: remoteCookie }, socket })
   if ('rejection' in restored) throw new Error('Remote pairing Cookie did not survive reload')
   expect(restored.peer).not.toBe(remoteAdmission.peer)
   expect(await (await send('/private', 'GET', { cookie: remoteCookie })).text()).toBe(restored.peer.id)
@@ -645,6 +1000,52 @@ it('contains an applicant disconnect while its body is incomplete', async () => 
   await Promise.all([received, closed])
   const owner = caller()
   expect(owner.service.pairingRequests(owner.signal).requests).toEqual([])
+})
+
+it.each(['disconnect', 'unload'] as const)('withholds an approved Cookie after %s while its response is in flight', async (end) => {
+  const { create, caller, post, onceRequest, fiber } = await mounted()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const ticket = await create()
+  const owner = caller()
+  expect(owner.service.decidePairing(ticket.id, 'allow', owner.signal)).toBe('approved')
+  vi.setSystemTime(Date.now() + config.pairing.pollIntervalMs)
+  const incoming = Promise.withResolvers<ServerResponse>()
+  onceRequest((_request, response) => { incoming.resolve(response) })
+  const committed = Promise.withResolvers<string>()
+  const deliver = Promise.withResolvers<undefined>()
+  // oxlint-disable-next-line typescript/unbound-method -- the delayed wrapper calls the original on the same request pool.
+  const poll = PairingRequests.prototype.poll
+  vi.spyOn(PairingRequests.prototype, 'poll').mockImplementationOnce(async function (this: PairingRequests, ...args) {
+    const result = await poll.apply(this, args)
+    if (result.status !== 'completed') throw new Error('Expected the approved Cookie')
+    committed.resolve(result.cookie)
+    await deliver.promise
+    return result
+  })
+  const lost = post('status', { id: ticket.id, secret: ticket.secret })
+  const disconnected = end === 'disconnect' ? expect(lost).rejects.toThrow() : undefined
+  const [server, cookie] = await Promise.all([incoming.promise, committed.promise])
+  if (end === 'unload') {
+    const clear = vi.spyOn(PairingRequests.prototype, 'clear')
+    const disposing = fiber.dispose()
+    try {
+      await vi.waitFor(() => { expect(clear).toHaveBeenCalled() })
+    } finally {
+      deliver.resolve(undefined)
+    }
+    const result = await lost
+    await disposing
+    expect(result.status).toBe(503)
+    expect(result.headers.getSetCookie()).toEqual([])
+    return
+  }
+  server.destroy()
+  deliver.resolve(undefined)
+  await disconnected
+  vi.setSystemTime(Date.now() + config.pairing.pollIntervalMs)
+  const retry = await post('status', { id: ticket.id, secret: ticket.secret })
+  expect(await retry.json()).toEqual({ status: 'completed' })
+  expect(retry.headers.getSetCookie()).toEqual([cookie])
 })
 
 it('refuses a body that fails while being read', async () => {

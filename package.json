@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-root",
-  "version": "0.2.3-alpha.4",
+  "version": "0.3.0-rc.2",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -341,7 +341,6 @@
     "@deepseek-ai/dsh-exec-host-local": "workspace:*",
     "@deepseek-ai/dsh-exec-host-ssh-config": "workspace:*",
     "@deepseek-ai/dsh-exec-host-ssh": "workspace:*",
-    "@deepseek-ai/dsh-cua-bundle": "workspace:*",
     "@deepseek-ai/dsh-cua-macos": "workspace:*",
     "@deepseek-ai/dsh-cua-windows": "workspace:*",
     "@deepseek-ai/dsh-timeline": "workspace:*",

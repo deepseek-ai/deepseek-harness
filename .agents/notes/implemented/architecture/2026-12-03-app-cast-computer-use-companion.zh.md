@@ -6,7 +6,7 @@ Status: implemented
 
 ## 问题
 
-[应用投屏](../../../../packages/experimental/app-cast/README.zh.md)用自己的原生 helper 采集每个预览。macOS 把屏幕采集归属于采集进程的 responsible process：由 DSH Desktop 启动的 helper 在 Desktop 的授权下采集，源码检出时则在终端的授权下采集。Desktop 从不申请屏幕录制，本地打包的构建为 ad-hoc 签名、每次重打包都会丢失授权，而使用 Computer use 的人已经为截图把屏幕录制授权给了 `DSH Computer Use.app`。预览本会在一个留不住授权的应用上，向同一个人再要一次同样的权限。
+[应用投屏](../../../../packages/computer-use/app-cast/README.zh.md)用自己的原生 helper 采集每个预览。macOS 把屏幕采集归属于采集进程的 responsible process：由 DSH Desktop 启动的 helper 在 Desktop 的授权下采集，源码检出时则在终端的授权下采集。Desktop 从不申请屏幕录制，本地打包的构建为 ad-hoc 签名、每次重打包都会丢失授权，而使用 Computer use 的人已经为截图把屏幕录制授权给了 `DSH Computer Use.app`。预览本会在一个留不住授权的应用上，向同一个人再要一次同样的权限。
 
 ## 决定
 

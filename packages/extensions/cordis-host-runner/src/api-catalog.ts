@@ -1080,6 +1080,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'False hides the preference.',
       },
       {
+        signature: '@Remote animationsAvailable(): boolean',
+        description: 'Read whether a loaded plugin displays operation animations.',
+        parameters: [],
+        returns: 'False hides the preference.',
+      },
+      {
         signature: '@Remote ptcConfiguration(): { persistent: boolean; writable: boolean }',
         description: 'Read PTC execution state separately from native permission checks.',
         parameters: [],
@@ -1126,6 +1132,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Remove saved always-allow consent so future sessions ask again without interrupting active sessions.',
         parameters: [{ name: 'id', description: 'Application identity displayed on the permission page.' }],
         returns: 'Completion after the saved decision is removed.',
+      },
+      {
+        signature: '@Remote async sessionAppIcon(sessionId: SessionId, id: CuaApplicationId): Promise<string | null>',
+        description: 'Load the icon of one application a Session (or a subagent that operated it and rolled up into it) holds a decision for. The saved decision names the native lookup target, so a caller cannot name a path.',
+        parameters: [{ name: 'sessionId', description: 'Session whose decision, or rolled-up subagent operators\' decisions, names the application.' }, { name: 'id', description: 'Application whose icon to load.' }],
+        returns: 'native PNG data URL; null without a decision, when it recorded no target, or when the target no longer exists.',
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *sessionApps(sessionId: SessionId, signal: AbortSignal): AsyncIterable<readonly CuaSessionApp[]>',
+        description: 'Stream the applications a live Session operated on through Computer Use window or `launchApp` operations. Yields the current list immediately and a replacement whenever a qualifying operation, turn start/end, handle change, or Agent disposal changes it; entries are kept in memory only and do not persist across Agent disposal or Host restarts.',
+        parameters: [{ name: 'sessionId', description: 'Session whose live applications to watch.' }, { name: 'signal', description: 'Stream lifetime.' }],
+        returns: 'Complete live application list on each change.',
       },
       {
         signature: '@Remote async retryApproval(id: CuaApplicationId): Promise<void>',
@@ -1397,6 +1415,129 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'request', description: 'file path in Host filesystem syntax.' }, { name: 'signal', description: 'caller lifetime, propagated to filesystem and desktop queries.' }],
         returns: 'OS application names, icons, and default selection; empty when desktop opening is unavailable.',
         throws: ['RemoteError when the path is invalid, the query is cancelled, or native discovery fails.'],
+      },
+    ],
+  },
+  {
+    key: 'deviceHub',
+    summary: 'Registers provider-attested devices and reports the presence of their authenticated streams.',
+    description: 'Registers provider-attested devices and reports the presence of their authenticated streams.',
+    methods: [
+      {
+        signature: 'readonly hostId: DeviceId',
+        description: 'UUID of this Host, stable through plugin reloads.',
+        parameters: [],
+      },
+      {
+        signature: 'registerLogoutProvider(issuer: string, provider: DeviceLogoutProvider): () => void',
+        description: 'Register the issuer responsible for revoking its own device credentials.',
+        parameters: [{ name: 'issuer', description: 'plugin name included in the logout result.' }, { name: 'provider', description: 'credential owner and its logout policy.' }],
+        returns: 'a disposer scoped to the registering plugin.',
+      },
+      {
+        signature: 'notifyDeviceCredentialsChanged(issuer: string, deviceId: DeviceId): void',
+        description: 'Report a newly associated credential synchronously when its issuer identifies the device. An active logout includes owners reported during discovery. A new owner reported during revocation or a credential reported after its issuer starts revoking leaves that issuer\'s outcome unconfirmed.',
+        parameters: [{ name: 'issuer', description: 'registered credential owner.' }, { name: 'deviceId', description: 'device now recognized by the issuer.' }],
+      },
+      {
+        signature: '@Remote async requestLogout(deviceId: DeviceId, signal: AbortSignal): Promise<DeviceLogoutResult>',
+        description: 'Ask participating issuers to revoke their credentials for another device, including when it is offline.',
+        parameters: [{ name: 'deviceId', description: 'target device known to a credential issuer.' }, { name: 'signal', description: 'caller cancellation before the request starts.' }],
+        returns: 'the outcome for each participating issuer, or the reason the request was refused.',
+      },
+      {
+        signature: 'registerRecognition(source: string, verify?: DeviceRecognitionVerifier): DeviceRecognitionRegistration',
+        description: 'Register the one Host policy that can recognize devices behind admitted logins.',
+        parameters: [{ name: 'source', description: 'stable identity namespace and client evidence collector name.' }, { name: 'verify', description: 'optional verifier for the calling Peer\'s evidence. Honor its abort signal and return a verified key or undefined.' }],
+        returns: 'a scoped handle for reporting identities verified by the Host and withdrawing the policy.',
+      },
+      {
+        signature: 'bindLogin(peer: PeerScope, login: DeviceLogin): void',
+        description: 'Bind a login to its provisional identity. Recognition can associate it with an existing device later. Repeated registration updates display details and preserves the provisional ID and login time.',
+        parameters: [{ name: 'peer', description: 'live Peer supplied by the authentication provider.' }, { name: 'login', description: 'admitted login with its provisional ID and any device previously recorded for the same credential.' }],
+      },
+      {
+        signature: 'pending(device: DeviceIdentity): () => void',
+        description: 'Register an applicant before approval. Binding its Peer supersedes this pending row.',
+        parameters: [{ name: 'device', description: 'public identity generated by the Host accepting the application.' }],
+        returns: 'a disposer, or a no-op if the device has an active row or the idle limit has been reached.',
+      },
+      {
+        signature: 'bind(peer: PeerScope, device: DeviceLoginIdentity): () => void',
+        description: 'Associate one verified credential with the Peer chosen by its admitting provider.',
+        parameters: [{ name: 'peer', description: 'live Peer that owns this credential\'s connections.' }, { name: 'device', description: 'verified device identity and original login time when known.' }],
+        returns: 'disposer ending presence and retaining the last known status within the directory limit.',
+      },
+      {
+        signature: 'observeLifecycle(listener: (event: DeviceLifecycleEvent) => void | Promise<void>): () => void',
+        description: 'Observe the current directory and subsequent device and Peer transitions in commit order.',
+        parameters: [{ name: 'listener', description: 'receives an initial snapshot followed by lifecycle events. A listener\'s failure is logged independently.' }],
+        returns: 'an idempotent disposer. Unloading the caller or Hub also ends delivery.',
+      },
+      {
+        signature: 'registerAttribute<K extends DeviceAttributeKey>( key: K, options: DeviceAttributeOptions<Extract<DeviceAttributeMap[K], JsonValue>> = {}, ): DeviceAttributeRegistration<K>',
+        description: 'Claim one directory attribute for this plugin. Disposing the registration removes its values from all devices.',
+        parameters: [{ name: 'key', description: 'field declared by the contributing plugin in DeviceAttributeMap.' }, { name: 'options', description: 'optional rule to resolve conflicting values when a recognized device absorbs a login.' }],
+        returns: 'the scoped writer for this field on existing device rows.',
+      },
+      {
+        signature: 'registerPresence(peer: PeerScope, source: string, open: (signal: AbortSignal) => AsyncIterable<string>): () => Promise<void>',
+        description: 'Publish the latest status of one provider-owned connection in its bound device\'s directory entry.',
+        parameters: [{ name: 'peer', description: 'authenticated Peer whose binding owns these observations.' }, { name: 'source', description: 'provider\'s source name. The Hub reserves dsh/admission and dsh/gateway.' }, { name: 'open', description: 'called once at registration. Its stream must end pending reads on abort. Completion or failure withdraws its entry.' }],
+        returns: 'a disposer that withdraws the entry immediately and waits for the stream to finish.',
+      },
+      {
+        signature: 'lookup(peer: PeerScope): DeviceInfo | undefined',
+        description: 'Read the public facts associated with the actual Peer instance.',
+        parameters: [{ name: 'peer', description: 'admitted Peer supplied by the Host.' }],
+        returns: 'its device and presence, or undefined after unbinding.',
+      },
+      {
+        signature: 'hasPresence(peer: PeerScope): boolean',
+        description: 'Check for an open browser presence stream on this Peer.',
+        parameters: [{ name: 'peer', description: 'admitted Peer supplied by the Host.' }],
+        returns: 'true while at least one tab reports presence on this binding.',
+      },
+      {
+        signature: 'get(id: DeviceId): DeviceInfo | undefined',
+        description: 'Read a current directory entry by ID, including pending and retained devices.',
+        parameters: [{ name: 'id', description: 'device ID in this Host\'s directory.' }],
+        returns: 'the current device and its presence, or undefined when the ID is absent.',
+      },
+      {
+        signature: 'observeDevice(id: DeviceId, listener: (event: DeviceObservation) => void | Promise<void>): () => void',
+        description: 'Observe the current directory row for one ID and changes to its public fields.',
+        parameters: [{ name: 'id', description: 'ID to follow, including while the row is absent.' }, { name: 'listener', description: 'receives a snapshot, followed by updates or removals. Callback failures are logged independently.' }],
+        returns: 'an idempotent disposer. Unloading the caller or Hub also ends delivery.',
+      },
+      {
+        signature: 'observeDirectory(listener: (event: DeviceDirectoryObservation) => void | Promise<void>): () => void',
+        description: 'Observe every current row and subsequent changes to individual rows in commit order.',
+        parameters: [{ name: 'listener', description: 'receives an initial directory snapshot, then each updated or removed row. Failures are logged independently.' }],
+        returns: 'an idempotent disposer. Unloading the caller or Hub also ends delivery.',
+      },
+      {
+        signature: '@Remote list(signal: AbortSignal): DeviceList',
+        description: 'Read all devices visible to the authenticated owner.',
+        parameters: [{ name: 'signal', description: 'current request cancellation.' }],
+        returns: 'the Host instance, current rows and polling interval.',
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *presence(signal: AbortSignal): AsyncIterable<DevicePresence>',
+        description: 'Hold Gateway presence for the authenticated Peer. A policy accepting client evidence advertises its source.',
+        parameters: [{ name: 'signal', description: 'aborts when the stream closes.' }],
+        returns: 'the Host ID and recognition source after the provider binds this Peer, then updates when the policy changes.',
+      },
+      {
+        signature: '@Remote reportBrowserDetails(details: BrowserDetailsReport, signal: AbortSignal): void',
+        description: 'Add browser-collected display fields to the caller\'s active login.',
+        parameters: [{ name: 'details', description: 'the display fields available to the current page.' }, { name: 'signal', description: 'cancellation of the report before it changes the directory.' }],
+      },
+      {
+        signature: '@Remote async reportRecognition(source: string, evidence: JsonValue, signal: AbortSignal): Promise<void>',
+        description: 'Offer client-collected evidence to the active Host verifier for this authenticated Peer.',
+        parameters: [{ name: 'source', description: 'recognition source advertised by the directory.' }, { name: 'evidence', description: 'JSON the selected policy validates before recognizing the device.' }, { name: 'signal', description: 'cancellation of this report.' }],
+        returns: 'once the verifier has finished and any recognized identity has been applied.',
       },
     ],
   },
@@ -3970,20 +4111,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
-    key: 'rewind',
-    summary: 'A rewind is one Remote call: the plugin forks the source at the completed prefix before the retracted message\'s Turn, then archives the source with its running work stopped.',
-    description: 'A rewind is one Remote call: the plugin forks the source at the completed prefix before the retracted message\'s Turn, then archives the source with its running work stopped. The child is a seeded Session in the source\'s Workspace with `origin: \'rewind\'` and the source as `parentSession`, which names the lineage a reader follows back through archived sources, and the Chat draws no inherited-history divider in the child, as the inherited history is the conversation\'s own; the caller titles the child and opens it. The archived source keeps the retracted message and everything after it. An archive that fails is logged and reported through `sourceArchived: false`, leaving the source listed; the child is returned either way. A request for a source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once.',
-    methods: [
-      {
-        signature: '@Remote(\'rewind\') async rewind(request: RewindRequest): Promise<RewindResponse>',
-        description: 'Continue the conversation from before one sent message in a new Session that takes this one\'s place. The child inherits the completed prefix before the message\'s Turn and cancels the pending input it inherits, so the retracted message runs in neither Session again; once the child is published, the source is archived with its running work stopped, and an archive failure is logged and reported through `sourceArchived: false`. A source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once; a settled rewind leaves the source open to another.',
-        parameters: [{ name: 'request', description: 'source Session and the message to retract.' }],
-        returns: 'the child identity and whether the source archive committed.',
-        throws: ['{RemoteError} `session/not-found`, `gateway/bad-request` for a subagent or side-conversation source, `rewind/in-flight` if a rewind of the source is already running, `session/fork-unavailable` if the message is outside a Turn or has no preceding completed Turn, `session/workspace-attach-failed` after publication, or `gateway/internal`.'],
-      },
-    ],
-  },
-  {
     key: 'sandbox',
     summary: 'Abstract process-sandbox service.',
     description: 'Abstract process-sandbox service. confine must return enforcing argv or fail closed at wrap or runner-execution time; silent unconfined passthrough is forbidden. Functional probes arbitrate multi-runner chains and may be skipped for a sole candidate, whose own refusal remains the fail-closed end.',
@@ -4913,14 +5040,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'sidechat',
-    summary: 'Register the `sideConversations` projection and record every side conversation on its source when its Agent is first created; a resumed, cleared, or compacted side conversation is already recorded.',
-    description: 'Register the `sideConversations` projection and record every side conversation on its source when its Agent is first created; a resumed, cleared, or compacted side conversation is already recorded. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. The record is appended after the creation returns, so the side conversation\'s own creation never waits on its source, and a source that already lists the side conversation is left alone. A source that cannot be resumed is logged and the side conversation stays unlisted. Pending records are drained before the plugin is released.',
+    summary: 'Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source\'s Session panel until used.',
+    description: 'Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source\'s Session panel until used. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. A source that already lists the side conversation is left alone, and a source that cannot be resumed is logged while the side conversation stays unlisted. Unload stops new `fork`, `archiveUnused`, and `session/event` admissions, drains in-flight forks and pending source records, and releases the projection last.',
     methods: [
       {
         signature: '@Remote(\'fork\') fork(request: SidechatForkRequest): Promise<SidechatForkValue>',
-        description: 'Fork a side conversation from the source\'s latest stored event, a running turn included, which requires a started turn. The child records the source as its `parentSession` with `origin: \'side\'`, joins the source\'s Workspace, and never runs the input its source had queued: the inherited queue is canceled before the child\'s setup. A subagent or a side conversation cannot be the source.',
-        parameters: [{ name: 'request', description: 'source Session.' }],
+        description: 'Fork a side conversation from the source\'s latest stored event, a running turn included, which requires a started turn. Concurrent forks of the same source run in arrival order so numbered initial titles never collide. The child records the source as its `parentSession` with `origin: \'side\'`, joins the source\'s Workspace, and never runs the input its source had queued: the inherited queue is canceled before the child\'s setup. A subagent or a side conversation cannot be the source.',
+        parameters: [{ name: 'request', description: 'source Session and optional localized title prefix.' }],
         returns: 'the new Session identity.',
+      },
+      {
+        signature: '@Remote(\'archiveUnused\') archiveUnused(request: SidechatArchiveUnusedRequest): Promise<SidechatArchiveUnusedValue>',
+        description: 'Silently archive a side conversation when its post-fork Host log contains no usage event.',
+        parameters: [{ name: 'request', description: 'side conversation Session identity.' }],
+        returns: 'whether the side conversation was archived.',
       },
     ],
   },
@@ -6683,11 +6816,19 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'ref', description: 'the reference whose stored value changed.' }],
   },
   {
-    name: 'cua/operation-dispatched',
+    name: 'cua/operation-prepare',
+    mode: 'parallel',
+    signature: '\'cua/operation-prepare\'(event: CuaOperationPrepareEvent): Promise<void> | void',
+    summary: 'The native helper has made every check that refuses a submitted operation before it acts, and is about to act; the operation can still fail afterwards.',
+    description: 'The native helper has made every check that refuses a submitted operation before it acts, and is about to act; the operation can still fail afterwards. Emitted once for each native request that was submitted while this event had a listener, and never for a request that the helper refused. Only an operation with pointer input waits: the helper acts on it after every listener settles, or after its own bound on the wait. Every other operation, including a key or mouse-button release, acts without waiting for the listeners. A listener of `typeText` and `paste` receives the submitted text, which can contain secrets. A listener\'s rejection is logged and does not prevent the operation.',
+    parameters: [{ name: 'event', description: 'Session, operation, the window it names, and its pointer, key or text input.' }],
+  },
+  {
+    name: 'cua/operation-submit',
     mode: 'emit',
-    signature: '\'cua/operation-dispatched\'(event: CuaOperationDispatchedEvent): void',
-    summary: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn.',
-    description: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each native request, after application consent admits an operation that names an application handle.',
+    signature: '\'cua/operation-submit\'(event: CuaOperationSubmitEvent): void',
+    summary: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn; the native helper then validates it and resolves its target.',
+    description: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn; the native helper then validates it and resolves its target. Emitted once for each native request, after application consent admits an operation that names an application handle.',
     parameters: [{ name: 'event', description: 'Session, operation, target, input route and request completion.' }],
   },
   {
@@ -7779,6 +7920,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type BrandedNumber<B extends string> = number & {\n    readonly [BRAND]: B;\n};',
   },
   {
+    name: 'BrowserDetailsReport',
+    declaration: 'export interface BrowserDetailsReport {\n    readonly platform?: string;\n    readonly platformVersion?: string;\n    readonly model?: string;\n    readonly browser?: DeviceBrowserInfo;\n    readonly desktopModeIPad?: true;\n}',
+  },
+  {
+    name: 'BrowserDeviceKind',
+    declaration: 'export type BrowserDeviceKind = \'phone\' | \'desktop\' | \'browser\' | \'unknown\';',
+  },
+  {
     name: 'BrowserUseProviderName',
     declaration: 'export type BrowserUseProviderName = Branded<\'BrowserUseProviderName\'>;',
   },
@@ -8383,12 +8532,28 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CuaOperation = z.output<typeof SystemInputRequest>;',
   },
   {
-    name: 'CuaOperationDispatchedEvent',
-    declaration: 'export interface CuaOperationDispatchedEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly method: CuaOperation[\'method\'];\n    readonly target?: {\n        readonly appName: string;\n        readonly windowId?: string;\n    };\n    readonly useSystemInput?: boolean;\n    readonly finished: Promise<void>;\n}',
+    name: 'CuaOperationInput',
+    declaration: 'export type CuaOperationInput = {\n    readonly type: \'pointer\';\n} & NonNullable<NativePrepare[\'pointer\']> | {\n    readonly type: \'key\';\n    readonly key: string;\n    readonly modifiers: readonly string[];\n    readonly direction?: \'down\' | \'up\';\n} | {\n    readonly type: \'text\';\n    readonly text: string;\n};',
+  },
+  {
+    name: 'CuaOperationPrepareEvent',
+    declaration: 'export interface CuaOperationPrepareEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly method: CuaOperation[\'method\'];\n    readonly windowId?: string;\n    readonly input?: CuaOperationInput;\n}',
+  },
+  {
+    name: 'CuaOperationSubmitEvent',
+    declaration: 'export interface CuaOperationSubmitEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly method: CuaOperation[\'method\'];\n    readonly target?: {\n        readonly appId: CuaApplicationId;\n        readonly appName: string;\n        readonly windowId?: string;\n    };\n    readonly useSystemInput?: boolean;\n    readonly finished: Promise<{\n        readonly windowId?: string;\n    }>;\n}',
   },
   {
     name: 'CuaPermissionProcess',
     declaration: 'export interface CuaPermissionProcess {\n    pid: number;\n    path?: string | undefined;\n    name?: string | undefined;\n}',
+  },
+  {
+    name: 'CuaSessionApp',
+    declaration: 'export interface CuaSessionApp {\n    readonly appId: CuaApplicationGrant[\'id\'];\n    readonly appName: string;\n    readonly lastUsedAt: number;\n    readonly status: CuaSessionAppStatus;\n}',
+  },
+  {
+    name: 'CuaSessionAppStatus',
+    declaration: 'export type CuaSessionAppStatus = \'running\' | \'done\' | \'inactive\';',
   },
   {
     name: 'CuaSystemPermission',
@@ -8501,6 +8666,106 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DeveloperMessage',
     declaration: 'export interface DeveloperMessage extends MessageBase {\n    readonly role: \'developer\';\n}',
+  },
+  {
+    name: 'DeviceAttributeKey',
+    declaration: 'export type DeviceAttributeKey = Extract<keyof DeviceAttributeMap, string>;',
+  },
+  {
+    name: 'DeviceAttributeMap',
+    declaration: 'export interface DeviceAttributeMap {\n}',
+  },
+  {
+    name: 'DeviceAttributeOptions',
+    declaration: 'export interface DeviceAttributeOptions<Value extends JsonValue> {\n    merge?(this: void, profileValue: Value, loginValue: Value): Value;\n}',
+  },
+  {
+    name: 'DeviceAttributeRegistration',
+    declaration: 'export interface DeviceAttributeRegistration<K extends DeviceAttributeKey> {\n    set(id: DeviceId, value: Extract<DeviceAttributeMap[K], JsonValue>): void;\n    delete(id: DeviceId): boolean;\n    dispose(): void;\n}',
+  },
+  {
+    name: 'DeviceBrowserInfo',
+    declaration: 'export interface DeviceBrowserInfo {\n    readonly name: string;\n    readonly version?: string;\n}',
+  },
+  {
+    name: 'DeviceDirectoryObservation',
+    declaration: 'export type DeviceDirectoryObservation = {\n    readonly type: \'snapshot\';\n    readonly devices: readonly DeviceInfo[];\n} | DeviceContentChange;',
+  },
+  {
+    name: 'DeviceId',
+    declaration: 'export type DeviceId = Branded<\'device-id\'>;',
+  },
+  {
+    name: 'DeviceIdentity',
+    declaration: 'export interface DeviceIdentity {\n    readonly id: DeviceId;\n    readonly kind: DeviceKind;\n    readonly model?: string;\n    readonly platform?: string;\n    readonly platformVersion?: string;\n    readonly browser?: DeviceBrowserInfo;\n    readonly secure: boolean;\n}',
+  },
+  {
+    name: 'DeviceInfo',
+    declaration: 'export interface DeviceInfo extends Omit<DeviceIdentity, \'kind\'> {\n    readonly kind: string;\n    readonly lastLoginAt?: number;\n    readonly states: readonly DevicePresenceState[];\n    readonly attributes?: Record<string, JsonValue>;\n}',
+  },
+  {
+    name: 'DeviceKind',
+    declaration: 'export type DeviceKind = Extract<keyof DeviceKindMap, string>;',
+  },
+  {
+    name: 'DeviceKindMap',
+    declaration: 'export interface DeviceKindMap extends Record<BrowserDeviceKind, true> {\n}',
+  },
+  {
+    name: 'DeviceLifecycleEvent',
+    declaration: 'export type DeviceLifecycleEvent = {\n    readonly type: \'snapshot\';\n    readonly devices: readonly DeviceInfo[];\n    readonly bindings: readonly DevicePeerBinding[];\n} | {\n    readonly type: \'added\';\n    readonly device: DeviceInfo;\n} | ({\n    readonly type: \'bound\';\n} & DevicePeerBinding) | ({\n    readonly type: \'unbound\';\n} & DevicePeerBinding) | ({\n    readonly type: \'identified\';\n    readonly previousId: DeviceId;\n} & DevicePeerBinding) | {\n    readonly type: \'removed\';\n    readonly deviceId: DeviceId;\n};',
+  },
+  {
+    name: 'DeviceList',
+    declaration: 'export interface DeviceList {\n    readonly hostId: DeviceId;\n    readonly currentDeviceId: DeviceId | null;\n    readonly devices: readonly DeviceInfo[];\n    readonly pollIntervalMs: number;\n}',
+  },
+  {
+    name: 'DeviceLogin',
+    declaration: 'export interface DeviceLogin extends DeviceLoginIdentity {\n    readonly lastKnownDeviceId?: DeviceId;\n}',
+  },
+  {
+    name: 'DeviceLoginIdentity',
+    declaration: 'export interface DeviceLoginIdentity extends DeviceIdentity {\n    readonly loginAt?: number;\n}',
+  },
+  {
+    name: 'DeviceLogoutIssuer',
+    declaration: 'export interface DeviceLogoutIssuer {\n    readonly issuer: string;\n    readonly state: DeviceRevokeResult[\'state\'] | \'unsupported\';\n    readonly details?: JsonValue;\n}',
+  },
+  {
+    name: 'DeviceLogoutProvider',
+    declaration: 'export interface DeviceLogoutProvider {\n    readonly mode: LogoutMode;\n    ownsDevice(deviceId: DeviceId): MaybePromise<boolean>;\n    revokeDevice(deviceId: DeviceId): MaybePromise<DeviceRevokeResult>;\n    onLogoutFailed(failure: LogoutFailure, cause?: unknown): MaybePromise<void>;\n}',
+  },
+  {
+    name: 'DeviceLogoutResult',
+    declaration: 'export type DeviceLogoutResult = {\n    readonly status: \'completed\' | \'failed\';\n    readonly deviceId: DeviceId;\n    readonly issuers: readonly DeviceLogoutIssuer[];\n} | {\n    readonly status: \'rejected\';\n    readonly reason: \'not-found\' | \'in-progress\' | \'no-known-issuer\' | \'unsupported\';\n};',
+  },
+  {
+    name: 'DeviceObservation',
+    declaration: 'export type DeviceObservation = {\n    readonly type: \'snapshot\';\n    readonly device: DeviceInfo | null;\n} | DeviceContentChange;',
+  },
+  {
+    name: 'DevicePresence',
+    declaration: 'export interface DevicePresence {\n    readonly hostId: DeviceId;\n    readonly recognition: string | null;\n}',
+  },
+  {
+    name: 'DevicePresenceId',
+    declaration: 'export type DevicePresenceId = Branded<\'device-presence-id\'>;',
+  },
+  {
+    name: 'DevicePresenceState',
+    declaration: 'export type DevicePresenceState = {\n    readonly source: \'dsh/admission\';\n    readonly status: \'pending\' | \'preparing\' | \'unknown\';\n} | {\n    readonly source: \'dsh/gateway\';\n    readonly status: \'live\' | \'disconnected\';\n} | {\n    readonly source: string;\n    readonly status: string;\n    readonly streamId: DevicePresenceId;\n};',
+  },
+  {
+    name: 'DeviceRecognitionRegistration',
+    declaration: 'export interface DeviceRecognitionRegistration {\n    identify(peer: PeerScope, key: string): void;\n    dispose(): void;\n}',
+  },
+  {
+    name: 'DeviceRecognitionVerifier',
+    declaration: 'export type DeviceRecognitionVerifier = (peer: PeerScope, evidence: JsonValue, signal: AbortSignal) => string | undefined | Promise<string | undefined>;',
+  },
+  {
+    name: 'DeviceRevokeResult',
+    declaration: 'export interface DeviceRevokeResult {\n    readonly state: \'revoked\' | \'partial\' | \'failed\';\n    readonly details?: JsonValue;\n}',
   },
   {
     name: 'DiffCallView',
@@ -10155,6 +10420,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type LogExporterOptions = Omit<OTLPExporterNodeConfigBase, \'selfObsMeterProvider\'> & {\n    url: string;\n};',
   },
   {
+    name: 'LogoutFailure',
+    declaration: 'export interface LogoutFailure {\n    readonly deviceId: DeviceId;\n    readonly issuer: string;\n    readonly code: \'DEVICE_HUB_OWNERSHIP_FAILED\' | \'DEVICE_HUB_REVOKE_FAILED\';\n}',
+  },
+  {
+    name: 'LogoutMode',
+    declaration: 'export type LogoutMode = \'none\' | \'revoke\';',
+  },
+  {
     name: 'LspHover',
     declaration: 'export interface LspHover {\n    readonly contents: string;\n    readonly range?: LspRange;\n}',
   },
@@ -10541,6 +10814,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'NativeFileApplication',
     declaration: 'export interface NativeFileApplication {\n    readonly id: string;\n    readonly name: string;\n    readonly default: boolean;\n    readonly icon: string | null;\n}',
+  },
+  {
+    name: 'NativePrepare',
+    declaration: 'export type NativePrepare = Pick<z.infer<typeof Prepare>, \'pointer\'>;',
   },
   {
     name: 'NormalRetryPolicyConfig',
@@ -11084,7 +11361,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PtcBindingFunction',
-    declaration: 'export type PtcBindingFunction = (args: unknown) => Promise<PtcJsonValue>;',
+    declaration: 'export type PtcBindingFunction = (args: unknown, signal?: AbortSignal) => Promise<PtcJsonValue>;',
   },
   {
     name: 'PtcBindingNamespace',
@@ -11417,14 +11694,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ReviewVerdict',
     declaration: 'export type ReviewVerdict = \'approved\' | \'changes-requested\' | \'commented\' | \'dismissed\';',
-  },
-  {
-    name: 'RewindRequest',
-    declaration: 'export interface RewindRequest {\n    readonly sessionId: SessionId;\n    readonly retractedUserMessageId: MessageId;\n}',
-  },
-  {
-    name: 'RewindResponse',
-    declaration: 'export interface RewindResponse {\n    readonly newSessionId: SessionId;\n    readonly sourceArchived: boolean;\n}',
   },
   {
     name: 'RpcId',
@@ -12543,8 +12812,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ShellSandboxInfo {\n    mode: SandboxMode;\n    denied: boolean;\n    enforcement?: SandboxEnforcement;\n    runnerFailed?: boolean;\n}',
   },
   {
+    name: 'SidechatArchiveUnusedRequest',
+    declaration: 'export interface SidechatArchiveUnusedRequest {\n    readonly sessionId: SessionId;\n}',
+  },
+  {
+    name: 'SidechatArchiveUnusedValue',
+    declaration: 'export interface SidechatArchiveUnusedValue {\n    readonly archived: boolean;\n}',
+  },
+  {
     name: 'SidechatForkRequest',
-    declaration: 'export interface SidechatForkRequest {\n    readonly sessionId: SessionId;\n}',
+    declaration: 'export interface SidechatForkRequest {\n    readonly sessionId: SessionId;\n    readonly titlePrefix?: string;\n}',
   },
   {
     name: 'SidechatForkValue',

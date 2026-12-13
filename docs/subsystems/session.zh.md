@@ -1143,32 +1143,6 @@ type SessionLogUploadExclusion = (request: SessionLogUploadRequest) => boolean
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
-<a id="ctxrewind--rewindcontroller"></a>
-
-### `ctx.rewind` — `RewindController`
-
-A rewind is one Remote call: the plugin forks the source at the completed prefix before the retracted message's Turn, then archives the source with its running work stopped. The child is a seeded Session in the source's Workspace with `origin: 'rewind'` and the source as `parentSession`, which names the lineage a reader follows back through archived sources, and the Chat draws no inherited-history divider in the child, as the inherited history is the conversation's own; the caller titles the child and opens it. The archived source keeps the retracted message and everything after it. An archive that fails is logged and reported through `sourceArchived: false`, leaving the source listed; the child is returned either way. A request for a source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once.
-
-```ts cordis-catalog
-/**
- * Continue the conversation from before one sent message in a new Session that takes this one's place. The
- * child inherits the completed prefix before the message's Turn and cancels the pending input it inherits,
- * so the retracted message runs in neither Session again; once the child is published, the source is archived
- * with its running work stopped, and an archive failure is logged and reported through `sourceArchived: false`.
- * A source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once;
- * a settled rewind leaves the source open to another.
- * @param request - source Session and the message to retract.
- * @returns the child identity and whether the source archive committed.
- * @throws {RemoteError} `session/not-found`, `gateway/bad-request` for a subagent or side-conversation source,
- * `rewind/in-flight` if a rewind of the source is already running, `session/fork-unavailable` if the message is
- * outside a Turn or has no preceding completed Turn, `session/workspace-attach-failed` after publication, or
- * `gateway/internal`.
- */
-@Remote('rewind') async rewind(request: RewindRequest): Promise<RewindResponse>
-```
-
-Source: [`packages/experimental/client-ui-rewind/src/index.ts`](../../packages/experimental/client-ui-rewind/src/index.ts)
-
 <a id="ctxsessionautoresume--sessionautoresume"></a>
 
 ### `ctx.sessionAutoResume` — `SessionAutoResume`
@@ -1583,18 +1557,26 @@ Source: [`packages/core/session/src/store.ts`](../../packages/core/session/src/s
 
 ### `ctx.sidechat` — `SidechatController`
 
-Register the `sideConversations` projection and record every side conversation on its source when its Agent is first created; a resumed, cleared, or compacted side conversation is already recorded. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. The record is appended after the creation returns, so the side conversation's own creation never waits on its source, and a source that already lists the side conversation is left alone. A source that cannot be resumed is logged and the side conversation stays unlisted. Pending records are drained before the plugin is released.
+Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source's Session panel until used. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. A source that already lists the side conversation is left alone, and a source that cannot be resumed is logged while the side conversation stays unlisted. Unload stops new `fork`, `archiveUnused`, and `session/event` admissions, drains in-flight forks and pending source records, and releases the projection last.
 
 ```ts cordis-catalog
 /**
  * Fork a side conversation from the source's latest stored event, a running turn included, which requires a
- * started turn. The child records the source as its `parentSession` with `origin: 'side'`, joins the source's
+ * started turn. Concurrent forks of the same source run in arrival order so numbered initial titles never
+ * collide. The child records the source as its `parentSession` with `origin: 'side'`, joins the source's
  * Workspace, and never runs the input its source had queued: the inherited queue is canceled before the
  * child's setup. A subagent or a side conversation cannot be the source.
- * @param request - source Session.
+ * @param request - source Session and optional localized title prefix.
  * @returns the new Session identity.
  */
 @Remote('fork') fork(request: SidechatForkRequest): Promise<SidechatForkValue>
+
+/**
+ * Silently archive a side conversation when its post-fork Host log contains no usage event.
+ * @param request - side conversation Session identity.
+ * @returns whether the side conversation was archived.
+ */
+@Remote('archiveUnused') archiveUnused(request: SidechatArchiveUnusedRequest): Promise<SidechatArchiveUnusedValue>
 ```
 
 Source: [`packages/experimental/client-ui-sidechat/src/index.ts`](../../packages/experimental/client-ui-sidechat/src/index.ts)

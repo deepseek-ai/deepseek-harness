@@ -19,7 +19,7 @@ The tool execution environment packages and configuration rows are renamed to `e
 - `@deepseek-ai/dsh-client-ui-environment` → `@deepseek-ai/dsh-client-ui-exec-host` (Remote `ctx.execHostOption`)
 - `@deepseek-ai/dsh-fs-env` → `@deepseek-ai/dsh-fs-exec-host` (`ExecHostFiles`)
 
-On `workspace-root/change`, the optional persisted field `data.environment` is renamed to `data.host` ([persistence record](../../../persistence-changes/2026-12-07-workspace-root-change-host.md)), and the `workingDirectoryEnvironment` and `toolEnvironment` projections become `workingDirectoryHost` and `toolExecHost`. `ctx.workingDirectory.host(session)` reads the selected host; `ctx.workingDirectory.environment(session)`, which read it before, now reads the saved environment a Session follows ([guide](../workspace-environment/guide.md)).
+On `workspace-root/change`, the optional persisted field `data.environment` is renamed to `data.host` ([persistence record](../../../persistence-changes/2026-12-07-workspace-root-change-host.md)), and the `workingDirectoryEnvironment` and `toolEnvironment` projections become `workingDirectoryHost` and `toolExecHost`.
 
 [`@deepseek-ai/dsh-exec-host-ssh`](../../../../packages/experimental/exec-host-ssh/README.md) now installs its default remote daemon at `~/.cache/dsh/daemon/daemon-1.js` instead of `~/.cache/dsh/environment/daemon-1.js`, and uses `$DSH_HOME/state/exec-host-ssh/known_hosts` for newly trusted host keys.
 

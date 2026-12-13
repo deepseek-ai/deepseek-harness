@@ -68,6 +68,8 @@ With Host, client, and Desktop artifacts built, run `node --import tsx apps/desk
 
 Use this walkthrough when a change can affect update selection, downloading, installation, restart, or retained data. The operator chooses scenarios for the affected platforms and change; this is not a required full matrix for every commit or release. An agent may obtain packages, prepare temporary scripts and a local server, and collect evidence for the run. Those helpers need not become repository tools. The operator owns the final acceptance result.
 
+To compare Windows upgrades before the Computer Use helper starts and during a CUA operation, follow the [installed A → B test spec (Chinese)](windows-update-cua-helper.md).
+
 ### Prepare the run
 
 1. Record the platform, architecture, source revision, starting version, target version, and expected behavior. Use an upgradeable version pair for installation tests; reserve equal or older targets for rejection tests. Follow the [packaging guide](../packaging/README.md) for existing build and artifact retrieval paths.

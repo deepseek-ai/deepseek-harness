@@ -1630,19 +1630,21 @@ describe('stabilizeRefreshLog', () => {
 
 describe('raw parent and child catalog clocks', () => {
   const child = '{"type":"session","id":"child","createdAt":100}\n'
-  const parent = (time: number) => [
+  const parent = (time: number, type: 'subagent/catalog' | 'plugin:client-ui-sidechat/forked' = 'subagent/catalog') => [
     { type: 'session', id: 'parent', createdAt: 1 },
-    { type: 'subagent/catalog', seq: 0, time: 2, data: { version: 0, childId: 'child', childCreatedAt: time, mode: 'one-shot' } },
+    type === 'subagent/catalog'
+      ? { type, seq: 0, time: 2, data: { version: 0, childId: 'child', childCreatedAt: time, mode: 'one-shot' } }
+      : { type, seq: 0, time: 2, ignorable: true, data: { sourceId: 'parent', childId: 'child', childCreatedAt: time } },
   ].map(row => JSON.stringify(row) + '\n').join('')
 
-  it('rejects mismatched raw clocks before normalization can erase them', () => {
-    expect(() => reconcileCatalogCreationTimes([parent(200), child], 'validate')).toThrow('creation time 200 disagrees with child header 100')
-    expect(reconcileCatalogCreationTimes([parent(100), child], 'validate')).toEqual([parent(100), child])
+  it.each(['subagent/catalog', 'plugin:client-ui-sidechat/forked'] as const)('rejects mismatched raw clocks in %s before normalization can erase them', (type) => {
+    expect(() => reconcileCatalogCreationTimes([parent(200, type), child], 'validate')).toThrow('creation time 200 disagrees with child header 100')
+    expect(reconcileCatalogCreationTimes([parent(100, type), child], 'validate')).toEqual([parent(100, type), child])
   })
 
-  it('keeps retained child clocks in newly generated catalog fixtures', () => {
-    const output = reconcileCatalogCreationTimes([parent(200), child], 'preserve-headers')
-    expect(output).toEqual([parent(100), child])
+  it.each(['subagent/catalog', 'plugin:client-ui-sidechat/forked'] as const)('keeps retained child clocks in newly generated %s fixtures', (type) => {
+    const output = reconcileCatalogCreationTimes([parent(200, type), child], 'preserve-headers')
+    expect(output).toEqual([parent(100, type), child])
     expect(reconcileCatalogCreationTimes(output, 'validate')).toEqual(output)
     expect(reconcileCatalogCreationTimes(output, 'preserve-headers')).toEqual(output)
   })

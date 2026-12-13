@@ -151,7 +151,7 @@ describe.skipIf(MODE === 'record')('web e2e: jobs panel layering', () => {
     const panel = page.locator('[data-session-panel]')
     await panel.waitFor()
     const list = panel.locator('[data-session-panel-section="background-jobs"]').getByRole('list')
-    await list.getByRole('button', { name: /Show live output/ }).waitFor({ timeout: 15_000 })
+    await list.getByRole('button', { expanded: false }).waitFor({ timeout: 15_000 })
     const expectedPlacement = {
       dockMode: 'push', presentation: 'overlay', insideBody: true, clearOfBrowser: true,
       clearOfComposer: true, viewportBounded: true, sectionShown: true, onTop: true,
@@ -159,7 +159,7 @@ describe.skipIf(MODE === 'record')('web e2e: jobs panel layering', () => {
     await expect.poll(() => placement(page)).toEqual(expectedPlacement)
     const collapsed = await placement(page)
 
-    await list.getByRole('button', { name: /Show live output/ }).click()
+    await list.getByRole('button', { expanded: false }).click()
     await list.getByText('jobs-panel-output', { exact: true }).waitFor({ timeout: 15_000 })
     await expect.poll(() => placement(page)).toEqual(expectedPlacement)
     const expanded = await placement(page)
@@ -168,7 +168,7 @@ describe.skipIf(MODE === 'record')('web e2e: jobs panel layering', () => {
     await showSessionPanel(page)
     await expect.poll(() => placement(page)).toEqual(expectedPlacement)
     const resized = await placement(page)
-    await list.getByRole('button', { name: /Hide live output/ }).focus()
+    await list.getByRole('button', { expanded: true }).focus()
     await page.keyboard.press('Escape')
     await panel.waitFor({ state: 'detached' })
     const escapeRestoresFocus = await toggle.evaluate(node => node === document.activeElement)

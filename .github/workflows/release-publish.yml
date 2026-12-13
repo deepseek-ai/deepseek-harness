@@ -10,6 +10,11 @@ on:
         type: string
         required: false
         default: ''
+      cua_windows_run_id:
+        description: 'Windows CUA helper 原始签名 run ID，留空复用同一提交和 SDK 的签名 ZIP，无匹配则构建'
+        type: string
+        required: false
+        default: ''
       skip-tag-check:
         description: Skip release tag validation for the selected ref; other publication checks still apply.
         type: boolean
@@ -88,6 +93,9 @@ jobs:
   cua-helper-windows:
     if: startsWith(github.ref, 'refs/tags/dsh-v') || inputs.skip-tag-check
     uses: ./.github/workflows/cua-helper-package-windows.yml
+    with:
+      sign: true
+      cua_windows_run_id: ${{ inputs.cua_windows_run_id }}
 
   pack:
     name: Pack npm tarballs
@@ -162,12 +170,15 @@ jobs:
           pnpm exec tsx scripts/cua-helper/stage.ts --from dist/cua-helper/extracted
 
       - name: Stage Windows CUA helper
+        env:
+          CUA_BUILD_KEY: ${{ needs.cua-helper-windows.outputs.build-key }}
         run: |
-          dest=packages/experimental/cua-windows/native/bin/win-x64
+          dest=packages/computer-use/cua-windows/native/bin/win-x64
           test ! -e "$dest"
           mkdir -p "$dest"
           unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d "$dest"
           test -f "$dest/dsh-cua-windows.exe"
+          jq -e '.signing == "authenticode" and .commit == env.GITHUB_SHA and .buildKey == env.CUA_BUILD_KEY' "$dest/cua-helper.json" > /dev/null
 
       - name: Record CUA helper builds and publication retry instructions
         env:
@@ -180,7 +191,7 @@ jobs:
             printf '采用 macOS CUA helper 构建 run ID `%s`，artifact ID `%s`。\n\n' "$CUA_MACOS_RUN_ID" "$CUA_MACOS_ARTIFACT_ID"
             printf '采用 Windows CUA helper 构建 run ID `%s`，artifact ID `%s`。\n\n' "$CUA_WINDOWS_RUN_ID" "$CUA_WINDOWS_ARTIFACT_ID"
             printf '%s\n\n' 'npm 部分发布失败时，只重跑 Publish to npm job，复用原 dsh-npm-tarballs；不要重跑全部 job。'
-            printf '需要重新打包时，可留空自动查找，或填写 `cua_macos_run_id=%s` 指定该 helper；源码和构建配置必须匹配。\n' "$CUA_MACOS_RUN_ID"
+            printf '必须重新打包时，指定原始构建 `cua_macos_run_id=%s` 和 `cua_windows_run_id=%s`。Windows 重新签名会改变文件哈希，原产物不可用时请停止重试。\n' "$CUA_MACOS_RUN_ID" "$CUA_WINDOWS_RUN_ID"
           } >> "$GITHUB_STEP_SUMMARY"
 
       # pnpm's default scheduler width; the recorded publish order drives publication.
