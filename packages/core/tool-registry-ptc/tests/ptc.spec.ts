@@ -2974,11 +2974,7 @@ describe('per-agent presentation', () => {
     expect((await ctx.systemPrompt.assemble({ scope: joined.agent })).tools.find(tool => tool.name === RUN_CODE_NAME)).toBeDefined()
     const coded = await systemPrompt.assemble({ scope: joined.agent })
     expect(coded.tools.map(tool => tool.name)).toEqual([RUN_CODE_NAME])
-    // Through the EXECUTOR, not just the wire: the deployment default is
-    // `native` here, so a collapse predicate reading it instead of this
-    // scope's effective mode would announce [run_code] and still execute the
-    // native call — the bypass, reopened for exactly the preset composition
-    // `dsh-agent-tool-presentation` produces.
+    // The inherited PTC root must also deny direct calls to native bindings.
     expect(new PtcToolRegistry(ctx, { name: RUN_CODE_NAME })['pipeline'].executionMode({
       signal: testToolSignal,
       callId: brandString<ToolCallId>('preset-coded-schedule'),

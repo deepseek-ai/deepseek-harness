@@ -32,7 +32,6 @@ kind: "package-group"
 | [`tools/`](tools/README.zh.md) | 供循环分发使用的工具注册表与带防护机制的执行流水线 | `ctx.tools` |
 | [`tool-registry-native/`](tool-registry-native/README.zh.md) | 原生根工具注册表：带作用域工具与有界批次执行的直接函数调用 | 注册根到 `ctx.tools` |
 | [`tool-registry-ptc/`](tool-registry-ptc/README.zh.md) | PTC 根与程序工具注册表：`run_code` 执行、工具绑定与生成 SDK 提示词 | 注册根到 `ctx.tools` |
-| [`agent-tool-presentation/`](agent-tool-presentation/README.zh.md) | 为 preset 提供按 agent 的工具呈现方式选择器 | 无 ctx key |
 | [`agent/`](agent/README.zh.md) | 供插件编程使用的 `Agent` 句柄，以及其实时注册表与事件 | `ctx.agents` |
 | [`agent-default-model/`](agent-default-model/README.zh.md) | 入口对全新 agent 应用的部署默认模型选择 | `ctx.agentDefaultModel` |
 | [`agent-loop/`](agent-loop/README.zh.md) | 默认 agent 驱动器：创建 agent 并运行轮次与步骤生命周期 | `ctx.agentLoop` |

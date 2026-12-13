@@ -6,17 +6,17 @@
   en: 9506116227b22bd0
   zh: c2d42a9f483cfbe3
 /agent-note-ptc-mode-the-model-writes-typescript-against-the-tool-registry/problem:
-  en: 4b312be894531bee
-  zh: d655648ea5843ef5
+  en: 2835e569f85effe2
+  zh: f77e81a10d9b8906
 /agent-note-ptc-mode-the-model-writes-typescript-against-the-tool-registry/decision:
-  en: 235c3ca5c644413c
-  zh: 1911e2fd68665203
+  en: 344f1871ddfdc7e7
+  zh: ad1602d0d16aab97
 /agent-note-ptc-mode-the-model-writes-typescript-against-the-tool-registry/decision/per-program-execution-controls:
   en: 660d42a0e6fa8741
   zh: 9d86460d5359b746
-/agent-note-ptc-mode-the-model-writes-typescript-against-the-tool-registry/decision/the-registry-owns-the-mode:
-  en: 1c9bcd5352f8521b
-  zh: d4ef6ead2b62345e
+/agent-note-ptc-mode-the-model-writes-typescript-against-the-tool-registry/decision/root-selection:
+  en: 2def18bad36bbe35
+  zh: acbf235ee50803b8
 /agent-note-ptc-mode-the-model-writes-typescript-against-the-tool-registry/decision/the-run-code-tool-and-the-dispatch-bridge:
   en: 2467eef54de75d19
   zh: 9f016d5e846fe40e
@@ -39,11 +39,11 @@
   en: 97f1f6594bf0d551
   zh: 3fae7122bad02851
 /agent-note-ptc-mode-the-model-writes-typescript-against-the-tool-registry/testing:
-  en: 70105b603d08b6fe
-  zh: 0b152dd05390ddf9
+  en: 9dd15a8e2c5f0be6
+  zh: 3b4b2d93081cce6d
 /agent-note-ptc-mode-the-model-writes-typescript-against-the-tool-registry/alternatives-considered:
-  en: e78530994a88d14f
-  zh: 49f64c7f1421f507
+  en: 292f6a51bb544b2f
+  zh: 9c61c87672a0640d
 /agent-note-ptc-mode-the-model-writes-typescript-against-the-tool-registry/risks:
-  en: a194c1f84b7291ed
-  zh: 72856312bca4421d
+  en: 92213b92abc9da89
+  zh: 95d456964bce8b8d

@@ -26,4 +26,4 @@ Python 工具 SDK 最初让提供方能在保留类型化工具调用的同时�
 
 外部 Python PTC 组合必须迁移到 TypeScript 提供方并改写程序；[升级指南](../../../../docs/upgrade-guide/v0.2.2-rc.2/python-ptc-removal/guide.zh.md)拥有具体步骤。不提供 Python 兼容分支。重新引入需要有明确负责方的提供方、具体消费需求、语言专属的拒绝与输出测试，以及已发布 profile 回放。
 
-拒绝测试通过 Cordis 挂载 PTC 根注册表插件与兼容选择器，再覆盖提示词组装、schema 投影、直接执行，以及使用固定运行时的被引入注册表。构建导出检查固定 Python 渲染器的移除。现有免密钥 TypeScript profile 回放比较保持不变的模型提示和执行输出。绑定验证与真实进程执行覆盖不再需要 Python 排除规则的名称。已有 Session 日志和已提交历史代际逐字节保留。
+拒绝测试通过 Cordis [直接挂载 PTC 根注册表插件](./2026-12-14-direct-tool-registries.zh.md)，再覆盖提示词组装、schema 投影、直接执行，以及使用固定运行时的被引入注册表。构建导出检查固定 Python 渲染器的移除。现有免密钥 TypeScript profile 回放比较保持不变的模型提示和执行输出。绑定验证与真实进程执行覆盖不再需要 Python 排除规则的名称。已有 Session 日志和已提交历史代际逐字节保留。

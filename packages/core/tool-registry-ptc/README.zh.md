@@ -42,7 +42,7 @@ kind: "package-reference"
 
 工具调用保留声明的 JSON 返回值。将未修改的对象或数组结果直接传给 `inspect`，会展示工具最终的纯文本输出。字段、拷贝、修改后的结果，以及嵌套在其他值中的结果，使用普通 Node 格式。可用 `inspect({ ...result })` 查看对象的原始结构，或用 `inspect(result.lines)` 展示选定字段。标量结果使用普通格式；Image 和混合文本与图片的输出遵循下文的图片规则。
 
-本包将 `ctx.ptcRuntime` 和 `ctx.systemPrompt` 声明为必需注入；带 Agent 的程序要求 `ctx.workingDirectory`。插件在运行时可用后才安装其根注册表；运行时卸载后，根注册表选择保持不可用，在运行时恢复之前，新批次与提示词组装都以 `TOOL_REGISTRY_UNAVAILABLE` 失败。启用 PTC 根注册表但未提供运行时会阻止应用启动。不可用的 PTC 根注册表绝不会回退到原生执行。
+根注册表插件需要 `ctx.tools`、`ctx.systemPrompt` 和 `ctx.ptcRuntime`。为 Agent 运行的程序还需要 `ctx.workingDirectory`。缺少运行时时，基础组合包中已启用的 `tool-registry-ptc` 配置项会[阻止应用启动](../../boot/app-boot/README.zh.md#startup-and-reload-failures)。在 [preset](../../preset/agent-preset-registry/README.zh.md) 中，该配置项会保持等待状态，导致激活失败。宿主提供运行时后，请再次激活 preset。若运行时在激活后卸载，新批次和提示词组装都会以 `TOOL_REGISTRY_UNAVAILABLE` 失败，直至运行时恢复。Agent 无法回退到原生调用。
 
 共享分派事件与 `ptc-mode` 消息来源声明位于 `@deepseek-ai/dsh-tool-registry-ptc/types`；Client 代码通过 `@deepseek-ai/dsh-tool-registry-ptc/client` 导入同一组声明。两个入口都不引入 Host 服务声明。Host 策略扩展通过包主入口的 `import type` 获取 `PtcDispatchLog` 与 `tools/ptc-dispatch-log`，无需挂载该插件。
 
