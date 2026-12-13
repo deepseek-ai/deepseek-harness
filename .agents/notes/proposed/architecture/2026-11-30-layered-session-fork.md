@@ -170,9 +170,8 @@ Neither feature moves a terminal, schedule, or other process-local resource to t
 
 ### Relation to other records
 
-- [Session construction consumes Session data](../../implemented/architecture/2026-12-04-session-construction-over-data.md) places fork on `ReadonlySessionData`. This Note keeps that and narrows which cuts it accepts.
-- [A side conversation records its source as `parentSession`](../../implemented/architecture/2026-11-26-side-conversation-source.md) defines `origin: 'side'` and `parentSession`. This Note leaves the header fields unchanged and makes `sidechat.fork` their only writer.
-- The [Session capability protocols](2026-09-10-session-capability-protocols.md) proposal placed `fork` on a live-session service. This Note keeps data fork on `ReadonlySessionData` and Agent activation in the Session Controller.
+- [Session construction consumes Session data](../../archived/architecture/2026-12-04-session-construction-over-data.md) places fork on `ReadonlySessionData`. This Note keeps that and narrows which cuts it accepts.
+- [A side conversation records its source as `parentSession`](../../archived/architecture/2026-11-26-side-conversation-source.md) defines `origin: 'side'` and `parentSession`. This Note leaves the header fields unchanged and makes `sidechat.fork` their only writer.
 
 ### Pull request sequence
 

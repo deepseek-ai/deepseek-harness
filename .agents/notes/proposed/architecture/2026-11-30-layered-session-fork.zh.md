@@ -170,9 +170,8 @@ Session Controller 中的一个纯函数在来源的已存储事件（即观察�
 
 ### 与其他记录的关系
 
-- [Session 构造消费 Session 数据](../../implemented/architecture/2026-12-04-session-construction-over-data.zh.md)把 fork 放在 `ReadonlySessionData` 上。本 Note 保留这一点，并收窄它接受的切点。
-- [侧栏对话把来源记录为 `parentSession`](../../implemented/architecture/2026-11-26-side-conversation-source.zh.md)定义了 `origin: 'side'` 与 `parentSession`。本 Note 不改这两个 header 字段，并让 `sidechat.fork` 成为它们唯一的写入方。
-- [Session 能力协议](2026-09-10-session-capability-protocols.zh.md)提案把 `fork` 放在返回 live Session 的服务上。本 Note 把数据 fork 留在 `ReadonlySessionData` 上，把 Agent 激活留在 Session Controller 中。
+- [Session 构造消费 Session 数据](../../archived/architecture/2026-12-04-session-construction-over-data.md)把 fork 放在 `ReadonlySessionData` 上。本 Note 保留这一点，并收窄它接受的切点。
+- [侧栏对话把来源记录为 `parentSession`](../../archived/architecture/2026-11-26-side-conversation-source.md)定义了 `origin: 'side'` 与 `parentSession`。本 Note 不改这两个 header 字段，并让 `sidechat.fork` 成为它们唯一的写入方。
 
 ### PR 顺序
 
