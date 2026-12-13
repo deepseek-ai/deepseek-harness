@@ -11,7 +11,7 @@ import * as Cua from '../src/index.ts'
 
 const SUMMARY = {
   name: 'computer-use',
-  description: 'Rules for acting on or reading the user’s apps (mail, calendar, chat, browser, file manager, system settings) and accounts, by cua, shell, scripts or app APIs, and for deleting or replacing files the user already had: not disturbing the user, when to ask, what only the user may do, what needs confirmation, privacy, checking and reporting. Load before the first such step, even a read-only one; not needed for work on a code project. Load again after your context has been summarized.',
+  description: 'Load before reading or operating any desktop app or window, regardless of the access method. Covers user privacy, minimizing disruption, and when to request confirmation. Reload after context summarization.',
   invocation: { modelInvocable: true, userInvocable: true },
   provider: 'dsh-cua',
   source: 'runtime',

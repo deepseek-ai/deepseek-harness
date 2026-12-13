@@ -200,12 +200,12 @@ Host 插件可通过 `emit` 事件 `cua/operation-submit` 观察 CUA 的操作�
 ##### 目录描述（原文）
 
 ```markdown
-Rules for acting on or reading the user’s apps (mail, calendar, chat, browser, file manager, system settings) and accounts, by cua, shell, scripts or app APIs, and for deleting or replacing files the user already had: not disturbing the user, when to ask, what only the user may do, what needs confirmation, privacy, checking and reporting. Load before the first such step, even a read-only one; not needed for work on a code project. Load again after your context has been summarized.
+Load before reading or operating any desktop app or window, regardless of the access method. Covers user privacy, minimizing disruption, and when to request confirmation. Reload after context summarization.
 ```
 
 #### Token 影响
 
-skill 已注册时，目录条目把 skill 名称和 485 个字符的描述加入每个会话的目录消息，按 `ceil(字符数 / 4)` 估算约 120 token。每次加载把 13,066 个字符的规则作为一条工具结果或注入消息加入，按同样的估算约 3,270 token。目录包装、`skill` 工具声明和已加载 skill 的包装属于 `dsh-tool-skill`；这些估算不等同于服务端 usage。
+注册 skill 后，每个会话的目录都会列出它的名称和 206 个字符的描述。按 `ceil(字符数 / 4)` 估算，描述本身约占 52 个 token。每次加载把 13,066 个字符的规则作为一条工具结果或注入消息加入，按同样的估算约 3,270 token。目录包装、`skill` 工具声明和已加载 skill 的包装属于 `dsh-tool-skill`；这些估算不等同于服务端 usage。
 
 #### KV Cache 影响
 

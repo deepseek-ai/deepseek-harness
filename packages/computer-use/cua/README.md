@@ -200,12 +200,12 @@ While a native provider's `offerSkill` is `true` and a skill registry is mounted
 ##### Catalog description (verbatim)
 
 ```markdown
-Rules for acting on or reading the user’s apps (mail, calendar, chat, browser, file manager, system settings) and accounts, by cua, shell, scripts or app APIs, and for deleting or replacing files the user already had: not disturbing the user, when to ask, what only the user may do, what needs confirmation, privacy, checking and reporting. Load before the first such step, even a read-only one; not needed for work on a code project. Load again after your context has been summarized.
+Load before reading or operating any desktop app or window, regardless of the access method. Covers user privacy, minimizing disruption, and when to request confirmation. Reload after context summarization.
 ```
 
 #### Token effect
 
-While the skill is registered, the catalog entry adds the skill name and its 485-character description to the catalog message of every session, about 120 tokens by `ceil(characters / 4)`. Each load adds the 13,066-character rules, about 3,270 tokens by the same estimate, as one tool result or injected message. The catalog wrapper, the `skill` tool declaration, and the loaded-skill wrapper belong to `dsh-tool-skill`, and these estimates are not server usage.
+While the skill is registered, each session catalog includes its name and a 206-character description. The description alone adds about 52 tokens by `ceil(characters / 4)`. Each load adds the 13,066-character rules, about 3,270 tokens by the same estimate, as one tool result or injected message. The catalog wrapper, the `skill` tool declaration, and the loaded-skill wrapper belong to `dsh-tool-skill`, and these estimates are not server usage.
 
 #### KV Cache effect
 
