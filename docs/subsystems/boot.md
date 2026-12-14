@@ -314,9 +314,12 @@ Streams and changes the MCP server rows of the profile's composition for the Con
 /**
  * List the MCP servers that the user-level Codex `config.toml` and the Claude Code `.claude.json` hold, the latter in
  * its user scope and in each project's local scope, with whether an import can write each. `CODEX_HOME` and
- * `CLAUDE_CONFIG_DIR`, as the process inherited them, locate the files as the two tools do. The scan writes nothing
- * and connects to no server.
- * @returns the Codex file, then the Claude Code file, each absent, unreadable, or read with the servers it holds.
+ * `CLAUDE_CONFIG_DIR`, as the process inherited them, locate the files as the two tools do. A server is counted and
+ * not listed when a server row the form can edit already holds it: the row has the server's name, or one that
+ * differs only in case, `-`, or `_`, and the URL, or the command, arguments, and working directory, that an import
+ * would write. The scan writes nothing and connects to no server.
+ * @returns the Codex file, then the Claude Code file, each absent, unreadable, or read with the servers it holds that
+ *   no server row holds already, and the number of the others.
  * @throws RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be
  *   read.
  */
