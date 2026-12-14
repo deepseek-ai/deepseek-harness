@@ -8,7 +8,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { CollectedOutput, ShellExecSpec, ShellExecution, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
@@ -78,6 +78,7 @@ async function setup(
     }
   }
   const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
   await ctx.use(PersistedSessionDataService)
   await ctx.use(SessionProjectionRegistry)
   await ctx.use(FakeSandboxProvider)

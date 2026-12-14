@@ -4,7 +4,7 @@
  */
 
 import type { SubprocessHandle, SubprocessOutputReader } from '@deepseek-ai/dsh-subprocess'
-import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
+import { deadline, type Deadline } from '@deepseek-ai/dsh-timeout'
 import type { CollectedOutput, ShellExecSpec, ShellExecution, ShellProcess, ShellProcessRead, ShellRunResult } from '@deepseek-ai/dsh-shell'
 
 /** Project a settled collect-mode reader into the final CollectedOutput shape. */
@@ -41,38 +41,32 @@ interface CommandHooks {
  * @param spec - resolved command settings.
  * @param argvOrPrepare - exact arguments or cancellable preparation under the command deadline.
  * @param hooks - provider spawn and settlement operations.
- * @returns the handle after preparation, with provider failures reported through its result.
+ * @returns the prepared handle, or a timed-out handle if preparation expires.
+ *   Process settlement fixes the stop cause before the first result read.
+ * @throws The caller's cancellation reason or the preparation failure before publication.
  */
 export async function executeLocalCommand(
   spec: ShellExecSpec,
   argvOrPrepare: readonly string[] | ((signal: AbortSignal) => Promise<readonly string[]>),
   hooks: CommandHooks,
 ): Promise<ShellExecution> {
-  // Deadline wiring by expiry policy. Each arm supplies the spawn signal,
-  // the result projection's first-cause classification, and the disarm the
-  // settlement continuation runs. `ShellExpiryPolicy` has exactly these two
-  // members, so the `else` arm is `'none'`.
-  let spawnSignal: AbortSignal | undefined
-  let classify: () => { timedOut: boolean; aborted: boolean }
-  let disarm = (): void => {}
+  let timer: Deadline | undefined
+  let spawnSignal = spec.signal
   if (spec.onExpiry === 'kill') {
-    // One fused deadline combines timeout and upstream cancellation; only
-    // this executor's timeout reason counts as timedOut, outer deadlines as aborts.
-    const d = deadline(spec.signal, spec.timeoutMs, 'BASH_TIMEOUT')
-    spawnSignal = d.signal
-    classify = () => {
-      const timedOut = timeoutOf(d.signal, 'BASH_TIMEOUT') !== undefined
-      return { timedOut, aborted: d.signal.aborted && !timedOut }
-    }
-    disarm = () => { d[Symbol.dispose]() }
-  } else {
-    // No deadline: callers stop the process through kill() or spec.signal.
-    spawnSignal = spec.signal
-    classify = () => ({ timedOut: false, aborted: spec.signal?.aborted === true })
+    timer = deadline(undefined, spec.timeoutMs, 'BASH_TIMEOUT')
+    if (spawnSignal) spawnSignal = AbortSignal.any([spawnSignal, timer.signal])
+    else spawnSignal = timer.signal
   }
 
-  let argv: readonly string[] = []
-  let preparationTimedOut = false
+  // A caller can use the same timeout code. Only the reason from this timer
+  // identifies a local timeout, even if both signals fire before the child exits.
+  function stopCause(): 'timeout' | 'abort' | undefined {
+    if (!spawnSignal?.aborted) return undefined
+    if (timer?.signal.aborted && timer.signal.reason === spawnSignal.reason) return 'timeout'
+    return 'abort'
+  }
+
+  let argv: readonly string[] | undefined
   if (typeof argvOrPrepare === 'function') {
     const signal = spawnSignal ?? new AbortController().signal
     const cancelled = Promise.withResolvers<never>()
@@ -85,26 +79,27 @@ export async function executeLocalCommand(
       ])
       signal.throwIfAborted()
     } catch (error) {
-      if (!classify().timedOut) {
-        disarm()
+      if (stopCause() !== 'timeout') {
+        timer?.[Symbol.dispose]()
         throw error
       }
-      preparationTimedOut = true
+      argv = undefined
     } finally { signal.removeEventListener('abort', abort) }
   } else { argv = argvOrPrepare }
 
-  // A synchronous spawn throw (pre-aborted signal, alternative subprocess
-  // implementations) is contained into the same settled-killed shape as an
-  // asynchronous spawn rejection, so execute() itself never throws for a
-  // spawn problem and result() carries the failure uniformly.
   let running: SubprocessHandle | undefined
-  let syncSpawnError: { error: unknown } | undefined
-  try {
-    if (!preparationTimedOut) {
+  let spawned: SubprocessHandle['done']
+  if (argv === undefined) {
+    spawned = Promise.resolve({ exitCode: null, signal: null })
+  } else {
+    try {
       running = hooks.spawn(argv, spawnSignal)
+      spawned = running.done
+    } catch (error) {
+      // Synchronous spawn failures use the same result and stderr paths as rejections.
+      // eslint-disable-next-line prefer-promise-reject-errors
+      spawned = Promise.reject(error)
     }
-  } catch (error) {
-    syncSpawnError = { error }
   }
   const emptyReader: SubprocessOutputReader = {
     readFrom: () => ({ text: '', lossy: false, nextOffset: 0 }),
@@ -112,22 +107,9 @@ export async function executeLocalCommand(
   const collected = running !== undefined
     ? collectedStreams(hooks.provider, running)
     : { stdout: emptyReader, stderr: emptyReader }
-  const spawnThrow = (): unknown => (syncSpawnError as { error: unknown }).error
-  let spawned: SubprocessHandle['done']
-  if (preparationTimedOut) spawned = Promise.resolve({ exitCode: null, signal: null })
-  else if (running !== undefined) spawned = running.done
-  else {
-    // Keep the original throw even when the provider threw a non-Error value.
-    // eslint-disable-next-line prefer-promise-reject-errors
-    spawned = Promise.reject(spawnThrow())
-  }
 
-  // A provider rejection produces no process output, so the subprocess
-  // service has nothing to buffer: once the provider rejected, its
-  // stage-neutral note is the whole stderr stream for every reader. The
-  // observed reader serves it at offset 0, the consuming read folds it in
-  // exactly once, and the retained error is the result() projection's
-  // rejection.
+  // Observers can reread a provider failure by byte offset. A consuming
+  // read appends the note once, after any unread stderr.
   let providerFailure: { error: unknown; note: string } | undefined
   let providerFailureReported = false
   const consumeProviderFailure = (): string => {
@@ -141,6 +123,14 @@ export async function executeLocalCommand(
       const note = Buffer.from(providerFailure.note, 'utf8')
       return { text: note.subarray(Math.min(fromByte, note.length)).toString('utf8'), nextOffset: note.length, lossy: false }
     },
+  }
+
+  // The caller may abort after done but before the first result() read.
+  let cause: ReturnType<typeof stopCause>
+  function settle(stderr: string): void {
+    cause = stopCause()
+    timer?.[Symbol.dispose]()
+    hooks.onProcessDone(proc, stderr, providerFailure !== undefined, providerFailure?.error)
   }
 
   let stdoutOffset = 0
@@ -158,20 +148,13 @@ export async function executeLocalCommand(
       }
       proc.exitCode = outcome.exitCode
       proc.signal = outcome.signal
-      hooks.onProcessDone(proc, collected.stderr.readFrom(0).text, false)
-      disarm()
+      settle(collected.stderr.readFrom(0).text)
     }, (error: unknown) => {
-      // A live handle whose rejection follows this execution's own
-      // termination — kill() or the spawn signal's abort — reports its
-      // terminal outcome: a provider that terminated the range before the
-      // target started has no exit to report and rejects with the
-      // cancellation reason instead. The result projection classifies it
-      // from the deadline wiring; nothing is a provider failure. A
-      // synchronous spawn throw never produced a handle and stays a failure.
+      // Termination before target startup can reject a live handle without
+      // exit facts. A synchronous throw produced no handle and stays a failure.
       if (running !== undefined && (proc.status === 'killed' || spawnSignal?.aborted === true)) {
         proc.status = 'killed'
-        hooks.onProcessDone(proc, collected.stderr.readFrom(0).text, false)
-        disarm()
+        settle(collected.stderr.readFrom(0).text)
         return
       }
       // Provider failures settle the handle as killed and surface on stderr for every reader.
@@ -183,8 +166,7 @@ export async function executeLocalCommand(
         // A rejection value whose coercion throws keeps the fallback detail, so ShellProcess.done still settles.
       }
       providerFailure = { error, note: `subprocess failed before reporting an outcome: ${detail}` }
-      hooks.onProcessDone(proc, providerFailure.note, true, error)
-      disarm()
+      settle(providerFailure.note)
     }),
     readOutput: (): ShellProcessRead => {
       const out = collected.stdout.readFrom(stdoutOffset)
@@ -216,13 +198,12 @@ export async function executeLocalCommand(
     },
     result: (): Promise<ShellRunResult> => {
       resultPromise ??= proc.done.then(() => {
-        // Infrastructure-failure parity with the historical foreground path:
-        // a spawn that never produced a process rejects the projection.
         if (providerFailure !== undefined) throw providerFailure.error
         return {
           exitCode: proc.exitCode,
           signal: proc.signal,
-          ...classify(),
+          timedOut: cause === 'timeout',
+          aborted: cause === 'abort',
           timeoutMs: spec.timeoutMs,
           stdout: finalOutput(collected.stdout),
           stderr: finalOutput(collected.stderr),
@@ -231,6 +212,6 @@ export async function executeLocalCommand(
       return resultPromise
     },
   }
-  if (!preparationTimedOut) hooks.onStarted?.(proc)
+  if (argv !== undefined) hooks.onStarted?.(proc)
   return proc
 }
