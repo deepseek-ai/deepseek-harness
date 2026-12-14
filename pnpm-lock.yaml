@@ -25374,6 +25374,9 @@ importers:
       '@deepseek-ai/dsh-shell-env':
         specifier: workspace:*
         version: link:../../packages/shell/shell-env
+      '@deepseek-ai/dsh-shell-local':
+        specifier: workspace:*
+        version: link:../../packages/shell/shell-local
       '@deepseek-ai/dsh-skill':
         specifier: workspace:*
         version: link:../../packages/skill/skill
