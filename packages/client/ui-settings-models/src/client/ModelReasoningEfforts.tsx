@@ -20,7 +20,7 @@ type Entries = readonly (readonly [string, unknown])[]
  */
 const INITIAL_LEVELS: readonly string[] = ['low', 'medium', 'high']
 
-/** The wire value a level sends unless its row says otherwise; `null` is the Off entry, which names no value. */
+/** The wire value a level sends unless its row says otherwise; `null` is Off without a value of its own. */
 function defaultValue(level: string): string | null {
   return level === 'off' ? null : level
 }
@@ -172,7 +172,7 @@ export function ModelReasoningEfforts(props: ModelReasoningEffortsProps): ReactN
 
   const leaveValue = (current: Entries, index: number, level: string, wire: unknown): void => {
     setTyping(undefined)
-    // Leaving a field whose stored value the adapter refuses repairs it with the level name.
+    // Leaving a field whose stored value the adapter refuses repairs it with the level's default value.
     if (!acceptedValue(level, wire)) write(replaceAt(current, index, [level, defaultValue(level)]))
   }
 
@@ -240,9 +240,8 @@ export function ModelReasoningEfforts(props: ModelReasoningEffortsProps): ReactN
                   placeholder={level === 'off' ? t('modelReasoningOffValuePlaceholder') : level}
                   aria-label={`${level} ${t('modelReasoningValue')}`}
                   aria-invalid={!acceptedValue(level, wire)}
-                  // Off only turns reasoning off; a value stored in cordis.patch.yml is shown and kept.
                   // A protocol accepting only its offered levels sends each under its own name.
-                  disabled={disabled || level === 'off' || levelsOnly}
+                  disabled={disabled || levelsOnly}
                   onChange={(event) => { editValue(entries, index, level, event.target.value) }}
                   onBlur={() => { leaveValue(entries, index, level, wire) }}
                 />
