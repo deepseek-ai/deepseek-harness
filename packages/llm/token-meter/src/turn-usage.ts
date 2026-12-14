@@ -223,6 +223,10 @@ export function deriveTurnTokenUsage(events: readonly SessionEvent[]): TurnToken
       else state = { kind: 'open', turn, step: event.data.step }
       continue
     }
+    // A finished attempt without a retry record is followed by the step's next attempt.
+    if (state.kind === 'finishClosed' && (event.type === 'assistant/attempt' || event.type === 'assistant/message')) {
+      state = { kind: 'open', turn: state.turn, step: state.step }
+    }
     if (event.type === 'assistant/attempt') {
       if (event.data.turn !== turn
         || state.kind !== 'open'
