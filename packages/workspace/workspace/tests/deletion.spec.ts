@@ -557,6 +557,39 @@ describe('WorkspaceRegistry.deleteSession', () => {
     expect(result.events).toEqual([])
   })
 
+  it('restores the archive state a version 3 marker recorded when finalizing it', async () => {
+    const dir = await makeDir('startup-v3')
+    const pool = new MemoryMediaPool()
+    const workspaceId = brandString<WorkspaceId>('00000000-0000-4000-8000-000000000001')
+    pool.versions.set('workspace', 3)
+    pool.media.set('workspace', {
+      tables: new Map([['workspaces', new Map<string, unknown>([[workspaceId, {
+        path: dir,
+        title: 'startup-v3',
+        sessionIds: ['gone', 'kept', 'stays-archived'],
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      }]])]]),
+      global: {
+        initialized: true,
+        workspaceIds: [workspaceId],
+        archivedSessionIds: ['kept', 'stays-archived', 'gone'],
+        pinnedSessionIds: [],
+        pendingDeletion: {
+          sessionIds: ['gone', 'kept', 'stays-archived'],
+          unarchivedSessionIds: ['kept', 'gone'],
+        },
+      },
+    })
+    const persistence = new FakePersistence([header('kept', dir), header('stays-archived', dir)])
+    const result = await harness({ pool, persistence })
+
+    expect(result.registry.archivedSessionIds).toEqual(['stays-archived'])
+    expect(storedState(pool).archivedSessionIds).toEqual(['stays-archived'])
+    expect(storedState(pool).pendingDeletion).toBeUndefined()
+    expect(pool.versions.get('workspace')).toBe(4)
+  })
+
   it('deletes from stored headers alone when no live Session store is composed', async () => {
     const dir = await makeDir('no-live-store')
     const persistence = new FakePersistence([header('root', dir), header('kid', dir, { parent: 'root', origin: 'subagent' })])

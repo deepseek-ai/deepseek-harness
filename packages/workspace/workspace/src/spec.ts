@@ -46,10 +46,14 @@ const workspacePendingMutation = z.discriminatedUnion('operation', [
  * Marker of one Session deletion in progress, written before any Session in
  * the set is released. `sessionIds` is the deletion set, root first; the
  * marker alone keeps those Sessions from starting work, and deletion never
- * changes the archive set.
+ * changes the archive set. Version 3 media also carry `unarchivedSessionIds`,
+ * the members that were not archived when that marker was written;
+ * finalization reads it to restore their archive state after a failed
+ * deletion, and new markers omit it.
  */
 const workspacePendingDeletion = z.object({
   sessionIds: z.array(sessionId).min(1),
+  unarchivedSessionIds: z.array(sessionId).optional(),
 })
 
 /**
@@ -84,10 +88,11 @@ export type WorkspaceDomainState = z.infer<typeof workspaceDomainState>
  * The workspace domain spec: one `workspaces` table keyed by
  * {@link WorkspaceId} plus the bootstrap/order singleton. The registry opens
  * this through `ctx.storage.domain`; the spec object is the single source of
- * the domain's identity, version, and schemas. Version 4 dropped the
+ * the domain's identity, version, and schemas. Version 4 stopped writing the
  * `unarchivedSessionIds` member of `pendingDeletion`, so deletion no longer
- * touches `archivedSessionIds`; version 3 media parse unchanged because zod
- * discards the extra member. Version 3 added `pendingDeletion`; version 2
+ * touches `archivedSessionIds`; version 3 media still parse, and finalization
+ * uses that member to restore their archive state. Version 3 added
+ * `pendingDeletion`; version 2
  * media parse unchanged because the field is optional, while a version 2
  * reader refuses version 3 media.
  */

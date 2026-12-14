@@ -948,9 +948,12 @@ export class WorkspaceRegistry extends Service {
       }
     }
     const state = this.requireState()
+    // Version 3 markers archived their members; restore the ones it recorded
+    // as unarchived so a failed deletion does not leave them archived.
+    const restore = new Set(pending.unarchivedSessionIds ?? [])
     await this.setState({
       ...state,
-      archivedSessionIds: state.archivedSessionIds.filter(id => !gone.has(id)),
+      archivedSessionIds: state.archivedSessionIds.filter(id => !gone.has(id) && !restore.has(id)),
       pinnedSessionIds: state.pinnedSessionIds.filter(id => !gone.has(id)),
       pendingDeletion: undefined,
     })

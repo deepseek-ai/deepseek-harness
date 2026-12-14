@@ -129,7 +129,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 
 ### 持久形态
 
-注册表打开 `workspace` 领域（版本 4，同时能读取版本 2 和 3 的数据）：一张以 `WorkspaceId` 为键的 `workspaces` 表，加上一个持有 `workspaceIds`（权威显示顺序）、`archivedSessionIds`、`pinnedSessionIds`、可选的首次使用身份 `defaultWorkspaceId`、可选 `pendingMutation` 标记，以及可选 `pendingDeletion` 标记的全局状态；`pendingDeletion` 表示一个进行中的会话删除并记录删除集合；该标记是这次删除唯一的持久记录，归档集合不会因删除而改变。归档与置顶集合存储会话 id 字符串，默认值为空，不包含逐项对象或时间戳；置顶数组把最近置顶的 id 放在前面。归档在同一次全局状态写入中清除置顶，但不改变 Workspace 成员关系。取消归档不做会话存在性探测，因为从集合中移除 id 不可能引入未知 id，而归档会在加入前校验会话。
+注册表打开 `workspace` 领域（版本 4，同时能读取版本 2 和 3 的数据）：一张以 `WorkspaceId` 为键的 `workspaces` 表，加上一个持有 `workspaceIds`（权威显示顺序）、`archivedSessionIds`、`pinnedSessionIds`、可选的首次使用身份 `defaultWorkspaceId`、可选 `pendingMutation` 标记，以及可选 `pendingDeletion` 标记的全局状态；`pendingDeletion` 表示一个进行中的会话删除并记录删除集合；该标记是这次删除唯一的持久记录，归档集合不会因删除而改变。版本 3 的标记还会记录它归档的成员；收尾会把其中原本未归档的成员恢复为未归档，失败的删除因此不会把它们留在归档状态。归档与置顶集合存储会话 id 字符串，默认值为空，不包含逐项对象或时间戳；置顶数组把最近置顶的 id 放在前面。归档在同一次全局状态写入中清除置顶，但不改变 Workspace 成员关系。取消归档不做会话存在性探测，因为从集合中移除 id 不可能引入未知 id，而归档会在加入前校验会话。
 
 ### 生命周期
 
