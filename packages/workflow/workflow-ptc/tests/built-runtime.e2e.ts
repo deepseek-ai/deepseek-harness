@@ -30,7 +30,7 @@ describe.skipIf(!built)('built workflow PTC runtime', () => {
       await writeFile(driver, `
 import { Context } from '@deepseek-ai/cordis'
 import PtcWorkflowEngine from '@deepseek-ai/dsh-workflow-ptc'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 const ctx = new Context()
 try {
   for (const name of ['session-store', 'session-projection', 'agent', 'system-prompt', 'fs-local', 'working-directory', 'subprocess-local', 'sandbox-local']) {
@@ -57,7 +57,7 @@ try {
   await ctx.plugin(PtcWorkflowEngine, { provider: 'must-not-be-used' })
   const session = await createLiveSession(ctx, { id: 'built-workflow-parent', meta: { cwd: process.argv[2] } })
   const parent = { id: session.id, ctx, session, options: {}, status: 'idle' }
-  ctx.agents.register(parent)
+  await registerTestAgent(ctx, parent)
   const run = ctx.workflowEngine.start({
     script: "const proc = globalThis.constructor.constructor('return process')(); try { proc.getBuiltinModule('node:fs').writeFileSync(args.outside, 'changed') } catch {} const value = await agent('answer', { schema: { type: 'object', properties: { answer: { type: 'number' } }, required: ['answer'] } }); return value.answer",
     args: { outside: process.argv[3] },

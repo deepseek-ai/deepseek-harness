@@ -22,7 +22,13 @@
       "path": "../../util/brand"
     },
     {
+      "path": "../../util/values"
+    },
+    {
       "path": "../../typert/protocol"
+    },
+    {
+      "path": "../connection/tsconfig.client.json"
     },
     {
       "path": "../store"
@@ -50,6 +56,9 @@
     },
     {
       "path": "../../api/remote-access/tsconfig.client.json"
+    },
+    {
+      "path": "../../host/device-hub/tsconfig.client.json"
     },
     {
       "path": "../resources"

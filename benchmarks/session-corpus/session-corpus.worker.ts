@@ -148,7 +148,7 @@ async function mountHost(root: string): Promise<{ readonly ctx: Context; readonl
   await ctx.plugin(SessionStatsPlugin)
   await ctx.plugin(SessionTurnOutlinePlugin)
   await ctx.plugin(TokenMeter)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   // Transport, upload, model-default, and Workspace services are outside every measured path.
   const dispose = (): void => {}
   ctx.provide('typert', {

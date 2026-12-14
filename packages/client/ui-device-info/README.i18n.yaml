@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/client/ui-device-info/README.md
+/:
+  en: 6e66dab8bb2d59d0
+  zh: 6c109a13ae3fc3b1
+/deepseek-ai-dsh-client-ui-device-info:
+  en: d89695d2ce1da135
+  zh: 9603133177b1ec3f
+/deepseek-ai-dsh-client-ui-device-info/summary:
+  en: d05c8f437bade3c6
+  zh: 8b37dbfdb5e59952
+/deepseek-ai-dsh-client-ui-device-info/table-of-contents:
+  en: 17ee88b5f24c6a83
+  zh: 72165a36cf0d5609
+/deepseek-ai-dsh-client-ui-device-info/best-effort-collection:
+  en: 78040446ad550c61
+  zh: 3d01dee7de88aff3
+/deepseek-ai-dsh-client-ui-device-info/use-the-plugin:
+  en: 23c64987d108c1ca
+  zh: bab919725243934e
+/deepseek-ai-dsh-client-ui-device-info/interpret-results:
+  en: 6fafb9f7932b4db8
+  zh: 987aa27b690d1cea
+/deepseek-ai-dsh-client-ui-device-info/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-client-ui-device-info/model-experience/device-descriptions:
+  en: f18c943b7861f1c1
+  zh: 6aa24a91f4fb31a7
+/deepseek-ai-dsh-client-ui-device-info/model-experience/device-descriptions/what-the-model-sees:
+  en: 227397c93d2f248d
+  zh: ecbc68ecc127662a
+/deepseek-ai-dsh-client-ui-device-info/model-experience/device-descriptions/token-effect:
+  en: 9d96f5e86dcc37be
+  zh: 8e6bf1f845f6b2b9
+/deepseek-ai-dsh-client-ui-device-info/model-experience/device-descriptions/kv-cache-effect:
+  en: dc749081a96e6c89
+  zh: 77ab594a2aeb5052
+/deepseek-ai-dsh-client-ui-device-info/known-limitations-and-deferred-work:
+  en: 14dc820cef2bddc9
+  zh: 88a9d9b506cee28b
+/deepseek-ai-dsh-client-ui-device-info/known-limitations-and-deferred-work/dev-note:
+  en: 0189fdf172591ad5
+  zh: 20554bf6aeb62c4d

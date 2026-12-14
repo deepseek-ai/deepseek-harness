@@ -21,4 +21,4 @@
 
 帧间隔的 p95 和最大值（`frameP95Ms`、`maxFrameGapMs`）覆盖手势至松开后两个动画帧，不包含追踪启动和解析。帧间隔、样式重算耗时和布局耗时仅作诊断；工作量预算不随 CPU 速度缩放。
 
-夹具包含中英混排的正文、列表、12 个代码块、8 个表格、推理内容和 24 个工具结果。内容不来自任何模型、工具、外部网络、录制会话或私有 Harness home。[决策记录](../../.agents/notes/implemented/testing/2026-11-20-rightbar-drag-restyle-budget.zh.md)负责说明负载选择、校准、备选方案和排除项。
+夹具包含中英混排的正文、列表、12 个代码块、8 个表格、推理内容和 24 个工具结果。内容不来自任何模型、工具、外部网络、录制会话或私有 Harness home。[已归档的决策记录](../../.agents/notes/archived/testing/2026-11-20-rightbar-drag-restyle-budget.md)记录了负载选择、校准、备选方案和排除项。

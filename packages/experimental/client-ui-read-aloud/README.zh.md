@@ -54,7 +54,7 @@ Bundle 详情里有音色偏好：一个字段列出 Provider 的音色，选中
 <a id="further-exploration"></a>
 ## 进一步探索
 
-[朗读子系统](../../../docs/subsystems/read-aloud.zh.md) · [分段控速决策](../../../.agents/notes/implemented/feature/2026-11-23-read-aloud-segment-pacing.zh.md)
+[朗读子系统](../../../docs/subsystems/read-aloud.zh.md)
 
 -----
 

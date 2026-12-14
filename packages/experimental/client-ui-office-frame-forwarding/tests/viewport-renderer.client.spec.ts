@@ -3,8 +3,9 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { ViewportRenderer, renderWindow } from '../src/client/viewport-renderer.ts'
 import type { FrameForwardingViewport } from '@deepseek-ai/dsh-frame-forwarding/types'
 
+// The production editor output limit keeps the full overscan of the scenarios below.
 const settings = { operationTimeoutMs: 30000, overscanViewports: 0.5, reanchorHysteresis: 0.25, zoomSettleMs: 120, creditRetryLimit: 3,
-  maxPagePreviewBytes: 1048576 }
+  maxPagePreviewBytes: 32 * 1024 * 1024 }
 const demand = { view: { x: 0, y: 10000, scale: 1 / 15 }, width: 800, height: 500, deviceScale: 2,
   document: { width: 100000, height: 100000 }, part: 0, visible: true }
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
@@ -82,6 +83,90 @@ test.each([1, 2, 3])('Kit edge bounds reduce overscan then DPR at device scale %
   }
   const zero = renderWindow({ ...demand, width: 4096, height: 4096, deviceScale: 1 }, 0.5)
   expect([zero.marginX, zero.marginY]).toEqual([0, 0])
+})
+
+/** Paint one demand and return the request the renderer sent. */
+async function firstPaint(demandValue: typeof demand, overrides: Partial<typeof settings> = {}) {
+  const f = fixture(overrides)
+  try {
+    f.renderer.update(demandValue); await drain()
+    return vi.mocked(f.owner.paint).mock.calls[0]![0]
+  } finally { for (const task of f.pending) task.resolve(undefined); await f.renderer.stop() }
+}
+
+// A 1603x1209 CSS viewport at DPR 1.5 with the top-left of a long sheet in view, as measured in Desktop.
+const wideSheet = { view: { x: 0, y: 0, scale: 1 / 15 }, width: 1603, height: 1209, deviceScale: 1.5,
+  document: { width: 100000, height: 600000 }, part: 0, visible: true }
+
+test('a window over the editor output limit shrinks overscan and keeps device scale', async () => {
+  const unbounded = renderWindow(wideSheet, settings.overscanViewports)
+  // Kit rejects this 3250x2720 frame as `Shared frame exceeds output limit`.
+  expect([unbounded.pixelWidth, unbounded.pixelHeight]).toEqual([3250, 2720])
+  expect(unbounded.pixelWidth * unbounded.pixelHeight * 4).toBeGreaterThan(settings.maxPagePreviewBytes)
+  const request = await firstPaint(wideSheet)
+  expect(request.pixelWidth * request.pixelHeight * 4).toBeLessThanOrEqual(settings.maxPagePreviewBytes)
+  expect(request.pixelWidth / request.width).toBeCloseTo(1.5 / 15)
+  expect(request.width).toBeGreaterThan(1603 * 15)
+  expect(request.height).toBeGreaterThan(1209 * 15)
+})
+
+// A 761x868 CSS panel at DPR 2 over a 12808-twip-wide Word page, as measured in Desktop: at fit width, then pinched to 400%.
+const fitWidthPage = { view: { x: 0, y: 0, scale: 761 / 12808 }, width: 761, height: 868, deviceScale: 2,
+  document: { width: 12808, height: 338880 }, part: 0, visible: true }
+const pinchedPage = { ...fitWidthPage, view: { x: 5023, y: 5711, scale: 4 / 15 } }
+
+test('zooming a fit-width page in shrinks overscan to the editor output limit and keeps device scale', async () => {
+  vi.useFakeTimers()
+  const f = fixture()
+  try {
+    f.renderer.update(fitWidthPage); await drain()
+    // The page width bounds the fit-width window, so its full overscan stays within the limit.
+    expect(vi.mocked(f.owner.paint).mock.calls[0]![0])
+      .toEqual({ x: 0, y: 0, width: 12808, height: 21914, part: 0, pixelWidth: 1522, pixelHeight: 2604 })
+    f.pending[0]!.resolve(undefined); await drain()
+    const unbounded = renderWindow(pinchedPage, settings.overscanViewports)
+    // Kit rejects this 3044x3473 frame as `Shared frame exceeds output limit`.
+    expect([unbounded.pixelWidth, unbounded.pixelHeight]).toEqual([3044, 3473])
+    f.renderer.update(pinchedPage); await vi.advanceTimersByTimeAsync(settings.zoomSettleMs)
+    const request = vi.mocked(f.owner.paint).mock.calls[1]![0]
+    expect(request.pixelWidth * request.pixelHeight * 4).toBeLessThanOrEqual(settings.maxPagePreviewBytes)
+    expect(request.pixelWidth / request.width).toBeCloseTo(2 * 4 / 15)
+    expect(request.x).toBeLessThan(5023)
+    expect(request.y).toBeLessThan(5711)
+    expect(request.x + request.width).toBeGreaterThan(5023 + 761 * 15 / 4)
+    expect(request.y + request.height).toBeGreaterThan(5711 + 868 * 15 / 4)
+  } finally { for (const task of f.pending) task.resolve(undefined); await f.renderer.stop() }
+})
+
+test('a visible area over the editor output limit lowers render DPR without margins', async () => {
+  const maxPagePreviewBytes = 1024 * 1024
+  expect(renderWindow(demand, 0).pixelWidth * renderWindow(demand, 0).pixelHeight * 4).toBeGreaterThan(maxPagePreviewBytes)
+  const request = await firstPaint(demand, { maxPagePreviewBytes })
+  expect(request).toMatchObject({ x: 0, y: 10000, width: 12000, height: 7500 })
+  expect(request.pixelWidth * request.pixelHeight * 4).toBeLessThanOrEqual(maxPagePreviewBytes)
+  expect(request.pixelWidth / request.pixelHeight).toBeCloseTo(12000 / 7500, 2)
+  // Bisection leaves at most a fraction of a percent of the limit unused.
+  expect(request.pixelWidth * request.pixelHeight * 4).toBeGreaterThan(maxPagePreviewBytes * 0.99)
+})
+
+test.each([1024 * 1024, 32 * 1024 * 1024])('painted frames stay within a %s-byte editor output limit', async (maxPagePreviewBytes) => {
+  const fits = (plan: ReturnType<typeof renderWindow>) => plan.pixelWidth * plan.pixelHeight * 4 <= maxPagePreviewBytes
+  for (const deviceScale of [1, 1.5, 2, 3]) {
+    for (const [width, height] of [[390, 1209], [1603, 1209], [2560, 1600], [3200, 4000]]) {
+      for (const [x, y] of [[0, 0], [40000, 300000], [99000, 599000]]) {
+        const value = { ...wideSheet, view: { ...wideSheet.view, x: x!, y: y! }, width: width!, height: height!, deviceScale }
+        const request = await firstPaint(value, { maxPagePreviewBytes })
+        const unbounded = renderWindow(value, settings.overscanViewports), visible = renderWindow(value, 0)
+        expect(Math.max(request.pixelWidth, request.pixelHeight)).toBeLessThanOrEqual(4096)
+        expect(request.pixelWidth * request.pixelHeight * 4).toBeLessThanOrEqual(maxPagePreviewBytes)
+        if (fits(unbounded)) {
+          expect(request).toEqual({ ...unbounded.window, part: 0, pixelWidth: unbounded.pixelWidth, pixelHeight: unbounded.pixelHeight })
+        } else if (fits(visible)) {
+          expect(request.pixelWidth / request.width).toBeCloseTo(visible.pixelWidth / visible.window.width, 2)
+        }
+      }
+    }
+  }
 })
 
 test('zoom updates view immediately but painting waits for the configured settling time', async () => {

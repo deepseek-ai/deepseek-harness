@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-10-21-replaceable-icon-sprite.md
+2026-10-21-replaceable-icon-sprite.md: 3b07b79c35e39fc21e0a50f3f0448d635eec1992
+2026-10-21-replaceable-icon-sprite.zh.md: a1482c682166cdf6fa1d29d9b67e2845419313df

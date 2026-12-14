@@ -326,7 +326,7 @@
     },
     {
       "name": "snapshot_image_limits",
-      "description": "Report the source and request image sizes for the catalog and overridden routes.",
+      "description": "Report the source and encoded image sizes for each provider.",
       "parameters": {
         "type": "object",
         "properties": {}

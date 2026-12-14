@@ -108,7 +108,7 @@ Read these pages when the package-level contract is not enough. They move from t
 - [Session projection registry](../session-projection/README.md) — the `ctx.sessionProjections` service whose `getProjectionsFromCache` views the rows this cache serves.
 - [Storage subsystem](../../../docs/subsystems/storage.md) — the domain routing and backend behavior that store cache records.
 - [Session package map](../README.md) — adjacent persistence, title, and telemetry packages.
-- [Session-projection RFC](../../../.agents/notes/proposed/architecture/2026-07-27-session-projection-and-command-log.md) — the persisted projection cache design rationale.
+- [Session projection decision](../../../.agents/notes/implemented/architecture/2026-07-27-session-projection-and-command-log.md) — the persisted projection cache design rationale.
 
 -----
 

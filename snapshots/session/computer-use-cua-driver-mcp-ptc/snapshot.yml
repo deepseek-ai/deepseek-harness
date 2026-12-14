@@ -6,5 +6,6 @@ recording: authored
 header:
   class: computer-use-cua-driver-mcp-ptc
   pin: true
+  toolSchemasSource: ptc-turn
 replay:
   override: true

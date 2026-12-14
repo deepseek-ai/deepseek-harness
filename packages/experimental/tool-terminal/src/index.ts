@@ -100,6 +100,7 @@ const SESSION_SNAPSHOT_PROPERTIES = {
   type: { type: 'string', required: true },
   pid: { type: 'integer' },
   status: { ...SESSION_STATUS_SCHEMA, required: true },
+  control: { type: 'string', enum: ['agent', 'user'] },
 } as const
 
 const SESSION_SNAPSHOT_SCHEMA = {

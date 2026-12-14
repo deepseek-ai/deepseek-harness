@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-These tests boot the real web composition in-process and drive it with real browsers over real HTTP. Chromium runs the full lane; the [model and reasoning picker scenario](declared-reasoning.e2e.ts) also runs in WebKit to cover native mouse focus behavior. [Session replay recovery](session-replay-reload.e2e.ts) also runs in WebKit, sharing the `fresh-round-trip` recording and expected output without rewriting them. It covers active-stream reload, completed-turn reload, and reopening a Session. The lane's mechanics — modes, fixtures, goldens, and the deliberate composition divergences from `dsh web` — are documented in [`scaffold.ts`](scaffold.ts) and the [browser e2e Agent Note](../../../.agents/notes/implemented/testing/2026-07-24-web-gui-browser-e2e-lane.md).
+These tests boot the real web composition in-process and drive it with real browsers over real HTTP. Chromium runs the full lane; the [model and reasoning picker scenario](declared-reasoning.e2e.ts) also runs in WebKit to cover native mouse focus behavior. [Session replay recovery](session-replay-reload.e2e.ts) also runs in WebKit, sharing the `fresh-round-trip` recording and expected output without rewriting them. It covers active-stream reload, completed-turn reload, and reopening a Session. The lane's mechanics — modes, fixtures, goldens, and the deliberate composition divergences from `dsh web` — are documented in [`scaffold.ts`](scaffold.ts).
 
 After installing workspace dependencies, install the browsers and their system dependencies from the repository root:
 
@@ -18,9 +18,9 @@ Same-day message goldens use the shared `WEB_FIXTURE_TIME`: seeded transcripts p
 
 Before rendering a Forge review comment for an ARIA snapshot, use fixed fixture dates and set the browser clock with `await page.clock.setFixedTime(fixedTime)`. Pass the same epoch milliseconds as `{ fixedTime }` to `captureStableAria`. The helper rejects captures of visible review comments without that clock so their age labels stay exact in replay and refresh.
 
-Every scenario requires the whole client composition to activate. The product boot only warns about inactive entries outside its required list, but the `watchConsole` tripwire, the [real-host smoke](smoke-real.e2e.ts), and the [assembled jsdom boot](assembled-boot.ts) treat a `web boot: warning` as a failure. No scenario option relaxes this: an inactive plugin in a product composition is a defect to fix.
+Every scenario requires the whole client composition to activate. The product boot only warns about inactive entries outside its required list, but the `watchConsole` tripwire, the [real-host smoke](smoke-real.e2e.ts), and the [assembled jsdom boot](assembled-boot.client.ts) treat a `web boot: warning` as a failure. No scenario option relaxes this: an inactive plugin in a product composition is a defect to fix.
 
-The [assembled jsdom boot](assembled-boot.ts) runs the built client bundles on this process's React: its mocked shell seed installs only the modules the product shell seeds (Cordis, Zod, `client-store`), and the helper mounts the [`react-test-provider.ts`](../../../packages/test-support/client-runtime/src/assembly/react-test-provider.ts) row of the client test runtime in place of the `ui-react` row, so `@testing-library/react` shares one React with the application. Browser scenarios boot the product composition unchanged and therefore run on the React that `ui-react` provides.
+The [assembled jsdom boot](assembled-boot.client.ts) runs the built client bundles on this process's React: its mocked shell seed installs only the modules the product shell seeds (Cordis, Zod, `client-store`), and the helper mounts the [`react-test-provider.ts`](../../../packages/test-support/client-runtime/src/assembly/react-test-provider.ts) row of the client test runtime in place of the `ui-react` row, so `@testing-library/react` shares one React with the application. Browser scenarios boot the product composition unchanged and therefore run on the React that `ui-react` provides.
 
 ## Completion observations
 
@@ -42,7 +42,7 @@ Question-composer resize assertions wait for overflow, the clipping mask, and to
 
 They type-check in the root `tsconfig.host.json`, not in the Client aggregate, because they read Host services directly: `ctx.connection`, the Host `SessionStore`, and `ctx.sessionProjectionCache`. Driving a browser at runtime does not make a file part of the Client program — the two faces merge Cordis `Context` under the same keys with different services, so one program cannot see both. Moving these files into the Client aggregate makes every Host-service access fail to compile.
 
-A new scenario joins both program lists in the same change: its file in the root `tsconfig.host.json` include and in the Client aggregate's `apps/web/tsconfig.json` exclude. That project includes all of `tests`, so a file missing from the exclude compiles as Client code, and the Client compiler gate of `pnpm run typecheck` keeps failing with Host-service errors until it is listed.
+Both programs partition `apps/web/tests/` by filename glob rather than per-file lists: `tsconfig.host.json` includes `apps/web/tests/**/*.ts` and `apps/web/tests/**/*.tsx` and excludes `apps/web/tests/**/*.client.*`, while `apps/web/tsconfig.json` includes only `tests/**/*.client.*`. Ordinary Host-face browser scenarios join `tsconfig.host.json` automatically with no tsconfig edits; Client-face tests and harnesses use the `*.client.*` suffix so they join `apps/web/tsconfig.json` instead.
 
 ## Do not import `@deepseek-ai/dsh-client-*` here
 
@@ -50,6 +50,6 @@ Importing a Client package — a value or a type — pulls its TypeScript projec
 
 When a scenario needs a Client-owned constant or pure function, mirror it here instead, next to the commented-out import that names the source module. A drift then surfaces as a missed selector or a stale mirrored value — a loud failure, never a silent pass. `scaffold.ts` follows this rule for the welcome-notice namespace, acknowledgement field, version, and asserted Chinese copy.
 
-The built-client harness is the exception. `assembled-boot.ts` imports `AppWebEntry`, the boot-manifest type, `RemoteMock`, and the client test runtime's React test provider; `assembled-remote.ts` imports the Client test runtime's default responses and `RemoteMock`. These packages are explicit project references for booting the real shell against a test-owned carrier. The chat scenarios mirror `conversationContextKey` in `support.ts` instead of importing its Client owner.
+The built-client harness is the exception. `assembled-boot.client.ts` imports `AppWebEntry`, the boot-manifest type, `RemoteMock`, and the client test runtime's React test provider; `assembled-remote.client.ts` imports the Client test runtime's default responses and `RemoteMock`. These packages are explicit project references for booting the real shell against a test-owned carrier. The chat scenarios mirror `conversationContextKey` in `support.ts` instead of importing its Client owner.
 
 Nothing mechanically enforces this rule; keep it in review.

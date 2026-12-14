@@ -51,7 +51,7 @@ async function setup(mode: 'native' | 'ptc', skills: string[]) {
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(mode === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(SkillRegistry)
   await ctx.plugin(ToolSkill)
   await ctx.plugin(SkillOffice)

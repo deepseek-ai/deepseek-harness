@@ -7,7 +7,7 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
-import type { ShellExecRequest, ShellExecSpec, ShellExecution } from './types.ts'
+import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellProgram } from './types.ts'
 
 export { DSH_ENV_PREFIX } from './types.ts'
 export type {
@@ -23,6 +23,8 @@ export type {
   CollectedOutput,
   DshEnvironment,
   DshEnvironmentKey,
+  ShellDialect,
+  ShellProgram,
 } from './types.ts'
 export { parseExitStatus } from './render.ts'
 export type { ParsedExitStatus } from './render.ts'
@@ -72,6 +74,15 @@ export abstract class ShellExecutor extends Service {
    * @returns the configured default sandbox mode, when supported.
    */
   get sandboxMode(): SandboxMode | undefined {
+    return undefined
+  }
+
+  /**
+   * Identity of the shell program every command runs through.
+   * Executors construct their command argv from this value; reporting consumers may probe it.
+   * @returns the shell dialect and executable, or `undefined` when unknown.
+   */
+  get program(): ShellProgram | undefined {
     return undefined
   }
 

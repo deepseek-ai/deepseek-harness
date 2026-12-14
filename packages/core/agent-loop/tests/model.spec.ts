@@ -42,7 +42,7 @@ describe('Agent model ownership', () => {
       }
       return register(definition)
     })
-    const loading = ctx.plugin(AgentLoop, { agents: [] })
+    const loading = ctx.plugin(AgentLoop, {})
     await entered.promise
     await expect(ctx.agents.create({ sessionId: brandString<SessionId>('too-early') })).rejects.toThrow('no agent factory registered')
     ready.resolve(undefined)
@@ -53,7 +53,7 @@ describe('Agent model ownership', () => {
 
   it('binds each model instance to its Agent and makes it available during setup', async () => {
     const ctx = await dependencies()
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     const first = await ctx.agents.create({
       sessionId: brandString<SessionId>('first'),
       agentOptions: INITIAL,
@@ -73,7 +73,7 @@ describe('Agent model ownership', () => {
 
   it.each(['loop', 'root'] as const)('retains model selection until Agent cleanup finishes on %s disposal', async (owner) => {
     const ctx = await dependencies()
-    const loop = await ctx.plugin(AgentLoop, { agents: [] })
+    const loop = await ctx.plugin(AgentLoop, {})
     const entered = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
     onTestFinished(() => { release.resolve(undefined) })
@@ -97,7 +97,7 @@ describe('Agent model ownership', () => {
     expect(handle.agent.session.snapshotEvents().at(-1)).toMatchObject({ type: 'model/selection', data: SELECTED })
     if (owner === 'loop') {
       expect(ctx.sessionProjections.getProjections(handle.agent.session).values.modelSelection).toBeUndefined()
-      await ctx.plugin(AgentLoop, { agents: [] })
+      await ctx.plugin(AgentLoop, {})
       expect(ctx.sessionProjections.getProjections(handle.agent.session).values.modelSelection)
         .toEqual({ lastUsed: null, next: SELECTED })
     }

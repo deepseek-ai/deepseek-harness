@@ -1,12 +1,14 @@
 - complementary "会话面板":
   - region "环境":
-    - heading "环境" [level=2]
+    - heading "环境" [level=2]:
+      - button "环境" [expanded]
     - text: dsh-{{worktree}} {{cwd}}/workspace/.agents/worktrees dsh-{{worktree}} 工作树 · 基于 release
     - button "本地变更 · 0 个文件，新增 0 行，删除 0 行": 本地变更
     - text: +0 −0
     - button "本地变更操作"
   - region "变更请求":
-    - heading "变更请求" [level=2]
+    - heading "变更请求" [level=2]:
+      - button "变更请求" [expanded]
     - text: "1"
     - list:
       - listitem:

@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/feature/2026-12-04-windows-cua-window-input-gaps.md
+2026-12-04-windows-cua-window-input-gaps.md: 821d0e73a6a4a20b9185db7e7b555d65122b9f1f
+2026-12-04-windows-cua-window-input-gaps.zh.md: 739bd1b9d62d605255f3e3ce88126bd5af82d23a

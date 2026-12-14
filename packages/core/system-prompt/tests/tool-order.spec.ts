@@ -113,6 +113,6 @@ describe('SystemPrompt tool order', () => {
   })
 
   it('throws from direct construction too', () => {
-    expect(() => new SystemPrompt(new Context(), { toolOrder: ['bash'] })).toThrow('rest entry')
+    expect(() => new SystemPrompt(new Context(), SystemPrompt.Config({ toolOrder: ['bash'] }))).toThrow('rest entry')
   })
 })

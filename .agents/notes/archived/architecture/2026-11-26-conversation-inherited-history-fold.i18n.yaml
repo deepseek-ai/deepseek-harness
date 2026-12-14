@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-11-26-conversation-inherited-history-fold.md
+2026-11-26-conversation-inherited-history-fold.md: e256abc7be46e47b455a785ded482aab2d627647
+2026-11-26-conversation-inherited-history-fold.zh.md: a3ad24a03476559f67e2736eaf4400b96053e6e9

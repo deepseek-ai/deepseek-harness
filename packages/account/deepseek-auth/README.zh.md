@@ -145,7 +145,6 @@ ctx.effect(() => ctx.deepseekAuth.connect('api-key', 'deepseek-official', () => 
 - [账号包映射](../README.zh.md)——账号服务与本服务。
 - [DeepSeek 账号子系统](../../../docs/subsystems/account.zh.md)——账号登录以及本服务释放的请求凭据。
 - [凭据引用 seam](../../credentials/credentials/README.zh.md)——密钥引用如何读取与检查。
-- [DeepSeek 请求鉴权](../../../.agents/notes/implemented/architecture/2026-11-10-deepseek-request-authentication.zh.md)——决策及被否决的替代方案。
 
 -----
 
@@ -174,7 +173,7 @@ ctx.effect(() => ctx.deepseekAuth.connect('api-key', 'deepseek-official', () => 
 <details>
 <summary>维护者的工作上下文——点击展开</summary>
 
-本开发备注是维护者的工作上下文：未决问题和尚未确定的方向。它明确不具权威性——已交付的行为、限制和已接受的理由见上文各节、包代码和链接的 Agent Note。
+本开发备注是维护者的工作上下文：未决问题和尚未确定的方向。它明确不具权威性——已交付的行为、限制和已接受的理由见上文各节和包代码。
 
 `/v1/tools/` 下的语音和文档 API 目前只接受 API 密钥。它们的消费方声明 `accepts: ['api-key']`，待服务端接受账号登录后再加入 `account`。
 

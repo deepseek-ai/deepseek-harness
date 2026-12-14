@@ -31,6 +31,10 @@ describe('Cordis core API generation', () => {
     expect(fiber).toContain('```\n\nRegister a cleanup-aware effect on this fiber.')
     expect(fiber).toContain('- `execute` — the effect body; see `Effect` for accepted shapes.')
     expect(fiber).toContain('**Returns** a disposer that tears the effect down and settles once done.')
+    expect(fiber).toContain('[Source](../../vendor/cordis/src/fiber.ts)')
+    for (const content of pages.values()) {
+      expect(content).not.toMatch(/#L\d+/u)
+    }
   })
 
   it('rejects a public core class without source JSDoc', () => {

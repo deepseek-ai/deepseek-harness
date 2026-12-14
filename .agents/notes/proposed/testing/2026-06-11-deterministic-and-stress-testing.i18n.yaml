@@ -2,21 +2,21 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/proposed/testing/2026-06-11-deterministic-and-stress-testing.md
-/agent-note-deterministic-tests-the-replay-invariant-fixture-and-race-stress:
-  en: 542fbe788af50a46
-  zh: ac3cd25980079e57
-/agent-note-deterministic-tests-the-replay-invariant-fixture-and-race-stress/problem:
-  en: f53f96fa64894350
-  zh: cb24d89ce7ed6d23
-/agent-note-deterministic-tests-the-replay-invariant-fixture-and-race-stress/proposal:
-  en: 634037df9edd48bd
-  zh: 5b0533bfbe315e89
-/agent-note-deterministic-tests-the-replay-invariant-fixture-and-race-stress/plan:
-  en: 35540eefb6f19904
-  zh: 7212368b41786ffc
-/agent-note-deterministic-tests-the-replay-invariant-fixture-and-race-stress/acceptance-criteria:
-  en: e88b12f0cdc2748a
-  zh: 3a918218fe6e89a7
-/agent-note-deterministic-tests-the-replay-invariant-fixture-and-race-stress/risks:
-  en: 072c15d39395fbde
-  zh: a21a7a21a7879f56
+/agent-note-loop-replay-and-scheduled-race-testing:
+  en: 2cbf66eec66dcd4a
+  zh: 0e74bd12056136b2
+/agent-note-loop-replay-and-scheduled-race-testing/problem:
+  en: eb71d3d40b3ac469
+  zh: 51e52dbf1bd7f00b
+/agent-note-loop-replay-and-scheduled-race-testing/proposal:
+  en: 9c9343aab8971173
+  zh: c4ca68aa4f4c6221
+/agent-note-loop-replay-and-scheduled-race-testing/alternatives-considered:
+  en: 840b45f2911ddc1f
+  zh: f8f81efb81cdc889
+/agent-note-loop-replay-and-scheduled-race-testing/acceptance-criteria:
+  en: 71c23039c06e51e1
+  zh: d2d928316d76d191
+/agent-note-loop-replay-and-scheduled-race-testing/risks:
+  en: cb5ebb441c0ccedf
+  zh: d57ed9d06215baad

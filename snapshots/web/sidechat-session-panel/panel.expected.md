@@ -1,4 +1,9 @@
-- button "Release checklist (2), not running, open in the right sidebar": Release checklist (2)
-- button "Side conversation actions for Release checklist (2)"
-- button "Release checklist (1), not running, open in the right sidebar": Release checklist (1)
-- button "Side conversation actions for Release checklist (1)"
+- list:
+  - listitem:
+    - button "Done Side conversation (1) {{age}}":
+      - img "Done"
+      - text: Side conversation (1) {{age}}
+  - listitem:
+    - button "Done Side conversation {{age}}":
+      - img "Done"
+      - text: Side conversation {{age}}

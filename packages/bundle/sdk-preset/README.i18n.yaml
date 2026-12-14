@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/bundle/sdk-preset/README.md
+/:
+  en: 4009a4504cc3c5af
+  zh: 3f87df2685b5f1bb
+/deepseek-ai-dsh-sdk-preset:
+  en: 6504f62d7a47511e
+  zh: 3683b818b35e0dc1
+/deepseek-ai-dsh-sdk-preset/summary:
+  en: 458a4f1c6445049f
+  zh: 957812e15d068210
+/deepseek-ai-dsh-sdk-preset/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-sdk-preset/use-this-package:
+  en: 4382c1e821cbc9e0
+  zh: c1a6112bbc598e33
+/deepseek-ai-dsh-sdk-preset/understand-the-implementation:
+  en: 9553096604d9816c
+  zh: f539b73d5a0a755a
+/deepseek-ai-dsh-sdk-preset/understand-the-implementation/source-map:
+  en: e57a2dbcc528d8fd
+  zh: b566cd70dea275be
+/deepseek-ai-dsh-sdk-preset/further-exploration:
+  en: f1fd63af408bc513
+  zh: c18dcb3bdd1c3271
+/deepseek-ai-dsh-sdk-preset/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-sdk-preset/model-experience/preset-composed-sdk-agent:
+  en: 831f80a562416c68
+  zh: d17747a6af683399
+/deepseek-ai-dsh-sdk-preset/model-experience/preset-composed-sdk-agent/what-the-model-sees:
+  en: d2ab5bb6b94998ab
+  zh: d21099cba68c83cf
+/deepseek-ai-dsh-sdk-preset/model-experience/preset-composed-sdk-agent/token-effect:
+  en: 4870de4238a215f5
+  zh: 0b1ae7de3948b480
+/deepseek-ai-dsh-sdk-preset/model-experience/preset-composed-sdk-agent/kv-cache-effect:
+  en: f88b412c3ab5755d
+  zh: 83847f40dc99fa79
+/deepseek-ai-dsh-sdk-preset/known-limitations-and-deferred-work:
+  en: cf63b8541a3b8793
+  zh: cf88b35fd1844d80
+/deepseek-ai-dsh-sdk-preset/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: e88aeb617ffb74ea

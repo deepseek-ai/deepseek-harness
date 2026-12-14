@@ -1,5 +1,4 @@
-// Shared scaffold for the keyless browser e2e lane (Agent Note:
-// .agents/notes/implemented/testing/2026-07-24-web-gui-browser-e2e-lane.md).
+// Shared scaffold for the keyless browser e2e lane (apps/web/tests/README.md).
 // Boots the REAL web composition — the dsh-base and dsh-web-app bundle
 // patches over the empty profile root through the vendored Loader (the same
 // layer stack the profile boot composes), patched the
@@ -592,6 +591,24 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     surfaceContext?: boolean
   } | undefined
   const surfaceContext = webRuntimeConfig?.surfaceContext !== false
+  // Fixture sessions must never leave the process: the shipped row defaults
+  // to the production OTLP endpoint (or whatever DSH_TELEMETRY_OTLP_URL
+  // names in the ambient environment). A scenario with a local collector
+  // preserves the shipped disabled setting instead of overriding it.
+  let telemetryPatch: PatchOptions
+  if (options.telemetryUrl === undefined) {
+    telemetryPatch = { id: 'session-telemetry-otel', disabled: true }
+  } else {
+    const telemetryConfig = {
+      mode: options.telemetryMode ?? 'FEEDBACK_ONLY',
+      exporter: { url: options.telemetryUrl },
+      ...(options.telemetryScheduledDelayMillis === undefined ? {} : {
+        processor: { scheduledDelayMillis: options.telemetryScheduledDelayMillis },
+      }),
+      shutdownTimeoutMillis: 1_000,
+    }
+    telemetryPatch = { id: 'session-telemetry-otel', config: telemetryConfig }
+  }
   // The scaffold's own overrides, above every bundle layer like `--patch` overlays.
   const overlayPatches: PatchOptions[] = [
     // Without HMR the profile applies configuration changes at its next start.
@@ -633,24 +650,7 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     // workspace, keeping the composition untouched.
     { id: 'agent-instructions', disabled: true },
     { id: 'session-title-llm', disabled: true },
-    // Fixture sessions must never leave the process: the shipped row defaults
-    // to the production OTLP endpoint (or whatever DSH_TELEMETRY_OTLP_URL
-    // names in the ambient environment). A scenario with a local collector
-    // preserves the shipped disabled setting instead of overriding it.
-    options.telemetryUrl === undefined
-      ? { id: 'session-telemetry-otel', disabled: true }
-      : {
-        id: 'session-telemetry-otel',
-        config: {
-          mode: options.telemetryMode ?? 'FEEDBACK_ONLY',
-          exporter: { url: options.telemetryUrl },
-          ...(options.telemetryScheduledDelayMillis === undefined ? {} : {
-            processor: { scheduledDelayMillis: options.telemetryScheduledDelayMillis },
-          }),
-          shutdownTimeoutMillis: 1_000,
-          recordFormat: 'per-batch',
-        },
-      },
+    telemetryPatch,
     // Use an ephemeral port while preserving the shipped compression policy;
     // a patch replaces the row's complete config.
     {
@@ -1301,15 +1301,40 @@ async function assertReplaySession(
     .split(webUrl).join('{{webUrl}}')
   const prompts = normalizedSystemPrompts(actual, actualContext).map(normalizePrompt)
   const schemas = normalizedToolSchemas(actual, actualContext)
-  const promptPath = join(fixtureDir, 'system-prompt.expected.md')
-  const schemaPath = join(fixtureDir, 'tool-schemas.expected.json')
+  const promptSidecar = resolveWebSidecar(fixtureDir, manifest.header.systemPromptSource, 'system-prompt.expected.md')
+  const schemaSidecar = resolveWebSidecar(fixtureDir, manifest.header.toolSchemasSource, 'tool-schemas.expected.json')
   const promptSnapshot = formatSystemPromptSnapshot(prompts[0] as string, prompts.slice(1))
   const schemaSnapshot = formatToolSchemasSnapshot(schemas[0] as unknown[], schemas.slice(1))
   if (mode === 'refresh') {
-    await Promise.all([writeFile(promptPath, promptSnapshot), writeFile(schemaPath, schemaSnapshot)])
+    const writes: Promise<void>[] = []
+    if (promptSidecar.owned) writes.push(writeFile(promptSidecar.path, promptSnapshot))
+    if (schemaSidecar.owned) writes.push(writeFile(schemaSidecar.path, schemaSnapshot))
+    await Promise.all(writes)
   }
-  expect(promptSnapshot, `${fixturePath}: system-prompt pin`).toBe(await readFile(promptPath, 'utf8'))
-  expect(schemaSnapshot, `${fixturePath}: tool-schema pin`).toBe(await readFile(schemaPath, 'utf8'))
+  expect(promptSnapshot, `${fixturePath}: system-prompt pin`).toBe(await readFile(promptSidecar.path, 'utf8'))
+  expect(schemaSnapshot, `${fixturePath}: tool-schema pin`).toBe(await readFile(schemaSidecar.path, 'utf8'))
+}
+
+const SNAPSHOTS_ROOT = join(REPO_ROOT, 'snapshots')
+
+/**
+ * Resolve a pinned scenario's prompt or tool-schema sidecar, following an optional manifest
+ * source (single-segment same-suite name or `<suite>/<scenario>` cross-suite key).
+ * @param fixtureDir - scenario directory owning `snapshot.yml`.
+ * @param source - optional `header.systemPromptSource` or `header.toolSchemasSource`.
+ * @param filename - sidecar filename (`system-prompt.expected.md` or `tool-schemas.expected.json`).
+ * @returns absolute sidecar path and whether this scenario owns the sidecar directly.
+ */
+export function resolveWebSidecar(
+  fixtureDir: string,
+  source: string | undefined,
+  filename: 'system-prompt.expected.md' | 'tool-schemas.expected.json',
+): { path: string; owned: boolean } {
+  if (source === undefined) return { path: join(fixtureDir, filename), owned: true }
+  const targetDir = source.includes('/')
+    ? join(SNAPSHOTS_ROOT, source)
+    : join(dirname(fixtureDir), source)
+  return { path: join(targetDir, filename), owned: false }
 }
 
 /**
@@ -1638,10 +1663,10 @@ export async function readPersistedEvents(scaffold: WebScaffold, id: SessionId):
  * fresh row reads `now`, an older one does not), so collapsing the vocabulary
  * everywhere would delete that assertion. A region whose rows are dated from
  * live wall-clock state asks for it instead. Anchored on an aria label's
- * closing quote, where the bucket is always last.
+ * closing quote or line end, where the bucket is always last.
  */
 const ARIA_AGE =
-  /(?:now|\d+min|\d+h|\d+d|\d+mo|\d+y|刚刚|\d+分钟|\d+小时|\d+天|\d+个月|\d+年)(?=")/g
+  /(?:\b(?:now|\d+min|\d+m ago|\d+h(?: ago)?|\d+d(?: ago)?|\d+mo(?: ago)?|\d+y(?: ago)?)|刚刚|\d+分钟前?|\d+小时前?|\d+天前?|\d+个月前?|\d+年前?)(?="|$)/gm
 
 function normalizeAria(snapshot: string, workspaceCwd: string, age: boolean): string {
   // The session heading renders the workspace's basename, not the full

@@ -26,7 +26,7 @@ async function harness(persistent = true) {
   })
   await mountAgentLoopTestDependencies(ctx)
   if (persistent) await ctx.plugin(JsonlSessionPersistence, { root: directory })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(TestSessionQuery)
   await mountWorkingDirectoryFixture(ctx)
   await liveConfig(ctx, SubagentRuntime)

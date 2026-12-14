@@ -4,13 +4,13 @@
 
 计算机操作让模型通过配置的提供方观察并操作本地桌面。DSH 的共享能力称为 **computer use（计算机操作）**；**Cua Driver** 是上游实现的名称。
 
-[Computer Use](../../packages/experimental/cua-bundle/README.zh.md) 是适用于 macOS 和 Windows 的可选实验性插件组合。
+[Computer Use](../../packages/computer-use/cua/README.zh.md) 支持 macOS 和 Windows。在“插件”的“内置插件配置”中开启。
 
-两个原生提供方都通过[共享 CUA 库](../../packages/experimental/cua/README.zh.md#use-this-package)检查配置中指定或已保存的应用授权。需要用户决定时，共享库通过 User Questions 询问用户。
+两个原生提供方都通过[共享 CUA 库](../../packages/computer-use/cua/README.zh.md#use-this-package)检查配置中指定或已保存的应用授权。需要用户决定时，共享库通过 User Questions 询问用户。
 
-CUA provider 通过 `ctx.cuaAccess` 提供系统权限状态、用户主动申请和应用授权撤销。[权限页面](../../packages/experimental/cua/README.zh.md)投影这些控件；app/window 操作在分派前执行 provider 的授权检查。
+CUA provider 通过 `ctx.cuaAccess` 提供系统权限状态、用户主动申请、应用授权撤销、会话活跃应用流式推送与按会话查询应用图标。[权限页面](../../packages/computer-use/cua/README.zh.md)投影权限控件，会话面板展示实时应用活动；app/window 操作在分派前执行 provider 的授权检查。
 
-Host 插件通过 [`cua/*` 事件](#cua-events)观察 CUA 的操作。`cua/operation-dispatched` 为每次操作的原生请求携带一个 `CuaOperationDispatchedEvent`：`sessionId` 和 `method` 标识会话和操作；`target` 标识授权放行的应用，参数指定窗口时还包含提供方签发的窗口；`useSystemInput` 报告支持该选项的操作所用的输入方式；`finished` 在原生请求结束时兑现，无论成功、失败还是取消。
+Host 插件通过 [`cua/*` 事件](#cua-events)观察 CUA 的操作。`cua/operation-submit` 为每次操作的原生请求携带一个 `CuaOperationSubmitEvent`：`sessionId` 和 `method` 标识会话和操作；`target` 标识授权放行的应用，参数指定窗口时还包含提供方签发的窗口；`useSystemInput` 报告支持该选项的操作所用的输入方式；`finished` 在原生请求结束时兑现，无论成功、失败还是取消，并带出成功的 `activate` 或 `show` 报告的窗口。该事件有监听器时，`cua/operation-prepare` 为每个通过原生 helper 检查的请求携带 `CuaOperationPrepareEvent`：操作、它指定的窗口，以及它的指针、按键或文本输入。helper 只在发送指针输入之前等待监听器；`typeText` 和 `paste` 的文本会交给每个监听器，其中可能包含机密。
 
 | 权限类型 | 含义 |
 |---|---|
@@ -18,21 +18,22 @@ Host 插件通过 [`cua/*` 事件](#cua-events)观察 CUA 的操作。`cua/opera
 | `CuaSystemPermission` | 用户选择申请的辅助功能或屏幕录制权限。 |
 | `CuaPermissionProcess`、`CuaSystemPermissionState` | 以 `darwin` 或 `windows` 标记的原生访问状态，包含可获取的 helper 名称和路径。macOS 包含权限检查、helper 和父进程的数字 PID，以及责任应用信息（系统无法识别时使用 helper 自身的应用包）；Windows 包含桌面锁定、截图可用性和提权状态，省略 helper 的 PID。 |
 | `CuaApplicationState` | 持久授权、拒绝记录，以及能否持久保存。会话授权只保留在 provider 内部。系统权限和应用图标分别查询，页面在各项结果返回后分别显示。 |
+| `CuaSessionApp`、`CuaSessionAppStatus` | 会话或其子智能体通过窗口操作或 `launchApp` 访问的一个活跃应用（`appId`、`appName`、`lastUsedAt`、`status`）。当存在句柄尚未关闭且最近 60 秒内操作过该应用的会话当前处于运行中时 `status` 为 `running`；仍持有有效句柄但不满足运行中条件时为 `done`；不再持有有效句柄时为 `inactive`。 |
 
-调用[共享对象 API](../../packages/experimental/cua/README.zh.md) 时，通过 `connectCua` 连接，选择应用后用 `app.getWindows()` 和 `app.getWindow(windowId)` 选择要截图或进行鼠标操作的窗口。辅助功能操作使用该应用句柄最近一次读取的树中的元素 ID。提供方通过 `getCapabilities()` 声明键盘输入支持的范围，以及是否支持应用级辅助功能。
+调用[共享对象 API](../../packages/computer-use/cua/README.zh.md) 时，通过 `connectCua` 连接，选择应用后用 `app.getWindows()` 和 `app.getWindow(windowId)` 选择要截图或进行鼠标操作的窗口。辅助功能操作使用该应用句柄最近一次读取的树中的元素 ID。提供方通过 `getCapabilities()` 声明键盘输入支持的范围，以及是否支持应用级辅助功能。
 
 ## 向其他 harness 提供 Computer Use
 
-[Computer Use MCP 服务器](../../packages/experimental/cua-mcp/README.zh.md)是随安装提供的可选组合包，独立组成 `cua-mcp` profile；只选它的 profile manifest 就是全部设置。`dsh --profile cua-mcp` 向一个 MCP 客户端（如 Codex 或 Claude Code）提供 `cua_get_api_reference`、`cua_run_code` 和 `cua_reset`；每个连接拥有一个 Agent，其程序保留应用与窗口对象，授权可无人值守放行或作为 elicitation 转发给客户端。该 profile 不运行模型回合，其 Session 中不记录根工具调用。
+[Computer Use MCP 服务器](../../packages/computer-use/cua-mcp/README.zh.md)独立组成随附的 `cua-mcp` profile，启动器首次使用时按模板初始化它。`dsh --profile cua-mcp` 向一个 MCP 客户端（如 Codex 或 Claude Code）提供 `cua_get_api_reference`、`cua_run_code` 和 `cua_reset`；每个连接拥有一个 Agent，其程序保留应用与窗口对象，授权可无人值守放行或作为 elicitation 转发给客户端。该 profile 不运行模型回合，其 Session 中不记录根工具调用。
 
 ## 选择提供方
 
-在同一组合中挂载 [`dsh-computer-use`](../../packages/computer-use/computer-use/README.zh.md) 和一个提供方。Computer Use 组合会按宿主平台选择原生提供方。自定义组合也可以直接挂载提供方。
+在同一组合中挂载 [`dsh-computer-use`](../../packages/computer-use/computer-use/README.zh.md) 和一个提供方。Web 组合会按宿主平台选择原生提供方。自定义组合也可以直接挂载提供方。
 
 | 提供方 | 运行时 |
 |---|---|
-| [macOS CUA](../../packages/experimental/cua-macos/README.zh.md) | 使用 macOS 辅助功能的 Swift helper |
-| [Windows CUA](../../packages/experimental/cua-windows/README.zh.md) | 使用 Windows UI Automation 的 .NET helper |
+| [macOS CUA](../../packages/computer-use/cua-macos/README.zh.md) | 使用 macOS 辅助功能的 Swift helper |
+| [Windows CUA](../../packages/computer-use/cua-windows/README.zh.md) | 使用 Windows UI Automation 的 .NET helper |
 | [Cua Driver MCP](../../packages/experimental/computer-use-cua-driver-mcp/README.zh.md) | 通过 MCP 连接已安装的 `cua-driver` 可执行文件 |
 | [Cua Driver 原生](../../packages/experimental/computer-use-cua-driver-native/README.zh.md) | 随 npm 依赖安装的平台原生运行时 |
 
@@ -47,8 +48,6 @@ Host 插件通过 [`cua/*` 事件](#cua-events)观察 CUA 的操作。`cua/opera
 ## 结果和平台要求
 
 工具使用常规执行流程和 Session 日志。支持图像的模型路由在挂载附件存储时接收持久化截图；不支持图像的路由接收现有 MCP 图像诊断。提供方 README 负责说明安装、权限和平台限制。
-
-[决策记录](../../.agents/notes/implemented/architecture/2026-09-12-computer-use-provider-registration.zh.md)解释只负责注册的服务和两个 Cua Driver 集成。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -100,6 +99,11 @@ Browser controls for provider-owned native permission and application decisions.
  */
 @Remote previewAvailable(): boolean
 
+/** Read whether a loaded plugin displays operation animations.
+ * @returns False hides the preference.
+ */
+@Remote animationsAvailable(): boolean
+
 /** Read PTC execution state separately from native permission checks.
  * @returns Whether the shared runtime retains memory and has an editable profile entry.
  */
@@ -145,21 +149,44 @@ Browser controls for provider-owned native permission and application decisions.
 @Remote async openSettings(permission: CuaSystemPermission, locale: string): Promise<void>
 
 /**
- * Remove saved and session access and join affected operations.
+ * Remove saved always-allow consent so future sessions ask again without interrupting active sessions.
  * @param id Application identity displayed on the permission page.
- * @returns Completion after persistence and cancellation; dispatched input cannot be undone.
+ * @returns Completion after the saved decision is removed.
  */
 @Remote revoke(id: CuaApplicationId): Promise<void>
 
 /**
- * Clear this application's refusals across sessions so each session may ask for access again.
- * @param id Refused or revoked application displayed on the permission page.
- * @returns Completion after clearing refusals; no permission is granted and no action is replayed.
+ * Load the icon of one application a Session (or a subagent that operated it and rolled up into it) holds a
+ * decision for. The saved decision names the native lookup target, so a caller cannot name a path.
+ * @param sessionId - Session whose decision, or rolled-up subagent operators' decisions, names the application.
+ * @param id - Application whose icon to load.
+ * @returns native PNG data URL; null without a decision, when it recorded no target, or when the target no
+ *   longer exists.
+ */
+@Remote async sessionAppIcon(sessionId: SessionId, id: CuaApplicationId): Promise<string | null>
+
+/**
+ * Stream the applications a live Session operated on through Computer Use window or `launchApp` operations. Yields
+ * the current list immediately and a replacement whenever a qualifying operation, turn start/end, handle change, or
+ * Agent disposal changes it; entries are kept in memory only and do not persist across Agent disposal or Host
+ * restarts.
+ * @param sessionId - Session whose live applications to watch.
+ * @param signal - Stream lifetime.
+ * @returns Complete live application list on each change.
+ */
+@Remote({ mode: 'stream' }) async *sessionApps(sessionId: SessionId, signal: AbortSignal): AsyncIterable<readonly CuaSessionApp[]>
+
+/**
+ * Remove saved always-deny decisions and legacy session refusals so future selections ask again without interrupting active sessions.
+ * @param id Refused application displayed on the permission page.
+ * @returns Completion after clearing saved denials; no permission is granted and no action is replayed.
  */
 @Remote async retryApproval(id: CuaApplicationId): Promise<void>
 ```
 
-Source: [`packages/experimental/cua/src/access.ts`](../../packages/experimental/cua/src/access.ts)
+Types: [SessionId](core.zh.md)
+
+Source: [`packages/computer-use/cua/src/access.ts`](../../packages/computer-use/cua/src/access.ts)
 
 <a id="ctxcuacompanionlauncher--cuacompanionlauncher"></a>
 
@@ -178,7 +205,7 @@ Starts the bundled capture companion as a child of the application holding the S
 startCompanion(kind: 'app-cast', socket: string, signal: AbortSignal): Promise<void>
 ```
 
-Source: [`packages/experimental/cua/src/types.ts`](../../packages/experimental/cua/src/types.ts)
+Source: [`packages/computer-use/cua/src/types.ts`](../../packages/computer-use/cua/src/types.ts)
 
 <a id="ctxcuaprograms--cuaprograms"></a>
 
@@ -220,27 +247,51 @@ screenshotRequestTarget(image: ImageAttachmentRef): ImageRequestTarget | undefin
 
 Types: [Agent](core.zh.md) · [ImageAttachmentRef](attachment.zh.md) · [ImageRequestTarget](attachment.zh.md)
 
-Source: [`packages/experimental/cua/src/tool-registration.ts`](../../packages/experimental/cua/src/tool-registration.ts)
+Source: [`packages/computer-use/cua/src/tool-registration.ts`](../../packages/computer-use/cua/src/tool-registration.ts)
 
 <a id="cua-events"></a>
 
 ### `cua/*` events
 
-<a id="cuaoperation-dispatched--emit"></a>
+<a id="cuaoperation-prepare--parallel"></a>
 
-#### `cua/operation-dispatched` — emit
+#### `cua/operation-prepare` — parallel
 
-An Agent's CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each native request, after application consent admits an operation that names an application handle.
+The native helper has made every check that refuses a submitted operation before it acts, and is about to act; the operation can still fail afterwards. Emitted once for each native request that was submitted while this event had a listener, and never for a request that the helper refused. Only an operation with pointer input waits: the helper acts on it after every listener settles, or after its own bound on the wait. Every other operation, including a key or mouse-button release, acts without waiting for the listeners. A listener of `typeText` and `paste` receives the submitted text, which can contain secrets. A listener's rejection is logged and does not prevent the operation.
 
 ```ts cordis-catalog
 /**
- * An Agent's CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each
- * native request, after application consent admits an operation that names an application handle.
+ * The native helper has made every check that refuses a submitted operation before it acts, and is about to act;
+ * the operation can still fail afterwards. Emitted once for each native request that was submitted while this
+ * event had a listener, and never for a request that the helper refused. Only an operation with pointer input
+ * waits: the helper acts on it after every listener settles, or after its own bound on the wait. Every other
+ * operation, including a key or mouse-button release, acts without waiting for the listeners. A listener of
+ * `typeText` and `paste` receives the submitted text, which can contain secrets. A listener's rejection is logged
+ * and does not prevent the operation.
+ * @param event - Session, operation, the window it names, and its pointer, key or text input.
+ * @mode parallel
+ */
+'cua/operation-prepare'(event: CuaOperationPrepareEvent): Promise<void> | void
+```
+
+Source: [`packages/computer-use/cua/src/types.ts`](../../packages/computer-use/cua/src/types.ts)
+
+<a id="cuaoperation-submit--emit"></a>
+
+#### `cua/operation-submit` — emit
+
+An Agent's CUA operation is submitted to the native client, inside or outside a turn; the native helper then validates it and resolves its target. Emitted once for each native request, after application consent admits an operation that names an application handle.
+
+```ts cordis-catalog
+/**
+ * An Agent's CUA operation is submitted to the native client, inside or outside a turn; the native helper then
+ * validates it and resolves its target. Emitted once for each native request, after application consent admits
+ * an operation that names an application handle.
  * @param event - Session, operation, target, input route and request completion.
  * @mode emit
  */
-'cua/operation-dispatched'(event: CuaOperationDispatchedEvent): void
+'cua/operation-submit'(event: CuaOperationSubmitEvent): void
 ```
 
-Source: [`packages/experimental/cua/src/types.ts`](../../packages/experimental/cua/src/types.ts)
+Source: [`packages/computer-use/cua/src/types.ts`](../../packages/computer-use/cua/src/types.ts)
 <!-- END GENERATED cordis-surface -->

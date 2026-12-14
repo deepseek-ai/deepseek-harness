@@ -1,0 +1,126 @@
+# The dsh-sdk-preset bundle patch: the agent preset roster over the SDK
+# application. Applied after dsh-base and dsh-sdk-app; rows here override
+# theirs by id. The shipped preset declarations follow as separate patch files
+# under `presets/`, listed after this file in `package.json` `dsh.bundle.patch`.
+# They are generated copies of the dsh-web-app declarations, so an Agent of
+# this profile and a Web Agent of the same preset compose the same child rows.
+
+- id: sdk-app-startup
+  config:
+    profile: sdk-preset
+
+# ── Host rows the Web app runs and dsh-sdk-app leaves out ──────────────────
+
+# Live configuration reload: dsh-sdk-app switches it off, and this restores the
+# dsh-base condition, so a `plugin_manager` change or an edit of the profile
+# patch applies to the running process as it does in the Web app.
+- id: hmr
+  disabled: !!js "!ctx.get('profileContext')"
+
+# The Host setting the presets' subagent tool reads for child model routes.
+# Its defaults authorize no route and name no default, as without the row; a
+# launch patch configures it by the id the Web composition uses.
+- insert:
+    - id: subagent-model-selection-settings
+      name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
+
+# ── the agent plane moves behind agent presets ─────────────────────────────
+#
+# Each row below composes what one Agent contributes to the Host registries.
+# The `sdk` profile runs them process-wide; here each Session mounts a preset
+# instead, so a row active on both planes would register twice. The services
+# these rows register into stay on the Host plane
+# (.agents/notes/implemented/architecture/2026-08-10-host-plane-ownership-after-presets.md).
+
+- id: tool-plugin-manager
+  disabled: true
+
+- id: tool-bash
+  disabled: true
+
+- id: tool-pwsh
+  disabled: true
+
+- id: tool-jobs
+  disabled: true
+
+- id: tool-fs
+  disabled: true
+
+- id: tool-fs-search
+  disabled: true
+
+- id: skill-filesystem
+  disabled: true
+
+- id: tool-skill
+  disabled: true
+
+- id: command-goal
+  disabled: true
+
+- id: tool-goal
+  disabled: true
+
+- id: plan-mode
+  disabled: true
+
+- id: compaction-basic
+  disabled: true
+
+- id: command-compact
+  disabled: true
+
+- id: tool-result-pruner
+  disabled: true
+
+- id: tool-subagent-control
+  disabled: true
+
+- id: tool-subagent
+  disabled: true
+
+- id: tool-subagent-fork
+  disabled: true
+
+- id: workflow-ptc
+  disabled: true
+
+- id: tool-workflow
+  disabled: true
+
+- id: agent-instructions
+  disabled: true
+
+- id: tool-todo
+  disabled: true
+
+- id: tool-web
+  disabled: true
+
+# Rows dsh-sdk-app inserts on the Host plane that the presets declare.
+
+- id: time-context
+  disabled: true
+
+- id: tool-schedule
+  disabled: true
+
+- id: tool-ask-user
+  disabled: true
+
+- id: present
+  disabled: true
+
+- id: tool-document
+  disabled: true
+
+- id: tool-cordis
+  disabled: true
+
+# The preset selection registry. A launch patch that restates this row's
+# `config.default` selects the preset new Sessions of the process mount.
+- id: agent-preset-registry
+  disabled: false
+  config:
+    default: standard

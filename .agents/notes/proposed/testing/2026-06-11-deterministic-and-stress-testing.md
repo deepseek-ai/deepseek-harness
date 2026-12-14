@@ -1,35 +1,30 @@
-# Agent Note: Deterministic tests, the replay invariant fixture, and race stress
+# Agent Note: Loop replay and scheduled race testing
 
 Status: proposed
 
 English | [中文](2026-06-11-deterministic-and-stress-testing.zh.md)
 
-The [CI test reliability skill](../../../skills/dsh-ci-test-reliability/SKILL.md) provides current authoring and diagnosis guidance without implementing the lint rule, universal replay fixture, or nightly stress job proposed here. Those mechanisms remain proposed.
-
 ## Problem
 
-Several loop tests synchronize with `setTimeout(30)` sleeps — flakiness debt that wastes agent cycles on retries and can mask ordering bugs. Separately, our core architectural promise (any session log replays to identical derived history) is asserted in two tests but is cheap to assert *everywhere*. And the inbox wakeup race was verified by hand exactly once; nothing re-verifies it continuously.
+[Recorded scenarios](../../../../docs/testing.md) cover selected Session histories. A loop test can exercise a new event ordering without comparing the resulting conversation with a fresh replay. A single execution can also miss ordering-dependent inbox failures.
 
 ## Proposal
 
-Three measures:
+After each loop test, replay its committed log into a fresh Session and compare `deriveMessages()` with the original. Preserve the original failure if teardown and replay both fail.
 
-1. **No wall-clock sleeps in tests.** Replace `setTimeout(N)` waits with event-driven waits (the existing `waitForIdle` pattern, extended to `waitForStatus`, `waitForEvent(n)`) or vitest fake timers where time itself is under test. Enforce with a lint rule banning `setTimeout` in `packages/*/tests` outside an allowlisted helper module.
-2. **Universal replay fixture.** A shared test helper wraps the loop harness so that after every test, the agent's session log is replayed into a fresh Session and `deriveMessages()` equality is asserted automatically. The invariant then gets checked hundreds of times per CI run across every scenario the suite produces, not twice.
-3. **Nightly race stress.** A CI job running the agent-loop and inbox suites with `vitest --repeat=200` (and `--shuffle`) to flush scheduling-dependent failures; any flake found is a bug to fix, never a retry.
+Run the loop and inbox suites nightly with shuffled test order and repeated runs. Record the seed and iteration of each failure for reproduction. Follow the [CI reliability guidance](../../../skills/dsh-ci-test-reliability/SKILL.md) on observable synchronization and deterministic regression tests.
 
-## Plan
+## Alternatives considered
 
-Land 1 and 2 together (they touch the same helpers); add the nightly job after the suite is sleep-free so repeats are fast.
+**Ban every `setTimeout` in tests.** A timer can be the behavior under test or a failure deadline. A blanket ban cannot tell those uses from a sleep that guesses when a dependency is ready.
+
+**Rely exclusively on recorded scenarios.** They verify specific transcripts. A shared replay check also covers new histories produced by unit tests.
 
 ## Acceptance criteria
 
-- No `setTimeout` remains in `packages/*/tests` outside the allowlisted helper module, enforced by the lint rule.
-- The shared harness replays every test's session log into a fresh `Session` and asserts `deriveMessages()` equality automatically, across the whole suite.
-- The nightly job runs the agent-loop and inbox suites with `--repeat` and `--shuffle`; a flake it finds is triaged as a bug, never retried away.
+- A deliberately divergent replay fails through the shared loop fixture.
+- The scheduled job reports each failure, including its seed and iteration, even when later runs pass.
 
 ## Risks
 
-Fake timers interact subtly with Promise scheduling in the loop — prefer event-driven waits; reserve fake timers for timer-service behavior itself.
-
-<!-- agent-note-format: alternatives-not-recorded (pre-format Agent Note) -->
+Replay adds cost to every loop test. Repeated runs can expose a race without isolating it. Each failure still needs a deterministic regression.

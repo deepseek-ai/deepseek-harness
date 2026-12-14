@@ -9,7 +9,7 @@ Root and child dependency containers for Cordis plugins.
 
 A context is a proxy: normal property reads go through the service resolver, while `extend()`, `isolate()`, and `intercept()` create scoped child contexts without mutating their parent.
 
-[Source](../../vendor/cordis/src/context.ts#L42)
+[Source](../../vendor/cordis/src/context.ts)
 
 ### ctx.extend(meta?)
 
@@ -34,7 +34,7 @@ The child prototypally inherits every property of this context; own properties o
 
 **Returns** a child context inheriting from this one.
 
-[Source](../../vendor/cordis/src/context.ts#L101)
+[Source](../../vendor/cordis/src/context.ts)
 
 ### ctx.isolate(name, label?)
 
@@ -66,7 +66,7 @@ Below the returned context, reads and writes of the service `name` resolve again
 
 **Returns** a child context whose `name` service resolves in the new scope.
 
-[Source](../../vendor/cordis/src/context.ts#L126)
+[Source](../../vendor/cordis/src/context.ts)
 
 ### ctx.intercept(name, config)
 
@@ -97,7 +97,7 @@ Plugins loaded under the returned context see `config` merged into the service's
 
 **Returns** a child context carrying the additional intercept entry.
 
-[Source](../../vendor/cordis/src/context.ts#L145)
+[Source](../../vendor/cordis/src/context.ts)
 
 ### ctx.baseUrl
 
@@ -108,7 +108,7 @@ baseUrl?: string | undefined
 
 Base URL used to resolve relative plugin/module specifiers, if the runtime sets one.
 
-[Source](../../vendor/cordis/src/context.ts#L24)
+[Source](../../vendor/cordis/src/context.ts)
 
 ### ctx.events
 
@@ -119,7 +119,7 @@ events: EventsService
 
 The event bus. Its methods are also mixed onto `ctx` (`ctx.on`, `ctx.emit`, ...).
 
-[Source](../../vendor/cordis/src/context.ts#L26)
+[Source](../../vendor/cordis/src/context.ts)
 
 ### ctx.logger
 
@@ -130,7 +130,7 @@ logger: LoggerService
 
 The logging service. Call `ctx.logger(name)` for a named logger.
 
-[Source](../../vendor/cordis/src/context.ts#L28)
+[Source](../../vendor/cordis/src/context.ts)
 
 ### ctx.reflect
 
@@ -141,7 +141,7 @@ reflect: ReflectService
 
 The reflection layer backing the context proxy (`ctx.get`, `ctx.provide`, ...).
 
-[Source](../../vendor/cordis/src/context.ts#L30)
+[Source](../../vendor/cordis/src/context.ts)
 
 ### ctx.registry
 
@@ -152,7 +152,7 @@ registry: RegistryService
 
 The plugin registry. Its methods are mixed onto `ctx` (`ctx.plugin`, `ctx.inject`).
 
-[Source](../../vendor/cordis/src/context.ts#L32)
+[Source](../../vendor/cordis/src/context.ts)
 
 ## Static members
 
@@ -165,7 +165,7 @@ static readonly root: unique symbol
 
 Symbol key of the root context: `ctx[Context.root]` is the application's root context, shared by every child context.
 
-[Source](../../vendor/cordis/src/context.ts#L44)
+[Source](../../vendor/cordis/src/context.ts)
 
 ### Context.effect
 
@@ -176,7 +176,7 @@ static readonly effect: unique symbol
 
 Symbol key under which a disposer exposes its EffectMeta diagnostics tree.
 
-[Source](../../vendor/cordis/src/context.ts#L46)
+[Source](../../vendor/cordis/src/context.ts)
 
 ### Context.filter
 
@@ -187,7 +187,7 @@ static readonly filter: unique symbol
 
 Symbol key for a context's listener filter, consulted on every event dispatch.
 
-[Source](../../vendor/cordis/src/context.ts#L48)
+[Source](../../vendor/cordis/src/context.ts)
 
 ### Context.isolate
 
@@ -198,7 +198,7 @@ static readonly isolate: unique symbol
 
 Symbol key of the isolation map: `ctx[Context.isolate]` maps each service name to its scope label.
 
-[Source](../../vendor/cordis/src/context.ts#L50)
+[Source](../../vendor/cordis/src/context.ts)
 
 ### Context.intercept
 
@@ -209,7 +209,7 @@ static readonly intercept: unique symbol
 
 Symbol key of the intercept map: `ctx[Context.intercept]` maps each service name to its intercept metadata.
 
-[Source](../../vendor/cordis/src/context.ts#L52)
+[Source](../../vendor/cordis/src/context.ts)
 
 ### Context.is(value)
 
@@ -234,7 +234,7 @@ Works across realms and across multiple copies of cordis, because the brand is k
 
 **Returns** `true` if `value` is a Cordis context, narrowing its type.
 
-[Source](../../vendor/cordis/src/context.ts#L63)
+[Source](../../vendor/cordis/src/context.ts)
 
 ## Service store and mixins
 
@@ -260,7 +260,7 @@ Read a service from the store without the inject requirement.
 
 **Returns** the service value, or `undefined` when not (yet) provided.
 
-[Source](../../vendor/cordis/src/reflect.ts#L17)
+[Source](../../vendor/cordis/src/reflect.ts)
 
 ### ctx.set(name, value)
 
@@ -285,7 +285,7 @@ Only the fiber that provided the service may set it; setting an unprovided name 
 - `name` — the service name.
 - `value` — the new service value.
 
-[Source](../../vendor/cordis/src/reflect.ts#L29)
+[Source](../../vendor/cordis/src/reflect.ts)
 
 ### ctx.provide(name, value)
 
@@ -315,7 +315,7 @@ The service becomes visible to dependents in the same isolation scope once the f
 
 **Returns** a disposer that unregisters the service.
 
-[Source](../../vendor/cordis/src/reflect.ts#L44)
+[Source](../../vendor/cordis/src/reflect.ts)
 
 ### ctx.accessor(name, options)
 
@@ -339,7 +339,7 @@ The accessor is removed when the current fiber unloads. Throws if the name is al
 - `name` — the context property name.
 - `options` — the `get` hook and optional `set` hook.
 
-[Source](../../vendor/cordis/src/reflect.ts#L56)
+[Source](../../vendor/cordis/src/reflect.ts)
 
 ### ctx.mixin(name, mixins)
 
@@ -365,4 +365,4 @@ Each mixed-in key becomes an accessor that forwards to the service (binding meth
 - `name` — the context property holding the source service.
 - `mixins` — keys to forward, or a source-key → ctx-key map.
 
-[Source](../../vendor/cordis/src/reflect.ts#L67)
+[Source](../../vendor/cordis/src/reflect.ts)

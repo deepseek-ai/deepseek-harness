@@ -6,4 +6,5 @@ recording: live
 header:
   class: ptc-scoped-repl
   pin: true
+  toolSchemasSource: ptc-turn-scoped
 permission: workspace-write

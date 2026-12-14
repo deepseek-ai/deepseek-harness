@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-10-09-reasoning-content-slot-factory.md
+2026-10-09-reasoning-content-slot-factory.md: 179ea6f80be09d3375a6e3cf0a0456d4d30b1aff
+2026-10-09-reasoning-content-slot-factory.zh.md: d2d0aada165c8a101bbf7f68348341453a9d385e

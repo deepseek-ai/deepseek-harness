@@ -26,7 +26,7 @@ Open **Plugins** in Desktop, select **More** beside **Experimental plugins**, an
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-[`cordis.patch.yml`](cordis.patch.yml) inserts [frame forwarding](../frame-forwarding/README.md) as the row `frame-forwarding` that every frame-forwarding consumer bundle shares, so another enabled consumer runs on the same instance, and then [Office preview](../client-ui-office-frame-forwarding/README.md) as the row `office-preview`. The bundle contributes no Electron main-process code and no preload: the [Desktop application](../../../apps/desktop/README.md) owns the generic shared-texture API with its hop and ingress addons, the `dshDesktop.textures` preload bridge, and the Desktop Host `sharedTexture` service; the frame-forwarding package owns the native receiver, which runs in the Desktop Host process, and its renderer-side views; the Office preview consumes both. The Office Host plugin reports `availability` to its Client, which registers the native preview only in the Desktop document when the Host renders this workspace locally through frame forwarding. The bundle's package name carries no `experimental` prefix, so profiles that enable it keep their reference when the capability leaves the experimental group; the experimental classification still governs its dependency isolation and promotion.
+[`cordis.patch.yml`](cordis.patch.yml) enables the Web composition’s `frame-forwarding` row independently of Computer use and loads [Office preview](../client-ui-office-frame-forwarding/README.md). Desktop provides shared textures, so Office preview and application casting use one receiver.
 
 <a id="model-experience"></a>
 ## Model Experience

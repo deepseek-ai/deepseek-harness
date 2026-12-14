@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-09-07-prebuilt-system-primitives.md
+2026-09-07-prebuilt-system-primitives.md: de6af33e3735c3f50ad58dac5871b72f20c7fb7f
+2026-09-07-prebuilt-system-primitives.zh.md: 5ce233f27007e9ef204b9d4104ae887702709606

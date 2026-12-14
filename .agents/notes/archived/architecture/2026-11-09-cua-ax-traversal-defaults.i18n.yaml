@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-11-09-cua-ax-traversal-defaults.md
+2026-11-09-cua-ax-traversal-defaults.md: bda61d7305d8b651a70e3dabf5f7c42622d5dd3e
+2026-11-09-cua-ax-traversal-defaults.zh.md: bedfdf56ffc7a42befd1ac35c075645fc1f049bd

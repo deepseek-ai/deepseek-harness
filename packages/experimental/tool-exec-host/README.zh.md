@@ -49,7 +49,9 @@ kind: "package-reference"
 | `parameter` | `host` | `parameter` 风格的参数名 |
 | `separator` | `_` | `prefix` 风格中主机与工具名之间的分隔符 |
 | `localAlias` | `local` | dsh 所在机器的主机名 |
-| `allowHostSwitch` | `false` | 在 `switch` 风格下向模型提供 `list_host` 和 `change_host`，并说明所选主机 |
+| `allowHostSwitch` | `false` | 在 `switch` 风格下向模型提供 `list_host` 和 `change_host`，说明所选主机，并标明指令路径和 skill（技能）路径所在的主机 |
+
+其他插件从 `ctx.toolExecHosts` 读取 `allowHostSwitch` 和本地主机别名。未启用 `allowHostSwitch` 时，Host 插件选中的主机就是模型唯一的机器：模型上下文中的工作目录行和 `workspace-write` 根目录给出该主机上的目录；工作区指令保留本机的用户全局指令，并在该主机 checkout 的指令之前加入该主机的 `~/.dsh/AGENTS.md` 和 `~/.agents/AGENTS.md`，二者以绝对路径标明；skill 目录包含该主机的项目 skill 和家目录 skill，以及资源位于 URL 或没有资源基底的其他 skill，不包含安装在本机上的 skill；连接器的 CLI（命令行界面）路径以及本机的 DeepSeek Harness checkout 和 Web GUI URL 都被略去。启用 `allowHostSwitch` 时，选中其他主机期间，本机的用户全局指令和 skill 仍然可用，指令路径和 skill 路径会标明其所在的主机。
 
 如果你限制模型可以调用的工具，请包含 `list_host`，以便模型在切换前查找主机名。
 
@@ -65,7 +67,7 @@ kind: "package-reference"
 
 `ExecHostToolRegistry` 是执行主机注册表：它本身没有工具，`ctx.tools` 在其中包含每个查看作用域所选根的视图，并在每次查询时解析。它按 `ExecHostStyle` 的改写结果提供该视图。`SwitchStyle` 复制每个既未声明 `host: 'explicit'` 也未声明 `'independent'` 的条目，保留其原型和属性描述符，并添加 `resolveHost`，返回调用方 Agent 的 Session 所选的目标：主机及其目录。每个副本在 `origin` 中指明来源，PTC 根的提示 section 沿该链查找。风格为每个根定义只保留一份副本，因为模型步骤只接受它声明过的条目对象。工具管线在准备根调用时调用一次 `resolveHost`，在策略之前拒绝不支持的组合，并让程序调用使用其 `run_code` 调用的目标。
 
-`ctx.toolExecHosts` 是 Host 插件使用的 Host 服务：`hosts()` 列出可选主机，`selectionOf(session)` 读取选择，`set(session, { host, cwd } | undefined)` 在校验目录（一次远程函数运行）后记录选择。两条路径都追加 `workspace-root/change` `{ cwd, host: { id, cwd } }`，其中 `cwd` 是 Session 当前的本地目录，`host` 给出执行主机及其目录；选择本地主机时只追加 `{ cwd }`。工作目录服务没有记录该事件的操作，因此插件直接追加，并在同一个同步步骤中读取本地目录。目录读取方只读取 `cwd`，因此不会把其他主机上的路径当作本地目录。当前选择由工作目录服务的 `workingDirectoryHost` projection 折叠；仅宿主可见的 `toolExecHost` projection 只保留每个执行主机上次的目录以及是否使用过 worktree 插件。
+`ctx.toolExecHosts` 是 Host 插件使用的 Host 服务：`hosts()` 列出可选主机，`selectionOf(session)` 读取选择，`set(session, { host, cwd } | undefined)` 在校验目录（一次远程函数运行）后记录选择。`allowHostSwitch` 和 `localAlias` 报告决定模型上下文如何描述主机的配置。两条路径都追加 `workspace-root/change` `{ cwd, host: { id, cwd } }`，其中 `cwd` 是 Session 当前的本地目录，`host` 给出执行主机及其目录；选择本地主机时只追加 `{ cwd }`。工作目录服务没有记录该事件的操作，因此插件直接追加，并在同一个同步步骤中读取本地目录。目录读取方只读取 `cwd`，因此不会把其他主机上的路径当作本地目录。仅宿主可见的 `toolExecHost` projection 把这些事件折叠为每个执行主机上次的目录以及 Session 是否使用过 worktree 插件。
 
 支持执行主机的工具从 `exec.host` 读取目标，并自行通过执行主机注册表运行。
 
@@ -78,7 +80,7 @@ kind: "package-reference"
 | [`src/aliases.ts`](src/aliases.ts) | 本地主机和已注册执行主机的主机名 |
 | [`src/selection.ts`](src/selection.ts) | 基于 `workspace-root/change` 的选择 projection |
 | [`src/list-host.ts`](src/list-host.ts)、[`src/change-host.ts`](src/change-host.ts) | 主机发现、选择和远程目录校验 |
-| [`src/service.ts`](src/service.ts) | `ctx.toolExecHosts`：主机、选择以及记录选择 |
+| [`src/service.ts`](src/service.ts) | `ctx.toolExecHosts`：主机、选择、记录选择，以及模型能否切换主机 |
 
 </details>
 
@@ -120,7 +122,7 @@ Select the host that your following tool calls run on; tool names and parameters
 
 #### 模型可见内容
 
-在启用 `allowHostSwitch` 的 switch 风格下，紧跟工作目录之后的运行时上下文会给出所选主机。选中本地主机时，上下文也会给出该主机名，因此模型能看到何时回到本地执行，例如变更本地工作目录后。关闭 `allowHostSwitch` 时，即使 Host 插件选中了远程主机，也不提供该条目。单独的工作目录条目仍显示 Session 的本地目录。
+在启用 `allowHostSwitch` 的 switch 风格下，紧跟工作目录之后的运行时上下文会给出所选主机。选中本地主机时，上下文也会给出该主机名，因此模型能看到何时回到本地执行，例如变更本地工作目录后。关闭 `allowHostSwitch` 时，即使 Host 插件选中了远程主机，也不提供该条目；此时单独的工作目录条目显示所选主机上的目录。启用 `allowHostSwitch` 时，工作目录条目仍显示 Session 的本地目录，[工作区指令](../../context/agent-instructions/README.zh.md#model-experience)路径和[已加载 skill 的基础目录](../../skill/tool-skill/README.zh.md#model-experience)以 `on host "<host>"` 结尾，标明持有该文件的本地主机别名或执行主机，例如 `Instructions from: AGENTS.md on host "build"`。
 
 ##### 选中本地主机时的原文
 
@@ -136,7 +138,7 @@ Tool calls run on host "<host>" (<display name>) in directory "<cwd>"; relative 
 
 #### Token 影响
 
-选中本地主机时每个请求约 12 个 token，选中其他主机时约 60 个 token。
+选中本地主机时每个请求约 12 个 token，选中其他主机时约 60 个 token。每个标明其所在主机的指令路径或 skill 路径增加约 5 个 token。切换主机会发送文件在所选 checkout 中有差异的工作区指令；只有工作目录在其项目根目录下的深度不同时，才会发送完整的指令链。
 
 #### KV Cache 影响
 
@@ -188,7 +190,7 @@ Tool calls run on host "<host>" (<display name>) in directory "<cwd>"; relative 
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **只有支持执行主机的工具能在其他主机上运行**——选中其他主机时，其他所有工具都以 `HOST_UNSUPPORTED` 失败，声明 `host: 'independent'`、调用不接收目标机器的工具除外。
+- **只有支持执行主机的工具能在其他主机上运行**——选中其他主机时，其他所有工具都以 `HOST_UNSUPPORTED` 失败，声明 `host: 'independent'`、调用不接收目标机器的工具除外。该错误会给出所选主机，并建议切换回本地主机，模型无法切换主机时也是如此。
 - **只有部署允许时模型才切换主机**——没有 profile 或 bundle 设置 `allowHostSwitch`；执行主机 bundle 的新建会话选项通过 `ctx.toolExecHosts.set()` 选择主机，需要由模型切换的组合自行设置该标志。
 - **使用过 worktree 插件的 Session 停留在本机**——checkout 记录描述的是本地目录，因此在这样的 Session 中 `change_host` 拒绝切换主机；要使用其他主机，请开启新的 Session。`parameter` 和 `prefix` 风格不做此检查，因为它们的调用不记录选择。
 - **本地目录移动会让工具调用回到本机**——工作目录服务把宿主移动（例如进入 worktree）记录为不带 `host` 的 `workspace-root/change`，这会选择本地主机；之后需要再次调用 `change_host`。
@@ -198,6 +200,7 @@ Tool calls run on host "<host>" (<display name>) in directory "<cwd>"; relative 
 - **结果路径不标明主机**——结果中的 `path` 值是所选主机上的路径，没有标明是哪台主机。
 - **远程约束只有命令需要 runner**——其他主机上的调用按其解析出的模式运行，或按有人在本机批准的更宽模式运行。守护进程的文件围栏在任何平台上都约束 `write`、`edit` 和 `apply_patch` 在该主机上的写入，而 `read-only` 或 `workspace-write` 下的 `bash` 命令需要该主机上有可用的沙箱 runner（Linux 上是 `bwrap`），否则以 `SANDBOX_UNAVAILABLE` 失败，而不是不受约束地运行。不会发送额外的可写根目录。
 - **本插件不请求审批**——在其他主机上的调用不会弹出审批提示，策略是唯一的关卡。
+- **skill 菜单列出本机的 skill**——Web UI 的 `/` 菜单读取 Session 在本机上的本地目录，因此选中其他主机期间，它可能提供 agent 的 skill 目录中没有的 skill，选择这样的 skill 会把其名称作为纯文本发送。
 - **未覆盖 Windows**——组合测试启动的执行主机守护进程只在 POSIX 上测试。
 
 <a id="dev-note"></a>

@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/process/2026-11-18-weighted-approval-as-review.md
+2026-11-18-weighted-approval-as-review.md: 6e5c9d3380a1a28ab59f962c7af2a3f388cc71eb
+2026-11-18-weighted-approval-as-review.zh.md: 9eb6cfa3fb76a0d05781250d7d584aafa84b6b22

@@ -136,7 +136,7 @@ it('ships one record per batch with delivery attributes and an events-array body
   ])
 })
 
-it('serializes each event exactly as the per-event content attribute does', async () => {
+it('serializes every event envelope and surface metadata into the events array', async () => {
   const target = await collector()
   const sender = reporter(target.endpoint)
   const events: SessionLogBatchEvent[] = [
@@ -152,21 +152,16 @@ it('serializes each event exactly as the per-event content attribute does', asyn
     { type: 'tool/result', seq: SessionSeq(8), time: 1_800_000_000_001, surfaceOp: 'append', data: { ok: false } },
     { type: 'turn/end', seq: SessionSeq(9), time: 1_800_000_000_002, data: { turn: 1, reason: { kind: 'completed' } } },
   ]
-  for (const event of events) sender.reportSessionLog({ sessionId: SESSION_ID, event })
   sender.reportSessionLogBatch(batch(events))
   await sender.shutdown()
 
-  const sent = target.captures.flatMap(logs)
-  const perEvent: unknown[] = sent
-    .filter(record => attribute(record, 'content') !== undefined)
-    .map((record): unknown => JSON.parse(attribute(record, 'content')!['stringValue'] as string))
-  const batched = sent
-    .filter(record => attribute(record, 'content') === undefined)
-    .flatMap(record => (JSON.parse(record['body'] !== undefined ? (record['body'] as { stringValue: string }).stringValue : '{"events":[]}') as { events: unknown[] }).events)
-  expect(batched).toEqual(perEvent)
+  const [record] = logs(target.captures[0]!)
+  const batched = (JSON.parse((record!['body'] as { stringValue: string }).stringValue) as { events: unknown[] }).events
+  expect(batched).toHaveLength(events.length)
   expect(batched[0]).toMatchObject({ type: 'developer/message', surfaceOp: 'append' })
   expect(batched[1]).toMatchObject({ type: 'system/message', surfaceOp: { op: 'replace', startSeq: 1, endSeq: 2 }, sourceEventSeqs: [1] })
   expect(batched[2]).toMatchObject({ type: 'assistant/message', surfaceOp: { op: 'replace', startSeq: 3, endSeq: 5 } })
+  expect(batched[4]).toMatchObject({ type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
 })
 
 it('carries restored unknown ignorable records with opaque surface metadata', async () => {
@@ -211,7 +206,7 @@ it('rejects a batch without events', async () => {
   expect(() => { sender.reportSessionLogBatch(batch([])) }).toThrow('Session log batch must carry at least one event')
 })
 
-it('reports the same session-level attributes as the per-event record', async () => {
+it('reports session-level header facts on the batch record', async () => {
   const target = await collector()
   const sender = reporter(target.endpoint)
   const event: SessionLogBatchEvent = {
@@ -221,19 +216,6 @@ it('reports the same session-level attributes as the per-event record', async ()
     surfaceOp: 'append',
     data: { content: [{ type: 'text', text: 'parity' }] },
   }
-  sender.reportSessionLog({
-    sessionId: SESSION_ID,
-    event,
-    attributes: {
-      'session.id': SESSION_ID,
-      'session.format_version': 4,
-      'event.type': 'user/message',
-      'event.seq': 4,
-      'session.cwd': '/tmp/parity',
-      'session.parent_id': 'session-parent',
-      'session.seed_length': 7,
-    },
-  })
   sender.reportSessionLogBatch(batch([event], {
     formatVersion: 4,
     afterSeq: 3,
@@ -244,19 +226,25 @@ it('reports the same session-level attributes as the per-event record', async ()
   }))
   await sender.shutdown()
 
-  const [perEvent, perBatch] = logs(target.captures[0]!)
-  const attributes = (record: Record<string, unknown>, include: (key: string) => boolean): Record<string, unknown> => Object.fromEntries(
-    (record['attributes'] as { key: string; value: Record<string, unknown> }[])
-      .filter(({ key }) => include(key))
+  const [record] = logs(target.captures[0]!)
+  const fields = Object.fromEntries(
+    (record!['attributes'] as { key: string; value: Record<string, unknown> }[])
       .map(({ key, value }) => [key, value]),
   )
-  // The legacy sessionId attribute duplicates session.id; event identity moves into body.events.
-  const perEventAttributes = attributes(perEvent!, key => key !== 'content' && key !== 'sessionId' && key !== 'event.type' && key !== 'event.seq')
-  const perBatchAttributes = attributes(perBatch!, key => !key.startsWith('delivery.'))
-  expect(perBatchAttributes).toEqual(perEventAttributes)
-  expect(perBatchAttributes).toMatchObject({
+  expect(fields).toMatchObject({
+    'session.id': { stringValue: SESSION_ID },
+    'session.format_version': { intValue: 4 },
     'session.cwd': { stringValue: '/tmp/parity' },
     'session.parent_id': { stringValue: 'session-parent' },
     'session.seed_length': { intValue: 7 },
   })
+  expect(Object.keys(fields).filter(key => !key.startsWith('delivery.'))).toEqual([
+    'session.id',
+    'session.format_version',
+    'session.cwd',
+    'session.parent_id',
+    'session.seed_length',
+  ])
+  const body = JSON.parse((record!['body'] as { stringValue: string }).stringValue) as { events: unknown[] }
+  expect(body.events).toEqual([JSON.parse(JSON.stringify(event))])
 })

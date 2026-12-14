@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-06-13-capability-seams.md
+2026-06-13-capability-seams.md: 2918800953d10b7503e1a6bf1e11f8a4959e1d56
+2026-06-13-capability-seams.zh.md: 5a741261f11f7c919b7f571fc1a47e076dc6cb36

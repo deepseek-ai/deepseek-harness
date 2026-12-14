@@ -11,7 +11,7 @@
 
 子类在构造函数中调用 `super(ctx, name)`。服务会立即注册，并随所属 fiber 自动移除。
 
-[源码](../../vendor/cordis/src/service.ts#L12)
+[源码](../../vendor/cordis/src/service.ts)
 
 ### service.name
 
@@ -22,7 +22,7 @@ public name!: string
 
 此实例注册时使用的服务名称。
 
-[源码](../../vendor/cordis/src/service.ts#L33)
+[源码](../../vendor/cordis/src/service.ts)
 
 ## 静态成员
 
@@ -35,7 +35,7 @@ static readonly init: unique symbol
 
 构造完成后运行的实例方法所使用的符号键（类插件）。
 
-[源码](../../vendor/cordis/src/service.ts#L14)
+[源码](../../vendor/cordis/src/service.ts)
 
 ### Service.check
 
@@ -46,7 +46,7 @@ static readonly check: unique symbol
 
 传给 `ctx.provide()` 的可用性谓词所使用的符号键。
 
-[源码](../../vendor/cordis/src/service.ts#L16)
+[源码](../../vendor/cordis/src/service.ts)
 
 ### Service.invoke
 
@@ -57,7 +57,7 @@ static readonly invoke: unique symbol
 
 使服务可被调用的调用体所使用的符号键（例如 `ctx.logger()`）。
 
-[源码](../../vendor/cordis/src/service.ts#L18)
+[源码](../../vendor/cordis/src/service.ts)
 
 ### Service.metadata
 
@@ -68,7 +68,7 @@ static readonly metadata: unique symbol
 
 虚设拦截元数据类型参数所使用的符号键。
 
-[源码](../../vendor/cordis/src/service.ts#L20)
+[源码](../../vendor/cordis/src/service.ts)
 
 ### Service.extend
 
@@ -79,7 +79,7 @@ static readonly extend: unique symbol
 
 用于派生扩展服务实例的辅助方法所使用的符号键。
 
-[源码](../../vendor/cordis/src/service.ts#L22)
+[源码](../../vendor/cordis/src/service.ts)
 
 ### Service.tracker
 
@@ -90,7 +90,7 @@ static readonly tracker: unique symbol
 
 上下文追踪所用跟踪器元数据的符号键。
 
-[源码](../../vendor/cordis/src/service.ts#L24)
+[源码](../../vendor/cordis/src/service.ts)
 
 ### Service.mergeIntercept
 
@@ -101,7 +101,7 @@ static readonly mergeIntercept: unique symbol
 
 下述拦截元数据合并钩子所使用的符号键。
 
-[源码](../../vendor/cordis/src/service.ts#L26)
+[源码](../../vendor/cordis/src/service.ts)
 
 ### Service.resolveIntercept
 
@@ -112,4 +112,4 @@ static readonly resolveIntercept: unique symbol
 
 下述拦截元数据解析辅助方法所使用的符号键。
 
-[源码](../../vendor/cordis/src/service.ts#L28)
+[源码](../../vendor/cordis/src/service.ts)

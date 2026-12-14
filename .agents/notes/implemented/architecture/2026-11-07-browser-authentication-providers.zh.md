@@ -22,11 +22,11 @@ AuthenticationProvider 同步返回已存在且存活的 Peer 或 `undefined`。
 
 | 访问方式 | 凭据实现 | Peer 所有权 |
 |---|---|---|
-| Web 与 API Token | Token 插件验证进程 Token 交换和签名 Cookie | 浏览器 v1 Cookie 共享插件持有的 Peer；`/connect` v2 Cookie 标识已有的独立 API Peer |
+| Web 与 API Token | Token 插件验证进程 Token 交换和签名 Cookie | 挂载设备管理时，每次浏览器登录有独立的活跃 Peer。`/connect` v2 Cookie 标识已有的独立 API Peer |
 | Desktop | Desktop Provider 验证通过父进程—Host IPC 交付的私有凭据 | 一个 Peer 属于该自有 Host 进程的 Provider |
 | Remote | 同一个 Provider 接口可接收产品自己的邀请或配对验证器 | 产品决定自己的 principal、凭据和 Peer 生命周期；Remote 产品本身尚未实现 |
 
-公共认证扩展能力已经完成，不取决于未来 Remote 产品的完成状态。[接入说明](2026-11-07-browser-authentication-development.zh.md)提供带类型的 Provider 示例及路由、事件用法。
+[Connection 包](../../../../packages/client/connection/README.zh.md#browser-authentication-and-request-trust)说明认证提供方如何参与请求准入。注册提供方不会授予资源访问权限。
 
 ### 身份、授权与生命周期相互独立
 

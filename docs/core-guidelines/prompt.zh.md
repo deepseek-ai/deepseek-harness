@@ -54,7 +54,7 @@ export function apply(ctx: Context): void {
 
 涉及两个或多个工具之间关系的说明放在系统提示词段落中，例如“编辑文件前先读取它”，或“普通导航用 `search`，文本匹配有歧义时用 `lsp`”。这类说明不归属于任何单个工具的描述。工具还可能来自用户、MCP 服务器或第三方插件，因此涉及它们的规则放在 harness 插件注册的段落中，这类段落比那些工具描述更可信。
 
-适用于同一个工具多次调用的习惯，例如每次都检查 bash 结果中的退出码标记，也留在该工具的段落中，见[工具说明归属决定](../../.agents/notes/implemented/architecture/2026-07-05-prompt-variables-and-tool-guidance-ownership.zh.md)。
+适用于同一个工具多次调用的习惯，例如每次都检查 bash 结果中的退出码标记，也留在该工具的段落中。
 
 ### 检查方式
 

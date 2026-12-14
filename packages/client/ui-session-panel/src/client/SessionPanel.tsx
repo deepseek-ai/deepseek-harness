@@ -1,15 +1,25 @@
-/** Floating Session panel in the Chat View's aside: section titles drawn from the section roster, bodies from the section slot. */
+/** Floating Session panel in the Chat View's aside: unified roster of custom environment/context sections and live activity sections. */
 import {
   useCallback, useEffect, useId, useMemo, useRef, useState, type AnimationEvent, type DragEvent, type FocusEvent, type ReactNode,
 } from 'react'
-import { IconDragHandleOutlineRegular, isBehindModal, observeComposition, useRowDragPreview } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconDragHandleOutlineRegular,
+  isBehindModal, observeComposition, useRowDragPreview,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 // Type-only: the `useMediaQuery` standard prop merge.
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
+import type { SessionPanelActivityItem } from './activities.ts'
+import { ActivitySection, selectAutoCollapsedSections } from './ActivitySection.tsx'
 import { panelElementId, toggleElementId } from './element-ids.ts'
 import { ENVIRONMENT_SECTION_ID } from './sections.ts'
 import type { SessionPanelPresentation, SessionPanelProps, SessionPanelSectionOwnerProps } from './slots.ts'
 import { presentationOf } from './visibility.ts'
 import css from './SessionPanel.module.css'
+
+const EMPTY_ITEMS: readonly SessionPanelActivityItem[] = []
+
+/** Maximum total items across all activity sections before sections fold past five active rows. */
+const ACTIVITY_PANEL_FOLD_THRESHOLD = 10
 
 /**
  * Close the overlay on Escape and on a pointerdown outside the panel. The
@@ -93,12 +103,12 @@ function sectionHalf(event: DragEvent<HTMLElement>): DropTarget['placement'] {
  * show have a drag handle. With one, every place it could land is the place
  * it has, since a section always lands after Environment. CSS hides a
  * section whose body rendered nothing, so the answer is read from the page.
- * @param head - a section's title row.
+ * @param handle - a section's drag handle.
  * @returns whether a drag can change the order.
  */
-function canReorder(head: Element): boolean {
-  const panel = head.closest('[data-session-panel]')
-  /* v8 ignore next -- a title row renders only inside the panel. */
+function canReorder(handle: Element): boolean {
+  const panel = handle.closest('[data-session-panel]')
+  /* v8 ignore next -- a drag handle renders only inside the panel. */
   if (panel === null) return false
   let movable = 0
   for (const section of panel.querySelectorAll('[data-session-panel-section]')) {
@@ -142,14 +152,14 @@ function motionAfter(
 }
 
 /**
- * Let the reader reorder the sections by dragging a section's title row onto
+ * Let the reader reorder the sections by dragging a section's drag handle onto
  * another section. The drag is the browser's own, with an offscreen copy of
  * the title row as its image, and a drop moves the section through
  * `moveSection`: to the side of the target the pointer's half names, and
- * always after Environment, whose own title row is no drag source. A drag
- * does not start while fewer than two shown sections can move.
+ * always after Environment, which carries no drag handle. A drag does not
+ * start while fewer than two shown sections can move.
  * @param moveSection - moves a section beside another.
- * @returns the section being dragged, where it would land, and the handlers for a section and its title row.
+ * @returns the section being dragged, where it would land, and the handlers for a section and its drag handle.
  */
 function useSectionReorder(moveSection: (id: string, target: string, placement: DropTarget['placement']) => void) {
   const preview = useRowDragPreview(css.dragPreview as string)
@@ -170,9 +180,11 @@ function useSectionReorder(moveSection: (id: string, target: string, placement: 
         event.preventDefault()
         event.dataTransfer.dropEffect = 'move'
         const placement = placementOver(id, event)
-        setTarget(current => dragged === id
-          ? undefined
-          : current?.id === id && current.placement === placement ? current : { id, placement })
+        setTarget((current) => {
+          if (dragged === id) return undefined
+          if (current?.id === id && current.placement === placement) return current
+          return { id, placement }
+        })
       },
       onDragLeave: (event: DragEvent<HTMLElement>): void => {
         // Leaving a child for another part of the section also reports a leave, and browsers name no next
@@ -188,50 +200,37 @@ function useSectionReorder(moveSection: (id: string, target: string, placement: 
         end()
       },
     }),
-    head: (id: string) => id === ENVIRONMENT_SECTION_ID
-      ? {}
-      : {
-        draggable: true,
-        onDragStart: (event: DragEvent<HTMLElement>): void => {
-          if (!canReorder(event.currentTarget)) {
-            event.preventDefault()
-            return
-          }
-          event.dataTransfer.effectAllowed = 'move'
-          event.dataTransfer.setData('application/x-dsh-session-panel-section', id)
-          setDragged(id)
-          preview.start(event)
-        },
-        onDragEnd: (): void => {
-          if (preview.clear()) end()
-        },
+    grip: (id: string) => ({
+      draggable: true,
+      onDragStart: (event: DragEvent<HTMLElement>): void => {
+        if (!canReorder(event.currentTarget)) {
+          event.preventDefault()
+          return
+        }
+        event.dataTransfer.effectAllowed = 'move'
+        event.dataTransfer.setData('application/x-dsh-session-panel-section', id)
+        setDragged(id)
+        preview.start(event, event.currentTarget.parentElement as HTMLElement)
       },
+      onDragEnd: (): void => {
+        if (preview.clear()) end()
+      },
+    }),
   }
 }
 
 /**
  * Render the panel while it docks or shows as an overlay, and always its
- * dock probe. Each section keeps its title row and body; CSS hides a section
- * whose body rendered nothing. The overlay closes on Escape and on an
- * outside pointerdown. CSS sizes the docked panel from the Chat View's end
- * gutter and makes the probe 1px wide while the panel has room to dock: that
- * gutter holds it, or the transcript can move aside to leave it. The plugin
- * observes the probe, so the panel renders again only when the docking
- * decision flips. While the docking preference is on, the probe carries the
- * mark that has the Conversation body keep the panel's room free. A press
- * that shows or hides the panel plays its entrance or exit, and the probe
- * then carries the mark that makes the Conversation scrollport's padding and
- * the Chat aside layer's end margin move over the same time; a leaving panel
- * stays until its exit ends. A panel that
- * shows or hides for its room, as on a switch to another Session or a resized
- * window, does so at once. The title row of every section but
- * Environment is draggable, which reorders the sections, and holds a drag
- * handle that its stylesheet shows on hover.
- * @param props - Session values, shared visibility, sections and their move action, the dock probes and their ref factory, and copy.
+ * dock probe. Custom slot sections keep their title row and body (CSS hides
+ * one whose body rendered nothing); activity-backed sections omit themselves
+ * while their activity list is empty and render through {@link ActivitySection}
+ * with a total count badge beside their section title.
+ * @param props - Session values, shared visibility, sections, live activities, dock probes, and copy.
  * @returns the dock probe and, unless hidden, the panel.
  */
 export function SessionPanel({
-  sessionId, useVisibility, useSections, useProbes, createProbeRef, closeOverlay, moveSection, renderSlot, useMediaQuery, t,
+  sessionId, useVisibility, useSections, useProbes, useActivityItems, watchActivityItems,
+  createProbeRef, closeOverlay, moveSection, renderSlot, useContextMenu, useMediaQuery, t,
 }: SessionPanelProps): ReactNode {
   const probe = useId()
   // One ref lifecycle for this mounted panel: the entry remounts with its Session, so the Session is fixed.
@@ -240,8 +239,31 @@ export function SessionPanel({
   const presentation = useVisibility(visibility => presentationOf(fits, visibility, sessionId))
   const docks = useVisibility(visibility => visibility.pinned)
   const sections = useSections(entries => entries)
+  const itemsByActivity = useActivityItems(bySession => bySession.get(sessionId))
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const canHover = useMediaQuery('(hover: hover)')
   const panel = useRef<HTMLElement>(null)
+  const [expandedSections, setExpandedSections] = useState<Readonly<Record<string, boolean>>>({})
+  const setSectionExpanded = useCallback((id: string, next: boolean): void => {
+    setExpandedSections(current => ({ ...current, [id]: next }))
+  }, [])
+  const [collapsedSections, setCollapsedSections] = useState<Readonly<Record<string, boolean>>>({})
+  const toggleSectionCollapsed = useCallback((id: string): void => {
+    setCollapsedSections(current => ({ ...current, [id]: current[id] !== true }))
+  }, [])
+  const activityEntries: { readonly id: string; readonly items: readonly SessionPanelActivityItem[] }[] = []
+  let budgetItems = 0
+  for (const section of sections) {
+    if (section.kind !== 'activity') continue
+    // Sections collapsed to title-only or whose fold was manually opened do not count toward the 10-item budget.
+    if (collapsedSections[section.id] === true || expandedSections[section.id] === true) continue
+    const items = itemsByActivity?.get(section.id) ?? EMPTY_ITEMS
+    if (items.length > 0) {
+      activityEntries.push({ id: section.id, items })
+      budgetItems += items.length
+    }
+  }
+  const autoCollapsed = selectAutoCollapsedSections(activityEntries, ACTIVITY_PANEL_FOLD_THRESHOLD)
   const dismissOverlay = useCallback(() => { closeOverlay(sessionId) }, [closeOverlay, sessionId])
   const [motion, setMotion] = useState<PanelMotion>({ presentation, fits })
   if (motion.presentation !== presentation || motion.fits !== fits) setMotion(motionAfter(motion, presentation, fits, reducedMotion))
@@ -250,6 +272,7 @@ export function SessionPanel({
     ? undefined
     : { presentation: rendered, dismissOverlay },
   [rendered, dismissOverlay])
+  useEffect(() => watchActivityItems(sessionId), [sessionId, watchActivityItems])
   useOverlayDismissal(panel, presentation === 'overlay', toggleElementId(sessionId), dismissOverlay)
   const focus = useFocusReturn(presentation === 'hidden', toggleElementId(sessionId))
   const reorder = useSectionReorder(moveSection)
@@ -280,29 +303,73 @@ export function SessionPanel({
         >
           {sections.map((section) => {
             const titleId = `${panelElementId(sessionId)}-${section.id}`
+            const items = section.kind === 'activity' ? (itemsByActivity?.get(section.id) ?? EMPTY_ITEMS) : EMPTY_ITEMS
+            if (section.kind === 'activity' && items.length === 0) return null
+            const sectionCollapsed = collapsedSections[section.id] === true
             return (
               <section
                 key={section.id}
                 className={css.section}
                 aria-labelledby={titleId}
                 data-session-panel-section={section.id}
+                data-section-collapsed={sectionCollapsed ? '' : undefined}
                 data-dragging={reorder.dragged === section.id ? '' : undefined}
                 data-drop-target={reorder.target?.id === section.id ? reorder.target.placement : undefined}
                 {...reorder.section(section.id)}
               >
-                <div className={css.head} {...reorder.head(section.id)}>
-                  <h2 id={titleId} className={css.title}>{section.label}</h2>
+                <div className={css.head}>
+                  <h2 id={titleId} className={css.titleHeading}>
+                    <button
+                      type="button"
+                      className={css.headToggle}
+                      data-section-collapse=""
+                      aria-expanded={!sectionCollapsed}
+                      onClick={() => { toggleSectionCollapsed(section.id) }}
+                    >
+                      <span className={css.title}>{section.label}</span>
+                    </button>
+                  </h2>
+                  {section.kind === 'activity' && (
+                    <span className={css.badges} data-activity-badges="">
+                      <span className={`${css.badge} ${css.badgeTotal}`} data-activity-badge="total">
+                        <span aria-hidden="true">{items.length}</span>
+                        <span className={css.srOnly}>{t('activity.badge.total', { count: items.length })}</span>
+                      </span>
+                    </span>
+                  )}
+                  <span className={css.headFoldIcon} aria-hidden="true" data-section-fold-icon="">
+                    {sectionCollapsed
+                      ? <IconChevronRightOutlineRegular size={14} />
+                      : <IconChevronDownOutlineRegular size={14} />}
+                  </span>
                   <div className={css.actions}>
                     {renderSlot('conversation.session.panel.section.actions', {}, { entryKey: section.id })}
                   </div>
                   {section.id !== ENVIRONMENT_SECTION_ID && (
-                    <span className={css.grip} aria-hidden="true" data-session-panel-grip="">
+                    <span className={css.grip} aria-hidden="true" data-session-panel-grip="" {...reorder.grip(section.id)}>
                       <IconDragHandleOutlineRegular size={14} />
                     </span>
                   )}
                 </div>
-                <div className={css.body}>
-                  {renderSlot('conversation.session.panel.section', owner, { only: section.id })}
+                <div className={css.body} hidden={sectionCollapsed}>
+                  {section.kind === 'activity'
+                    ? (
+                      <ActivitySection
+                        activityId={section.id}
+                        sectionTitle={section.label}
+                        items={items}
+                        dismissOverlay={owner.dismissOverlay}
+                        canHover={canHover}
+                        fold={autoCollapsed.has(section.id)
+                          || (expandedSections[section.id] === true && budgetItems + items.length > ACTIVITY_PANEL_FOLD_THRESHOLD)}
+                        expanded={expandedSections[section.id] ?? false}
+                        onExpandedChange={setSectionExpanded}
+                        renderSlot={renderSlot}
+                        useContextMenu={useContextMenu}
+                        t={t}
+                      />
+                    )
+                    : renderSlot('conversation.session.panel.section', owner, { only: section.id })}
                 </div>
               </section>
             )

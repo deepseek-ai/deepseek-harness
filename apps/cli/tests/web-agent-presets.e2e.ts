@@ -152,6 +152,8 @@ async function bootWeb(
     // supplies only its in-process registries so Host services still prove
     // their shipped dependency graph without binding a port.
     { id: 'connection', disabled: true },
+    // Device Hub requires the real Connection's owner Peer.
+    { id: 'device-hub', disabled: true },
     // Export owns a Connection Fetch route, so this Host-only composition
     // disables it with the transport service above.
     { id: 'session-log-download', disabled: true },
@@ -1350,7 +1352,7 @@ describe('a delegated child', () => {
     // Exactly what an in-process subagent driver's creation window does.
     const child = await parent.agent.ctx.agents.create({
       sessionId: brandString<SessionId>(`preset-child-${seeded}`),
-      meta: childSessionMeta(parent.agent, 1, seeded),
+      meta: { ...childSessionMeta(parent.agent, 1), isSeeded: seeded },
       ...(seeded ? { seed: [], inheritedEventCount: SessionLogOffset(0) } : {}),
       setup: (agentCtx) => {
         return applyChildComposition(agentCtx, parent.agent, {})
@@ -1394,7 +1396,7 @@ describe('a delegated child', () => {
     await ctx.agentPresets.recompose(parent.agent.ctx, 'minimal')
     const child = await parent.agent.ctx.agents.create({
       sessionId: brandString<SessionId>('preset-child-switch'),
-      meta: childSessionMeta(parent.agent, 1, false),
+      meta: childSessionMeta(parent.agent, 1),
       setup: (agentCtx) => {
         return applyChildComposition(agentCtx, parent.agent, {})
       },

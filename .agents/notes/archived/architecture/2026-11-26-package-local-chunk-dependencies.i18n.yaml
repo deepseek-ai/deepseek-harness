@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-11-26-package-local-chunk-dependencies.md
+2026-11-26-package-local-chunk-dependencies.md: 61b67055ed13b0c6f7e31f25c6e688f2d9626008
+2026-11-26-package-local-chunk-dependencies.zh.md: d3448c0cdb92a0dbb752e14e92c6f7966b936d2d

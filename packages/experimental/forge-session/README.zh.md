@@ -75,7 +75,6 @@ kind: "package-reference"
 - [Forge 子系统](../../../docs/subsystems/forge.zh.md)——变更请求类型与服务参考。
 - [Forge 注册表](../forge/README.zh.md)——提供方与共享轮询。
 - [Session 投影](../../session/session-projection/README.zh.md)——投影注册与检查点。
-- [绑定决策](../../../.agents/notes/implemented/feature/2026-10-09-session-change-request-bindings.zh.md)——为何绑定从 shell 结果派生、状态只留在宿主侧。
 
 -----
 

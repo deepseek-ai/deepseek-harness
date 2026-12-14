@@ -6,14 +6,15 @@ import { promisify } from 'node:util'
 const exec = promisify(execFile)
 /** GitHub account syntax shared by policy and commit-author validation. */
 export const LOGIN = /^[A-Za-z0-9-]+(?:\[bot\])?$/u
-const SHA = /^[0-9a-f]{40}$/u
+/** Full 40-character hexadecimal Git object SHA. */
+export const SHA = /^[0-9a-f]{40}$/u
 // Strip current and retired write-token names from the CLI and child environments.
 // A runner may still supply a retired name; neither CLI uses it to authenticate.
 const WRITE_CREDENTIAL_VARIABLES = ['APPROVAL_TOKEN', 'COMMENT_TOKEN', 'DELEGATION_TOKEN', 'DECISION_TOKEN', 'LEGACY_WRITE_TOKEN']
 // Credentials that must not reach child environments. The git fetch receives the read token
 // separately in its scoped http extraheader, never as a credential variable.
 const CREDENTIAL_VARIABLES = [
-  'READ_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN', ...WRITE_CREDENTIAL_VARIABLES,
+  'READ_TOKEN', 'TEAM_READ_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN', ...WRITE_CREDENTIAL_VARIABLES,
   'GITHUB_APP_PRIVATE_KEY', 'DSH_APPROVAL_APP_PRIVATE_KEY',
 ]
 
@@ -26,10 +27,32 @@ export function purgeWriteCredentials(environment = process.env) {
   for (const name of WRITE_CREDENTIAL_VARIABLES) delete environment[name]
 }
 
-function withoutCredentials(environment) {
+/**
+ * Copy an environment with every repository and workflow credential variable removed.
+ * @param {NodeJS.ProcessEnv} environment Base environment.
+ * @returns {NodeJS.ProcessEnv} Credential-stripped environment for child processes.
+ */
+export function withoutCredentials(environment) {
   const child = { ...environment }
   for (const name of CREDENTIAL_VARIABLES) delete child[name]
   return child
+}
+
+/**
+ * Build a credential-stripped Git environment carrying a scoped HTTP extraheader for `server`.
+ * @param {NodeJS.ProcessEnv} childEnvironment Credential-stripped base environment.
+ * @param {string} server Git server origin (for example `https://github.com`).
+ * @param {string} token Read-only installation token.
+ * @returns {NodeJS.ProcessEnv} Environment for authenticated Git fetch invocations.
+ */
+export function gitFetchEnvironment(childEnvironment, server, token) {
+  return {
+    ...childEnvironment,
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: `http.${server}/.extraheader`,
+    GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`,
+  }
 }
 
 /**
@@ -92,13 +115,7 @@ export async function productionOwnership(pull, api, options = {}) {
   const server = options.serverUrl ?? environment.GITHUB_SERVER_URL ?? 'https://github.com'
   const run = options.run ?? exec
   const childEnvironment = withoutCredentials(environment)
-  const gitEnvironment = {
-    ...childEnvironment,
-    GIT_TERMINAL_PROMPT: '0',
-    GIT_CONFIG_COUNT: '1',
-    GIT_CONFIG_KEY_0: `http.${server}/.extraheader`,
-    GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`,
-  }
+  const gitEnvironment = gitFetchEnvironment(childEnvironment, server, token)
   const current = await api(`/repos/${pull.repository}/pulls/${pull.number}`)
   if (current.head?.sha !== pull.headSha || !SHA.test(pull.headSha) || typeof current.base?.ref !== 'string') {
     throw new Error('pull request changed or has no valid base branch')

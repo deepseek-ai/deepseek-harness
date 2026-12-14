@@ -167,8 +167,8 @@ V2 `session-log-deepseek/delivery-accepted` 若携带 `data.sessionFormatVersion
 ## 深入探索
 
 - [已发布 V1 到 V2](../session-format-v1-to-v2/README.zh.md) — 冻结的前代转换与源编解码器。
-- [系统提示词 surface 决策](../../../.agents/notes/implemented/architecture/2026-09-02-system-prompt-as-surface-node.zh.md) — 提示词归属与头节点保护依据。
-- [规范 V3 信封决策](../../../.agents/notes/implemented/architecture/2026-09-06-v3-canonical-session-envelopes.zh.md) — 严格准入与校验归属。
+- [系统提示词包](../../core/system-prompt/README.zh.md) — 提示词组装、`system/message` 头节点与段落更新。
+- [会话子系统](../../../docs/subsystems/session.zh.md) — 规范 `request/header` 准入与 surface 信封。
 
 -----
 

@@ -21,25 +21,25 @@ it('persists a Desktop channel from Settings and keeps external edits startup-on
       let detailOpens = 0
       await page.exposeFunction('openUpdateDetails', () => { detailOpens++ })
       await page.exposeFunction('readChannel', () => state)
-      const saveChannel = async (channel: DesktopChannelState['channel'], unlocked: boolean): Promise<DesktopChannelChangeResult> => {
+      const saveChannel = async (channel: NonNullable<DesktopChannelState['channel']>, unlocked: boolean): Promise<DesktopChannelChangeResult> => {
         try {
           await settings.save(channel, unlocked)
-          state = { ...state, channel, unlocked, error: undefined }
+          state = { channel, unlocked, changing: state.changing }
           return { kind: 'applied', state }
         } catch (_error) { return { kind: 'failed', state, reason: 'format' } }
       }
-      await page.exposeFunction('setChannel', (channel: DesktopChannelState['channel']) => saveChannel(channel, state.unlocked))
+      await page.exposeFunction('setChannel', (channel: NonNullable<DesktopChannelState['channel']>) => saveChannel(channel, state.unlocked))
       await page.exposeFunction('unlockNightly', () => saveChannel('nightly', true))
       await page.addInitScript(() => {
         const bridge = globalThis as typeof globalThis & {
           readChannel(): Promise<DesktopChannelState>
           openUpdateDetails(): Promise<void>
-          setChannel(channel: DesktopChannelState['channel']): Promise<DesktopChannelChangeResult>
+          setChannel(channel: NonNullable<DesktopChannelState['channel']>): Promise<DesktopChannelChangeResult>
           unlockNightly(): Promise<DesktopChannelChangeResult>
         }
         Object.assign(globalThis, { dshDesktop: { protocolVersion: 1, updates: {
           status: async () => ({ phase: 'idle' }), open: () => bridge.openUpdateDetails(), subscribe: () => () => {},
-          channels: { get: () => bridge.readChannel(), set: (channel: DesktopChannelState['channel']) => bridge.setChannel(channel),
+          channels: { get: () => bridge.readChannel(), set: (channel: NonNullable<DesktopChannelState['channel']>) => bridge.setChannel(channel),
             unlockNightly: () => bridge.unlockNightly(),
             subscribe: () => () => {} },
         } } })

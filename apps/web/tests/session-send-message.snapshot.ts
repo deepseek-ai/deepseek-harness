@@ -10,14 +10,15 @@ import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import {
   fixtureContext, formatSystemPromptSnapshot, formatToolSchemasSnapshot, normalizeSessionSnapshots,
-  normalizedSystemPrompts, normalizedToolSchemas, redactSessionSnapshotIds, refreshFixtureReplacements,
-  scrubSessionSnapshot, stabilizeFixtureMessageIds, stabilizeRefreshLog, tokenizeSessionFixtureCwd,
+  normalizedSystemPrompts, normalizedToolSchemas, parseSnapshotManifest, redactSessionSnapshotIds,
+  refreshFixtureReplacements, scrubSessionSnapshot, stabilizeFixtureMessageIds, stabilizeRefreshLog,
+  tokenizeSessionFixtureCwd,
 } from '@deepseek-ai/dsh-session-snapshot'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-workspace'
 import {
   launchWebScaffold, normalizeWebSessionVolatiles, rawSessionLog, readPersistedEvents,
-  recordedSessionFixturePath, selectedSessionFixture, webSnapshotMode,
+  recordedSessionFixturePath, resolveWebSidecar, selectedSessionFixture, webSnapshotMode,
 } from './scaffold.ts'
 import { REPO_ROOT } from './support.ts'
 
@@ -122,6 +123,11 @@ it.skipIf(MODE === 'record')('delivers Web Session messages through the Session 
     const schemaSnapshot = formatToolSchemasSnapshot(schemas[0] as unknown[], schemas.slice(1))
     for (const tools of normalizedToolSchemas(raw[1]!, context)) expect(tools).toEqual(schemas[0])
 
+    const manifestPath = join(DIR, 'snapshot.yml')
+    const manifest = parseSnapshotManifest(await readFile(manifestPath, 'utf8'), manifestPath)
+    const promptSidecar = resolveWebSidecar(DIR, manifest.header?.systemPromptSource, 'system-prompt.expected.md')
+    const schemaSidecar = resolveWebSidecar(DIR, manifest.header?.toolSchemasSource, 'tool-schemas.expected.json')
+
     if (MODE === 'refresh') {
       const replacements = refreshFixtureReplacements(raw.map((content, index) => ({
         id: ordered[index]!.id, createdAt: ordered[index]!.header.createdAt, content,
@@ -130,16 +136,16 @@ it.skipIf(MODE === 'record')('delivers Web Session messages through the Session 
         tokenizeSessionFixtureCwd(scrubSessionSnapshot(stabilizeRefreshLog(
           prepareSessionSnapshotFixtureForComparison(log), expected[index]!, replacements, context,
         )), scaffold.workspaceCwd).split(scaffold.harnessHome).join('{{harnessHome}}')), expected))
-      await Promise.all([
-        ...expected.map((log, index) => writeFile(recordedSessionFixturePath(paths[index]!, ordered[index]!.header.version), log)),
-        writeFile(join(DIR, 'system-prompt.expected.md'), promptSnapshot),
-        writeFile(join(DIR, 'tool-schemas.expected.json'), schemaSnapshot),
-      ])
+      const writes: Promise<void>[] = expected.map((log, index) =>
+        writeFile(recordedSessionFixturePath(paths[index]!, ordered[index]!.header.version), log))
+      if (promptSidecar.owned) writes.push(writeFile(promptSidecar.path, promptSnapshot))
+      if (schemaSidecar.owned) writes.push(writeFile(schemaSidecar.path, schemaSnapshot))
+      await Promise.all(writes)
     }
     expect(normalizeSessionSnapshots(raw, context))
       .toEqual(normalizeSessionSnapshots(expected, fixtureContext(expected[0]!)))
-    expect(promptSnapshot).toBe(await readFile(join(DIR, 'system-prompt.expected.md'), 'utf8'))
-    expect(schemaSnapshot).toBe(await readFile(join(DIR, 'tool-schemas.expected.json'), 'utf8'))
+    expect(promptSnapshot).toBe(await readFile(promptSidecar.path, 'utf8'))
+    expect(schemaSnapshot).toBe(await readFile(schemaSidecar.path, 'utf8'))
   } finally {
     await scaffold.close()
   }

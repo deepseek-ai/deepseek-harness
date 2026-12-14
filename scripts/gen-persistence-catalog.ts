@@ -80,7 +80,7 @@ function renderEvent(e: AnnotatedLogEventEntry, locale: PersistenceCatalogLocale
   out.push('```' + FENCE, e.declaration, '```', '')
   const links = typeLinks(e.payload, locale)
   if (links) out.push(links, '')
-  out.push(`${persistenceCatalogText[locale].source}[\`${e.source}\`](../${e.source.split(':')[0]})`, '')
+  out.push(`${persistenceCatalogText[locale].source}[\`${e.source}\`](../${e.source})`, '')
   return out
 }
 
@@ -154,7 +154,7 @@ export function render(
     envelopeTypes.map(entry => entry.declaration).join('\n\n'),
     '```',
     '',
-    `${text.sources}${envelopeTypes.map(entry => `[\`${entry.source}\`](../${entry.source.split(':')[0]})`).join(' · ')}`,
+    `${text.sources}${[...new Set(envelopeTypes.map(entry => entry.source))].map(file => `[\`${file}\`](../${file})`).join(' · ')}`,
     '',
     `## ${text.events}`,
     '',

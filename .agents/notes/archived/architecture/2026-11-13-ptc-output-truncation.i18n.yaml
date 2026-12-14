@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-11-13-ptc-output-truncation.md
+2026-11-13-ptc-output-truncation.md: 86312c1e0fd17d2890f3f1e16ae90c37f1a69718
+2026-11-13-ptc-output-truncation.zh.md: c3adf5e6993185fba45193c408f46a6c3d096ad4

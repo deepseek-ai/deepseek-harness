@@ -138,6 +138,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'terminal/close': 'owner-only', // owner terminals
   'terminal/create': 'owner-only', // owner terminals
   'terminal/environment': 'owner-only', // owner terminals
+  'terminal/handBack': 'owner-only', // owner terminals
   'terminal/list': 'owner-only', // owner terminals
   'terminal/rename': 'owner-only', // owner terminals
   'terminal/retain': 'owner-only', // owner terminals
@@ -188,8 +189,10 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'connectorAccounts/cancel': 'owner-only', // owner connector accounts on the Plugins page
   'connectorAccounts/start': 'owner-only', // owner connector accounts on the Plugins page
   'connectorAccounts/watch': 'owner-only', // owner connector accounts on the Plugins page
+  'connectors/importServers': 'owner-only', // owner custom MCP servers in the Connectors tab
   'connectors/removeServer': 'owner-only', // owner custom MCP servers in the Connectors tab
   'connectors/saveServer': 'owner-only', // owner custom MCP servers in the Connectors tab
+  'connectors/scanImports': 'owner-only', // owner custom MCP servers in the Connectors tab
   'connectors/setServerEnabled': 'owner-only', // owner custom MCP servers in the Connectors tab
   'connectors/watchServers': 'owner-only', // owner custom MCP servers in the Connectors tab
   'officeKit/generation': 'owner-only', // owner document export
@@ -204,6 +207,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'claudeCodeMods/watchBand': 'owner-only', // owner Claude Code mods UI
   'cotTranslation/limits': 'owner-only', // owner chain-of-thought translation UI
   'cotTranslation/translate': 'owner-only', // owner chain-of-thought translation UI
+  'cuaAccess/animationsAvailable': 'owner-only', // owner computer-use permissions
   'cuaAccess/applicationIcons': 'owner-only', // owner computer-use permissions
   'cuaAccess/applications': 'owner-only', // owner computer-use permissions
   'cuaAccess/enablePersistentPtc': 'owner-only', // owner computer-use permissions
@@ -213,6 +217,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'cuaAccess/requestPermission': 'owner-only', // owner computer-use permissions
   'cuaAccess/retryApproval': 'owner-only', // owner computer-use permissions
   'cuaAccess/revoke': 'owner-only', // owner computer-use permissions
+  'cuaAccess/sessionAppIcon': 'owner-only', // owner computer-use permissions
+  'cuaAccess/sessionApps': 'owner-only', // owner computer-use permissions
   'cuaAccess/setSystemInputBlocked': 'owner-only', // owner computer-use permissions
   'cuaAccess/systemInputConfiguration': 'owner-only', // owner computer-use permissions
   'cuaAccess/systemStatus': 'owner-only', // owner computer-use permissions

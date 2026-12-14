@@ -219,9 +219,18 @@ test('keeps the pull request template aligned with the dsh-pr-description skill'
   ])
   assert.doesNotMatch(source, /^### /m)
   assert.match(source, /^## Motivation\n\n<!-- [^\n]*Fixes #N[^\n]* -->$/m, 'the template prompts for an Issue reference')
+  assert.match(
+    source,
+    /^## Testing\n\n<!-- [^\n]+ -->\n\n<details>\n<summary>Test design and entries<\/summary>\n\n[\s\S]+\n\n<\/details>\n\n## AI Usage$/m,
+    'the template collapses the test design and entries after a visible summary',
+  )
+  assert.ok(
+    skill.includes('`<details><summary>Test design and entries</summary>`'),
+    'the skill names the collapsed Testing block',
+  )
   assert.match(source, /- <!-- [^\n]+ -->\n\n  <details>\n  <summary>Proof<\/summary>/)
-  assert.equal(source.match(/<details>/g)?.length, 1)
-  assert.equal(source.match(/<\/details>/g)?.length, 1)
+  assert.equal(source.match(/<details>/g)?.length, 2)
+  assert.equal(source.match(/<\/details>/g)?.length, 2)
 
   const stagesSection = skill.match(/^### Stages and criteria\n([\s\S]*?)(?=^### )/m)?.[1]
   assert.ok(stagesSection, 'the skill has a Stages and criteria section')

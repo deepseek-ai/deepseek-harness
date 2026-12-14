@@ -19,7 +19,7 @@ async function setup(beforeServer?: (ctx: Context) => void) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-sdk-wait-'))
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(JsonlSessionPersistence, { root })
@@ -53,7 +53,7 @@ describe('SDK session/wait with parked child input', () => {
       await parent.whenIdle()
       ctx.subagents.registerProvider({
         name: 'local-test', capabilities: NO_START_CAPABILITIES, inheritsParentContext: false,
-        prepareContinuable: () => Promise.resolve({}),
+        continuable: true,
       })
       ctx.on('agent/pre-step', async ({ agent }, next) => {
         if (agent.session.header.parentSession !== undefined) {
@@ -114,7 +114,7 @@ describe('SDK session/wait failures', () => {
       })
       ctx.subagents.registerProvider({
         name: 'local-test', capabilities: NO_START_CAPABILITIES, inheritsParentContext: false,
-        prepareContinuable: () => Promise.resolve({}),
+        continuable: true,
       })
       const warnings = vi.spyOn(ctx.logger, 'warn')
       const child = await ctx.subagents.startActivation({

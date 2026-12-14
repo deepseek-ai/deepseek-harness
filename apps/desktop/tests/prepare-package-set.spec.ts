@@ -102,11 +102,11 @@ describe('desktop package-set selection', () => {
 })
 
 const macProvider = '@deepseek-ai/dsh-cua-macos'
-const cuaBundle = '@deepseek-ai/dsh-cua-bundle'
+const webBundle = '@deepseek-ai/dsh-web-app'
 const targetManifests = () => new Map<string, PackedDesktopPackage>([
-  ['@deepseek-ai/dsh', packed('@deepseek-ai/dsh', { dependencies: { [cuaBundle]: '1.0.0' } })],
+  ['@deepseek-ai/dsh', packed('@deepseek-ai/dsh', { dependencies: { [webBundle]: '1.0.0' } })],
   ['@deepseek-ai/dsh-desktop-host', packed('@deepseek-ai/dsh-desktop-host')],
-  [cuaBundle, packed(cuaBundle, {
+  [webBundle, packed(webBundle, {
     optionalDependencies: { [macProvider]: '1.0.0' }, dependencies: { '@deepseek-ai/dsh-cua': '1.0.0' },
   })],
   ['@deepseek-ai/dsh-cua', packed('@deepseek-ai/dsh-cua')],
@@ -119,7 +119,7 @@ it.each([
   const selected = selectDesktopPackageClosure(targetManifests(), { platform, arch }).map(entry => entry.manifest.name)
   expect(selected.includes(macProvider)).toBe(included)
   expect(selected).toContain('@deepseek-ai/dsh-cua')
-  expect(selected).toContain(cuaBundle)
+  expect(selected).toContain(webBundle)
 })
 
 it.each([

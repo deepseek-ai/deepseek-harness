@@ -30,7 +30,7 @@ async function fixture() {
     await rm(root, { recursive: true, force: true })
   })
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions') })
   await ctx.plugin(TestSessionQuery)
   await mountWorkingDirectoryFixture(ctx)

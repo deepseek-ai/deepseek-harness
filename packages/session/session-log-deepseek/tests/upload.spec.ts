@@ -18,6 +18,7 @@ import { APP_IDENTITY, createDeveloperMessage, createAssistantMessage, createSys
 import type { EnvironmentAttributes } from '@deepseek-ai/dsh-host-environment'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import * as SessionLogDeepSeek from '../src/index.ts'
+import OTel, { type ExecutionEnvironmentSnapshot } from '@deepseek-ai/dsh-otel'
 import type { HostFactsOptions } from '../src/environment.ts'
 import type { DeepSeekSessionLogExtension, DeepSeekSessionLogWireEvent, DeepSeekSessionLogWireSurfaceOp } from '../src/types.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -354,6 +355,38 @@ describe('incremental DeepSeek session-log upload', () => {
       type: 'session-log-deepseek/delivery-accepted',
       seq: 2,
     })
+  })
+
+  it('adds the available shell and sandbox environment facts', async () => {
+    const { ctx, session } = await harness('shell-environment')
+    const resolved: ExecutionEnvironmentSnapshot = {
+      shellImpl: 'gnu-bash',
+      shellVersion: '5.2.21',
+      sandboxMode: 'workspace-write',
+      sandboxRunner: 'bwrap',
+      sandboxEnforcement: 'full',
+    }
+    let observed: SessionInterface | undefined
+    class StubOTel extends OTel {
+      override snapshotExecutionEnvironment(target?: SessionInterface): ExecutionEnvironmentSnapshot {
+        observed = target
+        return resolved
+      }
+    }
+    new StubOTel(ctx)
+    session.append('turn/start', { turn: 1 })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: body(), ...endpoint, sessionId: session.id })
+    expect(prepared.fields.dsh_session_log?.environment).toEqual({
+      appVersion: APP_IDENTITY.version,
+      osName: 'macos',
+      osVersion: 'darwin 25.0.0',
+      osVersionFull: '26.1 (25B78)',
+      osBuild: '25B78',
+      osArch: 'arm64',
+      appArch: 'x64',
+      ...resolved,
+    })
+    expect(observed).toBe(session)
   })
 
   it('reconstructs a persisted cursor and ignores an inherited parent watermark in a fork', async () => {

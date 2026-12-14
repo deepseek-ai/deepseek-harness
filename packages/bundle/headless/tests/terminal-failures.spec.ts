@@ -44,7 +44,7 @@ async function harness(adapter: LlmAdapter = new MockAdapter([
   const context = new Context()
   ctx = context
   await mountAgentLoopTestDependencies(context)
-  await context.plugin(AgentLoop, { agents: [] })
+  await context.plugin(AgentLoop, {})
   await context.plugin(AgentDefaultModelConfig, { provider: 'mock', model: 'mock' })
   context.llm.registerAdapter(['mock'], adapter)
   let out = ''

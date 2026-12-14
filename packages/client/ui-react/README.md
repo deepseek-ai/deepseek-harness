@@ -99,7 +99,6 @@ The entry registration names the five chunk files as its `deps`, so the `immedia
 - [Web boot kernel](../web/README.md#the-shared-module-table) — the shared module table and what the shell itself seeds.
 - [Client module system](../modules/README.md#provided-module-ids) — provided module ids, lazy materialization, and the `immediately` tier.
 - [Client authoring rules](../AGENTS.md#shared-modules-and-the-module-graph) — how a plugin bundle requests shared modules.
-- [Decision record](../../../.agents/notes/implemented/architecture/2026-11-28-react-runtime-as-a-client-row.md) — why the shell holds no React and why the declaration is a registration field.
 
 -----
 

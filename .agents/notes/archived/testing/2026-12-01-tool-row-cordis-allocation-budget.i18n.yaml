@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/testing/2026-12-01-tool-row-cordis-allocation-budget.md
+2026-12-01-tool-row-cordis-allocation-budget.md: 72ae588be0e7de8e8dba2581c88aade521e93bf3
+2026-12-01-tool-row-cordis-allocation-budget.zh.md: 7761b04d122d71e42c6c510a132835ebfd955b17

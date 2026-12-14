@@ -16,14 +16,6 @@
         baseURL: !!js process.env.DSH_SNAPSHOT_BASE_URL
         streamIdleTimeoutMs: 1000
 
-- id: agent-loop
-  config:
-    agents:
-      - id: main
-        provider: moonshotai
-        model: kimi-k3
-        cwd: !!js process.cwd()
-
 - id: agent-instructions
   disabled: true
 
@@ -34,6 +26,13 @@
 - insert:
     - id: dynamic-tool-prompt-updates
       name: '../../../../../../../packages/test-support/session-snapshot/tests/fixtures/dynamic-tool-prompt-updates.ts'
+
+    - id: fixture-root-agent
+      name: '../../../../../../../packages/test-support/loader-smoke/tests/fixtures/fixture-root-agent.ts'
+      config:
+        provider: moonshotai
+        model: kimi-k3
+        cwd: !!js process.cwd()
 
 - id: sandbox-policy
   inject: []

@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-07-06-timeout-deadline-library.md
+2026-07-06-timeout-deadline-library.md: 3477edb8d4d91546ce7b441ce591602d7815b815
+2026-07-06-timeout-deadline-library.zh.md: cf9536016646a1616347425fa3ca2964bf58e6c2

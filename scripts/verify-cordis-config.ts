@@ -55,6 +55,12 @@ const CHOOSER_BACKEND_PACKAGES = [
   '@deepseek-ai/dsh-host-directory-picker-native',
   '@deepseek-ai/dsh-host-directory-picker-browse',
 ]
+/** The shipped compositions that mount agent presets: bundle package directories in layer order. */
+const PRESET_COMPOSITIONS: readonly (readonly string[])[] = [
+  ['packages/bundle/base', 'packages/bundle/web-app'],
+  ['packages/bundle/base', 'packages/bundle/sdk-app', 'packages/bundle/sdk-preset'],
+]
+
 const errors: string[] = []
 const pluginReferences: PluginReference[] = []
 
@@ -137,25 +143,34 @@ function validateClientHalvesDeclared(): string[] {
  * @returns one diagnostic per preset row that is also active on the host plane.
  */
 function validatePresetPlaneSeparation(): string[] {
-  const problems: string[] = []
-  // The shipped Web surface is two bundle layers over an empty root; the web
-  // layer is its host patch followed by one patch file per shipped preset.
-  const hostFile = 'packages/bundle/base/cordis.patch.yml'
-  const overlayDir = 'packages/bundle/web-app'
-  const overlayManifest = JSON.parse(readFileSync(resolve(root, overlayDir, 'package.json'), 'utf8')) as { dsh: { bundle: DshBundleManifest } }
-  const overlayFiles = bundlePatchFiles(overlayManifest.dsh.bundle).map(file => `${overlayDir}/${file.replace(/^\.\//, '')}`)
-  const disabled = new Set<string>()
-  const overlayRows = new Set<string>()
-  for (const file of overlayFiles) {
+  return PRESET_COMPOSITIONS.flatMap(presetPlaneProblems)
+}
+
+/** The patch files one bundle package applies, repository-relative and in application order. */
+function bundleFiles(directory: string): string[] {
+  const manifest = JSON.parse(readFileSync(resolve(root, directory, 'package.json'), 'utf8')) as { dsh: { bundle: DshBundleManifest } }
+  return bundlePatchFiles(manifest.dsh.bundle).map(file => `${directory}/${file.replace(/^\.\//, '')}`)
+}
+
+/**
+ * Find the preset rows one composition also runs on its host plane.
+ * @param layers - bundle package directories in layer order.
+ * @returns one diagnostic per preset row that is also active on the host plane.
+ */
+export function presetPlaneProblems(layers: readonly string[]): string[] {
+  const files = layers.flatMap(bundleFiles)
+  // Every layer inserts host-plane rows; a later patch by id switches one off or back on.
+  const active = new Set<string>()
+  for (const file of files) {
+    for (const id of rowIds(file)) active.add(id)
     for (const entry of loadEntries(file)) {
-      if (!isRecord(entry)) continue
-      if (entry.disabled === true && typeof entry.id === 'string') disabled.add(entry.id)
+      if (!isRecord(entry) || typeof entry.id !== 'string') continue
+      if (entry.disabled === true) active.delete(entry.id)
+      else if (entry.disabled === false) active.add(entry.id)
     }
-    for (const id of rowIds(file)) overlayRows.add(id)
   }
-  // The overlay's own inserts are host-plane too; its disables take them back out.
-  const active = new Set([...rowIds(hostFile), ...overlayRows].filter(id => !disabled.has(id)))
-  for (const file of overlayFiles) {
+  const problems: string[] = []
+  for (const file of files) {
     for (const definition of presetDefinitions(loadEntries(file))) {
       for (const id of exclusivePlaneRowIds(definition.plugins)) {
         if (active.has(id)) problems.push(`${file}#${definition.id}: row "${id}" is also active in the host composition; a row belongs to exactly one plane`)

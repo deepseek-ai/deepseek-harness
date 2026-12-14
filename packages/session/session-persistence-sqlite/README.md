@@ -102,7 +102,7 @@ Back up the SQLite database and its archive directory together with all writers 
 
 Archiving frees pages inside `sessions.sqlite` for later writes to reuse without shrinking the file on disk. To return unused pages to the filesystem, stop every DSH process using the storage root and run `sqlite3 <root>/.segments/sessions.sqlite 'VACUUM;'` when the volume has room for a database rewrite; cold archives are untouched.
 
-The provider also carries an internal worker-backed `compactStorage()` method (`VACUUM` plus `PRAGMA wal_checkpoint(TRUNCATE)` while local writes wait) rather than exposing it on `ctx.sessionPersistence`; see the [cold-storage decision record](../../../.agents/notes/implemented/architecture/2026-11-26-sqlite-cold-sessions.md) for the rationale.
+The provider also carries an internal worker-backed `compactStorage()` method (`VACUUM` plus `PRAGMA wal_checkpoint(TRUNCATE)` while local writes wait) rather than exposing it on `ctx.sessionPersistence`.
 
 ### Durability and shutdown
 
@@ -195,7 +195,7 @@ These constraints apply when selecting this provider.
 - Unreferenced archives left by an interrupted process are not removed automatically.
 - Online store compaction (`compactStorage()`) is internal to this provider rather than on `SessionPersistence`, because no other persistence backend requires `VACUUM`-style space reclamation and no external trigger invokes it.
 - Each event with a large `data` leaves part of its last page unused: 12.8% of the store at 4 KiB pages, which a 16 KiB page reduces to 12.2%.
-- The store is larger than the frame layout because each event is compressed on its own. Measured on a 242,523-event corpus, 294.3 MB stored against 186.7 MB for frames; recompressing the same events in groups of 64 gives 183.8 MB. Sharing a compression context therefore recovers the whole difference, but it makes a single-event read decode its whole group: 19× slower for the point reads a live Session makes. The row layout keeps those reads fast, and the [decision record](../../../.agents/notes/implemented/architecture/2026-11-25-sqlite-event-rows-and-derived-tables.md) holds the numbers.
+- The store is larger than the frame layout because each event is compressed on its own. Measured on a 242,523-event corpus, 294.3 MB stored against 186.7 MB for frames; recompressing the same events in groups of 64 gives 183.8 MB. Sharing a compression context therefore recovers the whole difference, but it makes a single-event read decode its whole group: 19× slower for the point reads a live Session makes. The row layout keeps those reads fast.
 
 <a id="dev-note"></a>
 ### Dev Note

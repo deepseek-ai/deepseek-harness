@@ -255,7 +255,7 @@ Source: [`packages/client/ui-connector-account/src/index.ts`](../../packages/cli
 
 ### `ctx.connectors` — `Connectors`
 
-Streams and changes the MCP server rows of the profile's composition for the Connectors tab, and shows the account of each OAuth server row that is on.
+Streams and changes the MCP server rows of the profile's composition for the Connectors tab, imports servers from the Codex and Claude Code configuration files as new rows, and shows the account of each OAuth server row that is on.
 
 ```ts cordis-catalog
 /**
@@ -310,6 +310,30 @@ Streams and changes the MCP server rows of the profile's composition for the Con
  *   switch, or the composition applies it only after a restart.
  */
 @Remote setServerEnabled(id: string, enabled: boolean, revision: string): Promise<void>
+
+/**
+ * List the MCP servers that the user-level Codex `config.toml` and the Claude Code `.claude.json` hold, the latter in
+ * its user scope and in each project's local scope, with whether an import can write each. `CODEX_HOME` and
+ * `CLAUDE_CONFIG_DIR`, as the process inherited them, locate the files as the two tools do. The scan writes nothing
+ * and connects to no server.
+ * @returns the Codex file, then the Claude Code file, each absent, unreadable, or read with the servers it holds.
+ * @throws RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be
+ *   read.
+ */
+@Remote async scanImports(): Promise<readonly ImportSource[]>
+
+/**
+ * Import previewed servers, each as a new row that is switched on. The files are read again, and an item is written
+ * only while its digest is the one its preview gave it and no server row or manager server holds its name. Each item
+ * is written as the form saves a new server that has only a name and a URL, or a name and a command with its
+ * arguments and working directory: a remote server without headers and without authentication, and a command without
+ * environment variables. One item's refusal does not stop the others.
+ * @param picks - the items, each with the digest its preview gave it.
+ * @returns one outcome per pick, in the order of the picks.
+ * @throws RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be
+ *   read.
+ */
+@Remote importServers(picks: readonly ImportPick[]): Promise<readonly ImportResult[]>
 ```
 
 Source: [`packages/experimental/client-ui-connectors/src/index.ts`](../../packages/experimental/client-ui-connectors/src/index.ts)

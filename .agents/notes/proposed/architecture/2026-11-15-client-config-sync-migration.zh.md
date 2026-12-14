@@ -6,7 +6,7 @@ Status: proposed
 
 ## Problem
 
-[前端插件配置同步](../../implemented/architecture/2026-11-15-client-config-sync.zh.md)落地前，浏览器需要 Host 配置的包各自实现了读取方式。这些方式只在页面加载时生效、复制注入代码，或把设置编辑通道当成运行时读取通道。本 Note 盘点这些用法并规划收编；架构落地前不执行。
+[前端插件配置同步](../../../../packages/client/config/README.zh.md)落地前，浏览器需要 Host 配置的包各自实现了读取方式。这些方式只在页面加载时生效、复制注入代码，或把设置编辑通道当成运行时读取通道。本 Note 盘点这些用法并规划收编；架构落地前不执行。
 
 ## Proposal
 
@@ -62,5 +62,5 @@ Status: proposed
 | 风险 | 说明 |
 |---|---|
 | 语义变化 | 原本只在加载时生效的值变为运行时可变，插件需支持热更新 |
-| 配置钉住 | 字段改为 volatile 会使设置表单把它纳入 profile 行，受[实时配置](../../implemented/architecture/2026-09-19-profile-owned-live-configuration.zh.md)中的钉住规则影响 |
+| 配置钉住 | 字段改为 volatile 会使设置表单把它纳入 profile 行，受[实时配置](../../../../packages/boot/app-boot/README.zh.md#profiles)中的钉住规则影响 |
 | 首屏时序 | `connection` 在自身激活前就需要恢复参数，早于同步配置能参与的时间点 |

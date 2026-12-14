@@ -68,7 +68,7 @@ async function main(): Promise<void> {
       for (const architecture of CUA_ARCHITECTURES) {
         controller.signal.throwIfAborted()
         const directory = join(payload, 'native/bin', `darwin-${architecture}`)
-        await run('/usr/bin/xcrun', ['python3', join(root, 'packages/experimental/cua-macos/native/build_app.py'),
+        await run('/usr/bin/xcrun', ['python3', join(root, 'packages/computer-use/cua-macos/native/build_app.py'),
           '--arch', architecture === 'x64' ? 'x86_64' : 'arm64', '--scratch-path', join(scratch, `swift-${architecture}`),
           '--output-directory', directory, '--identity', `Developer ID Application: ${signing.signingIdentity}`], signingEnvironment)
         const { application } = readCuaApplication(directory)

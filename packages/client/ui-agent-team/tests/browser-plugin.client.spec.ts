@@ -2,13 +2,14 @@ import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { TeamModePane, TeamModeToggle, type TeamModePaneInjected } from '../src/client/TeamModeToggle.tsx'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import { TeamBoard, TeamProgress } from '../src/client/TeamBoard.tsx'
+import type { SessionPanelActivities } from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import { TeamTaskContent } from '../src/client/TeamBoard.tsx'
 import { TeamCommandRow } from '../src/client/TeamCommandRow.tsx'
 import { TeamDisableConfirmation, type TeamDisableConfirmationInjected } from '../src/client/TeamDisableConfirmation.tsx'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { apply, inject } from '../src/client/index.ts'
 import { apply as nodeApply } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -21,55 +22,92 @@ async function bench() {
   const collapseHeader = ctx.slots.register({
     name: 'root',
     children: {
-      'conversation.session.panel.section': { kind: 'list', scope: 'session' },
-      'conversation.session.panel.section.actions': { kind: 'keyed', scope: 'session' },
+      'conversation.session.panel.activity.item.content': { kind: 'keyed', scope: 'session' },
       'conversation.input.model': { kind: 'single', scope: 'session' },
       'shell.overlay': { kind: 'list', scope: 'root' },
     },
   } as never, () => null)
   const fiber = ctx.plugin({ inject: [...inject], apply })
   await fiber.await()
-  const entry = () => ctx.slots.entries('conversation.session.panel.section')
-    .find(candidate => candidate.component === TeamBoard)
-  const progress = () => ctx.slots.entries('conversation.session.panel.section.actions')
-    .find(candidate => candidate.component === TeamProgress)
-  return { ctx, fiber, entry, progress, collapseHeader }
+  const contentSlot = () => ctx.slots.entries('conversation.session.panel.activity.item.content')
+    .find(candidate => candidate.component === TeamTaskContent)
+  return { ctx, fiber, contentSlot, collapseHeader }
 }
 
 describe('task-board browser plugin', () => {
-  it('registers a disposable shared tasks section with its progress, without navigation or Team Remote services', async () => {
+  it('registers disposable expanded content slot and shared-tasks activity source when sessions + sessionPanelActivities arrive', async () => {
     const b = await bench()
     expect(inject).toEqual(['slots', 'locale'])
-    expect(b.entry()).toMatchObject({
-      options: { id: 'shared-tasks', order: 250 },
-      locale: 'agent-team',
-    })
-    expect(b.entry()!.inject).toBeUndefined()
-    expect(resolveSlotLabel(b.entry()!.options.label)).toBe('Shared tasks')
-    expect(b.progress()).toMatchObject({ options: { key: 'shared-tasks' }, locale: 'agent-team' })
-    expect(b.ctx.slots.entries('conversation.session.header.actions')).toHaveLength(0)
+    expect(b.contentSlot()).toMatchObject({ options: { key: 'shared-tasks' }, locale: 'agent-team' })
     const t = b.ctx.locale.bind('agent-team')
     expect(t('tasks')).toBe('Shared tasks')
+
+    const sid = brandString<SessionId>('root-session')
+    const list = createSnapshotStore({
+      ids: [sid],
+      byId: {},
+      phase: 'ready',
+      projectionsBySession: {
+        [sid]: {
+          state: 'ready',
+          error: null,
+          values: {
+            agentTeam: {
+              enabled: true,
+              tasks: [
+                {
+                  id: 'task-1', revision: 1, subject: 'Build', description: 'Details',
+                  status: 'in_progress', ownerId: sid, ownerName: 'lead',
+                  blockedBy: [], writeScopes: [], ready: true, writeScopeWarnings: [],
+                },
+              ],
+            },
+          },
+        },
+      },
+    })
+    const removed = vi.fn()
+    const register = vi.fn<SessionPanelActivities['register']>(() => removed)
+    b.ctx.provide('sessions', { list } as never)
+    b.ctx.provide('sessionPanelActivities', { register } as never)
+    await vi.waitFor(() => { expect(register).toHaveBeenCalledOnce() })
+
+    const activity = register.mock.calls[0]![0]
+    expect(activity.id).toBe('shared-tasks')
+    expect(activity.order).toBe(250)
+    expect(activity.showOnIsland).toBe(false)
+    expect(activity.title()).toBe('Shared tasks')
+    const snapshot = activity.observe(sid)
+    const onChange = vi.fn()
+    const off = snapshot.subscribe(onChange)
+    const initial = snapshot.getSnapshot()
+    expect(initial).toHaveLength(1)
+    expect(initial[0]).toMatchObject({ id: 'task-1', status: 'running', text: 'Build', action: { kind: 'expand' } })
+    expect(snapshot.getSnapshot()).toBe(initial)
+    b.ctx.locale.setLocale('zh')
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(activity.title()).toBe('共享任务')
+    off()
+
     await b.fiber.dispose()
-    expect(b.entry()).toBeUndefined()
-    expect(b.progress()).toBeUndefined()
-    expect(t('empty')).toBe('empty')
+    expect(removed).toHaveBeenCalledOnce()
+    expect(b.contentSlot()).toBeUndefined()
+    expect(t('tasks')).toBe('tasks')
   })
 
-  it('re-registers when the section slot is declared again', async () => {
+  it('re-registers activity content slot when the parent slot is declared again', async () => {
     const b = await bench()
-    expect(b.entry()).toBeDefined()
+    expect(b.contentSlot()).toBeDefined()
     b.collapseHeader()
-    expect(b.entry()).toBeUndefined()
+    expect(b.contentSlot()).toBeUndefined()
     b.ctx.slots.register({
       name: 'root',
       children: {
-        'conversation.session.panel.section': { kind: 'list', scope: 'session' },
-        'conversation.session.panel.section.actions': { kind: 'keyed', scope: 'session' },
+        'conversation.session.panel.activity.item.content': { kind: 'keyed', scope: 'session' },
       },
     } as never, () => null)
     await Promise.resolve()
-    expect(b.entry()).toBeDefined()
+    expect(b.contentSlot()).toBeDefined()
     await b.fiber.dispose()
   })
 

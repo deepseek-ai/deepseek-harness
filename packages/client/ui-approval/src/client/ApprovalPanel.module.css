@@ -162,9 +162,37 @@
 
 .actionRow {
   display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px 16px;
+  padding: 14px 16px;
+}
+
+.remember {
+  flex: 1 1 200px;
+  min-width: 0;
+  align-items: flex-start;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.remember > :first-child {
+  margin-top: 2px;
+}
+
+.remember > :last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 14px 16px;
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 @media (hover: hover) {
@@ -196,4 +224,8 @@
 }
 
 .withSubject .body { text-align: left; }
-.withSubject .actionRow { flex-wrap: wrap; }
+.withSubject .actionRow,
+.withRemember .actionRow { flex-wrap: wrap; }
+.withRemember .actionRow { justify-content: space-between; }
+.withSubject .actions,
+.withRemember .actions { flex-wrap: wrap; }

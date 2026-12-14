@@ -6,7 +6,7 @@ Status: implemented
 
 ## 问题
 
-[Session Store 拆分](2026-12-01-session-definitions-and-session-store.zh.md)之后，`@deepseek-ai/dsh-session` 只剩定义，`Session` 与 `SessionStore` 迁入提供 `ctx.sessions` 的 `@deepseek-ai/dsh-session-store`。但这个类仍同时承担三件事：它拥有一个 Session 的持久日志与写句柄，折叠消息面，并维护请求态的两份手写增量缓存（`headerFold` 与 `contextFold`）。
+[Session Store 拆分](../../../../packages/core/session/README.zh.md)之后，`@deepseek-ai/dsh-session` 只剩定义，`Session` 与 `SessionStore` 迁入提供 `ctx.sessions` 的 `@deepseek-ai/dsh-session-store`。但这个类仍同时承担三件事：它拥有一个 Session 的持久日志与写句柄，折叠消息面，并维护请求态的两份手写增量缓存（`headerFold` 与 `contextFold`）。
 
 - **数据没有独立的存在形态。** 创建一个 Session 要在一步之内校验种子、打开存储、构造对象。恢复在同一条路径里读取已存日志、修补被中断的最后一轮并把 closers 写入磁盘。分叉从父会话的私有日志构造子种子。没有任何东西能把可写数据交给 agent 工厂，也没有哪个测试能在不启动 store 的情况下验证数据行为。
 - **存储不可替换。** 唯一的实现嵌在类里。
@@ -17,10 +17,10 @@ Status: implemented
 
 一个 Session 的数据成为一等的服务缝，Session Store 是它的第一个消费者。
 
-- **`@deepseek-ai/dsh-session-data`**（新增，`packages/core/session-data`）是位于实现栈底部的库。它拥有数据类型、抽象类 `SessionDataService`（`ctx.sessionData`）、内存数组实现、分叉构造与错误码。它对投影、zod、存储后端一无所知，也不依赖 `dsh-llm`。
-- **`@deepseek-ai/dsh-session-data-persisted`**（新增插件，`packages/session/session-data-persisted`）是 provider，通过已挂载的 `ctx.sessionPersistence` 存储事件。它生来就是薄的：没有 `inject`、没有启动工作、不依赖 zod 或投影包。
-- **`@deepseek-ai/dsh-session-store`** 保留 `Session`、`SessionStore` 与 surface 折叠，并把它们全部构建在数据服务之上。它声明新的依赖；`dsh-session` 与所有领域插件不变。
-- **依赖只有一个方向：** store → data → definitions。`agent` 与 `agent-loop` 也通过仅类型的导入引用数据类型，位于 Agent → AgentLoop → 用户应用这条消费者链上。投影注册表与投影缓存依赖 definitions 与 data，对后者只导入 `ReadonlySessionData` 类型。持久化 provider 运行期依赖 data、definitions 与 `dsh-session-persistence`，并且也依赖 store：分叉子日志的整份校验与冷读校验都使用 Store 的 `validateSessionLog`，后者以 `ctx.get('sessions')?.messageProjections` 提供的消息解释器重放 surface。这是目前唯一在库内被接受的例外，依赖关系仍然无环。
+- **`@deepseek-ai/dsh-session-data`** 负责 `SessionDataService`（`ctx.sessionData`）、内存实现、分叉构造、状态注册与读取。它接收状态 schema，无需依赖具体投影或存储后端。
+- **`@deepseek-ai/dsh-session-data-persisted`** 在相应服务已挂载时使用 `ctx.sessionPersistence` 存储数据，使用 `ctx.sessionProjectionCache` 管理检查点。
+- **`@deepseek-ai/dsh-session-store`** 基于数据服务实现 `Session` 和 `SessionStore`，负责计算会话内容视图并注册内核状态定义。
+- **依赖方向。** Session Store 使用数据服务，数据服务使用会话定义。投影注册表向服务注册状态，并发布这些状态的视图。
 
 ### 会话数据对象
 
@@ -46,15 +46,15 @@ surface 重放从日志校验中移出：定义包里的 `checkSessionLog` 独�
 
 ### 由模块增强贡献的成员
 
-数据包通过增强 `@deepseek-ai/dsh-session` 声明 `Session.readonlyView(): ReadonlySessionData` 与 `SessionStore.prepare(data, options): Session`。Session Store 中的类实现这两个接口，`Session.fromData(data, options)` 是作用于相同数据与 mode 的类级构造入口；`SessionConstructionOptions` 携带共享的 `{ mode: 'create' | 'restore' }`。[构造决策](2026-12-04-session-construction-over-data.zh.md)拥有所有权、失败、fork 与 mode 边界。
+数据包通过增强 `@deepseek-ai/dsh-session` 声明 `Session.readonlyView(): ReadonlySessionData` 与 `SessionStore.prepare(data, options): Session`。Session Store 中的类实现这两个接口，`Session.fromData(data, options)` 是作用于相同数据与 mode 的类级构造入口；`SessionConstructionOptions` 携带共享的 `{ mode: 'create' | 'restore' }`。[Session Store](../../../../packages/core/session-store/README.zh.md)规定构造后的数据归属、哪些失败会释放数据以及分叉时如何选择模式。
 
 ### 请求态即定义
 
 已经拥有 `canonicalHeader` 与 `headerEquals` 的 `session-store/src/request-header.ts` 现在声明 `requestHeaderStateDefinition` 与 `requestContextStateDefinition`。它们留在包内：只有 Session 读取它们，因此包根入口不再导出。每个都是朴素的 `{ key, init, apply }` 对象：`init` 为 `null`，只有匹配的事件才产生新状态——规范化后的 header，或路由元数据的副本。这些转移是纯函数，只分配下一个状态，从不冻结它。拥有该状态的 Session 在首次通过 `Session.requestHeader()` 或 `Session.requestContext()` 把内核状态交给读者时，对其深冻结一次，之后持续返回同一个冻结对象。因此没有任何读者会收到的中间状态不承担冻结开销。`Session` 用 `this.data.getState(requestHeaderStateDefinition.key)?.value ?? undefined` 读取它们；初始的 `null` 映射为接口承诺的 `undefined`。静态工厂构造的 detached 会话与 store 拥有的会话读到相同的值，因为计算发生在它们各自持有的那份数据对象上。
 
-## 本变更有意不做的事
+## 状态恢复
 
-向 `SessionDataService` 登记状态定义、在每个已提交事件上推进它们、按 key 读取（`getState`）、对所有已登记状态做快照，以及持久化已登记状态，都不属于本次变更；[Session 状态归属](2026-12-07-session-state-ownership.zh.md)补上了它们并删除了 `evaluateState`。`requestHeader` 与 `requestContext` 的 checkpoint 行仍不写出：这两行是 host-only，没有任何客户端视图读取它们，而 checkpoint 行是可丢弃的派生数据，所以缺少这两行的已有缓存依然有效。`SessionProjectionRegistry` 保留既有的 `snapshot(session, keys?)`；状态 cell 以该 Session 数据的只读视图为键，并额外公开 `snapshotData(data, keys?)`，供只读数据视图读取。provider 不登记内核状态：由 Session Store 登记。`session-query` 的冷读经 `ctx.sessionData.open(id, { mode: 'read' })` 打开数据，并把只读数据暴露为 `SessionObservation.data`。除此之外，checkpoint、视图与 change feed 均不变。
+[会话状态归属](2026-12-07-session-state-ownership.zh.md)规定按键读取、状态代际与持久化机制。`requestHeader` 与 `requestContext` 的定义没有检查点字段，即使有缓存也从日志恢复。冷观测通过 `ctx.sessionData.open(id, { mode: 'read' })` 打开数据，经 `SessionObservation.data` 提供只读视图。
 
 ## 考虑过的替代方案
 
@@ -68,22 +68,22 @@ surface 重放从日志校验中移出：定义包里的 `checkSessionLog` 独�
 
 **为内核投影单开 `dsh-session-request` 包。** 它存在只是因为 store 当时不能依赖投影层。拆分之后可以依赖，所以定义住在 Session Store，不再新建包。
 
-**让 provider 继续背着登记。** 由 provider 登记内核投影会使存储依赖投影层与 zod。不采用；登记随后续变更移到 Session Store。
+**在持久化提供方中注册内核定义。** 这会让存储依赖消费方所需的状态，并排除纯内存组合。注册由 Session Store 负责。
 
 ## 影响
 
 - Session 的数据是一个对象、一项服务。Agent 会话从 `ctx.sessionData` 创建、恢复、读取和分叉；内存实现可以替换持久化实现，而无需改动 Session Store 或循环。
 - 大多数消费者继续原样导入 `dsh-session`；命名数据类型或驱动数据的包导入 `dsh-session-data`，产品组合挂载 `dsh-session-data-persisted`。
 - `evaluateState` 曾是一个公开的、收定义的读法。后续变更删除了它：它仅有的生产调用方——内核读取——改用 `getState`，而第二条按对象为键的计算路径会让“状态归 SessionData”出现例外。
-- 请求态现在是两个有名字、有稳定 key 的定义。后续变更只需登记它们并把主读法切到 key；转移函数本身已是最终形态。
+- Session Store 通过稳定键读取两项请求状态。
 - 四个私有折叠字段与两段手写循环由两个内核状态定义取代；类保留 `frozenHeader` 与 `frozenContext`，以便把每个新内核状态只冻结一次，随后把同一个对象交给读者。
 - 持久化格式没有任何变化：header、事件、标记与 closers 的写出方式与之前完全相同。
 - 本系列同时携带一个单独评审过的 PR 带来的空种子行为变化，记录在它自己的升级指南中。
 
 ## 相关
 
-- [Session 定义与 Session Store 是两个包](2026-12-01-session-definitions-and-session-store.zh.md)拥有本次变更所基于的拆分。
-- [会话 surface](2026-06-18-session-surface.zh.md)拥有 `SurfaceManager` 维护、`Session.fromData` 重放的有序视图。
+- [会话定义](../../../../packages/core/session/README.zh.md)独立于 Session Store 实现。
+- [会话 surface](../../../../docs/subsystems/session.zh.md#surface-types)拥有 `SurfaceManager` 维护、`Session.fromData` 重放的有序视图。
 - [弃用同步会话事件读取](2026-09-09-deprecate-synchronous-session-event-reads.zh.md)拥有 `ReadonlySessionData` 承载的过渡读法。
 - `docs/upgrade-guide/v0.2.3-alpha.3/` 下的 `dsh-session-data-package` 升级指南列出了新包与新说明符。
-- [Session 构造消费 Session 数据](2026-12-04-session-construction-over-data.zh.md)拥有构造、所有权与 fork 边界。
+- [会话构造](../../../../packages/core/session-store/README.zh.md)拥有构造、所有权与 fork 边界。

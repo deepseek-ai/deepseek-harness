@@ -1,0 +1,4 @@
+- region "访问地址":
+  - heading "访问地址" [level=3]
+  - code: {{current-origin}}
+  - button "复制链接" [disabled]

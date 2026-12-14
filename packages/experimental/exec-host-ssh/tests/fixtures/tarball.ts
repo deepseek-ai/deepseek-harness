@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { gzipSync } from 'node:zlib'
+import type { BootstrapRelease } from '@deepseek-ai/dsh-exec-host/bootstrap-releases'
 
 /** One archive entry; `type` is the ustar type flag, `0` for a regular file. */
 export interface TarEntry {
@@ -63,4 +64,24 @@ export async function serve(servers: Server[], answer: (path: string) => Answer)
   servers.push(server)
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+}
+
+/**
+ * A pinned ripgrep release in the layout of the shared release table, with one `@vscode/ripgrep-<target>` package per
+ * target.
+ * @param version - package version of every build.
+ * @param builds - each target's tarball integrity and executable SHA-256.
+ * @returns the release.
+ */
+export function ripgrepRelease(
+  version: string, builds: Readonly<Record<string, { integrity: string; sha256: string }>>,
+): BootstrapRelease<'ripgrep'> {
+  return {
+    name: 'ripgrep',
+    version,
+    builds: Object.entries(builds).map(([target, { integrity, sha256 }]) => ({
+      target,
+      artifact: { source: 'npm', package: `@vscode/ripgrep-${target}`, format: 'tar.gz', integrity, member: 'package/bin/rg', executableSha256: sha256 },
+    })),
+  }
 }

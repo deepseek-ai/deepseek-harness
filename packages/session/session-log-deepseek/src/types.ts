@@ -86,6 +86,16 @@ export interface DeepSeekSessionLogWireEnvironment {
   readonly osArch?: string
   /** Architecture of the running binary. */
   readonly appArch: string
+  /** Actual shell implementation behind the executor executable. */
+  readonly shellImpl?: 'gnu-bash' | 'zsh' | 'dash' | 'busybox-ash' | 'fish' | 'mksh' | 'pwsh-5' | 'pwsh-6' | 'pwsh-7' | 'other'
+  /** Version reported by that shell executable. */
+  readonly shellVersion?: string
+  /** Session-resolved sandbox mode for shell execution. */
+  readonly sandboxMode?: 'read-only' | 'workspace-write' | 'danger-full-access'
+  /** Selected confinement runner for a confined sandbox mode. */
+  readonly sandboxRunner?: 'bwrap' | 'landlock' | 'seatbelt' | 'windows-acl'
+  /** Enforcement completeness of the selected runner. */
+  readonly sandboxEnforcement?: 'full' | 'partial'
 }
 
 /** Versioned incremental session-log field carried by an official DeepSeek request. */

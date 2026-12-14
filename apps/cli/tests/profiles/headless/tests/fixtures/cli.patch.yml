@@ -8,14 +8,6 @@
 - id: llm-deepseek
   disabled: true
 
-- id: agent-loop
-  config:
-    agents:
-      - id: main
-        provider: cli-mock
-        model: cli-mock
-        cwd: !!js process.cwd()
-
 - id: shell-env
   config:
     dshHome: './.dsh-home'
@@ -35,6 +27,13 @@
 - insert:
     - id: cli-mock-llm
       name: '../../../../../../../packages/test-support/loader-smoke/tests/fixtures/cli-mock-llm.ts'
+
+    - id: fixture-root-agent
+      name: '../../../../../../../packages/test-support/loader-smoke/tests/fixtures/fixture-root-agent.ts'
+      config:
+        provider: cli-mock
+        model: cli-mock
+        cwd: !!js process.cwd()
 
 - id: sandbox-policy
   inject: []

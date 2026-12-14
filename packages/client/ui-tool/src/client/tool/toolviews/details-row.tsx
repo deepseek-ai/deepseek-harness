@@ -2,9 +2,9 @@
 import { useMemo } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import {
-  IconAgentPresetOutlineRegular, IconBranchOutlineRegular, IconChecklistOutlineRegular, IconClockOutlineRegular,
-  IconCodeOutlineRegular, IconCordisPluginOutlineRegular, IconGoalOutlineRegular, IconSearchOutlineRegular,
-  IconUsersOutlineRegular,
+  IconAgentPresetOutlineRegular, IconAgentsOutlineRegular, IconBranchOutlineRegular, IconChecklistOutlineRegular,
+  IconClockOutlineRegular, IconCodeOutlineRegular, IconCordisPluginOutlineRegular, IconGoalOutlineRegular,
+  IconSearchOutlineRegular, IconTerminalOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '../../contract/slots.ts'
@@ -23,17 +23,18 @@ const LSP_TITLE_KEYS = {
   hover: 'tool.title.hoverSymbol',
 } as const
 
-/** Agent delegation, discovery, and coordination share the two-person icon. */
+/** Agent delegation, discovery, and coordination share the dual-bot agents icon. */
 const AGENT_TOOLS = new Set(['subagent', 'subagent_fork', 'list_subagent_models', 'spawn_teammate', 'list_agents', 'send_message', 'session_send_message', 'interrupt_agent', 'wait_agent'])
 
 function detailIcon(toolName: string) {
-  if (AGENT_TOOLS.has(toolName)) return <IconUsersOutlineRegular size={14} />
+  if (AGENT_TOOLS.has(toolName)) return <IconAgentsOutlineRegular size={14} />
   if (toolName.startsWith('schedule_')) return <IconClockOutlineRegular size={14} />
   if (toolName.endsWith('_goal')) return <IconGoalOutlineRegular size={14} />
   if (toolName.startsWith('cordis_')) return <IconCordisPluginOutlineRegular />
   if (toolName.startsWith('terminal_')) return <IconCodeOutlineRegular size={14} />
   if (toolName.startsWith('session_') || toolName === 'lsp') return <IconSearchOutlineRegular size={14} />
-  if (toolName.startsWith('job_') || toolName.startsWith('team_task_')) return <IconChecklistOutlineRegular />
+  if (toolName.startsWith('job_')) return <IconTerminalOutlineRegular size={14} />
+  if (toolName.startsWith('team_task_')) return <IconChecklistOutlineRegular />
   if (toolName === 'workflow' || toolName === 'ralph') return <IconBranchOutlineRegular size={14} />
   return <IconAgentPresetOutlineRegular size={14} />
 }

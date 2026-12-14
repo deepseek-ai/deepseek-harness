@@ -66,6 +66,7 @@ test('fetches history with READ_TOKEN and strips credential variables from child
     PATH: '/usr/bin',
     HOME: '/tmp/dsh-ownership-home',
     READ_TOKEN: 'app-read-token',
+    TEAM_READ_TOKEN: 'app-team-read-token',
     GITHUB_TOKEN: 'job-token',
     GH_TOKEN: 'gh-token',
     APPROVAL_TOKEN: 'machine-pat',
@@ -106,7 +107,7 @@ test('fetches history with READ_TOKEN and strips credential variables from child
 
   for (const call of calls) {
     assert.ok(call.options.env, `${call.file} ${call.args[0]} has no environment`)
-    for (const name of ['READ_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN', 'APPROVAL_TOKEN', 'COMMENT_TOKEN', 'DELEGATION_TOKEN', 'DECISION_TOKEN', 'LEGACY_WRITE_TOKEN', 'GITHUB_APP_PRIVATE_KEY', 'DSH_APPROVAL_APP_PRIVATE_KEY']) {
+    for (const name of ['READ_TOKEN', 'TEAM_READ_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN', 'APPROVAL_TOKEN', 'COMMENT_TOKEN', 'DELEGATION_TOKEN', 'DECISION_TOKEN', 'LEGACY_WRITE_TOKEN', 'GITHUB_APP_PRIVATE_KEY', 'DSH_APPROVAL_APP_PRIVATE_KEY']) {
       assert.equal(call.options.env[name], undefined, `${call.file} ${call.args[0]} inherited ${name}`)
     }
   }

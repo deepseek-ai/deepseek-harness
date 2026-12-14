@@ -52,7 +52,7 @@ bundle 为自己声明为依赖的包插入的行，加载的是该 bundle 自�
 | 其他 profile、链接目录、profiles 树之外的路径 | 否 |
 
 - 已绑定的包名按来自该 bundle 的 manifest 的请求来路由：这样的 import 在拦截层有条目时用那个条目，否则由 Node 从 bundle 出发自己查找。`exports`、conditions、子路径和错误码仍由 Node 处理。匹配先于本地包名和 profile `node_modules` 里的物理副本。
-- 交给 Node 的 importer 是 bundle 的 manifest 的真实路径，在这一行被请求时才读取。[源码启动器](2026-07-29-dsh-source-launch-tsx-esm.zh.md)只对 `node_modules` 之外的 importer 把 workspace 包映射到源码，而源码检出是经过那里的链接到达它的 bundle 的。
+- 交给 Node 的 importer 是 bundle 的 manifest 的真实路径，在这一行被请求时才读取。[源码启动器](../../../../AGENTS.md)只对 `node_modules` 之外的 importer 把 workspace 包映射到源码，而源码检出是经过那里的链接到达它的 bundle 的。
 - bundle 够不着这个包时，这一行加载失败。请求不会退回 profile 目录的查找。
 - CommonJS 请求的来源总是一个文件，所以不使用绑定。
 - 三方插件 import 它写死的那个包时，仍然得到自己的副本，与这一行运行的副本并存。

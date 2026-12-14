@@ -6,3 +6,4 @@ recording: live
 header:
   class: web-deepseek-chat-import
   pin: true
+  toolSchemasSource: fresh-round-trip

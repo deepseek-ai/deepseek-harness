@@ -6,7 +6,7 @@ export function apply(ctx, config) {
   ctx.on('agent/created', ({ agent }) => {
     const selections = []
     const finished = []
-    agent.ctx.on('cua/operation-dispatched', (event) => {
+    agent.ctx.on('cua/operation-submit', (event) => {
       if (event.sessionId !== agent.id || event.target?.windowId === undefined) return
       selections.push({ appName: event.target.appName, windowId: event.target.windowId })
       finished.push(event.finished)

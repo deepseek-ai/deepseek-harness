@@ -41,14 +41,14 @@ export function markdownLinkSourcePaths(scanRoot: string = root): string[] {
     .map(file => relative(scanRoot, file.abs).replaceAll('\\', '/'))
 }
 
-/** A broken relative link: a missing target path or a missing anchor on it. */
+/** A broken or disallowed relative link: a missing target, missing anchor, or source line reference. */
 interface Violation {
   file: string
   /** 1-based line where the link/image/definition node starts. */
   line: number
   url: string
-  /** What failed: the target file or the fragment onto it. */
-  reason: 'target' | 'anchor'
+  /** What failed: the target file, the fragment onto it, or a disallowed source line reference. */
+  reason: 'target' | 'anchor' | 'line-reference'
 }
 
 /**
@@ -149,8 +149,8 @@ export function documentAnchors(source: string, tree: Nodes = parseMarkdown(sour
 
 /** One Markdown file's link inputs and exposed anchors, collected from a single parse. */
 export interface MarkdownLinkDocument {
-  /** Link, image, and definition destinations with their 1-based start lines, in document order. */
-  destinations: { url: string; line: number }[]
+  /** Link, image, and definition destinations with their 1-based start lines and link text, in document order. */
+  destinations: { url: string; line: number; text: string }[]
   /** Fragments that links into this document may name. */
   anchors: Set<string>
 }
@@ -163,12 +163,26 @@ export interface MarkdownLinkCache {
   exists: (absPath: string) => boolean
 }
 
+function linkText(node: Nodes): string {
+  const parts: string[] = []
+  visitMarkdown(node, (child: Nodes): void => {
+    if ((child.type === 'text' || child.type === 'inlineCode') && 'value' in child) {
+      parts.push(child.value)
+    }
+  })
+  return parts.join('').trim()
+}
+
 function markdownLinkDocument(source: string): MarkdownLinkDocument {
   const tree = parseMarkdown(source)
   const destinations: MarkdownLinkDocument['destinations'] = []
   visitMarkdown(tree, (node: Nodes): void => {
     if ((node.type === 'link' || node.type === 'image' || node.type === 'definition') && 'url' in node) {
-      destinations.push({ url: node.url, line: node.position?.start.line ?? 0 })
+      destinations.push({
+        url: node.url,
+        line: node.position?.start.line ?? 0,
+        text: node.type === 'link' ? linkText(node) : '',
+      })
     }
   })
   return { destinations, anchors: documentAnchors(source, tree) }
@@ -202,15 +216,16 @@ export function markdownLinkCache(): MarkdownLinkCache {
 }
 
 /**
- * Find every broken relative cross-link in one Markdown file via its AST: a
- * relative target that does not exist, or a fragment onto a Markdown file
- * (same-file `#anchor` links included) that names no heading slug or explicit
- * `<a id>` there. Fragments onto non-Markdown targets (`file.ts#L10`) carry
- * renderer-owned semantics and are not judged.
+ * Find every broken or line-pinned relative cross-link in one Markdown file via
+ * its AST: a relative target that does not exist, a fragment onto a Markdown
+ * file (same-file `#anchor` links included) that names no heading slug or
+ * explicit `<a id>` there, or a relative link carrying a source line fragment
+ * (`file.ts#L10`) or `:line` label (`file.ts:10`). Non-line fragments onto
+ * non-Markdown targets carry renderer-owned semantics and are not judged.
  * @param absPath - absolute path of the Markdown source to scan.
  * @param cache - parses and target probes shared across files for cross-link checks.
  * @param scanRoot - repository root violations are reported relative to.
- * @returns one entry per broken link, in document order.
+ * @returns one entry per broken or disallowed link, in document order.
  */
 export function findViolations(
   absPath: string,
@@ -220,7 +235,7 @@ export function findViolations(
   const file = relative(scanRoot, absPath)
   const dir = dirname(absPath)
   const out: Violation[] = []
-  for (const { url, line } of cache.document(absPath).destinations) {
+  for (const { url, line, text } of cache.document(absPath).destinations) {
     if (isExternal(url)) continue
     const target = pathPart(url)
     const resolved = target === '' ? absPath : resolve(dir, target)
@@ -229,12 +244,28 @@ export function findViolations(
       continue
     }
     const fragment = fragmentPart(url)
+    if (fragment !== null && !resolved.endsWith('.md') && /^L\d+(?:-L?\d+)?$/u.test(fragment)) {
+      out.push({ file, line, url, reason: 'line-reference' })
+      continue
+    }
+    if (text !== '' && /(?:^|\/)[^/\s:]+\.[A-Za-z0-9]+:\d+(?:-\d+)?(?::\d+)?$/u.test(text)) {
+      out.push({ file, line, url, reason: 'line-reference' })
+      continue
+    }
     if (fragment === null || !resolved.endsWith('.md')) continue
     if (!cache.document(resolved).anchors.has(fragment)) {
       out.push({ file, line, url, reason: 'anchor' })
     }
   }
   return out
+}
+
+function violationMessage(reason: Violation['reason']): string {
+  switch (reason) {
+    case 'target': return 'target does not exist'
+    case 'anchor': return 'no such anchor in target'
+    case 'line-reference': return 'local links must omit source line numbers'
+  }
 }
 
 if (process.argv[1] && import.meta.filename === resolve(process.argv[1])) {
@@ -250,7 +281,7 @@ if (process.argv[1] && import.meta.filename === resolve(process.argv[1])) {
 
   console.error('verify-md-links: broken relative cross-links found:')
   for (const v of all) {
-    console.error(`  ${v.file}:${v.line}  ${v.url}  (${v.reason === 'target' ? 'target does not exist' : 'no such anchor in target'})`)
+    console.error(`  ${v.file}:${v.line}  ${v.url}  (${violationMessage(v.reason)})`)
   }
   process.exit(1)
 }

@@ -168,4 +168,4 @@ The backend still has a broader pre-existing lifecycle gap: dispose does not own
 - **Let the first caller's signal cancel shared work** — makes later callers depend on unrelated cancellation timing.
 - **Rerun migration after source drift** — can replace history already shown to readers and makes one logical operation process the same large file more than once.
 - **Always keep read handles on primed memory** — prevents an existing handle from seeing later append and diverges from ordinary persistence refresh behavior.
-- [Session construction consumes Session data](2026-12-04-session-construction-over-data.md) owns the data-to-Session boundaries that consume the reported event state.
+- [Session construction](../../../../packages/core/session-store/README.md) owns the data-to-Session boundaries that consume the reported event state.

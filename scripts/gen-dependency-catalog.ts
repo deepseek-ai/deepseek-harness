@@ -1,19 +1,15 @@
-/** Generate the README npx dependency catalog from a recorded public npm resolution. */
+/** Generate the published npm dependency catalog on demand from the public npm registry. */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { runCommandWithTimeout } from './benchmark-npm-resolution.ts'
 
-const ROOT = resolve(import.meta.dirname, '..')
 const PACKAGE = '@deepseek-ai/dsh'
 const ENTRY = `node_modules/${PACKAGE}`
 const REGISTRY = 'https://registry.npmjs.org/'
-const LOCK = 'scripts/dependency-catalog/package-lock.json'
-const METADATA = 'scripts/dependency-catalog/resolution.json'
-const OUT = 'docs/dependency-catalog.json'
 
 /** npm lockfile fields used to describe an installed package or optional candidate. */
 interface PackageEntry {
@@ -42,7 +38,8 @@ export interface DependencyRow {
   readonly libc?: readonly string[]
 }
 
-interface ResolutionMetadata {
+/** Host and resolver environment captured alongside one npm lockfile resolution. */
+export interface ResolutionMetadata {
   capturedAt: string
   npm: string
   node: string
@@ -147,8 +144,8 @@ export function collectDependencies(input: unknown): { version: string; rows: De
   return { version: cli.version, rows }
 }
 
-function readMetadata(scanRoot: string): ResolutionMetadata {
-  const value = record(JSON.parse(readFileSync(resolve(scanRoot, METADATA), 'utf8')), 'resolution metadata')
+function parseMetadata(input: unknown): ResolutionMetadata {
+  const value = record(input, 'resolution metadata')
   if (value['registry'] !== REGISTRY || value['installStrategy'] !== 'hoisted') {
     throw new Error('dependency-catalog: expected the public npm registry and hoisted install strategy')
   }
@@ -192,34 +189,22 @@ export function deduplicateDependencies(rows: readonly DependencyRow[]): {
   return sorted
 }
 
-function renderCatalog(lock: unknown, metadata: ResolutionMetadata): string {
+/**
+ * Validate a lockfile and resolution metadata and render the deterministic JSON catalog.
+ * @param lock - Parsed npm lockfile v3 from a consumer requesting only dsh@latest.
+ * @param metadata - Environment metadata from the npm resolution run.
+ * @returns Deterministic JSON with one trailing newline.
+ */
+export function renderDependencyCatalog(lock: unknown, metadata: unknown): string {
+  const validatedMetadata = parseMetadata(metadata)
   const { version, rows } = collectDependencies(lock)
   return `${JSON.stringify({
     package: PACKAGE,
     version,
     requested: `${PACKAGE}@latest`,
-    resolution: metadata,
+    resolution: validatedMetadata,
     dependencies: deduplicateDependencies(rows),
   }, null, 2)}\n`
-}
-
-/**
- * Compute the JSON catalog without network access or writes.
- * @param scanRoot - Repository root containing the recorded npm resolution.
- * @returns Deterministic JSON with one trailing newline.
- */
-export function computeDependencyCatalog(scanRoot: string = ROOT): string {
-  return renderCatalog(JSON.parse(readFileSync(resolve(scanRoot, LOCK), 'utf8')), readMetadata(scanRoot))
-}
-
-/**
- * Check the generated JSON against the recorded npm resolution.
- * @param scanRoot - Repository root containing the resolution and catalog.
- * @returns Whether the catalog exists and matches its inputs byte for byte.
- */
-export function isDependencyCatalogCurrent(scanRoot: string = ROOT): boolean {
-  return existsSync(resolve(scanRoot, OUT))
-    && readFileSync(resolve(scanRoot, OUT), 'utf8') === computeDependencyCatalog(scanRoot)
 }
 
 /**
@@ -256,7 +241,7 @@ async function runNpm(args: readonly string[], cwd: string, env: NodeJS.ProcessE
   return result.output.trim()
 }
 
-async function refreshResolution(): Promise<void> {
+async function resolvePublishedCatalog(): Promise<string> {
   const temporary = await mkdtemp(join(tmpdir(), 'dsh-dependency-catalog-'))
   try {
     writeFileSync(join(temporary, 'package.json'), `${JSON.stringify({
@@ -274,31 +259,23 @@ async function refreshResolution(): Promise<void> {
       capturedAt: new Date().toISOString(), npm, node: process.versions.node,
       platform: process.platform, arch: process.arch, registry: REGISTRY, installStrategy: 'hoisted',
     }
-    const catalog = renderCatalog(JSON.parse(lock), metadata)
-    mkdirSync(resolve(ROOT, dirname(LOCK)), { recursive: true })
-    writeFileSync(resolve(ROOT, LOCK), lock)
-    writeFileSync(resolve(ROOT, METADATA), `${JSON.stringify(metadata, null, 2)}\n`)
-    writeFileSync(resolve(ROOT, OUT), catalog)
+    return renderDependencyCatalog(JSON.parse(lock), metadata)
   } finally {
     await rm(temporary, { recursive: true, force: true, maxRetries: 3 })
   }
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { check: { type: 'boolean' }, refresh: { type: 'boolean' } } })
-  if (values.check && values.refresh) throw new Error('dependency-catalog: --check cannot refresh the registry record')
-  if (values.refresh) {
-    await refreshResolution()
-  } else if (values.check) {
-    if (!isDependencyCatalogCurrent()) {
-      throw new Error(`dependency-catalog: stale ${OUT}; run pnpm run gen-dependency-catalog`)
-    }
-    console.log('dependency-catalog: JSON matches the recorded npm resolution')
+  const { values } = parseArgs({ options: { out: { type: 'string' } } })
+  const catalog = await resolvePublishedCatalog()
+  if (values.out !== undefined) {
+    const destination = resolve(values.out)
+    mkdirSync(dirname(destination), { recursive: true })
+    writeFileSync(destination, catalog)
+    console.log(`dependency-catalog: wrote ${values.out}`)
     return
-  } else {
-    writeFileSync(resolve(ROOT, OUT), computeDependencyCatalog())
   }
-  console.log(`dependency-catalog: generated ${OUT}`)
+  process.stdout.write(catalog)
 }
 
 if (process.argv[1] !== undefined && import.meta.filename === resolve(process.argv[1])) await main()

@@ -6,4 +6,5 @@ recording: authored
 header:
   class: complete-prompt-in-history
   pin: true
+  toolSchemasSource: text-turn
   promptChanges: 3

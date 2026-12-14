@@ -55,7 +55,9 @@ it('runs the chosen control and closes, omits the test switch without one, and s
   choose(en['diff.splitAria'])
   choose(en['diff.wrapAria'])
   choose(en['diff.refresh'])
-  const actions = [m.options.toggleExpansion, m.options.toggleSplit, m.options.toggleWrap, m.options.refresh]
+  const { refresh } = m.options
+  if (refresh === undefined) throw new Error('the mount offers a refresh')
+  const actions = [m.options.toggleExpansion, m.options.toggleSplit, m.options.toggleWrap, refresh]
   expect(actions.map(action => vi.mocked(action).mock.calls.length))
     .toEqual([1, 1, 1, 1])
   fireEvent.click(m.trigger)
@@ -65,6 +67,12 @@ it('runs the chosen control and closes, omits the test switch without one, and s
   const hidden = mount({ hasFiles: false }, false)
   fireEvent.click(hidden.trigger)
   expect(hidden.trigger.getAttribute('aria-expanded')).toBe('false')
+})
+
+it('lists no refresh where the toolbar offers none', () => {
+  const m = mount({ refresh: undefined }, true, '3')
+  fireEvent.click(m.trigger)
+  expect(m.rows()).toEqual([en['diff.expandAll'], en['diff.splitAria'], en['diff.wrapAria'], en['tests.hide']])
 })
 
 it('toggles test files from the menu', () => {

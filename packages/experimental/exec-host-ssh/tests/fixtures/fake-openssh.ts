@@ -23,6 +23,8 @@ interface State {
   /** Extra `ssh -G` lines, to exceed output bounds. */
   readonly configPadding?: number
   readonly keygenFails?: boolean
+  readonly home?: string
+  readonly windows?: boolean
 }
 
 const [tool, statePath, ...words] = process.argv.slice(2)
@@ -72,7 +74,17 @@ switch (tool) {
     if (!entries.some(fields => fields[1] === state.keyType && fields[2] === state.keyBase64)) {
       fail('@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@', 255)
     }
-    const child = spawn('/bin/sh', ['-c', args[index + 2]!], { stdio: 'inherit' })
+    const command = args[index + 2]!
+    if (state.windows) {
+      if (command.startsWith('powershell.exe ')) {
+        process.stdout.write('x64\n')
+        break
+      }
+      process.exitCode = 1
+      break
+    }
+    const env = state.home === undefined ? process.env : { ...process.env, HOME: state.home }
+    const child = spawn('/bin/sh', ['-c', command], { stdio: 'inherit', env })
     child.on('exit', (code) => { process.exit(code ?? 1) })
     break
   }

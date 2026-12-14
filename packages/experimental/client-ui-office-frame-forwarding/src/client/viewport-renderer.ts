@@ -48,6 +48,7 @@ function visibleArea(demand: Demand): Rect {
 }
 
 /** Choose the largest configured margin that fits Kit's 4096-pixel edges, reducing DPR only after margins reach zero.
+ * The plan can still exceed the editor output limit; painting applies that limit separately.
  * @param demand - Latest visible content and physical scale.
  * @param overscan - Configured viewport fraction on each side.
  * @returns Integer twip window, physical dimensions and usable margins.
@@ -66,6 +67,44 @@ export function renderWindow(demand: Demand, overscan: number): WindowPlan {
   return { window, deviceScale, marginX, marginY,
     pixelWidth: Math.min(MAX_OFFICE_PIXEL_DIMENSION, Math.max(1, Math.round(window.width * density))),
     pixelHeight: Math.min(MAX_OFFICE_PIXEL_DIMENSION, Math.max(1, Math.round(window.height * density))) }
+}
+
+/** Bisection steps that place a margin or DPR share within 2^-20 of the largest share that fits. */
+const FIT_STEPS = 20
+
+/**
+ * Keep a render window within the editor output limit. Kit rejects a shared frame whose RGBA bytes exceed it, and the
+ * view treats that rejection as a terminal failure. Both margins shrink by one share first, so the visible content keeps
+ * its density; render DPR drops only once the visible area alone exceeds the limit. Each candidate is a complete plan,
+ * so edge rounding cannot carry a frame past the limit.
+ * @param demand - Latest visible content and physical scale.
+ * @param overscan - Configured viewport fraction on each side.
+ * @param maxBytes - Editor output limit, `maxPagePreviewBytes`.
+ * @returns The {@link renderWindow} plan when it fits, otherwise the largest fitting plan.
+ */
+function boundedWindow(demand: Demand, overscan: number, maxBytes: number): WindowPlan {
+  const fits = (plan: WindowPlan): boolean => plan.pixelWidth * plan.pixelHeight * 4 <= maxBytes
+  const full = renderWindow(demand, overscan)
+  if (fits(full)) return full
+  const visible = renderWindow(demand, 0)
+  if (fits(visible)) return largestFitting(share => renderWindow(demand, overscan * share), fits)
+  return largestFitting(share => renderWindow({ ...demand, deviceScale: visible.deviceScale * share }, 0), fits)
+}
+
+/**
+ * Bisect the largest share in [0, 1] whose plan fits. A larger share never yields a smaller frame.
+ * @param plan - Plan for one share.
+ * @param fits - Whether a plan stays within the limit.
+ * @returns The largest fitting plan found, or the plan for share 0.
+ */
+function largestFitting(plan: (share: number) => WindowPlan, fits: (plan: WindowPlan) => boolean): WindowPlan {
+  let low = 0, high = 1, best = plan(0)
+  for (let step = 0; step < FIT_STEPS; step++) {
+    const share = (low + high) / 2, candidate = plan(share)
+    if (fits(candidate)) { low = share; best = candidate }
+    else high = share
+  }
+  return best
 }
 
 function intersects(a: Rect, b: Rect): boolean {
@@ -210,7 +249,7 @@ export class ViewportRenderer {
       const demand = this.demand, requested = this.requested
       if (!this.canPaint() || demand === undefined) return
       const plan = requested === undefined || this.needsWindow(demand)
-        ? renderWindow(demand, this.settings.overscanViewports) : requested.plan
+        ? boundedWindow(demand, this.settings.overscanViewports, this.settings.maxPagePreviewBytes) : requested.plan
       // This call is reached only after the preceding paint promise settled.
       await this.owner.setWindow(plan.window)
       this.requested = { plan, part: demand.part, scale: demand.view.scale, dpr: demand.deviceScale }

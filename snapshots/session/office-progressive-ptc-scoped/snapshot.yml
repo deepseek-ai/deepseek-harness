@@ -7,7 +7,7 @@ recording: authored
 header:
   class: office-render-tools-ptc-scoped
   pin: true
-  toolSchemasSource: ptc-scoped-repl
+  toolSchemasSource: ptc-turn-scoped
   promptChanges: 1
 workspace:
   setup: office-retired-ptc

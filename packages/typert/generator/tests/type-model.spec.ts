@@ -1,5 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ts from 'typescript'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -1734,9 +1736,17 @@ describe('FaceModelEmitter', { timeout: 60_000 }, () => {
     expect(artifact.js).toMatchSnapshot()
     expect(artifact.dts).toMatchSnapshot()
 
-    // The one case that runs generated code against the real zod package resolves it from beside this directory.
-    const root = mkdtempSync(join(import.meta.dirname, '.generated-model-'))
-    onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
+    // Keep the temporary runtime/typecheck directory in tmpdir() with junctions to the real zod and @types/node packages.
+    const root = mkdtempSync(join(tmpdir(), 'dsh-typert-generated-model-'))
+    onTestFinished(() => { rmSync(root, { recursive: true, force: true, maxRetries: 3 }) })
+    const resolveFromTest = createRequire(import.meta.url)
+    mkdirSync(join(root, 'node_modules', '@types'), { recursive: true })
+    symlinkSync(dirname(resolveFromTest.resolve('zod/package.json')), join(root, 'node_modules', 'zod'), 'junction')
+    symlinkSync(
+      dirname(resolveFromTest.resolve('@types/node/package.json')),
+      join(root, 'node_modules', '@types', 'node'),
+      'junction',
+    )
     const modulePath = join(root, 'host.mjs')
     writeFileSync(modulePath, artifact.js)
     const generated = await import(`${pathToFileURL(modulePath).href}?test=${Date.now()}`) as {

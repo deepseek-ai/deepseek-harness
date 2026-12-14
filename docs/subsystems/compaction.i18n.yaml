@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/compaction.md
 /compaction:
-  en: 2b372c8f979dfc0e
-  zh: 818c50976481b90b
+  en: 42d179b385203a9d
+  zh: 92d12c5969b042a3
 /compaction/the-compaction-session-events:
   en: 1c71c156254859ea
   zh: 4306125484deeee6

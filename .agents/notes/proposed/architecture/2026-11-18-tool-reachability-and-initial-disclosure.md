@@ -20,7 +20,7 @@ Describe every reachable tool with two model-facing dimensions, defined by what 
 | `program` | Callable only from inside a `run_code` program. |
 | `both` | Callable either way. |
 
-Authorization is separate: a tool removed by `restrict()` or not added for the Agent by its provider is absent from this model; a guard denies one execution and changes neither dimension.
+Resolve whether `both` means eligibility under either root registry or simultaneous exposure on one Agent. The latter would reopen the [mixed presentation decision](../../implemented/simplification/2026-10-05-native-or-ptc-presentation.md) and needs a concrete use case and evidence that the extra declarations are worthwhile. A tool removed by `restrict()` or omitted by its provider is absent. A guard can deny an execution without changing either dimension.
 
 ### Initial disclosure
 
@@ -42,7 +42,7 @@ Every reachable tool is searchable; `none` only means absent from the initial di
 ## Acceptance criteria
 
 - Each registered tool resolves to one value per dimension per step, and both root registries read the same resolution.
-- A `none` tool is found through `tool_search` and then called under each root registry in a recorded snapshot; a `native` activation projects through [active tool headers](../../implemented/architecture/2026-09-20-dynamic-tool-updates.md).
+- A `none` tool is found through `tool_search` and then called under each root registry in a recorded snapshot; a `native` activation projects through [active tool headers](../../../../packages/core/tools/README.md).
 
 ## Risks
 

@@ -22,11 +22,11 @@ export interface ExecHostFace {
   /**
    * List one directory of an execution host.
    * @param handle - execution host handle from the state.
-   * @param path - absolute directory to list.
+   * @param path - absolute directory to list, or undefined for the execution host's home directory.
    * @param signal - aborts the read.
    * @returns the listing, or the failure the menu reports.
    */
-  readonly listDirectories: (handle: string, path: string, signal: AbortSignal) => Promise<RemoteResult<ExecHostOptionListing>>
+  readonly listDirectories: (handle: string, path: string | undefined, signal: AbortSignal) => Promise<RemoteResult<ExecHostOptionListing>>
   /**
    * Record the execution host and directory the Session's following tool calls run on, then publish the
    * committed selection.

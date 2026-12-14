@@ -109,6 +109,8 @@ const agent = {
 }
 ```
 
+挂载 `AgentRegistry` 后，`await registerTestAgent(ctx, agent)` 以 `startup` 来源发布实现完整运行时 `Agent` 接口的夹具，并等待串行的 `agent/created` 监听器执行完毕。调用返回的 disposer 或释放调用方作用域，都会从注册表中移除该 Agent。
+
 ### 何时使用
 
 当测试对象是生产 loop 或持久 Inbox 行为时，使用依赖与 loop 辅助函数。只需要编辑队列的消费方领域测试使用结构化桩。当测试探测服务注入失败或部分拓扑时，请直接挂载依赖，因为辅助函数隐藏的正是这类测试必须控制的接线。

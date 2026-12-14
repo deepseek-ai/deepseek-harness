@@ -337,8 +337,10 @@ function panelProps(
     'detail.aria': 'Approval details',
     escalation: `Tool ${pending.toolName} asks`,
     reject: 'Reject',
+    allow: 'Allow',
     allowOnce: 'Allow once',
-    allowAlways: 'Always allow',
+    rememberChoice: 'Remember my choice',
+    rememberChoiceForApp: 'Remember my choice for this app',
   }
   return {
     matched: pending,
@@ -522,32 +524,70 @@ describe('package entries', () => {
   })
 })
 
-it.each(['allow', 'reject', 'always', 'keyboard'] as const)('settles a fixed application decision through %s without free text', async (choice) => {
-  const onAllow = vi.fn(async () => {}), onReject = vi.fn(async () => {}), onAlways = vi.fn(async () => {})
-  const actions = { allow: onAllow, reject: onReject, always: onAlways }
-  render(<ApprovalCard {...{
-    requestKey: 'app-approval', title: 'Control this app?', description: 'Only for this task.',
-    subject: { name: 'Calculator', ...choice === 'keyboard' ? {} : { icon: 'data:image/png;base64,aWNvbg==' } }, allowLabel: 'Allow for this task',
-    canAnswer: () => true, onAllow, onReject, onAlways, renderSlot: vi.fn(() => null),
-    t: (key: string) => ({ reject: 'Reject', allowAlways: 'Always allow' })[key] ?? key, useDocumentPortal: () => Portal,
-  } as FactoryComponentPropsOf<'conversation.approval.card'>} />)
-  expect(screen.getByText('Calculator')).toBeTruthy()
-  if (choice === 'keyboard') expect(document.querySelector('img')).toBeNull()
-  else expect(document.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,aWNvbg==')
-  expect(screen.queryByRole('textbox')).toBeNull()
-  const action = choice === 'keyboard' ? 'allow' : choice
-  if (choice === 'keyboard') {
-    const detail = screen.getByRole('group')
-    detail.focus()
-    fireEvent.keyDown(detail, { key: 'Enter', code: 'Enter' })
-    fireEvent.keyDown(detail, { key: 'Enter', code: 'Enter' })
-  } else {
-    const label = { allow: 'Allow for this task', reject: 'Reject', always: 'Always allow' }[choice]
-    fireEvent.click(screen.getByRole('button', { name: label }))
-    fireEvent.click(screen.getByRole('button', { name: label }))
-  }
-  await waitFor(() => { expect(actions[action]).toHaveBeenCalledOnce() })
-  expect(Object.values(actions).filter(callback => callback.mock.calls.length > 0)).toEqual([actions[action]])
+it.each(['allow', 'reject', 'rememberAllow', 'rememberReject', 'keyboard', 'keyboardRememberAllow', 'keyboardRememberReject'] as const)(
+  'settles a fixed application decision through %s without free text', async (choice) => {
+    const onAllow = vi.fn(async () => {}), onReject = vi.fn(async () => {})
+    const onAlwaysAllow = vi.fn(async () => {}), onAlwaysReject = vi.fn(async () => {})
+    const actions = {
+      allow: onAllow, reject: onReject, rememberAllow: onAlwaysAllow, rememberReject: onAlwaysReject,
+    }
+    render(<ApprovalCard {...{
+      requestKey: 'app-approval', title: 'Control this app?', description: 'Only for this task.',
+      subject: { name: 'Calculator', ...choice === 'keyboard' ? {} : { icon: 'data:image/png;base64,aWNvbg==' } },
+      canAnswer: () => true, onAllow, onReject, remember: { onAllow: onAlwaysAllow, onReject: onAlwaysReject },
+      renderSlot: vi.fn(() => null),
+      t: (key: string) => ({
+        reject: 'Reject', allow: 'Allow',
+        rememberChoice: 'Remember my choice',
+        rememberChoiceForApp: 'Remember my choice for this app',
+      })[key] ?? key, useDocumentPortal: () => Portal,
+    } as FactoryComponentPropsOf<'conversation.approval.card'>} />)
+    expect(screen.getByText('Calculator')).toBeTruthy()
+    if (choice === 'keyboard') expect(document.querySelector('img')).toBeNull()
+    else expect(document.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,aWNvbg==')
+    expect(screen.queryByRole('textbox')).toBeNull()
+    const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Remember my choice for this app' })
+    expect(checkbox.checked).toBe(false)
+    if (choice === 'rememberAllow' || choice === 'rememberReject' || choice === 'keyboardRememberAllow' || choice === 'keyboardRememberReject') {
+      fireEvent.click(checkbox)
+      expect(checkbox.checked).toBe(true)
+    }
+    const action = ({
+      allow: 'allow', reject: 'reject', rememberAllow: 'rememberAllow', rememberReject: 'rememberReject',
+      keyboard: 'allow', keyboardRememberAllow: 'rememberAllow', keyboardRememberReject: 'rememberReject',
+    } as const)[choice]
+    if (choice === 'keyboard' || choice === 'keyboardRememberAllow' || choice === 'keyboardRememberReject') {
+      const detail = screen.getByRole('group')
+      detail.focus()
+      const key = choice === 'keyboardRememberReject' ? 'Escape' : 'Enter'
+      fireEvent.keyDown(detail, { key, code: key })
+      fireEvent.keyDown(detail, { key, code: key })
+    } else {
+      const label = choice === 'allow' || choice === 'rememberAllow' ? 'Allow' : 'Reject'
+      fireEvent.click(screen.getByRole('button', { name: label }))
+      fireEvent.click(screen.getByRole('button', { name: label }))
+    }
+    await waitFor(() => { expect(actions[action]).toHaveBeenCalledOnce() })
+    expect(checkbox.disabled).toBe(true)
+    expect(Object.values(actions).filter(callback => callback.mock.calls.length > 0)).toEqual([actions[action]])
+  },
+)
+
+it('uses generic remember copy without a subject and resets the checkbox on a new request', () => {
+  const props = {
+    requestKey: 'first-request', title: 'Control this resource?',
+    canAnswer: () => true, onAllow: vi.fn(async () => {}), onReject: vi.fn(async () => {}),
+    remember: { onAllow: vi.fn(async () => {}), onReject: vi.fn(async () => {}) },
+    renderSlot: vi.fn(() => null),
+    t: (key: string) => ({ reject: 'Reject', allow: 'Allow', rememberChoice: 'Remember my choice' })[key] ?? key,
+    useDocumentPortal: () => Portal,
+  } as FactoryComponentPropsOf<'conversation.approval.card'>
+  const view = render(<ApprovalCard {...props} />)
+  const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Remember my choice' })
+  fireEvent.click(checkbox)
+  expect(checkbox.checked).toBe(true)
+  view.rerender(<ApprovalCard {...props} requestKey="second-request" />)
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Remember my choice' }).checked).toBe(false)
 })
 
 it('opens and dismisses risk details without answering the approval', () => {

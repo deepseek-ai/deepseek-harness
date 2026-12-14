@@ -2,7 +2,7 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it } from 'vitest'
-import { createInboxStub, createUnpublishedSession, MemorySessionDataService, unsupportedModel, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createInboxStub, createUnpublishedSession, MemorySessionDataService, unsupportedModel, provideWorkingDirectoryFixture, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { type SessionId } from '@deepseek-ai/dsh-session'
@@ -34,13 +34,14 @@ async function fakeAgent(ctx: Context, rawId: string): Promise<Agent> {
     runMaintenance: job => job(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   return agent
 }
 
 class StubSession implements TerminalBackendSession {
   readonly motd = 'stub prompt'
   readonly pid = 42
+  control?: 'agent' | 'user'
   statusValue: TerminalSessionStatus = { kind: 'running' }
   operation: TerminalSendOperation | undefined
   autoSettle = true
@@ -160,6 +161,20 @@ function backgroundJobId(result: Awaited<ReturnType<typeof call>>): string {
 }
 
 describe('tool-terminal foreground API', () => {
+  it('lists who controls a session when the backend reports it', async () => {
+    const { ctx, agent, stub } = await setup(false)
+    await call(ctx, 'terminal_open', { type: 'stub', name: 'dev' }, agent)
+    stub.sessions[0]!.control = 'user'
+    const taken = await call(ctx, 'terminal_list', {}, agent)
+    expect(text(taken)).toBe('pty-1 (dev) [stub] running pid=42 control=user')
+    expect(taken).toMatchObject({ isError: false, value: [{ sessionId: 'pty-1', control: 'user' }] })
+    stub.sessions[0]!.control = 'agent'
+    expect(text(await call(ctx, 'terminal_list', {}, agent))).toBe('pty-1 (dev) [stub] running pid=42 control=agent')
+    const reopened = await call(ctx, 'terminal_open', { type: 'stub' }, agent)
+    expect(reopened).toMatchObject({ isError: false })
+    expect(reopened).not.toHaveProperty('value.control')
+  })
+
   it('registers exactly six schemas and drives the full owner-scoped lifecycle', async () => {
     const { ctx, agent } = await setup(false)
     expect(TOOL_NAMES.every(name => ctx.tools.get(name) !== undefined)).toBe(true)
@@ -246,6 +261,7 @@ describe('tool-terminal foreground API', () => {
             exitCode: number | null;
             signal: string | null;
           };
+          control?: "agent" | "user";
         })[];
         terminal_open: {
           sessionId: string;
@@ -259,6 +275,7 @@ describe('tool-terminal foreground API', () => {
             exitCode: number | null;
             signal: string | null;
           };
+          control?: "agent" | "user";
           motd: string;
         };
         terminal_read: {

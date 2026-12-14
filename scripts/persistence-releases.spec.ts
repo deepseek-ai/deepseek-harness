@@ -136,7 +136,7 @@ describe('pinned persistence releases', () => {
     const snapshot = data.snapshots[0]!
     replaceSnapshot(data, 0, { ...snapshot, types: snapshot.types.map((type, index) => index === 0
       ? { ...type, sources: ['packages/core/session/src/types.ts:36'] } : type) })
-    expect(() => loadPersistenceReleases(data.root)).toThrow('historical schema sources must omit line numbers')
+    expect(() => loadPersistenceReleases(data.root)).toThrow('schema sources must omit line numbers')
   })
 
   it('reconstructs breaking version-zero changes and unchanged releases from a tree without Git or package sources', () => {

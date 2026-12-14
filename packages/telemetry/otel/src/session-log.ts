@@ -1,5 +1,4 @@
-/** Session-log records in an independent byte-bounded OTLP queue. */
-import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+/** Session-log batch records in an independent byte-bounded OTLP queue. */
 import type { Attributes } from '@opentelemetry/api'
 import { SeverityNumber } from '@opentelemetry/api-logs'
 import type { SessionLogBatch } from './session-log-batch.ts'
@@ -11,17 +10,6 @@ import { createLogExporter, type LogExporterOptions } from './transport.ts'
 
 /** Collector request ceiling in uncompressed UTF-8 bytes, including the OTLP envelope. */
 export const SESSION_LOG_MAX_REQUEST_BYTES = 4_000_000
-
-/** One canonical event with its separately owned Session identity and redacted payload. */
-export interface SessionLogRecord {
-  sessionId: SessionId
-  /** Complete event envelope; data is the capture policy's exported copy. */
-  event: Omit<SessionEvent, 'data'> & { data: unknown }
-  /** Additional capture metadata; sessionId and content are always assigned by the reporter. */
-  attributes?: Attributes
-  /** Omitted values use INFO. */
-  severityNumber?: SeverityNumber
-}
 
 /**
  * Byte and count batching fields implemented by {@link SessionLogProcessor}.
@@ -202,20 +190,6 @@ export class SessionLogReporter {
       processors: [this.processor],
     })
     this.logger = this.provider.getLogger(options.scope.name, options.scope.version)
-  }
-
-  /**
-   * Enqueue one complete event without acknowledging network delivery.
-   * @param record - event with redacted data and its original Session id.
-   */
-  reportSessionLog(record: SessionLogRecord): void {
-    const severityNumber = record.severityNumber ?? SeverityNumber.INFO
-    this.logger.emit({
-      eventName: 'session-log', body: 'session-log',
-      timestamp: record.event.time, observedTimestamp: record.event.time,
-      severityNumber, severityText: SeverityNumber[severityNumber],
-      attributes: { ...record.attributes, sessionId: record.sessionId, content: JSON.stringify(record.event) },
-    })
   }
 
   /**

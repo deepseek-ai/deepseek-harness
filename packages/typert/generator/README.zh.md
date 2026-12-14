@@ -136,7 +136,6 @@ Host 与 Client 是两个独立的 TypeScript 程序。直接项目引用确定�
 - [Typert 协议](../protocol/README.zh.md)——生成产物所扩展并消费的声明。
 - [Typert 注册表](../registry/README.zh.md)——生成产物所供给的运行时存储。
 - [API 网关参考](../../../docs/api-gateway.zh.md)——生成的 Remote 描述符如何端到端被调用。
-- [与编译器无关的模型 Agent Note](../../../.agents/notes/implemented/architecture/2026-07-27-compiler-independent-typert-model.zh.md)——模型设计、备选方案与后果。
 
 -----
 

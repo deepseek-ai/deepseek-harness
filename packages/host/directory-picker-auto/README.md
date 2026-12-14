@@ -110,8 +110,6 @@ The Host face appends `{ kind: 'global', name: DIRECTORY_PICKER_BACKEND_KEY, val
 Read these when the chooser's contract is not enough: the seam definition first, then the two backends and the surfaces it selects between.
 
 - [Directory-picker seam](../directory-picker/README.md) — the capability contract the Host backends implement.
-- [Directory-picker capability seam decision](../../../.agents/notes/archived/architecture/2026-07-28-directory-picker-capability-seam.md) — why backends differ in interaction shape.
-- [Always-registered surfaces decision](../../../.agents/notes/implemented/architecture/2026-12-03-directory-picker-surfaces-and-boot-advertisement.md) — why browser registration, Host resolution, and hole occupancy were separated.
 - [Native backend](../directory-picker-native/README.md) and [browse backend](../directory-picker-browse/README.md) — the two capabilities this package mounts.
 - [ui-directory-picker-native](../../client/ui-directory-picker-native/README.md) and [ui-directory-picker-browse](../../client/ui-directory-picker-browse/README.md) — the provider Factories the browser half selects between.
 

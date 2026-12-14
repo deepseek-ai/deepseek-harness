@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-11-24-mcp-manager-server-rows.md
+2026-11-24-mcp-manager-server-rows.md: 2ede3f97f96f3f1af4d6041d650e7acf67432da1
+2026-11-24-mcp-manager-server-rows.zh.md: 8b43c82fe62f5cdfcf8a7ac5a158d8cd67dfe725

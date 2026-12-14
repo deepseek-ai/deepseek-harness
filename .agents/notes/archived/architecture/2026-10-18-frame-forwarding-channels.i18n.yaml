@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-10-18-frame-forwarding-channels.md
+2026-10-18-frame-forwarding-channels.md: b2d468215822a305647a7a19aaf39e69abb9122f
+2026-10-18-frame-forwarding-channels.zh.md: 57859fb653280c93ba336d262c47aafaf1b17cf2

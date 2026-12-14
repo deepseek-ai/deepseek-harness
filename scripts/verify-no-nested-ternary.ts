@@ -135,7 +135,7 @@ export function countNestedConditionals(findings: readonly NestedConditional[]):
  * @param repoRoot - repository root to scan.
  * @param prune - remove stale entries only after establishing that no new finding exists.
  * @returns the number of existing nested conditional expressions still present.
- * @throws for new findings, malformed inventories, or stale entries without pruning.
+ * @throws for new findings or malformed inventories.
  */
 export function verifyNoNestedConditionals(repoRoot: string, prune = false): number {
   return verifyInventory(gate, repoRoot, prune)

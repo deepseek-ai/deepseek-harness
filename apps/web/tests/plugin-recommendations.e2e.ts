@@ -92,7 +92,7 @@ describe('official plugin recommendation in a conversation', () => {
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
     if (scaffold.mode === 'replay') await assertFixtureInventory(directory, [
-      'session.v4.jsonl', 'offered.expected.md', 'dismissed.expected.md', 'system-prompt.expected.md', 'tool-schemas.expected.json',
+      'session.v4.jsonl', 'offered.expected.md', 'dismissed.expected.md',
     ])
   })
 })

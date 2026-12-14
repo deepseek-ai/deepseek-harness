@@ -41,14 +41,20 @@ describe('pi-ai hard image budget', () => {
     expect(resolveImageRequestBudget(model, { ...profile, maxRequestImageBytes: 40 * 1024 * 1024 }).maxImageBytes).toBe(1_572_864)
   })
 
-  it.each([{}, { inputLimits: {} }, { inputLimits: { images: {} } }])('uses the fallback cap and allocation without catalog metadata: %j', (source) => {
-    expect(resolveImageRequestBudget(source, profile)).toEqual({ maxPixels: 4_194_304, maxImageBytes: 786_432 })
+  it.each([{}, { inputLimits: {} }, { inputLimits: { images: {} } }])('defaults both dimensions and the byte cap without catalog metadata: %j', (source) => {
+    expect(resolveImageRequestBudget(source, profile))
+      .toEqual({ maxPixels: 4_194_304, maxWidth: 2000, maxHeight: 2000, maxImageBytes: 786_432 })
     expect(resolveImageRequestBudget(source, { ...profile, requestImageBudgetCount: 1 }).maxImageBytes).toBe(1_048_576)
   })
 
-  it('inherits omitted dimensions independently', () => {
+  it('defaults only the dimension the catalog omits', () => {
     expect(resolveImageRequestBudget({ inputLimits: { images: { resize: { maxHeight: 1500 } } } }, profile))
-      .toEqual({ maxPixels: 4_194_304, maxHeight: 1500, maxImageBytes: 786_432 })
+      .toMatchObject({ maxWidth: 2000, maxHeight: 1500 })
+    expect(resolveImageRequestBudget({ inputLimits: { images: { resize: { maxWidth: 3000 } } } }, profile))
+      .toMatchObject({ maxWidth: 3000, maxHeight: 2000 })
+  })
+
+  it('uses the route limits when the catalog has no entry', () => {
     expect(resolveImageRequestBudget({}, { ...profile, requestImageMaxDimension: 3000, maxImageBytes: 500_000 }))
       .toEqual({ maxPixels: 4_194_304, maxWidth: 3000, maxHeight: 3000, maxImageBytes: 500_000 })
   })

@@ -1,5 +1,5 @@
 ---
-description: "用于原始 Session 日志与聊天节点检查的可选 Web profile 层。"
+description: "用于原始 Session 日志、聊天节点检查与实时 Slot 树查看的可选 Web profile 层。"
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-启用这个可选组合包，即可在 Sidebar 检查 Session 数据、在底部面板打开 NodeJS 诊断，并增加「统计」会话页签。组合包启用两个 Inspector、「统计」视图和 Host fetch 采集；组合包自身在插件管理器中默认关闭。
+启用这个可选组合包，即可在 Sidebar 检查 Session 数据、在底部面板打开 NodeJS 诊断和插槽检查页签，并增加「统计」会话页签。组合包启用两个 Inspector、「统计」视图和 Host fetch 采集；组合包自身在插件管理器中默认关闭。
 
 ## 目录
 
@@ -30,6 +30,8 @@ kind: "package-bundle"
 
 按 **Ctrl/Cmd+Shift+.** 可展开或收起底部面板中的 **NodeJS 诊断**，使用打包后的 DevTools 前端。面板的标签页栏首先显示内置的 NodeJS 诊断标签页，也显示其他插件贡献到 Inspector `devtools.bottom.tab` slot 的开发者工具标签页。启用组合包会启动本地调试后端和未经脱敏的 Host fetch 采集，不需要用户配置覆盖或调试参数。
 
+点击面板标题旁的 **插槽**，无需 DevTools 前端即可检查实时 Slot 与 Factory 声明树：悬停或选择树行可预览或框出页面实例，使用检查模式从页面选取声明，并在属性面板查看声明、占用项和已渲染 DOM 实例；边界按钮绘制全部已渲染 Slot，树/属性分割宽度可调整。详见[插槽检查包](../client-ui-slot-inspector/README.zh.md)。
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -38,7 +40,7 @@ kind: "package-bundle"
 <details>
 <summary>实现内部细节 — 点击展开</summary>
 
-[`cordis.patch.yml`](cordis.patch.yml) 启用会话数据诊断 和 NodeJS 诊断 后端，并设置 `captureFetch: true`，不依赖调试参数。调试与采集行为见 Inspector [README](../inspector/README.zh.md)。每个插件负责自身行为与生命周期。
+[`cordis.patch.yml`](cordis.patch.yml) 启用会话数据诊断、插槽检查页签和 NodeJS 诊断后端，并设置 `captureFetch: true`，不依赖调试参数。调试与采集行为见 Inspector [README](../inspector/README.zh.md)。每个插件负责自身行为与生命周期。
 
 </details>
 

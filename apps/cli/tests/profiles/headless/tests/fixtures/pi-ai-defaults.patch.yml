@@ -20,14 +20,6 @@
             maxTokens: 1024
         streamIdleTimeoutMs: 1000
 
-- id: agent-loop
-  config:
-    agents:
-      - id: main
-        provider: deepseek
-        model: deepseek-flash
-        cwd: !!js process.cwd()
-
 - id: agent-instructions
   disabled: true
 
@@ -41,3 +33,11 @@
   config:
     mode: !!js process.env.DSH_PERMISSION_MODE ?? 'workspace-write'
     workspaceRoot: !!js process.cwd()
+
+- insert:
+    - id: fixture-root-agent
+      name: '../../../../../../../packages/test-support/loader-smoke/tests/fixtures/fixture-root-agent.ts'
+      config:
+        provider: deepseek
+        model: deepseek-flash
+        cwd: !!js process.cwd()

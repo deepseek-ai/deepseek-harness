@@ -55,7 +55,6 @@ The registry's entries are its registrations plus the entries of the registries 
 - [Tool registry](../tools/README.md)
 - [Agent loop](../agent-loop/README.md)
 - [PTC tool registry](../tool-registry-ptc/README.md)
-- [Composable tool registries decision](../../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.md)
 
 -----
 

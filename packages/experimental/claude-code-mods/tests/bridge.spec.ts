@@ -15,6 +15,7 @@ import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
+import * as WorkingDirectoryContext from '@deepseek-ai/dsh-working-directory-context'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createAssistantMessage, createUserMessage, type ToolCallId as ToolCallIdOf } from '@deepseek-ai/dsh-llm'
 import type { LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
@@ -108,12 +109,13 @@ async function harness(
   ctx.logger.info = info as never
   ctx.logger.warn = warn as never
   await mountAgentLoopTestDependencies(ctx, { tools: options.tools ?? {} })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(CommandRuntime)
   const workspace = scratch('dsh-cc-mods-ws-')
   await options.services?.(ctx, workspace)
   if (ctx.get('fs') === undefined) await ctx.plugin(LocalFileSystem, { cwd: workspace })
   await ctx.plugin(WorkingDirectory, { defaultDirectory: workspace })
+  await ctx.plugin(WorkingDirectoryContext)
   const mods = await ctx.plugin(ClaudeCodeMods, { ...options.config })
   await mods.await()
   for (const entry of modsToLoad) {
@@ -795,7 +797,7 @@ describe('subagents, programmatic calls, and malformed tool arguments', () => {
     const h = await harness([mod], adapter)
     h.ctx.tools.register(echoTool('echo'))
     const root = await h.agent()
-    const child = await h.ctx.agentLoop.createAgent(h.ctx, {
+    const child = await h.ctx.agents.create({
       sessionId: brandString<SessionId>('child-1'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: h.workspace, origin: 'subagent' },
     })
     await h.turn(child.agent, 'child task')
@@ -862,7 +864,7 @@ describe('turn.complete reasons and sessions the bridge did not follow from the 
       }
     `)
     const h = await harness([mod], new MockAdapter([]))
-    const handle = await h.ctx.agentLoop.createAgent(h.ctx, { sessionId: brandString<SessionId>('ends'), agentOptions: { provider: 'mock', model: 'mock' } })
+    const handle = await h.ctx.agents.create({ sessionId: brandString<SessionId>('ends'), agentOptions: { provider: 'mock', model: 'mock' } })
     // An assistant message outside any turn the bridge follows is left alone.
     handle.agent.session.append('assistant/message', {
       turn: 0, step: 0, stream: [],

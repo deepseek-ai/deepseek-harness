@@ -26,6 +26,9 @@
 /deepseek-ai-dsh-util-values/use-this-package/publish-compare-or-retain-keyed-values:
   en: 13628af2abe3eea6
   zh: e284bb8d3ebe38ea
+/deepseek-ai-dsh-util-values/use-this-package/read-browser-details-from-a-user-agent:
+  en: 412d355bf8a75dd8
+  zh: 6de03d2b4e3a3902
 /deepseek-ai-dsh-util-values/use-this-package/close-a-discriminated-union:
   en: f21b7bd8040a72eb
   zh: 19548d3e537c0b5b
@@ -33,8 +36,8 @@
   en: b4b4f5bf1f554b97
   zh: 8b01c6f8c0df1df4
 /deepseek-ai-dsh-util-values/understand-the-implementation/source-map:
-  en: c2009e51c6f64c0e
-  zh: 3a848671bb98e07c
+  en: 9a2ca7a23dce7523
+  zh: 81d56ebb822db14c
 /deepseek-ai-dsh-util-values/further-exploration:
   en: 3be59be736dc8e9a
   zh: 4f419cb5db38fd12

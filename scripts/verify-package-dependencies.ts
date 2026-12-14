@@ -15,7 +15,6 @@ import { PACKAGE_ASSET_EXPORT } from '../packages/client/modules/src/assets.ts'
 import { bundlePatchPaths } from '../packages/boot/app-boot/src/profile.ts'
 import type { DshBundleManifest } from '../packages/util/package-manifest/src/types.ts'
 import { isAgentPresetEntry, isCordisGroupEntry, loadCordisYaml } from './cordis-yaml.ts'
-import { writeModuleGraph } from './gen-module-graph.ts'
 import {
   hasClientDeclaration,
   PACKAGE_DEPENDENCY_POLICY,
@@ -1136,10 +1135,7 @@ async function main(): Promise<void> {
       const changed = fixPackageDependencies(root, state)
       console.log(`${GATE}: fixed ${String(changed.length)} manifest(s).`)
       refreshPnpmLockfile(root)
-      const graphChanges = writeModuleGraph(root)
-      console.log(
-        `${GATE}: refreshed pnpm-lock.yaml and wrote ${String(graphChanges.length)} module-graph artifact(s).`,
-      )
+      console.log(`${GATE}: refreshed pnpm-lock.yaml.`)
       state = await readPackageDependencyState(root)
     }
   }

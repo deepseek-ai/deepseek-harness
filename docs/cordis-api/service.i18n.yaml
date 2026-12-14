@@ -6,35 +6,35 @@
   en: d2c0c5bce430d1be
   zh: 124ab2656ea6d044
 /service:
-  en: 7a6f25d41ad5192b
-  zh: 2792165d3c31015e
+  en: 6b9e6c5269fea53d
+  zh: b74765760caaa4d4
 /service/service-name:
-  en: 1bd1a435be60580f
-  zh: cb8b96113cac2ed8
+  en: b442dab28a9b3def
+  zh: 81056ce30983f72f
 /service/static-members:
   en: ceb197529207a8ed
   zh: 7d444c03f8be0f0d
 /service/static-members/service-init:
-  en: a0740625ccc443b1
-  zh: 1efa474f255783ee
+  en: 67f998dee8a099af
+  zh: 54214acb94bf7a8f
 /service/static-members/service-check:
-  en: 699de9371410a4c0
-  zh: 32343701e1c3fb5a
+  en: 2ea634886b83f086
+  zh: 41872c60252013f0
 /service/static-members/service-invoke:
-  en: 24ec894223f0958f
-  zh: 81b7615fc897f318
+  en: 76b1a2db59e376fe
+  zh: 63b69e84dce8666c
 /service/static-members/service-metadata:
-  en: 735840e221643d61
-  zh: 1c2ce2f18786e0c6
+  en: dd52afacb9795618
+  zh: a0bf8f0fb9b09cfd
 /service/static-members/service-extend:
-  en: fa797364cccc8cc3
-  zh: 8fa77ae99efee25e
+  en: 1130fea65e12563e
+  zh: e5b57656d646398a
 /service/static-members/service-tracker:
-  en: f59cdcca1f9b972a
-  zh: b50793b1114cff35
+  en: 5f58583c9b8e00c6
+  zh: fb6ca04c3f0c8b29
 /service/static-members/service-mergeintercept:
-  en: af31055b96f4834f
-  zh: 27b22f17ba6329c0
+  en: 6584f6bf2494d382
+  zh: f9f304b5e745f80e
 /service/static-members/service-resolveintercept:
-  en: 72a73af9a6c877db
-  zh: 41cf10059ebf51ee
+  en: dacc59f4f7f45537
+  zh: f45aaa1c17afcf3e

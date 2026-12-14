@@ -32,7 +32,7 @@ DSH 的所有公开 API 都处于预稳定（pre-stable）阶段：根目录 `AG
 
 每个能力 seam 有自己的 API 版本，与锁步的包版本无关。stable 成员属于声明它的 Service Definition 包所在的 seam；`Context`、`SessionEventMap` 等声明合并接口的成员属于添加该成员的包所在的 seam。不属于任何 seam 的导出（如工具函数、CLI 选项、SDK wire 协议）保持 unstable，留待后续提案归属。只能通过 `./src/*` 导出子路径访问的成员是 unstable。
 
-声明 Service Definition 的包在现有的 `package.json` `dsh` 声明中登记 seam 版本，该声明由[公开包 manifest](../../implemented/architecture/2026-09-10-public-package-manifest.zh.md) 决策负责。一个包可以声明多个 seam，因此该成员是列表：
+声明 Service Definition 的包可在[包清单](../../../../packages/README.zh.md)的 `dsh` 字段中记录 seam 版本。用列表表示即可容纳声明多个 seam 的包。
 
 ```json
 { "dsh": { "apis": [{ "name": "agent", "version": "1.0.0" }] } }
@@ -48,7 +48,7 @@ stable 签名可以引用其他 seam 的类型，例如 `SessionId` 或 `Scoped`
 
 ### API 报告与 CI
 
-一个脚本生成并提交一份 API 报告，覆盖导出、Cordis 服务和事件，每个条目带有所属 seam、级别和版本；它取代已推迟的 [API extractor 报告](2026-06-11-api-extractor-reports.zh.md)提案中每个包一份的报告。每次发布归档当次报告。CI 把 stable 条目（包括被引用的类型）与最近一次发布的报告比较，以下情况失败：
+一个脚本生成并提交一份 API 报告，覆盖导出、Cordis 服务和事件，每个条目带有所属 seam、级别和版本；它取代已推迟的 [API extractor 报告](../../rejected/process/2026-06-11-api-extractor-reports.zh.md)提案中每个包一份的报告。每次发布归档当次报告。CI 把 stable 条目（包括被引用的类型）与最近一次发布的报告比较，以下情况失败：
 
 - stable 条目被删除或不兼容修改，但没有升级 seam 主版本并写 upgrade guide；
 - 被删除的条目没有在已发布的报告中标为弃用，或自首次记录该弃用的发布起弃用期未满；

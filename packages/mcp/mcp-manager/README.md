@@ -214,8 +214,6 @@ Read these pages when the package-level contract is not enough.
 - [App-boot README](../../boot/app-boot/README.md#profiles) — the composition layers and patch files that add, edit, and switch off server rows.
 - [Credentials group README](../../credentials/README.md) — the credential references `${credential:…}` templates resolve.
 - [Generated configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-mcp-manager) — every accepted config field.
-- [MCP manager Agent Note](../../../.agents/notes/implemented/feature/2026-08-31-mcp-manager-plugin.md) — the design decisions, peer-product survey, and rejected alternatives.
-- [Server rows Agent Note](../../../.agents/notes/implemented/architecture/2026-11-24-mcp-manager-server-rows.md) — why a server can be its own row beside `servers`, and the alternatives.
 
 -----
 
@@ -249,7 +247,7 @@ These limits describe what you cannot do with this manager today. They are curre
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-This Dev Note is working context for maintainers: open design questions and directions that are not decided. It is explicitly non-authoritative — shipped behavior, limits, and accepted rationale live in the sections above, the package code, and the linked Agent Note.
+This Dev Note is working context for maintainers: open design questions and directions that are not decided. It is explicitly non-authoritative — shipped behavior, limits, and accepted rationale live in the sections above and the package code.
 
 - Rolling replacement (start the new instance before disposing the old, keeping public tool names stable) would close the rebuild gap; peer products do this with a proxy generation.
 - Per-server tool allow/deny lists are a natural entry extension once a consumer needs them.

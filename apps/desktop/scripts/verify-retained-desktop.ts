@@ -18,6 +18,12 @@ export async function verifyRetainedDesktopSignatures(
   directory: string, manifest: DesktopRetainedManifest, config: DesktopPublishConfig,
 ): Promise<void> {
   const { source } = manifest
+  if (source.target === 'linux-x64') {
+    if (process.platform !== 'linux' || process.arch !== 'x64' || source.preset !== 'test' || source.channel !== 'nightly' || source.qualification !== 'appimage') {
+      throw new Error('desktop publish: test nightly AppImage requires Linux x64')
+    }
+    return
+  }
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/KEY|SECRET|TOKEN|PASSWORD/iu.test(key)))
   const run = (command: string, args: string[]) => execFileSync(command, args, { env, encoding: 'utf8', timeout: 120_000, maxBuffer: 16 * 1024 * 1024 })
   if (source.target === 'win-x64') {

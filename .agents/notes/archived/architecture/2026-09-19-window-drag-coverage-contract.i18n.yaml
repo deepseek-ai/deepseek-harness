@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-09-19-window-drag-coverage-contract.md
+2026-09-19-window-drag-coverage-contract.md: 4900f13241a6f341a33cbbb335dbf98ee99eabe7
+2026-09-19-window-drag-coverage-contract.zh.md: 2d1178c04de47894ea8f74dde7182d7b8d74d07d

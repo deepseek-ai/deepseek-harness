@@ -1,0 +1,8 @@
+version: 1
+scenario: sidechat-branch-reminder
+profile: web
+composition: web-default
+recording: authored
+header:
+  class: web-default
+  childSystemPrompts: [1, 2]

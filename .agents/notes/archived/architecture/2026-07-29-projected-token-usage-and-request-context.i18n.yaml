@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-07-29-projected-token-usage-and-request-context.md
+2026-07-29-projected-token-usage-and-request-context.md: 5a8f5e667da5590a6aaf639b0af138899bcd0d55
+2026-07-29-projected-token-usage-and-request-context.zh.md: 500b5ee80a8d9f11dc1a280e5a2ec64a46b9f0b0

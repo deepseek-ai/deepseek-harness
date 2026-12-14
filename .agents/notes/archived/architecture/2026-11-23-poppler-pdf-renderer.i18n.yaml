@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-11-23-poppler-pdf-renderer.md
+2026-11-23-poppler-pdf-renderer.md: 76c8de4148118524c34345a549d2582a1b86ce73
+2026-11-23-poppler-pdf-renderer.zh.md: ba3294e713e0657090941e168a049ebb126d401b

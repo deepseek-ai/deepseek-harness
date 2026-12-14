@@ -1,4 +1,5 @@
 /** Change only the rollout percentage of an already published Desktop update feed. */
+import { desktopUpdatePayloadFilename } from './desktop-publish-targets.ts'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -41,8 +42,10 @@ export interface DesktopRolloutPlan {
 export async function prepareDesktopRollout(directory: string, manifest: DesktopRetainedManifest,
   environment: NodeJS.ProcessEnv, targetChannel: 'nightly' | 'stable' | 'develop'): Promise<DesktopRolloutPlan> {
   const source = manifest.source
-  const windows = source.target === 'win-x64'
-  const platform = windows ? 'win32' : 'darwin'
+  if (source.target === 'linux-x64' && (source.preset !== 'test' || source.channel !== 'nightly' || targetChannel !== 'nightly' || source.qualification !== 'appimage')) {
+    throw /* plain-error: The packaging CLI reports invalid publication settings and exits. */ new Error('desktop rollout: Linux supports only the test nightly feed')
+  }
+  const platform = ({ 'mac-arm64': 'darwin', 'mac-x64': 'darwin', 'win-x64': 'win32', 'linux-x64': 'linux' } as const)[source.target]
   const update = resolveDesktopUploadConfig({ ...environment, DSH_DESKTOP_UPDATE_CHANNEL: targetChannel },
     platform, source.target === 'mac-arm64' ? 'arm64' : 'x64')
   if (update.environment !== source.preset) throw new Error('desktop rollout: environment differs from original package')
@@ -56,7 +59,7 @@ export async function prepareDesktopRollout(directory: string, manifest: Desktop
     throw new Error('desktop rollout: retained update metadata differs from manifest')
   }
   const parsed = metadata(contents)
-  const payload = `deepseek-harness-${source.version}-${source.target}.${windows ? 'exe' : 'zip'}`
+  const payload = desktopUpdatePayloadFilename(source.version, source.target)
   const file = manifest.files.find(entry => entry.name === payload)
   const entry = parsed.files[0]
   if (parsed.version !== source.version || entry.url !== payload || !file
@@ -66,6 +69,7 @@ export async function prepareDesktopRollout(directory: string, manifest: Desktop
     throw new Error('desktop rollout: update metadata does not identify the retained payload')
   }
   const url = `${update.origin}/${update.binaryKeyPrefix}/${payload}`
+  if (platform === 'linux') delete parsed.packages
   const expected = dump({ ...parsed, files: [{ ...entry, url }],
     ...(parsed.path === undefined ? {} : { path: url }) })
   return { expected, upload: {

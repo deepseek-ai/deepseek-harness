@@ -6,6 +6,7 @@ recording: authored
 header:
   class: subagent-activation-limit
   pin: true
+  toolSchemasSource: session/text-turn
   promptChanges: 1
   childSystemPrompts: [1]
   childToolSchemas: [1]

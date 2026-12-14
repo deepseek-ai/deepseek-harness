@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-09-22-platform-browser-storage.md
+2026-09-22-platform-browser-storage.md: d4d35204d892ea176e0d952a510fbf9d44ca25fb
+2026-09-22-platform-browser-storage.zh.md: 7c747fd1c08bd1057e80d6cce547b163b7c2bab1

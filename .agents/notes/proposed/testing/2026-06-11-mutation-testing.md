@@ -10,7 +10,7 @@ The per-file 100% coverage gate ([the quality-gates reference](../../../../docs/
 
 ## Proposal
 
-Stryker (`@stryker-mutator/vitest-runner`) over `packages/*/src`:
+Stryker (`@stryker-mutator/vitest-runner`) over `packages/*/*/src`:
 
 - **PR-scoped incremental runs** (changed files only) as a CI job — fast enough to gate merges once tuned.
 - **Nightly full runs** with a tracked mutation score; start by recording, then set the threshold at the observed baseline and ratchet upward (same policy as coverage: thresholds only ever tighten).
@@ -19,13 +19,13 @@ Stryker (`@stryker-mutator/vitest-runner`) over `packages/*/src`:
 
 ## Plan
 
-1. Add Stryker config scoped to one package (llm — smallest, most algorithmic) and measure runtime.
+1. Measure runtime on `packages/llm/llm` before expanding the trial.
 2. Expand to all packages; record baseline scores in the config.
 3. Wire the nightly job; add the incremental PR job once runtime is acceptable.
 
 ## Acceptance criteria
 
-- A Stryker config runs over `packages/*/src` with the vitest runner; a nightly job records the mutation score, and a ratcheting threshold fails the run when the score drops below the recorded baseline.
+- A Stryker config runs over `packages/*/*/src` with the vitest runner; a nightly job records the mutation score, and a ratcheting threshold fails the run when the score drops below the recorded baseline.
 - PR-scoped incremental runs gate merges once runtime is acceptable — or are explicitly kept nightly-only, with that outcome recorded here.
 - Equivalent mutants carry annotated exclusions with reasons, mirroring the `/* v8 ignore */` policy.
 

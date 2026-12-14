@@ -10,5 +10,27 @@
     "tianyicui-bot": 2,
     "turtle1999": 2,
     "turtle2099": 2
-  }
+  },
+  "productApprovalPaths": [
+    "apps/desktop/src/**/*",
+    "packages/*/*/locale/**/*",
+    "packages/*/*/src/**/*.js",
+    "packages/*/*/src/**/*.mjs",
+    "packages/*/*/src/**/*.cjs",
+    "packages/*/*/src/**/*.ts",
+    "packages/*/*/src/**/*.tsx",
+    "packages/*/*/src/**/*.yaml",
+    "packages/*/*/src/**/*.yml",
+    "packages/*/*/src/**/*.svg",
+    "packages/*/*/src/**/*.md",
+    "packages/*/*/src/**/*.css",
+    "!packages/core/**/*",
+    "!packages/test-support/**/*",
+    "!packages/typert/**/*",
+    "!packages/experimental/exec-host*/**/*",
+    "!packages/experimental/im/**/*",
+    "!packages/experimental/im-*/**/*",
+    "!**/slot-catalog.ts",
+    "!**/api-catalog.ts"
+  ]
 }

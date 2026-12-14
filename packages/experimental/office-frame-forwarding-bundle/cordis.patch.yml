@@ -1,5 +1,5 @@
+- id: frame-forwarding
+  inject: []
 - insert:
-    - id: frame-forwarding
-      name: '@deepseek-ai/dsh-frame-forwarding'
     - id: office-preview
       name: '@deepseek-ai/dsh-client-ui-office-frame-forwarding'

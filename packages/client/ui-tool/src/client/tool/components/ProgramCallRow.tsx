@@ -2,10 +2,10 @@
 import { useMemo, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  DisclosureRow, IconApiOutlineRegular, IconBranchOutlineRegular, IconBrowseOutlineRegular, IconChecklistOutlineRegular,
-  IconClockOutlineRegular, IconCordisPluginOutlineRegular, IconCursorOutlineRegular, IconDeliverDocRegular, IconEditOutlineRegular,
-  IconGlobeOutlineRegular, IconHubOutlineRegular, IconQuestionOutlineRegular, IconSearchOutlineRegular, IconSkillOutlineRegular,
-  IconSparkleRegular, IconUsersOutlineRegular, TextShimmer,
+  DisclosureRow, IconAgentsOutlineRegular, IconApiOutlineRegular, IconBranchOutlineRegular, IconBrowseOutlineRegular,
+  IconChecklistOutlineRegular, IconClockOutlineRegular, IconCordisPluginOutlineRegular, IconCursorOutlineRegular,
+  IconDeliverDocRegular, IconEditOutlineRegular, IconGlobeOutlineRegular, IconHubOutlineRegular,
+  IconQuestionOutlineRegular, IconSearchOutlineRegular, IconSkillOutlineRegular, IconSparkleRegular, TextShimmer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ToolCallBlock } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { localizeAutoReviewDenial } from '../models/auto-review-denial.ts'
@@ -31,7 +31,7 @@ const ACTIVITY_ICONS: Record<SubCallActivity, ReactNode> = {
   edit: <IconEditOutlineRegular size={14} />,
   commands: <IconApiOutlineRegular size={14} />,
   web: <IconGlobeOutlineRegular size={14} />,
-  agents: <IconUsersOutlineRegular size={14} />,
+  agents: <IconAgentsOutlineRegular size={14} />,
   plan: <IconChecklistOutlineRegular size={14} />,
   questions: <IconQuestionOutlineRegular size={14} />,
   tasks: <IconClockOutlineRegular size={14} />,

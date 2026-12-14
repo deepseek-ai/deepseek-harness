@@ -158,16 +158,29 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
-/* Read failure or unsupported host below the card's line, from where the title starts, with its one action. */
+/* Read failure or unsupported host below the card's line, from where the title starts, with its one action. The
+   sentence wraps beside the action, which keeps one line and moves under the sentence where the two do not fit. */
 .notice {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
   padding: 0 8px 8px 30px;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
+}
+
+.notice > span {
+  flex: 1 1 10em;
+  min-width: 0;
+}
+
+.notice > button {
+  flex: none;
+  margin-inline-start: auto;
+  white-space: nowrap;
 }
 
 /* Expanded facts inside the card's block, one sentence per row: an icon under the title's start, the value, an

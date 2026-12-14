@@ -85,7 +85,8 @@ function inProcess(settings: InProcess = {}): ExecHosts {
     async (_handle, args, { signal }) => {
       if (fail !== undefined) throw fail
       const host: ExecHostContext<H> = {
-        fs: fsPromises, path, cwd, platform: process.platform, signal: hostSignal ?? signal, limits: { maxMessageBytes },
+        fs: fsPromises, files: undefined as never, path, cwd, platform: process.platform,
+        signal: hostSignal ?? signal, limits: { maxMessageBytes },
         sandbox: unconfinedSandbox, ...ripgrep === undefined ? {} : { ripgrep },
         exec: (argv, options) => execHere(argv, options?.cwd, truncated), origin: {} as ExecHostContext<H>['origin'],
       }

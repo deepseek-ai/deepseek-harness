@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/host/device-hub/README.md
+/:
+  en: 04ad43ccd981c1d8
+  zh: dc041d7076c10fd0
+/deepseek-ai-dsh-device-hub:
+  en: b343b7423492b617
+  zh: 10df03474553782e
+/deepseek-ai-dsh-device-hub/summary:
+  en: 7296c1e5091ed571
+  zh: 1aa828b702dcf639
+/deepseek-ai-dsh-device-hub/table-of-contents:
+  en: fe89de104852e5b6
+  zh: 1a36b51b30c8d9a1
+/deepseek-ai-dsh-device-hub/register-devices:
+  en: 7100bad8a9429c29
+  zh: 7efb90d97724f7fd
+/deepseek-ai-dsh-device-hub/add-device-attributes:
+  en: febbb1c02c12af63
+  zh: 80bb0c820989617a
+/deepseek-ai-dsh-device-hub/observe-device-lifecycle:
+  en: e2b59736e212b156
+  zh: e492bcfdedb24f1c
+/deepseek-ai-dsh-device-hub/observe-device-content:
+  en: 479c0426bf002697
+  zh: b792071f8b74bd53
+/deepseek-ai-dsh-device-hub/publish-connection-states:
+  en: d62b6398f42e7948
+  zh: 5f3d4a86e9fdac9f
+/deepseek-ai-dsh-device-hub/read-presence:
+  en: 16f8222b5f8b01c8
+  zh: c18a9669f52c761a
+/deepseek-ai-dsh-device-hub/sign-out-a-device:
+  en: 1e04733194a38c64
+  zh: 7379b1936b606c26
+/deepseek-ai-dsh-device-hub/model-experience:
+  en: 526fc902f11d9882
+  zh: cd292fc34cd8c7c5
+/deepseek-ai-dsh-device-hub/model-experience/kv-cache-effect:
+  en: 3c3459a5620cd8a4
+  zh: d7a4e6d55eaa6bb0
+/deepseek-ai-dsh-device-hub/known-limitations-and-deferred-work:
+  en: 5497c440a4dd771a
+  zh: aaac7729a3a3d5b3
+/deepseek-ai-dsh-device-hub/known-limitations-and-deferred-work/dev-note:
+  en: b836f01bd0bceb4a
+  zh: 25e979141fbe5501

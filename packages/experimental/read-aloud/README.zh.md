@@ -41,7 +41,7 @@ Session 中没有这条助手消息时，`plan` 与 `synthesize` 以 `readAloud/
 <details>
 <summary>维护者细节 — 点击展开</summary>
 
-一段的估算达到 `segmentSeconds` 后在句末收段，达到 1.5 倍后在分句标点或空格处收段，达到 2 倍后可在任意位置收段。剩余部分的估算不超过目标的一半时并入前一段，任何段都不超过 Provider 的 `maxCharacters`。段之前、之间或之后没有字母或数字的文本不属于任何段。估算时，表意文字、假名、谚文音节或数字计 200 毫秒，其他字母计 70 毫秒，句末计 300 毫秒，分句标点计 150 毫秒。规则和数值沿用 DeepSeek chat 服务；取舍见决策记录。
+一段的估算达到 `segmentSeconds` 后在句末收段，达到 1.5 倍后在分句标点或空格处收段，达到 2 倍后可在任意位置收段。剩余部分的估算不超过目标的一半时并入前一段，任何段都不超过 Provider 的 `maxCharacters`。段之前、之间或之后没有字母或数字的文本不属于任何段。估算时，表意文字、假名、谚文音节或数字计 200 毫秒，其他字母计 70 毫秒，句末计 300 毫秒，分句标点计 150 毫秒。规则和数值沿用 DeepSeek chat 服务。
 
 消息以每次 256 个事件的窗口从存储中读取：日志长度已知时从末尾向前，否则从头向后。活动的 Session 会先落盘。`plan` 报告事件的序号，`synthesize` 只读取这一个事件并核对其标识。控制器不保存朗读状态：每次调用都重新推导文本和分段，所以配置变化会表现为 `readAloud/stale-plan`。
 
@@ -54,7 +54,7 @@ Session 中没有这条助手消息时，`plan` 与 `synthesize` 以 `readAloud/
 <a id="further-exploration"></a>
 ## 进一步探索
 
-[朗读子系统](../../../docs/subsystems/read-aloud.zh.md) · [分段控速决策](../../../.agents/notes/implemented/feature/2026-11-23-read-aloud-segment-pacing.zh.md)
+[朗读子系统](../../../docs/subsystems/read-aloud.zh.md)
 
 -----
 

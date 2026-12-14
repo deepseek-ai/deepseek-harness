@@ -93,7 +93,6 @@ Session 目录中的文件可由该 Session 写入，因此仅凭其中的 `.git
 - [沙箱策略](../../sandbox/sandbox-policy/README.zh.md)——注册规则与模型可见的策略文本。
 - [工作目录](../../session/working-directory/README.zh.md)——Host 移动与 `working-directory/access` 流水线。
 - [工作树服务](../worktree/README.zh.md)——把 Session 移入和移出工作树的操作。
-- [授权决策](../../../.agents/notes/implemented/architecture/2026-11-18-linked-worktree-git-directory-grant.zh.md)——为什么授权整个 Git 目录，以及为什么采用这些校验。
 
 -----
 

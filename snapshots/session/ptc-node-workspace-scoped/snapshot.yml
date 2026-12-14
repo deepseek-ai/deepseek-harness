@@ -7,7 +7,7 @@ header:
   class: ptc-node-workspace-scoped
   pin: true
   systemPromptSource: ptc-persistent
-  toolSchemasSource: ptc-persistent-scoped
+  toolSchemasSource: ptc-turn-scoped
 replay:
   override: true
 platform: posix

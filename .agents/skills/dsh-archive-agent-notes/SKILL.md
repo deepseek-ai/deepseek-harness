@@ -26,6 +26,8 @@ Apply these lifecycle-specific outcomes:
 - **Rejected — keep only as a guardrail:** retain a rejection only when the losing proposal remains a tempting, meaningful mistake and the note explains why it loses.
 - **Rejected — delete:** delete the whole triplet when the rejected idea is obsolete, superseded, no longer plausible, or unlikely to prevent re-litigation. Repair or delete inbound links.
 
+Check each independent part of a proposal against its consumers. Keep unresolved parts proposed and record why any others were declined. A current test or README establishes behavior but may omit the reason a rejected alternative would fail. A citation alone does not justify retention. Identify the future choice the rationale constrains, including for each related note. Redirect a current rule to its maintained owner when that resolves the citation. Before sealing, check that no active instruction still assigns ownership to the snapshot or asks a future author to update it.
+
 Do not archive toward a quota. Inspect every note in scope, classify analogous groups under one principle, use best judgment for close cases, and record genuinely borderline decisions for the handoff.
 
 ## Calibrated examples
@@ -54,7 +56,7 @@ For rejected notes:
 ## Archive one implemented triplet
 
 1. Move the complete `foo.md`, `foo.zh.md`, and `foo.i18n.yaml` triplet from `implemented/<kind>/` to `archived/<kind>/`; `implemented` is deliberately absent from the archive path.
-2. Make no body edits. Insert only `Archived: YYYY-MM-DD` immediately below `Status: implemented` in both language files, using the archival date and the same value on both sides.
+2. Make no body edits. If a Chinese counterpart carries a translated status token, normalize that status line to `Status: implemented`, and insert only `Archived: YYYY-MM-DD` immediately below `Status: implemented` in both language files, using the archival date and the same value on both sides.
 3. Re-record the sidecar hashes mechanically for the two metadata-only edits. Do not translate, reformat, update facts, or repair links inside the note. Existing title punctuation, blank-line layout, and language-switcher wording are preserved, not prerequisites for archival.
 4. Search for inbound links from active prose. Redirect them to current authority, retarget them to the archived path only when the historical snapshot is intentionally cited, or delete them. Never verify or repair links out of the archived note.
 5. Run `pnpm run verify-archived-agent-notes --write`. Its append-only mode first proves every existing seal still matches, then adds only the new triplet hashes. Run the normal verifier afterward.

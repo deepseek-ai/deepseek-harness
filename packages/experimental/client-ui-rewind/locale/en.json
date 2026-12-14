@@ -1,6 +1,0 @@
-{
-  "meta": {
-    "title": "Retract messages",
-    "description": "Retract a sent message: continue from just before it in a new session and archive this one."
-  }
-}

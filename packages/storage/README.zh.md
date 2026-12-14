@@ -35,7 +35,7 @@ kind: "package-group"
 ## 相关文档
 
 - [存储子系统](../../docs/subsystems/storage.zh.md)——权威约定：后端约定、领域声明、变更事件与生成的 API。
-- [领域 KV 存储 Agent Note](../../.agents/notes/proposed/architecture/2026-07-24-domain-kv-storage-and-workspace.zh.md)——本家族的设计、workspace 消费方与被推迟的会话后端迁移。
+- [领域 KV 存储 Agent Note](../../.agents/notes/implemented/architecture/2026-07-24-domain-kv-storage-and-workspace.zh.md)——领域路由、工作区身份和与会话日志共享存储的条件。
 - [Workspace 子系统](../../docs/subsystems/workspace.zh.md)——领域数据形式的第一个消费方。
 
 -----
@@ -46,6 +46,6 @@ kind: "package-group"
 <details>
 <summary>维护者的工作上下文——点击展开</summary>
 
-设计 Agent Note 仍标记为 proposed，而本家族已经发布；其范围外事项表就是迁移阶段（`log` 分面、会话后端复用、跨进程变更推送）的延期工作清单。决策落地后，请把结论提升为 implemented 笔记。
+移除工作区注册会保留会话日志。[删除持久化会话](../../.agents/notes/proposed/architecture/2026-07-24-session-deletion.zh.md)仍是单独的提案。
 
 </details>

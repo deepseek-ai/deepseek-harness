@@ -20,7 +20,7 @@ Status: proposed
 | `program` | 只能在 `run_code` 程序内部调用。 |
 | `both` | 两种方式都可调用。 |
 
-授权是独立的：被 `restrict()` 移除或提供方未为该 Agent 添加的工具不在此模型之内；guard 拒绝的是一次执行，不改变任何一个维度。
+需要明确 `both` 是指工具适用于两种根注册表，还是在单个 agent（智能体）上同时暴露两种调用形式。后者需要重新评估[混合呈现决策](../../implemented/simplification/2026-10-05-native-or-ptc-presentation.zh.md)，给出具体用例和足以证明额外声明值得引入的证据。被 `restrict()` 移除或由提供方省略的工具不可用。守卫可拒绝一次执行而不改变这两个维度。
 
 ### 初始披露
 
@@ -42,7 +42,7 @@ Status: proposed
 ## Acceptance criteria
 
 - 每个已注册工具在每个步骤为每个维度解析出一个取值，两个根注册表读取同一次解析。
-- 在录制快照中，一个 `none` 工具在每个根注册表下都通过 `tool_search` 被找到并随后被调用；`native` 激活按[活跃工具请求头](../../implemented/architecture/2026-09-20-dynamic-tool-updates.zh.md)投影。
+- 在录制快照中，一个 `none` 工具在每个根注册表下都通过 `tool_search` 被找到并随后被调用；`native` 激活按[活跃工具请求头](../../../../packages/core/tools/README.zh.md)投影。
 
 ## Risks
 

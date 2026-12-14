@@ -1,9 +1,11 @@
 /**
  * Host half of Connectors: the `connectors` service, present while the Connectors bundle is enabled. Its Remote streams
- * the MCP server rows of the profile's composition and saves, removes, or switches one as a single Host operation;
- * while the MCP account service runs, it shows the account of each OAuth server row that is on.
+ * the MCP server rows of the profile's composition, saves, removes, or switches one as a single Host operation, and
+ * imports the servers of the Codex and Claude Code configuration files; while the MCP account service runs, it shows
+ * the account of each OAuth server row that is on.
  */
-import { createHash } from 'node:crypto'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
+import { homedir } from 'node:os'
 import { isDeepStrictEqual } from 'node:util'
 import { FiberState, type Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -11,15 +13,20 @@ import type {} from '@deepseek-ai/dsh-app-boot'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type ConfigEditor from '@deepseek-ai/dsh-config-editor'
 import { credentialKey, type CredentialKey, type CredentialProvider, type CredentialRef } from '@deepseek-ai/dsh-credentials'
+import type {} from '@deepseek-ai/dsh-launch-environment'
 import type {} from '@deepseek-ai/dsh-mcp-account'
 import type McpServerManager from '@deepseek-ai/dsh-mcp-manager'
 import { Config as ServerRowConfig } from '@deepseek-ai/dsh-mcp-manager/server'
 import type { ChangeResult, PluginEntryId, PluginManager } from '@deepseek-ai/dsh-plugin-manager'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { assertNever, type JsonValue } from '@deepseek-ai/dsh-util-values'
+import { directoriesAmong, readSources, type ImportCandidate } from './import/index.ts'
 import { serverCopy } from './server-copy.ts'
-import { entryFromDraft, entryRefs, holdsExpression, ownedRefs, validateDraft } from './server-form.ts'
-import type { CustomServersList, CustomServerStatus, CustomServerView, ServerDraft } from './types.ts'
+import { credentialRef, entryFromDraft, entryRefs, holdsExpression, ownedRefs, validateDraft } from './server-form.ts'
+import type {
+  CustomServersList, CustomServerStatus, CustomServerView, ImportBlock, ImportItem, ImportOutcome, ImportPick, ImportResult,
+  ImportSource, ImportSourceKind, ServerDraft,
+} from './types.ts'
 
 export type * from './types.ts'
 
@@ -55,6 +62,12 @@ interface Services {
 /** The services and server rows one change works with, read at the revision the caller named. */
 interface Change extends Services {
   readonly rows: readonly ServerRow[]
+}
+
+/** One found server as the preview lists it, with the draft an import saves for it; a blocked server has no draft. */
+interface Found {
+  readonly item: ImportItem
+  readonly draft?: ServerDraft | undefined
 }
 
 function record(value: unknown): RowConfig | undefined {
@@ -113,8 +126,8 @@ function revisionOf(rows: readonly ServerRow[]): string {
 }
 
 /**
- * Streams and changes the MCP server rows of the profile's composition for the Connectors tab, and shows the account of
- * each OAuth server row that is on.
+ * Streams and changes the MCP server rows of the profile's composition for the Connectors tab, imports servers from the
+ * Codex and Claude Code configuration files as new rows, and shows the account of each OAuth server row that is on.
  */
 export class Connectors extends TypertRemoteService {
   /** A service method's `this.ctx` is the caller's context, so the methods reach the other services through this one. */
@@ -122,6 +135,8 @@ export class Connectors extends TypertRemoteService {
   private readonly watchers = new Set<() => void>()
   private readonly lifetime = new AbortController()
   private tail: Promise<unknown> = Promise.resolve()
+  /** Keys the digests of previewed import items, so that a digest tells nothing of the URL it covers. */
+  private readonly key = randomBytes(32)
 
   /** @param ctx - the Host plugin context. */
   constructor(ctx: Context) {
@@ -172,27 +187,7 @@ export class Connectors extends TypertRemoteService {
       if (id !== undefined && (row?.view.raw === undefined || row.view.name !== name)) {
         throw refused(name, 'the server row cannot be edited: it is gone, the form cannot read it, or the draft renames it')
       }
-      const previous = row?.view.raw
-      const others = change.rows.filter(other => other !== row)
-      const problems = validateDraft(draft, others.map(other => other.view.name), previous)
-      if (problems.length > 0) throw refused(name, `the server cannot be saved: ${problems.join(', ')}`)
-      // A draft keeps a stored secret only by a reference its entry already uses, so it cannot reach another secret.
-      const used = new Set(previous === undefined ? [] : entryRefs(previous))
-      const named = [...draft.headers, ...draft.env].map(item => item.ref).concat(draft.tokenRef)
-      if (named.some(ref => ref !== undefined && !used.has(ref))) throw refused(name, 'the server names a credential reference its entry does not use')
-      const { entry, secrets } = entryFromDraft(draft, previous)
-      const foreign = foreignRefs(others)
-      const shared = ownedRefs(name, entry).find(ref => foreign.has(ref))
-      if (shared !== undefined) throw refused(name, `the server would share the credential reference ${shared} with another server`)
-      // A row that is off is written without starting, so the row plugin's schema is checked here.
-      await step(name, () => { z.resolve(entry, ServerRowConfig, {}) })
-      if (row !== undefined && previous?.oauth !== undefined && entry.oauth === undefined) await dropGrant(change, row, name)
-      if (row === undefined) await step(name, () => change.editor.insert({ id: `mcp-server-${name}`, name: SERVER_ROW, config: entry }))
-      else await replace(change, row, entry)
-      for (const secret of secrets) await step(name, () => change.credentials.set(brandString<CredentialRef>(secret.ref), secret.value))
-      const kept = new Set(ownedRefs(name, entry))
-      const dropped = previous === undefined ? [] : ownedRefs(name, previous).filter(ref => !kept.has(ref) && !foreign.has(ref))
-      await release(change, name, dropped)
+      await writeServer(change, draft, row)
     })
   }
 
@@ -242,6 +237,45 @@ export class Connectors extends TypertRemoteService {
     })
   }
 
+  /**
+   * List the MCP servers that the user-level Codex `config.toml` and the Claude Code `.claude.json` hold, the latter in
+   * its user scope and in each project's local scope, with whether an import can write each. `CODEX_HOME` and
+   * `CLAUDE_CONFIG_DIR`, as the process inherited them, locate the files as the two tools do. The scan writes nothing
+   * and connects to no server.
+   * @returns the Codex file, then the Claude Code file, each absent, unreadable, or read with the servers it holds.
+   * @throws RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be
+   *   read.
+   */
+  @Remote
+  async scanImports(): Promise<readonly ImportSource[]> {
+    const services = this.need('')
+    const rows = await step('', () => readRows(services.editor))
+    return (await this.scan({ ...services, rows })).sources
+  }
+
+  /**
+   * Import previewed servers, each as a new row that is switched on. The files are read again, and an item is written
+   * only while its digest is the one its preview gave it and no server row or manager server holds its name. Each item
+   * is written as the form saves a new server that has only a name and a URL, or a name and a command with its
+   * arguments and working directory: a remote server without headers and without authentication, and a command without
+   * environment variables. One item's refusal does not stop the others.
+   * @param picks - the items, each with the digest its preview gave it.
+   * @returns one outcome per pick, in the order of the picks.
+   * @throws RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be
+   *   read.
+   */
+  @Remote
+  importServers(picks: readonly ImportPick[]): Promise<readonly ImportResult[]> {
+    return this.serial(async () => {
+      const services = this.need('')
+      const rows = await step('', () => readRows(services.editor))
+      const { found } = await this.scan({ ...services, rows })
+      const results: ImportResult[] = []
+      for (const pick of picks) results.push({ id: pick.id, ...await write(services, found.get(pick.id), pick.digest) })
+      return results
+    })
+  }
+
   private services(): Services | undefined {
     const editor = this.host.get('configEditor')
     const plugins = this.host.get('pluginManager')
@@ -258,15 +292,72 @@ export class Connectors extends TypertRemoteService {
     return { available: true, revision: revisionOf(rows), servers: rows.map(row => row.view) }
   }
 
-  /** Read the server rows for a change, refusing one whose revision is no longer current before any step runs. */
-  private async begin(server: string, revision: string): Promise<Change> {
+  /** The services a change or an import works with; without one of them the request is refused before any step runs. */
+  private need(server: string): Services {
     const services = this.services()
     if (services === undefined) {
       throw refused(server, 'custom MCP servers need the profile configuration editor, the plugin manager, credentials, and the MCP manager')
     }
+    return services
+  }
+
+  /** Read the server rows for a change, refusing one whose revision is no longer current before any step runs. */
+  private async begin(server: string, revision: string): Promise<Change> {
+    const services = this.need(server)
     const rows = await step(server, () => readRows(services.editor))
     if (revisionOf(rows) !== revision) throw conflict(server)
     return { ...services, rows }
+  }
+
+  /** The value the process inherited for a variable. A `.env` file's value is not read, as the two tools read none. */
+  private inherited(name: string): string | undefined {
+    const environment = this.host.get('launchEnvironment')
+    return environment === undefined ? process.env[name] : environment.getFrom(name, ['process'])?.value
+  }
+
+  /** Read each tool's configuration file and decide, against the rows of `change`, what an import writes for each server. */
+  private async scan(change: Change): Promise<{ readonly sources: readonly ImportSource[]; readonly found: ReadonlyMap<string, Found> }> {
+    const readings = await readSources(name => this.inherited(name), homedir())
+    const candidates = readings.flatMap(({ reading }) => reading.state === 'read' ? reading.servers : [])
+    const directories = await directoriesAmong(candidates.flatMap(candidate => commandProject(candidate) ?? []))
+    const found = new Map<string, Found>()
+    const sources: ImportSource[] = []
+    for (const { file, reading } of readings) {
+      switch (reading.state) {
+        case 'missing':
+          sources.push({ ...file, state: 'missing' })
+          break
+        case 'unreadable': {
+          const reason = reading.reason === 'access' ? messageOf(reading.error) : 'the text does not parse into the tables that hold servers'
+          this.host.logger.warn('connectors: the import did not read %s: %s', file.path, reason)
+          sources.push({ ...file, state: 'unreadable', reason: reading.reason })
+          break
+        }
+        case 'read': {
+          const servers: ImportItem[] = []
+          for (const candidate of reading.servers) {
+            const server = this.itemOf(change, file.kind, candidate, directories)
+            found.set(server.item.id, server)
+            servers.push(server.item)
+          }
+          sources.push({ ...file, state: 'read', servers })
+          break
+        }
+        /* v8 ignore next -- ImportReading.state is a closed union */
+        default: assertNever(reading)
+      }
+    }
+    return { sources, found }
+  }
+
+  /** Describe one found server for the preview: its id, its digest, and the command line an import would write for it. */
+  private itemOf(change: Change, kind: ImportSourceKind, candidate: ImportCandidate, directories: ReadonlySet<string>): Found {
+    const { draft, blocked } = decide(change, candidate, directories)
+    const { name, project, disabled } = candidate
+    const id = JSON.stringify([kind, project, name])
+    const digest = createHmac('sha256', this.key).update(JSON.stringify([id, candidate, blocked])).digest('hex')
+    const command = draft?.transport === 'stdio' ? [draft.command, ...draft.args].join(' ') : undefined
+    return { item: { id, digest, name, project, command, disabled, blocked }, draft }
   }
 
   /**
@@ -359,6 +450,60 @@ async function step<T>(server: string, run: () => T | Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * Write one server: the row, then the secret values the draft carries, then the removal of the secrets the row stopped
+ * using. An edit that drops OAuth removes the grant first. The first refused step stops the write.
+ * @param change - the services and the rows the write was decided on.
+ * @param draft - the values to write.
+ * @param row - the row to edit, or undefined to add the row `mcp-server-<name>`.
+ */
+async function writeServer(change: Change, draft: ServerDraft, row: ServerRow | undefined): Promise<void> {
+  const { name } = draft
+  const previous = row?.view.raw
+  const others = change.rows.filter(other => other !== row)
+  const problems = validateDraft(draft, others.map(other => other.view.name), previous)
+  if (problems.length > 0) throw refused(name, `the server cannot be saved: ${problems.join(', ')}`)
+  // A draft keeps a stored secret only by a reference its entry already uses, so it cannot reach another secret.
+  const used = new Set(previous === undefined ? [] : entryRefs(previous))
+  const named = [...draft.headers, ...draft.env].map(item => item.ref).concat(draft.tokenRef)
+  if (named.some(ref => ref !== undefined && !used.has(ref))) throw refused(name, 'the server names a credential reference its entry does not use')
+  const { entry, secrets } = entryFromDraft(draft, previous)
+  const foreign = foreignRefs(others)
+  const shared = ownedRefs(name, entry).find(ref => foreign.has(ref))
+  if (shared !== undefined) throw refused(name, `the server would share the credential reference ${shared} with another server`)
+  // A row that is off is written without starting, so the row plugin's schema is checked here.
+  await step(name, () => { z.resolve(entry, ServerRowConfig, {}) })
+  if (row !== undefined && previous?.oauth !== undefined && entry.oauth === undefined) await dropGrant(change, row, name)
+  if (row === undefined) await step(name, () => change.editor.insert({ id: `mcp-server-${name}`, name: SERVER_ROW, config: entry }))
+  else await replace(change, row, entry)
+  for (const secret of secrets) await step(name, () => change.credentials.set(brandString<CredentialRef>(secret.ref), secret.value))
+  const kept = new Set(ownedRefs(name, entry))
+  const dropped = previous === undefined ? [] : ownedRefs(name, previous).filter(ref => !kept.has(ref) && !foreign.has(ref))
+  await release(change, name, dropped)
+}
+
+/**
+ * Write the row of one picked import item.
+ * @param services - the services the write works with.
+ * @param found - the item as the files hold it now, or undefined when they hold none under the picked id.
+ * @param digest - the digest the pick repeats from its preview.
+ * @returns `skipped` when the item is gone, differs from its preview, or cannot be imported, `failed` with the refusal
+ *   of the row write, otherwise `imported`.
+ */
+async function write(services: Services, found: Found | undefined, digest: string): Promise<ImportOutcome> {
+  const draft = found?.draft
+  if (draft === undefined || found?.item.digest !== digest) return { status: 'skipped' }
+  try {
+    // An earlier pick of the same request can have written a row that holds this one's name.
+    const change = { ...services, rows: await readRows(services.editor) }
+    if (holderOf(change, draft.name) !== undefined) return { status: 'skipped' }
+    await writeServer(change, draft, undefined)
+  } catch (error) {
+    return { status: 'failed', message: messageOf(error) }
+  }
+  return { status: 'imported' }
+}
+
 /** The listed row a removal or a switch names. */
 function rowOf(change: Change, id: string): ServerRow {
   const row = change.rows.find(other => other.view.id === id)
@@ -424,6 +569,40 @@ function foreignRefs(others: readonly ServerRow[]): Set<string> {
 /** Delete the secrets no row references any more; the first refusal stops. */
 async function release(change: Change, server: string, refs: readonly string[]): Promise<void> {
   for (const ref of refs) await step(server, () => change.credentials.unset(brandString<CredentialRef>(ref)))
+}
+
+/**
+ * The server that keeps an imported server from taking its name: a server row or a server the manager holds, whose name
+ * is the same or has the same credential reference prefix.
+ */
+function holderOf(change: Change, name: string): string | undefined {
+  const prefix = credentialRef(name, '')
+  const registered = change.manager.list().filter(listed => listed.configured).map(listed => listed.name)
+  return [...change.rows.map(row => row.view.name), ...registered].find(other => credentialRef(other, '') === prefix)
+}
+
+/** The project directory a Claude Code local-scope command runs in; undefined for any other found server. */
+function commandProject(candidate: ImportCandidate): string | undefined {
+  return 'draft' in candidate && candidate.draft.transport === 'stdio' ? candidate.project : undefined
+}
+
+/**
+ * Decide what an import writes for one found server.
+ * @param change - the services and the rows the decision is made on.
+ * @param candidate - the found server.
+ * @param directories - the project directories that exist.
+ * @returns the draft, or why the server cannot be imported.
+ */
+function decide(
+  change: Change, candidate: ImportCandidate, directories: ReadonlySet<string>,
+): { readonly draft?: ServerDraft | undefined; readonly blocked?: ImportBlock | undefined } {
+  if ('blocked' in candidate) return { blocked: candidate.blocked }
+  const { draft } = candidate
+  const holder = holderOf(change, draft.name)
+  if (holder !== undefined) return { blocked: { kind: 'name-taken', detail: holder } }
+  const project = commandProject(candidate)
+  if (project !== undefined && !directories.has(project)) return { blocked: { kind: 'directory' } }
+  return { draft }
 }
 
 /** Why a switch did not take effect, or undefined when it did. */

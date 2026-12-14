@@ -51,7 +51,6 @@ The package exports types through `./types` and both faces, and its Host and Cli
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [Agent Note: browser plugin configuration sync](../../../.agents/notes/implemented/architecture/2026-11-15-client-config-sync.md)
 - [Client Modules synced plugin configuration](../modules/README.md#synced-plugin-configuration)
 
 -----

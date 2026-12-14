@@ -112,7 +112,7 @@ class InProcessExecHosts extends ExecHostRegistry {
     return async (_handle, args, { signal }) => {
       signal.throwIfAborted()
       const host: ExecHostContext<H> = {
-        fs: fsPromises, path, cwd: process.cwd(), platform: this.platform, signal, limits: this.limits,
+        fs: fsPromises, files: undefined as never, path, cwd: process.cwd(), platform: this.platform, signal, limits: this.limits,
         sandbox: unconfinedSandbox,
         exec: (argv, execOptions) => localExec(argv, execOptions?.cwd, signal),
         origin: {} as ExecHostContext<H>['origin'],

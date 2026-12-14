@@ -166,26 +166,26 @@ export interface QuestionWaterfallRequest {
  * outcome for an event it already finished, so a cancel frame loses nothing.
  * @param deadline - Client-clock deadline in epoch milliseconds derived from the business claim's remaining duration.
  * @param signal - Delivery lifetime of the forwarded request.
- * @param onSettle - Called once with the channel when it settles or aborts.
+ * @param onSettle - Called once with the channel when it settles, and whether the request signal ended it.
  * @returns The channel to attach and the promise the listener awaits.
  */
 export function createWaterfallRequest(
   deadline: number | undefined,
   signal: AbortSignal | undefined,
-  onSettle: (channel: QuestionWaterfallChannel) => void,
+  onSettle: (channel: QuestionWaterfallChannel, withdrawn: boolean) => void,
 ): QuestionWaterfallRequest {
   const completion = Promise.withResolvers<QuestionAnswer>()
   const delegated = Symbol('pending question delegated')
   let settled = false
-  const finish = (settle: () => void): void => {
+  const finish = (settle: () => void, withdrawn = false): void => {
     if (settled) return
     settled = true
     signal?.removeEventListener('abort', onAbort)
     settle()
-    onSettle(channel)
+    onSettle(channel, withdrawn)
   }
   const onAbort = (): void => {
-    finish(() => { completion.reject(questionError('ASK_ABORTED')) })
+    finish(() => { completion.reject(questionError('ASK_ABORTED')) }, true)
   }
   const channel: QuestionWaterfallChannel = {
     deadline,
@@ -214,7 +214,12 @@ export interface QuestionCardSnapshot {
   readonly countdown: { readonly remainingMs: number; readonly running: boolean } | undefined
   /** Channel a submission would use right now. */
   readonly channel: 'waterfall' | 'rpc' | 'none'
-  /** Set once the card left the registry; the mounted composer clears its draft on this. */
+  /**
+   * Set once the card left the registry. The mounted composer then clears its
+   * draft, except for a {@link PendingQuestion.withdrawn} request whose call is
+   * not continued: it moves that draft's answers to the Session composer when it
+   * unmounts.
+   */
   readonly closed: boolean
 }
 
@@ -261,6 +266,8 @@ export class PendingQuestion {
   #engaged = false
   #held = false
   #closed = false
+  #withdrawn = false
+  #answersMoved = false
   readonly #siblings: (() => readonly string[]) | undefined
   readonly #listeners = new Set<() => void>()
   #snapshot: QuestionCardSnapshot
@@ -389,6 +396,7 @@ export class PendingQuestion {
    */
   attachWaterfall(channel: QuestionWaterfallChannel): void {
     this.#waterfall = channel
+    this.#withdrawn = false
     this.#timedWait = channel.deadline !== undefined
     if (!this.#held && !this.#engaged) {
       this.#deadline = channel.deadline
@@ -403,10 +411,12 @@ export class PendingQuestion {
   /**
    * Drop a waterfall channel that settled or was cancelled; the card stays.
    * @param channel - the channel that ended.
+   * @param withdrawn - whether the request ended before this Client settled it.
    */
-  detachWaterfall(channel: QuestionWaterfallChannel): void {
+  detachWaterfall(channel: QuestionWaterfallChannel, withdrawn = false): void {
     if (this.#waterfall !== channel) return
     this.#waterfall = undefined
+    this.#withdrawn = withdrawn
     this.#timedWait = false
     this.#deadline = undefined
     this.publish()
@@ -418,6 +428,27 @@ export class PendingQuestion {
    */
   hasWaterfall(): boolean {
     return this.#waterfall !== undefined
+  }
+
+  /**
+   * Whether the last live request ended before this Client settled it: the Host
+   * withdrew it, as a `run_code` deadline or a stopped turn does, another Client
+   * answered it, or its delivery was lost.
+   * @returns the outcome of the last detached request; false while one is attached.
+   */
+  withdrawn(): boolean {
+    return this.#withdrawn
+  }
+
+  /**
+   * Mark this card's answers as moved to the Session composer. Every mounted
+   * presentation of a closed, withdrawn card asks as it leaves; only the first moves them.
+   * @returns false when another presentation already moved them.
+   */
+  markAnswersMoved(): boolean {
+    if (this.#answersMoved) return false
+    this.#answersMoved = true
+    return true
   }
 
   /**
@@ -513,7 +544,7 @@ export class PendingQuestion {
     this.#waterfall?.delegate()
   }
 
-  /** Mark the card removed from the registry; the mounted composer clears its draft. */
+  /** Mark the card removed from the registry; the mounted composer clears or moves its draft. */
   close(): void {
     if (this.#closed) return
     this.#closed = true
@@ -569,6 +600,10 @@ export type QuestionComposerProps =
   PropsRuntime<'conversation.composer'>
   & PropsStore<ReturnType<typeof createQuestionDraftStore>>
   & PropsRenderSlots<'conversation.plan-review.actions'>
-  & InjectFace<{ keyedHooks: { questionCard: (key: string) => PendingQuestion | undefined } }>
+  & InjectFace<{
+    keyedHooks: { questionCard: (key: string) => PendingQuestion | undefined }
+    /** Add text as new paragraphs after the Session composer's draft; a composer that is sending, or a released Session, drops it. */
+    appendToDraft: (text: string) => void
+  }>
   & { matched: QuestionWait }
   & PropsLocale<'question'>

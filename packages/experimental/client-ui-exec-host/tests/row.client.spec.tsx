@@ -18,7 +18,6 @@ const t = ((key: ExecHostLocaleKey, params?: Record<string, string>): string =>
 const STATE: ExecHostOptionState = {
   hosts: [{ handle: 'build', displayName: 'Build box' }],
   selection: null,
-  startDirectory: '/srv/app',
 }
 
 /** Render the row over a Session projection value and the option's snapshot. */

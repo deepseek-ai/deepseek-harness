@@ -82,7 +82,7 @@ export function extractPersistenceSchema(root: string): PersistenceSchemaInvento
       : originalGetSourceFile(path, languageVersion, onError, shouldCreateNewSourceFile)
   const files = [...new Set([
     ...hostSourceFiles(root, configPath),
-    ...events.map(event => resolve(root, event.source.slice(0, event.source.lastIndexOf(':')))),
+    ...events.map(event => resolve(root, event.source)),
   ])]
   const program = ts.createProgram({ rootNames: [filename, ...files], options, host })
   const rootSource = program.getSourceFile(filename)
@@ -471,8 +471,7 @@ class SchemaExtractor {
       const file = slash(relative(this.root, source.fileName))
       if (!trackedSource(file)) continue
       if (isNamedTypeDeclaration(declaration)) item.names.add(`${file}#${declaration.name.text}`)
-      const position = source.getLineAndCharacterOfPosition(declaration.getStart())
-      item.sources.add(`${file}:${String(position.line + 1)}`)
+      item.sources.add(file)
     }
     this.declarationMetadata.set(id, item)
   }

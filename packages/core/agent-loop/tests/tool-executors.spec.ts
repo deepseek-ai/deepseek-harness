@@ -58,7 +58,7 @@ async function setup(adapter = new MockAdapter([]), maxParallelToolCalls?: numbe
   await ctx.plugin(Tools)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [], ...maxParallelToolCalls === undefined ? {} : { maxParallelToolCalls } })
+  await ctx.plugin(AgentLoop, { ...maxParallelToolCalls === undefined ? {} : { maxParallelToolCalls } })
   ctx.llm.registerAdapter(['mock'], adapter)
   ctx.tools.register(defineTool({
     name: 'echo', description: 'Shared capability.', parameters: {},

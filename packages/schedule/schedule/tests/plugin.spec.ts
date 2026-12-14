@@ -8,7 +8,7 @@ import { createRRuleScheduleRecord } from '../src/domain.ts'
 import type { ScheduleCatalogEntry, ScheduleId } from '../src/types.ts'
 import { createAfterScheduleRecord, createAtScheduleRecord, createEveryScheduleRecord } from '../src/domain.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const NOW = '2026-09-16T00:00:00.000Z'
 const tests: Awaited<ReturnType<typeof harness>>[] = []
@@ -51,7 +51,7 @@ describe('shared Schedule management', () => {
     const test = await harness({ sessionController: false })
     tests.push(test)
     const agent = await agentFor(test.ctx)
-    await test.ctx.agents.register(agent)
+    await registerTestAgent(test.ctx, agent)
     test.resolve.mockResolvedValue({ agent })
     const warn = vi.spyOn(test.ctx.logger, 'warn').mockImplementation(() => {})
     const controller = {
@@ -83,7 +83,7 @@ describe('shared Schedule management', () => {
     const test = await harness({ sessionController: false })
     tests.push(test)
     const agent = await agentFor(test.ctx)
-    await test.ctx.agents.register(agent)
+    await registerTestAgent(test.ctx, agent)
     test.resolve.mockResolvedValue({ agent })
     await test.service.create({ prompt: 'Stopped', title: 'Stopped', timing: { kind: 'after', after_seconds: 1 }, target: { kind: 'session', sessionId: agent.session.id } }, agent.session.id)
     await test.fiber.dispose()
@@ -587,7 +587,7 @@ describe('Schedule activation and shutdown', () => {
   it('registers no tools for a new root and rejects management after service teardown', async () => {
     const test = await setup()
     const agent = await agentFor(test.ctx, 'new-root')
-    await test.ctx.agents.register(agent)
+    await registerTestAgent(test.ctx, agent)
     expect(test.ctx.tools.get('schedule_create', agent)).toBeUndefined()
     await test.ctx.fiber.dispose()
     await expect(test.service.edit({ action: 'delete', id: brandString<ScheduleId>('gone') }))

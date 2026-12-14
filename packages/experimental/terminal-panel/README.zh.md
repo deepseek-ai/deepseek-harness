@@ -1,5 +1,5 @@
 ---
-description: "在 Web 侧栏中显示 Agent 的持久终端，人可以旁观并接管；同时提供对人自己终端的只读访问。"
+description: "在 Web 侧栏中显示 Agent 的持久终端，人可以旁观、接管和交还；同时提供对人自己终端的只读访问。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在 Web 侧栏中显示 Agent 的持久终端。本包注册一个 `ctx.terminals` 后端，其会话就是[终端控制器](../../api/terminal-controller/README.zh.md)提供的侧栏终端，因此 6 个 [`terminal_*` 工具](../tool-terminal/README.zh.md)的名称、参数和结果都不变，而每次 `terminal_open` 都会成为一个人可以旁观和输入的标签页。人第一次按键就接管该终端，此后 Agent 只能读取。另有两个只读工具，用于列出和读取人自己打开的终端。[实验终端 bundle](../terminal-bundle/README.zh.md) 挂载本包。
+在 Web 侧栏中显示 Agent 的持久终端。本包注册一个 `ctx.terminals` 后端，其会话就是[终端控制器](../../api/terminal-controller/README.zh.md)提供的侧栏终端，因此 6 个 [`terminal_*` 工具](../tool-terminal/README.zh.md)的名称、参数和结果都不变，而每次 `terminal_open` 都会成为一个人可以旁观和输入的标签页。人第一次按键就接管该终端，在人交还之前 Agent 只能读取。另有两个只读工具，用于列出和读取人自己打开的终端。[实验终端 bundle](../terminal-bundle/README.zh.md) 挂载本包。
 
 ## 目录
 
@@ -44,11 +44,11 @@ kind: "package-reference"
 
 `terminal_send` 写入文本和回车，在输出静默 `promptSilenceMs`、且 shell 或正在等待终端输入的程序占据前台时返回 `stdin_read`。安静的命令在 `idleSilenceMs` 后返回 `inferred_idle`，忙碌的命令在 `timeoutMs` 后返回 `timeout`，终端退出或关闭时返回 `session_exit`。取消发送会中断由这次输入启动的命令。结果从发送开始的那一行渲染屏幕，并拼接软换行；`terminal_read` 按页读取包括滚动缓冲区在内的渲染屏幕。
 
-人在 Agent 终端中键入或粘贴后，`terminal_send` 和 `terminal_signal` 会失败并说明原因，`terminal_read` 照常可用，`terminal_close` 只把终端移出 Agent 的列表，shell 及其进程继续为人运行。接管之前，`terminal_close` 会结束 shell 并移除标签页。子 agent 会被拒绝，因为它们打开的终端不会出现在人正在查看的 Session 中。
+人在 Agent 终端中键入或粘贴后，`terminal_send` 和 `terminal_signal` 会失败并说明原因，`terminal_read` 照常可用。人在侧栏里交还终端后，发送和信号恢复可用；人再次输入会重新接管。`terminal_list` 用 `control=agent` 或 `control=user` 标出每个终端由谁控制。Agent 控制终端时，`terminal_close` 会结束 shell 并移除标签页。人控制终端时，`terminal_close` 只把终端移出 Agent 的列表：shell 及其进程继续为人运行，此后人也无法再交还这个终端。子 agent 会被拒绝，因为它们打开的终端不会出现在人正在查看的 Session 中。
 
 ### 用户终端
 
-`user_terminal_list` 列出人控制的终端，包括起始目录和是否有命令正在运行。`user_terminal_read` 渲染其中一个终端最新的若干行。两者都不会写入终端。子 agent 会被拒绝，因为它们的 Session 中没有人的终端。`readUserTerminals: false` 会移除这两个工具。
+`user_terminal_list` 列出人控制的终端（包括人接管后尚未交还的 Agent 终端），以及它们的起始目录和是否有命令正在运行。`user_terminal_read` 渲染其中一个终端最新的若干行。两者都不会写入终端。子 agent 会被拒绝，因为它们的 Session 中没有人的终端。`readUserTerminals: false` 会移除这两个工具。
 
 ### 配置
 
@@ -100,7 +100,7 @@ kind: "package-reference"
 <a id="further-exploration"></a>
 ## 进一步探索
 
-- [终端控制器](../../api/terminal-controller/README.zh.md)——Agent 终端的分配、接管与读屏。
+- [终端控制器](../../api/terminal-controller/README.zh.md)——Agent 终端的分配、接管、交还与读屏。
 - [侧栏终端](../../client/ui-sidebar-terminal/README.zh.md)——Agent 终端如何出现，以及如何识别人的键入。
 - [终端工具](../tool-terminal/README.zh.md)——本后端承载的 6 个工具。
 - [终端服务](../../terminal/terminal/README.zh.md)——注册表约定与所有权规则。
@@ -119,7 +119,7 @@ kind: "package-reference"
 ##### 可见终端指引
 
 ```markdown
-Terminals you open with terminal_open appear in the user's side panel. The user can watch them and type into them; once the user types into one, you can only read it, and terminal_close then only removes it from your terminal list while its shell and processes keep running for the user. Use visible terminals for long-running processes the user should see, such as dev servers and watchers; keep using bash for short commands whose output you need now. Commands in these terminals run in the session sandbox and cannot request more access; when one is denied permission, run it with bash instead. Never type passwords or one-time codes; ask the user to enter them in the terminal.
+Terminals you open with terminal_open appear in the user's side panel. The user can watch them and type into them; once the user types into one, you can only read it until the user hands it back; terminal_list shows control=user for such a terminal and control=agent once it is yours again. After a hand-back, read the terminal before you send, because the user may have left a program running or text on the input line. terminal_close on a terminal the user controls only removes it from your terminal list: its shell and processes keep running for the user, and it can no longer be handed back. Use visible terminals for long-running processes the user should see, such as dev servers and watchers; keep using bash for short commands whose output you need now. Commands in these terminals run in the session sandbox and cannot request more access; when one is denied permission, run it with bash instead. Never type passwords or one-time codes; ask the user to enter them in the terminal.
 ```
 
 #### Token 影响
@@ -162,7 +162,8 @@ Terminals you open with terminal_open appear in the user's side panel. The user 
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **接管后无法交还**——人在 Agent 终端中键入后，Agent 无法再取得输入权，只能另开终端。
+- **交还不会通知模型**——没有 Session 事件告诉模型终端已交还。模型下一次调用 `terminal_list`（此时显示 `control=agent`）或 `user_terminal_list`（终端不再列出），或者一次发送成功时，才看到这个变化。
+- **交还时留下的输入**——人启动的程序和输入行上留下的文字都留在终端里，Agent 的下一次发送会接在后面；提示词要求模型先读取终端。
 - **终端内不能提权**——需要更多权限的沙箱命令必须改用 bash 重新运行，bash 可以申请审批。
 - **就绪是推断的**——静默的 shell 内建命令（如 `wait`）会被当作 `stdin_read`；在 macOS 上，等待输入的程序要到 `idleSilenceMs` 后才返回；停在提示符的嵌套 shell 返回 `inferred_idle`。
 - **用户终端只读当前屏幕**——`user_terminal_read` 返回当前屏幕，不等待新输出。

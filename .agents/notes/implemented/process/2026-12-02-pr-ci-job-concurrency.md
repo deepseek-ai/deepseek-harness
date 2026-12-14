@@ -18,7 +18,7 @@ Concurrency-only serialization is removed from [ci.yml](../../../../.github/work
 - `node-compat` sets `max-parallel: 2` and no longer needs `publisher-isolated`, so both supported Node versions start with the other lanes.
 - `windows-build` no longer needs `windows-publisher`; the required `windows checks passed` verdict still needs both.
 
-Data dependencies remain: Linux artifact consumers wait for `build`; the Python runtime build waits for `plan` and `sdk-wheel`; coverage reports wait for their shards; and the Windows verdict waits for publisher, build, and native tests. Required verdicts still require the publisher and compatibility jobs. This note owns the current worker-job ceiling; the [PR artifact typechecks note](2026-10-05-pr-artifact-typechecks.md) records the earlier ceiling and remains active for its artifact-build decision, the [TypeScript 7 compiler note](2026-11-28-typescript-7-native-compiler.md) records the intermediate sixteen-job peak, and the [memory-limited benchmark note](../testing/2026-10-07-memory-limited-benchmarks.md) refers to this ceiling instead of a stale number.
+Keep dependencies that transfer artifacts or determine the verdict. Linux consumers need the [build output](../../../../docs/development.md#typescript-project-layout), Python builds need the plan and SDK wheel, and coverage reports need their shards. The Windows verdict waits for the publisher, build, coverage shards, coverage report and native tests. The [compiler decision](2026-11-28-typescript-7-native-compiler.md) describes the cost of the second type check. [Benchmark requirements](../../../../benchmarks/AGENTS.md) apply independently of the worker ceiling.
 
 ## Alternatives considered
 

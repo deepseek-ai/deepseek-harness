@@ -30,10 +30,12 @@ export function apply(ctx, config) {
   ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
     const assembly = await next()
     if (context.toolStep !== undefined) {
+      // The service restores an effective complete section as the sole prompt section after this waterfall.
+      const complete = assembly.sections.find(section => section.complete === true)
       observed = normalize({
         // Code unit order, the order the test sorts request tool names in.
         tools: context.toolStep.declarations.map(tool => projectToolSchema(tool, true)).sort((left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0),
-        sections: assembly.sections.map(({ name, text }) => ({ name, text })),
+        sections: (complete === undefined ? assembly.sections : [complete]).map(({ name, text }) => ({ name, text })),
         contexts: assembly.contexts.map(({ name, text }) => ({ name, text })),
         hmr: ctx.get('hmr') !== undefined,
       })

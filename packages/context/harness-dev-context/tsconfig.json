@@ -28,6 +28,12 @@
     },
     {
       "path": "../../bundle/web-app"
+    },
+    {
+      "path": "../../experimental/tool-exec-host"
+    },
+    {
+      "path": "../../session/working-directory"
     }
   ]
 }

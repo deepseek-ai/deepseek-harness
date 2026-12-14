@@ -38,14 +38,18 @@ function serve() {
   }
   const instanceId = randomUUID()
   const sockets = new Set()
-  const application = { count: 0, value: '', visualCount: 0, panelVisibility: 'closed', panelCount: 0, hovering: false, frontPid: 42, frontWindowId: '99' }
+  const application = { saves: 0, count: 0, value: '', visualCount: 0, panelVisibility: 'closed', panelCount: 0, hovering: false, frontPid: 42, frontWindowId: '99' }
   const captureBroker = { pendingCapture: false }
   let started = false
   let hadClient = false
+  let stalledSave
   let connection = 0
   const startupDeadline = setTimeout(() => process.exit(1), Number(argument('--startup-timeout-ms')))
   const server = createServer({ allowHalfOpen: true }, socket => {
     sockets.add(socket)
+    // The unacknowledged save keeps its socket half-open until the Agent reconnects.
+    stalledSave?.end()
+    stalledSave = undefined
     let connected = false
     const connectionId = ++connection
     const input = createInterface({ input: socket })
@@ -72,7 +76,10 @@ function serve() {
       let response
       try {
         const result = call(request.id, request.method, request.params)
-        if (result === undefined) return
+        if (result === undefined) {
+          if (request.method === 'invoke') stalledSave = socket
+          return
+        }
         response = { id: request.id, result }
       } catch (error) {
         response = { id: request.id, error: { code: error.code ?? 'FIXTURE_ERROR', message: error.message } }
@@ -85,7 +92,7 @@ function serve() {
       if (sockets.size === 0 && hadClient) process.exit(0)
       socket.end()
     }
-    socket.once('end', release)
+    socket.once('end', () => { if (socket !== stalledSave) release() })
     socket.once('close', release)
     socket.on('error', () => socket.destroy())
   })
@@ -127,6 +134,7 @@ function createApplicationState(socket, record, application, captureBroker, conn
   const heldInputs = new Map()
   const observedWindows = new Set()
   let acquired = false
+  let saveDialog = false
   let generation = 0
   let observationChanged = false
   let partialObservation = false
@@ -136,6 +144,7 @@ function createApplicationState(socket, record, application, captureBroker, conn
   function refuse(code, message) { throw Object.assign(new Error(message), { code }) }
   function call(requestId, method, params) {
     record('call', { requestId, method, params })
+    if (method === 'invoke' && params.elementId === '35') application.saves++
     if (method === 'getHeldInputs') return [...heldInputs.values()]
     if (method === 'releaseHeldInputs') {
       const released = [...heldInputs.values()].reverse()
@@ -158,11 +167,15 @@ function createApplicationState(socket, record, application, captureBroker, conn
           authorization: { id: (denied ? 'b' : 'c').repeat(64), name: params.selector,
             executablePath: denied ? '/fixture/denied' : '/fixture/revocable' } }
       }
-      if (!['Fixture', 'test.fixture', '9', identity].includes(params.selector)) refuse('APP_NOT_FOUND', 'Select the running Fixture application')
+      saveDialog = params.selector === 'Save Fixture'
+      if (!saveDialog && !['Fixture', 'test.fixture', '9', identity].includes(params.selector)) refuse('APP_NOT_FOUND', 'Select the running Fixture application')
       acquired = true
       return { ...app, applicationIcon: `data:image/png;base64,${png}`, authorization: {"id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "name": "Fixture", "executablePath": "/fixture/app"} }
     }
     if (!acquired || params.appHandle !== app.appHandle) refuse('APP_NOT_FOUND', 'Acquire an application in this helper first')
+    if (saveDialog && method === 'invoke' && params.elementId === '35' && params.snapshotId === snapshots.get(window.windowId)?.snapshotId) {
+      return
+    }
     if (method === 'show') return { dispatched: false, windowId: params.windowId ?? window.windowId, foregroundChanged: false }
     if (method === 'activate') {
       const before = { frontPid: application.frontPid, focusedWindowId: window.windowId, frontWindowId: application.frontWindowId, frontWindowPid: application.frontPid }
@@ -198,6 +211,9 @@ function createApplicationState(socket, record, application, captureBroker, conn
       const axless = params.windowId === '8'
       const snapshotId = `${scope}-snapshot-${generation}`
       snapshots.set(params.windowId ?? null, { snapshotId, windowId: params.windowId ?? null, axless })
+      if (saveDialog) return { appHandle: app.appHandle, windowId: window.windowId, snapshotId,
+        tree: `- [35] AXButton "Save PDF"\n- AXStaticText "Save requests: ${application.saves}"`,
+        windows: [window], truncated: false }
       if (partialObservation) {
         partialObservation = false
         const appScope = params.windowId === undefined

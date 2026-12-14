@@ -9,7 +9,6 @@ import { parseHistoricalPersistenceSnapshot, parsePersistenceSnapshot } from './
 import { persistenceFormatFactArtifacts } from './persistence-format-facts.ts'
 import { canonicalizeSchema, encodePersistenceSnapshot, schemaDigest } from './persistence-schema-model.ts'
 import type { PersistenceSchemaInventory } from './persistence-schema-model.ts'
-import { withoutPersistenceSourceLines } from './persistence-source-metadata.ts'
 
 const DIRECTORY = 'docs/persistence-changes/historical-formats'
 const CURRENT_DOCUMENT = 'docs/persistence-catalog.md'
@@ -192,7 +191,7 @@ function archiveCurrentInventory(root: string, requestedVersion: string): string
   if (existsSync(join(root, path))) throw new Error(`Cannot archive v${version}: ${path} already exists`)
   const inventory = parsePersistenceSnapshot(readFileSync(join(root, CURRENT_SCHEMA), 'utf8'))
   const reachable = validateInventory(inventory, version, true)
-  const archive = withoutPersistenceSourceLines({ ...inventory, types: inventory.types.filter(type => reachable.has(type.digest)) })
+  const archive = { ...inventory, types: inventory.types.filter(type => reachable.has(type.digest)) }
   mkdirSync(join(root, DIRECTORY), { recursive: true })
   writeFileSync(join(root, path), encodePersistenceSnapshot(archive), { flag: 'wx' })
   return `Archived Session format v${version} to ${path}.`

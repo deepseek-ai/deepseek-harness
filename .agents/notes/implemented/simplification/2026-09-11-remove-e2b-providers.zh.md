@@ -36,13 +36,13 @@ PTC Node 约束需要独立于任意程序 stdin/stdout/stderr 的双向控制�
 
 依赖仓库 E2B 包的自定义组合失去该后端。外部采用情况未知。移除集成也会移除其真实远程组合证据；保留的本地与延迟提供方测试保护各自约定，并不验证尚未实现的替代方案。
 
-[原生约束](../../../../packages/subprocess/subprocess-local/README.zh.md)、[出站代理](../architecture/2026-08-27-outbound-proxy-policy.zh.md)和[工作区文件服务](../architecture/2026-09-05-workspace-files-service.zh.md)决策保持有效。它们的 E2B 实现与验证清单被撤下，进程所有权、路由和文件访问要求保持完整。可移植性决策仅有 E2B 实现部分被取代。
+[原生进程提供方](../../../../packages/subprocess/subprocess-local/README.zh.md)、[出站代理策略](../architecture/2026-08-27-outbound-proxy-policy.zh.md)和[工作区文件服务](../../../../packages/api/workspace-files/README.zh.md)保留各自对进程管理、路由和文件访问的要求。仅移除 E2B 实现及其验证清单。
 
 ## 重新引入条件
 
 远程提供方需要具体的执行用例，并证明共享文件／进程坐标、策略强制、有界传输保留、独立控制推进、精确通道关闭和受管取消。源代码与构建后组合必须执行这些行为。连接丢失不能成为重放可能已执行程序的理由，也不能据此声称未观察到的清理已经成功。
 
-[POSIX SSH 提供方](../architecture/2026-09-11-posix-ssh-runtime.zh.md)使用独立于 E2B 命令 SDK 累计输出保留路径的二进制通道。普通 SSH exec 不映射任意子进程描述符，因此其远端辅助程序负责控制流桥接、文件语义、进程生命周期及远端策略执行。该实现使用保留的接口；E2B 集成继续退役。
+[POSIX SSH 提供方](../../../../docs/subsystems/ssh.zh.md)使用独立于 E2B 命令 SDK 累计输出保留路径的二进制通道。普通 SSH exec 不映射任意子进程描述符，因此其远端辅助程序负责控制流桥接、文件语义、进程生命周期及远端策略执行。该实现使用保留的接口；E2B 集成继续退役。
 
 ## 验证
 

@@ -2031,7 +2031,8 @@ changeRequestUrl(ref: ChangeRequestRef): string
 async findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[]>
 
 /**
- * Report whether a provider can reach one host with current credentials.
+ * Report whether a provider can reach one host with current credentials. A provider replaced while it is probed gives
+ * no answer; its successor is probed instead.
  * @param repository - forge family of a registered provider and the host to probe; a repository names both.
  * @param signal - cancellation for the probe.
  * @returns the provider's readiness for the host.
@@ -2406,8 +2407,8 @@ Serves the forge panel. Following a Session inspects the checkout of its current
  * the lists read so far first, then a frame after each read settles. Streams of the same repository, states, order,
  * and author share one reader, which reads each host every `reviewListIntervalMs` while some stream lasts, one state
  * after the other, and reads a host whose read failed again later each time, up to `reviewMaxBackoffMs`, without
- * delaying the other hosts; nothing is read while no stream lasts. The stream ends when `signal` aborts or the
- * Remote stops.
+ * delaying the other hosts; nothing is read while no stream lasts. The lists stay for the next stream of the same
+ * choice, which reads a host again only once it is due. The stream ends when `signal` aborts or the Remote stops.
  * @param query - the repository to list in, or every repository the user can read on every host; the states, whose
  * change requests each list holds up to `reviewPageSize` of; the order each host cuts a state to that size in; and
  * the one author to list, or every author.
@@ -2425,6 +2426,17 @@ Serves the forge panel. Following a Session inspects the checkout of its current
  * @returns frames, each complete.
  */
 @Remote({ mode: 'stream' }) async *reviewCount(signal: AbortSignal): AsyncIterable<ForgeReviewCountFrame>
+
+/**
+ * Stream the hosts on which each registered provider lists the signed-in user's change requests, for the host lists
+ * on the Plugins page: the current hosts first, then the hosts after each provider change. A provider lists them on
+ * the hosts of its configuration and on the hosts it adds itself, such as the ones its command-line tool is signed in
+ * to. The read names no Session, so, like the review page reads, only callers that may use the Host's code host
+ * credentials reach it. The stream ends when `signal` aborts or the Remote stops.
+ * @param signal - ends the stream.
+ * @returns frames, each complete; a provider that lists no change requests is absent.
+ */
+@Remote({ mode: 'stream' }) async *providerHosts(signal: AbortSignal): AsyncIterable<ForgeProviderHostsFrame>
 
 /**
  * Read every streamed review page list and the count again at once.

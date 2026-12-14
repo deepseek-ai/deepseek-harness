@@ -9,11 +9,11 @@ import { readDesktopPackageSettings } from '../../apps/desktop/scripts/desktop-f
 import { resolveMacOSSigningEnvironment } from '../../apps/desktop/scripts/desktop-release-environment.mjs'
 
 const sourceDirectories = [
-  'packages/experimental/app-cast/native/macos', 'packages/experimental/cua-macos/native', 'scripts/cua-helper', 'apps/desktop/scripts', 'patches',
+  'packages/computer-use/app-cast/native/macos', 'packages/computer-use/cua-macos/native', 'scripts/cua-helper', 'apps/desktop/scripts', 'patches',
 ]
 const sourceFiles = new Set([
   '.github/workflows/cua-helper-package-macos.yml', '.github/workflows/release-publish.yml',
-  'packages/experimental/app-cast/native/build.mjs', 'packages/experimental/app-cast/package.json',
+  'packages/computer-use/app-cast/native/build.mjs', 'packages/computer-use/app-cast/package.json',
   'package.json', 'scripts/package.json', 'apps/package.json', 'apps/desktop/package.json', 'scripts/release/process.ts',
   'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.pnpmfile.cjs', '.pnpmfile.mjs',
 ])
@@ -27,7 +27,7 @@ function isSourceFile(path: string): boolean {
 function trackedSources(root: string): string[] {
   const files = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 })
     .split('\0').filter(isSourceFile).sort()
-  for (const required of ['packages/experimental/cua-macos/native/Package.swift', 'scripts/cua-helper/package.ts',
+  for (const required of ['packages/computer-use/cua-macos/native/Package.swift', 'scripts/cua-helper/package.ts',
     'package.json', 'pnpm-lock.yaml']) {
     if (!files.includes(required)) throw new Error(`CUA source: missing tracked build input ${required}`)
   }

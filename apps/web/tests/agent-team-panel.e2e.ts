@@ -17,8 +17,9 @@ import {
   launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
 import {
-  assertWarningDialogLayout, connectFreshWorkspace, connectFreshWorkspaceZh, dismissSessionPanel, foldControlLayout, newEnglishPage,
-  saveFailureShot, sessionPanelToggle, showSessionPanel, waitReporting, writeComposerDraft,
+  assertWarningDialogLayout, connectFreshWorkspace, connectFreshWorkspaceZh, dismissSessionPanel,
+  newEnglishPage, saveFailureShot, sessionPanelToggle, showSessionPanel,
+  waitReporting, writeComposerDraft,
 } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./snapshots/agent-team-panel', import.meta.url))
@@ -308,7 +309,7 @@ describe('web e2e: agent teamwork panel', () => {
   it('defaults off and saves a Session selection in the model menu', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-team-mode'))
     const assertNoSubagentsSection = async (): Promise<void> => {
-      expect(await (await showSubagentsSection(page)).locator('[data-subagents-section]').count()).toBe(0)
+      expect(await (await showSubagentsSection(page)).count()).toBe(0)
       await dismissSessionPanel(page)
     }
     await assertNoSubagentsSection()
@@ -373,28 +374,28 @@ describe('web e2e: agent teamwork panel', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-team-task-only'))
     const agent = scaffold.ctx.agents.list()[0]!
     const section = await showSharedTasksSection(page)
-    expect(await section.locator('[data-team-panel]').count()).toBe(0)
-    expect(await section.isVisible()).toBe(false)
+    expect(await section.count()).toBe(0)
     const task = await scaffold.ctx.agentTeams.createTask(agent, {
       subject: 'Plan before delegation', description: 'Prepare shared work before creating subagents',
     })
-    const board = section.locator('[data-team-panel]')
+    const board = section.locator('[data-session-panel-activities="shared-tasks"]')
     await board.getByText(task.subject, { exact: true }).waitFor()
-    expect(await page.locator(SUBAGENTS_SECTION).isVisible()).toBe(false)
-    expect(await section.getByRole('heading', { level: 2 }).locator('..').textContent()).toBe('Shared tasks1 pending')
-    expect(await section.locator('h2 button, h3 button').count()).toBe(0)
+    expect(await page.locator(SUBAGENTS_SECTION).count()).toBe(0)
+    expect(await section.getByRole('heading', { level: 2 }).textContent()).toBe('Shared tasks')
+    expect(await section.locator('[data-activity-badge="total"] [aria-hidden="true"]').textContent()).toBe('1')
+    expect(await section.locator('h2 button:not([data-section-collapse]), h3 button').count()).toBe(0)
     expect(await board.locator('[data-team-task-details]').count()).toBe(0)
     expect(await board.getByRole('button', { expanded: false }).count()).toBe(1)
     await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'task-only.expected.md'),
       await captureStableAria(page, SHARED_TASKS_SECTION, scaffold.workspaceCwd), MODE)
     await scaffold.ctx.agentTeams.updateTask(agent, { taskId: task.id, expectedRevision: task.revision, action: 'delete' })
     await board.waitFor({ state: 'detached' })
-    await section.waitFor({ state: 'hidden' })
+    await section.waitFor({ state: 'detached' })
     await dismissSessionPanel(page)
     expect(tripwire.pageErrors).toEqual([])
   })
 
-  it('opens the member tree and live read-only tasks in their own sections', async () => {
+  it('opens the flat subagent list and live read-only tasks in their own sections', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-agent-team-panel'))
     const projectionReads = vi.spyOn(scaffold.ctx.sessionController, 'projections')
     onTestFinished(() => { projectionReads.mockRestore() })
@@ -410,28 +411,29 @@ describe('web e2e: agent teamwork panel', () => {
     await page.locator('[data-session-panel]').waitFor({ state: 'detached' })
     expect(await toggle.evaluate(element => element === document.activeElement)).toBe(true)
     const action = await showSubagentsSection(page)
-    await action.getByRole('treeitem', { name: /Researcher/u }).waitFor()
-    expect(await page.locator('[data-team-panel]').count()).toBe(0)
+    const member = action.locator('[data-activity-row]').filter({ hasText: /Researcher/u })
+    await member.waitFor()
+    expect(await page.locator('[data-session-panel-activities="shared-tasks"]').count()).toBe(0)
     expect(await page.getByText('No shared tasks yet. Create them through the conversation.').count()).toBe(0)
-    expect(await action.locator('h2 button, h3 button').count()).toBe(0)
+    expect(await action.locator('h2 button:not([data-section-collapse]), h3 button').count()).toBe(0)
     expect(await action.getByRole('heading', { name: 'Members', exact: true }).count()).toBe(0)
     expect(projectionReads).not.toHaveBeenCalled()
 
     expect(await action.getByRole('button', { name: 'New task' }).count()).toBe(0)
     expect(await action.getByRole('button', { name: /Refresh/u }).count()).toBe(0)
 
-    await action.getByRole('treeitem', { name: /Researcher/u }).waitFor()
-    expect(await page.locator('[data-subagents-section]').count()).toBe(1)
+    expect(await page.locator('[data-session-panel-activities="subagents"]').count()).toBe(1)
     expect(await page.getByRole('button', { name: 'Task board', exact: true }).count()).toBe(0)
     const task = await scaffold.ctx.agentTeams.createTask(agent, {
       subject: 'Agent task', description: 'Created by the root agent', writeScopes: ['src/web'],
     })
     const tasks = page.locator(SHARED_TASKS_SECTION)
-    const row = tasks.locator(`[data-team-task="${task.id}"]`)
+    const row = tasks.locator(`[data-activity-item="${task.id}"]`)
     await row.getByRole('button', { name: 'Pending Agent task', exact: true, expanded: false }).waitFor()
     const head = action.getByRole('heading', { level: 2 }).locator('..')
-    expect(await head.textContent()).toBe('Subagents1 external')
-    expect(await action.locator('h2 button, h3 button').count()).toBe(0)
+    expect(await action.getByRole('heading', { level: 2 }).textContent()).toBe('Subagents')
+    expect(await head.locator('[data-activity-badge="total"] [aria-hidden="true"]').textContent()).toBe('1')
+    expect(await action.locator('h2 button:not([data-section-collapse]), h3 button').count()).toBe(0)
     expect(await action.evaluate((element, selector) => Boolean(
       element.compareDocumentPosition(document.querySelector(selector)!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ), SHARED_TASKS_SECTION)).toBe(true)
@@ -439,10 +441,10 @@ describe('web e2e: agent teamwork panel', () => {
       .toEqual({ tag: 'LI', parent: 'UL' })
     expect(await tasks.locator('[data-team-task-details], article').count()).toBe(0)
     const tasksHead = tasks.getByRole('heading', { level: 2 }).locator('..')
-    expect(await tasksHead.textContent()).toBe('Shared tasks1 pending')
+    expect(await tasks.getByRole('heading', { level: 2 }).textContent()).toBe('Shared tasks')
+    expect(await tasksHead.locator('[data-activity-badge="total"] [aria-hidden="true"]').textContent()).toBe('1')
     expect(await tasks.getByRole('heading', { level: 2 }).evaluate(element => getComputedStyle(element).font))
       .toBe(await action.getByRole('heading', { level: 2 }).evaluate(element => getComputedStyle(element).font))
-    const member = action.getByRole('treeitem', { name: /Researcher/u })
     const memberTitle = member.getByText(RESEARCHER_DESCRIPTION, { exact: true })
     const taskTitle = row.getByText('Agent task', { exact: true })
     const titleLefts = await Promise.all([
@@ -458,54 +460,30 @@ describe('web e2e: agent teamwork panel', () => {
     expect(primaryStyles[1]).toEqual(primaryStyles[0])
     // The member's name moves from the row to its hover card.
     expect(await member.getByText('team-panel-researcher', { exact: true }).count()).toBe(0)
-    const memberHover = member.locator(':scope > div')
-    for (const target of [member, memberHover]) {
+    const taskRow = row.locator('[data-activity-row]')
+    for (const target of [member, taskRow]) {
       expect(await target.evaluate((element) => {
         const style = getComputedStyle(element)
-        return [style.paddingTop, style.paddingBottom]
-      })).toEqual(['4px', '4px'])
+        return {
+          padding: [style.paddingTop, style.paddingBottom, style.paddingLeft, style.paddingRight],
+          gap: style.gap,
+          height: element.getBoundingClientRect().height,
+        }
+      })).toEqual({ padding: ['4px', '4px', '6px', '6px'], gap: '8px', height: 28 })
     }
-    expect(await member.evaluate(element => getComputedStyle(element).minHeight)).toBe('28px')
-    expect(await member.evaluate((element) => {
-      const style = getComputedStyle(element)
-      return { left: style.paddingLeft, right: style.paddingRight, gap: style.gap }
-    })).toEqual({ left: '6px', right: '6px', gap: '8px' })
-    expect(await memberHover.evaluate((element) => {
-      const style = getComputedStyle(element)
-      return { left: style.paddingLeft, right: style.paddingRight, gap: style.gap, margin: style.margin }
-    })).toEqual({ left: '6px', right: '6px', gap: '8px', margin: '-4px -6px' })
-    const taskHover = row.getByRole('button')
-    expect(await taskHover.evaluate((element) => {
-      const style = getComputedStyle(element)
-      return [style.paddingTop, style.paddingBottom]
-    })).toEqual(['4px', '4px'])
-    expect(await taskHover.evaluate(element => element.getBoundingClientRect().height)).toBe(28)
-    expect(await taskHover.evaluate((element) => {
-      const style = getComputedStyle(element)
-      return { left: style.paddingLeft, right: style.paddingRight, gap: style.gap, margin: style.margin }
-    })).toEqual({ left: '6px', right: '6px', gap: '8px', margin: '0px' })
-    // Status glyphs and trailing chevrons of both rows share their columns.
+    // Status glyphs of both activity rows share their column.
     const columns = await Promise.all([
-      member.locator('[data-state]').first(), row.locator('[data-state]').first(),
+      member.locator('[data-activity-icon]').first(), row.locator('[data-activity-icon]').first(),
     ].map(locator => locator.evaluate((element) => {
       const bounds = element.getBoundingClientRect()
       return bounds.left + bounds.width / 2
     })))
     expect(Math.abs(columns[0]! - columns[1]!)).toBeLessThanOrEqual(0.5)
-    const hoverStyles = []
-    for (const target of [memberHover, taskHover]) {
-      await target.hover()
-      hoverStyles.push(await target.evaluate((element) => {
-        const bounds = element.getBoundingClientRect()
-        const style = getComputedStyle(element)
-        return { left: bounds.left, right: bounds.right, radius: style.borderRadius, background: style.backgroundColor }
-      }))
-    }
-    expect(Math.abs(hoverStyles[0]!.left - hoverStyles[1]!.left)).toBeLessThanOrEqual(1)
-    expect(Math.abs(hoverStyles[0]!.right - hoverStyles[1]!.right)).toBeLessThanOrEqual(1)
-    expect(hoverStyles[1]!.radius).toBe(hoverStyles[0]!.radius)
-    expect(hoverStyles[1]!.background).toBe(hoverStyles[0]!.background)
-    expect(hoverStyles[1]!.background).not.toBe('rgba(0, 0, 0, 0)')
+    const [memberBox, taskBox] = await Promise.all([member, taskRow].map(locator => locator.boundingBox()))
+    expect(Math.abs(memberBox!.x - taskBox!.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs((memberBox!.x + memberBox!.width) - (taskBox!.x + taskBox!.width))).toBeLessThanOrEqual(1)
+    await taskRow.hover()
+    expect(await taskRow.evaluate(element => getComputedStyle(element).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
     await row.getByRole('button').click()
     await row.locator('[data-team-task-owner]').filter({ hasText: 'Unowned' }).waitFor()
     await row.getByText('Created by the root agent', { exact: true }).waitFor()
@@ -519,9 +497,9 @@ describe('web e2e: agent teamwork panel', () => {
     await scaffold.ctx.agentTeams.updateTask(agent, {
       taskId: task.id, expectedRevision: task.revision, action: 'claim',
     })
-    await row.getByRole('img', { name: 'In progress', exact: true }).waitFor()
+    await row.locator('[data-state="ongoing"]').waitFor()
     await row.locator('[data-team-task-owner]').filter({ hasText: 'Owner: lead' }).waitFor()
-    await tasks.getByText('1 in progress', { exact: true }).waitFor()
+    expect(await tasks.locator('[data-activity-badge="total"] [aria-hidden="true"]').textContent()).toBe('1')
     expect(await tasks.getByRole('button', { name: /^(New task|Edit|Complete|Reopen|Delete)$/u }).count()).toBe(0)
     expect(await tasks.locator('input, select, textarea').count()).toBe(0)
 
@@ -543,9 +521,9 @@ describe('web e2e: agent teamwork panel', () => {
     await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('false')
     await closeModelMenu(page)
     const section = await showSubagentsSection(page)
-    await section.getByRole('treeitem', { name: /Researcher/u }).waitFor()
-    expect(await page.locator('[data-subagents-section]').count()).toBe(1)
-    expect(await page.locator('[data-team-panel]').count()).toBe(0)
+    await section.locator('[data-activity-row]').filter({ hasText: /Researcher/u }).waitFor()
+    expect(await page.locator('[data-session-panel-activities="subagents"]').count()).toBe(1)
+    expect(await page.locator('[data-session-panel-activities="shared-tasks"]').count()).toBe(0)
     await dismissSessionPanel(page)
     await openTeamSettings(page)
     await toggle.click()
@@ -576,8 +554,8 @@ describe('web e2e: agent teamwork panel', () => {
       expect(await panel.getAttribute('data-session-panel')).toBe('overlay')
       expect(await trigger.getAttribute('aria-expanded')).toBe('true')
       const section = panel.locator(SUBAGENTS_SECTION)
-      await section.getByRole('treeitem', { name: /Researcher/u }).waitFor()
-      await panel.locator('[data-team-task]').getByRole('button', { expanded: false }).waitFor()
+      await section.locator('[data-activity-row]').filter({ hasText: /Researcher/u }).waitFor()
+      await panel.locator('[data-session-panel-activities="shared-tasks"] [data-activity-item]').getByRole('button', { expanded: false }).waitFor()
       await trigger.click()
       await panel.waitFor({ state: 'detached' })
       expect(await trigger.getAttribute('aria-expanded')).toBe('false')
@@ -608,7 +586,7 @@ describe('web e2e: agent teamwork panel', () => {
               .every(([x, y]) => element.contains(document.elementFromPoint(x!, y!)))
         })).toBe(true)
       }
-      const row = section.getByRole('treeitem', { name: /Researcher/u })
+      const row = section.locator('[data-activity-row]').filter({ hasText: /Researcher/u })
       const primary = row.getByText(RESEARCHER_DESCRIPTION, { exact: true })
       expect(await row.getByRole('button').count()).toBe(0)
       // The row keeps one line at every width: the description clips, and the name shows in its hover card.
@@ -619,8 +597,8 @@ describe('web e2e: agent teamwork panel', () => {
       await primary.hover()
       const card = page.locator('[data-session-panel-details]')
       await card.waitFor()
-      expect(await card.evaluate(element => [...element.children].slice(0, 2).map(child => child.textContent)))
-        .toEqual([RESEARCHER_DESCRIPTION, 'Owner: team-panel-researcher'])
+      expect(await card.evaluate(element => [element.children[0]?.textContent, element.children[2]?.textContent]))
+        .toEqual([RESEARCHER_DESCRIPTION, 'Name: team-panel-researcher'])
       // The window has room for the card on neither side of the row, and this description fills a card too
       // tall to open under or over the row, so the card covers the row; it stays inside the viewport.
       expect(await card.evaluate((element) => {
@@ -634,7 +612,7 @@ describe('web e2e: agent teamwork panel', () => {
       await card.waitFor({ state: 'detached' })
       // A card that fits under its row opens there, from the row's start edge and inside the viewport's
       // margin, so the row stays clear.
-      const task = panel.locator('[data-team-task]').getByRole('button')
+      const task = panel.locator('[data-session-panel-activities="shared-tasks"] [data-activity-item]').getByRole('button')
       await task.hover()
       await card.waitFor()
       const anchor = await task.locator('xpath=..').boundingBox()
@@ -653,6 +631,9 @@ describe('web e2e: agent teamwork panel', () => {
       expect(await page.getByRole('tooltip').count()).toBe(0)
       await tasksHeading.click()
       expect(await panel.count()).toBe(1)
+      expect(await panel.locator(SHARED_TASKS_SECTION).getAttribute('data-section-collapsed')).toBe('')
+      await tasksHeading.click()
+      expect(await panel.locator(SHARED_TASKS_SECTION).getAttribute('data-section-collapsed')).toBeNull()
       await page.mouse.click(2, 2)
       await panel.waitFor({ state: 'detached' })
       // A width whose transcript cannot move aside for the panel, so the toggle opens it over the conversation.
@@ -662,7 +643,7 @@ describe('web e2e: agent teamwork panel', () => {
       await trigger.focus()
       await page.keyboard.press('Enter')
       await tasksHeading.waitFor()
-      await panel.locator('[data-team-task]').getByRole('button').focus()
+      await panel.locator('[data-session-panel-activities="shared-tasks"] [data-activity-item]').getByRole('button').focus()
       await page.keyboard.press('Escape')
       await panel.waitFor({ state: 'detached' })
       expect(await trigger.evaluate(element => element === document.activeElement)).toBe(true)
@@ -702,9 +683,9 @@ describe('web e2e: agent teamwork panel', () => {
     const viewport = page.viewportSize()!
     const panel = page.locator('[data-session-panel]')
     const section = panel.locator(SHARED_TASKS_SECTION)
-    const board = section.locator('[data-team-panel]')
-    const row = board.locator(`[data-team-task="${task.id}"]`)
-    const emptyRow = board.locator(`[data-team-task="${completed.id}"]`)
+    const board = section.locator('[data-session-panel-activities="shared-tasks"]')
+    const row = board.locator(`[data-activity-item="${task.id}"]`)
+    const emptyRow = board.locator(`[data-activity-item="${completed.id}"]`)
     onTestFinished(() => page.setViewportSize(viewport))
     // Constrain the panel so closed and expanded task rows both exercise its scrollbar, at a width whose transcript
     // cannot move aside for it: the panel opens over the conversation and stays mounted as the window narrows below.
@@ -712,24 +693,25 @@ describe('web e2e: agent teamwork panel', () => {
     await showSharedTasksSection(page)
     await row.waitFor()
     expect(await board.locator('[data-team-task-details], article').count()).toBe(0)
+    // All four tasks are visible directly when total panel activities are <= 10.
     expect(await board.getByRole('button', { expanded: false }).count()).toBe(4)
-    expect(await board.locator('[data-team-task]').evaluateAll(elements => elements.map(element => element.getAttribute('data-status'))))
-      .toEqual(['in_progress', 'pending', 'pending', 'completed'])
-    const counts = section.getByText('1 completed\u2002·\u20021 in progress\u2002·\u20022 pending', { exact: true })
-    await counts.waitFor()
-    expect(await counts.textContent()).toBe('1 completed\u2002·\u20021 in progress\u2002·\u20022 pending')
-    expect(await section.locator('h2 button, h3 button').count()).toBe(0)
-    expect(await section.getByRole('button', { name: /^Show (more|less)$/u }).count()).toBe(0)
-    await row.getByRole('img', { name: 'Blocked by dependencies', exact: true }).waitFor()
+    expect(await board.locator('[data-activity-row]').evaluateAll(elements => elements.map(element => element.getAttribute('data-activity-status'))))
+      .toEqual(['running', 'waiting', 'waiting', 'done'])
+    const totalBadge = section.locator('[data-activity-badge="total"]')
+    await totalBadge.waitFor()
+    expect(await totalBadge.locator('[aria-hidden="true"]').textContent()).toBe('4')
+    expect(await section.locator('h2 button:not([data-section-collapse]), h3 button').count()).toBe(0)
+    expect(await section.getByRole('button', { name: /^(Expand|Collapse)/u }).count()).toBe(0)
+    await row.locator('[data-activity-icon="waiting"]').waitFor()
     // The panel itself scrolls; its client box ends where its scrollbar track begins.
     const measureScroll = async () => panel.evaluate((element) => {
       const bounds = element.getBoundingClientRect()
-      const taskBounds = element.querySelector('[data-team-task] button')!.getBoundingClientRect()
+      const taskBounds = element.querySelector('[data-session-panel-activities="shared-tasks"] [data-activity-row]')!.getBoundingClientRect()
       const trackLeft = bounds.left + element.clientLeft + element.clientWidth
       return {
         overflowing: element.scrollHeight > element.clientHeight,
         taskLeft: taskBounds.left, taskRight: taskBounds.right,
-        arrowsBeforeTrack: [...element.querySelectorAll('[data-team-task] button svg')]
+        arrowsBeforeTrack: [...element.querySelectorAll('[data-session-panel-activities="shared-tasks"] [data-activity-row] svg')]
           .every(arrow => arrow.getBoundingClientRect().right <= trackLeft),
       }
     })
@@ -750,7 +732,7 @@ describe('web e2e: agent teamwork panel', () => {
     for (const omitted of [task.id, blocker.subject, 'Readiness', 'Write scopes', 'Write scope warnings', 'src/web/components']) {
       expect(await details.textContent()).not.toContain(omitted)
     }
-    expect(await row.getByRole('button').getAttribute('aria-controls')).toBe(await details.getAttribute('id'))
+    expect(await row.locator('[data-activity-content]').count()).toBe(1)
     try {
       await page.setViewportSize({ width: 390, height: 700 })
       await expect.poll(() => panel.evaluate((element) => {
@@ -765,11 +747,11 @@ describe('web e2e: agent teamwork panel', () => {
           && element.scrollHeight > element.clientHeight)
         return scrollers.map(element => ({
           panel: element === panelElement,
-          hasTree: element.querySelector('[role="tree"]') !== null,
-          hasBoard: element.querySelector('[data-team-panel]') !== null,
+          hasSubagents: element.querySelector('[data-session-panel-activities="subagents"]') !== null,
+          hasBoard: element.querySelector('[data-session-panel-activities="shared-tasks"]') !== null,
           fitsWidth: element.scrollWidth <= element.clientWidth,
         }))
-      })).toEqual([{ panel: true, hasTree: true, hasBoard: true, fitsWidth: true }])
+      })).toEqual([{ panel: true, hasSubagents: true, hasBoard: true, fitsWidth: true }])
       expect((await measureScroll()).arrowsBeforeTrack).toBe(true)
       await panel.hover({ position: { x: 20, y: 20 } })
       // A `scrollend` listener attached alongside the wheel can miss the event, which does not repeat; the offset
@@ -778,8 +760,6 @@ describe('web e2e: agent teamwork panel', () => {
       await expect.poll(() => panel.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
       await panel.evaluate((element) => { element.scrollTo({ top: 0 }) })
       await expect.poll(() => panel.evaluate(element => element.scrollTop)).toBe(0)
-      expect(await row.getByText(subject, { exact: true }).evaluate(element =>
-        element.scrollWidth <= element.clientWidth && getComputedStyle(element).whiteSpace === 'pre-wrap')).toBe(true)
       expect(await details.locator('p:not([data-team-task-owner])').evaluate(element => element.scrollHeight === element.clientHeight)).toBe(true)
       const ownerBounds = await details.locator('[data-team-task-owner]').boundingBox()
       const descriptionBounds = await details.locator('p:not([data-team-task-owner])').boundingBox()
@@ -791,19 +771,19 @@ describe('web e2e: agent teamwork panel', () => {
       expect(await details.locator('[data-team-task-owner], [data-team-task-owner] span')
         .evaluateAll(elements => elements.map(element => getComputedStyle(element).color)))
         .toEqual([detailColor, detailColor, detailColor])
-      // Long progress clips on the title's line; the title itself keeps its full width.
+      // The total badge sits inline beside the title on the same line inside the section.
       const title = section.getByRole('heading', { name: 'Shared tasks', exact: true })
       expect(await title.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
       const titleBounds = await title.boundingBox()
-      const countBounds = await counts.boundingBox()
+      const badgeBounds = await totalBadge.boundingBox()
       const sectionBounds = await section.boundingBox()
       expect(titleBounds).not.toBeNull()
-      expect(countBounds).not.toBeNull()
-      expect(Math.abs((countBounds!.y + countBounds!.height / 2) - (titleBounds!.y + titleBounds!.height / 2))).toBeLessThanOrEqual(1)
-      expect(countBounds!.x + countBounds!.width).toBeLessThanOrEqual(sectionBounds!.x + sectionBounds!.width)
+      expect(badgeBounds).not.toBeNull()
+      expect(Math.abs((badgeBounds!.y + badgeBounds!.height / 2) - (titleBounds!.y + titleBounds!.height / 2))).toBeLessThanOrEqual(1)
+      expect(badgeBounds!.x + badgeBounds!.width).toBeLessThanOrEqual(sectionBounds!.x + sectionBounds!.width)
       await compareOrRefreshGolden(RESIZE_EXPECTED, await captureStableAria(page, SHARED_TASKS_SECTION, scaffold.workspaceCwd), MODE)
       await emptyRow.getByRole('button').click()
-      expect(await row.getAttribute('data-expanded')).toBe('false')
+      expect(await row.locator('[data-activity-row]').getAttribute('data-expanded')).toBe('false')
       expect(await row.locator('[data-team-task-details]').count()).toBe(0)
       expect(await board.locator('[data-team-task-details]').count()).toBe(1)
       expect(await emptyRow.locator('[data-team-task-owner]').textContent()).toBe('Owner: lead')
@@ -823,31 +803,33 @@ describe('web e2e: agent teamwork panel', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-team-task-fold'))
     const agent = scaffold.ctx.agents.list()[0]!
     const before = scaffold.ctx.agentTeams.listTasks(agent).filter(task => task.status !== 'deleted')
-    // The tasks so far: one in progress, pending ones, and a completed one. Pending tasks bring the list to eight.
-    for (let index = before.length; index < 8; index++) {
+    // Bring shared tasks to 11 (1 in progress, 9 pending, 1 completed) + 1 subagent = 12 total items (> 10 threshold):
+    // subagents has only 1 settled item (not eligible for 1-row fold), so shared-tasks folds to 4 active rows (7 hidden -> 5 visible).
+    for (let index = before.length; index < 11; index++) {
       await scaffold.ctx.agentTeams.createTask(agent, { subject: `Fold task ${String(index)}`, description: 'Fills the list.', writeScopes: [] })
     }
     const section = await showSharedTasksSection(page)
-    const tasks = section.locator('[data-team-task]')
-    const fold = section.locator('[data-session-panel-row="fold"]')
-    const statuses = (): Promise<(string | null)[]> => tasks.evaluateAll(items => items.map(item => item.getAttribute('data-status')))
-    // Five tasks show: the one in progress, then pending ones in source order. The completed task is held back.
-    await expect.poll(statuses, { timeout: 15_000 }).toEqual(['in_progress', 'pending', 'pending', 'pending', 'pending'])
-    expect(await fold.textContent()).toBe('Show 3 more')
-    // The control follows the list, at the row height, with its chevron under the state marks and its text under the subjects.
-    expect(await section.getByRole('list').locator('[data-session-panel-row="fold"]').count()).toBe(0)
-    expect(await foldControlLayout(fold, tasks.first().getByRole('button'), '[class*="subject"]'))
-      .toEqual({ heights: [28, 28], chevronOffset: 0, textOffset: 0, fontSize: '12px', expanded: 'false' })
-    await section.getByRole('button', { name: 'Show 3 more (shared tasks)', exact: true }).click()
-    await expect.poll(statuses).toEqual(['in_progress', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending', 'completed'])
-    const less = section.getByRole('button', { name: 'Show less (shared tasks)', exact: true })
-    expect([await less.textContent(), await less.getAttribute('aria-expanded')]).toEqual(['Show less', 'true'])
+    const tasks = section.locator('[data-activity-row]')
+    const fold = section.locator('[data-activity-fold]')
+    const statuses = (): Promise<(string | null)[]> => tasks.evaluateAll(items => items.map(item => item.getAttribute('data-activity-status')))
+    // First 4 active tasks show (running then waiting); remaining 6 waiting + 1 done sit behind Expand.
+    await expect.poll(statuses, { timeout: 15_000 }).toEqual(['running', 'waiting', 'waiting', 'waiting'])
+    expect(await fold.textContent()).toBe('Expand')
+    // The fold control is a compact toggle outside the list (not an item row), with a leading fold chevron.
+    expect(await section.locator('ul [data-activity-fold]').count()).toBe(0)
+    expect(await fold.locator('svg').count()).toBe(1)
+    await section.getByRole('button', { name: 'Expand (Shared tasks)', exact: true }).click()
+    await expect.poll(statuses).toEqual([
+      'running', 'waiting', 'waiting', 'waiting', 'waiting', 'waiting', 'waiting', 'waiting', 'waiting', 'waiting', 'done',
+    ])
+    const less = section.getByRole('button', { name: 'Collapse (Shared tasks)', exact: true })
+    expect([await less.textContent(), await less.getAttribute('aria-expanded')]).toEqual(['Collapse', 'true'])
     // The choice is the Session's: it holds while the panel is hidden.
     await dismissSessionPanel(page)
     await showSharedTasksSection(page)
-    await expect.poll(() => tasks.count()).toBe(8)
+    await expect.poll(() => tasks.count()).toBe(11)
     await less.click()
-    await expect.poll(() => tasks.count()).toBe(5)
+    await expect.poll(() => tasks.count()).toBe(4)
     expect(tripwire.pageErrors).toEqual([])
     await dismissSessionPanel(page)
   })
@@ -899,17 +881,17 @@ describe('web e2e: agent teamwork panel', () => {
   it('hides the Shared tasks section when the last shared task is deleted', async () => {
     const agent = scaffold.ctx.agents.list()[0]!
     const tasks = await showSharedTasksSection(page)
-    await tasks.locator('[data-team-panel]').waitFor()
+    await tasks.locator('[data-session-panel-activities="shared-tasks"]').waitFor()
     for (const task of scaffold.ctx.agentTeams.listTasks(agent).toReversed()) {
       if (task.status === 'deleted') continue
       await scaffold.ctx.agentTeams.updateTask(agent, {
         taskId: task.id, expectedRevision: task.revision, action: 'delete',
       })
     }
-    await tasks.locator('[data-team-panel]').waitFor({ state: 'detached' })
-    await tasks.waitFor({ state: 'hidden' })
+    await tasks.locator('[data-session-panel-activities="shared-tasks"]').waitFor({ state: 'detached' })
+    await tasks.waitFor({ state: 'detached' })
     expect(await page.getByText('No shared tasks yet. Create them through the conversation.').count()).toBe(0)
-    expect(await page.locator(SUBAGENTS_SECTION).getByRole('treeitem', { name: /Researcher/u }).count()).toBe(1)
+    expect(await page.locator(SUBAGENTS_SECTION).locator('[data-activity-row]').filter({ hasText: /Researcher/u }).count()).toBe(1)
     await dismissSessionPanel(page)
   })
 
@@ -1052,10 +1034,11 @@ it('shows the Chinese Shared tasks section without subagents', async () => {
     })
     const section = await showSharedTasksSection(page)
     await section.getByText('准备协作', { exact: true }).waitFor()
-    expect(await section.getByRole('heading', { level: 2 }).locator('..').textContent()).toBe('共享任务1 待处理')
-    expect(await section.locator('h2 button, h3 button').count()).toBe(0)
+    expect(await section.getByRole('heading', { level: 2 }).textContent()).toBe('共享任务')
+    expect(await section.locator('[data-activity-badge="total"] [aria-hidden="true"]').textContent()).toBe('1')
+    expect(await section.locator('h2 button:not([data-section-collapse]), h3 button').count()).toBe(0)
     expect(await section.locator('[data-team-task-details]').count()).toBe(0)
-    expect(await page.locator(SUBAGENTS_SECTION).isVisible()).toBe(false)
+    expect(await page.locator(SUBAGENTS_SECTION).count()).toBe(0)
   })
 })
 

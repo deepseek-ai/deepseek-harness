@@ -7,6 +7,7 @@ recording: authored
 header:
   class: office-render-tools-ptc
   pin: true
+  toolSchemasSource: ptc-turn
   promptChanges: 1
 workspace:
   setup: office-retired-ptc

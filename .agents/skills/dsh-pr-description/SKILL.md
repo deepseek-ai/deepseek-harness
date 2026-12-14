@@ -80,7 +80,7 @@ await fetch(authorization.endpoint, { headers: authorization.headers, signal }) 
 
 ### Testing
 
-Testing starts with the test design, followed by the test entries.
+Testing starts with one or two visible sentences that state what the tests verified and what remains unverified, such as a platform or scenario that no test covered. A `<details><summary>Test design and entries</summary>` block follows, collapsed by default, and holds the test design followed by the test entries. Leave a blank line after each `</summary>` and `</details>` line, as the template does; otherwise GitHub shows the Markdown that follows as plain text.
 
 **Test design**: summarize how the tests cover each item in Changes and why that coverage is complete. Choose the form by change type:
 
@@ -95,13 +95,13 @@ When the PR mixes change types, give one form for each type present. Items that 
 
 **Test entries**:
 
-- Add one entry per test method; state the command or steps visibly, and the behavior it covers.
+- Add one entry per test method; in the entry text, outside its Proof block, state the command or steps and the behavior it covers.
 - List only tests that have run, with their results; add later runs when the description is updated. State whether the evidence comes from a local run or from CI.
 - Put reviewable evidence, such as test output, screenshots, recordings, or logs, in that entry's `<details><summary>Proof</summary>` block; when the full output is long, the block may hold the command, the counts, and a result summary.
 
 ### Change-specific disclosures
 
-Write each disclosure in the section it concerns, usually Changes, after a bold English label that names it, such as **Existing test behavior**; do not add headings.
+Write each disclosure in the section it concerns, usually Changes, outside the collapsed Testing block, after a bold English label that names it, such as **Existing test behavior**; do not add headings.
 
 | Change | What the description states | Rule owner |
 |---|---|---|

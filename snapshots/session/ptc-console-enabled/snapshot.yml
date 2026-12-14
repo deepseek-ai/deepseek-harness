@@ -7,3 +7,4 @@ header:
   class: ptc-console-enabled
   pin: true
   systemPromptSource: ptc-turn
+  toolSchemasSource: ptc-turn

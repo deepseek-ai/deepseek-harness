@@ -14,6 +14,7 @@ import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { GLAB_COMMANDS } from './commands.ts'
 import { glabRunner } from './glab.ts'
 import { GitLabProvider } from './provider.ts'
+import { HOST, SignedInHosts, SignedInServing } from './sign-ins.ts'
 
 export const name = 'forge-gitlab'
 export const inject = ['forge']
@@ -23,8 +24,9 @@ export interface Config {
   /** GitLab CLI executable name or absolute host path. */
   glabCommand?: string
   /**
-   * Host names this provider serves, at least one; list self-managed GitLab hosts explicitly. Editable live: the
-   * provider registers again with the new list.
+   * Host names this provider serves, at least one. The provider also serves the hosts the GitLab CLI is signed in to
+   * when the CLI reports them as JSON, which glab does from version 1.122.0; list every other self-managed GitLab host
+   * here. Editable live: the provider registers again with the new list.
    */
   hosts: Volatile<string[]>
   /** Deadline in milliseconds for one `glab` invocation. */
@@ -46,9 +48,6 @@ export interface Config {
   /** Most bytes of diff version patches kept in memory for the hunks of outdated review threads. */
   maxCachedVersionBytes?: number
 }
-
-/** A host name with an optional port, as `hosts` lists it. */
-const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d+)?$/i
 
 export const Config = z.object({
   glabCommand: z.string().default('glab'),
@@ -76,12 +75,19 @@ export function apply(ctx: Context, config: Config): void {
     if (!Number.isSafeInteger(resolved[key]) || resolved[key] <= 0) throw new Error(`forge-gitlab: ${key} must be a positive safe integer`)
   }
   const glab = glabRunner(resolved)
-  /* jscpd:ignore-start -- the GitLab and GitHub providers wire their own registration; no package below both holds plugin wiring. */
-  const provider = (): GitLabProvider => new GitLabProvider(glab, resolved.hosts.get(), resolved)
-  const registration = ctx.forge.register(provider())
+  // A readiness probe asks for the current sign-in state, so the CLI's sign-ins are read again after it. The read
+  // starts once the probe has answered, because serving other hosts replaces the provider and ends its calls under way.
+  const provider = (signedIn: readonly string[]): GitLabProvider => new GitLabProvider(
+    glab, [...resolved.hosts.get(), ...signedIn], resolved, () => { signIns.refresh() },
+  )
+  const registration = ctx.forge.register(provider([]))
+  const signIns = new SignedInServing(new SignedInHosts(glab), (signedIn) => { registration.replace(provider(signedIn)) }, ctx.logger)
+  ctx.effect(() => async () => { await signIns.stop() }, 'forge-gitlab: signed-in hosts')
+  signIns.refresh()
   // A list the registry refuses, because the GitHub provider serves one of its hosts, throws here: the Loader logs it
   // and the previous list keeps being served.
-  ctx.on('loader/volatile-update', () => { registration.replace(provider()) })
+  ctx.on('loader/volatile-update', () => { signIns.configured() })
+  /* jscpd:ignore-start -- the GitLab and GitHub providers wire their own registration; no package below both holds plugin wiring. */
   // The Forge panel draws the host list on this row's Plugins page.
   ctx.inject(['settings'], (scope) => { scope.effect(() => scope.settings.configure({ auto: false }, ctx.fiber)) })
   /* jscpd:ignore-end */

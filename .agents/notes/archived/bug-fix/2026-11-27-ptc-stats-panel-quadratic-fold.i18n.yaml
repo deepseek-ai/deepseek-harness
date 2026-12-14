@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/bug-fix/2026-11-27-ptc-stats-panel-quadratic-fold.md
+2026-11-27-ptc-stats-panel-quadratic-fold.md: c5d656bbe104640638ec55218a71cd695a91757f
+2026-11-27-ptc-stats-panel-quadratic-fold.zh.md: a33bef80d4eb06e1015a916f16c3d6a177ed6245
