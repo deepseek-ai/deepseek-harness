@@ -28,8 +28,11 @@ const remote = (name: string, change: Partial<ImportItem> = {}): ImportItem =>
 const local = (name: string, change: Partial<ImportItem> = {}): ImportItem => remote(name, { command: `npx ${name}`, ...change })
 const blocked = (name: string, block: ImportBlock, change: Partial<ImportItem> = {}): ImportItem =>
   remote(name, { blocked: block, ...change })
-const codex = (...servers: ImportItem[]): ImportSource => ({ kind: 'codex', path: CODEX_PATH, state: 'read', servers })
-const claude = (...servers: ImportItem[]): ImportSource => ({ kind: 'claude-code', path: CLAUDE_PATH, state: 'read', servers })
+const codex = (...servers: ImportItem[]): ImportSource => ({ kind: 'codex', path: CODEX_PATH, state: 'read', servers, held: 0 })
+const claude = (...servers: ImportItem[]): ImportSource => ({ kind: 'claude-code', path: CLAUDE_PATH, state: 'read', servers, held: 0 })
+/** A file whose list is empty because the tab's servers already hold each of its `held` servers. */
+const heldIn = (kind: ImportSource['kind'], held: number): ImportSource =>
+  ({ kind, path: kind === 'codex' ? CODEX_PATH : CLAUDE_PATH, state: 'read', servers: [], held })
 const preview = (sources: readonly ImportSource[], change: Partial<ImportPreview> = {}): ImportPreview =>
   ({ phase: 'preview', scan: 1, sources, stale: false, importing: false, failure: undefined, ...change })
 const pickOf = (name: string): { id: string; digest: string } => ({ id: `id:${name}`, digest: `digest:${name}` })
@@ -167,6 +170,22 @@ describe('ImportServersDialog', () => {
     // The card's close button and the footer's.
     for (const close of within(dialog()).getAllByRole('button', { name: en.close })) fireEvent.click(close)
     expect(onClose).toHaveBeenCalledTimes(2)
+    expect(onImport).not.toHaveBeenCalled()
+  })
+
+  it('opens past a file whose servers the tab all holds, says so in its list\'s place, and only closes while no list holds a server', () => {
+    const { show, onImport } = renderDialog(preview([heldIn('codex', 2), claude(remote('wiki'))]))
+    expect(shown()).toBe(CLAUDE)
+    fireEvent.click(tab(CODEX))
+    expect(panel().textContent).toBe(en['import.file.held'])
+    expect(importButton(1)).toHaveProperty('disabled', false)
+
+    show(preview([heldIn('codex', 2), heldIn('claude-code', 1)], { scan: 2 }))
+    fireEvent.click(tab(CLAUDE))
+    expect(panel().textContent).toBe(en['import.file.held'])
+    expect(within(dialog()).queryByText(en['import.intro'])).toBeNull()
+    expect(within(dialog()).queryByRole('button', { name: en['form.cancel'] })).toBeNull()
+    expect(within(dialog()).getAllByRole('button', { name: en.close })).toHaveLength(2)
     expect(onImport).not.toHaveBeenCalled()
   })
 

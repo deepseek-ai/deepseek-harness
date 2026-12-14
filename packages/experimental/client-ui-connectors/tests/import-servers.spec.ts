@@ -209,6 +209,7 @@ it('lists the servers each file holds by name, with the command line of a local 
         },
         { id: '["codex",null,"docs"]', digest: expect.stringMatching(DIGEST) as string, name: 'docs', disabled: true },
       ],
+      held: 0,
     },
     {
       kind: 'claude-code', path: b.paths.claude, state: 'read', servers: [
@@ -222,6 +223,7 @@ it('lists the servers each file holds by name, with the command line of a local 
           disabled: false,
         },
       ],
+      held: 0,
     },
   ])
   expect(JSON.stringify(sources)).not.toMatch(/live-secret|wiki\.example|docs\.example/)
@@ -247,6 +249,68 @@ it('blocks a server whose name, or a name with the same reference prefix, a serv
   expect(items['mcp-server-odd']?.blocked).toEqual({ kind: 'name-taken', detail: 'mcp-server-odd' })
   // The manager lists a server it holds no entry for, which takes no name.
   expect(items.wiki?.blocked).toBeUndefined()
+})
+
+it('leaves out and counts the servers that rows of their names already hold, whatever else the rows carry', async () => {
+  const b = await bench({ rows: {
+    'docs': {
+      serverName: 'docs', transport: 'streamable-http', url: DOCS_URL, toolCallTimeoutMs: 5000,
+      headers: { Authorization: 'Bearer ${credential:MCP_DOCS_TOKEN}' },
+    },
+    // The name differs in case, and the row states neither arguments nor an environment.
+    'Files': { serverName: 'Files', transport: 'stdio', command: 'npx' },
+  } })
+  await b.codex([
+    '[mcp_servers.docs]', `url = "${DOCS_URL}"`,
+    '[mcp_servers.files]', 'command = "npx"',
+    '[mcp_servers.wiki]', `url = "${WIKI_URL}"`,
+  ].join('\n'))
+  await b.claude({ mcpServers: { docs: { type: 'http', url: DOCS_URL } } })
+  expect(await b.service.scanImports()).toMatchObject([
+    { kind: 'codex', state: 'read', servers: [{ name: 'wiki' }], held: 2 },
+    { kind: 'claude-code', state: 'read', servers: [], held: 1 },
+  ])
+  expect(b.calls).toEqual([])
+})
+
+it('blocks a server whose name a row holds with another URL, argument list, or working directory, or in a config the form cannot edit', async () => {
+  const b = await bench({ rows: {
+    docs: { serverName: 'docs', transport: 'streamable-http', url: WIKI_URL },
+    files: { serverName: 'files', transport: 'stdio', command: 'npx', args: ['-y', '@example/other'] },
+    tools: { serverName: 'tools', transport: 'stdio', command: 'node', cwd: '/srv/tools' },
+    feed: { serverName: 'feed', transport: 'streamable-http', url: { __jsExpr: `'${DOCS_URL}'` } },
+  } })
+  await b.codex([
+    '[mcp_servers.docs]', `url = "${DOCS_URL}"`,
+    '[mcp_servers.files]', 'command = "npx"', 'args = ["-y", "@example/files"]',
+    '[mcp_servers.tools]', 'command = "node"',
+    '[mcp_servers.feed]', `url = "${DOCS_URL}"`,
+  ].join('\n'))
+  expect(await b.service.scanImports()).toMatchObject([
+    {
+      kind: 'codex', state: 'read', held: 0,
+      servers: ['docs', 'files', 'tools', 'feed'].map(name => ({ name, blocked: { kind: 'name-taken', detail: name } })),
+    },
+    { kind: 'claude-code', state: 'missing' },
+  ])
+})
+
+it('lists no server of an import again, and skips a pick whose server an import wrote after its preview', async () => {
+  const b = await bench()
+  const project = join(b.root, 'project')
+  await mkdir(project)
+  await b.codex(`[mcp_servers.docs]\nurl = "${DOCS_URL}"\n`)
+  await b.claude({ projects: { [project]: { mcpServers: { tools: { command: 'node', args: ['server.js'] } } } } })
+  const previewed = await b.items()
+  expect(await b.import('docs', 'tools')).toEqual([
+    { id: codexId('docs'), status: 'imported' }, { id: claudeId('tools', project), status: 'imported' },
+  ])
+  expect(await b.service.scanImports()).toEqual([
+    { kind: 'codex', path: b.paths.codex, state: 'read', servers: [], held: 1 },
+    { kind: 'claude-code', path: b.paths.claude, state: 'read', servers: [], held: 1 },
+  ])
+  expect(await b.service.importServers([pickOf(previewed, 'docs')])).toEqual([{ id: codexId('docs'), status: 'skipped' }])
+  expect(b.calls).toEqual(['insert mcp-server-docs', 'insert mcp-server-tools'])
 })
 
 it('blocks a local-scope command whose project directory is gone, and no remote server for its directory', async () => {

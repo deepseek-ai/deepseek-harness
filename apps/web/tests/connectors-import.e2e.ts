@@ -1,7 +1,8 @@
 /**
  * The Connectors tab imports the MCP servers of the Codex and Claude Code configuration files. The Host reads the files
  * that `CODEX_HOME` and `CLAUDE_CONFIG_DIR` locate, and the dialog lists the servers of one tool at a time, by name. A
- * picked server becomes a server row of the profile patch that carries its URL, and none of its headers.
+ * picked server becomes a server row of the profile patch that carries its URL, and none of its headers. A later import
+ * lists no server that a row already holds.
  */
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -23,7 +24,7 @@ interface PatchItem {
   readonly insert?: readonly { readonly name: string }[]
 }
 
-it('lists the servers of the Codex and Claude Code files by name, one tool at a time, and imports the picked ones as server rows without their headers', async () => {
+it('lists the servers of the Codex and Claude Code files by name, one tool at a time, imports the picked ones as server rows without their headers, and lists them no more', async () => {
   const root = await mkdtemp(join(tmpdir(), 'connectors-import-web-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const docs = await startHttpMcpFixture()
@@ -131,4 +132,19 @@ it('lists the servers of the Codex and Claude Code files by name, one tool at a 
   // The imported row connects without the token of its source entry.
   await expect.poll(() => docs.authorization.length, { timeout: 20_000 }).toBeGreaterThan(0)
   expect(docs.authorization.every(value => value === undefined)).toBe(true)
+
+  // A second import opens past Codex, whose servers the rows all hold, and lists no imported server of Claude Code.
+  const cancel = async (): Promise<void> => {
+    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    await dialog.waitFor({ state: 'detached' })
+  }
+  await panel.getByRole('button', { name: '导入 MCP 服务器', exact: true }).click()
+  await server('events').waitFor()
+  expect(await tool('Claude Code').getAttribute('aria-selected')).toBe('true')
+  expect(await server('tracker').count()).toBe(0)
+  await tool('Codex').click()
+  expect(await list.textContent()).toBe('这里的 MCP 服务器都已导入')
+  await cancel()
+
+  expect(await serverItems()).toHaveLength(3)
 })
