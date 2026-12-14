@@ -176,11 +176,16 @@ describe('parameter style', () => {
     const remote = await call(ctx, 'bound', { host: 'build' })
     expect(remote.isError && remote.error.message).toBe('invalid arguments: unknown host "build"; available hosts: "local"')
     expect(seen.args).toEqual([])
-    // A tool without host support runs on the local machine, which the Session must be allowed to use as well.
+    // A tool without host support runs on the local machine, which the Session must be allowed to use as well. It
+    // has no host parameter, so its refusal does not tell the model to name a host in one.
     const plain = probe(ctx, 'plain')
     allowedHosts = [BUILD_HOST]
     const refused = await call(ctx, 'plain', { path: 'a' })
     expect(refused.isError && refused.error.info).toEqual({ name: 'HostNotAllowedError', code: 'HOST_NOT_ALLOWED' })
+    expect(refused.isError && refused.error.message).toBe('Tool calls of this session cannot run on the local machine, host "local". Allowed hosts: "build".')
+    // Naming the allowed host on that tool still reports that the tool does not support it.
+    const unsupported = await call(ctx, 'plain', { path: 'a', host: 'build' })
+    expect(unsupported.isError && unsupported.error.info).toEqual({ name: 'HostUnsupportedError', code: 'HOST_UNSUPPORTED' })
     expect(plain.args).toEqual([])
   })
 

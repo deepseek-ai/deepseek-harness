@@ -112,11 +112,13 @@ describe('prefix style', () => {
     allowedHosts = [remote('build')]
     expect(ctx.tools.getAll().map(entry => entry.name)).toEqual(['read', 'plain', 'change', 'build_read'])
     expect(ctx.tools.get('gpu_read')).toBeUndefined()
-    // The unprefixed names run on the local machine, which this Session may not use.
-    for (const name of ['read', 'plain']) {
+    // The unprefixed names run on the local machine, which this Session may not use. Only a tool that has prefixed
+    // copies is pointed to one.
+    const refusal = 'Tool calls of this session cannot run on the local machine, host "local". Allowed hosts: "build".'
+    for (const [name, advice] of [['read', ' Call the tool under the name that starts with an allowed host.'], ['plain', '']] as const) {
       const refused = await call(ctx, name)
       expect(refused.isError && refused.error.info).toEqual({ name: 'HostNotAllowedError', code: 'HOST_NOT_ALLOWED' })
-      expect(refused.isError && refused.error.message).toBe('Tool calls of this session cannot run on the local machine, host "local". Allowed hosts: "build". Call the tool under the name that starts with an allowed host.')
+      expect(refused.isError && refused.error.message).toBe(`${refusal}${advice}`)
     }
     expect((await call(ctx, 'change')).isError).toBe(false)
     expect((await call(ctx, 'build_read')).isError).toBe(false)

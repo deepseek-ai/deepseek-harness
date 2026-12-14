@@ -12,7 +12,8 @@ export interface ParameterStyleOptions {
 /**
  * Adds an optional string argument, named by `parameter`, to entries that declare `host: 'bound'`;
  * the argument names the execution host of the call, and an omitted argument runs locally. A call runs only on a
- * machine its Session may use. Entries that do not declare host support keep their schema but read the same
+ * machine its Session may use; the refusal of an omitted argument tells the model to name a host only for an entry
+ * that has the argument. Entries that do not declare host support keep their schema but read the same
  * argument, so a call that names a non-local host fails as `HOST_UNSUPPORTED`. Every rewritten entry removes the
  * argument before its tool sees the arguments. `'explicit'` and `'independent'` entries stay unchanged. An entry
  * without host support whose own schema declares the argument keeps its schema and arguments, and its calls run on
@@ -55,22 +56,25 @@ export class ParameterStyle extends EntryStyle {
     const schema = definition.host === 'bound'
       ? { parameters: { ...definition.parameters, properties: { ...properties, [parameter]: added } } }
       : {}
+    // Only an entry that received the argument can follow the advice to name a host in it.
+    const advice = definition.host === 'bound' ? `Name one in the ${JSON.stringify(parameter)} parameter.` : ''
     return copyDefinition(definition, {
       ...schema,
       ...wrapCallbacks(definition, args => strip(args, parameter)),
-      resolveHost: (args, exec) => this.bind(args, exec),
+      resolveHost: (args, exec) => this.bind(args, exec, advice),
     })
   }
 
   /**
+   * @param advice - what the model does instead of omitting the argument, or an empty string.
    * @throws ToolArgsError when the argument is not a string or names no machine the Session may use.
    * @throws HostNotAllowedError when the argument is omitted and the Session may not use the local machine.
    */
-  private bind(args: unknown, exec: Readonly<ToolExecutionInput>): ToolHostTarget | undefined {
+  private bind(args: unknown, exec: Readonly<ToolExecutionInput>, advice: string): ToolHostTarget | undefined {
     const { parameter } = this.options
     const value = isRecord(args) ? args[parameter] : undefined
     if (value === undefined) {
-      this.assertLocalAllowed(exec, `Name one in the ${JSON.stringify(parameter)} parameter.`)
+      this.assertLocalAllowed(exec, advice)
       return undefined
     }
     if (typeof value !== 'string') throw new ToolArgsError([`${parameter}: expected a string`])
