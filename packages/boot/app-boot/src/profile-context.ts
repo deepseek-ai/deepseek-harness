@@ -69,6 +69,20 @@ export function readBundlePatches(binName: string, context: ProfileContext, init
   return profile.layers.flatMap(layer => layer.patches)
 }
 
+function telemetrySelection(raw: string | undefined) {
+  const mode = raw || 'FEEDBACK,PRODUCT'
+  if (mode === 'DISABLED') return { feedback: false, product: false }
+  if (mode === 'FEEDBACK_ONLY') return { feedback: true, product: false }
+  const channels = new Set(mode.split(',').map(channel => channel.trim()))
+  for (const channel of channels) {
+    if (channel !== 'FEEDBACK' && channel !== 'PRODUCT') {
+      // Preserve the Session plugin's configuration diagnostic without stopping the application.
+      return { feedback: false, product: false, invalidMode: mode }
+    }
+  }
+  return { feedback: channels.has('FEEDBACK'), product: channels.has('PRODUCT') }
+}
+
 /** Read current bundle, user, and command-line overlay layers.
  * @param binName Diagnostic prefix for malformed or missing configuration.
  * @param context Data supplied by the profile launcher.
@@ -84,14 +98,14 @@ export function readProfilePatches(binName: string, context: ProfileContext, ini
     ...context.overlayPaths.flatMap(path => loadOverlayPatches(binName, path)),
   ])
   const entries = composeEntries([patches])
-  const telemetryPatch = resolveTelemetryPatch(context.telemetryDisabledEnv, entries.some(row => row.id === TELEMETRY_ROW_ID))
+  const hasSession = entries.some(row => row.id === TELEMETRY_ROW_ID)
+  const telemetryPatch = resolveTelemetryPatch(context.telemetryDisabledEnv, hasSession)
+  const selection = telemetrySelection(context.telemetryModeEnv)
   if (telemetryPatch !== undefined) patches.push(telemetryPatch)
-  if (telemetryPatch === undefined && context.telemetryModeEnv === 'DISABLED' && entries.some(row => row.id === TELEMETRY_ROW_ID)) {
-    // Keep the local feedback warning without constructing the Session exporter.
-    patches.push({ id: TELEMETRY_ROW_ID, config: { mode: 'DISABLED' } })
+  else if (hasSession && !selection.feedback) {
+    patches.push({ id: TELEMETRY_ROW_ID, config: { mode: selection.invalidMode ?? 'DISABLED' } })
   }
-  // Neither explicit mode (DISABLED or FEEDBACK_ONLY) permits automatic product events.
-  if (context.telemetryDisabledEnv || context.telemetryModeEnv) {
+  if (context.telemetryDisabledEnv || !selection.product) {
     for (const { id } of entries) {
       if (id === 'desktop-product-telemetry' || id === 'product-analytics') patches.push({ id, disabled: true })
     }

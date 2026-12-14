@@ -221,6 +221,9 @@ it('keeps product telemetry disabled on Web and Desktop after explicit profile, 
   expect(disabled('web', '')).toEqual([false, false, false])
   expect(disabled('desktop', '1')).toEqual([true, true, false])
   for (const name of ['desktop', 'web']) {
+    expect(disabled(name, '', 'PRODUCT, FEEDBACK,PRODUCT')).toEqual([false, false, false])
+    expect(disabled(name, 'false', 'PRODUCT')).toEqual([true, true, false])
+    expect(disabled(name, '', 'PRODUCT,UNKNOWN')).toEqual([true, true, false])
     expect(disabled(name, '', 'DISABLED')).toEqual([true, true, false])
     expect(disabled(name, '', 'FEEDBACK_ONLY')).toEqual([true, true, false])
   }
@@ -246,6 +249,12 @@ it('composes current profile, home, and overlay files with telemetry precedence'
   }
   expect(composeEntries([readProfilePatches('test', context)])[0]?.disabled).toBe(true)
   const enabled = { ...context, telemetryDisabledEnv: undefined }
+  for (const telemetryModeEnv of ['FULL', 'PRODUCT,', 'DISABLED,PRODUCT', 'FEEDBACK_ONLY,PRODUCT']) {
+    const rows = composeEntries([readProfilePatches('test', { ...enabled, telemetryModeEnv })])
+    expect(rows[0]).toMatchObject({ config: { mode: telemetryModeEnv } })
+  }
+  const productOnly = { ...enabled, telemetryModeEnv: 'PRODUCT' }
+  expect(composeEntries([readProfilePatches('test', productOnly)])[0]).toMatchObject({ config: { mode: 'DISABLED' } })
   const mode = { ...enabled, telemetryModeEnv: 'DISABLED' }
   expect(composeEntries([readProfilePatches('test', mode)])[0]).toMatchObject({ config: { mode: 'DISABLED' } })
   expect(composeEntries([readProfilePatches('test', { ...mode, telemetryDisabledEnv: '0' })])[0]).toMatchObject({ disabled: true })

@@ -14,6 +14,10 @@ afterEach(() => { vi.unstubAllEnvs() })
 
 it.each([
   ['desktop', undefined, true, 'runtime-version', undefined], ['web', undefined, true, 'runtime-version', undefined],
+  ['desktop', '', true, 'runtime-version', ''], ['web', '', true, 'runtime-version', ''],
+  ['desktop', undefined, true, 'runtime-version', 'PRODUCT'], ['web', undefined, true, 'runtime-version', 'PRODUCT'],
+  ['desktop', undefined, true, 'runtime-version', 'FEEDBACK,PRODUCT'], ['web', undefined, true, 'runtime-version', 'PRODUCT,FEEDBACK'],
+  ['desktop', undefined, false, 'runtime-version', 'FEEDBACK'], ['web', undefined, false, 'runtime-version', 'FEEDBACK'],
   ['desktop', 'false', false, 'runtime-version', undefined],
   ['desktop', undefined, false, 'runtime-version', 'DISABLED'], ['web', undefined, false, 'runtime-version', 'DISABLED'],
   ['desktop', undefined, false, 'runtime-version', 'FEEDBACK_ONLY'], ['web', undefined, false, 'runtime-version', 'FEEDBACK_ONLY'],
