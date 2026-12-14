@@ -2758,7 +2758,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'readonly sessions: ImSessionHost',
-        description: '`ctx.im.sessions` records, bindings and durable deliveries.',
+        description: '`ctx.im.sessions` records, default chats and durable deliveries.',
         parameters: [],
       },
       {
@@ -2787,6 +2787,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
       },
       {
+        signature: 'readonly markdown: ImMarkdownApi = markdownApi',
+        description: '`ctx.im.markdown`: GFM markdown parsing and zero-`<markdown>` element-tree expansion helpers.',
+        parameters: [],
+      },
+      {
         signature: 'source(id: string): ImSourceConfig | undefined',
         description: 'Admission rule by id, among the rules plugins provide.',
         parameters: [{ name: 'id', description: 'the id of the source.' }],
@@ -2795,13 +2800,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'send(chat: ImChatKey, content: Fragment, options?: ImSendOptions): Promise<ImSendResult>',
         description: 'Publish content into one admitted chat, recording a durable receipt when `operationId` is provided.',
-        parameters: [{ name: 'chat', description: 'the target chat key.' }, { name: 'content', description: 'the message content, normalized by the adapter\'s mode.' }, { name: 'options', description: 'quote, thread, operation id and delivery overrides.' }],
+        parameters: [{ name: 'chat', description: 'the target chat key.' }, { name: 'content', description: 'the message content, expanded to zero `<markdown>` nodes before `im/publish`.' }, { name: 'options', description: 'quote, operation id, `fitLimit` and delivery overrides.' }],
         returns: 'the published handle and the render report of every part.',
       },
       {
-        signature: 'stream(chat: ImChatKey, options?: ImSendOptions & StreamOptions): Promise<MessageStream>',
+        signature: 'sendMarkdown(chat: ImChatKey, text: string, options?: ImSendOptions): Promise<ImSendResult>',
+        description: 'Publish GFM markdown into one admitted chat through the `im/send-markdown` pre-parse waterfall, markdown parsing, and the `im/publish` element-tree waterfall.',
+        parameters: [{ name: 'chat', description: 'the target chat key.' }, { name: 'text', description: 'the GFM markdown text.' }, { name: 'options', description: 'quote, operation id, `fitLimit` and delivery overrides.' }],
+        returns: 'the durable outcome, published handle, render report, and stored own message.',
+      },
+      {
+        signature: 'stream(chat: ImChatKey, options?: ImSendOptions & StreamOptions): Promise<ImMessageStream>',
         description: 'Open a streaming publication into one admitted chat.',
-        parameters: [{ name: 'chat', description: 'the target chat key.' }, { name: 'options', description: 'quote, thread and the stream strategy options.' }],
+        parameters: [{ name: 'chat', description: 'the target chat key.' }, { name: 'options', description: 'quote, `fitLimit` and the stream strategy options.' }],
         returns: 'the message stream the caller drives with updates.',
       },
       {
@@ -2821,6 +2832,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'The retained record of one admitted chat.',
         parameters: [{ name: 'key', description: 'the chat key.' }],
         returns: 'the chat record, or undefined when the chat was never admitted.',
+      },
+      {
+        signature: 'async threadChat(parent: ImChatKey, rootMessage: ImMessageKey | string): Promise<ImChat | undefined>',
+        description: 'Derive and persist a child thread chat anchored on `rootMessage` inside `parent`, when the owning bot supports threads for `parent`.',
+        parameters: [{ name: 'parent', description: 'admitted non-thread parent chat key.' }, { name: 'rootMessage', description: 'full `ImMessageKey` or bare platform message id anchoring the thread.' }],
+        returns: 'the persisted child thread `ImChat`, or `undefined` when threads are unsupported for `parent`.',
+      },
+      {
+        signature: 'async resolveChat(request: ImResolveChatRequest): Promise<ImChat>',
+        description: 'Resolve and authorize the target chat for a session\'s tool call or turn output via the `im/resolve-chat` waterfall, followed by active source admission and write-permission enforcement.',
+        parameters: [{ name: 'request', description: 'session, access kind/purpose, optional requested chat id, and optional trigger message.' }],
+        returns: 'the authorized `ImChat`.',
       },
       {
         signature: 'async readMessage(chat: ImChatKey, id: string, signal?: AbortSignal): Promise<ImMessage>',
@@ -6932,14 +6955,6 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'activity', description: 'the whole activity of the turn, with every segment so far.' }, { name: 'change', description: 'which part changed: start, a segment delta, a tool update, or the end.' }],
   },
   {
-    name: 'im/before-send',
-    mode: 'waterfall',
-    signature: '\'im/before-send\'(outgoing: ImOutgoing, next: () => Promise<void>): Promise<void>',
-    summary: 'One `ctx.im.send` publication is about to be dispatched (grants already checked): listeners may replace `outgoing.content` or set `outgoing.drop`, then call `next()`.',
-    description: 'One `ctx.im.send` publication is about to be dispatched (grants already checked): listeners may replace `outgoing.content` or set `outgoing.drop`, then call `next()`. Not run for streams or for replayed operations.',
-    parameters: [{ name: 'outgoing', description: 'the mutable draft: chat, caller options, the caller\'s original content and the current content.' }, { name: 'next', description: 'the rest of the waterfall.' }],
-  },
-  {
     name: 'im/button',
     mode: 'emit',
     signature: '\'im/button\'(event: ImButtonEvent): void',
@@ -6964,6 +6979,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'event', description: 'the admitted message with its chat, source and renderer state.' }, { name: 'next', description: 'the rest of the waterfall; call it to let the next listener decide the outcome.' }],
   },
   {
+    name: 'im/publish',
+    mode: 'waterfall',
+    signature: '\'im/publish\'( context: ImPublishContext, next: () => Promise<ImPublishResult>, ): Promise<ImPublishResult>',
+    summary: 'Unified outbound element-tree around-waterfall for `ctx.im.send`, `ctx.im.sendMarkdown`, and `ctx.im.stream` (`update` and `close`): listeners see a normalized `<message>` with zero `<markdown>` nodes, may mutate `context.content` or `context.directives`, may intercept/drop without calling `next()`, or inspect the real publication result after `await next()`.',
+    description: 'Unified outbound element-tree around-waterfall for `ctx.im.send`, `ctx.im.sendMarkdown`, and `ctx.im.stream` (`update` and `close`): listeners see a normalized `<message>` with zero `<markdown>` nodes, may mutate `context.content` or `context.directives`, may intercept/drop without calling `next()`, or inspect the real publication result after `await next()`.',
+    parameters: [{ name: 'context', description: 'target chat, chat metadata, options, normalized content, directives, finality, and stream handle.' }, { name: 'next', description: 'publishes (or queues, for intermediate stream frames) the content to the platform.' }],
+  },
+  {
     name: 'im/reaction',
     mode: 'emit',
     signature: '\'im/reaction\'(event: ImReactionEvent): void',
@@ -6972,12 +6995,28 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'event', description: 'the reaction, its target message, actor, and producing session when known.' }],
   },
   {
+    name: 'im/resolve-chat',
+    mode: 'waterfall',
+    signature: '\'im/resolve-chat\'(request: ImResolveChatRequest, next: () => Promise<ImChat>): Promise<ImChat>',
+    summary: 'Resolve the target chat of a session\'s tool call or output turn: listeners may relax, tighten, deny (throwing `ImError(\'access\')`), or redirect the target chat, or call `next()` to fall back to the default boundary.',
+    description: 'Resolve the target chat of a session\'s tool call or output turn: listeners may relax, tighten, deny (throwing `ImError(\'access\')`), or redirect the target chat, or call `next()` to fall back to the default boundary.',
+    parameters: [{ name: 'request', description: 'the session, access kind, purpose, optional requested chat and turn trigger.' }, { name: 'next', description: 'the rest of the waterfall.' }],
+  },
+  {
     name: 'im/select',
     mode: 'emit',
     signature: '\'im/select\'(event: ImSelectEvent): void',
     summary: 'A `<select>` of a published message was used, with the chat, sender, picked values and producing session.',
     description: 'A `<select>` of a published message was used, with the chat, sender, picked values and producing session.',
     parameters: [{ name: 'event', description: 'the pick, its message and the raw platform interaction.' }],
+  },
+  {
+    name: 'im/send-markdown',
+    mode: 'waterfall',
+    signature: '\'im/send-markdown\'( context: ImSendMarkdownContext, next: () => Promise<ImSendResult>, ): Promise<ImSendResult>',
+    summary: 'Pre-parse markdown publication around-waterfall (`ctx.im.sendMarkdown`): listeners may inspect or rewrite `context.text` before markdown parsing, intercept/drop by returning an `ImSendResult` without calling `next()`, or observe the settled `ImSendResult` after `await next()`.',
+    description: 'Pre-parse markdown publication around-waterfall (`ctx.im.sendMarkdown`): listeners may inspect or rewrite `context.text` before markdown parsing, intercept/drop by returning an `ImSendResult` without calling `next()`, or observe the settled `ImSendResult` after `await next()`. Not run for replayed `operationId`s.',
+    parameters: [{ name: 'context', description: 'target chat, chat metadata, original and mutable markdown text, and caller options.' }, { name: 'next', description: 'parses `context.text` and dispatches the resulting element tree through `im/publish`.' }],
   },
   {
     name: 'im/session/created',
@@ -9676,10 +9715,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ImageVariantId = Branded<\'ImageVariantId\'>;',
   },
   {
-    name: 'ImBinding',
-    declaration: 'export interface ImBinding {\n    chat: ImChatKey;\n    writable: boolean;\n    home?: boolean;\n    thread?: string;\n}',
-  },
-  {
     name: 'ImBindingQueue',
     declaration: 'export class ImBindingQueue {\n    run<T>(update: () => Promise<T>): Promise<T>;\n}',
   },
@@ -9757,7 +9792,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImChat',
-    declaration: 'export interface ImChat {\n    key: ImChatKey;\n    bot: string;\n    ref: ChatRef;\n    source: ImSourceId;\n}',
+    declaration: 'export interface ImChat {\n    readonly key: ImChatKey;\n    readonly bot: string;\n    readonly ref: ChatRef;\n    readonly parent?: ImChatKey;\n    readonly rootMessage?: ImMessageKey;\n    readonly source: ImSourceId;\n}',
+  },
+  {
+    name: 'ImChatAccessKind',
+    declaration: 'export type ImChatAccessKind = \'read\' | \'write\' | \'output\';',
+  },
+  {
+    name: 'ImChatAccessPurpose',
+    declaration: 'export type ImChatAccessPurpose = \'im_read\' | \'im_history\' | \'im_members\' | \'im_read_image\' | \'im_read_file\' | \'im_send\' | \'im_reply\' | \'im_send_file\' | \'output\' | (string & {});',
   },
   {
     name: 'ImChatKey',
@@ -9800,8 +9843,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export class ImDispatcher {\n    constructor(readonly key: string, readonly config: ImSourceDispatch, readonly sessions: ImDispatcherSessions, private readonly bindings: ImBindingQueue = new ImBindingQueue());\n    async handle(event: ImMessageEvent): Promise<ImOutcome>;\n}',
   },
   {
+    name: 'ImDispatcherChats',
+    declaration: 'export type ImDispatcherChats = ImKnownChats;',
+  },
+  {
     name: 'ImDispatchers',
-    declaration: 'export class ImDispatchers {\n    constructor(private readonly sessions: ImDispatcherSessions);\n    build(source: ImSourceConfig): ImDispatcher | undefined;\n    update(source: ImSourceConfig, present: boolean): void;\n    handle(event: ImMessageEvent): Promise<ImOutcome>;\n    guidance(agent: Agent | undefined): string;\n}',
+    declaration: 'export class ImDispatchers {\n    constructor(private readonly sessions: ImDispatcherSessions, private readonly chats: ImDispatcherChats);\n    build(source: ImSourceConfig): ImDispatcher | undefined;\n    update(source: ImSourceConfig, present: boolean): void;\n    handle(event: ImMessageEvent): Promise<ImOutcome>;\n    sourceFor(sourceId: string): ImSourceConfig | undefined;\n    async resolveChat(request: ImResolveChatRequest, next: () => Promise<ImChat>): Promise<ImChat>;\n    guidance(agent: Agent | undefined): string;\n}',
   },
   {
     name: 'ImDispatcherSessions',
@@ -9818,6 +9865,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ImEventDelivery',
     declaration: 'export type ImEventDelivery = Omit<ImDelivery, \'id\' | \'content\'> & {\n    id?: string;\n    content?: ImDelivery[\'content\'];\n};',
+  },
+  {
+    name: 'ImExpandedContent',
+    declaration: 'export interface ImExpandedContent {\n    readonly content: Element<\'message\'>;\n    readonly directives: ContentDirectives;\n    readonly unclosedFences: ReadonlySet<Element>;\n}',
   },
   {
     name: 'ImFormatOptions',
@@ -9840,6 +9891,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ImIntakeHost {\n    readonly sources: Pick<ImSourceRegistry, \'get\' | \'list\' | \'waiting\'>;\n    event(message: ImMessage, source: ImSourceConfig): ImMessageEvent;\n    readonly unhandled?: (event: ImMessageEvent) => Promise<ImOutcome>;\n}',
   },
   {
+    name: 'ImKnownChats',
+    declaration: 'export interface ImKnownChats {\n    chat(key: ImChatKey): ImChat | undefined;\n    allChats(): ImChat[];\n}',
+  },
+  {
+    name: 'ImMarkdownApi',
+    declaration: 'export interface ImMarkdownApi {\n    parse(source: string, options?: ImMarkdownParseOptions): ImParsedMarkdown;\n    expand(content: Fragment, options?: ImMarkdownParseOptions): ImExpandedContent;\n}',
+  },
+  {
+    name: 'ImMarkdownParseOptions',
+    declaration: 'export interface ImMarkdownParseOptions {\n    readonly strategy?: StreamStrategy;\n    readonly final?: boolean;\n}',
+  },
+  {
     name: 'ImMediaFileItem',
     declaration: 'export interface ImMediaFileItem extends ImMediaItem {\n    data?: Uint8Array;\n}',
   },
@@ -9857,7 +9920,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImMediaStore',
-    declaration: 'export class ImMediaStore {\n    constructor(readonly ctx: Context, readonly config: ImConfig, options: ImMediaStoreOptions = {});\n    async admit(refs: readonly ImMediaRef[], signal?: AbortSignal): Promise<ImMediaItem[]>;\n    async read(chat: ImChatKey, id: string, signal?: AbortSignal, allow?: (message: ImMessage) => boolean): Promise<ImMediaItem>;\n    async readFile(chat: ImChatKey, id: string, signal?: AbortSignal, allow?: (message: ImMessage) => boolean): Promise<ImMediaFileItem>;\n}',
+    declaration: 'export class ImMediaStore {\n    constructor(readonly ctx: Context, readonly config: ImConfig, options: ImMediaStoreOptions = {});\n    async admit(refs: readonly ImMediaRef[], signal?: AbortSignal): Promise<ImMediaItem[]>;\n    async read(chat: ImChatKey, id: string, signal?: AbortSignal): Promise<ImMediaItem>;\n    async readFile(chat: ImChatKey, id: string, signal?: AbortSignal): Promise<ImMediaFileItem>;\n}',
   },
   {
     name: 'ImMediaStoreOptions',
@@ -9865,7 +9928,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImMessage',
-    declaration: 'export interface ImMessage {\n    key: ImMessageKey;\n    aliases?: readonly string[];\n    seq: number;\n    chat: ImChat;\n    thread?: {\n        id: string;\n        root?: string;\n    };\n    sender: UserRef & {\n        self: boolean;\n    };\n    content: Element<\'message\'>;\n    text: string;\n    quote?: {\n        key: ImMessageKey;\n        sender?: UserRef;\n        text?: string;\n    };\n    mentions: InboundMessage[\'mentions\'];\n    addressed: boolean;\n    command?: ImCommand;\n    time: number;\n    via: \'platform\' | \'self\';\n    referrer?: unknown;\n}',
+    declaration: 'export interface ImMessage {\n    key: ImMessageKey;\n    aliases?: readonly string[];\n    seq: number;\n    chat: ImChat;\n    sender: UserRef & {\n        self: boolean;\n    };\n    content: Element<\'message\'>;\n    text: string;\n    quote?: {\n        key: ImMessageKey;\n        sender?: UserRef;\n        text?: string;\n    };\n    mentions: InboundMessage[\'mentions\'];\n    addressed: boolean;\n    command?: ImCommand;\n    time: number;\n    via: \'platform\' | \'self\';\n    referrer?: unknown;\n}',
   },
   {
     name: 'ImMessageDraft',
@@ -9880,12 +9943,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ImMessageKey = Branded<\'ImMessageKey\'>;',
   },
   {
+    name: 'ImMessageStream',
+    declaration: 'export interface ImMessageStream extends MessageStream {\n    update(content: Fragment, frame?: ImStreamFrameOptions): void;\n    close(final?: Fragment, frame?: ImStreamFrameOptions): Promise<SendResult>;\n}',
+  },
+  {
     name: 'ImOutcome',
     declaration: 'export type ImOutcome = {\n    kind: \'handled\';\n    by: string;\n    sessions?: SessionId[];\n} | {\n    kind: \'ignored\';\n    reason?: string;\n};',
   },
   {
-    name: 'ImOutgoing',
-    declaration: 'export interface ImOutgoing {\n    readonly chat: ImChatKey;\n    readonly options: Readonly<ImSendOptions>;\n    readonly original: Fragment;\n    content: Fragment;\n    drop?: string;\n}',
+    name: 'ImParsedMarkdown',
+    declaration: 'export interface ImParsedMarkdown {\n    readonly elements: Element[];\n    readonly unclosedFence?: Element<\'pre\'>;\n}',
   },
   {
     name: 'ImportBlock',
@@ -9940,12 +10007,28 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ImProvisionStart {\n    platform: string;\n    label: string;\n    options?: ImBotOptions | undefined;\n    enabled?: boolean | undefined;\n    access: ImBotAccessView;\n    admitOwner: boolean;\n}',
   },
   {
+    name: 'ImPublishContext',
+    declaration: 'export interface ImPublishContext {\n    readonly chat: ImChatKey;\n    readonly chatInfo: ImChat;\n    readonly options: ImSendOptions;\n    content: Element<\'message\'>;\n    readonly directives: ContentDirectives;\n    readonly final: boolean;\n    readonly stream?: ImPublishStream;\n}',
+  },
+  {
+    name: 'ImPublishResult',
+    declaration: 'export type ImPublishResult = ImSendResult | {\n    readonly status: \'queued\';\n    readonly handle?: MessageHandle;\n};',
+  },
+  {
+    name: 'ImPublishStream',
+    declaration: 'export interface ImPublishStream {\n    readonly id: string;\n    readonly strategy: StreamStrategy;\n    readonly final: boolean;\n    readonly frame: number;\n    readonly unclosedFences: ReadonlySet<Element>;\n    refresh(): void;\n    onAbort(cleanup: () => void): () => void;\n}',
+  },
+  {
     name: 'ImReactionEvent',
     declaration: 'export interface ImReactionEvent {\n    readonly action: \'added\' | \'removed\';\n    readonly emoji: string;\n    readonly chat: ImChat;\n    readonly user: UserRef;\n    readonly bot: Bot;\n    readonly message: ImMessage;\n    readonly session?: SessionId;\n    readonly time: number;\n    readonly id?: string;\n}',
   },
   {
     name: 'ImResetOptions',
     declaration: 'export interface ImResetOptions {\n    operationId?: string;\n    expectedGeneration?: number;\n}',
+  },
+  {
+    name: 'ImResolveChatRequest',
+    declaration: 'export interface ImResolveChatRequest {\n    readonly session: ImSessionRecord;\n    readonly kind: ImChatAccessKind;\n    readonly purpose: ImChatAccessPurpose;\n    readonly requested?: string;\n    readonly trigger?: ImMessage;\n}',
   },
   {
     name: 'ImSegment',
@@ -9957,15 +10040,19 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImSender',
-    declaration: 'export class ImSender {\n    constructor(readonly ctx: Context, readonly config: ImConfig, readonly deps: ImSenderDeps);\n    async start(): Promise<void>;\n    async dispose(): Promise<void>;\n    send(chat: ImChatKey, content: Fragment, options: ImSendOptions = {}): Promise<ImSendResult>;\n    async stream(chat: ImChatKey, options: ImSendOptions & StreamOptions = {}): Promise<MessageStream>;\n    target(chat: ImChatKey, options: Pick<ImSendOptions, \'thread\' | \'quote\' | \'referrer\'> = {}): Target;\n    referrerOf(chat: ImChatKey, quote: ImMessageKey | undefined, thread?: boolean | string): unknown;\n    sessionOf(message: ImMessageKey, chat?: ImChatKey): SessionId | undefined;\n}',
+    declaration: 'export class ImSender {\n    constructor(readonly ctx: Context, readonly config: ImConfig, readonly deps: ImSenderDeps);\n    async start(): Promise<void>;\n    async dispose(): Promise<void>;\n    send(chat: ImChatKey, content: Fragment, options: ImSendOptions = {}): Promise<ImSendResult>;\n    sendMarkdown(chat: ImChatKey, text: string, options: ImSendOptions = {}): Promise<ImSendResult>;\n    async stream(chat: ImChatKey, options: ImSendOptions & StreamOptions = {}): Promise<ImMessageStream>;\n    target(chat: ImChatKey, options: Pick<ImSendOptions, \'quote\' | \'referrer\'> = {}): Target;\n    referrerOf(chat: ImChatKey, quote: ImMessageKey | undefined): unknown;\n    attributionOf(message: ImMessageKey): {\n        session: SessionId;\n        chat: ImChatKey;\n    } | undefined;\n    sessionOf(message: ImMessageKey, chat?: ImChatKey): SessionId | undefined;\n}',
   },
   {
     name: 'ImSenderDeps',
-    declaration: 'export interface ImSenderDeps {\n    store: ImStore;\n    sessions: Pick<ImSessions, \'of\' | \'get\' | \'trigger\'>;\n    source: (id: string) => ImSourceConfig | undefined;\n    announced?: (key: ImMessageKey) => Promise<ImMessage | undefined>;\n    onResult?: (bot: Bot, result: SendResult) => void;\n}',
+    declaration: 'export interface ImSenderDeps {\n    store: ImStore;\n    admittingSource: (bot: string, ref: ChatRef) => ImSourceConfig | undefined;\n    announced?: (key: ImMessageKey) => Promise<ImMessage | undefined>;\n    onResult?: (bot: Bot, result: SendResult) => void;\n}',
+  },
+  {
+    name: 'ImSendMarkdownContext',
+    declaration: 'export interface ImSendMarkdownContext {\n    readonly chat: ImChatKey;\n    readonly chatInfo: ImChat;\n    readonly original: string;\n    text: string;\n    readonly options: ImSendOptions;\n}',
   },
   {
     name: 'ImSendOptions',
-    declaration: 'export interface ImSendOptions extends SendOptions {\n    operationId?: string;\n    quote?: ImMessageKey;\n    thread?: string | true;\n    referrer?: unknown;\n    session?: SessionId;\n}',
+    declaration: 'export interface ImSendOptions extends SendOptions {\n    operationId?: string;\n    quote?: ImMessageKey;\n    referrer?: unknown;\n    session?: SessionId;\n    readonly fitLimit?: boolean;\n}',
   },
   {
     name: 'ImSendResult',
@@ -9977,7 +10064,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImSessionHost',
-    declaration: 'export class ImSessionHost implements ImSessions {\n    constructor(readonly ctx: Context, readonly config: ImConfig, readonly deps: ImSessionHostDeps);\n    async start(): Promise<void>;\n    hold(): void;\n    release(): void;\n    retry(): void;\n    async whenRecovered(): Promise<void>;\n    async dispose(): Promise<void>;\n    hosted(sessionId: SessionId): ImSessionRecord | undefined;\n    trigger(sessionId: SessionId): ImMessage | undefined;\n    pendingDeliveries(): number;\n    async ensure(spec: ImSessionSpec): Promise<ImSessionRecord>;\n    get(keyOrId: string | SessionId): ImSessionRecord | undefined;\n    list(filter: ImSessionFilter = {}): ImSessionRecord[];\n    forChat(chat: ImChatKey): ImSessionRecord[];\n    deliveredTo(key: string, deliveryId: string): SessionId | undefined;\n    async deliver(target: SessionId | string, delivery: ImDelivery): Promise<void>;\n    async reset(key: string, reason: string, options: ImResetOptions = {}): Promise<SessionId | undefined>;\n    async bind(target: SessionId | string, bindings: ImBinding[]): Promise<void>;\n    async agent(target: SessionId | string): Promise<Agent>;\n    of(sessionId: SessionId): ImSessionRecord | undefined;\n    async stop(target: SessionId | string): Promise<boolean>;\n    admit(sessionId: SessionId, id: string, fresh: boolean = false): Promise<void>;\n}',
+    declaration: 'export class ImSessionHost implements ImSessions {\n    constructor(readonly ctx: Context, readonly config: ImConfig, readonly deps: ImSessionHostDeps);\n    async start(): Promise<void>;\n    hold(): void;\n    release(): void;\n    retry(): void;\n    async whenRecovered(): Promise<void>;\n    async dispose(): Promise<void>;\n    hosted(sessionId: SessionId): ImSessionRecord | undefined;\n    trigger(sessionId: SessionId): ImMessage | undefined;\n    pendingDeliveries(): number;\n    async ensure(spec: ImSessionSpec): Promise<ImSessionRecord>;\n    get(keyOrId: string | SessionId): ImSessionRecord | undefined;\n    list(filter: ImSessionFilter = {}): ImSessionRecord[];\n    forChat(chat: ImChatKey): ImSessionRecord[];\n    deliveredTo(key: string, deliveryId: string): SessionId | undefined;\n    async deliver(target: SessionId | string, delivery: ImDelivery): Promise<void>;\n    async reset(key: string, reason: string, options: ImResetOptions = {}): Promise<SessionId | undefined>;\n    async setChat(target: SessionId | string, chat: ImChatKey | undefined): Promise<ImSessionRecord>;\n    async agent(target: SessionId | string): Promise<Agent>;\n    of(sessionId: SessionId): ImSessionRecord | undefined;\n    async stop(target: SessionId | string): Promise<boolean>;\n    admit(sessionId: SessionId, id: string, fresh: boolean = false): Promise<void>;\n}',
   },
   {
     name: 'ImSessionHostDeps',
@@ -9989,11 +10076,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImSessions',
-    declaration: 'export interface ImSessions {\n    ensure(spec: ImSessionSpec): Promise<ImSessionRecord>;\n    get(keyOrId: string | SessionId): ImSessionRecord | undefined;\n    list(filter?: ImSessionFilter): ImSessionRecord[];\n    forChat(chat: ImChatKey): ImSessionRecord[];\n    deliver(target: SessionId | string, delivery: ImDelivery): Promise<void>;\n    deliveredTo(key: string, deliveryId: string): SessionId | undefined;\n    reset(key: string, reason: string, options?: ImResetOptions): Promise<SessionId | undefined>;\n    bind(target: SessionId | string, bindings: ImBinding[]): Promise<void>;\n    agent(target: SessionId | string): Promise<Agent>;\n    of(sessionId: SessionId): ImSessionRecord | undefined;\n    stop(target: SessionId | string): Promise<boolean>;\n    trigger(sessionId: SessionId): ImMessage | undefined;\n}',
+    declaration: 'export interface ImSessions {\n    ensure(spec: ImSessionSpec): Promise<ImSessionRecord>;\n    get(keyOrId: string | SessionId): ImSessionRecord | undefined;\n    list(filter?: ImSessionFilter): ImSessionRecord[];\n    forChat(chat: ImChatKey): ImSessionRecord[];\n    deliver(target: SessionId | string, delivery: ImDelivery): Promise<void>;\n    deliveredTo(key: string, deliveryId: string): SessionId | undefined;\n    reset(key: string, reason: string, options?: ImResetOptions): Promise<SessionId | undefined>;\n    setChat(target: SessionId | string, chat: ImChatKey | undefined): Promise<ImSessionRecord>;\n    agent(target: SessionId | string): Promise<Agent>;\n    of(sessionId: SessionId): ImSessionRecord | undefined;\n    stop(target: SessionId | string): Promise<boolean>;\n    trigger(sessionId: SessionId): ImMessage | undefined;\n}',
   },
   {
     name: 'ImSessionSpec',
-    declaration: 'export interface ImSessionSpec {\n    key: string;\n    owner: string;\n    composition: ImComposition;\n    bindings: ImBinding[];\n    output?: string;\n    parent?: SessionId;\n    ephemeral?: boolean;\n    meta?: Record<string, unknown>;\n}',
+    declaration: 'export interface ImSessionSpec {\n    key: string;\n    owner: string;\n    composition: ImComposition;\n    chat?: ImChatKey;\n    output?: string;\n    parent?: SessionId;\n    ephemeral?: boolean;\n    meta?: Record<string, unknown>;\n}',
   },
   {
     name: 'ImSourceConfig',
@@ -10033,7 +10120,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImStore',
-    declaration: 'export class ImStore implements ImHistory {\n    domain: ImDomain | undefined;\n    constructor(readonly ctx: Context, readonly config: ImConfig);\n    async start(): Promise<void>;\n    async dispose(): Promise<void>;\n    async touchChat(chat: ImChat): Promise<void>;\n    chat(key: ImChatKey): ImChat | undefined;\n    put(draft: ImMessageDraft, dispatch: \'pending\' | \'none\'): Promise<ImMessage>;\n    settle(key: ImMessageKey, outcome: ImOutcome): Promise<void>;\n    pending(): ImDispatchState[];\n    state(key: ImMessageKey): ImDispatchState | undefined;\n    recent(limit: number): {\n        key: ImMessageKey;\n        outcome: ImOutcome;\n        at: number;\n    }[];\n    event(key: string): StoredEvent | undefined;\n    remember(key: string, event: StoredEvent): Promise<void>;\n    sweep(now: number): Promise<void>;\n    after(chat: ImChatKey, seq: number, limit: number, keep?: (message: ImMessage) => boolean): ImMessage[];\n    before(chat: ImChatKey, seq: number, limit: number, keep?: (message: ImMessage) => boolean): ImMessage[];\n    get(key: ImMessageKey): ImMessage | undefined;\n    latest(chat: ImChatKey): ImMessage | undefined;\n}',
+    declaration: 'export class ImStore implements ImHistory {\n    domain: ImDomain | undefined;\n    constructor(readonly ctx: Context, readonly config: ImConfig);\n    async start(): Promise<void>;\n    async dispose(): Promise<void>;\n    async touchChat(chat: ImChat): Promise<void>;\n    chat(key: ImChatKey): ImChat | undefined;\n    allChats(): ImChat[];\n    put(draft: ImMessageDraft, dispatch: \'pending\' | \'none\'): Promise<ImMessage>;\n    settle(key: ImMessageKey, outcome: ImOutcome): Promise<void>;\n    pending(): ImDispatchState[];\n    state(key: ImMessageKey): ImDispatchState | undefined;\n    recent(limit: number): {\n        key: ImMessageKey;\n        outcome: ImOutcome;\n        at: number;\n    }[];\n    event(key: string): StoredEvent | undefined;\n    remember(key: string, event: StoredEvent): Promise<void>;\n    sweep(now: number): Promise<void>;\n    after(chat: ImChatKey, seq: number, limit: number, keep?: (message: ImMessage) => boolean): ImMessage[];\n    before(chat: ImChatKey, seq: number, limit: number, keep?: (message: ImMessage) => boolean): ImMessage[];\n    get(key: ImMessageKey): ImMessage | undefined;\n    latest(chat: ImChatKey): ImMessage | undefined;\n}',
+  },
+  {
+    name: 'ImStreamFrameOptions',
+    declaration: 'export interface ImStreamFrameOptions {\n    readonly unclosedFences?: ReadonlySet<Element>;\n}',
   },
   {
     name: 'IncompatiblePlugin',

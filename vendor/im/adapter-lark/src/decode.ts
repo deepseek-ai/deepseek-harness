@@ -33,9 +33,9 @@
  *   sticker (the platform never renders its image), `[已撤回]` for a recalled message, the system template as it came.
  *
  * Context that is *not* content: `parent_id` becomes `InboundMessage.quote` with only the id, because dsh-im
- * decides whether the quoted message is worth reading; `thread_id`/`root_id` become `thread`; the mentions become
- * `mentions.{self,all,users}`; and `referrer` is the {@link LarkReferrer} of {@link ./api/events.ts} — the chat, its
- * kind, the message this answer belongs to and the thread, everything `sendPayload` needs to reply instead of create.
+ * decides whether the quoted message is worth reading; threaded messages resolve directly to a first-class child
+ * thread `ChatRef` (`createThreadChat(parent, rootId)`), maintaining a strict 1-message = 1-chat invariant; the
+ * mentions become `mentions.{self,all,users}`; and `referrer` is the {@link LarkReferrer} of {@link ./api/events.ts}.
  *
  * Dedupe key: `SessionEvent.id` is the platform **message id** for a message (duplicate deliveries reuse `message_id`),
  * the recall's message id for a recall and the event id for a reaction. The outer event id stays available as
@@ -44,7 +44,9 @@
  * @module @deepseek-ai/cordis-plugin-im-adapter-lark/decode
  */
 
-import { toText, type ChatRef, type InboundMessage, type Session, type UserRef } from '@deepseek-ai/cordis-plugin-im-core'
+import {
+  createThreadChat, parentChatOf, toText, type ChatRef, type InboundMessage, type Session, type UserRef,
+} from '@deepseek-ai/cordis-plugin-im-core'
 import { fromMarkdown } from '@deepseek-ai/cordis-plugin-im-markdown'
 import { h, isBlock, isInline, normalize, type Element } from '@deepseek-ai/satori-element'
 import {
@@ -113,16 +115,36 @@ function messageSessions(bot: LarkBot, raw: LarkRawEvent, now: number): Session[
   const chatId = nonEmpty(wire.chat_id)
   if (!id || !chatId) return []
   const chatType = chatKindOf(wire.chat_type)
-  const chat: ChatRef = { id: chatId, type: chatType }
+  const parent: ChatRef = { id: chatId, type: chatType }
   const mentions = readMentions(wire.mentions)
   const type = nonEmpty(wire.message_type) ?? 'unknown'
   const time = epochTime(wire.create_time, now)
   const rootId = nonEmpty(wire.root_id)
   const threadId = nonEmpty(wire.thread_id)
   const parentId = nonEmpty(wire.parent_id)
-  const referrer: LarkReferrer = { event_id: raw.header.event_id, receivedAt: now, chatType, chatId, messageId: id }
-  if (threadId) referrer.threadId = threadId
-  if (rootId) referrer.rootId = rootId
+  let chat: ChatRef
+  if (threadId) {
+    if (rootId && rootId !== id) {
+      // Reply inside a thread: belongs strictly to the child thread chat anchored at `rootId`.
+      chat = createThreadChat(parent, rootId)
+    } else {
+      // On a live `receive_v1` event, only a new topic post in a topic-mode group arrives with `thread_id` and no
+      // distinct `root_id`; elevate the parent chat type to `topic` and anchor the thread at this post.
+      const topicParent: ChatRef = { id: chatId, type: 'topic' }
+      chat = createThreadChat(topicParent, id)
+    }
+  } else {
+    // No `thread_id`: belongs to the parent chat even if `root_id`/`parent_id` is present for a main-timeline quote.
+    chat = parent
+  }
+  const enclosing = parentChatOf(chat)
+  const referrer: LarkReferrer = {
+    event_id: raw.header.event_id,
+    receivedAt: now,
+    chatType: enclosing.type as LarkChatKind,
+    chatId: enclosing.id,
+    messageId: id,
+  }
   const message: InboundMessage = {
     id,
     chat,
@@ -133,8 +155,6 @@ function messageSessions(bot: LarkBot, raw: LarkRawEvent, now: number): Session[
     referrer,
     raw: event,
   }
-  const thread = threadOf(rootId, threadId)
-  if (thread) message.thread = thread
   if (parentId) message.quote = { id: parentId }
   return [bot.session({ type: 'message', id, timestamp: time, message })]
 }
@@ -223,18 +243,38 @@ export async function decodeMessage(
 ): Promise<InboundMessage> {
   const id = nonEmpty(raw.message_id)
   if (!id) throw new TypeError('Invalid Lark message ID')
-  const chatId = chat?.id ?? nonEmpty(raw.chat_id)
-  if (!chatId) throw new TypeError('Invalid Lark message chat')
-  const resolved: ChatRef = chat ?? { id: chatId, type: await bot.chatTypeOf(chatId) }
+  let baseChat: ChatRef
+  if (chat) {
+    baseChat = parentChatOf(chat)
+    if (!baseChat.id) throw new TypeError('Invalid Lark message chat')
+    if (baseChat.type === 'thread') throw new TypeError(`Invalid Lark thread chat without parent: ${chat.id}`)
+  } else {
+    const chatId = nonEmpty(raw.chat_id)
+    if (!chatId) throw new TypeError('Invalid Lark message chat')
+    baseChat = { id: chatId, type: await bot.chatTypeOf(chatId) }
+  }
   const type = nonEmpty(raw.msg_type) ?? 'unknown'
   const mentions = readMentions(raw.mentions)
   const time = epochTime(raw.create_time, now)
   const rootId = nonEmpty(raw.root_id)
   const threadId = nonEmpty(raw.thread_id)
   const parentId = nonEmpty(raw.parent_id)
-  const referrer: LarkReferrer = { receivedAt: now, chatType: resolved.type, chatId: resolved.id, messageId: id }
-  if (threadId) referrer.threadId = threadId
-  if (rootId) referrer.rootId = rootId
+  let resolved: ChatRef
+  if (threadId && rootId && rootId !== id) {
+    resolved = createThreadChat(baseChat, rootId)
+  } else if (threadId && (!rootId || rootId === id) && baseChat.type === 'topic') {
+    resolved = createThreadChat(baseChat, id)
+  } else {
+    // Reading back a regular group's root message that later acquired a `thread_id` keeps it in its parent group.
+    resolved = baseChat
+  }
+  const enclosing = parentChatOf(resolved)
+  const referrer: LarkReferrer = {
+    receivedAt: now,
+    chatType: enclosing.type as LarkChatKind,
+    chatId: enclosing.id,
+    messageId: id,
+  }
   const message: InboundMessage = {
     id,
     chat: resolved,
@@ -253,8 +293,6 @@ export async function decodeMessage(
     referrer,
     raw,
   }
-  const thread = threadOf(rootId, threadId)
-  if (thread) message.thread = thread
   if (parentId) message.quote = { id: parentId }
   return message
 }
@@ -916,19 +954,6 @@ function decodeUser(sender: unknown): UserRef {
   const type = nonEmpty(wire.sender_type)
   if (type === 'app' || type === 'bot') user.isBot = true
   return user
-}
-
-/**
- * `thread` of a message: the thread container, and its root when the event names one.
- *
- * @param rootId - `root_id` of the message.
- * @param threadId - `thread_id` of the message.
- * @returns the thread, or `undefined` when the message is not threaded.
- */
-function threadOf(rootId: string | undefined, threadId: string | undefined): InboundMessage['thread'] | undefined {
-  const id = threadId ?? rootId
-  if (!id) return
-  return rootId ? { id, root: rootId } : { id }
 }
 
 /**

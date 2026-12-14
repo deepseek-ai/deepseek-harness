@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Http from '@deepseek-ai/cordis-plugin-http'
-import { PlatformError, ResourceRef, Satori, type PrepareContext } from '@deepseek-ai/cordis-plugin-im-core'
+import { createThreadChat, PlatformError, ResourceRef, Satori, type PrepareContext } from '@deepseek-ai/cordis-plugin-im-core'
 import QQBot, {
   Config,
   MEDIA_IMAGES_SCOPE,
@@ -274,7 +274,19 @@ describe('uploadResource', () => {
     const error = await uploadResource(bot, new ResourceRef('image', 'https://example.com/a.png'), 'oc_chat', createPrepareContext())
       .catch(error => error)
     expect(error).toBeInstanceOf(PlatformError)
-    expect(error.kind).toBe('invalid')
+    expect(error).toMatchObject({ kind: 'invalid', published: 'no' })
+
+    const threadScope = await uploadResource(bot, new ResourceRef('image', 'https://example.com/a.png'), `${GROUP}#ROBOT1.0_root`, createPrepareContext())
+      .catch(error => error)
+    expect(threadScope).toBeInstanceOf(PlatformError)
+    expect(threadScope).toMatchObject({ kind: 'invalid', published: 'no' })
+
+    const threadCtx = createPrepareContext()
+    threadCtx.target = { chat: createThreadChat({ id: GROUP, type: 'group' }, 'ROBOT1.0_root') }
+    const threadTarget = await uploadResource(bot, new ResourceRef('image', 'https://example.com/a.png'), GROUP, threadCtx)
+      .catch(error => error)
+    expect(threadTarget).toBeInstanceOf(PlatformError)
+    expect(threadTarget).toMatchObject({ kind: 'invalid', published: 'no' })
     expect(calls).toHaveLength(0)
   })
 

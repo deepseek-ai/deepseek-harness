@@ -18,10 +18,10 @@
  */
 
 import {
-  Adapter, type ButtonAnswer, type ChatRef, type InboundMessage, type MessageHandle, type MessageRef,
-  type MessageStream, type Mode, PlatformError, type PrepareContext, type ResolvedResource, type ResourceKind,
-  type ResourceRef, type SendContext, type SentPart, type Session, Status, type StreamDriver, type StreamOptions,
-  type Target,
+  Adapter, type ButtonAnswer, type ChatRef, createThreadChat, type InboundMessage, type MessageHandle, type MessageRef,
+  type MessageStream, type Mode, parentChatOf, PlatformError, type PrepareContext, type ResolvedResource,
+  type ResourceKind, type ResourceRef, type SendContext, type SentPart, type Session, Status, type StreamDriver,
+  type StreamOptions, type Target,
 } from '@deepseek-ai/cordis-plugin-im-core'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-http'
@@ -37,7 +37,7 @@ import type { TgPayload } from './modes/shared.ts'
 import { createTextMode } from './modes/text.ts'
 import { uploadResource } from './prepare.ts'
 import { createNodePlatform, NodeCrypto, tcpTransport } from './runtime.ts'
-import { deletePart, editPayload, sendPayload } from './send.ts'
+import { deletePart, editPayload, parsePeerId, parseTopicId, peerOf, sendPayload } from './send.ts'
 import { TelegramStorage } from './storage.ts'
 import { createDraftDriver, createMessageEditDriver, disposeDraft, type DraftState } from './stream.ts'
 
@@ -210,14 +210,15 @@ export class TelegramBot extends Adapter<TelegramConfig, TelegramModes> {
   }
 
   /**
-   * The draft driver for a bot's private chat with `stream.draft`, the edit driver everywhere else.
+   * The draft driver for a bot's private chat (including a private-chat topic thread) with `stream.draft`, the edit
+   * driver everywhere else.
    *
    * @param _mode - mode id; both modes stream through either driver.
    * @param target - the chat.
    * @returns the driver.
    */
   override streamDriver(_mode: string, target: Target): StreamDriver {
-    if (this.config.account.type === 'bot' && this.config.stream.draft && target.chat.type === 'direct') {
+    if (this.config.account.type === 'bot' && this.config.stream.draft && parentChatOf(target.chat).type === 'direct') {
       const tracked = this.pendingDrafts
       if (tracked) return createDraftDriver(this, state => tracked.push(state))
       return (this._draft ??= createDraftDriver(this))
@@ -227,6 +228,20 @@ export class TelegramBot extends Adapter<TelegramConfig, TelegramModes> {
 
   override classify(error: unknown): PlatformError {
     return classify(error)
+  }
+
+  /**
+   * Derive a forum-topic child thread chat from a Telegram group chat and positive numeric topic id.
+   *
+   * @param parent - the enclosing group chat.
+   * @param rootMessageId - positive decimal integer id of the forum topic's root message.
+   * @param name - optional display name for the topic.
+   * @returns the derived thread chat, or `undefined` when `parent` is not a valid Telegram group or `rootMessageId` is invalid.
+   */
+  override threadChat(parent: ChatRef, rootMessageId: string, name?: string): ChatRef | undefined {
+    if (parent.type !== 'group' || parsePeerId(parent.id) === undefined) return undefined
+    if (parseTopicId(rootMessageId) === undefined) return undefined
+    return createThreadChat(parent, rootMessageId, name)
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -241,7 +256,8 @@ export class TelegramBot extends Adapter<TelegramConfig, TelegramModes> {
    * @throws PlatformError `not-found` when the message does not exist or is not visible to this account.
    */
   override async getMessage(chat: ChatRef, id: string): Promise<InboundMessage> {
-    const [message] = await this.client.getMessages(Number(chat.id), Number(id)).catch((error: unknown) => {
+    const peer = peerOf({ chat })
+    const [message] = await this.client.getMessages(peer, Number(id)).catch((error: unknown) => {
       throw classify(error)
     })
     const decoded = message ? decodeMessages(this, [message]) : undefined
@@ -256,7 +272,7 @@ export class TelegramBot extends Adapter<TelegramConfig, TelegramModes> {
    * @param emoji - a standard reaction emoji.
    */
   override async createReaction(message: MessageRef, emoji: string): Promise<void> {
-    await this.client.sendReaction({ chatId: Number(message.chat.id), message: Number(message.id), emoji })
+    await this.client.sendReaction({ chatId: peerOf({ chat: message.chat }), message: Number(message.id), emoji })
   }
 
   /**
@@ -266,7 +282,7 @@ export class TelegramBot extends Adapter<TelegramConfig, TelegramModes> {
    * @param _emoji - the reaction to remove.
    */
   override async deleteReaction(message: MessageRef, _emoji: string): Promise<void> {
-    await this.client.sendReaction({ chatId: Number(message.chat.id), message: Number(message.id), emoji: null })
+    await this.client.sendReaction({ chatId: peerOf({ chat: message.chat }), message: Number(message.id), emoji: null })
   }
 
   /**

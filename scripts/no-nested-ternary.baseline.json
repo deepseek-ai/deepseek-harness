@@ -2112,15 +2112,10 @@
     "f83eb2845c2a425c0668c23cb4c9c18d032295016d21b3cb2b3d702729b3228f": 1
   },
   "packages/experimental/im/src/intake.ts": {
-    "9c66299db60ed763b785db307e7baf22a6e9c332955caba3f8e642f45538b184": 1,
-    "a67cf9d0c9622616e443a9bbebc0ac9db3db4575756efc6294d78b7fe34a6ecf": 1,
-    "e93ae231a5a806d3505d83e19d8ee43eaa90414be601cf99b83c83e57bc8ecc3": 1
+    "a67cf9d0c9622616e443a9bbebc0ac9db3db4575756efc6294d78b7fe34a6ecf": 1
   },
   "packages/experimental/im/src/sessions.ts": {
     "b04e131890d97af5ed1850815dec4b81dc5e27293c1968683874e6dc4b7cb409": 1
-  },
-  "packages/experimental/im/src/tools.ts": {
-    "074887beb4ebd41c72a6f45937cf243ccb56068292ce9f1ba0e4a329129dc905": 1
   },
   "packages/experimental/im/tests/media.spec.ts": {
     "52a305b05e2b599c30c1d39e75d8db4c10b7e37b99f40ba829a2ccbe2ab02165": 1

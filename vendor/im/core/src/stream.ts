@@ -60,7 +60,7 @@ export interface StreamOptions extends SendOptions {
   attempts?: number
   /**
    * Existing single-part message handle to resume streaming into in place. Only valid for `edit` streams whose `bot`,
-   * `target.chat` (`id` and `type`), `target.thread`, and `mode` all match, and whose handle is neither currently
+   * `target.chat` (`id`, `type`, and thread parent/root), and `mode` all match, and whose handle is neither currently
    * owned by a live stream nor settled by an earlier stream on this bot; otherwise throws
    * `PlatformError('invalid', ..., { published: 'no' })`. Skips `driver.open` and updates the existing platform
    * message on the first tick or close, falling back to a fresh message if that initial platform edit fails.
@@ -378,10 +378,14 @@ class Scheduler<T extends ModeTypes> implements MessageStream {
     const resume = options.resumeHandle
     if (resume !== undefined) {
       if (resume.bot !== host.bot.id) refuseResume(`handle bot '${resume.bot}' does not match '${host.bot.id}'`)
-      if (resume.target.chat.id !== host.target.chat.id || resume.target.chat.type !== host.target.chat.type) {
+      if (
+        resume.target.chat.id !== host.target.chat.id
+        || resume.target.chat.type !== host.target.chat.type
+        || resume.target.chat.parent?.id !== host.target.chat.parent?.id
+        || resume.target.chat.rootMessageId !== host.target.chat.rootMessageId
+      ) {
         refuseResume('handle target chat does not match stream target')
       }
-      if (resume.target.thread !== host.target.thread) refuseResume('handle target thread does not match stream target')
       if (resume.mode !== host.mode.id) refuseResume(`handle mode '${resume.mode}' does not match '${host.mode.id}'`)
       if (this.strategy !== 'edit') refuseResume(`strategy '${this.strategy}' does not support in-place resume`)
       const part = resume.parts[0]

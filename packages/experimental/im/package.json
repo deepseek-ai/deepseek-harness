@@ -84,6 +84,7 @@
     "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*"
   },
   "dependencies": {
+    "@deepseek-ai/cordis-plugin-im-markdown": "workspace:~",
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "zod": "4.6.6"

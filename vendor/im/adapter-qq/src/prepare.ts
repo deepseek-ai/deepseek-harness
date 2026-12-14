@@ -351,6 +351,9 @@ export async function uploadResource(
   scope: string,
   ctx: PrepareContext,
 ): Promise<ResolvedResource> {
+  if (ctx.target.chat.type === 'thread') {
+    throw new PlatformError('invalid', `${bot.id}: QQ official bot does not support thread chats`, { published: 'no' })
+  }
   if (ref.kind === 'image' && ref.meta.inline === true) {
     if (/^qqbot-media:\/\//i.test(ref.src)) {
       const extra: QqUploadExtra = {

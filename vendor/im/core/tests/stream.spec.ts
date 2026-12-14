@@ -1078,7 +1078,7 @@ describe('abort', () => {
     ])
   })
 
-  it('refuses resumeHandle with PlatformError(invalid) on bot, chat, thread, mode, strategy, or part mismatch', async () => {
+  it('refuses resumeHandle with PlatformError(invalid) on bot, chat, mode, strategy, or part mismatch', async () => {
     const sent: unknown[] = []
     const edits: { id: string; payload: unknown }[] = []
     const adapter: EditDriverAdapter = {
@@ -1104,7 +1104,7 @@ describe('abort', () => {
       [{ ...baseHandle, bot: 'other-bot' }, /handle bot/],
       [{ ...baseHandle, target: { chat: { id: 'c2', type: 'group' } } }, /target chat/],
       [{ ...baseHandle, target: { chat: { id: 'c1', type: 'direct' } } }, /target chat/],
-      [{ ...baseHandle, target: { chat: { id: 'c1', type: 'group' }, thread: 'th-1' } }, /target thread/],
+      [{ ...baseHandle, target: { chat: { id: 'c1#th-1', type: 'thread', parent: { id: 'c1', type: 'group' }, rootMessageId: 'th-1' } } }, /target chat/],
       [{ ...baseHandle, mode: 'other-mode' }, /handle mode/],
       [{ ...baseHandle, parts: [] }, /exactly one part/],
       [{ ...baseHandle, parts: [{ id: '', kind: 'card', time: 1 }] }, /exactly one part/],

@@ -22,7 +22,7 @@ import type { ModeTypes, RenderContext } from '@deepseek-ai/cordis-plugin-im-cor
 import { type Element, h, isPhrasingContainer } from '@deepseek-ai/satori-element'
 import { fromMarkdown, settledMarkdown } from './convert.ts'
 
-export { fromMarkdown, settledMarkdown } from './convert.ts'
+export { fromMarkdown, fromMarkdownWithMeta, settledMarkdown, type ParsedMarkdownResult } from './convert.ts'
 
 /** Plugin name. */
 export const name = 'im-markdown'

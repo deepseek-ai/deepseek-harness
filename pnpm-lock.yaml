@@ -13860,6 +13860,9 @@ importers:
 
   packages/experimental/im:
     dependencies:
+      '@deepseek-ai/cordis-plugin-im-markdown':
+        specifier: workspace:~
+        version: link:../../../vendor/im/markdown
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand

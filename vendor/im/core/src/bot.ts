@@ -94,8 +94,8 @@ export interface SentPart {
   id: string
   kind: string
   time: number
-  /** Actual thread the platform placed this part in, when reported by the send answer. */
-  thread?: { id: string; root?: string }
+  /** Actual chat this part belongs to when different from `Target.chat` (e.g. a new Feishu topic-group main post). */
+  chat?: ChatRef
   /** Adapter-opaque reply context (referrer) of this published part, when reported by the send answer. */
   referrer?: unknown
   /** Platform-local alternate ids (such as QQ `ext_info.ref_idx`) by which later quotes may refer to this part. */
@@ -900,6 +900,11 @@ export abstract class Bot<C = unknown> {
   members?(chat: ChatRef, cursor?: string, limit?: number): Promise<MembersPage>
   createReaction?(message: MessageRef, emoji: string): Promise<void>
   deleteReaction?(message: MessageRef, emoji: string): Promise<void>
+  /**
+   * Derive a child thread `ChatRef` from a parent chat and root message id when this platform supports threads for
+   * that chat; returns `undefined` when threads are unsupported for `parent` (or absent on platforms without threads).
+   */
+  threadChat?(parent: ChatRef, rootMessageId: string, name?: string): ChatRef | undefined
   /** `satori:` internal URLs from decode. */
   getResource?(src: string, signal?: AbortSignal): Promise<Response>
 

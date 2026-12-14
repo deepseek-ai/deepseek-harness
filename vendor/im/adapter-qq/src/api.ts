@@ -45,14 +45,19 @@ export function chatId(kind: ChatKind, id: string) {
  *
  * @param value - `group:<group_openid>` or `user:<user_openid>`.
  * @returns the parsed address.
- * @throws Error when the string is not one of the two supported shapes.
+ * @throws PlatformError `invalid` (`published: 'no'`) when the string is not one of the two supported shapes
+ * (including derived thread ids carrying `#`).
  */
 export function parseChatId(value: string): QqAddress {
   const index = value.indexOf(':')
   const kind = index < 0 ? '' : value.slice(0, index)
   const id = index < 0 ? '' : value.slice(index + 1)
-  if ((kind !== 'group' && kind !== 'user') || !id) {
-    throw new Error(`QQ chat id must be group:<group_openid> or user:<user_openid>, got ${JSON.stringify(value)}`)
+  if ((kind !== 'group' && kind !== 'user') || !id || id.includes('#')) {
+    throw new PlatformError(
+      'invalid',
+      `QQ chat id must be group:<group_openid> or user:<user_openid>, got ${JSON.stringify(value)}`,
+      { published: 'no' },
+    )
   }
   return { kind, id }
 }
