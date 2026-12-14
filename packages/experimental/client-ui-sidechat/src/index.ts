@@ -55,8 +55,11 @@ export default class SidechatController extends TypertRemoteService {
    */
   @Remote('fork')
   async fork(request: SidechatForkRequest): Promise<SidechatForkValue> {
-    const { sessionId, handle } = await forkSideConversation(this.ctx, request.sessionId)
-    this.handles.set(sessionId, handle)
+    // The child is published before its Workspace attachment settles; registering it here is what lets a deletion
+    // in that window release its write handle, and a failed attachment removes the entry through agent/disposed.
+    const { sessionId } = await forkSideConversation(this.ctx, request.sessionId, (childId, handle) => {
+      this.handles.set(childId, handle)
+    })
     return { sessionId }
   }
 

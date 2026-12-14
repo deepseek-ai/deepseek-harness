@@ -60,14 +60,16 @@ async function untilAborted<Value>(operation: Promise<Value>, signal: AbortSigna
  */
 export function apply(ctx: Context): void {
   const assertSendable = (id: SessionId): void => {
+    // A deletion leaves the archive set alone, so an archived Session being deleted is in both sets; report the
+    // permanent state first, since unarchiving would not make it sendable.
+    if (ctx.workspaceRegistry.deletingSessionIds.includes(id)) {
+      throw new SessionMessageError(`session "${id}" is being deleted`, 'SESSION_MESSAGE_DELETING')
+    }
     if (ctx.workspaceRegistry.archivedSessionIds.includes(id)) {
       throw new SessionMessageError(
         `session "${id}" is archived; unarchive it before sending a message`,
         'SESSION_MESSAGE_ARCHIVED',
       )
-    }
-    if (ctx.workspaceRegistry.deletingSessionIds.includes(id)) {
-      throw new SessionMessageError(`session "${id}" is being deleted`, 'SESSION_MESSAGE_DELETING')
     }
   }
 

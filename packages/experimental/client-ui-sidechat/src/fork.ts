@@ -112,6 +112,8 @@ async function sideComposition(
  * conversations do not nest.
  * @param ctx - Host context carrying the Session, query, Agent, model, and Workspace services.
  * @param sessionId - source Session.
+ * @param onCreated - called with the child identity and handle as soon as the Agent is published, before the
+ * Workspace attachment settles, so a caller can release a child a deletion finds in that window.
  * @returns the new Session identity and the handle that owns its Agent.
  * @throws {RemoteError} `session/not-found`, `gateway/bad-request` for a refused source, `session/fork-unavailable` without a
  * started turn, `session/workspace-attach-failed` after publication, or `gateway/internal`.
@@ -119,6 +121,7 @@ async function sideComposition(
 export async function forkSideConversation(
   ctx: Context,
   sessionId: SessionId,
+  onCreated?: (sessionId: SessionId, handle: AgentHandle) => void,
 ): Promise<{ sessionId: SessionId; handle: AgentHandle }> {
   let observed: SessionObservation
   try {
@@ -174,6 +177,7 @@ export async function forkSideConversation(
   } catch (error) {
     throw new RemoteError('gateway/internal', `failed to fork session "${sessionId}": ${String(error)}`, {})
   }
+  onCreated?.(childId, handle)
   /* jscpd:ignore-start -- the attachment and its failure match the Session Controller's fork, whose
    * implementation is private to it; the side fork is a copy of that fork with its own cut. */
   if (workspace !== undefined) {

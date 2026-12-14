@@ -187,7 +187,7 @@ interface SessionActivity {
 6. **删除。** 每个预留删除对应的已存储历史。
 7. **收尾。** 在注册表队列内执行，不论成功，还是从第 3 步起的任何失败：已不存在的成员从头部索引、所有 Workspace 记账以及它们占用的归档或置顶条目中移除；仍然存在的成员保持第 2 步之前的状态，置顶不恢复；同一次全局写入清除标记。所有成员都已删除时，`workspace/session-deleted`（parallel，不等待）宣布这个集合；否则调用以 `WorkspaceSessionDeleteFailedError` 拒绝，其 `remainingSessionIds` 列出仍然存在的成员。
 
-三个事件的监听器失败只记日志，不会使删除失败；没有释放的持有方会让第 4 步失败。删除不派发 `workspace/session-stop` 和 `workspace/session-archived`，也不询问 `workspace/session-activity` 提供方：dispose 停止工作，期间归档闸门挡住新的模型步骤和定时投递。崩溃或收尾写入失败留下的标记，会在下一次启动或下一次删除之前收尾；删除本身从不重放。删除失败时，已释放的 Agent、已取消的工作和已执行的所有者清理都不会撤销。[永久删除会话 Agent Note](../../.agents/notes/implemented/feature/2026-12-03-permanent-session-deletion.zh.md) 记录了被否决的方案。
+三个事件的监听器失败只记日志，不会使删除失败；没有释放的持有方会让第 4 步失败。删除不派发 `workspace/session-stop` 和 `workspace/session-archived`，也不询问 `workspace/session-activity` 提供方：dispose 停止工作，期间准入闸门挡住新的模型步骤和定时投递。崩溃或收尾写入失败留下的标记，会在下一次启动或下一次删除之前收尾；删除本身从不重放。删除失败时，已释放的 Agent、已取消的工作和已执行的所有者清理都不会撤销。[永久删除会话 Agent Note](../../.agents/notes/implemented/feature/2026-12-03-permanent-session-deletion.zh.md) 记录了被否决的方案。
 
 ## 消费方
 
