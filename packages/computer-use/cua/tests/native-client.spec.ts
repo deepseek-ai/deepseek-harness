@@ -33,7 +33,6 @@ function fixture(options: {
   cancelWriteError?: Error
   dispatchWriteError?: Error
   reportDiagnostic?: (message: string) => void
-  confirmsRelease?: boolean
 } = {}) {
   const requests: z.infer<typeof Request>[] = []
   const cancellations: z.infer<typeof Cancel>[] = []
@@ -53,8 +52,7 @@ function fixture(options: {
   const close = vi.fn(() => { closed.resolve() })
   const waiting: PromiseWithResolvers<void> = Promise.withResolvers()
   const waitForClose = vi.fn(() => { waiting.resolve(); return gone.promise })
-  const channel: NativeChannel = { stdin, stdout, done: done.promise, close, waitForClose,
-    heldInputsReleased: options.confirmsRelease === true }
+  const channel: NativeChannel = { stdin, stdout, done: done.promise, close, waitForClose }
   shared.create.mockClear().mockReturnValueOnce(channel)
   const owner = { subprocess: { spawn: vi.fn() } }
   const config = {
@@ -82,24 +80,6 @@ function fixture(options: {
 }
 
 describe('native helper transport', () => {
-  it.each([true, false])('waits for the transport inside a forced cleanup callback (closed: %s)', async (closed) => {
-    const f = fixture({ confirmsRelease: true })
-    let confirmed: boolean | undefined
-    f.client.registerCleanup(async (canRequest) => {
-      expect(canRequest).toBe(false)
-      confirmed = await f.client.confirmedInputRelease()
-    })
-    f.client.invalidate()
-    const disposed = f.client.dispose()
-    const finished = closed ? expect(disposed).resolves.toBeUndefined() : expect(disposed).rejects.toThrow('failed close')
-    await f.waiting
-    expect(confirmed).toBeUndefined()
-    if (closed) f.finish()
-    else f.gone.reject(new Error('failed close'))
-    await finished
-    expect(confirmed).toBe(closed)
-  })
-
   it('waits for turn-end mouse release before sending the next request', async () => {
     const f = fixture()
     const cleanup = f.client.requestCleanup('releaseSystemButton', {})

@@ -23,7 +23,7 @@ import * as WindowsProvider from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const native = vi.hoisted(() => ({ connect: vi.fn<WindowsNativeRuntime['connect']>(), request: vi.fn<NativeClient['request']>(),
-  cleanup: vi.fn<NativeClient['requestCleanup']>(), clients: [] as { disposed: boolean; confirmedInputRelease(): Promise<boolean> }[],
+  cleanup: vi.fn<NativeClient['requestCleanup']>(), clients: [] as { disposed: boolean }[],
 }))
 vi.mock('@deepseek-ai/dsh-cua/native-client', async original => ({
   ...await original<typeof import('@deepseek-ai/dsh-cua/native-client')>(),
@@ -34,7 +34,6 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async original => ({
       this.channel = args[2](args[0], args[1])
     }
     disposed = false
-    async confirmedInputRelease() { return this.channel.heldInputsReleased === true }
     request = native.request
     requestCleanup = native.cleanup
     onFailed() { return () => undefined }
@@ -334,8 +333,7 @@ it('collects a keyboard-only watch once after a cancelled step and checks the li
 
 it('waits for the activity owner channel to acknowledge closure during Agent disposal', async () => {
   const f = await setup(false)
-  let confirmed = false
-  const transport = { ...fixtureChannel(), get heldInputsReleased() { return confirmed } }
+  const transport = fixtureChannel()
   native.connect.mockReturnValueOnce(transport)
   await f.call({ method: 'getCapabilities', params: {} })
   const closing = vi.spyOn(transport, 'close')
@@ -351,9 +349,7 @@ it('waits for the activity owner channel to acknowledge closure during Agent dis
     await waiting.promise
     expect(closing).toHaveBeenCalledOnce()
     expect(disposed).toBe(false)
-    expect(await native.clients[0]!.confirmedInputRelease()).toBe(false)
-  } finally { confirmed = true; released.resolve(); await disposal }
-  expect(await native.clients[0]!.confirmedInputRelease()).toBe(true)
+  } finally { released.resolve(); await disposal }
   expect(disposed).toBe(true)
 })
 

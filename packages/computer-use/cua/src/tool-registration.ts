@@ -24,11 +24,10 @@ export interface CuaPrograms {
   /**
    * Release one Agent's retained program environment with the dedicated runtime's owner release. The program
    * process exits, a program of that Agent that is still running fails as aborted, and the next `cua_run_code`
-   * call starts a fresh process that re-creates the `cua` global. The Agent, application grants and healthy native
-   * connection survive. Release also requests held-input cleanup, even without a program process. After a cleanup
-   * failure, reset restores CUA only if the original helper confirmed release on disconnect. The next call then
-   * needs a fresh connection and application handles. The runtime rejects programs during process release and
-   * after a process release failure until a later release succeeds.
+   * call starts a fresh process that re-creates the `cua` global. The Agent, its application grants and native
+   * connection, and the desktop applications themselves are unaffected. Held input is released. The runtime rejects that Agent's
+   * programs until the release settles, so the caller holds them back; after a failed release it rejects them
+   * until a later release succeeds. Resolves when no environment exists.
    * @param agent - Agent whose `cua_run_code` state owner is released.
    * @returns Completion after the process has exited, its output has drained, and held-input cleanup has settled.
    * @throws When environment or input cleanup fails, reporting both causes if both fail.
@@ -84,7 +83,7 @@ export function fixedScreenshotTarget(configured: CuaScreenshotTargetConfig, ima
  */
 export function installCuaTools(
   ctx: Context, config: CuaConfig, tool: ToolDefinition, guidance: string, programGuidance: string,
-  releaseInputs: (agent: Agent, reason: 'stop' | 'reset') => Promise<void>,
+  releaseInputs: (agent: Agent) => Promise<void>,
 ): () => void | Promise<void> {
   // PTC publishes the installed JS entry; automatic CUA initialization follows the Host's code format.
   const ptcBridgeUrl = JSON.stringify(new URL('../lib/bridge.js', import.meta.url).href)
@@ -173,15 +172,15 @@ var cua = connectCua(() => tools.cua);
                   release: async (agent: Agent) => {
                     try { await consumer.ptcRuntime.release(agent) }
                     catch (error) {
-                      try { await releaseInputs(agent, 'stop') }
+                      try { await releaseInputs(agent) }
                       catch (cleanup) {
                         throw new AggregateError([error, cleanup], `Environment release failed: ${String(error)}. Held-input cleanup failed: ${String(cleanup)}`)
                       }
                       throw error
                     }
-                    await releaseInputs(agent, 'reset')
+                    await releaseInputs(agent)
                   },
-                  releaseInputs: agent => releaseInputs(agent, 'stop'),
+                  releaseInputs,
                   screenshotRequestTarget: image => config.screenshotTarget === undefined
                     ? undefined : fixedScreenshotTarget(config.screenshotTarget, image),
                 } satisfies CuaPrograms)

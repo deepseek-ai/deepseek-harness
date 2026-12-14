@@ -16,5 +16,5 @@ On macOS, a second mouse down could return `INPUT_BUSY`. Windows could post anot
 ## Migration
 
 1. Keep the original window object. Match the `useSystemInput` option of `sendKeyEvent` when releasing a key. Pair each mouse hold with one `toggleMouse` up. To click again, release the button first.
-2. Upgrade the Windows helper with the provider, including a custom `helperPath`. After failed cleanup, `cua_reset` can restore access only when the original helper confirms release on disconnect. If release remains uncertain, inspect the desktop before starting another task.
+2. Upgrade the Windows helper with the provider, including a custom `helperPath`.
 3. Verify that a successful program holding a window key lists it in the reminder and that resetting releases it. Select the application again after reset.

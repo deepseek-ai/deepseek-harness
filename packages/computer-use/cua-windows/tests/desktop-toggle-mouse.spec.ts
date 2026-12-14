@@ -223,7 +223,6 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     const peerTarget = { appHandle: otherApp.appHandle, windowId: switched.window, key: 'd', useSystemInput: true }
     await other.request('sendKeyEvent', { ...peerTarget, direction: 'down' }, signal)
     await native.dispose()
-    expect(await native.confirmedInputRelease()).toBe(true)
     await expect.poll(async () => {
       const sibling = await fixture.command('inspect-sibling', FixtureState)
       return { foreground: sibling.foreground, events: sibling.inputEvents.slice(switched.inputEvents.length) }

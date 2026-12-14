@@ -295,12 +295,6 @@ describe('Computer Use MCP server', () => {
     expect(execute.mock.calls[0]?.[0].agent).toBe(agent)
   })
 
-  it('recognizes an unconfirmed release from a separately bundled provider by error code', async () => {
-    const { reset, release } = await setup()
-    release.mockRejectedValueOnce(Object.assign(new Error('Inspect the desktop.'), { code: 'INPUT_CLEANUP_UNCONFIRMED' }))
-    expect(texts(await reset())).toEqual(['Program environment reset failed: Inspect the desktop.'])
-  })
-
   it('reports a failed release, asks for another reset, and still waits for the cancelled program', async () => {
     const { reset, release, whenIdle } = await setup()
     release.mockRejectedValueOnce(new Error('the program process did not exit'))

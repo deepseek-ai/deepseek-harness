@@ -142,7 +142,7 @@ function projectProgramTool(definition: ToolDefinition): Tool {
  * order, each as the Agent's maintenance activity: argument validation is answered by DSH, and disposing the Agent
  * cancels the running call and waits for it to settle. `cua_reset` bypasses the queue: it cancels the running program,
  * releases the Agent's program environment through `ctx.cuaPrograms`, answers after the cancelled program has settled,
- * and holds back programs that arrive meanwhile. The Agent, healthy native connection and application grants stay,
+ * and holds back programs that arrive meanwhile; the Agent, its native connection, and its application grants stay,
  * and the next program starts a fresh process. Concurrent resets share one release.
  * Consent questions of that Agent are answered by the configured mode. A call the root registry cannot settle,
  * including a cancelled one, fails as a protocol error.
@@ -259,10 +259,8 @@ export async function createCuaMcpServer(ctx: Context, options: CuaMcpServerOpti
         outcome = text('Program environment cleared: variables, imports, and application and window objects from earlier calls '
           + 'are gone. Application access granted earlier still applies; select applications again with cua.getApp.')
       } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error)
-        const unconfirmed = error instanceof Error && 'code' in error && error.code === 'INPUT_CLEANUP_UNCONFIRMED'
-        const recovery = unconfirmed ? '' : '. Call cua_reset again before running another program.'
-        outcome = failure(`Program environment reset failed: ${detail}${recovery}`)
+        outcome = failure(`Program environment reset failed: ${error instanceof Error ? error.message : String(error)}. `
+          + 'Call cua_reset again before running another program.')
       }
       // The cancelled program answers before the reset does.
       await agent.whenIdle()

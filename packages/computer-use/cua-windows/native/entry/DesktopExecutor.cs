@@ -447,16 +447,15 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
         }
     }
 
-    internal async Task<bool> ReleaseConnection(ClientState state, int graceMs)
+    internal async Task ReleaseConnection(ClientState state, int graceMs)
     {
         activity.Disconnect(state.Connection);
-        var released = await inputs.ReleaseOnDisconnect(state.Connection, queue, graceMs, sta.Invoke);
+        await inputs.ReleaseOnDisconnect(state.Connection, queue, graceMs, sta.Invoke);
         if (state.Notifications is { } notifications)
         {
             var removal = mta.Invoke(() => { notifications.Stop(); return true; }, CancellationToken.None);
             _ = NotificationCleanup.ObserveRemovalAsync(removal, error => NativeServer.Report("NATIVE_CLEANUP", error));
         }
-        return released;
     }
 
     public async ValueTask DisposeAsync()

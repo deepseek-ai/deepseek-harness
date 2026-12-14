@@ -15,7 +15,6 @@ import { connectWindowsPipe, type WindowsConnection, type WindowsTransport } fro
 const Ready = z.object({
   type: z.literal('ready'), protocol: z.literal(1), runtimeKey: z.string().min(1), instanceId: z.string().min(1),
 })
-const Connected = Ready.extend({ confirmsInputRelease: z.boolean().optional() })
 const Started = Ready.extend({ endpoint: z.string().min(1), launcherId: z.string().min(1) })
 // Private transport control frames have fixed encoding; operation replies pass through unchanged.
 const closedFrame = Buffer.from('{"type":"closed"}\n')
@@ -206,7 +205,6 @@ class WindowsHelper {
 }
 
 class WindowsChannel implements NativeChannel {
-  heldInputsReleased = false
   private logPath: string
   readonly stdout = new PassThrough()
   readonly stdin: Writable
@@ -258,7 +256,7 @@ class WindowsChannel implements NativeChannel {
     let closed: Promise<void> | undefined
     let caught: Error | undefined
     let admitted = false
-    const observation = { acknowledged: false, confirmsInputRelease: false }
+    const observation = { acknowledged: false }
     const timer = setTimeout(() => {
       this.startup.abort(new NativeError('NATIVE_CONNECT_TIMEOUT', 'Windows native connection exceeded connectTimeoutMs; check helper diagnostics and Windows application-control policy'))
     }, config.connectTimeoutMs)
@@ -297,12 +295,11 @@ class WindowsChannel implements NativeChannel {
               graceMs, pollIntervalMs, maxClickHoldMs, maxDiffNotifications, recentActivityWindowMs, activityReadKey, inputGap } }) + '\n')
         }
         const response = await frame
-        const accepted = Connected.parse(response.value)
+        const accepted = Ready.parse(response.value)
         if (accepted.runtimeKey !== ready.runtimeKey || accepted.instanceId !== ready.instanceId)
           throw new NativeError('NATIVE_PROTOCOL', 'Windows pipe belongs to another helper instance')
         this.startup.signal.throwIfAborted()
         admitted = true
-        observation.confirmsInputRelease = accepted.confirmsInputRelease === true
         this.startup.signal.removeEventListener('abort', abort)
         clearTimeout(timer)
         const close = () => {
@@ -363,10 +360,7 @@ class WindowsChannel implements NativeChannel {
       if (caught) this.stdout.destroy(caught)
       else this.stdout.end()
       if (cleanupError) this.closed.reject(cleanupError)
-      else {
-        this.heldInputsReleased = observation.acknowledged && observation.confirmsInputRelease
-        this.closed.resolve()
-      }
+      else this.closed.resolve()
     }
     if (caught) throw caught
   }

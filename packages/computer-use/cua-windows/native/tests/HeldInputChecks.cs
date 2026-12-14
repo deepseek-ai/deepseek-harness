@@ -119,10 +119,11 @@ internal static class HeldInputChecks
             "65:down", "window:b:down", "67:down", "window:b:repeat", "67:up", "window:b:up", "65:up"]),
             "Release interleaved system and window input in reverse dispatch order");
 
+        var windowBlocked = false;
         bool WindowButton(Guid connection, HeldInputs.Target window) =>
             inputs.WindowDown(connection, window, 1, "left", false, () => events.Add("window:left:down"), () =>
             {
-                if (blocked) throw new NativeFailure("INPUT_BLOCKED", "PostMessage failed");
+                if (windowBlocked) throw new NativeFailure("INPUT_BLOCKED", "PostMessage failed");
                 events.Add("window:left:up");
             }, null, default);
         bool SystemButton() => inputs.Down(a, target, 1, "left",
@@ -138,14 +139,17 @@ internal static class HeldInputChecks
             "A repeated button keeps the system route");
         inputs.RequireSystemPointer(a, target);
         refuses(() => inputs.RequireSystemPointer(b, otherWindow), "INPUT_BUSY");
+        Key(b, 65, "a");
         check(WindowButton(b, otherWindow), "An independent window can receive a posted button");
         inputs.Release(a, default);
         check(SystemButton(), "A button in another window does not block system input");
         inputs.Release(a, default);
-        blocked = true;
+        Key(b, 67, "c");
+        windowBlocked = true;
         refuses(() => inputs.Release(b, default), "INPUT_CLEANUP_FAILED");
-        check(inputs.Get(b).Length == 1, "A failed window up remains owned until disconnect");
-        blocked = false;
+        check(events.TakeLast(2).SequenceEqual(["67:up", "65:up"]) && inputs.Get(b).Length == 1,
+            "A failed window up leaves only that button held and does not skip the earlier system key");
+        windowBlocked = false;
         inputs.Release(b, default);
         check(events.Last() == "window:left:up", "A later release uses the original window");
         Key(a, 87, "w");
@@ -174,26 +178,18 @@ internal static class HeldInputChecks
             "The reminder still reports only the helper's W down");
         var count = events.Count;
         using var desktopQueue = new SemaphoreSlim(1, 1);
-        check(inputs.ReleaseOnDisconnect(a, desktopQueue, 1000, OnDesktop).GetAwaiter().GetResult(),
-            "Disconnect confirms release after a refused cleanup");
-        check(inputs.ReleaseOnDisconnect(a, desktopQueue, 1000, OnDesktop).GetAwaiter().GetResult(),
-            "Disconnect with no remaining holds confirms release");
+        inputs.ReleaseOnDisconnect(a, desktopQueue, 1000, OnDesktop).GetAwaiter().GetResult();
         check(inputs.Get(a).Length == 0 && events.Skip(count).SequenceEqual(["87:up"]),
             "Disconnect retries the helper's W release and leaves D alone");
 
-        WindowButton(a, target);
-        blocked = true;
-        check(!inputs.ReleaseOnDisconnect(a, desktopQueue, 1000, OnDesktop).GetAwaiter().GetResult(),
-            "A failed window release prevents a positive disconnect acknowledgement");
-        blocked = false;
         Key(b, 68, "d");
         foreach (var occupied in new[] { false, true })
         {
+            WindowButton(a, target);
             Key(a, 87, "w");
             if (occupied) desktopQueue.Wait();
             blocked = !occupied;
-            check(!inputs.ReleaseOnDisconnect(a, desktopQueue, occupied ? 0 : 1000, OnDesktop).GetAwaiter().GetResult(),
-                "Discarding records after a failed disconnect does not confirm release");
+            inputs.ReleaseOnDisconnect(a, desktopQueue, occupied ? 0 : 1000, OnDesktop).GetAwaiter().GetResult();
             blocked = false;
             check(inputs.Get(a).Length == 0 && inputs.Get(b).Length == 1,
                 "Refused or expired disconnect cleanup drops only the disconnected owner's records");

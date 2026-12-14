@@ -93,8 +93,6 @@ export interface NativeChannel {
   readonly stdin: Writable
   readonly stdout: Readable
   readonly done: Promise<void>
-  /** True only after the helper confirms that no input from this connection remains held. Omission gives no assurance. */
-  readonly heldInputsReleased?: boolean
   /** Stop writes and release this connection's native state. */
   close(): void
   /** @returns Completion after the connection and its owned startup processes close. */
@@ -332,17 +330,6 @@ export class NativeClient {
 
   /** Whether this connection rejects new operations because it failed or is closing. */
   get disposed(): boolean { return this.failure !== undefined || this.disposal !== undefined }
-
-  /**
-   * Wait for the original transport, independently of the disposal callbacks that need its result.
-   * @returns True only after acknowledged release on close. A live or failed-to-close channel gives no assurance.
-   */
-  async confirmedInputRelease(): Promise<boolean> {
-    if (!this.failure) return false
-    try { await this.waitForTransportClose() }
-    catch (_closeFailed) { return false }
-    return this.handle.heldInputsReleased === true
-  }
 
   /** Whether disposal has settled, including registered resource cleanup and any close failure. */
   get cleanupSettled(): boolean { return this.finishedDisposal }

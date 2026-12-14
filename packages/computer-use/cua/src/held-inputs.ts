@@ -74,8 +74,6 @@ class InputOwner {
     })
   }
 
-  async releasedOnDisconnect(): Promise<boolean> { return await this.client?.confirmedInputRelease() === true }
-
   async settled(): Promise<void> {
     try { await this.closing }
     catch (_cleanupFailed) { /* close reports the failure and disables this task's CUA operations. */ }
@@ -87,6 +85,7 @@ export class CuaHeldInputs {
   private readonly owners = new WeakMap<Agent, InputOwner>()
   // Post-execute policy may fail after a newer owner has acquired input for the same Agent.
   private readonly programOwners = new WeakMap<ToolExecution, InputOwner>()
+  private readonly failures = new WeakMap<Agent, unknown>()
   private readonly turnSignals = new Map<Agent, { signal: AbortSignal; remove: () => void }>()
 
   /** @param ctx - Provider scope owning input observers and program middleware. */
@@ -99,19 +98,14 @@ export class CuaHeldInputs {
    */
   async ready(agent: Agent): Promise<InputOwner> {
     const previous = this.owners.get(agent)
-    if (previous?.closing) {
-      try { await previous.closing }
-      catch (error) {
-        const action = await previous.releasedOnDisconnect()
-          ? 'The helper released the inputs on disconnect. Use cua_reset if available or start a new task.'
-          : 'Inspect the desktop manually before starting a new task.'
-        throw new NativeError('INPUT_CLEANUP_UNCONFIRMED', `CUA input cleanup failed. ${action}`, { cause: error })
-      }
-    }
+    if (previous?.closing) await previous.settled()
+    if (this.failures.has(agent)) throw new NativeError('INPUT_CLEANUP_UNCONFIRMED',
+      'CUA cleanup was not confirmed. All CUA operations are disabled for this task; inspect the desktop manually before starting a new task', { cause: this.failures.get(agent) })
     const current = this.owners.get(agent)
     if (current && !current.closing) return current
     const owner = new InputOwner((error) => {
-      this.ctx.logger.error('CUA input cleanup failed. CUA operations are blocked for task %s: %s', agent.id, error)
+      this.failures.set(agent, error)
+      this.ctx.logger.error('CUA cleanup was not confirmed; all CUA operations are disabled for task %s: %s', agent.id, error)
       emitAgentEvent(this.ctx, agent, 'agent/error', { turn: this.ctx.agents.turnBoundaryOf(agent.session).lastTurn, step: 0, error })
     }, (inputs) => {
       try {
@@ -136,21 +130,9 @@ export class CuaHeldInputs {
   /**
    * Stop owned dispatch and release held input with an independent bounded native request.
    * @param agent - Agent whose input must be released.
-   * @param reason - Only an explicit environment reset can accept a confirmed disconnect after an earlier failure.
    * @returns Completion after native acknowledgement, or rejection if cleanup is unconfirmed.
    */
-  async release(agent: Agent, reason: 'stop' | 'reset' = 'stop'): Promise<void> {
-    const owner = this.owners.get(agent)
-    if (!owner) return
-    try { await owner.close() }
-    catch (error) {
-      if (reason !== 'reset') throw error
-      if (!await owner.releasedOnDisconnect()) throw new NativeError('INPUT_CLEANUP_UNCONFIRMED',
-        `The original connection did not confirm input release (${String(error)}). Inspect the desktop manually before starting a new task.`,
-        { cause: error })
-      if (this.owners.get(agent) === owner) this.owners.delete(agent)
-    }
-  }
+  async release(agent: Agent): Promise<void> { await this.owners.get(agent)?.close() }
 
   private stop(owner: InputOwner | undefined): void {
     if (!owner) return

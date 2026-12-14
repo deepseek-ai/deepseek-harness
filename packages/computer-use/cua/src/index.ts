@@ -560,8 +560,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
         }
       },
     }
-    yield installCuaTools(ctx, config, tool, guidance, programGuidance,
-      (agent, reason) => heldInputs?.release(agent, reason) ?? Promise.resolve())
+    yield installCuaTools(ctx, config, tool, guidance, programGuidance, agent => heldInputs?.release(agent) ?? Promise.resolve())
   }, 'dsh-cua.runtime')
 }
 
