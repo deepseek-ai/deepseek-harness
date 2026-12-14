@@ -168,13 +168,13 @@ function Overlay({ layer, source, renderSlot }: Pick<FloatLayerProps, 'renderSlo
   readonly layer: AppCastOverlay
   readonly source: AppCastWindow
 }): ReactNode {
-  const { rect, key, data } = layer
+  const { rect, key, data, frameRate } = layer
   const { width, height } = rect ?? source
   const placement = rect && {
     left: `${rect.x / source.width * 100}%`, top: `${rect.y / source.height * 100}%`,
     width: `${rect.width / source.width * 100}%`, height: `${rect.height / source.height * 100}%`,
   }
   return <div className={css.overlay} style={placement} aria-hidden="true">
-    {renderSlot('app-cast.post-effect', { data, width, height }, { entryKey: key })}
+    {renderSlot('app-cast.post-effect', { data, width, height, frameRate }, { entryKey: key })}
   </div>
 }

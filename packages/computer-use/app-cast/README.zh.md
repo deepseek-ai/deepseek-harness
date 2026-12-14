@@ -61,7 +61,7 @@ node packages/computer-use/app-cast/native/build.mjs
 
 Host 插件通过 `ctx.appCastOverlays.register({ key, watch })` 为预览提供数据。在 `ctx.inject(['appCastOverlays'], …)` 内通过 `scope.effect` 注册。每个键只能注册一次。`watch(target, changed)` 接收会话、目标窗口和所属文档，返回取消订阅的函数。调用 `changed({ data, rect })` 发布最新快照，传入 `undefined` 隐藏。数据字段可用字符串、数值和布尔值。可选的 `rect` 相对文档左上角定位，省略时覆盖整个文档。原生窗口标识留在 Host。
 
-客户端为每个快照调用 `app-cast.post-effect` 插槽中同键的绘制组件。组件通过父级参数接收 `data` 和目标区域的 `width`、`height`，负责校验数据和绘制。各层按注册顺序叠在视频上，随预览缩放，不接收鼠标输入。组件卸载或数据源退出时，窗口视频和其他图层继续工作。
+客户端为每个快照调用 `app-cast.post-effect` 插槽中同键的绘制组件。组件通过父级参数接收 `data`、目标区域的 `width`、`height` 和预览帧率 `frameRate`，负责校验数据和绘制。各层按注册顺序叠在视频上，随预览缩放，不接收鼠标输入。组件卸载或数据源退出时，窗口视频和其他图层继续工作。
 
 ScreenCaptureKit 在 macOS 14.2 及以上包含子窗口，并把选中的窗口缩放成预览像素尺寸的帧（不超过窗口原生尺寸），因此 WindowServer 只合成预览尺寸的画面；Metal 把每一帧 blit 进 SDK 表面，只对更早配置下采集的帧做缩放。Apple GPU 使用共享纹理，Intel 和 AMD GPU 使用托管纹理，并在提交画面前同步输出。预览尺寸稳定后会重新配置正在运行的流，窗口共享指示器因此持续显示。预览可见期间，helper 保留最近一帧完整画面，以便在源窗口静止时调整预览。隐藏预览时停止采集，重新显示后恢复。Windows 11 24H2 及以上的 WGC 会在文档窗口范围内绘制符合条件的附属窗口，较早版本只采集文档。WGC 会话按窗口分辨率采集，Windows 11 24H2 及以后每秒至多采集 `frameRate` 帧，D3D11 直接把最新一帧采样到稳定后的输出尺寸；这一帧在下一帧到来前一直留在采集池外，因此调整预览尺寸时无需复制即可重绘。无论预览是否可见，helper 都会检查 HWND 是否仍属于开始采集时解析出的进程。稳定状态下，两个平台的 helper 都在系统单调时钟上帧间隔的整数倍时刻提交帧，因此 `frameRate` 相同的预览同时收到新帧，Chromium 一次合成即可呈现全部预览。预览尺寸与 DPR 决定转发帧尺寸，且不超过源分辨率。连续像素不进入 JSON 或 React 状态。每个预览都通过 video 元素显示接收到的帧。
 

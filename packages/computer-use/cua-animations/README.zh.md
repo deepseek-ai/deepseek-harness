@@ -105,7 +105,7 @@ macOS 通过 SkyLight 通知、Windows 通过 WinEvent 钩子跟踪窗口变化�
 
 ### animator 协议
 
-加载[应用投屏](../app-cast/README.zh.md)时，Host 通过 `ctx.appCastOverlays` 注册 `cua-pointer` 数据源。订阅不会启动 animator。进程启动时，Host 重新发送已有订阅。客户端在 `app-cast.post-effect` 插槽注册同键组件，按原生程序提供的起点、目标、手势和时长绘制指针。预览使用独立的指针图形和 CSS 动画，保留移动、点击和拖动反馈。原生程序不等待预览绘制。
+加载[应用投屏](../app-cast/README.zh.md)时，Host 通过 `ctx.appCastOverlays` 注册 `cua-pointer` 数据源。订阅不会启动 animator。进程启动时，Host 重新发送已有订阅。客户端在 `app-cast.post-effect` 插槽注册同键组件，按原生程序提供的起点、目标、手势和时长绘制指针。预览使用独立的指针图形和 CSS 动画，保留移动、点击和拖动反馈。客户端按预览帧率更新动画，动作结束或组件卸载后停止计时。原生程序不等待预览绘制。
 
 animator 通过 `cursor` 事件报告订阅编号、动作序号、开始时间和动作参数，隐藏时指针数据为 null。附属面板另带相对文档左上角的 `rect`。macOS 使用点，Windows 使用物理像素。移动或缩放窗口时，只有相对矩形改变才更新位置。动作序号不变，预览不会重新播放动画。
 

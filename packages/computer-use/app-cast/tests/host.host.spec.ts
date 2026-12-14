@@ -215,7 +215,7 @@ test('adding and removing an effect during a preview never opens a second captur
   expect(service.watch).toHaveBeenCalledWith({ sessionId: session, windowId: '7', documentId: '7' }, expect.any(Function))
   expect(() => overlaySource(f.ctx)).toThrow('Duplicate post-effect key')
   service.show(100)
-  expect((await f.state('streaming')).overlays).toEqual([{ key: 'pointer', data: { x: 100 } }])
+  expect((await f.state('streaming')).overlays).toEqual([{ key: 'pointer', frameRate: 15, data: { x: 100 } }])
   await f.access('7')()
   expect(service.watch).toHaveBeenCalledOnce()
   service.show()
@@ -245,7 +245,7 @@ test('movement updates transient placement and switching targets invalidates the
   service.show(101, { x: 40, y: -10, width: 140, height: 100 })
   const moved = { x: 110, y: 20, width: 160, height: 75 }
   service.show(101, moved)
-  expect((await f.state('streaming')).overlays).toEqual([{ key: 'pointer', data: { x: 101 }, rect: moved }])
+  expect((await f.state('streaming')).overlays).toEqual([{ key: 'pointer', frameRate: 15, data: { x: 101 }, rect: moved }])
   await f.access('7')()
   service.watch.mock.calls[0]![1]({ data: { x: 99 } })
   expect((await f.state('streaming')).overlays).toBeUndefined()
@@ -273,7 +273,9 @@ test('providers can load, fail and withdraw independently without reviving a sta
   const [one] = await f.until(states => !!states[0]?.overlays)
   first.show(101)
   const [both] = await f.until(states => states[0]?.overlays?.length === 2)
-  expect(both?.overlays).toEqual([{ key: 'pointer', data: { x: 101 } }, { key: 'highlight', data: { x: 202 } }])
+  expect(both?.overlays).toEqual([
+    { key: 'pointer', frameRate: 15, data: { x: 101 } }, { key: 'highlight', frameRate: 15, data: { x: 202 } },
+  ])
   const failure = new Error('provider failed')
   const withdraw = f.ctx.get('appCastOverlays')!.register({ key: 'failed', watch() { throw failure } })
   expect(f.warn).toHaveBeenCalledWith(failure)

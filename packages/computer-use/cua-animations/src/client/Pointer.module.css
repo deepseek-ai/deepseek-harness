@@ -11,7 +11,7 @@
 
 .travel {
   transform: var(--at);
-  animation: approach var(--travel) cubic-bezier(0.2, 0, 0.2, 1) var(--elapsed) backwards;
+  animation: approach var(--travel) cubic-bezier(0.2, 0, 0.2, 1) backwards;
 }
 
 @keyframes approach {
@@ -92,7 +92,7 @@
 
 .motion[data-static] .ripple,
 .motion[data-static] .tip[data-pressed] {
-  animation: visible 200ms step-end var(--elapsed);
+  animation: visible 200ms step-end;
 }
 
 .motion[data-static] .trace {

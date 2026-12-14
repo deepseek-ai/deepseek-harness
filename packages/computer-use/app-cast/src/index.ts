@@ -351,7 +351,7 @@ export default class AppCast extends TypertRemoteService {
     try {
       slot.unwatch = source.watch(target, (effect) => {
         if (capture.overlays.get(source) !== slot) return
-        if (effect) slot.value = { ...effect, key: source.key }
+        if (effect) slot.value = { ...effect, key: source.key, frameRate: this.config.frameRate }
         else delete slot.value
         this.changed(capture, capture.state)
       })

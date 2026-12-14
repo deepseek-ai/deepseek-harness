@@ -18,13 +18,21 @@ import type { FloatBounds, FloatRect } from './float-geometry.ts'
 import { AppCastClient } from './runtime.ts'
 import { zh, en, ja, es, fr, de, ru, pt } from './locales.ts'
 
+/** Latest effect data, target size in native window units and configured frames per second. */
+export interface PostEffectOwner {
+  readonly data: AppCastEffect['data']
+  readonly width: number
+  readonly height: number
+  readonly frameRate: number
+}
+
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     /** A provider renders its latest snapshot in the preview, above video and below panel controls. */
     'app-cast.post-effect': {
       kind: 'keyed'
       scope: 'root'
-      owner: { data: AppCastEffect['data']; width: number; height: number }
+      owner: PostEffectOwner
     }
   }
   interface LocaleNamespaceMap { appCast: import('./locales.ts').AppCastKey }

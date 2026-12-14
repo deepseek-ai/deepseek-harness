@@ -98,9 +98,11 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       },
     ],
     ownerProps: [
-      '/** A snapshot for a registered post-effect. Replacing it does not replace the captured video. */\nexport interface AppCastEffect {\n  /** Provider-owned scalar values. The matching Client component validates its own fields. */\n  readonly data: Readonly<Record<string, string | number | boolean>>\n  /** Bounds from the document\'s top left in window units. Omit for a full-document effect. */\n  readonly rect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }\n}',
+      '/** Latest effect data, target size in native window units and configured frames per second. */\nexport interface PostEffectOwner {\n  readonly data: AppCastEffect[\'data\']\n  readonly width: number\n  readonly height: number\n  readonly frameRate: number\n}',
     ],
-    ownerPropsReferences: [],
+    ownerPropsReferences: [
+      'AppCastEffect',
+    ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
       'useResource: UseResource',
@@ -127,7 +129,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'app-cast.post-effect\', () => ctx.slots.register(\n      { name: \'app-cast.post-effect\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/computer-use/app-cast/src/client/mount.ts:24',
+    source: 'packages/computer-use/app-cast/src/client/mount.ts:32',
   },
   {
     key: 'connectors.actions',

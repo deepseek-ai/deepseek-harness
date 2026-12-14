@@ -38,6 +38,8 @@ export interface AppCastEffect {
 /** The Client routes each snapshot to its matching keyed post-effect slot. */
 export interface AppCastOverlay extends AppCastEffect {
   readonly key: string
+  /** Preview cadence in frames per second, including while the document is static. */
+  readonly frameRate: number
 }
 
 /** Failure categories shown in a preview. */

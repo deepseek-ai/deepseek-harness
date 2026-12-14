@@ -105,7 +105,7 @@ For each border and pointer, the last owner's deadline determines when it can di
 
 ### Animator protocol
 
-With [Application cast](../app-cast/README.md) loaded, the Host registers the `cua-pointer` source through `ctx.appCastOverlays`. Subscriptions never launch the animator. The Host sends active subscriptions when the process starts. The Client registers a component with the same key in the `app-cast.post-effect` slot. It uses a pointer graphic and CSS to play moves, clicks and drags from native start and target positions, gestures and durations. The animator never waits for the preview to draw.
+With [Application cast](../app-cast/README.md) loaded, the Host registers the `cua-pointer` source through `ctx.appCastOverlays`. Subscriptions never launch the animator. The Host sends active subscriptions when the process starts. The Client registers a component with the same key in the `app-cast.post-effect` slot. It uses a pointer graphic and CSS to play moves, clicks and drags from native start and target positions, gestures and durations. The Client advances each animation at the preview frame rate and stops its timer on completion or unmount. The animator never waits for the preview to draw.
 
 The animator's `cursor` event carries the subscription ID, action sequence, start time and motion parameters, with a null pointer when hidden. A transient includes a `rect` relative to the document's top left, in macOS points or Windows physical pixels. Moving or resizing either window updates placement only if the relative rectangle changes. The sequence stays the same so the preview does not replay the action.
 

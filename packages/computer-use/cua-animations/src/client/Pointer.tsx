@@ -1,5 +1,5 @@
 /** Play the animator's motion in the preview's coordinate system, independently of video frames. */
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, type CSSProperties, type ReactNode } from 'react'
 import type { z } from 'zod'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { PointerCue } from '../cue.ts'
@@ -12,15 +12,34 @@ type Props = PropsRuntime<'app-cast.post-effect'>
  * @param props Provider snapshot and target dimensions supplied by the preview.
  * @returns A pointer for this action, or nothing for invalid data.
  */
-export function Pointer({ data, width, height }: Props): ReactNode {
+export function Pointer({ data, width, height, frameRate }: Props): ReactNode {
   const cue = PointerCue.safeParse(data)
   if (!cue.success) return null
-  return <Motion key={cue.data.sequence} cue={cue.data} width={width} height={height} />
+  return <Motion key={cue.data.sequence} cue={cue.data} frameRate={frameRate} width={width} height={height} />
 }
 
-function Motion({ cue, width, height }: Pick<Props, 'width' | 'height'> & { cue: z.infer<typeof PointerCue> }): ReactNode {
-  // A late mount joins the action in progress. A geometry update keeps its original animation clock.
-  const [elapsed] = useState(() => Math.max(0, Date.now() - cue.startedAt))
+/** Sample the browser's easing curves at the preview rate, even if the document delivers no frames. */
+function play(element: HTMLElement, startedAt: number, frameRate: number): () => void {
+  const animations = element.getAnimations({ subtree: true })
+  const end = Math.max(0, ...animations.map(animation => animation.effect?.getComputedTiming().endTime ?? 0))
+  for (const animation of animations) animation.pause()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const tick = (): void => {
+    const elapsed = Math.min(end, Math.max(0, Date.now() - startedAt))
+    for (const animation of animations) animation.currentTime = elapsed
+    if (elapsed < end) timer = setTimeout(tick, Math.min(1000 / frameRate, end - elapsed))
+  }
+  tick()
+  return () => { clearTimeout(timer) }
+}
+
+type MotionProps = Pick<Props, 'width' | 'height' | 'frameRate'> & { cue: z.infer<typeof PointerCue> }
+
+function Motion({ cue, width, height, frameRate }: MotionProps): ReactNode {
+  // Late mounts join the action in progress. Geometry-only updates keep its clock running.
+  const mount = useCallback((node: HTMLDivElement | null) => {
+    if (node) return play(node, cue.startedAt, frameRate)
+  }, [cue.startedAt, frameRate])
   const { fromX, fromY, x, y, toX, toY, travelMs, dragMs, clicks, holdMs, reducedMotion } = cue
   const drag = toX !== x || toY !== y
   const translate = (dx: number, dy: number) => `translate(${dx / width * 100}%, ${dy / height * 100}%)`
@@ -29,12 +48,12 @@ function Motion({ cue, width, height }: Pick<Props, 'width' | 'height'> & { cue:
   const slide = reducedMotion ? 0 : Math.max(60, dragMs)
   const style = {
     '--from': translate(fromX, fromY), '--at': translate(x, y), '--delta': translate(toX - x, toY - y),
-    '--travel': `${travel}ms`, '--elapsed': `${-elapsed}ms`, '--contact': `${travel + 75 - elapsed}ms`,
-    '--slide': `${slide}ms`, '--start': `${travel + grip - elapsed}ms`,
-    '--press': `${travel - elapsed}ms`, '--hold': `${drag ? grip + slide : holdMs}ms`,
+    '--travel': `${travel}ms`, '--contact': `${travel + 75}ms`,
+    '--slide': `${slide}ms`, '--start': `${travel + grip}ms`,
+    '--press': `${travel}ms`, '--hold': `${drag ? grip + slide : holdMs}ms`,
   } as CSSProperties
   return (
-    <div className={css.motion} style={style} data-static={reducedMotion || undefined}>
+    <div ref={mount} className={css.motion} style={style} data-static={reducedMotion || undefined}>
       {drag && (
         <svg className={css.trace} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
           <line x1={x} y1={y} x2={toX} y2={toY} vectorEffect="non-scaling-stroke" />
