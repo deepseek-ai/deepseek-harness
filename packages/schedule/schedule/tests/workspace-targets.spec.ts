@@ -1,6 +1,7 @@
 /**
  * Stored creation targets that named their Workspace by a directory receive its id; the store is written only when
- * a target changes, and the upgrade ends when a directory target is stored.
+ * a target changes, and the upgrade ends when a directory target is stored. Until then a delivery attaches the
+ * Session of such a target to the one Workspace that starts in its directory.
  */
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -40,19 +41,30 @@ function row(name: string, kind: 'new_once' | 'new', create: Record<string, stri
 }
 
 /**
- * Write a version 2 store and describe a Workspace registry beside it.
+ * Write a store and describe a Workspace registry beside it.
  * @param rows - stored rows by id.
  * @param starting - ids of the Workspaces that start in each directory; the map may change between Hosts.
  *   `/missing` cannot be inspected, and no Workspace starts in a directory the map lacks.
- * @returns the file, its bytes, a Host opener, readers of the stored unit, the registry, and the Host's observations.
+ * @param global - the store's global value: null for a version 2 store, or the value of a version 3 store.
+ * @returns the file, its bytes, a Host opener, readers of the stored unit, the registry with the Sessions attached
+ *   through it, and the Host's observations.
  */
-async function store(rows: readonly (readonly [string, unknown])[], starting: Record<string, string[]> = { [SITE]: ['project'] }) {
+async function store(
+  rows: readonly (readonly [string, unknown])[], starting: Record<string, string[]> = { [SITE]: ['project'] },
+  global: typeof CLOSED | null = null,
+) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-schedule-workspace-targets-'))
   roots.push(root)
   const file = join(root, 'schedule.json')
-  const bytes = JSON.stringify({ unit: { name: 'schedule', version: 2 }, global: null, tables: { tasks: Object.fromEntries(rows) } }, null, 2)
+  const unit = { name: 'schedule', version: global === null ? 2 : 3 }
+  const bytes = JSON.stringify({ unit, global, tables: { tasks: Object.fromEntries(rows) } }, null, 2)
   await writeFile(file, bytes)
-  const workspace = (id: string, path: string) => ({ id: brandString<WorkspaceId>(id), defaultEnvironmentId: path })
+  /** Ids of the Sessions attached to any Workspace of the registry, in order. */
+  const attached: string[] = []
+  const workspace = (id: string, path: string) => ({
+    id: brandString<WorkspaceId>(id), defaultEnvironmentId: path, sessionIds: [],
+    attachSession: async (sessionId: string) => { attached.push(sessionId) },
+  })
   const all = () => Object.entries(starting).flatMap(([path, ids]) => ids.map(id => workspace(id, path)))
   const resolveByPath = vi.fn(async (path: string) => {
     if (path === '/missing') throw new Error(`ENOENT: ${path}`)
@@ -75,7 +87,41 @@ async function store(rows: readonly (readonly [string, unknown])[], starting: Re
   })
   const saved = async () => storedUnit(await readFile(file, 'utf8'))
   const targets = async () => Object.fromEntries(Object.entries((await saved()).tables.tasks).map(([id, task]) => [id, task.target]))
-  return { file, bytes, open, saved, targets, registry, starting, resolveByPath, seen }
+  return { file, bytes, open, saved, targets, registry, starting, resolveByPath, seen, attached }
+}
+
+/** A stored row that is due when its Host starts, so the first delivery pass creates its Session from `create`. */
+function dueRow(create: Record<string, string>) {
+  const record = createRRuleScheduleRecord(
+    brandString<ScheduleId>('due'), 'due', 'Do work', 'DTSTART:20260915T090000Z\nRRULE:FREQ=DAILY', NOW - 86_400_000,
+  )
+  return ['due', { record, target: { kind: 'new', create } }] as const
+}
+
+/**
+ * Let a Host create the Session of its due task and deliver the reminder to it.
+ * @param host - Host whose first delivery pass has not run yet.
+ * @param beforeSession - runs when the creation request arrives, before the Session exists.
+ * @returns the creation request. The reminder is sent after the Session joined its Workspace or joined none.
+ */
+async function delivered(host: Awaited<ReturnType<typeof harness>>, beforeSession: () => void = () => {}) {
+  const agents = new Map<string, Awaited<ReturnType<typeof agentFor>>>()
+  host.resolve.mockImplementation(async (id) => {
+    const agent = agents.get(id)
+    return agent === undefined ? { error: new RemoteError('session/not-found', `missing ${id}`, { sessionId: id }) } : { agent }
+  })
+  host.createSession.mockImplementation(async (request) => {
+    beforeSession()
+    const { sessionId } = request
+    if (sessionId === undefined) throw new Error('expected a reserved Session id')
+    agents.set(sessionId, await agentFor(host.ctx, sessionId))
+    return { sessionId }
+  })
+  await vi.advanceTimersByTimeAsync(0)
+  await vi.waitFor(() => { expect(host.createSession).toHaveBeenCalledOnce() })
+  const request = host.createSession.mock.calls[0]![0]
+  await vi.waitFor(() => { expect(agents.get(request.sessionId ?? '')?.followup).toHaveBeenCalledOnce() })
+  return request
 }
 
 /** Resolve after every delivery pass that was queued before the call; the missing task changes nothing. */
@@ -210,30 +256,46 @@ it('runs the upgrade a registry made possible after the first pass when a direct
 
 it('attaches a Session to the Workspace its stored directory names when the registry becomes ready during the delivery', async () => {
   // The task is due at once, so the first delivery pass runs before any registry exists.
-  const due = createRRuleScheduleRecord(brandString<ScheduleId>('due'), 'due', 'Do work', 'DTSTART:20260915T090000Z\nRRULE:FREQ=DAILY', NOW - 86_400_000)
-  const test = await store([['due', { record: due, target: { kind: 'new', create: { cwd: SITE } } }]])
-  const attached: string[] = []
-  const project = { id: brandString<WorkspaceId>('project'), defaultEnvironmentId: SITE, sessionIds: [], attachSession: async (id: string) => { attached.push(id) } }
+  const test = await store([dueRow({ cwd: SITE })])
   const host = await test.open(false)
-  const agents = new Map<string, Awaited<ReturnType<typeof agentFor>>>()
-  host.resolve.mockImplementation(async (id) => {
-    const agent = agents.get(id)
-    return agent === undefined ? { error: new RemoteError('session/not-found', `missing ${id}`, { sessionId: id }) } : { agent }
-  })
-  host.createSession.mockImplementation(async (request) => {
-    // The registry becomes ready after the pass skipped its upgrade and before the Session exists.
-    host.ctx.provide('workspaceRegistry', { ...test.registry, list: () => [project], get: () => project, resolveByPath: async () => project })
-    const { sessionId } = request
-    if (sessionId === undefined) throw new Error('expected a reserved Session id')
-    agents.set(sessionId, await agentFor(host.ctx, sessionId))
-    return { sessionId }
-  })
-  await vi.advanceTimersByTimeAsync(0)
-  await vi.waitFor(() => { expect(host.createSession).toHaveBeenCalledOnce() })
-  await vi.waitFor(() => { expect(attached).toHaveLength(1) })
+  // The registry becomes ready after the pass skipped its upgrade and before the Session exists.
+  const request = await delivered(host, () => { host.ctx.provide('workspaceRegistry', test.registry) })
   // The Session was created by directory, and still belongs to the Workspace that directory names.
-  expect(host.createSession.mock.calls[0]![0]).toMatchObject({ cwd: SITE })
-  expect(attached).toEqual([host.createSession.mock.calls[0]![0].sessionId])
+  expect(request).toMatchObject({ cwd: SITE })
+  expect(test.attached).toEqual([request.sessionId])
+})
+
+it('leaves the Session of a stored directory target outside every Workspace on a Host without a registry', async () => {
+  const test = await store([dueRow({ cwd: SITE })])
+  const host = await test.open(false)
+  const request = await delivered(host)
+  expect(request).toMatchObject({ cwd: SITE })
+  expect(test.attached).toEqual([])
+  expect(test.seen.warn).not.toHaveBeenCalled()
+})
+
+it('looks no Workspace up for a stored directory target once the store has ended the upgrade', async () => {
+  // A Workspace starts in the directory, and the directory was stored by this release: it names none.
+  const test = await store([dueRow({ cwd: SITE })], undefined, CLOSED)
+  const host = await test.open()
+  const request = await delivered(host)
+  expect(request).toMatchObject({ cwd: SITE })
+  expect(test.resolveByPath).not.toHaveBeenCalled()
+  expect(test.attached).toEqual([])
+})
+
+it.each([
+  ['no Workspace starts', '/elsewhere'],
+  ['several Workspaces start', '/shared'],
+])('attaches the Session of a stored directory target to no Workspace when %s in its directory', async (_case, directory) => {
+  const test = await store([dueRow({ cwd: directory })], { [SITE]: ['project'], '/shared': ['left', 'right'] })
+  const host = await test.open()
+  const request = await delivered(host)
+  expect(request).toMatchObject({ cwd: directory })
+  expect(test.attached).toEqual([])
+  // The target keeps its directory for a later Host start.
+  expect(await test.targets()).toMatchObject({ due: { kind: 'new', create: { cwd: directory } } })
+  expect(test.seen.warn).not.toHaveBeenCalled()
 })
 
 it('reports a target that cannot be written, upgrades it before a later delivery pass, and stores no directory target meanwhile', async () => {
