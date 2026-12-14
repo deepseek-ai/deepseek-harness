@@ -214,26 +214,26 @@ internal sealed class FeedbackPointer : Canvas
         Sway(3.41, 5.27, 5.42, drift[2], TranslateTransform.YProperty);
     }
 
-    /// Travel in a straight line to `end` and return the seconds until the tip arrives; a drag slide lasts
-    /// its requested `dragMs`. The first placement and moves under half a pixel are immediate.
-    internal double Move(Point end, int? dragMs = null)
+    /// Report the pose reached by a possibly interrupted move, in logical window units.
+    internal object Sample(long id, double scale)
+    {
+        var from = motion is { } earlier
+            ? earlier.Samples[(int)Math.Min(earlier.Samples.Count - 1,
+                Math.Round((watch.Elapsed.TotalSeconds - earlier.Start) * 240, MidpointRounding.AwayFromZero))]
+            : new PointerMotion.Sample(0, position.X, position.Y, 0, 0, 1);
+        return new { @event = "sample", id, scale, placed, from.X, from.Y, from.Angle, from.Spin, from.Axial, pressScale = press.ScaleX };
+    }
+
+    /// An empty track places the pointer immediately, including the first action in a new window.
+    internal void Move(Point end, List<PointerMotion.Sample> samples)
     {
         ClearTether();
-        var now = watch.Elapsed.TotalSeconds;
-        var from = motion is { } earlier
-            ? PointerMotion.State(earlier.Samples, now - earlier.Start)
-            : new PointerMotion.Sample(0, position.X, position.Y, 0, 0, 1);
         Stop(position, turn, axial);
         (position.X, position.Y) = (end.X, end.Y);
         motion = null;
-        var seconds = PointerMotion.Duration((end - new Point(from.X, from.Y)).Length, dragMs);
-        if (!placed || seconds == 0)
-        {
-            placed = true;
-            return 0;
-        }
-        var samples = PointerMotion.Trajectory(from.X, from.Y, end.X, end.Y, seconds, from.Angle, from.Spin, from.Axial);
-        motion = (now, samples);
+        placed = true;
+        if (samples.Count == 0) return;
+        motion = (watch.Elapsed.TotalSeconds, samples);
         var frames = samples.Where((_, index) => index % 2 == 0 || index == samples.Count - 1).ToArray();
         DoubleAnimationUsingKeyFrames Track(Func<PointerMotion.Sample, double> value) =>
             Frames(frames.Select(frame => frame.Time), frames.Select(value));
@@ -241,13 +241,10 @@ internal sealed class FeedbackPointer : Canvas
         Play(Track(frame => frame.Y), position, TranslateTransform.YProperty);
         Play(Track(frame => frame.Angle * 180 / Math.PI), turn, RotateTransform.AngleProperty);
         Play(Track(frame => frame.Axial), axial, ScaleTransform.ScaleXProperty);
-        return seconds;
     }
 
-    /// Press `count` taps, or one tap held for `hold` seconds, continuing from the scale on screen.
-    internal void Press(int count, double? hold)
+    internal void Press(PointerMotion.PressTrack track)
     {
-        var track = PointerMotion.Press(press.ScaleX, count, hold);
         Stop(press, dip, glint, sweep, halo, ring);
         DoubleAnimationUsingKeyFrames Track(IEnumerable<double> values) => Frames(track.Times, values);
         var band = new Point(26 * track.Band, 26 * track.Band);
@@ -259,7 +256,7 @@ internal sealed class FeedbackPointer : Canvas
         Play(Track(track.Glow), glint, OpacityProperty);
         Play(Track(track.Center.Select(center => 26 * center)), sweep, TranslateTransform.XProperty,
              TranslateTransform.YProperty);
-        if (hold == null)
+        if (!track.Halo.Any(radius => radius > 0))
             return;
         Play(Track(track.Halo.Select(radius => radius > 0 ? 1.0 : 0)), halo, OpacityProperty);
         Play(Track(track.Halo.Select(radius => Math.Max(radius, 10.5 * .9))), ring, EllipseGeometry.RadiusXProperty,

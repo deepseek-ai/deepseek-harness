@@ -11,7 +11,7 @@
 
 .travel {
   transform: var(--at);
-  animation: approach var(--travel) cubic-bezier(0.2, 0, 0.2, 1) backwards;
+  animation: approach var(--travel) var(--approach-curve) var(--begin) backwards;
 }
 
 @keyframes approach {
@@ -20,7 +20,7 @@
 
 .slide {
   transform: var(--delta);
-  animation: slide var(--slide) cubic-bezier(0.2, 0, 0.2, 1) var(--start) backwards;
+  animation: slide var(--slide) var(--slide-curve) var(--start) backwards;
 }
 
 @keyframes slide {
@@ -39,7 +39,7 @@
 }
 
 .tip[data-pressed] {
-  animation: press 75ms ease-out var(--press) forwards, release 160ms ease-out calc(var(--contact) + var(--hold)) forwards;
+  animation: press var(--down) ease-out var(--press) forwards, release var(--rebound) ease-out var(--release) forwards;
 }
 
 @keyframes press {
@@ -66,7 +66,7 @@
 }
 
 .ripple + .ripple {
-  animation-delay: calc(var(--contact) + 118.5ms);
+  animation-delay: var(--start);
 }
 
 @keyframes ripple {
@@ -92,7 +92,7 @@
 
 .motion[data-static] .ripple,
 .motion[data-static] .tip[data-pressed] {
-  animation: visible 200ms step-end;
+  animation: visible 200ms step-end var(--begin);
 }
 
 .motion[data-static] .trace {

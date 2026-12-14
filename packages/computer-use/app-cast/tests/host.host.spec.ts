@@ -16,7 +16,7 @@ import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FrameChannel, FrameRxId, FrameTx, FrameForwardingService } from '@deepseek-ai/dsh-frame-forwarding'
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import AppCast, { type AppCastEffect, type AppCastOverlaySource } from '../src/index.ts'
+import AppCast, { type AppCastOverlayData, type AppCastOverlaySource } from '../src/index.ts'
 import { Config } from '../src/config.ts'
 import type { AppCastId, AppCastState } from '../src/types.ts'
 
@@ -198,7 +198,7 @@ function overlaySource(ctx: Context, key = 'pointer') {
   const stop = vi.fn<() => void>()
   const watch = vi.fn<AppCastOverlaySource['watch']>(() => stop)
   const remove = ctx.get('appCastOverlays')!.register({ key, watch })
-  function show(x?: number, rect?: AppCastEffect['rect']): void {
+  function show(x?: number, rect?: AppCastOverlayData['rect']): void {
     const notify = watch.mock.calls.at(-1)![1]
     notify(x === undefined ? undefined : { data: { x }, ...rect && { rect } })
   }
@@ -213,7 +213,7 @@ test('adding and removing an effect during a preview never opens a second captur
   expect(main.overlays).toBeUndefined()
   const service = overlaySource(f.ctx)
   expect(service.watch).toHaveBeenCalledWith({ sessionId: session, windowId: '7', documentId: '7' }, expect.any(Function))
-  expect(() => overlaySource(f.ctx)).toThrow('Duplicate post-effect key')
+  expect(() => overlaySource(f.ctx)).toThrow('Duplicate overlay key')
   service.show(100)
   expect((await f.state('streaming')).overlays).toEqual([{ key: 'pointer', frameRate: 15, data: { x: 100 } }])
   await f.access('7')()

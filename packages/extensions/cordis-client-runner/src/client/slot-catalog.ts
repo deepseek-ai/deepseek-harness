@@ -84,7 +84,7 @@ export const CLIENT_NOTES: readonly string[] = [
 // detection is told to skip the data rather than the file.
 export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
   {
-    key: 'app-cast.post-effect',
+    key: 'app-cast.overlay',
     kind: 'keyed',
     scope: 'root',
     summary: 'A provider renders its latest snapshot in the preview, above video and below panel controls.',
@@ -98,10 +98,10 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       },
     ],
     ownerProps: [
-      '/** Latest effect data, target size in native window units and configured frames per second. */\nexport interface PostEffectOwner {\n  readonly data: AppCastEffect[\'data\']\n  readonly width: number\n  readonly height: number\n  readonly frameRate: number\n}',
+      '/** Latest overlay data, target size in native window units and configured frames per second. */\nexport interface OverlayOwner {\n  readonly data: AppCastOverlayData[\'data\']\n  readonly width: number\n  readonly height: number\n  readonly frameRate: number\n}',
     ],
     ownerPropsReferences: [
-      'AppCastEffect',
+      'AppCastOverlayData',
     ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
@@ -128,7 +128,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'cua-animations Pointer key \'cua-pointer\'',
     ],
     replaceRisk: 'shadows-shipped-ui',
-    example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'app-cast.post-effect\', () => ctx.slots.register(\n      { name: \'app-cast.post-effect\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+    example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'app-cast.overlay\', () => ctx.slots.register(\n      { name: \'app-cast.overlay\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
     source: 'packages/computer-use/app-cast/src/client/mount.ts:32',
   },
   {

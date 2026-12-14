@@ -405,13 +405,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'appCastOverlays',
-    summary: 'Hosts independent post-effect sources in registration order.',
-    description: 'Hosts independent post-effect sources in registration order.',
+    summary: 'Hosts independent overlay sources in registration order.',
+    description: 'Hosts independent overlay sources in registration order.',
     methods: [
       {
         signature: 'register(source: AppCastOverlaySource): () => void',
         description: 'Subscribe a source to current and future preview targets. Each key has one owner.',
-        parameters: [{ name: 'source', description: 'Provider of display data for a keyed Client post-effect.' }],
+        parameters: [{ name: 'source', description: 'Provider of display data for a keyed Client overlay.' }],
         returns: 'Disposer withdrawing only this source and its subscriptions.',
       },
     ],
@@ -7687,12 +7687,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ApiSessionAgentResult = {\n    readonly agent: Agent;\n} | {\n    readonly error: ApiSessionAgentError;\n};',
   },
   {
-    name: 'AppCastEffect',
-    declaration: 'export interface AppCastEffect {\n    readonly data: Readonly<Record<string, string | number | boolean>>;\n    readonly rect?: {\n        readonly x: number;\n        readonly y: number;\n        readonly width: number;\n        readonly height: number;\n    };\n}',
+    name: 'AppCastOverlayData',
+    declaration: 'export interface AppCastOverlayData {\n    readonly data: Readonly<Record<string, string | number | boolean>>;\n    readonly rect?: {\n        readonly x: number;\n        readonly y: number;\n        readonly width: number;\n        readonly height: number;\n    };\n}',
   },
   {
     name: 'AppCastOverlaySource',
-    declaration: 'export interface AppCastOverlaySource {\n    readonly key: string;\n    watch(target: AppCastTarget, changed: (effect: AppCastEffect | undefined) => void): () => void;\n}',
+    declaration: 'export interface AppCastOverlaySource {\n    readonly key: string;\n    watch(target: AppCastTarget, changed: (overlay: AppCastOverlayData | undefined) => void): () => void;\n}',
   },
   {
     name: 'AppCastTarget',

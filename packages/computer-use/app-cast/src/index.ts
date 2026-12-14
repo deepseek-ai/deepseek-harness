@@ -11,7 +11,7 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { Config } from './config.ts'
 import { DesktopCapture } from './host/desktop-capture.ts'
 import { AppCastError, failureOf } from './host/failure.ts'
-import type { AppCastEffect, AppCastId, AppCastOverlay, AppCastState } from './types.ts'
+import type { AppCastOverlayData, AppCastId, AppCastOverlay, AppCastState } from './types.ts'
 
 export type * from './types.ts'
 export type { Config } from './config.ts'
@@ -29,24 +29,24 @@ export interface AppCastTarget {
   readonly documentId: string
 }
 
-/** One independent source of post-effect data per preview. */
+/** One independent source of overlay data per preview. */
 export interface AppCastOverlaySource {
-  /** Unique entry key registered by the provider at the Client's app-cast.post-effect slot. */
+  /** Unique entry key registered by the provider at the Client's app-cast.overlay slot. */
   readonly key: string
   /**
-   * Report the current effect and changes, including geometry-only updates.
+   * Report the current overlay and changes, including geometry-only updates.
    * @param target Session and window pair for this subscription.
-   * @param changed Publish a snapshot or undefined when the effect disappears.
+   * @param changed Publish a snapshot or undefined when the overlay disappears.
    * @returns Stop the subscription.
    */
-  watch(target: AppCastTarget, changed: (effect: AppCastEffect | undefined) => void): () => void
+  watch(target: AppCastTarget, changed: (overlay: AppCastOverlayData | undefined) => void): () => void
 }
 
-/** Hosts independent post-effect sources in registration order. */
+/** Hosts independent overlay sources in registration order. */
 export interface AppCastOverlays {
   /**
    * Subscribe a source to current and future preview targets. Each key has one owner.
-   * @param source Provider of display data for a keyed Client post-effect.
+   * @param source Provider of display data for a keyed Client overlay.
    * @returns Disposer withdrawing only this source and its subscriptions.
    */
   register(source: AppCastOverlaySource): () => void
@@ -322,7 +322,7 @@ export default class AppCast extends TypertRemoteService {
   }
 
   private registerOverlay(source: AppCastOverlaySource): () => void {
-    if (this.sources.has(source.key)) throw new AppCastError('capture-failed', 'Duplicate post-effect key: ' + source.key)
+    if (this.sources.has(source.key)) throw new AppCastError('capture-failed', 'Duplicate overlay key: ' + source.key)
     this.sources.set(source.key, source)
     for (const capture of this.captures.values()) this.subscribe(capture, source)
     return () => {
@@ -349,9 +349,9 @@ export default class AppCast extends TypertRemoteService {
     capture.overlays.set(source, slot)
     const target = { sessionId: capture.viewer.sessionId, windowId, documentId: capture.windowId }
     try {
-      slot.unwatch = source.watch(target, (effect) => {
+      slot.unwatch = source.watch(target, (overlay) => {
         if (capture.overlays.get(source) !== slot) return
-        if (effect) slot.value = { ...effect, key: source.key, frameRate: this.config.frameRate }
+        if (overlay) slot.value = { ...overlay, key: source.key, frameRate: this.config.frameRate }
         else delete slot.value
         this.changed(capture, capture.state)
       })

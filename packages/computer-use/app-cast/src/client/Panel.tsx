@@ -142,7 +142,7 @@ export function Panel({
 /**
  * The capture's frames. The element attaches the receive channel when it mounts and detaches it when it unmounts, so
  * one instance shows one channel for its whole life.
- * @param props Document channel and post-effects, source dimensions, attach operation and localized failure prefix.
+ * @param props Document channel and overlays, source dimensions, attach operation and localized failure prefix.
  * @returns The frame element and any failure that ended the display.
  */
 function Screen({ media, attach, failure, overlays, source, renderSlot }: Pick<FloatLayerProps, 'renderSlot'> & {
@@ -175,6 +175,6 @@ function Overlay({ layer, source, renderSlot }: Pick<FloatLayerProps, 'renderSlo
     width: `${rect.width / source.width * 100}%`, height: `${rect.height / source.height * 100}%`,
   }
   return <div className={css.overlay} style={placement} aria-hidden="true">
-    {renderSlot('app-cast.post-effect', { data, width, height, frameRate }, { entryKey: key })}
+    {renderSlot('app-cast.overlay', { data, width, height, frameRate }, { entryKey: key })}
   </div>
 }

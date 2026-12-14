@@ -23,6 +23,7 @@ extension PointerGesture: Decodable {
 /// and `timeoutMs`; `settle` requires `owner` and `window`; `clear` requires `owner`.
 /// `watch` requires `watch`, `owner` and `window`. Its optional `document` is the origin for a transient.
 /// `unwatch` requires only `watch` in addition to the instruction ID and method.
+/// A matching `play` supplies the plan for a suspended `point`.
 struct Instruction: Decodable {
     struct Pointer: Decodable {
         let x: Double
@@ -38,11 +39,31 @@ struct Instruction: Decodable {
     let timeoutMs: Int?
     let reducedMotion: Bool?
     let watch: Int?
+    let plan: PointerMotion.Plan?
 }
 
 /// Runs each instruction and answers it with one JSON line: `{"id"}`, or `{"id","error"}` for a refused instruction.
 @MainActor final class Animator {
     private let reply: ([String: Any]) -> Void
+
+    private var waiting: [Int: AsyncStream<PointerMotion.Plan>.Continuation] = [:]
+
+    private func plan(_ id: Int, sample: [String: Any], until deadline: ContinuousClock.Instant) async -> PointerMotion.Plan? {
+        let (stream, continuation) = AsyncStream<PointerMotion.Plan>.makeStream()
+        waiting[id] = continuation
+        let expiry = Task {
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            continuation.finish()
+        }
+        defer {
+            expiry.cancel()
+            waiting[id] = nil
+            continuation.finish()
+        }
+        reply(sample)
+        var iterator = stream.makeAsyncIterator()
+        return await iterator.next()
+    }
 
     init(reply: @escaping ([String: Any]) -> Void) { self.reply = reply }
 
@@ -78,16 +99,19 @@ struct Instruction: Decodable {
             WindowFeedback.shared.setReducedMotion(reducedMotion)
             reply(["id": id])
             return
+        case "play":
+            if let plan = instruction.plan, plan.valid { waiting[id]?.yield(plan) }
+            waiting[id]?.finish()
+            return
         case "point":
             guard let owner = instruction.owner, let window, let pointer = instruction.pointer,
                 let timeout = instruction.timeoutMs, timeout > 0
             else { break }
             let latest = ContinuousClock.now.advanced(by: .milliseconds(timeout))
             Task {
-                // The wait ends early only with this task, which nothing cancels.
                 try? await WindowFeedback.shared.point(
                     window, at: CGPoint(x: pointer.x, y: pointer.y), gesture: pointer.gesture, owner: owner, sequence: id,
-                    deadline: latest)
+                    deadline: latest, planFor: { sample in await self.plan(id, sample: sample, until: latest) })
                 reply(["id": id])
             }
             return
@@ -126,8 +150,9 @@ struct Instruction: Decodable {
                 let data: [String: Any] = [
                     "sequence": cue.sequence, "startedAt": cue.startedAt, "reducedMotion": cue.reducedMotion,
                     "fromX": cue.from.x, "fromY": cue.from.y, "x": cue.point.x, "y": cue.point.y,
-                    "toX": cue.end.x, "toY": cue.end.y, "travelMs": cue.travelMs, "dragMs": cue.dragMs,
-                    "clicks": cue.clicks, "holdMs": cue.holdMs,
+                    "toX": cue.end.x, "toY": cue.end.y, "travelMs": cue.travelMs, "drag": cue.drag,
+                    "clicks": cue.clicks, "contactMs": cue.contactMs, "dispatchMs": cue.dispatchMs,
+                    "releaseMs": cue.releaseMs,
                 ]
                 event["cursor"] = data
             }

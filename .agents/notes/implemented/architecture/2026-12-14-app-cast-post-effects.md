@@ -10,7 +10,7 @@ Application previews capture window contents. The virtual pointer is drawn in a 
 
 ## Decision
 
-[Application cast](../../../../packages/computer-use/app-cast/README.md) owns one video per document and the keyed `app-cast.post-effect` slot above it. Each optional plugin supplies a Host snapshot and a matching Client component. The animator reports motion and placement changes for a watched Session. Changes to geometry preserve action identity. Drawing never delays input dispatch.
+[Application cast](../../../../packages/computer-use/app-cast/README.md) owns one video per document and the keyed `app-cast.overlay` slot above it. Each optional plugin supplies a Host snapshot and a matching Client component. The animator reports motion and placement changes for a watched Session. Changes to geometry preserve action identity. Drawing never delays input dispatch.
 
 ## Alternatives considered
 
@@ -20,4 +20,4 @@ Application previews capture window contents. The virtual pointer is drawn in a 
 
 ## Consequences
 
-The preview can animate between video frames without another capture stream. Each provider owns Client artwork and timing. The pointer follows the native target and travel time but does not reproduce every native deformation.
+One local round trip lets the Host plan motion and dispatch from the renderer’s current pose and scale. Swift and C# share the same rules. The preview uses those milestones to draw its own pointer without receiving native keyframes.

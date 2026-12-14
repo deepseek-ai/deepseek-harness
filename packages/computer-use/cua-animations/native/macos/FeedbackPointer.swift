@@ -206,25 +206,32 @@ enum PointerGesture: Sendable {
         part.add(animation, forKey: keyPath)
     }
 
-    /// Travel in a straight line to `end` and return the seconds until the tip arrives; a `drag` slide lasts
-    /// its requested milliseconds. The first placement and moves under half a point are immediate.
-    func move(to end: CGPoint, drag milliseconds: Int? = nil) -> Double {
-        if reset != nil { discard() }
-        clearTether()
+    /// Read the pose after cooldown, including motion interrupted by another request.
+    func sample(_ id: Int) -> [String: Any] {
         let now = CACurrentMediaTime()
         let rest = PointerMotion.Sample(
             time: 0, x: cursor.position.x, y: cursor.position.y, angle: 0, spin: 0, axial: 1)
-        let from = motion.map { PointerMotion.state($0.samples, at: now - $0.start) } ?? rest
+        let from = motion.map { track in
+            let index = Int(((now - track.start) * 240).rounded())
+            return track.samples[min(track.samples.count - 1, max(0, index))]
+        } ?? rest
+        let scale = (body.presentation() ?? body).value(forKeyPath: "transform.scale") as? Double ?? 1
+        return [
+            "event": "sample", "id": id, "scale": 1, "placed": placed, "x": from.x, "y": from.y,
+            "angle": from.angle, "spin": from.spin, "axial": from.axial, "pressScale": scale,
+        ]
+    }
+
+    func move(to end: CGPoint, samples: [PointerMotion.Sample]) {
+        if reset != nil { discard() }
+        clearTether()
+        let now = CACurrentMediaTime()
         cursor.position = end
         cursor.removeAnimation(forKey: "position")
         glyph.removeAnimation(forKey: "transform")
         motion = nil
-        defer { placed = true }
-        let travel = PointerMotion.duration(distance: hypot(end.x - from.x, end.y - from.y), drag: milliseconds)
-        guard placed, travel > 0 else { return 0 }
-        let samples = PointerMotion.trajectory(
-            from: (from.x, from.y), to: (end.x, end.y), duration: travel,
-            state: (from.angle, from.spin, from.axial))
+        placed = true
+        guard !samples.isEmpty else { return }
         motion = (now, samples)
         let frames = samples.indices.filter { $0.isMultiple(of: 2) || $0 == samples.count - 1 }.map { samples[$0] }
         let times = frames.map(\.time)
@@ -234,14 +241,10 @@ enum PointerGesture: Sendable {
             frames.map {
                 NSValue(caTransform3D: CATransform3DMakeAffineTransform(Self.tilt(angle: $0.angle, axial: $0.axial)))
             }, at: times, from: now)
-        return travel
     }
 
-    /// Press `count` taps, or one tap held for `hold` seconds, continuing from the scale on screen.
-    func press(count: Int, hold: Double?) {
+    func press(_ track: PointerMotion.PressTrack) {
         let now = CACurrentMediaTime()
-        let scale = (body.presentation() ?? body).value(forKeyPath: "transform.scale") as? Double ?? 1
-        let track = PointerMotion.press(from: scale, count: count, hold: hold)
         halo.removeAllAnimations()
         glow.colors = [
             Self.color(156, 203, 255, 0), Self.color(184, 220, 255, 0.55), Self.color(230, 243, 255),
@@ -256,7 +259,7 @@ enum PointerGesture: Sendable {
         run(glow, "opacity", track.glow)
         run(glow, "startPoint", track.center.map { NSValue(point: Self.axis($0 - track.band)) })
         run(glow, "endPoint", track.center.map { NSValue(point: Self.axis($0 + track.band)) })
-        guard hold != nil else { return }
+        guard track.halo.contains(where: { $0 > 0 }) else { return }
         run(halo, "opacity", track.halo.map { $0 > 0 ? 1.0 : 0.0 })
         run(halo, "path", track.halo.map { Self.circle(max($0, 10.5 * 0.9)) })
     }

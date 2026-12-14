@@ -61,12 +61,12 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.appCastOverlays` — `AppCastOverlays`
 
-Hosts independent post-effect sources in registration order.
+Hosts independent overlay sources in registration order.
 
 ```ts cordis-catalog
 /**
  * Subscribe a source to current and future preview targets. Each key has one owner.
- * @param source Provider of display data for a keyed Client post-effect.
+ * @param source Provider of display data for a keyed Client overlay.
  * @returns Disposer withdrawing only this source and its subscriptions.
  */
 register(source: AppCastOverlaySource): () => void

@@ -26,11 +26,8 @@ internal sealed class WindowFeedback
         internal bool Watched;
         internal Canvas? PointerRoot;
         internal FeedbackPointer? Pointer;
-        /// Seconds on the feedback clock at which the latest pointer action dispatched its input, whether it
-        /// pressed, and the seconds from dispatch until its release starts (a click's hold or a drag's slide).
-        internal double HoldEnd;
-        internal bool Pressed;
-        internal double ReleaseDelay;
+        internal double NextMove;
+        internal long ActionId;
         internal double Scale = 1;
         private Win32.Rect? previousBorderRect, previousPointerRect;
         internal FeedbackPointer? PlacedPointer => previousPointerRect.HasValue ? Pointer : null;
@@ -205,7 +202,8 @@ internal sealed class WindowFeedback
     internal sealed record Region(int X, int Y, int Width, int Height);
     // Coordinates are physical window pixels, before the WPF display scale conversion.
     internal sealed record Motion(long Sequence, long StartedAt, double FromX, double FromY, double X, double Y,
-        double ToX, double ToY, double TravelMs, int DragMs, int Clicks, int HoldMs, bool ReducedMotion);
+        double ToX, double ToY, double TravelMs, double ContactMs, double DispatchMs, double ReleaseMs,
+        int Clicks, bool Drag, bool ReducedMotion);
     internal sealed record Panel(Motion Cursor, Region? Rect);
     private sealed record Subscription(string Owner, nint Target, nint? Document)
     {
@@ -427,128 +425,82 @@ internal sealed class WindowFeedback
         Refresh();
     }
 
-    private Task<T> Invoke<T>(Func<T> work, CancellationToken token) =>
-        ui.InvokeAsync(work, DispatcherPriority.Normal, token).Task;
-
-    private Task Invoke(Action work, CancellationToken token) => ui.InvokeAsync(work, DispatcherPriority.Normal, token).Task;
-
     /// Plays `cue` over `target` and returns when the input that the cue stands for should be posted. The pointer
-    /// stays until `FinishedInput` or `Clear` for `owner`. Call from any thread; a cancelled `token` throws.
-    internal async Task Present(TargetWindow target, string owner, Cue cue, long sequence, CancellationToken token)
+    /// stays until `FinishedInput` or `Clear` for `owner`. Called on the UI dispatcher. A cancelled `token` throws.
+    internal async Task Present(TargetWindow target, string owner, Cue cue, long sequence,
+                                Func<object, Task<PointerMotion.Plan>> planFor, CancellationToken token)
     {
-        Surface? s = null;
+        ui.VerifyAccess();
         try
         {
-            s = await Invoke(
-                () =>
-                {
-                    if (!target.IsCurrent || !TargetWindow.IsOnScreen(target.Handle))
-                        return null;
-                    var surface = SurfaceFor(target);
-                    if (surface == null) return null;
-                    // A pointer that is fading out stays and plays this action from where it rests.
-                    if (surface.PointerOwner != owner) surface.LastMotion = null;
-                    surface.PointerOwner = owner;
-                    surface.Acting.Add(owner);
-                    surface.Pointed.Hold(owner, long.MaxValue);
-                    surface.Update(clock.ElapsedMilliseconds, Animated);
-                    Schedule();
-                    return surface.PlacedPointer != null ? surface : null;
-                },
-                token);
-            if (s == null)
-                return;
-            var at = new Point(cue.X / s.Scale, cue.Y / s.Scale);
-            Point? to = cue.Destination is { } destination
-                ? new Point(destination.X / s.Scale, destination.Y / s.Scale)
-                : null;
-            double? hold = to.HasValue
-                ? PointerMotion.Grip + PointerMotion.Duration((to.Value - at).Length, cue.Duration)
-                : cue.Count == 1 && cue.Hold > 0 ? cue.Hold / 1000.0 : null;
-            void Publish(double travel, bool reducedMotion)
+            if (!target.IsCurrent || !TargetWindow.IsOnScreen(target.Handle)) return;
+            var s = SurfaceFor(target);
+            if (s == null) return;
+            if (s.PointerOwner != owner) s.LastMotion = null;
+            s.PointerOwner = owner;
+            s.ActionId = sequence;
+            s.Acting.Add(owner);
+            s.Pointed.Hold(owner, long.MaxValue);
+            s.Update(clock.ElapsedMilliseconds, Animated);
+            Schedule();
+            var scale = s.Scale;
+            var at = new Point(cue.X / scale, cue.Y / scale);
+            Point? to = cue.Destination is { } end ? new Point(end.X / scale, end.Y / scale) : null;
+            bool Current() => s.PointerOwner == owner && s.ActionId == sequence && s.Scale == scale && s.PlacedPointer != null;
+            void Publish(PointerMotion.Plan? plan)
             {
+                var start = plan?.Approach.FirstOrDefault();
+                var moving = plan?.Approach.Count > 0 && s.LastMotion != null;
                 s.LastMotion = new Motion(sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                    s.LastMotion?.ToX ?? cue.X, s.LastMotion?.ToY ?? cue.Y, cue.X, cue.Y,
+                    moving ? start!.Value.X * scale : cue.X, moving ? start!.Value.Y * scale : cue.Y, cue.X, cue.Y,
                     cue.Destination?.X ?? cue.X, cue.Destination?.Y ?? cue.Y,
-                    travel * 1000, cue.Duration, cue.Count, cue.Hold, reducedMotion);
+                    plan?.TravelMs ?? 0, plan?.ContactMs ?? 0, plan?.DispatchMs ?? 0, plan?.ReleaseMs ?? 0,
+                    cue.Count, to.HasValue, plan == null);
                 PublishPointers();
             }
-            // Reduced motion never holds the input event; a newer action replaces this one's static state.
-            var cooldown = await Invoke<double?>(
-                () =>
-                {
-                    if (s.PointerOwner != owner) return null;
-                    if (Animated)
-                        return PointerMotion.Cooldown(clock.Elapsed.TotalSeconds - s.HoldEnd, s.Pressed, s.ReleaseDelay);
-                    s.PlacedPointer?.Still(at, cue.Count > 0, to);
-                    Publish(0, true);
-                    s.Pressed = false;
-                    s.ReleaseDelay = 0;
-                    return null;
-                },
-                token);
-            if (cooldown is not { } rest)
+            async Task WaitUntil(double instant)
+            {
+                if (instant - clock.Elapsed.TotalMilliseconds is > 0 and var delay)
+                    await Task.Delay(TimeSpan.FromMilliseconds(delay), token);
+                token.ThrowIfCancellationRequested();
+            }
+
+            if (!Current()) return;
+            if (!Animated)
+            {
+                s.PlacedPointer!.Still(at, cue.Count > 0, to);
+                Publish(null);
+                s.NextMove = 0;
                 return;
-            var next = clock.Elapsed.TotalSeconds;
-            async Task Wait(double seconds)
-            {
-                next += seconds;
-                if (next - clock.Elapsed.TotalSeconds is > 0 and var delay)
-                    await Task.Delay(TimeSpan.FromSeconds(delay), token);
             }
-            // A target can close or shrink below the minimum size during a wait.
-            Task<T?> Draw<T>(Func<FeedbackPointer, T> step) where T : struct =>
-                Invoke<T?>(() => s.PointerOwner == owner && s.PlacedPointer is { } pointer ? step(pointer) : null, token);
-            await Wait(rest);
-            if (await Draw(pointer =>
+            await WaitUntil(s.NextMove);
+            if (!Current()) return;
+            var pointer = s.PlacedPointer!;
+            var plan = await planFor(pointer.Sample(sequence, scale));
+            token.ThrowIfCancellationRequested();
+            if (!Current() || pointer != s.PlacedPointer || !Animated) return;
+            var began = clock.Elapsed.TotalMilliseconds;
+            pointer.Move(at, plan.Approach);
+            Publish(plan);
+            if (plan.Press != null)
             {
-                double duration = pointer.Move(at);
-                Publish(duration, false);
-                return duration;
-            }) is not { } travel)
-                return;
-            await Wait(travel);
-            var elapsed = 0.0;
-            async Task Reach(double offset)
-            {
-                await Wait(offset - elapsed);
-                elapsed = offset;
+                await WaitUntil(began + plan.TravelMs);
+                if (!Current()) return;
+                pointer.Press(plan.Press);
+                await WaitUntil(began + plan.ContactMs);
+                if (!Current()) return;
+                pointer.Ripple(at, 1);
             }
-            if (cue.Count > 0 && await Draw(pointer => { pointer.Press(cue.Count, hold); return true; }) == null)
-                return;
-            foreach (var contact in PointerMotion.Contacts(cue.Count))
+            await WaitUntil(began + plan.DispatchMs);
+            if (!Current()) return;
+            if (to is { } destinationPoint)
             {
-                await Reach(contact.At);
-                if (await Draw(pointer => { pointer.Ripple(at, contact.Size); return true; }) == null)
-                    return;
+                pointer.Move(destinationPoint, plan.Slide);
+                var seconds = (plan.ReleaseMs - plan.DispatchMs) / 1000;
+                if (seconds > 0) pointer.Tether(at, destinationPoint, seconds);
             }
-            var releaseDelay = hold ?? 0;
-            if (to is { } end)
-            {
-                await Reach(PointerMotion.Hold(cue.Count, drag: true));
-                var slide = await Draw(pointer =>
-                {
-                    var seconds = pointer.Move(end, cue.Duration);
-                    if (seconds > 0)
-                        pointer.Tether(at, end, seconds);
-                    return seconds;
-                });
-                if (slide == null)
-                    return;
-                releaseDelay = slide.Value;
-            }
-            else
-            {
-                await Reach(PointerMotion.Hold(cue.Count));
-            }
-            await Invoke(
-                () =>
-                {
-                    s.HoldEnd = clock.Elapsed.TotalSeconds;
-                    s.Pressed = cue.Count > 0;
-                    s.ReleaseDelay = releaseDelay;
-                },
-                token);
+            else if (cue.Count > 1) pointer.Ripple(at, 1.25);
+            s.NextMove = clock.Elapsed.TotalMilliseconds + plan.RestMs;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {

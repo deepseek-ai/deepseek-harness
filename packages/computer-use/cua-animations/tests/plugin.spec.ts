@@ -64,6 +64,12 @@ test('the prepared operation waits for the animator to answer its pointer instru
   const preparing = ctx.parallel('cua/operation-prepare', input).then(() => { prepared = true })
   const animator = await p.animator(0)
   expect(await animator.at(0)).toEqual({ id: 1, method: 'point', owner: session, window: '42', pointer, timeoutMs: 2500 })
+  const sample = { event: 'sample', id: 1, placed: false, x: 0, y: 0, angle: 0, spin: 0, axial: 1, pressScale: 1, scale: 2 }
+  const line = JSON.stringify(sample) + '\n'
+  animator.stdout.write(line + line)
+  expect(await animator.at(1)).toMatchObject({ id: 1, method: 'play',
+    plan: { travelMs: 0, contactMs: 75, dispatchMs: 275, releaseMs: 675, restMs: 600 } })
+  expect(animator.received).toHaveLength(2)
   expect(prepared).toBe(false)
   animator.answer(1)
   await preparing
@@ -319,7 +325,7 @@ test('cursor watches do not launch the animator, follow replacements and end ind
   expect(service.key).toBe('cua-pointer')
   const motion = (sequence: number) => ({
     sequence, startedAt: 1000, reducedMotion: false, fromX: 0, fromY: 1, x: 40, y: 30, toX: 40, toY: 30,
-    travelMs: 100, dragMs: 0, clicks: 1, holdMs: 0,
+    travelMs: 100, contactMs: 175, dispatchMs: 175, releaseMs: 175, clicks: 1, drag: false,
   })
   const announce = (watch: number, sequence: number | null) => {
     const cursor = sequence === null ? null : motion(sequence)

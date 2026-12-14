@@ -1,14 +1,14 @@
 /** Play the animator's motion in the preview's coordinate system, independently of video frames. */
-import { useCallback, type CSSProperties, type ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { z } from 'zod'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { PointerCue } from '../cue.ts'
+import { ease, PointerCue, reboundMs } from '../cue.ts'
 import css from './Pointer.module.css'
 
-type Props = PropsRuntime<'app-cast.post-effect'>
+type Props = PropsRuntime<'app-cast.overlay'>
 
 /**
- * Ignore an unrecognized snapshot without affecting the window or other post-effects.
+ * Ignore an unrecognized snapshot without affecting the window or other overlays.
  * @param props Provider snapshot and target dimensions supplied by the preview.
  * @returns A pointer for this action, or nothing for invalid data.
  */
@@ -18,41 +18,34 @@ export function Pointer({ data, width, height, frameRate }: Props): ReactNode {
   return <Motion key={cue.data.sequence} cue={cue.data} frameRate={frameRate} width={width} height={height} />
 }
 
-/** Sample the browser's easing curves at the preview rate, even if the document delivers no frames. */
-function play(element: HTMLElement, startedAt: number, frameRate: number): () => void {
-  const animations = element.getAnimations({ subtree: true })
-  const start = performance.now() - Math.max(0, Date.now() - startedAt)
-  const end = Math.max(0, ...animations.map(animation => Number(animation.effect?.getComputedTiming().endTime ?? 0)))
-  for (const animation of animations) animation.pause()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const tick = (): void => {
-    const elapsed = Math.min(end, performance.now() - start)
-    for (const animation of animations) animation.currentTime = elapsed
-    if (elapsed < end) timer = setTimeout(tick, Math.min(1000 / frameRate, end - elapsed))
-  }
-  tick()
-  return () => { clearTimeout(timer) }
+// Each plateau holds the native easing value until the next preview frame. CSS advances independently of JS.
+function cadence(ms: number, frameRate: number): string {
+  const frames = Math.min(600, Math.floor(ms * frameRate / 1000))
+  if (frames < 2) return 'step-end'
+  const stops = Array.from({ length: frames }, (_, i) =>
+    [ease(i / frames).position, String(i / frames * 100) + '%', String((i + 1) / frames * 100) + '%'].join(' '))
+  return 'linear(' + stops.join(', ') + ', 1 100%)'
 }
 
 type MotionProps = Pick<Props, 'width' | 'height' | 'frameRate'> & { cue: z.infer<typeof PointerCue> }
 
 function Motion({ cue, width, height, frameRate }: MotionProps): ReactNode {
   // Late mounts join the action in progress. Geometry-only updates keep its clock running.
-  const mount = useCallback((node: HTMLDivElement) => play(node, cue.startedAt, frameRate), [cue.startedAt, frameRate])
-  const { fromX, fromY, x, y, toX, toY, travelMs, dragMs, clicks, holdMs, reducedMotion } = cue
-  const drag = toX !== x || toY !== y
+  const [elapsed] = useState(() => Math.max(0, Date.now() - cue.startedAt))
+  const { fromX, fromY, x, y, toX, toY, travelMs, contactMs, dispatchMs, releaseMs, clicks, drag, reducedMotion } = cue
   const translate = (dx: number, dy: number) => `translate(${dx / width * 100}%, ${dy / height * 100}%)`
   const travel = reducedMotion ? 0 : travelMs
-  const grip = reducedMotion ? 200 : 275
-  const slide = reducedMotion ? 0 : Math.max(60, dragMs)
+  const slide = reducedMotion ? 0 : releaseMs - dispatchMs
+  const delay = (at: number) => String(at - elapsed) + 'ms'
   const style = {
     '--from': translate(fromX, fromY), '--at': translate(x, y), '--delta': translate(toX - x, toY - y),
-    '--travel': `${travel}ms`, '--contact': `${travel + 75}ms`,
-    '--slide': `${slide}ms`, '--start': `${travel + grip}ms`,
-    '--press': `${travel}ms`, '--hold': `${drag ? grip + slide : holdMs}ms`,
+    '--begin': delay(0), '--travel': String(travel) + 'ms', '--approach-curve': cadence(travel, frameRate),
+    '--press': delay(travel), '--down': String(contactMs - travelMs) + 'ms', '--contact': delay(contactMs),
+    '--start': delay(reducedMotion ? 200 : dispatchMs), '--slide': String(slide) + 'ms', '--slide-curve': cadence(slide, frameRate),
+    '--release': delay(releaseMs), '--rebound': String(reboundMs) + 'ms',
   } as CSSProperties
   return (
-    <div ref={mount} className={css.motion} style={style} data-static={reducedMotion || undefined}>
+    <div className={css.motion} style={style} data-static={reducedMotion || undefined}>
       {drag && (
         <svg className={css.trace} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
           <line x1={x} y1={y} x2={toX} y2={toY} vectorEffect="non-scaling-stroke" />
