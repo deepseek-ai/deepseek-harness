@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
@@ -19,6 +19,7 @@ import {
 } from './product-approval.mjs'
 
 const exec = promisify(execFile)
+const policyPaths = JSON.parse(await readFile(new URL('approval-policy.json', import.meta.url), 'utf8')).productApprovalPaths
 
 async function createTempGitRepo(t) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-product-approval-test-'))
@@ -47,7 +48,7 @@ async function createTempGitRepo(t) {
   return { root, git, write, commit }
 }
 
-test('matches exact ruleset 29399602 Product Approver include and exclude path patterns', () => {
+test('matches the repository Product Approval include and exclude path patterns', () => {
   const included = [
     'apps/desktop/src/main.ts',
     'apps/desktop/src/client/WelcomePage.tsx',
@@ -57,6 +58,7 @@ test('matches exact ruleset 29399602 Product Approver include and exclude path p
     'packages/client/modules/src/index.ts',
     'packages/client/ui-chat/src/client/conversation-nodes/tool.ts',
     'packages/client/ui-chat/src/client/App.tsx',
+    'packages/client/ui-chat/src/client/App.module.css',
     'packages/web/web-deepseek-api/src/index.js',
     'packages/web/web-deepseek-api/src/index.mjs',
     'packages/web/web-deepseek-api/src/index.cjs',
@@ -81,7 +83,6 @@ test('matches exact ruleset 29399602 Product Approver include and exclude path p
     'packages/typert/typert/src/index.ts',
     'packages/client/ui-chat/tests/tool.spec.ts',
     'packages/client/ui-chat/README.md',
-    'packages/client/ui-chat/src/styles.css',
     'packages/client/ui-chat/src/data.json',
     'packages/client/src/index.ts',
   ]
@@ -99,7 +100,7 @@ test('matches exact ruleset 29399602 Product Approver include and exclude path p
   assert.equal(isProductApprovalPath('packages/core/skip.ts', ordered), false)
   assert.equal(isProductApprovalPath('packages/core/keep1.ts', ordered), true)
   assert.equal(isProductApprovalPath('packages/core/keep12.ts', ordered), false)
-  assert.equal(DEFAULT_PRODUCT_APPROVAL_PATHS.length, 14)
+  assert.deepEqual(DEFAULT_PRODUCT_APPROVAL_PATHS, policyPaths)
 
   for (const [invalid, message] of [
     [[], /non-empty array/u],
