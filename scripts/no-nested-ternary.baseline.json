@@ -300,9 +300,6 @@
   "apps/web/tests/smoke-real.e2e.ts": {
     "3a3a0deaef172f512ed1315840bdc0126c326c2a13aa87b869aa2e3da7801e66": 1
   },
-  "apps/web/tests/turn-tail-actions.e2e.ts": {
-    "b9b8b6265e66e1866261971793d3a9a1240b4c5a032d4fe6fbba138987138f57": 1
-  },
   "benchmarks/agent-continuation/agent-continuation.bench.ts": {
     "92cb12ab458eadb935a1893a8e59525454ccb31fcc3f8cf0be7275eb410a637b": 1,
     "dac40b00400f4491545b5fb4ae6d1e6ac5bbefa4edbcad223c4e64b49c906fb9": 1
@@ -641,9 +638,6 @@
     "c00d3f112b7a19a2f7149ff025b1e0bac5dc612c440b7802622f554f1329a77f": 1,
     "e6ef48f7c1fbc38b3a4312bcff4e5fda86745beb1ecc43807fedae0c750030d2": 1,
     "f9d7815f47e8116b3e6946ef18d2f21a7b3b03489a0899b84f933aae5ba2dcf9": 1
-  },
-  "packages/client/ui-chat/src/client/conversation-nodes/assistant.ts": {
-    "0809042e3190d9605d38610cb0c5c98ce126033e4a1a204f3a9c58b26b9f1371": 1
   },
   "packages/client/ui-chat/src/client/conversation-nodes/compaction.ts": {
     "e2f97a59883533b749c32ed1c452d4afe42f58eef1863a83ccf1cfa36ddcae8d": 1
