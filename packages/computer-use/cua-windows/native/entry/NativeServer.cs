@@ -131,7 +131,8 @@ internal static class NativeServer
                 executor.Connect(state, config);
                 cleanupTimeoutMs = config.GraceMs;
                 state.OperationPrepare = new(frame => Interim(pipe, writer, frame, config, lifetime.Token));
-                await Write(pipe, writer, new { type = "ready", protocol = 1, runtimeKey = runtime, pid = Environment.ProcessId, instanceId = instance }, 8192, config.GraceMs, lifetime.Token);
+                await Write(pipe, writer, new { type = "ready", protocol = 1, runtimeKey = runtime, pid = Environment.ProcessId,
+                    instanceId = instance, confirmsInputRelease = true }, 8192, config.GraceMs, lifetime.Token);
                 while ((line = await reader.ReadAsync(config.MaxRequestBytes, lifetime.Token)) is not null)
                 {
                     var value = WireJson.Parse(line);
@@ -172,6 +173,7 @@ internal static class NativeServer
             {
                 lifetime.Cancel();
                 cancellation?.Cancel();
+                bool released;
                 try
                 {
                     if (active is not null) await active;
@@ -181,10 +183,10 @@ internal static class NativeServer
                 finally
                 {
                     cancellation?.Dispose();
-                    await executor.ReleaseConnection(state, cleanupTimeoutMs);
+                    released = await executor.ReleaseConnection(state, cleanupTimeoutMs);
                 }
                 state.Clear();
-                if (closeRequested)
+                if (closeRequested && released)
                     await Write(pipe, writer, new { type = "closed" }, 8192, cleanupTimeoutMs, CancellationToken.None);
             }
         }

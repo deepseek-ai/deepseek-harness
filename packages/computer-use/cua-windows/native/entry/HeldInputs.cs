@@ -89,10 +89,10 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
             return pressed.Where(press => press.Connection == connection).Select(press => press.Describe()).ToArray();
     }
 
-    internal async Task ReleaseOnDisconnect(Guid connection, SemaphoreSlim desktopQueue, int graceMs)
+    internal async Task<bool> ReleaseOnDisconnect(Guid connection, SemaphoreSlim desktopQueue, int graceMs)
     {
         lock (gate)
-            if (!pressed.Exists(press => press.Connection == connection)) return;
+            if (!pressed.Exists(press => press.Connection == connection)) return true;
 
         using var deadline = new CancellationTokenSource(graceMs);
         try
@@ -100,11 +100,13 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
             await desktopQueue.WaitAsync(deadline.Token);
             try { Release(connection, deadline.Token); }
             finally { desktopQueue.Release(); }
+            return true;
         }
         catch (Exception error)
         {
-            _ = error; // The disconnected owner cannot retry or receive a cleanup result.
+            _ = error; // Keep the desktop available to peers, but withhold the close acknowledgement.
             lock (gate) pressed.RemoveAll(press => press.Connection == connection);
+            return false;
         }
     }
 

@@ -109,6 +109,7 @@ export function watchWindowActivity(ctx: Context, config: Config, runtime: Windo
       try { await channel.done } finally { close(); await reader?.dispose() }
     })()
     return { stdin: channel.stdin, stdout: channel.stdout, done,
+      get heldInputsReleased() { return channel.heldInputsReleased === true },
       close() { close(); channel.close() },
       async waitForClose() { try { await channel.waitForClose() } finally { await reader?.dispose() } } }
   }

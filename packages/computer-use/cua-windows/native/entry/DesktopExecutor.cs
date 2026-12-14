@@ -437,21 +437,22 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
         }
     }
 
-    internal async Task ReleaseConnection(ClientState state, int graceMs)
+    internal async Task<bool> ReleaseConnection(ClientState state, int graceMs)
     {
         activity.Disconnect(state.Connection);
-        await inputs.ReleaseOnDisconnect(state.Connection, queue, graceMs);
+        var released = await inputs.ReleaseOnDisconnect(state.Connection, queue, graceMs);
         var windows = state.Apps.Values.SelectMany(app => app.Windows.Values).ToArray();
         if (windows.Length != 0)
         {
             try { await sta.Invoke(() => Input.ReleaseWindowInputs(windows), CancellationToken.None); }
-            catch (Exception error) { _ = error; /* The disconnected owner cannot retry a background release. */ }
+            catch (Exception error) { NativeServer.Report("NATIVE_CLEANUP", error); released = false; }
         }
         if (state.Notifications is { } notifications)
         {
             var removal = mta.Invoke(() => { notifications.Stop(); return true; }, CancellationToken.None);
             _ = NotificationCleanup.ObserveRemovalAsync(removal, error => NativeServer.Report("NATIVE_CLEANUP", error));
         }
+        return released;
     }
 
     public async ValueTask DisposeAsync()

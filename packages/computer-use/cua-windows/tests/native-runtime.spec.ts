@@ -21,6 +21,7 @@ interface FixtureOptions {
   handshake?: 'wrong-instance' | 'wrong-pid' | 'extra' | 'malformed' | 'oversized' | 'silent' | 'initial-result'
   ignoreClose?: boolean
   eofOnClose?: boolean
+  confirmsInputRelease?: boolean
   connectionCleanup?: Promise<void>
   ignoreParent?: boolean
   processCleanup?: false | 'reject'
@@ -90,7 +91,8 @@ async function fixture(options: FixtureOptions = {}) {
           received.push(frame)
           if (frame.type === 'hello') {
             if (options.handshake === 'silent') return
-            const response = { type: 'ready', protocol: 1, runtimeKey, instanceId: options.handshake === 'wrong-instance' ? 'other' : instanceId,
+            const response = { type: 'ready', protocol: 1, runtimeKey, confirmsInputRelease: options.confirmsInputRelease,
+              instanceId: options.handshake === 'wrong-instance' ? 'other' : instanceId,
               pid: options.handshake === 'wrong-pid' ? pid + 1 : pid, ...options.handshake === 'extra' ? { extra: true } : {} }
             const text = options.handshake === 'malformed' ? '{bad}\n' : options.handshake === 'oversized' ? 'x'.repeat(8193) : JSON.stringify(response) + '\n'
             if (options.split) { socket.write(text.slice(0, 4)); socket.write(text.slice(4)) }
@@ -396,11 +398,21 @@ it('waits for the native cleanup frame even after an operation has completed', a
   expect(settled).toBe(true)
 })
 
+it.each([true, false])('requires an input release guarantee and a close acknowledgement (guarantee: %s)', async (guarantee) => {
+  const f = await fixture({ split: true, ...guarantee ? { confirmsInputRelease: true } : {} })
+  const client = f.client()
+  await client.request('one', {}, new AbortController().signal)
+  expect(client.heldInputsReleased).toBe(false)
+  await client.dispose()
+  expect(client.heldInputsReleased).toBe(guarantee)
+})
+
 it('refuses EOF as evidence that native connection cleanup completed', async () => {
-  const f = await fixture({ eofOnClose: true })
+  const f = await fixture({ eofOnClose: true, confirmsInputRelease: true })
   const client = f.client()
   await client.request('one', {}, new AbortController().signal)
   await expect(client.dispose()).rejects.toThrow('cleanup acknowledgement')
+  expect(client.heldInputsReleased).toBe(false)
 })
 
 it('rejects an unsolicited cleanup frame while an Agent is still active', async () => {
