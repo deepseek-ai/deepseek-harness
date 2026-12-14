@@ -18,7 +18,7 @@ export function markDocumentPlatform(): void {
 
 /**
  * Mirrors fullscreen state on macOS, Windows and Linux onto `<html data-fullscreen>` so
- * CSS can hide the Linux caption and release space for native controls. The main
+ * CSS can hide the Linux caption and drop the space reserved for hidden window controls. The main
  * process sends the state on every transition and after each load.
  */
 export function syncWindowFullscreen(): void {
