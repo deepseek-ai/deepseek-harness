@@ -1,4 +1,4 @@
-/** Desktop analytics fields selected by product event owners. */
+/** Product analytics fields selected by product event owners. */
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 
@@ -55,6 +55,21 @@ export interface ProductEventMap {
   }
   confirm_uninstall_plugin: { plugin_name: string }
 }
+
+/**
+ * Shared interaction events available to browser clients.
+ * @param name - product event discriminator.
+ * @returns whether Web may submit the event without native or Host metadata.
+ */
+export function isWebEvent(name: keyof ProductEventMap): boolean {
+  return webEvents.includes(name)
+}
+
+const webEvents: readonly (keyof ProductEventMap)[] = [
+  'send_button_click', 'model_switch', 'thinking_level_switch', 'branch_session_click',
+  'sidebar_menu_click', 'more_menu_item_click', 'agent_preset_switch', 'code_work_view_toggle',
+  'plugin_toggle', 'plugin_add_button_click', 'plugin_install_click', 'install_plugin_result', 'confirm_uninstall_plugin',
+]
 
 /** Official navigation entries; third-party identifiers are never analytics dimensions. */
 export type SidebarAnalyticsEntry = 'new_session' | 'plugin' | 'cron' | 'more'

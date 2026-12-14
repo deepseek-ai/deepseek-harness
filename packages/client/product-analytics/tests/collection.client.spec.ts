@@ -39,7 +39,7 @@ async function setup(enabled = true) {
   await ctx.plugin(TracedRemote)
   await ctx.plugin({ apply(child: Context) { child.provide('remote.productAnalytics', remote.productAnalytics as never) } })
   await ctx.plugin(Analytics)
-  if ('dshDesktop' in globalThis) await vi.waitFor(() => { expect(ctx.productAnalytics.enabled).toBe(enabled) })
+  await vi.waitFor(() => { expect(ctx.productAnalytics.enabled).toBe(enabled) })
   return { ctx, report, options: () => options!,
     async fail() { failure = new Error('terminal'); wake?.(); await vi.waitFor(() => { expect(ctx.productAnalytics.enabled).toBe(false) }) },
     async policy(enabled: boolean) {
@@ -47,11 +47,13 @@ async function setup(enabled = true) {
       await vi.waitFor(() => { expect(ctx.productAnalytics.enabled).toBe(enabled) })
     } }
 }
-it('never collects in Web even when the Host advertises analytics', async () => {
+it('sends shared interactions from Web without forwarding native events', async () => {
   const b = await setup()
-  expect(b.ctx.productAnalytics.enabled).toBe(false)
   b.ctx.productAnalytics.track('desktop_app_launch', {})
-  expect(b.report).not.toHaveBeenCalled()
+  b.ctx.productAnalytics.track('sidebar_menu_click', { menu_name: 'new_session' }, 123)
+  expect(b.report).toHaveBeenCalledExactlyOnceWith({
+    eventName: 'sidebar_menu_click', timestamp: 123, attributes: { menu_name: 'new_session' },
+  })
 })
 it('drops disabled events and has no backfill when enabled', async () => {
   vi.stubGlobal('dshDesktop', {})

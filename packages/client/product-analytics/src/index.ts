@@ -1,4 +1,4 @@
-/** Desktop-only analytics RPC and live compaction collection. */
+/** Product analytics RPC and Desktop compaction collection. */
 import { type Context, type Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -6,14 +6,15 @@ import type {} from '@deepseek-ai/dsh-host-product-telemetry-otel'
 import { collectEnvironment, type EnvironmentAttributes } from '@deepseek-ai/dsh-host-environment'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
 import type {} from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-app-boot'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-compaction/types'
-import type { ProductEvent } from './events.ts'
+import { isWebEvent, type ProductEvent } from './events.ts'
 
 /** Application-owned collection policy; no user settings surface. */
 export interface Config {
-  /** Live application collection policy; ordinary Web does not mount this service. */
+  /** Live application collection policy for Web and Desktop. */
   enabled: Volatile<boolean>
   /** Running Desktop release, absent when unavailable. */
   appVersion?: string
@@ -52,6 +53,7 @@ export default class ProductAnalytics extends TypertRemoteService {
     })
     ctx.on('loader/volatile-update', () => { for (const listener of this.listeners) listener() })
     ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
+    if (this.web) return
     ctx.on('session/event', (session, event) => {
       if (event.type !== 'compaction/start') return
       void this.report({ eventName: 'context_compression', timestamp: Date.now(),
@@ -59,9 +61,11 @@ export default class ProductAnalytics extends TypertRemoteService {
     })
   }
 
+  private get web(): boolean { return this.ctx.get('profileContext')?.name === 'web' }
+
   /**
    * Read the collection policy.
-   * @returns whether this Host currently accepts Desktop analytics.
+   * @returns whether this Host currently accepts analytics for its profile.
    */
   @Remote
   enabled(): boolean { return this.active && this.config.enabled.get() }
@@ -90,8 +94,9 @@ export default class ProductAnalytics extends TypertRemoteService {
   }
 
   /**
-   * Submit selected Desktop fields with cached static environment and fresh identity.
-   * The first intake waits for bounded environment queries; concurrent intakes share them.
+   * Web forwards shared interaction fields without reading identity or sampling the Host.
+   * Desktop adds cached static environment and current identity to its events.
+   * The first Desktop intake waits for bounded environment queries; concurrent intakes share them.
    * Missing identity is omitted; failed environment fields carry fixed reasons.
    * @param event - typed product event without message contents or credentials.
    * @returns after local submission; no delivery or warehouse acknowledgement.
@@ -100,6 +105,10 @@ export default class ProductAnalytics extends TypertRemoteService {
   async report(event: ProductEvent): Promise<void> {
     if (!this.enabled()) return
     try {
+      if (this.web) {
+        if (isWebEvent(event.eventName)) this.ctx.productTelemetry.emit({ ...event, body: event.eventName })
+        return
+      }
       this.environment ??= collectEnvironment({
         timeoutMillis: this.config.environmentQueryTimeoutMillis,
         maxOutputBytes: this.config.environmentQueryMaxOutputBytes,

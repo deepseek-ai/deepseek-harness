@@ -3864,7 +3864,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote enabled(): boolean',
         description: 'Read the collection policy.',
         parameters: [],
-        returns: 'whether this Host currently accepts Desktop analytics.',
+        returns: 'whether this Host currently accepts analytics for its profile.',
       },
       {
         signature: '@Remote({ mode: \'stream\' }) async *watchPolicy(signal: AbortSignal): AsyncIterable<boolean>',
@@ -3874,7 +3874,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async report(event: ProductEvent): Promise<void>',
-        description: 'Submit selected Desktop fields with cached static environment and fresh identity. The first intake waits for bounded environment queries; concurrent intakes share them. Missing identity is omitted; failed environment fields carry fixed reasons.',
+        description: 'Web forwards shared interaction fields without reading identity or sampling the Host. Desktop adds cached static environment and current identity to its events. The first Desktop intake waits for bounded environment queries; concurrent intakes share them. Missing identity is omitted; failed environment fields carry fixed reasons.',
         parameters: [{ name: 'event', description: 'typed product event without message contents or credentials.' }],
         returns: 'after local submission; no delivery or warehouse acknowledgement.',
       },
@@ -3897,6 +3897,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     summary: 'Current profile facts; scheduling and mutation belong to their callers.',
     description: 'Current profile facts; scheduling and mutation belong to their callers.',
     methods: [
+      {
+        signature: 'readonly runtimeVersion?: string',
+        description: 'Running dsh release when provided by the launcher.',
+        parameters: [],
+      },
       {
         signature: 'readonly packageManager?: ProfilePnpmInvocation',
         description: 'Packaged applications supply their bundled runtime instead of a PATH executable.',

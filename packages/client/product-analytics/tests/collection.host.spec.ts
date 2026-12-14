@@ -33,8 +33,9 @@ async function memoryContext(): Promise<Context> {
   return ctx
 }
 
-async function setup(enabled: boolean) {
+async function setup(enabled: boolean, web = false) {
   const ctx = new Context()
+  if (web) ctx.provide('profileContext', { name: 'web' } as never)
   cleanup.push(() => ctx.fiber.dispose())
   const getDeviceIdentity = vi.fn().mockResolvedValue({ deviceId: 'login-device', userId: 'user-1', osVersion: 'fixture-os', ignored: 'private-field' })
   const emit = vi.fn<(record: ProductTelemetryRecord) => void>()
@@ -44,6 +45,17 @@ async function setup(enabled: boolean) {
   const fiber = await ctx.plugin(Analytics, { enabled, appVersion: 'test-version' })
   return { ctx, fiber, getDeviceIdentity, emit }
 }
+
+it('contains Web submission failure without reading identity or sampling the host', async () => {
+  const b = await setup(true, true)
+  b.emit.mockImplementationOnce(() => { throw new Error('exporter unavailable') })
+  await expect(b.ctx.productAnalytics.report({
+    eventName: 'code_work_view_toggle', timestamp: 100, attributes: { is_enabled: true },
+  })).resolves.toBeUndefined()
+  expect(b.emit).toHaveBeenCalledOnce()
+  expect(collectEnvironment).not.toHaveBeenCalled()
+  expect(b.getDeviceIdentity).not.toHaveBeenCalled()
+})
 
 it('disabled collection does not read identity or submit an event', async () => {
   const b = await setup(false)

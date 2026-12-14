@@ -1,5 +1,5 @@
 import OTel from '@deepseek-ai/dsh-otel'
-/** Desktop-only collector policy and bounded shutdown against an unresponsive receiver. */
+/** Profile-specific collector policy and bounded shutdown against an unresponsive receiver. */
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
@@ -12,21 +12,32 @@ import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 
 afterEach(() => { vi.unstubAllEnvs() })
 
-it.each(['desktop', 'web'])('limits collection and its shutdown to the Desktop launch: %s', async (profile) => {
-  const received = Promise.withResolvers<undefined>()
-  const server = createServer((req) => { req.resume(); req.once('end', () => { received.resolve(undefined) }) })
+it.each([
+  ['desktop', undefined, true], ['web', undefined, true], ['web', '0', false], ['custom', undefined, false],
+] as const)('applies the product policy to %s with opt-out %s', async (profile, telemetryDisabledEnv, mounted) => {
+  const received = Promise.withResolvers<string>()
+  const server = createServer((req, res) => {
+    let body = ''
+    req.setEncoding('utf8')
+    req.on('data', (chunk: string) => { body += chunk })
+    req.once('end', () => {
+      received.resolve(body)
+      if (profile === 'web') res.writeHead(200, { 'content-type': 'application/json' }).end('{}')
+    })
+  })
+  vi.stubEnv('OTEL_EXPORTER_OTLP_LOGS_COMPRESSION', 'none')
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   onTestFinished(async () => { const closed = once(server, 'close'); server.close(); server.closeAllConnections(); await closed })
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('missing collector address')
-  vi.stubEnv('DSH_CLIENT_VERSION', 'test-version')
+  vi.stubEnv('DSH_CLIENT_VERSION', profile === 'desktop' ? 'test-version' : undefined)
   vi.stubEnv('DSH_PRODUCT_ANALYTICS_OTLP_URL', `http://127.0.0.1:${address.port}/logs`)
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   ctx.provide('profileContext', {
-    name: profile, dir: '/profile', patchPath: '/profile/cordis.patch.yml', installAnchor: '/profile/package.json',
-    cwd: '/workspace', home: '/home', startedBundles: [], overlayPaths: [], telemetryDisabledEnv: undefined,
+    name: profile, runtimeVersion: 'runtime-version', dir: '/profile', patchPath: '/profile/cordis.patch.yml', installAnchor: '/profile/package.json',
+    cwd: '/workspace', home: '/home', startedBundles: [], overlayPaths: [], telemetryDisabledEnv,
   })
   const identity = vi.fn().mockResolvedValue(undefined)
   ctx.provide('deepseekAccount', { getDeviceIdentity: identity } as never)
@@ -41,8 +52,8 @@ it.each(['desktop', 'web'])('limits collection and its shutdown to the Desktop l
   await ctx.loader.root.update(entries)
   await ctx.loader.await()
   const entry = ctx.loader.resolve('desktop-product-telemetry')
-  expect(entry.disabled).toBe(profile !== 'desktop')
-  if (profile !== 'desktop') {
+  expect(entry.disabled).toBe(!mounted)
+  if (!mounted) {
     expect(ctx.get('productTelemetry')).toBeUndefined()
     expect(ctx.get('productAnalytics')).toBeUndefined()
     return
@@ -57,6 +68,7 @@ it.each(['desktop', 'web'])('limits collection and its shutdown to the Desktop l
   onTestFinished(() => { lifetime.abort() })
   const policy = analytics.watchPolicy(lifetime.signal)[Symbol.asyncIterator]()
   expect(await policy.next()).toEqual({ value: true, done: false })
+  const emit = vi.spyOn(ctx.productTelemetry, 'emit')
   for (const enabled of [false, true]) {
     const changed = policy.next()
     await ctx.loader.root.update(entries.map(row => row.id === 'product-analytics'
@@ -67,11 +79,30 @@ it.each(['desktop', 'web'])('limits collection and its shutdown to the Desktop l
     expect(entry.fiber === telemetryFiber).toBe(true)
     if (!enabled) {
       await analytics.report({ eventName: 'desktop_app_launch', timestamp: 1, attributes: {} })
+      await analytics.report({ eventName: 'sidebar_menu_click', timestamp: 123, attributes: { menu_name: 'new_session' } })
+      expect(emit).not.toHaveBeenCalled()
       expect(identity).not.toHaveBeenCalled()
     }
   }
-  const emit = vi.spyOn(ctx.productTelemetry, 'emit')
   await analytics.report({ eventName: 'desktop_app_launch', timestamp: 1, attributes: {} })
+  if (profile === 'web') {
+    expect(emit).not.toHaveBeenCalled()
+    await analytics.report({ eventName: 'sidebar_menu_click', timestamp: 123, attributes: { menu_name: 'new_session' } })
+    expect(identity).not.toHaveBeenCalled()
+    expect(emit).toHaveBeenCalledExactlyOnceWith({
+      eventName: 'sidebar_menu_click', body: 'sidebar_menu_click', timestamp: 123,
+      attributes: { menu_name: 'new_session' },
+    })
+    lifetime.abort()
+    await policy.return?.()
+    await entry.fiber!.dispose()
+    const payload = await received.promise
+    expect(payload).toContain('deepseek-harness-web')
+    expect(payload).toContain('runtime-version')
+    expect(payload).toContain('sidebar_menu_click')
+    expect(payload).toContain('new_session')
+    return
+  }
   expect(emit).toHaveBeenCalledOnce()
   const attributes = emit.mock.calls[0]?.[0].attributes
   expect(attributes?.app_version).toBe('test-version')
