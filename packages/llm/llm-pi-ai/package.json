@@ -53,7 +53,7 @@
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-util-values": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
-    "@earendil-works/pi-ai": "^1.9.0"
+    "@earendil-works/pi-ai": "^1.10.0"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
