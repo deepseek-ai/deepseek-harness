@@ -22,7 +22,9 @@ internal sealed class WindowState(ResolvedWindow window)
     internal nint Handle { get; } = window.Handle;
     internal uint ProcessId { get; } = window.ProcessId;
     private readonly Lazy<uint?> integrityLevel = new(() => ProcessIntegrity.ReadProcess(window.ProcessId));
-    internal bool IsCurrent => Win32.GetWindowThreadProcessId(Handle, out var processId) != 0 && processId == ProcessId;
+    internal bool IsCurrent => Win32.GetWindowThreadProcessId(Handle, out var processId) != 0
+        && processId == ProcessId
+        && Win32.GetAncestor(Handle, 2) == Handle;
 
     internal void RequireControl()
     {
