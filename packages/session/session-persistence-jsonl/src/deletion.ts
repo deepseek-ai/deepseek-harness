@@ -12,7 +12,7 @@
 import { randomBytes } from 'node:crypto'
 import { rename, rm } from 'node:fs/promises'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionDeletionOutcome, SessionDeletionReservation } from '@deepseek-ai/dsh-session-persistence'
+import type { SessionDeletionReservation } from '@deepseek-ai/dsh-session-persistence'
 import type { SessionWriteLease } from './lease.ts'
 
 /**
@@ -56,6 +56,8 @@ export interface JsonlDeletionOwner {
 /** {@link SessionDeletionReservation} over one JSONL session directory. */
 export class JsonlSessionDeletionReservation implements SessionDeletionReservation {
   private state: 'held' | 'released' | 'deleted' = 'held'
+  /** The in-flight deletion; `release` waits for it so the lock outlives the rename. */
+  private deleting: Promise<void> | undefined
 
   /**
    * @param owner - backend bookkeeping updated when the reservation ends.
@@ -72,19 +74,24 @@ export class JsonlSessionDeletionReservation implements SessionDeletionReservati
 
   /**
    * Rename the session directory to residue, end the reservation, and remove the residue.
-   * @returns `deleted` after the rename, `absent` when no directory existed.
+   * @returns resolution after the rename and the reservation's release.
    */
-  async delete(): Promise<SessionDeletionOutcome> {
+  delete(): Promise<void> {
     if (this.state !== 'held') {
-      throw /* plain-error: Reusing an ended reservation is a caller defect. */ new Error(
+      return Promise.reject(/* plain-error: Reusing an ended reservation is a caller defect. */ new Error(
         `session "${this.id}": the deletion reservation is already ${this.state}`,
-      )
+      ))
     }
+    this.deleting ??= this.removeHistory()
+    return this.deleting
+  }
+
+  private async removeHistory(): Promise<void> {
     const dir = this.dir
     if (dir === undefined) {
       this.state = 'deleted'
       await this.owner.endReservation(this.id, this.lease)
-      return 'absent'
+      return
     }
     const residue = `${dir}${DELETION_RESIDUE_INFIX}${randomBytes(6).toString('hex')}`
     // A failed rename leaves the session intact and the reservation held, so the caller releases it.
@@ -98,14 +105,22 @@ export class JsonlSessionDeletionReservation implements SessionDeletionReservati
       // The session is already gone from every lookup; a later listing removes the residue.
       this.owner.reportResidue(residue, error)
     }
-    return 'deleted'
   }
 
   /**
-   * Release the reservation without touching the session directory.
+   * Release the reservation without touching the session directory. A
+   * deletion already in flight finishes first, so its lock covers the rename.
    * @returns resolution once the claim and lock are released.
    */
   async release(): Promise<void> {
+    if (this.deleting !== undefined) {
+      try {
+        await this.deleting
+      } catch (error: unknown) {
+        // The failed deletion left the reservation held; release it below.
+        void error
+      }
+    }
     if (this.state !== 'held') return
     this.state = 'released'
     await this.owner.endReservation(this.id, this.lease)

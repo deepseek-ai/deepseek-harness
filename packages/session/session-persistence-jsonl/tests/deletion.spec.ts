@@ -31,6 +31,8 @@ import { SessionWriteLease } from '../src/lease.ts'
 const refuse = vi.hoisted(() => ({
   /** Next rename of a session directory fails EBUSY. */
   rename: false,
+  /** Resolves one rename to let a test hold it in flight. */
+  renameGate: undefined as Promise<void> | undefined,
   /** Removals of residue directories fail EACCES while set. */
   residueRemoval: false,
   /** Next lock acquisition (flock, or the Windows semaphore) fails EACCES, a non-contention refusal. */
@@ -51,6 +53,9 @@ vi.mock('node:fs/promises', async (importOriginal) => {
         refuse.rename = false
         fail('EBUSY', 'rename')
       }
+      const gate = refuse.renameGate
+      refuse.renameGate = undefined
+      await gate
       return actual.rename(from, to)
     }) as typeof actual.rename,
     rm: (async (path: string, options?: Parameters<typeof actual.rm>[1]) => {
@@ -104,6 +109,7 @@ const contexts: Context[] = []
 
 afterEach(async () => {
   refuse.rename = false
+  refuse.renameGate = undefined
   refuse.residueRemoval = false
   refuse.flock = false
   migrations.prepared = 0
@@ -171,6 +177,11 @@ describe('JSONL session deletion', () => {
     // The holding instance sees its own writer, the other one sees a foreign holder.
     expect(await second.isWriteHeldElsewhere(id('probed'))).toBe(false)
     expect(await first.isWriteHeldElsewhere(id('probed'))).toBe(true)
+    // A peer probe sees the same foreign holder, not this probe's own in-flight lock.
+    expect(await Promise.all([
+      first.isWriteHeldElsewhere(id('probed')),
+      first.isWriteHeldElsewhere(id('probed')),
+    ])).toEqual([true, true])
     await writer.close()
     expect(await first.isWriteHeldElsewhere(id('probed'))).toBe(false)
 
@@ -297,7 +308,7 @@ describe('JSONL session deletion', () => {
     expect(await readEvents(first, 'doomed')).toEqual(EVENTS)
 
     const reservation = await first.reserveDeletion(id('doomed'))
-    expect(await reservation.delete()).toBe('deleted')
+    await reservation.delete()
     expect(existsSync(dir)).toBe(false)
     expect((await readdir(dirname(dir))).filter(isDeletionResidue)).toEqual([])
 
@@ -317,19 +328,19 @@ describe('JSONL session deletion', () => {
     expect(await readEvents(first, 'doomed')).toEqual(EVENTS)
   })
 
-  it('answers absent for a session with no stored history', async () => {
+  it('deletes a session with no stored history without touching storage', async () => {
     const root = await freshRoot()
     const { persistence } = await mount(root)
 
     const absent = await persistence.reserveDeletion(id('never-stored'))
     await expect(persistence.create(meta('never-stored'))).rejects.toBeInstanceOf(SessionAlreadyExistsError)
-    expect(await absent.delete()).toBe('absent')
+    await absent.delete()
 
     // A created session whose handle closed before materializing never existed.
     const blank = await persistence.create(meta('blank'))
     await blank.close()
     const reservation = await persistence.reserveDeletion(id('blank'))
-    expect(await reservation.delete()).toBe('absent')
+    await reservation.delete()
     await stored(persistence, 'blank')
   })
 
@@ -345,6 +356,38 @@ describe('JSONL session deletion', () => {
     expect(await readEvents(persistence, 'busy')).toEqual(EVENTS)
   })
 
+  it('keeps the lock until a deletion already in flight finishes', async () => {
+    const root = await freshRoot()
+    const { persistence } = await mount(root)
+    await stored(persistence, 'racing')
+    const reservation = await persistence.reserveDeletion(id('racing'))
+    let openRename: () => void = () => {}
+    refuse.renameGate = new Promise<void>((resolve) => { openRename = resolve })
+
+    const deleting = reservation.delete()
+    // The rename is in flight; releasing must not hand the lock to another writer.
+    const releasing = reservation.release()
+    await expect((await mount(root)).persistence.open(id('racing'), 'write'))
+      .rejects.toBeInstanceOf(SessionAlreadyOwnedError)
+    openRename()
+    await Promise.all([deleting, releasing])
+    expect(existsSync(sessionDir(root, '/work', id('racing')))).toBe(false)
+  })
+
+  it('releases a reservation left behind when the plugin unloads', async () => {
+    const root = await freshRoot()
+    const { ctx, persistence } = await mount(root)
+    await stored(persistence, 'left')
+    await persistence.reserveDeletion(id('left'))
+
+    await ctx.fiber.dispose()
+
+    // The kernel lock is free again, so another backend over the same root writes.
+    const next = await mount(root)
+    const writer = await next.persistence.open(id('left'), 'write')
+    await writer.close()
+  })
+
   it('reports residue it cannot remove and removes it at a later listing', async () => {
     const root = await freshRoot()
     const { ctx, persistence } = await mount(root)
@@ -353,7 +396,7 @@ describe('JSONL session deletion', () => {
     refuse.residueRemoval = true
 
     const reservation = await persistence.reserveDeletion(id('stuck'))
-    expect(await reservation.delete()).toBe('deleted')
+    await reservation.delete()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('remains until a later listing removes it'))
     const project = dirname(sessionDir(root, '/work', id('stuck')))
     expect((await readdir(project)).filter(isDeletionResidue)).toHaveLength(1)
@@ -393,7 +436,7 @@ describe('JSONL session deletion', () => {
     await fork.close()
 
     const reservation = await persistence.reserveDeletion(id('parent'))
-    expect(await reservation.delete()).toBe('deleted')
+    await reservation.delete()
     expect(await readEvents(persistence, 'fork')).toEqual([...EVENTS, marker])
   })
 
@@ -410,7 +453,7 @@ describe('JSONL session deletion', () => {
     const { persistence } = await mount(root)
 
     const reservation = await persistence.reserveDeletion(id('old-parent'))
-    expect(await reservation.delete()).toBe('deleted')
+    await reservation.delete()
     expect(migrations.prepared).toBe(0)
     expect(await readdir(sessionDir(root, undefined, id('old-child')))).toEqual(['session.v3.jsonl'])
   })

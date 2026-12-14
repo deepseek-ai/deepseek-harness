@@ -388,6 +388,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
         await lease?.release()
       } finally {
         this.tracker.releaseClaim(id)
+        this.tracker.dropDeletion(id)
       }
     },
     forgetDeleted: (id, dir) => {
@@ -725,11 +726,18 @@ export class JsonlSessionPersistence extends SessionPersistence {
     options?.signal?.throwIfAborted()
     await this.ensureRootEncoding()
     options?.signal?.throwIfAborted()
+    const held = await this.tracker.joinWriteProbe(id, () => this.probeWriteLock(id))
+    options?.signal?.throwIfAborted()
+    return held
+  }
+
+  /** Take the lock without waiting, release it, and report the outcome. */
+  private async probeWriteLock(id: SessionId): Promise<boolean> {
     if (this.tracker.isWriting(id)) return false
     // The claim keeps this process's own write opens off the lock while the probe holds it.
     this.tracker.claimWrite(id)
     try {
-      const resolved = await this.findLog(id, options?.signal)
+      const resolved = await this.findLog(id)
       if (resolved === undefined) return false
       let lease: SessionWriteLease
       try {
@@ -765,7 +773,9 @@ export class JsonlSessionPersistence extends SessionPersistence {
       const dir = resolved === undefined ? undefined : dirname(resolved.currentPath)
       if (dir !== undefined) lease = await this.acquireLease(id, undefined, dir)
       options?.signal?.throwIfAborted()
-      return new JsonlSessionDeletionReservation(this.deletionOwner, id, dir, lease)
+      const reservation = new JsonlSessionDeletionReservation(this.deletionOwner, id, dir, lease)
+      this.tracker.adoptDeletion(reservation, id)
+      return reservation
     } catch (error: unknown) {
       throw await this.rollbackWriteClaim(id, lease, error, 'deletion reservation')
     }

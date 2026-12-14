@@ -325,8 +325,8 @@ The optional `eventCount`/`sizeBytes` fields remain cheap backend observations f
 Deletion is an optional backend capability that `capabilities().delete` reports. It takes three steps so a caller can refuse before changing anything and delete only under exclusive ownership:
 
 - `isWriteHeldElsewhere(id)` is a read-only check: it answers whether another process holds the session's write lock at the moment of the call and keeps no lock. Write ownership held by this process and an absent session answer `false`. A backend may take the lock briefly to answer, so a concurrent write open elsewhere can be refused once, as when two writers race.
-- `reserveDeletion(id)` takes and keeps the session's cross-process write lock without waiting and returns a `SessionDeletionReservation`. It rejects with `SessionAlreadyOwnedError` while a writer in this process or another process holds the session, and with a `HarnessError` coded `SESSION_DELETE_UNSUPPORTED` when the backend cannot delete. A session that does not exist still yields a reservation.
-- While the reservation is held, every `create` and write open of the id is refused in every process; `open(id, 'read')`, `stat`, and `list` keep working, so owners can still read the log before it goes. `reservation.delete()` removes the stored history and answers `deleted`, or `absent` when none existed; afterwards `stat` returns `undefined`, `list` omits the session, and `open` throws `SessionPersistenceNotFoundError`. `reservation.release()` and disposal end the reservation without deleting. The reservation lasts only while its process lives.
+- `reserveDeletion(id)` takes and keeps the session's cross-process write lock without waiting and returns a `SessionDeletionReservation`. It rejects with `SessionAlreadyOwnedError` while a writer in this process or another process holds the session, and with a `HarnessError` coded `SESSION_DELETE_UNSUPPORTED` when the backend cannot delete. A session that does not exist still yields a reservation, which holds only this process's write claim.
+- While the reservation is held, a stored session's `create` and write open are refused in every process; an id with no stored history is refused only within the holding process. `open(id, 'read')`, `stat`, and `list` keep working, so owners can still read the log before it goes. `reservation.delete()` removes the stored history; afterwards `stat` returns `undefined`, `list` omits the session, and `open` throws `SessionPersistenceNotFoundError`. `reservation.release()` and disposal end the reservation without deleting. The reservation lasts only while its process lives.
 
 Deleting a session never changes another stored session: forks created from it with a copied `parentSource` prefix keep their history. The JSONL backend renames the session directory to residue before removing it; the SQLite backend reports `delete: false` because forks share stored Segments.
 
@@ -467,7 +467,7 @@ abstract isWriteHeldElsewhere(id: SessionId, options?: SessionPersistenceWriteHe
 /**
  * Take and keep the session's cross-process write lock for deletion,
  * without waiting. A session that does not exist still yields a
- * reservation whose `delete()` answers `absent`.
+ * reservation, which holds only this process's write claim.
  * @param id - the session to reserve.
  * @param options - optional cancellation.
  * @returns the held reservation; the caller must delete or release it.

@@ -222,6 +222,8 @@ export class SqliteStore {
   private readonly chains = new Map<SessionId, { head: number; nodes: Map<number, Segment> }>()
   private readonly handles = new Set<SqliteSessionHandle>()
   private readonly writers = new Map<SessionId, SqliteSessionHandle>()
+  /** In-flight write-lock probes, one per Session, so concurrent probes agree. */
+  private readonly writeProbes = new Map<SessionId, Promise<boolean>>()
   /** Appended batches awaiting the next group commit, in arrival order. */
   private readonly commitQueue: PendingAppend[] = []
   private commitDrain: Promise<void> | undefined
@@ -1005,6 +1007,20 @@ export class SqliteStore {
    */
   async isWriteHeldElsewhere(header: SessionHeader): Promise<boolean> {
     this.check()
+    const running = this.writeProbes.get(header.id)
+    if (running !== undefined) return running
+    const started = this.probeWriteHeld(header)
+    this.writeProbes.set(header.id, started)
+    void started.finally(() => {
+      if (this.writeProbes.get(header.id) === started) this.writeProbes.delete(header.id)
+    }).catch(() => {
+      // The waiting callers observe the probe's rejection.
+    })
+    return started
+  }
+
+  /** Take the artifact lock without waiting, release it, and report the outcome. */
+  private async probeWriteHeld(header: SessionHeader): Promise<boolean> {
     if (this.writers.has(header.id) || this.creating.has(header.id) || this.pendingCreates.has(header.id)) return false
     let lease: { release(): Promise<void> }
     try {
