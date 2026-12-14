@@ -21,11 +21,12 @@ export function Pointer({ data, width, height, frameRate }: Props): ReactNode {
 /** Sample the browser's easing curves at the preview rate, even if the document delivers no frames. */
 function play(element: HTMLElement, startedAt: number, frameRate: number): () => void {
   const animations = element.getAnimations({ subtree: true })
-  const end = Math.max(0, ...animations.map(animation => animation.effect?.getComputedTiming().endTime ?? 0))
+  const start = performance.now() - Math.max(0, Date.now() - startedAt)
+  const end = Math.max(0, ...animations.map(animation => Number(animation.effect?.getComputedTiming().endTime ?? 0)))
   for (const animation of animations) animation.pause()
   let timer: ReturnType<typeof setTimeout> | undefined
   const tick = (): void => {
-    const elapsed = Math.min(end, Math.max(0, Date.now() - startedAt))
+    const elapsed = Math.min(end, performance.now() - start)
     for (const animation of animations) animation.currentTime = elapsed
     if (elapsed < end) timer = setTimeout(tick, Math.min(1000 / frameRate, end - elapsed))
   }
@@ -37,9 +38,7 @@ type MotionProps = Pick<Props, 'width' | 'height' | 'frameRate'> & { cue: z.infe
 
 function Motion({ cue, width, height, frameRate }: MotionProps): ReactNode {
   // Late mounts join the action in progress. Geometry-only updates keep its clock running.
-  const mount = useCallback((node: HTMLDivElement | null) => {
-    if (node) return play(node, cue.startedAt, frameRate)
-  }, [cue.startedAt, frameRate])
+  const mount = useCallback((node: HTMLDivElement) => play(node, cue.startedAt, frameRate), [cue.startedAt, frameRate])
   const { fromX, fromY, x, y, toX, toY, travelMs, dragMs, clicks, holdMs, reducedMotion } = cue
   const drag = toX !== x || toY !== y
   const translate = (dx: number, dy: number) => `translate(${dx / width * 100}%, ${dy / height * 100}%)`
