@@ -3,7 +3,7 @@ import { mkdir, rm, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
-import { checkpointRowsOf, createLiveSession, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession, registerTestAgent, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import { SessionLogOffset } from '@deepseek-ai/dsh-session'
@@ -257,7 +257,7 @@ describe('the lifetime of the registrations', () => {
 
     const scope = ctx.plugin(() => {})
     const second = { ...first.agent, ctx: scope.ctx }
-    const registration = ctx.agents.register(second)
+    const registration = registerTestAgent(ctx, second)
     await registration
     expect(extraRoots(ctx, second)).toEqual([api])
     await registration()
