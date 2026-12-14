@@ -250,8 +250,15 @@ it('composes current profile, home, and overlay files with telemetry precedence'
   expect(composeEntries([readProfilePatches('test', context)])[0]?.disabled).toBe(true)
   const enabled = { ...context, telemetryDisabledEnv: undefined }
   for (const telemetryModeEnv of ['FULL', 'PRODUCT,', 'DISABLED,PRODUCT', 'FEEDBACK_ONLY,PRODUCT']) {
-    const rows = composeEntries([readProfilePatches('test', { ...enabled, telemetryModeEnv })])
-    expect(rows[0]).toMatchObject({ config: { mode: telemetryModeEnv } })
+    const warn = vi.fn()
+    const invalid = { ...enabled, telemetryModeEnv }
+    const rows = composeEntries([readProfilePatches('test', invalid, undefined, warn)])
+    expect(rows[0]).toMatchObject({ config: { mode: 'DISABLED' } })
+    expect(composeEntries([readProfilePatches('test', invalid)])).toEqual(rows)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('invalid DSH_TELEMETRY_MODE'))
+    warn.mockClear()
+    readProfilePatches('test', { ...context, telemetryModeEnv }, undefined, warn)
+    expect(warn).not.toHaveBeenCalled()
   }
   const productOnly = { ...enabled, telemetryModeEnv: 'PRODUCT' }
   expect(composeEntries([readProfilePatches('test', productOnly)])[0]).toMatchObject({ config: { mode: 'DISABLED' } })

@@ -69,15 +69,16 @@ export function readBundlePatches(binName: string, context: ProfileContext, init
   return profile.layers.flatMap(layer => layer.patches)
 }
 
-function telemetrySelection(raw: string | undefined) {
+function telemetrySelection(binName: string, raw: string | undefined, warn?: (message: string) => void) {
   const mode = raw || 'FEEDBACK,PRODUCT'
   if (mode === 'DISABLED') return { feedback: false, product: false }
   if (mode === 'FEEDBACK_ONLY') return { feedback: true, product: false }
   const channels = new Set(mode.split(',').map(channel => channel.trim()))
   for (const channel of channels) {
     if (channel !== 'FEEDBACK' && channel !== 'PRODUCT') {
-      // Preserve the Session plugin's configuration diagnostic without stopping the application.
-      return { feedback: false, product: false, invalidMode: mode }
+      warn?.(`${binName}: warning: invalid DSH_TELEMETRY_MODE. Feedback uploads and product analytics are disabled. `
+        + 'Use FEEDBACK or PRODUCT, combine them with a comma, or set DISABLED.')
+      return { feedback: false, product: false }
     }
   }
   return { feedback: channels.has('FEEDBACK'), product: channels.has('PRODUCT') }
@@ -87,10 +88,13 @@ function telemetrySelection(raw: string | undefined) {
  * @param binName Diagnostic prefix for malformed or missing configuration.
  * @param context Data supplied by the profile launcher.
  * @param initialProfile Already loaded startup profile; omitted reads the current files.
+ * @param warn Startup diagnostic sink. Omit when recomposing a running profile.
  * @returns Detached ordered patches; this function does not update the Loader.
  * @throws When a present patch file or any overlay file is missing, unreadable, or not a patch list.
  */
-export function readProfilePatches(binName: string, context: ProfileContext, initialProfile?: Profile): PatchOptions[] {
+export function readProfilePatches(
+  binName: string, context: ProfileContext, initialProfile?: Profile, warn?: (message: string) => void,
+): PatchOptions[] {
   const patches = structuredClone([
     ...readBundlePatches(binName, context, initialProfile),
     ...(initialProfile?.patches ?? loadOptionalPatches(binName, context.patchPath) ?? []),
@@ -100,12 +104,14 @@ export function readProfilePatches(binName: string, context: ProfileContext, ini
   const entries = composeEntries([patches])
   const hasSession = entries.some(row => row.id === TELEMETRY_ROW_ID)
   const telemetryPatch = resolveTelemetryPatch(context.telemetryDisabledEnv, hasSession)
-  const selection = telemetrySelection(context.telemetryModeEnv)
+  const selection = context.telemetryDisabledEnv
+    ? { feedback: false, product: false }
+    : telemetrySelection(binName, context.telemetryModeEnv, warn)
   if (telemetryPatch !== undefined) patches.push(telemetryPatch)
   else if (hasSession && !selection.feedback) {
-    patches.push({ id: TELEMETRY_ROW_ID, config: { mode: selection.invalidMode ?? 'DISABLED' } })
+    patches.push({ id: TELEMETRY_ROW_ID, config: { mode: 'DISABLED' } })
   }
-  if (context.telemetryDisabledEnv || !selection.product) {
+  if (!selection.product) {
     for (const { id } of entries) {
       if (id === 'desktop-product-telemetry' || id === 'product-analytics') patches.push({ id, disabled: true })
     }

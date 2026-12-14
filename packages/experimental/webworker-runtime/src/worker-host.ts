@@ -356,7 +356,9 @@ interface AppBootFace {
   ): Promise<HostContext>
   loadProfile(binName: string, name: string, installAnchor: string, home: string): LoadedProfile
   reportSkippedBundles(binName: string, profile: LoadedProfile): void
-  readProfilePatches(binName: string, context: ProfileContext, initialProfile: LoadedProfile): unknown[]
+  readProfilePatches(
+    binName: string, context: ProfileContext, initialProfile: LoadedProfile, warn: (message: string) => void,
+  ): unknown[]
   loadLayeredEnv(binName: string, cwd: string): unknown
   PluginPackages: unknown
 }
@@ -445,7 +447,7 @@ function prepareProfile(
     startedBundles: loaded.layers.map(layer => layer.packageName),
     overlayPaths: [], telemetryDisabledEnv: env.DSH_TELEMETRY_DISABLED, telemetryModeEnv: env.DSH_TELEMETRY_MODE,
   }
-  return { patches: appBoot.readProfilePatches(BIN_NAME, profile, loaded), profile, environment }
+  return { patches: appBoot.readProfilePatches(BIN_NAME, profile, loaded, console.warn), profile, environment }
 }
 
 /**
