@@ -27,6 +27,7 @@ export const DEFAULT_PRODUCT_APPROVAL_PATHS = Object.freeze([
   '!packages/core/**/*',
   '!packages/test-support/**/*',
   '!packages/typert/**/*',
+  '!packages/experimental/exec-host*/**/*',
 ])
 // Non-JSX JS/TS files only: JSX text nodes can contain literal `//` or `/*`, so `.tsx`/`.jsx` fail closed.
 const COMMENT_EXEMPT_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'])

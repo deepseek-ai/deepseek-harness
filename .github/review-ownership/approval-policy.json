@@ -26,6 +26,7 @@
     "packages/*/*/src/**/*.css",
     "!packages/core/**/*",
     "!packages/test-support/**/*",
-    "!packages/typert/**/*"
+    "!packages/typert/**/*",
+    "!packages/experimental/exec-host*/**/*"
   ]
 }

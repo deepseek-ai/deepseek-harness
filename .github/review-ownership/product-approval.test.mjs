@@ -66,6 +66,9 @@ test('matches the repository Product Approval include and exclude path patterns'
     'packages/bundle/base/src/cordis.yml',
     'packages/client/ui-primitives/src/icon.svg',
     'packages/client/ui-primitives/src/README.md',
+    'packages/experimental/client-ui-exec-host/src/client/ExecHostOption.tsx',
+    'packages/experimental/tool-exec-host/src/index.ts',
+    'packages/fs/fs-exec-host/src/index.ts',
   ]
   for (const path of included) {
     assert.equal(isProductApprovalPath(path), true, path)
@@ -81,6 +84,10 @@ test('matches the repository Product Approval include and exclude path patterns'
     'packages/core/session/locale/en.json',
     'packages/test-support/llm-mock-server/src/index.ts',
     'packages/typert/typert/src/index.ts',
+    'packages/experimental/exec-host/src/types.ts',
+    'packages/experimental/exec-host-local/src/index.ts',
+    'packages/experimental/exec-host-ssh/src/bootstrap/daemon.ts',
+    'packages/experimental/exec-host-ssh-config/locale/en.json',
     'packages/client/ui-chat/tests/tool.spec.ts',
     'packages/client/ui-chat/README.md',
     'packages/client/ui-chat/src/data.json',
