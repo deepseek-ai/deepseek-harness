@@ -107,11 +107,14 @@
   z-index: 1100;
   display: flex;
   flex-direction: column;
-  /* Rows size the card up to its visible bounds; longer names ellipsize. */
+  /* Rows size the card up to its visible bounds; longer names ellipsize. The
+     percentage bound keeps a wider row inside the placement area left of the
+     trigger's right edge: a row that overflowed it would select a fallback,
+     and Chromium keeps a selected fallback after the row narrows again. */
   width: fit-content;
   height: fit-content;
   min-width: min(240px, calc(100vw - 24px));
-  max-width: min(420px, calc(100vw - 24px));
+  max-width: min(420px, calc(100vw - 24px), calc(100% - 12px));
   max-height: min(360px, calc(100dvh - 96px));
   overflow: hidden;
   padding: 4px;
