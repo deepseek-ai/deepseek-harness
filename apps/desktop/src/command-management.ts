@@ -18,6 +18,7 @@ interface CommandState {
   activeCommand?: string
   backup?: string
   preservedBackup?: string
+  registrationMissing?: boolean
   occupied: boolean
   selectionUnknown?: boolean
 }
@@ -67,6 +68,7 @@ function parseState(value: unknown, platform: NodeJS.Platform): CommandState {
   return {
     fingerprint: value.fingerprint, managed: value.managed, available: value.available,
     destination, launcher,
+    ...platform === 'linux' && value.registrationMissing === true ? { registrationMissing: true } : {},
     occupied: platform === 'win32' ? typeof value.activeCommand === 'string' : value.kind !== 'missing',
     ...typeof value.target === 'string' ? { target: value.target } : {},
     ...typeof value.activeCommand === 'string' ? { activeCommand: value.activeCommand } : {},
@@ -173,7 +175,7 @@ export class DesktopCommandManager {
 
   private async inspect(): Promise<CommandState> {
     const state = await this.worker('inspect')
-    if (process.platform !== 'darwin' && process.platform !== 'linux') return state
+    if (state.registrationMissing || (process.platform !== 'darwin' && process.platform !== 'linux')) return state
     try {
       return { ...state, ...await shellCommand() }
     } catch {
@@ -194,12 +196,18 @@ export class DesktopCommandManager {
     }
     try {
       const state = await this.inspect()
-      const choice = await this.options.show(presentCommandManagement({
+      const choice = await this.options.show(state.registrationMissing ? {
+        type: 'warning', title: messages.cliCommandTitle, message: messages.cliCommandRegistration,
+        detail: messages.cliCommandRestoreEntry,
+        buttons: state.managed ? [messages.cliCommandClose, messages.cliCommandRemove] : [messages.cliCommandClose],
+        defaultId: 0, cancelId: 0,
+      } : presentCommandManagement({
         ...state, ...process.platform === 'linux' && process.env.APPIMAGE ? { appImage: process.env.APPIMAGE } : {},
       }, messages, process.platform))
       if (this.options.isQuitting()) return
-      const operation = state.managed ? (choice.response === 1 ? 'install' : choice.response === 2 ? 'remove' : undefined)
-        : choice.response === 0 ? 'install' : undefined
+      const operation = state.registrationMissing ? (state.managed && choice.response === 1 ? 'remove' : undefined)
+        : state.managed ? (choice.response === 1 ? 'install' : choice.response === 2 ? 'remove' : undefined)
+          : choice.response === 0 ? 'install' : undefined
       if (operation === undefined) return
       const ownsSelection = state.managed
         && (state.activeCommand === undefined || sameCommand(state.activeCommand, state.destination, process.platform))
@@ -234,10 +242,10 @@ export class DesktopCommandManager {
       if (this.options.isQuitting()) return
       const code = error instanceof CommandWorkerError ? error.code : 'EIO'
       if (code === 'ECANCELED') return
-      if (code === 'EIMAGECONFLICT') {
+      if (code === 'EIMAGECONFLICT' || code === 'ENOREGISTRATION') {
         await this.options.show({
-          type: 'warning', title: messages.cliCommandTitle, message: messages.cliCommandImageConflict,
-          detail: messages.cliCommandMoveImage, buttons: [messages.updateAcknowledge], cancelId: 0,
+          type: 'warning', title: messages.cliCommandTitle, message: code === 'EIMAGECONFLICT' ? messages.cliCommandImageConflict : messages.cliCommandRegistration,
+          detail: code === 'EIMAGECONFLICT' ? messages.cliCommandMoveImage : messages.cliCommandRestoreEntry, buttons: [messages.updateAcknowledge], cancelId: 0,
         })
         return
       }

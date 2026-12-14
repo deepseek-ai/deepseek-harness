@@ -26,7 +26,9 @@ try {
         linkHelper: join(resources, 'runtime', 'cli', 'link-entry') }
     const state = operation === 'inspect' ? await inspectFileCommand(options)
       : operation === 'install' ? await installFileCommand(options, fingerprint) : await removeFileCommand(options, fingerprint)
-    process.stdout.write(JSON.stringify({ ok: true, state }) + '\n')
+    process.stdout.write(JSON.stringify({ ok: true, state: {
+      ...state, ...'registrationMissing' in options && options.registrationMissing ? { registrationMissing: true } : {},
+    } }) + '\n')
   } else if (process.platform === 'win32') {
     const systemRoot = process.env.SystemRoot ?? process.env.WINDIR
     if (systemRoot === undefined) throw new CommandInstallationError('ENOENT', 'Windows system directory is unavailable.')
