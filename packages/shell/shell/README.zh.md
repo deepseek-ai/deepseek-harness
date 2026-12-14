@@ -87,8 +87,7 @@ seam 本身不是执行器：每个组合只挂载一个提供方，工具即可
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 抽象服务 `ShellExecutor`，以及本地 Bash 和 PowerShell 共用的 `LocalShellConfigFields` 与 `LocalShellExecutor` |
-| [`src/local.ts`](src/local.ts) | 命令准备、deadline、进程结算和输出读取器 |
+| [`src/index.ts`](src/index.ts) | 抽象服务 `ShellExecutor` 和 `ctx.shell` 声明 |
 | [`src/types.ts`](src/types.ts) | 请求/spec 词汇、`ShellExecution`、`ShellRunResult` 与沙箱事实 |
 | [`src/render.ts`](src/render.ts) | `parseExitStatus`：shell 工具共享的退出状态标记约定 |
 

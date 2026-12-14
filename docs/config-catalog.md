@@ -517,7 +517,7 @@ type Route = Pick<LlmCallConfig, 'provider' | 'model'>
 ## `@deepseek-ai/dsh-bash-local`
 
 - `inject`: `subprocess`
-- `refs`: [`LocalShellConfig`](../packages/shell/shell/src/index.ts)
+- `refs`: [`LocalShellConfig`](../packages/shell/shell-local/src/index.ts)
 - `source`: [`packages/shell/bash-local/src/index.ts`](../packages/shell/bash-local/src/index.ts)
 
 ```ts config-catalog
@@ -4196,7 +4196,7 @@ export type LaunchConfig = {
 ## `@deepseek-ai/dsh-pwsh-local`
 
 - `inject`: `subprocess`
-- `refs`: [`LocalShellConfig`](../packages/shell/shell/src/index.ts) · `Volatile` (`@deepseek-ai/cordis`)
+- `refs`: [`LocalShellConfig`](../packages/shell/shell-local/src/index.ts) · `Volatile` (`@deepseek-ai/cordis`)
 - `source`: [`packages/shell/pwsh-local/src/index.ts`](../packages/shell/pwsh-local/src/index.ts)
 
 ```ts config-catalog
@@ -6982,6 +6982,7 @@ Abstract service classes — a deployment loads a concrete implementation packag
 | `@deepseek-ai/dsh-session-query` | `SessionQueryEngine` | — | [`packages/session-query/session-query/src/index.ts`](../packages/session-query/session-query/src/index.ts) |
 | `@deepseek-ai/dsh-session-search` | `SessionSearchService` | — | [`packages/session-search/session-search/src/index.ts`](../packages/session-search/session-search/src/index.ts) |
 | `@deepseek-ai/dsh-shell` | `ShellExecutor` | — | [`packages/shell/shell/src/index.ts`](../packages/shell/shell/src/index.ts) |
+| `@deepseek-ai/dsh-shell-local` | `LocalShellExecutor` | — | [`packages/shell/shell-local/src/index.ts`](../packages/shell/shell-local/src/index.ts) |
 | `@deepseek-ai/dsh-spill` | `SpillStore` | — | [`packages/spill/spill/src/index.ts`](../packages/spill/spill/src/index.ts) |
 | `@deepseek-ai/dsh-subprocess` | `SubprocessRuntime` | — | [`packages/subprocess/subprocess/src/index.ts`](../packages/subprocess/subprocess/src/index.ts) |
 <!-- END GENERATED config-catalog:seam -->

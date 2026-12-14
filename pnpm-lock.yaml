@@ -21801,6 +21801,9 @@ importers:
       '@deepseek-ai/dsh-shell':
         specifier: workspace:*
         version: link:../shell
+      '@deepseek-ai/dsh-shell-local':
+        specifier: workspace:*
+        version: link:../shell-local
       '@deepseek-ai/dsh-subprocess':
         specifier: workspace:*
         version: link:../../subprocess/subprocess
@@ -21859,6 +21862,9 @@ importers:
       '@deepseek-ai/dsh-shell':
         specifier: workspace:*
         version: link:../shell
+      '@deepseek-ai/dsh-shell-local':
+        specifier: workspace:*
+        version: link:../shell-local
       '@deepseek-ai/dsh-subprocess':
         specifier: workspace:*
         version: link:../../subprocess/subprocess
@@ -21900,10 +21906,6 @@ importers:
         version: link:../../subprocess/subprocess-local
 
   packages/shell/shell:
-    dependencies:
-      '@deepseek-ai/schemastery':
-        specifier: link:../../../vendor/schemastery
-        version: link:../../../vendor/schemastery
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~
@@ -21914,9 +21916,6 @@ importers:
       '@deepseek-ai/dsh-subprocess':
         specifier: workspace:*
         version: link:../../subprocess/subprocess
-      '@deepseek-ai/dsh-timeout':
-        specifier: workspace:*
-        version: link:../../util/timeout
 
   packages/shell/shell-env:
     dependencies:
@@ -21951,6 +21950,25 @@ importers:
       '@deepseek-ai/dsh-tools':
         specifier: workspace:*
         version: link:../../core/tools
+
+  packages/shell/shell-local:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/dsh-shell':
+        specifier: workspace:*
+        version: link:../shell
+      '@deepseek-ai/dsh-subprocess':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess
+      '@deepseek-ai/dsh-timeout':
+        specifier: workspace:*
+        version: link:../../util/timeout
 
   packages/shell/tool-bash:
     dependencies:

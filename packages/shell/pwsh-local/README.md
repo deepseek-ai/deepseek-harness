@@ -92,7 +92,7 @@ The executor is the PowerShell Service Provider for the `ctx.shell` seam built o
 
 | File | Role |
 |---|---|
-| [`executeLocalCommand`](../shell/src/local.ts) | Shared deadlines, output collection and process settlement |
+| [`executeLocalCommand`](../shell-local/src/local.ts) | Shared deadlines, output collection and process settlement |
 | [`src/index.ts`](src/index.ts) | Plugin entry: `PwshLocalExecutor`, `Config`, settings wiring, argv seam |
 | [`src/resolve.ts`](src/resolve.ts) | Pure `resolvePwshPath`/`candidatePwshPaths` executable resolution |
 | `tests/` | Exercised behavior: budgets, classification, resolution, background handles |

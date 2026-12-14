@@ -11,8 +11,9 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { LocalShellConfigFields, LocalShellExecutor, assertServiceableShellConfig } from '@deepseek-ai/dsh-shell'
-import type { LocalShellConfig, ShellExecSpec, ShellProgram } from '@deepseek-ai/dsh-shell'
+import { LocalShellConfigFields, LocalShellExecutor } from '@deepseek-ai/dsh-shell-local'
+import type { LocalShellConfig } from '@deepseek-ai/dsh-shell-local'
+import type { ShellExecSpec, ShellProgram } from '@deepseek-ai/dsh-shell'
 
 /**
  * Model-friendly environment overrides: disable colors, pagers, and
@@ -32,17 +33,6 @@ export const ENV_OVERRIDES = {
 export type Config = LocalShellConfig
 
 /**
- * Reject a resolved section this executor could not run with. The schema
- * expresses neither "positive and finite" nor the timer bound `graceMs` has to
- * fit, so a stored value that cannot be used fails at the next command.
- * @param config - the live configuration, schema-valid by construction.
- * @throws Error naming the field that cannot be used.
- */
-export function assertServiceableBashConfig(config: Config): void {
-  assertServiceableShellConfig('bash-local', config)
-}
-
-/**
  * Local bash executor over `ctx.subprocess`. Bounded output, spill files,
  * managed-range SIGTERM→SIGKILL escalation, and quiescence are the subprocess
  * service's mechanics; this executor supplies their configured budgets per spawn, so a
@@ -50,7 +40,7 @@ export function assertServiceableBashConfig(config: Config): void {
  * composition teardown) even across an executor reload.
  */
 export class LocalBashExecutor extends LocalShellExecutor<Config> {
-  static inject = ['subprocess']
+  static override inject = ['subprocess']
 
   static Config = z.object(LocalShellConfigFields)
 

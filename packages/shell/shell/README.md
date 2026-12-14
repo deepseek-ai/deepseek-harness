@@ -87,8 +87,7 @@ The package is one role of a standard capability seam: the Service Definition th
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Abstract `ShellExecutor` service, shared `LocalShellConfigFields` and `LocalShellExecutor` for both local dialects |
-| [`src/local.ts`](src/local.ts) | Command preparation, deadlines, process settlement and output readers |
+| [`src/index.ts`](src/index.ts) | Abstract `ShellExecutor` service and the `ctx.shell` declaration |
 | [`src/types.ts`](src/types.ts) | Request/spec vocabulary, `ShellExecution`, `ShellRunResult`, and sandbox facts |
 | [`src/render.ts`](src/render.ts) | `parseExitStatus`: the exit-status marker contract the shell tools share |
 

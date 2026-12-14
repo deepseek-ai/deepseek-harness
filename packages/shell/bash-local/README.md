@@ -87,7 +87,7 @@ The executor is a Service Provider for the `ctx.shell` seam built on the subproc
 
 | File | Role |
 |---|---|
-| [`executeLocalCommand`](../shell/src/local.ts) | Shared deadlines, output collection and process settlement |
+| [`executeLocalCommand`](../shell-local/src/local.ts) | Shared deadlines, output collection and process settlement |
 | [`src/index.ts`](src/index.ts) | Plugin entry: `LocalBashExecutor`, `Config`, settings-section wiring |
 | `tests/executor.spec.ts` | Exercised behavior: budgets, classification, background handles, ownership |
 | `tests/settings.spec.ts` | Settings layering over the composition entry |

@@ -7,8 +7,9 @@
 
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { LocalShellConfigFields, LocalShellExecutor, assertServiceableShellConfig } from '@deepseek-ai/dsh-shell'
-import type { LocalShellConfig, ShellExecSpec, ShellProgram } from '@deepseek-ai/dsh-shell'
+import { LocalShellConfigFields, LocalShellExecutor } from '@deepseek-ai/dsh-shell-local'
+import type { LocalShellConfig } from '@deepseek-ai/dsh-shell-local'
+import type { ShellExecSpec, ShellProgram } from '@deepseek-ai/dsh-shell'
 import { resolvePwshPath } from './resolve.ts'
 
 /**
@@ -49,23 +50,12 @@ export interface Config extends LocalShellConfig {
 export { candidatePwshPaths, resolvePwshPath } from './resolve.ts'
 
 /**
- * Reject a resolved section this executor could not run with. The schema
- * expresses neither "positive and finite" nor the timer bound `graceMs` has to
- * fit, so a stored value that cannot be used fails at the next command.
- * @param config - the live configuration, schema-valid by construction.
- * @throws Error naming the field that cannot be used.
- */
-export function assertServiceablePwshConfig(config: Config): void {
-  assertServiceableShellConfig('pwsh-local', config)
-}
-
-/**
  * Local PowerShell executor over `ctx.subprocess`. Bounded output, spill
  * files, and managed-range termination are the subprocess service's mechanics;
  * this executor supplies their configured budgets per spawn.
  */
 export class PwshLocalExecutor extends LocalShellExecutor<Config> {
-  static inject = ['subprocess']
+  static override inject = ['subprocess']
 
   static Config = z.object({
     ...LocalShellConfigFields,

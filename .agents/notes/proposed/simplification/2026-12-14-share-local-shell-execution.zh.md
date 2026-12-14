@@ -10,11 +10,15 @@ Status: proposed
 
 ## 提案
 
-由 [executeLocalCommand](../../../../packages/shell/shell/src/local.ts) 管理单条命令的生命周期，异步准备阶段也受调用方的 deadline 约束。提供方管理的进程范围仍由 `ctx.subprocess` 负责。两个插件共用一组[工作目录和预算字段](../../../../packages/shell/shell/src/index.ts)构建各自的 schema，PowerShell 另加 `pwshPath`。各插件仍自行选择可执行文件、命令参数和终端环境。各自的沙箱子类仍负责准备受限执行所需的参数，并判定沙箱是否拒绝了操作。
+由 [executeLocalCommand](../../../../packages/shell/shell-local/src/local.ts) 管理单条命令的生命周期，异步准备阶段也受调用方的 deadline 约束。提供方管理的进程范围仍由 `ctx.subprocess` 负责。两个插件共用一组[工作目录和预算字段](../../../../packages/shell/shell-local/src/index.ts)构建各自的 schema，PowerShell 另加 `pwshPath`。各插件仍自行选择可执行文件、命令参数和终端环境。各自的沙箱子类仍负责准备受限执行所需的参数，并判定沙箱是否拒绝了操作。
+
+[本地执行器基类](../../../../packages/shell/shell-local/README.zh.md)单独依赖 Schemastery 和超时工具。仅仅读取命令结果或提供其他执行方式的插件仍可以单独加载 `dsh-shell`。代价是需要额外发布一个包。
 
 原型只共享到进程句柄这一层。任务准入、前台命令超时后转入后台以及结果渲染仍由 `bash` 和 `pwsh` 工具负责。后续可先检查 Bash 处理远程任务的路径，再考虑共享这些操作。持久终端的管理方和销毁时机均与单次命令不同。
 
 ## 考虑过的替代方案
+
+**将本地执行器作为服务定义包的子路径导出。** 这可以避免在加载主入口时就加载执行器，但包级对等依赖仍会要求所有使用方提供超时工具。
 
 **让 PowerShell 继承 Bash 提供方。** 这样会让 Windows 组合依赖 Bash，PowerShell 也可能误用 Bash 的默认设置。
 

@@ -33,6 +33,7 @@
   "license": "MIT",
   "peerDependencies": {
     "@deepseek-ai/dsh-shell": "workspace:*",
+    "@deepseek-ai/dsh-shell-local": "workspace:*",
     "@deepseek-ai/dsh-subprocess": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~"
   },
@@ -41,6 +42,7 @@
   },
   "devDependencies": {
     "@deepseek-ai/dsh-shell": "workspace:*",
+    "@deepseek-ai/dsh-shell-local": "workspace:*",
     "@deepseek-ai/dsh-subprocess": "workspace:*",
     "@deepseek-ai/dsh-subprocess-local": "workspace:*",
     "@deepseek-ai/dsh-timeout": "workspace:*",

@@ -10,11 +10,15 @@ The two local shell providers implement the same deadlines, output cursors, spil
 
 ## Proposal
 
-Give [executeLocalCommand](../../../../packages/shell/shell/src/local.ts) the lifetime of a single command, including asynchronous preparation under the caller’s deadline. Keep the provider-managed process range with `ctx.subprocess`. Both plugins build their schemas from the same [working directory and budget fields](../../../../packages/shell/shell/src/index.ts). PowerShell adds its own `pwshPath`. Each plugin still chooses the executable, command arguments and terminal environment. Their sandbox subclasses still prepare confined arguments and classify denials.
+Give [executeLocalCommand](../../../../packages/shell/shell-local/src/local.ts) the lifetime of a single command, including asynchronous preparation under the caller’s deadline. Keep the provider-managed process range with `ctx.subprocess`. Both plugins build their schemas from the same [working directory and budget fields](../../../../packages/shell/shell-local/src/index.ts). PowerShell adds its own `pwshPath`. Each plugin still chooses the executable, command arguments and terminal environment. Their sandbox subclasses still prepare confined arguments and classify denials.
+
+The [local provider base](../../../../packages/shell/shell-local/README.md) owns the Schemastery and timeout dependencies. Plugins that only read command results or supply a different executor can still import `dsh-shell` alone. This costs one additional package to publish.
 
 The prototype stops at the process handle. The `bash` and `pwsh` tools still own job admission, foreground promotion and rendering. A later change can share those operations after checking Bash’s remote job path. Persistent terminals have a different owner and teardown point.
 
 ## Alternatives considered
+
+**Export a local executor subpath from the service definition.** This avoids eager loading at the root entry but still requires the timeout peer for every consumer of the package.
 
 **Make PowerShell inherit the Bash provider.** This would give Windows compositions a Bash dependency and make Bash defaults available to PowerShell by accident.
 

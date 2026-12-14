@@ -1,11 +1,11 @@
 /**
  * Deadline and output handling for one command, including asynchronous sandbox preparation.
- * @module @deepseek-ai/dsh-shell/local
+ * @module @deepseek-ai/dsh-shell-local/local
  */
 
 import type { SubprocessHandle, SubprocessOutputReader } from '@deepseek-ai/dsh-subprocess'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
-import type { CollectedOutput, ShellExecSpec, ShellExecution, ShellProcess, ShellProcessRead, ShellRunResult } from './types.ts'
+import type { CollectedOutput, ShellExecSpec, ShellExecution, ShellProcess, ShellProcessRead, ShellRunResult } from '@deepseek-ai/dsh-shell'
 
 /** Project a settled collect-mode reader into the final CollectedOutput shape. */
 function finalOutput(reader: SubprocessOutputReader): CollectedOutput {

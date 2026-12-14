@@ -27,6 +27,9 @@
       "path": "../../shell/shell"
     },
     {
+      "path": "../../shell/shell-local"
+    },
+    {
       "path": "../../subprocess/subprocess"
     }
   ]

@@ -15,16 +15,10 @@
       "path": "../../../vendor/cordis"
     },
     {
-      "path": "../../../vendor/schemastery"
-    },
-    {
       "path": "../../subprocess/subprocess"
     },
     {
       "path": "../../sandbox/sandbox"
-    },
-    {
-      "path": "../../util/timeout"
     }
   ]
 }
