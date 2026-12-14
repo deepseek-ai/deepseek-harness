@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 你会得到什么
 
-默认设置下你会获得五种行为：会话向模型上下文上限增长时自动压缩；提供方确认上下文溢出错误后的恢复（先压缩再重试该请求）；`LlmRuntime` 为接近填满上下文窗口的请求调低输出上限，回复停在这个上限时压缩并重新请求；通过 `/compact` 命令按需压缩；以及——挂载修剪器时——压缩前对超大工具输出的修剪。
+默认设置下你会获得五种行为：会话向模型上下文上限增长时自动压缩；提供方确认上下文溢出错误后的恢复（先压缩再重试该请求）；请求的输入在上下文窗口里留下的空间不足它的输出上限时，`LlmRuntime` 调低这个上限，回复停在调低后的上限时压缩并重新请求；通过 `/compact` 命令按需压缩；以及——挂载修剪器时——压缩前对超大工具输出的修剪。
 
 ### 最小可用组合
 
@@ -55,18 +55,18 @@ kind: "package-reference"
         model: small-context
         thresholdRatio: 0.7
         headroomTokens: 4096
-        maxTokens: 4096
+        maxTokens: 2048
         quoteTokens: 2048
 ```
 
 ### 调整压缩开始的时机
 
-所有设置都可选。设上下文窗口为 `W`、生效请求输出上限为 `O`、余量为 `B`，默认触发阈值为 `floor(min(W × 0.8, W − O − B))`，其中 `B = 65,536` tokens。检查点引用的近期对话最多为 `min(32,768, floor(W × 0.16))` tokens；设置 `retainTail: true` 后，改为把最新的、占 `W − O` 16% 的消息作为原始消息保留在检查点之后。下表列出全部设置；生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-compaction-basic)还包含字段类型。
+所有设置都可选。设上下文窗口为 `W`、余量为 `B`，默认触发阈值为 `floor(min(W × 0.9, W − B))`，其中 `B = 32,768` tokens：窗口的空闲部分降到窗口的十分之一或 32,768 tokens（取较大者）时开始压缩。生效请求输出上限 `O` 不改变触发阈值；请求的输入留下的空间不足 `O` 时，请求以调低后的上限发送，见“回复放不下时”。检查点引用的近期对话最多为 `min(32,768, floor(W × 0.16))` tokens；设置 `retainTail: true` 后，改为把最新的、占 `W − O` 16% 的消息作为原始消息保留在检查点之后。下表列出全部设置；生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-compaction-basic)还包含字段类型。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `thresholdRatio` | `0.8` | 用于 `floor(min(W × thresholdRatio, W − O − headroomTokens))` 的窗口比例。 |
-| `headroomTokens` | `65536` | 路由请求输出预留之外的额外压力余量；必须为非负整数。 |
+| `thresholdRatio` | `0.9` | 用于 `floor(min(W × thresholdRatio, W − headroomTokens))` 的窗口比例。 |
+| `headroomTokens` | `32768` | 触发阈值在上下文窗口里留出的 token 数；必须为非负整数。 |
 | `retainTail` | `false` | 压缩后近期对话的保留形式：`false` 把最新的消息与工具调用以文本形式记录在检查点中；`true` 把最新的消息作为原始消息保留在检查点之后，并且不引用对话。 |
 | `retainRatio` | `0.16` | 设置 `retainTail` 后：保留在检查点之后的消息，以 `W − O` 的一部分表示；与 `retainTokens` 互斥。 |
 | `retainTokens` | — | 设置 `retainTail` 后：保留消息的绝对预算；与 `retainRatio` 互斥，并且必须低于已解析阈值。`0` 表示不保留。 |
@@ -76,8 +76,8 @@ kind: "package-reference"
 | `includeFailedToolCalls` | `false` | 未设置 `retainTail` 时：`true` 引用结果为错误的工具调用，并把该结果标为 `[Tool error]`；`false` 不引用这样的调用及其结果。 |
 | `summarizationProvider` | `''` | 与 `summarizationModel` 一起设置；空对使用产生最新助手消息的模型，再回退到最新已路由请求目标，最后回退到 `AgentOptions` 对。 |
 | `summarizationModel` | `''` | 与 `summarizationProvider` 一起设置；空对使用产生最新助手消息的模型，再回退到最新已路由请求目标，最后回退到 `AgentOptions` 对。 |
-| `maxTokens` | `headroomTokens`（`65536`） | 正数摘要输出上限，包含提供方计入的推理 token。显式模型上限覆盖显式全局上限；否则跟随解析后的余量。 |
-| `minSummaryTokens` | `min(16384, maxTokens)` | 摘要请求发出时输出上限的最小值；正整数，且不超过 `maxTokens`。请求的输入在摘要模型的上下文窗口里留下的空间不足这个值时，请求不会发出，而是先缩小。 |
+| `maxTokens` | 已配置的 `headroomTokens`，否则 `65536` | 正数摘要输出上限，包含提供方计入的推理 token。显式模型上限覆盖显式全局上限；否则跟随已配置的余量。 |
+| `minSummaryTokens` | `min(16384, maxTokens)` | 摘要请求发出时输出上限的最小值；正整数，且不超过 `maxTokens`。请求的输入在摘要模型的上下文窗口里留下的空间不足这个值时，请求不会发出，而是先缩小。没有配置摘要模型时，触发阈值留给摘要请求的输出空间不足这个值的路由，会在其模型首次使用时被拒绝。 |
 | `maxSummaryOmissions` | `3` | 一次压缩中，放不下的摘要请求最多可以丢弃最旧消息的次数；非负整数。`0` 表示不丢弃。 |
 | `summaryToolResultLimits` | `{ thresholdChars: 2048, headChars: 1536, tailChars: 448 }` | 截去中段所用的预算：用于 检查点所记录近期消息中的长工具参数与长工具结果，也用于摘要请求放不下时的长工具结果；含义与[修剪器的设置](../compaction-tool-result-pruner/README.zh.md)相同。可以只设置三项中的任意几项，其余继承；合并后的头部、39 个字符的截断标记与尾部之和不得超过 `thresholdChars`。 |
 | `maxPressureFailures` | `3` | 同一模型上自动压缩连续失败多少次后，步骤不再请求摘要；正整数。 |
@@ -85,7 +85,7 @@ kind: "package-reference"
 | `modelPolicies` | `[]` | 针对个别模型路由的精确 `{ provider, model, ...partialPolicy }` 覆盖。 |
 | `auto` | `true` | 启用自动压缩与溢出恢复；设为 `false` 则仅手动执行。 |
 
-配置错误会快速失败：未知设置、重复的按模型覆盖、无效 token 数、不在 `(0, 1]` 内的比例、不是布尔值的 `retainTail`、`quoteBeforeSummary` 或 `includeFailedToolCalls`、同时设置 `retainRatio` 与 `retainTokens`、`summaryToolResultLimits` 的头部加截断标记加尾部超过阈值，或 `minSummaryTokens` 高于它所对应的 `maxTokens`，都会在加载时拒绝插件。保留尾部的路由如果 `retainRatio` 不小于其 `thresholdRatio`，也会在加载时被拒绝。模型首次使用时，`W − O − B` 必须为正，尾部预算必须低于触发阈值。余量为零时，必须在全局或对应模型策略中显式设置正数 `maxTokens`。小窗口部署必须配置适合其容量的余量；降低 `thresholdRatio` 可以提早压缩。
+配置错误会快速失败：未知设置、重复的按模型覆盖、无效 token 数、不在 `(0, 1]` 内的比例、不是布尔值的 `retainTail`、`quoteBeforeSummary` 或 `includeFailedToolCalls`、同时设置 `retainRatio` 与 `retainTokens`、`summaryToolResultLimits` 的头部加截断标记加尾部超过阈值，或 `minSummaryTokens` 高于它所对应的 `maxTokens`，都会在加载时拒绝插件。保留尾部的路由如果 `retainRatio` 不小于其 `thresholdRatio`，也会在加载时被拒绝。模型首次使用时，`W − B` 必须为正，尾部预算必须低于触发阈值；尾部保留比例还要求 `W` 大于请求的输出上限。没有配置摘要模型时，触发阈值还必须给摘要请求留出 `minSummaryTokens` 的输出：按“摘要请求放不下时”定义的上限，对大小等于触发阈值的输入计算，结果必须达到这个最小值。余量为零时，必须在全局或对应模型策略中显式设置正数 `maxTokens`。小窗口部署必须配置适合其容量的余量，并让 `minSummaryTokens` 不超过触发阈值之上的空间所能给出的输出；降低 `thresholdRatio` 可以提早压缩。
 
 ### 压缩运行时会发生什么
 
@@ -113,9 +113,9 @@ kind: "package-reference"
 
 ### 切换模型
 
-步骤选定的提供方或模型与最新持久路由不同时，自动压缩会在 `agent/pre-step` 按目标模型的容量、输出预留和压力策略测量现有历史，此时已领取的输入还没有提交给步骤，失败会把它放回队列而不是丢失。会话已有助手消息时，每次摘要（包括 `/compact` 和溢出恢复）都发给产生最新一条助手消息的模型，并使用该模型的摘要设置；首条助手消息之前，摘要使用最新请求头，再回退到 `AgentOptions` 对；新选中的模型只在回退时撰写摘要。发给上一个回答模型的请求如果因输入大小和取消以外的原因失败（例如凭据被撤销或额度用尽），引擎会记录一条警告，并按当前选中模型的摘要设置在该模型上重试一次。显式配置的摘要目标优先，并且没有回退。因此，当估算放行了目标模型、而它的第一次请求因过长被拒绝时，溢出恢复会用上一个给出回答的模型生成摘要，再重试目标请求。这项检查最多生成一次摘要，只有此后历史低于目标阈值，才会继续目标请求。失败会报告 `MODEL_SWITCH_COMPACTION_FAILED`，并保留原请求头；可选择更大窗口的模型，或修正报告的原因后重试。即使检查失败，已经完成的裁剪和已提交的检查点仍保留在会话中。输出预留取最新请求头中调用方设置的 `maxTokens`；适配器默认的上限会被丢弃，由目标适配器自行决定。`auto: false` 会禁用该检查。
+步骤选定的提供方或模型与最新持久路由不同时，自动压缩会在 `agent/pre-step` 按目标模型的容量和压力策略测量现有历史，此时已领取的输入还没有提交给步骤，失败会把它放回队列而不是丢失。会话已有助手消息时，每次摘要（包括 `/compact` 和溢出恢复）都发给产生最新一条助手消息的模型，并使用该模型的摘要设置；首条助手消息之前，摘要使用最新请求头，再回退到 `AgentOptions` 对；新选中的模型只在回退时撰写摘要。发给上一个回答模型的请求如果因输入大小和取消以外的原因失败（例如凭据被撤销或额度用尽），引擎会记录一条警告，并按当前选中模型的摘要设置在该模型上重试一次。显式配置的摘要目标优先，并且没有回退。因此，当估算放行了目标模型、而它的第一次请求因过长被拒绝时，溢出恢复会用上一个给出回答的模型生成摘要，再重试目标请求。这项检查最多生成一次摘要，只有此后历史低于目标阈值，才会继续目标请求。失败会报告 `MODEL_SWITCH_COMPACTION_FAILED`，并保留原请求头；可选择更大窗口的模型，或修正报告的原因后重试。即使检查失败，已经完成的裁剪和已提交的检查点仍保留在会话中。输出预留只有 尾部保留比例读取，取最新请求头中调用方设置的 `maxTokens`；适配器默认的上限会被丢弃，由目标适配器自行决定。`auto: false` 会禁用该检查。
 
-即使历史很短，目标也必须有已注册的适配器、已声明的上下文容量和有效的压力预算。默认 65,536 token 的余量无法适配同等或更小的窗口；请按上例为该路由设置 `modelPolicies[].headroomTokens`。迁移方法见[升级指南](../../../docs/upgrade-guide/v0.2.1-alpha.4/model-switch-compaction/guide.zh.md)。
+即使历史很短，目标也必须有已注册的适配器、已声明的上下文容量和有效的压力预算。默认 32,768 token 的余量无法适配同等或更小的窗口；请按上例为该路由设置 `modelPolicies[].headroomTokens`，并配上触发阈值之上的空间给得出的 `maxTokens` 或 `minSummaryTokens`。迁移方法见[升级指南](../../../docs/upgrade-guide/v0.2.1-alpha.4/model-switch-compaction/guide.zh.md)。
 
 ### 通过 /compact 按需压缩
 
@@ -150,7 +150,7 @@ kind: "package-reference"
 
 当 `auto: true` 时，串行 `agent/pre-step` 监听器会在请求派生前检查压力：它通过 `ctx.tokenMeter` 为最新持久路由请求封装定价，当压力越过路由模型的阈值时，先剪枝，再对已回答的历史生成一次摘要：范围从初始系统消息之后的第一个节点开始，到最后一条助手消息或工具结果为止，并向头部移动到没有工具调用跨过其末端的位置。如果表层以还没有助手消息跟在后面的工具结果结尾，并且对应助手消息的每个调用都已有结果，范围改为在该助手消息之前的那个节点结束；该位置上的压缩检查点不能作为范围终点。设置 `retainTail` 后，先按路由价格留出最新的节点，直到它们达到尾部预算并包含整个未读步骤；留出的节点超出该步骤时，范围在这些节点之前的最后一条助手消息或工具结果处结束。如果这一次压缩后压力仍不低于阈值，会在检查点提交之后抛出错误。显式指定的范围也可以从对话中部开始。两端都须保持工具调用与结果配对，且范围不能包含初始系统消息。`agent/request-finish` 监听器响应提供方确认的 `CONTEXT_WINDOW_EXCEEDED`：它绕过常规阈值与尾部预算，压缩全部已回答的历史（包括未读的工具结果），并且只在 surface 替换 generation 前进后才授权重试。取消全程保持最终决定权。
 
-压力策略从拥有持久路由的适配器解析容量。容量缺失、输出预留与余量耗尽窗口，或尾部预算不小于阈值时，手动压力路径会抛出目标特定配置错误。`agent/pre-step` listener 会对该精确目标警告一次，并继续本轮；提供方确认溢出后的恢复仍然可用。模型切换检查则以 `MODEL_SWITCH_COMPACTION_FAILED` 拒绝请求，容量或适配器查找失败时亦如此。
+压力策略从拥有持久路由的适配器解析容量。容量缺失、余量耗尽窗口、触发阈值留给摘要请求的输出不足 `minSummaryTokens`、尾部保留比例遇到不大于输出预留的窗口，或尾部预算不小于阈值时，手动压力路径会抛出目标特定配置错误。`agent/pre-step` listener 会对该精确目标警告一次，并继续本轮；提供方确认溢出后的恢复仍然可用。模型切换检查则以 `MODEL_SWITCH_COMPACTION_FAILED` 拒绝请求，容量或适配器查找失败时亦如此。
 
 `LlmRuntime` 会在请求发送时按窗口剩余空间临时调低接近填满上下文窗口的请求的输出上限，同时保持已记录的 `config.maxTokens` 不变（[LLM 服务](../../llm/llm/README.zh.md#failures-and-recovery)）。`auto: true` 时，请求以 `max-tokens` 结束且结束原因以 `maxTokens` 带有被调低后的上限、路由策略还剩一次溢出重试、且 `selectCompactableRange` 找到范围时，`agent/request-finish` 监听器计入这次重试，并返回带 `beforeResend` 回调的 `retry`，压缩在该回调里执行。循环把被截断的回复记为 `assistant/attempt`，执行压缩，然后重发请求，压缩抛错或未改变 surface 时也照样重发；取消仍会结束该步骤。
 
@@ -170,7 +170,7 @@ kind: "package-reference"
 
 ### 配置解析
 
-`resolveConfig` 验证并分离默认值，`resolveTargetPolicy` 合并精确的提供方／模型覆盖，`resolveCompactSpec` 要求显式传入适配器容量与路由请求的输出预留，以解析触发阈值，并按保留形式解析引用对话上限或尾部预算。预留取自生效信封的 `maxTokens`，否则回退到适配器默认值，再回退到零。策略解析绝不咨询模型发现（`listModels()`）；容量来自持久路由，切换模型时则来自拟使用的目标。
+`resolveConfig` 验证并分离默认值，`resolveTargetPolicy` 合并精确的提供方／模型覆盖，`resolveCompactSpec` 要求显式传入适配器容量与路由请求的输出预留：容量用于解析触发阈值，并按保留形式解析引用对话上限或尾部预算，输出预留只有 尾部保留比例读取。预留取自生效信封的 `maxTokens`，否则回退到适配器默认值，再回退到零。策略解析绝不咨询模型发现（`listModels()`）；容量来自持久路由，切换模型时则来自拟使用的目标。
 
 ### 源码地图
 
@@ -228,7 +228,7 @@ This is an automatically generated checkpoint condensing an earlier span of the 
 
 #### Token 影响
 
-不依赖模型的剪枝可以完全避免辅助调用；否则它会先缩减该调用的文本记录，再用检查点替换已回答的历史。引用的对话最多让检查点增加 `min(quoteTokens, floor(W × quoteRatio))` tokens。设置 `retainTail` 后，保留的消息维持原有大小：尾部预算，再向前延伸到最旧一个保留步骤开头的输入。两种形式下，未读的工具结果及其助手消息都以原有大小留在检查点之后，不受尾部预算限制。缩减检查比较检查点与所选范围，不计入之后的系统提示词重建，因此不保证完整的下一次请求更小。检查点会保留到后续压缩将其替换，但尚未得到回答的输入仍可能超出预算。接近填满窗口的会话请求以调低后的输出上限发送；回复停在这个上限并重新请求时，本轮要为被截断的尝试、摘要请求和新的回复付费。
+不依赖模型的剪枝可以完全避免辅助调用；否则它会先缩减该调用的文本记录，再用检查点替换已回答的历史。引用的对话最多让检查点增加 `min(quoteTokens, floor(W × quoteRatio))` tokens。设置 `retainTail` 后，保留的消息维持原有大小：尾部预算，再向前延伸到最旧一个保留步骤开头的输入。两种形式下，未读的工具结果及其助手消息都以原有大小留在检查点之后，不受尾部预算限制。缩减检查比较检查点与所选范围，不计入之后的系统提示词重建，因此不保证完整的下一次请求更小。检查点会保留到后续压缩将其替换，但尚未得到回答的输入仍可能超出预算。输入在窗口里留下的空间不足其输出上限的会话请求，以调低后的上限发送；回复停在这个上限并重新请求时，本轮要为被截断的尝试、摘要请求和新的回复付费。
 
 #### KV Cache 影响
 
@@ -299,7 +299,7 @@ Be concise, structured, and focused on helping the next LLM seamlessly continue 
 
 本开发备注是维护者的工作上下文，明确不具权威性；已交付行为以上文、包代码与所链接的 Agent Note 为准。
 
-- **默认比例，尚未决定**——`thresholdRatio: 0.8`、`retainRatio: 0.16`、`quoteRatio: 0.16` 与 `quoteTokens: 32768` 是固定默认值；存在通过 `modelPolicies` 进行的按模型调优，但没有基于语料的理想值指引记录。
+- **默认比例，尚未决定**——`thresholdRatio: 0.9`、`retainRatio: 0.16`、`quoteRatio: 0.16` 与 `quoteTokens: 32768` 是固定默认值；存在通过 `modelPolicies` 进行的按模型调优，但没有基于语料的理想值指引记录。
 - **tokenizer 精确测量，暂缓**——token meter 每 token 四字符的启发式对 CJK 文本与 JSON Schema 定价偏低；精确 token 化仍是测量服务的开放方向。
 - **规范错误之外的溢出恢复，尚未决定**——恢复仅针对 `CONTEXT_WINDOW_EXCEEDED` 触发；其他提供方侧上下文失败不参与分类。
 

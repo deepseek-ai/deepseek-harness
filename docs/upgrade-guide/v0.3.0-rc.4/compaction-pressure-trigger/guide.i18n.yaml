@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.4/compaction-pressure-trigger/guide.md
+/:
+  en: 39b78bc280511fe0
+  zh: cdd65677b20e809c
+/deepseek-ai-dsh-compaction-basic-computes-its-pressure-trigger-without-the-output-cap:
+  en: 183d322da6f86b28
+  zh: 04a038302bd22127
+/deepseek-ai-dsh-compaction-basic-computes-its-pressure-trigger-without-the-output-cap/change:
+  en: 1c0c2fda6f19e9bb
+  zh: 1185b8442f6baa6c
+/deepseek-ai-dsh-compaction-basic-computes-its-pressure-trigger-without-the-output-cap/migration:
+  en: 53c24fdad67558fd
+  zh: 2d9dc8c21a14a94d
