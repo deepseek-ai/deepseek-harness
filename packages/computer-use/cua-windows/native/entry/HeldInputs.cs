@@ -64,12 +64,20 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
         }
     }
 
+    private static bool Matches(Press press, Guid connection, string app, nint? window, string name, bool keyboard) =>
+        press.Connection == connection && press.Target.AppHandle == app
+        && press.Target.Window == window && press.Name == name && (press.Up.Type == 1) == keyboard;
+
+    internal bool IsHeld(Guid connection, string app, nint? window, string name, bool keyboard)
+    {
+        lock (gate) return pressed.Exists(press => Matches(press, connection, app, window, name, keyboard));
+    }
+
     internal void Up(Guid connection, string app, nint? window, string name, bool keyboard)
     {
         lock (gate)
         {
-            var index = pressed.FindIndex(press => press.Connection == connection && press.Target.AppHandle == app
-                && press.Target.Window == window && press.Name == name && (press.Up.Type == 1) == keyboard);
+            var index = pressed.FindIndex(press => Matches(press, connection, app, window, name, keyboard));
             if (index < 0) throw new NativeFailure("INPUT_NOT_HELD", "This connection did not hold that input on the selected window");
             ReleaseAt(index);
         }
