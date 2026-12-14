@@ -10,7 +10,7 @@ import { join, posix } from 'node:path'
 
 import { gitFetchEnvironment, SHA, withoutCredentials } from './blame-ownership.mjs'
 
-/** Default declarative path globs matching GitHub ruleset 29399602's Product Approvers scope. */
+/** Default ordered path globs; equal to `productApprovalPaths` in approval-policy.json. */
 export const DEFAULT_PRODUCT_APPROVAL_PATHS = Object.freeze([
   'apps/desktop/src/**/*',
   'packages/*/*/locale/**/*',
@@ -23,6 +23,7 @@ export const DEFAULT_PRODUCT_APPROVAL_PATHS = Object.freeze([
   'packages/*/*/src/**/*.yml',
   'packages/*/*/src/**/*.svg',
   'packages/*/*/src/**/*.md',
+  'packages/*/*/src/**/*.css',
   '!packages/core/**/*',
   '!packages/test-support/**/*',
   '!packages/typert/**/*',
