@@ -91,7 +91,7 @@ environments.mainDirectory(project.defaultEnvironmentId) // the main directory; 
 
 ### 将会话归入项目
 
-会话属于记着它 id 的那个项目：`attachSession` 把它前插到账目里，它就出现在该项目下，新到旧排列。新条目持久化之后，注册表派发带有项目 id 和会话 id 的 `workspace/session-attached`（parallel），并在 `attachSession` 完成之前等待它的监听器，所以监听器可以在创建方继续之前为该会话记录内容；监听器失败只记录日志，账目保留，重复挂接不派发任何事件。会话的目录不决定任何事，所以目录缺失或者会话在别的目录工作时，它仍保留原项目与顺序。一个会话只能属于一个项目：挂接已被另一个项目记账的会话会以 `WorkspaceSessionOwnedError` 被拒绝，不对应任何已存储或实时会话的 id 同样被拒绝。已记账但会话已不存在的 id 不会出现在列表里，并在项目下一次写入时从账目中移除。`resolveBySession(sessionId)` 返回记着某个会话的项目，`resolveByPath(path)` 返回列表顺序中第一个默认环境以该目录为主目录的项目。
+会话属于记着它 id 的那个项目：`attachSession` 把它前插到账目里，它就出现在该项目下，新到旧排列。会话的目录不决定任何事，所以目录缺失或者会话在别的目录工作时，它仍保留原项目与顺序。一个会话只能属于一个项目：挂接已被另一个项目记账的会话会以 `WorkspaceSessionOwnedError` 被拒绝，不对应任何已存储或实时会话的 id 同样被拒绝。已记账但会话已不存在的 id 不会出现在列表里，并在项目下一次写入时从账目中移除。`resolveBySession(sessionId)` 返回记着某个会话的项目，`resolveByPath(path)` 返回列表顺序中第一个默认环境以该目录为主目录的项目。
 
 ### 隐藏、恢复会话与移除项目
 

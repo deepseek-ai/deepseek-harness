@@ -1,29 +1,52 @@
 /**
- * Applies the saved environment a Session follows. A Session's log names the environment; the workspace
- * registry stores its directories. When a registry is mounted, the plugin records the environment through
- * `ctx.workingDirectory.setEnvironment` when a live Session joins a workspace, and lists the environment's
- * directories from the registry when a turn starts. Before each model request it grants `workspace-write`
- * under the listed other directories that can be used and names the same directories in the model context.
- * Neither is stored; the [README](../README.md) states when the directories are listed and inspected.
+ * Records and applies the saved environment a Session follows. The Session event `environment/change`
+ * names the environment; the workspace registry stores its directories. When a turn starts, the plugin
+ * records the environment of a Session whose log names none and lists the environment's directories from
+ * the registry. Before each model request it grants `workspace-write` under the listed other directories
+ * that can be used and names the same directories in the model context. Neither the grants nor the context
+ * are stored; the [README](../README.md) states which environment a Session follows and when the
+ * directories are listed and inspected.
  * @module @deepseek-ai/dsh-session-environment
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { z as zod } from 'zod'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type { Session } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { physicalDirectory, usableDirectories } from './directories.ts'
-import { adoptedEnvironment, otherDirectories } from './follow.ts'
+import { otherDirectories } from './follow.ts'
 import type { EnvironmentSource } from './follow.ts'
+
+declare module '@deepseek-ai/dsh-session/types' {
+  interface SessionEventMap {
+    /**
+     * The saved environment the Session follows from this event on. The last event alone answers which
+     * one; a Session without the event follows none, and no writer removes a recorded environment. The
+     * event names the environment only: its resources stay in the registry that stores environments, so
+     * the event grants nothing, and it never enters the model transcript.
+     */
+    'environment/change': {
+      /** Identity of the saved environment. */
+      id: string
+    }
+  }
+}
 
 /** Cordis plugin name. */
 export const name = 'session-environment'
-/** Services that find live Agents, read the directories, hold the grants, carry the model context, and record a Session's environment. */
-export const inject = ['agents', 'fs', 'sandboxPolicy', 'systemPrompt', 'workingDirectory']
+/** Services that find live Agents, read the directories, hold the grants, fold the record, and carry the model context. */
+export const inject = ['agents', 'fs', 'sandboxPolicy', 'sessionProjections', 'systemPrompt']
+
+/** What a Session's log records about the environment it follows. */
+interface Followed {
+  /** Identity of the saved environment. */
+  readonly id: string
+}
 
 /** What one live Session has registered. */
 interface Registered {
@@ -31,12 +54,10 @@ interface Registered {
   readonly agent: Agent
   /**
    * The other directories of the followed environment, in the environment's order, as the registry listed
-   * them when the Agent was first read, when the current turn started, or after the log named another
-   * environment, whichever came last. A running turn keeps them.
+   * them when the Agent was first read or when the current turn started, whichever came last. A running
+   * turn keeps them. Undefined until the Agent's first read.
    */
-  listed: readonly string[]
-  /** Whether {@link listed} is read from the registry again before its next use. */
-  stale: boolean
+  listed: readonly string[] | undefined
   /** The granted directories, in the environment's order; the model context names exactly these. */
   directories: readonly string[]
   /** Release every grant of {@link directories} and clear the list. */
@@ -49,10 +70,20 @@ function sameOrder(left: readonly string[], right: readonly string[]): boolean {
 }
 
 /**
- * Keep the other directories of each live Session in step with the saved environment it follows.
+ * Record which saved environment each Session follows, and keep the other directories of each live Session
+ * in step with it.
  * @param ctx - plugin context that owns every registration.
  */
-export function apply(ctx: Context): void {
+export async function apply(ctx: Context): Promise<void> {
+  // Host-only: this plugin alone reads the record.
+  const followed = await ctx.sessionProjections.register<'environment', Followed | null>({
+    key: 'environment',
+    stateVersion: 1,
+    stateSchema: zod.object({ id: zod.string().min(1) }).nullable(),
+    init: () => null,
+    apply: (state, event) => event.type === 'environment/change' ? { id: event.data.id } : state,
+  })
+
   const registered = new WeakMap<Session, Registered>()
   const disposed = new WeakSet<Agent>()
   const pending = new WeakMap<Session, Promise<void>>()
@@ -63,13 +94,6 @@ export function apply(ctx: Context): void {
     await Promise.allSettled(reads)
   })
 
-  /** Make the plugin's unload wait for work the plugin started; the work itself never rejects. */
-  const track = (work: Promise<void>): Promise<void> => {
-    const tracked = work.finally(() => reads.delete(tracked))
-    reads.add(tracked)
-    return tracked
-  }
-
   /**
    * What a live Agent's Session has registered. An Agent this plugin first meets, at its creation or at a step
    * after the plugin was mounted, starts with nothing and takes over from an earlier Agent of the Session.
@@ -79,7 +103,7 @@ export function apply(ctx: Context): void {
     const known = registered.get(agent.session)
     if (known?.agent === agent) return known
     known?.dispose()
-    const state: Registered = { agent, listed: [], stale: true, directories: [], dispose: () => {} }
+    const state: Registered = { agent, listed: undefined, directories: [], dispose: () => {} }
     registered.set(agent.session, state)
     return state
   }
@@ -134,20 +158,40 @@ export function apply(ctx: Context): void {
   }
 
   /**
+   * The saved environment a Session follows as a turn starts. A Session whose log names none first records
+   * the one it starts to follow: the default environment of the workspace that accounts it, or, for the
+   * Session of a subagent, the environment the log of its live creator names. A Session that neither rule
+   * covers follows none, and its next turn asks again.
+   */
+  const followedAtTurnStart = (session: Session): string | undefined => {
+    const recorded = followed.stateOf(session)
+    if (recorded !== null) return recorded.id
+    const registry: EnvironmentSource | undefined = ctx.get('workspaceRegistry')
+    const { origin, parentSession } = session.header
+    const creator = origin === 'subagent' && parentSession !== undefined ? ctx.agents.get(parentSession) : undefined
+    const id = registry?.resolveBySession(session.id)?.defaultEnvironmentId
+      ?? (creator === undefined ? undefined : followed.stateOf(creator.session)?.id)
+    if (id !== undefined) session.append('environment/change', { id })
+    return id
+  }
+
+  /**
    * Choose the usable other directories of the environment a Session follows and register them. The
-   * directories are listed from the registry at the start of a turn and when the list is stale; later steps
-   * of the turn inspect the same list. A Session that follows none, whose environment the registry no longer
-   * stores, or that runs without a workspace registry has none, and no directory is inspected for it.
+   * directories are listed from the registry at the Agent's first read and at the start of a turn; later
+   * steps of the turn inspect the same list. A Session that follows none, whose environment the registry no
+   * longer stores, or that runs without a workspace registry has none, and no directory is inspected for it.
    */
   const read = async (agent: Agent, caller: AbortSignal | undefined, turnStart: boolean): Promise<void> => {
     const session = agent.session
     const state = stateOf(agent)
-    if (state === undefined) return
     const signal = caller === undefined ? lifetime.signal : AbortSignal.any([lifetime.signal, caller])
-    const recorded = ctx.workingDirectory.environment(session)
-    if (turnStart || state.stale) {
-      state.listed = recorded === undefined ? [] : otherDirectories(ctx.get('workspaceRegistry'), recorded.id, session.header.cwd)
-      state.stale = false
+    // A cancelled read decides nothing, before and after the directories are inspected. A function, so that the
+    // type checker does not carry the first answer over the inspection.
+    const cancelled = (): boolean => signal.aborted
+    if (state === undefined || cancelled()) return
+    if (turnStart || state.listed === undefined) {
+      const id = turnStart ? followedAtTurnStart(session) : followed.stateOf(session)?.id
+      state.listed = id === undefined ? [] : otherDirectories(ctx.get('workspaceRegistry'), id, session.header.cwd)
     }
     const { listed } = state
     let directories: readonly string[] = []
@@ -155,53 +199,22 @@ export function apply(ctx: Context): void {
       const main = await mainFolder(session, signal)
       directories = await usableDirectories(path => inspect(session, path, signal), main, listed)
     }
-    // A cancelled read decides nothing, and a record written during the read is read at the next step.
-    if (signal.aborted || registered.get(session) !== state || ctx.workingDirectory.environment(session) !== recorded) return
+    if (cancelled() || registered.get(session) !== state) return
     if (!sameOrder(state.directories, directories)) register(state, directories)
   }
 
   /**
    * Queue one read behind the Session's earlier ones; never rejects, and the plugin's unload waits for it. A
-   * read that fails leaves the registrations as they are, and the next step reads again.
+   * read that fails leaves the record and the registrations as they are, and the next step reads again.
    */
   const refresh = (agent: Agent, caller: AbortSignal | undefined, turnStart = false): Promise<void> => {
     const queued = (pending.get(agent.session) ?? Promise.resolve()).then(() => read(agent, caller, turnStart)).catch((error: unknown) => {
-      ctx.logger.warn(`session-environment: could not read the directories of Session ${JSON.stringify(agent.session.id)}; its registrations stay as they are: ${String(error)}`)
+      ctx.logger.warn(`session-environment: could not apply the environment of Session ${JSON.stringify(agent.session.id)}; its registrations stay as they are: ${String(error)}`)
     })
-    const tracked = track(queued)
+    const tracked = queued.finally(() => reads.delete(tracked))
+    reads.add(tracked)
     pending.set(agent.session, tracked)
     return tracked
-  }
-
-  /**
-   * Record the environment a Session whose log names none starts to follow; never rejects. A live Session
-   * records it when it joins its workspace, and the first step of a turn records it for a Session that was not
-   * live then. A Session that belongs to no workspace is left without a filesystem read.
-   * @param signal - cancels the read of the main folder: the plugin's unload, and the turn when a step asks.
-   */
-  const adopt = async (agent: Agent, signal: AbortSignal): Promise<void> => {
-    const registry: EnvironmentSource | undefined = ctx.get('workspaceRegistry')
-    const session = agent.session
-    if (registry === undefined || ctx.workingDirectory.environment(session) !== undefined) return
-    if (registry.resolveBySession(session.id) === undefined) return
-    const main = await mainFolder(session, signal)
-    // The Agent may have ended, the read may be cancelled, and a step or a join that overtook this one recorded the environment.
-    if (signal.aborted || disposed.has(agent) || ctx.workingDirectory.environment(session) !== undefined) return
-    try {
-      const adopted = adoptedEnvironment(registry, session, main)
-      if (adopted !== undefined) ctx.workingDirectory.setEnvironment(session, adopted)
-    } catch (error) {
-      ctx.logger.warn(`session-environment: could not record the environment of Session ${JSON.stringify(session.id)}; it follows none until a later turn records it: ${String(error)}`)
-    }
-  }
-
-  /**
-   * What one step does before its model request: the first step of a turn records an environment that is not
-   * recorded yet and lists the environment's directories; every step then inspects the listed directories once.
-   */
-  const synchronize = async (agent: Agent, step: number, signal: AbortSignal): Promise<void> => {
-    if (step === 1) await adopt(agent, AbortSignal.any([lifetime.signal, signal]))
-    await refresh(agent, signal, step === 1)
   }
 
   // Rendered at each request from what the Session has registered by then; empty text contributes nothing,
@@ -222,31 +235,13 @@ export function apply(ctx: Context): void {
     await refresh(agent, signal)
     return undefined
   })
-  // The registry awaits this listener before the attach resolves, so the record precedes whatever the caller
-  // that created the Session does next. The plugin's unload waits for a write in flight.
-  ctx.on('workspace/session-attached', async ({ sessionId }) => {
-    const agent = ctx.agents.get(sessionId)
-    if (agent === undefined) return
-    await track(adopt(agent, lifetime.signal))
-  })
-  // The first step of a turn lists the environment's directories; every step then inspects the listed ones
-  // once, so one that disappeared stops being granted and one that returned is granted before the request.
-  // The unload waits for the whole of it: the record of the first step, and the read that is queued only once
-  // that has ended.
+  // The first step of a turn records an environment that is not recorded yet and lists the environment's
+  // directories; every step then inspects the listed ones once, so one that disappeared stops being granted
+  // and one that returned is granted before the request.
   ctx.on('agent/pre-step', async ({ agent, step, signal }, next) => {
-    await track(synchronize(agent, step, signal))
+    await refresh(agent, signal, step === 1)
     return await next()
   })
-  // A record that names another environment ends the grants of the earlier one in the step that commits it.
-  // The event starts no read: the read before the next model request lists and grants the directories of the
-  // new one.
-  ctx.on('session/event', (session, event) => {
-    if (event.type !== 'environment/change') return
-    const state = registered.get(session)
-    if (state === undefined) return
-    state.dispose()
-    state.stale = true
-  }, { prepend: true })
   ctx.on('agent/disposed', ({ agent }) => {
     disposed.add(agent)
     const state = registered.get(agent.session)

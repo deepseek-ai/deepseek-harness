@@ -40,7 +40,7 @@ changes:
 <a id="verification"></a>
 ## 验证
 
-pnpm exec vitest run packages/session/working-directory packages/session/session-environment packages/subagent/subagent/tests/working-directory.spec.ts：95 个测试通过，其中包括从日志重放这条记录、从检查点加其后的事件重放这条记录、没有这个事件的会话不跟随任何环境、环境已不在存储里的会话保留记录但没有其余目录，以及子 Agent 记下父会话的环境。
+pnpm exec vitest run packages/session/session-environment：47 个测试通过，其中包括从整份日志读出的记录与从检查点加其后事件读出的记录相同、属于某个工作区的 Session 在一轮的第一步记下环境、子 Agent 的 Session 记下创建者日志里写明的环境、没有这个事件的 Session 不跟随环境，以及环境已不在注册表里的 Session 保留记录但没有其余目录。声明移到 `@deepseek-ai/dsh-session-environment` 之后，`pnpm --silent run verify-persistence-changes --json` 报告的摘要值不变。
 
 <a id="dev-note"></a>
 ## 开发备注

@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import type { WorkingDirectoryEnvironment } from '@deepseek-ai/dsh-working-directory'
+import type {} from '@deepseek-ai/dsh-working-directory'
 import { FiberState, type Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentHandle, AgentOptions, CreateAgentOptions, ModelSelection } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -103,8 +103,6 @@ type MaterializeInputs = MaterializeBase & (
       meta: NonNullable<CreateAgentOptions['meta']>
       /** Policy captured at delegation: the parent's sandbox override plus the approval pin. */
       delegatedPolicies: DelegatedPolicyOverrides
-      /** Saved environment the parent followed at delegation; undefined when it followed none. */
-      environment: WorkingDirectoryEnvironment | undefined
       /** Child-owned composition record appended after the inherited marker. */
       descriptor: SubagentDescriptorData
       /** Complete model choice captured at delegation. */
@@ -369,7 +367,6 @@ export class SubagentManager {
       // Capture before the first await: a later parent switch belongs to the
       // parent's future, not to this child.
       const delegatedPolicies = captureDelegatedPolicyOverrides(parent)
-      const environment = this.ctx.workingDirectory.environment(parent.session)
 
       if (spec.agentOptions?.provider !== undefined || spec.agentOptions?.model !== undefined
         || spec.agentOptions?.reasoningEffort !== undefined) {
@@ -408,7 +405,6 @@ export class SubagentManager {
             forkAsOf,
             meta: childSessionMeta(parent, childDepth, spec.agentPreset),
             delegatedPolicies,
-            environment,
             descriptor,
             initialModel,
           },
@@ -1038,9 +1034,6 @@ export class SubagentManager {
             throw new SubagentError('local subagents require the working-directory service', 'WORKING_DIRECTORY_UNAVAILABLE')
           }
           await workingDirectory.set(child, create.cwd, inputs.signal)
-          // The child follows the saved environment its parent followed when it was created; a seeded
-          // child that already records the same one gains no event.
-          if (create.environment !== undefined) workingDirectory.setEnvironment(child.session, create.environment)
         }
         if (inputs.composition.agentPreset === undefined) await applyChildComposition(childCtx, create?.parent, inputs.composition)
         if (inputs.outputSchema !== undefined) {

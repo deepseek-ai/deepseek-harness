@@ -6236,7 +6236,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'workingDirectory',
     summary: 'One owner for each Session\'s directory and its model-visible changes.',
-    description: 'One owner for each Session\'s directory and its model-visible changes.\n\nA Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service also records, in `environment/change`, which saved environment a Session follows; that record moves no directory.',
+    description: 'One owner for each Session\'s directory and its model-visible changes.\n\nA Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it.',
     methods: [
       {
         signature: 'readonly defaultDirectory: string',
@@ -6256,12 +6256,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the execution host handle and its absolute directory, or undefined while the local host is selected.',
       },
       {
-        signature: 'environment(session: Session): WorkingDirectoryEnvironment | undefined',
-        description: 'Read the saved environment the Session\'s last `environment/change` names, without I/O. Whether the registry still stores that environment is not checked here.',
-        parameters: [{ name: 'session', description: 'Session whose record is requested.' }],
-        returns: 'the environment id, or undefined while the Session\'s log records no saved environment. The value keeps its identity until a later event names another environment.',
-      },
-      {
         signature: 'ensure(agent: Agent, signal?: AbortSignal): Promise<string>',
         description: 'Validate the current directory and restore the original project when it disappeared.',
         parameters: [{ name: 'agent', description: 'live or unpublished Agent owning the Session.' }, { name: 'signal', description: 'cancellation for filesystem inspection.' }],
@@ -6274,11 +6268,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'agent', description: 'live or unpublished Agent owning the Session.' }, { name: 'path', description: 'absolute path or a path relative to its current directory.' }, { name: 'signal', description: 'cancellation before the durable change.' }],
         returns: 'the canonical absolute directory, committed before fulfillment. A notice failure is warned and leaves the committed directory, which `dsh-working-directory-context` names in the next request.',
         throws: ['{@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a `working-directory/access` listener.'],
-      },
-      {
-        signature: 'setEnvironment(session: Session, environment: WorkingDirectoryEnvironment): void',
-        description: 'Record the saved environment one Session follows, in one `environment/change`. A call that names the environment already recorded records nothing. The record grants nothing by itself: a plugin that reads environment looks the environment up, decides which of its directories become writable, and names them to the model. A recorded environment is replaced, never removed: the service has no operation that makes a Session follow none again.',
-        parameters: [{ name: 'session', description: 'Session whose record changes.' }, { name: 'environment', description: 'the environment to follow.' }],
       },
     ],
   },
@@ -7446,14 +7435,6 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Admit optional follow-up work after durable archival and any stop requests.',
     description: 'Admit optional follow-up work after durable archival and any stop requests. Dispatched inside the registry\'s write queue: a listener registers its work and returns, and runs the work and any unbounded I/O afterwards. Listener failures are logged without undoing archival. Listeners own and drain their background work.',
     parameters: [{ name: 'request', description: 'newly archived Session; repeated archive requests do not dispatch.' }],
-  },
-  {
-    name: 'workspace/session-attached',
-    mode: 'parallel',
-    signature: '\'workspace/session-attached\'(joined: { readonly workspaceId: WorkspaceId; readonly sessionId: SessionId }): Promise<void> | void',
-    summary: 'A workspace\'s durable account gained a Session through `Workspace.attachSession`.',
-    description: 'A workspace\'s durable account gained a Session through `Workspace.attachSession`. Dispatched after the write, outside the registry\'s write chain, and awaited before `attachSession` resolves, so a listener that records something for the Session does so before the caller that created the Session continues. A listener failure is logged without undoing the account. A repeated attach and the history bootstrap dispatch nothing.',
-    parameters: [{ name: 'joined', description: 'the workspace and the Session it now accounts.' }],
   },
   {
     name: 'workspace/session-stop',
@@ -14194,10 +14175,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkflowStopReason',
     declaration: 'export type WorkflowStopReason = \'completed\' | \'cancelled\' | \'error\';',
-  },
-  {
-    name: 'WorkingDirectoryEnvironment',
-    declaration: 'export interface WorkingDirectoryEnvironment {\n    readonly id: string;\n}',
   },
   {
     name: 'Workspace',

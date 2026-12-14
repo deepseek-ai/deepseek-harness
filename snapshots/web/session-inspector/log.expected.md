@@ -9,8 +9,8 @@
       - columnheader "Time (UTC)"
       - columnheader "Data"
   - rowgroup:
-    - row "5 Collapse children turn/start 1 {{time}} 1":
-      - cell "5"
+    - row "4 Collapse children turn/start 1 {{time}} 1":
+      - cell "4"
       - cell "Collapse children turn/start":
         - button "Collapse children" [expanded]: ▾
         - button "turn/start"

@@ -1,5 +1,5 @@
 ---
-description: "Keep a Session's other directories in step with the saved environment it follows, grant workspace-write under them, and list them in the model context, for maintainers composing Sessions that work in several directories."
+description: "Record the saved environment a Session follows, keep its other directories in step with it, grant workspace-write under them, and list them in the model context, for maintainers composing Sessions that work in several directories."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Apply the saved environment a Session follows. A Session's log names the environment in `environment/change`, and the workspace registry stores the environment's directories. This plugin records the environment when a Session joins a workspace, lists the environment's directories when a turn starts, lets `workspace-write` modify files under the ones that can be used, and lists the same directories in the model context. The `dsh-base` bundle mounts it.
+Record and apply the saved environment a Session follows. A Session's log names the environment in `environment/change`, the Session event this package declares, and the workspace registry stores the environment's directories. When a turn starts, this plugin records the environment of a Session whose log names none and lists the environment's directories; it lets `workspace-write` modify files under the ones that can be used, and lists the same directories in the model context. The `dsh-base` bundle mounts it.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Apply the saved environment a Session follows. A Session's log names the environ
 <a id="use-this-package"></a>
 ## Use this package
 
-A profile built on `dsh-base` already has this plugin. Another composition mounts it beside `agents`, `fs`, `sandboxPolicy`, `systemPrompt`, and `workingDirectory` providers; it has no configuration.
+A profile built on `dsh-base` already has this plugin. Another composition mounts it beside `agents`, `fs`, `sandboxPolicy`, `sessionProjections`, and `systemPrompt` providers; it has no configuration.
 
 ```yaml
 - name: '@deepseek-ai/dsh-session-environment'
@@ -47,23 +47,24 @@ Each remaining directory is granted through `ctx.sandboxPolicy.registerWritableR
 
 ### When the directories are listed and inspected
 
-The plugin lists the environment's directories from the registry when it first reads an Agent, at the first step of each turn, and after the log names another environment. It first reads an Agent at its creation, which includes resume, fork, clear, and compaction, before the Agent accepts input. A turn that is already running keeps the list it started with, a Session that receives no further message never changes, and replacing an environment's resources writes no Session event.
+The plugin lists the environment's directories from the registry when it first reads an Agent and at the first step of each turn. It first reads an Agent at its creation, which includes resume, fork, clear, and compaction, before the Agent accepts input. A turn that is already running keeps the list it started with, a Session that receives no further message never changes, and replacing an environment's resources writes no Session event.
 
 Before every model request, in the `agent/pre-step` waterfall, once per step, the plugin inspects the listed directories: one that disappeared stops being granted and listed, and one that returned is granted and listed. The inspection writes no event either.
 
-An `environment/change` starts no read. An event that names another environment ends the grants of the earlier one in the step that commits it; the read before the next model request lists and grants the directories of the new one.
-
-An Agent that existed before the plugin was mounted is read at its next model request. Disposing the Agent or unloading the plugin removes the registrations; a read still in flight then registers nothing, and the unload waits for it. A read during which the log named another environment registers nothing either; the next read decides.
+An Agent that existed before the plugin was mounted is read at its next model request. Disposing the Agent or unloading the plugin removes the registrations; a read still in flight then registers nothing, and the unload waits for it.
 
 ### When the environment is recorded
 
-The plugin writes the record, one `environment/change` through `ctx.workingDirectory.setEnvironment`, only for a Session whose log names no environment, and at two points.
+The record is one `environment/change` Session event that carries the environment's id. The last event answers which environment a Session follows, and a Session without the event follows none. The event names the environment only: its directories stay in the workspace registry, so the event grants nothing, and it never enters the model transcript. This package declares the event and folds it in the Host-only `environment` Session projection; a fork inherits the record with the copied events.
 
-When a live Session joins a workspace, on the registry's `workspace/session-attached`: the Session records the default environment of that workspace, when it started in that environment's main directory. The registry awaits the write before `attachSession` resolves, so a Session created in a workspace carries the record before its first turn. From then on the Session follows that environment by id: a new main directory of the environment does not end it. A Session without a live Agent at that moment, and one that started elsewhere, record nothing then.
+The plugin writes the record at the first step of a turn, before the directories are listed, and only for a Session whose log names no environment:
 
-At the first step of each turn, before the directories are listed: a Session that a workspace accounts and whose log names no environment yet, such as one stored before this plugin existed or one that joined its workspace without a live Agent, adopts the default environment of that workspace by the same rule. A Session that started elsewhere, or that no workspace accounts, follows none.
+- a Session that a workspace accounts records the default environment of that workspace, wherever the Session started;
+- the Session of a subagent records the environment that the log of its creator names, while the creator has a live Agent.
 
-The plugin never replaces or removes a recorded environment. Deleting a workspace deletes its environment: a Session that followed it keeps the record and its own directory, and has no other directory from its next turn on. The Session's own main folder and current directory never move.
+A Session that neither rule covers follows none, and its next turn asks again. Joining a workspace writes nothing: a Session created in a workspace carries the record from its first turn on, and a Session that was stored before this plugin existed, or imported, from its next turn on. From then on the Session follows that environment by id, so a new main directory of the environment does not end it. A Session that started in none of the environment's directories gains all of them. A record that cannot be written is logged; that turn runs without other directories, and the next turn writes it.
+
+The plugin never replaces or removes a recorded environment, and no operation makes a Session follow another one. Deleting a workspace deletes its environment: a Session that followed it keeps the record and its own directory, and has no other directory from its next turn on. The Session's own main folder and current directory never move.
 
 -----
 
@@ -73,15 +74,15 @@ The plugin never replaces or removes a recorded environment. Deleting a workspac
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The plugin listens to `agent/created`, `agent/pre-step`, `agent/disposed`, the registry's `workspace/session-attached`, and a prepended `session/event`. In `agent/pre-step` it records an environment that is not recorded yet and lists the environment's directories at step 1, then inspects the listed directories, then calls `next()`, so the loop's context refresh for that request already renders what the step recorded and registered. Reads of one Session run one after another; a read during which the log named another environment registers nothing, leaving the next step's read to apply the new record. The `session/event` listener starts no read: it only ends the grants when an `environment/change` is committed. The plugin keeps, per Session, the listed directories, the registered ones, and the Agent they belong to; its `session-environment:other-directories` context renders the registered ones at each request and contributes nothing while there are none. Its context owns every registration, so unloading the plugin removes them all; the unload first cancels and waits for the work a step or a join has started, including the first step's read of the main folder.
+The plugin registers the `environment` projection before it installs its listeners, and listens to `agent/created`, `agent/pre-step`, and `agent/disposed`. In `agent/pre-step` it records an environment that is not recorded yet and lists the environment's directories at step 1, then inspects the listed directories, then calls `next()`, so the loop's context refresh for that request already renders what the step recorded and registered. Reads of one Session run one after another, and a read that fails is logged and leaves the record and the registrations as they are. The plugin keeps, per Session, the listed directories, the registered ones, and the Agent they belong to; its `session-environment:other-directories` context renders the registered ones at each request and contributes nothing while there are none. Its context owns every registration, so unloading the plugin removes them all; the unload first cancels and waits for the reads a step has started.
 
 | Source | Responsibility |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Listeners, the registrations of each Session, and the record of an environment that is not recorded yet |
+| [`src/index.ts`](src/index.ts) | The `environment/change` event and its projection, listeners, the registrations of each Session, and the record of an environment that is not recorded yet |
 | [`src/directories.ts`](src/directories.ts) | The three filters over an environment's directories |
-| [`src/follow.ts`](src/follow.ts) | Which environment a Session starts to follow, and which of an environment's directories are a Session's other directories |
+| [`src/follow.ts`](src/follow.ts) | Which of an environment's directories are a Session's other directories |
 
-No runtime invariant companion is published: the sandbox policy owns the grants, the working-directory service owns the record, and the workspace registry owns the environments and their directories; this package stores none of them and renders its context sentence from the directories it granted.
+No runtime invariant companion is published: the sandbox policy owns the grants, and the workspace registry owns the environments and their directories. This package stores only the environment's id, in the Session log, and renders its context sentence from the directories it granted.
 
 </details>
 
@@ -90,7 +91,6 @@ No runtime invariant companion is published: the sandbox policy owns the grants,
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [Working directory](../working-directory/README.md) — the `environment/change` record and the service methods that read and write it.
 - [Sandbox policy](../../sandbox/sandbox-policy/README.md) — registration rules and the model-visible policy text.
 - [Workspace registry](../../workspace/workspace/README.md) — workspaces and the default environment each owns.
 - [Model decision](../../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.md) — why a Session's log names its environment by id and why grants are registered again on every creation.
@@ -125,7 +125,9 @@ The stable system prompt is unaffected. A registration that is added or removed 
 - **Instructions and skills** — `AGENTS.md` files and skills of the other directories are not read; file views, `@` references, change summaries, and language servers cover the current directory only.
 - **Deleted environments and compositions without a workspace registry** — the log stores the environment's id, not its directories. A Session whose workspace was deleted, and a Session opened by a profile that mounts no registry, have no other directory.
 - **Remote execution hosts** — an environment's directories are local paths and apply to calls that run on this machine.
+- **One environment per Session** — nothing makes a Session follow another environment once its log names one.
 - **Out-of-process children** — a child Agent that runs in another DSH process through the SDK receives only its working directory, not the parent's environment record.
+- **Subagents whose creator is not live** — a subagent whose first turn starts while its creator has no live Agent records nothing then and has no other directory.
 - **Sessions without an Agent** — only Sessions of live Agents receive registrations.
 
 <a id="dev-note"></a>

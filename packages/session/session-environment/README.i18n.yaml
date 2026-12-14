@@ -3,35 +3,35 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/session/session-environment/README.md
 /:
-  en: e68f9f01a50ad2dd
-  zh: 04b8d136c92d53bc
+  en: 561e43507659513a
+  zh: 0181c85afe185c50
 /deepseek-ai-dsh-session-environment:
   en: 8a31f14ddf3fdfc5
   zh: 238501823fbbb5eb
 /deepseek-ai-dsh-session-environment/summary:
-  en: 52beb8e9298488fb
-  zh: ad484ca07538adbf
+  en: afd3461e89f3fff9
+  zh: bfa34e7b648275d9
 /deepseek-ai-dsh-session-environment/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-session-environment/use-this-package:
-  en: a823e7bca1aae384
-  zh: 9934779e1d43bfc3
+  en: 2c383854512d64a6
+  zh: 230af6dd14c8ad7d
 /deepseek-ai-dsh-session-environment/use-this-package/which-directories-a-session-may-use:
   en: 107adb21402f8af0
   zh: 080d4b7e3bcdbdbc
 /deepseek-ai-dsh-session-environment/use-this-package/when-the-directories-are-listed-and-inspected:
-  en: bb66c4d3c1e2d3e2
-  zh: c13b3ef2cab70d14
+  en: 47575e471b189484
+  zh: 38235a1cc1bc8625
 /deepseek-ai-dsh-session-environment/use-this-package/when-the-environment-is-recorded:
-  en: 5e885e5f4d7212a7
-  zh: f66364a3a21907c6
+  en: b451ad071ee0f52f
+  zh: f5c60b54b82224e4
 /deepseek-ai-dsh-session-environment/understand-the-implementation:
-  en: 61398ebe1b167ed6
-  zh: f2462d84c1098a72
+  en: b78a479736e52930
+  zh: 28e15bd7b665b717
 /deepseek-ai-dsh-session-environment/further-exploration:
-  en: 80f16a6e18942c1d
-  zh: ccbe1f51d8d5b330
+  en: 6fed626797d65247
+  zh: 5dabe53d6092c932
 /deepseek-ai-dsh-session-environment/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -48,8 +48,8 @@
   en: ddafa476135435ef
   zh: 06d4761d27d9b9a7
 /deepseek-ai-dsh-session-environment/known-limitations-and-deferred-work:
-  en: fa73fa3f99323ec1
-  zh: ea07997a4652b488
+  en: e4848b4deb459ab1
+  zh: d5435c1d939e16ae
 /deepseek-ai-dsh-session-environment/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

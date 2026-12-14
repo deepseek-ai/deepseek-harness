@@ -1,5 +1,5 @@
 /**
- * Shared fixtures: a scratch directory tree, a composition with the policy and directory services, saved
+ * Shared fixtures: a scratch directory tree, a composition with the services the plugin injects, saved
  * environments, and announced Agents.
  */
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
@@ -13,17 +13,18 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionHeaderMeta, SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import Storage from '@deepseek-ai/dsh-storage'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import SystemPrompt, { renderContextSnapshot } from '@deepseek-ai/dsh-system-prompt'
-import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
 import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import type { DirectoryResource, Environment, EnvironmentId, Workspace } from '@deepseek-ai/dsh-workspace'
 import type { EnvironmentSource } from '../src/follow.ts'
+// Type-only: declares the `environment/change` Session event.
+import type {} from '../src/index.ts'
 import { MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 
 const cleanups: Array<() => Promise<unknown>> = []
@@ -59,7 +60,6 @@ export async function compose(base: string, mode: SandboxMode = 'workspace-write
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(LocalFileSystem, { cwd: base })
   await ctx.plugin(SandboxPolicyService, { mode, workspaceRoot: base })
-  await ctx.plugin(WorkingDirectoryService)
   return ctx
 }
 
@@ -154,14 +154,16 @@ export function mountEnvironments(ctx: Context): SavedEnvironments {
 /**
  * An Agent whose Session started in `cwd`, announced through the Agent registry.
  * @param environment - the saved environment the Session's log names before the Agent exists; omitted records none.
+ * @param lineage - header fields that name the Session's creator or source; omitted for an ordinary Session.
  */
 export async function announced(
   ctx: Context, cwd: string | undefined, name: string, environment?: string,
+  lineage: Pick<SessionHeaderMeta, 'origin' | 'parentSession'> = {},
 ): Promise<{ agent: Agent; dispose: () => Promise<void> }> {
   const scope = ctx.plugin(() => {})
   const id = brandString<SessionId>(name)
-  const session = await createLiveSession(ctx, { id, ...cwd === undefined ? {} : { meta: { cwd } } })
-  if (environment !== undefined) ctx.workingDirectory.setEnvironment(session, { id: environment })
+  const session = await createLiveSession(ctx, { id, meta: { ...cwd === undefined ? {} : { cwd }, ...lineage } })
+  if (environment !== undefined) session.append('environment/change', { id: environment })
   const agent: Agent = {
     id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(), inbox: unsupportedInbox(),
     send() {}, followup() {}, steer() {}, inject() {}, cancel() {},

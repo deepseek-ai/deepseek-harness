@@ -3235,11 +3235,6 @@
       "source": "packages/experimental/client-ui-forge/src/client/changes-service.ts"
     },
     {
-      "doc": "docs/subsystems/working-directory.md",
-      "symbol": "WorkingDirectoryEnvironment",
-      "source": "packages/session/working-directory/src/types.ts"
-    },
-    {
       "doc": "docs/subsystems/shell.md",
       "symbol": "ShellDialect",
       "source": "packages/shell/shell/src/types.ts"

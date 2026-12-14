@@ -26,13 +26,6 @@ export class FixtureWorkingDirectory extends Service {
     this.directories.set(agent.session, cwd)
     return cwd
   }
-
-  /** No fixture Session follows a saved environment, so a child copies none from its parent. */
-  environment(): undefined {
-    return undefined
-  }
-
-  setEnvironment(): void {}
 }
 
 /** Mount the directory collaborator without filesystem or model-context behavior unrelated to an orchestration test. */

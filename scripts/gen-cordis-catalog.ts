@@ -1207,7 +1207,6 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   Environment: 'workspace.md',
   EnvironmentId: 'workspace.md',
   EnvironmentStore: 'workspace.md',
-  WorkingDirectoryEnvironment: 'working-directory.md',
   ArchiveSessionOptions: 'workspace.md',
   SessionActivity: 'workspace.md',
   SessionActivityRequest: 'workspace.md',

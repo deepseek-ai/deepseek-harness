@@ -3,10 +3,12 @@ import { mkdir, rm, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
+import { checkpointRowsOf, createLiveSession, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+import { SessionLogOffset } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import { renderContextSnapshot } from '@deepseek-ai/dsh-system-prompt'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import * as sessionEnvironment from '../src/index.ts'
 import {
   announced, cleanup, compose, contextOf, directories, extraRoots, mountEnvironments, mountRegistry, proposeStep, recordsOf, scratch,
@@ -229,79 +231,19 @@ describe('a change of what the Session follows', () => {
     expect(await otherDirectories(ctx, agent)).toBeUndefined()
   })
 
-  it('grants nothing where no workspace registry is mounted', async () => {
+  it('grants and records nothing where no workspace registry is mounted', async () => {
     const base = await scratch('web', 'api')
     const ctx = await compose(base)
     await ctx.plugin(sessionEnvironment)
     const resolve = vi.spyOn(ctx.fs, 'resolve')
     const { agent } = await announced(ctx, join(base, 'web'), 'no-registry', 'stored-elsewhere')
+    const unrecorded = await announced(ctx, join(base, 'web'), 'no-registry-unrecorded')
     await proposeStep(ctx, agent, 1)
+    await proposeStep(ctx, unrecorded.agent, 1)
     expect(recordsOf(agent)).toEqual([{ id: 'stored-elsewhere' }])
+    expect(recordsOf(unrecorded.agent)).toEqual([])
     expect(extraRoots(ctx, agent)).toBeUndefined()
     expect(resolve).not.toHaveBeenCalled()
-  })
-
-  it('ends the grants in the step that records another environment; the next step of the same turn grants the directories of that one', async () => {
-    const f = await mounted()
-    const { ctx, environments, web, api, wiki } = f
-    const { agent } = await follower(f, web, 'switching', [api])
-    environments.store('other', [web, wiki])
-    const seen: Array<readonly string[] | undefined> = []
-    ctx.on('session/event', (_session, event) => {
-      if (event.type === 'environment/change') seen.push(extraRoots(ctx, agent))
-    })
-    const resolve = vi.spyOn(ctx.fs, 'resolve')
-
-    ctx.workingDirectory.setEnvironment(agent.session, { id: 'other' })
-    // Another observer of the same event already resolves a policy without the earlier environment's directory.
-    expect(seen).toEqual([undefined])
-    // The event itself inspects no directory.
-    expect(resolve).not.toHaveBeenCalled()
-    expect(await otherDirectories(ctx, agent)).toBeUndefined()
-    await proposeStep(ctx, agent, 2)
-    expect(extraRoots(ctx, agent)).toEqual([wiki])
-    expect(await otherDirectories(ctx, agent)).toBe(JSON.stringify([wiki]))
-  })
-
-  it('keeps the grants across a move of the Session', async () => {
-    const f = await mounted('web/worktree')
-    const { agent } = await follower(f, f.web, 'moving', [f.api])
-    await f.ctx.workingDirectory.set(agent, join(f.web, 'worktree'))
-    expect(extraRoots(f.ctx, agent)).toEqual([f.api])
-    expect(await otherDirectories(f.ctx, agent)).toBe(JSON.stringify([f.api]))
-  })
-
-  it('ignores the events of a Session that has no Agent', async () => {
-    const f = await mounted()
-    const { agent, dispose } = await follower(f, f.web, 'ended', [f.api])
-    await dispose()
-    f.environments.store('other', [f.web, f.wiki])
-    f.ctx.workingDirectory.setEnvironment(agent.session, { id: 'other' })
-    expect(extraRoots(f.ctx, agent)).toBeUndefined()
-  })
-
-  it('grants nothing from a read during which the log named another environment; a later read decides', async () => {
-    const f = await mounted()
-    const { ctx, environments, web, api, wiki } = f
-    const { agent } = await follower(f, web, 'overtaken', [])
-    environments.store('overtaken', [web, api])
-    environments.store('other', [web, wiki])
-    const entered = gate()
-    const released = gate()
-    const original = ctx.fs.resolve.bind(ctx.fs)
-    vi.spyOn(ctx.fs, 'resolve').mockImplementationOnce(async (...args) => {
-      entered.open()
-      await released.promise
-      return original(...args)
-    })
-    const inspecting = proposeStep(ctx, agent, 1)
-    await entered.promise
-    ctx.workingDirectory.setEnvironment(agent.session, { id: 'other' })
-    released.open()
-    await inspecting
-    expect(extraRoots(ctx, agent)).toBeUndefined()
-    await proposeStep(ctx, agent, 3)
-    expect(extraRoots(ctx, agent)).toEqual([wiki])
   })
 })
 
@@ -442,13 +384,14 @@ describe('the lifetime of the registrations', () => {
     await proposeStep(ctx, agent, 2)
     expect(extraRoots(ctx, agent)).toEqual([api, wiki])
     expect(warn).not.toHaveBeenCalled()
-    // A failure outside the registrations themselves rejects the read; the next step reads again.
-    const environment = ctx.workingDirectory.environment.bind(ctx.workingDirectory)
-    vi.spyOn(ctx.workingDirectory, 'environment').mockImplementationOnce(() => { throw new Error('projection unavailable') })
-      .mockImplementation(environment)
-    await proposeStep(ctx, agent, 4)
+    // A failure outside the registrations themselves rejects the read; the next turn lists again.
+    environments.store('failed-read', [web, wiki])
+    vi.spyOn(environments.source.environments, 'get').mockImplementationOnce(() => { throw new Error('registry unavailable') })
+    await proposeStep(ctx, agent, 1)
     expect(extraRoots(ctx, agent)).toEqual([api, wiki])
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not read the directories of Session "failed-read"; its registrations stay as they are: Error: projection unavailable'))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not apply the environment of Session "failed-read"; its registrations stay as they are: Error: registry unavailable'))
+    await proposeStep(ctx, agent, 1)
+    expect(extraRoots(ctx, agent)).toEqual([wiki])
   })
 
   it('treats a directory it cannot inspect as missing and reports it once', async () => {
@@ -473,51 +416,54 @@ describe('recording the environment a Session follows, beside a workspace regist
     const base = await scratch('web', 'api', 'wiki', ...names)
     const ctx = await compose(base)
     await mountRegistry(ctx)
-    const plugin = await ctx.plugin(sessionEnvironment)
-    return { ctx, plugin, base, web: join(base, 'web'), api: join(base, 'api'), wiki: join(base, 'wiki') }
+    await ctx.plugin(sessionEnvironment)
+    return { ctx, base, web: join(base, 'web'), api: join(base, 'api'), wiki: join(base, 'wiki') }
   }
 
-  /** Account a Session the way a registry that held it before this plugin's listener existed does: without the join announcement. */
-  async function accountedBeforeMount(name: string, resources: (dirs: { web: string; api: string; wiki: string }) => string[]) {
-    const base = await scratch('web', 'api', 'wiki')
-    const dirs = { web: join(base, 'web'), api: join(base, 'api'), wiki: join(base, 'wiki') }
-    const ctx = await compose(base)
-    await mountRegistry(ctx)
-    const { agent } = await announced(ctx, dirs.web, name)
-    const workspace = await ctx.workspaceRegistry.create(dirs.web)
-    await workspace.attachSession(agent.session.id)
-    await ctx.workspaceRegistry.environments.setResources(workspace.defaultEnvironmentId, directories(...resources(dirs)))
-    const plugin = await ctx.plugin(sessionEnvironment)
-    return { ctx, plugin, agent, workspace, ...dirs }
-  }
-
-  it('records the environment of a live Session when it joins a workspace, before its first turn', async () => {
+  it('records the default environment of the workspace that accounts the Session when its first turn starts, once', async () => {
     const { ctx, web, api } = await registered()
     const workspace = await ctx.workspaceRegistry.create(web)
     await ctx.workspaceRegistry.environments.setResources(workspace.defaultEnvironmentId, directories(web, api))
     const { agent } = await announced(ctx, web, 'joining')
     await workspace.attachSession(agent.session.id)
-    // The attach resolves after the record is written; no turn has started.
-    expect(recordsOf(agent)).toEqual([{ id: workspace.defaultEnvironmentId }])
-    // The record grants nothing by itself: the read before the first model request does.
+    // Joining a workspace writes nothing, and only the first step of a turn records an environment.
+    await proposeStep(ctx, agent, 2)
+    expect(recordsOf(agent)).toEqual([])
     expect(extraRoots(ctx, agent)).toBeUndefined()
-    await workspace.attachSession(agent.session.id)
     await proposeStep(ctx, agent, 1)
-    expect(recordsOf(agent)).toHaveLength(1)
+    expect(recordsOf(agent)).toEqual([{ id: workspace.defaultEnvironmentId }])
+    // The same step already grants and lists the directories of what it recorded.
     expect(extraRoots(ctx, agent)).toEqual([api])
     expect(await otherDirectories(ctx, agent)).toBe(JSON.stringify([api]))
+    await proposeStep(ctx, agent, 1)
+    expect(recordsOf(agent)).toHaveLength(1)
   })
 
-  it('keeps following the environment recorded at the join after its main directory changed, and takes its directories when a turn starts', async () => {
+  it('records it for a Session that did not start in the environment\'s main directory', async () => {
+    const { ctx, web, api, wiki } = await registered()
+    const workspace = await ctx.workspaceRegistry.create(web)
+    const member = await announced(ctx, web, 'started-in-earlier-main')
+    const outside = await announced(ctx, wiki, 'started-outside')
+    await workspace.attachSession(member.agent.session.id)
+    await workspace.attachSession(outside.agent.session.id)
+    // The main directory changes before either Session ran a turn.
+    await ctx.workspaceRegistry.environments.setResources(workspace.defaultEnvironmentId, directories(api, web))
+    await proposeStep(ctx, member.agent, 1)
+    await proposeStep(ctx, outside.agent, 1)
+    expect(recordsOf(member.agent)).toEqual([{ id: workspace.defaultEnvironmentId }])
+    expect(extraRoots(ctx, member.agent)).toEqual([api])
+    // A Session that started in none of the environment's directories gains all of them.
+    expect(recordsOf(outside.agent)).toEqual([{ id: workspace.defaultEnvironmentId }])
+    expect(extraRoots(ctx, outside.agent)).toEqual([api, web])
+  })
+
+  it('keeps following the recorded environment while its directories change, and takes them when a turn starts', async () => {
     const { ctx, web, api, wiki } = await registered()
     const workspace = await ctx.workspaceRegistry.create(web)
     await ctx.workspaceRegistry.environments.setResources(workspace.defaultEnvironmentId, directories(web, api))
     const { agent } = await announced(ctx, web, 'main-moved')
     await workspace.attachSession(agent.session.id)
-    // The environment's main directory is no longer the directory the Session started in.
-    await ctx.workspaceRegistry.environments.setResources(workspace.defaultEnvironmentId, directories(api, web))
     await proposeStep(ctx, agent, 1)
-    expect(recordsOf(agent)).toEqual([{ id: workspace.defaultEnvironmentId }])
     expect(extraRoots(ctx, agent)).toEqual([api])
 
     // A resource change writes nothing to the log: the running turn keeps its directories and the next turn takes the new ones.
@@ -526,7 +472,7 @@ describe('recording the environment a Session follows, beside a workspace regist
     expect(extraRoots(ctx, agent)).toEqual([api])
     await proposeStep(ctx, agent, 1)
     expect(extraRoots(ctx, agent)).toEqual([api, wiki])
-    expect(recordsOf(agent)).toHaveLength(1)
+    expect(recordsOf(agent)).toEqual([{ id: workspace.defaultEnvironmentId }])
   })
 
   it('leaves a Session with its own directory after its workspace and the environment were deleted', async () => {
@@ -544,122 +490,40 @@ describe('recording the environment a Session follows, beside a workspace regist
     expect(await otherDirectories(ctx, agent)).toBeUndefined()
   })
 
-  it('records nothing at the join for a Session that has no Agent, that started elsewhere, or whose log already names an environment', async () => {
-    const { ctx, web, api, wiki } = await registered()
-    const workspace = await ctx.workspaceRegistry.create(web)
-    await ctx.workspaceRegistry.environments.setResources(workspace.defaultEnvironmentId, directories(web, api))
-    const resolve = vi.spyOn(ctx.fs, 'resolve')
-
-    const ended = await announced(ctx, web, 'no-agent')
-    await ended.dispose()
-    await workspace.attachSession(ended.agent.session.id)
-    expect(recordsOf(ended.agent)).toEqual([])
-    expect(resolve).not.toHaveBeenCalled()
-
-    const elsewhere = await announced(ctx, wiki, 'started-elsewhere')
-    await workspace.attachSession(elsewhere.agent.session.id)
-    expect(recordsOf(elsewhere.agent)).toEqual([])
-
-    const recorded = await announced(ctx, web, 'already-recorded', 'recorded-earlier')
-    const calls = resolve.mock.calls.length
-    await workspace.attachSession(recorded.agent.session.id)
-    expect(recordsOf(recorded.agent)).toEqual([{ id: 'recorded-earlier' }])
-    expect(resolve).toHaveBeenCalledTimes(calls)
-  })
-
-  it('records the join that a turn overtook only once, and nothing once the Agent ended or the plugin unloads', async () => {
-    const { ctx, plugin, web, api } = await registered()
-    const workspace = await ctx.workspaceRegistry.create(web)
-    await ctx.workspaceRegistry.environments.setResources(workspace.defaultEnvironmentId, directories(web, api))
-    const original = ctx.fs.resolve.bind(ctx.fs)
-    const held = (): { entered: Promise<void>; release: () => void } => {
-      const entered = gate()
-      const released = gate()
-      vi.spyOn(ctx.fs, 'resolve').mockImplementationOnce(async (...args) => {
-        entered.open()
-        await released.promise
-        return original(...args)
-      })
-      return { entered: entered.promise, release: released.open }
-    }
-
-    // A first turn records the environment while the join still inspects the main folder.
-    const overtaken = await announced(ctx, web, 'overtaken-join')
-    const first = held()
-    const joining = workspace.attachSession(overtaken.agent.session.id)
-    await first.entered
-    await proposeStep(ctx, overtaken.agent, 1)
-    first.release()
-    await joining
-    expect(recordsOf(overtaken.agent)).toHaveLength(1)
-
-    // The Agent ends during the inspection.
-    const ended = await announced(ctx, web, 'ended-join')
-    const second = held()
-    const late = workspace.attachSession(ended.agent.session.id)
-    await second.entered
-    await ended.dispose()
-    second.release()
-    await late
-    expect(recordsOf(ended.agent)).toEqual([])
-
-    // The unload waits for a join in flight, which then writes nothing.
-    const unloaded = await announced(ctx, web, 'unloaded-join')
-    const third = held()
-    const last = workspace.attachSession(unloaded.agent.session.id)
-    await third.entered
-    const unloading = plugin.dispose()
-    third.release()
-    await Promise.all([unloading, last])
-    expect(recordsOf(unloaded.agent)).toEqual([])
-  })
-
-  it('reports a record that cannot be written at the join; the attach succeeds and the first turn records it', async () => {
+  it('keeps the environment a log already names when a workspace accounts the Session', async () => {
     const { ctx, web, api } = await registered()
     const workspace = await ctx.workspaceRegistry.create(web)
     await ctx.workspaceRegistry.environments.setResources(workspace.defaultEnvironmentId, directories(web, api))
-    const { agent } = await announced(ctx, web, 'unwritable-join')
-    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    const write = ctx.workingDirectory.setEnvironment.bind(ctx.workingDirectory)
-    vi.spyOn(ctx.workingDirectory, 'setEnvironment').mockImplementationOnce(() => { throw new Error('log closed') }).mockImplementation(write)
+    const { agent } = await announced(ctx, web, 'already-recorded', 'recorded-earlier')
     await workspace.attachSession(agent.session.id)
-    expect(workspace.sessionIds).toContain(agent.session.id)
+    await proposeStep(ctx, agent, 1)
+    expect(recordsOf(agent)).toEqual([{ id: 'recorded-earlier' }])
+    expect(extraRoots(ctx, agent)).toBeUndefined()
+  })
+
+  it('reports a record that cannot be written and grants nothing; the next turn records it', async () => {
+    const { ctx, web, api } = await registered()
+    const workspace = await ctx.workspaceRegistry.create(web)
+    await ctx.workspaceRegistry.environments.setResources(workspace.defaultEnvironmentId, directories(web, api))
+    const { agent } = await announced(ctx, web, 'unwritable')
+    await workspace.attachSession(agent.session.id)
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    vi.spyOn(agent.session, 'append').mockImplementationOnce(() => { throw new Error('log closed') })
+    await expect(proposeStep(ctx, agent, 1)).resolves.toEqual({ kind: 'enter', messages: [] })
     expect(recordsOf(agent)).toEqual([])
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not record the environment of Session "unwritable-join"; it follows none until a later turn records it: Error: log closed'))
+    expect(extraRoots(ctx, agent)).toBeUndefined()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not apply the environment of Session "unwritable"; its registrations stay as they are: Error: log closed'))
     await proposeStep(ctx, agent, 1)
     expect(recordsOf(agent)).toEqual([{ id: workspace.defaultEnvironmentId }])
     expect(extraRoots(ctx, agent)).toEqual([api])
   })
 
-  it('makes the unload wait for the first step that is reading the main folder, and reports and records nothing after it', async () => {
-    // The Session joins before the plugin is mounted, so its first step is what reads the main folder.
-    const { ctx, plugin, agent } = await accountedBeforeMount('unloaded-first-step', dirs => [dirs.web, dirs.api])
-    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    const entered = gate()
-    const released = gate()
-    vi.spyOn(ctx.fs, 'resolve').mockImplementation(async (_path, options) => {
-      entered.open()
-      await released.promise
-      throw options?.signal?.reason ?? new Error('read failed')
-    })
-    const step = proposeStep(ctx, agent, 1)
-    await entered.promise
-    let unloaded = false
-    const unloading = plugin.dispose().then(() => { unloaded = true })
-    await new Promise(resolve => setImmediate(resolve))
-    // The read the step started is still inspecting the main folder.
-    expect(unloaded).toBe(false)
-    released.open()
-    await unloading
-    await step
-    // The unload cancelled the read, so nothing is reported as unreadable and nothing is recorded or granted.
-    expect(warn).not.toHaveBeenCalled()
-    expect(recordsOf(agent)).toEqual([])
-    expect(extraRoots(ctx, agent)).toBeUndefined()
-  })
-
   it('skips the record and the registration of a step whose turn is already cancelled', async () => {
-    const { ctx, agent } = await accountedBeforeMount('cancelled-turn', dirs => [dirs.web, dirs.api])
+    const { ctx, web, api } = await registered()
+    const workspace = await ctx.workspaceRegistry.create(web)
+    await ctx.workspaceRegistry.environments.setResources(workspace.defaultEnvironmentId, directories(web, api))
+    const { agent } = await announced(ctx, web, 'cancelled-turn')
+    await workspace.attachSession(agent.session.id)
     const controller = new AbortController()
     controller.abort(new Error('turn cancelled'))
     await proposeStep(ctx, agent, 1, controller.signal)
@@ -667,46 +531,26 @@ describe('recording the environment a Session follows, beside a workspace regist
     expect(extraRoots(ctx, agent)).toBeUndefined()
   })
 
-  it('adopts the environment at the first turn for a Session whose join this plugin did not observe, once', async () => {
-    const { ctx, agent, workspace, api } = await accountedBeforeMount('adopting', dirs => [dirs.web, dirs.api])
-
-    // Only the first step of a turn records an environment.
-    await proposeStep(ctx, agent, 2)
-    expect(recordsOf(agent)).toEqual([])
-    await proposeStep(ctx, agent, 1)
-    expect(recordsOf(agent)).toEqual([{ id: workspace.defaultEnvironmentId }])
-    // The same step already grants and lists the directories of what it recorded.
-    expect(extraRoots(ctx, agent)).toEqual([api])
-    expect(await otherDirectories(ctx, agent)).toBe(JSON.stringify([api]))
-    await proposeStep(ctx, agent, 1)
-    expect(recordsOf(agent)).toHaveLength(1)
-  })
-
-  it('records an environment of one resource and inspects nothing for it afterwards', async () => {
+  it('records an environment of one resource and inspects nothing for it', async () => {
     const { ctx, web } = await registered()
     const { agent } = await announced(ctx, web, 'single-folder')
     const workspace = await ctx.workspaceRegistry.create(web)
     await workspace.attachSession(agent.session.id)
-    expect(recordsOf(agent)).toEqual([{ id: workspace.defaultEnvironmentId }])
     const resolve = vi.spyOn(ctx.fs, 'resolve')
     await proposeStep(ctx, agent, 1)
-    expect(recordsOf(agent)).toHaveLength(1)
+    expect(recordsOf(agent)).toEqual([{ id: workspace.defaultEnvironmentId }])
     expect(extraRoots(ctx, agent)).toBeUndefined()
     expect(resolve).not.toHaveBeenCalled()
   })
 
-  it('leaves a Session alone that started elsewhere or belongs to no workspace', async () => {
-    const { ctx, web, api } = await registered()
-    const elsewhere = await announced(ctx, api, 'elsewhere')
-    const unowned = await announced(ctx, web, 'unowned')
-    const workspace = await ctx.workspaceRegistry.create(web)
-    await workspace.attachSession(elsewhere.agent.session.id)
+  it('leaves a Session alone that no workspace accounts', async () => {
+    const { ctx, web } = await registered()
+    const { agent } = await announced(ctx, web, 'unowned')
+    await ctx.workspaceRegistry.create(web)
     const resolve = vi.spyOn(ctx.fs, 'resolve')
-    await proposeStep(ctx, unowned.agent, 1)
+    await proposeStep(ctx, agent, 1)
+    expect(recordsOf(agent)).toEqual([])
     expect(resolve).not.toHaveBeenCalled()
-    await proposeStep(ctx, elsewhere.agent, 1)
-    expect(recordsOf(elsewhere.agent)).toEqual([])
-    expect(recordsOf(unowned.agent)).toEqual([])
   })
 
   it('follows the environment its log names although no workspace accounts the Session', async () => {
@@ -720,16 +564,68 @@ describe('recording the environment a Session follows, beside a workspace regist
     expect(recordsOf(agent)).toEqual([{ id: defaultEnvironmentId }])
     expect(extraRoots(ctx, agent)).toEqual([wiki])
   })
+})
 
-  it('records nothing for a join announced where no workspace registry is mounted', async () => {
+describe('the record in the Session log', () => {
+  it('reads the same from the whole log and from a checkpoint plus the events after it, and the last event answers', async () => {
     const base = await scratch('web')
     const ctx = await compose(base)
     await ctx.plugin(sessionEnvironment)
-    const { agent } = await announced(ctx, join(base, 'web'), 'no-registry-join')
-    const resolve = vi.spyOn(ctx.fs, 'resolve')
-    await ctx.parallel('workspace/session-attached', { workspaceId: brandString<WorkspaceId>('elsewhere'), sessionId: agent.session.id })
-    await proposeStep(ctx, agent, 1)
-    expect(recordsOf(agent)).toEqual([])
-    expect(resolve).not.toHaveBeenCalled()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('checkpointed'), meta: { cwd: join(base, 'web') } })
+    const before = checkpointRowsOf(ctx, session)
+    session.append('environment/change', { id: 'env-first' })
+    const middle = checkpointRowsOf(ctx, session)
+    session.append('environment/change', { id: 'env-shop' })
+    const source = {
+      header: session.header, events: session.snapshotEvents(), inheritedEventCount: SessionLogOffset(0), eventState: 'shared-frozen' as const,
+    }
+    expect(checkpointRowsOf(ctx, session).environment!.val).toEqual({ id: 'env-shop' })
+    expect(restoreCheckpoint(ctx, middle, source).checkpoint.environment!.val).toEqual({ id: 'env-shop' })
+    // Rows taken before any record fold the whole suffix from "follows none".
+    expect(before.environment!.val).toBeNull()
+    expect(restoreCheckpoint(ctx, before, source).checkpoint.environment!.val).toEqual({ id: 'env-shop' })
+  })
+})
+
+describe('the Session of a subagent', () => {
+  it('records the environment the log of its live creator names when its first turn starts, and so does a subagent it creates', async () => {
+    const f = await mounted()
+    const { ctx, web, api } = f
+    const creator = await follower(f, web, 'creator', [api])
+    const child = await announced(ctx, web, 'child', undefined, { origin: 'subagent', parentSession: creator.agent.id })
+    const grandchild = await announced(ctx, web, 'grandchild', undefined, { origin: 'subagent', parentSession: child.agent.id })
+    // Creation records nothing.
+    expect(recordsOf(child.agent)).toEqual([])
+    await proposeStep(ctx, child.agent, 1)
+    expect(recordsOf(child.agent)).toEqual([{ id: 'creator' }])
+    expect(extraRoots(ctx, child.agent)).toEqual([api])
+    expect(await otherDirectories(ctx, child.agent)).toBe(JSON.stringify([api]))
+    await proposeStep(ctx, grandchild.agent, 1)
+    expect(recordsOf(grandchild.agent)).toEqual([{ id: 'creator' }])
+    await proposeStep(ctx, child.agent, 1)
+    expect(recordsOf(child.agent)).toHaveLength(1)
+  })
+
+  it('records nothing while its creator follows none or has no live Agent', async () => {
+    const f = await mounted()
+    const { ctx, web, api } = f
+    const plain = await announced(ctx, web, 'plain-creator')
+    const ofPlain = await announced(ctx, web, 'child-of-plain', undefined, { origin: 'subagent', parentSession: plain.agent.id })
+    const ended = await follower(f, web, 'ended-creator', [api])
+    const ofEnded = await announced(ctx, web, 'child-of-ended', undefined, { origin: 'subagent', parentSession: ended.agent.id })
+    await ended.dispose()
+    for (const { agent } of [ofPlain, ofEnded]) {
+      await proposeStep(ctx, agent, 1)
+      expect(recordsOf(agent)).toEqual([])
+      expect(extraRoots(ctx, agent)).toBeUndefined()
+    }
+  })
+
+  it('leaves a Session that only names a source, as a side conversation does, without a record', async () => {
+    const f = await mounted()
+    const source = await follower(f, f.web, 'source', [f.api])
+    const side = await announced(f.ctx, f.web, 'side', undefined, { origin: 'side', parentSession: source.agent.id })
+    await proposeStep(f.ctx, side.agent, 1)
+    expect(recordsOf(side.agent)).toEqual([])
   })
 })

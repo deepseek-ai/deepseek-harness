@@ -14,20 +14,6 @@ A Session's active directory is owned by [`dsh-working-directory`](../../package
 
 Changes are local to one Session. Relative filesystem operations, newly started processes, instruction discovery, skills, and file completion use the active directory. The sandbox `workspace-write` boundary, the Files tree and directory listings, and the change summaries follow it too. Existing terminals and persistent shells retain their own directories. Project membership remains anchored to the original project.
 
-## Followed environment
-
-A Session can follow a saved environment. `environment/change` records which one by its id: the last event answers the question, a Session without the event follows none, and no operation removes a recorded environment. `setEnvironment(session, { id })` writes the event, and `environment(session)` reads it. The event names the environment only. Its directories stay with the [workspace registry](workspace.md), so a Session whose environment was deleted, or that runs where no registry is mounted, keeps the record and has no other directory.
-
-```ts type-equiv
-/** The saved environment a Session follows. */
-interface WorkingDirectoryEnvironment {
-  /** Identity of the saved environment; the registry that stores environments owns its meaning and its resources. */
-  readonly id: string
-}
-```
-
-The record is a fact about the Session, not a permission: the [session environment plugin](../../packages/session/session-environment/README.md) looks the environment up when a turn starts, decides before each model request which of its directories become writable, and names those directories in the model context. Neither the grants nor that list is stored. A fork inherits the record with the copied events, and a child Agent receives its parent's record at creation. The record moves no directory and selects no execution host, so `workspace-root/change` does not carry it.
-
 ## Model context
 
 [`dsh-working-directory-context`](../../packages/context/working-directory-context/README.md) gives the initial value and subsequent current values to the model as required user-context snapshots, even when optional runtime context is disabled, and validates the directory through `ensure` before each prompt assembly. While `ctx.toolExecHosts` reports that the model cannot switch hosts and the Session selected an execution host, the snapshot names that host's directory instead. Each committed change attempts to queue a notice through the ordinary Agent inbox; cancellation or disposal can discard notices before request admission. The directory event survives, and the next admitted request receives the current value. Directory context never enters the system prompt.
@@ -46,7 +32,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 One owner for each Session's directory and its model-visible changes.
 
-A Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service also records, in `environment/change`, which saved environment a Session follows; that record moves no directory.
+A Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it.
 
 ```ts cordis-catalog
 /**
@@ -66,15 +52,6 @@ get(session: Session): string
  *   selected.
  */
 host(session: Session): { readonly id: string; readonly cwd: string } | undefined
-
-/**
- * Read the saved environment the Session's last `environment/change` names, without I/O. Whether the
- * registry still stores that environment is not checked here.
- * @param session - Session whose record is requested.
- * @returns the environment id, or undefined while the Session's log records no saved environment. The
- *   value keeps its identity until a later event names another environment.
- */
-environment(session: Session): WorkingDirectoryEnvironment | undefined
 
 /**
  * Validate the current directory and restore the original project when it disappeared.
@@ -102,17 +79,6 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
  *   `working-directory/access` listener.
  */
 set(agent: Agent, path: string, signal?: AbortSignal): Promise<string>
-
-/**
- * Record the saved environment one Session follows, in one `environment/change`. A call that names the
- * environment already recorded records nothing. The record grants nothing by itself: a plugin that reads
- * {@link environment} looks the environment up, decides which of its directories become writable, and
- * names them to the model. A recorded environment is replaced, never removed: the service has no
- * operation that makes a Session follow none again.
- * @param session - Session whose record changes.
- * @param environment - the environment to follow.
- */
-setEnvironment(session: Session, environment: WorkingDirectoryEnvironment): void
 ```
 
 Types: [Agent](core.md) · [Session](session.md)

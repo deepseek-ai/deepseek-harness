@@ -548,7 +548,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 }
 ```
 
-来源：[`packages/session/working-directory/src/index.ts`](../packages/session/working-directory/src/index.ts)
+来源：[`packages/session/session-environment/src/index.ts`](../packages/session/session-environment/src/index.ts)
 
 ### `feedback/*`
 
@@ -6852,7 +6852,7 @@ SHA-256: `0f46153645c297846a3fad3911636659ca4717a5e7d71c9f50bffacd312115ef`
 
 SHA-256: `eb73b0e0e79fa21231651fe01fdc9136c7d66517fcf0273f786528df1cfdc882`
 
-来源：[`packages/session/working-directory/src/index.ts`](../packages/session/working-directory/src/index.ts)
+来源：[`packages/session/session-environment/src/index.ts`](../packages/session/session-environment/src/index.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|

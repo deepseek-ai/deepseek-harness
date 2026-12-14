@@ -40,7 +40,7 @@ The event is new and no stored record changes: `workspace-root/change` keeps its
 <a id="verification"></a>
 ## Verification
 
-pnpm exec vitest run packages/session/working-directory packages/session/session-environment packages/subagent/subagent/tests/working-directory.spec.ts: 95 tests passed, including replay of the record from the log and from a checkpoint plus the events after it, a Session without the event following none, a Session whose environment is no longer stored keeping the record without other directories, and a child Agent recording its parent's environment.
+pnpm exec vitest run packages/session/session-environment: 47 tests passed, including the same record read from the whole log and from a checkpoint plus the events after it, a Session that a workspace accounts recording the environment at the first step of a turn, a subagent's Session recording the environment its creator's log names, a Session without the event following none, and a Session whose environment is no longer stored keeping the record without other directories. `pnpm --silent run verify-persistence-changes --json` reports the same digest after the declaration moved to `@deepseek-ai/dsh-session-environment`.
 
 <a id="dev-note"></a>
 ## Dev Note

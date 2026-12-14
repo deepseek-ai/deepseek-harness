@@ -1,6 +1,5 @@
 /**
- * Import-free type declarations of the working-directory Session projections and of the values the service
- * records, for Client programs that read them.
+ * Import-free type declarations of the `workingDirectory` Session projection, for Client programs that read it.
  * @module @deepseek-ai/dsh-working-directory/types
  */
 
@@ -12,12 +11,6 @@ export interface WorkingDirectoryHost {
   readonly id: string
   /** Absolute directory on that host. */
   readonly cwd: string
-}
-
-/** The saved environment a Session follows. */
-export interface WorkingDirectoryEnvironment {
-  /** Identity of the saved environment; the registry that stores environments owns its meaning and its resources. */
-  readonly id: string
 }
 
 declare module '@deepseek-ai/dsh-session-projection/types' {

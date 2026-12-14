@@ -13,7 +13,6 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { WorkingDirectoryError } from './error.ts'
-import type { WorkingDirectoryEnvironment } from './types.ts'
 
 export type * from './types.ts'
 export { WorkingDirectoryError, type WorkingDirectoryErrorCode } from './error.ts'
@@ -82,16 +81,6 @@ declare module '@deepseek-ai/dsh-session/types' {
         cwd: string
       }
     }
-    /**
-     * The saved environment the Session follows from this event on. The last event alone answers which
-     * one; a Session without the event follows none, and no writer removes a recorded environment. The
-     * event names the environment only: its resources stay in the registry that stores environments, so
-     * the event grants nothing, and it never enters the model transcript.
-     */
-    'environment/change': {
-      /** Identity of the saved environment. */
-      id: string
-    }
   }
 }
 
@@ -107,8 +96,7 @@ export interface Config {
  * A Session works in one directory. Relative paths resolve from it, and it is the workspace root that
  * the write boundary, file views, and discovery follow. Only Host operations move it, through {@link set}
  * or the recovery of {@link ensure}. The `working-directory/change` events of a log written while the
- * model could move the directory do not move it. The service also records, in `environment/change`, which
- * saved environment a Session follows; that record moves no directory.
+ * model could move the directory do not move it.
  */
 export class WorkingDirectoryService extends Service {
   static inject = ['fs', 'sessionProjections']
@@ -125,7 +113,6 @@ export class WorkingDirectoryService extends Service {
 
   private workingDirectoryProjectionHandle!: ProjectionHandle<string | null>
   private hostProjectionHandle!: ProjectionHandle<{ readonly id: string; readonly cwd: string } | null>
-  private environmentProjectionHandle!: ProjectionHandle<WorkingDirectoryEnvironment | null>
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'workingDirectory')
@@ -160,16 +147,6 @@ export class WorkingDirectoryService extends Service {
       // `apply` keeps the state's reference while the selection is unchanged, so the view publishes only real changes.
       wire: { viewSchema: hostSchema, view: state => state, summary: false },
     })
-    this.environmentProjectionHandle = await ctx.sessionProjections.register({
-      key: 'environment',
-      stateVersion: 1,
-      stateSchema: zod.object({ id: zod.string().min(1) }).nullable(),
-      init: () => null,
-      apply: (state, event) => {
-        if (event.type !== 'environment/change') return state
-        return state?.id === event.data.id ? state : { id: event.data.id }
-      },
-    })
     ctx.effect(() => async () => {
       this.lifecycle.abort(new WorkingDirectoryError('working-directory service disposed', 'WORKING_DIRECTORY_UNAVAILABLE'))
       await Promise.allSettled(this.operations)
@@ -196,17 +173,6 @@ export class WorkingDirectoryService extends Service {
    */
   host(session: Session): { readonly id: string; readonly cwd: string } | undefined {
     return this.hostProjectionHandle.stateOf(session) ?? undefined
-  }
-
-  /**
-   * Read the saved environment the Session's last `environment/change` names, without I/O. Whether the
-   * registry still stores that environment is not checked here.
-   * @param session - Session whose record is requested.
-   * @returns the environment id, or undefined while the Session's log records no saved environment. The
-   *   value keeps its identity until a later event names another environment.
-   */
-  environment(session: Session): WorkingDirectoryEnvironment | undefined {
-    return this.environmentProjectionHandle.stateOf(session) ?? undefined
   }
 
   /**
@@ -262,20 +228,6 @@ export class WorkingDirectoryService extends Service {
       this.commit(agent, directory, false, control)
       return directory
     }))
-  }
-
-  /**
-   * Record the saved environment one Session follows, in one `environment/change`. A call that names the
-   * environment already recorded records nothing. The record grants nothing by itself: a plugin that reads
-   * {@link environment} looks the environment up, decides which of its directories become writable, and
-   * names them to the model. A recorded environment is replaced, never removed: the service has no
-   * operation that makes a Session follow none again.
-   * @param session - Session whose record changes.
-   * @param environment - the environment to follow.
-   */
-  setEnvironment(session: Session, environment: WorkingDirectoryEnvironment): void {
-    if (this.environment(session)?.id === environment.id) return
-    session.append('environment/change', { id: environment.id })
   }
 
   private async directory(

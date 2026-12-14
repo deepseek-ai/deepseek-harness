@@ -851,48 +851,6 @@ describe('Workspace session ordering', () => {
     expect(result.registry.resolveBySession(brandString<SessionId>('unknown'))).toBeUndefined()
   })
 
-  it('announces a Session that joined after the durable write and before the attach resolves, once per join', async () => {
-    const dir = await makeDir('attach-announced')
-    const result = await harness()
-    result.setSessions([header('s1', dir, 1), header('s2', dir, 2)])
-    const workspace = await result.registry.create(dir)
-    const seen: Array<{ workspaceId: string; sessionId: string; stored: readonly string[] }> = []
-    let release!: () => void
-    const held = new Promise<void>((resolve) => { release = resolve })
-    result.ctx.on('workspace/session-attached', async ({ workspaceId, sessionId }) => {
-      // The account is durable when the announcement dispatches.
-      seen.push({ workspaceId, sessionId, stored: storedRecord(result.pool, workspace.id).sessionIds })
-      await held
-    })
-    let resolved = false
-    const attaching = workspace.attachSession(brandString<SessionId>('s1')).then(() => { resolved = true })
-    await vi.waitFor(() => { expect(seen).toHaveLength(1) })
-    expect(seen[0]).toEqual({ workspaceId: workspace.id, sessionId: 's1', stored: ['s1'] })
-    expect(resolved).toBe(false)
-    release()
-    await attaching
-
-    // A repeated attach changes nothing and announces nothing; a refused attach announces nothing either.
-    await workspace.attachSession(brandString<SessionId>('s1'))
-    const other = await result.registry.create(await makeDir('attach-announced-other'))
-    await expect(other.attachSession(brandString<SessionId>('s1'))).rejects.toBeInstanceOf(WorkspaceSessionOwnedError)
-    expect(seen).toHaveLength(1)
-  })
-
-  it('keeps the account and reports a listener of the join that fails', async () => {
-    const dir = await makeDir('attach-listener-fails')
-    const result = await harness()
-    result.setSessions([header('s1', dir, 1)])
-    const workspace = await result.registry.create(dir)
-    const warn = vi.spyOn(result.ctx.logger, 'warn').mockImplementation(() => {})
-    result.ctx.on('workspace/session-attached', () => { throw new Error('listener failed') })
-    await workspace.attachSession(brandString<SessionId>('s1'))
-    expect(workspace.sessionIds).toEqual(['s1'])
-    expect(warn).toHaveBeenCalledWith(
-      'Session %s joined workspace %s, but a listener of the join failed: %s', 's1', workspace.id, expect.anything(),
-    )
-  })
-
   it('refuses to account a Session that another workspace accounts', async () => {
     const result = await harness()
     result.setSessions([header('shared', await makeDir('owner-cwd'))])

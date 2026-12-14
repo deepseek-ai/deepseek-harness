@@ -709,7 +709,7 @@
     {"digest":"e95f957154b2b1b58692af53d4131180b6dd19e2264869f876dbaa959991494e","names":[],"sources":[]},
     {"digest":"ea08ec1df0c33108fd03345b9af199cf04dea450aa045d3c683f216311403403","names":[],"sources":["packages/team/agent-team/src/types.ts"]},
     {"digest":"eaa71be0fbf0f702df8ea6c11d0aa2f9782263d45a10d0fb14eda662f4bfe04c","names":[],"sources":["packages/core/session/src/types.ts"]},
-    {"digest":"eb73b0e0e79fa21231651fe01fdc9136c7d66517fcf0273f786528df1cfdc882","names":[],"sources":["packages/session/working-directory/src/index.ts"]},
+    {"digest":"eb73b0e0e79fa21231651fe01fdc9136c7d66517fcf0273f786528df1cfdc882","names":[],"sources":["packages/session/session-environment/src/index.ts"]},
     {"digest":"ebb768d85ec87fb68e42fc14fd7d8535b5ac11791b14d04c6770180f0a719bf8","names":[],"sources":[]},
     {"digest":"ec38b5949af8eacaf00df002f4acbe344f934f8a061e9cdc65a52a48e5f6dd93","names":[],"sources":[]},
     {"digest":"ec8b5ff7c77ca6893ac7ba5a0c5b2aefeb52f12c64450b7359660c2a7e8a53d7","names":[],"sources":["packages/core/session/src/types.ts"]},

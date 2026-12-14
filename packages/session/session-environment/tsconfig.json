@@ -33,7 +33,7 @@
       "path": "../../core/system-prompt"
     },
     {
-      "path": "../working-directory"
+      "path": "../session-projection"
     },
     {
       "path": "../../workspace/workspace"

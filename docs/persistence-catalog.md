@@ -546,7 +546,7 @@ Source: [`packages/core/session/src/types.ts`](../packages/core/session/src/type
 }
 ```
 
-Source: [`packages/session/working-directory/src/index.ts`](../packages/session/working-directory/src/index.ts)
+Source: [`packages/session/session-environment/src/index.ts`](../packages/session/session-environment/src/index.ts)
 
 ### `feedback/*`
 
@@ -6850,7 +6850,7 @@ Sources: [`packages/attachment/attachment/src/types.ts`](../packages/attachment/
 
 SHA-256: `eb73b0e0e79fa21231651fe01fdc9136c7d66517fcf0273f786528df1cfdc882`
 
-Sources: [`packages/session/working-directory/src/index.ts`](../packages/session/working-directory/src/index.ts)
+Sources: [`packages/session/session-environment/src/index.ts`](../packages/session/session-environment/src/index.ts)
 
 | Property | Presence | Type |
 |---|---|---|
