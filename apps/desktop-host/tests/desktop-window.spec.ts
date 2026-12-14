@@ -86,8 +86,9 @@ describe('desktop-window host service', () => {
 
     const inFlight = new AbortController()
     const pending = ctx.desktopWindow.isFocused(inFlight.signal)
-    inFlight.abort('stop')
-    await expect(pending).rejects.toThrow('Desktop window request aborted')
+    const cancelReason = { kind: 'user' }
+    inFlight.abort(cancelReason)
+    await expect(pending).rejects.toBe(cancelReason)
     // Non-focus queries do not send a focus-cancellation control message.
     expect(send).toHaveBeenCalledTimes(1)
 

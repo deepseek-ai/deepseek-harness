@@ -143,12 +143,8 @@ export class DesktopWindowClient implements DesktopWindow {
         if (signal !== undefined) {
           onAbort = () => {
             if (request.op === 'focus') this.sendCancel(requestId)
-            const reason: unknown = signal.reason
-            reject(
-              reason instanceof Error
-                ? reason
-                : /* plain-error: Fallback when AbortSignal.reason is a non-Error value. */ new Error('Desktop window request aborted'),
-            )
+            // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- Preserve caller AbortSignal.reason.
+            reject(signal.reason)
           }
           signal.addEventListener('abort', onAbort, { once: true })
         }

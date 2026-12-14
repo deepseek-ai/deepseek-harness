@@ -173,6 +173,13 @@ const routedInputMethods: ReadonlySet<string> = new Set(['mouseMove', 'toggleMou
 
 type ScreenshotValue = z.infer<typeof ScreenshotResult> & { attachment: { [K in keyof ImageAttachmentRef]: ImageAttachmentRef[K] } }
 
+const nonFallbackActivationCodes = new Set([
+  'SESSION_LOCKED',
+  'NATIVE_BUSY', 'NATIVE_CANCELLED', 'NATIVE_CLEANUP', 'NATIVE_CLOSED', 'NATIVE_DISPOSED',
+  'NATIVE_EOF', 'NATIVE_EXITED', 'NATIVE_IO', 'NATIVE_PROTOCOL', 'NATIVE_REQUEST_LIMIT',
+  'NATIVE_RESPONSE_LIMIT', 'NATIVE_TIMEOUT',
+])
+
 /** Native values stay available to programs; only metadata and the stored image enter model content. */
 function renderResult(args: unknown, value: JsonValue): ContentBlock[] {
   if ((args as CuaOperation).method !== 'screenshot') return [{ type: 'text', text: JSON.stringify(value) }]
@@ -580,8 +587,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
                 try {
                   await nativeClient.request('activate', activateParams, authorized)
                 } catch (error) {
-                  if (!authorized.aborted && error instanceof NativeError
-                    && error.code !== 'SESSION_LOCKED' && !error.code.startsWith('NATIVE_')) {
+                  if (!authorized.aborted && error instanceof NativeError && !nonFallbackActivationCodes.has(error.code)) {
                     throw systemInputApprovedFallback(error)
                   }
                   throw error

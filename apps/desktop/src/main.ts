@@ -84,8 +84,7 @@ function appImageDataHome(): string {
   return data && isAbsolute(data) ? data : join(app.getPath('home'), '.local', 'share')
 }
 
-let focusPrimaryWindow = (_secondLaunch?: boolean): void => {}
-let activatePrimaryWindow = (): void => {}
+let focusPrimaryWindow = (_secondLaunch?: boolean): boolean => false
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
 let shuttingDown = false
 /**
@@ -585,7 +584,7 @@ async function main(): Promise<void> {
         textures.channel,
         createDesktopWindowChannel({
           isFocused: () => BrowserWindow.getFocusedWindow() !== null,
-          focus: () => { activatePrimaryWindow() },
+          focus: () => { if (focusPrimaryWindow() && process.platform === 'darwin') app.focus({ steal: true }) },
         }),
       ],
       onFailure(error) {
@@ -1700,21 +1699,22 @@ async function main(): Promise<void> {
     await appImageWork
   } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
 
-  focusPrimaryWindow = (secondLaunch = false) => {
-    if (quitting) return
+  focusPrimaryWindow = (secondLaunch = false): boolean => {
+    if (quitting) return false
     if (isMandatory()) {
       if (mainWindow) pendingLinuxCloses.delete(mainWindow)
-      mandatoryUI?.focus()
-      return
+      if (mandatoryUI === undefined) return false
+      mandatoryUI.focus()
+      return true
     }
     const window = welcomeWindow ?? mainWindow
     if (window === undefined || window.isDestroyed()) {
-      try { createMainWindow() } catch (error) { reportFatal(error, 'main'); return }
+      try { createMainWindow() } catch (error) { reportFatal(error, 'main'); return false }
       void (backend.state.phase === 'ready' ? openInitialWindow() : navigateMain(applicationUrl)).catch((error: unknown) => { reportFatal(error, 'main') })
-      return
+      return false
     }
     // Startup and sign-out select the visible window before activation may reveal the workspace.
-    if (window === mainWindow && !enteredWorkspace) return
+    if (window === mainWindow && !enteredWorkspace) return false
     pendingLinuxCloses.delete(window)
     if (window.isMinimized()) window.restore()
     else if (secondLaunch && process.platform === 'linux' && app.commandLine.getSwitchValue('ozone-platform') === 'wayland'
@@ -1725,18 +1725,7 @@ async function main(): Promise<void> {
     }
     window.show()
     window.focus()
-  }
-  activatePrimaryWindow = () => {
-    if (quitting) return
-    if (isMandatory()) {
-      mandatoryUI?.focus()
-      if (process.platform === 'darwin') app.focus({ steal: true })
-      return
-    }
-    const window = welcomeWindow ?? mainWindow
-    if (window === mainWindow && !enteredWorkspace) return
-    focusPrimaryWindow()
-    if (process.platform === 'darwin') app.focus({ steal: true })
+    return true
   }
 
   app.on('open-url', (event, url) => {

@@ -1971,7 +1971,7 @@ it('aborts cleanly if cancelled during Desktop focus checks, input-gap wait, or 
   expect(f3.ask).not.toHaveBeenCalled()
 })
 
-it.each(['FOREGROUND_DENIED', 'USER_ACTIVE', 'WINDOW_NOT_FOUND'] as const)(
+it.each(['FOREGROUND_DENIED', 'NATIVE_ERROR', 'USER_ACTIVE', 'WINDOW_NOT_FOUND'] as const)(
   'falls back to SYSTEM_INPUT_APPROVED when post-approval activation fails with %s',
   async (code) => {
     const f = await hoverFixture()
