@@ -14,6 +14,7 @@ import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, errorChain, isAgentLoopRequest 
 import type { LlmCallConfig, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { Agent, ModelSelection, PreStepDecision } from '@deepseek-ai/dsh-agent'
+import { scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 // Type-only: makes the optional sibling service available to `ctx.get()`.
 import type {} from '@deepseek-ai/dsh-compaction-tool-result-pruner'
@@ -100,6 +101,16 @@ async function * overflowOnCut(
 /** Resolve the exact provider/model durably routed for the latest request. */
 function routedTarget(session: Session): SummaryRoute | undefined {
   return completeRoute(session.requestHeader()?.config)
+}
+
+/**
+ * Whether listeners registered through `ctx` receive the Agent's events: an
+ * untagged context receives every Agent's, a scope-tagged one only those of
+ * the Agents under its scope.
+ */
+function servesAgent(ctx: Context, agent: Agent): boolean {
+  const scope = scopeOf(ctx)
+  return scope === undefined || scopeChainOf(agent).includes(scope)
 }
 
 /**
@@ -275,9 +286,11 @@ export class BasicCompactionEngine extends CompactionEngine {
     // A request above the room its input leaves reaches its adapter with a
     // lower output cap. While the step has a recovery left and history to
     // compact, a reply cut at that cap ends as an overflow failure, which the
-    // listener below recovers.
+    // listener below recovers. `llm/stream` reaches every mounted instance, so
+    // each one handles only the Agents whose events it receives.
     ctx.on('llm/stream', (options, next) => {
-      const session = options.sessionId === undefined || !isAgentLoopRequest(options)
+      const agent = isAgentLoopRequest(options) ? ctx.get('agents')?.currentInitiator() : undefined
+      const session = options.sessionId === undefined || agent === undefined || !servesAgent(ctx, agent)
         ? undefined
         : ctx.sessions.get(options.sessionId)
       const contextWindow = session?.requestContext()?.contextWindow

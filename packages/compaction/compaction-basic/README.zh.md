@@ -152,7 +152,7 @@ kind: "package-reference"
 
 压力策略从拥有持久路由的适配器解析容量。容量缺失、输出预留与余量耗尽窗口，或尾部预算不小于阈值时，手动压力路径会抛出目标特定配置错误。`agent/pre-step` listener 会对该精确目标警告一次，并继续本轮；提供方确认溢出后的恢复仍然可用。模型切换检查则以 `MODEL_SWITCH_COMPACTION_FAILED` 拒绝请求，容量或适配器查找失败时亦如此。
 
-`auto: true` 时，一个 `llm/stream` 监听器调低 agent 循环所构造请求的输出上限。它从会话最新的 `request/context` 记录读取上下文窗口，通过 `ctx.tokenMeter` 测量会话，并计算 `fittedRequestCap`（[`src/output-cap.ts`](src/output-cap.ts)）。低于请求 `maxTokens` 的值交给 `ctx.llm.lowerMaxTokens()`，它只改变适配器收到的值。路由策略还剩一次溢出重试、且 `selectCompactableRange` 找到范围时，该监听器还会把这条流的 `max-tokens` 结束替换为带 `cutAtMaxTokens` 的 `CONTEXT_WINDOW_EXCEEDED` 失败。`agent/request-finish` 监听器对带这个字段的失败先计入重试预算再压缩，并在压缩抛错或未改变 surface 时返回 `retry`；取消仍会结束该步骤。
+`auto: true` 时，一个 `llm/stream` 监听器调低 agent 循环所构造请求的输出上限。每个挂载的实例都会收到 `llm/stream`，所以实例只处理发起请求的 Agent 在自己 scope 内的请求；挂在任何 scope 之外的实例处理全部请求。它从会话最新的 `request/context` 记录读取上下文窗口，通过 `ctx.tokenMeter` 测量会话，并计算 `fittedRequestCap`（[`src/output-cap.ts`](src/output-cap.ts)）。低于请求 `maxTokens` 的值交给 `ctx.llm.lowerMaxTokens()`，它只改变适配器收到的值。路由策略还剩一次溢出重试、且 `selectCompactableRange` 找到范围时，该监听器还会把这条流的 `max-tokens` 结束替换为带 `cutAtMaxTokens` 的 `CONTEXT_WINDOW_EXCEEDED` 失败。`agent/request-finish` 监听器对带这个字段的失败先计入重试预算再压缩，并在压缩抛错或未改变 surface 时返回 `retry`；取消仍会结束该步骤。
 
 ### 摘要机制
 

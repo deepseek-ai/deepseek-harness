@@ -37,6 +37,9 @@
       "path": "../../core/agent"
     },
     {
+      "path": "../../core/scope"
+    },
+    {
       "path": "../../interaction/commands"
     },
     {
