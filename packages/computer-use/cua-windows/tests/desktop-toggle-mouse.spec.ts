@@ -129,7 +129,9 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
         downs: { [mouseButton]: before.downs[mouseButton] + 1 }, ups: before.ups })
       await native.request('getCapabilities', {}, signal)
       expect(await inspect()).toMatchObject({ cursor, buttons: down.buttons, ups: down.ups })
-      expect((await toggle(mouseButton, 'up')).dispatched).toBe(true)
+      // The Host omits useSystemInput on toggleMouse up so release follows the press route.
+      expect(ToggleResult.parse(await native.request('toggleMouse',
+        { appHandle: app.appHandle, windowId, mouseButton, direction: 'up' }, signal)).dispatched).toBe(true)
       await observed({ cursor, buttons: 'None', ups: { [mouseButton]: down.ups[mouseButton] + 1 },
         clicks: down.clicks + (mouseButton === 'left' ? 1 : 0) })
     }

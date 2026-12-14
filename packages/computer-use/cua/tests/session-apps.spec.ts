@@ -22,28 +22,27 @@ it('records applications in first-seen order, deduplicates by appId, and tracks 
   const first = recordAppAccess(EMPTY_TRACKED_APPS, { appId: APP_A, appName: 'Notes' }, MAIN, 1000)
   expect(first).toEqual([{
     appId: APP_A, appName: 'Notes', lastUsedAt: 1000,
-    recentOperations: { [MAIN]: 1000 }, operatorSessions: [MAIN],
+    recentOperations: { [MAIN]: 1000 }, iconTarget: undefined,
   }])
 
   const second = recordAppAccess(first, { appId: APP_B, appName: 'Safari' }, SUB, 2000)
   expect(second[1]).toEqual({
     appId: APP_B, appName: 'Safari', lastUsedAt: 2000,
-    recentOperations: { [SUB]: 2000 }, operatorSessions: [SUB],
+    recentOperations: { [SUB]: 2000 }, iconTarget: undefined,
   })
 
   // A subsequent operation on the same app from a subagent updates the existing app row in place.
-  const touchedBySub = recordAppAccess(second, { appId: APP_A, appName: 'Notes' }, SUB, 3000)
+  const touchedBySub = recordAppAccess(second, { appId: APP_A, appName: 'Notes' }, SUB, 3000, '/fixture/notes')
   expect(touchedBySub).toHaveLength(2)
   expect(touchedBySub[0]).toEqual({
     appId: APP_A, appName: 'Notes', lastUsedAt: 3000,
-    recentOperations: { [MAIN]: 1000, [SUB]: 3000 }, operatorSessions: [MAIN, SUB],
+    recentOperations: { [MAIN]: 1000, [SUB]: 3000 }, iconTarget: '/fixture/notes',
   })
 
-  // Repeating from an already-recorded operator updates its timestamp and label without duplicating operatorSessions.
-  const updatedMain = recordAppAccess(touchedBySub, { appId: APP_A, appName: 'Apple Notes' }, MAIN, 4000)
-  expect(updatedMain[0]).toEqual({
+  const withoutIcon = recordAppAccess(touchedBySub, { appId: APP_A, appName: 'Apple Notes' }, SUB, 4000)
+  expect(withoutIcon[0]).toEqual({
     appId: APP_A, appName: 'Apple Notes', lastUsedAt: 4000,
-    recentOperations: { [MAIN]: 4000, [SUB]: 3000 }, operatorSessions: [MAIN, SUB],
+    recentOperations: { [MAIN]: 1000, [SUB]: 4000 }, iconTarget: undefined,
   })
 })
 
@@ -58,7 +57,9 @@ it('prunes closed-handle or disposed-operator records without modifying unrelate
 })
 
 it('projects running, done, and inactive statuses across running sessions, handles, and 60s expiry', () => {
-  expect(projectSessionApps(EMPTY_TRACKED_APPS, MAIN, () => true, () => true, 1000)).toEqual({
+  const mainApps = new Set([APP_A, APP_B, APP_C])
+  const both = new Map([[MAIN, mainApps], [SUB, new Set([APP_A])]])
+  expect(projectSessionApps(EMPTY_TRACKED_APPS, both, () => true, 1000)).toEqual({
     apps: EMPTY_SESSION_APPS,
     nextExpiryAt: undefined,
   })
@@ -68,20 +69,19 @@ it('projects running, done, and inactive statuses across running sessions, handl
   list = recordAppAccess(list, { appId: APP_C, appName: 'Finder' }, MAIN, 6000)
 
   // All apps have handles and running operators: APP_B expires earliest at 2000 + 60s.
-  const active = projectSessionApps(list, MAIN, () => true, () => true, 10_000)
+  const active = projectSessionApps(list, both, () => true, 10_000)
   expect(active.apps.map(a => [a.appId, a.status])).toEqual([[APP_A, 'running'], [APP_B, 'running'], [APP_C, 'running']])
   expect(active.nextExpiryAt).toBe(2000 + SESSION_APP_ACTIVE_MS)
 
   // If MAIN is not running (between turns) while SUB is running, only APP_A stays running.
-  const subOnly = projectSessionApps(list, MAIN, () => true, sessionId => sessionId === SUB, 10_000)
+  const subOnly = projectSessionApps(list, both, sessionId => sessionId === SUB, 10_000)
   expect(subOnly.apps.map(a => [a.appId, a.status])).toEqual([[APP_A, 'running'], [APP_B, 'done'], [APP_C, 'done']])
   expect(subOnly.nextExpiryAt).toBe(5000 + SESSION_APP_ACTIVE_MS)
 
   // If MAIN has an idle handle for APP_A while SUB's handle closed, SUB's recent record does not make APP_A running.
   const closedSubHandle = projectSessionApps(
     list,
-    MAIN,
-    (sessions, appId) => appId !== APP_A || sessions.has(MAIN),
+    new Map([[MAIN, mainApps]]),
     sessionId => sessionId === SUB,
     10_000,
   )
@@ -89,17 +89,17 @@ it('projects running, done, and inactive statuses across running sessions, handl
   expect(closedSubHandle.nextExpiryAt).toBeUndefined()
 
   // At 2000 + 60s, APP_B ages out to done while APP_A and APP_C stay running (APP_A expires next at 5000 + 60s).
-  const partial = projectSessionApps(list, MAIN, () => true, () => true, 2000 + SESSION_APP_ACTIVE_MS)
+  const partial = projectSessionApps(list, both, () => true, 2000 + SESSION_APP_ACTIVE_MS)
   expect(partial.apps.map(a => [a.appId, a.status])).toEqual([[APP_A, 'running'], [APP_B, 'done'], [APP_C, 'running']])
   expect(partial.nextExpiryAt).toBe(5000 + SESSION_APP_ACTIVE_MS)
 
   // Without any handle for APP_A, it becomes inactive even within 60s.
-  const missingHandle = projectSessionApps(list, MAIN, (_sessions, appId) => appId !== APP_A, () => true, 10_000)
+  const missingHandle = projectSessionApps(list, new Map([[MAIN, new Set([APP_B, APP_C])]]), () => true, 10_000)
   expect(missingHandle.apps.map(a => [a.appId, a.status])).toEqual([[APP_A, 'inactive'], [APP_B, 'running'], [APP_C, 'running']])
   expect(missingHandle.nextExpiryAt).toBe(2000 + SESSION_APP_ACTIVE_MS)
 
   // After all active apps age out, nextExpiryAt is undefined.
-  const aged = projectSessionApps(list, MAIN, () => true, () => true, 6000 + SESSION_APP_ACTIVE_MS)
+  const aged = projectSessionApps(list, both, () => true, 6000 + SESSION_APP_ACTIVE_MS)
   expect(aged.apps.map(a => [a.appId, a.status])).toEqual([[APP_A, 'done'], [APP_B, 'done'], [APP_C, 'done']])
   expect(aged.nextExpiryAt).toBeUndefined()
 })
