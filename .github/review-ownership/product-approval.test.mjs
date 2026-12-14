@@ -9,7 +9,6 @@ import { promisify } from 'node:util'
 
 import {
   compileProductApprovalGlobs,
-  DEFAULT_PRODUCT_APPROVAL_PATHS,
   inspectProductApprovalDiff,
   isCommentExemptScriptPath,
   isCommentOrWhitespaceOnlyScriptChange,
@@ -49,6 +48,7 @@ async function createTempGitRepo(t) {
 }
 
 test('matches the repository Product Approval include and exclude path patterns', () => {
+  const repositoryGlobs = compileProductApprovalGlobs(policyPaths)
   const included = [
     'apps/desktop/src/main.ts',
     'apps/desktop/src/client/WelcomePage.tsx',
@@ -71,7 +71,7 @@ test('matches the repository Product Approval include and exclude path patterns'
     'packages/fs/fs-exec-host/src/index.ts',
   ]
   for (const path of included) {
-    assert.equal(isProductApprovalPath(path), true, path)
+    assert.equal(isProductApprovalPath(path, repositoryGlobs), true, path)
   }
 
   const excluded = [
@@ -94,7 +94,7 @@ test('matches the repository Product Approval include and exclude path patterns'
     'packages/client/src/index.ts',
   ]
   for (const path of excluded) {
-    assert.equal(isProductApprovalPath(path), false, path)
+    assert.equal(isProductApprovalPath(path, repositoryGlobs), false, path)
   }
 
   // Ordered negation and re-inclusion + single-character `?` wildcard
@@ -107,7 +107,6 @@ test('matches the repository Product Approval include and exclude path patterns'
   assert.equal(isProductApprovalPath('packages/core/skip.ts', ordered), false)
   assert.equal(isProductApprovalPath('packages/core/keep1.ts', ordered), true)
   assert.equal(isProductApprovalPath('packages/core/keep12.ts', ordered), false)
-  assert.deepEqual(DEFAULT_PRODUCT_APPROVAL_PATHS, policyPaths)
 
   for (const [invalid, message] of [
     [[], /non-empty array/u],
@@ -354,7 +353,7 @@ test('inspectProductApprovalDiff exempts comment-only .ts edits and catches code
   await write('docs/note.md', 'hello\n')
   const commentOnlyHead = await commit('comment-only')
 
-  const exempt = await inspectProductApprovalDiff(root, base, commentOnlyHead)
+  const exempt = await inspectProductApprovalDiff(root, base, commentOnlyHead, { patterns: policyPaths })
   assert.equal(exempt.mergeBase, base)
   assert.deepEqual(exempt.files, [])
 
@@ -375,7 +374,7 @@ test('inspectProductApprovalDiff exempts comment-only .ts edits and catches code
   await git('commit', '-qm', 'mixed')
   const mixedHead = await git('rev-parse', 'HEAD')
 
-  const triggered = await inspectProductApprovalDiff(root, base, mixedHead)
+  const triggered = await inspectProductApprovalDiff(root, base, mixedHead, { patterns: policyPaths })
   assert.deepEqual(triggered.files, [
     'packages/client/modules/locale/en.json',
     'packages/client/modules/src/added.ts',
@@ -437,7 +436,7 @@ test('productApprovalScope fetches via isolated bare repo, deepens when needed, 
       assert.equal(path, '/repos/owner/repo/pulls/42')
       return { head: { sha: prCommentHead }, base: { ref: 'master' } }
     },
-    { environment: env, initialDepth: 1 },
+    { environment: env, initialDepth: 1, patterns: policyPaths },
   )
   assert.deepEqual(exemptResult, { files: [] })
 
@@ -447,7 +446,7 @@ test('productApprovalScope fetches via isolated bare repo, deepens when needed, 
       assert.equal(path, '/repos/owner/repo/pulls/43')
       return { head: { sha: prCodeHead }, base: { ref: 'master' } }
     },
-    { environment: env, initialDepth: 1 },
+    { environment: env, initialDepth: 1, patterns: policyPaths },
   )
   assert.deepEqual(codeResult, { files: ['packages/client/modules/src/index.ts'] })
 
@@ -456,7 +455,7 @@ test('productApprovalScope fetches via isolated bare repo, deepens when needed, 
     productApprovalScope(
       { repository: 'owner/repo', number: 42, headSha: prCommentHead },
       async () => { throw new Error('must not call GitHub without READ_TOKEN') },
-      { environment: { GITHUB_TOKEN: 'job-token' } },
+      { environment: { GITHUB_TOKEN: 'job-token' }, patterns: policyPaths },
     ),
     /READ_TOKEN is not set/u,
   )
