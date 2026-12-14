@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, it, onTestFinished } from 'vitest'
 import { inspectFileCommand, installFileCommand, removeFileCommand } from '../src/command-installation.ts'
+import { installLinuxAppImageEntry } from '../src/linux-appimage-entry.ts'
 import { linuxCommandOptions } from '../src/linux-command.ts'
 
 async function fixture() {
@@ -72,4 +73,30 @@ it.skipIf(process.platform === 'win32').each(['direct', 'alias'])('protects the 
   await expect(inspectFileCommand(options)).rejects.toMatchObject({ code: 'EIMAGECONFLICT' })
   await expect(installFileCommand(options, before.fingerprint)).rejects.toMatchObject({ code: 'EIMAGECONFLICT' })
   expect(await readFile(link, 'utf8')).toBe('AppImage')
+})
+
+it.skipIf(process.platform === 'win32')('detects a missing launch link before confirmation and still allows removal', async () => {
+  const { home, image, data, link, install } = await fixture()
+  const installed = await install()
+  await unlink(link)
+  const options = await linuxCommandOptions(home, image, data, 'inspect')
+  expect(options.registrationMissing).toBe(true)
+  expect((await inspectFileCommand(options)).managed).toBe(true)
+  await expect(linuxCommandOptions(home, image, data, 'install')).rejects.toMatchObject({ code: 'ENOREGISTRATION' })
+  const remove = await linuxCommandOptions(home, image, data, 'remove')
+  expect((await removeFileCommand(remove, installed.fingerprint)).managed).toBe(false)
+})
+
+it.skipIf(process.platform === 'win32').each(['file', 'broken link'])('installs dsh alongside a user desktop %s', async (kind) => {
+  const { home, image, data, link } = await fixture()
+  await unlink(link)
+  const entry = join(data, 'applications/deepseek-harness.desktop')
+  await mkdir(join(data, 'applications'))
+  if (kind === 'file') await writeFile(entry, 'custom')
+  else await symlink('missing.desktop', entry)
+  await installLinuxAppImageEntry(data, image, home, async () => { throw new Error('unexpected MIME refresh') })
+  const options = await linuxCommandOptions(home, image, data, 'install')
+  const state = await installFileCommand(options, (await inspectFileCommand(options)).fingerprint)
+  expect(state).toMatchObject({ managed: true, available: true })
+  expect(await readFile(options.destination, 'utf8')).toContain('--appimage-mount')
 })

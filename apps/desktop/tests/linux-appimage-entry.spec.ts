@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readlink, rm, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readlink, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -35,11 +35,26 @@ it('registers the outer AppImage, refreshes a moved image, and preserves an exte
   expect(await readlink(launch)).toBe(moved)
   await writeFile(entry, '[Desktop Entry]\nExec=user-launcher %u\n')
   await installLinuxAppImageEntry(data, '/another/AppImage', resources, refresh)
-  refresh.mockRejectedValueOnce(Object.assign(new Error('update-desktop-database missing'), { code: 'ENOENT' }))
-  await expect(installLinuxAppImageEntry(data, '/another/AppImage', resources, refresh)).rejects.toMatchObject({ code: 'ENOENT' })
-  expect(await readlink(launch)).toBe(moved)
+  expect(refresh).toHaveBeenCalledTimes(3)
+  expect(await readlink(launch)).toBe('/another/AppImage')
   expect(await readFile(entry, 'utf8')).toBe('[Desktop Entry]\nExec=user-launcher %u\n')
-  await unlink(launch)
+  await unlink(entry)
+  if (process.platform !== 'win32') {
+    const custom = join(root, 'custom.desktop')
+    await symlink(custom, entry)
+    await installLinuxAppImageEntry(data, original, resources, refresh)
+    expect(await readlink(entry)).toBe(custom)
+    expect(await readlink(launch)).toBe(original)
+    await writeFile(custom, previous)
+    await installLinuxAppImageEntry(data, moved, resources, refresh)
+    expect(await readlink(entry)).toBe(custom)
+    expect(refresh).toHaveBeenCalledTimes(3)
+    await unlink(entry)
+  }
+  refresh.mockRejectedValueOnce(Object.assign(new Error('missing utility'), { code: 'ENOENT' }))
+  await expect(installLinuxAppImageEntry(data, updated, resources, refresh)).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(await readlink(launch)).toBe(updated)
+  expect(await readFile(entry, 'utf8')).toBe(previous)
   await writeFile(entry, '[Desktop Entry]\nExec=/old.AppImage %u\nX-DeepSeek-Harness-Managed=true\n')
   await installLinuxAppImageEntry(data, updated, resources, refresh)
   expect(await readFile(entry, 'utf8')).toBe(previous)

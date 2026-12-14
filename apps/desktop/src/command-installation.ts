@@ -127,7 +127,7 @@ async function checkImageLocation(options: FileCommandInstallation, entry: Entry
     image = await realpath(launcher)
     if (entry.kind === 'symlink' && isAbsolute(target)) target = join(await realpath(dirname(target)), basename(target))
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+    if (['ENOENT', 'EINVAL'].includes((error as NodeJS.ErrnoException).code ?? '')) return
     throw error
   }
   if (target === slot || image === slot) {
