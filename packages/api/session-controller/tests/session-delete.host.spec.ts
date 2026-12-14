@@ -160,11 +160,14 @@ describe('SessionController deletion listeners', () => {
       cwd: '/workspace',
     })
     const removed: SessionId[] = []
+    const deleted: SessionId[] = []
     ctx.on('api-session/removed', (sessionId) => { removed.push(sessionId) })
+    ctx.on('api-session/deleted', (sessionId) => { deleted.push(sessionId) })
 
     await ctx.parallel('workspace/session-release', { sessionIds: [id('cold')] })
     expect(release).toHaveBeenCalledWith([id('cold')])
     await ctx.parallel('workspace/session-deleted', { sessionIds: [id('cold'), id('child')] })
-    expect(removed).toEqual(['cold', 'child'])
+    expect(removed).toEqual([])
+    expect(deleted).toEqual(['cold', 'child'])
   })
 })

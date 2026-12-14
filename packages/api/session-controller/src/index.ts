@@ -163,7 +163,7 @@ export class SessionController extends TypertRemoteService {
     // deletion also removes Sessions that were never live from client lists.
     ctx.on('workspace/session-release', ({ sessionIds }) => this.agents.release(sessionIds))
     ctx.on('workspace/session-deleted', ({ sessionIds }) => {
-      for (const sessionId of sessionIds) ctx.emit('api-session/removed', sessionId)
+      for (const sessionId of sessionIds) ctx.emit('api-session/deleted', sessionId)
     })
     const publishAgentAvailability = ({ agent }: { agent: Agent }): undefined => {
       if (ctx.sessions.get(agent.id) === agent.session) {

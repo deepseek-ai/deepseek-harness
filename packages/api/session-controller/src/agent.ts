@@ -235,7 +235,7 @@ export class ApiSessionAgentController {
    */
   async createSession(request: ApiSessionCreateRequest): Promise<ApiSessionCreated> {
     const named = request.sessionId
-    if (named === undefined) return this.created(await this.createMinted(request.cwd, await this.composeAgent(request.agentPreset)))
+    if (named === undefined) return this.createMinted(request.cwd, await this.composeAgent(request.agentPreset))
     return this.inOrder(named, async () => this.created(await this.claim(named, request)))
   }
 
@@ -372,7 +372,14 @@ export class ApiSessionAgentController {
     }))
   }
 
-  private async inOrder<Value>(sessionId: SessionId, operation: () => Promise<Value>): Promise<Value> {
+  /**
+   * Run one operation against a Session id after that id's earlier claims settle, so a deletion's `release()`
+   * waits for every in-flight creation and resume of the id it deletes.
+   * @param sessionId - Session identity whose operations serialize.
+   * @param operation - work admitted after earlier claims of the same id settle.
+   * @returns the operation result.
+   */
+  async inOrder<Value>(sessionId: SessionId, operation: () => Promise<Value>): Promise<Value> {
     const result = (this.claims.get(sessionId) ?? Promise.resolve()).then(operation)
     const settled = result.then(() => undefined, () => undefined)
     this.claims.set(sessionId, settled)
@@ -395,7 +402,7 @@ export class ApiSessionAgentController {
         throw new ApiSessionCwdConflict(live.id, request.cwd, live.session.header.cwd)
       }
       const composition = await this.composeAgent(request.agentPreset)
-      return await this.reuseLive(live, request, composition) ?? this.createMinted(request.cwd, composition)
+      return await this.reuseLive(live, request, composition) ?? (await this.createMinted(request.cwd, composition)).agent
     }
     let observation: SessionObservation
     try {
@@ -417,7 +424,7 @@ export class ApiSessionAgentController {
       reusable = request.reusable(sessionId) && !observed.events.some(event => event.type === 'turn/start')
     }
     const composition = await this.composeAgent(request.agentPreset)
-    if (!reusable) return this.createMinted(request.cwd, composition)
+    if (!reusable) return (await this.createMinted(request.cwd, composition)).agent
     this.assertPresetApplicable(sessionId, request.agentPreset)
     try {
       return this.retain(await this.ctx.agents.resume({
@@ -426,11 +433,11 @@ export class ApiSessionAgentController {
         setup: this.reuseSetup(composition),
       }))
     } catch (error: unknown) {
-      if (error instanceof ApiSessionStartedSinceObserved) return this.createMinted(request.cwd, composition)
+      if (error instanceof ApiSessionStartedSinceObserved) return (await this.createMinted(request.cwd, composition)).agent
       if (!(error instanceof Error) || error.name !== 'SessionAlreadyOwnedError') throw error
       // Another resume in this process may hold the writer for the Agent it published.
       return this.ctx.agents.get(sessionId) === undefined
-        ? this.createMinted(request.cwd, composition)
+        ? (await this.createMinted(request.cwd, composition)).agent
         : this.claim(sessionId, request)
     }
   }
@@ -485,8 +492,11 @@ export class ApiSessionAgentController {
     return { agent, agentPreset: this.presetForSession(agent.session) }
   }
 
-  private createMinted(cwd: string, composition: ApiSessionComposition): Promise<Agent> {
-    return this.createAgent(brandString<SessionId>(`session-${randomUUID()}`), cwd, composition)
+  private createMinted(cwd: string, composition: ApiSessionComposition): Promise<ApiSessionCreated> {
+    const sessionId = brandString<SessionId>(`session-${randomUUID()}`)
+    // The Session is published before its Agent is retained, so a client can delete it in between; claiming the id
+    // first is what lets release() wait for this creation instead of skipping it.
+    return this.inOrder(sessionId, async () => this.created(await this.createAgent(sessionId, cwd, composition)))
   }
 
   private async createAgent(sessionId: SessionId, cwd: string, composition: ApiSessionComposition): Promise<Agent> {

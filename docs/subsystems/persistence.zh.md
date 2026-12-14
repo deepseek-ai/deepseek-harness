@@ -325,8 +325,8 @@ interface SessionPersistenceSnapshot {
 删除是可选的后端能力，由 `capabilities().delete` 报告。它分三步，使调用方能在改变任何状态之前拒绝，并且只在独占所有权下删除：
 
 - `isWriteHeldElsewhere(id)` 是只读检查：回答调用那一刻是否有其他进程持有该会话的写锁，不保留任何锁。本进程持有的写所有权以及不存在的会话都回答 `false`。后端可能为了回答而短暂获取写锁，因此其他地方并发的写模式打开可能被拒绝一次，与两个写入者竞争时相同。
-- `reserveDeletion(id)` 不等待地获取并持有该会话的跨进程写锁，返回 `SessionDeletionReservation`。本进程或其他进程有写入者持有该会话时，它以 `SessionAlreadyOwnedError` 拒绝；后端不能删除时，以错误码为 `SESSION_DELETE_UNSUPPORTED` 的 `HarnessError` 拒绝。会话不存在时仍返回预留。
-- 持有预留期间，任何进程对该 id 的 `create` 与写模式打开都会被拒绝；`open(id, 'read')`、`stat` 与 `list` 照常工作，所以所有者在删除前仍能读取日志。`reservation.delete()` 删除已存储历史并回答 `deleted`，不存在历史时回答 `absent`；之后 `stat` 返回 `undefined`，`list` 不再包含该会话，`open` 抛出 `SessionPersistenceNotFoundError`。`reservation.release()` 与释放（dispose）都会结束预留而不删除。预留只在持有它的进程存活期间有效。
+- `reserveDeletion(id)` 不等待地获取并持有该会话的跨进程写锁，返回 `SessionDeletionReservation`。本进程或其他进程有写入者持有该会话时，它以 `SessionAlreadyOwnedError` 拒绝；后端不能删除时，以错误码为 `SESSION_DELETE_UNSUPPORTED` 的 `HarnessError` 拒绝。会话不存在时仍返回预留，它只持有发起进程内的写认领。
+- 持有预留期间，已存储会话在任何进程中的 `create` 与写模式打开都会被拒绝；尚无存储历史的会话只在持有预留的进程内被拒绝。`open(id, 'read')`、`stat` 与 `list` 照常工作，所以所有者在删除前仍能读取日志。`reservation.delete()` 删除已存储历史；之后 `stat` 返回 `undefined`，`list` 不再包含该会话，`open` 抛出 `SessionPersistenceNotFoundError`。`reservation.release()` 与释放（dispose）都会结束预留而不删除。预留只在持有它的进程存活期间有效。
 
 删除一个会话绝不改变其他已存储会话：以复制的 `parentSource` 前缀从它创建的 fork 保留各自的历史。JSONL 后端先把会话目录重命名为残留再删除；SQLite 后端因为 fork 共享已存储的 Segment 而报告 `delete: false`。
 
@@ -467,7 +467,7 @@ abstract isWriteHeldElsewhere(id: SessionId, options?: SessionPersistenceWriteHe
 /**
  * Take and keep the session's cross-process write lock for deletion,
  * without waiting. A session that does not exist still yields a
- * reservation whose `delete()` answers `absent`.
+ * reservation, which holds only this process's write claim.
  * @param id - the session to reserve.
  * @param options - optional cancellation.
  * @returns the held reservation; the caller must delete or release it.

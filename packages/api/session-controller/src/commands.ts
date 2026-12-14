@@ -310,11 +310,13 @@ export class SessionCommandController {
             : { agentPreset: composition.agentPreset }),
         },
       })
-      this.agents.retain(await agents.createFromData(child, {
+      // A fork publishes its Session before the Agent is retained, so claim the id first: a deletion that arrives
+      // in between then waits for this creation instead of skipping it.
+      await this.agents.inOrder(childId, async () => this.agents.retain(await agents.createFromData(child, {
         mode: 'create',
         agentOptions: { provider, model },
         setup: composition.setup,
-      }))
+      })))
     } catch (error) {
       throw new RemoteError(
         'gateway/internal',

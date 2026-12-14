@@ -1646,6 +1646,27 @@ A Session became visible or its Agent was created or disposed. Consumers upsert 
 
 Source: [`packages/api/session-controller/src/types.ts`](../../packages/api/session-controller/src/types.ts)
 
+<a id="api-sessiondeleted--emit"></a>
+
+#### `api-session/deleted` — emit
+
+A Session and its stored history were permanently deleted. Emitted once per completed deletion; clients drop the row in every case, including rows that a release would keep.
+
+```ts cordis-catalog
+/**
+ * A Session and its stored history were permanently deleted. Emitted once per
+ * completed deletion; clients drop the row in every case, including rows that
+ * a release would keep.
+ * @mode emit
+ * @param sessionId - deleted Session identity.
+ */
+'api-session/deleted'(sessionId: SessionId): void
+```
+
+Types: [SessionId](core.zh.md)
+
+Source: [`packages/api/session-controller/src/types.ts`](../../packages/api/session-controller/src/types.ts)
+
 <a id="api-sessionerror--emit"></a>
 
 #### `api-session/error` — emit
@@ -1670,13 +1691,12 @@ Source: [`packages/api/session-controller/src/types.ts`](../../packages/api/sess
 
 #### `api-session/removed` — emit
 
-A Session left the Session list: its live Agent was released, or the Session was permanently deleted. Emitted once per release and once per completed deletion, so a released and then deleted Session is removed twice.
+A Session left the Session list because its live Agent was released. Its history remains readable, so clients keep rows that a later read backs.
 
 ```ts cordis-catalog
 /**
- * A Session left the Session list: its live Agent was released, or the
- * Session was permanently deleted. Emitted once per release and once per
- * completed deletion, so a released and then deleted Session is removed twice.
+ * A Session left the Session list because its live Agent was released. Its
+ * history remains readable, so clients keep rows that a later read backs.
  * @mode emit
  * @param sessionId - removed Session identity.
  */

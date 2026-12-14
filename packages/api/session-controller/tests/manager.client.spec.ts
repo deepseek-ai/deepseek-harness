@@ -215,6 +215,18 @@ describe('SessionManager instances', () => {
     }
   })
 
+  it('keeps a durable subagent row on release and drops it on permanent deletion', async ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    manager.handleSessionAdded(summary(S1, { origin: 'subagent', parentSessionId: S2 }))
+
+    manager.handleSessionRemoved(S1)
+    expect(manager.getListSnapshot().items).toEqual([expect.objectContaining({ sessionId: S1, running: false })])
+
+    manager.handleSessionDeleted(S1)
+    expect(manager.getListSnapshot().items).toEqual([])
+  })
+
   it('retains running observations after re-addition while an older list response is pending', async ({ mock, remote }) => {
     const manager = makeManager(mock, remote)
     onTestFinished(() => manager.dispose())
