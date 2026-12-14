@@ -423,6 +423,11 @@ export class WorkspaceRegistry extends Service {
   protected async [Service.init](): Promise<void> {
     const domain = await this.ctx.storageDomain.open(workspaceDomainSpec)
     this.ctx.effect(() => () => domain.close(), 'workspace.domainClose')
+    // Effects unload in reverse registration order: a deletion already in
+    // flight finishes before the domain it finalizes through closes.
+    this.ctx.effect(() => async () => {
+      await this.deletionTail
+    }, 'workspace.deletionDrain')
     this.table = domain.table('workspaces')
     this.global = domain.global
     this.state = domain.global.get()
@@ -658,8 +663,8 @@ export class WorkspaceRegistry extends Service {
    * archive set; the accounting slot was never touched, so the session
    * returns to its recorded position. Unarchiving runs no session-existence
    * check because removing an id cannot introduce an unknown one, so an
-   * entry whose session is gone still resolves. An id that is not archived
-   * resolves without writing.
+   * entry whose session is gone still resolves. An id that is not archived,
+   * and one under a deletion marker, resolves without writing.
    * @param sessionId - The session to unarchive.
    * @returns resolution after durability.
    */
@@ -668,6 +673,7 @@ export class WorkspaceRegistry extends Service {
       // The chain slot serializes against every other registry write, so this
       // check-then-write pair cannot interleave with a concurrent archive.
       const state = this.requireState()
+      if (this.pendingDeletionHas(sessionId)) return
       if (!state.archivedSessionIds.includes(sessionId)) return
       await this.ctx.parallel('workspace/session-unarchiving', { sessionId })
       await this.setState({
@@ -688,8 +694,9 @@ export class WorkspaceRegistry extends Service {
 
   /**
    * Pin one session durably, prepending it to the registry-global pin set.
-   * The session must exist (live or in session persistence) and must not be
-   * archived. An already pinned id resolves without writing or reordering.
+   * The session must exist (live or in session persistence), must not be
+   * archived, and must not be under a deletion marker. An already pinned id
+   * resolves without writing or reordering.
    * @param sessionId - The session to pin.
    * @returns resolution after durability.
    */
@@ -698,6 +705,7 @@ export class WorkspaceRegistry extends Service {
       // The chain slot serializes against every other registry write, so this
       // check-then-write pair cannot interleave with another pin or archive.
       if (this.requireState().pinnedSessionIds.includes(sessionId)) return
+      if (this.pendingDeletionHas(sessionId)) throw new WorkspaceUnknownSessionError(sessionId, 'pin')
       if (this.requireState().archivedSessionIds.includes(sessionId)) {
         throw new WorkspaceArchivedSessionPinError(sessionId)
       }
@@ -839,7 +847,8 @@ export class WorkspaceRegistry extends Service {
       } catch (error: unknown) {
         this.logListenerFailures(error, `cleaning owner data of deleted session(s) ${sessionIds.join(', ')} failed`)
       }
-      for (const reservation of reservations) await reservation.delete()
+      // Descendants go first: a failed child leaves the root as the retry entry.
+      for (const reservation of [...reservations].reverse()) await reservation.delete()
     } finally {
       for (const reservation of reservations) {
         try {
@@ -913,6 +922,7 @@ export class WorkspaceRegistry extends Service {
     await this.setState({
       ...state,
       archivedSessionIds: state.archivedSessionIds.filter(id => !gone.has(id) && !restored.has(id)),
+      pinnedSessionIds: state.pinnedSessionIds.filter(id => !gone.has(id)),
       pendingDeletion: undefined,
     })
     return remaining
@@ -920,10 +930,14 @@ export class WorkspaceRegistry extends Service {
 
   /** Log each listener failure that `ctx.parallel` aggregated. */
   private logListenerFailures(error: unknown, message: string): void {
-    // ctx.parallel settles every listener and rejects with one AggregateError.
-    /* v8 ignore next -- the plain arm guards a rethrowing dispatcher. */
-    const failures = error instanceof AggregateError ? error.errors : [error]
-    for (const failure of failures) this.ctx.logger.warn(`workspace: ${message}: ${String(failure)}`)
+    for (const failure of listenerFailures(error)) {
+      this.ctx.logger.warn(`workspace: ${message}: ${String(failure)}`)
+    }
+  }
+
+  /** Whether the durable deletion marker names the session. */
+  private pendingDeletionHas(sessionId: SessionId): boolean {
+    return this.requireState().pendingDeletion?.sessionIds.includes(sessionId) ?? false
   }
 
   /** The live or stored header of a Session, or `undefined` for a definite miss. */
@@ -1382,5 +1396,15 @@ export class WorkspaceRegistry extends Service {
 
 const sameSessionIds = (left: readonly SessionId[], right: readonly SessionId[]): boolean =>
   left.length === right.length && left.every((id, index) => id === right[index])
+
+/**
+ * Flatten the listener aggregations `ctx.parallel` nests: it wraps each
+ * rejection in its own `AggregateError`, so an owner that already aggregated
+ * its failures would otherwise be logged as one summary line.
+ */
+function listenerFailures(error: unknown): unknown[] {
+  if (!(error instanceof AggregateError)) return [error]
+  return Array.from(error.errors).flatMap((failure: unknown): unknown[] => listenerFailures(failure))
+}
 
 export default WorkspaceRegistry

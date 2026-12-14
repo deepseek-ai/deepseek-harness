@@ -429,6 +429,25 @@ describe('WorkspaceRegistry.deleteSession', () => {
     expect(result.registry.archivedSessionIds).toEqual([])
   })
 
+  it('ignores unarchive and refuses pin while a deletion is in flight', async () => {
+    const dir = await makeDir('deleting-archive')
+    const persistence = new FakePersistence([header('root', dir)])
+    const result = await harness({ persistence })
+    await result.registry.archiveSession(id('root'))
+    const pinFailures: unknown[] = []
+    result.ctx.on('workspace/session-release', async ({ sessionIds }) => {
+      if (!sessionIds.includes(id('root'))) return
+      await result.registry.unarchiveSession(id('root'))
+      await result.registry.pinSession(id('root')).catch((error: unknown) => { pinFailures.push(error) })
+    })
+
+    await expect(result.registry.deleteSession(id('root'))).resolves.toEqual(['root'])
+    expect(pinFailures[0]).toBeInstanceOf(WorkspaceUnknownSessionError)
+    // The deletion marker owned the archive and pin sets; neither keeps the id.
+    expect(storedState(result.pool).archivedSessionIds).toEqual([])
+    expect(storedState(result.pool).pinnedSessionIds).toEqual([])
+  })
+
   it('leaves the marker when finalization fails and finalizes it before the next deletion', async () => {
     const dir = await makeDir('finalize-failure')
     const persistence = new FakePersistence([header('root', dir), header('other', dir)])
