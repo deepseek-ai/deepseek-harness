@@ -120,7 +120,10 @@ function reasonOf(block: ImportBlock, t: T): string {
 
 /** Why a server takes no pick, or why its pick does not start as the others do. */
 function tagsOf(item: ImportItem, clash: boolean, t: T): readonly RowTag[] {
-  if (item.blocked !== undefined) return [{ key: 'blocked', text: t('import.tag.blocked'), hint: reasonOf(item.blocked, t) }]
+  if (item.blocked !== undefined) {
+    const text = t(item.blocked.kind === 'name-taken' ? 'import.tag.nameTaken' : 'import.tag.blocked')
+    return [{ key: 'blocked', text, hint: reasonOf(item.blocked, t) }]
+  }
   return [
     ...item.disabled ? [{ key: 'disabled', text: t('import.tag.disabled'), hint: t('import.disabled') }] : [],
     ...clash ? [{ key: 'same-name', text: t('import.tag.sameName'), hint: t('import.sameName') }] : [],
@@ -309,8 +312,8 @@ function Results({ id, items, results, t }: {
  * on the first file. Both lists stay mounted, the one that does not show hidden and inert, so the dialog keeps one
  * height. A scan that names no file shows that there is no server, and a file whose servers the tab all holds already
  * shows that they are imported. The lists start with the picks of {@link defaultPicks}, and servers of one name take
- * one pick, in whichever list they are. A tag beside a name says that the server cannot be imported, that its source
- * has it switched off, or that another listed server has its name, and explains
+ * one pick, in whichever list they are. A tag beside a name says that the server cannot be imported, that a server of
+ * the tab has its name, that its source has it switched off, or that another listed server has its name, and explains
  * on hover, on focus, and at a press. Import writes the picks of every list; while a local command is among them, it
  * first asks in a second dialog, which names the commands, for the risk acknowledgement. While an import runs, no pick
  * and no list changes. When a change of phase or the closing second dialog leaves focus outside the dialog or on the

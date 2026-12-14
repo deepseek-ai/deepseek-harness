@@ -270,26 +270,26 @@ describe('ImportServersDialog', () => {
     expect(within(panel()).queryByRole('button')).toBeNull()
   })
 
-  it.each<[string, ImportBlock, string]>([
+  it.each<[string, ImportBlock, string, string?]>([
     ['an entry of the Codex application', { kind: 'app-entry' }, en['import.blocked.app-entry']],
     ['an expression', { kind: 'template' }, en['import.blocked.template']],
     ['a project directory that is gone', { kind: 'directory' }, en['import.blocked.directory']],
     ['another transport', { kind: 'transport', detail: 'sse' }, t('import.blocked.transport', { detail: 'sse' })],
     ['another environment', { kind: 'environment', detail: 'devbox' }, t('import.blocked.environment', { detail: 'devbox' })],
     ['a field the import cannot read', { kind: 'entry', detail: 'args' }, t('import.blocked.entry', { detail: 'args' })],
-    ['a taken name', { kind: 'name-taken', detail: 'Docs' }, t('import.blocked.name-taken', { detail: 'Docs' })],
+    ['a taken name', { kind: 'name-taken', detail: 'Docs' }, t('import.blocked.name-taken', { detail: 'Docs' }), en['import.tag.nameTaken']],
     [
       'values the server form refuses', { kind: 'draft', problems: ['name-invalid', 'url-invalid'] },
       [en['import.blocked.draft'], en['problem.name-invalid'], en['problem.url-invalid']].join('\n'),
     ],
-  ])('lists a server with %s without a pick, tagged with the reason', (_case, block, reason) => {
+  ])('lists a server with %s without a pick, tagged with the reason', (_case, block, reason, tag = BLOCKED) => {
     // A server that cannot be imported takes no other tag.
     const { onImport } = renderDialog(preview([codex(remote('docs'), blocked('feed', block, { disabled: true }))]))
     expect(names()).toEqual(['docs', 'feed'])
     expect(pick('feed')).toHaveProperty('checked', false)
     expect(pick('feed')).toHaveProperty('disabled', true)
-    expect(tags('feed')).toEqual([['neutral', BLOCKED]])
-    expect(hint('feed', BLOCKED)).toBe(reason)
+    expect(tags('feed')).toEqual([['neutral', tag]])
+    expect(hint('feed', tag)).toBe(reason)
     fireEvent.click(importButton(1))
     expect(onImport).toHaveBeenCalledExactlyOnceWith([pickOf('docs')])
   })
