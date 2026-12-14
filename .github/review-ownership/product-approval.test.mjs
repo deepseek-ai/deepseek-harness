@@ -69,6 +69,8 @@ test('matches the repository Product Approval include and exclude path patterns'
     'packages/experimental/client-ui-exec-host/src/client/ExecHostOption.tsx',
     'packages/experimental/tool-exec-host/src/index.ts',
     'packages/fs/fs-exec-host/src/index.ts',
+    'packages/experimental/client-ui-im-connector/src/client/AddBotDialog.tsx',
+    'packages/experimental/imagegen/src/index.ts',
   ]
   for (const path of included) {
     assert.equal(isProductApprovalPath(path, repositoryGlobs), true, path)
@@ -88,6 +90,9 @@ test('matches the repository Product Approval include and exclude path patterns'
     'packages/experimental/exec-host-local/src/index.ts',
     'packages/experimental/exec-host-ssh/src/bootstrap/daemon.ts',
     'packages/experimental/exec-host-ssh-config/locale/en.json',
+    'packages/experimental/im/src/index.ts',
+    'packages/experimental/im-connector-lark/src/index.ts',
+    'packages/experimental/im-bundle/locale/en.json',
     'packages/client/ui-chat/tests/tool.spec.ts',
     'packages/client/ui-chat/README.md',
     'packages/client/ui-chat/src/data.json',
