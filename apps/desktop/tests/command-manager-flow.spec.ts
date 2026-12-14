@@ -20,7 +20,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>()
   const { promisify } = await import('node:util')
   const execute = promisify(actual.execFile)
-  const invoke = async (file: string, args: string[], options: ExecFileOptions) => {
+  const invoke = (file: string, args: string[], options: ExecFileOptions) => {
     if (file !== '/usr/bin/osascript') return execute(file, args, options)
     external.elevations++
     // Exercise AppleScript's real stdout/error transport without authorizing an OS mutation.
@@ -59,7 +59,7 @@ async function fixture(options: {
   }
   if (process.platform !== 'win32') {
     const shell = join(root, 'lookup-shell')
-    await writeFile(shell, '#!/bin/sh\nprintf "\\0DSH_COMMAND\\0"\ncat "$(dirname "$0")/selected-command"\nprintf "\\0"\n', { mode: 0o755 })
+    await writeFile(shell, '#!/bin/sh\nread answer\nprintf "\\0DSH_COMMAND\\0"\ncat "$(dirname "$0")/selected-command"\nprintf "\\0"\n', { mode: 0o755 })
     await writeFile(join(root, 'selected-command'), state.activeCommand + '\n')
     external.shell = shell
   }
