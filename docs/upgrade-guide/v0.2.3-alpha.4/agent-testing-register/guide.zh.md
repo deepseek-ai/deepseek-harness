@@ -16,6 +16,6 @@ description: "`@deepseek-ai/dsh-agent` 移除了 `AgentRegistry.register()`；�
 ## 迁移
 
 1. 在每个受影响的测试、基准或脚本中添加 `import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'`。
-2. 将 `await ctx.agents.register(agent)` 或 `ctx.agents.register(agent)` 替换为 `registerTestAgent(ctx, agent)`，并传入原先接收该调用的同一上下文。需要等待串行 `agent/created` 监听器时继续 await；调用返回的效果 disposer 以注销。
+2. 将 `await ctx.agents.register(agent)` 或 `ctx.agents.register(agent)` 替换为 `registerTestAgent(ctx, agent)`，并传入原先接收该调用的同一上下文。如果测试需要等待串行 `agent/created` 监听器执行完毕，请保留 `await`。需要注销时，调用返回的 disposer。
 3. 生产代码使用 `ctx.agents.create()`、`resume()` 或 `createFromData()` 并释放返回的 `AgentHandle`；不要用测试辅助函数替代生产 Agent 发布。
 4. 运行 `pnpm run typecheck` 与受影响的测试，确认不再出现 `agents.register(` 调用。

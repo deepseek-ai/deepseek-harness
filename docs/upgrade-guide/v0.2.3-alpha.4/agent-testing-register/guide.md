@@ -16,6 +16,6 @@ Affected: tests, benchmarks, scripts, and external plugins that call `ctx.agents
 ## Migration
 
 1. Add `import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'` to each affected test, benchmark, or script.
-2. Replace `await ctx.agents.register(agent)` or `ctx.agents.register(agent)` with `registerTestAgent(ctx, agent)`, passing the same context that previously received the call. Keep awaiting it when waiting for serial `agent/created` listeners, and dispose the returned effect to unregister.
+2. Replace `await ctx.agents.register(agent)` or `ctx.agents.register(agent)` with `registerTestAgent(ctx, agent)`, passing the same context that previously received the call. Keep `await` when serial `agent/created` listeners must finish before the test continues. To unregister, call the returned disposer.
 3. Production code uses `ctx.agents.create()`, `resume()`, or `createFromData()` and disposes the returned `AgentHandle`; do not replace production Agent publication with the testing helper.
 4. Run `pnpm run typecheck` and the affected tests; confirm no `agents.register(` call remains.

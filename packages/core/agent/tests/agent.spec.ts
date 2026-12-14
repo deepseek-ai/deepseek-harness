@@ -133,6 +133,7 @@ describe('AgentRegistry', () => {
 
     const agent = await stubAgent(ctx, 'a1')
     const dispose = await registerTestAgent(ctx, agent)
+    expect(ctx.fiber.getEffects().map(effect => effect.label)).toContain('registerTestAgent()')
     expect(ctx.agents.get(agent.id)).toBe(agent)
     expect(ctx.agents.list()).toEqual([agent])
     await expect(Promise.resolve(registerTestAgent(ctx, await stubAgent(ctx, 'a1')))).rejects.toThrow(/already registered/)
