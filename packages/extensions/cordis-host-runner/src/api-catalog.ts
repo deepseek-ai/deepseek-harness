@@ -1135,9 +1135,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async sessionAppIcon(sessionId: SessionId, id: CuaApplicationId): Promise<string | null>',
-        description: 'Load the icon of one application a Session (or a subagent that operated it and rolled up into it) holds a decision for. The saved decision names the native lookup target, so a caller cannot name a path.',
-        parameters: [{ name: 'sessionId', description: 'Session whose decision, or rolled-up subagent operators\' decisions, names the application.' }, { name: 'id', description: 'Application whose icon to load.' }],
-        returns: 'native PNG data URL; null without a decision, when it recorded no target, or when the target no longer exists.',
+        description: 'Load the icon of an application in this Session\'s panel. Without a live row, use the Session\'s saved decision.',
+        parameters: [{ name: 'sessionId', description: 'Session whose application icon to read.' }, { name: 'id', description: 'Application whose icon to load.' }],
+        returns: 'Native PNG data URL, or null when the application has no target or the target has no icon.',
       },
       {
         signature: '@Remote({ mode: \'stream\' }) async *sessionApps(sessionId: SessionId, signal: AbortSignal): AsyncIterable<readonly CuaSessionApp[]>',
