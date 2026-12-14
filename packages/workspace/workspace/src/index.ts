@@ -47,7 +47,6 @@ export function WorkspaceId(id: string): WorkspaceId {
   return id as WorkspaceId
 }
 
-
 /**
  * An archiveSession or pinSession request named a session neither live nor in
  * session persistence — a definite miss only; storage faults propagate as

@@ -38,7 +38,7 @@ The [workspace registry](../../workspace/workspace/README.md) is optional, and i
 A Session's other directories are the directories of the environment it follows, in the environment's order, besides the directory the Session started in. A Session whose log names no environment, or whose environment the registry no longer stores, has none. Before the plugin registers them, it leaves out:
 
 - a directory that is not an existing directory under its own physical path. The sandbox refuses a write root that is missing, is no directory, or is reached through a symlink, and would then refuse every confined operation of the Session;
-- the Session's main folder, which is the directory its header records, and any directory inside it. The workspace root already covers those files, and a Session that moved into a worktree of the main folder works on the copy there;
+- the Session's main folder, which is the directory its header records, and any directory inside it. While the Session works in its main folder, the workspace root covers those files. A Session that a Host operation moved elsewhere, such as into a worktree, works in the directory it moved to and cannot write the main folder unless another listed directory contains it;
 - a directory that another remaining directory contains.
 
 A directory of the environment that contains the main folder stays, so the whole outer directory is writable, including the main checkout while the Session works in a worktree of it.

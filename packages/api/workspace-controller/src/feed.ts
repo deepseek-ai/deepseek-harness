@@ -5,7 +5,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { Deque } from '@deepseek-ai/dsh-deque'
 import type { DomainChanged } from '@deepseek-ai/dsh-storage-domain'
-import type { EnvironmentStore, Workspace, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
+import type { EnvironmentId, EnvironmentStore, Workspace, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
 import {
   workspaceDomainState,
   workspaceRecord,
@@ -32,8 +32,17 @@ export function workspaceView(workspace: Workspace, environments: EnvironmentSto
     title: workspace.title,
     sessionIds: [...workspace.sessionIds],
     createdAt: workspace.createdAt,
-    updatedAt: workspace.updatedAt,
+    updatedAt: viewUpdatedAt(workspace.updatedAt, environments, workspace.defaultEnvironmentId),
   }
+}
+
+/**
+ * The later of a Workspace record's last change and its environment's. A view shows both records, and a client
+ * keeps the newer of two views by this instant, so a view from before an environment change must compare as older.
+ */
+function viewUpdatedAt(updatedAt: string, environments: EnvironmentStore, environmentId: EnvironmentId): string {
+  const environment = environments.require(environmentId).updatedAt
+  return Date.parse(environment) > Date.parse(updatedAt) ? environment : updatedAt
 }
 
 /** Project a committed record that the registry entity does not hold yet. */
@@ -44,7 +53,7 @@ function changedWorkspaceView(workspaceId: string, record: WorkspaceRecord, envi
     title: record.title,
     sessionIds: [...record.sessionIds],
     createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
+    updatedAt: viewUpdatedAt(record.updatedAt, environments, record.defaultEnvironmentId),
   }
 }
 

@@ -1,4 +1,4 @@
-/** Which recorded directories a Session can be granted and shown. */
+/** Which of an environment's directories a Session can be granted and shown. */
 import { rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -24,18 +24,18 @@ describe('containment of physical paths', () => {
   })
 })
 
-describe('the usable recorded directories', () => {
+describe('the usable directories of an environment', () => {
   const main = '/code/shop-web'
   const api = '/code/shop-api'
   const wiki = '/docs/wiki'
 
-  it('keeps existing directories in recorded order and leaves out a missing one', async () => {
+  it('keeps existing directories in listed order and leaves out a missing one', async () => {
     await expect(usableDirectories(inspector([api, wiki]), main, [wiki, '/gone', api])).resolves.toEqual([wiki, api])
     await expect(usableDirectories(inspector([]), main, [wiki, api])).resolves.toEqual([])
     await expect(usableDirectories(inspector([api]), main, [])).resolves.toEqual([])
   })
 
-  it('leaves out a directory recorded under a path that is not its physical one, a relative path, and a repeat', async () => {
+  it('leaves out a directory listed under a path that is not its physical one, a relative path, and a repeat', async () => {
     const present = [api, wiki]
     await expect(usableDirectories(inspector(present, { '/links/api': api }), main, ['/links/api', wiki, 'docs', wiki]))
       .resolves.toEqual([wiki])
@@ -48,7 +48,7 @@ describe('the usable recorded directories', () => {
     await expect(usableDirectories(inspector([main, inside]), undefined, [inside])).resolves.toEqual([inside])
   })
 
-  it('leaves out a directory that another recorded directory contains, and keeps one that contains the main folder', async () => {
+  it('leaves out a directory that another listed directory contains, and keeps one that contains the main folder', async () => {
     const code = '/code'
     await expect(usableDirectories(inspector([code, api, wiki]), main, [api, code, wiki])).resolves.toEqual([code, wiki])
     // The outer directory is missing, so the inner one stands for itself.

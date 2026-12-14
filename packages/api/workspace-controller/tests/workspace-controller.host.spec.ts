@@ -432,11 +432,15 @@ describe('WorkspaceController follow', () => {
     await nextFrame(iterator)
 
     const moved = stageDir(root, 'moved')
-    await ctx.workspaceRegistry.environments.setResources(
+    // The environment changes at a later instant than the Workspace record did.
+    await new Promise(resolve => setTimeout(resolve, 5))
+    const environment = await ctx.workspaceRegistry.environments.setResources(
       first.defaultEnvironmentId, [{ kind: 'dir', path: moved }, { kind: 'dir', path: firstPath }],
     )
+    // The view carries the environment's later instant, so a client keeps it over a view from before the change.
+    expect(Date.parse(environment.updatedAt)).toBeGreaterThan(Date.parse(first.updatedAt))
     await expect(nextFrame(iterator)).resolves.toMatchObject({
-      type: 'upsert', workspace: { workspaceId: first.id, path: moved },
+      type: 'upsert', workspace: { workspaceId: first.id, path: moved, updatedAt: environment.updatedAt },
     })
     // The next frame is this later change, so the environment change published nothing for the other Workspace.
     await controller.rename({ workspaceId: other.id, title: 'still elsewhere' })

@@ -66,11 +66,11 @@ export function environmentOf(id: EnvironmentId, record: EnvironmentRecord): Env
 /**
  * Read the main directory of an environment: where a new Session of the workspace that owns it starts.
  * This function is the one place that reads it from the order of the resources.
- * @param profile - The environment.
+ * @param environment - The environment.
  * @returns the physical absolute path of its first resource.
  */
-export function mainDirectoryOf(profile: Environment): string {
-  return profile.resources[0].path
+export function mainDirectoryOf(environment: Environment): string {
+  return environment.resources[0].path
 }
 
 /**
@@ -139,9 +139,9 @@ export class Environments implements EnvironmentStore {
   }
 
   require(id: EnvironmentId): Environment {
-    const profile = this.get(id)
-    if (profile === undefined) throw new EnvironmentUnknownError(id)
-    return profile
+    const environment = this.get(id)
+    if (environment === undefined) throw new EnvironmentUnknownError(id)
+    return environment
   }
 
   mainDirectory(id: EnvironmentId): string {

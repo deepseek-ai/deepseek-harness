@@ -1,5 +1,5 @@
 /**
- * Which of the other directories a Session recorded can be granted and listed, read through the
+ * Which of the other directories of a Session's environment can be granted and listed, read through the
  * execution-world filesystem. The module holds no state.
  * @module
  */
@@ -31,13 +31,13 @@ export async function physicalDirectory(fs: FileSystem, path: string, signal: Ab
 }
 
 /**
- * Choose the recorded directories a Session can use right now, in recorded order. A directory is left out when
+ * Choose the listed directories a Session can use right now, in listed order. A directory is left out when
  * it is not an existing directory under its own physical path, which is what the sandbox requires of a
  * write root; when it is the Session's main folder or lies inside it, where the workspace root already
  * covers it; or when another chosen directory contains it.
  * @param inspect - resolves an absolute path to the existing physical directory it names, or to undefined.
  * @param main - physical main folder of the Session, or undefined when its header records no directory.
- * @param roots - the directories the Session's log records.
+ * @param roots - the other directories of the environment the Session follows.
  * @returns the directories to grant and list.
  */
 export async function usableDirectories(
