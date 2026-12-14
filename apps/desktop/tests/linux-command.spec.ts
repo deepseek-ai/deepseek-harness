@@ -58,3 +58,18 @@ it.runIf(process.platform === 'linux')('forwards arguments and exit status throu
   await chmod(image, 0o600)
   await expect(run()).rejects.toMatchObject({ code: 127, stdout: '', stderr: 'dsh: AppImage unavailable. Launch DeepSeek Harness from its new location or repair the command.\n' })
 })
+
+it.skipIf(process.platform === 'win32').each(['direct', 'alias'])('protects the AppImage at the command path (%s) before and after confirmation', async (mode) => {
+  const { home, link, options } = await fixture()
+  const bin = join(home, '.local', 'bin')
+  await mkdir(bin, { recursive: true })
+  await writeFile(options.destination, 'AppImage', { mode: 0o755 })
+  const before = await inspectFileCommand(options)
+  const alias = join(home, 'alias')
+  await symlink(bin, alias)
+  await unlink(link)
+  await symlink(mode === 'direct' ? options.destination : join(alias, 'dsh'), link)
+  await expect(inspectFileCommand(options)).rejects.toMatchObject({ code: 'EIMAGECONFLICT' })
+  await expect(installFileCommand(options, before.fingerprint)).rejects.toMatchObject({ code: 'EIMAGECONFLICT' })
+  expect(await readFile(link, 'utf8')).toBe('AppImage')
+})

@@ -234,6 +234,13 @@ export class DesktopCommandManager {
       if (this.options.isQuitting()) return
       const code = error instanceof CommandWorkerError ? error.code : 'EIO'
       if (code === 'ECANCELED') return
+      if (code === 'EIMAGECONFLICT') {
+        await this.options.show({
+          type: 'warning', title: messages.cliCommandTitle, message: messages.cliCommandImageConflict,
+          detail: messages.cliCommandMoveImage, buttons: [messages.updateAcknowledge], cancelId: 0,
+        })
+        return
+      }
       await this.options.show({
         type: 'error', title: messages.cliCommandTitle,
         message: code === 'ESTALE' ? messages.cliCommandChanged : code === 'EOWNERSHIP' ? messages.cliCommandOwnershipError : messages.cliCommandFailed,

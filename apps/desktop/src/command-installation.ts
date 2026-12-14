@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { constants } from 'node:fs'
-import { access, link, lstat, mkdir, readFile, readlink, rename, stat, symlink, unlink, writeFile } from 'node:fs/promises'
+import { access, link, lstat, mkdir, readFile, readlink, realpath, rename, stat, symlink, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
@@ -115,6 +115,26 @@ async function available(path: string): Promise<boolean> {
   }
 }
 
+// Replacing the entry used by the desktop launcher would make the script mount itself.
+async function checkImageLocation(options: FileCommandInstallation, entry: Entry): Promise<void> {
+  if (!('script' in options) || entry.kind === 'missing') return
+  const { launcher, destination } = options
+  const slot = join(await realpath(dirname(destination)), basename(destination))
+  let image: string
+  let target: string
+  try {
+    target = await readlink(launcher)
+    image = await realpath(launcher)
+    if (entry.kind === 'symlink' && isAbsolute(target)) target = join(await realpath(dirname(target)), basename(target))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw error
+  }
+  if (target === slot || image === slot) {
+    throw new CommandInstallationError('EIMAGECONFLICT', 'The AppImage occupies the command location.')
+  }
+}
+
 async function readSnapshot(options: FileCommandInstallation) {
   const entry = await readEntry(options.destination)
   const receipt = await readReceipt(options)
@@ -137,7 +157,9 @@ async function readSnapshot(options: FileCommandInstallation) {
  * @returns A fingerprint to bind a later user decision to the observed entries.
  */
 export async function inspectFileCommand(options: FileCommandInstallation): Promise<CommandInspection> {
-  return (await readSnapshot(options)).state
+  const { entry, state } = await readSnapshot(options)
+  await checkImageLocation(options, entry)
+  return state
 }
 
 async function restoreEntry(options: FileCommandInstallation, source: string, destination: string, expected?: string): Promise<void> {
@@ -191,6 +213,7 @@ export async function installFileCommand(options: FileCommandInstallation, expec
   return withFileLock(receiptPath(options), async () => {
     const { state, entry, receipt } = await readSnapshot(options)
     if (state.fingerprint !== expected) throw new CommandInstallationError('ESTALE', 'The command changed after confirmation.')
+    await checkImageLocation(options, entry)
     if (!await available(options.launcher)) throw new CommandInstallationError('ENOENT', 'The installed launcher is unavailable.')
     const moved = await withdraw(options, options.destination, entry)
     const pending = join(dirname(options.destination), '.dsh-command-new-' + randomUUID())

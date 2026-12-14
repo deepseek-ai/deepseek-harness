@@ -73,7 +73,7 @@ async function fixture(options: {
     "appendFileSync(join(import.meta.dirname, 'calls.jsonl'), JSON.stringify({operation, expected:process.argv[3]})+'\\n')",
     "if (operation === 'install' && elevate && !attempted) {",
     "  process.stdout.write(JSON.stringify({ok:false,code:'EACCES',message:'authorization required'}))",
-    "} else if (operation === 'install' && failure) {",
+    "} else if ((operation === 'install' && failure) || failure === 'EIMAGECONFLICT') {",
     "  process.stdout.write(JSON.stringify({ok:false,code:failure,message:'worker declined'}))",
     '} else {',
     '  process.stdout.write(JSON.stringify({ok:true,state}))',
@@ -171,5 +171,16 @@ it('coalesces repeated menu clicks and keeps update preparation waiting for the 
   choice.resolve({ response: 1, checkboxChecked: false })
   await Promise.all([first, waiting])
   expect(idle).toBe(true)
+  expect(await f.calls()).toEqual([{ operation: 'inspect' }])
+})
+
+it('offers only an acknowledgement when the image occupies the command path', async () => {
+  const f = await fixture({ failure: 'EIMAGECONFLICT', messages: zh })
+  f.show.mockResolvedValue({ response: 0, checkboxChecked: false })
+  await f.manager.show()
+  expect(f.show).toHaveBeenCalledTimes(1)
+  expect(f.show.mock.calls[0]![0]).toMatchObject({
+    message: zh.cliCommandImageConflict, detail: zh.cliCommandMoveImage, buttons: [zh.updateAcknowledge],
+  })
   expect(await f.calls()).toEqual([{ operation: 'inspect' }])
 })
