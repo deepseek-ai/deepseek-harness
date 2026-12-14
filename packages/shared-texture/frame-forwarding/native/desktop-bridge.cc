@@ -104,13 +104,11 @@ class Reader {
  public:
   explicit Reader(const char* text) : at_(reinterpret_cast<const unsigned char*>(text)), end_(at_ + std::strlen(text)) {}
 
-  std::string producer_frame(ProducerFrame& frame, uint32_t width, uint32_t height) {
+  std::string producer_frame(ProducerFrame& frame) {
     enum class Field { missing, invalid, present };
     Field request = Field::missing, generation = Field::missing, revision = Field::missing;
     std::u16string request_id;
     double generation_value = 0, revision_value = 0;
-    double crop[4]{};
-    bool cropped = false;
     space();
     if (at_ == end_ || *at_ != '{') return skip() && (space(), at_ == end_) ? "metadata is not a JSON object" : "metadata is not valid JSON";
     ++at_; space();
@@ -127,15 +125,6 @@ class Reader {
         request_id.clear();
         valid = text ? string(&request_id) : skip();
         request = text ? Field::present : Field::invalid;
-      } else if (key == u"crop") {
-        if (at_ == end_ || *at_++ != '[') return "expected crop rectangle";
-        for (int i = 0; i < 4; ++i) {
-          space();
-          if (at_ == end_ || !number(&crop[i]) || !safe(crop[i])) return "invalid crop coordinate";
-          space();
-          if (at_ == end_ || *at_++ != (i == 3 ? ']' : ',')) return "invalid crop length";
-        }
-        valid = cropped = true;
       } else if (key == u"generation" || key == u"revision") {
         const bool numeric = at_ != end_ && (*at_ == '-' || (*at_ >= '0' && *at_ <= '9'));
         auto& value = key == u"generation" ? generation_value : revision_value;
@@ -156,12 +145,6 @@ class Reader {
       return "requestId must be a string of 1 to 512 characters";
     if (generation != Field::present || !safe(generation_value)) return "generation must be an integer from 0 to 9007199254740991";
     if (revision != Field::present || !safe(revision_value)) return "revision must be an integer from 0 to 9007199254740991";
-    if (cropped) {
-      if (crop[0] + width > crop[2] || crop[1] + height > crop[3]) return "crop exceeds source dimensions";
-      frame.crop = ",\"crop\":[";
-      for (double value : crop) frame.crop += std::to_string(static_cast<uint64_t>(value)) + ",";
-      frame.crop.back() = ']';
-    }
     frame.request_id = json_string(request_id);
     frame.generation = static_cast<uint64_t>(generation_value);
     frame.revision = static_cast<uint64_t>(revision_value);
@@ -317,9 +300,7 @@ napi_value undefined(napi_env env) { napi_value result; napi_get_undefined(env, 
 
 }  // namespace
 
-std::string parse_producer_frame(const char* text, ProducerFrame& frame, uint32_t width, uint32_t height) {
-  return Reader(text).producer_frame(frame, width, height);
-}
+std::string parse_producer_frame(const char* text, ProducerFrame& frame) { return Reader(text).producer_frame(frame); }
 
 std::string json_string(const std::string& text) {
   std::u16string units;

@@ -25,13 +25,11 @@ internal static class Animator
     {
         var ui = Dispatcher.CurrentDispatcher;
         var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { NewLine = "\n" };
-        using var process = System.Diagnostics.Process.GetCurrentProcess();
-        int pid = process.Id;
         var json = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
         var feedback = new WindowFeedback((watch, panel) => Write(JsonSerializer.Serialize(new
         {
-            @event = "cursor", watch, pid,
-            cursor = panel == null ? null : ((long)panel.Handle).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            @event = "cursor", watch,
+            cursor = panel?.Cursor,
             rect = panel?.Rect,
         }, json)));
 
@@ -60,7 +58,7 @@ internal static class Animator
             try
             {
                 if (TargetWindow.Find(instruction.Window) is { } target)
-                    await feedback.Present(target, instruction.Owner, instruction.Cue, bound.Token);
+                    await feedback.Present(target, instruction.Owner, instruction.Cue, instruction.Id, bound.Token);
             }
             catch (OperationCanceledException) when (bound.IsCancellationRequested)
             {

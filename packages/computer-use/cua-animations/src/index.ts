@@ -11,7 +11,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-cua'
-import type {} from '@deepseek-ai/dsh-app-cast'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -50,7 +49,7 @@ export function apply(ctx: Context, config: Config): void {
   const failed = (error: unknown): void => { ctx.logger.warn(error) }
   const animator = new Animator(ctx.subprocess, executable, config.timeoutMs, failed)
   ctx.inject(['appCastOverlays'], (scope) => {
-    scope.effect(() => scope.appCastOverlays.register({ watch: animator.watch.bind(animator) }))
+    scope.effect(() => scope.appCastOverlays.register({ key: 'cua-pointer', watch: animator.watch.bind(animator) }))
   })
   let reducedMotion = false
   ctx.inject(['cuaAnimationPreference'], (scope) => {

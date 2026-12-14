@@ -30,7 +30,6 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     private let cast: String
     private let ended: (String, String?) -> Void
     private let device: MTLDevice
-    private let overlayBounds: OverlayBounds?
     private let scaler: MPSImageBilinearScale
     private let metalQueue: MTLCommandQueue
     private var client: OpaquePointer?
@@ -73,7 +72,6 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         self.cast = cast
         self.output = output
         self.ended = ended
-        self.overlayBounds = selected.isOverlay ? try OverlayBounds(device: device) : nil
         self.scaler = MPSImageBilinearScale(device: device)
         self.device = device
         self.metalQueue = queue
@@ -137,11 +135,7 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         configuration.scalesToFit = true
         configuration.preservesAspectRatio = false
         configuration.ignoreShadowsSingleWindow = true
-        if #available(macOS 14.2, *) { configuration.includeChildWindows = !selected.isOverlay }
-        if selected.isOverlay {
-            configuration.backgroundColor = CGColor.clear
-            configuration.shouldBeOpaque = false
-        }
+        if #available(macOS 14.2, *) { configuration.includeChildWindows = true }
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.minimumFrameInterval = CMTime(seconds: 1 / frameRate, preferredTimescale: 1_000_000_000)
         configuration.showsCursor = false
@@ -361,33 +355,13 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         guard writing, !updating, let client, let applied,
               let buffer = sampleBuffer.imageBuffer,
               CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA else { return }
+        let width = expectedWidth
+        let height = expectedHeight
         // A frame of another size is one SCK delivered before an updateConfiguration completed, or the last complete
         // frame of an earlier configuration.
         let sourceWidth = CVPixelBufferGetWidth(buffer)
         let sourceHeight = CVPixelBufferGetHeight(buffer)
         guard sourceWidth > 0, sourceHeight > 0, let source = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else { return }
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .bgra8Unorm, width: sourceWidth, height: sourceHeight, mipmapped: false)
-        descriptor.storageMode = device.supportsFamily(.apple1) ? .shared : .managed
-        descriptor.usage = .shaderRead
-        guard let input = device.makeTexture(descriptor: descriptor, iosurface: source, plane: 0) else {
-            finish(reason: "error", message: "Metal could not open the captured window frame.")
-            return
-        }
-        // A stale overlay sample after resize keeps its own coordinates. The Client scales the tile with the video.
-        var width = expectedWidth, height = expectedHeight
-        var origin = MTLOrigin(x: 0, y: 0, z: 0)
-        var crop = ""
-        if let overlayBounds {
-            guard let tile = overlayBounds.crop(input, queue: metalQueue) else {
-                finish(reason: "error", message: "Metal could not locate the visible overlay.")
-                return
-            }
-            width = Int(tile.width)
-            height = Int(tile.height)
-            origin = MTLOrigin(x: Int(tile.x), y: Int(tile.y), z: 0)
-            crop = ",\"crop\":[\(tile.x),\(tile.y),\(sourceWidth),\(sourceHeight)]"
-        }
         guard let surface = dsh_frame_forwarding_acquire(client, UInt32(width), UInt32(height)) else {
             latest = sampleBuffer
             return
@@ -399,7 +373,7 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         }
         let copied: Bool = autoreleasepool {
             let destination = Unmanaged<IOSurfaceRef>.fromOpaque(native).takeUnretainedValue()
-            return copyFrame(input: input, origin: origin,
+            return copyFrame(source: source, sourceWidth: sourceWidth, sourceHeight: sourceHeight,
                              destination: destination, width: width, height: height)
         }
         guard copied else {
@@ -414,7 +388,7 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
             finish(reason: "error", message: "Window capture reached its frame identifier limit.")
             return
         }
-        let metadata = "{\"requestId\":\"stream\",\"generation\":\(applied.viewport.version),\"revision\":\(revision)\(crop)}"
+        let metadata = "{\"requestId\":\"stream\",\"generation\":\(applied.viewport.version),\"revision\":\(revision)}"
         if metadata.withCString({ dsh_frame_forwarding_submit_latest(client, surface, revision, $0) }) != 1 {
             dsh_frame_forwarding_discard(client, surface)
             finish(reason: "channel-closed")
@@ -435,18 +409,23 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
 
     /// Copy a frame into the SDK surface: a blit at the capture size, a bilinear scale for a frame of another size.
     /// Imported textures and the command buffer die inside this call, before submit/discard.
-    private func copyFrame(input: MTLTexture, origin: MTLOrigin, destination: IOSurfaceRef,
+    private func copyFrame(source: IOSurfaceRef, sourceWidth: Int, sourceHeight: Int, destination: IOSurfaceRef,
                            width: Int, height: Int) -> Bool {
         let target = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
         target.storageMode = device.supportsFamily(.apple1) ? .shared : .managed
         target.usage = [.shaderRead, .shaderWrite]
-        guard let output = device.makeTexture(descriptor: target, iosurface: destination, plane: 0),
+        let inputDescriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: sourceWidth, height: sourceHeight, mipmapped: false)
+        inputDescriptor.storageMode = target.storageMode
+        inputDescriptor.usage = .shaderRead
+        guard let input = device.makeTexture(descriptor: inputDescriptor, iosurface: source, plane: 0),
+              let output = device.makeTexture(descriptor: target, iosurface: destination, plane: 0),
               let command = metalQueue.makeCommandBuffer() else { return false }
-        if overlayBounds == nil && (width != input.width || height != input.height) {
+        if width != sourceWidth || height != sourceHeight {
             scaler.encode(commandBuffer: command, sourceTexture: input, destinationTexture: output)
         } else {
             guard let encoder = command.makeBlitCommandEncoder() else { return false }
-            encoder.copy(from: input, sourceSlice: 0, sourceLevel: 0, sourceOrigin: origin,
+            encoder.copy(from: input, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
                      sourceSize: MTLSize(width: width, height: height, depth: 1), to: output, destinationSlice: 0,
                      destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
             encoder.endEncoding()

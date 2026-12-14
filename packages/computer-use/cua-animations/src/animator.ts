@@ -1,18 +1,18 @@
 /** The animator process as this Host runs it: a child process that reads instructions on standard input. */
 import assert from 'node:assert/strict'
 import { dirname, resolve } from 'node:path'
-import type { Branded } from '@deepseek-ai/dsh-brand'
-import type { AppCastSurface, AppCastTarget } from '@deepseek-ai/dsh-app-cast'
+import type { AppCastEffect, AppCastTarget } from '@deepseek-ai/dsh-app-cast'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { CuaOperationInput } from '@deepseek-ai/dsh-cua'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { z } from 'zod'
+import { PointerCue } from './cue.ts'
 
 const Cursor = z.object({
-  event: z.literal('cursor'), watch: z.number().int().positive(), pid: z.number().int().positive(),
+  event: z.literal('cursor'), watch: z.number().int().positive(),
   rect: z.object({ x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive() }).strict().nullish(),
-  cursor: z.string().regex(/^[1-9]\d*$/u).transform(value => value as Branded<'AppCastOverlayWindowId'>).nullable(),
+  cursor: PointerCue.nullable(),
 }).strict()
 const Reply = z.union([Cursor, z.object({ id: z.number().int(), error: z.string().optional() }).strict()])
 
@@ -20,7 +20,7 @@ interface Watch {
   readonly owner: SessionId
   readonly window: string
   readonly document: string | undefined
-  readonly changed: (surface: AppCastSurface | undefined) => void
+  readonly changed: (effect: AppCastEffect | undefined) => void
 }
 
 /**
@@ -115,9 +115,9 @@ export class Animator {
     private readonly graceMs: number, private readonly report: (error: unknown) => void) {}
 
   /**
-   * Observe the current pointer surface and replacements. Watching alone never launches the animator.
+   * Observe the latest pointer motion and placement. Watching alone never launches the animator.
    * @param target Session, target window and preview document.
-   * @param changed Receives panel and geometry changes, or undefined on loss, including animator exit.
+   * @param changed Receives pointer and geometry changes, or undefined on loss, including animator exit.
    * @returns Disposer ending this watch without affecting other viewers.
    */
   watch(target: AppCastTarget, changed: Watch['changed']): () => void {
@@ -131,8 +131,8 @@ export class Animator {
     }
   }
 
-  private notify(watch: Watch, surface: AppCastSurface | undefined): void {
-    try { watch.changed(surface) } catch (error) { this.report(error) }
+  private notify(watch: Watch, effect: AppCastEffect | undefined): void {
+    try { watch.changed(effect) } catch (error) { this.report(error) }
   }
 
   private disconnected(running: Running): void {
@@ -200,7 +200,7 @@ export class Animator {
         const watch = this.watches.get(reply.watch)
         if (this.current === running && watch) {
           if (reply.cursor === null) this.notify(watch, undefined)
-          else this.notify(watch, { windowId: reply.cursor, pid: reply.pid, ...reply.rect && { rect: reply.rect } })
+          else this.notify(watch, { data: reply.cursor, ...reply.rect && { rect: reply.rect } })
         }
         return
       }

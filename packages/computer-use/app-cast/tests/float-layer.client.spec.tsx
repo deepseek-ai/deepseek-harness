@@ -41,8 +41,7 @@ function setup(initial: readonly AppCastState[], reduce = false) {
   floats.sync(initial)
   windows.subscribe(() => { floats.sync(windows.getSnapshot()) })
   const detach = vi.fn()
-  const unlink = vi.fn()
-  const overlay = vi.fn(() => unlink)
+  const renderSlot = vi.fn((_name: string, _owner: object, options: { entryKey: string }) => <i data-effect={options.entryKey} />)
   const actions = {
     raise: vi.fn((id: AppCastId) => { floats.raise(id) }),
     move: vi.fn((id: AppCastId, x: number, y: number) => { floats.move(id, x, y) }),
@@ -50,11 +49,11 @@ function setup(initial: readonly AppCastState[], reduce = false) {
     dismiss: vi.fn(),
     retry: vi.fn(),
     openPermissions: vi.fn(),
-    attach: vi.fn((_element: HTMLElement, _media: AppCastMedia, _failed: (message: string) => void) => ({ detach, overlay })),
+    attach: vi.fn((_element: HTMLElement, _media: AppCastMedia, _failed: (message: string) => void) => detach),
     reducedMotion: () => reduce,
   }
   const props = {
-    useWindows: bind(windows), useFloats: bind(floats.state), useDocumentPortal: () => Portal, t: translate, ...actions,
+    renderSlot, useWindows: bind(windows), useFloats: bind(floats.state), useDocumentPortal: () => Portal, t: translate, ...actions,
   } as Partial<FloatLayerProps> as FloatLayerProps
   const view = render(<FloatLayer {...props} />)
   const picture = (call = 0): HTMLElement => {
@@ -63,7 +62,7 @@ function setup(initial: readonly AppCastState[], reduce = false) {
     return element
   }
   const show = (next: readonly AppCastState[]): void => { act(() => { windows.set(next) }) }
-  return { ...view, ...actions, windows, floats, detach, overlay, unlink, picture, show }
+  return { ...view, ...actions, renderSlot, windows, floats, detach, picture, show }
 }
 
 const panel = (name: string): HTMLElement => screen.getByRole('region', { name })
@@ -236,25 +235,24 @@ it('renders nothing without a displayed capture, including a record whose captur
   expect(f.container.innerHTML).toBe('')
 })
 
-it('moves a transient without remounting its channel or the other overlays', () => {
+it('positions independent keyed post-effects without remounting the document or replaying a moved layer', () => {
   const window = streaming('a')
-  const cursor = { rx: brandString<FrameRxId>('cursor') }
-  const highlight = { rx: brandString<FrameRxId>('highlight') }
+  const cursor = { key: 'pointer', data: { x: 56 } }
+  const highlight = { key: 'highlight', data: { active: true } }
   const f = setup([{ ...window, overlays: [highlight, cursor] }])
-  const canvases = () => [...panel('App · a').querySelectorAll('canvas')]
-  const [lower, upper] = canvases()
-  expect(f.overlay).toHaveBeenCalledWith(lower, highlight)
-  expect(f.overlay).toHaveBeenCalledWith(upper, cursor)
-  expect(upper!.getAttribute('aria-hidden')).toBe('true')
+  const effect = () => panel('App · a').querySelector('[data-effect="pointer"]')!
+  const first = effect()
+  expect(f.renderSlot).toHaveBeenCalledWith('app-cast.post-effect',
+    { data: cursor.data, width: 1600, height: 900 }, { entryKey: 'pointer' })
+  expect(first.parentElement!.getAttribute('aria-hidden')).toBe('true')
   const moved = { ...cursor, rect: { x: 400, y: 90, width: 320, height: 450 } }
-  f.show([{ ...window, overlays: [highlight, moved] }])
-  expect(placement(upper!.parentElement!)).toEqual(['25%', '10%', '20%', '50%'])
   f.show([{ ...window, overlays: [moved] }])
-  expect(canvases()[0]).toBe(upper)
-  expect(f.unlink).toHaveBeenCalledOnce()
-  expect(f.overlay).toHaveBeenCalledTimes(2)
+  expect(effect()).toBe(first)
+  expect(placement(first.parentElement!)).toEqual(['25%', '10%', '20%', '50%'])
+  expect(f.renderSlot).toHaveBeenLastCalledWith('app-cast.post-effect',
+    { data: cursor.data, width: 320, height: 450 }, { entryKey: 'pointer' })
   f.show([window])
-  expect(f.unlink).toHaveBeenCalledTimes(2)
+  expect(effect()).toBeNull()
   expect(f.attach).toHaveBeenCalledOnce()
   expect(f.detach).not.toHaveBeenCalled()
 })

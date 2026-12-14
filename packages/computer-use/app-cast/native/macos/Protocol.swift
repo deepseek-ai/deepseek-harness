@@ -16,8 +16,6 @@ struct Request: Decodable {
     let cast: String?
     let tx: String?
     let windowId: String?
-    /// On the optional overlay stream the window must belong to this provider process.
-    let overlayPid: Int32?
     let frameRate: Double?
     let lookupTimeoutMs: UInt32?
     let axTimeoutMs: UInt32?

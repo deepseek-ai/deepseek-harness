@@ -27,10 +27,17 @@ export interface AppCastMedia {
   readonly rx: FrameRxId
 }
 
-/** Transparent native frames displayed above the document in registration order. */
-export interface AppCastOverlay extends AppCastMedia {
-  /** Bounds from the document's top left, omitted for a full-window layer. */
+/** A snapshot for a registered post-effect. Replacing it does not replace the captured video. */
+export interface AppCastEffect {
+  /** Provider-owned scalar values. The matching Client component validates its own fields. */
+  readonly data: Readonly<Record<string, string | number | boolean>>
+  /** Bounds from the document's top left in window units. Omit for a full-document effect. */
   readonly rect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+}
+
+/** The Client routes each snapshot to its matching keyed post-effect slot. */
+export interface AppCastOverlay extends AppCastEffect {
+  readonly key: string
 }
 
 /** Failure categories shown in a preview. */
@@ -53,7 +60,7 @@ export interface AppCastState {
   readonly status: 'starting' | 'streaming' | 'failed'
   readonly window?: AppCastWindow
   readonly media?: AppCastMedia
-  /** Live overlays in back-to-front order, omitted when no source is displaying a window. */
+  /** Live overlays in back-to-front order, omitted when no source is visible. */
   readonly overlays?: readonly AppCastOverlay[]
   readonly failure?: AppCastFailure
 }

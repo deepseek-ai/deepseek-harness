@@ -16,7 +16,7 @@ import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FrameChannel, FrameRxId, FrameTx, FrameForwardingService } from '@deepseek-ai/dsh-frame-forwarding'
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import AppCast, { type AppCastSurface, type AppCastOverlaySource } from '../src/index.ts'
+import AppCast, { type AppCastEffect, type AppCastOverlaySource } from '../src/index.ts'
 import { Config } from '../src/config.ts'
 import type { AppCastId, AppCastState } from '../src/types.ts'
 
@@ -194,19 +194,18 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
     onCommand: (replace: typeof handler) => { handler = replace } }
 }
 
-function overlaySource(ctx: Context) {
+function overlaySource(ctx: Context, key = 'pointer') {
   const stop = vi.fn<() => void>()
   const watch = vi.fn<AppCastOverlaySource['watch']>(() => stop)
-  const remove = ctx.get('appCastOverlays')!.register({ watch })
-  function show(id?: string, rect?: AppCastSurface['rect']): void {
+  const remove = ctx.get('appCastOverlays')!.register({ key, watch })
+  function show(x?: number, rect?: AppCastEffect['rect']): void {
     const notify = watch.mock.calls.at(-1)![1]
-    if (id) notify({ windowId: brandString<AppCastSurface['windowId']>(id), pid: 123, ...rect && { rect } })
-    else notify(undefined)
+    notify(x === undefined ? undefined : { data: { x }, ...rect && { rect } })
   }
   return { watch, stop, remove, show }
 }
 
-test('loading and unloading the optional animator adds and removes only the pointer channel', async () => {
+test('adding and removing an effect during a preview never opens a second capture', async () => {
   const f = fixture()
   await f.next()
   await f.access('7')()
@@ -214,122 +213,81 @@ test('loading and unloading the optional animator adds and removes only the poin
   expect(main.overlays).toBeUndefined()
   const service = overlaySource(f.ctx)
   expect(service.watch).toHaveBeenCalledWith({ sessionId: session, windowId: '7', documentId: '7' }, expect.any(Function))
-  service.show('100')
-  const [both] = await f.until(states => !!states[0]?.overlays?.[0])
-  expect(both?.overlays?.[0]).toEqual({ rx: 'rx-2' })
-  expect(f.starts()[1]).toMatchObject({ overlayPid: 123, windowId: '100', frameRate: 15 })
-  expect(JSON.stringify(both)).not.toContain('overlayPid')
+  expect(() => overlaySource(f.ctx)).toThrow('Duplicate post-effect key')
+  service.show(100)
+  expect((await f.state('streaming')).overlays).toEqual([{ key: 'pointer', data: { x: 100 } }])
   await f.access('7')()
   expect(service.watch).toHaveBeenCalledOnce()
   service.show()
   expect((await f.state('streaming')).overlays).toBeUndefined()
-  f.onCommand((command) => {
-    if (command.overlayPid) f.send({ event: 'resized', cast: command.cast, width: 100, height: 200 })
-    f.answer(command)
-  })
-  service.show('101')
-  await f.until(states => !!states[0]?.overlays?.[0])
-  await service.remove()
-  const [restored] = await f.until(states => !states[0]?.overlays?.[0])
+  service.show(101)
+  await f.until(states => !!states[0]?.overlays)
+  service.remove()
+  service.remove()
+  const [restored] = await f.until(states => !states[0]?.overlays)
   expect(restored?.media).toEqual(main.media)
   expect(service.stop).toHaveBeenCalledOnce()
-  expect(f.frames.close).not.toHaveBeenCalledWith(main.media!.rx)
+  expect(f.starts()).toHaveLength(1)
+  expect(f.frames.close).not.toHaveBeenCalled()
 })
 
-test('a transient moves before and after its stream opens without another CUA access or channel', async () => {
+test('movement updates transient placement and switching targets invalidates the previous callback', async () => {
   const f = fixture()
   const service = overlaySource(f.ctx)
-  const starting = Promise.withResolvers<Record<string, unknown>>()
   f.onCommand((command) => {
     if (command.op === 'resolveWindow') f.send({ id: command.id, ok: true, result: { windowId: '7' } })
-    else if (command.overlayPid) starting.resolve(command)
     else f.answer(command)
   })
   await f.next()
   await f.access('menu')()
   const main = await f.state('streaming')
   expect(service.watch).toHaveBeenCalledWith({ sessionId: session, windowId: 'menu', documentId: '7' }, expect.any(Function))
-  const initial = { x: 40, y: -10, width: 140, height: 100 }
-  service.show('101', initial)
-  service.show('102', initial)
-  const command = await starting.promise
-  service.show('102', { ...initial, x: 140 })
-  f.answer(command)
-  const [both] = await f.until(states => !!states[0]?.overlays)
-  const overlay = both!.overlays![0]!
-  expect(overlay.rect).toEqual({ ...initial, x: 140 })
+  service.show(101, { x: 40, y: -10, width: 140, height: 100 })
   const moved = { x: 110, y: 20, width: 160, height: 75 }
-  service.show('102', moved)
-  expect((await f.state('streaming')).overlays).toEqual([{ rx: overlay.rx, rect: moved }])
-  expect(f.starts().map(item => item.windowId)).toEqual(['7', '102'])
-  expect(f.stops()).toHaveLength(0)
-  f.onCommand(f.answer)
+  service.show(101, moved)
+  expect((await f.state('streaming')).overlays).toEqual([{ key: 'pointer', data: { x: 101 }, rect: moved }])
   await f.access('7')()
+  service.watch.mock.calls[0]![1]({ data: { x: 99 } })
   expect((await f.state('streaming')).overlays).toBeUndefined()
   expect(service.stop).toHaveBeenCalledOnce()
-  service.show('103')
+  service.show(103)
   await f.until(states => !!states[0]?.overlays)
-  await f.service.dismiss(main.id)
+  f.sessionEvent('turn/end')
+  expect((await f.state('streaming')).overlays).toBeUndefined()
   expect(service.stop).toHaveBeenCalledTimes(2)
-  expect(f.frames.close).toHaveBeenCalledTimes(3)
+  const late = overlaySource(f.ctx, 'late')
+  expect(late.watch).not.toHaveBeenCalled()
+  late.remove()
+  await f.service.dismiss(main.id)
+  expect(f.frames.close).toHaveBeenCalledTimes(1)
 })
 
-test('two providers can load, fail and withdraw independently without reviving a stale callback', async () => {
+test('providers can load, fail and withdraw independently without reviving a stale callback', async () => {
   const f = fixture()
   const first = overlaySource(f.ctx)
-  const second = overlaySource(f.ctx)
+  const second = overlaySource(f.ctx, 'highlight')
   await f.next()
   await f.access('A')()
   const main = await f.state('streaming')
-  second.show('202')
+  second.show(202)
   const [one] = await f.until(states => !!states[0]?.overlays)
-  first.show('101')
+  first.show(101)
   const [both] = await f.until(states => states[0]?.overlays?.length === 2)
-  expect(both?.overlays).toEqual([{ rx: 'rx-3' }, { rx: 'rx-2' }])
+  expect(both?.overlays).toEqual([{ key: 'pointer', data: { x: 101 } }, { key: 'highlight', data: { x: 202 } }])
   const failure = new Error('provider failed')
-  const withdraw = f.ctx.get('appCastOverlays')!.register({ watch() { throw failure } })
+  const withdraw = f.ctx.get('appCastOverlays')!.register({ key: 'failed', watch() { throw failure } })
   expect(f.warn).toHaveBeenCalledWith(failure)
-  await withdraw()
+  withdraw()
   first.stop.mockImplementationOnce(() => { throw failure })
-  await first.remove()
-  first.show('303')
+  first.remove()
+  first.show(303)
   const [left] = await f.next()
   expect(left?.overlays).toEqual(one?.overlays)
   expect(left?.media).toEqual(main.media)
   expect(f.warn).toHaveBeenCalledTimes(2)
-  expect(f.frames.close).toHaveBeenCalledExactlyOnceWith('rx-3')
-  expect(f.starts()).toHaveLength(3)
-  await second.remove()
+  expect(f.starts()).toHaveLength(1)
+  second.remove()
   expect((await f.state('streaming')).overlays).toBeUndefined()
-})
-
-test('a failed pointer stream leaves the document alive in the same capture process', async () => {
-  const f = fixture()
-  const service = overlaySource(f.ctx)
-  await f.next()
-  await f.access('7')()
-  const main = await f.state('streaming')
-  await vi.waitFor(() => { expect(service.watch).toHaveBeenCalledOnce() })
-  service.show('111')
-  await f.until(states => !!states[0]?.overlays?.[0])
-  expect(f.spawned).toHaveLength(1)
-  f.send({ event: 'ended', cast: f.starts().at(-1)!.cast, reason: 'error', message: 'Pointer lost' })
-  const [restored] = await f.until(states => !states[0]?.overlays?.[0])
-  expect(restored?.media).toEqual(main.media)
-  expect(f.warn).toHaveBeenCalled()
-  service.show('112')
-  await f.until(states => !!states[0]?.overlays?.[0])
-  f.send({ event: 'ended', cast: f.starts().at(-1)!.cast, reason: 'window-closed' })
-  await f.until(states => !states[0]?.overlays?.[0])
-  f.sessionEvent('turn/end')
-  expect(service.stop).toHaveBeenCalledOnce()
-  const late = overlaySource(f.ctx)
-  expect(late.watch).not.toHaveBeenCalled()
-  await late.remove()
-  f.send({ event: 'resized', cast: main.id, width: 640, height: 400 })
-  expect((await f.state('streaming')).window?.width).toBe(640)
-  expect(f.spawned).toHaveLength(1)
-  expect(f.frames.close).not.toHaveBeenCalledWith(main.media!.rx)
 })
 
 test('a first visit to a menu opens its document, nested menus reuse it and another document owns its own stream', async () => {

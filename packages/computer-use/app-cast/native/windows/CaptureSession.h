@@ -23,7 +23,6 @@ struct Request {
     Target target;
     double fps;
     uint32_t settle, timeout;
-    DWORD overlayPid{};
 };
 struct Viewport {
     string request;
@@ -119,7 +118,7 @@ static void captureLoop(Request const& req, Job& job, bool& started) {
             } else if (!current || !current->visible) {
                 source = item.Size();
                 if (source.Width <= 0 || source.Height <= 0) throw Failure(FailureCode::windowClosed, "The selected window closed.");
-                graphics.start(item, source, interval, !req.overlayPid);
+                graphics.start(item, source, interval);
                 outputWidth = pending->width;
                 outputHeight = pending->height;
             }
@@ -163,22 +162,14 @@ static void captureLoop(Request const& req, Job& job, bool& started) {
         if (dirty && last) {
             double scale = std::min({1., double(outputWidth) / source.Width, double(outputHeight) / source.Height});
             SizeInt32 out{std::max(1, int(source.Width * scale)), std::max(1, int(source.Height * scale))};
-            auto resource = graphics.sample(last, source);
-            auto tile = req.overlayPid ? graphics.crop(resource.get(), source, out) : OverlayCrop{0, 0, out.Width, out.Height};
-            if (auto surface = dsh_frame_forwarding_acquire(client, tile.width, tile.height)) {
-                graphics.render(resource.get(), out, tile, surface, req.timeout);
+            if (auto surface = dsh_frame_forwarding_acquire(client, out.Width, out.Height)) {
+                graphics.render(last, source, out, surface, req.timeout);
                 dirty = false;
                 if (++revision > 9007199254740991ULL) throw std::runtime_error("Frame identifier limit exceeded.");
                 auto metadata = object();
                 str(metadata, L"requestId", "stream");
                 num(metadata, L"generation", double(current->version));
                 num(metadata, L"revision", double(revision));
-                if (req.overlayPid) {
-                    JsonArray crop;
-                    for (auto value : {tile.x, tile.y, out.Width, out.Height})
-                        crop.Append(JsonValue::CreateNumberValue(value));
-                    metadata.Insert(L"crop", crop);
-                }
                 if (!dsh_frame_forwarding_submit_latest(client, surface, revision, to_string(metadata.Stringify()).c_str()))
                     throw Failure(FailureCode::channelClosed, "Frame-forwarding channel closed.");
             }
@@ -200,8 +191,6 @@ static void run(Request req, Job& job) {
     };
     try {
         req.target = windowTarget(req.target.hwnd);
-        if (req.overlayPid && req.target.pid != req.overlayPid)
-            throw Failure(FailureCode::windowNotFound, "The provider no longer owns the overlay window.");
         captureLoop(req, job, started);
     }
     catch (Failure const& e) { fail(e.code, e.what()); }

@@ -86,7 +86,7 @@ struct Instruction: Decodable {
             Task {
                 // The wait ends early only with this task, which nothing cancels.
                 try? await WindowFeedback.shared.point(
-                    window, at: CGPoint(x: pointer.x, y: pointer.y), gesture: pointer.gesture, owner: owner,
+                    window, at: CGPoint(x: pointer.x, y: pointer.y), gesture: pointer.gesture, owner: owner, sequence: id,
                     deadline: latest)
                 reply(["id": id])
             }
@@ -121,8 +121,16 @@ struct Instruction: Decodable {
         }
         let animator = Animator(reply: write)
         WindowFeedback.shared.sharing.publish = { watch, panel in
-            var event: [String: Any] = ["event": "cursor", "watch": watch, "pid": getpid(),
-                                       "cursor": panel.map { String($0.number) as Any } ?? NSNull()]
+            var event: [String: Any] = ["event": "cursor", "watch": watch, "cursor": NSNull()]
+            if let cue = panel?.cue {
+                let data: [String: Any] = [
+                    "sequence": cue.sequence, "startedAt": cue.startedAt, "reducedMotion": cue.reducedMotion,
+                    "fromX": cue.from.x, "fromY": cue.from.y, "x": cue.point.x, "y": cue.point.y,
+                    "toX": cue.end.x, "toY": cue.end.y, "travelMs": cue.travelMs, "dragMs": cue.dragMs,
+                    "clicks": cue.clicks, "holdMs": cue.holdMs,
+                ]
+                event["cursor"] = data
+            }
             if let rect = panel?.rect {
                 event["rect"] = ["x": rect.minX, "y": rect.minY, "width": rect.width, "height": rect.height]
             }

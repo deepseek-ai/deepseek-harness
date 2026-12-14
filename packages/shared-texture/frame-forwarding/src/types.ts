@@ -29,8 +29,6 @@ export interface FrameForwardingFrameMetadata {
   readonly frameId: number
   readonly generation: number
   readonly revision: number
-  /** Top-left offset and uncropped dimensions in pixels. The texture replaces the whole previous image. */
-  readonly crop?: readonly [x: number, y: number, sourceWidth: number, sourceHeight: number]
   readonly width: number
   readonly height: number
 }

@@ -235,16 +235,6 @@ test.each([
   ['a fractional generation', { ...metadata(), generation: 1.5 }],
   ['a missing revision', { ...metadata(), revision: undefined }],
   ['a string width', { ...metadata(), width: '2' }],
-  ['a non-array crop', { ...metadata(), crop: {} }],
-  ['a short crop', { ...metadata(), crop: [0, 0] }],
-  ['a negative crop offset', { ...metadata(), crop: [-1, 0, 4, 4] }],
-  ['a fractional crop offset', { ...metadata(), crop: [0, 0.5, 4, 4] }],
-  ['a missing source width', { ...metadata(), crop: [0, 0, null, 4] }],
-  ['a missing source height', { ...metadata(), crop: [0, 0, 4, null] }],
-  ['a zero-width crop', { ...metadata(), width: 0, crop: [0, 0, 4, 4] }],
-  ['a zero-height crop', { ...metadata(), height: 0, crop: [0, 0, 4, 4] }],
-  ['a crop beyond the right edge', { ...metadata(), crop: [3, 0, 4, 4] }],
-  ['a crop beyond the bottom edge', { ...metadata(), crop: [0, 3, 4, 4] }],
   ['an infinite height', { ...metadata(), height: Infinity }],
   ['an unknown channel', metadata(1, 'unknown')],
 ])('releases a texture whose metadata is %s', (_name, value) => {
@@ -259,10 +249,9 @@ test.each([
 test('delivers only the frame fields and contains a non-Error consumer failure', () => {
   const f = fixture(), events: FrameRxEvent[] = [], delivered: FrameForwardingFrameLease[] = []
   f.attach(rx, { onFrame(lease) { delivered.push(lease); throw 'paint failed' }, onEvent: event => events.push(event) })
-  const crop = [2, 1, 4, 3]
-  const lease = { ...texture(), metadata: { ...metadata(), crop, sourceKeyedMutex: true, tileKey: 'a' } }
+  const lease = { ...texture(), metadata: { ...metadata(), sourceKeyedMutex: true, tileKey: 'a' } }
   f.deliver(lease)
-  expect(delivered[0]?.metadata).toEqual({ ...metadata(), crop })
+  expect(delivered[0]?.metadata).toEqual(metadata())
   expect(lease.release).toHaveBeenCalledOnce()
   expect(events).toEqual([{ kind: 'failure', error: 'paint failed' }])
 })

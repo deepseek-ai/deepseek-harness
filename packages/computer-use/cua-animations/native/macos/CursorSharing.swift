@@ -1,12 +1,22 @@
 import CoreGraphics
 
+/// One motion in target-window points. The sequence stays fixed when the target moves or resizes.
+struct CursorCue: Equatable {
+    let sequence: Int
+    let from, point, end: CGPoint
+    let travelMs, dragMs: Double
+    let clicks, holdMs: Int
+    let reducedMotion: Bool
+    let startedAt = Date().timeIntervalSince1970 * 1000
+}
+
 /// Only transients need a rectangle. AppKit frames start at the bottom left, previews at the top left.
 struct CursorPanel: Equatable {
-    let number: Int
+    let cue: CursorCue
     let rect: CGRect?
 
-    init(_ number: Int, frame: CGRect, document: CGRect?) {
-        self.number = number
+    init(_ cue: CursorCue, frame: CGRect, document: CGRect?) {
+        self.cue = cue
         rect = document.map {
             CGRect(x: frame.minX - $0.minX, y: $0.maxY - frame.maxY, width: frame.width, height: frame.height)
         }
@@ -14,7 +24,7 @@ struct CursorPanel: Equatable {
 }
 
 /// Each subscription follows the last Session to place this window's pointer. A new subscriber receives
-/// the current panel even when the pointer is stationary and its animation has already finished.
+/// the current motion even when the pointer is stationary and its animation has already finished.
 @MainActor final class CursorSharing {
     private struct Watch {
         let owner: String

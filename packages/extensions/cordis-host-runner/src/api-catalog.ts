@@ -405,14 +405,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'appCastOverlays',
-    summary: 'Hosts independent overlay sources in registration order.',
-    description: 'Hosts independent overlay sources in registration order. Removing a source leaves the other channels running.',
+    summary: 'Hosts independent post-effect sources in registration order.',
+    description: 'Hosts independent post-effect sources in registration order.',
     methods: [
       {
-        signature: 'register(source: AppCastOverlaySource): () => Promise<void>',
-        description: 'Subscribe a source to current and future preview targets. Errors are logged per subscription.',
-        parameters: [{ name: 'source', description: 'Provider of transparent windows for eligible targets.' }],
-        returns: 'Disposer withdrawing the source and draining its capture channels.',
+        signature: 'register(source: AppCastOverlaySource): () => void',
+        description: 'Subscribe a source to current and future preview targets. Each key has one owner.',
+        parameters: [{ name: 'source', description: 'Provider of display data for a keyed Client post-effect.' }],
+        returns: 'Disposer withdrawing only this source and its subscriptions.',
       },
     ],
   },
@@ -7687,20 +7687,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ApiSessionAgentResult = {\n    readonly agent: Agent;\n} | {\n    readonly error: ApiSessionAgentError;\n};',
   },
   {
-    name: 'AppCastMedia',
-    declaration: 'export interface AppCastMedia {\n    readonly rx: FrameRxId;\n}',
-  },
-  {
-    name: 'AppCastOverlay',
-    declaration: 'export interface AppCastOverlay extends AppCastMedia {\n    readonly rect?: {\n        readonly x: number;\n        readonly y: number;\n        readonly width: number;\n        readonly height: number;\n    };\n}',
+    name: 'AppCastEffect',
+    declaration: 'export interface AppCastEffect {\n    readonly data: Readonly<Record<string, string | number | boolean>>;\n    readonly rect?: {\n        readonly x: number;\n        readonly y: number;\n        readonly width: number;\n        readonly height: number;\n    };\n}',
   },
   {
     name: 'AppCastOverlaySource',
-    declaration: 'export interface AppCastOverlaySource {\n    watch(target: AppCastTarget, changed: (surface: AppCastSurface | undefined) => void): () => void;\n}',
-  },
-  {
-    name: 'AppCastSurface',
-    declaration: 'export interface AppCastSurface {\n    readonly windowId: Branded<\'AppCastOverlayWindowId\'>;\n    readonly pid: number;\n    readonly rect?: AppCastOverlay[\'rect\'];\n}',
+    declaration: 'export interface AppCastOverlaySource {\n    readonly key: string;\n    watch(target: AppCastTarget, changed: (effect: AppCastEffect | undefined) => void): () => void;\n}',
   },
   {
     name: 'AppCastTarget',
@@ -9505,10 +9497,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ForgeWorktreeWaiting',
     declaration: 'export type ForgeWorktreeWaiting = \'creation\' | \'restoration\';',
-  },
-  {
-    name: 'FrameRxId',
-    declaration: 'export type FrameRxId = Branded<\'FrameRxId\'>;',
   },
   {
     name: 'FsDeleteOutcome',

@@ -144,8 +144,8 @@ internal static class OverlayChecks
         Send(settle);
         var settled = clock.Elapsed.TotalSeconds;
         var stay = Record(29.5);
-        Expect(answers.Any(line => line.Contains("\"event\":\"cursor\"") && line.Contains("\"cursor\":\"")),
-            "The active Session receives a cursor window");
+        Expect(answers.Any(line => line.Contains("\"event\":\"cursor\"") && line.Contains("\"cursor\":{") && line.Contains("\"x\":20,")),
+            "The active Session receives the pointer position");
         Expect(stay.Skip(20).All(sample => sample.Pointer), "The pointer stays for 30 seconds after its operation");
         Expect(stay.Skip(20).All(sample => sample.Border == 255), "A lit border is opaque");
         var leave = Record(3);

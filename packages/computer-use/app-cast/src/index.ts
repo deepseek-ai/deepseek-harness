@@ -3,15 +3,15 @@ import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
-import { brandString, type Branded } from '@deepseek-ai/dsh-brand'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type {} from '@deepseek-ai/dsh-cua'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { Config } from './config.ts'
 import { DesktopCapture } from './host/desktop-capture.ts'
-import { type AppCastError, failureOf } from './host/failure.ts'
-import type { AppCastId, AppCastMedia, AppCastOverlay, AppCastState } from './types.ts'
+import { AppCastError, failureOf } from './host/failure.ts'
+import type { AppCastEffect, AppCastId, AppCastOverlay, AppCastState } from './types.ts'
 
 export type * from './types.ts'
 export type { Config } from './config.ts'
@@ -29,33 +29,27 @@ export interface AppCastTarget {
   readonly documentId: string
 }
 
-/** A transparent window owned by a trusted Host plugin. Its native identifiers stay on the Host. */
-export interface AppCastSurface {
-  readonly windowId: Branded<'AppCastOverlayWindowId'>
-  readonly pid: number
-  /** Document-relative bounds in macOS points or Windows pixels. Omit for a full-document surface. */
-  readonly rect?: AppCastOverlay['rect']
-}
-
-/** One optional overlay per preview. The source owns its window, app-cast owns the capture. */
+/** One independent source of post-effect data per preview. */
 export interface AppCastOverlaySource {
+  /** Unique entry key registered by the provider at the Client's app-cast.post-effect slot. */
+  readonly key: string
   /**
-   * Report the current surface and changes, including geometry-only updates. A new native window starts a new stream.
+   * Report the current effect and changes, including geometry-only updates.
    * @param target Session and window pair for this subscription.
-   * @param changed Publish the visible surface or undefined when it disappears.
-   * @returns Stop reporting and release any sharing permission for this subscription.
+   * @param changed Publish a snapshot or undefined when the effect disappears.
+   * @returns Stop the subscription.
    */
-  watch(target: AppCastTarget, changed: (surface: AppCastSurface | undefined) => void): () => void
+  watch(target: AppCastTarget, changed: (effect: AppCastEffect | undefined) => void): () => void
 }
 
-/** Hosts independent overlay sources in registration order. Removing a source leaves the other channels running. */
+/** Hosts independent post-effect sources in registration order. */
 export interface AppCastOverlays {
   /**
-   * Subscribe a source to current and future preview targets. Errors are logged per subscription.
-   * @param source Provider of transparent windows for eligible targets.
-   * @returns Disposer withdrawing the source and draining its capture channels.
+   * Subscribe a source to current and future preview targets. Each key has one owner.
+   * @param source Provider of display data for a keyed Client post-effect.
+   * @returns Disposer withdrawing only this source and its subscriptions.
    */
-  register(source: AppCastOverlaySource): () => Promise<void>
+  register(source: AppCastOverlaySource): () => void
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -67,8 +61,7 @@ declare module '@deepseek-ai/cordis' {
 
 interface OverlaySlot {
   unwatch?: () => void
-  stream?: { controller: AbortController; surface: AppCastSurface; media?: AppCastMedia }
-  work: Promise<void>
+  value?: AppCastOverlay
 }
 interface Capture {
   readonly id: AppCastId
@@ -87,7 +80,6 @@ interface Capture {
   work: Promise<void>
   overlayTarget?: string
   readonly overlays: Map<AppCastOverlaySource, OverlaySlot>
-  readonly draining: Set<Promise<void>>
 }
 interface Viewer {
   readonly sessionId: SessionId
@@ -117,7 +109,7 @@ export default class AppCast extends TypertRemoteService {
   private readonly dismissed = new Map<SessionId, Set<string>>()
   private readonly lifetime = new AbortController()
   private readonly output: DesktopCapture
-  private readonly sources = new Set<AppCastOverlaySource>()
+  private readonly sources = new Map<string, AppCastOverlaySource>()
   /** The Computer Use preference stops previews; false while no preference is provided. */
   private blocked = false
 
@@ -125,8 +117,6 @@ export default class AppCast extends TypertRemoteService {
   constructor(ctx: Context, readonly config: Config) {
     super(ctx, 'appCast')
     this.owner = ctx
-    // ScreenCaptureKit can interrupt a sibling's streams when another capture companion exits.
-    // Keep overlays in the same helper so removing one never exits the document's companion.
     this.output = new DesktopCapture(ctx, config, fileURLToPath(new URL('..', import.meta.url)))
     ctx.provide('appCastOverlays', { register: source => this.registerOverlay(source) })
     // oxlint-disable-next-line typescript/no-misused-promises -- CUA observes asynchronous listener failures without delaying input.
@@ -274,7 +264,7 @@ export default class AppCast extends TypertRemoteService {
       const id = brandString<AppCastId>(randomUUID())
       capture = { id, viewer, appName, windowId, visit: ++viewer.sequence, lifetime: new AbortController(), pending: 0,
         idleUntil: 0, state: { id, active: !!idleDeadline, status: 'starting' }, work: Promise.resolve(),
-        overlays: new Map(), draining: new Set() }
+        overlays: new Map() }
       viewer.windows.splice(slot, 0, capture)
       this.captures.set(id, capture)
       const owned = capture
@@ -331,99 +321,58 @@ export default class AppCast extends TypertRemoteService {
     capture.idleTimer = setTimeout(() => { this.retire(capture) }, delay)
   }
 
-  private registerOverlay(provider: AppCastOverlaySource): () => Promise<void> {
-    const source = { watch: provider.watch.bind(provider) }
-    this.sources.add(source)
+  private registerOverlay(source: AppCastOverlaySource): () => void {
+    if (this.sources.has(source.key)) throw new AppCastError('capture-failed', 'Duplicate post-effect key: ' + source.key)
+    this.sources.set(source.key, source)
     for (const capture of this.captures.values()) this.subscribe(capture, source)
-    return async () => {
-      this.sources.delete(source)
-      await Promise.all(Array.from(this.captures.values(), capture => this.unsubscribe(capture, source)))
+    return () => {
+      if (this.sources.get(source.key) !== source) return
+      this.sources.delete(source.key)
+      for (const capture of this.captures.values()) this.unsubscribe(capture, source)
     }
   }
 
   private setOverlayTarget(capture: Capture, target: string | undefined): void {
     if (capture.overlayTarget === target) return
-    for (const source of capture.overlays.keys()) void this.unsubscribe(capture, source)
+    for (const source of capture.overlays.keys()) this.unsubscribe(capture, source)
     if (target === undefined) delete capture.overlayTarget
     else {
       capture.overlayTarget = target
-      for (const source of this.sources) this.subscribe(capture, source)
+      for (const source of this.sources.values()) this.subscribe(capture, source)
     }
   }
 
   private subscribe(capture: Capture, source: AppCastOverlaySource): void {
     const windowId = capture.overlayTarget
     if (windowId === undefined) return
-    const slot: OverlaySlot = { work: Promise.resolve() }
+    const slot: OverlaySlot = {}
     capture.overlays.set(source, slot)
     const target = { sessionId: capture.viewer.sessionId, windowId, documentId: capture.windowId }
     try {
-      slot.unwatch = source.watch(target, (surface) => {
+      slot.unwatch = source.watch(target, (effect) => {
         if (capture.overlays.get(source) !== slot) return
-        const current = slot.stream
-        if (surface && current && current.surface.windowId === surface.windowId && current.surface.pid === surface.pid) {
-          current.surface = surface
-          if (current.media) this.changed(capture, capture.state)
-          return
-        }
-        this.stopOverlay(capture, slot)
-        if (surface) this.startOverlay(capture, slot, surface)
+        if (effect) slot.value = { ...effect, key: source.key }
+        else delete slot.value
+        this.changed(capture, capture.state)
       })
     } catch (error) {
       this.owner.logger.warn(error)
-      void this.unsubscribe(capture, source)
+      this.unsubscribe(capture, source)
     }
   }
 
-  private async unsubscribe(capture: Capture, source: AppCastOverlaySource): Promise<void> {
+  private unsubscribe(capture: Capture, source: AppCastOverlaySource): void {
     const slot = capture.overlays.get(source)
     if (!slot) return
     capture.overlays.delete(source)
-    this.stopOverlay(capture, slot)
+    if (slot.value) this.changed(capture, capture.state)
     try { slot.unwatch?.() } catch (error) { this.owner.logger.warn(error) }
-    capture.draining.add(slot.work)
-    try { await slot.work } finally { capture.draining.delete(slot.work) }
-  }
-
-  private stopOverlay(capture: Capture, slot: OverlaySlot): void {
-    const current = slot.stream
-    delete slot.stream
-    current?.controller.abort()
-    if (current?.media) this.changed(capture, capture.state)
-  }
-
-  /** A replacement waits for its predecessor, independently of the document and other overlays. */
-  private startOverlay(capture: Capture, slot: OverlaySlot, surface: AppCastSurface): void {
-    const stream: NonNullable<OverlaySlot['stream']> = { controller: new AbortController(), surface }
-    slot.stream = stream
-    const { signal } = stream.controller
-    slot.work = slot.work.then(async () => {
-      if (signal.aborted) return
-      try {
-        await this.output.run(brandString<AppCastId>(randomUUID()), surface.windowId, signal, {
-          ready: (media) => {
-            stream.media = media
-            this.changed(capture, capture.state)
-          },
-          ended: () => { stream.controller.abort() },
-        }, surface.pid)
-      } catch (error) {
-        this.owner.logger.warn(error)
-      } finally {
-        if (slot.stream === stream) this.stopOverlay(capture, slot)
-      }
-    })
   }
 
   private snapshot(capture: Capture): AppCastState {
     const overlays: AppCastOverlay[] = []
-    for (const { stream } of capture.overlays.values()) {
-      if (!stream?.media) continue
-      const { rect } = stream.surface
-      overlays.push({ rx: stream.media.rx, ...rect && { rect } })
-    }
-    if (!overlays.length) return capture.state
-    return { ...capture.state, overlays }
+    for (const { value } of capture.overlays.values()) if (value) overlays.push(value)
+    return overlays.length ? { ...capture.state, overlays } : capture.state
   }
 
   private start(capture: Capture): Promise<void> {
@@ -501,7 +450,7 @@ export default class AppCast extends TypertRemoteService {
     if (capture.closing) return capture.closing
     clearTimeout(capture.idleTimer)
     this.setOverlayTarget(capture, undefined)
-    capture.closing = Promise.all([capture.work, ...capture.draining]).then(() => { this.captures.delete(capture.id) })
+    capture.closing = capture.work.finally(() => { this.captures.delete(capture.id) })
     capture.lifetime.abort()
     const index = capture.viewer.windows.indexOf(capture)
     /* v8 ignore else -- a capture leaves its viewer's roster only here, during its first close. */

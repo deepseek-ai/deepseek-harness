@@ -302,7 +302,7 @@ test('the animation preference declares availability and switches the animator t
 
 test('cursor watches do not launch the animator, follow replacements and end independently', async () => {
   const { ctx, p, warn } = await fixture()
-  const unregister = vi.fn(async () => {})
+  const unregister = vi.fn(() => {})
   const register = vi.fn<Context['appCastOverlays']['register']>(() => unregister)
   const withdraw = ctx.provide('appCastOverlays', { register })
   await vi.waitFor(() => { expect(register).toHaveBeenCalledOnce() })
@@ -316,26 +316,32 @@ test('cursor watches do not launch the animator, follow replacements and end ind
   expect(await animator.at(0)).toEqual({ id: 2, method: 'watch', watch: 1, owner: session, window: '42', document: '21' })
   animator.answer(2)
   const rect = { x: 40, y: 10, width: 90, height: 100 }
-  const announce = (watch: number, cursor: string | null) => {
-    animator.stdout.write(JSON.stringify({ event: 'cursor', watch, pid: 123, cursor, rect: watch === 1 ? rect : null }) + '\n')
+  expect(service.key).toBe('cua-pointer')
+  const motion = (sequence: number) => ({
+    sequence, startedAt: 1000, reducedMotion: false, fromX: 0, fromY: 1, x: 40, y: 30, toX: 40, toY: 30,
+    travelMs: 100, dragMs: 0, clicks: 1, holdMs: 0,
+  })
+  const announce = (watch: number, sequence: number | null) => {
+    const cursor = sequence === null ? null : motion(sequence)
+    animator.stdout.write(JSON.stringify({ event: 'cursor', watch, cursor, rect: watch === 1 ? rect : null }) + '\n')
   }
-  announce(1, '301')
-  expect(changed).toHaveBeenCalledWith({ pid: 123, windowId: '301', rect })
+  announce(1, 301)
+  expect(changed).toHaveBeenCalledWith({ data: motion(301), rect })
   animator.answer(3)
   await pending
   const failing = new Error('viewer failed')
   const other = service.watch({ ...target, sessionId: child, documentId: '42' }, () => { throw failing })
   animator.answer((await animator.at(2)).id)
-  announce(4, '302')
+  announce(4, 302)
   expect(warn).toHaveBeenCalledWith(failing)
   other()
   expect(await animator.at(3)).toEqual({ id: 6, method: 'unwatch', watch: 4 })
   animator.answer(6)
-  announce(4, '303')
+  announce(4, 303)
   expect(warn).toHaveBeenCalledTimes(1)
   announce(1, null)
   expect(changed).toHaveBeenLastCalledWith(undefined)
-  announce(1, '304')
+  announce(1, 304)
   animator.exit.resolve({ exitCode: 0, signal: null })
   await vi.waitFor(() => { expect(changed).toHaveBeenLastCalledWith(undefined) })
   const next = ctx.parallel('cua/operation-prepare', input)
