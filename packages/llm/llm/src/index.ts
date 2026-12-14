@@ -72,7 +72,9 @@ declare module '@deepseek-ai/cordis' {
      *   (mutation throws): its content is a pure function of the session log (the
      *   reconstructability Agent Note), so listeners read it, never rewrite it.
      *   Hand-built calls do not carry that marker; callers own their request
-     *   inputs and must keep them unchanged until the stream settles.
+     *   inputs and must keep them unchanged until the stream settles. A
+     *   listener lowers the output cap that the adapter receives through
+     *   {@link LlmRuntime.lowerMaxTokens}, which leaves the request unchanged.
      * @mode waterfall
      */
     'llm/stream'(this: LlmRuntime, options: GenerateOptions, next: () => AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk>
@@ -347,6 +349,9 @@ export class LlmRuntime extends TypertRemoteService {
     string,
     (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>
   >()
+
+  /** Output caps that `llm/stream` listeners lowered, by the request in flight. */
+  private readonly loweredMaxTokens = new WeakMap<GenerateOptions, number>()
 
   constructor(ctx: Context) {
     super(ctx, 'llm')
@@ -1121,6 +1126,11 @@ export class LlmRuntime extends TypertRemoteService {
         }
         if (Object.isFrozen(resolvedOptions)) deepFreeze(projectedOptions)
       }
+      const maxTokens = this.loweredMaxTokens.get(options)
+      if (maxTokens !== undefined) {
+        projectedOptions = { ...projectedOptions, maxTokens }
+        if (Object.isFrozen(resolvedOptions)) Object.freeze(projectedOptions)
+      }
       const stream = dispatch(this.forAdapter(projectedOptions, adapter))
       iterator = stream[Symbol.asyncIterator]()
     } catch (error: unknown) {
@@ -1156,6 +1166,18 @@ export class LlmRuntime extends TypertRemoteService {
         if (close) await close()
       }
     }
+  }
+
+  /**
+   * Send one request to its adapter with a lower output cap, so that its input
+   * and output fit the model's context window. An `llm/stream` listener calls
+   * this with the request it received, before it calls `next()`. The request
+   * and its logged header keep the configured `maxTokens`.
+   * @param options - the request passing through `llm/stream`.
+   * @param maxTokens - positive integer cap; a value at or above the request's `maxTokens` changes nothing.
+   */
+  lowerMaxTokens(options: GenerateOptions, maxTokens: number): void {
+    if (options.maxTokens !== undefined && maxTokens < options.maxTokens) this.loweredMaxTokens.set(options, maxTokens)
   }
 
   /**

@@ -262,6 +262,12 @@ interface LlmFailure {
    * selected occurrences in an `image/offload` event and retries the step.
    */
   readonly offloadImages?: number
+  /**
+   * With code `CONTEXT_WINDOW_EXCEEDED`: the output cap at which the reply
+   * stopped, lowered from the request's `maxTokens` to fit the context
+   * window. Absent when the provider rejected the request.
+   */
+  readonly cutAtMaxTokens?: number
 }
 ```
 
@@ -1258,6 +1264,16 @@ async resolveCallConfig(config: LlmCallConfig, signal?: AbortSignal): Promise<Ll
 async prepareCall( config: LlmCallConfig, signal?: AbortSignal, configure?: ConfigureCall, ): Promise<PreparedLlmCall>
 
 /**
+ * Send one request to its adapter with a lower output cap, so that its input
+ * and output fit the model's context window. An `llm/stream` listener calls
+ * this with the request it received, before it calls `next()`. The request
+ * and its logged header keep the configured `maxTokens`.
+ * @param options - the request passing through `llm/stream`.
+ * @param maxTokens - positive integer cap; a value at or above the request's `maxTokens` changes nothing.
+ */
+lowerMaxTokens(options: GenerateOptions, maxTokens: number): void
+
+/**
  * Stream one model call as raw chunks (token-level deltas). Replay state is
  * retained only when the same adapter instance owns its historical provider
  * and the target provider. Final adapter selection remains fixed through
@@ -1372,7 +1388,9 @@ Waterfall around every streaming model call (retry, replay, routing). Bound to t
  *   (mutation throws): its content is a pure function of the session log (the
  *   reconstructability Agent Note), so listeners read it, never rewrite it.
  *   Hand-built calls do not carry that marker; callers own their request
- *   inputs and must keep them unchanged until the stream settles.
+ *   inputs and must keep them unchanged until the stream settles. A
+ *   listener lowers the output cap that the adapter receives through
+ *   {@link LlmRuntime.lowerMaxTokens}, which leaves the request unchanged.
  * @mode waterfall
  */
 'llm/stream'(this: LlmRuntime, options: GenerateOptions, next: () => AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk>

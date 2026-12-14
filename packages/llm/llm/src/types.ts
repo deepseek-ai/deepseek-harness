@@ -65,6 +65,12 @@ export interface LlmFailure {
    * selected occurrences in an `image/offload` event and retries the step.
    */
   readonly offloadImages?: number
+  /**
+   * With code `CONTEXT_WINDOW_EXCEEDED`: the output cap at which the reply
+   * stopped, lowered from the request's `maxTokens` to fit the context
+   * window. Absent when the provider rejected the request.
+   */
+  readonly cutAtMaxTokens?: number
 }
 
 /** Plain text visible to the end user. */
