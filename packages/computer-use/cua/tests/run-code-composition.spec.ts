@@ -485,11 +485,11 @@ it('reports native held input after programs, keeps it across turns, and stops r
   expect(reminders(f.agent)).toHaveLength(2)
 })
 
-it('reports the Windows keyboard window and desktop input mode and supports a later explicit up', async () => {
+it('reports a key held through window messages on Windows and supports a later explicit up', async () => {
   const f = await setup([holdWindowProgram], 'windows', undefined, true, true)
   await f.run()
   expect(f.native.events).toEqual(['w:down'])
-  expect(reminders(f.agent)[0]).toContain('Key "w", appHandle "fixture-app", windowId "7" (system input)')
+  expect(reminders(f.agent)[0]).toContain('Key "w", appHandle "fixture-app", windowId "7" (window input)')
   f.model.restart(['await win.sendKeyEvent("w", "up")'])
   await f.run()
   expect(f.native.events).toEqual(['w:down', 'w:up'])
