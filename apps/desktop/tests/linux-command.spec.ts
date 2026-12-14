@@ -56,7 +56,7 @@ it.runIf(process.platform === 'linux')('forwards arguments and exit status throu
   const run = () => promisify(execFile)(options.destination, ['a b', '$HOME'], { cwd: home, env: { TEST_MOUNT: home } })
   await expect(run()).rejects.toMatchObject({ code: 42, stdout: home + '\na b\n$HOME\n', stderr: '' })
   await chmod(image, 0o600)
-  await expect(run()).rejects.toMatchObject({ code: 127, stdout: '', stderr: 'dsh: AppImage unavailable. Quit DeepSeek Harness completely (Ctrl+Q, not just closing the window), then launch the AppImage from its new location.\n' })
+  await expect(run()).rejects.toMatchObject({ code: 127, stdout: '', stderr: 'dsh: AppImage unavailable. Launch DeepSeek Harness from its new location or repair the command.\n' })
 })
 
 it.skipIf(process.platform === 'win32').each(['direct', 'alias'])('protects the AppImage at the command path (%s) before and after confirmation', async (mode) => {
@@ -72,16 +72,4 @@ it.skipIf(process.platform === 'win32').each(['direct', 'alias'])('protects the 
   await expect(inspectFileCommand(options)).rejects.toMatchObject({ code: 'EIMAGECONFLICT' })
   await expect(installFileCommand(options, before.fingerprint)).rejects.toMatchObject({ code: 'EIMAGECONFLICT' })
   expect(await readFile(link, 'utf8')).toBe('AppImage')
-})
-
-it.skipIf(process.platform === 'win32')('detects a missing launch link before confirmation and still allows removal', async () => {
-  const { home, image, data, link, install } = await fixture()
-  const installed = await install()
-  await unlink(link)
-  const options = await linuxCommandOptions(home, image, data, 'inspect')
-  expect(options.registrationMissing).toBe(true)
-  expect((await inspectFileCommand(options)).managed).toBe(true)
-  await expect(linuxCommandOptions(home, image, data, 'install')).rejects.toMatchObject({ code: 'ENOREGISTRATION' })
-  const remove = await linuxCommandOptions(home, image, data, 'remove')
-  expect((await removeFileCommand(remove, installed.fingerprint)).managed).toBe(false)
 })

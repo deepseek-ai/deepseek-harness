@@ -8,22 +8,14 @@ import { CommandInstallationError, type FileCommandInstallation } from './comman
  * @param home - Home directory of the desktop user.
  * @param image - Running outer AppImage.
  * @param dataHome - XDG data directory at registration time.
- * @param operation - Inspection reports a missing registration, installation requires it, and removal ignores it.
+ * @param operation - Only installation requires a live desktop registration.
  * @returns Locations and the Bash script for the command transaction.
  */
 export async function linuxCommandOptions(home: string, image: string | undefined, dataHome: string | undefined,
-  operation: string): Promise<FileCommandInstallation & { registrationMissing: boolean }> {
+  operation: string): Promise<FileCommandInstallation> {
   const data = dataHome && isAbsolute(dataHome) ? dataHome : join(home, '.local', 'share')
   const launcher = join(data, 'deepseek-harness', 'launch')
-  const target = operation === 'remove' ? image : await readlink(launcher).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return undefined
-    throw error
-  })
-  const registrationMissing = operation !== 'remove' && target === undefined
-  if (operation === 'install' && registrationMissing) {
-    throw new CommandInstallationError('ENOREGISTRATION', 'Missing desktop launch link.')
-  }
-  if (operation === 'install' && (!image || !isAbsolute(image) || target !== image)) {
+  if (operation === 'install' && (!image || !isAbsolute(image) || await readlink(launcher) !== image)) {
     throw new CommandInstallationError('ESTALE', 'The desktop entry does not point to this AppImage.')
   }
   // A separate session keeps group signals from unmounting files while the CLI shuts down.
@@ -31,7 +23,7 @@ export async function linuxCommandOptions(home: string, image: string | undefine
   const script = `#!/bin/bash
 image='${launcher.replaceAll("'", "'\\''")}'
 if [[ ! -x "$image" ]]; then
-  echo 'dsh: AppImage unavailable. Quit DeepSeek Harness completely (Ctrl+Q, not just closing the window), then launch the AppImage from its new location.' >&2
+  echo 'dsh: AppImage unavailable. Launch DeepSeek Harness from its new location or repair the command.' >&2
   exit 127
 fi
 set +m
@@ -42,5 +34,5 @@ if ! IFS= read -r -t 10 mount <&"$COPROC" || [[ "$mount" != /* || ! -x "$mount/r
 fi
 exec "$mount/resources/runtime/cli/bin/dsh" "$@"
 `
-  return { destination: join(home, '.local', 'bin', 'dsh'), launcher, script, registrationMissing }
+  return { destination: join(home, '.local', 'bin', 'dsh'), launcher, script }
 }

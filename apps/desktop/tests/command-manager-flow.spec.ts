@@ -34,7 +34,6 @@ afterEach(() => { external.shell = null; external.cancelAuthorization = false; e
 
 async function fixture(options: {
   failure?: string
-  registrationMissing?: boolean
   managed?: boolean
   shadowed?: boolean
   elevate?: boolean
@@ -52,7 +51,7 @@ async function fixture(options: {
   else await symlink(process.execPath, node)
   await writeFile(join(worker, 'package.json'), '{"type":"module"}\n')
   const state = {
-    registrationMissing: options.registrationMissing, fingerprint: 'a'.repeat(64), managed: options.managed ?? false, available: true, kind: options.managed ? 'symlink' : 'file',
+    fingerprint: 'a'.repeat(64), managed: options.managed ?? false, available: true, kind: options.managed ? 'symlink' : 'file',
     destination: join(root, process.platform === 'win32' ? 'dsh.cmd' : 'dsh'),
     directory: root, launcher: join(root, 'desktop-dsh'),
     activeCommand: options.managed && !options.shadowed ? join(root, process.platform === 'win32' ? 'dsh.cmd' : 'dsh') : join(root, 'other-dsh'),
@@ -184,20 +183,4 @@ it('offers only an acknowledgement when the image occupies the command path', as
     message: zh.cliCommandImageConflict, detail: zh.cliCommandMoveImage, buttons: [zh.updateAcknowledge],
   })
   expect(await f.calls()).toEqual([{ operation: 'inspect' }])
-})
-
-it.skipIf(process.platform === 'win32').each([false, true])('restricts a missing desktop registration to safe actions (managed=%s)', async (managed) => {
-  const f = await fixture({ registrationMissing: true, managed, messages: zh })
-  vi.stubGlobal('process', { ...process, platform: 'linux' })
-  try {
-    f.show.mockResolvedValue({ response: 0, checkboxChecked: false })
-    await f.manager.show()
-    expect(f.show.mock.calls[0]![0]).toMatchObject({
-      message: zh.cliCommandRegistration, detail: zh.cliCommandRestoreEntry,
-      buttons: managed ? [zh.cliCommandClose, zh.cliCommandRemove] : [zh.cliCommandClose],
-    })
-    expect(await f.calls()).toEqual([{ operation: 'inspect' }])
-  } finally {
-    vi.unstubAllGlobals()
-  }
 })

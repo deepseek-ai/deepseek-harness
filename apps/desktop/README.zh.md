@@ -65,7 +65,7 @@ Desktop Host 的 Platform API 请求与更新策略请求用相同的 Platform �
 
 应用菜单中的**管理 dsh 命令…**位于**检查更新…**下方，显示当前命令，并提供安装、修复和移除操作。命令复用 Desktop 已安装的运行时和普通 [dsh CLI](../cli/README.zh.md)，Desktop 应用关闭后也可以使用。安装后打开新终端，运行 `dsh --version`。
 
-在 Linux 上以普通用户打开 AppImage。安装命令会创建 `~/.local/bin/dsh`，不会修改 shell 启动文件。如果新终端找不到命令，请将 `~/.local/bin` 加入 PATH。命令使用 Bash 和 util-linux（`setsid` 和 `setpriv --pdeathsig`）挂载桌面入口指向的 AppImage，命令结束时自动卸载。移动或重命名文件后，请按 Ctrl+Q 完全退出应用，再从新位置启动。仅关闭窗口会保留旧进程。如果自定义桌面入口阻止注册，请备份并移走 `$XDG_DATA_HOME/applications/deepseek-harness.desktop`（数据目录默认为 `~/.local/share`），按 Ctrl+Q 完全退出，再打开 AppImage。删除文件前，通过**管理 dsh 命令… → 移除**恢复之前的命令。
+在 Linux 上以普通用户打开 AppImage。安装命令会创建 `~/.local/bin/dsh`，不会修改 shell 启动文件。如果新终端找不到命令，请将 `~/.local/bin` 加入 PATH。命令使用 Bash 和 util-linux（`setsid` 和 `setpriv --pdeathsig`）挂载桌面入口指向的 AppImage，命令结束时自动卸载。移动或重命名文件后，请从新位置启动一次应用。删除文件前，通过**管理 dsh 命令… → 移除**恢复之前的命令。
 
 macOS 安装会创建 `/usr/local/bin/dsh`；目录权限需要时，系统会请求管理员认证，不会修改 shell 启动文件。Windows 管理对话框将命令注册到当前用户的 PATH。切换已有命令前会要求确认；修复当前已选中的 Desktop 命令不会重复要求切换确认。macOS 链接会保留并恢复被替换的启动器；Windows 会保留其他 PATH 条目，包括注册前就已存在的条目。若其他命令的 PATH 优先级更高，对话框会显示其位置。移动应用后，macOS 使用“修复”，Windows 从新位置使用“安装”。“移除”不会改动无关安装。
 
