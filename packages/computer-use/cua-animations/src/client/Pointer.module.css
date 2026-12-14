@@ -57,9 +57,10 @@
   left: -21px;
   width: 42px;
   height: 42px;
-  border: 2px solid var(--dsw-static-blue-400);
+  border: 2px solid var(--dsw-alias-trajectory-accent);
   box-sizing: border-box;
   border-radius: 50%;
+  corner-shape: round;
   opacity: 0;
   animation: ripple 680ms ease-out var(--contact);
 }
@@ -74,7 +75,7 @@
 }
 
 .trace {
-  stroke: var(--dsw-static-blue-400);
+  stroke: var(--dsw-alias-trajectory-accent);
   stroke-width: 1.5;
   stroke-dasharray: 5 4;
   opacity: 0;
