@@ -56,8 +56,6 @@ import QuartzCore
     }
     private var entries: [UInt32: Entry] = [:]
     private var expiry: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?
-    private var pickerWatch: Task<Void, Never>?
-    private var pickingWindow = false
     private var dragMonitor: Any?
     private var followLink: CADisplayLink?
     private var followUntil = ContinuousClock.now
@@ -82,6 +80,9 @@ import QuartzCore
             let pid = rows.first?[kCGWindowOwnerPID as String] as? Int32
         else { return nil }
         let new = Entry(pid: pid)
+        if let warning = server.excludeFromScreenshotSelection(new.panel.windowNumber) {
+            fputs("NATIVE_FEEDBACK_CAPTURE: \(warning)\n", stderr)
+        }
         entries[window] = new
         guard updateTracking() else { return nil }
         if dragMonitor == nil {
@@ -174,30 +175,19 @@ import QuartzCore
         return (i, frame, screen)
     }
 
-    private func onScreenWindows() -> [[String: Any]]? {
-        guard !sessionLocked() else { return nil }
-        return CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], 0) as? [[String: Any]]
-    }
-
-    // The picker belongs to another process, so it need not cause any change to a tracked target window.
-    private func checkPicker() {
-        guard pickingWindow || ScreenshotPicker.mayBeRunning(), let rows = onScreenWindows(),
-            ScreenshotPicker.isVisible(in: rows) != pickingWindow
-        else { return }
-        refresh(windows: rows)
-    }
-
-    private func refresh(windows: [[String: Any]]? = nil) {
+    private func refresh() {
         let now = ContinuousClock.now
-        let rows = windows ?? onScreenWindows()
-        if let rows { pickingWindow = ScreenshotPicker.isVisible(in: rows) }
+        // A locked session shows no window.
+        let rows =
+            sessionLocked()
+            ? nil : CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], 0) as? [[String: Any]]
         let animated = self.animated
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (window, e) in entries {
             let place = rows.flatMap { placement(of: window, pid: e.pid, in: $0) }
             // Only a drawing that is on screen fades; one whose window has left is gone with it.
-            let fades = animated && !pickingWindow && place != nil && e.panel.isVisible
+            let fades = animated && place != nil && e.panel.isVisible
             let lit = e.lit.phase(at: now, fades: fades)
             let pointed = e.pointed.phase(at: now, fades: fades)
             if lit == .gone && pointed == .gone {
@@ -228,7 +218,7 @@ import QuartzCore
                 e.border.layout(nil, animated: false)
             } else {
                 // A fading border keeps the frame it shows, and a border lit again during its fade continues from it.
-                e.border.frozen = pickingWindow || lit != .shown
+                e.border.frozen = lit != .shown
                 e.border.layout(
                     BorderGrid(
                         size: frame.size, scale: screen.backingScaleFactor,
@@ -239,20 +229,12 @@ import QuartzCore
             if pointed != .gone { e.pointer.prepare(size: frame.size, scale: screen.backingScaleFactor) }
             e.pointer.show(pointed != .gone, animated: animated)
             e.pointer.layer.play(pointed)
-            // Keep placement, gestures and owners current without putting the panel back in the picker's list.
-            if pickingWindow {
-                // AppKit's default order-out animation leaves the panel selectable for several more frames.
-                e.panel.animationBehavior = .none
-                if e.panel.isVisible { e.panel.orderOut(nil) }
-                continue
-            }
             let level = NSWindow.Level(rawValue: rows?[i][kCGWindowLayer as String] as? Int ?? 0)
             if e.panel.level != level { e.panel.level = level }
             if !e.panel.isVisible || i == 0
                 || rows?[i - 1][kCGWindowNumber as String] as? Int != e.panel.windowNumber
             {
                 e.panel.order(.above, relativeTo: Int(window))
-                e.panel.animationBehavior = .default
             }
         }
         CATransaction.commit()
@@ -281,13 +263,6 @@ import QuartzCore
         server.observe(Set(entries.keys))
         if !entries.isEmpty && server.tracking {
             if !wasTracking {
-                pickerWatch = Task { [weak self] in
-                    while !Task.isCancelled {
-                        do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-                        guard let self, !Task.isCancelled else { return }
-                        self.checkPicker()
-                    }
-                }
                 NSWorkspace.shared.notificationCenter.addObserver(
                     self, selector: #selector(displayOptionsChanged(_:)),
                     name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
@@ -300,9 +275,6 @@ import QuartzCore
         }
         for entry in entries.values { entry.panel.close() }
         entries.removeAll()
-        pickerWatch?.cancel()
-        pickerWatch = nil
-        pickingWindow = false
         server.observe([])
         expiry?.task.cancel()
         expiry = nil
@@ -324,7 +296,7 @@ import QuartzCore
         // A pointer that is fading out stays and plays this action from where it rests.
         e.pointed.hold(owner, until: deadline.advanced(by: .seconds(Self.stay)))
         refresh()
-        guard entries[window] === e, !e.pointer.layer.isHidden else { return }
+        guard e.panel.isVisible else { return }
         var taps = 0
         var hold: Double?
         var drag: (end: CGPoint, milliseconds: Int)?
@@ -428,6 +400,25 @@ private func feedbackNotification(
     Task { @MainActor in WindowFeedback.shared.changed(window: kind == 1401 ? 0 : window, destroyed: kind == 804) }
 }
 
+/// The picker can select a click-through panel even when sharing is disabled. Ask it to skip the panel
+/// before its first order-in. Unsupported systems can still draw feedback and track the target.
+struct ScreenshotSelectionExclusion {
+    typealias SetProperty = @convention(c) (Int32, UInt32, CFString, CFTypeRef) -> Int32
+    let setProperty: SetProperty?
+
+    func apply(to panel: Int, connection: Int32?) -> String? {
+        guard let window = UInt32(exactly: panel), window != 0 else {
+            return "Cannot exclude an unnumbered panel from screenshot selection."
+        }
+        guard let connection, let setProperty else {
+            return "SkyLight screenshot selection exclusion unavailable."
+        }
+        let status = setProperty(connection, window, "IgnoreForScreencaptureWindowSelection" as CFString, kCFBooleanTrue)
+        guard status == 0 else { return "SkyLight screenshot selection exclusion failed status=\(status)" }
+        return nil
+    }
+}
+
 private final class FeedbackWindowServer {
     typealias SelectWindows = @convention(c) (Int32, UnsafePointer<UInt32>?, Int32) -> Int32
     typealias Subscribe = @convention(c) (FeedbackNotify, UInt32, UnsafeMutableRawPointer?) -> Int32
@@ -480,6 +471,13 @@ private final class FeedbackWindowServer {
         library.flatMap { dlsym($0, name) }.map { unsafeBitCast($0, to: T.self) }
     }
     private lazy var connection = symbol("SLSMainConnectionID", Connection.self)
+    private lazy var screenshotExclusion = ScreenshotSelectionExclusion(
+        setProperty: symbol("SLSSetWindowProperty", ScreenshotSelectionExclusion.SetProperty.self))
+
+    func excludeFromScreenshotSelection(_ panel: Int) -> String? {
+        screenshotExclusion.apply(to: panel, connection: connection?())
+    }
+
     private lazy var query = symbol("SLSWindowQueryWindows", Query.self)
     private lazy var iterator = symbol("SLSWindowQueryResultCopyWindows", CopyObject.self)
     private lazy var advance = symbol("SLSWindowIteratorAdvance", Advance.self)
