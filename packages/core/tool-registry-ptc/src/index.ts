@@ -7,6 +7,7 @@ import { RUN_CODE_NAME, projectToolSchema } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolHostMode, ToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools'
 import { ToolEntries, ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import { errorMessage } from '@deepseek-ai/dsh-error'
+import { isParentSandboxInherited } from '@deepseek-ai/dsh-sandbox-policy'
 import { createRunCodeTransport, requirePtcRuntime, requireRuntimeLanguage } from './ptc.ts'
 import { omitSandboxParameters, renderToolsSdk } from './ts-types.ts'
 import { Config } from './config.ts'
@@ -142,7 +143,7 @@ export class PtcToolRegistry implements ToolRegistry {
       const schema = projectToolSchema(definition, false)
       return {
         ...schema,
-        parameters: definition.inheritsParentSandbox === true ? omitSandboxParameters(schema.parameters) : schema.parameters,
+        parameters: isParentSandboxInherited(definition) ? omitSandboxParameters(schema.parameters) : schema.parameters,
         output: definition.output.schema,
       }
     }), runtime.programFormat)

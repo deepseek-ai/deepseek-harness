@@ -30,7 +30,7 @@ import type {} from '@deepseek-ai/dsh-shell-env'
 import type { EscalationHost, SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { ESCALATION_TARGETS, approveEscalation, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
 import { subprocessSpawnFailure } from '@deepseek-ai/dsh-subprocess'
-import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
+import { markParentSandboxInherited, type SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
 import { DSH_ENV_PREFIX } from '@deepseek-ai/dsh-shell'
 import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import { processJob, processOutcome, processSources, ringDelta } from './background.ts'
@@ -489,9 +489,8 @@ export function apply(ctx: Context, config: Config = {}): void {
       const stopped = attached.stopped()
       return { kind: 'foreground' as const, ...canonicalBashResult(result, spec.workdir), ...stopped !== undefined ? { stopped } : {} }
     }
-    return defineTool({
+    return markParentSandboxInherited(defineTool({
       name: 'bash',
-      inheritsParentSandbox: true,
       description: bashDescription(),
       parameters: {
         description: {
@@ -657,7 +656,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       },
       presentCall: presentBashCall,
       presentResult: presentBashResult,
-    })
+    }))
   }
 
   // The background surface follows the registry. The foreground-only variant

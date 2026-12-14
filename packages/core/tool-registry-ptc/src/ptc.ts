@@ -24,7 +24,7 @@ import { approveEscalation, ESCALATION_TARGETS, validateEscalationArgs } from '@
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-working-directory'
-import type {} from '@deepseek-ai/dsh-sandbox-policy'
+import { isParentSandboxInherited, markParentSandboxInherited } from '@deepseek-ai/dsh-sandbox-policy'
 import { deepFreeze, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
   defineTool, parameterSchemaSpecToJsonSchema, projectToolSchema, RUN_CODE_NAME, TOOL_ABORTED, ToolArgsError,
@@ -343,9 +343,8 @@ export function createRunCodeTransport(
     retainedProgram(agent, toolName, true).proposed = message.id
     return { ...decision, messages: [...decision.messages, message] }
   })
-  const definition = defineTool({
+  const definition = markParentSandboxInherited(defineTool({
     name: toolName,
-    inheritsParentSandbox: true,
     ...entry.host === undefined ? {} : { host: entry.host },
     // Getters below project the current program format; argument validation uses this static spec.
     description: TYPESCRIPT_FLAVOR.description,
@@ -752,7 +751,7 @@ export function createRunCodeTransport(
           const projected = projectToolSchema(definition, true)
           return {
             ...projected,
-            parameters: definition.inheritsParentSandbox === true ? omitSandboxParameters(projected.parameters) : projected.parameters,
+            parameters: isParentSandboxInherited(definition) ? omitSandboxParameters(projected.parameters) : projected.parameters,
           }
         })
         for (const schema of schemas) {
@@ -896,7 +895,7 @@ export function createRunCodeTransport(
     // Deliberately no presentResult: the generic card fallback keeps this
     // title and reads durable result content without duplicating a large raw
     // result into the host view payload.
-  })
+  }))
   // Read current runtime instructions and controls whenever the schema is projected.
   Object.defineProperty(definition, 'description', {
     enumerable: true,

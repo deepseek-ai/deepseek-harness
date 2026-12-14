@@ -1,6 +1,7 @@
 /** Multi-file patch tool over the guarded patch executor. */
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { markParentSandboxInherited } from '@deepseek-ai/dsh-sandbox-policy'
 import { executePatch } from './patch/index.ts'
 import { patchOutputSchema, patchToolValue, renderPatch, patchPresentationMeta } from './apply-patch-output.ts'
 import { presentPatchCall, presentPatchResult } from './apply-patch-presentation.ts'
@@ -17,9 +18,8 @@ interface ApplyPatchArgs extends FsEscalationArgs { input: string }
  * @param selection - the plugin's selection of each call's files.
  */
 export function applyApplyPatchTool(ctx: Context, sandbox: FsSandboxController, selection: CallFileSelection): void {
-  ctx.tools.register(defineTool({
+  ctx.tools.register(markParentSandboxInherited(defineTool({
     name: 'apply_patch',
-    inheritsParentSandbox: true,
     guidance: {
       order: 'TOOL_APPLY_PATCH',
       text: 'Prefer apply_patch over separate edit calls for changes across files or separated regions. '
@@ -52,5 +52,5 @@ export function applyApplyPatchTool(ctx: Context, sandbox: FsSandboxController, 
     },
     presentCall: args => presentPatchCall(args.input),
     presentResult: (_args, result) => presentPatchResult(result),
-  }))
+  })))
 }

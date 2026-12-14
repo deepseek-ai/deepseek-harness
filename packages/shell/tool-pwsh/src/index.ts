@@ -34,7 +34,7 @@ import type {} from '@deepseek-ai/dsh-user-approval'
 import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { ESCALATION_TARGETS, approveEscalation, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
 import { subprocessSpawnFailure } from '@deepseek-ai/dsh-subprocess'
-import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
+import { markParentSandboxInherited, type SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
 import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import { parseExitStatus } from '@deepseek-ai/dsh-shell'
 import { processJob, processOutcome, processSources, ringDelta } from './background.ts'
@@ -429,9 +429,8 @@ export function apply(ctx: Context, config: Config = {}): void {
       return { ...canonicalPwshResult(result, spec.workdir), ...stopped !== undefined ? { stopped } : {} }
     }
     /* jscpd:ignore-end */
-    return defineTool({
+    return markParentSandboxInherited(defineTool({
       name: 'pwsh',
-      inheritsParentSandbox: true,
       description: pwshDescription(escalationModes.length > 0),
       /* jscpd:ignore-start -- deliberate mirror of dsh-tool-bash's parameter surface (pwsh-tool-and-executor Agent Note). */
       parameters: {
@@ -639,7 +638,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         return { card: 'terminal', output: body, ...exit }
       },
       /* jscpd:ignore-end */
-    })
+    }))
   }
 
   // The background surface follows the registry. The foreground-only variant

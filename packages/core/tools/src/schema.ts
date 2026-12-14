@@ -505,8 +505,6 @@ export interface DefineToolOptions<S extends ParameterSchemaSpec, O extends Valu
   readonly host?: ToolHostMode
   /** Existing prompt guidance; see {@link ToolDefinition.guidance}. */
   readonly guidance?: ToolGuidance
-  /** Whether nested PTC calls inherit the enclosing program's sandbox escalation; see {@link ToolDefinition.inheritsParentSandbox}. */
-  readonly inheritsParentSandbox?: boolean
   /**
    * Pure classifier for sibling overlap.
    * @param args - typed validated arguments.
@@ -603,7 +601,6 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     ...(options.guidance !== undefined ? { guidance: options.guidance } : {}),
     ...(options.host !== undefined ? { host: options.host } : {}),
-    ...(options.inheritsParentSandbox === true ? { inheritsParentSandbox: true } : {}),
     async execute(args: unknown, exec: ToolRunContext): Promise<JsonValue> {
       const violations = validate(args)
       if (violations.length > 0) throw new ToolArgsError(violations)

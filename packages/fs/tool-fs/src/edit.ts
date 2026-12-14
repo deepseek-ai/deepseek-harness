@@ -7,6 +7,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import { ToolArgsError, defineTool } from '@deepseek-ai/dsh-tools'
+import { markParentSandboxInherited } from '@deepseek-ai/dsh-sandbox-policy'
 import type { DiffCallView, DiffResultView, ToolResult } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-fs'
 import { computeHunkDiffs, diffsFromMeta } from './diff.ts'
@@ -75,9 +76,8 @@ export function formatEditOutput(displayPath: string, replaceAll: boolean): stri
  * @param selection - the plugin's selection of each call's files.
  */
 export function applyEditTool(ctx: Context, sandbox: FsSandboxController, selection: CallFileSelection): void {
-  ctx.tools.register(defineTool({
+  ctx.tools.register(markParentSandboxInherited(defineTool({
     name: 'edit',
-    inheritsParentSandbox: true,
     guidance: {
       order: 'TOOL_EDIT',
       text: 'Read a file before editing it unless you just created or edited it in this session.',
@@ -166,5 +166,5 @@ export function applyEditTool(ctx: Context, sandbox: FsSandboxController, select
       if (diffs === undefined) return undefined
       return { card: 'diff', title: `Edit ${args.file_path}`, diffs }
     },
-  }))
+  })))
 }

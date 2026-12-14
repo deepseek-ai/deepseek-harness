@@ -5,7 +5,7 @@ import { PtcToolRegistry, CodeRunFailedError, CodeResetFailedError } from '../sr
 import { createRunCodeTransport } from '../src/ptc.ts'
 import { PtcCalls } from '../src/ptc-calls.ts'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tool-registry-native'
-import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+import SandboxPolicy, { markParentSandboxInherited, setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createLiveSession, createUnpublishedSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
@@ -30,7 +30,6 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import ApprovalService, { type ApprovalOutcome, type ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import type { SessionEventMap } from '@deepseek-ai/dsh-session'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -3488,9 +3487,8 @@ describe('per-program execution controls', () => {
     try {
       let observedParentMode: string | undefined
       let approvalCount = 0
-      ctx.tools.register(defineTool({
+      ctx.tools.register(markParentSandboxInherited(defineTool({
         name: 'nested_sandboxed',
-        inheritsParentSandbox: true,
         description: 'Tool with sandbox parameters',
         parameters: {
           cmd: { type: 'string', required: true },
@@ -3505,7 +3503,7 @@ describe('per-program execution controls', () => {
           }).mode
           return observedParentMode
         },
-      }))
+      })))
       ctx.tools.register(defineTool({
         name: 'external_justified',
         description: 'External tool with its own justification parameter',
