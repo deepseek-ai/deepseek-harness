@@ -22,6 +22,7 @@
       "types": "./lib/types/client/index.d.ts",
       "default": "./lib/client.js"
     },
+    "./assets/*": "./lib/assets/*",
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
@@ -29,6 +30,7 @@
     "locale/*.json",
     "lib/index.js",
     "lib/client.js",
+    "lib/assets",
     "native/macos",
     "native/windows",
     "native/window-border",
