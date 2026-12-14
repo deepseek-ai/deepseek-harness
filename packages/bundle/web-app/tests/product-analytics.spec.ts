@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
-import { loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
+import { composeEntries, loadOverlayPatches, readProfilePatches } from '@deepseek-ai/dsh-app-boot'
 import * as Telemetry from '@deepseek-ai/dsh-host-product-telemetry-otel'
 import Analytics from '@deepseek-ai/dsh-client-product-analytics'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
@@ -13,9 +13,15 @@ import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 afterEach(() => { vi.unstubAllEnvs() })
 
 it.each([
-  ['desktop', undefined, true, 'runtime-version'], ['web', undefined, true, 'runtime-version'],
-  ['web', '0', false, 'runtime-version'], ['custom', undefined, false, 'runtime-version'], ['web', undefined, false, undefined],
-] as const)('applies the product policy to %s with opt-out %s (mounted %s, runtime %s)', async (profile, telemetryDisabledEnv, mounted, runtimeVersion) => {
+  ['desktop', undefined, true, 'runtime-version', undefined], ['web', undefined, true, 'runtime-version', undefined],
+  ['desktop', 'false', false, 'runtime-version', undefined],
+  ['desktop', undefined, false, 'runtime-version', 'DISABLED'], ['web', undefined, false, 'runtime-version', 'DISABLED'],
+  ['desktop', undefined, false, 'runtime-version', 'FEEDBACK_ONLY'], ['web', undefined, false, 'runtime-version', 'FEEDBACK_ONLY'],
+  ['web', '0', false, 'runtime-version', undefined], ['custom', undefined, false, 'runtime-version', undefined],
+  ['web', undefined, false, undefined, undefined],
+] as const)('applies the product policy to %s with opt-out %s (mounted %s, runtime %s, mode %s)', async (
+  profile, telemetryDisabledEnv, mounted, runtimeVersion, telemetryModeEnv,
+) => {
   const received = Promise.withResolvers<string>()
   const server = createServer((req, res) => {
     let body = ''
@@ -38,7 +44,7 @@ it.each([
   onTestFinished(() => ctx.fiber.dispose())
   ctx.provide('profileContext', {
     name: profile, ...runtimeVersion === undefined ? {} : { runtimeVersion }, dir: '/profile', patchPath: '/profile/cordis.patch.yml', installAnchor: '/profile/package.json',
-    cwd: '/workspace', home: '/home', startedBundles: [], overlayPaths: [], telemetryDisabledEnv,
+    cwd: '/workspace', home: '/home', startedBundles: [], overlayPaths: [], telemetryDisabledEnv, telemetryModeEnv,
   })
   const identity = vi.fn().mockResolvedValue(undefined)
   ctx.provide('deepseekAccount', { getDeviceIdentity: identity } as never)
@@ -49,7 +55,11 @@ it.each([
   ctx.loader.builtins.analytics = Analytics
   const rows = loadOverlayPatches('analytics', fileURLToPath(new URL('../cordis.patch.yml', import.meta.url)))
     .flatMap(patch => patch.insert ?? []).filter(row => row.id === 'desktop-product-telemetry' || row.id === 'product-analytics')
-  const entries = rows.map(row => ({ ...row, name: row.id === 'desktop-product-telemetry' ? 'cordis:telemetry' : 'cordis:analytics' }))
+  const { name, dir, patchPath } = ctx.profileContext
+  const patches = readProfilePatches('analytics', ctx.profileContext, {
+    name, dir, patchPath, layers: [], skippedBundles: [], patches: [{ insert: rows }],
+  })
+  const entries = composeEntries([patches]).map(row => ({ ...row, name: row.id === 'desktop-product-telemetry' ? 'cordis:telemetry' : 'cordis:analytics' }))
   await ctx.loader.root.update(entries)
   await ctx.loader.await()
   const entry = ctx.loader.resolve('desktop-product-telemetry')

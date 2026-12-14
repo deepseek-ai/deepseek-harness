@@ -443,7 +443,7 @@ function prepareProfile(
   const profile: ProfileContext = {
     name: loaded.name, dir: loaded.dir, patchPath: loaded.patchPath, installAnchor, cwd: root, home,
     startedBundles: loaded.layers.map(layer => layer.packageName),
-    overlayPaths: [], telemetryDisabledEnv: env.DSH_TELEMETRY_DISABLED,
+    overlayPaths: [], telemetryDisabledEnv: env.DSH_TELEMETRY_DISABLED, telemetryModeEnv: env.DSH_TELEMETRY_MODE,
   }
   return { patches: appBoot.readProfilePatches(BIN_NAME, profile, loaded), profile, environment }
 }

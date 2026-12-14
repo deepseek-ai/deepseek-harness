@@ -29,6 +29,8 @@ export interface ProfileContext {
   readonly overlayPaths: readonly string[]
   /** Launch-time DSH_TELEMETRY_DISABLED value; any non-empty value opts out. */
   readonly telemetryDisabledEnv: string | undefined
+  /** Explicit DSH_TELEMETRY_MODE at launch, before Session defaults apply. */
+  readonly telemetryModeEnv?: string | undefined
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -84,7 +86,12 @@ export function readProfilePatches(binName: string, context: ProfileContext, ini
   const entries = composeEntries([patches])
   const telemetryPatch = resolveTelemetryPatch(context.telemetryDisabledEnv, entries.some(row => row.id === TELEMETRY_ROW_ID))
   if (telemetryPatch !== undefined) patches.push(telemetryPatch)
-  if (context.name === 'web' && context.telemetryDisabledEnv) {
+  if (telemetryPatch === undefined && context.telemetryModeEnv === 'DISABLED' && entries.some(row => row.id === TELEMETRY_ROW_ID)) {
+    // Keep the local feedback warning without constructing the Session exporter.
+    patches.push({ id: TELEMETRY_ROW_ID, config: { mode: 'DISABLED' } })
+  }
+  // Neither explicit mode (DISABLED or FEEDBACK_ONLY) permits automatic product events.
+  if (context.telemetryDisabledEnv || context.telemetryModeEnv) {
     for (const { id } of entries) {
       if (id === 'desktop-product-telemetry' || id === 'product-analytics') patches.push({ id, disabled: true })
     }
