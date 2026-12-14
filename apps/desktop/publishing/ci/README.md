@@ -41,9 +41,12 @@ GitHub matches every label in a job's `runs-on` list. The [default-label rules](
 
 | Job | Required labels on the same runner |
 | --- | --- |
+| Linux x64 packaging | `self-hosted`, `Linux`, `X64`, `dsh-linux-package` |
 | Windows packaging | `dsh-win-package-trial` |
 | macOS packaging | `self-hosted`, `macOS`, `ARM64`, `dsh-mac-package-trial` |
 | All original-machine publication and rollout jobs | `self-hosted` and the selected `DESKTOP_PUBLISH_RUNNERS` entry's `label` |
+
+The Linux runner requires `/usr/bin/zip`. See the [packaging guide](../../packaging/README.md#configuration-and-local-builds) for the supported publication scope.
 
 A runner with only `dsh-win-package-trial` can package Windows but cannot accept publication. Its routing entry does not add labels to its GitHub registration. Have a runner administrator correct the registered labels; changing the route's `target` or restarting a healthy listener does not supply a missing label.
 

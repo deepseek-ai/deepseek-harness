@@ -63,11 +63,19 @@ export interface WebTerminalInfo {
   readonly error?: string
   /** Party that created the terminal. */
   readonly origin: TerminalParty
-  /** Input owner; an agent terminal passes to the user on the user's first typed input and never returns. */
+  /** Input owner; an agent terminal passes to the user on the user's first typed input and returns when the user hands it back. */
   readonly control: TerminalParty
+  /** True once the Agent that opened the terminal gave it up; the user then controls it and cannot hand it back. */
+  readonly agentReleased?: boolean
   /** Sandbox mode an agent terminal started under; user terminals run with system-user permissions and omit it. */
   readonly sandboxMode?: TerminalSandboxMode
 }
+
+/**
+ * Result of a hand-back request: the Agent controls input, the person must first accept that a program other than
+ * the shell may receive the Agent's input, or the terminal cannot be handed back.
+ */
+export type TerminalHandBackOutcome = 'returned' | 'needs-confirmation' | 'unavailable'
 
 /** A newest-relative page of rendered screen lines. */
 export interface TerminalScreenRequest {

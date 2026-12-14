@@ -3,7 +3,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type LlmAttemptId, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type TypertGatewayService from '@deepseek-ai/dsh-api-gateway'
@@ -134,7 +134,7 @@ describe('SessionController facade', () => {
       status: 'idle',
       ctx,
     } as Agent
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     const resolveUploadAgent = (id: SessionId): Promise<Agent> => {
       if (uploadResolver === undefined) throw new Error('file upload resolver was not registered')
       return uploadResolver(id)

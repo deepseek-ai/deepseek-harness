@@ -15,6 +15,7 @@ import {
   metadataExpressionErrors,
   packageTestFixtureDependencyErrors,
   packageTestPluginDependencyErrors,
+  presetPlaneProblems,
   resolvesToPackageSource,
 } from './verify-cordis-config.ts'
 
@@ -84,6 +85,19 @@ describe('workspace Bundle discovery and product dependency closures', () => {
         { id: 'tool-registry-ptc', name: '@deepseek-ai/dsh-tool-fs' },
       ] },
     ] }])]).toEqual(['tools', 'group', 'tool-registry-ptc'])
+  })
+
+  it('keeps each shipped preset row off the host plane of the compositions that mount presets', () => {
+    expect(presetPlaneProblems(['packages/bundle/base', 'packages/bundle/web-app'])).toEqual([])
+    expect(presetPlaneProblems(['packages/bundle/base', 'packages/bundle/sdk-app', 'packages/bundle/sdk-preset'])).toEqual([])
+  })
+
+  it('reports preset rows that a later layer inserts or switches back on', () => {
+    // The SDK application inserts `time-context` on the host plane and switches `tool-plugin-manager` back on.
+    const problems = presetPlaneProblems(['packages/bundle/base', 'packages/bundle/web-app', 'packages/bundle/sdk-app'])
+    expect(problems).toContain('packages/bundle/web-app/presets/standard.patch.yml#standard: row "time-context" is also active in the host composition; a row belongs to exactly one plane')
+    expect(problems).toContain('packages/bundle/web-app/presets/standard.patch.yml#standard: row "tool-plugin-manager" is also active in the host composition; a row belongs to exactly one plane')
+    expect(problems.some(problem => problem.includes('row "tool-bash"'))).toBe(false)
   })
 
   it('discovers a Bundle outside packages/bundle from its manifest declaration', () => {

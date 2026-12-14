@@ -131,12 +131,20 @@ const homeAndGuide = pairedPages([
     order: 2,
   },
   {
+    source: 'docs/user/guide/deepseek-chat-import.md',
+    route: 'guide/deepseek-chat-import.md',
+    label: { root: '导入 DeepSeek 对话', en: 'Import DeepSeek chats' },
+    sidebar: { root: 'zh-guide', en: 'en-guide' },
+    section: { root: '入门', en: 'Guide' },
+    order: 3,
+  },
+  {
     source: 'docs/user/guide/network-proxy.md',
     route: 'guide/network-proxy.md',
     label: { root: '网络代理', en: 'Network proxy' },
     sidebar: { root: 'zh-guide', en: 'en-guide' },
     section: { root: '入门', en: 'Guide' },
-    order: 3,
+    order: 4,
   },
   {
     source: 'docs/user/guide/public-deployments.md',
@@ -144,7 +152,7 @@ const homeAndGuide = pairedPages([
     label: { root: '公开部署', en: 'Public deployments' },
     sidebar: { root: 'zh-guide', en: 'en-guide' },
     section: { root: '入门', en: 'Guide' },
-    order: 4,
+    order: 5,
   },
   {
     source: 'docs/user/guide/desktop-uninstall-cleanup.md',
@@ -152,7 +160,7 @@ const homeAndGuide = pairedPages([
     label: { root: '卸载 DSH 桌面端', en: 'Uninstall DSH Desktop' },
     sidebar: { root: 'zh-guide', en: 'en-guide' },
     section: { root: '入门', en: 'Guide' },
-    order: 5,
+    order: 6,
   },
   {
     source: 'docs/user/guide/python-sdk.md',

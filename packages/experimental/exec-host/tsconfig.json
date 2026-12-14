@@ -28,6 +28,12 @@
     },
     {
       "path": "../../util/bwrap"
+    },
+    {
+      "path": "../../fs/fs"
+    },
+    {
+      "path": "../../util/file-operations"
     }
   ]
 }

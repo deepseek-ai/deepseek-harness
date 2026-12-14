@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/feature/2026-11-23-read-aloud-segment-pacing.md
+2026-11-23-read-aloud-segment-pacing.md: 3b7c24daa535b192511cfa0fc47ef3dec6ef6ea7
+2026-11-23-read-aloud-segment-pacing.zh.md: 15f5e7aad54fc6dc5fe82b39fa16ebbf5a79d739

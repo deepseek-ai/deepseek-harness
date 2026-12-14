@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Diretórios de trabalho da sessão",
-    "description": "Gerencie diretórios de trabalho da sessão, salve alterações de diretório e forneça ao modelo o contexto do diretório de trabalho."
+    "description": "Gerencie diretórios de trabalho da sessão, salve alterações de diretório e avise o modelo quando o diretório mudar."
   }
 }

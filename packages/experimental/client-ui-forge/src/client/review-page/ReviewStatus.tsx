@@ -1,9 +1,9 @@
 /**
  * The status blocks of a change request, which the review page's summary shows as a column and a change request's
  * changes view in the Session's right sidebar opens from its header: the merge state, the checks that need attention,
- * each reviewer with their outcome, and the changed lines with the linked issues, each in a block of its own. A
- * finished change request shows how it ended, its changed lines, and its reviewers. The blocks read the facts and run
- * the actions of the Session panel's change request card.
+ * each reviewer with their outcome, and the unresolved review threads with the linked issues, each in a block of its
+ * own. A finished change request shows how it ended, its unresolved review threads, and its reviewers. The blocks
+ * read the facts and run the actions of the Session panel's change request card.
  */
 
 import { useCallback, useState, type ReactNode } from 'react'
@@ -239,17 +239,21 @@ export interface StatusProps {
  * Render the status blocks.
  * @param props - the change request, its snapshot, how rows name it, the current time, the actions, the number
  * locale, whether the page's primary pointer is coarse, which keeps the reviewer search from focusing its field,
- * whether the changed lines show, which the changes view itself leaves out, and copy.
+ * whether unresolved review threads show as a row that opens the changes, which the changes view itself leaves out,
+ * and copy.
  * @returns the blocks.
  */
-export function ReviewStatus({ frame, snapshot, name, now, actions, locale, coarsePointer, lines = true, t }: StatusProps & {
+export function ReviewStatus({ frame, snapshot, name, now, actions, locale, coarsePointer, threads = true, t }: StatusProps & {
   readonly name: string
   readonly now: number
   readonly locale: string
   readonly coarsePointer: boolean
-  readonly lines?: boolean | undefined
+  readonly threads?: boolean | undefined
 }): ReactNode {
-  const changes = lines && <ChangesRow entry={frame} snapshot={snapshot} name={name} actions={actions} locale={locale} t={t} />
+  // The surface that shows the row states the changed lines itself, on its changes tab, so the row names only the threads.
+  const changes = threads && (snapshot.unresolvedThreads > 0 || snapshot.threadsTruncated)
+    ? <ChangesRow entry={frame} snapshot={snapshot} name={name} actions={actions} locale={locale} lines={false} t={t} />
+    : null
   if (snapshot.state !== 'open') {
     return (
       <>
@@ -276,7 +280,7 @@ export function ReviewStatus({ frame, snapshot, name, now, actions, locale, coar
       <Checks key={`checks:${snapshot.headSha}`} frame={frame} snapshot={snapshot} actions={actions} t={t} />
       <Reviewers key={`reviewers:${snapshot.headSha}`} frame={frame} snapshot={snapshot} actions={actions}
         coarsePointer={coarsePointer} t={t} />
-      {(lines || snapshot.closingIssues.length > 0) && (
+      {(changes !== null || snapshot.closingIssues.length > 0) && (
         <div className={css.statusCard} data-forge-review-changes="">
           <div className={css.statusRows}>
             {changes}

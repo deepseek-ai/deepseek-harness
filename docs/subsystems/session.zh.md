@@ -179,7 +179,7 @@ interface SessionEventMap {
 
 ### 请求头事件：`request/header`
 
-请求信封（即 `EpochHeader`：调用配置 + 适配器所提供默认值的标记 + 已组装的工具 schema）会作为会话状态写入日志，因此每个对话请求都是日志的纯函数（见可重建性 Agent Note）。渲染后的系统提示词不属于请求头：它是派生历史，即 surface 第 0 号节点上的 `system/message` 事件以及任何后续的历史内系统节点（[决策](../../.agents/notes/implemented/architecture/2026-09-02-system-prompt-as-surface-node.zh.md)），因此普通提示词变更追加系统节点，而请求头保持不变。带有 reason `'initial'` 或 `'resume'` 的完整 `request/header` 快照记录每个 agent loop 实例的边界；请求变化时会追加 reason 为 `'change'` 的快照；未变的信封显式开启消息序列或跟随 surface 替换时，会追加 reason 为 `'series'` 的快照。如果 `'initial'`、`'resume'` 或 `'change'` 快照所属请求同时开启序列，它会携带 `startsSeries: true`；reason `'series'` 已记录这一事实。普通的仅追加后续 Turn，以及同一模型消息序列内的后续 Step 与重试沿用最新快照。`requestHeaderStateDefinition.apply` 通过选择最新快照重建请求头；`session.requestHeader()` 返回这一状态。该事件不是 `SurfaceEventType`，不产生 LLM 消息。
+请求信封（即 `EpochHeader`：调用配置 + 适配器所提供默认值的标记 + 已组装的工具 schema）会作为会话状态写入日志，因此每个对话请求都是日志的纯函数（见可重建性 Agent Note）。渲染后的系统提示词不属于请求头：它是派生历史，即 surface 第 0 号节点上的 `system/message` 事件以及任何后续的历史内系统节点，因此普通提示词变更追加系统节点，而请求头保持不变。带有 reason `'initial'` 或 `'resume'` 的完整 `request/header` 快照记录每个 agent loop 实例的边界；请求变化时会追加 reason 为 `'change'` 的快照；未变的信封显式开启消息序列或跟随 surface 替换时，会追加 reason 为 `'series'` 的快照。如果 `'initial'`、`'resume'` 或 `'change'` 快照所属请求同时开启序列，它会携带 `startsSeries: true`；reason `'series'` 已记录这一事实。普通的仅追加后续 Turn，以及同一模型消息序列内的后续 Step 与重试沿用最新快照。`requestHeaderStateDefinition.apply` 通过选择最新快照重建请求头；`session.requestHeader()` 返回这一状态。该事件不是 `SurfaceEventType`，不产生 LLM 消息。
 
 ```ts type-equiv
 /**
@@ -202,7 +202,7 @@ interface EpochHeader {
 }
 ```
 
-当前事件接纳要求 `request/header.header` 为规范形式：禁止任何 `system` 字段，必须省略 `tools: []` 与 `adapterDefaults: {}`。仅含空白的系统消息内容、`config.stop: []` 与嵌套扩展保持不变。seed、append 与当前持久化读取拒绝非规范 header，而不会静默规范化；[V3 信封决策](../../.agents/notes/implemented/architecture/2026-09-06-v3-canonical-session-envelopes.zh.md)负责历史转换。包含旧版 `request/header-delta` 事件或完整快照原因为 `fallback` 的旧版 v0 日志，会被拒绝，而不会以不完整方式回放。
+当前事件接纳要求 `request/header.header` 为规范形式：禁止任何 `system` 字段，必须省略 `tools: []` 与 `adapterDefaults: {}`。仅含空白的系统消息内容、`config.stop: []` 与嵌套扩展保持不变。seed、append 与当前持久化读取拒绝非规范 header，而不会静默规范化；[V2 到 V3 迁移包](../../packages/session/session-format-v2-to-v3/README.zh.md)负责历史转换。包含旧版 `request/header-delta` 事件或完整快照原因为 `fallback` 的旧版 v0 日志，会被拒绝，而不会以不完整方式回放。
 
 ### 路由容量事件：`request/context`
 
@@ -296,7 +296,7 @@ type SessionEvent<T extends SessionEventType = SessionEventType> = {
 
 ## Surface 类型
 
-产生消息的类型（`SurfaceEventType`：`system/message`、`developer/message`、`user/message`、`assistant/message`、`tool/result`）声明其在有序派生 surface 中的位置。系统消息包含段更新和完整重置；[system-prompt 包](../../packages/core/system-prompt/README.zh.md) 规定其含义。第 0 号节点的系统消息只允许系统消息恰好替换该节点；后续系统节点可以被压缩遮蔽。见 [session surface Agent Note](../../.agents/notes/implemented/architecture/2026-06-18-session-surface.zh.md)。
+产生消息的类型（`SurfaceEventType`：`system/message`、`developer/message`、`user/message`、`assistant/message`、`tool/result`）声明其在有序派生 surface 中的位置。系统消息包含段更新和完整重置；[system-prompt 包](../../packages/core/system-prompt/README.zh.md) 规定其含义。第 0 号节点的系统消息只允许系统消息恰好替换该节点；后续系统节点可以被压缩遮蔽。
 
 ### `SurfaceEventType`：事件类型中产生消息的子集
 
@@ -1043,7 +1043,7 @@ interface TurnEndReasonMap {
 
 一个轮次包围一次模型循环执行，而不是整个会话日志。AgentLoop 只会在轮次内进入 pre-step 批次时记录注入的 `user/message` 事件；插件所属的纯日志事件仍可出现在 `turn/end` 与下一个 `turn/start` 之间，占用事件 seq 但不递增轮次编号。持久化会将每个连续且已接受的事件纳入有界持久化批次，而崩溃修复只关闭确实仍处于开放状态的尾部轮次。需要即时持久性屏障的生产方会显式等待 `ctx.sessions.flush(session)`。
 
-可合并扩展事件的关系由声明它的插件拥有，因此核心不会仅因没有开放轮次就拒绝未知事件。见[独立事件决策](../../.agents/notes/implemented/simplification/2026-07-28-remove-synthetic-log-only-turns.zh.md)。
+可合并扩展事件的关系由声明它的插件拥有，因此核心不会仅因没有开放轮次就拒绝未知事件。
 
 ## 种子结束边界：`session/end-seed`
 
@@ -1142,32 +1142,6 @@ type SessionLogUploadExclusion = (request: SessionLogUploadRequest) => boolean
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
-
-<a id="ctxrewind--rewindcontroller"></a>
-
-### `ctx.rewind` — `RewindController`
-
-A rewind is one Remote call: the plugin forks the source at the completed prefix before the retracted message's Turn, then archives the source with its running work stopped. The child is a seeded Session in the source's Workspace with `origin: 'rewind'` and the source as `parentSession`, which names the lineage a reader follows back through archived sources, and the Chat draws no inherited-history divider in the child, as the inherited history is the conversation's own; the caller titles the child and opens it. The archived source keeps the retracted message and everything after it. An archive that fails is logged and reported through `sourceArchived: false`, leaving the source listed; the child is returned either way. A request for a source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once.
-
-```ts cordis-catalog
-/**
- * Continue the conversation from before one sent message in a new Session that takes this one's place. The
- * child inherits the completed prefix before the message's Turn and cancels the pending input it inherits,
- * so the retracted message runs in neither Session again; once the child is published, the source is archived
- * with its running work stopped, and an archive failure is logged and reported through `sourceArchived: false`.
- * A source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once;
- * a settled rewind leaves the source open to another.
- * @param request - source Session and the message to retract.
- * @returns the child identity and whether the source archive committed.
- * @throws {RemoteError} `session/not-found`, `gateway/bad-request` for a subagent or side-conversation source,
- * `rewind/in-flight` if a rewind of the source is already running, `session/fork-unavailable` if the message is
- * outside a Turn or has no preceding completed Turn, `session/workspace-attach-failed` after publication, or
- * `gateway/internal`.
- */
-@Remote('rewind') async rewind(request: RewindRequest): Promise<RewindResponse>
-```
-
-Source: [`packages/experimental/client-ui-rewind/src/index.ts`](../../packages/experimental/client-ui-rewind/src/index.ts)
 
 <a id="ctxsessionautoresume--sessionautoresume"></a>
 
@@ -1583,18 +1557,26 @@ Source: [`packages/core/session/src/store.ts`](../../packages/core/session/src/s
 
 ### `ctx.sidechat` — `SidechatController`
 
-Register the `sideConversations` projection and record every side conversation on its source when its Agent is first created; a resumed, cleared, or compacted side conversation is already recorded. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. The record is appended after the creation returns, so the side conversation's own creation never waits on its source, and a source that already lists the side conversation is left alone. A source that cannot be resumed is logged and the side conversation stays unlisted. Pending records are drained before the plugin is released.
+Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source's Session panel until used. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. A source that already lists the side conversation is left alone, and a source that cannot be resumed is logged while the side conversation stays unlisted. Unload stops new `fork`, `archiveUnused`, and `session/event` admissions, drains in-flight forks and pending source records, and releases the projection last.
 
 ```ts cordis-catalog
 /**
  * Fork a side conversation from the source's latest stored event, a running turn included, which requires a
- * started turn. The child records the source as its `parentSession` with `origin: 'side'`, joins the source's
+ * started turn. Concurrent forks of the same source run in arrival order so numbered initial titles never
+ * collide. The child records the source as its `parentSession` with `origin: 'side'`, joins the source's
  * Workspace, and never runs the input its source had queued: the inherited queue is canceled before the
  * child's setup. A subagent or a side conversation cannot be the source.
- * @param request - source Session.
+ * @param request - source Session and optional localized title prefix.
  * @returns the new Session identity.
  */
 @Remote('fork') fork(request: SidechatForkRequest): Promise<SidechatForkValue>
+
+/**
+ * Silently archive a side conversation when its post-fork Host log contains no usage event.
+ * @param request - side conversation Session identity.
+ * @returns whether the side conversation was archived.
+ */
+@Remote('archiveUnused') archiveUnused(request: SidechatArchiveUnusedRequest): Promise<SidechatArchiveUnusedValue>
 ```
 
 Source: [`packages/experimental/client-ui-sidechat/src/index.ts`](../../packages/experimental/client-ui-sidechat/src/index.ts)

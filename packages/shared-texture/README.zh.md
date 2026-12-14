@@ -25,6 +25,7 @@ kind: "package-group"
 | 包 | 职责 | ctx 键 |
 |---|---|---|
 | [`shared-texture`](shared-texture/README.zh.md) | 抽象的 Host 共享纹理服务、Client 桥接插件及渲染器桥接类型 | `ctx.sharedTexture` |
+| [`frame-forwarding`](frame-forwarding/README.zh.md) | Host 插件经 Desktop 共享纹理的原生帧转发 | `ctx.frameForwarding` |
 
 <a id="related-documentation"></a>
 ## 相关文档

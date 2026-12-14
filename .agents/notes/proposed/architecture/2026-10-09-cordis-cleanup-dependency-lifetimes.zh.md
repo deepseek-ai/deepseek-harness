@@ -24,7 +24,7 @@ Status: proposed
 
 **失败与修正。** 根资源释放时，暂停轮次的取消收尾。JSONL 可以先移除路由监听器，并关闭当前已缓冲的前缀，然后轮次才发出最终事件。这些事件进入实时 Session，却从未进入写入器；之后幂等的句柄关闭无法恢复它们。应保留路由、写入器与写所有权，直到所有生产者结束，再执行最终排空。此项由源码追踪确认；仍需完整 Session 复现。
 
-[基于句柄的持久化决定](../../implemented/architecture/2026-08-27-handle-based-session-persistence.zh.md)明确允许根释放期间丢失尚未发出的剩余事件。本提案有意收紧该策略，要求保留有序清理完成期间发出的事件。突然终止仍需要崩溃修复，但修复不能替代被等待的关闭过程中实际最终结果的持久化。[逻辑会话存储提案](2026-09-06-logical-session-storage-rebuild.zh.md)在阶段 4 重新分配入队所有权；它还必须建立这里要求的释放顺序。
+[基于句柄的持久化决定](../../implemented/architecture/2026-08-27-handle-based-session-persistence.zh.md)明确允许根释放期间丢失尚未发出的剩余事件。本提案有意收紧该策略，要求保留有序清理完成期间发出的事件。突然终止仍需要崩溃修复，但修复不能替代被等待的关闭过程中实际最终结果的持久化。现有[持久化数据提供方](../../../../packages/session/session-data-persisted/src/index.ts)与 [AgentLoop](../../../../packages/core/agent-loop/src/index.ts) 必须协调写入句柄的释放顺序。此要求与[已否决的存储重构方案](../../rejected/architecture/2026-09-06-logical-session-storage-rebuild.zh.md)无关。
 
 ### Storage 在 Schedule 提交已接受的投递前关闭
 
@@ -64,7 +64,7 @@ Status: proposed
 
 当前 AgentLoop 的组合 effect 在 ownership 释放期间保留 projection 注册，因此排除早先的 projection 候选。Jobs 取消已等待结束。Working-directory 和 title 工作在 await 后重新检查取消。Projection-cache 失败明确允许可重建数据降级；已检查的生产 telemetry 消费者按需调用。Session history 的 promotion 候选涉及排空快照之后接纳新工作，没有确认提前释放的清理依赖，因此不纳入本次聚焦规则。
 
-活动 Note 替代审查保留并交叉链接了上面的基于句柄的持久化决定与逻辑会话存储提案：只有有序关闭时的尾部保留发生重叠，而它们的句柄 API、格式、存储分离及其他理由仍然适用。本提案没有完整替代任何 implemented Note。[Host schedule 存储决定](../../implemented/architecture/2026-09-16-host-schedule-storage.zh.md)、[授权流程决定](../../implemented/architecture/2026-08-13-credential-records-and-authorization-flows.zh.md)和[账号登录决定](../../implemented/architecture/2026-09-14-deepseek-account-login.zh.md)继续生效：独立任务权威、当次提交证据与已准入提交的完成仍然必要。已有的 configured 记录不能替代本次尝试成功提交的证据。[Windows ACL sandbox 决定](../../implemented/feature/2026-08-08-windows-acl-restricted-token-sandbox.zh.md)也继续生效：临时能力仍可撤销，但最终撤销应排在进程生命周期结束之后。本提案补充缺失的跨所有者释放要求。
+本提案只调整有序关闭期间的尾部保留策略，保留现有句柄 API、持久格式与存储职责划分。[Host schedule 存储决定](../../implemented/architecture/2026-09-16-host-schedule-storage.zh.md)、[授权流程决定](../../implemented/architecture/2026-08-13-credential-records-and-authorization-flows.zh.md)和[账号登录决定](../../implemented/architecture/2026-09-14-deepseek-account-login.zh.md)继续生效：独立任务权威、当次提交证据与已准入提交的完成仍然必要。已有的 configured 记录不能替代本次尝试成功提交的证据。[Windows ACL sandbox 决定](../../implemented/feature/2026-08-08-windows-acl-restricted-token-sandbox.zh.md)也继续生效：临时能力仍可撤销，但最终撤销应排在进程生命周期结束之后。本提案补充缺失的跨所有者释放要求。
 
 ## 考虑过的替代方案
 

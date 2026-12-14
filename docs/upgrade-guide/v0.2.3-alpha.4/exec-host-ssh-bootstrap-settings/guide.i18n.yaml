@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/exec-host-ssh-bootstrap-settings/guide.md
+/:
+  en: dcd41628ab1265b5
+  zh: 8e5b9e16a35e0bd4
+/ssh-ripgrep-download-settings-move-under-bootstrap:
+  en: a260fe39cea83f1e
+  zh: 699caa6d0ce505c0
+/ssh-ripgrep-download-settings-move-under-bootstrap/change:
+  en: 07952dea3ff45bfb
+  zh: 7a6dc2ba1e67fb90
+/ssh-ripgrep-download-settings-move-under-bootstrap/migration:
+  en: a8e58403c0189417
+  zh: c9e567482d551eb1

@@ -44,7 +44,7 @@
       "path": "../../api/workspace-files/tsconfig.host.json"
     },
     {
-      "path": "../frame-forwarding/tsconfig.host.json"
+      "path": "../../shared-texture/frame-forwarding/tsconfig.host.json"
     },
     {
       "path": "../../document/office-kit"

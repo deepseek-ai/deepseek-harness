@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/bug-fix/2026-10-26-read-guidance-line-ranges.md
+2026-10-26-read-guidance-line-ranges.md: d780987205cb316c07128426757f42999abc491c
+2026-10-26-read-guidance-line-ranges.zh.md: 7590582cbdbea811f3ee9c7b0d68120dcbb2656f

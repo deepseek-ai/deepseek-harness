@@ -114,11 +114,11 @@ describe('ReviewActivity', () => {
     const b = await renderActivity(null, { read: vi.fn(() => read.promise) })
     const region = b.view.getByRole('region', { name: 'Activity' })
     expect(region.querySelector('[data-forge-review-skeleton="activity"]')).not.toBeNull()
-    expect(region.textContent).toBe('Activity')
+    expect(region.textContent).toBe('')
     read.settle(ok(activity([])))
     await settle()
     expect(region.querySelector('[data-forge-review-skeleton]')).toBeNull()
-    expect(region.textContent).toBe('ActivityNo activity yet')
+    expect(region.textContent).toBe('No activity yet')
     expect(b.view.queryByRole('textbox')).toBeNull()
   })
 

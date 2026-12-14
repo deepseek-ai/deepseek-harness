@@ -183,7 +183,7 @@ describe('tmux-context injection', () => {
       await ctx.fiber.dispose()
     })
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     await ctx.plugin(FakeBash)
     const bash = ctx.shell as FakeBash
     const adapter = new MockAdapter([textResponse('ready')])

@@ -1,5 +1,5 @@
 /**
- * Reject empty `catch` clauses that break the recorded rule, retiring the legacy clauses.
+ * Reject empty `catch` clauses that break the recorded rule.
  *
  * An empty clause — a body whose statements, if any, are all bare `;` — must name the discarded
  * error, state in a comment why the error needs no handling, and wrap a `try` holding one
@@ -12,32 +12,16 @@
  * specification records that boundary. So is a file the parser cannot read past, which yields
  * whatever clauses it recovered; the typecheck covers tracked source. A `try` holding one block or
  * one compound statement, such as `if`, counts as one statement.
- *
- * Legacy clauses that break a condition are recorded in `scripts/empty-catch.baseline.json`. A
- * clause's identity covers its syntax tokens and its broken conditions, so turning a recorded
- * one-statement `try` into a wider one or deleting a recorded reason is a new finding, while edits
- * inside the `try` that keep its conditions are not. Moving a file that holds recorded clauses
- * renames its baseline key in the same change.
  */
 
-import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import ts from 'typescript'
-import {
-  countInventory,
-  listInventorySources,
-  runInventoryGate,
-  syntaxFingerprint,
-  verifyInventory,
-  type InventoryBaseline,
-  type InventoryGate,
-} from './baseline-inventory.ts'
+import { listInventorySources } from './baseline-inventory.ts'
 
 const root = resolve(import.meta.dirname, '..')
-
-/** Existing empty-clause counts, keyed by repository path and clause fingerprint. */
-export type EmptyCatchBaseline = InventoryBaseline
+const REJECTION = 'an empty catch must name the discarded error, state why it needs no handling,'
+  + ' and keep its try to one statement (see .agents/skills/dsh-error-handling/SKILL.md#empty-catch-clauses).'
 
 /** One condition of the rule that an empty clause breaks. */
 export type EmptyCatchDefect = 'unnamed' | 'unexplained' | 'wide-try'
@@ -48,8 +32,6 @@ export interface EmptyCatch {
   file: string
   /** One-based line of the `catch` keyword. */
   line: number
-  /** SHA-256 of the clause's syntax tokens, excluding comments and whitespace, and its defects. */
-  fingerprint: string
   /** Broken conditions in {@link EmptyCatchDefect} order. */
   defects: readonly EmptyCatchDefect[]
 }
@@ -125,9 +107,6 @@ function analyze(file: string, text: string): EmptyCatchScan {
           findings.push({
             file: normalized,
             line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
-            fingerprint: createHash('sha256')
-              .update(`${syntaxFingerprint(node, source)}:${defects.join(',')}`)
-              .digest('hex'),
             defects,
           })
         }
@@ -164,36 +143,28 @@ export function scanEmptyCatches(repoRoot: string): EmptyCatch[] {
   return scans.flatMap(scan => scan.findings)
 }
 
-const gate: InventoryGate<EmptyCatch> = {
-  name: 'verify-empty-catch',
-  baselinePath: 'scripts/empty-catch.baseline.json',
-  scan: scanEmptyCatches,
-  rejection: 'an empty catch must name the discarded error, state why it needs no handling,'
-    + ' and keep its try to one statement (see .agents/skills/dsh-error-handling/SKILL.md#empty-catch-clauses).',
-  describe: finding => `${finding.file}:${String(finding.line)} (${finding.defects.join(', ')})`,
-  success: count => `verify-empty-catch: no new silent catches; ${String(count)} recorded clauses remain.`,
-}
-
 /**
- * Count exact clauses without granting a file-wide allowance.
- * @param findings - observed empty clauses.
- * @returns path and fingerprint counts in stable order for comparison and pruning.
- */
-export function countEmptyCatches(findings: readonly EmptyCatch[]): EmptyCatchBaseline {
-  return countInventory(findings)
-}
-
-/**
- * Enforce the recorded clause inventory, optionally deleting retired allowances.
+ * Reject any empty `catch` clause that breaks the rule.
  * @param repoRoot - repository root to scan.
- * @param prune - remove stale entries only after establishing that no new clause breaks the rule.
- * @returns the number of clauses that still break the rule.
- * @throws for new broken clauses, malformed inventories, or stale entries without pruning.
+ * @returns `0` when every empty `catch` clause conforms.
+ * @throws for any non-conforming empty clause or incomplete source discovery.
  */
-export function verifyEmptyCatch(repoRoot: string, prune = false): number {
-  return verifyInventory(gate, repoRoot, prune)
+export function verifyEmptyCatch(repoRoot: string): number {
+  const findings = scanEmptyCatches(repoRoot)
+  if (findings.length > 0) {
+    throw new Error(`verify-empty-catch: ${REJECTION}\n`
+      + findings.map(finding => `  ${finding.file}:${String(finding.line)} (${finding.defects.join(', ')})`).join('\n'))
+  }
+  return 0
 }
 
 if (import.meta.filename === resolve(process.argv[1] ?? '')) {
-  runInventoryGate(gate, root)
+  try {
+    if (process.argv.slice(2).length > 0) throw new Error('Usage: pnpm run verify-empty-catch')
+    verifyEmptyCatch(root)
+    console.log('verify-empty-catch: no silent catches.')
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exitCode = 1
+  }
 }

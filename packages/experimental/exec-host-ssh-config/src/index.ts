@@ -47,11 +47,22 @@ export const Config: schema<Config> = schema.object({
   debounceMs: schema.natural().max(2_147_483_647).default(100),
   ssh: sharedSshConfig.default({}),
 })
+const objectFields = z.looseObject({})
 const configSchema = z.object({
   file: z.string().min(1), handlePrefix: z.string().min(1).default('ssh-'), hosts: z.array(z.string().min(1)),
   debounceMs: z.number().int().nonnegative().max(2_147_483_647),
-  ssh: z.looseObject({ daemonPath: z.string().startsWith('/', 'daemonPath must be an absolute path on the destination').optional() }).default({}),
+  ssh: objectFields.default({}),
 }).strict()
+
+function assertKnownSshFields(input: Record<string, unknown>, fields: Record<string, schema>, prefix = ''): void {
+  for (const [field, value] of Object.entries(input)) {
+    const path = `${prefix}${field}`
+    const fieldSchema = fields[field]
+    if (fieldSchema === undefined || !Object.hasOwn(fields, field)) throw new schema.ValidationError(`Unknown SSH configuration field: ${path}`, {})
+    const nested = fieldSchema.dict
+    if (nested !== undefined) assertKnownSshFields(objectFields.parse(value), nested, `${path}.`)
+  }
+}
 
 /**
  * Register configured aliases without connecting to their destinations, then follow changes to the configuration
@@ -65,12 +76,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   for (const field of ['host', 'handle', 'displayName', 'configFile']) {
     if (field in parsed.ssh) throw new Error(`ssh.${field} is supplied by the SSH configuration provider`)
   }
-  for (const field of Object.keys(parsed.ssh)) {
-    if (!Object.hasOwn(sharedSshFields, field)) throw new Error(`Unknown SSH configuration field: ${field}`)
-  }
+  assertKnownSshFields(parsed.ssh, sharedSshFields)
   // Validate shared settings even when discovery contributes no execution hosts.
-  const { daemonPath, ...settings } = parsed.ssh
-  const common = SshExecHost.Config({ ...settings, ...daemonPath === undefined ? {} : { daemonPath }, host: 'configuration-validation' })
+  const common = SshExecHost.Config({ ...parsed.ssh, host: 'configuration-validation' })
+  if (common.node !== undefined && common.bootstrap?.node?.file !== undefined) {
+    throw new schema.ValidationError('Configure either ssh.node or ssh.bootstrap.node.file, not both.', {})
+  }
   const file = resolve(expandHomePath(parsed.file))
   // OpenSSH reads no user configuration when ~/.ssh/config is absent; any other configured file must exist.
   const optional = file === join(homedir(), '.ssh', 'config')

@@ -259,6 +259,38 @@ describe('apply', () => {
     }
   })
 
+  it('marks a timed card withdrawn when the Host ends its wait before this Client settles it', async () => {
+    const b = await bench()
+    const ended = Promise.withResolvers<IteratorResult<{ remainingMs: number }>>()
+    b.remoteQuestions.attachWait.mockImplementationOnce(() => {
+      let reads = 0
+      return {
+        dispose: () => {}, send: () => {}, end: () => {},
+        [Symbol.asyncIterator]: () => ({
+          next: () => ++reads === 1
+            ? Promise.resolve({ done: false as const, value: { remainingMs: 60_000 } })
+            : ended.promise,
+        }),
+      }
+    })
+    try {
+      const result = b.invoke(b.agent, timed(), async () => ANSWER)
+      const card = b.pending.getSnapshot()[0]!
+      await vi.waitFor(() => { expect(card.snapshot().channel).toBe('waterfall') })
+
+      ended.resolve({ done: true, value: undefined })
+
+      await expect(result).rejects.toThrow('the foreground question wait ended')
+      expect(card.snapshot()).toMatchObject({ channel: 'none', closed: false })
+      expect(card.withdrawn()).toBe(true)
+      b.projection.set(view([]))
+      expect(card.snapshot().closed).toBe(true)
+      expect(card.withdrawn()).toBe(true)
+    } finally {
+      await b.fiber.dispose()
+    }
+  })
+
   it('attaches an indefinite request before publishing control back to the caller', async () => {
     const b = await bench()
     try {
@@ -372,7 +404,9 @@ describe('apply', () => {
     const store = entry.store as ReturnType<typeof createQuestionDraftStore>
     expect(store.create(SESSION_ID).getSnapshot()).toEqual({ progressByRequest: {} })
     const pending = b.pending.getSnapshot()[0]!
-    const face = (entry.inject as () => { keyedHooks: { questionCard: (key: string) => PendingQuestion | undefined } })()
+    const face = (entry.inject as (sessionId: SessionId) => {
+      keyedHooks: { questionCard: (key: string) => PendingQuestion | undefined }
+    })(SESSION_ID)
     expect(face.keyedHooks.questionCard(pending.key)).toBe(pending)
     expect(face.keyedHooks.questionCard('question:missing')).toBeUndefined()
     const select = entry.select as (
@@ -419,12 +453,33 @@ describe('apply', () => {
     const result = b.invoke(b.agent, { questions: QUESTIONS, signal: controller.signal }, async () => ANSWER)
     await Promise.resolve()
     expect(b.pending.getSnapshot()).toHaveLength(1)
+    const pending = b.pending.getSnapshot()[0]!
 
     controller.abort()
 
     await expect(result).rejects.toMatchObject({ code: 'ASK_ABORTED' })
     expect(b.pending.getSnapshot()).toEqual([])
+    expect(pending.snapshot()).toMatchObject({ channel: 'none', closed: true })
+    expect(pending.withdrawn()).toBe(true)
     expect(b.slots.entries('conversation.composer')).toHaveLength(1)
+  })
+
+  it('appends typed answers after the Session composer draft through its conversation input', async () => {
+    const b = await bench()
+    const requestDraftInitialization = vi.fn((_binding: unknown, _options: unknown) => 'applied')
+    const services: { conversation?: { input: { requestDraftInitialization: typeof requestDraftInitialization } } } = {}
+    const session = b.binding(SESSION_ID)!
+    const retained = { ...session, ctx: { get: (name: string) => name === 'conversation' ? services.conversation : undefined } }
+    b.binding.mockImplementation((sessionId: SessionId) => sessionId === SESSION_ID ? retained : undefined)
+    const entry = b.slots.entries('conversation.composer')[0]!
+    const appendToDraft = (sessionId: SessionId) =>
+      (entry.inject as (sessionId: SessionId) => { appendToDraft: (text: string) => void })(sessionId).appendToDraft
+
+    appendToDraft(SESSION_ID)('without a conversation service')
+    appendToDraft('session-released' as SessionId)('for a released Session')
+    services.conversation = { input: { requestDraftInitialization } }
+    appendToDraft(SESSION_ID)('kept answer')
+    expect(requestDraftInitialization).toHaveBeenCalledExactlyOnceWith(retained, { prompt: 'kept answer', whenDraftExists: 'append' })
   })
 
   it('delegates an active request when its interaction domain unloads, and settles the release only once the listener has handed it on', async () => {

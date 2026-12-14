@@ -85,7 +85,7 @@ export function registerUserTerminalTools(ctx: Context, terminals: UserTerminals
 
   ctx.tools.register(defineTool({
     name: 'user_terminal_list',
-    description: 'List the terminals the user controls in the side panel beside this conversation, including terminals the user took over from you: id, title, start directory, and whether a command is running (yes | no | unknown). Runs nothing. You cannot type into these terminals; open your own with terminal_open.',
+    description: 'List the terminals the user controls in the side panel beside this conversation, including terminals the user took over from you: id, title, start directory, and whether a command is running (yes | no | unknown). A terminal the user hands back to you leaves this list. Runs nothing. You cannot type into these terminals; open your own with terminal_open.',
     parameters: {},
     output: {
       schema: {

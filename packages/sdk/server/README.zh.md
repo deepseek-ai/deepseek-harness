@@ -33,6 +33,8 @@ kind: "package-reference"
 
 `session/resume` 只接受 `sessionId` 和可选的 `permissionMode`，服务端会在打开历史前拒绝含未知字段的请求。可选字段 `permissionMode` 指定已配置的权限预设。服务端在打开历史前拒绝缺少权限服务或未知预设的请求；在恢复初始化期间，通过 `permissionPresets.set()` 应用预设，先于 Agent 注册和队列执行。sandbox 与审批策略的变更都会记入日志。省略该字段时保留历史权限。已被提醒任务恢复的会话会拒绝显式覆盖，因为执行可能已经开始；调用方可对运行中的会话使用 `/permission`。
 
+当组合提供 `agentPresets` 服务时（[`sdk-preset` profile](../../bundle/sdk-preset/README.zh.md) 即如此），服务端在发布 Agent 之前挂载 agent preset。新建的 Session 挂载 registry 默认值，并把它记录在 header 中。恢复的 Session 挂载其日志记录的 preset；没有记录时挂载默认值，registry 随后在该 Session 的下一个回合记录这个 preset。默认值或已记录的 preset 未知时，请求被拒绝，新 Session 不会创建 Agent。没有该服务时（如 `sdk` 与 `sdk-minimal`），Agent 直接读取宿主配置项。
+
 插件在注册提醒激活处理方后发布 `sdkSessionActivation` 就绪标记；SDK 组合让 Schedule 依赖此标记，而非 Web Session controller。定时提醒也通过同一个 SDK Session 所有者投递。启动时已到期的提醒等待 SDK 成功初始化，再使用初始化指定的提供方、模型、推理强度和输出上限恢复会话。客户端可以首次接管提醒恢复的 Session；并发的提醒与客户端恢复共用一个 handle。关闭时释放等待初始化的提醒，并等待已经接纳的恢复完成。
 
 <a id="command-input"></a>
@@ -57,7 +59,7 @@ Host 与桌面适配器共用 `dsh-commands/builtin` 的定义身份及中英文
 
 创建和编辑接受图片，作为下一轮前的参考材料；查看、暂停、恢复和清除拒绝附件，不修改目标状态。压缩和权限命令也拒绝附件。处理器拒绝后绝不回退为普通提示词；与 Desktop 相同，图片可能在处理器拒绝前已被存储。这些 SDK 输入接受栅格图片，不接受一般文件上传或客户端提供的附件引用。
 
-`session/working-directory/get` 接收 `{ sessionId }`；`session/working-directory/set` 接收 `{ sessionId, path }`。两者均返回 `{ cwd }`，并可创建未知 Session，而不启动模型轮次。读取通过工作目录服务恢复缺失目录；修改保留起始目录元数据，把 `workspace-write` 边界移到新目录，并通过已记录的用户上下文告知模型。
+`session/working-directory/get` 接收 `{ sessionId }`；`session/working-directory/set` 接收 `{ sessionId, path }`。两者均返回 `{ cwd }`，并可创建未知 Session，而不启动模型轮次。读取通过工作目录服务恢复缺失目录；修改保留起始目录元数据，把 `workspace-write` 边界移到新目录，并通过已记录的用户上下文告知模型。未挂载工作目录服务时（包括该服务重载期间），两个请求均以 `working-directory: the service is not mounted; retry after it reloads, or add the working-directory plugin to the profile` 失败；服务端保留握手状态与 Session。
 
 ### 组装
 

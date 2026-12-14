@@ -1,7 +1,7 @@
-/* The details of a panel row in its HoverCard, on the card's dark surface in
-   both themes: the title in primary ink, lines in secondary ink, then the
-   state and measures in tertiary ink, as the sidebar's Session hover card sets
-   them. */
+/* The details of a panel row in its HoverCard, following the app light/dark
+   surface: title in primary ink, state row (icon + label + time),
+   description lines in secondary ink, and optional usage measures in tertiary
+   ink. */
 .details {
   display: flex;
   flex-direction: column;
@@ -10,7 +10,7 @@
 }
 
 .title {
-  color: var(--dsw-alias-hovercard-label-primary);
+  color: var(--dsw-alias-label-primary);
   font-size: 14px;
   line-height: 20px;
   overflow-wrap: anywhere;
@@ -20,7 +20,7 @@
 .line {
   display: -webkit-box;
   overflow: hidden;
-  color: var(--dsw-alias-hovercard-label-secondary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 16px;
   overflow-wrap: anywhere;
@@ -29,17 +29,45 @@
   line-clamp: 6;
 }
 
+.body {
+  min-width: 0;
+}
+
+.body:empty,
+.body:has(> [data-slot]:empty),
+.body:has(> [data-slot] > [data-slot-item]:empty:only-child) {
+  display: none;
+}
+
 .status,
 .facts {
   display: flex;
   align-items: center;
-  color: var(--dsw-alias-hovercard-label-tertiary);
+  color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 20px;
 }
 
 .status {
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.statusIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+}
+
+.statusSep {
+  opacity: 0.6;
+}
+
+.statusTime {
+  font-variant-numeric: tabular-nums;
 }
 
 .facts {

@@ -191,21 +191,16 @@
   animation: none;
 }
 
-/* The border of an entry with running work: a resting hairline and a glow
-   that circles it. The mask leaves only the border's width of the glow, and
-   the clip keeps the disc that forms it out of every ancestor's scrollable
-   overflow. */
+/* The border of an entry with running work: a resting hairline and a bar with
+   a solid head and a tail that fades to transparent circling it. The clip keeps
+   the moving beads out of every ancestor's scrollable overflow. */
 .glow {
-  --ring: 1px;
-
   position: absolute;
   inset: 0;
-  padding: var(--ring);
   overflow: clip;
   border-radius: inherit;
   color: var(--dsw-alias-label-secondary);
   box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsw-alias-border-l3);
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   pointer-events: none;
   opacity: 0;
   transition: opacity var(--motion);
@@ -215,30 +210,50 @@
   opacity: 1;
 }
 
-/* Soft disc whose center rides the rounded border via one compositor-driven
-   Web Animation (`glow.ts`). Its radius stays under the entry's 28px height,
-   which is also its least width, so it never reaches the opposite border. Only
-   an active or fading glow carries `data-active`, so an idle entry renders no
-   disc and holds no animation. */
-.disc {
+/* Masked 1px ring for the solid head and fading tail beads driven by `glow.ts`:
+   setting opacity here blends the group once at 40% without darkening overlaps,
+   while leaving the resting hairline on `.glow` at full contrast. Only an
+   active or fading glow carries `data-active`, so an idle entry mounts no
+   beads and holds no animations. */
+.track {
+  --ring: 1px;
+
   display: none;
+  box-sizing: border-box;
+  position: absolute;
+  inset: 0;
+  padding: var(--ring);
+  overflow: clip;
+  border-radius: inherit;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0.4;
+}
+
+.track[data-active] {
+  display: block;
+}
+
+/* Solid leading head and radial-gradient tail beads that fade to transparent
+   as their centers ride the rounded border via compositor-driven Web Animations
+   (`glow.ts`). Tail bead radii grow with lag behind the head while staying
+   under the entry's height so no bead reaches the opposite border, forming a
+   smooth tail fading to transparent across 30% of the perimeter. */
+.beadHead,
+.beadTail {
   position: absolute;
   top: 0;
   left: 0;
-  width: 54px;
   aspect-ratio: 1;
-  margin: -27px;
-  background: radial-gradient(
-    closest-side,
-    currentColor,
-    color-mix(in srgb, currentColor 55%, transparent) 41%,
-    color-mix(in srgb, currentColor 18%, transparent) 77%,
-    transparent
-  );
+  border-radius: 50%;
+  corner-shape: round;
 }
 
-.disc[data-active] {
-  display: block;
+.beadHead {
+  background: currentColor;
+}
+
+.beadTail {
+  background: radial-gradient(closest-side, currentColor 0%, transparent 100%);
 }
 
 /* Every width and place changes at once, counts change plainly, and the border rests. */
@@ -251,7 +266,7 @@
     animation: none;
   }
 
-  .disc[data-active] {
+  .track[data-active] {
     display: none;
   }
 }

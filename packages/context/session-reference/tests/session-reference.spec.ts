@@ -293,6 +293,13 @@ describe('session reference URI and inline mentions', () => {
     })
   })
 
+  it('encodes ids as unpadded base64url JSON for every padding length and both URL-safe symbols', () => {
+    expect(['a', 'ab', 'abc', '~~~', '???', '会话'].map(id => encodeSessionReferenceUri(brandString<SessionId>(id)))).toEqual([
+      'dsh-session:ImEi', 'dsh-session:ImFiIg', 'dsh-session:ImFiYyI', 'dsh-session:In5-fiI', 'dsh-session:Ij8_PyI',
+      'dsh-session:IuS8muivnSI',
+    ])
+  })
+
   it('rejects malformed explicit references and base64url-shaped bare candidates', () => {
     expect(() => decodeSessionReferenceUri('https://example.test')).toThrow(expectCode('SESSION_REFERENCE_INVALID_REFERENCE'))
     expect(() => parseSessionReferenceText('see dsh-session:IiJ')).toThrow(expectCode('SESSION_REFERENCE_INVALID_REFERENCE'))

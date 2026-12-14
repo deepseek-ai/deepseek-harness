@@ -89,6 +89,20 @@ An enabled inventory with no qualifying entries sends `packages: []`; disabling 
       "id": "session-id",
       "createdAt": 1780000000000
     },
+    "environment": {
+      "appVersion": "0.2.3-alpha.3",
+      "osName": "macos",
+      "osVersion": "darwin 24.6.0",
+      "osVersionFull": "15.6.1",
+      "osBuild": "24G90",
+      "osArch": "arm64",
+      "appArch": "arm64",
+      "shellImpl": "gnu-bash",
+      "shellVersion": "3.2.57",
+      "sandboxMode": "workspace-write",
+      "sandboxRunner": "seatbelt",
+      "sandboxEnforcement": "full"
+    },
     "afterSeq": -1,
     "throughSeq": 0,
     "events": [
@@ -110,11 +124,33 @@ An enabled inventory with no qualifying entries sends `packages: []`; disabling 
 | `version` | `1` | Schema version for `dsh_session_log` |
 | `sessionFormatVersion` | non-negative integer | Session format generation represented by this suffix |
 | `session` | object | Immutable wire projection of the current Session header |
+| `environment` | object | Host facts plus optional shell and sandbox facts for the sending installation |
 | `afterSeq` | integer | Greatest sequence recorded as accepted before this request, or `-1` |
 | `throughSeq` | non-negative integer | Greatest sequence represented by this request |
 | `events` | array | Contiguous events from `afterSeq + 1` through `throughSeq` |
 
 The first upload uses `afterSeq: -1`, and each later upload starts after the greatest accepted watermark for the same Session id. Each upload carries the longest contiguous run from that point whose serialized field fits `maxBytes`, 8 MiB by default and counted in UTF-8 bytes including the header and numeric fields, so a backlog above the limit spans several accepted requests. The sender snapshots the event array once per request; appends after that snapshot belong to a later request.
+
+### Host environment
+
+The `environment` member carries the sending installation's host facts on every request. The optional shell members describe the executable the executor actually spawns; the optional sandbox members describe the Session's resolved sandbox mode and the provider's selected runner. An unavailable fact is omitted, never encoded as `null`. Shell identity is probed once per `(dialect, executable)` pair; failed lookups or spawns retry, and a probe that cannot resolve the executable or its version omits only the affected members. `sandboxRunner` and `sandboxEnforcement` are absent until the provider reports a backend, for `danger-full-access`, and for providers without a built-in runner identity such as operator-supplied custom runners. The first eligible request can omit unsettled asynchronous facts; later requests reuse the settled cache.
+
+| Member | Presence | Meaning |
+|---|---|---|
+| `appVersion` | required | Launching application version, the same value the request's `User-Agent` carries |
+| `osName` | required | `macos`, `windows`, or the raw Node platform name |
+| `osVersion` | optional | Legacy `<platform> <kernel release>`, or Windows `major.minor.build.UBR`, matching the product-analytics field |
+| `osVersionFull` | optional | Windows `major.minor.build.UBR` or macOS product version; omitted when unavailable or unsupported |
+| `osBuild` | optional | Windows `CurrentBuildNumber` or macOS build from `sw_vers`; omitted when unavailable or unsupported |
+| `osArch` | optional | Architecture of the native host operating system; omitted where no system source reports it |
+| `appArch` | required | Architecture the runtime reports for this process |
+| `shellImpl` | optional | Shell implementation: `gnu-bash`, `zsh`, `dash`, `busybox-ash`, `fish`, `mksh`, `pwsh-5`, `pwsh-6`, `pwsh-7`, or `other`; `pwsh-5` denotes Windows PowerShell 5.1 |
+| `shellVersion` | optional | Version string reported by that shell executable, such as `5.2.21`, `3.2.57`, `7.4.6`, or `5.1.22621.4249` |
+| `sandboxMode` | optional | Session-resolved file-effect mode: `read-only`, `workspace-write`, or `danger-full-access` |
+| `sandboxRunner` | optional | Selected confinement runner: `bwrap`, `landlock`, `seatbelt`, or `windows-acl` |
+| `sandboxEnforcement` | optional | Enforcement completeness of the selected runner: `full` or `partial` |
+
+These optional members extend the version-1 `dsh_session_log` schema; the top-level `version` stays `1`. Adding a host-environment member does not change the embedded logical Session format.
 
 ### Wire Session header
 
@@ -161,6 +197,6 @@ Transport failures, non-2xx responses, and requests sent without extension field
 
 ## Exposure and receiver requirements
 
-The request headers expose the Harness application version, one anonymous Harness-home identity, and the requesting Session and its direct creator when available. `dsh_plugin_packages` exposes active npm package names and versions. Unless a composition disables it, `dsh_session_log` may expose the Session working directory, system-prompt snapshots, user and Assistant content, embedded Assistant streams, failed-attempt output, tool arguments and results, compaction summaries, feedback, and plugin-owned events. Adapter API keys are not Session events and therefore do not enter the field. When the endpoint is ineligible, the request omits the log and leaves its acceptance watermark in place.
+The request headers expose the Harness application version, one anonymous Harness-home identity, and the requesting Session and its direct creator when available. `dsh_plugin_packages` exposes active npm package names and versions. Unless a composition disables it, `dsh_session_log` may expose the Session working directory, system-prompt snapshots, user and Assistant content, embedded Assistant streams, failed-attempt output, tool arguments and results, compaction summaries, feedback, and plugin-owned events. Its `environment` member also exposes host operating-system and architecture facts, the shell executor's implementation and version, and the Session's sandbox mode, selected runner, and enforcement completeness. Adapter API keys are not Session events and therefore do not enter the field. When the endpoint is ineligible, the request omits the log and leaves its acceptance watermark in place.
 
-Receivers address extension fields by name, dispatch each field by its own `version`, preserve distinct package versions, and ignore JSON member ordering. A session-log receiver validates the contiguous sequence range before interpreting event types. An unrecognized canonical event without `ignorable: true` prevents lossless reconstruction. The base request remains usable without either the registry or a particular contribution; field absence means that contribution did not apply to that request. While a session-log backlog drains, `throughSeq` trails the Session's latest event, so a 2xx does not show that the receiver holds the current log.
+Receivers address extension fields by name, dispatch each field by its own `version`, preserve distinct package versions, ignore JSON member ordering, and ignore members they do not recognize within a known schema. A session-log receiver validates the contiguous sequence range before interpreting event types. An unrecognized canonical event without `ignorable: true` prevents lossless reconstruction. The base request remains usable without either the registry or a particular contribution; field absence means that contribution did not apply to that request. While a session-log backlog drains, `throughSeq` trails the Session's latest event, so a 2xx does not show that the receiver holds the current log.

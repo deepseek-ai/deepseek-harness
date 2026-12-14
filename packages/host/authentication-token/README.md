@@ -14,6 +14,7 @@ Open the tokenized launch URL to sign a browser Cookie, then continue accessing 
 ## Table of Contents
 
 - [Use this package](#use-this-package)
+- [Browser logouts](#browser-logouts)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
@@ -30,6 +31,9 @@ Mount this function plugin beside Connection and Credentials. It also injects `c
 | Field | Default | Meaning |
 |---|---|---|
 | `cookieMaxAgeDays` | `30` | Absolute browser and API Cookie lifetime in days |
+| `browserLogout` | `revoke` | Allow remote Token logout for online and offline devices. Set to `none` to disable it. |
+| `logoutRealm` | Listener protocol and port | Credential directory for this listener. Set a stable name to keep the same directory if a reverse proxy moves its listener. |
+| `logoutCloseTimeoutMs` | `3000` | Milliseconds to wait for a login’s WebSockets to close after its credential is revoked, before forcing closure. |
 
 Configure `printUrl` and `openBrowser` on the WebApp runtime, not this plugin. Authentication remains available without startup publication.
 
@@ -37,11 +41,24 @@ A root request carrying the launch-token query is handled by the original token 
 
 Browsers send one hostname's Cookies to every port, so the Cookies of all signed-in authorities on that hostname travel in one `Cookie` request header. A successful root exchange therefore also expires the other authorities' Cookies its request carries, except the 16 with the latest claimed issue time. It selects only names of the generated form and reads the issue time without verifying the signature, because another Harness home signs with a different secret. `/connect` exchanges expire nothing.
 
-Browser v1 Cookies authenticate to one shared Peer owned by this plugin. `/connect` declares anonymous route admission: Connection checks the source, then the handler verifies the launch token, creates an API Peer, and signs its ID in a v2 Cookie. A valid v2 Cookie authenticates pages and API requests through the same Provider. The Peer's principal and RemoteAccess determine permissions; there is no page/API purpose level. Token permits one `/api/remote.mux` Socket per API Peer: duplicate attachment returns 409 without revoking the first connection. Closing that Socket revokes the credential synchronously, then disposes the Peer; later requests using that Cookie are refused. Other upgrade routes, including Inspector CDP, neither claim the Peer nor revoke it on closure.
+Opening a valid launch URL issues a browser Cookie valid for another `cookieMaxAgeDays`. Token renews the login when the first Cookie with the expected name is valid for this authority and protocol. Otherwise it starts a separate login. Each login gets its own Peer on first authentication, including requests that supply only headers. A request with headers and an abort signal holds its Peer until the signal ends. Overlapping requests and open connections keep the Peer alive and reuse it across Cookie renewal. If Device Hub mounts or reloads, Token registers its active Peers so open tabs can report presence on their existing WebSockets.
 
-The signing secret remains the `client-connection/browser-session` grant record in Credentials. Cookie names, signed audiences, expiry validation, and the listener-controlled `Secure` attribute follow the existing protocol. Reloading retains this root application's launch token and still-valid Cookies while creating a new plugin-owned shared Peer. Token activation failure may leave the application running without this verifier; it does not permit unauthenticated access to protected routes. Desktop can mount this Provider alongside its private-credential Provider.
+Token registers the original login time with Device Hub from the signed Cookie. Renewal preserves this time. Cookies issued without a login time leave it unknown. After a successful token exchange, supporting browsers can report their model, operating system version, and full browser version on later requests. Device Hub reads the Client Hints and User-Agent from each admitted request. Token uses the result to update the same login’s device information.
+
+`/connect` declares anonymous route admission: Connection checks the source, then the handler verifies the launch token, creates an API Peer, and signs its ID in a v2 Cookie. A valid v2 Cookie authenticates pages and API requests through the same Provider. The Peer's principal and RemoteAccess determine permissions; there is no page/API purpose level. Token permits one `/api/remote.mux` Socket per API Peer: duplicate attachment returns 409 without revoking the first connection. Closing that Socket revokes the credential synchronously, then disposes the Peer; later requests using that Cookie are refused. Other upgrade routes, including Inspector CDP, neither claim the Peer nor revoke it on closure.
+
+The signing secret remains the `client-connection/browser-session` grant record in Credentials. Cookie names, signed audiences, expiry validation, and the listener-controlled `Secure` attribute follow the existing protocol. Reloading retains this root application's launch token and still-valid Cookies and creates new Peer scopes on demand. Token activation failure may leave the application running without this verifier; it does not permit unauthenticated access to protected routes. Desktop can mount this Provider alongside its private-credential Provider.
 
 -----
+
+<a id="browser-logouts"></a>
+## Browser logouts
+
+For a device logout, Token revokes every browser credential it has associated with the device, persists the decision and closes those credentials' connections across tabs. Token returns `partial` if it revoked the credentials but could not confirm that every connection closed. A new logout request retries those connections. Other devices keep their access. [Sign out a device](../device-hub/README.md#sign-out-a-device)
+
+Token uses a private fingerprint of the signed authority and nonce so renewed Cookies and reconnecting tabs refer to the same credential. When Device Hub identifies the login’s Peer, Token records its device ID and retains the association across disconnects. Cookie admission carries the last known device ID. When Device Hub reloads, Token supplies the same history for each live Peer while the browser confirms its current profile. Active WebSockets stay open. Natural Cookie expiry affects admission of new requests.
+
+Token verifies and renews existing v1 browser Cookies with the original signing key, including Cookies issued without a nonce. Device revocations are stored separately. When the credential is revoked, the Cookie alone cannot open protected routes. If Token cannot confirm revocations, it reports temporary unavailability. The next sign-in or device logout request retries the credential store. If Token finds an invalid record during activation, it reports the record key and fails to load. Restore a compatible record and reload Token. The `/connect` v2 API credential keeps its own Peer lifecycle.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -49,9 +66,9 @@ The signing secret remains the `client-connection/browser-session` grant record 
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The plugin prepares its signer, creates a shared Peer through Connection, and registers through `ctx.connection.authentication` a verifier returning that Peer for v1 Cookies or resolving a verified v2 ID through its own API Peer map. It uses the same verification for pages and API calls. Its WebServer request listener owns root token exchange, while an anonymous exact route owns `/connect`.
+The plugin registers its verifier through `ctx.connection.authentication`. Token uses the same login fingerprint to find the browser Peer and its connections, store the device binding, and enforce revocation. Token derives the login’s provisional device ID from this fingerprint. For a valid v1 Cookie without a nonce, Token derives one from its verified signature and carries it into the renewed Cookie. Verified v2 API credentials resolve through the plugin’s API Peer map. The WebServer request listener owns root token exchange, while an anonymous exact route owns `/connect`.
 
-Beside that route, a `webserver/upgrade` listener delegates non-mux paths and recognizes owned API Peers on `/api/remote.mux` by `apiPeers.get(peer.id) === peer`; shared browser Peers and other Providers delegate with `next()`. This listener runs after route admission and before protocol handling. Socket close, error, and upgrade failure revoke the API credential before asynchronous disposal. Peer disposal also closes its Socket. Cleanup is idempotent; the Web integration scope removes its listeners, revokes its API credentials, destroys only its owned API Sockets, and awaits Socket closure and Peer cleanup. Late middleware cannot restore a revoked Peer. A synchronous `webserver/entry-url` listener contributes the signed URL; its event and entry type are declared by WebServer, without a dependency on the WebApp bundle.
+On a WebSocket upgrade, Token verifies that the browser Cookie still authenticates the admitted Peer. When revoking the login, Token cancels pending handshakes and waits for that Peer’s upgraded sockets to close. For API Peers, Token recognizes its own `/api/remote.mux` connections by `apiPeers.get(peer.id) === peer`. Socket closure, error or upgrade failure revokes the API credential before asynchronous disposal. Disposing an API Peer closes its socket. When the Web integration unloads, it revokes its API credentials and awaits cleanup of their sockets and Peers. A synchronous `webserver/entry-url` listener contributes the signed URL.
 
 The original launch-token lifetime and Cookie algorithms stay in the internal [BrowserAuth implementation](src/browser-auth.ts). The [plugin entry](src/index.ts) supplies the Connection, ConnectionAuthentication, and WebServer integration, and [internal types](src/types.ts) describe the HTTP operations used by the signer.
 
@@ -79,7 +96,7 @@ None; authentication does not modify model requests.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- Browser Cookies share one plugin-owned Peer; ending the plugin scope ends its live connections together.
+- The browser category is signed into the Cookie at sign-in. The model, operating system, and browser details come from request headers for display. Fields with and without versions depend on what the browser reports. A copied bearer login Cookie can authenticate its holder until expiry or revocation.
 - One browser stays signed in to at most 17 authorities of one hostname: the latest sign-in and the 16 most recently issued others. The root exchange ranks by issue time, not by last use; an authority whose Cookie it expires answers 401 on the next page load until its launch URL is opened again.
 - A browser whose `Cookie` header already exceeds the 16,384-byte request-header limit of Node.js receives 431 before the exchange runs, so nothing expires until the user clears that hostname's site data. Sign-ins on Hosts that expire nothing still add Cookies.
 - Plain HTTP transports bearer Cookies without encryption. Listener TLS determines the Cookie's `Secure` attribute.

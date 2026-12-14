@@ -1,8 +1,16 @@
 .root { display: flex; flex: 1; flex-direction: column; box-sizing: border-box; height: 100%; min-height: 0; padding-top: 8px; color: var(--dsw-alias-label-primary); font-size: 13px; }
-.screen { flex: 1; min-height: 0; min-width: 0; overflow: hidden; padding: 8px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); }
+.screen { flex: 1; min-height: 0; min-width: 0; overflow: hidden; padding: 8px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); isolation: isolate; }
 .screen :global(.xterm) { height: 100%; }
 .screen :global(.xterm-viewport) { background: var(--dsw-alias-bg-base); }
 .status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 5px 12px; background: var(--dsw-alias-bg-l2); }
+/* A zero-height anchor on the screen's top edge: the hand-back action floats over the output, so showing it never
+   resizes the terminal. The screen isolates the emulator's own layers below it. */
+.handBack { position: relative; z-index: 1; flex: none; height: 0; }
+.handBack .handBackAction { position: absolute; top: 6px; right: 14px; background: var(--dsw-alias-button-floating-fill); box-shadow: var(--dsw-elevation-soft); }
+/* The hover tint lies over the opaque fill; the selector outranks the outline Button's own hover rule. */
+@media (hover: hover) {
+  .handBack .handBackAction:hover:not(:disabled) { background: linear-gradient(var(--dsw-alias-interactive-bg-hover), var(--dsw-alias-interactive-bg-hover)), var(--dsw-alias-button-floating-fill); }
+}
 .error { margin: 0; padding: 10px 12px; overflow-wrap: anywhere; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-l2); }
 .empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 0; padding: 24px; overflow: auto; text-align: center; }
 .emptyMessage { max-width: 28ch; margin: 0; line-height: 1.6; overflow-wrap: anywhere; }

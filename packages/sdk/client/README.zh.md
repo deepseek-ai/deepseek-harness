@@ -169,6 +169,7 @@ console.log(result.finalResponse)
 - [Python SDK](../../../python/README.zh.md) — 共享同一运行时对端与协议的设计孪生。
 - [SDK subagent 后端](../../subagent/subagent-dsh-sdk/README.zh.md) — harness 内部消费本客户端的例子。
 - [SDK 应用组合包](../../bundle/sdk-app/README.zh.md) — 本客户端启动的 `dsh --profile sdk` 运行时应用。
+- [SDK preset 组合包](../../bundle/sdk-preset/README.zh.md) — `sdk-preset` profile，其 Agent 挂载 Web 应用的 agent preset；用 `profile: 'sdk-preset'` 选择。
 
 -----
 

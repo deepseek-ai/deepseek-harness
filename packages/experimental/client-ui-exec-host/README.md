@@ -36,7 +36,7 @@ The bundle inserts four plugin rows, each without configuration:
 | `tool-exec-host` | [`@deepseek-ai/dsh-tool-exec-host`](../tool-exec-host/README.md) | The Session's recorded selection, and routing of the tool calls that support execution hosts, in the default switch style |
 | `client-ui-exec-host` | This package | The New Session option and the Session panel row |
 
-With `Host dev` in `~/.ssh/config`, adding the bundle is the whole setup: start a **New Session**, choose `dev`, choose a directory, and the Session's tool calls run there. The SSH connection starts at the first directory read. Each destination needs an SSH server, a POSIX shell, and a supported Node, and its host key must already be in `known_hosts` or pinned in `ssh.hostKeys`; the [SSH configuration provider](../exec-host-ssh-config/README.md#use-this-package) and the [single SSH provider](../exec-host-ssh/README.md) describe these requirements. A profile patch changes discovery on the `exec-host-ssh-config` row, for example to name a Node executable outside the remote `PATH` or to list only some aliases:
+With `Host dev` in `~/.ssh/config`, adding the bundle is the whole setup: start a **New Session**, choose `dev`, choose a directory, and the Session's tool calls run there. The SSH connection starts at the first directory read. Each destination needs an SSH server and a login shell supported by the [SSH provider](../exec-host-ssh/README.md#node-runtime), which installs Node for recognized targets by default. The host key must already be in `known_hosts` or pinned in `ssh.hostKeys`; see the [SSH configuration provider](../exec-host-ssh-config/README.md#use-this-package). A profile patch changes discovery on the `exec-host-ssh-config` row, for example to name a Node executable outside the remote `PATH` or to list only some aliases:
 
 ```yaml
 - id: exec-host-ssh-config
@@ -46,7 +46,7 @@ With `Host dev` in `~/.ssh/config`, adding the bundle is the whole setup: start 
       node: /opt/node/bin/node
 ```
 
-With an execution host registered, start a **New Session** and open the option at the right of the composer row, which shows **Local machine** until a host is chosen. The menu first states where tool calls run now, then lists the local machine and the registered execution hosts. Choosing a host closes the menu and opens this app's directory browser on that host, starting at the Session's local directory, so a host that holds the same project at the same path needs one more click; **Open** records the directory the browser shows, and **Cancel** leaves the previous selection alone.
+With an execution host registered, start a **New Session** and open the option at the right of the composer row, which shows **Local machine** until a host is chosen. The menu first states where tool calls run now, then lists the local machine and the registered execution hosts. Choosing a host closes the menu and opens this app's directory browser on that host, starting at that host's home directory; **Open** records the directory the browser shows, and **Cancel** leaves the previous selection alone.
 
 The browser is the one that picks a local workspace directory, so the selection navigates the same way: breadcrumbs, the parent level, typing a path, a hidden-file toggle, and a child list that scrolls. A directory this execution host does not have opens nothing, and the browser reports it in its own error surface, where editing the path is the way to a directory the host does have. The browser's **New folder** action is absent here, because an execution host has no way to create one.
 
@@ -65,8 +65,8 @@ The Host half registers a Typert Remote service named `execHostOption` with four
 
 | Method | Behavior |
 |---|---|
-| `state(session, signal)` | Lists the registered execution hosts, the Session's selection, and the Session's local directory, which is where the directory menu starts. A Host without the tool-exec-host service lists no execution hosts, which leaves the option hidden. |
-| `listDirectories(handle, path, signal)` | Lists one directory of an execution host through `ExecHostFiles` over `ctx.execHosts`: the canonical path, its breadcrumb ancestry from the host's own root, and the direct subdirectories in name order. A read that fails reports the directory above the requested path, read in the syntax that path shows, so the menu can still climb. |
+| `state(session, signal)` | Lists the registered execution hosts and the Session's current selection. A Host without the tool-exec-host service lists no hosts, which leaves the option hidden. |
+| `listDirectories(handle, path, signal)` | Lists one directory of an execution host through `ExecHostFiles` over `ctx.execHosts` (or that host's home directory when `path` is omitted): the canonical path, the host's home anchor, its breadcrumb ancestry from the host's own root, and the direct subdirectories in name order. A failed directory read reports the directory above the requested path, read in the syntax that path shows; a failure before a path is resolved reports `execHostOption/unavailable`. |
 | `setSelection(session, handle, cwd, signal)` | Records the execution host and directory through `ctx.toolExecHosts.set()`, which validates the host, checks the directory on it, and appends the Session's `workspace-root/change` with the Session's unchanged local `cwd`. |
 | `clearSelection(session, signal)` | Records the local machine the same way, which appends a `workspace-root/change` without a `host`. |
 
@@ -87,7 +87,7 @@ The browser half contributes one entry to `conversation.hero.options` with the i
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the [`tool-exec-host` plugin](../tool-exec-host/README.md#model-experience), which runs supported tool calls on the chosen execution host and, under this bundle's default settings, does not name the selected host in the model's runtime context.
+Indirectly, through the [`tool-exec-host` plugin](../tool-exec-host/README.md#model-experience), which runs supported tool calls on the chosen execution host and, under this bundle's default settings, makes that host the model's only machine: the model's working directory is the chosen directory, its context names no host, and the skills whose resources are on this machine give way to the host's own.
 
 #### KV Cache effect
 

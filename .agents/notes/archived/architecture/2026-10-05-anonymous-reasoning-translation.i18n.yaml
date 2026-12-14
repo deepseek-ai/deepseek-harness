@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-10-05-anonymous-reasoning-translation.md
+2026-10-05-anonymous-reasoning-translation.md: 68190d4e175cf1cb581b43ae5e67d51c08a77469
+2026-10-05-anonymous-reasoning-translation.zh.md: e9d91cf4110d70d45ec0471f157cc2a39c9b7881

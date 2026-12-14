@@ -161,14 +161,15 @@ describe('nested conditional inventory', () => {
     expect(() => verifyNoNestedConditionals(root)).toThrow(`${sourcePath}:1`)
   })
 
-  it('requires pruning retired counts while preserving the remaining finding', () => {
+  it('tolerates retired counts during ordinary checks and prunes them on demand', () => {
     const root = fixture()
     write(root, sourcePath, `${nested}const other = x ? y ? 1 : 2 : 3\n`)
     write(root, 'apps/retired.ts', 'const retired = a ? b ? c : d : e\n')
-    recordBaseline(root)
+    const baseline = recordBaseline(root)
     write(root, sourcePath, nested)
     unlinkSync(join(root, 'apps/retired.ts'))
-    expect(() => verifyNoNestedConditionals(root)).toThrow(/remove retired baseline entries/u)
+    expect(verifyNoNestedConditionals(root)).toBe(1)
+    expect(readFileSync(join(root, baselinePath), 'utf8')).toBe(baseline)
     expect(verifyNoNestedConditionals(root, true)).toBe(1)
     expect(JSON.parse(readFileSync(join(root, baselinePath), 'utf8')))
       .toEqual(countNestedConditionals(findNestedConditionals(sourcePath, nested)))

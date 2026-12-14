@@ -368,6 +368,62 @@ describe('agent access', () => {
     expect(handle.write).not.toHaveBeenCalled()
   })
 
+  it('returns control to the agent on hand-back at the shell prompt, and the person takes over again by typing', async () => {
+    const { terminal, handle } = fixture(agentInfo)
+    vi.spyOn(handle, 'inspectForeground').mockResolvedValue({ processGroupId: handle.pid, inputWaiting: false })
+    const view = await attach(terminal)
+    view.input.push({ type: 'write', sequence: 1, data: '482913\r', typed: true })
+    expect(await readFrame(view.iterator)).toMatchObject({ type: 'state', info: { control: 'user' } })
+    expect(await readFrame(view.iterator)).toEqual({ type: 'ack', sequence: 1 })
+    expect(await terminal.handBack(false)).toBe('returned')
+    expect(await readFrame(view.iterator)).toMatchObject({ type: 'state', info: { control: 'agent', origin: 'agent' } })
+    await terminal.agentWrite('pwd\r')
+    expect(handle.write.mock.calls).toEqual([['482913\r'], ['pwd\r']])
+    view.input.push({ type: 'write', sequence: 2, data: 'x', typed: true })
+    expect(await readFrame(view.iterator)).toMatchObject({ type: 'state', info: { control: 'user' } })
+    await expect(terminal.agentWrite('late\r')).rejects.toMatchObject({ code: 'user-control' })
+  })
+
+  it('asks for confirmation before hand-back unless the shell is known to own the foreground', async () => {
+    const { terminal, handle } = fixture({ ...agentInfo, control: 'user' })
+    const inspect = vi.spyOn(handle, 'inspectForeground')
+    inspect.mockResolvedValueOnce({ processGroupId: 77, inputWaiting: true })
+    expect(await terminal.handBack(false)).toBe('needs-confirmation')
+    inspect.mockResolvedValueOnce(undefined)
+    expect(await terminal.handBack(false)).toBe('needs-confirmation')
+    inspect.mockRejectedValueOnce(new Error('ps failed'))
+    expect(await terminal.handBack(false)).toBe('needs-confirmation')
+    expect(terminal.info.control).toBe('user')
+    const revision = terminal.revision
+    expect(await terminal.handBack(true)).toBe('returned')
+    expect(inspect).toHaveBeenCalledTimes(3)
+    expect(terminal.info.control).toBe('agent')
+    expect(terminal.revision).toBe(revision + 1)
+    expect(await terminal.handBack(false)).toBe('returned')
+    expect(terminal.revision).toBe(revision + 1)
+  })
+
+  it('cannot hand back a terminal the person opened, one its agent released, or one that ended', async () => {
+    expect(await fixture().terminal.handBack(true)).toBe('unavailable')
+
+    const released = fixture(agentInfo)
+    released.terminal.agentRelease()
+    expect(released.terminal.info).toMatchObject({ origin: 'agent', control: 'user', agentReleased: true })
+    const revision = released.terminal.revision
+    released.terminal.agentRelease()
+    expect(released.terminal.revision).toBe(revision)
+    expect(await released.terminal.handBack(true)).toBe('unavailable')
+    await expect(released.terminal.agentWrite('ls\r')).rejects.toMatchObject({ code: 'user-control' })
+    expect(released.handle.terminate).not.toHaveBeenCalled()
+
+    const ended = fixture({ ...agentInfo, control: 'user' })
+    ended.output.end()
+    ended.outcome.resolve({ exitCode: 0, signal: null })
+    await expect.poll(() => ended.terminal.info.state).toBe('exited')
+    expect(await ended.terminal.handBack(true)).toBe('unavailable')
+    expect(ended.terminal.info.control).toBe('user')
+  })
+
   it('renders pages and marked output once draining applies queued output', async () => {
     const { terminal, output } = fixture(agentInfo)
     output.write(Buffer.from('$ earlier\r\n'))

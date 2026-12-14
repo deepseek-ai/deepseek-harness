@@ -11,14 +11,7 @@ export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, strin
   'packages/experimental/exec-host': '@deepseek-ai/dsh-exec-host',
   'packages/experimental/exec-host-ssh': '@deepseek-ai/dsh-exec-host-ssh',
   'packages/experimental/tool-exec-host': '@deepseek-ai/dsh-tool-exec-host',
-  'packages/experimental/app-cast': '@deepseek-ai/dsh-app-cast',
-  'packages/experimental/cua': '@deepseek-ai/dsh-cua',
-  'packages/experimental/cua-bundle': '@deepseek-ai/dsh-cua-bundle',
-  'packages/experimental/cua-macos': '@deepseek-ai/dsh-cua-macos',
-  'packages/experimental/cua-mcp': '@deepseek-ai/dsh-cua-mcp',
-  'packages/experimental/cua-windows': '@deepseek-ai/dsh-cua-windows',
   'packages/experimental/timeline': '@deepseek-ai/dsh-timeline',
-  'packages/experimental/frame-forwarding': '@deepseek-ai/dsh-frame-forwarding',
   'packages/experimental/client-ui-office-frame-forwarding': '@deepseek-ai/dsh-client-ui-office-frame-forwarding',
   'packages/experimental/office-frame-forwarding-bundle': '@deepseek-ai/dsh-office-frame-forwarding-bundle',
   'packages/experimental/tool-session-query': '@deepseek-ai/dsh-tool-session-query',
@@ -52,7 +45,7 @@ export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, strin
   'packages/experimental/client-ui-read-aloud': '@deepseek-ai/dsh-client-ui-read-aloud',
   'packages/experimental/read-aloud-bundle': '@deepseek-ai/dsh-read-aloud-bundle',
   'packages/experimental/client-ui-sidechat': '@deepseek-ai/dsh-client-ui-sidechat',
-  'packages/experimental/client-ui-rewind': '@deepseek-ai/dsh-client-ui-rewind',
+  'packages/experimental/client-ui-slot-inspector': '@deepseek-ai/dsh-client-ui-slot-inspector',
   'packages/experimental/llm-mock': '@deepseek-ai/dsh-llm-mock',
 } satisfies Record<`packages/experimental/${string}`, `@deepseek-ai/dsh-${string}`>
 

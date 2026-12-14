@@ -28,7 +28,7 @@ The authoring environment is independently optional through `deepseek_harness_ru
 
 ## Start a runtime
 
-The Python SDK has no separate application entrypoint. It launches the bundled `dsh` CLI with `--profile sdk`; the selected profile owns the JSON-RPC server, agent composition, credentials, persistence, tools, and shutdown behavior.
+The Python SDK has no separate application entrypoint. It launches the bundled `dsh` CLI with `--profile sdk`; the selected profile owns the JSON-RPC server, agent composition, credentials, persistence, tools, and shutdown behavior. Pass `profile="sdk-preset"` to run Agents composed from the Web app's agent presets; the [SDK preset bundle](../../packages/bundle/sdk-preset/README.md) describes preset selection and patches.
 
 Every launch requires an explicit Harness home. Pass `dsh_home` or provide a non-empty `DSH_HOME` in the child environment. The SDK deliberately never discovers `~/.dsh`.
 

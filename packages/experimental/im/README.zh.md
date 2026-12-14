@@ -310,6 +310,6 @@ You are the IM session of a bot: you receive every message that addresses the bo
 <details>
 <summary>维护者工作记录——点击展开</summary>
 
-关于 `@deepseek-ai/dsh-im` 与其插件之间的职责边界，见 [IM 架构说明](../../../.agents/notes/implemented/architecture/2026-10-25-im-architecture-v4.zh.md)；profile 为何只挂载宿主与命令插件，见[共享会话说明](../../../.agents/notes/implemented/simplification/2026-10-28-im-shared-session-minimal-plane.zh.md)；存储域命名规则见 [IM 存储单元身份说明](../../../.agents/notes/implemented/architecture/2026-10-25-im-storage-unit-identity.zh.md)。
+无。
 
 </details>

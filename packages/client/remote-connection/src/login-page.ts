@@ -16,6 +16,14 @@ body{margin:0;min-height:100dvh}
 .card{display:flex;flex-direction:column;gap:12px;box-sizing:border-box;min-width:0;width:100%;max-width:360px}
 .methods{display:grid;gap:24px}
 .card:not(:has(.methods)),.methods>*{box-sizing:border-box;min-width:0;padding:24px;border:.5px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:var(--dsw-radius-lg,12px);background:light-dark(#fff,#232324)}
+.card[hidden],.pending[hidden]{display:none}
+body[data-qr-pending]{background:light-dark(#fff,#171717)}
+.pending{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}
+.wordmark{font-size:16px;line-height:24px;font-weight:500;letter-spacing:.08em;color:light-dark(#0f1115,#f9fafb)}
+.pending-status{font-size:12px;line-height:18px;color:light-dark(#81858c,#adb2b8)}
+.spinner{box-sizing:border-box;width:24px;height:24px;border:2px solid light-dark(rgb(0 0 0 / 10%),rgb(255 255 255 / 12%));border-top-color:light-dark(#0f1115,#f9fafb);border-radius:50%;corner-shape:round;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
 h1{margin:0;font-size:20px;line-height:1.3;font-weight:500}
 p{margin:0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 .description,.hint{color:color-mix(in srgb,currentColor 72%,transparent)}
@@ -47,7 +55,7 @@ function scriptJson(value: typeof loginLocales): string {
 
 function documentHtml(title: string, content: string, script: string, pairingEnabled = false): string {
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>${title}</title><style>${pageStyle}</style></head><body><main class="page"><section class="card" aria-labelledby="title">${content}</section></main><script>${script}</script>${pairingEnabled ? '<script defer src="./pairing/client.js"></script>' : ''}</body></html>`
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>${title}</title><style>${pageStyle}</style></head><body><main class="page"><section id="auth-card" class="card" aria-labelledby="title">${content}</section><div id="qr-pending" class="pending" hidden><div class="wordmark">${loginLocales.en.productName}</div><div class="spinner" aria-hidden="true"></div><p id="pending-status" class="pending-status" role="status"></p></div></main><script>${script}</script>${pairingEnabled ? '<script defer src="./pairing/client.js"></script>' : ''}</body></html>`
 }
 
 /**
@@ -143,7 +151,7 @@ export function enterAuthenticationPage(
 /**
  * Render Remote's root login page, without a Token value or private boot data.
  * @param options - Token login and device-pairing availability.
- * @returns sign-in cards with titles and descriptions above controls, below the shared heading and QR feedback.
+ * @returns sign-in cards and a separate full-page QR exchange status, without authenticated Client modules.
  */
 export function renderAuthenticationPage(options: AuthenticationPageOptions): string {
   const t = loginLocales.en
@@ -157,7 +165,7 @@ export function renderAuthenticationPage(options: AuthenticationPageOptions): st
 }
 
 /**
- * Exchange an invitation fragment while retaining the ordinary sign-in choices.
+ * Exchange an invitation fragment behind a full-page status; failures restore the sign-in choices.
  * @param locales - copy embedded with the root-page initializer.
  */
 export function enterBrowser(locales: typeof loginLocales): void {
@@ -169,14 +177,20 @@ export function enterBrowser(locales: typeof loginLocales): void {
   const target = new URL(clean)
   target.searchParams.set('login', 'qr')
   const t = locales[document.documentElement.lang === 'zh' ? 'zh' : 'en']
+  const card = document.getElementById('auth-card') as HTMLElement
+  const pending = document.getElementById('qr-pending') as HTMLElement
+  const pendingStatus = document.getElementById('pending-status') as HTMLElement
   const notice = document.getElementById('qr-notice') as HTMLElement
   const status = document.getElementById('status') as HTMLElement
   const open = document.getElementById('open') as HTMLAnchorElement
-  notice.hidden = false
   open.textContent = t.open
   // Object methods keep Host-side name helpers out of the serialized browser script.
   const { showError } = {
     showError(this: void, message: string, checkApp = false): void {
+      delete document.body.dataset.qrPending
+      pending.hidden = true
+      card.hidden = false
+      notice.hidden = false
       status.textContent = message
       status.setAttribute('role', 'alert')
       notice.dataset.state = 'error'
@@ -187,9 +201,17 @@ export function enterBrowser(locales: typeof loginLocales): void {
     showError(t.invalid)
     return
   }
-  status.textContent = t.pending
+  pendingStatus.textContent = t.pending
+  card.hidden = true
+  pending.hidden = false
+  document.body.dataset.qrPending = ''
   const lifetime = new AbortController()
-  const abort = lifetime.abort.bind(lifetime, undefined)
+  const { abort } = {
+    abort(this: void): void {
+      lifetime.abort()
+      showError(t.networkFailed, true)
+    },
+  }
   window.addEventListener('pagehide', abort, { once: true })
   void fetch(`${target.pathname}${target.search}`, {
     method: 'POST',

@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-Web bundle 挂载此插件。Client 入口向 `ctx.uiConversation.interactions` 注册选区操作，并通过 UserText 规则渲染引用。插件卸载时会移除这些注册。选区按钮使用共享浮层描边与阴影。
+Web bundle 挂载此插件。Client 入口向 `ctx.uiConversation.interactions` 注册选区操作，声明 `conversation.chat.selection-actions` 子 Slot 以供其他插件在选区悬浮胶囊内追加次级操作，并通过 UserText 规则渲染引用。插件卸载时会移除这些注册。选区胶囊使用共享浮层描边与阴影。
 
 -----
 
@@ -35,7 +35,7 @@ Web bundle 挂载此插件。Client 入口向 `ctx.uiConversation.interactions` 
 <details>
 <summary>实现细节 — 点击展开</summary>
 
-输入框使用共享的 [Markdown 格式化工具](../../client/ui-primitives/README.zh.md#rendering-agent-output) 编码引用文本；插件负责[引用识别与解码](src/client/quote-text.ts)。Quote 预览将正文及已识别的 Session 标签作为纯文本呈现，统一文字样式，不展示 reference chip 装饰。转录将引用旁的空行显示为一个空格，将该处其余的每个换行显示为换行，因此已发送消息保留草稿中的分行。选区是否可操作、原地定位与关闭由 conversation 交互服务负责；引用操作从 DOM 提取文本。输入框负责 QuoteNode 编辑和序列化。
+输入框使用共享的 [Markdown 格式化工具](../../client/ui-primitives/README.zh.md#rendering-agent-output) 编码引用文本；插件负责[引用识别与解码](src/client/quote-text.ts)。Quote 预览将正文及已识别的 Session 标签作为纯文本呈现，统一文字样式，不展示 reference chip 装饰。转录将引用旁的空行显示为一个空格，将该处其余的每个换行显示为换行，因此已发送消息保留草稿中的分行。选区是否可操作、原地定位与关闭由 conversation 交互服务负责；[`QuoteSelectionAction`](src/client/QuoteSelection.tsx) 从 DOM 提取文本，并在同一裁剪胶囊内以 `{ readText, clearSelection, dismiss }` 渲染 `conversation.chat.selection-actions` 次级条目。输入框负责 QuoteNode 编辑和序列化。
 
 </details>
 

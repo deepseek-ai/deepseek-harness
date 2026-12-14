@@ -2,6 +2,8 @@ import { Context } from '@deepseek-ai/cordis'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderContextSections } from '@deepseek-ai/dsh-system-prompt'
+import type { ToolExecHostService } from '@deepseek-ai/dsh-tool-exec-host'
+import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { cliPathContextText, registerCliPathContext, type CliPathContext } from '../src/context.ts'
 
@@ -66,6 +68,30 @@ describe('registerCliPathContext', () => {
     await register(ctx, { ...CLI, executable: '/opt/{{tools}}/fixture-cli' })
 
     expect((await rendered(ctx))[0]?.text).toContain('/opt/{{tools}}/fixture-cli')
+  })
+
+  it.each([
+    ['the model cannot switch hosts', false, false],
+    ['the model can switch hosts', true, true],
+    ['no tool-exec-host service reports the mode', undefined, true],
+  ] as const)('names the executable to an Agent on a selected execution host unless that host is its only machine (%s)', async (_name, allowHostSwitch, shown) => {
+    const ctx = await requiredContextOnly()
+    const selected = new Set<object>()
+    if (allowHostSwitch !== undefined) ctx.provide('toolExecHosts', { allowHostSwitch } satisfies Pick<ToolExecHostService, 'allowHostSwitch'>)
+    ctx.provide('workingDirectory', {
+      host: (session: object) => selected.has(session) ? { id: 'build', cwd: '/srv/app' } : undefined,
+    } satisfies Pick<WorkingDirectoryService, 'host'>)
+    await register(ctx, CLI)
+    const session = {}
+    // The context reads only the Agent's Session.
+    const agent = { session } as never
+    const forAgent = async () => renderContextSections(await ctx.systemPrompt.assemble({ agent }))
+    const text = [{ name: 'fixture:cli', text: cliPathContextText(CLI, process.platform) }]
+
+    expect(await forAgent()).toEqual(text)
+    selected.add(session)
+    expect(await forAgent()).toEqual(shown ? text : [])
+    expect(await rendered(ctx)).toEqual(text)
   })
 
   it('contributes nothing while the CLI is not ready', async () => {

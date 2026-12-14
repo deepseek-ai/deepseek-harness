@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-08-28-ctx-remote-failure-vocabulary.md
+2026-08-28-ctx-remote-failure-vocabulary.md: 6bb5c17ba05273e02350edef595df95df4a66ad2
+2026-08-28-ctx-remote-failure-vocabulary.zh.md: 9021a6c85d9483cf987c4e68c24bb58514be0132

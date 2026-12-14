@@ -1,10 +1,10 @@
-import { access, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, realpath, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { serialize } from 'node:v8'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { serveConnection } from '../src/daemon.ts'
+import { daemonHome, serveConnection } from '../src/daemon.ts'
 import { SANDBOX_UNAVAILABLE } from '../src/errors.ts'
 import { EXEC_HOST_PROTOCOL_VERSION, RemoteRequestError, RpcPeer, type RpcHandler } from '../src/protocol.ts'
 import { probeRunner } from '../src/sandbox.ts'
@@ -67,7 +67,7 @@ function connection(
 async function daemon(handler?: RpcHandler, sizes = bounds, cancelGraceMs = 10_000): Promise<Opened> {
   const opened = connection(handler, sizes, { cancelGraceMs })
   await expect(opened.peer.request('auth', authRequest(opened.limits))).resolves.toEqual(
-    authReply({ cwd: process.cwd(), sandbox: noRunner }),
+    authReply({ cwd: process.cwd(), home: daemonHome(), sandbox: noRunner }),
   )
   return opened
 }
@@ -99,10 +99,17 @@ describe('execution host daemon', () => {
     expect((await stopped.closed).message).toBe('replaced')
   })
 
-  it('refuses requests before auth, a second auth, another protocol, a missing capability, unaccepted mechanisms and invalid limits', async () => {
+  it('closes a connection that sends a request other than auth, or file bytes, before it authenticates', async () => {
+    const early = connection()
+    await expect(early.peer.request('run', { run: 1, ...shipped('() => 1'), args: null })).rejects.toThrow()
+    expect((await early.closed).message).toBe('Execution host peer sent a request frame before completing the auth handshake')
+    const stray = connection()
+    stray.input.write(frame({ type: 'stream', id: 1, reply: false, data: Buffer.of(1) }))
+    expect((await stray.closed).message).toBe('Execution host peer sent a stream frame before completing the auth handshake')
+  })
+
+  it('refuses a second auth, another protocol, a missing capability, unaccepted mechanisms and invalid limits', async () => {
     const { peer, limits } = connection()
-    await expect(peer.request('run', { run: 1, ...shipped('() => 1'), args: null })).rejects
-      .toThrow(/^Execution host connection is not authenticated$/)
     const otherMajor = { major: protocol.major + 1, minor: 0 }
     const refusedMajor = peer.request('auth', authRequest(limits, { protocol: otherMajor }))
     await expect(refusedMajor).rejects.toMatchObject({ code: 'EXEC_HOST_PROTOCOL_UNSUPPORTED' })
@@ -123,7 +130,7 @@ describe('execution host daemon', () => {
     }
     // A field this release does not know authenticates just the same.
     await expect(peer.request('auth', { ...authRequest(limits), future: 'ignored' })).resolves.toEqual(
-      authReply({ cwd: process.cwd(), sandbox: noRunner }),
+      authReply({ cwd: process.cwd(), home: daemonHome(), sandbox: noRunner }),
     )
     await expect(peer.request('auth', authRequest(limits))).rejects.toThrow('already authenticated')
   })
@@ -698,10 +705,35 @@ describe('execution host sandbox', () => {
   /** A daemon that reports it can confine a run, whether or not this host's bubblewrap works. */
   const confining: ExecHostSandboxCapability = { runners: ['bwrap'], enforcement: 'full' }
 
+  it('canonicalizes the daemon home directory and falls back to cwd when unavailable', async () => {
+    directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-daemon-home-')))
+    const realHome = join(directory, 'real')
+    const linkedHome = join(directory, 'link')
+    await mkdir(realHome)
+    await symlink(realHome, linkedHome, 'dir')
+    expect(daemonHome(() => linkedHome)).toBe(realHome)
+    expect(daemonHome(() => join(directory!, 'missing'))).toBe(join(directory, 'missing'))
+    expect(daemonHome(() => '', () => '/fallback/cwd')).toBe('/fallback/cwd')
+    expect(daemonHome(() => { throw new Error('no passwd entry') }, () => '/fallback/cwd')).toBe('/fallback/cwd')
+    if (process.platform !== 'win32') {
+      const previous = process.env.HOME
+      process.env.HOME = ''
+      try {
+        const { peer, limits } = connection()
+        await expect(peer.request('auth', authRequest(limits))).resolves.toEqual(
+          authReply({ cwd: process.cwd(), home: process.cwd(), sandbox: noRunner }),
+        )
+      } finally {
+        if (previous === undefined) delete process.env.HOME
+        else process.env.HOME = previous
+      }
+    }
+  })
+
   it('reports the confinement it can enforce in its handshake reply', async () => {
     const { peer, limits } = connection(undefined, bounds, { sandbox: confining })
     await expect(peer.request('auth', authRequest(limits))).resolves.toEqual(
-      authReply({ cwd: process.cwd(), sandbox: confining }),
+      authReply({ cwd: process.cwd(), home: daemonHome(), sandbox: confining }),
     )
   })
 

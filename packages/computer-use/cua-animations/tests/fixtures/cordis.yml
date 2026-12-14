@@ -1,0 +1,3 @@
+- name: 'cordis:cua-animations'
+  config:
+    timeoutMs: 4000

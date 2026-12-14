@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 
 import { productionOwnership, purgeWriteCredentials } from './blame-ownership.mjs'
 import { countMergedAuthorPulls } from './author-weight.mjs'
+import { productApprovalScope } from './product-approval.mjs'
 import {
   APPROVAL_BOT_LOGIN, APPROVAL_BOT_USER_ID, approvalEventFromComment, approvalEventFromPullRequest, approvalEventFromWorkflowRun, createGitHubApi,
   displayedPoints, evaluateApproval, formatPoints, isPublisherAuthored, isRecord, listPullRequestReviews, listRecords,
@@ -14,6 +15,7 @@ import {
 
 const STATUS_MARKER = '<!-- weighted-approval -->'
 const CANONICAL_PULL_NUMBER = /^[1-9][0-9]*$/u
+const MAX_DISPLAYED_PRODUCT_FILES = 20
 
 export { APPROVAL_BOT_LOGIN, APPROVAL_BOT_USER_ID } from './check-approval.mjs'
 
@@ -51,20 +53,41 @@ export function isPublisherReview(record) {
 }
 
 /**
+ * Parse the review coverage result passed from the coverage job. A missing, malformed, or unsupported result becomes
+ * null, so it cannot change the weighted decision and the status comment reports it as unavailable.
+ * @param {string | undefined} source The action's single-line JSON output.
+ * @returns {{schemaVersion: 1, complete: boolean, markdown: string} | null} Parsed result, or null when unavailable.
+ */
+export function parseReviewResult(source) {
+  if (typeof source !== 'string' || source.trim() === '') return null
+  let parsed
+  try {
+    parsed = JSON.parse(source)
+  } catch {
+    return null
+  }
+  if (!isRecord(parsed) || parsed.schemaVersion !== 1 || typeof parsed.complete !== 'boolean'
+    || typeof parsed.markdown !== 'string' || parsed.markdown.trim() === '') return null
+  // The check strips mentions before producing this block; strip again so a future producer cannot notify reviewers.
+  return { schemaVersion: 1, complete: parsed.complete, markdown: parsed.markdown.replace(/@/gu, '') }
+}
+
+/**
  * Evaluate the approval policy and publish its outcome: repository reads use the read-only App
- * installation token, status-comment mutations use the approval App's installation token, and
- * review writes use the machine-user PAT.
- * @param {{event: unknown, policySource: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, commentApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, reviewApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, write?: (line: string) => void}} options Runtime inputs; readApi owns every repository read, commentApi owns creating, updating, and deleting the status comment, reviewApi is optional until an approval submit or dismissal, and each write client fails only when the phase that needs it starts.
+ * installation token, Product Approver team reads use the members-read App installation token,
+ * status-comment mutations use the approval App's installation token, and review writes use the
+ * machine-user PAT.
+ * @param {{event: unknown, policySource: string, productApprovalTeamSource?: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, teamApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, commentApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, reviewApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, reviewResult?: {schemaVersion: 1, complete: boolean, markdown: string} | null, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, getProductApproval?: typeof productApprovalScope, write?: (line: string) => void}} options Runtime inputs; readApi owns every repository read, teamApi owns organization team-member reads when DSH_PRODUCT_APPROVAL_TEAM is set, commentApi owns creating, updating, and deleting the status comment, reviewApi is optional until an approval submit or dismissal, reviewResult is the advisory review coverage status, and each write client fails only when the phase that needs it starts.
  * @returns {Promise<Awaited<ReturnType<typeof evaluateApproval>>>} Evaluated approval decision.
  */
-export async function runApprovalCheck({ event, policySource, readApi, commentApi, reviewApi, getOwnership = productionOwnership, getMergedCount = countMergedAuthorPulls, write = line => process.stdout.write(`${line}\n`) }) {
+export async function runApprovalCheck({ event, policySource, productApprovalTeamSource, readApi, teamApi, commentApi, reviewApi, reviewResult = null, getOwnership = productionOwnership, getMergedCount = countMergedAuthorPulls, getProductApproval = productApprovalScope, write = line => process.stdout.write(`${line}\n`) }) {
   if (typeof readApi !== 'function') throw new Error('runApprovalCheck requires the read token API as readApi')
   const pull = pullRequestFromEvent(event)
   const reviewWrite = lazyReviewWrite(reviewApi)
   const commentWrite = lazyCommentWrite(commentApi)
   let result
   try {
-    result = await evaluateApproval({ event, policySource, readApi, getOwnership, getMergedCount })
+    result = await evaluateApproval({ event, policySource, productApprovalTeamSource, readApi, teamApi, getOwnership, getMergedCount, getProductApproval })
   } catch (error) {
     try {
       await retractApprovalOnScoringFailure({ readApi, reviewWrite, pull, write })
@@ -84,6 +107,7 @@ export async function runApprovalCheck({ event, policySource, readApi, commentAp
     `@${login}: ${result.state === 'success' ? formatPoints(points) : displayedPoints(points)}${delegatedTo ? ` (delegated to @${delegatedTo})` : ''}${ownership ? ` (${ownership.ownedLines}/${ownership.totalLines} old production lines)` : ''}`))
   writeList(write, 'Blocking change requests', result.blockers.map(login => `@${login}`))
   writeList(write, 'Ignored reviewers without write access', result.ignoredReviewers.map(login => `@${login}`))
+  writeProductApprovalLog(write, result.productApproval, pull.draft)
 
   const reviews = await listPullRequestReviews(readApi, pull.repository, pull.number)
   const approvalReviews = reviews.filter(isApprovalReview)
@@ -93,10 +117,15 @@ export async function runApprovalCheck({ event, policySource, readApi, commentAp
   } else if (result.state === 'success') {
     // A pushed head between evaluation and publication must not receive an approval for older code.
     await requireEvaluatedHead(readApi, pull)
-    if (latestReviewState(approvalReviews, pull.headSha) !== 'APPROVED') {
+    const body = approvalReviewBody(result)
+    const latest = reviews.findLast(review => isPublisherAuthored(review) && typeof review.state === 'string'
+      && ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state.toUpperCase()))
+    const alreadyApproved = isPublisherReview(latest) && latest.state.toUpperCase() === 'APPROVED'
+      && (latest.commit_id === pull.headSha || latest.body.trimEnd() === body.trimEnd())
+    if (!alreadyApproved) {
       const submitted = await reviewWrite(`/repos/${pull.repository}/pulls/${pull.number}/reviews`, {
         method: 'POST',
-        body: { event: 'APPROVE', commit_id: pull.headSha, body: approvalReviewBody(result) },
+        body: { event: 'APPROVE', commit_id: pull.headSha, body },
       })
       if (!isRecord(submitted) || submitted.commit_id !== pull.headSha
         || typeof submitted.state !== 'string' || submitted.state.toUpperCase() !== 'APPROVED'
@@ -105,12 +134,17 @@ export async function runApprovalCheck({ event, policySource, readApi, commentAp
       }
       write('Submitted the weighted approval review.')
     }
-    // Keep the pending comment until the approval is confirmed, so a failed review leaves the
-    // previous, still-accurate status visible.
-    await removeStatusComment({ commentWrite, readApi, pull, write })
+    // Keep pending review coverage visible after the approval; it is advisory and never changes the decision.
+    if (reviewResult !== null && !reviewResult.complete) {
+      await upsertStatusComment({ commentWrite, readApi, pull, result, reviewResult, write })
+    } else {
+      // Keep the pending comment until the approval is confirmed, so a failed review leaves the
+      // previous, still-accurate status visible.
+      await removeStatusComment({ commentWrite, readApi, pull, write })
+    }
   } else {
     await retractApprovalReviews({ reviewWrite, pull, reviews: approvalReviews, write })
-    await upsertStatusComment({ commentWrite, readApi, pull, result, write })
+    await upsertStatusComment({ commentWrite, readApi, pull, result, reviewResult, write })
   }
   return result
 }
@@ -131,6 +165,24 @@ export async function approvalEventFromWorkflowDispatch({ event, readApi }) {
     event: { repository: event.repository, issue: { number, pull_request: {} } },
     api: readApi,
   })
+}
+
+/**
+ * Resolve the canonical pull-request event for one workflow trigger.
+ * @param {{event: unknown, readApi: (path: string) => Promise<unknown>}} options Raw event and read API caller.
+ * @returns {Promise<Record<string, unknown> | null>} Current pull-request event, or null for a skipped target.
+ */
+export async function resolveApprovalEvent({ event, readApi }) {
+  if (isRecord(event) && Object.hasOwn(event, 'inputs')) {
+    return await approvalEventFromWorkflowDispatch({ event, readApi })
+  }
+  if (isRecord(event) && isRecord(event.issue)) {
+    return await approvalEventFromComment({ event, api: readApi })
+  }
+  if (isRecord(event) && isRecord(event.workflow_run)) {
+    return await approvalEventFromWorkflowRun({ event, api: readApi })
+  }
+  return await approvalEventFromPullRequest({ event, api: readApi })
 }
 
 function lazyReviewWrite(reviewApi) {
@@ -160,12 +212,6 @@ function lazyCommentWrite(commentApi) {
 
 function isApprovalReview(review) {
   return isPublisherReview(review) && typeof review.state === 'string'
-}
-
-// An approval for an older commit does not publish the decision for the evaluated head.
-function latestReviewState(reviews, headSha) {
-  const latest = reviews.at(-1)
-  return typeof latest?.state === 'string' && latest.commit_id === headSha ? latest.state.toUpperCase() : undefined
 }
 
 async function requireEvaluatedHead(readApi, pull) {
@@ -200,10 +246,10 @@ function errorMessage(error) {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function upsertStatusComment({ commentWrite, readApi, pull, result, write }) {
+async function upsertStatusComment({ commentWrite, readApi, pull, result, reviewResult, write }) {
   const comments = await listRecords(readApi, `/repos/${pull.repository}/issues/${pull.number}/comments`, 'pull-request comments')
   const existing = comments.find(isStatusComment)
-  const body = statusCommentBody(result)
+  const body = statusCommentBody(result, reviewResult)
   if (!existing) {
     const created = await commentWrite(`/repos/${pull.repository}/issues/${pull.number}/comments`, { method: 'POST', body: { body } })
     if (!isRecord(created) || !isRecord(created.user) || created.user.id !== APPROVAL_BOT_USER_ID) {
@@ -227,7 +273,7 @@ async function removeStatusComment({ commentWrite, readApi, pull, write }) {
   }
 }
 
-function statusCommentBody(result) {
+function statusCommentBody(result, reviewResult) {
   const lines = [
     STATUS_MARKER,
     `## Weighted approval: ${displayedPoints(result.points)}/${result.requiredPoints} points`,
@@ -250,7 +296,25 @@ function statusCommentBody(result) {
   if (result.ignoredReviewers.length > 0) {
     lines.push('', `Reviews without write access are not counted: ${result.ignoredReviewers.map(login => `@${login}`).join(', ')}.`)
   }
-  lines.push('', 'This comment is updated on each evaluation and removed when the policy holds.')
+  if (result.productApproval !== null && result.productApproval.required && !result.productApproval.satisfied) {
+    const count = result.productApproval.files.length
+    const noun = count === 1 ? 'non-comment product file' : 'non-comment product files'
+    lines.push('', `Product approval is required from a member of the \`${result.productApproval.team}\` team (${count} ${noun} changed):`)
+    for (const file of result.productApproval.files.slice(0, MAX_DISPLAYED_PRODUCT_FILES)) {
+      lines.push(`- \`${sanitizeDisplayPath(file)}\``)
+    }
+    const overflow = count - MAX_DISPLAYED_PRODUCT_FILES
+    if (overflow > 0) lines.push(`- …and ${overflow} more ${overflow === 1 ? 'file' : 'files'}`)
+  }
+  lines.push('', reviewResult === null
+    ? '### Review coverage\n\nUnavailable: this evaluation did not produce a review result.'
+    : reviewResult.markdown.replace(/@/gu, '').trim())
+  lines.push('', 'The review coverage is advisory; it does not block the weighted approval.')
+  if (result.state === 'success') {
+    lines.push('', 'The weighted approval policy is satisfied. This comment is updated on each evaluation and removed when the review coverage is complete or unavailable.')
+  } else {
+    lines.push('', 'This comment is updated on each evaluation and removed when the weighted policy holds and the review coverage is complete or unavailable.')
+  }
   return `${lines.join('\n')}\n`
 }
 
@@ -263,7 +327,40 @@ function approvalReviewBody(result) {
     ...countedApprovalLines(result),
   ]
   if (result.authorCredit) lines.push('', `Author credit: ${pointLabel(result.authorCredit.points)}.`)
+  if (result.productApproval !== null) {
+    if (result.productApproval.approvers.length > 0) {
+      lines.push('', `Product approval: ${result.productApproval.approvers.map(login => `@${login}`).join(', ')}.`)
+    } else if (!result.productApproval.required) {
+      lines.push('', 'Product approval: not required.')
+    }
+  }
   return `${lines.join('\n')}\n`
+}
+
+function writeProductApprovalLog(write, productApproval, draft) {
+  if (draft) {
+    write('Product approval: not evaluated (draft).')
+  } else if (productApproval === null) {
+    write('Product approval: disabled (DSH_PRODUCT_APPROVAL_TEAM is not set).')
+  } else if (productApproval.approvers.length > 0) {
+    write(`Product approval (${productApproval.team}): satisfied by ${productApproval.approvers.map(login => `@${login}`).join(', ')}.`)
+  } else if (!productApproval.required) {
+    write(`Product approval (${productApproval.team}): not required.`)
+  } else {
+    writeList(write, `Product approval (${productApproval.team}) required for files`, productApproval.files)
+  }
+}
+
+function sanitizeDisplayPath(file) {
+  // Strip backticks, mention triggers, and ASCII control characters so PR-controlled file paths
+  // cannot break Markdown code spans or mention accounts in the bot status comment.
+  let out = ''
+  for (const ch of file) {
+    const code = ch.charCodeAt(0)
+    if (ch === '`' || ch === '@' || code < 0x20 || code === 0x7f) continue
+    out += ch
+  }
+  return out
 }
 
 function countedApprovalLines(result) {
@@ -317,6 +414,9 @@ async function main() {
     throw new Error('READ_TOKEN is not set; the native publisher requires a read-only App installation token with contents: read and pull-requests: read')
   }
   const readApi = createGitHubApi({ token: readToken, apiUrl })
+  const teamReadToken = process.env.TEAM_READ_TOKEN
+  const teamApi = teamReadToken ? createGitHubApi({ token: teamReadToken, apiUrl }) : undefined
+  delete process.env.TEAM_READ_TOKEN
   const reviewToken = process.env.APPROVAL_TOKEN
   const commentToken = process.env.COMMENT_TOKEN
   const reviewApi = reviewToken ? createGitHubApi({ token: reviewToken, apiUrl }) : undefined
@@ -324,26 +424,24 @@ async function main() {
   const commentApi = commentToken && process.env.COMMENT_APP_SLUG === 'dsh-weighted-approval'
     ? createGitHubApi({ token: commentToken, apiUrl }) : undefined
   purgeWriteCredentials()
-  if (isRecord(event) && Object.hasOwn(event, 'inputs')) {
-    event = await approvalEventFromWorkflowDispatch({ event, readApi })
-  } else if (isRecord(event) && isRecord(event.issue)) {
-    event = await approvalEventFromComment({ event, api: readApi })
-  } else if (isRecord(event) && isRecord(event.workflow_run)) {
-    event = await approvalEventFromWorkflowRun({ event, api: readApi })
-  } else {
-    event = await approvalEventFromPullRequest({ event, api: readApi })
-  }
+  event = await resolveApprovalEvent({ event, readApi })
   if (event === null) {
     process.stdout.write('Skipped an issue, closed pull request, or superseded pull-request head.\n')
     return
   }
   requireReviewScope(process.env.DSH_APPROVAL_REVIEW_SCOPE, pullRequestFromEvent(event).number)
+  const reviewResult = process.env.REVIEW_RESULT_HEAD_SHA === pullRequestFromEvent(event).headSha
+    ? parseReviewResult(process.env.REVIEW_RESULT_JSON)
+    : null
   await runApprovalCheck({
     event,
     policySource,
+    productApprovalTeamSource: process.env.DSH_PRODUCT_APPROVAL_TEAM,
     readApi,
+    teamApi,
     commentApi,
     reviewApi,
+    reviewResult,
   })
 }
 

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="animator/CuaAnimator.csproj" />
+  <Project Path="tests/CuaAnimator.Tests.csproj" />
+</Solution>

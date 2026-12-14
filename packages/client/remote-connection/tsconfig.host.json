@@ -39,6 +39,9 @@
     },
     {
       "path": "../../api/remote-access/tsconfig.host.json"
+    },
+    {
+      "path": "../../host/device-hub/tsconfig.host.json"
     }
   ]
 }

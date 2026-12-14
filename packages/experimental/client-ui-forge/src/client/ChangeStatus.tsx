@@ -42,9 +42,9 @@ export interface ChangeStatusProps extends ChangeStatusFacts, PropsLocale<typeof
 /** The status blocks of the open panel, whose relative times follow the minute while it shows. */
 function StatusBlocks({ entry, snapshot, locale, coarsePointer, actions, t }: ChangeStatusProps): ReactNode {
   const now = useMinuteClock()
-  // Only the row of the changed lines names the change request, and this panel leaves that row out.
+  // Only the row that opens the changes names the change request, and this panel leaves that row out.
   return <ReviewStatus frame={entry} snapshot={snapshot} name={snapshot.title} now={now} actions={actions} locale={locale}
-    coarsePointer={coarsePointer} lines={false} t={t} />
+    coarsePointer={coarsePointer} threads={false} t={t} />
 }
 
 /**

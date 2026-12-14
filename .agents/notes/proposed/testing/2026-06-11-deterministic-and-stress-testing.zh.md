@@ -1,35 +1,30 @@
-# Agent Note: 确定性测试、回放不变式 fixture 与竞态压力测试
+# Agent Note: 循环回放与定期竞态测试
 
 Status: proposed
 
 [English](2026-06-11-deterministic-and-stress-testing.md) | 中文
 
-[CI 测试可靠性 Skill](../../../skills/dsh-ci-test-reliability/SKILL.md) 提供当前的测试编写与诊断指引，但没有实现本提案中的 lint 规则、通用回放 fixture 或 nightly stress job。这些机制仍处于提案状态。
-
 ## 问题
 
-若干 agent loop（智能体循环）测试通过 `setTimeout(30)` 睡眠来同步——这是一笔不稳定性债务，浪费 agent 的重试周期，还可能掩盖时序 bug。另外，我们的核心架构承诺（任何会话日志回放后都能得到相同的派生历史）目前只在两个测试中断言，但在*所有*测试中断言的成本极低。此外，inbox 唤醒竞态只被手动验证过一次，没有任何机制持续复验。
+[录制场景](../../../../docs/testing.zh.md)只覆盖选定的会话历史。循环测试可能触发新的事件顺序，却没有将会话内容与重新回放的结果比较。只运行一次也可能漏掉与执行顺序有关的收件箱故障。
 
 ## 提案
 
-三项措施：
+每个循环测试结束后，将已提交的日志回放到新会话，比较两者的 `deriveMessages()` 结果。如果清理和回放都失败，保留原始失败信息。
 
-1. **测试中禁止挂钟睡眠。** 将 `setTimeout(N)` 等待替换为事件驱动等待（既有的 `waitForIdle` 模式，扩展为 `waitForStatus`、`waitForEvent(n)`），或在需要测试时间本身时使用 vitest 的 fake timer。通过 lint 规则禁止 `setTimeout`，适用范围是 `packages/*/tests`，白名单辅助模块除外。
-2. **通用回放 fixture（测试前置数据）。** 一个共享测试辅助函数包装 agent loop harness，使每个测试结束后，agent 的会话日志被回放到一个全新的 Session 中，并自动断言 `deriveMessages()` 相等。这样该不变式在每次 CI 运行中会被套件产生的所有场景检查数百次，而非仅两次。
-3. **夜间竞态压力测试。** 一个 CI job 以 `vitest --repeat=200`（加 `--shuffle`）运行 agent-loop 和 inbox 套件，以暴露调度依赖的失败；发现的任何不稳定现象都视为需要修复的 bug，绝不靠重试掩盖。
+每晚打乱测试顺序，重复运行循环和收件箱测试套件。记录每次失败的随机种子和迭代次数，便于复现。同步方式和确定性回归测试遵循 [CI 可靠性指引](../../../skills/dsh-ci-test-reliability/SKILL.md)。
 
-## 计划
+## 备选方案
 
-措施 1 和 2 一起落地（它们改动相同的辅助模块）；在套件消除所有睡眠后再添加夜间 job，以确保重复运行速度快。
+**禁止测试中的所有 `setTimeout`。** 定时器本身可能就是测试对象，也可用于限制等待时间。一律禁止无法区分这些用途与猜测依赖何时就绪的休眠。
+
+**只依赖录制场景。** 录制场景验证特定的交互记录。共享回放检查还覆盖单元测试产生的新历史。
 
 ## 验收标准
 
-- 不再使用 `setTimeout`；lint 规则在 `packages/*/tests` 中强制执行，白名单辅助模块除外。
-- 共享 harness 将每个测试的会话日志回放到全新的 `Session` 中，并自动断言 `deriveMessages()` 相等，覆盖整个套件。
-- 夜间 job 以 `--repeat` 和 `--shuffle` 运行 agent-loop 和 inbox 套件；发现的不稳定现象一律按 bug 分诊，绝不通过重试消除。
+- 共享循环 fixture（测试前置数据）能检测出刻意引入的回放差异，并让测试失败。
+- 定期任务报告每次失败及其随机种子和迭代次数，即使后续运行通过也不例外。
 
 ## 风险
 
-Fake timer 与 agent loop 中的 Promise 调度存在微妙交互——优先使用事件驱动等待；仅在测试 timer 服务行为本身时才使用 fake timer。
-
-<!-- agent-note-format: alternatives-not-recorded (pre-format Agent Note) -->
+回放会增加每个循环测试的成本。重复运行可能暴露竞态，却无法定位原因。每个故障仍需有确定性的回归测试。

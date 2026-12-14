@@ -100,6 +100,27 @@ export function replyAnswerValues(data: QuestionReplyData, id: string): string[]
 }
 
 /**
+ * Clipboard text of one question with the answer the user gave.
+ * @param question - The question and its optional header.
+ * @param values - Answer values in display order; empty when the user skipped the question.
+ * @param t - Bound `question` namespace translator owning the answer labels.
+ * @returns The heading line followed by the answer line.
+ */
+export function answerBlockText(
+  question: Pick<QuestionReplyQuestion, 'question' | 'header'>,
+  values: readonly string[],
+  t: PropsLocale<'question'>['t'],
+): string {
+  const heading = question.header && question.header !== question.question
+    ? `${question.header} — ${question.question}`
+    : question.question
+  const answer = values.length === 0
+    ? t('reply.skipped')
+    : `${t('reply.answerLabel')}${values.join(', ')}`
+  return `${heading}\n${answer}`
+}
+
+/**
  * Clipboard text of one answer batch: every question with the answer the user
  * gave, without question details or unselected options.
  * @param data - Projected reply to copy.
@@ -108,16 +129,7 @@ export function replyAnswerValues(data: QuestionReplyData, id: string): string[]
  */
 export function replyClipboardText(data: QuestionReplyData, t: PropsLocale<'question'>['t']): string {
   if (data.questions.length === 0) return data.text
-  return data.questions.map((question) => {
-    const values = replyAnswerValues(data, question.id)
-    const heading = question.header && question.header !== question.question
-      ? `${question.header} — ${question.question}`
-      : question.question
-    const answer = values.length === 0
-      ? t('reply.skipped')
-      : `${t('reply.answerLabel')}${values.join(', ')}`
-    return `${heading}\n${answer}`
-  }).join('\n\n')
+  return data.questions.map(question => answerBlockText(question, replyAnswerValues(data, question.id), t)).join('\n\n')
 }
 
 /** Validate a late reply source at the persisted conversation boundary. */

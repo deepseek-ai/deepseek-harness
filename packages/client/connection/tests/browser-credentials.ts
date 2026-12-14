@@ -1,32 +1,33 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { CredentialProvider, CredentialRecord } from '@deepseek-ai/dsh-credentials'
+import type { CredentialKey, CredentialProvider, CredentialRecord } from '@deepseek-ai/dsh-credentials'
 
 /** Mutable credential-record double for Connection authentication tests. */
 export class RecordCredentials {
-  record: CredentialRecord | undefined
-  discardWrites = false
-  reads = 0
-  modifies = 0
+  private readonly records = new Map<CredentialKey, CredentialRecord>()
+  private writes = Promise.resolve()
 
-  readRecord(): Promise<CredentialRecord | undefined> {
-    this.reads += 1
-    return Promise.resolve(this.record)
+  readRecord(key: CredentialKey): Promise<CredentialRecord | undefined> {
+    return Promise.resolve(this.records.get(key))
   }
 
-  async modifyRecord(
-    _key: unknown,
+  modifyRecord(
+    key: CredentialKey,
     mutate: (current: CredentialRecord | undefined) => Promise<CredentialRecord | undefined>,
   ): Promise<CredentialRecord | undefined> {
-    this.modifies += 1
-    const next = await mutate(this.record)
-    if (this.discardWrites) return undefined
-    if (next !== undefined) this.record = next
-    return this.record
+    const write = this.writes.then(async () => {
+      const current = this.records.get(key)
+      const next = await mutate(current)
+      if (next === undefined) return current
+      this.records.set(key, next)
+      return next
+    })
+    this.writes = write.then(() => {}, () => {})
+    return write
   }
 
-  deleteRecord(): Promise<void> {
-    this.record = undefined
-    return Promise.resolve()
+  async deleteRecord(key: CredentialKey): Promise<void> {
+    await this.writes
+    this.records.delete(key)
   }
 }
 

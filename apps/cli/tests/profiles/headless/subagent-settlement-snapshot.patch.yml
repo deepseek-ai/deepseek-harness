@@ -8,14 +8,6 @@
 - id: llm-deepseek
   disabled: true
 
-- id: agent-loop
-  config:
-    agents:
-      - id: main
-        provider: deepseek-official
-        model: deepseek-v4-flash
-        cwd: !!js process.cwd()
-
 - id: session-persistence-jsonl
   config:
     root: './.sessions'
@@ -31,6 +23,13 @@
     # Hold the parent's second step until the manager notice enters its inbox.
     - id: settlement-fence
       name: './tests/fixtures/subagent-settlement-fence.ts'
+
+    - id: fixture-root-agent
+      name: '../../../../../packages/test-support/loader-smoke/tests/fixtures/fixture-root-agent.ts'
+      config:
+        provider: deepseek-official
+        model: deepseek-v4-flash
+        cwd: !!js process.cwd()
 
 - id: session-log-deepseek
   config:

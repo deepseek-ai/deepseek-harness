@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/computer-use/cua-macos/native/README.md
+/:
+  en: 43b5e4e8cad52456
+  zh: 657b0fc9d4391135
+/dsh-cua-native-helper:
+  en: 8bc47bb820e08f33
+  zh: ca63c10f3cc62f73
+/dsh-cua-native-helper/summary:
+  en: 77932e97f4675ccd
+  zh: 7ea800f4f0b3a45d
+/dsh-cua-native-helper/table-of-contents:
+  en: e8cbc43d38786c40
+  zh: 52b3ba85d98011b9
+/dsh-cua-native-helper/build-and-service:
+  en: 8b8dd14a4456dfa6
+  zh: 87ad3818f0a1a07b
+/dsh-cua-native-helper/request-protocol:
+  en: b04717efa0bc5269
+  zh: 6430ab6008c17d71
+/dsh-cua-native-helper/observation-and-input:
+  en: a5c02427aea06ebb
+  zh: e79100cfe8b85f25
+/dsh-cua-native-helper/verification:
+  en: 20584ddc63be5773
+  zh: 014984f754e95a59
+/dsh-cua-native-helper/further-exploration:
+  en: e65af83fbe202a4a
+  zh: 0a06951c91c7b0b0
+/dsh-cua-native-helper/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

@@ -285,7 +285,6 @@ async function load(mode: 'native' | 'ptc' = 'native') {
     ['@deepseek-ai/dsh-experimental-forge-session', ForgeSessionService],
   ])
   const configs: Record<string, readonly string[]> = {
-    '@deepseek-ai/dsh-agent-loop': ['agents: []'],
     '@deepseek-ai/dsh-shell-env': [`dshHome: ${JSON.stringify(join(root, 'dsh-home'))}`],
     '@deepseek-ai/dsh-sandbox-policy': ['mode: danger-full-access'],
     '@deepseek-ai/dsh-bash-local': ['timeoutMs: 20000'],

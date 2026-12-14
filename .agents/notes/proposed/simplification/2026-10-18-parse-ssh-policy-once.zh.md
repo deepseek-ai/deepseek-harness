@@ -10,7 +10,7 @@ Status: proposed
 
 ## Proposal
 
-让私有解析器接收 `z.output<typeof policySchema>`，移除其中的解析。保留两个线上请求解析器、执行主机上的路径解析、取消、SessionId 品牌类型转换，以及对值为 undefined 的可选字段的显式省略。[SSH 执行决策](../../implemented/architecture/2026-09-11-posix-ssh-runtime.zh.md) 继续规定远程策略执行。
+让私有解析器接收 `z.output<typeof policySchema>`，移除其中的解析。保留两个线上请求解析器、执行主机上的路径解析、取消、SessionId 品牌类型转换，以及对值为 undefined 的可选字段的显式省略。[SSH 提供方](../../../../docs/subsystems/ssh.zh.md) 继续规定远程策略执行。
 
 ## Alternatives considered
 
