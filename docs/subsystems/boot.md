@@ -255,7 +255,7 @@ Source: [`packages/client/ui-connector-account/src/index.ts`](../../packages/cli
 
 ### `ctx.connectors` — `Connectors`
 
-Streams and changes the MCP server rows of the profile's composition for the Connectors tab, imports servers from the Codex and Claude Code configuration files as new rows, and shows the account of each OAuth server row that is on.
+Streams and changes the MCP server rows of the profile's composition for the Connectors tab, imports servers from other tools' configuration files as new rows, and shows the account of each OAuth server row that is on.
 
 ```ts cordis-catalog
 /**
@@ -312,14 +312,16 @@ Streams and changes the MCP server rows of the profile's composition for the Con
 @Remote setServerEnabled(id: string, enabled: boolean, revision: string): Promise<void>
 
 /**
- * List the MCP servers that the user-level Codex `config.toml` and the Claude Code `.claude.json` hold, the latter in
- * its user scope and in each project's local scope, with whether an import can write each. `CODEX_HOME` and
- * `CLAUDE_CONFIG_DIR`, as the process inherited them, locate the files as the two tools do. A server is counted and
- * not listed when a server row the form can edit already holds it: the row has the server's name, or one that
- * differs only in case, `-`, or `_`, and the URL, or the command, arguments, and working directory, that an import
- * would write. The scan writes nothing and connects to no server.
- * @returns the Codex file, then the Claude Code file, each absent, unreadable, or read with the servers it holds that
- *   no server row holds already, and the number of the others.
+ * List the MCP servers that four user-level files hold, with whether an import can write each: the Codex
+ * `config.toml`; the Claude Code `.claude.json`, in its user scope and in each project's local scope; the Kimi Code
+ * `mcp.json`; and the ZCode `config.json`. `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, and `KIMI_CODE_HOME`, as the process
+ * inherited them, locate the first three files as their tools do; the ZCode file lies under the home directory,
+ * which `HOME` or else `USERPROFILE` names for ZCode. A server is counted and not listed when a server row the form
+ * can edit already holds it: the row has the server's name, or one that differs only in case, `-`, or `_`, and the
+ * URL, or the command, arguments, and working directory, that an import would write. The scan writes nothing and
+ * connects to no server.
+ * @returns the Codex file, then the Claude Code, Kimi Code, and ZCode files, each absent, unreadable, or read with the
+ *   servers it holds that no server row holds already, and the number of the others.
  * @throws RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be
  *   read.
  */

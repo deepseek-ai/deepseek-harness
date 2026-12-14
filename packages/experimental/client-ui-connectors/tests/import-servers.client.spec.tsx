@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The import dialog lists the servers found in the Codex and Claude Code configuration files by name, one tool at a
- * time, takes the picks, asks about the local commands among them in a second dialog, and shows the outcomes of an
- * import that did not write every pick; the import action opens it.
+ * The import dialog lists the servers found in other tools' configuration files by name, one tool at a time, takes
+ * the picks, asks about the local commands among them in a second dialog, and shows the outcomes of an import that
+ * did not write every pick; the import action opens it.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -138,6 +138,23 @@ describe('ImportServersDialog', () => {
     const site = within(panel()).getByRole('region', { name: project('site') })
     expect(within(site).getAllByRole('checkbox').map(box => box.closest('label')?.textContent)).toEqual(['site', 'build'])
     expect(panel().textContent).toBe(`wiki${project('site')}sitebuild${project('api')}api${project('/')}root`)
+  })
+
+  it('shows a tab for every file of the scan, in the scan\'s order, with its tool\'s name', () => {
+    renderDialog(preview([
+      codex(), claude(),
+      { kind: 'kimi-code', path: '/home/u/.kimi-code/mcp.json', state: 'read', servers: [local('notes')], held: 0 },
+      { kind: 'zcode', path: '/home/u/.zcode/cli/config.json', state: 'read', servers: [remote('maps')], held: 0 },
+    ]))
+    const kimi = en['import.source.kimi-code']
+    const zcode = en['import.source.zcode']
+    expect(within(dialog()).getAllByRole('tab').map(item => item.textContent)).toEqual([CODEX, CLAUDE, kimi, zcode])
+    // The dialog opens on the first file that holds a server.
+    expect(shown()).toBe(kimi)
+    expect(names()).toEqual(['notes'])
+    fireEvent.click(tab(zcode))
+    expect(names()).toEqual(['maps'])
+    expect(within(dialog()).getAllByRole('tabpanel', { hidden: true })).toHaveLength(4)
   })
 
   it('opens on the first file that holds a server, and says in a list\'s place why its file lists none', () => {

@@ -70,6 +70,19 @@ export function isTable(value: unknown): value is Table {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * Read a field that holds a table.
+ * @param owner - the table that has the field.
+ * @param key - the field.
+ * @returns the table, empty when the field is absent or null.
+ * @throws TypeError when the field holds any other value.
+ */
+export function tableAt(owner: Table, key: string): Table {
+  const value = owner[key] ?? {}
+  if (!isTable(value)) throw /* plain-error: read() fails as its parser does; the caller reports an unparseable file. */ new TypeError(`${key} is not an object`)
+  return value
+}
+
 function isText(value: unknown): value is string {
   return typeof value === 'string'
 }

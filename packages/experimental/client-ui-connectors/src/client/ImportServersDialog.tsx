@@ -1,5 +1,5 @@
 /**
- * The import dialog: the servers found in the Codex and Claude Code configuration files, one tool's list at a time,
+ * The import dialog: the servers found in other tools' configuration files, one tool's list at a time,
  * with the picks to import, the confirmation of the local commands among the picks, and the outcome of each picked
  * server when one of them was not imported.
  */
@@ -309,7 +309,7 @@ function Results({ id, items, results, t }: {
  * Show the import in one modal through its phases: the scan, a failed scan with a retry, the found servers with the
  * picks, and the outcomes of an import that did not write every pick. The servers are listed by name, one file of the
  * scan at a time behind a tab for each file, and the dialog opens on the first file whose list holds a server, or else
- * on the first file. Both lists stay mounted, the one that does not show hidden and inert, so the dialog keeps one
+ * on the first file. Every list stays mounted, those that do not show hidden and inert, so the dialog keeps one
  * height. A scan that names no file shows that there is no server, and a file whose servers the tab all holds already
  * shows that they are imported. The lists start with the picks of {@link defaultPicks}, and servers of one name take
  * one pick, in whichever list they are. A tag beside a name says that the server cannot be imported, that an existing

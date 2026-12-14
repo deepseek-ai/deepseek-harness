@@ -34,7 +34,7 @@
   align-self: flex-start;
 }
 
-/* The two lists share one cell, so the card keeps the height of the longer list, and the tabs their place, when the
+/* The lists share one cell, so the card keeps the height of the longest list, and the tabs their place, when the
    shown list changes. */
 .panels {
   display: grid;
