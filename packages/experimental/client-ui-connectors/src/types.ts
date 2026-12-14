@@ -110,8 +110,8 @@ export interface ImportItem {
 /**
  * One source file of a scan: absent, unreadable because the file cannot be read (`access`) or does not parse into
  * the expected tables (`syntax`), or read with the servers it holds. `servers` leaves out, and `held` counts, each
- * server that a server row already holds: the row has the server's name, or one that differs only in case, `-`, or
- * `_`, and the URL, or the command, arguments, and working directory, that an import would write.
+ * server that a server row the form can edit already holds: the row has the server's name, or one that differs only
+ * in case, `-`, or `_`, and the URL, or the command, arguments, and working directory, that an import would write.
  */
 export type ImportSource = { readonly kind: ImportSourceKind; readonly path: string } & (
   | { readonly state: 'missing' }
