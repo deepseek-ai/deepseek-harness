@@ -1634,9 +1634,6 @@
     "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,
     "f5c0f1fb24d4dcb21d82212f8df0345eae49e7a34837f88a3fad71314ca9eb04": 1
   },
-  "packages/computer-use/cua-mcp/tests/composition.spec.ts": {
-    "e98958c0e223621f0260068f23ef33101f349bd8960afc961cb6cbd874a29177": 1
-  },
   "packages/computer-use/cua-windows/tests/native-build.spec.ts": {
     "1b9173cdf5813eaf6ca558eebd09e7748fa5b3ceae7fc275f891379da107ed30": 1
   },

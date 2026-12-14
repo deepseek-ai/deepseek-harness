@@ -188,6 +188,12 @@ async function setup(options: SetupOptions = {}) {
       },
     },
   }
+  const cuaConfig = {
+    screenshotTarget: { longEdge: 1, maxBytes: 100_000 },
+    timeoutMs: options.nativeTimeoutMs,
+    allowedApps: options.granted === false ? [] : [{ id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app' }],
+    ...options.stopGraceMs === undefined ? {} : { standaloneRunCode: { runtime: { stopGraceMs: options.stopGraceMs } } },
+  }
   // The Host plane owns the native executor, as dsh-base does; the empty preset adds no model-facing rows.
   const entries = Object.keys(modules).filter(name => options.provider !== false || name !== 'cua').map(name => ({
     id: name, name: `cordis:${name}`,
@@ -196,12 +202,7 @@ async function setup(options: SetupOptions = {}) {
     ...name === 'sandboxPolicy' ? { config: { mode: 'danger-full-access', workspaceRoot: directory } } : {},
     ...name === 'sharedRuntime' ? { config: { executionMode: 'per-call' } } : {},
     ...name === 'attachments' ? { config: { dshHome: directory } } : {},
-    ...name === 'cua' ? { config: {
-      screenshotTarget: { longEdge: 1, maxBytes: 100_000 },
-      ...options.nativeTimeoutMs === undefined ? {} : { timeoutMs: options.nativeTimeoutMs },
-      allowedApps: options.granted === false ? [] : [{ id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app' }],
-      ...options.stopGraceMs === undefined ? {} : { standaloneRunCode: { runtime: { stopGraceMs: options.stopGraceMs } } },
-    } } : {},
+    ...name === 'cua' ? { config: cuaConfig } : {},
   }))
   const configPath = join(directory, 'cordis.yml')
   await writeFile(configPath, JSON.stringify(entries, null, 2) + '\n')
