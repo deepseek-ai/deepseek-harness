@@ -96,9 +96,9 @@ inputGap:
 
 自动电脑操作插件详情页的「允许请求使用系统鼠标和键盘」默认关闭，后台窗口消息仍可使用。开启后，模型可以按[当前 profile 的授权策略](../cua/README.zh.md#permission-controls)请求系统输入。
 
-`useSystemInput` 为一次 `mouseMove`、`toggleMouse`、`click`、`drag`、`pressKey` 或 `sendKeyEvent` 选择投递方式。省略或传 false 通过窗口消息投递给所选窗口，不改变前台。传 true 使用系统键盘和鼠标队列，要求目标窗口位于前台；系统指针操作还会检查目标窗口。
+`useSystemInput` 为一次 `mouseMove`、`toggleMouse`（`down`）、`click`、`drag`、`pressKey` 或 `sendKeyEvent` 选择投递方式。省略或传 false 通过窗口消息投递给所选窗口，不改变前台。传 true 使用系统键盘和鼠标队列，要求目标窗口位于前台；系统指针操作还会检查目标窗口。
 
-`win.toggleMouse(button, direction)` 在当前指针位置发送一次鼠标按键事件。使用 `useSystemInput: true` 时，按下要求所选窗口位于前台且指针命中该窗口，松开释放桌面按钮，不切换焦点也不移动指针。省略或传 false 通过窗口消息投递给所选窗口。请通过原 Window 对象松开。
+`win.toggleMouse(button, direction)` 在当前指针位置发送一次鼠标按键事件。`down` 选择投递方式：`useSystemInput: true` 要求所选窗口位于前台且指针命中该窗口，省略或传 false 则投递窗口消息。`up` 沿用按下时的投递方式，松开已按住的系统鼠标按键时不切换焦点也不移动指针，并通过原 Window 对象松开。
 
 <a id="npm-release"></a>
 ## npm 发布与失败恢复
