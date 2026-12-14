@@ -4,9 +4,12 @@
  * takes the source's place, with the source archived.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import type { AgentHandle } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import { Service } from '@deepseek-ai/cordis'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { forkBeforeMessage } from './fork.ts'
 import type { RewindRequest, RewindResponse } from './types.ts'
@@ -39,10 +42,25 @@ export default class RewindController extends TypertRemoteService {
 
   /** Sources whose rewind is in flight; a second request for one is refused until the first settles. */
   private readonly rewinding = new Set<SessionId>()
+  /** Agents this plugin created, by Session id, so a deletion or unload can release them. */
+  private readonly handles = new Map<SessionId, AgentHandle>()
 
   /** @param ctx - Host context carrying the Session query, Agent, model, and Workspace services. */
   constructor(ctx: Context) {
     super(ctx, 'rewind')
+  }
+
+  protected [Service.init](): void {
+    const ctx = this.ctx
+    // A disposed Agent leaves the map through `agent/disposed`, including one whose Workspace attachment failed.
+    ctx.on('agent/disposed', ({ agent }) => {
+      if (this.handles.get(agent.id)?.agent === agent) this.handles.delete(agent.id)
+    })
+    // A rewind Session is a plain root, so a deletion of it must find the Agent this plugin created.
+    ctx.on('workspace/session-release', ({ sessionIds }) => this.release(sessionIds))
+    ctx.effect(() => () => this.releaseAll().catch((error: unknown) => {
+      ctx.logger.warn(`rewind: releasing rewind Agents on unload failed: ${String(error)}`)
+    }), 'rewind: rewind Agents')
   }
 
   /**
@@ -67,11 +85,60 @@ export default class RewindController extends TypertRemoteService {
     }
     this.rewinding.add(sessionId)
     try {
-      const child = await forkBeforeMessage(this.ctx, request)
+      const child = await forkBeforeMessage(this.ctx, request, (childId, handle) => {
+        this.handles.set(childId, handle)
+      })
       const sourceArchived = await this.archiveSource(sessionId)
       return { ...child, sourceArchived }
     } finally {
       this.rewinding.delete(sessionId)
+    }
+  }
+
+  /**
+   * Release the held Agents of the rewind Sessions being deleted.
+   * @param sessionIds - the deletion set.
+   * @returns resolution once every held rewind Agent is disposed.
+   */
+  private async release(sessionIds: readonly SessionId[]): Promise<void> {
+    const targets: AgentHandle[] = []
+    for (const sessionId of sessionIds) {
+      const handle = this.handles.get(sessionId)
+      if (handle === undefined) continue
+      this.handles.delete(sessionId)
+      targets.push(handle)
+    }
+    await this.disposeAll(targets)
+  }
+
+  /** Dispose every held Agent (service shutdown). A disposed Agent leaves the map through `agent/disposed`. */
+  private async releaseAll(): Promise<void> {
+    const targets = [...this.handles.values()]
+    this.handles.clear()
+    await this.disposeAll(targets)
+  }
+
+  /**
+   * Drain each Agent's subagent descendants while it is still live, then dispose it.
+   * @param targets - held Agents leaving their owner.
+   * @returns resolution once every Agent is disposed.
+   * @throws {AggregateError} naming the drain and disposal failures; every Agent is still disposed.
+   */
+  private async disposeAll(targets: readonly AgentHandle[]): Promise<void> {
+    if (targets.length === 0) return
+    const failures: unknown[] = []
+    try {
+      await this.ctx.get('subagents')?.drainDescendants(targets.map(handle => handle.agent))
+    } catch (error: unknown) {
+      failures.push(error)
+    }
+    for (const result of await Promise.allSettled(targets.map(handle => handle.dispose()))) {
+      if (result.status === 'rejected') failures.push(result.reason)
+    }
+    if (failures.length > 0) {
+      throw /* plain-error: Groups independent release failures; the Workspace registry only logs them. */ new AggregateError(
+        failures, `releasing the Agents of session(s) ${targets.map(handle => handle.agent.id).join(', ')} failed`,
+      )
     }
   }
 

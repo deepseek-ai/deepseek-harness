@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { installModelSelection } from '@deepseek-ai/dsh-agent'
-import type { AgentSetup } from '@deepseek-ai/dsh-agent'
+import type { AgentHandle, AgentSetup } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
@@ -118,12 +118,18 @@ async function observeRewindSource(ctx: Context, sessionId: SessionId): Promise<
  * not be listed where its source is.
  * @param ctx - Host context carrying the Session query, Agent, model, and Workspace services.
  * @param request - source Session and the message to retract.
+ * @param onCreated - called with the child identity and handle as soon as the Agent is published, before the
+ * Workspace attachment settles, so a caller can release a child a deletion finds in that window.
  * @returns the new Session identity.
  * @throws {RemoteError} `session/not-found`, `gateway/bad-request` for a refused source, `session/fork-unavailable` for a
  * message outside a Turn or without a preceding completed Turn, `session/workspace-attach-failed` after
  * publication, or `gateway/internal`.
  */
-export async function forkBeforeMessage(ctx: Context, request: RewindRequest): Promise<{ newSessionId: SessionId }> {
+export async function forkBeforeMessage(
+  ctx: Context,
+  request: RewindRequest,
+  onCreated?: (sessionId: SessionId, handle: AgentHandle) => void,
+): Promise<{ newSessionId: SessionId }> {
   const { sessionId } = request
   using source = await observeRewindSource(ctx, sessionId)
   if (source.header.origin === 'subagent') {
@@ -149,6 +155,7 @@ export async function forkBeforeMessage(ctx: Context, request: RewindRequest): P
   }
   const childId = brandString<SessionId>(`session-${randomUUID()}`)
   const composition = await rewindComposition(ctx, source)
+  let handle: AgentHandle
   try {
     const { provider, model } = ctx.agentDefaultModel.currentSelection()
     const child = await source.data.fork(childId, {
@@ -159,7 +166,7 @@ export async function forkBeforeMessage(ctx: Context, request: RewindRequest): P
         ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),
       },
     })
-    await ctx.agents.createFromData(child, {
+    handle = await ctx.agents.createFromData(child, {
       mode: 'create',
       agentOptions: { provider, model },
       setup: composition.setup,
@@ -167,6 +174,14 @@ export async function forkBeforeMessage(ctx: Context, request: RewindRequest): P
   } catch (error) {
     throw new RemoteError('gateway/internal', `failed to fork session "${sessionId}": ${String(error)}`, {})
   }
-  await attachRewindWorkspace(workspace, childId)
+  onCreated?.(childId, handle)
+  try {
+    await attachRewindWorkspace(workspace, childId)
+  } catch (error) {
+    await handle.dispose().catch((disposeError: unknown) => {
+      ctx.logger.warn(`rewind: releasing unattached rewind session "${childId}" failed: ${String(disposeError)}`)
+    })
+    throw error
+  }
   return { newSessionId: childId }
 }
