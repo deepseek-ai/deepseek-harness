@@ -667,21 +667,31 @@ export function draftOf(bot: Bot, message: InboundMessage, source: ImSourceConfi
 
 /**
  * Parse a slash command after stripping leading self-mentions: `@bot /stop` → `{ name: 'stop', rawInput: '' }`.
- * Only the leading text run is inspected; everything after the command name — further text, mentions rendered as
- * `@name` — becomes `rawInput` with its leading whitespace kept, so a passthrough command sees exactly what was typed.
+ * An adapter may deliver inline children (`at`, `text('/stop')`) or a block-normalized tree where `normalize()` has
+ * wrapped inline content inside `<p>`, so the command text can sit one level down. Only the first child carrying
+ * something other than a self-mention or blank text is inspected; everything after the command name — further text,
+ * mentions rendered as `@name`, and following blocks separated by `\n` — becomes `rawInput` with its leading
+ * whitespace kept, so a passthrough command sees exactly what was typed.
  * @param content - Message content.
  * @param selfId - The bot's platform user id (mentions of it are stripped).
  * @returns the parsed command, or undefined when the message does not start with a `/name` token.
  */
 export function parseCommand(content: InboundMessage['content'], selfId: string): ImCommand | undefined {
-  const children = content.children
-  const index = children.findIndex(child => !isLeadingDecoration(child, selfId))
-  const head = children[index]
-  if (head === undefined || head.type !== 'text') return undefined
-  const text = head.attrs.content.replace(/^\s+/, '')
-  const name = commandName(text)
-  if (name === undefined) return undefined
-  return { name, rawInput: text.slice(name.length + 1) + toText(children.slice(index + 1)) }
+  for (const [at, child] of content.children.entries()) {
+    const inParagraph = child.type === 'p'
+    const items = inParagraph ? child.children : [child]
+    for (const [index, head] of items.entries()) {
+      if (isLeadingDecoration(head, selfId)) continue
+      if (head.type !== 'text') return undefined
+      const text = head.attrs.content.replace(/^\s+/, '')
+      const name = commandName(text)
+      if (name === undefined) return undefined
+      const inline = text.slice(name.length + 1) + (inParagraph ? toText(items.slice(index + 1)) : '')
+      const rest = toText(content.children.slice(at + 1))
+      return { name, rawInput: inParagraph && rest !== '' ? `${inline}\n${rest}` : `${inline}${rest}` }
+    }
+  }
+  return undefined
 }
 
 /** Whether a leading child is stripped before looking for the command: a self-mention or blank text. */

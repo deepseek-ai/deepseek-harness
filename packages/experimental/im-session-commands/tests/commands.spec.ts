@@ -427,6 +427,29 @@ describe('passthrough', () => {
       .toContain('command/run')
   })
 
+  it('forwards a multi-paragraph normalized command with the paragraph newline preserved', async () => {
+    const harness = await bootCommands()
+    const record = await ensureShared(harness)
+    const seen: string[] = []
+    harness.ctx.commands.register({
+      name: 'compact',
+      description: 'Compact history',
+      handler: (invocation) => {
+        seen.push(invocation.rawInput)
+        return { kind: 'success', text: 'Compacted.' }
+      },
+    })
+
+    const message = inbound('', {
+      content: normalize(h('message', h('p', h.text('/compact')), h('p', h.text('keep the summary')))),
+    })
+    await harness.receive(message)
+
+    expect(seen).toEqual(['\nkeep the summary'])
+    expect(text(harness)).toBe('Compacted.')
+    expect(harness.outcome(message.id)).toEqual({ kind: 'handled', by: BY, sessions: [record.sessionId] })
+  })
+
   it('relays the failure text of a failing command', async () => {
     const harness = await bootCommands()
     await ensureShared(harness)

@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { h } from '@deepseek-ai/cordis-plugin-im-core'
+import { h, normalize } from '@deepseek-ai/cordis-plugin-im-core'
 import type { Bot, InboundMessage } from '@deepseek-ai/cordis-plugin-im-core'
 import { createTextMode, mountFakeAdapter, type FakeAdapter } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
 import Storage from '@deepseek-ai/dsh-storage'
@@ -1014,8 +1014,39 @@ describe('admission and drafts', () => {
     expect(command(h('message', h.text('/new/project')))).toBeUndefined()
     expect(command(h('message', h.text('/clear()')))).toBeUndefined()
     expect(command(h('message', h.text('/stop()')))).toBeUndefined()
-    // A command's arguments keep further mentions and text after the first run.
+    // A command's arguments keep further mentions, whitespace runs, and text after the first run.
     expect(command(h('message', h.text('/ai'), at('user-9'), h.text('rest'))))
       .toEqual({ name: 'ai', rawInput: '@user-9rest' })
+    expect(command(h('message', h.text('/stop'), h.text(' '), h.text('now'))))
+      .toEqual({ name: 'stop', rawInput: ' now' })
+    expect(command(h('message', h.text('/ai '), at('a'), h.text(' '), at('b'))))
+      .toEqual({ name: 'ai', rawInput: ' @a @b' })
+  })
+
+  it('parses a slash command out of a block-normalized body', () => {
+    // The QQ and Lark adapters hand `normalize()` output to intake, where a bare inline run sits inside a paragraph:
+    // the command is one block down from the children the parser used to read.
+    const at = (id: string) => h('at', { type: 'user', id, name: id })
+    const command = (content: InboundMessage['content'], selfId = 'bot-user') => parseCommand(content, selfId)
+    expect(command(normalize(h('message', h.text(' /help '))))).toEqual({ name: 'help', rawInput: ' ' })
+    expect(command(normalize(h('message', at('bot-user'), h.text(' /stop'))))).toEqual({ name: 'stop', rawInput: '' })
+    // An empty first block is skipped, and the next paragraph carries the command.
+    expect(command(h('message', h('p'), h('p', h.text('/stop'))))).toEqual({ name: 'stop', rawInput: '' })
+    expect(command(normalize(h('message', h.text('/ai'), at('user-9'), h.text('rest')))))
+      .toEqual({ name: 'ai', rawInput: '@user-9rest' })
+    expect(command(normalize(h('message', h.text('/ai '), at('a'), h.text(' '), at('b')))))
+      .toEqual({ name: 'ai', rawInput: ' @a @b' })
+    // Following blocks preserve the block newline separator from `toText()` so passthrough commands keep boundaries.
+    expect(command(normalize(h('message', h('p', h.text('/compact')), h('p', h.text('keep the summary'))))))
+      .toEqual({ name: 'compact', rawInput: '\nkeep the summary' })
+    expect(command(normalize(h('message', h('p', h.text('/compact focus')), h('p', h.text('keep the summary'))))))
+      .toEqual({ name: 'compact', rawInput: ' focus\nkeep the summary' })
+    expect(command(h('message', h('p', h.text('/stop')), h('p'))))
+      .toEqual({ name: 'stop', rawInput: '' })
+    // The first block with content decides: prose, a path, somebody else's mention or a non-text block is no command.
+    expect(command(normalize(h('message', h('p', h.text('plain text')), h('p', h.text('/stop')))))).toBeUndefined()
+    expect(command(normalize(h('message', h.text('/new/project'))))).toBeUndefined()
+    expect(command(normalize(h('message', at('someone-else'), h.text('/stop'))))).toBeUndefined()
+    expect(command(normalize(h('message', h.markdown('/stop'))))).toBeUndefined()
   })
 })
