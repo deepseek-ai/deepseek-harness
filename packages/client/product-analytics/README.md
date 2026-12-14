@@ -25,6 +25,8 @@ Desktop and Web mount Analytics and its required Telemetry exporter. The `produc
 
 The renderer and Electron subscribe to the Host policy through the existing authenticated stream, including reconnection. Electron also reads the initial policy before native launch reporting. Welcome obtains the current policy over IPC. The Host checks its current volatile configuration again at event intake and after environment and identity lookup. `DSH_PRODUCT_ANALYTICS_OTLP_URL` overrides the export destination for isolated collectors. The [exporter](../../host/product-telemetry-otel/README.md) owns batching, retry, and shutdown delivery.
 
+The Host sets `attributes.client_type` to `web` or `desktop` on every product event according to the running profile. Use this field to group events when an export omits OTel resource attributes.
+
 Web uses the `deepseek-harness-web` resource and the running dsh version. Shared interactions cover message submission, model and preset changes, Session forks, navigation and plugin management. Events keep their existing business fields, which can include Session and message IDs, model names and plugin names. Web analytics adds no account or device identity and runs no host environment queries.
 
 ### Desktop common fields

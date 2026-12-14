@@ -38,6 +38,7 @@ it('adds real system metadata to the existing event through Loader and OTLP', as
     expect(fields.os_version?.stringValue).toMatch(/^\d+\.\d+\.\d+\.\d+$/)
     expect(fields.os_version_full?.stringValue).toMatch(/^\d+\.\d+\.\d+\.\d+$/)
   }
+  expect(fields.client_type).toEqual({ stringValue: 'desktop' })
   expect(fields.app_version).toEqual({ stringValue: 'synthetic-release' })
   expect(fields).not.toHaveProperty('device_id')
   expect(fields).not.toHaveProperty('user_id')

@@ -25,6 +25,8 @@ kind: "package-reference"
 
 渲染端和 Electron 通过现有认证流订阅 Host 策略变化及重连后的值；Electron 在原生启动上报前还会读取初始策略。欢迎窗口通过 IPC 获取当前策略。Host 在接收事件及读取环境和身份后都检查当前 volatile 配置。`DSH_PRODUCT_ANALYTICS_OTLP_URL` 可覆盖导出目的地，用于隔离的接收端。[导出器](../../host/product-telemetry-otel/README.zh.md)负责批量发送、重试和退出时的交付。
 
+Host 按运行中的 profile 为每条产品事件写入公共属性 `attributes.client_type`，取值为 `web` 或 `desktop`。导出结果缺少 OTel 资源属性时，可用这个字段按端分组。
+
 Web 使用 `deepseek-harness-web` 和 dsh 运行版本标识资源。共享交互包括发送消息、切换模型和模式、分支会话、导航和插件管理。各事件保留已有业务字段，如会话或消息 ID、模型名和插件名。Web 埋点不附加账号或设备身份，也不查询主机环境。
 
 ### 桌面端公共字段

@@ -106,7 +106,10 @@ export default class ProductAnalytics extends TypertRemoteService {
     if (!this.enabled()) return
     try {
       if (this.web) {
-        if (isWebEvent(event.eventName)) this.ctx.productTelemetry.emit({ ...event, body: event.eventName })
+        if (!isWebEvent(event.eventName)) return
+        this.ctx.productTelemetry.emit({
+          ...event, body: event.eventName, attributes: { ...event.attributes, client_type: 'web' },
+        })
         return
       }
       this.environment ??= collectEnvironment({
@@ -126,6 +129,7 @@ export default class ProductAnalytics extends TypertRemoteService {
         attributes: {
           ...event.attributes,
           ...metadata,
+          client_type: 'desktop',
           ...missing === '' ? {} : { missing_fields: missing },
           ...identity?.deviceId === undefined ? {} : { device_id: identity.deviceId },
           ...identity?.userId === undefined ? {} : { user_id: identity.userId },

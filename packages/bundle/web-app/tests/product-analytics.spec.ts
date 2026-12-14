@@ -91,7 +91,7 @@ it.each([
     expect(identity).not.toHaveBeenCalled()
     expect(emit).toHaveBeenCalledExactlyOnceWith({
       eventName: 'sidebar_menu_click', body: 'sidebar_menu_click', timestamp: 123,
-      attributes: { menu_name: 'new_session' },
+      attributes: { menu_name: 'new_session', client_type: 'web' },
     })
     lifetime.abort()
     await policy.return?.()
@@ -100,11 +100,17 @@ it.each([
     expect(payload).toContain('deepseek-harness-web')
     expect(payload).toContain('runtime-version')
     expect(payload).toContain('sidebar_menu_click')
-    expect(payload).toContain('new_session')
+    expect(JSON.parse(payload)).toMatchObject({ resourceLogs: [{ scopeLogs: [{ logRecords: [{
+      attributes: expect.arrayContaining([
+        { key: 'menu_name', value: { stringValue: 'new_session' } },
+        { key: 'client_type', value: { stringValue: 'web' } },
+      ]),
+    }] }] }] })
     return
   }
   expect(emit).toHaveBeenCalledOnce()
   const attributes = emit.mock.calls[0]?.[0].attributes
+  expect(attributes?.client_type).toBe('desktop')
   expect(attributes?.app_version).toBe('test-version')
   expect(typeof attributes?.os_name).toBe('string')
   expect(typeof attributes?.memory_total_bytes).toBe('number')

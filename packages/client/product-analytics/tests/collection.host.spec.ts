@@ -72,7 +72,7 @@ it('reuses login identity and copies only approved common fields', async () => {
   expect(b.getDeviceIdentity).toHaveBeenCalledWith()
   expect(b.emit).toHaveBeenCalledExactlyOnceWith({
     eventName: 'auth_page_click', body: 'auth_page_click', timestamp: 100,
-    attributes: { ...commonEnvironment, button_name: 'sign_in', device_id: 'login-device', user_id: 'user-1', app_version: 'test-version' },
+    attributes: { ...commonEnvironment, client_type: 'desktop', button_name: 'sign_in', device_id: 'login-device', user_id: 'user-1', app_version: 'test-version' },
   })
   expect(JSON.stringify(b.emit.mock.calls)).not.toContain('private-')
   expect(b.emit.mock.calls[0]![0].attributes).not.toHaveProperty('missing_fields')
@@ -82,7 +82,7 @@ it('missing identity does not discard an otherwise valid event', async () => {
   const b = await setup(true)
   b.getDeviceIdentity.mockRejectedValueOnce(new Error('credential store unavailable'))
   await b.ctx.productAnalytics.report({ eventName: 'plugin_add_button_click', timestamp: 100, attributes: {} })
-  expect(b.emit.mock.calls[0]?.[0].attributes).toEqual({ ...commonEnvironment, app_version: 'test-version' })
+  expect(b.emit.mock.calls[0]?.[0].attributes).toEqual({ ...commonEnvironment, client_type: 'desktop', app_version: 'test-version' })
 })
 
 it('unload suppresses an identity lookup that settles after disposal', async () => {
