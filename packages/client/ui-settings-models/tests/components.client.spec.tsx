@@ -1144,6 +1144,11 @@ describe('ModelsSection', () => {
     const inputs = within(screen.getByRole('group', { name: `${en.modelInputTypes} 3` }))
     expect(inputs.getByRole('checkbox', { name: en.modelInputText })).toHaveProperty('checked', true)
     expect(inputs.getByRole('checkbox', { name: en.modelInputImage })).toHaveProperty('checked', true)
+    // Clearing image and selecting it again writes the row back through the editor.
+    fireEvent.click(inputs.getByRole('checkbox', { name: en.modelInputImage }))
+    expect(inputs.getByRole('checkbox', { name: en.modelInputImage })).toHaveProperty('checked', false)
+    fireEvent.click(inputs.getByRole('checkbox', { name: en.modelInputImage }))
+    expect(inputs.getByRole('checkbox', { name: en.modelInputImage })).toHaveProperty('checked', true)
     fireEvent.click(screen.getByText(en.apply))
 
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
