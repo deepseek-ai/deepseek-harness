@@ -2,7 +2,8 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, readFile, readlink, rename, symlink, unlink } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { access, lstat, mkdir, readFile, readlink, rename, symlink, unlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 
@@ -65,4 +66,30 @@ async function updateLaunch(dataHome: string, image: string): Promise<string> {
     }
   }
   return launch
+}
+
+/**
+ * Adopt a same-build move only after the original path disappears. The updater reads APPIMAGE
+ * again at install time, even when the download finished before the move.
+ * @param dataHome - Private launcher data root.
+ * @param version - Full build version of the running instance.
+ * @param data - Untrusted second-instance payload.
+ * @param environment - Main process environment shared with the updater and command worker.
+ */
+export async function adoptMovedAppImage(dataHome: string, version: string, data: unknown, environment: NodeJS.ProcessEnv): Promise<void> {
+  const current = environment.APPIMAGE
+  if (!current || !isAbsolute(current) || !data || typeof data !== 'object'
+    || !('appVersion' in data) || data.appVersion !== version || !('appImagePath' in data)) return
+  const image = data.appImagePath
+  if (typeof image !== 'string' || image === current || !isAbsolute(image) || /[\r\n\0]/u.test(image)) return
+  try {
+    await lstat(current)
+    return
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  if (!(await lstat(image)).isFile()) return
+  await access(image, constants.X_OK)
+  await updateLaunch(dataHome, image)
+  environment.APPIMAGE = image
 }

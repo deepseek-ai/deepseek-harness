@@ -9,7 +9,7 @@ import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-prod
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { installLinuxAppImageEntry } from './linux-appimage-entry.ts'
+import { adoptMovedAppImage, installLinuxAppImageEntry } from './linux-appimage-entry.ts'
 import { fileURLToPath } from 'node:url'
 import {
   app,
@@ -74,6 +74,14 @@ import { DesktopQuitConfirmation } from './quit-confirmation.ts'
 import { hasLinuxTrayHost, hasLinuxTrayItem } from './linux-tray.ts'
 import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
+
+let appImageWork = Promise.resolve()
+let canMoveImage = (): boolean => true
+
+function appImageDataHome(): string {
+  const data = process.env.XDG_DATA_HOME
+  return data && isAbsolute(data) ? data : join(app.getPath('home'), '.local', 'share')
+}
 
 let focusPrimaryWindow = (_secondLaunch?: boolean): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
@@ -459,6 +467,7 @@ async function main(): Promise<void> {
   let updateStoppedHost = false
   let updateStopFailure: DesktopHostUncleanExitError | undefined
   let updateState: DesktopUpdateState = { phase: 'idle' }
+  canMoveImage = () => !quitting && !shellInstallerOwnsQuit && updateState.phase !== 'installing'
   let channelState: DesktopChannelState | undefined
   const updatePresentation = (state: DesktopUpdateState) => ({ ...presentDesktopUpdate(state),
     ...(channelState?.error === undefined ? {} : { configurationError: channelState.error }) })
@@ -788,6 +797,7 @@ async function main(): Promise<void> {
       await track('desktop_upgrade_install_restart_click', {})
       if (backend.host !== host) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
       try {
+        if (launchIdentity) await appImageWork
         const stillActive = await host.updateTasks('lock')
         if (stillActive && !active) throw new DesktopUpdatePreparationError('tasks-changed', locale.messages.updateTasksChanged)
         mandatoryUI?.preparingRestart(stillActive)
@@ -1670,13 +1680,12 @@ async function main(): Promise<void> {
   }
 
   if (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE) {
-    const xdgData = process.env.XDG_DATA_HOME
-    const dataHome = xdgData && isAbsolute(xdgData) ? xdgData : join(app.getPath('home'), '.local', 'share')
-    try {
-      await installLinuxAppImageEntry(dataHome, process.env.APPIMAGE, process.resourcesPath)
-    } catch (error) {
+    appImageWork = appImageWork.then(async () => {
+      if (process.env.APPIMAGE) await installLinuxAppImageEntry(appImageDataHome(), process.env.APPIMAGE, process.resourcesPath)
+    }).catch((error: unknown) => {
       console.warn('Could not register the Linux AppImage desktop entry. Check desktop-file-utils (update-desktop-database) and XDG data directory permissions.', error)
-    }
+    })
+    await appImageWork
   } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
   app.on('open-url', (event, url) => {
     event.preventDefault()
@@ -1796,7 +1805,20 @@ async function main(): Promise<void> {
   publishUpdate(updateState)
 }
 
-const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow(true) })
+const launchIdentity = process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE
+  ? { appImagePath: process.env.APPIMAGE, appVersion: app.getVersion() } : undefined
+const ownsDesktopInstance = claimDesktopSingleInstance(app, (data) => {
+  if (!launchIdentity || !data) {
+    focusPrimaryWindow(true)
+    return
+  }
+  appImageWork = appImageWork.then(async () => {
+    if (canMoveImage()) await adoptMovedAppImage(appImageDataHome(), launchIdentity.appVersion, data, process.env)
+  }).catch((error: unknown) => {
+    console.warn('Could not update the moved AppImage path.', error)
+  })
+  void appImageWork.then(() => { focusPrimaryWindow(true) })
+}, launchIdentity)
 
 if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
   const message = error instanceof Error ? error.message : String(error)
