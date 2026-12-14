@@ -11,9 +11,11 @@
  *   dimensions. If `/v2/media-images` fails, this stage logs a warning and falls back to `/files` with
  *   `markdownImage: false`, `markdownFallbackFileInfo: true` and `cacheable: false` so `serialize`/`send` can deliver
  *   the image cleanly as a standalone `msg_type: 7` attachment without poisoning the bot-wide cache.
- * - For `/v2/{groups|users}/{id}/files`: a remote `http(s)` source goes up as `url` first and retries once with
- *   base64 `file_data` when the platform rejects an unwhitelisted host with `40054010`; any other source (`data:`,
- *   `base64:`, `satori:`, `file:`) is fetched through `PrepareContext.fetch` and sent as base64 `file_data`.
+ * - For `/v2/{groups|users}/{id}/files`: a remote `http(s)` source goes up as `url` first (forwarding an explicit
+ *   `file_name` for `file_type: 4`) and retries once with base64 `file_data` and `file_name` when the platform
+ *   rejects an unwhitelisted host with `40054010`; any other source (`data:`, `base64:`, `satori:`, `file:`) is
+ *   fetched through `PrepareContext.fetch` and sent as base64 `file_data` with `file_name` from
+ *   {@link uploadFileName}.
  * - The `/files` answer is a chat-scoped `file_info` key, so non-inline resources keep `target.chat.id` as their
  *   scope.
  *
@@ -79,9 +81,114 @@ const NATIVE_MIME: Readonly<Record<string, { audio: boolean; video: boolean }>> 
   'video/mp4': { audio: false, video: true },
 }
 
+/** Fallback extension for a binary upload whose source carries no file name. */
+const MIME_EXTENSION: Readonly<Record<string, string>> = Object.assign(
+  Object.create(null) as Record<string, string>,
+  {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/gif': 'gif',
+    'image/webp': 'webp',
+    'image/bmp': 'bmp',
+    'video/mp4': 'mp4',
+    'video/quicktime': 'mov',
+    'video/webm': 'webm',
+    'audio/silk': 'silk',
+    'audio/x-silk': 'silk',
+    'application/silk': 'silk',
+    'audio/mpeg': 'mp3',
+    'audio/ogg': 'ogg',
+    'audio/wav': 'wav',
+    'audio/mp4': 'm4a',
+    'application/pdf': 'pdf',
+    'application/zip': 'zip',
+    'text/plain': 'txt',
+    'application/json': 'json',
+  },
+)
+
+/** Whether a candidate image name ends with a file extension (prose `alt` captions usually do not). */
+const FILE_EXTENSION_RE = /^.+\.[a-z0-9]{1,8}$/i
+
 /** Whether a src is fetched by the platform itself (`url`) instead of being uploaded as bytes (`file_data`). */
 export function isRemoteSource(src: string) {
   return /^https?:\/\//i.test(src)
+}
+
+/**
+ * Strip control characters and directory segments from a candidate file name.
+ *
+ * @param raw - untrusted or path-like name hint.
+ * @returns a single clean file name, or `undefined` when nothing usable remains.
+ */
+function sanitizeFileName(raw: string | undefined): string | undefined {
+  if (!raw) return undefined
+  let cleaned = ''
+  for (const ch of raw) {
+    const code = ch.charCodeAt(0)
+    if (code >= 0x20 && code !== 0x7f) cleaned += ch
+  }
+  cleaned = cleaned.trim()
+  if (!cleaned) return undefined
+  const segment = cleaned.split(/[/\\]+/).filter(Boolean).pop()?.trim()
+  if (!segment || segment === '.' || segment === '..') return undefined
+  return segment
+}
+
+/**
+ * Last decoded path segment of a `file:` / `http(s):` URL; `data:`, `base64:` and `satori:` carry no path name.
+ *
+ * @param src - resource source URI.
+ * @returns the sanitized basename, or `undefined`.
+ */
+function pathBaseName(src: string): string | undefined {
+  let url: URL
+  try {
+    url = new URL(src)
+  } catch {
+    return undefined
+  }
+  if (url.protocol !== 'file:' && url.protocol !== 'http:' && url.protocol !== 'https:') return undefined
+  const normalized = url.pathname.replace(/\\/g, '/')
+  const raw = normalized.slice(normalized.lastIndexOf('/') + 1)
+  if (!raw) return undefined
+  try {
+    return sanitizeFileName(decodeURIComponent(raw))
+  } catch {
+    return sanitizeFileName(raw)
+  }
+}
+
+/**
+ * Resolve the `file_name` to send on `POST /v2/{groups|users}/{id}/files`.
+ *
+ * QQ requires `file_name` on binary (`file_data`) uploads and displays `file_type: 4` entries without it as "未命名".
+ * Non-image elements prefer their explicit `name` attribute, then `Content-Disposition`, then a `file:`/`http(s):`
+ * basename. Images carry `alt` captions in `meta.name`, so they prefer `Content-Disposition` and the URL basename
+ * first and only use `meta.name` when it already looks like a file name with an extension.
+ *
+ * @param ref - resource being uploaded.
+ * @param fetchedName - file name discovered by `PrepareContext.fetch` (`Content-Disposition`), if any.
+ * @param hintMime - MIME type discovered by `PrepareContext.fetch`, if any.
+ * @returns a non-empty file name suitable for QQ's upload endpoint.
+ */
+export function uploadFileName(ref: ResourceRef, fetchedName?: string, hintMime?: string): string {
+  const mime = mimeOf(ref, hintMime)
+  const metaName = sanitizeFileName(ref.meta.name)
+  const headerName = sanitizeFileName(fetchedName)
+  const urlName = pathBaseName(ref.src)
+  if (ref.kind === 'image') {
+    if (headerName && FILE_EXTENSION_RE.test(headerName)) return headerName
+    if (urlName && FILE_EXTENSION_RE.test(urlName)) return urlName
+    if (metaName && FILE_EXTENSION_RE.test(metaName)) return metaName
+    return `image.${MIME_EXTENSION[mime] ?? 'png'}`
+  }
+  if (metaName) return metaName
+  if (headerName) return headerName
+  if (urlName) return urlName
+  const ext = MIME_EXTENSION[mime]
+  if (ext) return `${ref.kind}.${ext}`
+  return ref.kind
 }
 
 /**
@@ -180,8 +287,16 @@ async function uploadViaFiles(
   const fetched = remote ? prefetched : (prefetched ?? await ctx.fetch(ref.src, ctx.signal))
   const { fileType, downgraded } = uploadFileType(ref, fetched?.mime)
   const body: QqFileRequest = { file_type: fileType, srv_send_msg: false }
-  if (!remote && fetched) body.file_data = Buffer.from(fetched.data).toString('base64')
-  else body.url = ref.src
+  if (!remote && fetched) {
+    body.file_data = Buffer.from(fetched.data).toString('base64')
+    body.file_name = uploadFileName(ref, fetched.name, fetched.mime)
+  } else {
+    body.url = ref.src
+    if (fileType === 4) {
+      const explicitName = sanitizeFileName(ref.meta.name)
+      if (explicitName) body.file_name = explicitName
+    }
+  }
 
   let answer
   let finalFileType = fileType
@@ -205,6 +320,7 @@ async function uploadViaFiles(
     answer = await bot.api.uploadFile(address, {
       file_type: finalFileType,
       file_data: Buffer.from(bytes.data).toString('base64'),
+      file_name: uploadFileName(ref, bytes.name, bytes.mime),
       srv_send_msg: false,
     }, ctx.signal)
   }

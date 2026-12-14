@@ -174,6 +174,8 @@ export interface QqFileRequest {
   url?: string
   /** Base64 payload for every other source. */
   file_data?: string
+  /** File name shown for `file_type: 4` and required by the platform on binary / chunked uploads. */
+  file_name?: string
   /** Always `false` in the prepare stage: the upload is consumed by a later message. */
   srv_send_msg: false
 }
