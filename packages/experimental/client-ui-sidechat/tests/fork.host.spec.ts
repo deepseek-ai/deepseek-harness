@@ -12,7 +12,7 @@ import type { Agent, AgentHandle, CreateAgentOptions } from '@deepseek-ai/dsh-ag
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { GoalId, goalProjectionDefinition } from '@deepseek-ai/dsh-goal'
@@ -115,7 +115,7 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
         inject: () => {},
       })
       await options.setup?.(ownerCtx, agent)
-      await ctx.agents.register(agent)
+      await registerTestAgent(ctx, agent)
       return { agent, dispose: () => Promise.resolve() }
     },
     resume: () => Promise.reject(new Error('fork test sources are live')),
@@ -165,7 +165,7 @@ async function liveAgent(
     inbox: { nextStep: [] } as never,
     inject: () => {},
   }
-  await ctx.agents.register(stub as Agent)
+  await registerTestAgent(ctx, stub as Agent)
   return session
 }
 

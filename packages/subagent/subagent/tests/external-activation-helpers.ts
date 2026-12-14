@@ -9,7 +9,7 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import { createLiveSession, unsupportedModel, createInboxStub } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, unsupportedModel, createInboxStub, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SubagentActivation, SubagentStartRequest } from '../src/types.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -55,7 +55,7 @@ export async function externalTestParent(ctx: Context, cwd?: string): Promise<Ag
     whenIdle: () => Promise.resolve(),
     runMaintenance: task => task(new AbortController().signal),
   }
-  ctx.agents.register(parent)
+  registerTestAgent(ctx, parent)
   return parent
 }
 
