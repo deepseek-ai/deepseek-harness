@@ -535,8 +535,7 @@ actor AXWorker {
             let pointer = inputs().1
             let press = try await pointer.resolveMouseDown(owner: owner, in: route, button: params.string("mouseButton"))
             return ResolvedOperation {
-                try pointer.post(press)
-                return .result(Self.actionResult)
+                .result(.object(["dispatched": .bool(try pointer.post(press))]))
             }
         default: throw NativeFailure(code: "UNSUPPORTED", message: method)
         }

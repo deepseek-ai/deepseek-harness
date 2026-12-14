@@ -59,8 +59,9 @@ func mixedInputsReleaseInDispatchOrder(_ system: Bool, _ systemKey: Bool) throws
     try held.requirePointerAvailable(route: route, button: .right, system: true, owner: owner)
     #expect(throws: NativeFailure.self) { try held.requireSystemMoveAvailable(owner: other, route: route) }
     #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .right, system: true, owner: other) }
-    #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .left, system: true, owner: owner) }
-    #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .right, system: false, owner: owner) }
+    try held.requirePointerAvailable(route: route, button: .left, system: true, owner: owner)
+    try held.requirePointerAvailable(route: route, button: .right, system: false, owner: owner)
+    #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .left, system: false, owner: other) }
     guard case .array(let records) = try held.held(connection: owner.connection) else { Issue.record("Held inputs are not a list"); return }
     #expect(records.count == 1)
     #expect(try held.held(connection: other.connection) == .array([]))
@@ -120,6 +121,25 @@ func pointerReleaseUsesSavedRouteAfterWindowAndProcessChanges(_ system: Bool) th
     #expect(events == (system ? [.leftMouseDown, .leftMouseUp] : [.leftMouseDown]))
 }
 
+@Test(arguments: [false, true])
+func repeatedMouseDownRetainsOneRouteAndDoesNotBlockIndependentWindows(_ system: Bool) throws {
+    let held = HeldInputs()
+    let target = try NativePlatform.identity(getpid())
+    let owner = HeldInputs.Owner(connection: UUID(), app: "editor")
+    let route = WindowRoute(owner: target, windowID: 7, bounds: .init(x: 0, y: 0, width: 100, height: 100))
+    let other = WindowRoute(owner: target, windowID: 8, bounds: route.bounds)
+    var routes: [Bool] = []
+    func press(_ window: WindowRoute, _ system: Bool) throws -> Bool {
+        try held.pointerDown(owner: owner, route: window, button: .left, system: system,
+            down: pointer(.leftMouseDown), up: pointer(.leftMouseUp), post: { _ in routes.append(system) })
+    }
+    #expect(try press(route, system))
+    #expect(try !press(route, !system))
+    #expect(try press(other, !system))
+    try held.release(connection: owner.connection)
+    #expect(routes == [system, !system, !system, system])
+}
+
 @Test func balancedGestureCannotReleaseAWindowHold() throws {
     let held = HeldInputs()
     let target = try NativePlatform.identity(getpid())
@@ -128,7 +148,8 @@ func pointerReleaseUsesSavedRouteAfterWindowAndProcessChanges(_ system: Bool) th
     try held.pointerDown(owner: owner, route: route, button: .left, system: false,
                          down: pointer(.leftMouseDown), up: pointer(.leftMouseUp), post: { _ in })
     #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .left, system: false) }
-    #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .right, system: true) }
+    #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .left, system: true) }
+    try held.requirePointerAvailable(route: route, button: .right, system: true)
     try held.requirePointerAvailable(route: route, button: .right, system: false)
     try held.release(connection: owner.connection)
     try held.requirePointerAvailable(route: route, button: .left, system: false)
@@ -153,7 +174,7 @@ func pointerReleaseUsesSavedRouteAfterWindowAndProcessChanges(_ system: Bool) th
     #expect(held.systemButtonsHeld(by: owner, in: otherWindow).isEmpty)
     #expect(throws: NativeFailure.self) { try down(.right, by: peer, in: route) }
     #expect(throws: NativeFailure.self) { try down(.right, by: owner, in: otherWindow) }
-    #expect(throws: NativeFailure.self) { try down(.left, by: owner, in: route) }
+    try down(.left, by: owner, in: route)
     #expect(throws: NativeFailure.self) { try held.requirePointerAvailable(route: route, button: .right, system: true) }
     try down(.right, by: owner, in: route)
     #expect(try held.pointerUp(owner: owner, window: route.windowID, button: .left))

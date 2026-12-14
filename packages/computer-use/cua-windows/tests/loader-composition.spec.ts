@@ -23,7 +23,7 @@ import * as WindowsProvider from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const native = vi.hoisted(() => ({ connect: vi.fn<WindowsNativeRuntime['connect']>(), request: vi.fn<NativeClient['request']>(),
-  cleanup: vi.fn<NativeClient['requestCleanup']>(), clients: [] as { disposed: boolean; readonly heldInputsReleased: boolean }[],
+  cleanup: vi.fn<NativeClient['requestCleanup']>(), clients: [] as { disposed: boolean; confirmedInputRelease(): Promise<boolean> }[],
 }))
 vi.mock('@deepseek-ai/dsh-cua/native-client', async original => ({
   ...await original<typeof import('@deepseek-ai/dsh-cua/native-client')>(),
@@ -34,7 +34,7 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async original => ({
       this.channel = args[2](args[0], args[1])
     }
     disposed = false
-    get heldInputsReleased() { return this.channel.heldInputsReleased === true }
+    async confirmedInputRelease() { return this.channel.heldInputsReleased === true }
     request = native.request
     requestCleanup = native.cleanup
     onFailed() { return () => undefined }
@@ -351,9 +351,9 @@ it('waits for the activity owner channel to acknowledge closure during Agent dis
     await waiting.promise
     expect(closing).toHaveBeenCalledOnce()
     expect(disposed).toBe(false)
-    expect(native.clients[0]!.heldInputsReleased).toBe(false)
+    expect(await native.clients[0]!.confirmedInputRelease()).toBe(false)
   } finally { confirmed = true; released.resolve(); await disposal }
-  expect(native.clients[0]!.heldInputsReleased).toBe(true)
+  expect(await native.clients[0]!.confirmedInputRelease()).toBe(true)
   expect(disposed).toBe(true)
 })
 

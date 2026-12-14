@@ -41,6 +41,7 @@ internal sealed partial class DesktopExecutor
         }
         if (Flag(parameters, "useSystemInput"))
         {
+            inputs.RequireSystemPointer(state.Connection, new(app.Handle, pointer.Window.Id));
             var move = Input.ResolveMouseMove(app, pointer.Window, pointer.Geometry, pointer.X, pointer.Y, context);
             return new(() => Task.FromResult<object>(Moved(move())), site);
         }
@@ -61,6 +62,8 @@ internal sealed partial class DesktopExecutor
             hold = value;
         }
         var button = OptionalString(parameters, "mouseButton") ?? "left";
+        var useSystemInput = Flag(parameters, "useSystemInput");
+        context.HeldInputs.RequireGesture(window.Id, button, useSystemInput);
         var count = parameters.TryGetProperty("clickCount", out var clickCount) ? clickCount.GetInt32() : 1;
         var modifiers = Modifiers(parameters);
         var pointer = await ResolvePointerTargetAsync(app, window, parameters, context);
@@ -68,7 +71,6 @@ internal sealed partial class DesktopExecutor
             new(pointer.Window.Id, pointer.X, pointer.Y, new PointerGesture.Click(count, hold ?? 0)));
         void OnPointerDown() => activity.PointerDown(state.Connection, window.Id, window.ProcessId);
 
-        var useSystemInput = Flag(parameters, "useSystemInput");
         // Held clicks and window messages already notified peers on button-down.
         ActionResult Clicked(nint before)
         {
@@ -111,6 +113,8 @@ internal sealed partial class DesktopExecutor
 
         var button = OptionalString(parameters, "mouseButton") ?? "left";
         var modifiers = Modifiers(parameters);
+        var useSystemInput = Flag(parameters, "useSystemInput");
+        context.HeldInputs.RequireGesture(window.Id, button, useSystemInput);
         var fromX = parameters.GetProperty("fromX").GetDouble();
         var fromY = parameters.GetProperty("fromY").GetDouble();
         var toX = parameters.GetProperty("toX").GetDouble();
@@ -124,7 +128,7 @@ internal sealed partial class DesktopExecutor
             activity.Dispatch(state.Connection, app.Handle, window.Id, window.ProcessId, notifyPeers: false);
             return SampleActionResult(before);
         }
-        if (Flag(parameters, "useSystemInput"))
+        if (useSystemInput)
         {
             DesktopSession.RequireInteractive();
             var (observed, drag) = Input.ResolveDrag(app, window, fromX, fromY, toX, toY, button, modifiers, durationMs, steps, context,

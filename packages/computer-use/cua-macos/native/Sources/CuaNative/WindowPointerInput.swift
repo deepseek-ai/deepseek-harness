@@ -120,11 +120,11 @@ final class WindowPointerInput {
     }
 
     /// Save the exact window release before posting the down event.
-    func post(_ press: MouseDown) throws {
+    func post(_ press: MouseDown) throws -> Bool {
         try checkCancellation()
         let poster = self.poster
         let route = press.route
-        try held.pointerDown(owner: press.owner, route: route, button: press.button, system: false, down: press.down, up: press.up,
+        return try held.pointerDown(owner: press.owner, route: route, button: press.button, system: false, down: press.down, up: press.up,
                              post: { poster.post($0, to: route.owner.pid) }, prepareRelease: { event in
             guard let screen = CGEvent(source: nil)?.location else { return }
             let current: WindowInfo

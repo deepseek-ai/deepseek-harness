@@ -98,7 +98,9 @@ In the Computer Use plugin details, **Allow requests to use the system mouse and
 
 `useSystemInput` selects the route for one `mouseMove`, `toggleMouse` (`down`), `click`, `drag`, `pressKey`, or `sendKeyEvent`. Omitted or false posts window messages to the selected window without changing foreground. True uses the system keyboard and mouse queue and requires the intended foreground window; system pointer actions also check the target window.
 
-`win.toggleMouse(button, direction)` sends one mouse button event at the current pointer. `down` selects the route: `useSystemInput: true` requires the foreground window under the pointer, while omitted or false posts window messages. `up` follows the press route, releasing a held system button without switching focus or moving the pointer, through the original Window object.
+`win.toggleMouse(button, direction)` uses the current pointer. A system down requires the foreground window under the pointer. Repeating a down on the same connection, application, window and button returns `dispatched: false`. A single up follows the original route. A window press and a system press in different windows can coexist in either order. A complete click or drag cannot release another operation’s button.
+
+`sendKeyEvent` repeats an ordinary key on the original route without adding a second hold. Use the same input mode for the key up. A held modifier must be released before another down.
 
 <a id="npm-release"></a>
 ## npm release and recovery
@@ -116,7 +118,7 @@ After a partial npm publication, rerun only **Publish to npm** with the original
 
 #### What the model sees
 
-The program receives application and window identifiers, observations, and action results. Selection alone does not provide an accessibility tree. After a successful program, a reminder lists any held keys and buttons with their window and desktop input mode. While one connection holds a key or button, another connection can use different keys or buttons. Program failure, cancellation and reset request release in reverse dispatch order. At disconnect, the helper makes a final bounded release attempt. A helper advertising `confirmsInputRelease` sends the `closed` acknowledgement only after it releases all recorded system inputs for the connection. If release fails or times out, it drops that connection’s records without acknowledging cleanup.
+The program receives application and window identifiers, observations, and action results. Selection alone does not provide an accessibility tree. After a successful program, a reminder lists any held keys and buttons with their window and desktop input mode. While one connection holds a key or button, another connection can use different keys or buttons. `getHeldInputs` reports both `window` and `system` holds. On failure, cancellation or reset, `releaseHeldInputs` releases both in reverse dispatch order. Window messages use the original recipient. Mouse releases convert the latest window position to that recipient’s client coordinates. At disconnect, the helper makes a final bounded release attempt. A helper advertising `confirmsInputRelease` sends the `closed` acknowledgement only after it releases all recorded inputs for the connection. If release fails or times out, it drops that connection’s records without acknowledging cleanup.
 
 ##### Recent window activity
 
@@ -145,7 +147,7 @@ Inspected results append to model history. Retaining an App, Window, or returned
 - Background input (`useSystemInput` omitted or false) does not support UWP applications for keyboard because their input threads cannot be attached, and does not support UI frameworks with mouse-in-pointer enabled (UWP, WPF, WinUI) for mouse; Chromium-based applications are known to work. Held modifier and multi-key combinations rely on window-message delivery and can be unreliable.
 - Drag checks the topmost window only at its starting point. An overlay from another application along the path or at the destination can receive the drop even while the selected window stays in the foreground.
 - Held-input reminders and cleanup use the helper's own dispatches. If you press the same key or button while the helper holds it, its next up can also interrupt your press.
-- Windows routes input through the desktop. After focus changes or the original window closes, a confirmed release means the desktop accepted the up. The original window may not receive the event. Releasing a held input does not check the current foreground window or lock state. The release uses the saved up event and reports `foregroundChanged: null` for an explicit up. If Windows refuses cleanup, follow the [held-input recovery rules](../cua/README.md#understand-the-implementation). Inspect the desktop manually if release remains unconfirmed.
+- Windows sends system input to the desktop. After focus changes or the original window closes, a confirmed release means the desktop accepted the up. The original window may not receive the event. Releasing a held input does not check the current foreground window or lock state. The release uses the saved up event and reports `foregroundChanged: null` for an explicit up. If Windows refuses cleanup, follow the [held-input recovery rules](../cua/README.md#understand-the-implementation). Inspect the desktop manually if release remains unconfirmed.
 - Cleanup of temporary input inside complete actions does not check each key or button release. If an input remains held after a failure, release it manually before continuing.
 - Stop Hosts using the same output directory before rebuilding to avoid locked files.
 - The Windows handshake requires a positive `maxClickHoldMs`. With zero, it fails with `INVALID_CONFIG` before ordinary clicks or status queries can run.

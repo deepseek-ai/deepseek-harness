@@ -402,9 +402,9 @@ it.each([true, false])('requires an input release guarantee and a close acknowle
   const f = await fixture({ split: true, ...guarantee ? { confirmsInputRelease: true } : {} })
   const client = f.client()
   await client.request('one', {}, new AbortController().signal)
-  expect(client.heldInputsReleased).toBe(false)
+  expect(await client.confirmedInputRelease()).toBe(false)
   await client.dispose()
-  expect(client.heldInputsReleased).toBe(guarantee)
+  expect(await client.confirmedInputRelease()).toBe(guarantee)
 })
 
 it('refuses EOF as evidence that native connection cleanup completed', async () => {
@@ -412,7 +412,7 @@ it('refuses EOF as evidence that native connection cleanup completed', async () 
   const client = f.client()
   await client.request('one', {}, new AbortController().signal)
   await expect(client.dispose()).rejects.toThrow('cleanup acknowledgement')
-  expect(client.heldInputsReleased).toBe(false)
+  expect(await client.confirmedInputRelease()).toBe(false)
 })
 
 it('rejects an unsolicited cleanup frame while an Agent is still active', async () => {

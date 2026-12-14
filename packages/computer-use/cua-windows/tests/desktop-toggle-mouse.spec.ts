@@ -165,6 +165,25 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     const holds = () => native.request('getHeldInputs', {}, signal)
     const released = z.array(z.object({ kind: z.string(), key: z.string().nullable(), button: z.string().nullable(), mode: z.literal('system') }))
     await fixture.command('pointer', FixtureState)
+    const windowTarget = { appHandle: app.appHandle, windowId }
+    const mixedOffset = (await inspect()).inputEvents.length
+    await key('a', 'down')
+    await native.request('sendKeyEvent', { ...windowTarget, key: 'B', direction: 'down' }, signal)
+    await key('c', 'down')
+    await expect.poll(async () => (await inspect()).inputEvents.slice(mixedOffset)).toEqual(['A:down', 'B:down', 'C:down'])
+    expect(await holds()).toMatchObject([
+      { mode: 'system', key: 'a' }, { mode: 'window', key: 'b', windowId }, { mode: 'system', key: 'c' },
+    ])
+    expect(await native.requestCleanup('releaseHeldInputs', {})).toMatchObject([{ key: 'c' }, { key: 'b' }, { key: 'a' }])
+    await expect.poll(async () => (await inspect()).inputEvents.slice(mixedOffset)).toEqual([
+      'A:down', 'B:down', 'C:down', 'C:up', 'B:up', 'A:up',
+    ])
+    const prior = await inspect()
+    await native.request('toggleMouse', { ...windowTarget, mouseButton: 'left', direction: 'down' }, signal)
+    expect((await toggle('left', 'down')).dispatched).toBe(false)
+    expect(await native.requestCleanup('releaseHeldInputs', {})).toMatchObject([{ mode: 'window', button: 'left' }])
+    await observed({ buttons: 'None', ups: { left: prior.ups.left + 1 }, clicks: prior.clicks + 1 })
+    expect(await holds()).toEqual([])
     const offset = (await inspect()).inputEvents.length
     await key('shift', 'down')
     await toggle('left', 'down')
@@ -204,6 +223,7 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     const peerTarget = { appHandle: otherApp.appHandle, windowId: switched.window, key: 'd', useSystemInput: true }
     await other.request('sendKeyEvent', { ...peerTarget, direction: 'down' }, signal)
     await native.dispose()
+    expect(await native.confirmedInputRelease()).toBe(true)
     await expect.poll(async () => {
       const sibling = await fixture.command('inspect-sibling', FixtureState)
       return { foreground: sibling.foreground, events: sibling.inputEvents.slice(switched.inputEvents.length) }

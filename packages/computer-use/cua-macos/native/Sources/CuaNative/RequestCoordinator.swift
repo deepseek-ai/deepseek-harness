@@ -358,9 +358,10 @@ struct AXReadDelivery {
                 try scheduler.systemPointer.move(owner: owner, in: route, at: point, checkCancellation: { try latch.check() })
                 result = AXWorker.mouseMoveResult(route: "system-pointer", pointerMoved: true)
             case .systemButtonDown(let route, let button):
-                try scheduler.systemPointer.down(owner: .init(connection: connectionID, app: params.string("appHandle")), in: route, button: button,
-                                                 checkCancellation: { try cancellation.check() })
-                result = AXWorker.actionResult
+                let owner = HeldInputs.Owner(connection: connectionID, app: try params.string("appHandle"))
+                let sent = try scheduler.systemPointer.down(owner: owner, in: route, button: button,
+                                                           checkCancellation: { try cancellation.check() })
+                result = .object(["dispatched": .bool(sent)])
             case .paste(let plan):
                 var destination: ActivityTarget?
                 try await clipboard.perform(text: plan.text, format: plan.format, maxBytes: plan.maxBytes, readTimeout: plan.readTimeout,

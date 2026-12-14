@@ -7,7 +7,6 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type {} from '@deepseek-ai/dsh-cua'
-import { NativeError } from '@deepseek-ai/dsh-cua/native-client'
 import { CUA_PROMPT_SECTION_NAME } from '@deepseek-ai/dsh-cua/guidance'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -261,8 +260,8 @@ export async function createCuaMcpServer(ctx: Context, options: CuaMcpServerOpti
           + 'are gone. Application access granted earlier still applies; select applications again with cua.getApp.')
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error)
-        const recovery = error instanceof NativeError && error.code === 'INPUT_CLEANUP_UNCONFIRMED'
-          ? '' : '. Call cua_reset again before running another program.'
+        const unconfirmed = error instanceof Error && 'code' in error && error.code === 'INPUT_CLEANUP_UNCONFIRMED'
+        const recovery = unconfirmed ? '' : '. Call cua_reset again before running another program.'
         outcome = failure(`Program environment reset failed: ${detail}${recovery}`)
       }
       // The cancelled program answers before the reset does.

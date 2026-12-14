@@ -7,6 +7,13 @@ internal static class HeldInputChecks
 {
     internal static void Run(Action<bool, string> check, Action<Action, string> refuses)
     {
+        static Task OnDesktop(Action action, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            action();
+            return Task.CompletedTask;
+        }
+
         var a = Guid.NewGuid();
         var b = Guid.NewGuid();
         var target = new HeldInputs.Target("app", 72);
@@ -38,7 +45,8 @@ internal static class HeldInputChecks
         check(inputs.Down(a, target, 1, "left",
             new() { Data = new() { Mouse = new() { Flags = 2 } } },
             new() { Data = new() { Mouse = new() { Flags = 4 } } }, default), "Record the accepted mouse down");
-        check(Key(a, 87, "w") && !Key(a, 87, "w"), "A repeated key does not duplicate a hold");
+        check(Key(a, 87, "w") && Key(a, 87, "w") && events.TakeLast(2).SequenceEqual(["87:down", "87:down"]),
+            "A repeated key sends another down without duplicating the hold");
         refuses(() => Key(b, 87, "w"), "INPUT_BUSY");
         foreach (var other in new[] { new HeldInputs.Target("app", 73), new HeldInputs.Target("other-app", 72) })
             refuses(() => inputs.Down(a, other, 87, "w",
@@ -95,6 +103,51 @@ internal static class HeldInputChecks
         check(inputs.Release(a, default).Length == 3
             && events.TakeLast(3).SequenceEqual(["16:up", "87:up", "1:up"]), "Release in mixed reverse order, including repress");
         check(inputs.Release(a, default).Length == 0, "Duplicate connection cleanup sends no up");
+        var start = events.Count;
+        Key(a, 65, "a");
+        inputs.WindowDown(a, target, 66, "b", true, () => events.Add("window:b:down"),
+            () => events.Add("window:b:up"), () => events.Add("window:b:repeat"), default);
+        Key(a, 67, "c");
+        inputs.WindowDown(a, target, 66, "b", true, () => throw new Exception("Duplicate window down"),
+            () => throw new Exception("Duplicate window up"), null, default);
+        described = JsonSerializer.SerializeToElement(inputs.Get(a), WireJson.Options);
+        check(described.GetArrayLength() == 3 && described[1].GetProperty("mode").GetString() == "window"
+            && described[1].GetProperty("key").GetString() == "b" && described[1].GetProperty("windowId").GetString() == "72",
+            "Window key repeats preserve the original target and position in the reminder");
+        refuses(() => Key(a, 66, "b"), "INVALID_ARGUMENT");
+        check(inputs.Release(a, default).Length == 3 && events.Skip(start).SequenceEqual([
+            "65:down", "window:b:down", "67:down", "window:b:repeat", "67:up", "window:b:up", "65:up"]),
+            "Release interleaved system and window input in reverse dispatch order");
+
+        bool WindowButton(Guid connection, HeldInputs.Target window) =>
+            inputs.WindowDown(connection, window, 1, "left", false, () => events.Add("window:left:down"), () =>
+            {
+                if (blocked) throw new NativeFailure("INPUT_BLOCKED", "PostMessage failed");
+                events.Add("window:left:up");
+            }, null, default);
+        bool SystemButton() => inputs.Down(a, target, 1, "left",
+            new() { Data = new() { Mouse = new() { Flags = 2 } } },
+            new() { Data = new() { Mouse = new() { Flags = 4 } } }, default);
+        var otherWindow = new HeldInputs.Target("app", 73);
+        check(WindowButton(a, target) && !SystemButton() && !inputs.UsesSystem(a, "app", 72, "left", false),
+            "A repeated button keeps the window route");
+        refuses(() => WindowButton(b, target), "INPUT_BUSY");
+        refuses(() => inputs.RequireGesture(72, "left", true), "INPUT_BUSY");
+        inputs.Up(a, "app", 72, "left", false);
+        check(SystemButton() && !WindowButton(a, target) && inputs.UsesSystem(a, "app", 72, "left", false),
+            "A repeated button keeps the system route");
+        inputs.RequireSystemPointer(a, target);
+        refuses(() => inputs.RequireSystemPointer(b, otherWindow), "INPUT_BUSY");
+        check(WindowButton(b, otherWindow), "An independent window can receive a posted button");
+        inputs.Release(a, default);
+        check(SystemButton(), "A button in another window does not block system input");
+        inputs.Release(a, default);
+        blocked = true;
+        refuses(() => inputs.Release(b, default), "INPUT_CLEANUP_FAILED");
+        check(inputs.Get(b).Length == 1, "A failed window up remains owned until disconnect");
+        blocked = false;
+        inputs.Release(b, default);
+        check(events.Last() == "window:left:up", "A later release uses the original window");
         Key(a, 87, "w");
         Key(b, 68, "d");
         var beforeRelease = events.Count;
@@ -121,20 +174,25 @@ internal static class HeldInputChecks
             "The reminder still reports only the helper's W down");
         var count = events.Count;
         using var desktopQueue = new SemaphoreSlim(1, 1);
-        check(inputs.ReleaseOnDisconnect(a, desktopQueue, 1000).GetAwaiter().GetResult(),
+        check(inputs.ReleaseOnDisconnect(a, desktopQueue, 1000, OnDesktop).GetAwaiter().GetResult(),
             "Disconnect confirms release after a refused cleanup");
-        check(inputs.ReleaseOnDisconnect(a, desktopQueue, 1000).GetAwaiter().GetResult(),
+        check(inputs.ReleaseOnDisconnect(a, desktopQueue, 1000, OnDesktop).GetAwaiter().GetResult(),
             "Disconnect with no remaining holds confirms release");
         check(inputs.Get(a).Length == 0 && events.Skip(count).SequenceEqual(["87:up"]),
             "Disconnect retries the helper's W release and leaves D alone");
 
+        WindowButton(a, target);
+        blocked = true;
+        check(!inputs.ReleaseOnDisconnect(a, desktopQueue, 1000, OnDesktop).GetAwaiter().GetResult(),
+            "A failed window release prevents a positive disconnect acknowledgement");
+        blocked = false;
         Key(b, 68, "d");
         foreach (var occupied in new[] { false, true })
         {
             Key(a, 87, "w");
             if (occupied) desktopQueue.Wait();
             blocked = !occupied;
-            check(!inputs.ReleaseOnDisconnect(a, desktopQueue, occupied ? 0 : 1000).GetAwaiter().GetResult(),
+            check(!inputs.ReleaseOnDisconnect(a, desktopQueue, occupied ? 0 : 1000, OnDesktop).GetAwaiter().GetResult(),
                 "Discarding records after a failed disconnect does not confirm release");
             blocked = false;
             check(inputs.Get(a).Length == 0 && inputs.Get(b).Length == 1,

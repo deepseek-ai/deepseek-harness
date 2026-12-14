@@ -333,8 +333,16 @@ export class NativeClient {
   /** Whether this connection rejects new operations because it failed or is closing. */
   get disposed(): boolean { return this.failure !== undefined || this.disposal !== undefined }
 
-  /** Whether native disconnect cleanup confirmed release of this connection's held inputs. */
-  get heldInputsReleased(): boolean { return this.handle.heldInputsReleased === true }
+  /**
+   * Wait for the original transport, independently of the disposal callbacks that need its result.
+   * @returns True only after acknowledged release on close. A live or failed-to-close channel gives no assurance.
+   */
+  async confirmedInputRelease(): Promise<boolean> {
+    if (!this.failure) return false
+    try { await this.waitForTransportClose() }
+    catch (_closeFailed) { return false }
+    return this.handle.heldInputsReleased === true
+  }
 
   /** Whether disposal has settled, including registered resource cleanup and any close failure. */
   get cleanupSettled(): boolean { return this.finishedDisposal }

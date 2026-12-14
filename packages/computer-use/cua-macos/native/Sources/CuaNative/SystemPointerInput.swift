@@ -35,13 +35,13 @@ import Foundation
         return point
     }
 
-    func down(owner: HeldInputs.Owner, in route: WindowRoute, button: CGMouseButton, checkCancellation: () throws -> Void) throws {
+    func down(owner: HeldInputs.Owner, in route: WindowRoute, button: CGMouseButton, checkCancellation: () throws -> Void) throws -> Bool {
         let point = try Self.validateDown(held: held, owner: owner, in: route, button: button)
         let group = Int64(bitPattern: DispatchTime.now().uptimeNanoseconds)
         let down = try Self.event(WindowPointerInput.down(button), source: nil, at: point, button: button, group: group)
         let up = try Self.event(WindowPointerInput.up(button), source: nil, at: point, button: button, group: group)
         try checkCancellation()
-        try held.pointerDown(owner: owner, route: route, button: button, system: true, down: down, up: up, post: held.systemEvents.post)
+        return try held.pointerDown(owner: owner, route: route, button: button, system: true, down: down, up: up, post: held.systemEvents.post)
     }
 
     /// Refuses a pointer move that cannot be sent, before anything is posted, and returns its screen position: the

@@ -49,6 +49,7 @@ interface SetupOptions {
   /** Whether the helper confirms all held input was released on connection close. */
   confirmReleaseOnClose?: boolean
   nativeTimeoutMs?: number
+  windows?: boolean
   /** Pre-grant the fixture application through the provider's legacy grant list. */
   granted?: boolean
   /** Mount the CUA provider row; false composes a Host without Computer Use. */
@@ -181,8 +182,12 @@ async function setup(options: SetupOptions = {}) {
             ? createChannel
             : delayCancellation(createChannel, options.cancellationAcknowledgementMs, () => { native.events.push('cancellation-acknowledged') }),
           getGuidance: () => 'Fixture CUA guidance: select test.fixture and operate window 7.',
-          capabilities: { platform: 'macos', methods: ['getCapabilities', 'getApp', 'getState', 'click', 'screenshot', 'sendKeyEvent', 'toggleMouse'],
-            appLevelAccessibility: true, keyboard: ['app'], browser: false, coordinateSpace: 'screenshot-pixels' },
+          capabilities: {
+            platform: options.windows ? 'windows' : 'macos',
+            methods: ['getCapabilities', 'getApp', 'getState', 'click', 'screenshot', 'sendKeyEvent', 'toggleMouse'],
+            appLevelAccessibility: !options.windows, keyboard: [options.windows ? 'window' : 'app'],
+            systemInput: options.windows === true, browser: false, coordinateSpace: 'screenshot-pixels',
+          },
           permissionParameters: (_method, permission, locale) => ({ permission, locale }),
         })
       },
@@ -191,6 +196,7 @@ async function setup(options: SetupOptions = {}) {
   const cuaConfig = {
     screenshotTarget: { longEdge: 1, maxBytes: 100_000 },
     timeoutMs: options.nativeTimeoutMs,
+    blockSystemInput: !options.windows, requireSystemInputApproval: false,
     allowedApps: options.granted === false ? [] : [{ id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app' }],
     ...options.stopGraceMs === undefined ? {} : { standaloneRunCode: { runtime: { stopGraceMs: options.stopGraceMs } } },
   }
@@ -267,6 +273,37 @@ describe('Computer Use MCP composition', () => {
     expect(failed.isError).toBe(true)
     expect(native.held).toEqual([])
     expect((await run('await win.click("0")')).isError).not.toBe(true)
+  })
+
+  it.each(['failure', 'reset', 'cancel'] as const)('releases system A, window B and system C in reverse order on %s', async (ending) => {
+    const { native, client, run, ctx } = await setup({ windows: true })
+    const result = await run('var win = await (await cua.getApp("test.fixture")).getWindow("7"); '
+      + 'await win.sendKeyEvent("a", "down", { useSystemInput: true }); await win.sendKeyEvent("b", "down"); '
+      + 'await win.sendKeyEvent("c", "down", { useSystemInput: true })')
+    expect(result.isError).not.toBe(true)
+    const lines = texts(result).join('').split('\n').filter(line => line.startsWith('- Key'))
+    expect(lines).toEqual([
+      '- Key "a", appHandle "fixture-app", windowId "7" (system input).',
+      '- Key "b", appHandle "fixture-app", windowId "7" (window input).',
+      '- Key "c", appHandle "fixture-app", windowId "7" (system input).',
+    ])
+    if (ending === 'reset') expect((await client.callTool({ name: 'cua_reset', arguments: {} })).isError).not.toBe(true)
+    else if (ending === 'failure') expect((await run('throw Error("program failed")')).isError).toBe(true)
+    else {
+      const started: PromiseWithResolvers<void> = Promise.withResolvers()
+      ctx.on('tools/execute', (execution, next) => {
+        if (execution.name === 'cua_run_code') started.resolve()
+        return next()
+      })
+      const controller = new AbortController()
+      const finished = expect(run('await new Promise(() => {})', {}, controller.signal)).rejects.toThrow(/abort/i)
+      await started.promise
+      controller.abort()
+      await finished
+      await vi.waitFor(() => { expect(native.held).toEqual([]) })
+    }
+    expect(native.events).toEqual(['a:down', 'b:down', 'c:down', 'c:up', 'b:up', 'a:up'])
+    expect(native.held).toEqual([])
   })
 
   it('waits for cleanup after a failed MCP program and reports native refusal', async () => {
@@ -482,8 +519,13 @@ describe('Computer Use MCP composition', () => {
     expect(result.isError).toBe(true)
     const message = texts(result).join(' ')
     if (environmentFails) expect(message).toContain('Fixture process failed to exit')
-    if (refused) expect(message).toContain('Fixture release refused')
-    else expect(native.events).toEqual(['w:down', 'w:up'])
+    if (refused) {
+      expect(message).toContain('Fixture release refused')
+      if (!environmentFails) {
+        expect(message).toContain('INPUT_CLEANUP_UNCONFIRMED')
+        expect(message).not.toContain('Call cua_reset again')
+      }
+    } else expect(native.events).toEqual(['w:down', 'w:up'])
   })
 
   it.each(['refused', 'timeout', 'unconfirmed'] as const)('requires an explicit reset and confirmed disconnect after %s cleanup', async (ending) => {
@@ -520,14 +562,26 @@ describe('Computer Use MCP composition', () => {
     expect(native.calls.filter(call => call.method === 'releaseHeldInputs')).toHaveLength(1)
   })
 
-  it('concurrent environment releases accept the same confirmed disconnect without repeating input', async () => {
-    const { ctx, native, run, client, adapter } = await setup({ confirmReleaseOnClose: true })
+  it('accepts confirmed disconnect cleanup on the first reset after a refused release', async () => {
+    const { native, run, client } = await setup({ confirmReleaseOnClose: true })
     await run('var app = await cua.getApp("test.fixture"); await app.sendKeyEvent("w", "down")')
     const release = native.controlNext('releaseHeldInputs')
     const first = client.callTool({ name: 'cua_reset', arguments: {} })
     await release.entered
     release.reply({ code: 'INPUT_CLEANUP_FAILED', message: 'Release refused' })
-    expect((await first).isError).toBe(true)
+    expect((await first).isError).not.toBe(true)
+    expect((await run('await cua.getCapabilities()')).isError).not.toBe(true)
+    expect(native.state.openedChannels).toBe(2)
+  })
+
+  it('concurrent environment releases accept the same confirmed disconnect without repeating input', async () => {
+    const { ctx, native, run, adapter } = await setup({ confirmReleaseOnClose: true })
+    await run('var app = await cua.getApp("test.fixture"); await app.sendKeyEvent("w", "down")')
+    const release = native.controlNext('releaseHeldInputs')
+    const failed = expect(ctx.cuaPrograms.releaseInputs(adapter.agent)).rejects.toMatchObject({ code: 'INPUT_CLEANUP_FAILED' })
+    await release.entered
+    release.reply({ code: 'INPUT_CLEANUP_FAILED', message: 'Release refused' })
+    await failed
     await Promise.all([ctx.cuaPrograms.release(adapter.agent), ctx.cuaPrograms.release(adapter.agent)])
     expect(native.calls.filter(call => call.method === 'releaseHeldInputs')).toHaveLength(1)
     expect((await run('await cua.getCapabilities()')).isError).not.toBe(true)

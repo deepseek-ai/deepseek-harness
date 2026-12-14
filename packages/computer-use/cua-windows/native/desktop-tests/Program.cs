@@ -40,7 +40,7 @@ internal sealed class FixtureForm : Form
 
     private void WatchKey(Keys key, string direction)
     {
-        if (key is Keys.W or Keys.ShiftKey) inputEvents.Add($"{key}:{direction}");
+        if (key is Keys.W or Keys.ShiftKey or Keys.A or Keys.B or Keys.C) inputEvents.Add($"{key}:{direction}");
     }
 
     private void Count(MouseButtons pressed, bool down)

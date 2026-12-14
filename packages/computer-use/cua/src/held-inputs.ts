@@ -74,7 +74,7 @@ class InputOwner {
     })
   }
 
-  get releasedOnDisconnect(): boolean { return this.client?.heldInputsReleased === true }
+  async releasedOnDisconnect(): Promise<boolean> { return await this.client?.confirmedInputRelease() === true }
 
   async settled(): Promise<void> {
     try { await this.closing }
@@ -102,8 +102,8 @@ export class CuaHeldInputs {
     if (previous?.closing) {
       try { await previous.closing }
       catch (error) {
-        const action = previous.releasedOnDisconnect
-          ? 'The helper released the inputs on disconnect. Reset the program environment before using CUA again.'
+        const action = await previous.releasedOnDisconnect()
+          ? 'The helper released the inputs on disconnect. Use cua_reset if available or start a new task.'
           : 'Inspect the desktop manually before starting a new task.'
         throw new NativeError('INPUT_CLEANUP_UNCONFIRMED', `CUA input cleanup failed. ${action}`, { cause: error })
       }
@@ -141,14 +141,13 @@ export class CuaHeldInputs {
    */
   async release(agent: Agent, reason: 'stop' | 'reset' = 'stop'): Promise<void> {
     const owner = this.owners.get(agent)
-    if (reason !== 'reset' || !owner?.closing) {
-      await owner?.close()
-      return
-    }
-    try { await owner.closing }
+    if (!owner) return
+    try { await owner.close() }
     catch (error) {
-      if (!owner.releasedOnDisconnect) throw new NativeError('INPUT_CLEANUP_UNCONFIRMED',
-        'The original connection did not confirm input release. Inspect the desktop manually before starting a new task.', { cause: error })
+      if (reason !== 'reset') throw error
+      if (!await owner.releasedOnDisconnect()) throw new NativeError('INPUT_CLEANUP_UNCONFIRMED',
+        `The original connection did not confirm input release (${String(error)}). Inspect the desktop manually before starting a new task.`,
+        { cause: error })
       if (this.owners.get(agent) === owner) this.owners.delete(agent)
     }
   }
