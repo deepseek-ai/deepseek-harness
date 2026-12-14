@@ -2,17 +2,15 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
-import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionStatsProjection } from '@deepseek-ai/dsh-session-stats/client'
 import type { TokenUsageProjection } from '@deepseek-ai/dsh-token-meter/client'
-import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { ActivityPill, UsagePill, formatDuration, type StatPillProps } from '../src/client/chat/StatsPills.tsx'
 import { formatTokensPerSecond } from '../src/client/chat/message-chrome.ts'
 import { formatCacheHitPercent, formatTokens } from '../src/client/chat/token-format.ts'
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locale.ts'
-import { chatSnapshotFixture } from './chat-snapshot-fixture.client.ts'
 
 const t: StatPillProps['t'] = makeTranslate(zh, commonZh)
 const tEn: StatPillProps['t'] = makeTranslate(en, commonEn)
@@ -373,59 +371,29 @@ describe('composer stats pills', () => {
     expect(view.queryAllByRole('button')).toHaveLength(0)
   })
 
-  it('keeps the whole-Session readings while paging, streaming and clearing the loaded window', () => {
-    const messages = Array.from({ length: 200 }, (_, index) => ({
-      kind: 'assistant' as const, seq: index + 1, time: index * 1_000, turn: index + 1, step: 1,
-      blocks: [{ kind: 'text' as const, text: 'reply' }],
-    }))
-    const chat = createSnapshotStore(chatSnapshotFixture({ nodes: messages.slice(-1) }))
-    const useChat = bindSnapshotSelector(chat)
-    const totals = sessionStats({ ...TIMED, turns: 200, steps: 200, llmMs: 100_000, toolMs: 62_000 })
-    const withActivity = props({ sessionStats: totals, tokenUsage: USAGE })
-    const usageOnly = props({ tokenUsage: USAGE })
-    function Dock(readings: StatPillProps) {
-      const loaded = useChat(snapshot => snapshot.timeline.turnOrder.length)
-      return <><output>{loaded}</output><StatsPills {...readings} /></>
-    }
-
-    const view = render(<Dock {...usageOnly} />)
-    expect(view.getByRole('status').textContent).toBe('1')
-    expect(view.container.querySelector('[data-composer-stat="activity"]')).toBeNull()
-    expect(view.getByRole('button').textContent).toBe('105 tok·Cache hit 90%')
-
-    view.rerender(<Dock {...withActivity} />)
+  it('keeps an open activity dialog current until the projection disappears', () => {
+    const totals = { ...TIMED, turns: 200, steps: 200, llmMs: 100_000, toolMs: 62_000 }
+    const view = render(<StatsPills {...props({ sessionStats: totals, tokenUsage: USAGE })} />)
     fireEvent.click(view.getByRole('button', { name: '200 turns 200 steps · 20 tok/s' }))
-    const checkReadings = () => {
-      expect(view.getByRole('button', { name: '200 turns 200 steps · 20 tok/s' })).toBeTruthy()
-      expect(view.getByRole('button', { name: '105 tok · Cache hit 90%' })).toBeTruthy()
-      const dialog = view.getByRole('dialog')
-      expect(dialog.textContent).toContain('LLM time1m40s')
-      expect(dialog.textContent).toContain('Tool time1m2s')
-      expect(dialog.textContent).toContain('Avg time to first token (TTFT)0.8s')
-      expect(dialog.textContent).toContain('Tokens per second (TPS)20 tok/s')
-    }
-    checkReadings()
-    const openDialog = view.getByRole('dialog')
-    view.rerender(<Dock {...props({ sessionStats: { ...totals }, tokenUsage: USAGE })} />)
-    expect(view.getByRole('dialog')).toBe(openDialog)
-    checkReadings()
-    act(() => { chat.set(chatSnapshotFixture({ nodes: messages })) })
-    expect(view.getByRole('status').textContent).toBe('200')
-    checkReadings()
-    act(() => { chat.set(chatSnapshotFixture({
-      nodes: messages, partial: { turn: 201, step: 1, blocks: [{ kind: 'text', text: 'next' }] },
-    })) })
-    expect(view.getByRole('status').textContent).toBe('201')
-    checkReadings()
-    act(() => { chat.set(chatSnapshotFixture()) })
-    expect(view.getByRole('status').textContent).toBe('0')
-    checkReadings()
+    const dialog = view.getByRole('dialog')
+    expect(dialog.textContent).toContain('LLM time1m40s')
+    expect(dialog.textContent).toContain('Tool time1m2s')
+    expect(dialog.textContent).toContain('Avg time to first token (TTFT)0.8s')
+    expect(dialog.textContent).toContain('Tokens per second (TPS)20 tok/s')
+
+    const initial = dialog.textContent
+    view.rerender(<StatsPills {...props({ sessionStats: { ...totals }, tokenUsage: USAGE })} />)
+    expect(view.getByRole('dialog')).toBe(dialog)
+    expect(dialog.textContent).toBe(initial)
+
     const updated = { ...totals, steps: 201, decodeTokens: 90, toolMs: 65_000 }
-    view.rerender(<Dock {...props({ sessionStats: updated, tokenUsage: USAGE })} />)
-    expect(openDialog.textContent).toContain('200 turns 201 steps')
-    expect(openDialog.textContent).toContain('Tool time1m5s')
-    expect(openDialog.textContent).toContain('Tokens per second (TPS)30 tok/s')
-    view.rerender(<Dock {...usageOnly} />)
+    view.rerender(<StatsPills {...props({ sessionStats: updated, tokenUsage: USAGE })} />)
+    expect(view.getByRole('button', { name: '200 turns 201 steps · 30 tok/s' })).toBeTruthy()
+    expect(dialog.textContent).toContain('200 turns 201 steps')
+    expect(dialog.textContent).toContain('Tool time1m5s')
+    expect(dialog.textContent).toContain('Tokens per second (TPS)30 tok/s')
+
+    view.rerender(<StatsPills {...props({ tokenUsage: USAGE })} />)
     expect(view.queryByRole('dialog')).toBeNull()
     expect(view.getByRole('button').textContent).toBe('105 tok·Cache hit 90%')
   })

@@ -14,7 +14,7 @@ description: "Chat 移除 ChatSnapshot.legacy，并在 sessionStats 不可用时
 
 ## 迁移
 
-1. 删除对 `LegacyConversationSlice` 的导入。按 `snapshot.order` 遍历可见行，用 `snapshot.nodes.get(key)` 读取节点。用 `snapshot.nodes.source(key)` 获取单个键的更新。从满足 `status === 'running'` 的 `assistant-step` 数据中读取流式回复。对于 `tool-call` 行，用 `isRunningTool(data.root)` 判断工具是否正在运行。
+1. 删除对 `LegacyConversationSlice` 的导入。按 `snapshot.order` 遍历可见行，用 `snapshot.nodes.get(key)` 读取节点。用 `snapshot.nodes.source(key)` 获取单个键的更新。从满足 `status === 'running'` 的 `assistant-step` 数据中读取流式回复。对于 `tool-call` 行，`!('kind' in data.root)` 表示工具调用正在准备或等待结果。此检查无需从 Chat 导入运行时值。
 2. 用 `snapshot.timeline.turns.get(turn)` 替换 `turnTimings` 和 `turnEnds`。相关事件已加载时，读取 `start?.time`、`end?.time` 和 `end?.seq`。如需隐藏的回复，在 `turn.steps` 的对应条目上读取 `step.data.get('assistant-step')`。
 3. 用 `finalNode.time` 替换 `finalNode.timing.completedTime`。已加载的步骤提供 `start?.time`。如需单个步骤的首 token 时间，在已挂载 Trajectory 时，从 `useTrajectory(snapshot => snapshot.eventNodes)` 中找到对应的助手消息。其 `timing?.firstTokenTime` 可能缺失或为 null。
 4. 如需全会话活动数据，请挂载[会话统计](../../../../packages/session/session-stats/README.zh.md#use-this-package)并读取 `useProjection('sessionStats')`。值缺失或 `steps` 为零时，隐藏活动统计。用量继续读取 `useProjection('tokenUsage')`。
