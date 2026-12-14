@@ -428,7 +428,7 @@ describe('the sandbox/mode session kit', () => {
 })
 
 describe('execution-scoped sandbox mode inheritance', () => {
-  it('widens child resolution via parent token without ever narrowing, and cleans up on release', async ({ onTestFinished }) => {
+  it('inherits execution-scoped mode via parent token, yields to explicit mode, and cleans up on release', async ({ onTestFinished }) => {
     const ctx = await mounted({ mode: 'read-only' })
     onTestFinished(() => ctx.fiber.dispose())
     const active = await session(fixtureCtx, 'exec-inherit')
@@ -438,12 +438,7 @@ describe('execution-scoped sandbox mode inheritance', () => {
 
     const release = ctx.sandboxPolicy.registerExecutionMode(parentToken, 'workspace-write')
     expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken }).mode).toBe('workspace-write')
-
-    setSandboxMode(active, 'danger-full-access')
-    expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken }).mode).toBe('danger-full-access')
-
-    setSandboxMode(active, 'read-only')
-    expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken }).mode).toBe('workspace-write')
+    expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken, mode: 'danger-full-access' }).mode).toBe('danger-full-access')
 
     release()
     expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken }).mode).toBe('read-only')
