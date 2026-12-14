@@ -1203,7 +1203,7 @@ describe('built-in conversation node Definitions', () => {
     }, { surfaceOp: 'append' }))
     value.flush()
     const settled = node(snapshot(value), 'assistant-step')?.data as AssistantChatData
-    expect(settled.finalNode?.timing?.firstTokenTime).toBe(1_700_000_000_004)
+    expect(settled.finalNode?.time).toBe(1_700_000_000_007)
     expect(settled.blocks).toEqual([{ kind, text: content }])
   })
 
@@ -1367,7 +1367,7 @@ describe('built-in conversation node Definitions', () => {
     expect(node(toolOnlySnapshot, 'assistant-step')).toMatchObject({
       visibility: 'hidden',
       data: {
-        finalNode: { kind: 'assistant', seq: 33, timing: { firstTokenTime: 1_700_000_000_032 } },
+        finalNode: { kind: 'assistant', seq: 33, time: 1_700_000_000_033 },
       },
     })
 
@@ -1385,7 +1385,7 @@ describe('built-in conversation node Definitions', () => {
     expect(interruptedToolOnly?.visibility).toBe('visible')
     expect(interruptedToolOnly?.data).toMatchObject({ status: 'interrupted' })
 
-    const retryTimingValue = assembler([
+    const retried = assembler([
       at(50, 'turn/start', { turn: 6 }),
       at(51, 'step/start', { turn: 6, step: 1 }),
       at(52, 'assistant/live-chunk', {
@@ -1394,7 +1394,7 @@ describe('built-in conversation node Definitions', () => {
         chunk: { type: 'text-delta', index: 0, text: 'first attempt' },
       }),
       at(53, 'llm/retry', {
-        retryId: 'retry-timing', turn: 6, step: 1, provider: 'fake', mode: 'normal',
+        retryId: 'retry-anchor', turn: 6, step: 1, provider: 'fake', mode: 'normal',
         policyKey: 'fake-normal', retry: 1, maxRetries: 2, delayMs: 10,
         failure: { code: 'TRANSPORT', message: 'temporary' },
       }),
@@ -1409,8 +1409,10 @@ describe('built-in conversation node Definitions', () => {
         message: assistantMessage('assistant-retried', 'done'),
       }, { surfaceOp: 'append' }),
     ])
-    const retryTiming = (node(snapshot(retryTimingValue), 'assistant-step')?.data as AssistantChatData).finalNode
-    expect(retryTiming?.timing?.firstTokenTime).toBe(1_700_000_000_052)
+    expect(node(snapshot(retried), 'assistant-step')).toMatchObject({
+      anchorSeq: 54,
+      data: { status: 'settled', time: 1_700_000_000_055, blocks: [{ kind: 'text', text: 'done' }] },
+    })
 
     const partialWindow = assembler([
       at(40, 'assistant/live-chunk', {
@@ -1494,7 +1496,7 @@ describe('built-in conversation node Definitions', () => {
     expect(replacement?.data).toMatchObject({ blocks: [{ kind: 'text', text: 'Replacement reply' }] })
   })
 
-  it('omits first-token metrics after live settlement and after reopening the same history', () => {
+  it('uses the message timestamp and usage on settlement and replay', () => {
     const attemptId = brandString<LlmAttemptId>('settled-chat-timing')
     const starts = [
       at(1, 'turn/start', { turn: 1 }, { time: 1_000 }),
@@ -1534,9 +1536,8 @@ describe('built-in conversation node Definitions', () => {
     for (const current of [value, reopened]) {
       const view = snapshot(current)
       const assistant = (node(view, 'assistant-step')?.data as AssistantChatData).finalNode
-      expect(assistant?.timing).toEqual({
-        stepStartTime: 1_010, firstTokenTime: null, completedTime: 1_050,
-      })
+      expect(assistant).toMatchObject({ time: 1_050, usage: { outputTokens: 10 } })
+      expect(assistant).not.toHaveProperty('timing')
       const tail = node(view, 'turn-tail')?.data as TurnTailChatData
       expect(tail.turn).toBe(1)
     }
@@ -1655,7 +1656,6 @@ describe('built-in conversation node Definitions', () => {
     const finalNode = (node(finalizedPacked, 'assistant-step')?.data as AssistantChatData).finalNode
     expect(finalNode).toMatchObject({
       blocks: [{ kind: 'text', text: 'done' }],
-      timing: { firstTokenTime: null },
     })
 
     const namedToolHistory = [
@@ -1682,7 +1682,6 @@ describe('built-in conversation node Definitions', () => {
     const namedTool = (node(namedToolPacked, 'assistant-step')?.data as AssistantChatData).finalNode
     expect(namedTool).toMatchObject({
       blocks: [{ kind: 'tool-call', callId: 'call-2', name: 'read', argsRaw: '' }],
-      timing: { firstTokenTime: null },
     })
   })
 

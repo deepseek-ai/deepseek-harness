@@ -172,11 +172,10 @@ function DialogPill({ stat, icon, label, text, title, titleValue, children }: Pi
 export const ActivityPill = memo(function ActivityPill({ useProjection, usePerformanceUsage, t }: StatPillProps) {
   const mode = usePerformanceUsage(value => value)
   const stats = useProjection('sessionStats')
-  if (stats === undefined) return null
+  if (stats === undefined || stats.steps === 0) return null
   const speed = stats.decodeMs > 0 ? decodeSpeed(stats, t) : null
   const icon = <IconGaugeOutlineRegular />
   if (mode === 'compact') return speed === null ? null : <PlainPill stat="activity" icon={icon} {...reading(speed, null)} />
-  if (stats.steps === 0) return null
   const counts = t('stats.counts', { turns: stats.turns, steps: stats.steps })
   const content: PillContent = { stat: 'activity', icon, ...reading(counts, speed) }
   if (stats.llmMs <= 0 && stats.toolMs <= 0 && stats.ttftSteps <= 0 && speed === null) return <PlainPill {...content} />

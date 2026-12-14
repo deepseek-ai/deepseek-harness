@@ -42,6 +42,7 @@ export interface AssistantChatData {
   readonly blocks: readonly AssistantBlock[]
   readonly time: number
   readonly usage?: unknown
+  /** Chat supplies the settlement time in `time` and omits the optional per-step `timing` record. */
   readonly finalNode?: AssistantMessageNode
 }
 

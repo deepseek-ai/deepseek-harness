@@ -9,7 +9,7 @@ import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import type { AssistantChatData } from '../contract/chat-nodes.ts'
 import { CHAT_SYNTHETIC_SEQ_OFFSETS, chatNode } from './common.ts'
 import {
-  emptyAssistantBlock, isTokenDelta, toAssistantBlock, toAssistantBlocks,
+  emptyAssistantBlock, toAssistantBlock, toAssistantBlocks,
 } from './event-projection.ts'
 
 declare module '../contract/chat-nodes.ts' {
@@ -35,7 +35,6 @@ interface AssistantState {
   readonly visibleBlocks: number
   readonly firstVisibleSeq: number | undefined
   readonly firstVisibleTime: number | undefined
-  readonly firstTokenTime: number | undefined
   readonly final: ConversationMatch | undefined
   readonly usage: unknown
 }
@@ -49,7 +48,6 @@ function initialState(turn: number, step: number): AssistantState {
     visibleBlocks: 0,
     firstVisibleSeq: undefined,
     firstVisibleTime: undefined,
-    firstTokenTime: undefined,
     final: undefined,
     usage: undefined,
   }
@@ -76,13 +74,6 @@ function hasInterruptionEvidence(blocks: readonly AssistantBlock[]): boolean {
   })
 }
 
-function resetForRetry(state: AssistantState): AssistantState {
-  return {
-    ...initialState(state.turn, state.step),
-    firstTokenTime: state.firstTokenTime,
-  }
-}
-
 function updateChunk(
   state: AssistantState,
   chunk: StreamChunk,
@@ -92,8 +83,7 @@ function updateChunk(
   if (chunk.type === 'tool-call-delta') {
     const previous = state.blocks[chunk.index]
     if (previous?.kind === 'tool-call' && previous.callId !== ''
-      && (chunk.name === undefined || chunk.name === previous.name)
-      && (state.firstTokenTime !== undefined || !isTokenDelta(chunk))) return state
+      && (chunk.name === undefined || chunk.name === previous.name)) return state
   }
   const blocks = [...state.blocks]
   let changedIndex = -1
@@ -155,7 +145,6 @@ function updateChunk(
     next[changedIndex] = nextVisible
     visibleByIndex = next
   }
-  const firstToken = isTokenDelta(chunk)
   return {
     ...state,
     blocks,
@@ -163,9 +152,6 @@ function updateChunk(
     visibleBlocks,
     ...visibleBlocks > 0 && state.firstVisibleSeq === undefined
       ? { firstVisibleSeq: seq, firstVisibleTime: time }
-      : {},
-    ...firstToken && state.firstTokenTime === undefined
-      ? { firstTokenTime: time }
       : {},
   }
 }
@@ -214,11 +200,6 @@ function finalNode(
       step: state.step,
       blocks: toAssistantBlocks(event.data.message.content),
       usage: event.data.usage,
-      timing: {
-        stepStartTime: context.start?.event.time ?? null,
-        firstTokenTime: state.firstTokenTime ?? null,
-        completedTime: event.time,
-      },
       ...event.data.interrupted === true ? { interrupted: true } : {},
     }
   }
@@ -252,7 +233,7 @@ function fallbackState(context: ConversationNodeContext<AssistantState>): Assist
       continue
     }
     if (match.event.type === 'llm/retry' && state !== undefined) {
-      state = resetForRetry(state)
+      state = initialState(state.turn, state.step)
     }
   }
   return state
@@ -325,7 +306,7 @@ export const assistantDefinition: ConversationNodeDefinition<AssistantState> = {
     }
     if (match.event.type === 'assistant/message') return settleMessage(context.state, match, match.event)
     if (match.event.type === 'llm/retry') {
-      return resetForRetry(context.state)
+      return initialState(context.state.turn, context.state.step)
     }
     return context.state
   },

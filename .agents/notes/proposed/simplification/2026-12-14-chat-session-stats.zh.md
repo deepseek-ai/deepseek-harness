@@ -12,9 +12,9 @@ Status: proposed
 
 ## 提案
 
-让[活动统计控件](../../../../packages/client/ui-chat/src/client/chat/StatsPills.tsx)只读取 `sessionStats`，在该值到达前隐藏控件。用量控件保持独立，这样只提供 `tokenUsage` 的客户端仍能显示计费和缓存数据。
+让[活动统计控件](../../../../packages/client/ui-chat/src/client/chat/StatsPills.tsx)只读取 `sessionStats`，两种模式都等到首个步骤结束后再显示。模型可能在步骤结束前报告用量，因此速度数据可能先于首次计数到达。用量控件保持独立，这样只提供 `tokenUsage` 的客户端仍能显示计费和缓存数据。
 
-移除 `ChatSnapshot.legacy`、`LegacyConversationSlice`、重复的索引和计时计算。保留描述已加载历史的按键索引节点、可见顺序、时间线、位置和导航。此变更影响浏览器 API，会话记录和 Host 计算方式保持不变。
+移除 `ChatSnapshot.legacy`、`LegacyConversationSlice`、重复的索引和计时计算。不再逐个检查实时分片是否含有首个 token。继续以首个可见分片为行锚点，已完成的回复使用消息时间戳。保留描述已加载历史的按键索引节点、可见顺序、时间线、位置和导航。此变更影响浏览器 API，会话记录和 Host 计算方式保持不变。
 
 ## 备选方案
 

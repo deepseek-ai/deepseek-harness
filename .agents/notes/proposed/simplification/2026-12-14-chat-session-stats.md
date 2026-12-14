@@ -12,9 +12,9 @@ The [Web bundle](../../../../packages/bundle/web-app/cordis.patch.yml) already m
 
 ## Proposal
 
-Let the [activity pill](../../../../packages/client/ui-chat/src/client/chat/StatsPills.tsx) read only `sessionStats`. Hide it until that value arrives. Keep the usage pill independent so a client with only `tokenUsage` can still display billing and cache figures.
+Let the [activity pill](../../../../packages/client/ui-chat/src/client/chat/StatsPills.tsx) read only `sessionStats`. Wait for the first closed step in both modes. A model can report usage before the step closes, so speed can arrive before the first count. Keep the usage pill independent so a client with only `tokenUsage` can still display billing and cache figures.
 
-Remove `ChatSnapshot.legacy`, `LegacyConversationSlice`, and the duplicate indexes and timing calculation. Retain the keyed nodes, visible order, timeline, locations and navigation that describe loaded history. This changes the browser API without changing Session records or the Host calculation.
+Remove `ChatSnapshot.legacy`, `LegacyConversationSlice`, and the duplicate indexes and timing calculation. Stop checking each live chunk for the first token. Keep the first visible chunk as the row anchor and use the message timestamp for the settled reply. Retain the keyed nodes, visible order, timeline, locations and navigation that describe loaded history. This changes the browser API without changing Session records or the Host calculation.
 
 ## Alternatives considered
 

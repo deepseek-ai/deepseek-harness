@@ -103,6 +103,14 @@ describe('composer stats pills', () => {
     expect(view.queryByRole('dialog')).toBeNull()
   })
 
+  it.each(['compact', 'detailed'] as const)('waits for the first closed step before showing activity in %s mode', (mode) => {
+    const pending = { ...TIMED, turns: 0, steps: 0 }
+    const view = render(<ActivityPill {...props({ sessionStats: pending })} usePerformanceUsage={select => select(mode)} />)
+    expect(view.container.textContent).toBe('')
+    view.rerender(<ActivityPill {...props({ sessionStats: TIMED })} usePerformanceUsage={select => select(mode)} />)
+    expect(view.container.textContent).toBe(mode === 'compact' ? '20 tok/s' : '1 turns 1 steps·20 tok/s')
+  })
+
   it('compact omits unavailable metrics instead of showing counts', () => {
     const view = render(<StatsPills {...props({ sessionStats: COUNTS })} usePerformanceUsage={selector => selector('compact')} />)
     expect(view.container.textContent).toBe('')
@@ -355,20 +363,19 @@ describe('composer stats pills', () => {
     const chat = createSnapshotStore(chatSnapshotFixture({ nodes: messages.slice(-1) }))
     const useChat = bindSnapshotSelector(chat)
     const totals = sessionStats({ ...TIMED, turns: 200, steps: 200, llmMs: 100_000, toolMs: 62_000 })
-    const withActivity = { ...props({ sessionStats: totals, tokenUsage: USAGE }), useChat }
-    const usageOnly = { ...props({ tokenUsage: USAGE }), useChat }
-    function Dock({ hasStats }: { hasStats: boolean }) {
+    const withActivity = props({ sessionStats: totals, tokenUsage: USAGE })
+    const usageOnly = props({ tokenUsage: USAGE })
+    function Dock(readings: StatPillProps) {
       const loaded = useChat(snapshot => snapshot.timeline.turnOrder.length)
-      const readings = hasStats ? withActivity : usageOnly
       return <><output>{loaded}</output><StatsPills {...readings} /></>
     }
 
-    const view = render(<Dock hasStats={false} />)
+    const view = render(<Dock {...usageOnly} />)
     expect(view.getByRole('status').textContent).toBe('1')
     expect(view.container.querySelector('[data-composer-stat="activity"]')).toBeNull()
     expect(view.getByRole('button').textContent).toBe('105 tok·Cache hit 90%')
 
-    view.rerender(<Dock hasStats />)
+    view.rerender(<Dock {...withActivity} />)
     fireEvent.click(view.getByRole('button', { name: '200 turns 200 steps · 20 tok/s' }))
     const checkReadings = () => {
       expect(view.getByRole('button', { name: '200 turns 200 steps · 20 tok/s' })).toBeTruthy()
@@ -391,7 +398,7 @@ describe('composer stats pills', () => {
     act(() => { chat.set(chatSnapshotFixture()) })
     expect(view.getByRole('status').textContent).toBe('0')
     checkReadings()
-    view.rerender(<Dock hasStats={false} />)
+    view.rerender(<Dock {...usageOnly} />)
     expect(view.queryByRole('dialog')).toBeNull()
     expect(view.getByRole('button').textContent).toBe('105 tok·Cache hit 90%')
   })
