@@ -3068,7 +3068,8 @@ describe('Sidebar header actions', () => {
     expect(within(dialog).getByRole('alert').textContent).toBe('the directory is gone')
     expect(within(dialog).queryByRole('button', { name: '重新选择' })).toBeNull()
     expect(b.props.startSession).not.toHaveBeenCalled()
-    expect(slots.action().disabled).toBe(false)
+    // The outcome and the busy state settle in separate updates, so wait for the button rather than race the render.
+    await waitFor(() => { expect(slots.action().disabled).toBe(false) })
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
     expect(screen.queryByRole('dialog')).toBeNull()
 
