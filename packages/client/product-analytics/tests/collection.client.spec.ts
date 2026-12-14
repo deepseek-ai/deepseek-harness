@@ -6,7 +6,6 @@ import * as Analytics from '../src/client/index.ts'
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => {
   for (const dispose of cleanup.splice(0).reverse()) await dispose()
-  vi.unstubAllGlobals()
 })
 async function setup(enabled = true) {
   const ctx = new Context()
@@ -47,16 +46,14 @@ async function setup(enabled = true) {
       await vi.waitFor(() => { expect(ctx.productAnalytics.enabled).toBe(enabled) })
     } }
 }
-it('sends shared interactions from Web without forwarding native events', async () => {
+it('sends product events without a native preload', async () => {
   const b = await setup()
-  b.ctx.productAnalytics.track('desktop_app_launch', {})
   b.ctx.productAnalytics.track('sidebar_menu_click', { menu_name: 'new_session' }, 123)
   expect(b.report).toHaveBeenCalledExactlyOnceWith({
     eventName: 'sidebar_menu_click', timestamp: 123, attributes: { menu_name: 'new_session' },
   })
 })
 it('drops disabled events and has no backfill when enabled', async () => {
-  vi.stubGlobal('dshDesktop', {})
   const b = await setup(false)
   b.ctx.productAnalytics.track('auth_page_view', {})
   expect(b.report).not.toHaveBeenCalled()
@@ -65,7 +62,6 @@ it('drops disabled events and has no backfill when enabled', async () => {
   expect(b.report).toHaveBeenCalledExactlyOnceWith({ eventName: 'auth_page_click', timestamp: expect.any(Number) as number, attributes: { button_name: 'sign_in' } })
 })
 it('does not retry or propagate transport rejection', async () => {
-  vi.stubGlobal('dshDesktop', {})
   const b = await setup()
   b.report.mockRejectedValueOnce(new Error('offline'))
   b.ctx.productAnalytics.track('auth_page_view', {})
@@ -74,7 +70,6 @@ it('does not retry or propagate transport rejection', async () => {
 })
 
 it('does not interrupt an action when Remote access fails synchronously', async () => {
-  vi.stubGlobal('dshDesktop', {})
   const b = await setup()
   b.report.mockImplementationOnce(() => { throw new Error('Remote namespace detached') })
   expect(() => { b.ctx.productAnalytics.track('auth_page_view', {}) }).not.toThrow()
@@ -83,7 +78,6 @@ it('does not interrupt an action when Remote access fails synchronously', async 
 })
 
 it('keeps the supplied occurrence time and stops new events on policy changes', async () => {
-  vi.stubGlobal('dshDesktop', {})
   const b = await setup()
   b.ctx.productAnalytics.track('auth_page_view', {}, 123)
   expect(b.report).toHaveBeenCalledWith({ eventName: 'auth_page_view', attributes: {}, timestamp: 123 })
@@ -93,7 +87,6 @@ it('keeps the supplied occurrence time and stops new events on policy changes', 
 })
 
 it('fails closed on stream loss and accepts a fresh policy after reconnection', async () => {
-  vi.stubGlobal('dshDesktop', {})
   const b = await setup()
   b.options().open(new AbortController().signal)
   expect(b.options().ended(true).message).toContain('policy stream ended')
@@ -104,7 +97,6 @@ it('fails closed on stream loss and accepts a fresh policy after reconnection', 
 })
 
 it('reports from a consumer without granting it the analytics Remote namespace', async () => {
-  vi.stubGlobal('dshDesktop', {})
   const b = await setup()
   let click!: () => void
   await b.ctx.plugin({

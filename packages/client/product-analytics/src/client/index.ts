@@ -2,7 +2,7 @@
 import { Service, type Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-gateway/client'
 export type {} from '@deepseek-ai/dsh-client-product-analytics/remote'
-import { isWebEvent, type ProductEvent, type ProductEventMap } from '../events.ts'
+import type { ProductEvent, ProductEventMap } from '../events.ts'
 export type {
   AnalyticsPreset, EntryAnalyticsRegion, ProductEvent, ProductEventMap,
   SidebarAnalyticsEntry, SidebarAnalyticsPosition, TrackProductEvent,
@@ -49,7 +49,7 @@ class ClientAnalytics extends Service {
    * @param timestamp - occurrence time; defaults to the current time.
    */
   track<K extends keyof ProductEventMap>(name: K, attributes: ProductEventMap[K], timestamp = Date.now()): void {
-    if (!this.enabled || (!('dshDesktop' in globalThis) && !isWebEvent(name))) return
+    if (!this.enabled) return
     const event = { eventName: name, attributes, timestamp } as ProductEvent
     void this.submit(event)
   }

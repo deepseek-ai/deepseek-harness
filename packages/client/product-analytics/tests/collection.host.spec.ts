@@ -46,11 +46,8 @@ async function setup(enabled: boolean, web = false) {
   return { ctx, fiber, getDeviceIdentity, emit }
 }
 
-it('adds the Host environment and current identity to shared Web interactions only', async () => {
+it('adds the Host environment and current identity to Web interactions', async () => {
   const b = await setup(true, true)
-  await b.ctx.productAnalytics.report({ eventName: 'desktop_app_launch', timestamp: 100, attributes: {} })
-  expect(collectEnvironment).not.toHaveBeenCalled()
-  expect(b.getDeviceIdentity).not.toHaveBeenCalled()
   await b.ctx.productAnalytics.report({
     eventName: 'code_work_view_toggle', timestamp: 101, attributes: { is_enabled: true },
   })
@@ -66,9 +63,6 @@ it('adds the Host environment and current identity to shared Web interactions on
 it('disabled collection does not read identity or submit an event', async () => {
   const b = await setup(false)
   expect(b.ctx.productAnalytics.enabled()).toBe(false)
-  await b.ctx.productAnalytics.report({ eventName: 'desktop_app_launch', timestamp: 100, attributes: {} })
-  expect(collectEnvironment).not.toHaveBeenCalled()
-  expect(b.getDeviceIdentity).not.toHaveBeenCalled()
   expect(b.emit).not.toHaveBeenCalled()
 })
 
@@ -145,8 +139,10 @@ it('writes the selected event through the real exporter to an isolated collector
   expect(captures[0]).not.toContain('app_version')
 })
 
-it.each([true, false])('collects live manual and automatic compaction only when enabled: %s', async (enabled) => {
-  const b = await setup(enabled)
+it.each([
+  ['desktop', true], ['desktop', false], ['web', true], ['web', false],
+] as const)('collects manual and automatic compaction on %s with collection enabled: %s', async (profile, enabled) => {
+  const b = await setup(enabled, profile === 'web')
   const session = await createUnpublishedSession(await memoryContext(), { id: brandString<SessionId>('analytics-compaction') })
   b.ctx.emit('session/event', session, { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } })
   for (const turn of [null, 1]) {
@@ -154,6 +150,11 @@ it.each([true, false])('collects live manual and automatic compaction only when 
       data: { compactionId: brandString<CompactionId>('analytics-compaction'), turn } })
   }
   if (enabled) await vi.waitFor(() => { expect(b.emit).toHaveBeenCalledTimes(2) })
+  for (const [event] of b.emit.mock.calls) {
+    expect(event.eventName).toBe('context_compression')
+    expect(event.attributes?.client_type).toBe(profile)
+    expect(event.attributes?.session_id).toBe(session.id)
+  }
   expect(b.emit.mock.calls.map(([event]) => event.attributes?.trigger_type)).toEqual(enabled ? ['manual', 'auto'] : [])
   expect(b.getDeviceIdentity).toHaveBeenCalledTimes(enabled ? 2 : 0)
 })

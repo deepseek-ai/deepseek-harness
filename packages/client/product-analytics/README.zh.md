@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-桌面端与 Web 默认上报共享交互事件，无需登录 DeepSeek 账号。两端均携带可用的 Host 身份与环境字段。桌面端另有原生事件和会话压缩事件。
+桌面端与 Web 默认上报交互事件和会话压缩事件，无需登录 DeepSeek 账号。两端均携带可用的 Host 身份与环境字段。桌面端还会产生原生事件。
 
 ## 目录
 
@@ -58,7 +58,7 @@ Electron 将构建内联的 `DSH_CLIENT_VERSION` 传给 Host；埋点与导出�
 <details>
 <summary>实现细节——点击展开</summary>
 
-客户端订阅 Host 策略。浏览器和 Web Host 分别按[共享事件列表](src/events.ts)过滤上报。原生 preload 标识允许桌面客户端提交专属事件。仅桌面 Host 监听会话压缩。两端均在查询身份与环境后再次检查采集开关。
+客户端订阅 Host 策略。两端接收相同的[产品事件](src/events.ts)。会话开始压缩时，Host 上报 `context_compression`，携带会话 ID 和手动或自动触发方式。Host 在查询身份与环境后再次检查采集开关。
 
 </details>
 

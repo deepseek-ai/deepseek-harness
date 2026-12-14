@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Desktop and Web report shared interactions by default, regardless of DeepSeek sign-in. Both include available Host identity and environment fields. Desktop also reports native and compaction events.
+Desktop and Web report interactions and Session compaction by default, regardless of DeepSeek sign-in. Both include available Host identity and environment fields. Desktop also generates native events.
 
 ## Table of Contents
 
@@ -58,7 +58,7 @@ Direct preset switches report accepted different choices in the mode picker: an 
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Clients subscribe to the Host policy. Browsers and the Web Host independently enforce the [shared event list](src/events.ts). The native preload marker permits Desktop clients to submit native events. Only the Desktop Host listens for Session compaction. Both Hosts check the policy again after identity and environment lookup.
+Clients subscribe to the Host policy. Both platforms accept the same [product events](src/events.ts). The Host reports `context_compression` when compaction starts, with the Session ID and the manual or automatic trigger. It checks the policy again after identity and environment lookup.
 
 </details>
 

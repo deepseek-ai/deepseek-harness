@@ -93,17 +93,12 @@ it.each([
     expect(ctx.loader.resolve('product-analytics').fiber === analyticsFiber).toBe(true)
     expect(entry.fiber === telemetryFiber).toBe(true)
     if (!enabled) {
-      await analytics.report({ eventName: 'desktop_app_launch', timestamp: 1, attributes: {} })
       await analytics.report({ eventName: 'sidebar_menu_click', timestamp: 123, attributes: { menu_name: 'new_session' } })
       expect(emit).not.toHaveBeenCalled()
       expect(identity).not.toHaveBeenCalled()
     }
   }
-  await analytics.report({ eventName: 'desktop_app_launch', timestamp: 1, attributes: {} })
-  if (profile === 'web') {
-    expect(emit).not.toHaveBeenCalled()
-    await analytics.report({ eventName: 'sidebar_menu_click', timestamp: 123, attributes: { menu_name: 'new_session' } })
-  }
+  await analytics.report({ eventName: 'sidebar_menu_click', timestamp: 123, attributes: { menu_name: 'new_session' } })
   expect(identity).toHaveBeenCalledOnce()
   expect(emit).toHaveBeenCalledOnce()
   const attributes = emit.mock.calls[0]?.[0].attributes

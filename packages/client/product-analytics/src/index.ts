@@ -1,4 +1,4 @@
-/** Product analytics RPC and Desktop compaction collection. */
+/** Product analytics RPC and Session compaction collection. */
 import { type Context, type Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -10,7 +10,7 @@ import type {} from '@deepseek-ai/dsh-app-boot'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-compaction/types'
-import { isWebEvent, type ProductEvent } from './events.ts'
+import type { ProductEvent } from './events.ts'
 
 /** Application-owned collection policy; no user settings surface. */
 export interface Config {
@@ -53,15 +53,12 @@ export default class ProductAnalytics extends TypertRemoteService {
     })
     ctx.on('loader/volatile-update', () => { for (const listener of this.listeners) listener() })
     ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
-    if (this.web) return
     ctx.on('session/event', (session, event) => {
       if (event.type !== 'compaction/start') return
       void this.report({ eventName: 'context_compression', timestamp: Date.now(),
         attributes: { session_id: session.id, trigger_type: event.data.turn === null ? 'manual' : 'auto' } })
     })
   }
-
-  private get web(): boolean { return this.ctx.get('profileContext')?.name === 'web' }
 
   /**
    * Read the collection policy.
@@ -95,7 +92,7 @@ export default class ProductAnalytics extends TypertRemoteService {
 
   /**
    * Add the Host environment and available account identity to accepted events.
-   * Web accepts shared interactions only. The first intake waits for bounded environment queries; concurrent intakes share them.
+   * The first intake waits for bounded environment queries; concurrent intakes share them.
    * Missing identity is omitted; failed environment fields carry fixed reasons.
    * @param event - typed product event without message contents or credentials.
    * @returns after local submission; no delivery or warehouse acknowledgement.
@@ -104,8 +101,6 @@ export default class ProductAnalytics extends TypertRemoteService {
   async report(event: ProductEvent): Promise<void> {
     if (!this.enabled()) return
     try {
-      const web = this.web
-      if (web && !isWebEvent(event.eventName)) return
       this.environment ??= collectEnvironment({
         timeoutMillis: this.config.environmentQueryTimeoutMillis,
         maxOutputBytes: this.config.environmentQueryMaxOutputBytes,
@@ -123,7 +118,7 @@ export default class ProductAnalytics extends TypertRemoteService {
         attributes: {
           ...event.attributes,
           ...metadata,
-          client_type: web ? 'web' : 'desktop',
+          client_type: this.ctx.get('profileContext')?.name === 'web' ? 'web' : 'desktop',
           ...missing === '' ? {} : { missing_fields: missing },
           ...identity?.deviceId === undefined ? {} : { device_id: identity.deviceId },
           ...identity?.userId === undefined ? {} : { user_id: identity.userId },
