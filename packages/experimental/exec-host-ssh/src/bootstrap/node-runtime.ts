@@ -109,14 +109,18 @@ async function prefer(
 }
 
 /**
- * Reuse a managed executable or provision it through an authenticated pre-daemon SSH command. A configured local file
- * is an explicit trusted executable and takes no network download path. Cancellation never selects another source.
+ * Use the Node on the destination's `PATH` when its version satisfies `engine`, which transfers and installs nothing.
+ * Otherwise reuse a managed executable or provision it through an authenticated pre-daemon SSH command; a target
+ * without a managed Node build fails instead. A configured local file is an explicit trusted executable and takes no
+ * network download path. Cancellation never selects another source.
  * @param run - SSH command runner retaining the provider's host-key checks.
- * @param target - OS, Node architecture and release target reported by the SSH machine.
+ * @param target - OS, Node architecture, release target and `PATH` Node reported by the SSH machine.
  * @param config - exact release, sources, optional predownloaded executable and operation limits.
  * @param engine - Node semver range in the bundled daemon's metadata.
  * @param signal - lifetime of this host connection.
  * @returns absolute executable path on the destination.
+ * @throws SshExecHostError when the configured release cannot run the daemon, the target has neither a compatible
+ * Node nor a managed build, or acquisition fails; the reason of `signal` when it aborts.
  */
 export async function provisionNode(
   run: RuntimeCommandRunner, target: RuntimeTarget, config: NodeRuntimeOptions, engine: string, signal: AbortSignal,
@@ -124,6 +128,12 @@ export async function provisionNode(
   const { host, version, sources, file, downloadTimeoutMs } = config
   if (!satisfies(version, engine)) {
     throw failure(`Node ${version} cannot run the execution host daemon on ${host}; select a bootstrap.node.version matching ${engine}.`)
+  }
+  if (target.node !== undefined) {
+    if (satisfies(target.node.version, engine)) return target.node.path
+    if (target.distribution === '') {
+      throw new SshExecHostError('EXEC_HOST_SSH_NODE_UNSUPPORTED', `Node ${target.node.version} at ${target.node.path} on ${host} does not satisfy ${engine}, and ${host} has no managed Node target. Install a compatible Node there or configure a supported Node executable.`)
+    }
   }
   const probeMs = Math.min(config.downloadStallTimeoutMs, downloadTimeoutMs)
   // Cap HEAD request timers separately from the overall download phase.

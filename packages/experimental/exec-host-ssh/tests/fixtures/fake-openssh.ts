@@ -1,12 +1,14 @@
 /**
  * Fake OpenSSH tools for tests: the `ssh` and `ssh-keygen` behaviour the SSH transport relies on.
  * argv: <tool> <state.json> <tool arguments...>. `ssh` ignores a leading `-F <file>`, checks host keys strictly against
- * the given known_hosts files, then runs the remote command in a POSIX shell. Under `accept-new` it records
+ * the given known_hosts files, then runs the remote command in a POSIX shell, whose `PATH` holds no working `node` or `rg`
+ * unless the state supplies one. Under `accept-new` it records
  * the host key in the given known_hosts file and stops before authentication, as real ssh does with no methods.
  */
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { destinationPath } from './destination-path.ts'
 
 interface State {
   readonly hostname: string
@@ -24,6 +26,8 @@ interface State {
   readonly configPadding?: number
   readonly keygenFails?: boolean
   readonly home?: string
+  /** `PATH` of the remote shell; when omitted, this process's own behind a `node` and an `rg` that fail. */
+  readonly path?: string
   readonly windows?: boolean
 }
 
@@ -83,7 +87,9 @@ switch (tool) {
       process.exitCode = 1
       break
     }
-    const env = state.home === undefined ? process.env : { ...process.env, HOME: state.home }
+    const env = {
+      ...process.env, ...(state.home === undefined ? {} : { HOME: state.home }), PATH: state.path ?? destinationPath(`${statePath}.bin`),
+    }
     const child = spawn('/bin/sh', ['-c', command], { stdio: 'inherit', env })
     child.on('exit', (code) => { process.exit(code ?? 1) })
     break
