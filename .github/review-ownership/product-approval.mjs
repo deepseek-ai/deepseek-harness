@@ -10,24 +10,6 @@ import { join, posix } from 'node:path'
 
 import { gitFetchEnvironment, SHA, withoutCredentials } from './blame-ownership.mjs'
 
-/** Default ordered path globs; equal to `productApprovalPaths` in approval-policy.json. */
-export const DEFAULT_PRODUCT_APPROVAL_PATHS = Object.freeze([
-  'apps/desktop/src/**/*',
-  'packages/*/*/locale/**/*',
-  'packages/*/*/src/**/*.js',
-  'packages/*/*/src/**/*.mjs',
-  'packages/*/*/src/**/*.cjs',
-  'packages/*/*/src/**/*.ts',
-  'packages/*/*/src/**/*.tsx',
-  'packages/*/*/src/**/*.yaml',
-  'packages/*/*/src/**/*.yml',
-  'packages/*/*/src/**/*.svg',
-  'packages/*/*/src/**/*.md',
-  'packages/*/*/src/**/*.css',
-  '!packages/core/**/*',
-  '!packages/test-support/**/*',
-  '!packages/typert/**/*',
-])
 // Non-JSX JS/TS files only: JSX text nodes can contain literal `//` or `/*`, so `.tsx`/`.jsx` fail closed.
 const COMMENT_EXEMPT_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'])
 const REGULAR_FILE_MODES = new Set(['100644', '100755'])
@@ -112,16 +94,14 @@ function matchSegments(pathSegments, patternSegments) {
   return current[pathLength]
 }
 
-const DEFAULT_COMPILED_GLOBS = compileProductApprovalGlobs(DEFAULT_PRODUCT_APPROVAL_PATHS)
-
 /**
  * Determine whether a repository-relative path matches the ordered Product Approval glob list.
  * Patterns apply in order: positive matches include the path and `!` patterns exclude it.
  * @param {string} path Repository-relative POSIX path.
- * @param {readonly string[] | Array<{negated: boolean, segments: Array<RegExp | null>}>} [patterns] Glob list or precompiled rules.
+ * @param {readonly string[] | Array<{negated: boolean, segments: Array<RegExp | null>}>} patterns Glob list or precompiled rules.
  * @returns {boolean} True when the path matches the Product Approver path rules.
  */
-export function isProductApprovalPath(path, patterns = DEFAULT_COMPILED_GLOBS) {
+export function isProductApprovalPath(path, patterns) {
   if (typeof path !== 'string' || path.length === 0 || path.startsWith('/') || path.endsWith('/')) return false
   const rules = Array.isArray(patterns) && typeof patterns[0] === 'string'
     ? compileProductApprovalGlobs(patterns)
@@ -446,16 +426,14 @@ async function prefetchMissingBlobs(repoPath, oids, { childEnvironment, gitEnvir
  * @param {string} repoPath Path to a local Git repository containing both refs.
  * @param {string} baseRef Base branch commit SHA or ref.
  * @param {string} headRef Pull-request head commit SHA or ref.
- * @param {{childEnvironment?: NodeJS.ProcessEnv, gitEnvironment?: NodeJS.ProcessEnv, git?: typeof runGit, patterns?: readonly string[]}} [options] Execution environment, glob list, and runner overrides.
+ * @param {{childEnvironment?: NodeJS.ProcessEnv, gitEnvironment?: NodeJS.ProcessEnv, git?: typeof runGit, patterns: readonly string[]}} options Glob list, plus execution environment and runner overrides.
  * @returns {Promise<{mergeBase: string, files: string[]}>} Merge base SHA and sorted product files requiring approval.
  */
-export async function inspectProductApprovalDiff(repoPath, baseRef, headRef, options = {}) {
+export async function inspectProductApprovalDiff(repoPath, baseRef, headRef, options) {
   const childEnvironment = options.childEnvironment ?? withoutCredentials(process.env)
   const gitEnvironment = options.gitEnvironment ?? childEnvironment
   const git = options.git ?? runGit
-  const compiledPatterns = options.patterns === undefined
-    ? DEFAULT_COMPILED_GLOBS
-    : compileProductApprovalGlobs(options.patterns)
+  const compiledPatterns = compileProductApprovalGlobs(options.patterns)
   const noLazyEnv = { ...childEnvironment, GIT_NO_LAZY_FETCH: '1' }
 
   const mergeBaseResult = await git(repoPath, ['merge-base', baseRef, headRef], { env: childEnvironment })
@@ -512,10 +490,10 @@ export async function inspectProductApprovalDiff(repoPath, baseRef, headRef, opt
  * return all changed files that still require Product Approval.
  * @param {{repository: string, number: number, headSha: string}} pull Evaluated pull request.
  * @param {(path: string, options?: object) => Promise<unknown>} api Read-only GitHub API caller.
- * @param {{token?: string, serverUrl?: string, environment?: NodeJS.ProcessEnv, git?: typeof runGit, initialDepth?: number, patterns?: readonly string[]}} [options] Token, server URL, glob list, and runner overrides.
+ * @param {{token?: string, serverUrl?: string, environment?: NodeJS.ProcessEnv, git?: typeof runGit, initialDepth?: number, patterns: readonly string[]}} options Glob list, plus token, server URL, and runner overrides.
  * @returns {Promise<{files: string[]}>} Sorted files requiring Product Approval.
  */
-export async function productApprovalScope(pull, api, options = {}) {
+export async function productApprovalScope(pull, api, options) {
   const environment = options.environment ?? process.env
   const token = options.token ?? environment.READ_TOKEN
   if (!token) throw new Error('READ_TOKEN is not set')
