@@ -351,7 +351,7 @@ import QuartzCore
                               travelMs: travel * 1000, dragMs: Double(drag?.milliseconds ?? 0),
                               clicks: taps, holdMs: drag == nil ? Int(((hold ?? 0) * 1000).rounded()) : 0,
                               reducedMotion: reducedMotion)
-            if sharing.requested(window, by: owner) { refresh() }
+            if sharing.requested(window, by: owner) { invalidate() }
         }
         // Reduced motion never holds the input event; a newer action replaces this one's static state.
         if !animated {

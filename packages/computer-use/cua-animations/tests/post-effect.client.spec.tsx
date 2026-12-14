@@ -23,7 +23,7 @@ it('waits for the preview slot and follows its withdrawal, redeclaration and plu
     const entries = () => ctx.slots.entries('app-cast.post-effect')
     expect(entries()[0]?.component).toBe(Pointer)
     expect(entries()[0]?.options.key).toBe('cua-pointer')
-    await remove()
+    remove()
     declare()
     expect(entries()).toHaveLength(1)
     await plugin.dispose()
