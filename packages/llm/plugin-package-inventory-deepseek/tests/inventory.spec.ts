@@ -16,7 +16,7 @@ import { PluginPackages } from '@deepseek-ai/dsh-app-boot'
 import DeepSeekLlmApiExtensionRegistry from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
 import * as PluginInventory from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const contexts: Context[] = []
 const roots: string[] = []

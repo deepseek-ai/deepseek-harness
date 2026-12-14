@@ -9,7 +9,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import TerminalSessionService from '@deepseek-ai/dsh-terminal'
@@ -20,7 +20,6 @@ import * as TerminalPanel from '../src/index.ts'
 import { SUBAGENT_USER_TERMINALS, registerUserTerminalTools, renderUserScreen, renderUserTerminals } from '../src/tools.ts'
 import type { UserTerminals } from '../src/tools.ts'
 import { agentFor } from './agent.ts'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const signal = new AbortController().signal
 let callNumber = 0

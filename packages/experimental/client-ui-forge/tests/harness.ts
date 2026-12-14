@@ -9,7 +9,7 @@ import { expect } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
-import { createLiveSession, createUnpublishedSession, createInboxStub, MemorySessionDataService, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, createUnpublishedSession, createInboxStub, MemorySessionDataService, unsupportedModel, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ForgeService, { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
   ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestStateChange, ForgeActionFailure, ForgeCommitList, ForgeFailure,
@@ -39,7 +39,6 @@ import type { Config, ForgePanelState, ForgeWorktreeState } from '../src/index.t
 import { CREATED_RECORD } from '@deepseek-ai/dsh-experimental-worktree'
 import { forgeWorktreeProjection, WORKTREE_RECORD } from '../src/worktree.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const execute = promisify(execFile)
 

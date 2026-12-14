@@ -39,10 +39,9 @@ import { executeDefinitionFixture, executeToolFixture } from '@deepseek-ai/dsh-t
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
 import ApprovalService, { type ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
-import { createLiveSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService, provideWorkingDirectoryFixture, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as ToolBash from '@deepseek-ai/dsh-tool-bash'
 import { withEscalationHint } from '../src/exec-host.ts'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const buildHost = brandString<ToolHostId>('build-host')
 const registryConfig = {

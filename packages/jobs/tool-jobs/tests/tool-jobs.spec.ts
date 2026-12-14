@@ -12,7 +12,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session as SessionInterface, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createUnpublishedSession, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { bindScopeParent, createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import type { JobId } from '@deepseek-ai/dsh-jobs'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
@@ -20,7 +20,6 @@ import type { JobAppendOptions, JobHandle, JobHooks, JobOutcome, JobOutputSource
 import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
 import { publicJob, renderModelDelta, statusLine } from '../src/render.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 declare module '@deepseek-ai/dsh-jobs' {
   interface JobKindMap {

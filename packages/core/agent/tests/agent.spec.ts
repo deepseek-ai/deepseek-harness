@@ -1,4 +1,4 @@
-import { checkpointRowsOf, createUnpublishedSession, MemorySessionDataService, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createUnpublishedSession, MemorySessionDataService, unsupportedModel, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
 import { Context, Service, symbols } from '@deepseek-ai/cordis'
@@ -18,7 +18,6 @@ import type {
   ResumeAgentOptions,
 } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 /**
  * Create writable full-function Session data through the mounted `sessionData`

@@ -1,4 +1,4 @@
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 declare const ctx: Parameters<typeof registerTestAgent>[0]
 declare const agent: Parameters<typeof registerTestAgent>[1]

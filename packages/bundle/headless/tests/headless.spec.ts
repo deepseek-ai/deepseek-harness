@@ -26,11 +26,11 @@ import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
 import { AgentModel, modelSelectionProjectionDefinition } from '@deepseek-ai/dsh-agent'
 import {
   MemorySessionDataService, createInboxStub, createLiveSession, provideWorkingDirectoryFixture,
+  registerTestAgent,
 } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { apply, Config } from '../src/index.ts'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { internals } from '../src/runner-internals.ts'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const originalInternals = { ...internals }
 afterEach(() => { Object.assign(internals, originalInternals) })

@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -19,7 +19,6 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import SessionTitleService from '@deepseek-ai/dsh-session-title'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import { createSessionTestRemote } from './test-remote.ts'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const sid = (id: string): SessionId => id as SessionId
 

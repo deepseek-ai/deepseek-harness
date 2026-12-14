@@ -33,10 +33,10 @@ import { goalToolTurnProjectionDefinition } from '@deepseek-ai/dsh-tool-goal/src
 import {
   checkpointRowsOf, createLiveSession, createUnpublishedSession, MemorySessionDataService, prepareStoredSession,
   unsupportedModel, createInboxStub,
+  registerTestAgent,
 } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { CheckpointRows } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { z } from 'zod'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {

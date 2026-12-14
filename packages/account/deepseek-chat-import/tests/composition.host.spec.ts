@@ -33,7 +33,7 @@ import { CLIENT, fileHost, finishedTask, scriptedAccount } from './helpers/accou
 import type { ExportSessionFile } from '../src/format.ts'
 import type { DeepseekChatImportLine } from '../src/types.ts'
 import type { PeerId, Principal, RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface PrincipalMap {

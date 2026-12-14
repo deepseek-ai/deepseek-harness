@@ -20,7 +20,6 @@ const requiredArtifacts = [
   'packages/host/authentication-token/lib/index.js',
   'packages/api/remotes/lib/client.js',
   'packages/core/agent/lib/index.js',
-  'packages/core/agent/lib/types/testing.js',
   'packages/core/session/lib/index.js',
   'packages/core/session-store/lib/index.js',
   'packages/util/brand/lib/index.js',
@@ -39,7 +38,6 @@ describe.skipIf(!requiredArtifacts)('Goal Remote built LIB chain', () => {
   it('runs root and Agent-scoped calls through generated bundles and real HTTP', async () => {
     const urls = Object.fromEntries(Object.entries({
       agent: 'packages/core/agent/lib/index.js',
-      agentTesting: 'packages/core/agent/lib/types/testing.js',
       brand: 'packages/util/brand/lib/index.js',
       apiGatewayClient: 'packages/api/gateway/lib/client.browser.js',
       apiGatewayHost: 'packages/api/gateway/lib/index.js',
@@ -64,7 +62,6 @@ describe.skipIf(!requiredArtifacts)('Goal Remote built LIB chain', () => {
       const urls = ${JSON.stringify(urls)}
       const { Context } = cordis
       const { default: AgentRegistry } = await import(urls.agent)
-      const { registerTestAgent } = await import(urls.agentTesting)
       const connectionHost = await import(urls.connectionHost)
       const { default: TypertRemoteService } = await import(urls.apiGatewayHost)
       const { default: RemoteAccessService } = await import(urls.remoteAccess)
@@ -72,7 +69,7 @@ describe.skipIf(!requiredArtifacts)('Goal Remote built LIB chain', () => {
       const { default: SessionProjectionRegistry } = await import(urls.sessionProjections)
       const { TYPERT } = await import(urls.goalTypert)
       const { default: TypertRegistry } = await import(urls.registryHost)
-      const { createUnpublishedSession, MemorySessionDataService } = await import(urls.agentLoopTestkit)
+      const { createUnpublishedSession, MemorySessionDataService, registerTestAgent } = await import(urls.agentLoopTestkit)
       const { brandString } = await import(urls.brand)
 
       const routes = []

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import { MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, provideWorkingDirectoryFixture, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { TerminalController } from '@deepseek-ai/dsh-api-terminal-controller'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -14,7 +14,6 @@ import TerminalSessionService from '@deepseek-ai/dsh-terminal'
 import { PanelTerminalBackend } from '../src/backend.ts'
 import { Config } from '../src/config.ts'
 import { agentFor } from './agent.ts'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const config = Config({ startupSilenceMs: 200, promptSilenceMs: 150, probeIntervalMs: 150, idleSilenceMs: 800, timeoutMs: 8000 })
 

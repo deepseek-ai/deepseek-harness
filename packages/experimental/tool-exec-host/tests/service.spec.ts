@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
-import { createUnpublishedSession, MemorySessionDataService, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedInbox, unsupportedModel, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import ExecHostRegistry from '@deepseek-ai/dsh-exec-host'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -24,7 +24,6 @@ import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import * as ToolExecHost from '../src/index.ts'
 import { registerInProcessExecHost } from './fixtures/in-process-exec-host.ts'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 let context: Context | undefined
 let directory: string | undefined

@@ -20,9 +20,8 @@ import { subagentIdentityProjectionDefinition } from '@deepseek-ai/dsh-subagent/
 import { describe, expect, it, vi } from 'vitest'
 import { ApiSessionAgentController } from '../src/agent.ts'
 import { SessionCommandController } from '../src/commands.ts'
-import { MemorySessionDataService, unsupportedModel, createInboxStub, createLiveSession, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, unsupportedModel, createInboxStub, createLiveSession, createUnpublishedSession, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { installSessionReadTestServices } from './test-remote.ts'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {

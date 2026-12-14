@@ -6,6 +6,7 @@ import {
   createUnpublishedSession,
   mountAgentLoopTestDependencies,
   mountAgentLoopTestHarness,
+  registerTestAgent,
 } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 
@@ -31,7 +32,6 @@ import type { Workspace } from '@deepseek-ai/dsh-workspace'
 import {
   createServiceBackedSession, createSessionTestRemote, installSessionReadTestServices, testSessionPersistence,
 } from './test-remote.ts'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const sid = (id: string): SessionId => id as SessionId
 const message = (text: string) => createUserMessage({

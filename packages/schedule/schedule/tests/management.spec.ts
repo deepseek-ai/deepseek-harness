@@ -15,7 +15,7 @@ import { scheduleDomain, scheduleTaskSchema } from '../src/storage.ts'
 import { agentFor, boundTask, gatedScheduleBackend, harness, seededTask, seedTasks, storedSession, type HarnessAgent } from './harness.ts'
 import { MemoryMediaPool } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const active: Awaited<ReturnType<typeof harness>>[] = []
 const beforeDispose: (() => Promise<void>)[] = []

@@ -19,6 +19,7 @@ import { createUserMessage, type MessageId } from '@deepseek-ai/dsh-llm'
 import { snapshotSubagentDescriptor } from '@deepseek-ai/dsh-subagent'
 import {
   createInboxStub, createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness,
+  registerTestAgent,
 } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent, Inbox } from '@deepseek-ai/dsh-agent'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
@@ -35,7 +36,6 @@ import {
   storeSession,
   testSessionPersistence,
 } from './test-remote.ts'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const sid = (id: string): SessionId => id as SessionId
 

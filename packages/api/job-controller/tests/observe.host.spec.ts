@@ -3,7 +3,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import { createLiveSession, unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, unsupportedModel, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { JobId } from '@deepseek-ai/dsh-jobs'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -16,7 +16,6 @@ import { observeJobOutput } from '../src/observe.ts'
 import type { ObserveJobOptions } from '../src/observe.ts'
 import type { JobFollowFrame } from '../src/types.ts'
 import { collect, harness, next, registerAgent, startJob, wait } from './host-harness.ts'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 const OBSERVE: ObserveJobOptions = { flushMs: 5, maxFrameBytes: 1024 }
 

@@ -2,7 +2,7 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { createLiveSession, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { JobId, JobOutcome } from '@deepseek-ai/dsh-jobs'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
@@ -16,7 +16,6 @@ import { describe, expect, it } from 'vitest'
 import { callResources } from '../../gateway/src/access.ts'
 import { resolveSessionResource } from '../../session-controller/src/session-resource.ts'
 import { JobController } from '../src/index.ts'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
 
 /** The Typert registry {@link callResources} resolves against. */
 type Typert = Parameters<typeof callResources>[0]

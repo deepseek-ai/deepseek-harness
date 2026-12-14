@@ -30,8 +30,7 @@ describe.skipIf(!built)('built workflow PTC runtime', () => {
       await writeFile(driver, `
 import { Context } from '@deepseek-ai/cordis'
 import PtcWorkflowEngine from '@deepseek-ai/dsh-workflow-ptc'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
+import { createLiveSession, MemorySessionDataService, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 const ctx = new Context()
 try {
   for (const name of ['session-store', 'session-projection', 'agent', 'system-prompt', 'fs-local', 'working-directory', 'subprocess-local', 'sandbox-local']) {

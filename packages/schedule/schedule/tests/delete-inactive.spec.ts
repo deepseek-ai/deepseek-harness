@@ -10,7 +10,7 @@ import { scheduleDomain, scheduleTaskSchema, type ScheduleTask } from '../src/st
 import { StorageError } from '@deepseek-ai/dsh-storage'
 import { MemoryMediaPool } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import { agentFor, gatedScheduleBackend, harness } from './harness.ts'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const tests: Awaited<ReturnType<typeof harness>>[] = []
 beforeEach(() => {

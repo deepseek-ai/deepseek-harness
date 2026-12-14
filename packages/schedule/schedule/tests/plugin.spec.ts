@@ -8,8 +8,7 @@ import { createRRuleScheduleRecord } from '../src/domain.ts'
 import type { ScheduleCatalogEntry, ScheduleId } from '../src/types.ts'
 import { createAfterScheduleRecord, createAtScheduleRecord, createEveryScheduleRecord } from '../src/domain.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { registerTestAgent } from '@deepseek-ai/dsh-agent/testing'
+import { createLiveSession, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const NOW = '2026-09-16T00:00:00.000Z'
 const tests: Awaited<ReturnType<typeof harness>>[] = []

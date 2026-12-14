@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.2/agent-testing-register/guide.md
 /:
-  en: 989f0e7937073dcf
-  zh: 88def29cb310931d
-/agent-testing-registration-moves-to-a-testing-subpath:
-  en: 25de16d0297b3bed
-  zh: 8778de958097a72f
-/agent-testing-registration-moves-to-a-testing-subpath/change:
-  en: 552ea9852edd15a6
-  zh: 6c965595d803f9c9
-/agent-testing-registration-moves-to-a-testing-subpath/migration:
-  en: da7d4e619124f54e
-  zh: 278294057b7e5f3e
+  en: 829f3a2dd5fb70e6
+  zh: ffe8066786274ec8
+/register-test-agents-with-the-agent-loop-testkit:
+  en: bb5a0d7645505277
+  zh: d8b936294e9b7800
+/register-test-agents-with-the-agent-loop-testkit/change:
+  en: 1df6002232db5695
+  zh: 4a24021f55324b3e
+/register-test-agents-with-the-agent-loop-testkit/migration:
+  en: af9e5d466f7d6afa
+  zh: 576007ebf9474110
