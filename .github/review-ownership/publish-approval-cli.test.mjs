@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 
 import { assertNoApprovalCheckRequests, comment, credentialProbe } from './review-fixtures.mjs'
@@ -15,16 +15,63 @@ const exec = promisify(execFile)
 const cli = fileURLToPath(new URL('publish-approval.mjs', import.meta.url))
 
 const READ_TOKEN = 'app-read-test-token'
+const TEAM_READ_TOKEN = 'app-team-read-test-token'
 const COMMENT_TOKEN = 'approval-app-test-token'
 const REVIEW_TOKEN = 'machine-user-test-token'
-const TOKEN_ROLES = new Map([[READ_TOKEN, 'read'], [COMMENT_TOKEN, 'comment'], [REVIEW_TOKEN, 'review']])
+const TOKEN_ROLES = new Map([
+  [READ_TOKEN, 'read'],
+  [TEAM_READ_TOKEN, 'team'],
+  [COMMENT_TOKEN, 'comment'],
+  [REVIEW_TOKEN, 'review'],
+])
 const APPROVAL_BOT = { id: 345_756_341, login: 'dsh-weighted-approval[bot]' }
 const ACTIONS_BOT = { id: 41_898_282, login: 'github-actions[bot]' }
 const MACHINE = { id: 359_032_549, login: 'deepseek-ai-harness' }
 const HUMAN = { id: 4, login: 'turtle1999' }
+const PRODUCT_HUMAN = { id: 5, login: 'product-reviewer' }
 const REPO = 'example/test'
 const SHA = '1'.repeat(40)
 const MARKER = '<!-- weighted-approval -->'
+
+async function createGitRemote({
+  filesBefore = { 'docs/guide.md': 'before\n' },
+  filesAfter = { 'docs/guide.md': 'after\n' },
+} = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-approval-cli-git-'))
+  const work = join(root, 'work')
+  const remoteRoot = join(root, 'remote')
+  const bare = join(remoteRoot, `${REPO}.git`)
+  await mkdir(work, { recursive: true })
+  await mkdir(dirname(bare), { recursive: true })
+  const git = (cwd, ...args) => exec('git', ['-C', cwd, ...args], {
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+  }).then(({ stdout }) => stdout.trim())
+  await git(work, 'init', '-q')
+  await git(work, 'config', 'user.name', 'CLI Fixture')
+  await git(work, 'config', 'user.email', 'cli@example.invalid')
+  await git(work, 'config', 'commit.gpgsign', 'false')
+  await git(work, 'config', 'core.hooksPath', join(root, 'no-hooks'))
+  for (const [rel, content] of Object.entries(filesBefore)) {
+    const full = join(work, rel)
+    await mkdir(dirname(full), { recursive: true })
+    await writeFile(full, content, 'utf8')
+  }
+  await git(work, 'add', '-A')
+  await git(work, 'commit', '-qm', 'base')
+  const baseSha = await git(work, 'rev-parse', 'HEAD')
+  for (const [rel, content] of Object.entries(filesAfter)) {
+    const full = join(work, rel)
+    await mkdir(dirname(full), { recursive: true })
+    await writeFile(full, content, 'utf8')
+  }
+  await git(work, 'add', '-A')
+  await git(work, 'commit', '-qm', 'head')
+  const headSha = await git(work, 'rev-parse', 'HEAD')
+  await exec('git', ['clone', '--bare', '-q', work, bare])
+  await git(bare, 'update-ref', 'refs/heads/master', baseSha)
+  await git(bare, 'update-ref', 'refs/pull/7/head', headSha)
+  return { root, serverUrl: pathToFileURL(remoteRoot).href, baseSha, headSha }
+}
 const REVIEW_RESULT = JSON.stringify({
   schemaVersion: 1,
   complete: true,
@@ -58,16 +105,21 @@ const pageOf = (url, records) => {
 // identifies itself and writes reviews. A request on another credential's route, or with no
 // recognized token, is rejected.
 async function startStub(t, initialState = {}) {
+  const remote = initialState.gitRemote
+  const headSha = initialState.pull?.head?.sha ?? remote?.headSha ?? SHA
   const state = {
     pull: {
       number: 7,
       state: 'open',
       draft: false,
-      head: { sha: SHA },
+      base: { ref: 'master' },
+      head: { sha: headSha },
       user: { login: 'turtle2099', node_id: 'author-node' },
+      ...initialState.pull,
     },
     reviews: [],
     comments: [],
+    teamMembers: { 'product-approvers': [{ ...PRODUCT_HUMAN }] },
     permissions: {},
     identity: { ...MACHINE },
     createdBy: { ...APPROVAL_BOT },
@@ -75,6 +127,7 @@ async function startStub(t, initialState = {}) {
     denyDismissal: false,
     ...initialState,
   }
+  if (!state.pull.base) state.pull.base = { ref: 'master' }
   const requests = []
   let nextId = 1000
   const readBody = async req => {
@@ -121,6 +174,17 @@ async function startStub(t, initialState = {}) {
         return send(200, {
           data: { repository: { pullRequests: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } },
         })
+      }
+      return forbidden()
+    }
+
+    if (role === 'team') {
+      const teamRoute = /^\/orgs\/example\/teams\/([^/]+)\/members$/u.exec(url.pathname)
+      if (method === 'GET' && teamRoute) {
+        const slug = decodeURIComponent(teamRoute[1])
+        const members = state.teamMembers[slug]
+        if (!members) return send(404, { message: 'Not Found' })
+        return send(200, pageOf(url, members))
       }
       return forbidden()
     }
@@ -180,6 +244,8 @@ async function startStub(t, initialState = {}) {
   return {
     state,
     requests,
+    serverUrl: remote?.serverUrl,
+    headSha,
     url: `http://127.0.0.1:${server.address().port}`,
     requestsFor: role => requests.filter(entry => entry.role === role),
   }
@@ -226,13 +292,14 @@ function runCli(stub, eventPath, overrides = {}) {
   const env = {
     PATH: process.env.PATH,
     GITHUB_API_URL: stub.url,
+    GITHUB_SERVER_URL: stub.serverUrl,
     GITHUB_EVENT_PATH: eventPath,
     READ_TOKEN,
     COMMENT_TOKEN,
     COMMENT_APP_SLUG: 'dsh-weighted-approval',
     APPROVAL_TOKEN: REVIEW_TOKEN,
     REVIEW_RESULT_JSON: REVIEW_RESULT,
-    REVIEW_RESULT_HEAD_SHA: SHA,
+    REVIEW_RESULT_HEAD_SHA: stub.headSha,
     DSH_APPROVAL_REVIEW_SCOPE: '7',
     ...overrides,
   }
@@ -657,6 +724,13 @@ test('the stub rejects each credential on the other credentials routes', async t
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
   assert.equal((await call(READ_TOKEN, 'GET', '/pulls/7')).status, 200)
+  assert.equal((await fetch(`${stub.url}/orgs/example/teams/product-approvers/members`, {
+    headers: { Authorization: `Bearer ${READ_TOKEN}` },
+  })).status, 403)
+  assert.equal((await fetch(`${stub.url}/orgs/example/teams/product-approvers/members`, {
+    headers: { Authorization: `Bearer ${TEAM_READ_TOKEN}` },
+  })).status, 200)
+  assert.equal((await call(TEAM_READ_TOKEN, 'GET', '/pulls/7')).status, 403)
   assert.equal((await call(READ_TOKEN, 'GET', '/user')).status, 403)
   assert.equal((await call(READ_TOKEN, 'POST', '/issues/7/comments', { body: MARKER })).status, 403)
   assert.equal((await call(COMMENT_TOKEN, 'GET', '/pulls/7')).status, 403)
@@ -700,4 +774,77 @@ test('rejects a review scope that is unset, another pull request, or malformed b
     assert.deepEqual(stub.state.comments.map(entry => entry.user.id), [APPROVAL_BOT.id], scope)
     assert.deepEqual(stub.requestsFor('review'), [], scope)
   }
+})
+
+test('dynamically fetches Product Approver team members and exempts comment-only .ts edits while blocking non-comment .ts edits', async t => {
+  const directory = await eventDirectory(t)
+  const commentRemote = await createGitRemote({
+    filesBefore: { 'packages/client/modules/src/index.ts': '/**\n * See implemented/a.md\n */\nexport const v = 1\n' },
+    filesAfter: { 'packages/client/modules/src/index.ts': '/**\n * See archived/a.md\n */\nexport const v = 1\n' },
+  })
+  t.after(() => rm(commentRemote.root, { recursive: true, force: true }))
+  const commentStub = await startStub(t, {
+    gitRemote: commentRemote,
+    reviews: [{ ...humanReview(), commit_id: commentRemote.headSha }],
+  })
+  const commentEvent = join(directory, 'comment-only.json')
+  await writeFile(commentEvent, JSON.stringify(eventFor(commentStub, 'workflow_dispatch')))
+  await runCli(commentStub, commentEvent, {
+    DSH_PRODUCT_APPROVAL_TEAM: 'product-approvers',
+    TEAM_READ_TOKEN,
+  })
+  const commentApproval = commentStub.state.reviews.find(entry => entry.user.id === MACHINE.id)
+  assert.equal(commentApproval?.state, 'APPROVED')
+  assert.match(String(commentApproval?.body), /Product approval: not required\./u)
+  assert.deepEqual(commentStub.requestsFor('team').map(entry => `${entry.method} ${entry.path}`), [
+    'GET /orgs/example/teams/product-approvers/members',
+  ])
+
+  const codeRemote = await createGitRemote({
+    filesBefore: { 'packages/client/modules/src/index.ts': '// note\nexport const v = 1\n' },
+    filesAfter: { 'packages/client/modules/src/index.ts': '// note\nexport const v = 2\n' },
+  })
+  t.after(() => rm(codeRemote.root, { recursive: true, force: true }))
+  const codeStub = await startStub(t, {
+    gitRemote: codeRemote,
+    reviews: [{ ...humanReview(), commit_id: codeRemote.headSha }],
+  })
+  const codeEvent = join(directory, 'code-change.json')
+  await writeFile(codeEvent, JSON.stringify(eventFor(codeStub, 'workflow_dispatch')))
+  await runCli(codeStub, codeEvent, {
+    DSH_PRODUCT_APPROVAL_TEAM: 'product-approvers',
+    TEAM_READ_TOKEN,
+  })
+  assert.equal(codeStub.state.reviews.find(entry => entry.user.id === MACHINE.id), undefined)
+  assert.equal(codeStub.state.comments.length, 1)
+  assert.match(codeStub.state.comments[0].body, /Product approval is required from a member of the `product-approvers` team \(1 non-comment product file changed\):/u)
+  assert.match(codeStub.state.comments[0].body, /- `packages\/client\/modules\/src\/index\.ts`/u)
+
+  codeStub.state.reviews.push({
+    id: 11,
+    user: { ...PRODUCT_HUMAN },
+    state: 'APPROVED',
+    commit_id: codeRemote.headSha,
+    submitted_at: '2026-12-01T00:01:00Z',
+  })
+  await runCli(codeStub, codeEvent, {
+    DSH_PRODUCT_APPROVAL_TEAM: 'product-approvers',
+    TEAM_READ_TOKEN,
+  })
+  const codeApproval = codeStub.state.reviews.find(entry => entry.user.id === MACHINE.id)
+  assert.equal(codeApproval?.state, 'APPROVED')
+  assert.match(String(codeApproval?.body), /Product approval: @product-reviewer\./u)
+  assert.equal(codeStub.state.comments.length, 0)
+
+  // Missing TEAM_READ_TOKEN retracts an existing approval and fails loudly
+  await assert.rejects(
+    runCli(codeStub, codeEvent, { DSH_PRODUCT_APPROVAL_TEAM: 'product-approvers' }),
+    /TEAM_READ_TOKEN is not set/u,
+  )
+  assert.equal(codeStub.state.reviews.find(entry => entry.user.id === MACHINE.id)?.state, 'DISMISSED')
+
+  await assert.rejects(
+    runCli(codeStub, codeEvent, { DSH_PRODUCT_APPROVAL_TEAM: 'org/bad-team', TEAM_READ_TOKEN }),
+    /valid GitHub team slug/u,
+  )
 })

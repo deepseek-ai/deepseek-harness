@@ -48,4 +48,4 @@ fork 等少数操作可能确实需要完整历史序列或继承前缀。它们
 
 ## 相关决策
 
-[会话不可变性决策](2026-06-11-dev-invariants-over-deep-readonly.zh.md)继续负责事件所有权与冻结；本决策取代其中对同步历史读取方法的使用建议。[投影读取必需性决策](2026-08-19-session-projection-mandatory-seam.zh.md)继续负责缺失状态时的失败规则与类型化状态读取。[可回溯压缩提案](../../proposed/feature/2026-07-06-recallable-compaction.zh.md)保留其回溯设计，并将其中拟议的同步历史访问替换为分页读取。
+[会话存储](../../../../packages/core/session-store/README.zh.md)保留事件所有权与冻结规则。[投影读取必需性决策](2026-08-19-session-projection-mandatory-seam.zh.md)规定状态缺失时的失败行为和类型化读取方式。[可回溯压缩提案](../../proposed/feature/2026-07-06-recallable-compaction.zh.md)通过分页读取历史来回溯。

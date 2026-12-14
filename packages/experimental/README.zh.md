@@ -61,6 +61,7 @@ kind: "package-group"
 | [`cot-translation-bundle`](cot-translation-bundle/README.zh.md) | 默认禁用的思考内容翻译组合 | — |
 | [`speech-to-text`](speech-to-text/README.zh.md) | 具名语音识别 Provider | `ctx.speechToText` |
 | [`speech-to-text-sensevoice`](speech-to-text-sensevoice/README.zh.md) | 托管本地 SenseVoice 推理 | — |
+| [`speech-to-text-deepseek`](speech-to-text-deepseek/README.zh.md) | 通过 `/v1/tools/asr` 提供 DeepSeek 云端语音识别 | — |
 | [`api-speech-to-text`](api-speech-to-text/README.zh.md) | 带认证的临时转写 Remote | `ctx.speechController` |
 | [`client-ui-voice-input`](client-ui-voice-input/README.zh.md) | 麦克风录音与版本检查后的草稿插入 | — |
 | [`client-ui-connectors`](client-ui-connectors/README.zh.md) | 默认禁用的插件页“连接器”标签页：列出、安装和打开官方连接器，并管理自定义 MCP 服务器 | — |
@@ -108,6 +109,8 @@ kind: "package-group"
 | [`exec-host-ssh-config`](exec-host-ssh-config/README.zh.md) | 根据 OpenSSH Host 别名提供执行宿主 | 注册到 `ctx.execHosts` |
 | [`exec-host`](exec-host/README.zh.md) | 在另一台机器上的守护进程中运行工具自有的函数，并支持回调 host 端处理函数 | `ctx.execHosts` |
 | [`exec-host-ssh`](exec-host-ssh/README.zh.md) | 通过 OpenSSH 到达执行宿主守护进程，并严格检查主机密钥 | 注册到 `ctx.execHosts` |
+| [`tool-exec-host`](tool-exec-host/README.zh.md) | 让模型在已注册的执行主机之间切换其工具调用所在的主机 | `ctx.toolExecHosts` |
+| [`client-ui-exec-host`](client-ui-exec-host/README.zh.md) | 在新建会话栏添加选项的可选组合包，用于选择工具调用的执行主机与目录 | `ctx.execHostOption` |
 | [`forge`](forge/README.zh.md) | 代码托管提供方注册表，共享变更请求轮询 | `ctx.forge` |
 | [`forge-github`](forge-github/README.zh.md) | 通过宿主 GitHub CLI 读取 pull request 的 GitHub 提供方 | 在 `ctx.forge` 上注册提供方 |
 | [`forge-gitlab`](forge-gitlab/README.zh.md) | 通过宿主 GitLab CLI 读写合并请求的 GitLab 提供方 | 在 `ctx.forge` 上注册提供方 |

@@ -6,3 +6,5 @@ recording: authored
 header:
   class: web-connector-recommendations
   pin: true
+  systemPromptSource: fresh-round-trip
+  toolSchemasSource: fresh-round-trip

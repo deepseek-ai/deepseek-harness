@@ -153,3 +153,89 @@ export function escapeLinkHref(href: string): string {
   return href.replace(/[\s()<>]/g, char => HREF_ESCAPES[char]
     ?? `%${char.codePointAt(0)!.toString(16).toUpperCase()}`)
 }
+
+/** First Unicode code point of `text`, or `''` when empty. */
+function firstCodePoint(text: string): string {
+  const cp = text.codePointAt(0)
+  return cp === undefined ? '' : String.fromCodePoint(cp)
+}
+
+/** Last Unicode code point of `text`, or `''` when empty. */
+function lastCodePoint(text: string): string {
+  if (!text) return ''
+  const last = text.charCodeAt(text.length - 1)
+  if (last >= 0xdc00 && last <= 0xdfff && text.length >= 2) {
+    const prev = text.charCodeAt(text.length - 2)
+    if (prev >= 0xd800 && prev <= 0xdbff) return text.slice(text.length - 2)
+  }
+  return text[text.length - 1]!
+}
+
+/** Characters that CommonMark 0.29–0.31 parsers may treat as punctuation inside a delimiter run (Unicode `P` and `S`). */
+const EMPHASIS_INNER_PUNCT = /^[\p{P}\p{S}]$/u
+
+/**
+ * Characters that both CommonMark 0.29 and 0.31 accept outside a punctuation-adjacent delimiter run: Unicode
+ * whitespace, Unicode general punctuation (`P`), or ASCII symbols. Non-ASCII symbols such as emoji (`So`) are excluded
+ * because CommonMark 0.29 / micromark do not classify them as punctuation.
+ */
+const EMPHASIS_FLANKING_NEIGHBOR = /^[\p{Zs}\t\n\f\r\p{P}$+<=>^`|~]$/u
+
+/** Delimiter character and inner-edge punctuation state of an inline emphasis run (`**`, `*`, `~~`). */
+export interface EmphasisEdge {
+  /** Delimiter character (`*` or `~`). */
+  char: '*' | '~'
+  /** Whether the raw character directly inside the delimiter run is Unicode punctuation or a symbol. */
+  innerPunct: boolean
+}
+
+/** Opening and closing emphasis edges of an inline markdown fragment when its outer edges are delimiter runs. */
+export interface EmphasisEdges {
+  open?: EmphasisEdge
+  close?: EmphasisEdge
+}
+
+/**
+ * Delimiter character of a Markdown emphasis marker (`*`, `**`, `~~`), or `undefined` for non-delimiter wrappers such as `<u>`.
+ * @param marker - opening or closing inline wrapper string.
+ * @returns `'*'`, `'~'`, or `undefined`.
+ */
+export function emphasisDelimiter(marker: string): '*' | '~' | undefined {
+  if (/^\*+$/.test(marker)) return '*'
+  if (/^~+$/.test(marker)) return '~'
+  return undefined
+}
+
+/**
+ * Whether the first or last Unicode code point of `text` triggers CommonMark's punctuation flanking restriction inside
+ * an emphasis delimiter run.
+ * @param text - raw markdown content directly inside the opening or closing delimiter.
+ * @param side - `'start'` after an opening delimiter, `'end'` before a closing delimiter.
+ * @returns true when that edge character is Unicode punctuation or a symbol.
+ */
+export function isEmphasisInnerPunct(text: string, side: 'start' | 'end'): boolean {
+  const ch = side === 'start' ? firstCodePoint(text) : lastCodePoint(text)
+  return ch !== '' && EMPHASIS_INNER_PUNCT.test(ch)
+}
+
+/**
+ * Whether joining `left` and `right` requires an ASCII space so CommonMark / GFM emphasis delimiters stay properly
+ * flanked and adjacent runs of the same delimiter character do not merge.
+ * @param left - accumulated markdown immediately before the join.
+ * @param leftClose - closing emphasis edge of `left`, when `left` ends directly at a closing delimiter run.
+ * @param right - next non-empty markdown fragment immediately after the join.
+ * @param rightOpen - opening emphasis edge of `right`, when `right` starts directly at an opening delimiter run.
+ * @returns true when a single ASCII space must be inserted between `left` and `right`.
+ */
+export function needsEmphasisSpace(
+  left: string,
+  leftClose: EmphasisEdge | undefined,
+  right: string,
+  rightOpen: EmphasisEdge | undefined,
+): boolean {
+  if (!left || !right) return false
+  if (leftClose && rightOpen && leftClose.char === rightOpen.char) return true
+  if (leftClose?.innerPunct && !EMPHASIS_FLANKING_NEIGHBOR.test(firstCodePoint(right))) return true
+  if (rightOpen?.innerPunct && !EMPHASIS_FLANKING_NEIGHBOR.test(lastCodePoint(left))) return true
+  return false
+}

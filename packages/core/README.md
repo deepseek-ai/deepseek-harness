@@ -26,9 +26,12 @@ Use the core packages to build or extend an agent that records durable session h
 |---|---|---|
 | [`scope/`](scope/README.md) | Scoped registration and event routing that isolate one agent's contributions | library — no ctx key |
 | [`session/`](session/README.md) | Session definitions: event and header types, the `Session` and `SessionStore` interfaces, type guards, validators, and pure functions | library — no ctx key |
+| [`session-data/`](session-data/README.md) | Session data layer: read-only and writable Session views, incremental state maps, and the abstract data service | `ctx.sessionData` |
 | [`session-store/`](session-store/README.md) | The session store: creates, forks, and flushes live sessions, whose append-only event logs every agent's history derives from | `ctx.sessions` |
 | [`system-prompt/`](system-prompt/README.md) | System-prompt assembly from ordered sections, tool schemas, and variables | `ctx.systemPrompt` |
 | [`tools/`](tools/README.md) | The tool registry and guarded execution pipeline the loop dispatches through | `ctx.tools` |
+| [`tool-registry-native/`](tool-registry-native/README.md) | Native root tool registry: direct function calls with scoped tools and bounded batch execution | registers root on `ctx.tools` |
+| [`tool-registry-ptc/`](tool-registry-ptc/README.md) | PTC root and program tool registries: `run_code` execution, tool bindings, and generated SDK prompts | registers root on `ctx.tools` |
 | [`agent-tool-presentation/`](agent-tool-presentation/README.md) | Per-agent tool-presentation selector for presets | no ctx key |
 | [`agent/`](agent/README.md) | The `Agent` handle plugins program against, plus its live registry and events | `ctx.agents` |
 | [`agent-default-model/`](agent-default-model/README.md) | The deployment default model selection entry points apply to fresh agents | `ctx.agentDefaultModel` |

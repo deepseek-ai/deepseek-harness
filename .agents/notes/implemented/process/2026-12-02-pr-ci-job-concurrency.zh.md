@@ -18,7 +18,7 @@ PR 检查把相互独立的作业排在为资源规划而非数据依赖引入�
 - `node-compat` 设置 `max-parallel: 2` 且不再依赖 `publisher-isolated`，使两个受支持 Node 版本与其他通道同时启动。
 - `windows-build` 不再依赖 `windows-publisher`；必需的 `windows checks passed` 判定仍同时依赖两者。
 
-数据依赖保留：Linux artifact 消费者等待 `build`；Python runtime 构建等待 `plan` 与 `sdk-wheel`；覆盖率报表等待其分片；Windows 判定等待 publisher、build 与原生测试。必需判定仍要求 publisher 与 compatibility 作业。本 note 负责当前 worker job 上限；[PR artifact typechecks note](2026-10-05-pr-artifact-typechecks.zh.md)记录早先上限，并继续为其 artifact 构建决策生效；[TypeScript 7 compiler note](2026-11-28-typescript-7-native-compiler.zh.md)记录中间的十六个作业峰值；[内存受限基准测试 note](../testing/2026-10-07-memory-limited-benchmarks.zh.md)改为引用本上限，而不是过期数字。
+保留传递产物或决定最终结果的依赖。Linux 消费方需要[构建产物](../../../../docs/development.zh.md#typescript-project-layout)，Python 构建需要计划与 SDK wheel 包，覆盖率报告需要各分片。Windows 最终检查等待发布验证、构建、覆盖率分片、覆盖率报告与原生测试。[编译器决策](2026-11-28-typescript-7-native-compiler.zh.md)说明第二次类型检查的成本。[基准测试要求](../../../../benchmarks/AGENTS.md)独立于并发作业上限。
 
 ## 考虑过的替代方案
 

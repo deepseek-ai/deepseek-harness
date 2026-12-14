@@ -160,7 +160,7 @@ ctx.slots.inject('settings.general.group.acme.item', () => ctx.slots.register({
 - [ui-sidebar](../ui-sidebar/README.zh.md)——承载 `sidebar.settings` 席位的侧边栏外壳。
 - [ui-settings-models](../ui-settings-models/README.zh.md)——贡献 DeepSeek 引导步骤的功能包。
 - [settings](../../settings/README.zh.md)——持久化用户设置 seam 及其文件提供方。
-- [slot 系统标准](../../../.agents/notes/implemented/architecture/2026-07-22-slot-type-chain-implementation.zh.md)——账本背后的组合模型。
+- [Web Client Slots](../../../docs/subsystems/slots.zh.md)——账本背后的组合模型。
 
 -----
 

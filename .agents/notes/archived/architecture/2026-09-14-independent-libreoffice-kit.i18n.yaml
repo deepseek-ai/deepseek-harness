@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-09-14-independent-libreoffice-kit.md
+2026-09-14-independent-libreoffice-kit.md: cb8b8d84a4e2235592bd407ddefd3ae5fba02d3b
+2026-09-14-independent-libreoffice-kit.zh.md: e9acd9d0e84c4e3c1037c07463be1914fcc952b2

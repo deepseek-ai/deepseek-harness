@@ -41,7 +41,7 @@ Paragraphs, headings, quotes and list items are read as one line each. Emphasis,
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-A segment closes at a sentence end once its estimate reaches `segmentSeconds`, at a clause mark or space from 1.5 times that, and anywhere from twice that. A remainder estimated at half the target or less stays in the segment before it, and no segment exceeds the provider's `maxCharacters`. Text without a letter or digit before, between or after segments is in no segment. The estimate counts 200 ms for an ideograph, kana, Hangul syllable or digit, 70 ms for any other letter, 300 ms for a sentence end and 150 ms for a clause mark. The rule and the numbers follow the DeepSeek chat service; the decision note explains the choice.
+A segment closes at a sentence end once its estimate reaches `segmentSeconds`, at a clause mark or space from 1.5 times that, and anywhere from twice that. A remainder estimated at half the target or less stays in the segment before it, and no segment exceeds the provider's `maxCharacters`. Text without a letter or digit before, between or after segments is in no segment. The estimate counts 200 ms for an ideograph, kana, Hangul syllable or digit, 70 ms for any other letter, 300 ms for a sentence end and 150 ms for a clause mark. The rule and the numbers follow the DeepSeek chat service.
 
 The message is read from storage in windows of 256 events: backward from the end when the log length is known, forward otherwise. A live Session is flushed first. `plan` reports the event's sequence number, and `synthesize` reads that one event and checks its identity. The controller keeps no reading state: each call derives the text and the segments again, which is why a changed configuration surfaces as `readAloud/stale-plan`.
 
@@ -54,7 +54,7 @@ Both reading methods declare the Session they name as their access resource, and
 <a id="further-exploration"></a>
 ## Further Exploration
 
-[Read-aloud subsystem](../../../docs/subsystems/read-aloud.md) · [Segment pacing decision](../../../.agents/notes/implemented/feature/2026-11-23-read-aloud-segment-pacing.md)
+[Read-aloud subsystem](../../../docs/subsystems/read-aloud.md)
 
 -----
 
