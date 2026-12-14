@@ -41,7 +41,7 @@ internal sealed partial class DesktopExecutor
         }
         if (Flag(parameters, "useSystemInput"))
         {
-            inputs.RequireSystemPointer(state.Connection, new(app.Handle, pointer.Window.Id));
+            inputs.RequireSystemPointer(state.Connection, new(app.Handle, pointer.Window.Id, pointer.Window.ProcessId));
             var move = Input.ResolveMouseMove(app, pointer.Window, pointer.Geometry, pointer.X, pointer.Y, context);
             return new(() => Task.FromResult<object>(Moved(move())), site);
         }
@@ -63,7 +63,7 @@ internal sealed partial class DesktopExecutor
         }
         var button = OptionalString(parameters, "mouseButton") ?? "left";
         var useSystemInput = Flag(parameters, "useSystemInput");
-        context.HeldInputs.RequireGesture(window.Id, button, useSystemInput);
+        inputs.RequirePointerAvailable(new(app.Handle, window.Id, window.ProcessId), button, useSystemInput);
         var count = parameters.TryGetProperty("clickCount", out var clickCount) ? clickCount.GetInt32() : 1;
         var modifiers = Modifiers(parameters);
         var pointer = await ResolvePointerTargetAsync(app, window, parameters, context);
@@ -114,7 +114,7 @@ internal sealed partial class DesktopExecutor
         var button = OptionalString(parameters, "mouseButton") ?? "left";
         var modifiers = Modifiers(parameters);
         var useSystemInput = Flag(parameters, "useSystemInput");
-        context.HeldInputs.RequireGesture(window.Id, button, useSystemInput);
+        inputs.RequirePointerAvailable(new(app.Handle, window.Id, window.ProcessId), button, useSystemInput);
         var fromX = parameters.GetProperty("fromX").GetDouble();
         var fromY = parameters.GetProperty("fromY").GetDouble();
         var toX = parameters.GetProperty("toX").GetDouble();

@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.2/cua-input-release/guide.md
 /:
-  en: ca931e07f264df2f
-  zh: 8ebdd8e580bed9fc
-/pair-cua-releases-with-the-original-press:
-  en: da92b1a61f3f6ec9
-  zh: b0b3a8db47552eb7
-/pair-cua-releases-with-the-original-press/change:
-  en: 5c8f7ba90980b54c
-  zh: aaa848695bf34317
-/pair-cua-releases-with-the-original-press/migration:
-  en: 4cd4468823fdc71a
-  zh: b047bdccf7a1cd66
+  en: 14d6e335499d45ed
+  zh: 6d246adb48988b30
+/release-held-input-on-windows-through-the-original-window:
+  en: 6f8c9f2ac9e0be72
+  zh: 5d7fda9405196533
+/release-held-input-on-windows-through-the-original-window/change:
+  en: 07b1174a46f9c5bb
+  zh: aa0ce044ec633fe8
+/release-held-input-on-windows-through-the-original-window/migration:
+  en: 782718e17d255050
+  zh: 82984ab2718390bb

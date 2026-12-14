@@ -189,36 +189,33 @@ final class HeldInputs: @unchecked Sendable {
         }
     }
 
-    /// Repeating an owned down preserves the first route and release event, even if the requested route changes.
-    @discardableResult
     func pointerDown(owner: Owner, route: WindowRoute, button: CGMouseButton, system: Bool,
                      down: CGEvent, up: CGEvent, post: @escaping (CGEvent) -> Void,
-                     prepareRelease: ((CGEvent) throws -> Void)? = nil) throws -> Bool {
+                     prepareRelease: ((CGEvent) throws -> Void)? = nil) throws {
         try lock.withLock {
-            guard try canPress(route: route, button: button, system: system, owner: owner) else { return false }
+            try checkPointerAvailable(route: route, button: button, system: system, owner: owner)
             pressed.append(Press(owner: owner, recipient: route.owner,
                 mode: system ? .systemPointer(button, route.windowID) : .windowPointer(button, route.windowID), up: up, post: post, prepareRelease: prepareRelease))
             post(down)
-            return true
         }
     }
 
-    /// A click or drag has no owner here because it always posts its own up.
+    /// A balanced action cannot release another operation's held mouse button. With `owner`, the check is the one
+    /// that `pointerDown` makes again under the lock that records a held press.
     func requirePointerAvailable(route: WindowRoute, button: CGMouseButton, system: Bool, owner: Owner? = nil) throws {
-        _ = try lock.withLock { try canPress(route: route, button: button, system: system, owner: owner) }
+        try lock.withLock { try checkPointerAvailable(route: route, button: button, system: system, owner: owner) }
     }
 
-    private func canPress(route: WindowRoute, button: CGMouseButton, system: Bool, owner: Owner?) throws -> Bool {
-        for press in pressed {
-            guard let held = press.mode.pointer else { continue }
-            let sameWindow = press.recipient == route.owner && press.mode.window == route.windowID
-            if sameWindow && held == button {
-                if press.owner == owner { return false }
-                throw Self.pointerBusy
+    private func checkPointerAvailable(route: WindowRoute, button: CGMouseButton, system: Bool, owner: Owner? = nil) throws {
+        if pressed.contains(where: { press in
+            switch press.mode {
+            case .keyboard: return false
+            case .systemPointer(let held, let window):
+                // Only explicit system downs for the same owner and window can share a hold.
+                return !system || press.owner != owner || press.recipient != route.owner || window != route.windowID || held == button
+            case .windowPointer(let held, _): return system || (held == button && press.recipient == route.owner)
             }
-            if system && press.mode.isSystem && (!sameWindow || press.owner != owner) { throw Self.pointerBusy }
-        }
-        return true
+        }) { throw Self.pointerBusy }
     }
 
     /// The requested routing option is irrelevant to an up: use the route saved by its down.

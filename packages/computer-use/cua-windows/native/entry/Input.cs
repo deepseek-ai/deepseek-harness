@@ -156,9 +156,9 @@ internal static class Input
         var key = ResolveKey(name, KeyboardLayout(window.Handle), includeModifiers: true);
         if (key.Modifiers.Length != 0)
             throw new NativeFailure("UNSUPPORTED", "This key requires modifiers in the target keyboard layout; send each modifier and the base key separately");
-        var target = new HeldInputs.Target(handle, window.Id);
+        var target = new HeldInputs.Target(handle, window.Id, window.ProcessId);
         var control = (ushort)key.Key;
-        context.HeldInputs.RequireDownAvailable(connection, target, control, name, system: false);
+        context.HeldInputs.RequireKeyDownAvailable(connection, target, control, name, system: false);
         return () =>
         {
             var recipient = WindowInputRecipient(window, context);
@@ -296,12 +296,13 @@ internal static class Input
         if (key.Modifiers.Length != 0)
             throw new NativeFailure("UNSUPPORTED", "This key requires modifiers in the target keyboard layout; send each modifier and the base key separately");
         var flags = key.Extended ? 1u : 0;
-        context.HeldInputs.RequireDownAvailable(connection, new(app.Handle, window.Id), (ushort)key.Key, name);
+        var target = new HeldInputs.Target(app.Handle, window.Id, window.ProcessId);
+        context.HeldInputs.RequireKeyDownAvailable(connection, target, (ushort)key.Key, name);
         return () =>
         {
             Windows.RequireForeground(app, window, context);
             context.Check();
-            return context.HeldInputs.Down(connection, new(app.Handle, window.Id),
+            return context.HeldInputs.Down(connection, target,
                 (ushort)key.Key, name, Keyboard(key.Key, flags: flags), Keyboard(key.Key, flags: flags | 2), context.Cancellation);
         };
     }
@@ -467,9 +468,9 @@ internal static class Input
         string button, RequestContext context)
     {
         var messages = WindowMouseButton(button);
-        var target = new HeldInputs.Target(app.Handle, window.Id);
+        var target = new HeldInputs.Target(app.Handle, window.Id, window.ProcessId);
         var control = Button(button).Control;
-        context.HeldInputs.RequireDownAvailable(connection, target, control, button, system: false);
+        context.HeldInputs.RequirePointerAvailable(target, button, system: false, connection);
         var geometry = window.Geometry(app, context);
         if (window.MousePosition is not { } position)
         {
@@ -632,16 +633,16 @@ internal static class Input
     internal static Func<bool> ResolveButtonDown(Guid connection, AppState app, WindowState window, string button, RequestContext context)
     {
         var flags = Button(button);
-        context.HeldInputs.RequireSystemPointer(connection, new(app.Handle, window.Id));
+        var target = new HeldInputs.Target(app.Handle, window.Id, window.ProcessId);
+        context.HeldInputs.RequirePointerAvailable(target, button, system: true, connection);
         if (!Win32.GetCursorPos(out var point)) throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
         Hit(app, window, point, context);
-        context.HeldInputs.RequireDownAvailable(connection, new(app.Handle, window.Id), flags.Control, button);
         return () =>
         {
             if (!Win32.GetCursorPos(out var current)) throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
             Hit(app, window, current, context);
             context.Check();
-            return context.HeldInputs.Down(connection, new(app.Handle, window.Id),
+            return context.HeldInputs.Down(connection, target,
                 flags.Control, button, Mouse(flags.Down), Mouse(flags.Up), context.Cancellation);
         };
     }

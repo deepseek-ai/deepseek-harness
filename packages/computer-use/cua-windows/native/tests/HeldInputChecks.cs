@@ -16,7 +16,7 @@ internal static class HeldInputChecks
 
         var a = Guid.NewGuid();
         var b = Guid.NewGuid();
-        var target = new HeldInputs.Target("app", 72);
+        var target = new HeldInputs.Target("app", 72, 100);
         var events = new List<string>();
         var blocked = false;
         void Receive(Win32.Input input)
@@ -48,18 +48,18 @@ internal static class HeldInputChecks
         check(Key(a, 87, "w") && Key(a, 87, "w") && events.TakeLast(2).SequenceEqual(["87:down", "87:down"]),
             "A repeated key sends another down without duplicating the hold");
         refuses(() => Key(b, 87, "w"), "INPUT_BUSY");
-        foreach (var other in new[] { new HeldInputs.Target("app", 73), new HeldInputs.Target("other-app", 72) })
+        foreach (var other in new[] { new HeldInputs.Target("app", 73, 100), new HeldInputs.Target("other-app", 72, 100) })
             refuses(() => inputs.Down(a, other, 87, "w",
                 new() { Type = 1, Data = new() { Keyboard = new() { Key = 87 } } },
                 new() { Type = 1, Data = new() { Keyboard = new() { Key = 87, Flags = 2 } } }, default), "INPUT_BUSY");
         refuses(() => inputs.RequireAvailable(1), "INPUT_BUSY");
         // The check that a down makes before its prepare frame refuses the same holders and records nothing.
         var heldBefore = (inputs.Get(a).Length, events.Count);
-        refuses(() => inputs.RequireDownAvailable(b, target, 87, "w"), "INPUT_BUSY");
-        refuses(() => inputs.RequireDownAvailable(a, new HeldInputs.Target("app", 73), 87, "w"), "INPUT_BUSY");
-        refuses(() => inputs.RequireDownAvailable(a, target, 1, "right"), "INPUT_BUSY");
-        inputs.RequireDownAvailable(a, target, 87, "w");
-        inputs.RequireDownAvailable(b, target, 68, "d");
+        refuses(() => inputs.RequireKeyDownAvailable(b, target, 87, "w"), "INPUT_BUSY");
+        refuses(() => inputs.RequireKeyDownAvailable(a, new HeldInputs.Target("app", 73, 100), 87, "w"), "INPUT_BUSY");
+        refuses(() => inputs.RequirePointerAvailable(target, "left", true, a), "INPUT_BUSY");
+        inputs.RequireKeyDownAvailable(a, target, 87, "w");
+        inputs.RequireKeyDownAvailable(b, target, 68, "d");
         check((inputs.Get(a).Length, events.Count) == heldBefore && inputs.Get(b).Length == 0,
             "Checking whether a down is available records and sends nothing");
         {
@@ -67,7 +67,7 @@ internal static class HeldInputChecks
             var frames = 0;
             var prepare = new OperationPrepare(_ => { frames++; return Task.CompletedTask; });
             refuses(() => OperationPrepare.Execute(prepare, "call-1", 5000, () => TimeSpan.Zero, CancellationToken.None, wait => wait(),
-                () => { inputs.RequireDownAvailable(b, target, 87, "w"); return Task.FromResult(true); },
+                () => { inputs.RequireKeyDownAvailable(b, target, 87, "w"); return Task.FromResult(true); },
                 _ => null, _ => { }, _ => Task.FromResult(true)).GetAwaiter().GetResult(), "INPUT_BUSY");
             check(frames == 0, "A down that another connection holds is refused before its prepare frame");
         }
@@ -129,21 +129,33 @@ internal static class HeldInputChecks
         bool SystemButton() => inputs.Down(a, target, 1, "left",
             new() { Data = new() { Mouse = new() { Flags = 2 } } },
             new() { Data = new() { Mouse = new() { Flags = 4 } } }, default);
-        var otherWindow = new HeldInputs.Target("app", 73);
-        check(WindowButton(a, target) && !SystemButton() && !inputs.UsesSystem(a, "app", 72, "left", false),
-            "A repeated button keeps the window route");
-        refuses(() => WindowButton(b, target), "INPUT_BUSY");
-        refuses(() => inputs.RequireGesture(72, "left", true), "INPUT_BUSY");
+        var otherWindow = new HeldInputs.Target("app", 73, 100);
+        var otherProcess = new HeldInputs.Target("peer", 74, 101);
+        check(WindowButton(a, target), "Hold a window button");
+        refuses(() => WindowButton(a, target), "INPUT_BUSY");
+        refuses(() => WindowButton(b, otherWindow), "INPUT_BUSY");
+        refuses(() => SystemButton(), "INPUT_BUSY");
+        refuses(() => inputs.RequirePointerAvailable(otherProcess, "right", true, b), "INPUT_BUSY");
+        inputs.RequirePointerAvailable(otherProcess, "left", false, b);
+        inputs.RequirePointerAvailable(target, "right", false);
+        check(!inputs.UsesSystem(a, "app", 72, "left", false), "Refused downs preserve the window release");
         inputs.Up(a, "app", 72, "left", false);
-        check(SystemButton() && !WindowButton(a, target) && inputs.UsesSystem(a, "app", 72, "left", false),
-            "A repeated button keeps the system route");
+
+        check(SystemButton(), "Hold a system button");
+        refuses(() => SystemButton(), "INPUT_BUSY");
+        refuses(() => WindowButton(a, target), "INPUT_BUSY");
+        refuses(() => WindowButton(b, otherProcess), "INPUT_BUSY");
+        refuses(() => inputs.RequirePointerAvailable(target, "right", true), "INPUT_BUSY");
+        refuses(() => inputs.RequirePointerAvailable(otherWindow, "right", true, a), "INPUT_BUSY");
+        inputs.RequirePointerAvailable(target, "right", true, a);
         inputs.RequireSystemPointer(a, target);
         refuses(() => inputs.RequireSystemPointer(b, otherWindow), "INPUT_BUSY");
+        check(inputs.UsesSystem(a, "app", 72, "left", false), "Refused downs preserve the system release");
+        inputs.Release(a, default);
+
         Key(b, 65, "a");
-        check(WindowButton(b, otherWindow), "An independent window can receive a posted button");
-        inputs.Release(a, default);
-        check(SystemButton(), "A button in another window does not block system input");
-        inputs.Release(a, default);
+        WindowButton(b, otherWindow);
+        refuses(() => SystemButton(), "INPUT_BUSY");
         Key(b, 67, "c");
         windowBlocked = true;
         refuses(() => inputs.Release(b, default), "INPUT_CLEANUP_FAILED");

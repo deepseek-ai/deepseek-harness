@@ -6,7 +6,7 @@ namespace DeepSeek.Cua.Windows;
 
 internal sealed class HeldInputs(Action<Win32.Input> send)
 {
-    internal readonly record struct Target(string AppHandle, nint Window);
+    internal readonly record struct Target(string AppHandle, nint Window, uint ProcessId);
     private sealed record Press(Guid Connection, Target Target, ushort Control, string Name, bool Keyboard,
         bool System, Action Release, Action? Repeat)
     {
@@ -28,13 +28,24 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
                 throw new NativeFailure("INPUT_BUSY", "This key or button is already held; release it before a complete action uses it");
     }
 
-    // A complete gesture posts its own up. It cannot borrow an explicit press on the same recipient.
-    internal void RequireGesture(nint window, string button, bool system)
+    // A click or drag has no owner here because it sends its own up. Only explicit system downs
+    // from the same connection and window can hold different system buttons together.
+    internal void RequirePointerAvailable(Target target, string button, bool system, Guid? connection = null)
     {
-        lock (gate)
-            if (pressed.Any(press => !press.Keyboard && (system && press.System
-                || press.Target.Window == window && press.Name == button)))
-                throw new NativeFailure("INPUT_BUSY", "Release the held mouse button before clicking or dragging");
+        lock (gate) CheckPointer(target, button, system, connection);
+    }
+
+    private void CheckPointer(Target target, string button, bool system, Guid? connection)
+    {
+        foreach (var press in pressed)
+        {
+            if (press.Keyboard) continue;
+            var conflict = press.System
+                ? !system || press.Connection != connection || press.Target != target || press.Name == button
+                : system || (press.Name == button && press.Target.ProcessId == target.ProcessId);
+            if (conflict)
+                throw new NativeFailure("INPUT_BUSY", "A mouse button is held; release it before dispatching a conflicting gesture");
+        }
     }
 
     internal void RequireSystemPointer(Guid connection, Target target)
@@ -45,22 +56,21 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
                 throw new NativeFailure("INPUT_BUSY", "Another target is holding a system mouse button");
     }
 
-    internal void RequireDownAvailable(Guid connection, Target target, ushort control, string name, bool system = true)
+    internal void RequireKeyDownAvailable(Guid connection, Target target, ushort control, string name, bool system = true)
     {
-        lock (gate) FindDown(connection, target, control, name, system);
+        lock (gate) FindKey(connection, target, control, name, system);
     }
 
-    // Window messages to distinct windows are independent. System input shares one physical control.
-    private Press? FindDown(Guid connection, Target target, ushort control, string name, bool system)
+    private Press? FindKey(Guid connection, Target target, ushort control, string name, bool system)
     {
-        var existing = pressed.Find(press => press.Control == control
-            && (press.Target.Window == target.Window || system && press.System));
+        var existing = pressed.Find(press => press.Keyboard && press.Control == control
+            && (press.Target.ProcessId == target.ProcessId || system && press.System));
         if (existing is null) return null;
         if (existing.Connection != connection || existing.Target != target || existing.Name != name)
             throw new NativeFailure("INPUT_BUSY", "This key or button is already held by another input target");
-        if (existing.Keyboard && existing.System != system)
+        if (existing.System != system)
             throw new NativeFailure("INVALID_ARGUMENT", "Match useSystemInput to the held key");
-        if (existing.Keyboard && name is "ctrl" or "shift" or "alt" or "win")
+        if (name is "ctrl" or "shift" or "alt" or "win")
             throw new NativeFailure("INVALID_ARGUMENT", $"Modifier '{name}' is already held. Send 'up' to release it.");
         return existing;
     }
@@ -83,11 +93,10 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
         lock (gate)
         {
             cancellation.ThrowIfCancellationRequested();
-            var existing = FindDown(press.Connection, press.Target, press.Control, press.Name, press.System);
-            if (existing is not null)
+            if (!press.Keyboard) CheckPointer(press.Target, press.Name, press.System, press.Connection);
+            else if (FindKey(press.Connection, press.Target, press.Control, press.Name, press.System) is { } existing)
             {
-                if (existing.Repeat is null) return false;
-                existing.Repeat();
+                existing.Repeat!();
                 return true;
             }
             pressed.Add(press);
@@ -105,11 +114,6 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
     private int FindPress(Guid connection, string app, nint? window, string name, bool keyboard) =>
         pressed.FindIndex(press => press.Connection == connection && press.Target.AppHandle == app
             && press.Target.Window == window && press.Name == name && press.Keyboard == keyboard);
-
-    internal bool IsHeld(Guid connection, string app, nint? window, string name, bool keyboard)
-    {
-        lock (gate) return FindPress(connection, app, window, name, keyboard) >= 0;
-    }
 
     private int RequirePress(Guid connection, string app, nint? window, string name, bool keyboard)
     {

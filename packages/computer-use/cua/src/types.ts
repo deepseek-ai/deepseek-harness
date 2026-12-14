@@ -320,9 +320,8 @@ export interface CuaWindow extends CuaSurface {
   mouseMove(target: CuaElementId | readonly [number, number],
     options?: CuaCoordinateOptions & CuaSystemInputOptions): Promise<CuaHoverResult>
   /**
-   * Press or release a mouse button without moving the pointer. Repeating a held down on the same target
-   * returns `dispatched: false` and preserves the original release route, even if the requested route changes.
-   * Uses the same held-input lifecycle as {@link CuaSurface.sendKeyEvent}.
+   * Send one mouse-button down or up event without moving the pointer.
+   * Uses the same held-input lifecycle as {@link CuaSurface.sendKeyEvent}; up uses the saved window and input route.
    * Error and cancellation cleanup releases keys and buttons together in reverse dispatch order.
    * @param mouseButton - Mouse button to press or release.
    * @param direction - Explicit event direction.

@@ -98,7 +98,7 @@ In the Computer Use plugin details, **Allow requests to use the system mouse and
 
 `useSystemInput` selects the route for one `mouseMove`, `toggleMouse` (`down`), `click`, `drag`, `pressKey`, or `sendKeyEvent`. Omitted or false posts window messages to the selected window without changing foreground. True uses the system keyboard and mouse queue and requires the intended foreground window; system pointer actions also check the target window.
 
-`win.toggleMouse(button, direction)` uses the current pointer. A system down requires the foreground window under the pointer. Repeating a down on the same connection, application, window and button returns `dispatched: false`. A single up follows the original route. A window press and a system press in different windows can coexist in either order. A complete click or drag cannot release another operation’s button.
+`win.toggleMouse(button, direction)` uses the current pointer. A system down requires the foreground window under the pointer. Release through the original window. An up follows the route of its down. While a button is held, switching between system and window input for a button press, click or drag returns `INPUT_BUSY`, even across windows. With system input, only the same connection and target can hold another button. Window messages cannot press the same button again in the same process.
 
 `sendKeyEvent` repeats an ordinary key on the original route without adding a second hold. Use the same input mode for the key up. A held modifier must be released before another down.
 

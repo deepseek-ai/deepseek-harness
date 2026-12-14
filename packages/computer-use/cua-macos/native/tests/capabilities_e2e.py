@@ -130,7 +130,7 @@ def check_toggle_mouse(helper, owner, state_file, executable):
             try:
                 state = wait_owned(lambda s: len(s["events"]) > count)
                 assert state["events"][-1]["pressedButtons"] & (1 << index), state
-                assert call("toggleMouse", {**params, "direction": "down"}) == {"dispatched": False}
+                call("toggleMouse", {**params, "direction": "down"}, "INPUT_BUSY")
                 call("mouseMove", {**window, "x": inside[0] - bounds["x"] + 15, "y": inside[1] - bounds["y"],
                                    "useSystemInput": True})
                 state = wait_owned(lambda s: len(s["events"]) >= count + 2)

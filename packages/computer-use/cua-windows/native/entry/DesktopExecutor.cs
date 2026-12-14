@@ -242,8 +242,6 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                 var handle = String(parameters, "appHandle");
                 var name = String(parameters, "mouseButton");
                 if (String(parameters, "direction") == "up") return ReleaseHeld(handle, name, keyboard: false);
-                if (inputs.IsHeld(state.Connection, handle, WindowId(parameters), name, keyboard: false))
-                    return Acting(() => SampleActionResult(dispatched: false));
                 if (!Flag(parameters, "useSystemInput"))
                 {
                     var app = state.App(handle);
