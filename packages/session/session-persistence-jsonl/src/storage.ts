@@ -25,6 +25,7 @@ import {
 } from '@deepseek-ai/dsh-session-persistence'
 import type {
   SessionAccess,
+  SessionDeletionReservation,
   SessionHandle,
   SessionHandleAppendOptions,
   SessionHandleFlushOptions,
@@ -398,6 +399,10 @@ export class JsonlBackendTracker {
   /** `null` marks a claim whose handle is still being constructed. */
   private readonly writers = new Map<SessionId, JsonlSessionHandle | null>()
   private readonly pending = new Map<SessionId, PendingSession>()
+  /** Held deletion reservations; teardown releases what a caller left behind. */
+  private readonly reservations = new Map<SessionId, SessionDeletionReservation>()
+  /** In-flight write-lock probes, one per session, so concurrent probes agree. */
+  private readonly writeProbes = new Map<SessionId, Promise<boolean>>()
   private counter = 0
 
   /** @param name - backend label used in in-memory revision tokens and teardown errors. */
@@ -450,6 +455,43 @@ export class JsonlBackendTracker {
    */
   releaseClaim(id: SessionId): void {
     this.writers.delete(id)
+  }
+
+  /**
+   * Track a held deletion reservation so teardown can release it.
+   * @param reservation - the reservation the backend just constructed.
+   * @param id - the reserved session.
+   */
+  adoptDeletion(reservation: SessionDeletionReservation, id: SessionId): void {
+    this.reservations.set(id, reservation)
+  }
+
+  /**
+   * Forget a reservation that ended through `delete` or `release`.
+   * @param id - the reserved session.
+   */
+  dropDeletion(id: SessionId): void {
+    this.reservations.delete(id)
+  }
+
+  /**
+   * Join an in-flight write-lock probe of the same session, so concurrent
+   * callers observe one answer instead of each other's probe lock.
+   * @param id - the session to probe.
+   * @param probe - starts the probe; called only when none is in flight.
+   * @returns the shared probe's answer.
+   */
+  joinWriteProbe(id: SessionId, probe: () => Promise<boolean>): Promise<boolean> {
+    const running = this.writeProbes.get(id)
+    if (running !== undefined) return running
+    const started = probe()
+    this.writeProbes.set(id, started)
+    void started.finally(() => {
+      if (this.writeProbes.get(id) === started) this.writeProbes.delete(id)
+    }).catch(() => {
+      // The waiting callers observe the probe's rejection.
+    })
+    return started
   }
 
   /**
@@ -547,18 +589,27 @@ export class JsonlBackendTracker {
   /**
    * Install the backend's live session routing and teardown. Persistence
    * enforces one active write handle per id, so the listeners route published
-   * sessions' events by id; the teardown effect closes every open handle —
-   * close drains the routed buffer — and aggregates failures. This provider
-   * owns no separate storage connection, so closing handles is the complete
+   * sessions' events by id; the teardown effect releases held deletion
+   * reservations, then closes every open handle — close drains the routed
+   * buffer — and aggregates failures. This provider owns no separate storage
+   * connection, so releasing reservations and closing handles is the complete
    * teardown. The returned effect removes listeners before closing handles.
    * @param ctx - the backend's resource-owning context.
    * @returns the disposer to run after persistence consumers finish unloading.
    */
   install(ctx: Context): () => Promise<void> {
-    const { writers, openHandles, name } = this
+    const { writers, openHandles, reservations, name } = this
     return ctx.effect(function* () {
       yield async () => {
         const errors: unknown[] = []
+        for (const reservation of [...reservations.values()]) {
+          try {
+            await reservation.release()
+          } catch (error: unknown) {
+            errors.push(error)
+          }
+        }
+        reservations.clear()
         for (const handle of [...openHandles]) {
           try {
             await handle.close()

@@ -88,6 +88,26 @@ describe('SQLite session deletion', () => {
     await pending.close()
   })
 
+  it.skipIf(process.platform === 'win32')('answers concurrent probes of one Session identically', async () => {
+    const { mount, stored } = await fixture()
+    const first = await mount()
+    const second = await mount()
+    await stored(first, 'raced')
+
+    expect(await Promise.all([
+      first.isWriteHeldElsewhere(SessionId('raced')),
+      first.isWriteHeldElsewhere(SessionId('raced')),
+    ])).toEqual([false, false])
+
+    const writer = await second.open(SessionId('raced'), 'write')
+    // The probe's own lock must not read as a foreign holder to its peer.
+    expect(await Promise.all([
+      first.isWriteHeldElsewhere(SessionId('raced')),
+      first.isWriteHeldElsewhere(SessionId('raced')),
+    ])).toEqual([true, true])
+    await writer.close()
+  })
+
   it('probes a legacy JSONL Session that SQLite has not imported', async () => {
     const { mount, stored } = await fixture()
     await stored(await mount(jsonl), 'legacy')

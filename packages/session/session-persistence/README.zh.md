@@ -56,7 +56,7 @@ await ctx.sessionPersistence.flush()                           // backend-wide d
 
 ### 删除会话
 
-删除是可选能力：`capabilities().delete` 报告后端能否删除已存储会话。`isWriteHeldElsewhere(id)` 在不保留任何锁的情况下回答此刻是否有其他进程持有该会话的写锁；本进程自己的写入者以及不存在的会话都回答 `false`。`reserveDeletion(id)` 不等待地获取并持有该会话的跨进程写锁，返回 `SessionDeletionReservation`；只要有写入者持有该会话，它就以 `SessionAlreadyOwnedError` 拒绝，不支持删除的后端以错误码为 `SESSION_DELETE_UNSUPPORTED` 的 `HarnessError` 拒绝。持有预留期间，任何进程对该 id 的 `create` 与写模式打开都会被拒绝，读取、`stat` 与 `list` 照常工作。`reservation.delete()` 删除已存储历史并回答 `deleted`，不存在历史时回答 `absent`；之后 `stat` 返回 `undefined`，`list` 不再包含该会话，`open` 抛出 `SessionPersistenceNotFoundError`。`reservation.release()` 或释放（dispose）预留会结束预留而不删除。预留只在持有它的进程存活期间有效；删除 fork 父会话不影响以复制的 `parentSource` 创建的 fork。
+删除是可选能力：`capabilities().delete` 报告后端能否删除已存储会话。`isWriteHeldElsewhere(id)` 在不保留任何锁的情况下回答此刻是否有其他进程持有该会话的写锁；本进程自己的写入者以及不存在的会话都回答 `false`。`reserveDeletion(id)` 不等待地获取并持有该会话的跨进程写锁，返回 `SessionDeletionReservation`；只要有写入者持有该会话，它就以 `SessionAlreadyOwnedError` 拒绝，不支持删除的后端以错误码为 `SESSION_DELETE_UNSUPPORTED` 的 `HarnessError` 拒绝。持有预留期间，已存储会话在任何进程中的 `create` 与写模式打开都会被拒绝；尚无存储历史的会话只在持有预留的进程内被拒绝，因为它不取得跨进程锁。读取、`stat` 与 `list` 照常工作。`reservation.delete()` 删除已存储历史；之后 `stat` 返回 `undefined`，`list` 不再包含该会话，`open` 抛出 `SessionPersistenceNotFoundError`。`reservation.release()` 或释放（dispose）预留会结束预留而不删除。预留只在持有它的进程存活期间有效；删除 fork 父会话不影响以复制的 `parentSource` 创建的 fork。
 
 ### 实时写路径与关闭排空
 

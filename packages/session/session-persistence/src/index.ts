@@ -150,21 +150,15 @@ export interface SessionPersistenceReserveDeletionOptions {
 }
 
 /**
- * Result of {@link SessionDeletionReservation.delete}: `deleted` when stored
- * history was removed, `absent` when no stored history existed at the
- * reservation.
- */
-export type SessionDeletionOutcome = 'deleted' | 'absent'
-
-/**
  * Write ownership of one session held for deletion, returned by
  * {@link SessionPersistence.reserveDeletion}.
  *
- * While the reservation is held, every write open and every `create` of the
- * same id is refused in every process; `open(id, 'read')`, `stat`, and `list`
- * keep working. The reservation lasts only while the holding process lives.
- * Disposal releases it like {@link release}; disposing after {@link delete}
- * does nothing.
+ * While the reservation is held, a stored session's write open and `create`
+ * are refused in every process; a session with no stored history is refused
+ * only within the holding process, because it takes no cross-process lock.
+ * `open(id, 'read')`, `stat`, and `list` keep working. The reservation lasts
+ * only while the holding process lives. Disposal releases it like
+ * {@link release}; disposing after {@link delete} does nothing.
  */
 export interface SessionDeletionReservation extends AsyncDisposable {
   /**
@@ -172,10 +166,9 @@ export interface SessionDeletionReservation extends AsyncDisposable {
    * release the reservation. Afterwards `stat` returns `undefined`, `list`
    * omits the session, and `open` throws {@link SessionPersistenceNotFoundError}.
    * Sessions created from it with a copied `parentSource` prefix stay intact.
-   * @returns `deleted` when stored history was removed, `absent` when none existed.
    * @throws {Error} when called after {@link release} or a previous `delete`.
    */
-  delete(): Promise<SessionDeletionOutcome>
+  delete(): Promise<void>
   /**
    * Release the reservation without deleting anything; the session stays
    * intact and can be opened for write again. Idempotent; does nothing after
@@ -308,7 +301,7 @@ export abstract class SessionPersistence extends Service {
   /**
    * Take and keep the session's cross-process write lock for deletion,
    * without waiting. A session that does not exist still yields a
-   * reservation whose `delete()` answers `absent`.
+   * reservation, which holds only this process's write claim.
    * @param id - the session to reserve.
    * @param options - optional cancellation.
    * @returns the held reservation; the caller must delete or release it.
