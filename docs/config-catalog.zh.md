@@ -646,7 +646,7 @@ export interface Config {
 export interface Config {
   /** Live application collection policy for Web and Desktop. */
   enabled: Volatile<boolean>
-  /** Running Desktop release, absent when unavailable. */
+  /** Running application release, absent when unavailable. */
   appVersion?: string
   /** Maximum execution time per static environment query, in milliseconds. */
   environmentQueryTimeoutMillis: number

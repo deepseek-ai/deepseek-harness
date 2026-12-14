@@ -40,7 +40,7 @@
 - insert:
     - id: desktop-product-telemetry
       name: '@deepseek-ai/dsh-host-product-telemetry-otel'
-      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' && (ctx.get('profileContext')?.name !== 'web' || !!ctx.get('profileContext')?.telemetryDisabledEnv)"
+      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' && (ctx.get('profileContext')?.name !== 'web' || !ctx.get('profileContext')?.runtimeVersion || !!ctx.get('profileContext')?.telemetryDisabledEnv)"
       config:
         scheduledDelayMillis: 30000
         timeoutMillis: 15000
@@ -52,10 +52,10 @@
 
     - id: product-analytics
       name: '@deepseek-ai/dsh-client-product-analytics'
-      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' && (ctx.get('profileContext')?.name !== 'web' || !!ctx.get('profileContext')?.telemetryDisabledEnv)"
+      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' && (ctx.get('profileContext')?.name !== 'web' || !ctx.get('profileContext')?.runtimeVersion || !!ctx.get('profileContext')?.telemetryDisabledEnv)"
       config:
         enabled: true
-        appVersion: !!js process.env.DSH_CLIENT_VERSION
+        appVersion: !!js "ctx.get('profileContext')?.name === 'web' ? ctx.get('profileContext').runtimeVersion : process.env.DSH_CLIENT_VERSION"
 
     # Host-owned default child route and route authorization, read at each
     # delegation. The Plugins page edits this settings namespace independently

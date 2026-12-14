@@ -59,7 +59,7 @@ export interface ProductEventMap {
 /**
  * Shared interaction events available to browser clients.
  * @param name - product event discriminator.
- * @returns whether Web may submit the event without native or Host metadata.
+ * @returns whether Web may submit the event under the shared interaction policy.
  */
 export function isWebEvent(name: keyof ProductEventMap): boolean {
   return webEvents.includes(name)

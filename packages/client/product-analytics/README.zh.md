@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-桌面端与 Web 默认上报共享交互事件，无需登录 DeepSeek 账号。桌面端另有原生事件、会话压缩事件及身份与环境字段。
+桌面端与 Web 默认上报共享交互事件，无需登录 DeepSeek 账号。两端均携带可用的 Host 身份与环境字段。桌面端另有原生事件和会话压缩事件。
 
 ## 目录
 
@@ -27,11 +27,11 @@ kind: "package-reference"
 
 Host 按运行中的 profile 为每条产品事件写入公共属性 `attributes.client_type`，取值为 `web` 或 `desktop`。导出结果缺少 OTel 资源属性时，可用这个字段按端分组。
 
-Web 使用 `deepseek-harness-web` 和 dsh 运行版本标识资源。共享交互包括发送消息、切换模型和模式、分支会话、导航和插件管理。各事件保留已有业务字段，如会话或消息 ID、模型名和插件名。Web 埋点不附加账号或设备身份，也不查询主机环境。
+Web 使用 `deepseek-harness-web` 和 dsh 运行版本标识资源。共享交互包括发送消息、切换模型和模式、分支会话、导航和插件管理。各事件保留已有业务字段，如会话或消息 ID、模型名和插件名。Web 的 `app_version` 取 dsh 运行版本。环境和设备记录来自运行 dsh 的主机，远程访问时可能与浏览器所在设备不同。没有启动器版本号的 Web Worker 预览环境不挂载埋点及其导出器。
 
-### 桌面端公共字段
+### 公共字段
 
-每条桌面端事件携带可用的 `device_id`、`user_id` 和 `app_version`，以及来自共享 [`@deepseek-ai/dsh-host-environment`](../../telemetry/host-environment/README.zh.md) 包的一份静态主机快照。该快照提供 `os_name`、`os_version`、`os_version_full`、`os_build`、`os_arch`、`app_arch`、`cpu_model`、`cpu_logical_count`、`cpu_physical_core_count`、`memory_total_bytes`，以及在来源失败时按字段名排序的 `missing_fields` 标量；字段来源、取值范围和失败原因由该包负责。身份复用现有登录记录，不创建设备标识；每条事件通过 `deepseekAccount.getDeviceIdentity()` 读取身份。静态环境采集独立于身份读取。不发送单独的环境事件；排除 API key、账户令牌、提示词、模型回复、主机名和机器 UUID。
+每条事件携带可用的 `device_id`、`user_id` 和 `app_version`，以及来自共享 [`@deepseek-ai/dsh-host-environment`](../../telemetry/host-environment/README.zh.md) 包的一份静态主机快照。该快照提供 `os_name`、`os_version`、`os_version_full`、`os_build`、`os_arch`、`app_arch`、`cpu_model`、`cpu_logical_count`、`cpu_physical_core_count`、`memory_total_bytes`，以及在来源失败时按字段名排序的 `missing_fields` 标量；字段来源、取值范围和失败原因由该包负责。身份复用现有登录记录，不创建设备标识；每条事件通过 `deepseekAccount.getDeviceIdentity()` 读取身份。静态环境采集独立于身份读取。不发送单独的环境事件；排除 API key、账户令牌、提示词、模型回复、主机名和机器 UUID。
 
 
 首次启用状态下的事件接收采集这一份快照；并发和后续事件复用成功字段及失败状态，直到插件重新挂载或 Host 重启。事件接收等待采样，调用方异步提交；启动不等待采集。后续事件仍能反映身份变化。每条元数据命令具有可配置的 `environmentQueryTimeoutMillis` 期限（5,000 毫秒）和每路输出的 `environmentQueryMaxOutputBytes` 上限（16,384 bytes）。卸载取消命令并等待子进程关闭；禁用或卸载后的事件接收不会发送迟到结果。
@@ -58,7 +58,7 @@ Electron 将构建内联的 `DSH_CLIENT_VERSION` 传给 Host；埋点与导出�
 <details>
 <summary>实现细节——点击展开</summary>
 
-客户端订阅 Host 策略。浏览器和 Web Host 分别按[共享事件列表](src/events.ts)过滤上报。原生 preload 标识允许桌面客户端提交专属事件。仅桌面 Host 监听会话压缩并在入队前补充身份和环境字段。
+客户端订阅 Host 策略。浏览器和 Web Host 分别按[共享事件列表](src/events.ts)过滤上报。原生 preload 标识允许桌面客户端提交专属事件。仅桌面 Host 监听会话压缩。两端均在查询身份与环境后再次检查采集开关。
 
 </details>
 

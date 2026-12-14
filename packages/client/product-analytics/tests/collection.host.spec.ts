@@ -46,15 +46,21 @@ async function setup(enabled: boolean, web = false) {
   return { ctx, fiber, getDeviceIdentity, emit }
 }
 
-it('contains Web submission failure without reading identity or sampling the host', async () => {
+it('adds the Host environment and current identity to shared Web interactions only', async () => {
   const b = await setup(true, true)
-  b.emit.mockImplementationOnce(() => { throw new Error('exporter unavailable') })
-  await expect(b.ctx.productAnalytics.report({
-    eventName: 'code_work_view_toggle', timestamp: 100, attributes: { is_enabled: true },
-  })).resolves.toBeUndefined()
-  expect(b.emit).toHaveBeenCalledOnce()
+  await b.ctx.productAnalytics.report({ eventName: 'desktop_app_launch', timestamp: 100, attributes: {} })
   expect(collectEnvironment).not.toHaveBeenCalled()
   expect(b.getDeviceIdentity).not.toHaveBeenCalled()
+  await b.ctx.productAnalytics.report({
+    eventName: 'code_work_view_toggle', timestamp: 101, attributes: { is_enabled: true },
+  })
+  expect(b.emit).toHaveBeenCalledExactlyOnceWith({
+    eventName: 'code_work_view_toggle', body: 'code_work_view_toggle', timestamp: 101,
+    attributes: {
+      ...commonEnvironment, client_type: 'web', is_enabled: true,
+      device_id: 'login-device', user_id: 'user-1', app_version: 'test-version',
+    },
+  })
 })
 
 it('disabled collection does not read identity or submit an event', async () => {

@@ -13,8 +13,9 @@ import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 afterEach(() => { vi.unstubAllEnvs() })
 
 it.each([
-  ['desktop', undefined, true], ['web', undefined, true], ['web', '0', false], ['custom', undefined, false],
-] as const)('applies the product policy to %s with opt-out %s', async (profile, telemetryDisabledEnv, mounted) => {
+  ['desktop', undefined, true, 'runtime-version'], ['web', undefined, true, 'runtime-version'],
+  ['web', '0', false, 'runtime-version'], ['custom', undefined, false, 'runtime-version'], ['web', undefined, false, undefined],
+] as const)('applies the product policy to %s with opt-out %s (mounted %s, runtime %s)', async (profile, telemetryDisabledEnv, mounted, runtimeVersion) => {
   const received = Promise.withResolvers<string>()
   const server = createServer((req, res) => {
     let body = ''
@@ -36,7 +37,7 @@ it.each([
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   ctx.provide('profileContext', {
-    name: profile, runtimeVersion: 'runtime-version', dir: '/profile', patchPath: '/profile/cordis.patch.yml', installAnchor: '/profile/package.json',
+    name: profile, ...runtimeVersion === undefined ? {} : { runtimeVersion }, dir: '/profile', patchPath: '/profile/cordis.patch.yml', installAnchor: '/profile/package.json',
     cwd: '/workspace', home: '/home', startedBundles: [], overlayPaths: [], telemetryDisabledEnv,
   })
   const identity = vi.fn().mockResolvedValue(undefined)
@@ -88,34 +89,31 @@ it.each([
   if (profile === 'web') {
     expect(emit).not.toHaveBeenCalled()
     await analytics.report({ eventName: 'sidebar_menu_click', timestamp: 123, attributes: { menu_name: 'new_session' } })
-    expect(identity).not.toHaveBeenCalled()
-    expect(emit).toHaveBeenCalledExactlyOnceWith({
-      eventName: 'sidebar_menu_click', body: 'sidebar_menu_click', timestamp: 123,
-      attributes: { menu_name: 'new_session', client_type: 'web' },
-    })
-    lifetime.abort()
-    await policy.return?.()
-    await entry.fiber!.dispose()
-    const payload = await received.promise
-    expect(payload).toContain('deepseek-harness-web')
-    expect(payload).toContain('runtime-version')
-    expect(payload).toContain('sidebar_menu_click')
-    expect(JSON.parse(payload)).toMatchObject({ resourceLogs: [{ scopeLogs: [{ logRecords: [{
-      attributes: expect.arrayContaining([
-        { key: 'menu_name', value: { stringValue: 'new_session' } },
-        { key: 'client_type', value: { stringValue: 'web' } },
-      ]),
-    }] }] }] })
-    return
   }
+  expect(identity).toHaveBeenCalledOnce()
   expect(emit).toHaveBeenCalledOnce()
   const attributes = emit.mock.calls[0]?.[0].attributes
-  expect(attributes?.client_type).toBe('desktop')
-  expect(attributes?.app_version).toBe('test-version')
+  expect(attributes?.client_type).toBe(profile)
+  expect(attributes?.app_version).toBe(profile === 'web' ? 'runtime-version' : 'test-version')
+  expect(attributes).not.toHaveProperty('device_id')
+  expect(attributes).not.toHaveProperty('user_id')
   expect(typeof attributes?.os_name).toBe('string')
   expect(typeof attributes?.memory_total_bytes).toBe('number')
   lifetime.abort()
   await policy.return?.()
+  if (profile === 'web') {
+    await entry.fiber!.dispose()
+    const payload = await received.promise
+    expect(payload).toContain('deepseek-harness-web')
+    expect(payload).toContain('sidebar_menu_click')
+    const fields = JSON.parse(payload) as { resourceLogs: { scopeLogs: { logRecords: { attributes: object[] }[] }[] }[] }
+    expect(fields.resourceLogs[0]!.scopeLogs[0]!.logRecords[0]!.attributes).toEqual(expect.arrayContaining([
+      { key: 'menu_name', value: { stringValue: 'new_session' } },
+      { key: 'client_type', value: { stringValue: 'web' } },
+      { key: 'app_version', value: { stringValue: 'runtime-version' } },
+    ]))
+    return
+  }
   ctx.productTelemetry.emit({ eventName: 'desktop_upgrade_install_restart_click', body: 'upgrade', timestamp: Date.now() })
   const disposal = entry.fiber!.dispose()
   await received.promise

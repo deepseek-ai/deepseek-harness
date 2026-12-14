@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Desktop and Web report shared interactions by default, regardless of DeepSeek sign-in. Desktop also reports native and compaction events and adds available identity and environment fields.
+Desktop and Web report shared interactions by default, regardless of DeepSeek sign-in. Both include available Host identity and environment fields. Desktop also reports native and compaction events.
 
 ## Table of Contents
 
@@ -27,11 +27,11 @@ The renderer and Electron subscribe to the Host policy through the existing auth
 
 The Host sets `attributes.client_type` to `web` or `desktop` on every product event according to the running profile. Use this field to group events when an export omits OTel resource attributes.
 
-Web uses the `deepseek-harness-web` resource and the running dsh version. Shared interactions cover message submission, model and preset changes, Session forks, navigation and plugin management. Events keep their existing business fields, which can include Session and message IDs, model names and plugin names. Web analytics adds no account or device identity and runs no host environment queries.
+Web uses the `deepseek-harness-web` resource and the running dsh version. Shared interactions cover message submission, model and preset changes, Session forks, navigation and plugin management. Events keep their existing business fields, which can include Session and message IDs, model names and plugin names. On Web, `app_version` is the dsh runtime version. The environment and device record describe the machine running dsh, which may differ from the browser device. Web Worker previews without a launcher version mount neither analytics nor its exporter.
 
-### Desktop common fields
+### Common fields
 
-Every Desktop event carries available `device_id`, `user_id`, and `app_version` plus one static host snapshot from the shared [`@deepseek-ai/dsh-host-environment`](../../telemetry/host-environment/README.md) package. That snapshot supplies `os_name`, `os_version`, `os_version_full`, `os_build`, `os_arch`, `app_arch`, `cpu_model`, `cpu_logical_count`, `cpu_physical_core_count`, `memory_total_bytes`, and a sorted `missing_fields` scalar when a source failed; the package owns their sources, accepted ranges, and failure reasons. Identity reuses the existing login record without creating an identifier and is read for each event through `deepseekAccount.getDeviceIdentity()`. Static environment collection is independent of identity lookup. No separate environment event is emitted; API keys, account tokens, prompts, responses, hostnames, and machine UUIDs are excluded.
+Every event carries available `device_id`, `user_id`, and `app_version` plus one static host snapshot from the shared [`@deepseek-ai/dsh-host-environment`](../../telemetry/host-environment/README.md) package. That snapshot supplies `os_name`, `os_version`, `os_version_full`, `os_build`, `os_arch`, `app_arch`, `cpu_model`, `cpu_logical_count`, `cpu_physical_core_count`, `memory_total_bytes`, and a sorted `missing_fields` scalar when a source failed; the package owns their sources, accepted ranges, and failure reasons. Identity reuses the existing login record without creating an identifier and is read for each event through `deepseekAccount.getDeviceIdentity()`. Static environment collection is independent of identity lookup. No separate environment event is emitted; API keys, account tokens, prompts, responses, hostnames, and machine UUIDs are excluded.
 
 
 The first enabled intake collects that one snapshot; concurrent and later intakes reuse its successful fields and failures until the plugin remounts or the Host restarts. Intake waits for sampling while callers submit asynchronously; startup does not await collection. Identity changes remain visible on subsequent events. Each metadata command has a configurable `environmentQueryTimeoutMillis` deadline (5,000 ms) and `environmentQueryMaxOutputBytes` bound per output stream (16,384 bytes). Disposal cancels commands and waits for child closure; disabled or disposed intake never emits late results.
@@ -58,7 +58,7 @@ Direct preset switches report accepted different choices in the mode picker: an 
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Clients subscribe to the Host policy. Browsers and the Web Host independently enforce the [shared event list](src/events.ts). The native preload marker permits Desktop clients to submit native events. Only the Desktop Host listens for Session compaction and adds identity and environment fields before enqueueing.
+Clients subscribe to the Host policy. Browsers and the Web Host independently enforce the [shared event list](src/events.ts). The native preload marker permits Desktop clients to submit native events. Only the Desktop Host listens for Session compaction. Both Hosts check the policy again after identity and environment lookup.
 
 </details>
 
