@@ -617,9 +617,16 @@ declare module '@deepseek-ai/cordis' {
      */
     'api-session/added'(summary: SessionSummary): void
     /**
-     * A Session left the Session list: its live Agent was released, or the
-     * Session was permanently deleted. Emitted once per release and once per
-     * completed deletion, so a released and then deleted Session is removed twice.
+     * A Session and its stored history were permanently deleted. Emitted once per
+     * completed deletion; clients drop the row in every case, including rows that
+     * a release would keep.
+     * @mode emit
+     * @param sessionId - deleted Session identity.
+     */
+    'api-session/deleted'(sessionId: SessionId): void
+    /**
+     * A Session left the Session list because its live Agent was released. Its
+     * history remains readable, so clients keep rows that a later read backs.
      * @mode emit
      * @param sessionId - removed Session identity.
      */

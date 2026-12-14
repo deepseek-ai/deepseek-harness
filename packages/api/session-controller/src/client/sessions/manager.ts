@@ -705,6 +705,23 @@ export class SessionManager {
   }
 
   /**
+   * Apply one permanent-deletion notification forwarded through `ctx.remote.$on`.
+   * The row and its cached projections go even for a durable subagent, whose
+   * history a release keeps readable but a deletion removes.
+   * @param sessionId - deleted Session identity.
+   */
+  handleSessionDeleted(sessionId: SessionId): void {
+    this.recordMutation({ kind: 'remove', sessionId })
+    this.sessions.get(sessionId)?.handleRemoved(true)
+    this.addresses.delete(sessionId)
+    this.projectionStores.delete(sessionId)
+    this.pruneEngagement(sessionId, this.retainedIds(this.summaries))
+    this.projectionInflight.get(sessionId)?.controller.abort()
+    this.projectionInflight.delete(sessionId)
+    this.projectionLoads.delete(sessionId)
+  }
+
+  /**
    * Apply one live Agent running-state change.
    * @param sessionId - Session whose Agent state changed.
    * @param running - current Agent running state.

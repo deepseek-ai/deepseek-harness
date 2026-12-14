@@ -6527,6 +6527,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'summary', description: 'current list row for the Session.' }],
   },
   {
+    name: 'api-session/deleted',
+    mode: 'emit',
+    signature: '\'api-session/deleted\'(sessionId: SessionId): void',
+    summary: 'A Session and its stored history were permanently deleted.',
+    description: 'A Session and its stored history were permanently deleted. Emitted once per completed deletion; clients drop the row in every case, including rows that a release would keep.',
+    parameters: [{ name: 'sessionId', description: 'deleted Session identity.' }],
+  },
+  {
     name: 'api-session/error',
     mode: 'emit',
     signature: '\'api-session/error\'(sessionId: SessionId, message: string): void',
@@ -6538,8 +6546,8 @@ export const EVENT_API: readonly EventApiEntry[] = [
     name: 'api-session/removed',
     mode: 'emit',
     signature: '\'api-session/removed\'(sessionId: SessionId): void',
-    summary: 'A Session left the Session list: its live Agent was released, or the Session was permanently deleted.',
-    description: 'A Session left the Session list: its live Agent was released, or the Session was permanently deleted. Emitted once per release and once per completed deletion, so a released and then deleted Session is removed twice.',
+    summary: 'A Session left the Session list because its live Agent was released.',
+    description: 'A Session left the Session list because its live Agent was released. Its history remains readable, so clients keep rows that a later read backs.',
     parameters: [{ name: 'sessionId', description: 'removed Session identity.' }],
   },
   {

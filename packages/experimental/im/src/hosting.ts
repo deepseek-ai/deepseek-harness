@@ -7,6 +7,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-session-persistence'
+import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-tools'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { ImSessionRecord } from './api.ts'
@@ -58,13 +59,31 @@ export class ImAgentHost {
   /**
    * Dispose one live agent (reset, ephemeral idle).
    * @param sessionId - the session id whose agent to dispose; a session with no live agent is a no-op.
+   * @throws {AggregateError} naming the drain and disposal failures; the agent is disposed either way.
    */
   dispose(sessionId: SessionId): Promise<void> {
     return this.serial(sessionId, async () => {
       const handle = this.handles.get(sessionId)
       if (!handle) return
       this.handles.delete(sessionId)
-      await handle.dispose()
+      const failures: unknown[] = []
+      // Subagent descendants live in their own owner contexts and outlive the root Agent's disposal, so a caller
+      // that is about to delete the session tree must see them gone before it releases the root's write handle.
+      try {
+        await this.ctx.get('subagents')?.drainDescendants([handle.agent])
+      } catch (error: unknown) {
+        failures.push(error)
+      }
+      try {
+        await handle.dispose()
+      } catch (error: unknown) {
+        failures.push(error)
+      }
+      if (failures.length > 0) {
+        throw /* plain-error: Groups the drain and disposal failures of one session reset. */ new AggregateError(
+          failures, `disposing the IM session ${sessionId} failed`,
+        )
+      }
     })
   }
 
