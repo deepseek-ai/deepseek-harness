@@ -33,8 +33,11 @@ const DEFAULT_MIN_SUMMARY_TOKENS = 16_384
 const DEFAULT_SUMMARY_TOOL_RESULT_LIMITS = { thresholdChars: 2048, headChars: 1536, tailChars: 448 }
 
 /**
- * Code points of the marker `dsh-compaction-tool-result-pruner` puts in place of a removed middle.
- * The pruner is an optional peer, so load-time validation cannot import the value.
+ * Code-point length of `PRUNE_MARKER` in `dsh-compaction-tool-result-pruner`,
+ * `'\n\n[... tool result middle pruned ...]\n\n'`: 35 characters of text between two pairs of line breaks.
+ * A cut tool result is its kept head, this marker, and its kept tail, so the marker counts toward
+ * `thresholdChars`. The pruner is an optional peer that this package cannot import at runtime, so the
+ * length is repeated here and must stay equal to the pruner's; a package test compares the two checks.
  */
 const PRUNE_MARKER_CHARS = 39
 
