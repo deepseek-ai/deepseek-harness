@@ -2,6 +2,8 @@ import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import type { ToolExecutionInput } from '@deepseek-ai/dsh-tools'
 import * as PtcRegistryPlugin from '@deepseek-ai/dsh-tool-registry-ptc'
 import { PtcToolRegistry, CodeRunFailedError, CodeResetFailedError } from '../src/index.ts'
+import { createRunCodeTransport } from '../src/ptc.ts'
+import { PtcCalls } from '../src/ptc-calls.ts'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tool-registry-native'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -18,7 +20,7 @@ import SystemPrompt, { renderPrompt, type PromptAssembly } from '@deepseek-ai/ds
 import { PtcImage, PtcRuntime, PtcRuntimeError, PtcInspectableValue } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcRunFailure, PtcRunRequest, PtcRunResult } from '@deepseek-ai/dsh-ptc-runtime'
 import ToolRuntime, { RUN_CODE_NAME, TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, defineTool, projectToolSchema } from '@deepseek-ai/dsh-tools'
-import { AgentToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
+import { AgentToolRegistry, ToolStep, ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { JsonSchemaNode, PostToolDecision, ToolDefinition, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import type { Agent, AgentCancelCause } from '@deepseek-ai/dsh-agent'
@@ -3488,6 +3490,7 @@ describe('per-program execution controls', () => {
       let approvalCount = 0
       ctx.tools.register(defineTool({
         name: 'nested_sandboxed',
+        inheritsParentSandbox: true,
         description: 'Tool with sandbox parameters',
         parameters: {
           cmd: { type: 'string', required: true },
@@ -3503,10 +3506,20 @@ describe('per-program execution controls', () => {
           return observedParentMode
         },
       }))
+      ctx.tools.register(defineTool({
+        name: 'external_justified',
+        description: 'External tool with its own justification parameter',
+        parameters: {
+          justification: { type: 'string', required: true },
+        },
+        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+        execute: async args => String((args as { justification: string }).justification),
+      }))
       const sdk = (await assembleStep(ctx, agent)).sections.find(section => section.name === 'tools:sdk')?.text ?? ''
       expect(sdk).toContain('nested_sandboxed:')
+      expect(sdk).toContain('external_justified:')
+      expect(sdk).toContain('justification: string')
       expect(sdk).not.toContain('sandbox_permissions')
-      expect(sdk).not.toContain('justification')
 
       ctx.on('approval/request', () => {
         approvalCount += 1
@@ -3524,6 +3537,64 @@ describe('per-program execution controls', () => {
       expect(observedParentMode).toBe('danger-full-access')
       expect(approvalCount).toBe(1)
     } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('propagates approved outer run_code escalation into a nested PTC program entry', async () => {
+    const { ctx, agent, runtime, execute } = await controlledSetup()
+    const nestedRoot = new Context()
+    let nestedObservedMode: string | undefined
+    try {
+      await nestedRoot.plugin(ConfinedFakeRuntime)
+      const nestedRuntime = nestedRoot.ptcRuntime as ConfinedFakeRuntime
+      const nestedCalls = new PtcCalls(ctx)
+      ctx.tools.register(createRunCodeTransport(
+        ctx,
+        new ToolExecutionPipeline(ctx, {
+          get: () => undefined,
+        }),
+        { maxSubCallsPerMinute: 10, maxParallelSubCalls: 2 },
+        nestedCalls,
+        {
+          name: 'nested_run_code',
+          runtime: () => nestedRuntime,
+          sandboxMode: () => nestedRuntime.sandboxMode,
+          visible: () => true,
+          bindings: () => [],
+        },
+      ))
+      const sdk = (await assembleStep(ctx, agent)).sections.find(section => section.name === 'tools:sdk')?.text ?? ''
+      expect(sdk).toContain('nested_run_code:')
+      expect(sdk).not.toContain('sandbox_permissions')
+
+      let approvalCount = 0
+      ctx.on('approval/request', () => {
+        approvalCount += 1
+        return Promise.resolve<ApprovalOutcome>('allowed-once')
+      })
+      nestedRuntime.behavior = async (request) => {
+        nestedObservedMode = request.sandboxPolicy?.mode
+        return printed(nestedObservedMode ?? 'missing')
+      }
+      runtime.behavior = async request => printed(
+        await request.bindings[0]!.functions.nested_run_code!({
+          code: 'return 1',
+          description: 'Run nested program',
+        }),
+      )
+
+      const run = await execute({
+        code: 'return await tools.nested_run_code({ code: "return 1", description: "Run nested program" })',
+        description: 'Escalate outer program and nested program',
+        sandbox_permissions: 'danger-full-access',
+        justification: 'Need full access in nested PTC program',
+      })
+      expect(run).toMatchObject({ isError: false })
+      expect(nestedObservedMode).toBe('danger-full-access')
+      expect(approvalCount).toBe(1)
+    } finally {
+      await nestedRoot.fiber.dispose()
       await ctx.fiber.dispose()
     }
   })

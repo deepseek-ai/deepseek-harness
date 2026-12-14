@@ -19,6 +19,7 @@ interface ApplyPatchArgs extends FsEscalationArgs { input: string }
 export function applyApplyPatchTool(ctx: Context, sandbox: FsSandboxController, selection: CallFileSelection): void {
   ctx.tools.register(defineTool({
     name: 'apply_patch',
+    inheritsParentSandbox: true,
     guidance: {
       order: 'TOOL_APPLY_PATCH',
       text: 'Prefer apply_patch over separate edit calls for changes across files or separated regions. '

@@ -142,7 +142,7 @@ export class PtcToolRegistry implements ToolRegistry {
       const schema = projectToolSchema(definition, false)
       return {
         ...schema,
-        parameters: omitSandboxParameters(schema.parameters),
+        parameters: definition.inheritsParentSandbox === true ? omitSandboxParameters(schema.parameters) : schema.parameters,
         output: definition.output.schema,
       }
     }), runtime.programFormat)

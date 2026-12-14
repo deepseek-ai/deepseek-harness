@@ -491,6 +491,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
     return defineTool({
       name: 'bash',
+      inheritsParentSandbox: true,
       description: bashDescription(),
       parameters: {
         description: {

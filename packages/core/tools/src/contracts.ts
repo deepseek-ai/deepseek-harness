@@ -127,6 +127,14 @@ export interface ToolDefinition extends ToolSchema {
    */
   readonly origin?: ToolDefinition
   /**
+   * Whether nested PTC calls to this tool inherit the enclosing program's
+   * approved sandbox escalation via `exec.parent`. Only tools that forward
+   * `exec.parent` to `ctx.sandboxPolicy.resolve()` set this, allowing PTC
+   * registries to omit `sandbox_permissions` and `justification` from their
+   * nested bindings while leaving unrelated tool schemas untouched.
+   */
+  readonly inheritsParentSandbox?: boolean
+  /**
    * Return the execution target of one call: its host and working
    * directory there. Set by the host registry that offers the entry,
    * not by the tool. Preparation calls it once for a root call, after the

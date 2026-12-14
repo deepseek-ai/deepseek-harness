@@ -27,7 +27,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { z as zod } from 'zod'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-agent'
-import { SandboxInvalidRootError } from '@deepseek-ai/dsh-sandbox'
+import { SandboxInvalidRootError, WIDER_MODES } from '@deepseek-ai/dsh-sandbox'
 import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
@@ -124,14 +124,8 @@ export interface SandboxPolicyRequest {
   parent?: symbol
 }
 
-const SANDBOX_MODE_RANK: Record<SandboxMode, number> = {
-  'read-only': 0,
-  'workspace-write': 1,
-  'danger-full-access': 2,
-}
-
 function widestMode(a: SandboxMode, b: SandboxMode): SandboxMode {
-  return SANDBOX_MODE_RANK[a] >= SANDBOX_MODE_RANK[b] ? a : b
+  return (WIDER_MODES[a] ?? []).includes(b) ? b : a
 }
 
 /** The sandbox-mode projection's state schema (state equals the public shape). */
@@ -235,13 +229,15 @@ export class SandboxPolicyService extends Service {
   /**
    * Resolve the complete policy for one capability call. An approved explicit
    * mode outranks the session's last `sandbox/mode` event, which outranks the
-   * deployment default. A session's working directory is its workspace-write
+   * deployment default; when `parent` names an enclosing execution token with
+   * a registered escalation override, that override widens (never narrows) the
+   * resolved mode. A session's working directory is its workspace-write
    * boundary, so a Host move of the Session moves the boundary; the configured
    * root is the fallback for agentless calls and, without the working-directory
    * service, sessions without a header directory. Configured extra roots and
    * this Session's active registrations are snapshotted together; existing
    * operations and processes keep their policy.
-   * @param request - optional session and approved mode override.
+   * @param request - optional session, approved mode override, and enclosing execution token.
    * @returns the fully resolved per-call mode and absolute workspace root.
    * @throws `SandboxInvalidRootError` (`SANDBOX_INVALID_ROOT`) when the session's directory is
    *   relative or contains a NUL byte.

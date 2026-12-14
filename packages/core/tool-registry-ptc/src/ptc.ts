@@ -271,7 +271,10 @@ export interface ProgramEntrySpec {
 function resolveSandboxPolicy(ctx: Context, exec: ToolRunContext): SandboxExecutionPolicy {
   const policy = ctx.get('sandboxPolicy')
   if (policy === undefined) throw new ToolContextUnavailableError('dsh-tools: confined PTC runtime requires sandboxPolicy')
-  return policy.resolve(exec.agent === undefined ? {} : { session: exec.agent.session })
+  return policy.resolve({
+    ...exec.agent === undefined ? {} : { session: exec.agent.session },
+    ...exec.parent === undefined ? {} : { parent: exec.parent.token },
+  })
 }
 
 /**
@@ -342,6 +345,7 @@ export function createRunCodeTransport(
   })
   const definition = defineTool({
     name: toolName,
+    inheritsParentSandbox: true,
     ...entry.host === undefined ? {} : { host: entry.host },
     // Getters below project the current program format; argument validation uses this static spec.
     description: TYPESCRIPT_FLAVOR.description,
@@ -746,7 +750,10 @@ export function createRunCodeTransport(
         // Bindings come from the owning registry, pinned to the call's model step when it has one.
         const schemas = entry.bindings(exec).map((definition) => {
           const projected = projectToolSchema(definition, true)
-          return { ...projected, parameters: omitSandboxParameters(projected.parameters) }
+          return {
+            ...projected,
+            parameters: definition.inheritsParentSandbox === true ? omitSandboxParameters(projected.parameters) : projected.parameters,
+          }
         })
         for (const schema of schemas) {
           Object.defineProperty(functions, schema.name, { enumerable: true, value: binding(deepFreeze(schema)) })
@@ -809,11 +816,14 @@ export function createRunCodeTransport(
             // closing the turn (queued-unstarted ones are abandoned unlogged).
             // Binding failures remain observable through their individual promises.
             runController.abort(`${toolName} settled`)
-            await drainDispatches()
-            if (stateOwner !== undefined && callSignal.reason instanceof WorkspaceRootChanged) {
-              await runtime.release(stateOwner)
+            try {
+              await drainDispatches()
+              if (stateOwner !== undefined && callSignal.reason instanceof WorkspaceRootChanged) {
+                await runtime.release(stateOwner)
+              }
+            } finally {
+              releaseExecutionMode?.()
             }
-            releaseExecutionMode?.()
           }
 
           const logs = result.output.flatMap(block => block.type === 'text' ? [block.text] : [])

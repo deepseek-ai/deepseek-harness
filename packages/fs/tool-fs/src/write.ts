@@ -64,6 +64,7 @@ interface WriteToolArgs {
 export function applyWriteTool(ctx: Context, sandbox: FsSandboxController, withEdit: boolean, selection: CallFileSelection): void {
   ctx.tools.register(defineTool({
     name: 'write',
+    inheritsParentSandbox: true,
     guidance: {
       order: 'TOOL_WRITE',
       text: `Read an existing file before overwriting it with write${withEdit ? ' and prefer edit for targeted changes' : ''}.`,

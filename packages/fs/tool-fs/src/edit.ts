@@ -77,6 +77,7 @@ export function formatEditOutput(displayPath: string, replaceAll: boolean): stri
 export function applyEditTool(ctx: Context, sandbox: FsSandboxController, selection: CallFileSelection): void {
   ctx.tools.register(defineTool({
     name: 'edit',
+    inheritsParentSandbox: true,
     guidance: {
       order: 'TOOL_EDIT',
       text: 'Read a file before editing it unless you just created or edited it in this session.',
