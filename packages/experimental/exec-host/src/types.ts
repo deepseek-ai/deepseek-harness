@@ -209,7 +209,7 @@ export interface ExecHostContext<H extends ExecHostHandlers = Record<never, neve
   readonly platform: string
   /**
    * Absolute path on the daemon machine of the ripgrep executable the daemon was started with (`--ripgrep`); absent
-   * when its provider installed none.
+   * when its provider supplied none.
    */
   readonly ripgrep?: string
   /** This run's sandbox policy, read-only; a run cannot widen it. */

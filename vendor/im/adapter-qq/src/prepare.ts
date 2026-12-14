@@ -1,17 +1,21 @@
 /**
- * The upload stage of the QQ official bot: `POST /v2/{groups|users}/{id}/files`.
+ * The upload stage of the QQ official bot: `/v2/media-images` for inline Markdown images and
+ * `POST /v2/{groups|users}/{id}/files` for standalone media messages.
  *
- * Media cannot be sent inline. Every `img`/`audio`/`video`/`file` of the element tree reaches this stage as a
- * `ResourceRef`, and `prepare()` calls {@link uploadResource} once per distinct `(scope, kind, src)`:
+ * Every `img`/`audio`/`video`/`file` of the element tree reaches this stage as a `ResourceRef`, and `prepare()` calls
+ * {@link uploadResource} once per distinct `(scope, kind, src, meta)`:
  *
- * - A remote `http(s)` source goes up as the `url` field — the platform downloads and re-hosts it, which is also why
- * only registered hosts are accepted (`40054010`).
- * - Any other source (`data:`, `base64:`, a `satori:` internal URL, a local file) is fetched through
- * `PrepareContext.fetch` and sent as base64 `file_data`.
- * - The answer is a `file_info` key, not a URL: it is only valid in the chat it was uploaded for, which is why the
- * resource scope of this adapter is the chat id. The core caches it per
- * `(adapter, scope, kind, sha256(src))` until `expiresAt`, which this stage derives from the platform's `ttl`, so a
- * re-rendered or streamed message uploads nothing twice.
+ * - An inline Markdown image (`ref.kind === 'image' && ref.meta.inline === true`) is uploaded through Tencent's 3-step
+ *   `/v2/media-images` material API (or passed through unchanged when `src` is already a `qqbot-media://` URI) under
+ *   the bot-scoped `'media-images'` scope, returning `qqbot-media://image/v1/...` together with detected pixel
+ *   dimensions. If `/v2/media-images` fails, this stage logs a warning and falls back to `/files` with
+ *   `markdownImage: false`, `markdownFallbackFileInfo: true` and `cacheable: false` so `serialize`/`send` can deliver
+ *   the image cleanly as a standalone `msg_type: 7` attachment without poisoning the bot-wide cache.
+ * - For `/v2/{groups|users}/{id}/files`: a remote `http(s)` source goes up as `url` first and retries once with
+ *   base64 `file_data` when the platform rejects an unwhitelisted host with `40054010`; any other source (`data:`,
+ *   `base64:`, `satori:`, `file:`) is fetched through `PrepareContext.fetch` and sent as base64 `file_data`.
+ * - The `/files` answer is a chat-scoped `file_info` key, so non-inline resources keep `target.chat.id` as their
+ *   scope.
  *
  * Two platform restrictions shape {@link uploadFileType}: `file_type: 3` is **voice, SILK only** and `file_type: 2` is
  * **MP4 only**. v1 does not transcode, so any other audio/video goes up as a plain file (`file_type: 4`) and
@@ -22,11 +26,23 @@
  * @module @deepseek-ai/cordis-plugin-im-adapter-qq/prepare
  */
 
-import { PlatformError, type PrepareContext, type ResolvedResource, type ResourceKind, type ResourceRef } from '@deepseek-ai/cordis-plugin-im-core'
+import {
+  PlatformError,
+  type FetchedResource,
+  type PrepareContext,
+  type ResolvedResource,
+  type ResourceKind,
+  type ResourceRef,
+} from '@deepseek-ai/cordis-plugin-im-core'
 import { type QqAddress, type QqFileRequest, parseChatId } from './api.ts'
 import type { QQBot } from './bot.ts'
+import { QqApiError } from './errors.ts'
+import { MEDIA_IMAGE_CACHE_EXPIRY_BUFFER_MS, MEDIA_IMAGES_SCOPE } from './media-images.ts'
 
-/** `file_type` of the  upload route: 1 image, 2 video (MP4), 3 voice (SILK), 4 file. */
+/** Platform code when QQ refuses an unwhitelisted remote URL in `/files`. */
+const URL_NOT_ALLOWED_CODE = 40054010
+
+/** `file_type` of the upload route: 1 image, 2 video (MP4), 3 voice (SILK), 4 file. */
 export type QqFileType = QqFileRequest['file_type']
 
 /** What {@link uploadResource} resolved, beyond the platform key (`ResolvedResource.extra`). */
@@ -35,8 +51,18 @@ export interface QqUploadExtra {
   fileType: QqFileType
   /** Element kind the resource was rendered from. */
   kind: ResourceKind
-  /** The media was uploaded as a plain file because the platform cannot take this audio/video kind . */
+  /** The media was uploaded as a plain file because the platform cannot take this audio/video kind. */
   downgraded: boolean
+  /** `true` when resolved for inline Markdown rendering (`/v2/media-images` or `qqbot-media://` passthrough); `false` on fallback. */
+  markdownImage?: boolean
+  /** `true` when an inline Markdown image fell back to chat-scoped `/files` and must be sent as standalone `msg_type: 7`. */
+  markdownFallbackFileInfo?: boolean
+  /** Material id returned by `/v2/media-images/complete`, used for cache eviction during quota recycling. */
+  imageId?: string
+  /** Pixel width detected from the image bytes during `/v2/media-images` upload. */
+  width?: number
+  /** Pixel height detected from the image bytes during `/v2/media-images` upload. */
+  height?: number
 }
 
 /** The classification of one resource against the upload route . */
@@ -135,18 +161,73 @@ function addressOf(scope: string): QqAddress {
   }
 }
 
+function isAbort(error: unknown): boolean {
+  if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) return true
+  const cause = (error as { cause?: unknown } | undefined)?.cause
+  return cause instanceof Error && (cause.name === 'AbortError' || cause.name === 'TimeoutError')
+}
+
+async function uploadViaFiles(
+  bot: QQBot,
+  ref: ResourceRef,
+  scope: string,
+  ctx: PrepareContext,
+  prefetched?: FetchedResource,
+): Promise<ResolvedResource> {
+  const address = addressOf(scope)
+  const remote = isRemoteSource(ref.src)
+  // A byte source may carry the only MIME evidence there is (a `data:` URL decoded without a type, say).
+  const fetched = remote ? prefetched : (prefetched ?? await ctx.fetch(ref.src, ctx.signal))
+  const { fileType, downgraded } = uploadFileType(ref, fetched?.mime)
+  const body: QqFileRequest = { file_type: fileType, srv_send_msg: false }
+  if (!remote && fetched) body.file_data = Buffer.from(fetched.data).toString('base64')
+  else body.url = ref.src
+
+  let answer
+  let finalFileType = fileType
+  let finalDowngraded = downgraded
+  try {
+    answer = await bot.api.uploadFile(address, body, ctx.signal)
+  } catch (error) {
+    if (!remote || !QqApiError.is(error) || error.code !== URL_NOT_ALLOWED_CODE) throw error
+    let bytes = fetched
+    if (!bytes) {
+      try {
+        bytes = await ctx.fetch(ref.src, ctx.signal)
+      } catch (fetchError) {
+        if (ctx.signal.aborted || isAbort(fetchError)) throw fetchError
+        throw error
+      }
+    }
+    const retryKind = uploadFileType(ref, bytes.mime)
+    finalFileType = retryKind.fileType
+    finalDowngraded = retryKind.downgraded
+    answer = await bot.api.uploadFile(address, {
+      file_type: finalFileType,
+      file_data: Buffer.from(bytes.data).toString('base64'),
+      srv_send_msg: false,
+    }, ctx.signal)
+  }
+
+  const extra: QqUploadExtra = { fileType: finalFileType, kind: ref.kind, downgraded: finalDowngraded }
+  const resolved: ResolvedResource = { key: answer.file_info, extra }
+  // `ttl` is in seconds and is the only expiry the platform gives; without it the key lives as long as the chat.
+  if (typeof answer.ttl === 'number' && answer.ttl > 0) resolved.expiresAt = Date.now() + answer.ttl * 1000
+  return resolved
+}
+
 /**
- * Upload one resource and cache its `file_info`.
+ * Upload one resource: inline Markdown images go through `/v2/media-images` (with clean fallback to `/files`), and
+ * standalone media resources go through `POST /v2/{groups|users}/{id}/files`.
  *
  * The core calls this only on a cache miss, bounds the concurrency and cancels sibling uploads through the one signal
  * of `ctx`, so this function only has to honour `ctx.signal` and report the TTL it was given.
  *
- * @param bot - the adapter (its REST client).
- * @param ref - resource to upload (kind, source and the name/MIME hints of the element).
- * @param scope - chat scope (`group:<id>` / `user:<id>`); QQ keys are not interchangeable between chats.
+ * @param bot - the adapter (its REST client and Markdown image uploader).
+ * @param ref - resource to upload (kind, source and the name/MIME/inline hints of the element).
+ * @param scope - `'media-images'` for inline Markdown images, or chat scope (`group:<id>` / `user:<id>`).
  * @param ctx - prepare context: `fetch` for byte sources, `cache` (owned by the core), cancellation.
- * @returns the resolved `file_info` as `key`, its expiry from the platform `ttl`, and the {@link QqUploadExtra}
- * classification for the send stage.
+ * @returns the resolved platform key (`qqbot-media://...` or `file_info`), its expiry and {@link QqUploadExtra}.
  */
 export async function uploadResource(
   bot: QQBot,
@@ -154,18 +235,58 @@ export async function uploadResource(
   scope: string,
   ctx: PrepareContext,
 ): Promise<ResolvedResource> {
-  const address = addressOf(scope)
-  const remote = isRemoteSource(ref.src)
- // A byte source may carry the only MIME evidence there is (a `data:` URL decoded without a type, say).
-  const fetched = remote ? undefined : await ctx.fetch(ref.src, ctx.signal)
-  const { fileType, downgraded } = uploadFileType(ref, fetched?.mime)
-  const body: QqFileRequest = { file_type: fileType, srv_send_msg: false }
-  if (fetched) body.file_data = Buffer.from(fetched.data).toString('base64')
-  else body.url = ref.src
-  const answer = await bot.api.uploadFile(address, body, ctx.signal)
-  const extra: QqUploadExtra = { fileType, kind: ref.kind, downgraded }
-  const resolved: ResolvedResource = { key: answer.file_info, extra }
- // `ttl` is in seconds and is the only expiry the platform gives; without it the key lives as long as the chat.
-  if (typeof answer.ttl === 'number' && answer.ttl > 0) resolved.expiresAt = Date.now() + answer.ttl * 1000
-  return resolved
+  if (ref.kind === 'image' && ref.meta.inline === true) {
+    if (/^qqbot-media:\/\//i.test(ref.src)) {
+      const extra: QqUploadExtra = {
+        fileType: 1,
+        kind: 'image',
+        downgraded: false,
+        markdownImage: true,
+      }
+      return { key: ref.src, extra }
+    }
+
+    let fetched: FetchedResource | undefined
+    try {
+      fetched = await ctx.fetch(ref.src, ctx.signal)
+      const mimeHint = ref.meta.mime ?? fetched.mime
+      const uploaded = await bot.mediaImages.upload(fetched.data, {
+        ...mimeHint === undefined ? {} : { mimeHint },
+        signal: ctx.signal,
+      })
+      const extra: QqUploadExtra = {
+        fileType: 1,
+        kind: 'image',
+        downgraded: false,
+        markdownImage: true,
+        imageId: uploaded.imageId,
+        ...uploaded.width === undefined ? {} : { width: uploaded.width },
+        ...uploaded.height === undefined ? {} : { height: uploaded.height },
+      }
+      const expiresAt = uploaded.ttl * 1000 > MEDIA_IMAGE_CACHE_EXPIRY_BUFFER_MS
+        ? uploaded.expiresAt - MEDIA_IMAGE_CACHE_EXPIRY_BUFFER_MS
+        : uploaded.expiresAt
+      return { key: uploaded.url, expiresAt, extra }
+    } catch (error) {
+      if (ctx.signal.aborted || isAbort(error)) throw error
+      bot.ctx.logger.warn(
+        'qq: markdown image upload (/v2/media-images) failed, falling back to /files: %s',
+        error instanceof Error ? error.message : String(error),
+      )
+      const fallbackScope = scope === MEDIA_IMAGES_SCOPE ? ctx.target.chat.id : scope
+      const fallback = await uploadViaFiles(bot, ref, fallbackScope, ctx, fetched)
+      const baseExtra = fallback.extra as QqUploadExtra | undefined
+      const extra: QqUploadExtra = {
+        fileType: baseExtra?.fileType ?? 1,
+        kind: baseExtra?.kind ?? ref.kind,
+        downgraded: baseExtra?.downgraded ?? false,
+        markdownImage: false,
+        markdownFallbackFileInfo: true,
+      }
+      // Chat-scoped `file_info` must not be cached under the bot-wide `'media-images'` key.
+      return { ...fallback, cacheable: false, extra }
+    }
+  }
+
+  return await uploadViaFiles(bot, ref, scope, ctx)
 }

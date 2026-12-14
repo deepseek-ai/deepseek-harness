@@ -308,7 +308,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async create(options: CreateAgentOptions): Promise<AgentHandle>',
-        description: 'Create and publish a new agent through the registered factory. Distinct from register (which records an already-constructed agent): this constructs the agent and its session. Rejects if no factory is registered or creation/setup fails. The resolved AgentHandle lets the owner tear down exactly this agent.',
+        description: 'Create and publish a new agent through the registered factory. Rejects if no factory is registered or creation/setup fails. The resolved AgentHandle lets the owner tear down exactly this agent.',
         parameters: [{ name: 'options', description: 'shared identity, session seed/metadata, and agent options.' }],
         returns: 'the handle after setup, rollback-covered publication, and loop start complete.',
       },
@@ -325,14 +325,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the handle after setup, rollback-covered publication, and loop start complete.',
       },
       {
-        signature: 'register(agent: Agent): ReturnType<Context[\'effect\']>',
-        description: 'Register a live agent with source `startup`. Rejects if the id is already registered or a serial `agent/created` listener fails. Emits `agent/disposed` when the calling fiber is disposed — both with the agent\'s scope carrier (`scopeTarget(agent, agent)`): the subject is the agent in hand, so the emits are scope-filtered regardless of which context invoked `register` (calling through `agent.ctx` scopes EFFECTS; dispatch scoping always requires passing the carrier). Await registration before using the agent.',
-        parameters: [{ name: 'agent', description: 'the already-constructed agent to record in the store.' }],
-        returns: 'the awaitable Cordis effect disposer (single-shot; a repeat call returns undefined without awaiting an in-flight teardown). Exact identity is load-bearing: a composite (generator) effect that owns a teardown ORDER — the agent factory\'s lifecycle chain — must yield THIS function so Cordis nests the unregistration at that yield position; yielding a wrapper would leave it disposing as a concurrent sibling on owner unload, unregistering the agent (and emitting `agent/disposed`) while its final turn is still draining.',
-      },
-      {
         signature: 'enter(agent: Agent): () => void',
-        description: 'Insert an already-constructed agent without announcing it. This is the advanced ordered-lifecycle primitive used by the async agent factory: it first completes setup while the agent is unpublished, then assigns the returned detach closure into its pre-installed composite teardown before calling announce. Ordinary callers use register.',
+        description: 'Insert an already-constructed agent without announcing it. This is the advanced ordered-lifecycle primitive used by the async agent factory: it first completes setup while the agent is unpublished, then assigns the returned detach closure into its pre-installed composite teardown before calling announce. Ordinary callers use create, resume, or createFromData.',
         parameters: [{ name: 'agent', description: 'the prepared, unpublished agent.' }],
         returns: 'an idempotent closure that removes this exact entry and emits `agent/disposed` with listener failures contained. When called from a `agent/created` listener, removal and disposal wait until the serial creation dispatch settles.',
       },
@@ -939,9 +933,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async scanImports(): Promise<readonly ImportSource[]>',
-        description: 'List the MCP servers that the user-level Codex `config.toml` and the Claude Code `.claude.json` hold, the latter in its user scope and in each project\'s local scope, with whether an import can write each. `CODEX_HOME` and `CLAUDE_CONFIG_DIR`, as the process inherited them, locate the files as the two tools do. The scan writes nothing and connects to no server.',
+        description: 'List the MCP servers that the user-level Codex `config.toml` and the Claude Code `.claude.json` hold, the latter in its user scope and in each project\'s local scope, with whether an import can write each. `CODEX_HOME` and `CLAUDE_CONFIG_DIR`, as the process inherited them, locate the files as the two tools do. A server is counted and not listed when a server row the form can edit already holds it: the row has the server\'s name, or one that differs only in case, `-`, or `_`, and the URL, or the command, arguments, and working directory, that an import would write. The scan writes nothing and connects to no server.',
         parameters: [],
-        returns: 'the Codex file, then the Claude Code file, each absent, unreadable, or read with the servers it holds.',
+        returns: 'the Codex file, then the Claude Code file, each absent, unreadable, or read with the servers it holds that no server row holds already, and the number of the others.',
         throws: ['RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be read.'],
       },
       {
@@ -1135,9 +1129,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async sessionAppIcon(sessionId: SessionId, id: CuaApplicationId): Promise<string | null>',
-        description: 'Load the icon of one application a Session (or a subagent that operated it and rolled up into it) holds a decision for. The saved decision names the native lookup target, so a caller cannot name a path.',
-        parameters: [{ name: 'sessionId', description: 'Session whose decision, or rolled-up subagent operators\' decisions, names the application.' }, { name: 'id', description: 'Application whose icon to load.' }],
-        returns: 'native PNG data URL; null without a decision, when it recorded no target, or when the target no longer exists.',
+        description: 'Load the icon of an application in this Session\'s panel. Without a live row, use the Session\'s saved decision.',
+        parameters: [{ name: 'sessionId', description: 'Session whose application icon to read.' }, { name: 'id', description: 'Application whose icon to load.' }],
+        returns: 'Native PNG data URL, or null when the application has no target or the target has no icon.',
       },
       {
         signature: '@Remote({ mode: \'stream\' }) async *sessionApps(sessionId: SessionId, signal: AbortSignal): AsyncIterable<readonly CuaSessionApp[]>',
@@ -9958,7 +9952,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImportSource',
-    declaration: 'export type ImportSource = {\n    readonly kind: ImportSourceKind;\n    readonly path: string;\n} & ({\n    readonly state: \'missing\';\n} | {\n    readonly state: \'unreadable\';\n    readonly reason: \'access\' | \'syntax\';\n} | {\n    readonly state: \'read\';\n    readonly servers: readonly ImportItem[];\n});',
+    declaration: 'export type ImportSource = {\n    readonly kind: ImportSourceKind;\n    readonly path: string;\n} & ({\n    readonly state: \'missing\';\n} | {\n    readonly state: \'unreadable\';\n    readonly reason: \'access\' | \'syntax\';\n} | {\n    readonly state: \'read\';\n    readonly servers: readonly ImportItem[];\n    readonly held: number;\n});',
   },
   {
     name: 'ImportSourceKind',

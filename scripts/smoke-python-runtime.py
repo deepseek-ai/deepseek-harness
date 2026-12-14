@@ -1833,6 +1833,7 @@ def smoke_sdk_snapshot_mode(
             ).as_uri()},
         ]}])
         creation_patch = write_profile_patch(root, "creation.patch.yml", sessions, [
+            {"id": "agent-loop", "config": {"agents": []}},
             {"insert": [{
                 "id": "serial-created-fixture",
                 "name": str(Path(__file__).resolve().parents[1] / "packages/core/agent-loop/tests/fixtures/serial-created.mjs"),

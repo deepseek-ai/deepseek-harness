@@ -3,6 +3,14 @@
     providers:
       anthropic:
         apiKeyEnv: ANTHROPIC_API_KEY
+      openai:
+        apiKeyEnv: OPENAI_API_KEY
+      image-default:
+        api: anthropic-messages
+        baseURL: https://image-default.invalid
+        models:
+          - id: vision
+            input: [text, image]
       image-override:
         api: anthropic-messages
         baseURL: https://image-override.invalid

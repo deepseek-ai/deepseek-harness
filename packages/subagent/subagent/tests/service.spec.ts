@@ -6,7 +6,7 @@ import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { AgentModel, modelSelectionProjectionDefinition, type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { MemorySessionDataService, createUnpublishedSession, mountAgentLoopTestDependencies, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createUnpublishedSession, mountAgentLoopTestDependencies, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
@@ -309,8 +309,8 @@ describe('SubagentRuntime', () => {
     }
     const root = await idleAgent('no-llm-root')
     const child = await idleAgent('no-llm-child')
-    await ctx.agents.register(root)
-    await ctx.agents.register(child)
+    await registerTestAgent(ctx, root)
+    await registerTestAgent(ctx, child)
     bindSubagentActivation(ctx, child, root)
     try {
       expect(ctx.get('llm')).toBeUndefined()

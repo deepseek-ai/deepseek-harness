@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
@@ -9,7 +9,6 @@ import { promisify } from 'node:util'
 
 import {
   compileProductApprovalGlobs,
-  DEFAULT_PRODUCT_APPROVAL_PATHS,
   inspectProductApprovalDiff,
   isCommentExemptScriptPath,
   isCommentOrWhitespaceOnlyScriptChange,
@@ -19,6 +18,7 @@ import {
 } from './product-approval.mjs'
 
 const exec = promisify(execFile)
+const policyPaths = JSON.parse(await readFile(new URL('approval-policy.json', import.meta.url), 'utf8')).productApprovalPaths
 
 async function createTempGitRepo(t) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-product-approval-test-'))
@@ -47,7 +47,8 @@ async function createTempGitRepo(t) {
   return { root, git, write, commit }
 }
 
-test('matches exact ruleset 29399602 Product Approver include and exclude path patterns', () => {
+test('matches the repository Product Approval include and exclude path patterns', () => {
+  const repositoryGlobs = compileProductApprovalGlobs(policyPaths)
   const included = [
     'apps/desktop/src/main.ts',
     'apps/desktop/src/client/WelcomePage.tsx',
@@ -57,6 +58,7 @@ test('matches exact ruleset 29399602 Product Approver include and exclude path p
     'packages/client/modules/src/index.ts',
     'packages/client/ui-chat/src/client/conversation-nodes/tool.ts',
     'packages/client/ui-chat/src/client/App.tsx',
+    'packages/client/ui-chat/src/client/App.module.css',
     'packages/web/web-deepseek-api/src/index.js',
     'packages/web/web-deepseek-api/src/index.mjs',
     'packages/web/web-deepseek-api/src/index.cjs',
@@ -64,9 +66,14 @@ test('matches exact ruleset 29399602 Product Approver include and exclude path p
     'packages/bundle/base/src/cordis.yml',
     'packages/client/ui-primitives/src/icon.svg',
     'packages/client/ui-primitives/src/README.md',
+    'packages/experimental/client-ui-exec-host/src/client/ExecHostOption.tsx',
+    'packages/experimental/tool-exec-host/src/index.ts',
+    'packages/fs/fs-exec-host/src/index.ts',
+    'packages/experimental/client-ui-im-connector/src/client/AddBotDialog.tsx',
+    'packages/experimental/imagegen/src/index.ts',
   ]
   for (const path of included) {
-    assert.equal(isProductApprovalPath(path), true, path)
+    assert.equal(isProductApprovalPath(path, repositoryGlobs), true, path)
   }
 
   const excluded = [
@@ -79,14 +86,23 @@ test('matches exact ruleset 29399602 Product Approver include and exclude path p
     'packages/core/session/locale/en.json',
     'packages/test-support/llm-mock-server/src/index.ts',
     'packages/typert/typert/src/index.ts',
+    'packages/experimental/exec-host/src/types.ts',
+    'packages/experimental/exec-host-local/src/index.ts',
+    'packages/experimental/exec-host-ssh/src/bootstrap/daemon.ts',
+    'packages/experimental/exec-host-ssh-config/locale/en.json',
+    'packages/experimental/im/src/index.ts',
+    'packages/experimental/im-connector-lark/src/index.ts',
+    'packages/experimental/im-bundle/locale/en.json',
+    'packages/extensions/cordis-host-runner/src/api-catalog.ts',
+    'packages/extensions/cordis-client-runner/src/client/api-catalog.ts',
+    'packages/extensions/cordis-client-runner/src/client/slot-catalog.ts',
     'packages/client/ui-chat/tests/tool.spec.ts',
     'packages/client/ui-chat/README.md',
-    'packages/client/ui-chat/src/styles.css',
     'packages/client/ui-chat/src/data.json',
     'packages/client/src/index.ts',
   ]
   for (const path of excluded) {
-    assert.equal(isProductApprovalPath(path), false, path)
+    assert.equal(isProductApprovalPath(path, repositoryGlobs), false, path)
   }
 
   // Ordered negation and re-inclusion + single-character `?` wildcard
@@ -99,7 +115,6 @@ test('matches exact ruleset 29399602 Product Approver include and exclude path p
   assert.equal(isProductApprovalPath('packages/core/skip.ts', ordered), false)
   assert.equal(isProductApprovalPath('packages/core/keep1.ts', ordered), true)
   assert.equal(isProductApprovalPath('packages/core/keep12.ts', ordered), false)
-  assert.equal(DEFAULT_PRODUCT_APPROVAL_PATHS.length, 14)
 
   for (const [invalid, message] of [
     [[], /non-empty array/u],
@@ -346,7 +361,7 @@ test('inspectProductApprovalDiff exempts comment-only .ts edits and catches code
   await write('docs/note.md', 'hello\n')
   const commentOnlyHead = await commit('comment-only')
 
-  const exempt = await inspectProductApprovalDiff(root, base, commentOnlyHead)
+  const exempt = await inspectProductApprovalDiff(root, base, commentOnlyHead, { patterns: policyPaths })
   assert.equal(exempt.mergeBase, base)
   assert.deepEqual(exempt.files, [])
 
@@ -367,7 +382,7 @@ test('inspectProductApprovalDiff exempts comment-only .ts edits and catches code
   await git('commit', '-qm', 'mixed')
   const mixedHead = await git('rev-parse', 'HEAD')
 
-  const triggered = await inspectProductApprovalDiff(root, base, mixedHead)
+  const triggered = await inspectProductApprovalDiff(root, base, mixedHead, { patterns: policyPaths })
   assert.deepEqual(triggered.files, [
     'packages/client/modules/locale/en.json',
     'packages/client/modules/src/added.ts',
@@ -429,7 +444,7 @@ test('productApprovalScope fetches via isolated bare repo, deepens when needed, 
       assert.equal(path, '/repos/owner/repo/pulls/42')
       return { head: { sha: prCommentHead }, base: { ref: 'master' } }
     },
-    { environment: env, initialDepth: 1 },
+    { environment: env, initialDepth: 1, patterns: policyPaths },
   )
   assert.deepEqual(exemptResult, { files: [] })
 
@@ -439,7 +454,7 @@ test('productApprovalScope fetches via isolated bare repo, deepens when needed, 
       assert.equal(path, '/repos/owner/repo/pulls/43')
       return { head: { sha: prCodeHead }, base: { ref: 'master' } }
     },
-    { environment: env, initialDepth: 1 },
+    { environment: env, initialDepth: 1, patterns: policyPaths },
   )
   assert.deepEqual(codeResult, { files: ['packages/client/modules/src/index.ts'] })
 
@@ -448,7 +463,7 @@ test('productApprovalScope fetches via isolated bare repo, deepens when needed, 
     productApprovalScope(
       { repository: 'owner/repo', number: 42, headSha: prCommentHead },
       async () => { throw new Error('must not call GitHub without READ_TOKEN') },
-      { environment: { GITHUB_TOKEN: 'job-token' } },
+      { environment: { GITHUB_TOKEN: 'job-token' }, patterns: policyPaths },
     ),
     /READ_TOKEN is not set/u,
   )

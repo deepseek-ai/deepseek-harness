@@ -4,8 +4,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Http from '@deepseek-ai/cordis-plugin-http'
-import { Satori, Status, type Target } from '@deepseek-ai/cordis-plugin-im-core'
-import QQBot, { Config, QqApiError, resolveBaseUrl, WsClient, type QQConfig } from '@deepseek-ai/cordis-plugin-im-adapter-qq'
+import { ResourceRef, Satori, Status, type Target } from '@deepseek-ai/cordis-plugin-im-core'
+import QQBot, { Config, MEDIA_IMAGES_SCOPE, QqApiError, resolveBaseUrl, WsClient, type QQConfig } from '@deepseek-ai/cordis-plugin-im-adapter-qq'
 
 const contexts: Context[] = []
 
@@ -72,10 +72,14 @@ describe('QQBot shell', () => {
     expect(keyboardsWithoutMarkdown.bot.keyboardEnabled).toBe(false)
   })
 
-  it('uses the self-describing chat id as the resource scope', async () => {
+  it('uses the self-describing chat id as the resource scope and media-images for inline markdown images', async () => {
     const { bot } = await mount({ transport: 'none' })
     expect(bot.resourceScope(group, 'image')).toBe('group:FBB1D91204242AAB8B61A0179A6245B0')
     expect(bot.resourceScope(direct, 'file')).toBe('user:DD8246C68EC19CAF8D2AA76941180EA4')
+    const inlineImg = new ResourceRef('image', 'https://example.com/a.png', { inline: true })
+    expect(bot.resourceScope(group, 'image', inlineImg)).toBe(MEDIA_IMAGES_SCOPE)
+    expect(bot.resourceScope(direct, 'image', inlineImg)).toBe(MEDIA_IMAGES_SCOPE)
+    expect(bot.resourceScope(group, 'image', new ResourceRef('image', 'https://example.com/a.png'))).toBe('group:FBB1D91204242AAB8B61A0179A6245B0')
     expect(bot.address(group)).toEqual({ kind: 'group', id: 'FBB1D91204242AAB8B61A0179A6245B0' })
     expect(() => bot.address({ chat: { id: 'oc_chat', type: 'group' } })).toThrow(/group:<group_openid>/)
   })

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.2/pi-image-dimensions/guide.md
+/:
+  en: d45fbcbfda2fcd6c
+  zh: c5068a5d355c4d28
+/default-image-dimensions-for-pi-ai-requests:
+  en: 2f469ed99db458ef
+  zh: 72625c5cd2500991
+/default-image-dimensions-for-pi-ai-requests/change:
+  en: 075dff8440887f7d
+  zh: f1895e89eea97209
+/default-image-dimensions-for-pi-ai-requests/migration:
+  en: 509b9f89f402dfe8
+  zh: 271585e9ed200c6e

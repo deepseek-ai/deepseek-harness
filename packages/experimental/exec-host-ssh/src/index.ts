@@ -58,9 +58,15 @@ export interface Config {
    * machine, so releases of different protocol majors share one destination.
    */
   daemonPath?: string
-  /** Use this destination executable instead of provisioning Node. Omit for managed Node. Incompatible with a local Node file. */
+  /**
+   * Use this destination executable. Omission uses the Node on the destination's `PATH` when its version satisfies the
+   * daemon's engine range, and managed Node otherwise. Incompatible with a local Node file.
+   */
   node?: string
-  /** Managed executable options. Each omitted field uses its default. */
+  /**
+   * Managed executable options. They apply only when the destination's `PATH` supplies no usable executable, except
+   * that `node.version` must always satisfy the daemon's engine range. Each omitted field uses its default.
+   */
   bootstrap?: {
     /** Node sources are HTTPS distribution bases. The first supplies checksums for unpinned releases. */
     node?: BinaryBootstrapConfig & {
@@ -75,7 +81,10 @@ export interface Config {
        */
       setupTimeoutMs?: number
     }
-    /** Node source and checksum probe budget, and maximum time without data during a ripgrep download, in milliseconds. */
+    /**
+     * Node source and checksum probe budget, time the `rg` on the destination's `PATH` may take to report its version,
+     * and maximum time without data during a ripgrep download, in milliseconds.
+     */
     downloadStallTimeoutMs?: number
   }
   /** `SHA256:` host-key fingerprints trusted without confirmation when the host is not yet in known_hosts. */
@@ -241,8 +250,8 @@ export function apply(ctx: Context, config: Config): void {
   // A daemon this provider cannot reconcile is reported once: later opens fail with that report instead of repeating
   // the SSH round trips, and only a provider reload clears it, including after the file is replaced.
   let refused: SshExecHostError | undefined
-  // A failed ripgrep installation is reported once: later connections start the daemon without ripgrep and download
-  // nothing, until a provider reload clears it.
+  // A failed ripgrep installation is reported once: later connections start the daemon without ripgrep, look for none
+  // and download nothing, until a provider reload clears it.
   let ripgrepFailure: string | undefined
   const transport: ExecHostTransport = {
     async open(context) {

@@ -22,7 +22,7 @@ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import { assertNever, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { directoriesAmong, readSources, type ImportCandidate } from './import/index.ts'
 import { serverCopy } from './server-copy.ts'
-import { credentialRef, entryFromDraft, entryRefs, holdsExpression, ownedRefs, validateDraft } from './server-form.ts'
+import { credentialRef, draftFromEntry, entryFromDraft, entryRefs, holdsExpression, ownedRefs, validateDraft } from './server-form.ts'
 import type {
   CustomServersList, CustomServerStatus, CustomServerView, ImportBlock, ImportItem, ImportOutcome, ImportPick, ImportResult,
   ImportSource, ImportSourceKind, ServerDraft,
@@ -240,9 +240,12 @@ export class Connectors extends TypertRemoteService {
   /**
    * List the MCP servers that the user-level Codex `config.toml` and the Claude Code `.claude.json` hold, the latter in
    * its user scope and in each project's local scope, with whether an import can write each. `CODEX_HOME` and
-   * `CLAUDE_CONFIG_DIR`, as the process inherited them, locate the files as the two tools do. The scan writes nothing
-   * and connects to no server.
-   * @returns the Codex file, then the Claude Code file, each absent, unreadable, or read with the servers it holds.
+   * `CLAUDE_CONFIG_DIR`, as the process inherited them, locate the files as the two tools do. A server is counted and
+   * not listed when a server row the form can edit already holds it: the row has the server's name, or one that
+   * differs only in case, `-`, or `_`, and the URL, or the command, arguments, and working directory, that an import
+   * would write. The scan writes nothing and connects to no server.
+   * @returns the Codex file, then the Claude Code file, each absent, unreadable, or read with the servers it holds that
+   *   no server row holds already, and the number of the others.
    * @throws RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be
    *   read.
    */
@@ -315,7 +318,10 @@ export class Connectors extends TypertRemoteService {
     return environment === undefined ? process.env[name] : environment.getFrom(name, ['process'])?.value
   }
 
-  /** Read each tool's configuration file and decide, against the rows of `change`, what an import writes for each server. */
+  /**
+   * Read each tool's configuration file, leave out the servers the rows of `change` already hold, and decide, against
+   * those rows, what an import writes for each of the others.
+   */
   private async scan(change: Change): Promise<{ readonly sources: readonly ImportSource[]; readonly found: ReadonlyMap<string, Found> }> {
     const readings = await readSources(name => this.inherited(name), homedir())
     const candidates = readings.flatMap(({ reading }) => reading.state === 'read' ? reading.servers : [])
@@ -335,12 +341,13 @@ export class Connectors extends TypertRemoteService {
         }
         case 'read': {
           const servers: ImportItem[] = []
-          for (const candidate of reading.servers) {
+          const offered = reading.servers.filter(candidate => !held(change, candidate))
+          for (const candidate of offered) {
             const server = this.itemOf(change, file.kind, candidate, directories)
             found.set(server.item.id, server)
             servers.push(server.item)
           }
-          sources.push({ ...file, state: 'read', servers })
+          sources.push({ ...file, state: 'read', servers, held: reading.servers.length - offered.length })
           break
         }
         /* v8 ignore next -- ImportReading.state is a closed union */
@@ -485,7 +492,7 @@ async function writeServer(change: Change, draft: ServerDraft, row: ServerRow | 
 /**
  * Write the row of one picked import item.
  * @param services - the services the write works with.
- * @param found - the item as the files hold it now, or undefined when they hold none under the picked id.
+ * @param found - the item as a scan lists it now, or undefined when it lists none under the picked id.
  * @param digest - the digest the pick repeats from its preview.
  * @returns `skipped` when the item is gone, differs from its preview, or cannot be imported, `failed` with the refusal
  *   of the row write, otherwise `imported`.
@@ -579,6 +586,27 @@ function holderOf(change: Change, name: string): string | undefined {
   const prefix = credentialRef(name, '')
   const registered = change.manager.list().filter(listed => listed.configured).map(listed => listed.name)
   return [...change.rows.map(row => row.view.name), ...registered].find(other => credentialRef(other, '') === prefix)
+}
+
+/** The fields of a draft that an import writes besides the name. */
+const IMPORTED_FIELDS = ['transport', 'url', 'command', 'args', 'cwd'] as const
+
+/**
+ * Tell whether a server row already holds a found server: a row the form can edit has the server's name, or one with
+ * the same credential reference prefix, and the URL, or the command, arguments, and working directory, that an import
+ * would write. The row's headers, environment variables, authentication, and switch are set after an import and do not
+ * count.
+ */
+function held(change: Change, candidate: ImportCandidate): boolean {
+  if (!('draft' in candidate)) return false
+  const { draft } = candidate
+  // Both sides are read as the form reads an entry, so a field a row omits equals the empty one an import writes.
+  const written = draftFromEntry('', entryFromDraft(draft).entry)
+  return change.rows.some(({ view }) => {
+    if (view.raw === undefined || credentialRef(view.name, '') !== credentialRef(draft.name, '')) return false
+    const saved = draftFromEntry('', view.raw)
+    return IMPORTED_FIELDS.every(field => isDeepStrictEqual(saved[field], written[field]))
+  })
 }
 
 /** The project directory a Claude Code local-scope command runs in; undefined for any other found server. */

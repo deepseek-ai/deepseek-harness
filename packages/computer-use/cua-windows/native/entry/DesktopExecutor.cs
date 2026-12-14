@@ -230,15 +230,17 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                 var handle = String(parameters, "appHandle");
                 var name = String(parameters, "mouseButton");
                 var down = String(parameters, "direction") == "down";
-                if (!Flag(parameters, "useSystemInput"))
+                var useSystemInput = Flag(parameters, "useSystemInput");
+                // A release follows the route of its press, because the Host omits useSystemInput on toggleMouse up.
+                if (!down && (useSystemInput || inputs.IsHeld(state.Connection, handle, WindowId(parameters), name, false)))
+                    return Acting(() => ReleaseSystem(handle, name, false));
+                if (!useSystemInput)
                 {
                     var app = state.App(handle);
                     var window = Selected(app, parameters, context);
                     var post = await sta.Invoke(_ => Input.ResolveToggleWindowMouse(app, window, name, down, context), cancellation);
                     return new(async () => { await sta.Invoke(post, cancellation); return Completed(window); });
                 }
-                // A release must reach its button, so nothing here refuses it.
-                if (!down) return Acting(() => ReleaseSystem(handle, name, false));
                 var recipient = state.App(handle);
                 var before = Win32.GetForegroundWindow();
                 var target = Selected(recipient, parameters, context);

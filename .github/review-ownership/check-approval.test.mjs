@@ -56,9 +56,15 @@ test('loads the repository approval score policy', () => {
     'packages/*/*/src/**/*.yml',
     'packages/*/*/src/**/*.svg',
     'packages/*/*/src/**/*.md',
+    'packages/*/*/src/**/*.css',
     '!packages/core/**/*',
     '!packages/test-support/**/*',
     '!packages/typert/**/*',
+    '!packages/experimental/exec-host*/**/*',
+    '!packages/experimental/im/**/*',
+    '!packages/experimental/im-*/**/*',
+    '!**/slot-catalog.ts',
+    '!**/api-catalog.ts',
   ])
 })
 
