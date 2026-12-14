@@ -8,6 +8,7 @@ import Http from '@deepseek-ai/cordis-plugin-http'
 import { PlatformError, ResourceRef, Satori, type PrepareContext } from '@deepseek-ai/cordis-plugin-im-core'
 import QQBot, {
   Config,
+  MEDIA_IMAGES_SCOPE,
   uploadFileType,
   uploadResource,
   type QQConfig,
@@ -190,5 +191,126 @@ describe('uploadResource', () => {
     const error = await uploadResource(bot, new ResourceRef('image', 'https://example.com/a.png'), GROUP, createPrepareContext())
       .catch(error => error)
     expect(bot.classify(error)).toMatchObject({ kind: 'invalid', code: 40054010, published: 'no' })
+  })
+
+  it('retries an unwhitelisted remote URL (40054010) in /files with base64 file_data', async () => {
+    let attempts = 0
+    const { bot, calls } = await mount(() => {
+      attempts++
+      return attempts === 1
+        ? { status: 400, body: { code: 40054010, message: 'URL not allowed' } }
+        : { body: { file_info: 'FALLBACK_BASE64', ttl: 600 } }
+    })
+    const resolved = await uploadResource(
+      bot,
+      new ResourceRef('image', 'https://unwhitelisted.example.com/pic.png'),
+      GROUP,
+      createPrepareContext(async () => ({ data: new Uint8Array([104, 105]), mime: 'image/png' })),
+    )
+    expect(calls).toHaveLength(2)
+    expect(calls[0]!.data).toEqual({ file_type: 1, url: 'https://unwhitelisted.example.com/pic.png', srv_send_msg: false })
+    expect(calls[1]!.data).toEqual({ file_type: 1, file_data: 'aGk=', srv_send_msg: false })
+    expect(resolved.key).toBe('FALLBACK_BASE64')
+  })
+
+  it('passes through existing qqbot-media:// URIs for inline markdown images without uploading', async () => {
+    const { bot, calls } = await mount()
+    const ref = new ResourceRef('image', 'qqbot-media://image/v1/existing', { inline: true })
+    const resolved = await uploadResource(bot, ref, MEDIA_IMAGES_SCOPE, createPrepareContext())
+    expect(calls).toHaveLength(0)
+    expect(resolved).toEqual({
+      key: 'qqbot-media://image/v1/existing',
+      extra: { fileType: 1, kind: 'image', downgraded: false, markdownImage: true },
+    })
+  })
+
+  it('uploads inline markdown images through /v2/media-images with detected dimensions', async () => {
+    const png = new Uint8Array(24)
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0)
+    png.set([0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52], 8)
+    png[18] = 0x02; png[19] = 0x80 // 640
+    png[22] = 0x01; png[23] = 0xe0 // 480
+
+    const { bot, calls } = await mount((call) => {
+      if (call.url.endsWith('/v2/media-images/prepare')) {
+        return { body: { upload_id: 'up-1', presigned_url: 'https://cos.example.com/put' } }
+      }
+      if (call.url === 'https://cos.example.com/put') {
+        return { status: 200 }
+      }
+      if (call.url.endsWith('/v2/media-images/complete')) {
+        return { body: { image_id: 'img-1', url: 'qqbot-media://image/v1/tok1', ttl: 3600 } }
+      }
+      return { status: 404 }
+    })
+
+    const ref = new ResourceRef('image', 'https://example.com/photo.png', { inline: true })
+    const resolved = await uploadResource(
+      bot,
+      ref,
+      MEDIA_IMAGES_SCOPE,
+      createPrepareContext(async () => ({ data: png, mime: 'image/png' })),
+    )
+    expect(calls.map(c => `${c.method} ${c.url}`)).toEqual([
+      'POST https://api.sgroup.qq.com/v2/media-images/prepare',
+      'PUT https://cos.example.com/put',
+      'POST https://api.sgroup.qq.com/v2/media-images/complete',
+    ])
+    expect(resolved.key).toBe('qqbot-media://image/v1/tok1')
+    expect(resolved.extra).toEqual({
+      fileType: 1,
+      kind: 'image',
+      downgraded: false,
+      markdownImage: true,
+      imageId: 'img-1',
+      width: 640,
+      height: 480,
+    })
+  })
+
+  it('falls back to chat-scoped /files (non-cacheable) when /v2/media-images fails, and never falls back on abort', async () => {
+    const { bot, calls } = await mount((call) => {
+      if (call.url.endsWith('/v2/media-images/prepare')) {
+        return { status: 500, body: { code: 50000, message: 'internal error' } }
+      }
+      if (call.url.endsWith('/files')) {
+        return { body: { file_info: 'CHAT_FALLBACK_INFO', ttl: 300 } }
+      }
+      return { status: 404 }
+    })
+
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const ref = new ResourceRef('image', 'data:image/png;base64,iVBORw0KGgo=', { inline: true })
+    const resolved = await uploadResource(
+      bot,
+      ref,
+      MEDIA_IMAGES_SCOPE,
+      createPrepareContext(async () => ({ data: png, mime: 'image/png' })),
+    )
+    expect(calls.map(c => c.url)).toEqual([
+      'https://api.sgroup.qq.com/v2/media-images/prepare',
+      'https://api.sgroup.qq.com/v2/groups/FBB1D91204242AAB8B61A0179A6245B0/files',
+    ])
+    expect(resolved.key).toBe('CHAT_FALLBACK_INFO')
+    expect(resolved.cacheable).toBe(false)
+    expect(resolved.extra).toEqual({
+      fileType: 1,
+      kind: 'image',
+      downgraded: false,
+      markdownImage: false,
+      markdownFallbackFileInfo: true,
+    })
+
+    // Cancellation must propagate immediately instead of triggering a /files fallback upload.
+    const controller = new AbortController()
+    const abortReason = new DOMException('cancelled', 'AbortError')
+    controller.abort(abortReason)
+    const abortedCtx = createPrepareContext(async () => {
+      throw abortReason
+    })
+    abortedCtx.signal = controller.signal
+    const beforeCount = calls.length
+    await expect(uploadResource(bot, ref, MEDIA_IMAGES_SCOPE, abortedCtx)).rejects.toBe(abortReason)
+    expect(calls).toHaveLength(beforeCount)
   })
 })

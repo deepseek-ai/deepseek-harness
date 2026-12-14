@@ -76,10 +76,10 @@ import {
   type StreamTickContext,
   type Target,
 } from '@deepseek-ai/cordis-plugin-im-core'
-import { parseChatId, type QqAddress, type QqMessageRequest, type QqStreamRequest, type QqStreamResponse } from './api.ts'
+import { parseChatId, type QqAddress, type QqStreamRequest, type QqStreamResponse } from './api.ts'
 import type { QQBot } from './bot.ts'
 import { QqApiError } from './errors.ts'
-import type { QqDraft, QqPatch, QqTypes } from './modes/shared.ts'
+import type { QqDraft, QqPatch, QqSerializedPayload, QqTypes } from './modes/shared.ts'
 import { referrerOf, type PassiveTicket } from './passive.ts'
 import { DEDUPE_CODE } from './send.ts'
 
@@ -357,7 +357,7 @@ export function createStreamDriver(bot: QQBot, options: QqStreamDriverOptions = 
  * @param ctx - tick context of the first publication.
  * @returns the handle of the streamed message; its single part is the platform message the stream appends to.
  */
-    async open(_first: Prepared<QqDraft>, payload: QqMessageRequest, ctx: StreamTickContext): Promise<MessageHandle> {
+    async open(_first: Prepared<QqDraft>, payload: QqSerializedPayload, ctx: StreamTickContext): Promise<MessageHandle> {
       const chunk = asChunk(payload)
       const address = addressOf(bot, ctx.target)
       const state: QqStreamState = { contentType: chunk.contentType, published: '', index: 0 }
@@ -392,7 +392,7 @@ export function createStreamDriver(bot: QQBot, options: QqStreamDriverOptions = 
  */
     async tick(
       handle: MessageHandle,
-      change: { draft: Prepared<QqDraft>; payload: QqMessageRequest; patches?: QqPatch[] },
+      change: { draft: Prepared<QqDraft>; payload: QqSerializedPayload; patches?: QqPatch[] },
       ctx: StreamTickContext,
     ): Promise<void> {
       const state = stateOf(handle)
@@ -420,7 +420,7 @@ export function createStreamDriver(bot: QQBot, options: QqStreamDriverOptions = 
  */
     async close(
       handle: MessageHandle,
-      last: { draft: Prepared<QqDraft>; payload: QqMessageRequest },
+      last: { draft: Prepared<QqDraft>; payload: QqSerializedPayload },
       ctx: StreamTickContext,
     ): Promise<void> {
       const state = stateOf(handle)

@@ -15,7 +15,7 @@
  * @module @deepseek-ai/cordis-plugin-im-adapter-qq/keyboard
  */
 
-import type { Element, Theme } from '@deepseek-ai/satori-element'
+import type { ButtonPermission, Element, Theme } from '@deepseek-ai/satori-element'
 import { INTERACTION_DROPPED, type RenderContext, type RenderReport } from '@deepseek-ai/cordis-plugin-im-core'
 import type { QqKeyboard, QqKeyboardButton, QqKeyboardRow } from './api.ts'
 import type { ButtonNode, QqNode, QqTypes } from './modes/shared.ts'
@@ -23,13 +23,43 @@ import type { ButtonNode, QqNode, QqTypes } from './modes/shared.ts'
 export const KEYBOARD_ROWS = 5
 export const KEYBOARD_COLUMNS = 5
 export const LABEL_LIMIT = 10
+/** Maximum Unicode code points kept for `render_data.visited_label`. */
+export const VISITED_LABEL_LIMIT = 12
 
 const STYLE: Record<Theme, number> = { default: 0, info: 1, success: 4, warning: 3, danger: 3 }
 
-/** Shorten a label to the platform limit (code points, not UTF-16 units). */
+/**
+ * Shorten a label to the platform limit (code points, not UTF-16 units).
+ *
+ * @param label - button label text.
+ * @param limit - maximum code points allowed (default {@link LABEL_LIMIT}).
+ * @returns the label, or its truncated form ending with `…`.
+ */
 export function truncateLabel(label: string, limit = LABEL_LIMIT): string {
   const chars = [...label]
   return chars.length <= limit ? label : `${chars.slice(0, limit - 1).join('')}…`
+}
+
+/**
+ * Clamp `visited_label` to QQ's code-point limit without splitting surrogate pairs.
+ *
+ * @param label - visited label text.
+ * @param limit - maximum code points allowed (default {@link VISITED_LABEL_LIMIT}).
+ * @returns the clamped label.
+ */
+export function clampVisitedLabel(label: string, limit = VISITED_LABEL_LIMIT): string {
+  const chars = [...label]
+  return chars.length <= limit ? label : chars.slice(0, limit).join('')
+}
+
+/** Map a `ButtonPermission` attribute onto QQ's wire `action.permission` object. */
+function wirePermission(
+  permission: ButtonPermission | undefined,
+): NonNullable<NonNullable<QqKeyboardButton['action']>['permission']> {
+  if (!permission || permission.type === 2) return { type: 2 }
+  if (permission.type === 1) return { type: 1 }
+  const specify_user_ids = [...new Set(permission.specifyUserIds.filter(id => id.length > 0))]
+  return specify_user_ids.length ? { type: 0, specify_user_ids } : { type: 2 }
 }
 
 /**
@@ -37,13 +67,20 @@ export function truncateLabel(label: string, limit = LABEL_LIMIT): string {
  *
  * @param el - the button.
  * @param label - its visible text.
+ * @returns serialized QQ keyboard button.
  */
 export function keyboardButton(el: Element<'button'>, label: string): QqKeyboardButton {
   const attrs = el.attrs
   const shown = truncateLabel(label)
+  const visited = attrs.visitedLabel !== undefined ? clampVisitedLabel(attrs.visitedLabel) : shown
   const button: QqKeyboardButton = {
-    render_data: { label: shown, visited_label: shown, style: STYLE[attrs.theme ?? 'default'] ?? 0 },
-    action: { type: 0, permission: { type: 2 }, data: '', unsupport_tips: `${label}（当前 QQ 版本不支持此按钮）` },
+    render_data: { label: shown, visited_label: visited, style: STYLE[attrs.theme ?? 'default'] ?? 0 },
+    action: {
+      type: 0,
+      permission: wirePermission(attrs.permission),
+      data: '',
+      unsupport_tips: `${label}（当前 QQ 版本不支持此按钮）`,
+    },
   }
   const action = button.action!
   switch (attrs.type) {
@@ -105,14 +142,48 @@ export function buttonGroupNodes(el: Element<'button-group'>, ctx: RenderContext
 }
 
 /**
+ * Assign a unique wire `button.id` within one keyboard (`id`, `id#2`, `id#3`…) for every callback or id-bearing
+ * button without mutating `button` or altering `action.data` (QQ rejects keyboards carrying duplicate `button.id`s).
+ */
+function uniqueButtonId(button: QqKeyboardButton, seenIds: Set<string>, index: number): QqKeyboardButton {
+  const hasId = typeof button.id === 'string' && button.id.length > 0
+  const isCallback = button.action?.type === 1
+  if (!hasId && !isCallback) return button
+
+  const actionData = typeof button.action?.data === 'string' && button.action.data.length > 0
+    ? button.action.data
+    : ''
+  const colon = actionData.indexOf(':')
+  const baseId = hasId
+    ? button.id!
+    : (actionData ? (colon > 0 ? actionData.slice(0, colon) : actionData) : `btn_${index}`)
+
+  let wireId = baseId
+  if (seenIds.has(wireId)) {
+    let suffix = 2
+    while (seenIds.has(`${baseId}#${suffix}`)) suffix++
+    wireId = `${baseId}#${suffix}`
+  }
+  seenIds.add(wireId)
+  return wireId === button.id ? button : { ...button, id: wireId }
+}
+
+/**
  * Lay the hoisted buttons out in rows: a new row per group (loose buttons share one), wrapping at 5 columns; what
- * does not fit into 5 rows is reported `dropped` and returned as text.
+ * does not fit into 5 rows is reported `dropped` and returned as text. Callback / id-bearing buttons receive unique
+ * wire `button.id` values (`id`, `id#2`, …) without changing `action.data`.
  *
- * Each row is a `{"buttons": […]}` object because that is the wire shape the platform accepts (`content.rows[].buttons`).
+ * Each row is a `{"buttons": […]}` object because that is the wire format the platform accepts (`content.rows[].buttons`).
+ *
+ * @param buttons - hoisted button nodes.
+ * @param report - render report updated for dropped overflow buttons.
+ * @returns laid-out keyboard and any overflow fallback texts.
  */
 export function layoutKeyboard(buttons: readonly ButtonNode[], report: RenderReport): { keyboard?: QqKeyboard; overflow: string[] } {
   const rows: QqKeyboardRow[] = []
   const overflow: string[] = []
+  const seenIds = new Set<string>()
+  let buttonIndex = 0
   let key: string | undefined
   for (const node of buttons) {
     let row = rows[rows.length - 1]
@@ -127,7 +198,8 @@ export function layoutKeyboard(buttons: readonly ButtonNode[], report: RenderRep
       rows.push(row)
     }
     key = node.row
-    row.buttons.push(node.button)
+    buttonIndex++
+    row.buttons.push(uniqueButtonId(node.button, seenIds, buttonIndex))
   }
   return rows.length ? { keyboard: { content: { rows } }, overflow } : { overflow }
 }
