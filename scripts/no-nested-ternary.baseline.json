@@ -2689,12 +2689,6 @@
   "packages/shared-texture/frame-forwarding/src/index.ts": {
     "383065ea1b29647f3664ab9f1021dc8b20247fded840333006858a3d20eed197": 1
   },
-  "packages/shell/bash-local/src/index.ts": {
-    "87c15f401fd0f5ca44a73e1fc866cba0c97e4012b2130bdbc50171c04d235831": 1
-  },
-  "packages/shell/pwsh-local/src/index.ts": {
-    "87c15f401fd0f5ca44a73e1fc866cba0c97e4012b2130bdbc50171c04d235831": 1
-  },
   "packages/shell/tool-bash-persistent/src/index.ts": {
     "654467c108d19be94c72a55f6595216296afbcd533f77360cb8ee40b6944f643": 1
   },

@@ -89,12 +89,7 @@ export class PwshLocalExecutor extends LocalShellExecutor<Config> {
     return { dialect: 'pwsh', executable: this.pwshPath }
   }
 
-  /**
-   * The pwsh invocation argv for one resolved spec — the argv-level seam a
-   * confining subclass wraps through `ctx.sandbox.confine` (the pwsh twin of
-   * `dsh-bash-local`'s `executeArgv` hook; see
-   * `@deepseek-ai/dsh-pwsh-sandbox`).
-   */
+  /** Confinement wraps the same UTF-8 preamble and command as direct execution. */
   protected override argv(spec: ShellExecSpec): string[] {
     return [this.program.executable, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `${ENCODING_PREAMBLE}${spec.command}`]
   }

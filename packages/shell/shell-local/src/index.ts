@@ -69,9 +69,9 @@ function assertServiceableShellConfig(provider: string, config: LocalShellConfig
 }
 
 /**
- * Runs a fresh command in a subprocess-managed range. Providers choose argv and
- * terminal environment. Sandboxing providers can prepare argv under the same
- * deadline and classify the settled handle before readers see completion.
+ * Runs a fresh command through ctx.subprocess. Providers choose argv and
+ * terminal settings. The command deadline includes asynchronous confinement.
+ * Subclasses attach sandbox facts before the handle reports completion.
  */
 export abstract class LocalShellExecutor<C extends LocalShellConfig> extends ShellExecutor {
   static inject = ['subprocess']
@@ -85,7 +85,10 @@ export abstract class LocalShellExecutor<C extends LocalShellConfig> extends She
     super(ctx)
   }
 
-  /** The exact command invocation before confinement. */
+  /**
+   * @param spec - the resolved command before confinement.
+   * @returns the executable followed by its arguments.
+   */
   protected abstract argv(spec: ShellExecSpec): readonly string[]
 
   /**
@@ -159,9 +162,11 @@ export abstract class LocalShellExecutor<C extends LocalShellConfig> extends She
    * after replacing the public command's shell argv at an execution boundary.
    * @param spec - resolved execution settings and caller-owned command metadata.
    * @param argvOrPrepare - exact argv, or preparation using the execution cancellation signal.
-   * @param onStarted - installs provider facts synchronously before the handle can settle.
+   * @param onStarted - when supplied, installs provider facts synchronously after the
+   *   spawn attempt, before settlement. Preparation expiry skips this hook.
    * @returns the live execution handle; spawn rejection settles the handle as
    *   killed while `result()` carries the same failure as its rejection.
+   * @throws The caller's cancellation reason or a preparation failure before spawn.
    */
   protected executeArgv(
     spec: ShellExecSpec,

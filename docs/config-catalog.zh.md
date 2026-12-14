@@ -524,7 +524,7 @@ type Route = Pick<LlmCallConfig, 'provider' | 'model'>
 
 ```ts config-catalog
 /** Validated plugin configuration with live command budgets. */
-export type Config = LocalShellConfig
+export interface Config extends LocalShellConfig {}
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-bash-local -->
 

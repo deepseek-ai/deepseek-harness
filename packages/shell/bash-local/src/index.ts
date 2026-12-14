@@ -1,11 +1,5 @@
 /**
- * Local Service Provider for the bash capability seam over the subprocess
- * capability seam. Public commands run as `bash -c` in a provider-managed range
- * through `ctx.subprocess`; subclasses may reuse the same mechanics with an
- * explicit argv. This executor owns command defaulting, deadlines and cause
- * classification, the model-friendly terminal environment, and the model-facing
- * stdout/stderr merge for background reads. Execution policy belongs in
- * `tools/pre-execute` or a sandboxing executor.
+ * Supplies Bash arguments and terminal settings for one-shot commands.
  * @module @deepseek-ai/dsh-bash-local
  */
 
@@ -16,11 +10,8 @@ import type { LocalShellConfig } from '@deepseek-ai/dsh-shell-local'
 import type { ShellExecSpec, ShellProgram } from '@deepseek-ai/dsh-shell'
 
 /**
- * Model-friendly environment overrides: disable colors, pagers, and
- * interactive terminal features that would garble tool output (the same set
- * Codex hardcodes; Claude Code achieves it via TERM=dumb). Bash-tool policy —
- * merged first into the spawn's explicit env, so a trusted caller's own entry
- * still wins; the subprocess service applies its credential scrub independently.
+ * Disable colors and pagers by default. Per-command values override these
+ * entries after the subprocess service scrubs the parent environment.
  */
 export const ENV_OVERRIDES = {
   NO_COLOR: '1',
@@ -30,7 +21,7 @@ export const ENV_OVERRIDES = {
 } as const
 
 /** Validated plugin configuration with live command budgets. */
-export type Config = LocalShellConfig
+export interface Config extends LocalShellConfig {}
 
 /**
  * Local bash executor over `ctx.subprocess`. Bounded output, spill files,
