@@ -192,5 +192,5 @@ it('continues a Session imported from a DeepSeek chat export with one model turn
 }, 240_000)
 
 it.skipIf(MODE === 'record')('keeps a closed fixture inventory', async () => {
-  await assertFixtureInventory(DIR, [basename(FIXTURE), 'system-prompt.expected.md', 'tool-schemas.expected.json'])
+  await assertFixtureInventory(DIR, [basename(FIXTURE), 'system-prompt.expected.md'])
 })

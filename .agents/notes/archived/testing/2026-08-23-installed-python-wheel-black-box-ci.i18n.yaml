@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/testing/2026-08-23-installed-python-wheel-black-box-ci.md
+2026-08-23-installed-python-wheel-black-box-ci.md: d21310fc629bd47ca96659799d38c17e881e2744
+2026-08-23-installed-python-wheel-black-box-ci.zh.md: f850f75c49b9971b2e75491b88562a1a7a9adebe

@@ -6,3 +6,4 @@ recording: authored
 header:
   class: notion-plugin
   pin: true
+  toolSchemasSource: mcp-resources

@@ -52,7 +52,7 @@ The config tree requests its rows from the profile directory URL. Loading a row,
 | Another profile, a linked directory, or a path outside the profiles tree | No |
 
 - A bound name is routed as a request from the bundle's manifest is: to the entry of the interception layer where that import receives one, and otherwise to Node's own lookup from the bundle. Node keeps `exports`, conditions, subpaths, and error codes. The match precedes local package names and the physical copy in the profile's `node_modules`.
-- The importer handed to Node is the real path of the bundle's manifest, read when the row is requested. The [source launcher](2026-07-29-dsh-source-launch-tsx-esm.md) maps a workspace package to its sources only for an importer outside `node_modules`, and a source checkout reaches its bundles through links there.
+- The importer handed to Node is the real path of the bundle's manifest, read when the row is requested. The [source launcher](../../../../AGENTS.md) maps a workspace package to its sources only for an importer outside `node_modules`, and a source checkout reaches its bundles through links there.
 - A row whose bundle does not reach the package fails to load. The request does not fall back to the lookup of the profile directory.
 - A CommonJS request always comes from a file, so it never uses a binding.
 - A third-party plugin that imports the package it pins still receives its own copy, next to the copy the row runs.

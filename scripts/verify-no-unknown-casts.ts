@@ -94,7 +94,7 @@ export function countUnknownCasts(casts: readonly UnknownCast[]): UnknownCastBas
  * @param repoRoot - repository root to scan.
  * @param prune - remove stale entries only after establishing that no new assertion exists.
  * @returns the number of existing assertions still present.
- * @throws for new assertions, malformed inventories, or stale entries without pruning.
+ * @throws for new assertions or malformed inventories.
  */
 export function verifyNoUnknownCasts(repoRoot: string, prune = false): number {
   return verifyInventory(gate, repoRoot, prune)

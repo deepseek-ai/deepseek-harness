@@ -26,9 +26,12 @@ kind: "package-group"
 |---|---|---|
 | [`scope/`](scope/README.zh.md) | 隔离单个 agent 贡献的作用域注册与事件路由 | 库，不使用 ctx key |
 | [`session/`](session/README.zh.md) | 会话定义：事件与 header 类型、`Session` 与 `SessionStore` 接口、类型守卫、校验器和纯函数 | 库，不使用 ctx key |
+| [`session-data/`](session-data/README.zh.md) | 会话数据层：只读与可写会话视图、增量状态映射以及抽象数据服务 | `ctx.sessionData` |
 | [`session-store/`](session-store/README.zh.md) | 会话存储：创建、fork 并刷新实时会话；每个 agent 的历史均派生自这些会话的仅追加事件日志 | `ctx.sessions` |
 | [`system-prompt/`](system-prompt/README.zh.md) | 由有序段、工具 schema 与变量进行的系统提示词组装 | `ctx.systemPrompt` |
 | [`tools/`](tools/README.zh.md) | 供循环分发使用的工具注册表与带防护机制的执行流水线 | `ctx.tools` |
+| [`tool-registry-native/`](tool-registry-native/README.zh.md) | 原生根工具注册表：带作用域工具与有界批次执行的直接函数调用 | 注册根到 `ctx.tools` |
+| [`tool-registry-ptc/`](tool-registry-ptc/README.zh.md) | PTC 根与程序工具注册表：`run_code` 执行、工具绑定与生成 SDK 提示词 | 注册根到 `ctx.tools` |
 | [`agent-tool-presentation/`](agent-tool-presentation/README.zh.md) | 为 preset 提供按 agent 的工具呈现方式选择器 | 无 ctx key |
 | [`agent/`](agent/README.zh.md) | 供插件编程使用的 `Agent` 句柄，以及其实时注册表与事件 | `ctx.agents` |
 | [`agent-default-model/`](agent-default-model/README.zh.md) | 入口对全新 agent 应用的部署默认模型选择 | `ctx.agentDefaultModel` |

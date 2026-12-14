@@ -137,7 +137,6 @@ patch 还以 `screenshotTarget: { longEdge: 2048, maxBytes: 2097152 }` 挂载该
 - [Windows 提供方](../cua-windows/README.zh.md) — helper 设置、交互规则与平台限制。
 - [计算机操作](../../../docs/subsystems/computer-use.zh.md)与 [MCP](../../../docs/subsystems/mcp.zh.md) — 子系统参考。
 - [profile 组合](../../boot/app-boot/README.zh.md) — 组合包层与 patch 生命周期。
-- [决策记录](../../../.agents/notes/implemented/architecture/2026-11-09-computer-use-mcp-server.zh.md) — 服务器为何运行在 profile 内并为每个连接持有一个 Agent。
 
 -----
 

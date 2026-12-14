@@ -17,7 +17,7 @@ Convert foreign failures where the dependency is owned. Node errno, SDK, protoco
 
 ### Enforcement
 
-[`verify-typed-errors`](../../../scripts/verify-typed-errors.ts) rejects new direct calls to, constructions with, and subclasses of built-in `Error` constructors in package and app `src/` JavaScript and TypeScript, excluding test-support packages. Existing uses are recorded by file and syntax; run `pnpm run verify-typed-errors --prune` after removing one. Do not add baseline entries.
+[`verify-typed-errors`](../../../scripts/verify-typed-errors.ts) rejects new direct calls to, constructions with, and subclasses of built-in `Error` constructors in package and app `src/` JavaScript and TypeScript, excluding test-support packages. Existing uses are recorded by file and syntax; ordinary checks tolerate retired entries, and `pnpm run verify-typed-errors --prune` removes them on demand. Do not add baseline entries.
 
 For an intentional built-in error, put `/* plain-error: <specific reason> */` on the same line, immediately before the call, `new` expression, or `extends` base. State the invariant, cancellation protocol, or external error contract that justifies it. For example: `throw /* plain-error: The validated switch is exhaustive. */ new Error('Unexpected action')`. Review the reason and check indirect failures separately: the script matches direct constructor names, not aliases, and cannot tell whether a failure is expected. The tool and error-code rules still apply to exceptions.
 

@@ -16,7 +16,7 @@ Client 已经持有消息中的完整图片引用，将其作为 `attachment` �
 
 响应保留传入引用。可选的 `name` 和 `originalDimensions` 是调用方提交的显示信息，不根据存储对象校验。Client 现有的历史图片缓存继续按 Session 管理结果和对象 URL；Host 不增加图片字节缓存。
 
-该规则缩小了 [Session observation](2026-08-25-session-observations-and-projection-owned-client-state.zh.md) 与[历史传输激活策略](2026-08-18-session-history-and-event-transport.zh.md)涵盖的读取范围。[工作区文件读取](2026-09-05-workspace-files-service.zh.md)保留自己的文件系统授权。
+该规则缩小了 [Session observation](2026-08-25-session-observations-and-projection-owned-client-state.zh.md) 与[历史传输激活策略](../../../../packages/api/session-controller/README.zh.md)涵盖的读取范围。[工作区文件读取](../../../../packages/api/workspace-files/README.zh.md)保留自己的文件系统授权。
 
 ## Alternatives considered
 

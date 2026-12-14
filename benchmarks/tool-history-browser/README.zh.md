@@ -23,4 +23,4 @@
 - **归因检查：** 启动区间归入 Cordis 的分配至少为 1 MiB。低于该值说明栈帧没有被映射，预算会在没有测到任何内容的情况下通过。
 - **诊断：** 每个样本输出各区间的分配总量和 Cordis 分配量。不为任何墙钟终点设置预算。
 
-每轮包含一条用户消息、四个步骤（每个步骤包含四个工具调用及其结果：bash、read、grep 和一个通用工具）和一条文本回答。内容不来自任何模型、工具、外部网络、录制会话或私有 Harness home。[决策记录](../../.agents/notes/implemented/testing/2026-12-01-tool-row-cordis-allocation-budget.zh.md)负责说明负载选择、校准、备选方案和排除项。
+每轮包含一条用户消息、四个步骤（每个步骤包含四个工具调用及其结果：bash、read、grep 和一个通用工具）和一条文本回答。内容不来自任何模型、工具、外部网络、录制会话或私有 Harness home。[已归档的决策记录](../../.agents/notes/archived/testing/2026-12-01-tool-row-cordis-allocation-budget.md)记录了负载选择、校准、备选方案和排除项。

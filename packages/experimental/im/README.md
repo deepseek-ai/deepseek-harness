@@ -309,6 +309,6 @@ The following constraints apply to `@deepseek-ai/dsh-im`:
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-See the [IM architecture note](../../../.agents/notes/implemented/architecture/2026-10-25-im-architecture-v4.md) for the separation between `@deepseek-ai/dsh-im` and its plugins, the [shared-session note](../../../.agents/notes/implemented/simplification/2026-10-28-im-shared-session-minimal-plane.md) for why the profile mounts only the host and the commands plugin, and the [IM storage unit identity note](../../../.agents/notes/implemented/architecture/2026-10-25-im-storage-unit-identity.md) for the storage domain naming rules.
+None.
 
 </details>

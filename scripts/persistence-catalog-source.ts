@@ -35,7 +35,7 @@ export interface LogEventEntry {
   declaration: string
   /** Description prose (the member's JSDoc), one line per paragraph. */
   doc: string
-  /** Source pointer `packages/…/file.ts:line` of the declaration. */
+  /** Repository-relative declaration file, without a line number. */
   source: string
   /** Whether interpretation requires a plugin-owned message projection. */
   messageProjection?: true
@@ -53,7 +53,7 @@ export interface EventEnvelopeTypeEntry {
   name: EventEnvelopeTypeName
   /** Verbatim type declaration, including its complete leading JSDoc. */
   declaration: string
-  /** Source pointer `packages/…/file.ts:line` of the declaration. */
+  /** Repository-relative declaration file, without a line number. */
   source: string
 }
 
@@ -205,7 +205,7 @@ export function collectLogEvents(scanRoot: string = root): LogEventEntry[] {
         }
         const declaration = declarationText(text, sf, member)
         const messageProjection = ts.getJSDocTags(member).some(tag => tag.tagName.text === 'messageProjection')
-        entries.push({ name, scope: name.split('/')[0] ?? name, payload, declaration, doc, source: src, ...messageProjection ? { messageProjection: true as const } : {} })
+        entries.push({ name, scope: name.split('/')[0] ?? name, payload, declaration, doc, source: rel, ...messageProjection ? { messageProjection: true as const } : {} })
       }
     }
   }
@@ -219,6 +219,7 @@ export function collectLogEvents(scanRoot: string = root): LogEventEntry[] {
  */
 export function collectEventEnvelopeTypes(scanRoot: string = root): EventEnvelopeTypeEntry[] {
   const found = new Map<EventEnvelopeTypeName, EventEnvelopeTypeEntry>()
+  const seenAt = new Map<EventEnvelopeTypeName, string>()
   const violations: string[] = []
   const wanted = new Set<string>(EVENT_ENVELOPE_TYPE_NAMES)
   for (const rel of globSync('packages/*/*/src/**/*.{ts,tsx}', { cwd: scanRoot }).map(s => s.split(sep).join('/')).sort()) {
@@ -232,9 +233,9 @@ export function collectEventEnvelopeTypes(scanRoot: string = root): EventEnvelop
       const name = stmt.name.text as EventEnvelopeTypeName
       const src = pointer(rel, sf, stmt)
       const where = `event-envelope type '${name}' (${src})`
-      const prior = found.get(name)
+      const prior = seenAt.get(name)
       if (prior) {
-        violations.push(`${where} is already declared at ${prior.source}; the persisted envelope type has exactly one owner.`)
+        violations.push(`${where} is already declared at ${prior}; the persisted envelope type has exactly one owner.`)
         continue
       }
       if (!(stmt.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword) ?? false)) {
@@ -243,7 +244,8 @@ export function collectEventEnvelopeTypes(scanRoot: string = root): EventEnvelop
       const { doc, hasMode } = parseJsDoc(rawJsDoc(text, stmt))
       if (hasMode) violations.push(`${where} carries an @mode tag, but a persisted type has no dispatch mode.`)
       if (!doc) violations.push(`${where} has no description prose. The full JSDoc is part of the generated catalog.`)
-      found.set(name, { name, declaration: declarationText(text, sf, stmt), source: src })
+      seenAt.set(name, src)
+      found.set(name, { name, declaration: declarationText(text, sf, stmt), source: rel })
     }
   }
   const missing = EVENT_ENVELOPE_TYPE_NAMES.filter(name => !found.has(name))

@@ -364,17 +364,30 @@ describe('gate graph validation', () => {
     }
   })
 
-  it('requires complete Session format references locally and in CI', () => {
+  it.each([
+    {
+      name: 'requires complete Session format references locally and in CI',
+      id: 'persistence-formats',
+      script: 'verify-persistence-formats',
+      command: 'tsx scripts/persistence-formats.ts',
+    },
+    {
+      name: 'checks documentation single-home ownership in doc-sync, doc-quick, and ci-static',
+      id: 'doc-ownership',
+      script: 'verify-doc-ownership',
+      command: 'tsx scripts/verify-doc-ownership.ts',
+    },
+  ])('$name', ({ id, script, command }) => {
     const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
       scripts: Record<string, string>
     }
     for (const mode of ['doc-sync', 'doc-quick', 'ci-static'] as const) {
       expect(withPnpmEntrypoint(() => gatesForMode(mode))).toContainEqual(expect.objectContaining({
-        id: 'persistence-formats',
-        displayCommand: 'pnpm run verify-persistence-formats',
+        id,
+        displayCommand: `pnpm run ${script}`,
       }))
     }
-    expect(scripts['verify-persistence-formats']).toBe('tsx scripts/persistence-formats.ts')
+    expect(scripts[script]).toBe(command)
   })
 
   it('keeps package-group subsystem ownership in the documentation gate', () => {
@@ -394,13 +407,6 @@ describe('gate graph validation', () => {
     const quick = withPnpmEntrypoint(() => gatesForMode('doc-quick'))
 
     expect(quick).toEqual(full.filter(gate => gate.quick === true))
-  })
-
-  it('checks the recorded npm dependency catalog in both documentation aggregates', () => {
-    for (const mode of ['doc-sync', 'doc-quick'] as const) {
-      expect(withPnpmEntrypoint(() => gatesForMode(mode).find(gate => gate.id === 'dependency-catalog')))
-        .toMatchObject({ args: ['/private/pnpm.cjs', 'run', 'verify-dependency-catalog'] })
-    }
   })
 
   it('keeps the hygiene aggregate aligned with the package script checks', () => {
