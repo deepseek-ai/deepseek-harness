@@ -105,17 +105,16 @@ For each border and pointer, the last owner's deadline determines when it can di
 
 ### Animator protocol
 
-With [Application cast](../app-cast/README.md) loaded, the Host registers the `cua-pointer` source through `ctx.appCastOverlays`. Subscriptions never launch the animator. The Host sends active subscriptions on startup. The Client registers the same key in `app-cast.overlay`. CSS steps moves and slides at the preview cadence and joins actions in progress with a negative delay. Dispatch never waits for preview rendering.
+With [Application cast](../app-cast/README.md) loaded, the Host registers the `cua-pointer` source through `ctx.appCastOverlays`. Subscriptions never launch the animator. The Host sends active subscriptions on startup. Swift and C# each plan and play desktop motion locally. The Host forwards snapshots to the TypeScript and CSS renderer in `app-cast.overlay`. The preview uses the reported start, target and travel duration and computes its own press, slide and release times. Moves and slides advance at the preview cadence. Late mounts join the action in progress. Dispatch never waits for the preview.
 
 The animator's `cursor` event carries the subscription ID, action sequence, start time and motion parameters, with a null pointer when hidden. A transient includes a `rect` relative to the document's top left, in macOS points or Windows physical pixels. Moving or resizing either window updates placement only if the relative rectangle changes. The sequence stays the same so the preview does not replay the action.
 
-The animator exchanges UTF-8 JSON lines over stdin and stdout. Numeric `id` matches concurrent requests to replies `{"id":1}` or `{"id":1,"error":"…"}`. After cooldown, an animated pointer sends its current pose and display scale in `sample`. The Host computes move and press keyframes, contact, dispatch and release times, then sends `play` with the same `id`. Only the original `point` receives a final reply. Previews receive scalar values such as coordinates and timing. Missing targets skip drawing. Closing stdin ends the animator.
+The animator reads UTF-8 JSON lines from stdin. For each instruction with a numeric `id`, stdout carries one reply, either `{"id":1}` for success or `{"id":1,"error":"…"}` for refusal. Instructions can overlap. Match replies by `id`. An instruction targeting a missing window succeeds without drawing. Closing stdin removes all overlays and ends the process.
 
 | Instruction | Effect | Answered |
 |---|---|---|
 | `{"id","method":"configure","reducedMotion"}` | Switches whether the animator forces its static reduced-motion presentation (combined with the operating system setting) and refreshes active overlays immediately. | At once. |
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | Moves the pointer of `window` to the position in window coordinates and plays `gesture`: `{"kind":"move"}`, `{"kind":"click","count","holdMs"}` or `{"kind":"drag","toX","toY","durationMs"}`. | In static mode, after scheduling the feedback. In animated mode, at the gesture's dispatch point or its time limit. |
-| `{"id","method":"play","plan"}` | Resumes the same action with tracks and millisecond offsets from playback start. | Shares the `point` reply. |
 | `{"id","method":"settle","owner","window"}` | Starts the 30-second stay of the owner's pointers and lights the border of `window` for 60 seconds. | At once. |
 | `{"id","method":"clear","owner"}` | Ends the owner's time on every border and pointer. Other owners keep their holds. | At once. |
 | `{"id","method":"watch","watch","owner","window"}` | Watch a Session’s pointer motion. For a transient, also pass its enclosing `document` window ID. | At once. |
@@ -128,7 +127,6 @@ The animator exchanges UTF-8 JSON lines over stdin and stdout. Numeric `id` matc
 | Path | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Event listeners and configuration. |
-| [`src/pointer-motion.ts`](src/pointer-motion.ts) | Generates keyframes and action offsets from the native pose. |
 | [`src/animator.ts`](src/animator.ts) | Process lifetime, instruction replies and forwarding native warnings to the Host. |
 | [`native/macos`](native/macos) | macOS animator: instruction loop, overlay panels, Metal border, pointer layers. |
 | [`native/windows`](native/windows) | Windows animator: instruction loop, overlay windows, D3D12 border, pointer. |
@@ -177,6 +175,6 @@ None.
 <details>
 <summary>Working context for maintainers</summary>
 
-The macOS animator is a Swift package: `python3 packages/computer-use/cua-macos/native/tests/test_swift.py --package-path packages/computer-use/cua-animations/native --no-parallel` runs its tests, which compare border pixels with [`tests/fixtures/window-border-pixels.csv`](native/tests/fixtures/window-border-pixels.csv). [Host tests](tests/pointer-motion.spec.ts) check the pointer curves against reference vectors. The Windows animator's checks are their own project: build [`native/windows/CuaAnimator.slnx`](native/windows/CuaAnimator.slnx), then run `dotnet run --project packages/computer-use/cua-animations/native/windows/tests/CuaAnimator.Tests.csproj --configuration Release --no-build`, with `--gpu-border <directory>` in an interactive session for the border pixels, or `--overlays <animator executable>` for the time a built animator keeps its border and pointer windows and the opacity steps of a border fade. `native/tests/benchmark/border_resize.py` measures border redraw during a scripted resize.
+The macOS animator is a Swift package: `python3 packages/computer-use/cua-macos/native/tests/test_swift.py --package-path packages/computer-use/cua-animations/native --no-parallel` runs its tests, which compare border pixels with [`tests/fixtures/window-border-pixels.csv`](native/tests/fixtures/window-border-pixels.csv) and pointer curves with shared vectors. The Windows animator's checks are their own project: build [`native/windows/CuaAnimator.slnx`](native/windows/CuaAnimator.slnx), then run `dotnet run --project packages/computer-use/cua-animations/native/windows/tests/CuaAnimator.Tests.csproj --configuration Release --no-build`, with `--gpu-border <directory>` in an interactive session for the border pixels, or `--overlays <animator executable>` for the time a built animator keeps its border and pointer windows and the opacity steps of a border fade. `native/tests/benchmark/border_resize.py` measures border redraw during a scripted resize.
 
 </details>

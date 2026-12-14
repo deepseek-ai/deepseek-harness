@@ -50,18 +50,6 @@ import Testing
     #expect(throws: DecodingError.self) { try gesture(#"{"kind":"click","count":2}"#) }
 }
 
-@Test func playbackUsesThePointIdAndMonotoneMilestones() throws {
-    func play(_ dispatch: Int) throws -> PointerMotion.Plan {
-        let line = #"{"id":7,"method":"play","plan":{"travelMs":0,"contactMs":75,"dispatchMs":\#(dispatch),"releaseMs":575,"restMs":700,"approach":[],"slide":[],"press":null}}"#
-        let request = try JSONDecoder().decode(Instruction.self, from: Data(line.utf8))
-        #expect(request.id == 7)
-        return try #require(request.plan)
-    }
-    let valid = try play(75)
-    let early = try play(74)
-    #expect(valid.valid && !early.valid)
-}
-
 @MainActor @Test func everyLineWithAnIdentifierIsAnsweredOnce() {
     var answers: [[String: Any]] = []
     let animator = Animator { answers.append($0) }
@@ -82,8 +70,8 @@ import Testing
 }
 
 private func motion(_ sequence: Int) -> CursorCue {
-    CursorCue(sequence: sequence, from: .zero, point: .zero, end: .zero, travelMs: 0, contactMs: 0,
-              dispatchMs: 0, releaseMs: 0, clicks: 0, drag: false, reducedMotion: false)
+    CursorCue(sequence: sequence, from: .zero, point: .zero, end: .zero, travelMs: 0, dragMs: 0,
+              clicks: 0, holdMs: 0, reducedMotion: false)
 }
 
 @MainActor @Test func cursorWatchesPublishChangesOnlyForTheMatchingOwnerAndWindow() {

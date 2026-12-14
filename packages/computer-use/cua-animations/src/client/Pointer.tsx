@@ -1,8 +1,8 @@
-/** Play the animator's motion in the preview's coordinate system, independently of video frames. */
-import { useState, type CSSProperties, type ReactNode } from 'react'
+/** Animate the preview locally from window coordinates and the latest pointer action. */
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import type { z } from 'zod'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { ease, PointerCue, reboundMs } from '../cue.ts'
+import { PointerCue } from '../cue.ts'
 import css from './Pointer.module.css'
 
 type Props = PropsRuntime<'app-cast.overlay'>
@@ -18,12 +18,22 @@ export function Pointer({ data, width, height, frameRate }: Props): ReactNode {
   return <Motion key={cue.data.sequence} cue={cue.data} frameRate={frameRate} width={width} height={height} />
 }
 
-// Each plateau holds the native easing value until the next preview frame. CSS advances independently of JS.
+// Sample the preview's cubic-bezier(0.2, 0, 0.2, 1) once per step, then let CSS advance it.
+function position(progress: number): number {
+  let t = progress
+  for (let i = 0; i < 8; i++) {
+    const x = t * (0.6 + t * (t - 0.6))
+    const slope = 0.6 - 1.2 * t + 3 * t * t
+    t = Math.min(1, Math.max(0, t - (x - progress) / slope))
+  }
+  return t * t * (3 - 2 * t)
+}
+
 function cadence(ms: number, frameRate: number): string {
   const frames = Math.min(600, Math.floor(ms * frameRate / 1000))
   if (frames < 2) return 'step-end'
   const stops = Array.from({ length: frames }, (_, i) =>
-    [ease(i / frames).position, String(i / frames * 100) + '%', String((i + 1) / frames * 100) + '%'].join(' '))
+    [position(i / frames), String(i / frames * 100) + '%', String((i + 1) / frames * 100) + '%'].join(' '))
   return 'linear(' + stops.join(', ') + ', 1 100%)'
 }
 
@@ -32,17 +42,27 @@ type MotionProps = Pick<Props, 'width' | 'height' | 'frameRate'> & { cue: z.infe
 function Motion({ cue, width, height, frameRate }: MotionProps): ReactNode {
   // Late mounts join the action in progress. Geometry-only updates keep its clock running.
   const [elapsed] = useState(() => Math.max(0, Date.now() - cue.startedAt))
-  const { fromX, fromY, x, y, toX, toY, travelMs, contactMs, dispatchMs, releaseMs, clicks, drag, reducedMotion } = cue
+  const { fromX, fromY, x, y, toX, toY, travelMs, dragMs, clicks, holdMs, reducedMotion } = cue
   const translate = (dx: number, dy: number) => `translate(${dx / width * 100}%, ${dy / height * 100}%)`
+  const drag = toX !== x || toY !== y
   const travel = reducedMotion ? 0 : travelMs
-  const slide = reducedMotion ? 0 : releaseMs - dispatchMs
-  const delay = (at: number) => String(at - elapsed) + 'ms'
+  const slide = drag && !reducedMotion ? Math.max(60, dragMs) : 0
+  const approachCurve = useMemo(() => cadence(travel, frameRate), [travel, frameRate])
+  const slideCurve = useMemo(() => cadence(slide, frameRate), [slide, frameRate])
+
+  // All offsets start at the same action epoch. The grip starts at contact, after the press.
+  const down = 75
+  const contact = travel + down
+  const slideStart = reducedMotion ? 200 : contact + 200
+  const lastContact = clicks > 1 ? contact + holdMs + 118.5 : contact
+  const release = drag ? slideStart + slide : lastContact + holdMs
+  const delay = (at: number) => `${at - elapsed}ms`
   const style = {
     '--from': translate(fromX, fromY), '--at': translate(x, y), '--delta': translate(toX - x, toY - y),
-    '--begin': delay(0), '--travel': String(travel) + 'ms', '--approach-curve': cadence(travel, frameRate),
-    '--press': delay(travel), '--down': String(contactMs - travelMs) + 'ms', '--contact': delay(contactMs),
-    '--start': delay(reducedMotion ? 200 : dispatchMs), '--slide': String(slide) + 'ms', '--slide-curve': cadence(slide, frameRate),
-    '--release': delay(releaseMs), '--rebound': String(reboundMs) + 'ms',
+    '--begin': delay(0), '--travel': `${travel}ms`, '--approach-curve': approachCurve,
+    '--press': delay(travel), '--down': `${down}ms`, '--contact': delay(contact), '--second': delay(lastContact),
+    '--start': delay(slideStart), '--slide': `${slide}ms`, '--slide-curve': slideCurve,
+    '--release': delay(release),
   } as CSSProperties
   return (
     <div className={css.motion} style={style} data-static={reducedMotion || undefined}>

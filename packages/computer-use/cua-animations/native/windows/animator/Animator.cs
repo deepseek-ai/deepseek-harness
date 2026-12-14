@@ -51,21 +51,6 @@ internal static class Animator
 
         void Answer(long id, string? error = null) => Write(Instruction.Answer(id, error));
 
-        // Accessed only on the UI dispatcher. Each plan belongs to one in-flight point.
-        var waiting = new Dictionary<long, TaskCompletionSource<PointerMotion.Plan>>();
-        async Task<PointerMotion.Plan> Plan(long id, object sample, CancellationToken token)
-        {
-            var ready = new TaskCompletionSource<PointerMotion.Plan>(TaskCreationOptions.RunContinuationsAsynchronously);
-            waiting.Add(id, ready);
-            try
-            {
-                using var cancel = token.Register(() => ready.TrySetCanceled());
-                Write(JsonSerializer.Serialize(sample, json));
-                return await ready.Task;
-            }
-            finally { waiting.Remove(id); }
-        }
-
         // Answers when the input that the cue stands for should be posted, at the latest when the instruction's bound passes.
         async Task Point(Instruction instruction)
         {
@@ -73,7 +58,7 @@ internal static class Animator
             try
             {
                 if (TargetWindow.Find(instruction.Window) is { } target)
-                    await feedback.Present(target, instruction.Owner, instruction.Cue, instruction.Id, sample => Plan(instruction.Id, sample, bound.Token), bound.Token);
+                    await feedback.Present(target, instruction.Owner, instruction.Cue, instruction.Id, bound.Token);
             }
             catch (OperationCanceledException) when (bound.IsCancellationRequested)
             {
@@ -91,11 +76,6 @@ internal static class Animator
             {
                 if (id is { } refused) Answer(refused, "Unknown method, or a missing or invalid field.");
                 else Diagnostic("dsh-cua-animator: ignored a line without a numeric id.");
-                return;
-            }
-            if (instruction.Plan is { } plan)
-            {
-                if (waiting.TryGetValue(instruction.Id, out var ready)) ready.TrySetResult(plan);
                 return;
             }
             if (instruction.Method == "point")

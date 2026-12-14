@@ -1,7 +1,7 @@
 {
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": { "rootDir": "src", "outDir": "lib/types", "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo" },
-  "include": ["src/index.ts", "src/animator.ts", "src/pointer-motion.ts", "src/cue.ts"],
+  "include": ["src/index.ts", "src/animator.ts", "src/cue.ts"],
   "references": [
     { "path": "../../../vendor/cordis" },
     { "path": "../../../vendor/schemastery" },

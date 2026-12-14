@@ -37,7 +37,7 @@ it('waits for the preview slot and follows its withdrawal, redeclaration and plu
 function props(update = {}): PropsRuntime<'app-cast.overlay'> {
   return {
     data: { sequence: 1, startedAt: Date.now(), x: 50, y: 10, fromX: 10, fromY: 5, toX: 50, toY: 10,
-      travelMs: 300, clicks: 0, contactMs: 300, dispatchMs: 300, releaseMs: 300, drag: false, reducedMotion: false, ...update },
+      travelMs: 300, clicks: 0, dragMs: 0, holdMs: 0, reducedMotion: false, ...update },
     width: 200, height: 100, frameRate: 15,
   } as PropsRuntime<'app-cast.overlay'>
 }
@@ -63,7 +63,7 @@ it('keeps an action mounted across resizes, restarts identical clicks and reject
 })
 
 it('places a drag at its destination with a static trace when motion is reduced', () => {
-  const view = render(<Pointer {...props({ toX: 100, toY: 60, clicks: 1, drag: true, reducedMotion: true })} />)
+  const view = render(<Pointer {...props({ toX: 100, toY: 60, clicks: 1, dragMs: 500, reducedMotion: true })} />)
   const root = view.container.firstElementChild as HTMLElement
   expect(root.style.getPropertyValue('--delta')).toBe('translate(25%, 50%)')
   expect(root.style.getPropertyValue('--travel')).toBe('0ms')
@@ -75,11 +75,12 @@ it('places a drag at its destination with a static trace when motion is reduced'
 it('joins the active interval once and leaves the CSS clock running across geometry changes', () => {
   vi.useFakeTimers()
   vi.setSystemTime(500)
-  const data = props({ startedAt: 450, drag: true, clicks: 1, contactMs: 375, dispatchMs: 575, releaseMs: 1075 })
+  const data = props({ startedAt: 450, toX: 120, toY: 50, clicks: 1, dragMs: 500 })
   const view = render(<Pointer {...data} />)
   const style = (view.container.firstElementChild as HTMLElement).style
   expect(style.getPropertyValue('--begin')).toBe('-50ms')
   expect(style.getPropertyValue('--approach-curve')).toMatch(/^linear\(/u)
+  expect(style.getPropertyValue('--contact')).toBe('325ms')
   expect(style.getPropertyValue('--start')).toBe('525ms')
   expect(style.getPropertyValue('--slide')).toBe('500ms')
   expect(style.getPropertyValue('--release')).toBe('1025ms')
@@ -87,4 +88,20 @@ it('joins the active interval once and leaves the CSS clock running across geome
   view.rerender(<Pointer {...data} width={100} />)
   expect(style.getPropertyValue('--begin')).toBe('-50ms')
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it.each([
+  { clicks: 1, holdMs: 0, lastContact: 375, release: 375 },
+  { clicks: 1, holdMs: 5000, lastContact: 375, release: 5375 },
+  { clicks: 2, holdMs: 0, lastContact: 493.5, release: 493.5 },
+  { clicks: 2, holdMs: 800, lastContact: 1293.5, release: 2093.5 },
+])('times $clicks press(es) with a $holdMs ms hold without building a drag curve', ({ clicks, holdMs, lastContact, release }) => {
+  vi.useFakeTimers()
+  const view = render(<Pointer {...props({ clicks, holdMs })} frameRate={120} />)
+  const style = (view.container.firstElementChild as HTMLElement).style
+  expect(style.getPropertyValue('--contact')).toBe('375ms')
+  expect(style.getPropertyValue('--second')).toBe(`${lastContact}ms`)
+  expect(style.getPropertyValue('--release')).toBe(`${release}ms`)
+  expect(style.getPropertyValue('--slide')).toBe('0ms')
+  expect(style.getPropertyValue('--slide-curve')).toBe('step-end')
 })

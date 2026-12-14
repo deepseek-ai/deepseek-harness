@@ -20,4 +20,4 @@ Application previews capture window contents. The virtual pointer is drawn in a 
 
 ## Consequences
 
-One local round trip lets the Host plan motion and dispatch from the renderer’s current pose and scale. Swift and C# share the same rules. The preview uses those milestones to draw its own pointer without receiving native keyframes.
+The desktop and preview plan their animations independently. The native animator plays immediately after cooldown and answers at dispatch without a round trip for keyframes. The preview follows the reported positions and travel duration but can use its own easing, press and ripple effects.

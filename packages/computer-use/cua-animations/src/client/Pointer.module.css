@@ -39,7 +39,7 @@
 }
 
 .tip[data-pressed] {
-  animation: press var(--down) ease-out var(--press) forwards, release var(--rebound) ease-out var(--release) forwards;
+  animation: press var(--down) ease-out var(--press) forwards, release 170ms ease-out var(--release) forwards;
 }
 
 @keyframes press {
@@ -66,7 +66,7 @@
 }
 
 .ripple + .ripple {
-  animation-delay: var(--start);
+  animation-delay: var(--second);
 }
 
 @keyframes ripple {

@@ -5,9 +5,8 @@ import Foundation
 struct CursorCue: Equatable {
     let sequence: Int
     let from, point, end: CGPoint
-    let travelMs, contactMs, dispatchMs, releaseMs: Double
-    let clicks: Int
-    let drag: Bool
+    let travelMs, dragMs: Double
+    let clicks, holdMs: Int
     let reducedMotion: Bool
     let startedAt = Date().timeIntervalSince1970 * 1000
 }

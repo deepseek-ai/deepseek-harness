@@ -7,7 +7,6 @@ import type { CuaOperationInput } from '@deepseek-ai/dsh-cua'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { z } from 'zod'
-import { PointerSample, planPointer } from './pointer-motion.ts'
 import { PointerCue } from './cue.ts'
 
 const Cursor = z.object({
@@ -15,7 +14,7 @@ const Cursor = z.object({
   rect: z.object({ x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive() }).strict().nullish(),
   cursor: PointerCue.nullable(),
 }).strict()
-const Reply = z.union([Cursor, PointerSample, z.object({ id: z.number().int(), error: z.string().optional() }).strict()])
+const Reply = z.union([Cursor, z.object({ id: z.number().int(), error: z.string().optional() }).strict()])
 
 interface Watch {
   readonly owner: SessionId
@@ -30,9 +29,8 @@ interface Watch {
  *
  * - `configure` switches whether the animator uses its static reduced-motion presentation (combining with the
  *   operating system's reduced-motion setting) and refreshes active overlays immediately.
- * - `point` moves the pointer of `window` to `pointer`. Before animated playback the animator sends its current
- *   pose and the Host sends a matching `play` plan. The animator answers at the gesture's dispatch time, at most
- *   `timeoutMs` after receiving the instruction. The Host stops an
+ * - `point` moves the pointer of `window` to `pointer` and plays its gesture. The animator answers when the input that
+ *   the gesture stands for should be posted, at most `timeoutMs` after it received the instruction. The Host stops an
  *   animator that has not answered after twice that time.
  * - `settle` reports that the owner's operation on `window` has finished: the pointer stays for its time, the border
  *   of `window` lights for its time, and each then fades out (or ends immediately under reduced motion).
@@ -47,14 +45,10 @@ export type AnimatorMessage =
   | { method: 'settle'; owner: string; window: string }
   | { method: 'clear'; owner: string }
 
-interface Pending extends PromiseWithResolvers<void> {
-  pointer?: Extract<AnimatorMessage, { method: 'point' }>['pointer']
-}
-
 interface Running {
   readonly handle: SubprocessHandle
   readonly stdin: NonNullable<SubprocessHandle['stdin']>
-  readonly pending: Map<number, Pending>
+  readonly pending: Map<number, PromiseWithResolvers<void>>
   /** Settles after the process has exited. */
   readonly exited: Promise<void>
   /** Set once this Host stops the process, whose exit is then expected; settles after that exit. */
@@ -166,8 +160,7 @@ export class Animator {
     }
     const running = this.current
     const id = ++this.sequence
-    const reply: Pending = Promise.withResolvers()
-    if (message.method === 'point') reply.pointer = message.pointer
+    const reply: PromiseWithResolvers<void> = Promise.withResolvers()
     running.pending.set(id, reply)
     running.stdin.write(JSON.stringify({ id, ...message }) + '\n')
     if (message.method !== 'point') return reply.promise
@@ -181,7 +174,7 @@ export class Animator {
       stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' } })
     assert(handle.stdin && handle.stdout && handle.stderr, 'The animator requires piped standard streams')
     const stderrTail = observeDiagnostics(handle.stderr, this.report)
-    const pending = new Map<number, Pending>()
+    const pending = new Map<number, PromiseWithResolvers<void>>()
     const gone = (): void => {
       this.disconnected(running)
       for (const reply of pending.values()) reply.reject(new HarnessError('The animator exited.', 'CUA_ANIMATOR_EXITED'))
@@ -201,14 +194,6 @@ export class Animator {
       try { reply = Reply.parse(JSON.parse(line)) } catch (_error) {
         // An unreadable answer leaves every pending instruction without one; stopping the animator rejects them.
         void this.stop(running)
-        return
-      }
-      if ('event' in reply && reply.event === 'sample') {
-        const request = pending.get(reply.id)
-        if (!request?.pointer || this.current !== running) return
-        const plan = planPointer(request.pointer, reply)
-        delete request.pointer
-        running.stdin.write(JSON.stringify({ method: 'play', id: reply.id, plan }) + '\n')
         return
       }
       if ('event' in reply) {

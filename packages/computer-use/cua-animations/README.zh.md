@@ -105,17 +105,16 @@ macOS 通过 SkyLight 通知、Windows 通过 WinEvent 钩子跟踪窗口变化�
 
 ### animator 协议
 
-加载[应用投屏](../app-cast/README.zh.md)时，Host 通过 `ctx.appCastOverlays` 注册 `cua-pointer` 数据源。订阅不会启动 animator。进程启动时，Host 重新发送已有订阅。客户端在 `app-cast.overlay` 插槽注册同键组件。CSS 按预览帧率分段播放移动和拖动，用负延迟追上已开始的动作。输入派发不等待预览绘制。
+加载[应用投屏](../app-cast/README.zh.md)时，Host 通过 `ctx.appCastOverlays` 注册 `cua-pointer` 数据源。订阅不会启动 animator。进程启动时，Host 重新发送已有订阅。Swift 和 C# 各自计算并播放桌面动画。Host 转发动作快照，客户端在 `app-cast.overlay` 插槽内用 TypeScript 和 CSS 独立绘制预览。预览沿用快照中的起点、目标和移动时长，自行计算按压、拖动和松开的时刻。移动和拖动按预览帧率分段播放，晚挂载时直接进入当前进度。输入派发不等待预览绘制。
 
 animator 通过 `cursor` 事件报告订阅编号、动作序号、开始时间和动作参数，隐藏时指针数据为 null。附属面板另带相对文档左上角的 `rect`。macOS 使用点，Windows 使用物理像素。移动或缩放窗口时，只有相对矩形改变才更新位置。动作序号不变，预览不会重新播放动画。
 
-animator 通过标准输入和输出交换 UTF-8 JSON 行。指令可重叠，通过数字 `id` 匹配应答 `{"id":1}` 或 `{"id":1,"error":"…"}`。动画模式下，冷却结束后 animator 通过 `sample` 报告当前指针姿态和缩放比例。Host 计算移动与按压关键帧、触底、派发和松开时刻，用同一 `id` 发送 `play`。只有原始 `point` 收到最终应答。预览只接收位置和时间等标量。目标消失时跳过绘制，标准输入关闭时退出。
+animator 从标准输入读取 UTF-8 JSON 行。对于每条带数字 `id` 的指令，animator 向标准输出写一行应答，成功时写 `{"id":1}`，拒绝时写 `{"id":1,"error":"…"}`。多条指令可以同时执行，通过 `id` 匹配应答。目标窗口不存在时，指令成功但不绘制任何内容。标准输入关闭后，animator 移除所有覆盖层并退出。
 
 | 指令 | 效果 | 应答时机 |
 |---|---|---|
 | `{"id","method":"configure","reducedMotion"}` | 切换 animator 是否强制启用静态减少动态效果表现（与操作系统设置共同生效），并立即刷新当前覆盖层。 | 立即。 |
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | 把 `window` 的指针移到窗口坐标中的该位置并演示 `gesture`：`{"kind":"move"}`、`{"kind":"click","count","holdMs"}` 或 `{"kind":"drag","toX","toY","durationMs"}`。 | 静态模式在安排反馈后应答，动画模式在手势应派发时或达到时限时应答。 |
-| `{"id","method":"play","plan"}` | 用关键帧和相对播放起点的毫秒偏移继续同一动作。 | 与 `point` 共用应答。 |
 | `{"id","method":"settle","owner","window"}` | 开始该 owner 各指针的 30 秒停留，并把 `window` 的边框点亮 60 秒。 | 立即。 |
 | `{"id","method":"clear","owner"}` | 结束该 owner 在所有边框和指针上的计时。其他 owner 的计时不受影响。 | 立即。 |
 | `{"id","method":"watch","watch","owner","window"}` | 按会话和窗口订阅指针动作，附属面板另传所属窗口 `document`。 | 立即。 |
@@ -128,7 +127,6 @@ animator 通过标准输入和输出交换 UTF-8 JSON 行。指令可重叠，�
 | 路径 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 事件监听器和配置。 |
-| [`src/pointer-motion.ts`](src/pointer-motion.ts) | 根据原生姿态生成关键帧和各阶段的时间偏移。 |
 | [`src/animator.ts`](src/animator.ts) | 管理进程生命周期、处理指令应答并向 Host 转发原生警告。 |
 | [`native/macos`](native/macos) | macOS animator：指令循环、覆盖面板、Metal 边框、指针图层。 |
 | [`native/windows`](native/windows) | Windows animator：指令循环、覆盖窗口、D3D12 边框、指针。 |
@@ -177,6 +175,6 @@ animator 通过标准输入和输出交换 UTF-8 JSON 行。指令可重叠，�
 <details>
 <summary>维护者工作上下文</summary>
 
-macOS animator 是一个 Swift 包：`python3 packages/computer-use/cua-macos/native/tests/test_swift.py --package-path packages/computer-use/cua-animations/native --no-parallel` 运行其测试，这些测试把边框像素与 [`tests/fixtures/window-border-pixels.csv`](native/tests/fixtures/window-border-pixels.csv) 比较。指针曲线的数值样例见 [Host 测试](tests/pointer-motion.spec.ts)。Windows animator 的检查是独立的工程：先构建 [`native/windows/CuaAnimator.slnx`](native/windows/CuaAnimator.slnx)，再运行 `dotnet run --project packages/computer-use/cua-animations/native/windows/tests/CuaAnimator.Tests.csproj --configuration Release --no-build`；在交互会话中加 `--gpu-border <目录>` 检查边框像素，或加 `--overlays <animator 可执行文件>` 检查构建出的 animator 保留边框和指针窗口的时间，以及边框淡出时不透明度的逐步变化。`native/tests/benchmark/border_resize.py` 测量脚本化缩放期间的边框重绘。
+macOS animator 是一个 Swift 包：`python3 packages/computer-use/cua-macos/native/tests/test_swift.py --package-path packages/computer-use/cua-animations/native --no-parallel` 运行其测试，这些测试把边框像素与 [`tests/fixtures/window-border-pixels.csv`](native/tests/fixtures/window-border-pixels.csv) 比较，把指针曲线与共用向量比较。Windows animator 的检查是独立的工程：先构建 [`native/windows/CuaAnimator.slnx`](native/windows/CuaAnimator.slnx)，再运行 `dotnet run --project packages/computer-use/cua-animations/native/windows/tests/CuaAnimator.Tests.csproj --configuration Release --no-build`；在交互会话中加 `--gpu-border <目录>` 检查边框像素，或加 `--overlays <animator 可执行文件>` 检查构建出的 animator 保留边框和指针窗口的时间，以及边框淡出时不透明度的逐步变化。`native/tests/benchmark/border_resize.py` 测量脚本化缩放期间的边框重绘。
 
 </details>

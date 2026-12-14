@@ -108,17 +108,10 @@ internal static class OverlayChecks
             id++;
             process.StandardInput.Write($"{{\"id\":{id},{fields}}}\n");
             process.StandardInput.Flush();
-            var sentPlan = false;
             var answer = $"{{\"id\":{id}}}";
             for (var end = clock.Elapsed.TotalSeconds + 5; !answers.Contains(answer); Thread.Sleep(15))
             {
                 Forms.Application.DoEvents();
-                if (!sentPlan && answers.Any(line => line.Contains($"\"event\":\"sample\",\"id\":{id},")))
-                {
-                    process.StandardInput.WriteLine($$$"""{"id":{{{id}}},"method":"play","plan":{"travelMs":0,"contactMs":0,"dispatchMs":0,"releaseMs":0,"restMs":0,"approach":[],"slide":[],"press":null}}""");
-                    process.StandardInput.Flush();
-                    sentPlan = true;
-                }
                 if (clock.Elapsed.TotalSeconds > end) throw new Exception($"The animator did not answer instruction {id}");
             }
             checks++;

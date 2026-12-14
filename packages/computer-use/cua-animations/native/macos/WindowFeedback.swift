@@ -27,8 +27,11 @@ import QuartzCore
         var pointed = Presence()
         /// Owners whose pointer action has not finished; `finishedInput` starts the stay of their pointer.
         var activePointers = Set<String>()
-        var nextMove = ContinuousClock.now
-        var actionId = 0
+        /// When the latest pointer action dispatched its input, whether it pressed, and the seconds from dispatch
+        /// until its release starts (a click's hold or a drag's slide).
+        var holdEnd = ContinuousClock.now
+        var pressed = false
+        var releaseDelay = 0.0
         var lastSize: CGSize?
         var radius: CGFloat = 0
 
@@ -311,25 +314,30 @@ import QuartzCore
 
     func point(
         _ window: UInt32, at pt: CGPoint, gesture: PointerGesture, owner: String, sequence: Int,
-        deadline: ContinuousClock.Instant, planFor: @MainActor ([String: Any]) async -> PointerMotion.Plan?
+        deadline: ContinuousClock.Instant
     ) async throws {
         guard let e = entry(window) else { return }
         if e.pointerOwner != owner { e.cue = nil }
         e.pointerOwner = owner
-        e.actionId = sequence
         e.activePointers.insert(owner)
         // A pointer that is fading out stays and plays this action from where it rests.
         e.pointed.hold(owner, until: deadline.advanced(by: .seconds(Self.stay)))
         refresh()
         guard e.panel.isVisible else { return }
-        let taps: Int
-        var destination: CGPoint?
+        var taps = 0
+        var hold: Double?
+        var drag: (end: CGPoint, milliseconds: Int)?
         switch gesture {
-        case .move: taps = 0
-        case .click(let count, _): taps = count
-        case .drag(let end, _):
+        case .move: break
+        case .click(let count, let milliseconds):
+            taps = count
+            if count == 1, milliseconds > 0 { hold = Double(milliseconds) / 1000 }
+        case .drag(let end, let milliseconds):
             taps = 1
-            destination = end
+            drag = (end, milliseconds)
+            hold =
+                PointerMotion.grip
+                + PointerMotion.duration(distance: hypot(end.x - pt.x, end.y - pt.y), drag: milliseconds)
         }
         func act<T>(_ body: () -> T) -> T {
             CATransaction.begin()
@@ -337,55 +345,59 @@ import QuartzCore
             defer { CATransaction.commit() }
             return body()
         }
-        func publish(_ plan: PointerMotion.Plan?) {
-            let from = e.cue == nil ? nil : plan?.approach.first
-            e.cue = CursorCue(
-                sequence: sequence, from: from.map { CGPoint(x: $0.x, y: $0.y) } ?? pt, point: pt, end: destination ?? pt,
-                travelMs: plan?.travelMs ?? 0, contactMs: plan?.contactMs ?? 0,
-                dispatchMs: plan?.dispatchMs ?? 0, releaseMs: plan?.releaseMs ?? 0,
-                clicks: taps, drag: destination != nil, reducedMotion: plan == nil)
+        func publish(travel: Double, reducedMotion: Bool) {
+            let from = e.cue?.end ?? pt
+            e.cue = CursorCue(sequence: sequence, from: from, point: pt, end: drag?.end ?? pt,
+                              travelMs: travel * 1000, dragMs: Double(drag?.milliseconds ?? 0),
+                              clicks: taps, holdMs: drag == nil ? Int(((hold ?? 0) * 1000).rounded()) : 0,
+                              reducedMotion: reducedMotion)
             if sharing.requested(window, by: owner) { invalidate() }
         }
+        // Reduced motion never holds the input event; a newer action replaces this one's static state.
         if !animated {
-            act { e.pointer.still(at: pt, pressed: taps > 0, to: destination) }
-            publish(nil)
-            e.nextMove = .now
+            act { e.pointer.still(at: pt, pressed: taps > 0, to: drag?.end) }
+            publish(travel: 0, reducedMotion: true)
+            e.pressed = false
+            e.releaseDelay = 0
             return
         }
-        func current() -> Bool {
-            e.pointerOwner == owner && e.actionId == sequence && e.panel.isVisible
-                && entries[window] === e && ContinuousClock.now < deadline
-        }
-        if e.nextMove > .now {
-            try await Task.sleep(until: min(e.nextMove, deadline), clock: .continuous)
-        }
-        guard current(), let plan = await planFor(e.pointer.sample(sequence)), current(), animated else { return }
-        let began = ContinuousClock.now
-        func reach(_ offsetMs: Double) async throws {
-            let instant = began.advanced(by: .milliseconds(offsetMs))
-            if instant > .now { try await Task.sleep(until: min(instant, deadline), clock: .continuous) }
+        var next = ContinuousClock.now
+        func wait(_ seconds: Double) async throws {
+            next = next.advanced(by: .seconds(seconds))
+            try await Task.sleep(until: min(next, deadline), clock: .continuous)
             try Task.checkCancellation()
-            guard current() else { throw CancellationError() }
+            guard e.pointerOwner == owner else { throw CancellationError() }
         }
-        act { e.pointer.move(to: pt, samples: plan.approach) }
-        publish(plan)
-        if let press = plan.press {
-            try await reach(plan.travelMs)
-            act { e.pointer.press(press) }
-            try await reach(plan.contactMs)
-            act { e.pointer.ripple(size: 1) }
+        try await wait(
+            PointerMotion.cooldown(
+                elapsed: e.holdEnd.duration(to: next) / .seconds(1), pressed: e.pressed, releaseDelay: e.releaseDelay))
+        let travel = act { e.pointer.move(to: pt) }
+        publish(travel: travel, reducedMotion: false)
+        try await wait(travel)
+        var elapsed = 0.0
+        func reach(_ offset: Double) async throws {
+            try await wait(offset - elapsed)
+            elapsed = offset
         }
-        try await reach(plan.dispatchMs)
-        if let destination {
-            act {
-                e.pointer.move(to: destination, samples: plan.slide)
-                let seconds = (plan.releaseMs - plan.dispatchMs) / 1000
-                if seconds > 0 { e.pointer.tether(from: pt, to: destination, duration: seconds) }
+        if taps > 0 { act { e.pointer.press(count: taps, hold: hold) } }
+        for contact in PointerMotion.contacts(count: taps) {
+            try await reach(contact.at)
+            act { e.pointer.ripple(size: contact.size) }
+        }
+        var releaseDelay = hold ?? 0
+        if let drag {
+            try await reach(PointerMotion.hold(count: taps, drag: true))
+            releaseDelay = act {
+                let seconds = e.pointer.move(to: drag.end, drag: drag.milliseconds)
+                if seconds > 0 { e.pointer.tether(from: pt, to: drag.end, duration: seconds) }
+                return seconds
             }
-        } else if taps > 1 {
-            act { e.pointer.ripple(size: 1.25) }
+        } else {
+            try await reach(PointerMotion.hold(count: taps))
         }
-        e.nextMove = ContinuousClock.now.advanced(by: .milliseconds(plan.restMs))
+        e.holdEnd = .now
+        e.pressed = taps > 0
+        e.releaseDelay = releaseDelay
     }
 }
 

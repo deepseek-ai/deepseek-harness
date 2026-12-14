@@ -31,11 +31,6 @@ internal static class InstructionChecks
         check(Instruction.Parse("""{"id":13,"method":"unwatch","watch":7}""", out _)
             == new Instruction(13, "unwatch", Watch: 7), "An unwatch removes only the specified subscription");
 
-        const string play = """{"id":7,"method":"play","plan":{"travelMs":0,"contactMs":75,"dispatchMs":75,"releaseMs":575,"restMs":700,"approach":[],"slide":[],"press":null}}""";
-        check(Instruction.Parse(play, out _) is { Id: 7, Plan.DispatchMs: 75 }, "Playback continues the same point");
-        var early = play.Replace("\"dispatchMs\":75", "\"dispatchMs\":74");
-        check(Instruction.Parse(early, out var refusedId) == null && refusedId == 7, "Dispatch cannot precede contact");
-
         const string reordered = """{"pointer":{"gesture":{"count":"unused","kind":"move"},"y":0,"x":0},"window":"1","timeoutMs":1,"owner":"a","id":0,"method":"point"}""";
         check(Instruction.Parse(reordered, out _) == new Instruction(0, "point", "a", 1, new Cue(0, 0), 1),
             "Methods and gesture kinds can follow their fields; a move ignores click-only fields");
