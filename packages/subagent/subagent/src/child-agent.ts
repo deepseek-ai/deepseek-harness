@@ -27,8 +27,9 @@ import type {} from '@deepseek-ai/dsh-permission-presets'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 // Type-only: make `ctx.get('execHostPolicy')` resolve to the execution-host selection when composed — a child
 // inherits the machines its parent may use opportunistically (the documented `ctx.get` pattern), never as a
-// hard dep.
-import type { AllowedHost } from '@deepseek-ai/dsh-exec-host-policy'
+// hard dep. The values a delegation carries have their own structural type, so the published declarations name no
+// package this one only dev-depends on.
+import type {} from '@deepseek-ai/dsh-exec-host-policy'
 import { delegationDepthOf } from './depth.ts'
 import { SubagentError } from './error.ts'
 
@@ -217,6 +218,11 @@ function applyChildOverrides(childCtx: Context, composition: ChildComposition): 
   if (composition.toolFilter !== undefined) childCtx.tools.restrict(composition.toolFilter)
 }
 
+/** One machine of a parent's list, as a delegation carries it: the local machine, or an execution host with its directory. */
+type DelegatedHost =
+  | { readonly kind: 'local' }
+  | { readonly kind: 'exec-host'; readonly id: string; readonly cwd: string }
+
 /** Policy seeded onto a child session's log at the delegation boundary. */
 export interface DelegatedPolicyOverrides {
   /**
@@ -236,7 +242,7 @@ export interface DelegatedPolicyOverrides {
    * The machines the parent's tool calls may run on and the one they run on now, or `undefined` without the
    * exec-host-policy service. The child starts with both.
    */
-  readonly execHosts: { readonly hosts: readonly AllowedHost[]; readonly current: AllowedHost } | undefined
+  readonly execHosts: { readonly hosts: readonly DelegatedHost[]; readonly current: DelegatedHost } | undefined
 }
 
 /**

@@ -67,7 +67,7 @@ kind: "package-reference"
 
 `ExecHostToolRegistry` 是执行主机注册表：它本身没有工具，`ctx.tools` 在其中包含每个查看作用域所选根的视图，并在每次查询时解析。它按 `ExecHostStyle` 的改写结果提供该视图。`SwitchStyle` 复制每个既未声明 `host: 'explicit'` 也未声明 `'independent'` 的条目，保留其原型和属性描述符，并添加 `resolveHost`，返回调用方 Agent 的 Session 所选的目标：主机及其目录。每个副本在 `origin` 中指明来源，PTC 根的提示 section 沿该链查找。风格为每个根定义只保留一份副本，因为模型步骤只接受它声明过的条目对象。工具管线在准备根调用时调用一次 `resolveHost`，在策略之前拒绝不支持的组合，并让程序调用使用其 `run_code` 调用的目标。
 
-`ctx.execHostPolicy` 是 Host 插件使用的 Host 服务。它的操作都是同步的，不联系任何主机。`setAllowedHosts(session, hosts)` 替换该 Session 的工具调用可以在其上运行的机器，不改变其他任何内容：调用仍留在当前运行的机器上。条目可以是本机 `{ kind: 'local' }`，也可以是以句柄指定的执行主机及其上解析相对路径的目录 `{ kind: 'exec-host', id, cwd }`。这次调用拒绝空列表和重复列出的机器；它不检查主机是否已注册，也不检查目录是否存在，因此从进程外部取得其中任一项的调用方（例如[新建会话选项](../client-ui-exec-host/README.zh.md)的 Remote）要先在该主机上检查。`allowedHosts(session)` 读取该列表；在记录列表之前，列表只有本机。`currentHost(session)` 读取 Session 的调用所在的机器；`setCurrentHost(session, host)` 让后续调用在一台机器上运行，对执行主机则在给定的目录中运行，并且不查阅列表；它拒绝移动使用过 worktree 插件的 Session。[subagent 运行时](../../subagent/subagent/README.zh.md)在本地子级启动时，通过这两个 setter 把父级的列表和当前主机复制到该子级。`allowHostSwitch` 和 `localAlias` 报告决定模型上下文如何描述主机的配置。
+`ctx.execHostPolicy` 是 Host 插件使用的 Host 服务。它的操作都是同步的，不联系任何主机。`setAllowedHosts(session, hosts)` 替换该 Session 的工具调用可以在其上运行的机器，不改变其他任何内容：调用仍留在当前运行的机器上。条目可以是本机 `{ kind: 'local' }`，也可以是以句柄指定的执行主机及其上解析相对路径的目录 `{ kind: 'exec-host', id, cwd }`。这次调用拒绝空列表、`id` 为空的执行主机和重复列出的机器；它不检查主机是否已注册，也不检查目录是否存在，因此从进程外部取得其中任一项的调用方（例如[新建会话选项](../client-ui-exec-host/README.zh.md)的 Remote）要先在该主机上检查。`allowedHosts(session)` 读取该列表；在记录列表之前，列表只有本机。`currentHost(session)` 读取 Session 的调用所在的机器；`setCurrentHost(session, host)` 让后续调用在一台机器上运行，对执行主机则在给定的目录中运行，并且不查阅列表；它拒绝 `id` 为空的执行主机，也拒绝移动使用过 worktree 插件的 Session。`id` 至少要有一个字符，因为 `workspace-root/change` 会记录它，而工作目录的读取方会拒绝空的 `id`。[subagent 运行时](../../subagent/subagent/README.zh.md)在本地子级启动时，通过这两个 setter 把父级的列表和当前主机复制到该子级。`allowHostSwitch` 和 `localAlias` 报告决定模型上下文如何描述主机的配置。
 
 该列表是插件记录 `plugin:exec-host-policy/allowed-hosts`，其 payload 是完整列表；以日志中的最后一条记录为准。当前主机单独记录：`setCurrentHost` 和 `change_host` 都追加 `workspace-root/change` `{ cwd, host: { id, cwd } }`，其中 `cwd` 是 Session 当前的本地目录，`host` 给出执行主机及其目录；选择本地主机时只追加 `{ cwd }`。工作目录服务没有记录该事件的操作，因此插件直接追加，并在同一个同步步骤中读取本地目录。目录读取方只读取 `cwd`，因此不会把其他主机上的路径当作本地目录。仅宿主可见的 `execHostPolicy` projection 把二者折叠为允许的主机、每个执行主机上次的目录以及 Session 是否使用过 worktree 插件。
 
@@ -195,12 +195,12 @@ Tool calls run on host "<host>" (<display name>) in directory "<cwd>"; relative 
 - **只有支持执行主机的工具能在其他主机上运行**——选中其他主机时，其他所有工具都以 `HOST_UNSUPPORTED` 失败，声明 `host: 'independent'`、调用不接收目标机器的工具除外。该错误会给出所选主机，并建议切换回本地主机，模型无法切换主机时也是如此。
 - **只有部署允许时模型才切换主机**——没有 profile 或 bundle 设置 `allowHostSwitch`；执行主机 bundle 的新建会话选项通过 `ctx.execHostPolicy` 记录主机，需要由模型切换的组合自行设置该标志。
 - **允许的主机暂不限制调用在哪里运行**——Host 插件记录该列表，子级也会复制它，但无论列表包含什么，`setCurrentHost`、`change_host`、`parameter` 风格和 `prefix` 风格都接受每一台执行主机和本机。列表不包含本机时，本地目录移动（例如进入 worktree）同样会选择本机。
-- **列表不经检查就被记录**——它可以指向未注册的主机或不存在的目录，在那里的调用会在运行时失败。列表去掉 Session 的调用所在的机器时，调用仍留在那台机器上，直到 `setCurrentHost` 或 `change_host` 选择另一台机器。
+- **列表不经检查就被记录**——它可以指向未注册的主机或不存在的目录，在那里的调用会在运行时失败。执行主机的 `id` 为空时会被拒绝，因为 `workspace-root/change` 携带它。列表去掉 Session 的调用所在的机器时，调用仍留在那台机器上，直到 `setCurrentHost` 或 `change_host` 选择另一台机器。
 - **使用过 worktree 插件的 Session 停留在本机**——checkout 记录描述的是本地目录，因此在这样的 Session 中 `change_host` 拒绝切换主机；要使用其他主机，请开启新的 Session。`parameter` 和 `prefix` 风格不做此检查，因为它们的调用不记录选择。
 - **本地目录移动会让工具调用回到本机**——工作目录服务把宿主移动（例如进入 worktree）记录为不带 `host` 的 `workspace-root/change`，这会选择本地主机；之后需要再次调用 `change_host`。
 - **卸载插件或在没有插件时恢复会让工具调用回到本机**——没有该插件时，没有风格绑定调用，即使 Session 最后一个 `workspace-root/change` 指向其他主机，调用也在本地运行；较旧的 dsh 或不含该插件的组合只读取其 `cwd`。选中主机的上下文随插件一起消失。
 - **只有本地子 Agent 继承主机**——subagent 运行时在本进程中启动的子级，在委派开始时复制父级允许的主机和当前主机，父级之后的变化不会传到子级。外部 subagent 后端在本机上运行自己的进程；由定时任务或其他 Session 工具创建的 Session 一开始只有本机。
-- **`subagent` 工具的 `cwd` 指的是本地目录**——它在本机上解析，父级的调用在其他主机上运行时也是如此，因此无法把子级放到该主机的另一个目录中。
+- **委派出的子级的 `cwd` 指的是本地目录**——Host 插件传给 subagent 服务的 `SubagentActivationSpec` 中的 `cwd` 在本机上解析，父级的调用在其他主机上运行时也是如此，因此无法把子级放到该主机的另一个目录中。`subagent` 工具不接收目录。
 - **选择主机会通知目录观察方**——`workspace-root/change` 的读取方（例如变更请求面板）会把每次选择当作 `cwd` 不变的事件接收，并可能重新检查本地 checkout。
 - **结果路径不标明主机**——结果中的 `path` 值是所选主机上的路径，没有标明是哪台主机。
 - **远程约束只有命令需要 runner**——其他主机上的调用按其解析出的模式运行，或按有人在本机批准的更宽模式运行。守护进程的文件围栏在任何平台上都约束 `write`、`edit` 和 `apply_patch` 在该主机上的写入，而 `read-only` 或 `workspace-write` 下的 `bash` 命令需要该主机上有可用的沙箱 runner（Linux 上是 `bwrap`），否则以 `SANDBOX_UNAVAILABLE` 失败，而不是不受约束地运行。不会发送额外的可写根目录。

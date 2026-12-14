@@ -152,11 +152,12 @@ describe('execHostPolicy service', () => {
     expect(selections(owner)).toEqual([])
   })
 
-  it('refuses an empty list and a machine listed more than once, recording nothing', async () => {
+  it('refuses an empty list, an execution host without a handle, and a machine listed more than once, recording nothing', async () => {
     const ctx = await boot()
     const owner = await agent(ctx)
     const cases: readonly (readonly [readonly AllowedHost[], string])[] = [
       [[], 'a Session needs at least one host for its tool calls'],
+      [[LOCAL_HOST, { kind: 'exec-host', id: '', cwd: directory! }], 'an execution host needs an id'],
       [[LOCAL_HOST, LOCAL_HOST], 'the local machine is listed more than once'],
       [[build(directory!), LOCAL_HOST, build('/srv')], 'host "build" is listed more than once'],
     ]
@@ -167,6 +168,17 @@ describe('execHostPolicy service', () => {
     }
     expect(lists(owner)).toEqual([])
     expect(ctx.execHostPolicy.allowedHosts(owner.session)).toEqual([LOCAL_HOST])
+  })
+
+  it('refuses a current host without a handle, recording nothing', async () => {
+    const ctx = await boot()
+    const owner = await agent(ctx)
+    expect(() => { ctx.execHostPolicy.setCurrentHost(owner.session, { kind: 'exec-host', id: '', cwd: directory! }) })
+      .toThrow(expect.objectContaining({
+        name: 'ExecHostSelectionError', code: 'EXEC_HOST_SELECTION_INVALID', message: 'an execution host needs an id',
+      }))
+    expect(selections(owner)).toEqual([])
+    expect(ctx.execHostPolicy.currentHost(owner.session)).toEqual(LOCAL_HOST)
   })
 
   it('accepts an unregistered host, a host named as the local one, and a directory no host has, without contacting a host', async () => {
@@ -257,8 +269,15 @@ describe('execHostPolicy service', () => {
     const ctx = await boot()
     const owner = await agent(ctx)
     ctx.execHostPolicy.setAllowedHosts(owner.session, [build(directory!)])
-    appendPluginRecord(owner.session, 'plugin:exec-host-policy/allowed-hosts', { hosts: [] })
-    expect(ctx.execHostPolicy.allowedHosts(owner.session)).toEqual([build(directory!)])
+    const records: readonly unknown[] = [
+      { hosts: [] },
+      // A written handle of at least one character is what the reader requires.
+      { hosts: [{ kind: 'exec-host', id: '', cwd: directory! }] },
+    ]
+    for (const data of records) {
+      appendPluginRecord(owner.session, 'plugin:exec-host-policy/allowed-hosts', data as AllowedHostsRecord)
+      expect(ctx.execHostPolicy.allowedHosts(owner.session)).toEqual([build(directory!)])
+    }
   })
 
   it('is removed with the plugin', async () => {

@@ -1,5 +1,5 @@
 /**
- * The `execHostOption` Remote: the hosts it lists, the directories it reads on a host, and the allowed hosts and
+ * The `execHostOption` Remote: the hosts it lists, the directory it checks on a host, and the allowed hosts and
  * current host it records through `ctx.execHostPolicy`. The last cases run the real exec-host-policy service over an
  * execution host whose remote functions execute in this process, so the committed `workspace-root/change` is the one
  * a Session keeps.
@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { ExecHostHandle, ExecHostOpenProgressReporter } from '@deepseek-ai/dsh-exec-host'
+import type { ExecHostDefineOptions, ExecHostFunction, ExecHostHandle, ExecHostOpenProgressReporter, ExecHostValue } from '@deepseek-ai/dsh-exec-host'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -52,14 +52,12 @@ async function newSession(): Promise<Session> {
 async function boot(services: {
   readonly execHostPolicy?: object
   readonly execHosts?: object
-  readonly workingDirectory?: object
 }): Promise<ExecHostOptionService> {
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(MemorySessionDataService)
   if (services.execHostPolicy !== undefined) ctx.provide('execHostPolicy', services.execHostPolicy)
   if (services.execHosts !== undefined) ctx.provide('execHosts', services.execHosts)
-  if (services.workingDirectory !== undefined) ctx.provide('workingDirectory', services.workingDirectory)
   await ctx.plugin(ExecHostOptionService)
   const remote = ctx.get('execHostOption')
   if (remote === undefined) throw new Error('the execution-host service did not register')
@@ -68,23 +66,25 @@ async function boot(services: {
 
 const LOCAL_HOST: AllowedHost = { kind: 'local' }
 
-/** One call that changes a Session, as a exec-host-policy service double received it. */
+/** One call, as an exec-host-policy service double received it. */
 type ServiceCall = readonly ['setAllowedHosts', readonly AllowedHost[]] | readonly ['setCurrentHost', AllowedHost]
 
 /**
- * A exec-host-policy service double that records the calls that change a Session, in order.
- * @param options - the list the Session starts with, the local machine alone by default, and the failure
- *   `setCurrentHost` raises.
+ * An exec-host-policy service double that records the calls that change a Session, in order.
+ * @param options - the list the Session starts with, the local machine alone by default, the machine its calls run
+ *   on, the local machine by default, and the failure `setCurrentHost` raises.
  * @returns the service and the calls it received.
  */
 function hostService(
-  options: { readonly allowed?: readonly AllowedHost[]; readonly failure?: unknown } = {},
+  options: { readonly allowed?: readonly AllowedHost[]; readonly current?: AllowedHost; readonly failure?: unknown } = {},
 ): { service: object; calls: ServiceCall[] } {
   const calls: ServiceCall[] = []
   let allowed = options.allowed ?? [LOCAL_HOST]
+  let current = options.current ?? LOCAL_HOST
   const service = {
     localAlias: 'local',
     allowedHosts: () => allowed,
+    currentHost: () => current,
     setAllowedHosts: (_session: Session, hosts: readonly AllowedHost[]) => {
       calls.push(['setAllowedHosts', hosts])
       allowed = hosts
@@ -92,6 +92,7 @@ function hostService(
     setCurrentHost: (_session: Session, host: AllowedHost) => {
       if (options.failure !== undefined) throw options.failure
       calls.push(['setCurrentHost', host])
+      current = host
     },
   }
   return { service, calls }
@@ -100,6 +101,36 @@ function hostService(
 /** A registry double that only lists its execution hosts, as choosing one needs. */
 function listingRegistry(...handles: readonly string[]): object {
   return { list: () => handles.map(handle => execHostInfo(handle, `${handle} host`)) }
+}
+
+/** A registry over this machine's files, whose directory listing fails as an unreadable directory's would. */
+function unlistableRegistry(): object {
+  const registry = inProcessRegistry([execHostInfo('build', 'Build host')])
+  return {
+    ...registry,
+    define: (fn: ExecHostFunction<ExecHostValue>, options: ExecHostDefineOptions<unknown>) => {
+      const run = registry.define(fn, options)
+      return async (handle: ExecHostHandle, args: Parameters<typeof run>[1], env: Parameters<typeof run>[2]) => {
+        if ((args as { op?: string }).op === 'list') throw runFailure({ name: 'FsError', message: 'cannot list', code: 'FS_PERMISSION_DENIED' })
+        return await run(handle, args, env)
+      }
+    },
+  }
+}
+
+/** A registry over this machine's files whose stat fails as an unreachable host's would, after the path resolves. */
+function failingStatRegistry(): object {
+  const registry = inProcessRegistry([execHostInfo('build', 'Build host')])
+  return {
+    ...registry,
+    define: (fn: ExecHostFunction<ExecHostValue>, options: ExecHostDefineOptions<unknown>) => {
+      const run = registry.define(fn, options)
+      return async (handle: ExecHostHandle, args: Parameters<typeof run>[1], env: Parameters<typeof run>[2]) => {
+        if ((args as { op?: string }).op === 'stat') throw new HarnessError('the host closed', 'EXEC_HOST_UNREACHABLE')
+        return await run(handle, args, env)
+      }
+    },
+  }
 }
 
 /** A registry whose every run reports a missing path, so a read fails without touching a filesystem. */
@@ -140,7 +171,12 @@ function execHostInfo(handle: string, displayName = handle): { readonly handle: 
  * @returns the Remote and the temporary directory.
  */
 async function bench(
-  options: { readonly cwd?: string; readonly home?: string | ((root: string) => string); readonly execHostPolicy?: object } = {},
+  options: {
+    readonly cwd?: string
+    readonly home?: string | ((root: string) => string)
+    readonly execHostPolicy?: object
+    readonly execHosts?: object
+  } = {},
 ): Promise<{ remote: ExecHostOptionService; root: string }> {
   directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-client-ui-exec-host-')))
   await mkdir(join(directory, 'alpha'))
@@ -149,7 +185,7 @@ async function bench(
   const home = typeof options.home === 'function' ? options.home(directory) : (options.home ?? directory)
   const remote = await boot({
     ...options.execHostPolicy === undefined ? {} : { execHostPolicy: options.execHostPolicy },
-    execHosts: inProcessRegistry([execHostInfo('build', 'Build host')], { cwd: options.cwd ?? directory, home }),
+    execHosts: options.execHosts ?? inProcessRegistry([execHostInfo('build', 'Build host')], { cwd: options.cwd ?? directory, home }),
   })
   return { remote, root: directory }
 }
@@ -168,23 +204,18 @@ describe('state', () => {
     })
   })
 
-  it('reports the selection the Session recorded', async () => {
-    const { service } = hostService()
-    const remote = await boot({
-      execHostPolicy: service,
-      workingDirectory: { host: () => ({ id: 'build', cwd: '/srv/app' }) },
-    })
-    // Without a registry there is nothing to offer, while the recorded selection stays visible.
+  it('reports the current host the service answers', async () => {
+    const { service } = hostService({ current: { kind: 'exec-host', id: 'build', cwd: '/srv/app' } })
+    const remote = await boot({ execHostPolicy: service })
+    // Without a registry there is nothing to offer, while the selection stays visible.
     await expect(remote.state(await newSession(), AbortSignal.timeout(5_000))).resolves.toEqual({
       hosts: [], selection: { host: 'build', cwd: '/srv/app' },
     })
   })
 
   it('lists no hosts and no selection while the Host runs no exec-host-policy service', async () => {
-    const remote = await boot({
-      execHosts: listingRegistry('build'),
-      workingDirectory: { host: () => ({ id: 'build', cwd: '/srv/app' }) },
-    })
+    // A selection the log still holds stays hidden: without the service every call runs on this machine.
+    const remote = await boot({ execHosts: listingRegistry('build') })
     await expect(remote.state(await newSession(), AbortSignal.timeout(5_000))).resolves.toEqual({
       hosts: [], selection: null,
     })
@@ -620,6 +651,27 @@ describe('setSelection', () => {
       },
     })
     await expect(remote.setSelection(await newSession(), 'build', '/srv/app', controller.signal)).rejects.toThrow('cancelled')
+    expect(calls).toEqual([])
+  })
+
+  it('accepts a directory whose entries cannot be listed, which a selection never reads', async () => {
+    const { service, calls } = hostService()
+    const { remote, root } = await bench({ execHostPolicy: service, execHosts: unlistableRegistry() })
+    const chosen = { kind: 'exec-host', id: 'build', cwd: root } as const
+    await expect(remote.setSelection(await newSession(), 'build', root, AbortSignal.timeout(5_000))).resolves.toEqual({
+      host: 'build', cwd: root,
+    })
+    expect(calls).toEqual([['setAllowedHosts', [chosen]], ['setCurrentHost', chosen]])
+  })
+
+  it('reports an unavailable host when only the metadata read fails', async () => {
+    const { service, calls } = hostService()
+    // The path resolves, and reading its metadata fails as a broken host would after the resolve succeeded.
+    const remote = await boot({ execHostPolicy: service, execHosts: failingStatRegistry() })
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'execHostOption/unavailable',
+      details: { host: 'build' },
+    })
     expect(calls).toEqual([])
   })
 })

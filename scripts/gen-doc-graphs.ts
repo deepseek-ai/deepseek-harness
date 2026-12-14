@@ -251,8 +251,8 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'client-ui-exec-host',
     title: 'Execution host a Session\'s tool calls run on',
     mode: 'service',
-    consumers: ['exec-host-policy'],
-    note: 'Serves the New Session option that lists the registered execution hosts, browses one host\'s directories, and records the Session\'s execution host and directory through `ctx.execHostPolicy`, which owns the `workspace-root/change` record and the directory check on that host.',
+    consumers: ['client-ui-exec-host'],
+    note: 'Serves the New Session option that lists the registered execution hosts, lists a host\'s directories, and records the Session\'s execution host and directory through `ctx.execHostPolicy`; the Remote resolves a chosen directory on the host and reads its metadata there, without listing it, and the service it then calls contacts no host.',
   },
   {
     key: 'pluginMarket',
@@ -334,8 +334,8 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Tool call host selection',
     mode: 'service',
     implementations: ['exec-host-policy'],
-    consumers: ['tool-fs', 'tool-bash', 'tool-fs-search', 'agent-instructions', 'tool-skill', 'skill-filesystem', 'sandbox-policy', 'harness-dev-context', 'cli-account', 'working-directory-context'],
-    note: 'A Host plugin reads the selectable hosts and records the host a Session\'s tool calls run on; the same selection decides which entries the execution-host registry offers and where a bound call runs. Plugins that build model context read from it whether the model can switch hosts.',
+    consumers: ['tool-fs', 'tool-bash', 'tool-fs-search', 'agent-instructions', 'tool-skill', 'skill-filesystem', 'sandbox-policy', 'harness-dev-context', 'cli-account', 'working-directory-context', 'client-ui-exec-host', 'subagent'],
+    note: 'A Host plugin reads and records the machines a Session may use and the one its calls run on; the same selection decides which entries the execution-host registry offers and where a bound call runs, and a local child copies both to its own Session through `setAllowedHosts` and `setCurrentHost`. Plugins that build model context read from it whether the model can switch hosts.',
   },
   {
     key: 'workingDirectory',

@@ -15,7 +15,6 @@ import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { AllowedHost, ExecHostPolicyService } from '@deepseek-ai/dsh-exec-host-policy'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import type {} from '@deepseek-ai/dsh-working-directory'
 import type {
   ExecHostOptionConnectProgress, ExecHostOptionDirectory, ExecHostOptionHost, ExecHostOptionListing,
   ExecHostOptionSelection, ExecHostOptionState, ExecHostOptionUnavailableReason,
@@ -127,9 +126,9 @@ function selectionFailure(host: string | null, error: unknown): RemoteError {
 
 /**
  * Serves the New Session execution-host option. The hosts it offers are the registered execution hosts, and the
- * Session's selection is the one `ctx.workingDirectory` reads from the log. A choice reads its directory on the
- * host through {@link ExecHostFiles}, as the directory menu does, then replaces the Session's allowed hosts and
- * selects the host through `ctx.execHostPolicy`, which contacts no host.
+ * Session's selection is the machine `ctx.execHostPolicy` reports. A choice reads its directory on the host through
+ * {@link ExecHostFiles}, then replaces the Session's allowed hosts and selects the host through
+ * `ctx.execHostPolicy`, which contacts no host.
  */
 export class ExecHostOptionService extends TypertRemoteService {
   /** A service method's `this.ctx` is the caller's context, so the methods reach other services through this one. */
@@ -156,10 +155,10 @@ export class ExecHostOptionService extends TypertRemoteService {
     const service = this.host.get('execHostPolicy')
     // Without the exec-host-policy service no call leaves this machine, whatever selection the log still holds.
     if (service === undefined) return { hosts: [], selection: null }
-    const selected = this.host.get('workingDirectory')?.host(session)
+    const current = service.currentHost(session)
     return {
       hosts: this.listedHosts(service),
-      selection: selected === undefined ? null : { host: selected.id, cwd: selected.cwd },
+      selection: current.kind === 'local' ? null : { host: current.id, cwd: current.cwd },
     }
   }
 
@@ -249,9 +248,9 @@ export class ExecHostOptionService extends TypertRemoteService {
 
   /**
    * Make one execution host the only machine one Session's tool calls may run on, and run its following calls in
-   * a directory there. The directory is read on the host before anything is recorded. When the Host refuses the
-   * selection, the Session's earlier allowed hosts are recorded again. The Session's local directory does not move:
-   * relative tool paths resolve against `cwd` on that host instead.
+   * a directory there. The directory is checked on the host, without listing it, before anything is recorded. When
+   * the Host refuses the selection, the Session's earlier allowed hosts are recorded again. The Session's local
+   * directory does not move: relative tool paths resolve against `cwd` on that host instead.
    * @param session - Session whose tool calls move.
    * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.
    * @param cwd - absolute directory on that execution host.
@@ -335,6 +334,7 @@ export class ExecHostOptionService extends TypertRemoteService {
     }
     return found.directory
   }
+
 
   /** The registered execution hosts a person can choose, without one that carries the local host's name. */
   private listedHosts(service: ExecHostPolicyService): ExecHostOptionHost[] {

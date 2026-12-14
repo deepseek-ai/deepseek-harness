@@ -65,16 +65,15 @@ Host 侧注册一个名为 `execHostOption` 的 Typert Remote 服务，共五个
 
 | 方法 | 行为 |
 |---|---|
-| `state(session, signal)` | 列出 `ctx.execHosts` 注册的执行主机，以及 `ctx.workingDirectory.host(session)` 从会话日志中读出的选择。Host 没有 exec-host-policy 服务时不列出任何主机，也不列出选择，选项因此隐藏。 |
+| `state(session, signal)` | 列出 `ctx.execHosts` 注册的执行主机，以及 `ctx.execHostPolicy.currentHost(session)` 报告的机器。Host 没有 exec-host-policy 服务时不列出任何主机，也不列出选择，选项因此隐藏。 |
 | `connect(handle, signal)` | 一个流方法，打开或复用该执行主机的连接而不读取目录，因此连接可以在浏览器打开之前完成。它产出打开过程进入的每个阶段及其诊断日志的每一行，对于已在进行中的打开，先产出它当前所处的阶段；它在连接打开后结束，连接已经打开时立即结束。执行主机不可用或准备失败时，流以 `execHostOption/unavailable` 结束；句柄未知时，以 `execHostOption/unknown-host` 结束。 |
 | `listDirectories(handle, path, signal)` | 通过 `ctx.execHosts` 上的 `ExecHostFiles` 列出某台执行主机的一个目录（省略 `path` 时列出该主机的主目录）：规范路径、该主机的主目录锚点、从该主机自身根目录开始的面包屑路径，以及按名称排序的直接子目录。目录读取失败时报告所请求路径的上一级目录，并按该路径自身显示的写法解析；在解析出路径之前失败时报告 `execHostOption/unavailable`。 |
-| `setSelection(session, handle, cwd, signal)` | 像 `listDirectories` 那样读取执行主机上的该目录，由此得到其规范路径，并拒绝不存在的路径或文件。随后用 `ctx.execHostPolicy.setAllowedHosts()` 使该主机成为会话唯一允许的主机，并用 `setCurrentHost()` 选择它，后者追加会话的 `workspace-root/change`，其中的 `cwd` 是会话不变的本地目录。服务拒绝该选择时，Remote 重新记录先前允许的主机。 |
+| `setSelection(session, handle, cwd, signal)` | 在执行主机上解析该目录并读取其元数据，不列出其内容：由此得到其规范路径，拒绝不存在的路径或文件，并接受主机无法读取其条目的目录。随后用 `ctx.execHostPolicy.setAllowedHosts()` 使该主机成为会话唯一允许的主机，并用 `setCurrentHost()` 选择它，后者追加会话的 `workspace-root/change`，其中的 `cwd` 是会话不变的本地目录。服务拒绝该选择时，Remote 重新记录先前允许的主机。 |
 | `clearSelection(session, signal)` | 通过同样的两次调用使本机成为会话唯一允许的主机并选择它，追加一条不带 `host` 的 `workspace-root/change`。 |
 
 本包既不自己写入允许的主机，也不自己写入 `workspace-root/change`：二者都归 exec-host-policy 服务所有，所以模型的 `change_host` 和这个选项提交的是同一份选择，会话的 `workingDirectory.host(session)` 投影对两者给出同一个答案。
 
 失败通过带错误码的 Remote 错误报告，包括 `execHostOption/unknown-host`、`execHostOption/not-a-directory`（主机没有该目录）、`execHostOption/unavailable`（执行主机或所需的 Host 服务不可用），以及 `execHostOption/refused`（exec-host-policy 服务拒绝该选择）。每个 `refused` 错误都携带拒绝类型，例如会话已用过 worktree 插件；`unavailable` 只有在识别出配置或启动故障时才携带原因，例如远端缺少 Node。选项及其目录浏览器把每种原因显示为本地化的恢复指引；原始 Host 诊断保留在 Remote 错误中，不在这个界面中显示。
-失败通过带错误码的 Remote 错误报告，包括 `execHostOption/unknown-host`、`execHostOption/not-a-directory`（主机没有该目录）、`execHostOption/unavailable`（执行主机或所需的 Host 服务不可用），以及 `execHostOption/refused`（tool-exec-host 服务拒绝该选择）。每个 `refused` 错误都携带拒绝类型，例如会话已用过 worktree 插件；`unavailable` 只有在识别出配置或启动故障时才携带原因，例如远端缺少 Node。选项及其目录浏览器把每种原因显示为本地化的恢复指引；连接对话框还会在日志中显示原始诊断，并保留失败尝试的日志，直到重试或取消。
 
 浏览器侧向 `conversation.hero.options` 提供一个 id 为 `remote-exec-host` 的条目，并向 `conversation.session.panel.environment.row` 提供一个 id 为 `exec-host.execution`、order 为 10 的行，位于工作目录行与检出行之间。它为选项和这一行所显示的每个会话保留一个控制器，由二者共用，并在 Host 描述该会话之前、以及没有注册任何执行主机且没有已选的选择时隐藏选项。选项同一时间只保留一次连接尝试，并把它作为自身的状态：`connect` 流最后报告的阶段，以及最多 200 行日志。连接对话框在短暂延迟后渲染该次尝试，因此已经打开的连接不会闪现模态框；失败时报告本地化的原因，取消、在菜单中另选一项或卸载都会中止 Remote 调用。插件卡片的文案在 `locale/*.json`，选项自身的文案在类型化字典里。目录对话框不是本包内置的：选项通过 slot 渲染器渲染 [`ui-directory-picker-browse`](../../client/ui-directory-picker-browse/README.zh.md) 的可复用 `directory.browser.dialog` Factory，并提供自己的主机列目录调用，因此对话框的 label 来自该包的 locale 命名空间，无论 Host 挂载哪种目录选择器，选项都能加载。
 

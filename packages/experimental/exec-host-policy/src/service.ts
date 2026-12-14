@@ -18,9 +18,9 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-/** A caller named a list a Session's tool calls cannot use. */
+/** A caller named a list or a host a Session's tool calls cannot use. */
 export class ExecHostSelectionError extends HarnessError {
-  /** @param message - the refused list and what is wrong with it. */
+  /** @param message - the refused list or host and what is wrong with it. */
   constructor(message: string) {
     super(message, 'EXEC_HOST_SELECTION_INVALID')
     this.name = 'ExecHostSelectionError'
@@ -74,13 +74,15 @@ export class ExecHostPolicyService extends Service {
    * process checks it before this call. A list equal to the recorded one, with the same machines and directories in
    * the same order, records nothing.
    * @param session - Session whose list changes.
-   * @param hosts - the complete list. Each machine appears once: the local machine, or an execution host by handle
-   *   with the directory relative paths resolve against there.
-   * @throws ExecHostSelectionError when the list is empty, or names the local machine or one execution host
-   *   more than once; nothing is recorded.
+   * @param hosts - the complete list. Each machine appears once: the local machine, or an execution host by `id`,
+   *   which is at least one character, with the directory relative paths resolve against there.
+   * @throws ExecHostSelectionError when the list is empty, names the local machine or one execution host more than
+   *   once, or carries an execution host with an empty `id`; nothing is recorded.
    */
   setAllowedHosts(session: Session, hosts: readonly AllowedHost[]): void {
     if (hosts.length === 0) throw new ExecHostSelectionError('a Session needs at least one host for its tool calls')
+    const unnamed = hosts.find(host => host.kind === 'exec-host' && host.id === '')
+    if (unnamed !== undefined) throw new ExecHostSelectionError('an execution host needs an id')
     const repeated = hosts.find((host, index) => hosts.findIndex(other => sameMachine(other, host)) !== index)
     if (repeated !== undefined) throw new ExecHostSelectionError(`${nameOf(repeated)} is listed more than once`)
     if (!sameHosts(hosts, this.store.allowed(session))) this.store.allow(session, hosts)
@@ -104,12 +106,14 @@ export class ExecHostPolicyService extends Service {
    * calls already run on that machine, in that directory for an execution host, records nothing, also when it has
    * used the worktree plugin.
    * @param session - Session whose selection changes.
-   * @param host - the local machine, or an execution host with the absolute directory relative paths resolve
-   *   against there, which is recorded as given.
+   * @param host - the local machine, or an execution host with an `id` of at least one character and the absolute
+   *   directory relative paths resolve against there, which is recorded as given.
+   * @throws ExecHostSelectionError when the execution host's `id` is empty; nothing is recorded.
    * @throws WorktreeSessionError when the Session has used the worktree plugin, whose checkouts are local
    *   directories; nothing is recorded.
    */
   setCurrentHost(session: Session, host: AllowedHost): void {
+    if (host.kind === 'exec-host' && host.id === '') throw new ExecHostSelectionError('an execution host needs an id')
     if (keyOf(host) === keyOf(this.currentHost(session))) return
     let target: { readonly host: string; readonly cwd: string } | undefined
     if (host.kind === 'exec-host') target = { host: host.id, cwd: host.cwd }

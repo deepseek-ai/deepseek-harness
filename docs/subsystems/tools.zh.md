@@ -736,7 +736,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.execHostOption` — `ExecHostOptionService`
 
-Serves the New Session execution-host option. The hosts it offers are the registered execution hosts, and the Session's selection is the one `ctx.workingDirectory` reads from the log. A choice reads its directory on the host through ExecHostFiles, as the directory menu does, then replaces the Session's allowed hosts and selects the host through `ctx.execHostPolicy`, which contacts no host.
+Serves the New Session execution-host option. The hosts it offers are the registered execution hosts, and the Session's selection is the machine `ctx.execHostPolicy` reports. A choice reads its directory on the host through ExecHostFiles, then replaces the Session's allowed hosts and selects the host through `ctx.execHostPolicy`, which contacts no host.
 
 ```ts cordis-catalog
 /**
@@ -776,9 +776,9 @@ Serves the New Session execution-host option. The hosts it offers are the regist
 
 /**
  * Make one execution host the only machine one Session's tool calls may run on, and run its following calls in
- * a directory there. The directory is read on the host before anything is recorded. When the Host refuses the
- * selection, the Session's earlier allowed hosts are recorded again. The Session's local directory does not move:
- * relative tool paths resolve against `cwd` on that host instead.
+ * a directory there. The directory is checked on the host, without listing it, before anything is recorded. When
+ * the Host refuses the selection, the Session's earlier allowed hosts are recorded again. The Session's local
+ * directory does not move: relative tool paths resolve against `cwd` on that host instead.
  * @param session - Session whose tool calls move.
  * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.
  * @param cwd - absolute directory on that execution host.
@@ -829,10 +829,10 @@ allowedHosts(session: Session): readonly AllowedHost[]
  * process checks it before this call. A list equal to the recorded one, with the same machines and directories in
  * the same order, records nothing.
  * @param session - Session whose list changes.
- * @param hosts - the complete list. Each machine appears once: the local machine, or an execution host by handle
- *   with the directory relative paths resolve against there.
- * @throws ExecHostSelectionError when the list is empty, or names the local machine or one execution host
- *   more than once; nothing is recorded.
+ * @param hosts - the complete list. Each machine appears once: the local machine, or an execution host by `id`,
+ *   which is at least one character, with the directory relative paths resolve against there.
+ * @throws ExecHostSelectionError when the list is empty, names the local machine or one execution host more than
+ *   once, or carries an execution host with an empty `id`; nothing is recorded.
  */
 setAllowedHosts(session: Session, hosts: readonly AllowedHost[]): void
 
@@ -850,8 +850,9 @@ currentHost(session: Session): AllowedHost
  * calls already run on that machine, in that directory for an execution host, records nothing, also when it has
  * used the worktree plugin.
  * @param session - Session whose selection changes.
- * @param host - the local machine, or an execution host with the absolute directory relative paths resolve
- *   against there, which is recorded as given.
+ * @param host - the local machine, or an execution host with an `id` of at least one character and the absolute
+ *   directory relative paths resolve against there, which is recorded as given.
+ * @throws ExecHostSelectionError when the execution host's `id` is empty; nothing is recorded.
  * @throws WorktreeSessionError when the Session has used the worktree plugin, whose checkouts are local
  *   directories; nothing is recorded.
  */

@@ -63,7 +63,7 @@ const WORKTREE_RECORDS: ReadonlySet<string> = new Set(['plugin:worktree/created'
 
 const allowedHostSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('local') }).strict(),
-  z.object({ kind: z.literal('exec-host'), id: z.string(), cwd: z.string() }).strict(),
+  z.object({ kind: z.literal('exec-host'), id: z.string().min(1), cwd: z.string() }).strict(),
 ])
 
 const recordSchema = z.object({ hosts: z.array(allowedHostSchema).min(1) }).strict()
