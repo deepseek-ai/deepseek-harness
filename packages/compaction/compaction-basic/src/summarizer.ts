@@ -10,7 +10,7 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import type {
-  ContentBlock, FinishReason, GenerateOptions, Message, RequestMessage, TokenUsage, ToolSchema,
+  ContentBlock, FinishReason, GenerateOptions, RequestMessage, RequestUserInput, TokenUsage, ToolSchema,
 } from '@deepseek-ai/dsh-llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { estimateContent, ROLE_OVERHEAD } from '@deepseek-ai/dsh-token-meter/estimate'
@@ -83,6 +83,19 @@ const COMPACTION_INSTRUCTION = [
 /** Estimated price of the instruction message appended to every summary request. */
 const INSTRUCTION_TOKENS = estimateContent([{ type: 'text', text: COMPACTION_INSTRUCTION }]) + ROLE_OVERHEAD
 
+/**
+ * Leads the conversation of a summary request that omits the oldest selected messages when the
+ * remaining ones do not begin with a user message. The request then begins with a user message,
+ * which some chat endpoints require, and the summary model reads that the conversation began earlier.
+ */
+export const OMISSION_NOTE: RequestUserInput = deepFreeze({
+  role: 'user',
+  content: [{ type: 'text', text: '[... earlier messages omitted ...]' }],
+})
+
+/** Estimated price of {@link OMISSION_NOTE}. */
+export const OMISSION_NOTE_TOKENS = estimateContent(OMISSION_NOTE.content) + ROLE_OVERHEAD
+
 /** Framing that makes the replacement user message established context. */
 const CHECKPOINT_PREAMBLE =
   `This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Do not acknowledge this checkpoint: respond to the messages that follow it, or, when none follow, continue the task from the next steps in ${SUMMARY_OPEN_TAG}.`
@@ -106,8 +119,11 @@ function recentMessagesNote(failedToolCalls: boolean): string {
 export interface SummarizationInput {
   /** The conversation's tool schemas, reused for prefix-cache alignment; absent when the request carried none. */
   readonly tools?: readonly ToolSchema[]
-  /** The derived system head, when present, followed by the shadowed region in surface order. */
-  readonly messages: readonly Message[]
+  /**
+   * The derived system head, when present, followed by the shadowed region in surface order.
+   * {@link OMISSION_NOTE} precedes a region that omits its oldest messages and does not begin with a user message.
+   */
+  readonly messages: readonly RequestMessage[]
   /** Estimated tokens of `tools` and `messages` in one request. */
   readonly inputTokens: number
 }

@@ -26,7 +26,7 @@ import { SessionSeq, type Session, type SessionEvent } from '@deepseek-ai/dsh-se
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { recentMessages } from './recent-messages.ts'
 import type { FileText } from './recent-messages.ts'
-import { frameSummary, SummaryTooLargeError } from './summarizer.ts'
+import { frameSummary, OMISSION_NOTE, OMISSION_NOTE_TOKENS, SummaryTooLargeError } from './summarizer.ts'
 import type { SummarizationInput, SummaryResult } from './summarizer.ts'
 import type { ToolResultLimits } from './types.ts'
 interface RegionDependencies {
@@ -471,6 +471,9 @@ function prepareCompaction(
   const fixedTokens = toolsTokens + (systemHead(session, head.seq) === undefined ? 0 : head.tokens)
   const inputScale = previous.inputScale
     ?? Math.max(1, measurement.totalTokens / (toolsTokens + measurement.surfaceTokens))
+  const replay = buildSummarizationInput(session, inputSeqs, shortened)
+  const regionAt = replay.messages[0]?.role === 'system' ? 1 : 0
+  const noted = omittedSeqs.length > 0 && replay.messages[regionAt]?.role !== 'user'
   return {
     ...selection,
     measurement,
@@ -488,9 +491,14 @@ function prepareCompaction(
     fixedTokens,
     inputScale,
     input: {
-      ...buildSummarizationInput(session, inputSeqs, shortened),
+      ...replay,
+      ...noted
+        ? { messages: [...replay.messages.slice(0, regionAt), OMISSION_NOTE, ...replay.messages.slice(regionAt)] }
+        : {},
       inputTokens: inputTokens({ fixedTokens, inputScale }, selectedNodes.reduce(
-        (total, node, index) => total + (omitted.has(node.seq) ? 0 : nodeTokens[index] as number), 0)),
+        (total, node, index) => total + (omitted.has(node.seq) ? 0 : nodeTokens[index] as number),
+        noted ? OMISSION_NOTE_TOKENS : 0,
+      )),
     },
   }
 }
@@ -533,7 +541,8 @@ type CutRule = (session: Session, seq: SessionSeq) => boolean
 /**
  * The oldest selected nodes to leave out so that the newest ones fit
  * `limitTokens`. A leading checkpoint always stays, since it stands for
- * everything before it. Undefined when nothing needs to go or no allowed start
+ * everything before it; without one, the fit reserves the price of
+ * `OMISSION_NOTE`. Undefined when nothing needs to go or no allowed start
  * fits.
  */
 function oldestToOmit(
@@ -546,7 +555,7 @@ function oldestToOmit(
   // oxlint-disable-next-line typescript/no-non-null-assertion
   const first = nodes[0]!
   const lead = isCheckpoint(session, first.seq) ? 1 : 0
-  let keptTokens = lead === 0 ? 0 : prepared.nodeTokens[0] as number
+  let keptTokens = lead === 0 ? OMISSION_NOTE_TOKENS : prepared.nodeTokens[0] as number
   let keepFrom: number | undefined
   for (let index = nodes.length - 1; index >= lead; index -= 1) {
     keptTokens += prepared.nodeTokens[index] as number
@@ -809,7 +818,7 @@ function buildSummarizationInput(
   session: Session,
   shadowedSeqs: readonly SessionSeq[],
   shortened?: ReadonlyMap<SessionSeq, ToolResultMessage>,
-): Omit<SummarizationInput, 'inputTokens'> {
+): Pick<SummarizationInput, 'tools'> & { readonly messages: readonly Message[] } {
   const header = session.requestHeader()
   // shadowedSeqs are current surface seqs, so the surface has a node 0.
   // oxlint-disable-next-line typescript/no-non-null-assertion

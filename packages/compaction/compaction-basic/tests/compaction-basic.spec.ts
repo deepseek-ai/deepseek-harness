@@ -5,7 +5,7 @@ import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
 import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
 import { selectCompactableRange } from '@deepseek-ai/dsh-compaction-basic/src/region.ts'
 import { answeredRouteProjectionDefinition } from '@deepseek-ai/dsh-compaction-basic/src/answered-route.ts'
-import { frameSummary, SummaryTooLargeError } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
+import { frameSummary, OMISSION_NOTE_TOKENS, SummaryTooLargeError } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
 import type { SummarizationInput, SummaryResult } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
@@ -180,12 +180,18 @@ async function conversation(ctx: Context, turns = 4, text = 'fixture '.repeat(40
   return session
 }
 
-/** Three closed turns of a user message, an assistant tool call, and its long result; `isError` marks every result as failed. */
-async function toolConversation(ctx: Context, isError = false): Promise<Session> {
+/**
+ * Three closed turns of a user message, an assistant tool call, and its long result; a `system` text leads the
+ * surface, and `isError` marks every result as failed.
+ */
+async function toolConversation(ctx: Context, system?: string, isError = false): Promise<Session> {
   const session = await createDetachedSession(ctx, { id: brandString<SessionId>('tools') })
   for (let turn = 1; turn <= 3; turn += 1) {
     const callId = brandString<ToolCallId>(`call-${turn}`)
     session.append('turn/start', { turn })
+    if (turn === 1 && system !== undefined) {
+      session.append('system/message', { turn, step: 1, message: createSystemMessage(system) }, { surfaceOp: 'append' })
+    }
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: `request ${turn} `.repeat(300) }],
       source: { kind: 'user' },
@@ -1562,7 +1568,7 @@ describe('pressure measurement and retention', () => {
     }
     const region = async (config: BasicCompactionConfig): Promise<string> => {
       const ctx = createContext(10_000)
-      const session = await toolConversation(ctx, true)
+      const session = await toolConversation(ctx, undefined, true)
       await service({ auto: false, quoteTokens: 1_600, ...config }, ctx)
         .compactRegion(session.surface.nodes[0]!, session.surface.nodes.at(-1)!, agent(session, MODEL), SIGNAL)
       return checkpointText(session)
@@ -2377,8 +2383,14 @@ function sentRequest(input: SummarizationInput): { messages: number; results: nu
   }
 }
 
+/** The session's own messages in one summary request: all but the request-only omission note. */
+function sessionMessages(input: SummarizationInput): Message[] {
+  return input.messages.filter((message): message is Message => message.id !== undefined)
+}
+
 describe('summary request that does not fit the summary route', () => {
   const LIMITS = { thresholdChars: 200, headChars: 60, tailChars: 40 }
+  const OMISSION_NOTE = { role: 'user', content: [{ type: 'text', text: '[... earlier messages omitted ...]' }] }
 
   /** An engine that refuses requests as planned; `pruner: false` leaves the tool-result pruner out of the composition. */
   function refusing(
@@ -2419,8 +2431,8 @@ describe('summary request that does not fit the summary route', () => {
       content: [{ type: 'text', text: `${text.slice(0, 60)}${PRUNE_MARKER}${text.slice(-40)}` }],
     })
     // The estimate of the resent request falls by exactly what the cut removed.
-    const saved = whole!.messages.reduce((total, message, index) => total
-      + ctx.tokenMeter.estimateMessage(message) - ctx.tokenMeter.estimateMessage(shortened!.messages[index]!), 0)
+    const saved = sessionMessages(whole!).reduce((total, message, index) => total
+      + ctx.tokenMeter.estimateMessage(message) - ctx.tokenMeter.estimateMessage(sessionMessages(shortened!)[index]!), 0)
     expect(saved).toBeGreaterThan(0)
     expect(shortened!.inputTokens).toBe(whole!.inputTokens - saved)
 
@@ -2503,10 +2515,50 @@ describe('summary request that does not fit the summary route', () => {
 
     await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
 
-    const kept = compact.calls[2]!.input.messages
+    const kept = sessionMessages(compact.calls[2]!.input)
     expect(kept.map(message => message.role)).toEqual(['assistant', 'tool'])
     expect(summaryEvent(session)).toMatchObject({ omittedSeqs: nodes.slice(0, 7) })
     expect(checkpointText(session)).toContain(`[User] ${'request 3 '.repeat(300).trim()}`)
+  })
+
+  it.each([
+    ['at the start of the request', undefined, ['user', 'assistant', 'tool']],
+    ['after the system prompt', 'system prompt', ['system', 'user', 'assistant', 'tool']],
+  ] as Array<[string, string | undefined, string[]]>)('notes the omission in a user message %s when the kept messages start with an assistant message', async (_case, system, roles) => {
+    const { ctx, compact } = refusing([share(0.3), share(0.3)])
+    const session = await toolConversation(ctx, system)
+    const nodes = session.surface.nodes.slice(system === undefined ? 0 : 1)
+    const logged = session.snapshotEvents().length
+
+    await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+
+    const sent = compact.calls[2]!.input
+    expect(sent.messages.map(message => message.role)).toEqual(roles)
+    expect(sent.messages.at(-3)).toEqual(OMISSION_NOTE)
+    expect(sent.inputTokens).toBe(sessionMessages(sent)
+      .reduce((total, message) => total + ctx.tokenMeter.estimateMessage(message), OMISSION_NOTE_TOKENS))
+    // The note exists in the request only: the log gains no message for it and the checkpoint does not quote it.
+    expect(session.snapshotEvents().slice(logged).map(event => event.type))
+      .toEqual(['compaction/start', 'compaction/summary', 'user/message', 'compaction/end'])
+    expect(checkpointText(session)).not.toContain('earlier messages omitted')
+  })
+
+  it.each([
+    ['holds the kept messages without the note: nothing is resent', 0, [9]],
+    ['also holds the note: the request is resent', OMISSION_NOTE_TOKENS, [9, 3]],
+  ] as Array<[string, number, number[]]>)('counts the note toward the input budget, which %s', async (_case, noteTokens, requests) => {
+    const { ctx, compact } = refusing([], {}, false)
+    const session = await toolConversation(ctx)
+    const nodes = [...session.surface.nodes]
+    // The last assistant message and its tool result, which a cut inside the last turn keeps.
+    const budgetTokens = session.deriveMessages().slice(-2)
+      .reduce((total, message) => total + ctx.tokenMeter.estimateMessage(message), noteTokens)
+    compact.refusals = Array.from({ length: 3 }, () => () => budgetTokens)
+
+    await expect(compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL))
+      .rejects.toBeInstanceOf(SummaryTooLargeError)
+
+    expect(compact.calls.map(call => call.input.messages.length)).toEqual(requests)
   })
 
   it('keeps an earlier checkpoint in the request and drops the messages after it', async () => {
@@ -2520,8 +2572,9 @@ describe('summary request that does not fit the summary route', () => {
 
     expect(nodes).toHaveLength(9)
     expect(summaryEvent(session)).toMatchObject({ shadowedSeqs: nodes, omittedSeqs: nodes.slice(1, 5) })
+    // The kept checkpoint is a user message, so no omission note precedes it.
     const kept = compact.calls[2]!.input.messages
-    expect(kept.map(message => message.source.kind)).toEqual(['compact-checkpoint', 'user', 'model', 'user', 'model'])
+    expect(kept.map(message => message.source?.kind)).toEqual(['compact-checkpoint', 'user', 'model', 'user', 'model'])
     expect(summarizedText(compact.calls[2]!.input)).not.toContain('user 4')
   })
 
