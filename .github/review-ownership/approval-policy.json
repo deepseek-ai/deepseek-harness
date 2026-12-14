@@ -27,6 +27,8 @@
     "!packages/core/**/*",
     "!packages/test-support/**/*",
     "!packages/typert/**/*",
-    "!packages/experimental/exec-host*/**/*"
+    "!packages/experimental/exec-host*/**/*",
+    "!packages/experimental/im/**/*",
+    "!packages/experimental/im-*/**/*"
   ]
 }

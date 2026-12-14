@@ -61,6 +61,8 @@ test('loads the repository approval score policy', () => {
     '!packages/test-support/**/*',
     '!packages/typert/**/*',
     '!packages/experimental/exec-host*/**/*',
+    '!packages/experimental/im/**/*',
+    '!packages/experimental/im-*/**/*',
   ])
 })
 
