@@ -19,7 +19,12 @@ import type { Context as PiContext, ImageContent, Message as PiMessage, SystemMe
 import { toPiAssistant } from './replay.ts'
 import type { PrefixDigests } from './prefix-binding.ts'
 import { requestImageDimensions } from '@deepseek-ai/dsh-attachment'
-import { DEFAULT_REQUEST_IMAGE_MAX_BYTES, DEFAULT_REQUEST_IMAGE_MAX_DIMENSION, DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET } from './config.ts'
+import {
+  DEFAULT_REQUEST_IMAGE_MAX_BYTES,
+  DEFAULT_REQUEST_IMAGE_MAX_HEIGHT,
+  DEFAULT_REQUEST_IMAGE_MAX_WIDTH,
+  DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET,
+} from './config.ts'
 
 function textBlocks(content: readonly ContentBlock[]): TextContent[] {
   return content.filter((block): block is TextContent => block.type === 'text' && block.text.length > 0)
@@ -343,8 +348,8 @@ async function toPiContextWithImages(
   const { attachments, resolveImageAccess, maxRequestImageBytes, maxRequestImages, imageOffloadCountQuantum } = images
   const requestImagePolicy = images.requestImagePolicy ?? {
     maxPixels: DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET,
-    maxWidth: DEFAULT_REQUEST_IMAGE_MAX_DIMENSION,
-    maxHeight: DEFAULT_REQUEST_IMAGE_MAX_DIMENSION,
+    maxWidth: DEFAULT_REQUEST_IMAGE_MAX_WIDTH,
+    maxHeight: DEFAULT_REQUEST_IMAGE_MAX_HEIGHT,
     maxImageBytes: DEFAULT_REQUEST_IMAGE_MAX_BYTES,
   }
   assertSupportedHistory(options.messages)

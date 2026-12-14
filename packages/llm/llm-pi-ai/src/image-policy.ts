@@ -2,7 +2,7 @@
 
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { Api, Model } from '@earendil-works/pi-ai'
-import { DEFAULT_REQUEST_IMAGE_MAX_BYTES, DEFAULT_REQUEST_IMAGE_MAX_DIMENSION } from './config.ts'
+import { DEFAULT_REQUEST_IMAGE_MAX_BYTES, DEFAULT_REQUEST_IMAGE_MAX_HEIGHT, DEFAULT_REQUEST_IMAGE_MAX_WIDTH } from './config.ts'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 import type { PiImageRequestBudget } from './context.ts'
 
@@ -28,7 +28,7 @@ export function resolveImageRequestBudget(
   return {
     maxPixels: profile.requestImagePixelBudget,
     maxImageBytes,
-    maxWidth: profile.requestImageMaxDimension ?? resize?.maxWidth ?? DEFAULT_REQUEST_IMAGE_MAX_DIMENSION,
-    maxHeight: profile.requestImageMaxDimension ?? resize?.maxHeight ?? DEFAULT_REQUEST_IMAGE_MAX_DIMENSION,
+    maxWidth: profile.requestImageMaxDimension ?? resize?.maxWidth ?? DEFAULT_REQUEST_IMAGE_MAX_WIDTH,
+    maxHeight: profile.requestImageMaxDimension ?? resize?.maxHeight ?? DEFAULT_REQUEST_IMAGE_MAX_HEIGHT,
   }
 }

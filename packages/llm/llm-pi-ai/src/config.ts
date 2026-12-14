@@ -74,8 +74,10 @@ export const DEFAULT_IMAGE_OFFLOAD_COUNT_QUANTUM = 10
 export const DEFAULT_REQUEST_IMAGE_BUDGET_COUNT = 20
 /** Default total-pixel budget for each request image. */
 export const DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET = 2048 * 2048
-/** Maximum width or height in pixels when neither the route nor the catalog specifies it. */
-export const DEFAULT_REQUEST_IMAGE_MAX_DIMENSION = 2000
+/** Maximum image width in pixels when neither the route nor the catalog specifies it. */
+export const DEFAULT_REQUEST_IMAGE_MAX_WIDTH = 2000
+/** Maximum image height in pixels when neither the route nor the catalog specifies it. */
+export const DEFAULT_REQUEST_IMAGE_MAX_HEIGHT = 2000
 /** Fallback hard per-image byte cap when the catalog declares none, before sharing the aggregate budget. */
 export const DEFAULT_REQUEST_IMAGE_MAX_BYTES = 1024 * 1024
 
