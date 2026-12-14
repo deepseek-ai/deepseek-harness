@@ -2081,6 +2081,34 @@ describe('desktop main startup', () => {
     await harness.quitCompleted.promise
   })
 
+  it.each(['hidden', 'minimized', 'destroyed'])('restores only a destroyed welcome window after cancelling quit (%s)', async (state) => {
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    harness.prepared.resolve()
+    await harness.hostStarted.promise
+    const host = harness.hosts[0]!
+    host.fetch.mockResolvedValueOnce(Response.json({ loggedIn: false, hasApiKey: false, writable: true, localePreference: null, themePreference: 'system' }))
+    host.ready.resolve()
+    await vi.waitFor(() => { expect(harness.windows).toHaveLength(2) })
+    const welcome = harness.windows[1]!
+    welcome.visible = state !== 'hidden'
+    welcome.minimized = state === 'minimized'
+    welcome.show.mockClear()
+    welcome.focus.mockClear()
+    host.inspectQuit.mockRejectedValueOnce(new Error('inspection timed out'))
+    harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 1, checkboxChecked: false })
+    if (state === 'destroyed') welcome.destroy()
+    else harness.app.quit()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(harness.dialog.showMessageBox).toHaveBeenCalledOnce()
+    expect(host.stop).not.toHaveBeenCalled()
+    expect(welcome.show).not.toHaveBeenCalled()
+    expect(welcome.focus).not.toHaveBeenCalled()
+    expect(harness.windows).toHaveLength(state === 'destroyed' ? 3 : 2)
+    if (state === 'destroyed') expect(harness.windows[2]!.isDestroyed()).toBe(false)
+  })
+
   it.each(['visible', 'hidden', 'minimized'])('parents the Linux quit prompt only to a visible workspace (%s)', async (state) => {
     vi.stubGlobal('process', { ...process, platform: 'linux' })
     const host = await readyWorkspace()
