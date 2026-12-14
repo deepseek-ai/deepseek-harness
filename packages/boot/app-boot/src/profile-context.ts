@@ -41,7 +41,7 @@ declare module '@deepseek-ai/cordis' {
 const TELEMETRY_ROW_ID = 'session-telemetry-otel'
 
 /**
- * Resolve the telemetry opt-out switch into its boot patch. ANY non-empty
+ * Resolve the Session telemetry opt-out switch into its boot patch. ANY non-empty
  * value (including `'0'`/`'false'`) disables: a privacy switch prefers
  * off-by-mistake over on-by-mistake. A composition without the telemetry row
  * exports nothing, so the switch is then trivially satisfied and no patch is
@@ -81,8 +81,13 @@ export function readProfilePatches(binName: string, context: ProfileContext, ini
     ...(loadOptionalPatches(binName, join(context.home, PROFILE_PATCH_FILENAME)) ?? []),
     ...context.overlayPaths.flatMap(path => loadOverlayPatches(binName, path)),
   ])
-  const telemetryPatch = resolveTelemetryPatch(context.telemetryDisabledEnv,
-    composeEntries([patches]).some(row => row.id === TELEMETRY_ROW_ID))
+  const entries = composeEntries([patches])
+  const telemetryPatch = resolveTelemetryPatch(context.telemetryDisabledEnv, entries.some(row => row.id === TELEMETRY_ROW_ID))
   if (telemetryPatch !== undefined) patches.push(telemetryPatch)
+  if (context.name === 'web' && context.telemetryDisabledEnv) {
+    for (const { id } of entries) {
+      if (id === 'desktop-product-telemetry' || id === 'product-analytics') patches.push({ id, disabled: true })
+    }
+  }
   return patches
 }

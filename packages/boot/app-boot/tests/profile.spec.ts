@@ -198,6 +198,33 @@ describe('resolveProfileDir', () => {
   })
 })
 
+it('keeps Web product telemetry disabled after explicit profile, home and overlay enables', () => {
+  const home = tmp()
+  const ids = ['desktop-product-telemetry', 'product-analytics', 'other']
+  const patch = JSON.stringify([{ insert: ids.map(id => ({ id, name: id, disabled: true })) }])
+  const installAnchor = stageInstallation({ base: { patch } })
+  const dir = resolveProfileDir('web', home)
+  initProfile(dir, ['base'])
+  const patchPath = join(dir, 'application.patch.yml')
+  const overlay = join(home, 'overlay.yml')
+  for (const path of [patchPath, join(home, PROFILE_PATCH_FILENAME), overlay]) {
+    writeFileSync(path, JSON.stringify(ids.map(id => ({ id, disabled: false }))))
+  }
+  function disabled(name: string, telemetryDisabledEnv: string) {
+    const patches = readProfilePatches('test', {
+      name, dir, patchPath, installAnchor, home, cwd: home, startedBundles: ['base'],
+      overlayPaths: [overlay], telemetryDisabledEnv,
+    })
+    return composeEntries([patches]).map(row => row.disabled)
+  }
+  expect(disabled('web', '0')).toEqual([true, true, false])
+  expect(disabled('web', '')).toEqual([false, false, false])
+  expect(disabled('desktop', '1')).toEqual([false, false, false])
+  rmSync(patchPath)
+  rmSync(join(home, PROFILE_PATCH_FILENAME))
+  expect(disabled('web', '1')).toEqual([true, true, false])
+})
+
 it('composes current profile, home, and overlay files with telemetry precedence', () => {
   const home = tmp()
   const installAnchor = stageInstallation({ base: { patch: '- insert:\n  - id: session-telemetry-otel\n    name: telemetry\n' } })
