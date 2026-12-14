@@ -474,7 +474,7 @@ describe('restoring the removed worktree of a Session', () => {
     const opened = await opening()
 
     await expect(opened.ctx.worktrees.restoreMissing(opened.agent, signal)).rejects.toMatchObject({
-      name: 'WorktreeError', code: 'WORKTREE_NOT_REQUESTED', message: 'The Session has no created worktree',
+      name: 'WorktreeError', code: 'WORKTREE_NO_SESSION_WORKTREE', message: 'The Session has no created worktree',
     })
     const created = await startInWorktree(opened)
     await rm(created.path, { recursive: true, force: true })
@@ -578,7 +578,7 @@ describe('leaving the worktree a Session started in', () => {
 
   it('refuses to leave without a created worktree or while the Agent has other work', async () => {
     const opened = await opening()
-    await expect(opened.ctx.worktrees.continueInProject(opened.agent, signal)).rejects.toMatchObject({ code: 'WORKTREE_NOT_REQUESTED' })
+    await expect(opened.ctx.worktrees.continueInProject(opened.agent, signal)).rejects.toMatchObject({ code: 'WORKTREE_NO_SESSION_WORKTREE' })
     const created = await startInWorktree(opened)
     const release = occupy(opened.agent)
 

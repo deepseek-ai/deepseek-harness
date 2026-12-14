@@ -9,8 +9,8 @@ import {
 import type { HostObservable, InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { WorktreeBaseBranch } from '@deepseek-ai/dsh-experimental-worktree/types'
-import type { WorktreeUiBases, WorktreeUiBlocker, WorktreeUiState } from '../types.ts'
+import type { WorktreeBaseBranch, WorktreeBases } from '@deepseek-ai/dsh-experimental-worktree/types'
+import type { WorktreeUiBlocker, WorktreeUiState } from '../types.ts'
 import { BaseListStatus, useBaseList } from './base-list.tsx'
 import { branchLabel, LOCAL_REF_PREFIX, REMOTE_REF_PREFIX } from './branch-name.ts'
 import type { NS } from './locales.ts'
@@ -44,7 +44,7 @@ export interface WorktreeToggleInjected {
    * @param signal - aborts the read.
    * @returns the branches, or the failure the menu shows.
    */
-  readonly bases: (query: string, signal: AbortSignal) => Promise<RemoteResult<WorktreeUiBases>>
+  readonly bases: (query: string, signal: AbortSignal) => Promise<RemoteResult<WorktreeBases>>
 }
 
 /** Full props of the New Session option. */

@@ -9,10 +9,8 @@ import type {} from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { within } from './session-worktree.ts'
-import type {
-  MissingSessionWorktree, SessionWorktreeBlocker, SessionWorktreeProjectionState, WorktreeBaseBranch, WorktreeBases,
-  WorktreeRemoteDefault,
-} from './types.ts'
+import type { SessionWorktreeProjectionState } from './session-worktree.ts'
+import type { MissingSessionWorktree, SessionWorktreeBlocker, WorktreeBaseBranch, WorktreeBases, WorktreeRemoteDefault } from './types.ts'
 
 /** Runs one confined Git query and reports its bounded output; an exit code outside `allowedExitCodes` throws. */
 export type GitQuery = (directory: string, args: string[], allowedExitCodes?: number[]) => Promise<{ stdout: string; exitCode: number }>
@@ -33,8 +31,28 @@ export interface SourceCheckout {
 interface Remote {
   /** Remote name such as `origin`; it may contain `/`. */
   readonly name: string
-  /** Distinct URLs, fetch URL first. */
-  readonly urls: readonly string[]
+  /** The repository its first URL names, fetch URLs before push URLs, as {@link remoteRepository} reads it. */
+  readonly repository: string | null
+}
+
+/** A network remote URL: `scheme://[user@]host[:port]/path`, or the scp-like `[user@]host:path` that is no Windows drive path. */
+const NETWORK_URL = /^(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/]+\/|(?![A-Za-z]:[\\/])[^/:]+:(?!\/))(?<path>.+)$/
+
+/** The user information of a `scheme://` URL: everything up to the last `@` before its path, query, or fragment. */
+const USER_INFO = /^([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^/?#]*@/
+
+/**
+ * Name the repository a remote URL points at: the path of a network URL without its scheme, user, host, and a
+ * trailing `.git`, which reads `owner/name` for a code host; any other URL, such as a local path or a URL without a
+ * path, as Git configures it without its user information. The name is the only form in which a remote URL leaves
+ * this module, so the user name and password a URL can carry as a token reach no caller.
+ * @param url - the remote's URL, or undefined for a remote without one.
+ * @returns the name, or null without a URL.
+ */
+export function remoteRepository(url: string | undefined): string | null {
+  if (url === undefined) return null
+  const path = NETWORK_URL.exec(url)?.groups?.path
+  return path === undefined ? url.replace(USER_INFO, '$1') : path.replace(/\.git\/?$/, '')
 }
 
 const LOCAL_REFS = 'refs/heads/'
@@ -146,7 +164,7 @@ export async function missingSessionWorktree(
   }
 }
 
-/** Group the lines of `git remote -v` by remote, in first-listed order. */
+/** Read the remotes of a `git remote -v` listing, in first-listed order, each with the repository its first URL names. */
 function readRemotes(listing: string): Remote[] {
   const found = new Map<string, { fetch: string[]; push: string[] }>()
   for (const line of listing.split(/\r?\n/)) {
@@ -156,7 +174,7 @@ function readRemotes(listing: string): Remote[] {
     found.set(name, urls)
     urls[direction === 'fetch' ? 'fetch' : 'push'].push(url)
   }
-  return [...found].map(([name, urls]) => ({ name, urls: [...new Set([...urls.fetch, ...urls.push])] }))
+  return [...found].map(([name, urls]) => ({ name, repository: remoteRepository([...urls.fetch, ...urls.push][0]) }))
 }
 
 /** The remote a remote-tracking branch name such as `origin/feature/x` belongs to: the longest remote name before a `/`. */
@@ -175,7 +193,7 @@ function owningRemote(name: string, remotes: readonly Remote[]): Remote | undefi
  * names; remote-tracking branches of unconfigured remotes and other symbolic refs are left out.
  * @param output - stdout of `git for-each-ref --format=%(refname)%00%(symref)` over local and remote-tracking branches.
  * @param current - checked-out branch, or null when HEAD is detached.
- * @param remotes - configured remotes in the order their groups take.
+ * @param remotes - configured remotes, each with the repository it names, in the order their groups take.
  * @param query - text the names must contain, ignoring case; empty or blank for every branch.
  * @param limit - most branches in the local group and in each remote's group.
  * @returns the branches, with remotes that have no listed branch left out.
@@ -232,7 +250,7 @@ export function parseWorktreeBases(
     defaults,
     local,
     remotes: groups.filter(group => group.branches.length > 0)
-      .map(({ remote, branches }) => ({ name: remote.name, urls: remote.urls, branches })),
+      .map(({ remote, branches }) => ({ name: remote.name, repository: remote.repository, branches })),
   }
 }
 

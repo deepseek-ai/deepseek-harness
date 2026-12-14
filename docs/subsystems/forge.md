@@ -1339,7 +1339,7 @@ interface ForgePanelState {
 }
 ```
 
-The Session list reads through the same Remote. `changeRequestStates` streams `ForgeChangeRequestStatesFrame` values: a `baseline` with the last known `ForgeChangeRequestListState` of every change request that a listed Session the caller may read binds, then the states that change. One Host run serves every stream; it takes the bindings of loaded Sessions from `ctx.forgeSession` and those of other Sessions from their cached Session summary without loading them, keeps each bound change request subscribed, including closed requests polled at the idle cadence to detect reopening, and stores every change, so a restart shows the last known states before the next poll. The Session summary also carries the client view of the worktree service's `forgeWorktree` projection: the created worktree while the Session's directory is that worktree or lies below it, else null. The [worktree surfaces](worktrees.md#worktree-surfaces) show it in the Session list.
+The Session list reads through the same Remote. `changeRequestStates` streams `ForgeChangeRequestStatesFrame` values: a `baseline` with the last known `ForgeChangeRequestListState` of every change request that a listed Session the caller may read binds, then the states that change. One Host run serves every stream; it takes the bindings of loaded Sessions from `ctx.forgeSession` and those of other Sessions from their cached Session summary without loading them, keeps each bound change request subscribed, including closed requests polled at the idle cadence to detect reopening, and stores every change, so a restart shows the last known states before the next poll. The Session summary also carries the client view of the worktree service's `sessionWorktree` projection: the created worktree while the Session's directory is that worktree or lies below it, else null. The [worktree surfaces](worktrees.md#worktree-surfaces) show it in the Session list.
 
 ```ts type-equiv
 /**
@@ -1672,7 +1672,7 @@ Other plugins extend change request review through the services above and five m
 | Filter lenses | `ctx.forgePanel.registerLens` | Host plugins | The changes view through `changesLens` |
 | Changes view face | `ctx.forgeChanges` | The forge panel's Client plugin | Client plugins that open views, name lenses, and add annotations |
 | Slots | `forge.changes.toolbar`, `forge.changes.file.menu`, `forge.diff.line.annotation`, `forge.diff.comment.actions`, `forge.change-request.card.actions` | Client plugins | The changes view and the change request card |
-| Session data | The `forgeChangeRequests` and `forgeWorktree` projections | forge-session and the worktree service | Client plugins through `useProjection`, Host plugins through `ctx.forgeSession.changeRequests` or `ctx.sessionProjections.snapshot` |
+| Session data | The `forgeChangeRequests` and `sessionWorktree` projections | forge-session and the worktree service | Client plugins through `useProjection`, Host plugins through `ctx.forgeSession.changeRequests` or `ctx.sessionProjections.snapshot` |
 
 `ctx.forge` announces `forge/review-changed` after a review write, a submitted review, or a viewed mark the host accepted, whichever plugin made it; an outcome that is unknown, refused, stale, or unsupported is not announced. The panel host then drops the threads it keeps for the change request and raises `reviewRevision` on its entries, so an open changes view reads the threads and the viewed marks again without a refresh.
 

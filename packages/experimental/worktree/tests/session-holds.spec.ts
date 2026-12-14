@@ -499,7 +499,7 @@ describe('stopping the worktree service', () => {
     await opened.ctx.worktrees.request(opened.session, null, null, signal)
     let announcements = 0
     opened.ctx.on('worktree/session-changed', () => { announcements++ })
-    const registered = opened.ctx.sessionProjections.summaryKeys().has('forgeWorktree')
+    const registered = opened.ctx.sessionProjections.summaryKeys().has('sessionWorktree')
 
     await opened.service.dispose()
     startTurn(opened.session, 1)
@@ -507,7 +507,7 @@ describe('stopping the worktree service', () => {
     const decision = await proposeStep(opened.ctx, opened.agent, { turn: 1, step: 1, messages: [proposed] })
 
     expect(registered).toBe(true)
-    expect(opened.ctx.sessionProjections.summaryKeys().has('forgeWorktree')).toBe(false)
+    expect(opened.ctx.sessionProjections.summaryKeys().has('sessionWorktree')).toBe(false)
     expect(decision).toEqual({ kind: 'enter', messages: [proposed] })
     expect(announcements).toBe(0)
     expect(await branches(repo)).toEqual(['main'])

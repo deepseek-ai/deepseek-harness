@@ -48,7 +48,7 @@ kind: "package-reference"
 | 方法 | 行为 |
 |---|---|
 | `follow(session, signal)` | 以流的形式推送 Session 的 `WorktreeUiState`：它的目录、新工作树将从中开始的检出、该检出不能承载工作树的原因（`not-git`、`read-only` 或 `outside-writable-root`），以及 `ctx.worktrees.sessionState` 报告的内容。 |
-| `worktreeBases(session, query, signal)` | 从 `ctx.worktrees.baseBranches` 列出基准分支，并用远程获取 URL 的路径命名各远程的仓库，使 URL 中的用户名或令牌留在宿主上。 |
+| `worktreeBases(session, query, signal)` | 按 `ctx.worktrees.baseBranches` 的结果列出基准分支；各远程的仓库名由服务给出，远程 URL 不会到达浏览器。 |
 | `revisit(session, signal)` | 重新检查被跟随 Session 的检出，返回检查到的状态，跟随方也会收到；没有读取方跟随该 Session 时返回 null。 |
 | `requestWorktree(session, from, name, signal)` | 通过 `ctx.worktrees.request` 记录或替换请求。 |
 | `cancelWorktree(session, signal)` | 撤回请求，让等待中的消息在当前检出中继续。 |
@@ -62,7 +62,7 @@ kind: "package-reference"
 
 服务的失败以这些 Remote 错误码到达浏览器：`worktreeUi/session-started`、基准为空时的 `worktreeUi/invalid-branch`、`worktreeUi/invalid-name`、`worktreeUi/branch-exists`、`worktreeUi/not-a-checkout`、`worktreeUi/no-worktree`、`worktreeUi/session-busy`、`worktreeUi/not-waiting` 与 `worktreeUi/restore-failed`。
 
-浏览器入口先挂载 Remote，再挂载界面。每个 Session 一条流，供给选项与卡片；第一个订阅方出现时，先由一个 `worktreeUi` Session 引用打开该 Session 的历史再打开流，最后一个离开时关闭，传输重置后重新打开。选项是 `conversation.hero.options` 的 `worktree-ui.option` 条目，卡片是 `conversation.input.dock` 中 order 为 5 的 `worktree-ui.progress` 条目，toast 是 `shell.overlay` 的 `worktree-ui.toast` 条目。会话列表中的两行信息是 `sidebar.session.row.hover` 中 order 为 15 的 `worktree-ui.row` 条目，排在 [forge 面板](../client-ui-forge/README.zh.md)在该处注册的变更请求条目之前；它读取会话列表的 `projectionValues.forgeWorktree`，不打开任何流。卡片显示正在进行的创建，有消息在等待时“取消”调用 `stopCreation`；或显示消息等待时失败或被停止的那次尝试，“重试”调用 `retryWorktree`，“不使用工作树”调用 `cancelWorktree`。设置表单是 forge 套件 `worktree` 行的 `plugins.row.config` 条目，编辑该行的 `retainOnArchive`。命名对话框把前缀复选框的选择保存在 `localStorage` 的 `dsh.forge.worktreeNamePrefixed` 下。
+浏览器入口先挂载 Remote，再挂载界面。每个 Session 一条流，供给选项与卡片；第一个订阅方出现时，先由一个 `worktreeUi` Session 引用打开该 Session 的历史再打开流，最后一个离开时关闭，传输重置后重新打开。选项是 `conversation.hero.options` 的 `worktree-ui.option` 条目，卡片是 `conversation.input.dock` 中 order 为 5 的 `worktree-ui.progress` 条目，toast 是 `shell.overlay` 的 `worktree-ui.toast` 条目。会话列表中的两行信息是 `sidebar.session.row.hover` 中 order 为 15 的 `worktree-ui.row` 条目，排在 [forge 面板](../client-ui-forge/README.zh.md)在该处注册的变更请求条目之前；它读取会话列表的 `projectionValues.sessionWorktree`，不打开任何流。卡片显示正在进行的创建，有消息在等待时“取消”调用 `stopCreation`；或显示消息等待时失败或被停止的那次尝试，“重试”调用 `retryWorktree`，“不使用工作树”调用 `cancelWorktree`。设置表单是 forge 套件 `worktree` 行的 `plugins.row.config` 条目，编辑该行的 `retainOnArchive`。命名对话框把前缀复选框的选择保存在 `localStorage` 的 `dsh.forge.worktreeNamePrefixed` 下。
 
 | 源码 | 职责 |
 |---|---|

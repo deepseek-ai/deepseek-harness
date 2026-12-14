@@ -70,7 +70,7 @@ describe('sessionForgeFacts', () => {
 
     expect(empty).toEqual({ changeRequests: [] })
     expect(sessionForgeFacts({ forgeChangeRequests: [binding(1, true)] }, statesOf(state(1)))).toBe(empty)
-    expect(sessionForgeFacts({ forgeWorktree: created(), forgeChangeRequests: [] }, new Map())).toBe(empty)
+    expect(sessionForgeFacts({ sessionWorktree: created(), forgeChangeRequests: [] }, new Map())).toBe(empty)
   })
 
   it('orders visible change requests by urgency, keeping their binding order among equally urgent ones', () => {
@@ -97,11 +97,11 @@ describe('sessionForgeFacts', () => {
 describe('SessionRowForge', () => {
   it('shows nothing for a Session without change requests, also while it works in a worktree', () => {
     expect(renderRow(undefined).view.container.innerHTML).toBe('')
-    expect(renderRow({ forgeWorktree: created() }).view.container.innerHTML).toBe('')
+    expect(renderRow({ sessionWorktree: created() }).view.container.innerHTML).toBe('')
   })
 
   it('shows the state of the most urgent change request with its checks', () => {
-    renderRow({ forgeWorktree: created(), forgeChangeRequests: [binding(1), binding(2)] }, statesOf(state(1, { checksRollup: 'pending' }), state(2)))
+    renderRow({ sessionWorktree: created(), forgeChangeRequests: [binding(1), binding(2)] }, statesOf(state(1, { checksRollup: 'pending' }), state(2)))
 
     expect(screen.getAllByRole('img')).toHaveLength(1)
     const change = screen.getByRole('img', { name: 'Change request state: Open · Checks running' })
@@ -141,7 +141,7 @@ describe('SessionRowForge', () => {
 describe('SessionHoverForge', () => {
   it('shows nothing for a Session without change requests, also while it works in a worktree', () => {
     expect(renderHover({ forgeChangeRequests: [] }).container.innerHTML).toBe('')
-    expect(renderHover({ forgeWorktree: created(), forgeChangeRequests: [] }).container.innerHTML).toBe('')
+    expect(renderHover({ sessionWorktree: created(), forgeChangeRequests: [] }).container.innerHTML).toBe('')
   })
 
   it('lists the most urgent change requests with their state and checks, and counts the rest', () => {

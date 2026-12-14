@@ -7,12 +7,13 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import type { WorktreeBases } from '@deepseek-ai/dsh-experimental-worktree/types'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { en, zh } from '../src/client/locales.ts'
 import type { WorktreeSnapshot } from '../src/client/source.ts'
 import type { WorktreeRequestResult } from '../src/client/WorktreeNameDialog.tsx'
 import { WorktreeToggle, type WorktreeToggleInjected } from '../src/client/WorktreeToggle.tsx'
-import type { WorktreeUiBases, WorktreeUiBlocker, WorktreeUiCheckout, WorktreeUiState, WorktreeUiWorktree } from '../src/types.ts'
+import type { WorktreeUiBlocker, WorktreeUiCheckout, WorktreeUiState, WorktreeUiWorktree } from '../src/types.ts'
 import { creation, failure, ready, worktree } from './fixtures.client.ts'
 
 afterEach(() => {
@@ -22,7 +23,7 @@ afterEach(() => {
 })
 
 const t = makeTranslate(en)
-const BASES: WorktreeUiBases = {
+const BASES: WorktreeBases = {
   current: { ref: 'refs/heads/main', name: 'main' },
   defaults: [{ ref: 'refs/remotes/upstream/master', name: 'upstream/master', remote: 'upstream' }],
   local: [{ ref: 'refs/heads/release', name: 'release' }, { ref: 'refs/heads/feat/x', name: 'feat/x' }],
@@ -32,7 +33,7 @@ const BASES: WorktreeUiBases = {
   ],
 }
 
-function ok(value: WorktreeUiBases): RemoteResult<WorktreeUiBases> {
+function ok(value: WorktreeBases): RemoteResult<WorktreeBases> {
   return { ok: true, value }
 }
 

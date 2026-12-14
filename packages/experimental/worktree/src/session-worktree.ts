@@ -13,8 +13,8 @@ import { generatedWorktreeName } from './name.ts'
 import { CREATED_RECORD, createdWorktreeSchema } from './projection.ts'
 import type {
   CreatedWorktree, CreateWorktreePhase, CreateWorktreeRequest, MissingSessionWorktree, RestoredWorktree, RestoreWorktreeRequest,
-  SessionWorktree, SessionWorktreeCreation, SessionWorktreeFailure, SessionWorktreeProjectionState, SessionWorktreeRecord,
-  SessionWorktreeRequest, SessionWorktreeRestoration, SessionWorktreeWaiting,
+  SessionWorktree, SessionWorktreeCreation, SessionWorktreeFailure, SessionWorktreeRecord, SessionWorktreeRequest,
+  SessionWorktreeRestoration, SessionWorktreeWaiting,
 } from './types.ts'
 
 /** Plugin record type of worktree requests, withdrawals, and restoration steps. */
@@ -34,6 +34,22 @@ declare module '@deepseek-ai/dsh-session/types' {
     /** A request or withdrawal of the worktree a Session starts in, or a step of that worktree's restoration. */
     'plugin:worktree/request': SessionWorktreeRecord
   }
+}
+
+/** Host-only state of the `sessionWorktree` projection. */
+export interface SessionWorktreeProjectionState {
+  /** Open request, or null without one. */
+  readonly request: SessionWorktreeRequest | null
+  /** Created worktree, or null before creation. */
+  readonly created: SessionWorktree | null
+  /** Whether a turn has started; requests and withdrawals recorded afterwards are ignored. */
+  readonly locked: boolean
+  /** Whether a step has started; no worktree is created afterwards. */
+  readonly stepped: boolean
+  /** The Session's working directory as its log last recorded it, or null when none is recorded. */
+  readonly cwd: string | null
+  /** Whether a restoration started without a successful completion, including across reloads. */
+  readonly restoring: boolean
 }
 
 const EMPTY: Omit<SessionWorktreeProjectionState, 'cwd'> = { request: null, created: null, locked: false, stepped: false, restoring: false }
@@ -64,7 +80,7 @@ const stateSchema: z.ZodType<SessionWorktreeProjectionState> = z.object({
 }).strict()
 
 /**
- * The `forgeWorktree` unit. `request` and `cancel` records change the request
+ * The `sessionWorktree` unit. `request` and `cancel` records change the request
  * until the first `turn/start` or creation; the first creation of an open
  * request applies until the first `step/start`, read from the
  * `plugin:worktree/created` record, or from the `created` record that earlier
@@ -76,8 +92,8 @@ const stateSchema: z.ZodType<SessionWorktreeProjectionState> = z.object({
  * incomplete checkout recovery across reloads.
  */
 export const sessionWorktreeProjection = {
-  key: 'forgeWorktree',
-  stateVersion: 8,
+  key: 'sessionWorktree',
+  stateVersion: 1,
   stateSchema,
   init: header => ({ ...EMPTY, cwd: header.cwd ?? null }),
   apply,
@@ -85,7 +101,7 @@ export const sessionWorktreeProjection = {
     viewSchema: worktreeSchema.nullable(),
     view: state => state.cwd === null ? null : occupiedWorktree(state, state.cwd),
   },
-} satisfies ProjectionDefinition<'forgeWorktree', SessionWorktreeProjectionState>
+} satisfies ProjectionDefinition<'sessionWorktree', SessionWorktreeProjectionState>
 
 /**
  * The worktree a Session started in while the Session works in it.
@@ -98,7 +114,7 @@ export function occupiedWorktree(state: SessionWorktreeProjectionState, director
 }
 
 /**
- * Whether a committed Session event can change the `forgeWorktree` state that `WorktreeService.sessionState` reports.
+ * Whether a committed Session event can change the `sessionWorktree` state that `WorktreeService.sessionState` reports.
  * @param event - committed Session event.
  * @returns whether it is a turn start, a step start, a request record, or a worktree creation.
  */
@@ -287,7 +303,7 @@ export class WorktreeCreations {
   /**
    * @param ctx - context of the worktree service, which owns the step listener and the stop.
    * @param host - creates and restores checkouts.
-   * @param states - reads the `forgeWorktree` projection of a Session.
+   * @param states - reads the `sessionWorktree` projection of a Session.
    * @param prefix - branch name prefix that `generatedWorktreeName` combines with the Session id and random digits.
    * @param changed - called after the creation or restoration of a Session starts, changes phase, or ends, after its
    * failure changes, and after a wait starts or ends.

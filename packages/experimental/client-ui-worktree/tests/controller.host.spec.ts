@@ -192,7 +192,7 @@ describe('worktreeUi worktree requests', () => {
     await git(repo, 'branch', 'taken')
 
     await expect(opened.ctx.worktreeUi.requestWorktree(opened.session, 'refs/heads/main', 'fix/', signal))
-      .rejects.toMatchObject({ code: 'worktreeUi/invalid-name' })
+      .rejects.toMatchObject({ code: 'worktreeUi/invalid-name', details: {}, cause: SERVICE_FAILURE })
     await expect(opened.ctx.worktreeUi.requestWorktree(opened.session, 'refs/heads/main', 'taken', signal))
       .rejects.toMatchObject({ code: 'worktreeUi/branch-exists' })
     expect(opened.records).toEqual([])
@@ -705,14 +705,9 @@ describe('worktreeUi.worktreeBases', () => {
   })
 
   it.each([
-    ['a user name and token', 'https://oauth2:glpat-secret@gitlab.internal.test/group/repo.git', 'group/repo'],
-    ['a token as the user name', 'https://ghp_secret@git.internal.test/acme/demo.git', 'acme/demo'],
-    ['an `@` in the password', 'https://user:p@ss@git.internal.test:8443/repo', 'repo'],
-    ['an SSH user', 'ssh://git@git.internal.test:2222/acme/demo.git', 'acme/demo'],
-    ['an `@` only in the path', 'https://git.internal.test/users/@me/repo.git', 'users/@me/repo'],
-    ['the scp-like form', 'git@git.internal.test:acme/demo.git', 'acme/demo'],
-    ['a trailing slash after `.git`', 'https://git.internal.test/acme/demo.git/', 'acme/demo'],
-  ])('names the repository of a network URL with %s by its path, so no user information reaches the browser', async (_label, url, shown) => {
+    ['with a path', 'https://oauth2:glpat-secret@gitlab.internal.test/group/repo.git', 'group/repo'],
+    ['without a path', 'https://alice:glpat-secret@gitlab.internal.test', 'https://gitlab.internal.test'],
+  ])('answers the repository name the worktree service gives a remote %s, so no user information reaches the browser', async (_label, url, shown) => {
     const { repo } = await project()
     await git(repo, 'remote', 'set-url', 'origin', url)
     await tracked(repo)
@@ -721,46 +716,25 @@ describe('worktreeUi.worktreeBases', () => {
     const bases = await opened.ctx.worktreeUi.worktreeBases(opened.session, '', signal)
 
     expect(bases.remotes).toEqual([{ name: 'origin', repository: shown, branches: [TOPIC] }])
-    expect(JSON.stringify(bases)).not.toContain('internal.test')
+    expect(JSON.stringify(bases)).not.toMatch(/oauth2|alice|glpat-secret/)
   })
 
-  it.each([
-    ['a local path', '/srv/demo.git'],
-    ['a Windows drive path', 'C:/repos/demo.git'],
-    ['a file URL', 'file:///srv/demo.git'],
-  ])('names the repository of %s as Git configures it', async (_label, url) => {
+  it('answers the listing of the worktree service unchanged', async () => {
     const { repo } = await project()
-    await git(repo, 'remote', 'set-url', 'origin', url)
-    await tracked(repo)
     const opened = await open(repo)
+    const listing = { current: null, defaults: [], local: [], remotes: [{ name: 'origin', repository: null, branches: [TOPIC] }] }
+    vi.spyOn(opened.ctx.worktrees, 'baseBranches').mockResolvedValue(listing)
 
-    await expect(opened.ctx.worktreeUi.worktreeBases(opened.session, '', signal))
-      .resolves.toMatchObject({ remotes: [{ name: 'origin', repository: url, branches: [TOPIC] }] })
+    await expect(opened.ctx.worktreeUi.worktreeBases(opened.session, '', signal)).resolves.toBe(listing)
   })
 
-  it.each([
-    ['no path', ''],
-    ['only a slash', '/'],
-  ])('names the repository of a network URL with %s by the URL without its user information', async (_label, path) => {
-    const { repo } = await project()
-    await git(repo, 'remote', 'set-url', 'origin', `https://alice:glpat-secret@git.internal.test${path}`)
-    await tracked(repo)
-    const opened = await open(repo)
-
-    const bases = await opened.ctx.worktreeUi.worktreeBases(opened.session, '', signal)
-
-    expect(bases.remotes).toEqual([{ name: 'origin', repository: `https://git.internal.test${path}`, branches: [TOPIC] }])
-    expect(JSON.stringify(bases)).not.toMatch(/alice|glpat-secret/)
-  })
-
-  it('names no repository for a remote without a URL', async () => {
+  it('passes an invalid argument of the listing on, without reading it as an invalid branch name', async () => {
     const { repo } = await project()
     const opened = await open(repo)
-    vi.spyOn(opened.ctx.worktrees, 'baseBranches')
-      .mockResolvedValue({ current: null, defaults: [], local: [], remotes: [{ name: 'origin', urls: [], branches: [TOPIC] }] })
+    const refused = new WorktreeError('The listing was refused', 'WORKTREE_INVALID_ARGUMENT')
+    vi.spyOn(opened.ctx.worktrees, 'baseBranches').mockRejectedValue(refused)
 
-    await expect(opened.ctx.worktreeUi.worktreeBases(opened.session, '', signal))
-      .resolves.toEqual({ current: null, defaults: [], local: [], remotes: [{ name: 'origin', repository: null, branches: [TOPIC] }] })
+    await expect(opened.ctx.worktreeUi.worktreeBases(opened.session, '', signal)).rejects.toBe(refused)
   })
 
   it('refuses to list worktree bases outside a checkout', async () => {

@@ -8,7 +8,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type { WorktreeCleanup } from '@deepseek-ai/dsh-experimental-worktree/types'
+import type { WorktreeBases, WorktreeCleanup } from '@deepseek-ai/dsh-experimental-worktree/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult, type TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -22,7 +22,7 @@ import { WorktreeSettings } from '../src/client/WorktreeSettings.tsx'
 import type { WorktreeSettingsInjected, WorktreeSettings as WorktreeSettingsFields } from '../src/client/worktree-settings-form.ts'
 import { WorktreeToast } from '../src/client/WorktreeToast.tsx'
 import { WorktreeToggle, type WorktreeToggleInjected } from '../src/client/WorktreeToggle.tsx'
-import type { WorktreeUiBases, WorktreeUiState } from '../src/types.ts'
+import type { WorktreeUiState } from '../src/types.ts'
 import { feed, ready, requested, settle } from './fixtures.client.ts'
 
 afterEach(() => {
@@ -33,7 +33,7 @@ afterEach(() => {
 const REMOTE: TypertRemoteContribution = { package: '@deepseek-ai/dsh-client-ui-worktree', descriptors: [] }
 const S1 = brandString<SessionId>('s1')
 const S2 = brandString<SessionId>('s2')
-const BASES: WorktreeUiBases = { current: { ref: 'refs/heads/main', name: 'main' }, defaults: [], local: [], remotes: [] }
+const BASES: WorktreeBases = { current: { ref: 'refs/heads/main', name: 'main' }, defaults: [], local: [], remotes: [] }
 const OK: RemoteResult<void> = { ok: true, value: undefined }
 
 /** What the cleanup Remote resolves to. */
@@ -95,7 +95,7 @@ async function base() {
       return handle
     }),
     worktreeCleanup: vi.fn(async (_sessionId: SessionId, _revision: number | null): Promise<Cleanup> => ({ ok: true, value: null })),
-    worktreeBases: vi.fn(async (_sessionId: SessionId, _query: string, _signal?: AbortSignal): Promise<RemoteResult<WorktreeUiBases>> =>
+    worktreeBases: vi.fn(async (_sessionId: SessionId, _query: string, _signal?: AbortSignal): Promise<RemoteResult<WorktreeBases>> =>
       ({ ok: true, value: BASES })),
     revisit: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<WorktreeUiState | null>> => ({ ok: true, value: null })),
     requestWorktree: vi.fn(async (_sessionId: SessionId, _from: string | null, _name: string | null): Promise<RemoteResult<void>> => OK),

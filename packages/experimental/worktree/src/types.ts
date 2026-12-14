@@ -136,22 +136,6 @@ export interface SessionWorktreeRequest {
   readonly name: string | null
 }
 
-/** Host-only state of the `forgeWorktree` projection. */
-export interface SessionWorktreeProjectionState {
-  /** Open request, or null without one. */
-  readonly request: SessionWorktreeRequest | null
-  /** Created worktree, or null before creation. */
-  readonly created: SessionWorktree | null
-  /** Whether a turn has started; requests and withdrawals recorded afterwards are ignored. */
-  readonly locked: boolean
-  /** Whether a step has started; no worktree is created afterwards. */
-  readonly stepped: boolean
-  /** The Session's working directory as its log last recorded it, or null when none is recorded. */
-  readonly cwd: string | null
-  /** Whether a restoration started without a successful completion, including across reloads. */
-  readonly restoring: boolean
-}
-
 /** Why the checkout a Session works in cannot host a new worktree. */
 export type SessionWorktreeBlocker =
   /** The Session's sandbox cannot write the checkout or its Git directory, as for a linked worktree outside the writable root. */
@@ -269,8 +253,12 @@ export interface WorktreeRemoteDefault extends WorktreeBaseBranch {
 export interface WorktreeRemoteBranches {
   /** Remote name such as `origin`; it may contain `/`. */
   readonly name: string
-  /** The remote's distinct URLs as Git configures them, fetch URL first; a URL can carry credentials. */
-  readonly urls: readonly string[]
+  /**
+   * The repository the remote's fetch URL names: the path of a network URL without scheme, user, host, and a trailing
+   * `.git`, such as `owner/name`; any other URL, such as a local path, as Git configures it without its user
+   * information; or null without a URL.
+   */
+  readonly repository: string | null
   /** Branches named `<remote>/<branch>`, most recently committed first, at most `maxBaseBranches`. */
   readonly branches: readonly WorktreeBaseBranch[]
 }
@@ -293,6 +281,6 @@ export interface WorktreeBases {
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
     /** The worktree a Session requested and started in, while the Session works in it, else null. */
-    forgeWorktree: SessionWorktree | null
+    sessionWorktree: SessionWorktree | null
   }
 }

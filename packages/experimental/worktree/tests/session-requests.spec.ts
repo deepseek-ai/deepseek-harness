@@ -203,7 +203,7 @@ describe('creating the requested worktree at the first step proposal', () => {
     expect(opened.records).toEqual([{ action: 'request', from: null }])
     expect(opened.created).toEqual([{ path, branch, baseCommit: head, repositoryRoot: repo }])
     expect(opened.ctx.workingDirectory.get(opened.session)).toBe(path)
-    expect(opened.ctx.sessionProjections.getProjections(opened.session, ['forgeWorktree']).values).toEqual({ forgeWorktree: created })
+    expect(opened.ctx.sessionProjections.getProjections(opened.session, ['sessionWorktree']).values).toEqual({ sessionWorktree: created })
     expect(await git(path, 'symbolic-ref', '--short', 'HEAD')).toBe(branch)
     expect(await git(path, 'rev-parse', 'HEAD')).toBe(head)
     expect(decision).toEqual({ kind: 'enter', messages: [proposed, notice(path)], startsRequestSeries: true })

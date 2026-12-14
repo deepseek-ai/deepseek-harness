@@ -129,11 +129,11 @@ interface WorktreeCleanup {
 
 ## Session 工作树
 
-新 Session 可以在工作树中开始。`ctx.worktrees.request` 把这一选择记为一条 `plugin:worktree/request` 记录，其中给出基准分支（或 HEAD）以及可选的新分支名；在 Session 的第一个轮次开始之前，后一次请求替换前一次，`cancel` 撤回请求。此前版本写入的 `plugin:client-ui-forge/worktree` 记录按同样的方式读取。`forgeWorktree` [Session 投影](session-projection.zh.md)把这些记录与 Session 的轮次、步骤和目录变更一起折叠，并在 Session 位于所创建的工作树内工作时，把该工作树发布到 Session 摘要中。
+新 Session 可以在工作树中开始。`ctx.worktrees.request` 把这一选择记为一条 `plugin:worktree/request` 记录，其中给出基准分支（或 HEAD）以及可选的新分支名；在 Session 的第一个轮次开始之前，后一次请求替换前一次，`cancel` 撤回请求。此前版本写入的 `plugin:client-ui-forge/worktree` 记录按同样的方式读取。`sessionWorktree` [Session 投影](session-projection.zh.md)把这些记录与 Session 的轮次、步骤和目录变更一起折叠，并在 Session 位于所创建的工作树内工作时，把该工作树发布到 Session 摘要中。
 
 服务在两个时机之一创建所请求的工作树。让消息等待的消费方在自己的 `agent/inbox/inserted` 监听器中调用 `ctx.worktrees.holdTurn`，[工作树界面](#worktree-surfaces)就是这样做的：Agent 空闲时，服务在这次投递唤醒 [Agent](../../packages/core/agent/README.zh.md) 之前启动它的维护任务，暂留这条消息的这一轮并创建工作树；尝试失败或被停止后，等待 `retry` 或请求被撤回。对在所创建工作树中工作的 Session，这次暂留会检查该工作树；目录已不存在时，等待 `restoreMissing` 重新检出它，或 `continueInProject` 把 Session 移到源检出目录。没有这类消费方的组合中，消息不会等待。对于没有被暂留的消息，由第一个步骤提议创建工作树。第一个轮次已开始或工作树已创建之后，`request` 与 `cancel` 会拒绝。暂留之外的 `restoreMissing` 与 `continueInProject` 以 Session 的 Agent 的维护任务运行，因此其他客户端发来的消息会等它们完成。
 
-`sessionState` 报告未完成的请求、已创建的工作树、正在进行的创建或恢复、最近一次失败的尝试、已不存在的工作树，以及消息在等待什么；每次变化由 `worktree/session-changed` 通知。`inspectSource` 读取新工作树将从中开始的检出目录，以及 Session 的沙箱是否允许在那里创建工作树；`checkMissing` 记录 Session 所在的工作树是否已不存在；`baseBranches` 列出工作树可以作为起点的分支。每个查询都在 Session 的沙箱策略下运行 Git，并受 `queryTimeoutMs` 限制。
+`sessionState` 报告未完成的请求、已创建的工作树、正在进行的创建或恢复、最近一次失败的尝试、已不存在的工作树，以及消息在等待什么；每次变化由 `worktree/session-changed` 通知。`inspectSource` 读取新工作树将从中开始的检出目录，以及 Session 的沙箱是否允许在那里创建工作树；`checkMissing` 记录 Session 所在的工作树是否已不存在；`baseBranches` 列出工作树可以作为起点的分支，并用获取 URL 的路径命名各远程的仓库（没有路径时用去掉用户信息的 URL），因此远程 URL 不会离开服务。每个查询都在 Session 的沙箱策略下运行 Git，并受 `queryTimeoutMs` 限制。
 
 ```ts type-equiv
 /** The worktree a Session requested before its first step, created, and entered. */
@@ -323,8 +323,12 @@ interface WorktreeRemoteDefault extends WorktreeBaseBranch {
 interface WorktreeRemoteBranches {
   /** Remote name such as `origin`; it may contain `/`. */
   readonly name: string
-  /** The remote's distinct URLs as Git configures them, fetch URL first; a URL can carry credentials. */
-  readonly urls: readonly string[]
+  /**
+   * The repository the remote's fetch URL names: the path of a network URL without scheme, user, host, and a trailing
+   * `.git`, such as `owner/name`; any other URL, such as a local path, as Git configures it without its user
+   * information; or null without a URL.
+   */
+  readonly repository: string | null
   /** Branches named `<remote>/<branch>`, most recently committed first, at most `maxBaseBranches`. */
   readonly branches: readonly WorktreeBaseBranch[]
 }
@@ -351,7 +355,7 @@ interface WorktreeBases {
 
 ## 工作树界面
 
-`ctx.worktreeUi` 是[工作树界面](../../packages/experimental/client-ui-worktree/README.zh.md#use-this-package)的宿主 Remote，界面包括新会话选项、对话中的创建卡片和工作树设置。跟随一个 Session 时，它以流的形式推送 `WorktreeUiState`：Session 的目录、请求仍可更改时新工作树将从中开始的检出目录、该检出目录不能承载工作树的原因，以及 `ctx.worktrees.sessionState` 报告的各项情况。该 Remote 在 `revisit` 时重新读取检出（选项在窗口重新获得焦点时调用它）。它把选项的请求和卡片的操作转给服务，把界面需要区分的每个 `WORKTREE_*` code 映射为 `worktreeUi/*` Remote 错误，用远程获取 URL 的路径命名各远程的仓库（没有路径时用去掉用户信息的 URL），使 URL 中的凭据留在宿主上，并对进入 Session 下一轮队列的每条消息调用 `ctx.worktrees.holdTurn`。停止该 Remote 后，等待中的消息继续执行。在会话列表中，界面为在起始工作树中工作的 Session 在会话行的悬浮卡片中写出工作树的分支与基准；这两行读取 Session 摘要中的 `forgeWorktree` 值，因此列表中的 Session 不会打开任何流。
+`ctx.worktreeUi` 是[工作树界面](../../packages/experimental/client-ui-worktree/README.zh.md#use-this-package)的宿主 Remote，界面包括新会话选项、对话中的创建卡片和工作树设置。跟随一个 Session 时，它以流的形式推送 `WorktreeUiState`：Session 的目录、请求仍可更改时新工作树将从中开始的检出目录、该检出目录不能承载工作树的原因，以及 `ctx.worktrees.sessionState` 报告的各项情况。该 Remote 在 `revisit` 时重新读取检出（选项在窗口重新获得焦点时调用它）。它把选项的请求和卡片的操作转给服务，把界面需要区分的每个 `WORKTREE_*` code 映射为 `worktreeUi/*` Remote 错误，并对进入 Session 下一轮队列的每条消息调用 `ctx.worktrees.holdTurn`。停止该 Remote 后，等待中的消息继续执行。在会话列表中，界面为在起始工作树中工作的 Session 在会话行的悬浮卡片中写出工作树的分支与基准；这两行读取 Session 摘要中的 `sessionWorktree` 值，因此列表中的 Session 不会打开任何流。
 
 ```ts type-equiv
 /** Inspection result for the checkout a Session works in, as the source of a new worktree. */
@@ -391,38 +395,6 @@ interface WorktreeUiState {
   readonly checkout: WorktreeUiCheckout
   /** Worktree request and creation state. */
   readonly worktree: WorktreeUiWorktree
-}
-```
-
-```ts type-equiv
-/** Remote-tracking branches of one remote, without its default branch. */
-interface WorktreeUiRemoteBranches {
-  /** Remote name such as `origin`; it may contain `/`. */
-  readonly name: string
-  /**
-   * The path of the remote's fetch URL without scheme, user, host, and a trailing `.git`, such as `owner/name`; a
-   * local path as Git configures it; or null without a URL.
-   */
-  readonly repository: string | null
-  /** Branches named `<remote>/<branch>`, most recently committed first. */
-  readonly branches: readonly WorktreeBaseBranch[]
-}
-```
-
-```ts type-equiv
-/** Branches offered as the base of a new worktree whose names contain a query. */
-interface WorktreeUiBases {
-  /** Checked-out branch, or null when HEAD is detached or its name does not contain the query. */
-  readonly current: WorktreeBaseBranch | null
-  /** Default branch of each remote that names one with `refs/remotes/<remote>/HEAD`, in remote order. */
-  readonly defaults: readonly WorktreeRemoteDefault[]
-  /** Other local branches, most recently committed first. */
-  readonly local: readonly WorktreeBaseBranch[]
-  /**
-   * Remote-tracking branches of each configured remote in remote order: the remote the checked-out branch tracks,
-   * then `origin`, then the others as Git lists them. Remotes without a matching branch are left out.
-   */
-  readonly remotes: readonly WorktreeUiRemoteBranches[]
 }
 ```
 
@@ -616,7 +588,7 @@ retry(session: Session, fetch: boolean): void
  * reported as missing.
  * @param agent - Agent of the Session whose worktree directory is gone.
  * @param signal - cancellation, which aborts the restoration.
- * @throws {WorktreeError} `WORKTREE_NOT_REQUESTED` without a created worktree; `WORKTREE_SESSION_BUSY` while the
+ * @throws {WorktreeError} `WORKTREE_NO_SESSION_WORKTREE` without a created worktree; `WORKTREE_SESSION_BUSY` while the
  *   Agent has other work; {@link WorktreeService.restore}'s failures when Git fails.
  */
 async restoreMissing(agent: Agent, signal: AbortSignal): Promise<void>
@@ -626,7 +598,7 @@ async restoreMissing(agent: Agent, signal: AbortSignal): Promise<void>
  * maintenance, inside the wait of a message that waits for the removed worktree, which then goes on.
  * @param agent - Agent of a Session with a created worktree.
  * @param signal - cancellation of the directory change.
- * @throws {WorktreeError} `WORKTREE_NOT_REQUESTED` without a created worktree; `WORKTREE_SESSION_BUSY` while the
+ * @throws {WorktreeError} `WORKTREE_NO_SESSION_WORKTREE` without a created worktree; `WORKTREE_SESSION_BUSY` while the
  *   Agent has other work; or the working-directory service's error when the source checkout no longer exists.
  */
 async continueInProject(agent: Agent, signal: AbortSignal): Promise<void>
@@ -684,9 +656,9 @@ Serves the worktree surfaces. Following a Session reads the request, creation, a
 @Remote async worktreeCleanup(sessionId: SessionId, revision: number | null): Promise<WorktreeCleanup | null>
 
 /**
- * List the branches that can start a worktree of the Session's current checkout: the checked-out branch, each
- * remote's default branch, other local branches, and each remote's other remote-tracking branches. A remote's
- * group names its repository by the path of its fetch URL.
+ * List the branches that can start a worktree of the Session's current checkout, as `ctx.worktrees.baseBranches`
+ * does: the checked-out branch, each remote's default branch, other local branches, and each remote's other
+ * remote-tracking branches with the repository the remote names.
  * @param session - Session whose checkout is read.
  * @param query - text the branch names must contain, ignoring case; empty for every branch.
  * @param signal - request cancellation.
@@ -694,7 +666,7 @@ Serves the worktree surfaces. Following a Session reads the request, creation, a
  * @throws `worktreeUi/not-a-checkout` outside a checkout; the worktree service's error when Git fails or the listed
  * refs exceed its limit.
  */
-@Remote async worktreeBases(session: Session, query: string, signal: AbortSignal): Promise<WorktreeUiBases>
+@Remote async worktreeBases(session: Session, query: string, signal: AbortSignal): Promise<WorktreeBases>
 
 /**
  * Request that the Session start in a new worktree, replacing an open request, as `ctx.worktrees.request` does.

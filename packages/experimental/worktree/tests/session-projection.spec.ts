@@ -7,11 +7,13 @@ import { SESSION_FORMAT_VERSION, type Session, type SessionEvent, type SessionId
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
-import { CREATED_RECORD, WorktreeError } from '../src/index.ts'
-import type { SessionWorktree, SessionWorktreeProjectionState, SessionWorktreeRecord } from '../src/index.ts'
+import { WorktreeError } from '../src/index.ts'
+import type { SessionWorktree, SessionWorktreeRecord } from '../src/index.ts'
+import { CREATED_RECORD } from '../src/projection.ts'
 import {
   changesSessionWorktree, CreationFailure, messageOf, occupiedWorktree, REQUEST_RECORD, sessionWorktreeProjection, within,
 } from '../src/session-worktree.ts'
+import type { SessionWorktreeProjectionState } from '../src/session-worktree.ts'
 import { EARLIER_REQUEST_RECORD, OTHER_RECORD, startStep, startTurn } from './session-harness.ts'
 
 const cleanups: (() => Promise<void>)[] = []
@@ -44,7 +46,7 @@ function lastEvent(session: Session): SessionEvent {
   return event
 }
 
-/** A live Session whose `forgeWorktree` state a registry folds without the worktree service. */
+/** A live Session whose `sessionWorktree` state a registry folds without the worktree service. */
 async function folded(): Promise<{ ctx: Context; session: Session; state: () => SessionWorktreeProjectionState }> {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
@@ -68,7 +70,7 @@ async function plainSession(cwd: string): Promise<Session> {
   }
 }
 
-describe('forgeWorktree projection', () => {
+describe('sessionWorktree projection', () => {
   it('ignores a service creation record without an open request and after the first step', async () => {
     const { session, state } = await folded()
     const created = WORKTREE_CREATION
@@ -99,7 +101,7 @@ describe('forgeWorktree projection', () => {
   it('shows clients the created worktree in the Session summary while the Session works in it', async () => {
     const { ctx, session, state } = await folded()
     const published: unknown[] = []
-    ctx.sessionProjections.onChanged((_session, key, value) => { if (key === 'forgeWorktree') published.push(value) })
+    ctx.sessionProjections.onChanged((_session, key, value) => { if (key === 'sessionWorktree') published.push(value) })
 
     appendPluginRecord(session, REQUEST_RECORD, { action: 'request', from: 'main' })
     session.append('workspace-root/change', { cwd: WORKTREE.path })
@@ -121,7 +123,7 @@ describe('forgeWorktree projection', () => {
     expect(inside.filter(value => value !== null)).toEqual([WORKTREE])
     expect(outside.slice(inside.length)).toEqual([null])
     expect(published.slice(outside.length)).toEqual([WORKTREE])
-    expect(ctx.sessionProjections.summaryKeys().has('forgeWorktree')).toBe(true)
+    expect(ctx.sessionProjections.summaryKeys().has('sessionWorktree')).toBe(true)
   })
 
   it('starts from the directory the Session header records, and shows no worktree without one', async () => {
@@ -294,7 +296,7 @@ describe('forgeWorktree projection', () => {
   })
 })
 
-describe('reading the forgeWorktree state', () => {
+describe('reading the sessionWorktree state', () => {
   it('names the created worktree only while a directory is the worktree or lies below it', () => {
     const state = { ...EMPTY, created: WORKTREE }
 

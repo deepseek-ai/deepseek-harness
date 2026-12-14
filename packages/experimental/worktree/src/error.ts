@@ -19,7 +19,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
  * - `WORKTREE_SESSION_STARTED` — a turn of the Session started or its requested worktree was created, so the request can no longer change.
  * - `WORKTREE_SESSION_BUSY` — the requested worktree is being created, or the Session's Agent has other work; retry once it ends.
  * - `WORKTREE_NOT_WAITING` — no message of the Session waits for another attempt at its requested worktree, or an attempt is running.
- * - `WORKTREE_NOT_REQUESTED` — the Session never started in a worktree it requested, so there is none to restore or leave.
+ * - `WORKTREE_NO_SESSION_WORKTREE` — the Session never started in a worktree it requested, so there is none to restore or leave.
  */
 export const WORKTREE_ERROR_CODES = [
   'WORKTREE_INVALID_ARGUMENT',
@@ -35,7 +35,7 @@ export const WORKTREE_ERROR_CODES = [
   'WORKTREE_SESSION_STARTED',
   'WORKTREE_SESSION_BUSY',
   'WORKTREE_NOT_WAITING',
-  'WORKTREE_NOT_REQUESTED',
+  'WORKTREE_NO_SESSION_WORKTREE',
 ] as const
 
 /** One code from {@link WORKTREE_ERROR_CODES}. */

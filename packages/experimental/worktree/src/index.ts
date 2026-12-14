@@ -33,17 +33,14 @@ import type { GitScan } from './removal.ts'
 import {
   changesSessionWorktree, messageOf, occupiedWorktree, REQUEST_RECORD, sessionWorktreeProjection, WorktreeCreations,
 } from './session-worktree.ts'
-import type { HeldWork } from './session-worktree.ts'
+import type { HeldWork, SessionWorktreeProjectionState } from './session-worktree.ts'
 import type {
   CreatedWorktree, CreateWorktreePhase, CreateWorktreeRequest, EnteredWorktree, EnterWorktreeRequest, MissingSessionWorktree,
-  RestoredWorktree, RestoreWorktreeRequest, SessionWorktree, SessionWorktreeProjectionState, SessionWorktreeState, WorktreeBases,
+  RestoredWorktree, RestoreWorktreeRequest, SessionWorktree, SessionWorktreeState, WorktreeBases,
   WorktreeCleanup, WorktreeSource,
 } from './types.ts'
 
 export type * from './types.ts'
-export { generatedWorktreeName } from './name.ts'
-export { CREATED_RECORD, createdWorktreeSchema, worktreeProjection } from './projection.ts'
-export type { WorktreeProjectionState } from './projection.ts'
 export { WorktreeError, type WorktreeErrorCode } from './error.ts'
 
 /** Worktree location, generated names, executables, subprocess resource limits, and the archive cleanup switch. */
@@ -517,7 +514,7 @@ export class WorktreeService extends Service {
    * reported as missing.
    * @param agent - Agent of the Session whose worktree directory is gone.
    * @param signal - cancellation, which aborts the restoration.
-   * @throws {WorktreeError} `WORKTREE_NOT_REQUESTED` without a created worktree; `WORKTREE_SESSION_BUSY` while the
+   * @throws {WorktreeError} `WORKTREE_NO_SESSION_WORKTREE` without a created worktree; `WORKTREE_SESSION_BUSY` while the
    *   Agent has other work; {@link WorktreeService.restore}'s failures when Git fails.
    */
   async restoreMissing(agent: Agent, signal: AbortSignal): Promise<void> {
@@ -535,7 +532,7 @@ export class WorktreeService extends Service {
    * maintenance, inside the wait of a message that waits for the removed worktree, which then goes on.
    * @param agent - Agent of a Session with a created worktree.
    * @param signal - cancellation of the directory change.
-   * @throws {WorktreeError} `WORKTREE_NOT_REQUESTED` without a created worktree; `WORKTREE_SESSION_BUSY` while the
+   * @throws {WorktreeError} `WORKTREE_NO_SESSION_WORKTREE` without a created worktree; `WORKTREE_SESSION_BUSY` while the
    *   Agent has other work; or the working-directory service's error when the source checkout no longer exists.
    */
   async continueInProject(agent: Agent, signal: AbortSignal): Promise<void> {
@@ -634,7 +631,7 @@ export class WorktreeService extends Service {
 
   private startedIn(session: Session): SessionWorktree {
     const created = this.sessionStates.stateOf(session).created
-    if (created === null) throw new WorktreeError('The Session has no created worktree', 'WORKTREE_NOT_REQUESTED')
+    if (created === null) throw new WorktreeError('The Session has no created worktree', 'WORKTREE_NO_SESSION_WORKTREE')
     return created
   }
 

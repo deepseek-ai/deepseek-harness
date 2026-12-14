@@ -1971,7 +1971,7 @@ function messageOf(error: unknown): string {
 /** The Remote error of a failed restoration: the worktree service's refusal by its code, else the failure with its reason. */
 function restoreError(error: unknown): RemoteError {
   const code = error instanceof WorktreeError ? error.code : undefined
-  if (code === 'WORKTREE_NOT_REQUESTED') return new RemoteError('forgePanel/no-worktree', messageOf(error), {}, { cause: error })
+  if (code === 'WORKTREE_NO_SESSION_WORKTREE') return new RemoteError('forgePanel/no-worktree', messageOf(error), {}, { cause: error })
   if (code === 'WORKTREE_SESSION_BUSY') return new RemoteError('forgePanel/session-busy', messageOf(error), {}, { cause: error })
   return new RemoteError('forgePanel/restore-failed', messageOf(error), {}, { cause: error })
 }

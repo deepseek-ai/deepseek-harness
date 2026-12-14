@@ -6,20 +6,23 @@
   en: 6baf9e4432c0aa75
   zh: c898f564f4235dfb
 /agent-note-the-worktree-a-session-starts-in-belongs-to-the-worktree-service/problem:
-  en: 80420acc359e7165
-  zh: 23dd0d7b7c666c61
+  en: 23748ad5da66a2ec
+  zh: def254f33945a461
 /agent-note-the-worktree-a-session-starts-in-belongs-to-the-worktree-service/decision:
-  en: 9d26e2e239788e3d
-  zh: 813b9e3eb6734bc3
+  en: c30207748b3f42f9
+  zh: bc849a0665345253
 /agent-note-the-worktree-a-session-starts-in-belongs-to-the-worktree-service/decision/who-makes-a-message-wait:
   en: 4e9b11bf89a9505d
   zh: 001144990193b98c
+/agent-note-the-worktree-a-session-starts-in-belongs-to-the-worktree-service/decision/remote-urls-stay-in-the-service:
+  en: 74ceffcd7737f37e
+  zh: ba3cad33e63ba54a
 /agent-note-the-worktree-a-session-starts-in-belongs-to-the-worktree-service/decision/persisted-names:
-  en: 82f01434e2590633
-  zh: 622fa436cd966baa
+  en: e6f73b97a41c52c9
+  zh: c7f2ec73e39e1044
 /agent-note-the-worktree-a-session-starts-in-belongs-to-the-worktree-service/alternatives-considered:
-  en: bde47df6a8b65e9b
-  zh: df83b4d88f2280b9
+  en: 0a9b2b7332198358
+  zh: 2e76d0a268de6c9a
 /agent-note-the-worktree-a-session-starts-in-belongs-to-the-worktree-service/consequences:
   en: cdefdb2acda09314
   zh: c9379dc83c80ea84

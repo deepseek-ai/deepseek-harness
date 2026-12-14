@@ -8,11 +8,11 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { WorktreeError } from '@deepseek-ai/dsh-experimental-worktree'
-import type { WorktreeCleanup, WorktreeErrorCode } from '@deepseek-ai/dsh-experimental-worktree'
+import type { WorktreeBases, WorktreeCleanup, WorktreeErrorCode } from '@deepseek-ai/dsh-experimental-worktree'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { RemoteErrorCode } from '@deepseek-ai/dsh-typert-protocol'
-import type { WorktreeUiBases, WorktreeUiState } from './types.ts'
+import type { WorktreeUiState } from './types.ts'
 import { SessionWatch } from './watch.ts'
 
 export type * from './types.ts'
@@ -26,13 +26,12 @@ declare module '@deepseek-ai/cordis' {
 
 /** The Remote code of each worktree service failure a surface tells apart. */
 const CODES: Partial<Record<WorktreeErrorCode, Extract<RemoteErrorCode, `worktreeUi/${string}`>>> = {
-  WORKTREE_INVALID_ARGUMENT: 'worktreeUi/invalid-name',
   WORKTREE_ALREADY_EXISTS: 'worktreeUi/branch-exists',
   WORKTREE_NOT_A_CHECKOUT: 'worktreeUi/not-a-checkout',
   WORKTREE_SESSION_STARTED: 'worktreeUi/session-started',
   WORKTREE_SESSION_BUSY: 'worktreeUi/session-busy',
   WORKTREE_NOT_WAITING: 'worktreeUi/not-waiting',
-  WORKTREE_NOT_REQUESTED: 'worktreeUi/no-worktree',
+  WORKTREE_NO_SESSION_WORKTREE: 'worktreeUi/no-worktree',
 }
 
 /**
@@ -44,26 +43,6 @@ function remoteFailure(error: unknown): unknown {
   if (!(error instanceof WorktreeError)) return error
   const code = CODES[error.code]
   return code === undefined ? error : new RemoteError(code, error.message, {}, { cause: error })
-}
-
-/** A network remote URL: `scheme://[user@]host[:port]/path`, or the scp-like `[user@]host:path` that is no Windows drive path. */
-const NETWORK_URL = /^(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/]+\/|(?![A-Za-z]:[\\/])[^/:]+:(?!\/))(?<path>.+)$/
-
-/** The user information of a `scheme://` URL: everything up to the last `@` before its path, query, or fragment. */
-const USER_INFO = /^([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^/?#]*@/
-
-/**
- * Name the repository a remote's group shows: the path of a network URL without its scheme, user, host, and a
- * trailing `.git`, which reads `owner/name` for a code host; any other URL, such as a local path or a URL without a
- * path, as Git configures it without its user information. The user name and password a URL can carry as a token
- * never reach the browser.
- * @param url - the remote's fetch URL, or undefined for a remote without one.
- * @returns the name, or null without a URL.
- */
-function repositoryLabel(url: string | undefined): string | null {
-  if (url === undefined) return null
-  const path = NETWORK_URL.exec(url)?.groups?.path
-  return path === undefined ? url.replace(USER_INFO, '$1') : path.replace(/\.git\/?$/, '')
 }
 
 /**
@@ -140,9 +119,9 @@ export class WorktreeUiController extends TypertRemoteService {
   }
 
   /**
-   * List the branches that can start a worktree of the Session's current checkout: the checked-out branch, each
-   * remote's default branch, other local branches, and each remote's other remote-tracking branches. A remote's
-   * group names its repository by the path of its fetch URL.
+   * List the branches that can start a worktree of the Session's current checkout, as `ctx.worktrees.baseBranches`
+   * does: the checked-out branch, each remote's default branch, other local branches, and each remote's other
+   * remote-tracking branches with the repository the remote names.
    * @param session - Session whose checkout is read.
    * @param query - text the branch names must contain, ignoring case; empty for every branch.
    * @param signal - request cancellation.
@@ -151,13 +130,9 @@ export class WorktreeUiController extends TypertRemoteService {
    * refs exceed its limit.
    */
   @Remote
-  async worktreeBases(session: Session, query: string, signal: AbortSignal): Promise<WorktreeUiBases> {
+  async worktreeBases(session: Session, query: string, signal: AbortSignal): Promise<WorktreeBases> {
     signal.throwIfAborted()
-    const bases = await this.calling(() => this.home.worktrees.baseBranches(session, query, signal))
-    return {
-      ...bases,
-      remotes: bases.remotes.map(({ name, urls, branches }) => ({ name, repository: repositoryLabel(urls[0]), branches })),
-    }
+    return await this.calling(() => this.home.worktrees.baseBranches(session, query, signal))
   }
 
   /**
@@ -175,7 +150,15 @@ export class WorktreeUiController extends TypertRemoteService {
   async requestWorktree(session: Session, from: string | null, name: string | null, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
     if (from?.length === 0) throw new RemoteError('worktreeUi/invalid-branch', 'The base branch name is empty', {})
-    await this.calling(() => this.home.worktrees.request(session, from, name, signal))
+    try {
+      await this.home.worktrees.request(session, from, name, signal)
+    } catch (error) {
+      // With a base that is not empty, the branch name is the only argument the service refuses as invalid.
+      if (error instanceof WorktreeError && error.code === 'WORKTREE_INVALID_ARGUMENT') {
+        throw new RemoteError('worktreeUi/invalid-name', error.message, {}, { cause: error })
+      }
+      throw remoteFailure(error)
+    }
   }
 
   /* oxlint-disable typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect */
@@ -241,7 +224,7 @@ export class WorktreeUiController extends TypertRemoteService {
       signal.throwIfAborted()
       // Only the refusals to start keep their code: a restoration can fail with codes that a request routes on.
       const code = error instanceof WorktreeError ? error.code : undefined
-      if (code === 'WORKTREE_NOT_REQUESTED' || code === 'WORKTREE_SESSION_BUSY') throw remoteFailure(error)
+      if (code === 'WORKTREE_NO_SESSION_WORKTREE' || code === 'WORKTREE_SESSION_BUSY') throw remoteFailure(error)
       throw new RemoteError('worktreeUi/restore-failed', error instanceof Error ? error.message : String(error), {}, { cause: error })
     }
   }

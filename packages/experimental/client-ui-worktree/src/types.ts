@@ -1,9 +1,7 @@
 /** Browser-safe state of the worktree surfaces and the Remote error codes of their Host. */
 
 import type {} from '@deepseek-ai/dsh-typert-protocol'
-import type {
-  SessionWorktreeBlocker, SessionWorktreeState, WorktreeBaseBranch, WorktreeRemoteDefault,
-} from '@deepseek-ai/dsh-experimental-worktree/types'
+import type { SessionWorktreeBlocker, SessionWorktreeState } from '@deepseek-ai/dsh-experimental-worktree/types'
 
 /** Inspection result for the checkout a Session works in, as the source of a new worktree. */
 export type WorktreeUiCheckout =
@@ -36,34 +34,6 @@ export interface WorktreeUiState {
   readonly checkout: WorktreeUiCheckout
   /** Worktree request and creation state. */
   readonly worktree: WorktreeUiWorktree
-}
-
-/** Remote-tracking branches of one remote, without its default branch. */
-export interface WorktreeUiRemoteBranches {
-  /** Remote name such as `origin`; it may contain `/`. */
-  readonly name: string
-  /**
-   * The path of the remote's fetch URL without scheme, user, host, and a trailing `.git`, such as `owner/name`; a
-   * local path as Git configures it; or null without a URL.
-   */
-  readonly repository: string | null
-  /** Branches named `<remote>/<branch>`, most recently committed first. */
-  readonly branches: readonly WorktreeBaseBranch[]
-}
-
-/** Branches offered as the base of a new worktree whose names contain a query. */
-export interface WorktreeUiBases {
-  /** Checked-out branch, or null when HEAD is detached or its name does not contain the query. */
-  readonly current: WorktreeBaseBranch | null
-  /** Default branch of each remote that names one with `refs/remotes/<remote>/HEAD`, in remote order. */
-  readonly defaults: readonly WorktreeRemoteDefault[]
-  /** Other local branches, most recently committed first. */
-  readonly local: readonly WorktreeBaseBranch[]
-  /**
-   * Remote-tracking branches of each configured remote in remote order: the remote the checked-out branch tracks,
-   * then `origin`, then the others as Git lists them. Remotes without a matching branch are left out.
-   */
-  readonly remotes: readonly WorktreeUiRemoteBranches[]
 }
 
 declare module '@deepseek-ai/dsh-typert-protocol' {

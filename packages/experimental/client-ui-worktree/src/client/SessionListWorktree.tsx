@@ -1,6 +1,6 @@
 /**
  * Session list lines of a Session that works in the worktree it started in: the worktree's branch with what it
- * started from, in the row's hover card. The lines read the `forgeWorktree` value of the Session list's stored
+ * started from, in the row's hover card. The lines read the `sessionWorktree` value of the Session list's stored
  * summary, so a listed Session needs no stream and is not opened.
  */
 
@@ -9,7 +9,7 @@ import { IconBranchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: pulls the ui-workspace SlotMap merge (the Session row seats).
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
-// Type-only: pulls the `forgeWorktree` value into the Session list's summary values.
+// Type-only: pulls the `sessionWorktree` value into the Session list's summary values.
 import type {} from '@deepseek-ai/dsh-experimental-worktree/types'
 import { branchLabel } from './branch-name.ts'
 import type { NS } from './locales.ts'
@@ -25,7 +25,7 @@ export type SessionHoverWorktreeProps = PropsRuntime<'sidebar.session.row.hover'
  * @returns the section, or nothing for a Session that does not work in the worktree it started in.
  */
 export function SessionHoverWorktree({ sessionId, useSessions, t }: SessionHoverWorktreeProps): ReactNode {
-  const worktree = useSessions(state => state.byId[sessionId]?.projectionValues?.forgeWorktree ?? null)
+  const worktree = useSessions(state => state.byId[sessionId]?.projectionValues?.sessionWorktree ?? null)
   if (worktree === null) return null
   const base = worktree.from === null ? worktree.baseCommit.slice(0, 7) : branchLabel(worktree.from)
   return (

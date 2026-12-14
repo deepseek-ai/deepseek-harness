@@ -2850,16 +2850,6 @@
       "source": "packages/experimental/client-ui-worktree/src/types.ts"
     },
     {
-      "doc": "docs/subsystems/worktrees.md",
-      "symbol": "WorktreeUiRemoteBranches",
-      "source": "packages/experimental/client-ui-worktree/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/worktrees.md",
-      "symbol": "WorktreeUiBases",
-      "source": "packages/experimental/client-ui-worktree/src/types.ts"
-    },
-    {
       "doc": "docs/subsystems/forge.md",
       "symbol": "ForgeReadiness",
       "source": "packages/experimental/forge/src/types.ts"

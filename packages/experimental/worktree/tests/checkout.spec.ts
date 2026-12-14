@@ -5,7 +5,7 @@ import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
-import { inspectSource, listWorktreeBases, parseWorktreeBases } from '../src/checkout.ts'
+import { inspectSource, listWorktreeBases, parseWorktreeBases, remoteRepository } from '../src/checkout.ts'
 import type { GitQuery, SourceCheckout } from '../src/checkout.ts'
 import { git, repository } from './harness.ts'
 import { commitAt, open, prompt, proposeStep, scratch } from './session-harness.ts'
@@ -229,7 +229,7 @@ describe('listing the branches a worktree can start from', () => {
     return repo
   }
 
-  it('lists the checked-out branch, remote defaults, local branches, and each remote with its URLs, at most maxBaseBranches each', async () => {
+  it('lists the checked-out branch, remote defaults, local branches, and each remote with its repository, at most maxBaseBranches each', async () => {
     const opened = await opening(await branched(), { config: { maxBaseBranches: 1 } })
 
     await expect(opened.ctx.worktrees.baseBranches(opened.session, '', signal)).resolves.toEqual({
@@ -238,15 +238,15 @@ describe('listing the branches a worktree can start from', () => {
       local: [{ ref: 'refs/heads/main', name: 'main' }],
       remotes: [
         {
-          name: 'origin', urls: ['https://fake.test/octo/demo.git', 'git@fake.test:octo/demo.git'],
+          name: 'origin', repository: 'octo/demo',
           branches: [{ ref: 'refs/remotes/origin/topic', name: 'origin/topic' }],
         },
-        { name: 'fork', urls: ['/srv/fork.git'], branches: [{ ref: 'refs/remotes/fork/idea', name: 'fork/idea' }] },
+        { name: 'fork', repository: '/srv/fork.git', branches: [{ ref: 'refs/remotes/fork/idea', name: 'fork/idea' }] },
       ],
     })
     await expect(opened.ctx.worktrees.baseBranches(opened.session, 'IDEA', signal)).resolves.toEqual({
       current: null, defaults: [], local: [],
-      remotes: [{ name: 'fork', urls: ['/srv/fork.git'], branches: [{ ref: 'refs/remotes/fork/idea', name: 'fork/idea' }] }],
+      remotes: [{ name: 'fork', repository: '/srv/fork.git', branches: [{ ref: 'refs/remotes/fork/idea', name: 'fork/idea' }] }],
     })
   })
 
@@ -273,6 +273,26 @@ describe('listing the branches a worktree can start from', () => {
     expect(bases.current).toBeNull()
   })
 
+  it('names a remote by its fetch URL before its push URL, and hands out no URL', async () => {
+    const source: SourceCheckout = { root: '/work/repo', commonDir: '/work/repo/.git', branch: null, commit: null }
+    const remotes = [
+      'origin\tgit@push.internal.test:other/place.git (push)',
+      'origin\thttps://alice:glpat-secret@git.internal.test/acme/demo.git (fetch)',
+      'bare\thttps://bob:glpat-other@git.internal.test (fetch)',
+      '',
+    ].join('\n')
+    const read: GitQuery = (_directory, args) => Promise.resolve({ stdout: args[0] === 'remote' ? remotes : '', exitCode: 0 })
+    const list: GitQuery = () => Promise.resolve({ stdout: 'refs/remotes/origin/topic\0\nrefs/remotes/bare/topic\0\n', exitCode: 0 })
+
+    const bases = await listWorktreeBases({ read, list }, source, '', 10)
+
+    expect(bases.remotes).toEqual([
+      { name: 'origin', repository: 'acme/demo', branches: [{ ref: 'refs/remotes/origin/topic', name: 'origin/topic' }] },
+      { name: 'bare', repository: 'https://git.internal.test', branches: [{ ref: 'refs/remotes/bare/topic', name: 'bare/topic' }] },
+    ])
+    expect(JSON.stringify(bases)).not.toMatch(/alice|bob|glpat|push\.internal/)
+  })
+
   it('refuses to list outside a checkout, for an aborted caller, and when the listed refs exceed maxBaseListBytes', async () => {
     const plain = await opening(await directory())
     const limited = await opening(await branched(), { config: { maxBaseListBytes: 16 } })
@@ -285,12 +305,47 @@ describe('listing the branches a worktree can start from', () => {
   })
 })
 
+describe('remoteRepository', () => {
+  it.each([
+    ['a user name and token', 'https://oauth2:glpat-secret@gitlab.internal.test/group/repo.git', 'group/repo'],
+    ['a token as the user name', 'https://ghp_secret@git.internal.test/acme/demo.git', 'acme/demo'],
+    ['an `@` in the password', 'https://user:p@ss@git.internal.test:8443/repo', 'repo'],
+    ['an SSH user', 'ssh://git@git.internal.test:2222/acme/demo.git', 'acme/demo'],
+    ['an `@` only in the path', 'https://git.internal.test/users/@me/repo.git', 'users/@me/repo'],
+    ['the scp-like form', 'git@git.internal.test:acme/demo.git', 'acme/demo'],
+    ['a trailing slash after `.git`', 'https://git.internal.test/acme/demo.git/', 'acme/demo'],
+  ])('names a network URL with %s by its path, without the host or the user information', (_label, url, name) => {
+    expect(remoteRepository(url)).toBe(name)
+  })
+
+  it.each([
+    ['a local path', '/srv/demo.git'],
+    ['a local path with an `@`', '/srv/team@work/demo.git'],
+    ['a Windows drive path', 'C:/repos/demo.git'],
+    ['a Windows drive path with backslashes', 'C:\\repos\\team@work\\demo.git'],
+    ['a file URL', 'file:///srv/demo.git'],
+  ])('names %s as Git configures it', (_label, url) => {
+    expect(remoteRepository(url)).toBe(url)
+  })
+
+  it.each([
+    ['no path', ''],
+    ['only a slash', '/'],
+  ])('names a network URL with %s by the URL without its user information', (_label, path) => {
+    expect(remoteRepository(`https://alice:glpat-secret@git.internal.test${path}`)).toBe(`https://git.internal.test${path}`)
+  })
+
+  it('names nothing for a remote without a URL', () => {
+    expect(remoteRepository(undefined)).toBeNull()
+  })
+})
+
 describe('parseWorktreeBases', () => {
   const remotes = [
-    { name: 'upstream', urls: ['https://github.com/acme/demo.git'] },
-    { name: 'origin', urls: ['git@github.com:me/demo.git'] },
-    { name: 'team/fork', urls: ['/srv/team.git'] },
-    { name: 'empty', urls: [] },
+    { name: 'upstream', repository: 'acme/demo' },
+    { name: 'origin', repository: 'me/demo' },
+    { name: 'team/fork', repository: '/srv/team.git' },
+    { name: 'empty', repository: null },
   ]
   const output = [
     'refs/remotes/upstream/HEAD\0refs/remotes/upstream/master',
@@ -323,10 +378,10 @@ describe('parseWorktreeBases', () => {
       remotes: [
         {
           name: 'upstream',
-          urls: ['https://github.com/acme/demo.git'],
+          repository: 'acme/demo',
           branches: [{ ref: 'refs/remotes/upstream/release/2.4', name: 'upstream/release/2.4' }, { ref: 'refs/remotes/upstream/dev', name: 'upstream/dev' }],
         },
-        { name: 'team/fork', urls: ['/srv/team.git'], branches: [{ ref: 'refs/remotes/team/fork/feature', name: 'team/fork/feature' }] },
+        { name: 'team/fork', repository: '/srv/team.git', branches: [{ ref: 'refs/remotes/team/fork/feature', name: 'team/fork/feature' }] },
       ],
     })
   })
@@ -348,12 +403,12 @@ describe('parseWorktreeBases', () => {
   })
 
   it('gives a remote-tracking branch to the configured remote with the longest name it starts with', () => {
-    const nested = [{ name: 'team', urls: [] }, { name: 'team/fork', urls: [] }]
+    const nested = [{ name: 'team', repository: null }, { name: 'team/fork', repository: null }]
     const listed = ['refs/remotes/team/fork/feature\0', 'refs/remotes/team/main\0', ''].join('\n')
 
     expect(parseWorktreeBases(listed, null, nested, '', 10).remotes).toEqual([
-      { name: 'team', urls: [], branches: [{ ref: 'refs/remotes/team/main', name: 'team/main' }] },
-      { name: 'team/fork', urls: [], branches: [{ ref: 'refs/remotes/team/fork/feature', name: 'team/fork/feature' }] },
+      { name: 'team', repository: null, branches: [{ ref: 'refs/remotes/team/main', name: 'team/main' }] },
+      { name: 'team/fork', repository: null, branches: [{ ref: 'refs/remotes/team/fork/feature', name: 'team/fork/feature' }] },
     ])
     expect(parseWorktreeBases(listed, null, [...nested].reverse(), '', 10).remotes.map(remote => remote.name)).toEqual(['team/fork', 'team'])
   })

@@ -14,15 +14,16 @@ description: "新会话的工作树选项、它的 `forgePanel` Remote 方法以
 - **Remote 方法：** `forgePanel.worktreeCleanup`、`worktreeBases`、`cancelWorktree`、`stopCreation`、`retryWorktree` 与 `continueInProject` 改为 `worktreeUi` 的同名方法，三个参数的 `forgePanel.requestWorktree(session, from, name)` 改为 `worktreeUi.requestWorktree`。`forgePanel.requestWorktree(session)` 与 `forgePanel.restoreWorktree(session)` 保留。错误码 `forgePanel/invalid-branch`、`forgePanel/invalid-name`、`forgePanel/branch-exists` 与 `forgePanel/not-waiting` 改为 `worktreeUi/*`。
 - **面板状态：** `ForgePanelState.worktree` 保留 `created`、`missing` 与 `restoration`。请求、创建、失败、等待、限制原因与名称前缀位于 `worktreeUi.follow` 推送的 `WorktreeUiState.worktree` 中。
 - **配置：** `forge-panel` 行的 `worktreePrefix` 键已移除，带有该键时面板拒绝加载。自动生成的分支名由 `worktree` 行的 `namePrefix` 决定。选项的 Git 查询改用 `worktree` 行的 `queryTimeoutMs`、`maxOutputBytes`、`maxBaseListBytes` 与 `maxBaseBranches`，不再使用 `forge-panel` 行的 `gitTimeoutMs`、`maxOutputBytes`、`maxDiffBytes` 与 `maxBranches`。
-- **Session 日志：** 新请求是一条 `plugin:worktree/request` 记录。以 `plugin:client-ui-forge/worktree` 写入的记录仍会读取，已有 Session 保留其工作树；此前的版本不读取新记录。
-- **Slot 条目：** id 为 `forge-panel.worktree` 的两个条目改为 `worktree-ui.option` 与 `worktree-ui.progress`。会话行不再显示工作树图标；悬浮卡片中的工作树信息改为 `worktree-ui.row` 条目，`forge-panel.row` 只保留变更请求。
+- **Session 数据：** 新请求是一条 `plugin:worktree/request` 记录。`plugin:client-ui-forge/worktree` 记录仍会读取；此前的版本不读取新记录。`forgeWorktree` 投影改名为 `sessionWorktree`，因此已有 Session 打开一次之后，会话列表才重新写出它的工作树。
+- **包入口：** `@deepseek-ai/dsh-experimental-worktree` 不再导出 `generatedWorktreeName`、`createdWorktreeSchema`、`CREATED_RECORD`、`worktreeProjection` 与 `WorktreeProjectionState`。
+- **Slot 条目：** `forge-panel.worktree` 条目改为 `worktree-ui.option` 与 `worktree-ui.progress`。会话行不显示工作树图标；悬浮卡片中的工作树信息是 `worktree-ui.row` 条目。
 - **LiveShare：** 逐个选择插件方法的分享仍保存 `forgePanel/*` 名称，因此移动后的方法对观看者保持关闭，直到所有者重新选择。
 
-受影响的范围：不通过套件而自行挂载 forge 面板的组合、设置了 `worktreePrefix` 的 profile patch，以及调用上述 Remote 方法或读取请求记录的插件。
+受影响的范围：不通过套件而自行挂载 forge 面板的组合、设置了 `worktreePrefix` 的 profile patch，以及调用上述 Remote 方法、读取请求记录或该投影、或导入上述已移除导出的插件。
 
 ## 迁移
 
-1. 在自行列出 forge 各行的组合中，在 worktree 服务旁加入工作树界面。不加入时，forge 面板仍显示检出并可恢复已删除的工作树，但不提供工作树选项。
+1. 在自行列出 forge 各行的组合中，在 worktree 服务旁加入工作树界面；不加入时不提供工作树选项。
 
    ```yaml
    - name: '@deepseek-ai/dsh-experimental-worktree'
@@ -37,6 +38,6 @@ description: "新会话的工作树选项、它的 `forgePanel` Remote 方法以
        namePrefix: team-
    ```
 
-3. 在插件代码中，改为调用 `ctx.worktreeUi` 上的这些方法；在宿主端也可直接调用 `ctx.worktrees`：`request`、`cancel`、`stopCreation`、`retry`、`restoreMissing`、`continueInProject` 与 `baseBranches`。读取请求记录时，同时读取 `plugin:worktree/request` 与此前的记录名。
+3. 在插件代码中，改为调用 `ctx.worktreeUi` 上的这些方法；在宿主端也可直接调用 `ctx.worktrees`：`request`、`cancel`、`stopCreation`、`retry`、`restoreMissing`、`continueInProject` 与 `baseBranches`。读取请求记录时，同时读取 `plugin:worktree/request` 与此前的记录名；读取投影时用 `sessionWorktree` 代替 `forgeWorktree`。已移除的导出改为读取 `ctx.worktrees.sessionState(session)`。
 4. 对使用自定义方法选择的每个 LiveShare 分享，在分享面板的“工作树选项”一行重新选择工作树方法。
-5. 确认迁移结果：启用“变更请求与工作树”，在 Git 检出中为新会话勾选“新建工作树”，发送一条消息，确认 Session 在 `.agents/worktrees/<branch>` 中继续。
+5. 确认：启用“变更请求与工作树”，在 Git 检出中为新会话勾选“新建工作树”，发送一条消息，确认 Session 在 `.agents/worktrees/<branch>` 中继续。

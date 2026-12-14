@@ -6551,13 +6551,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'async restoreMissing(agent: Agent, signal: AbortSignal): Promise<void>',
         description: 'Check the worktree a Session started in out again at its recorded directory when that directory is gone: its branch when the branch still exists, otherwise a new branch of the same name at the base commit. Changes that were never committed are not recovered. Runs as Agent maintenance, inside the wait of a message that waits for the restoration, which then goes on; a worktree whose directory is usable is left unchanged and is no longer reported as missing.',
         parameters: [{ name: 'agent', description: 'Agent of the Session whose worktree directory is gone.' }, { name: 'signal', description: 'cancellation, which aborts the restoration.' }],
-        throws: ['{WorktreeError} `WORKTREE_NOT_REQUESTED` without a created worktree; `WORKTREE_SESSION_BUSY` while the Agent has other work; {@link WorktreeService.restore}\'s failures when Git fails.'],
+        throws: ['{WorktreeError} `WORKTREE_NO_SESSION_WORKTREE` without a created worktree; `WORKTREE_SESSION_BUSY` while the Agent has other work; {@link WorktreeService.restore}\'s failures when Git fails.'],
       },
       {
         signature: 'async continueInProject(agent: Agent, signal: AbortSignal): Promise<void>',
         description: 'Move a Session from the worktree it started in to the source checkout that worktree came from. Runs as Agent maintenance, inside the wait of a message that waits for the removed worktree, which then goes on.',
         parameters: [{ name: 'agent', description: 'Agent of a Session with a created worktree.' }, { name: 'signal', description: 'cancellation of the directory change.' }],
-        throws: ['{WorktreeError} `WORKTREE_NOT_REQUESTED` without a created worktree; `WORKTREE_SESSION_BUSY` while the Agent has other work; or the working-directory service\'s error when the source checkout no longer exists.'],
+        throws: ['{WorktreeError} `WORKTREE_NO_SESSION_WORKTREE` without a created worktree; `WORKTREE_SESSION_BUSY` while the Agent has other work; or the working-directory service\'s error when the source checkout no longer exists.'],
       },
       {
         signature: 'holdTurn(agent: Agent, message: UserMessage, signal: AbortSignal): void',
@@ -6590,8 +6590,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the cleanup state, or null without an attempt or a current revision.',
       },
       {
-        signature: '@Remote async worktreeBases(session: Session, query: string, signal: AbortSignal): Promise<WorktreeUiBases>',
-        description: 'List the branches that can start a worktree of the Session\'s current checkout: the checked-out branch, each remote\'s default branch, other local branches, and each remote\'s other remote-tracking branches. A remote\'s group names its repository by the path of its fetch URL.',
+        signature: '@Remote async worktreeBases(session: Session, query: string, signal: AbortSignal): Promise<WorktreeBases>',
+        description: 'List the branches that can start a worktree of the Session\'s current checkout, as `ctx.worktrees.baseBranches` does: the checked-out branch, each remote\'s default branch, other local branches, and each remote\'s other remote-tracking branches with the repository the remote names.',
         parameters: [{ name: 'session', description: 'Session whose checkout is read.' }, { name: 'query', description: 'text the branch names must contain, ignoring case; empty for every branch.' }, { name: 'signal', description: 'request cancellation.' }],
         returns: 'the branches, most recently committed first within each group, capped as the worktree service is configured.',
         throws: ['`worktreeUi/not-a-checkout` outside a checkout; the worktree service\'s error when Git fails or the listed refs exceed its limit.'],
@@ -14399,7 +14399,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorktreeRemoteBranches',
-    declaration: 'export interface WorktreeRemoteBranches {\n    readonly name: string;\n    readonly urls: readonly string[];\n    readonly branches: readonly WorktreeBaseBranch[];\n}',
+    declaration: 'export interface WorktreeRemoteBranches {\n    readonly name: string;\n    readonly repository: string | null;\n    readonly branches: readonly WorktreeBaseBranch[];\n}',
   },
   {
     name: 'WorktreeRemoteDefault',
@@ -14410,20 +14410,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorktreeSource {\n    readonly branch: string | null;\n    readonly commit: string | null;\n    readonly blocker: SessionWorktreeBlocker | null;\n}',
   },
   {
-    name: 'WorktreeUiBases',
-    declaration: 'export interface WorktreeUiBases {\n    readonly current: WorktreeBaseBranch | null;\n    readonly defaults: readonly WorktreeRemoteDefault[];\n    readonly local: readonly WorktreeBaseBranch[];\n    readonly remotes: readonly WorktreeUiRemoteBranches[];\n}',
-  },
-  {
     name: 'WorktreeUiBlocker',
     declaration: 'export type WorktreeUiBlocker = \'not-git\' | SessionWorktreeBlocker;',
   },
   {
     name: 'WorktreeUiCheckout',
     declaration: 'export type WorktreeUiCheckout = {\n    readonly state: \'pending\';\n} | {\n    readonly state: \'none\';\n} | {\n    readonly state: \'failed\';\n    readonly message: string;\n} | {\n    readonly state: \'ready\';\n    readonly checkout: {\n        readonly branch: string | null;\n        readonly commit: string | null;\n    };\n};',
-  },
-  {
-    name: 'WorktreeUiRemoteBranches',
-    declaration: 'export interface WorktreeUiRemoteBranches {\n    readonly name: string;\n    readonly repository: string | null;\n    readonly branches: readonly WorktreeBaseBranch[];\n}',
   },
   {
     name: 'WorktreeUiState',
