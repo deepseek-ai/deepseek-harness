@@ -144,8 +144,8 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
             operation => operation.Perform());
     }
 
-    // Each case makes every check that can refuse the operation before it acts, and returns the step that acts. A read
-    // resolves its target and reads in that step. A system release is not refused here, so that it reaches its key.
+    // Reads resolve their target before sampling it. Releases check ownership and the keyboard route,
+    // but skip foreground and pointer hit tests so a focus change cannot prevent release.
     private async Task<ResolvedOperation> Resolve(NativeRequest request, ClientState state, RequestContext context)
     {
         var config = context.Config;
