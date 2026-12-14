@@ -24,6 +24,7 @@ interface CommandState {
 
 /** Data required to render one command-management decision. */
 export interface CommandPresentation {
+  readonly appImage?: string
   readonly managed: boolean
   readonly available: boolean
   readonly destination: string
@@ -93,7 +94,7 @@ export function presentCommandManagement(
   const other = state.activeCommand !== undefined && !sameCommand(state.activeCommand, state.destination, platform)
   const detail = [
     format(messages.cliCommandLocation, state.destination),
-    ...platform === 'linux' && process.env.APPIMAGE ? [format(messages.cliCommandAppImage, process.env.APPIMAGE)] : [],
+    ...platform === 'linux' && state.appImage ? [format(messages.cliCommandAppImage, state.appImage)] : [],
     ...state.activeCommand === undefined ? [] : [format(messages.cliCommandSelected, state.activeCommand)],
     ...state.target === undefined ? [] : [format(messages.cliCommandTarget, state.target)],
     ...other ? [messages.cliCommandShadowed] : [],
@@ -193,7 +194,9 @@ export class DesktopCommandManager {
     }
     try {
       const state = await this.inspect()
-      const choice = await this.options.show(presentCommandManagement(state, messages, process.platform))
+      const choice = await this.options.show(presentCommandManagement({
+        ...state, ...process.platform === 'linux' && process.env.APPIMAGE ? { appImage: process.env.APPIMAGE } : {},
+      }, messages, process.platform))
       if (this.options.isQuitting()) return
       const operation = state.managed ? (choice.response === 1 ? 'install' : choice.response === 2 ? 'remove' : undefined)
         : choice.response === 0 ? 'install' : undefined
@@ -220,7 +223,8 @@ export class DesktopCommandManager {
         detail: [operation === 'install' ? messages.cliCommandNewTerminal : state.backup !== undefined && state.managed ? messages.cliCommandPreviousRestored : messages.cliCommandOtherKept,
           ...process.platform === 'linux' && operation === 'install' && !current.activeCommand ? [messages.cliCommandPathHint] : [],
           ...shadowed && operation === 'install' && current.activeCommand !== undefined
-            ? [format(messages.cliCommandSelected, current.activeCommand), messages.cliCommandShadowed] : [],
+            ? [format(messages.cliCommandLocation, current.destination),
+              format(messages.cliCommandSelected, current.activeCommand), messages.cliCommandShadowed] : [],
           ...current.selectionUnknown && operation === 'install' ? [messages.cliCommandSelectionUnknown] : [],
           ...result.preservedBackup === undefined ? [] : [format(messages.cliCommandBackupKept, result.preservedBackup)],
         ].join('\n\n'),

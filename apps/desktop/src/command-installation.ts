@@ -8,7 +8,10 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 
-/** Fixed installation locations supplied by the Desktop shell. */
+/**
+ * macOS links destination to launcher, using linkHelper to preserve symlink identity.
+ * Linux writes script to destination and invokes launcher at runtime.
+ */
 export type FileCommandInstallation = {
   readonly destination: string
   readonly launcher: string

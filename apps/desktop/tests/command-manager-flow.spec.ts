@@ -87,7 +87,7 @@ async function fixture(options: {
   })
   const calls = async (): Promise<Array<{ operation: string; expected?: string }>> =>
     (await readFile(join(worker, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { operation: string; expected?: string })
-  return { manager, show, calls }
+  return { manager, show, calls, state }
 }
 
 it('requires confirmation before replacing an existing command', async () => {
@@ -114,6 +114,19 @@ it.each([['en-US', en], ['zh-CN', zh]] as const)('repairs its own selected comma
   expect(await f.calls()).toEqual([{ operation: 'inspect' }, { operation: 'install', expected: 'a'.repeat(64) }, { operation: 'inspect' }])
   await expect(JSON.stringify(f.show.mock.calls.map(([options]) => ({ message: options.message, buttons: options.buttons })), null, 2) + '\n')
     .toMatchFileSnapshot(join(import.meta.dirname, 'expected', `command-repair-${locale}.json`))
+})
+
+it('shows both the installed path and the command taking precedence after repair', async () => {
+  const f = await fixture({ managed: true, shadowed: true })
+  f.show.mockResolvedValueOnce({ response: 1, checkboxChecked: false }).mockResolvedValue({ response: 0, checkboxChecked: false })
+  await f.manager.show()
+  const result = f.show.mock.lastCall![0]
+  expect(result.message).toBe(en.cliCommandInstalled)
+  expect(result.detail).toContain([
+    en.cliCommandLocation.replace('{path}', f.state.destination),
+    en.cliCommandSelected.replace('{path}', f.state.activeCommand),
+    en.cliCommandShadowed,
+  ].join('\n\n'))
 })
 
 it('keeps confirmation when repairing a command shadowed by another installation', async () => {
