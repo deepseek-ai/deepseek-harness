@@ -10,7 +10,6 @@ import type { StorageBackend } from '@deepseek-ai/dsh-storage'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { SESSION_FORMAT_VERSION, type SessionHeader, type SessionId, type SessionOrigin } from '@deepseek-ai/dsh-session'
 import type {
-  SessionDeletionOutcome,
   SessionDeletionReservation,
   SessionPersistenceRevision,
   SessionPersistenceSnapshot,
@@ -91,11 +90,11 @@ class FakePersistence {
       return this.releaseFailure ? Promise.reject(new Error('lock release exploded')) : Promise.resolve()
     }
     return Promise.resolve({
-      delete: (): Promise<SessionDeletionOutcome> => {
-        if (sessionId === this.deleteFailure) return Promise.reject(new Error(`removing "${sessionId}" failed`))
+      delete: async (): Promise<void> => {
+        if (sessionId === this.deleteFailure) throw new Error(`removing "${sessionId}" failed`)
         ended = true
         this.reserved.delete(sessionId)
-        return Promise.resolve(this.stored.delete(sessionId) ? 'deleted' : 'absent')
+        this.stored.delete(sessionId)
       },
       release,
       [Symbol.asyncDispose]: release,
@@ -400,7 +399,8 @@ describe('WorkspaceRegistry.deleteSession', () => {
   it('finalizes a partial removal: deleted members leave, survivors return', async () => {
     const dir = await makeDir('partial')
     const persistence = new FakePersistence([header('root', dir), header('kid', dir, { parent: 'root', origin: 'side' })])
-    persistence.deleteFailure = id('kid')
+    // History is removed descendants first, so a failed root leaves the child gone.
+    persistence.deleteFailure = id('root')
     persistence.releaseFailure = true
     const result = await harness({ persistence })
     const workspace = await result.registry.create(dir)
@@ -408,10 +408,10 @@ describe('WorkspaceRegistry.deleteSession', () => {
 
     await expect(result.registry.deleteSession(id('root'))).rejects.toMatchObject({
       name: 'WorkspaceSessionDeleteFailedError',
-      remainingSessionIds: ['kid'],
+      remainingSessionIds: ['root'],
     })
-    expect([...persistence.stored.keys()]).toEqual(['kid'])
-    expect(workspace.sessionIds).toEqual(['kid'])
+    expect([...persistence.stored.keys()]).toEqual(['root'])
+    expect(workspace.sessionIds).toEqual(['root'])
     expect(result.registry.archivedSessionIds).toEqual([])
     expect(result.warn).toHaveBeenCalledWith(expect.stringContaining('lock release exploded'))
   })
