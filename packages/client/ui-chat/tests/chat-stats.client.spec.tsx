@@ -11,7 +11,7 @@ import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts
 import { ActivityPill, UsagePill, formatDuration, type StatPillProps } from '../src/client/chat/StatsPills.tsx'
 import { formatTokensPerSecond } from '../src/client/chat/message-chrome.ts'
 import { formatCacheHitPercent, formatTokens } from '../src/client/chat/token-format.ts'
-import { en, zh } from '../src/client/locale.ts'
+import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locale.ts'
 import { chatSnapshotFixture } from './chat-snapshot-fixture.client.ts'
 
 const t: StatPillProps['t'] = makeTranslate(zh, commonZh)
@@ -259,6 +259,24 @@ describe('composer stats pills', () => {
     expect(dialogs[0]!.getAttribute('aria-label')).toBe('Token usage')
   })
 
+  it.each([
+    ['zh', zh, '2 轮 3 步', '20 tok/s'],
+    ['en', en, '2 turns 3 steps', '20 tok/s'],
+    ['ja', ja, '2ターン 3ステップ', '20 tok/s'],
+    ['es', es, '2 turnos, 3 pasos', '20 tok/s'],
+    ['fr', fr, '2 tours, 3 étapes', '20 jetons/s'],
+    ['de', de, '2 Runden, 3 Schritte', '20 tok/s'],
+    ['ru', ru, 'Ходов: 2, шагов: 3', '20 ток/с'],
+    ['pt', pt, '2 turnos, 3 etapas', '20 tok/s'],
+  ] as const)('localizes projected activity for %s', (_locale, dictionary, counts, speed) => {
+    const readings = props({ sessionStats: { ...TIMED, turns: 2, steps: 3 } })
+    const translate = makeTranslate(dictionary)
+    const view = render(<ActivityPill {...readings} t={translate} />)
+    expect(view.getByRole('button', { name: `${counts} · ${speed}` })).toBeTruthy()
+    view.rerender(<ActivityPill {...readings} t={translate} usePerformanceUsage={select => select('compact')} />)
+    expect(view.container.textContent).toBe(speed)
+  })
+
   it('takes every pill and dialog label from the active locale', () => {
     const view = render(<StatsPills {...props({ sessionStats: TIMED, tokenUsage: tokenUsage(9_995, 5) })} t={t} />)
     const [timePill, usagePill] = [...view.getAllByRole('button')] as [HTMLElement, HTMLElement]
@@ -387,6 +405,10 @@ describe('composer stats pills', () => {
       expect(dialog.textContent).toContain('Tokens per second (TPS)20 tok/s')
     }
     checkReadings()
+    const openDialog = view.getByRole('dialog')
+    view.rerender(<Dock {...props({ sessionStats: { ...totals }, tokenUsage: USAGE })} />)
+    expect(view.getByRole('dialog')).toBe(openDialog)
+    checkReadings()
     act(() => { chat.set(chatSnapshotFixture({ nodes: messages })) })
     expect(view.getByRole('status').textContent).toBe('200')
     checkReadings()
@@ -398,6 +420,11 @@ describe('composer stats pills', () => {
     act(() => { chat.set(chatSnapshotFixture()) })
     expect(view.getByRole('status').textContent).toBe('0')
     checkReadings()
+    const updated = { ...totals, steps: 201, decodeTokens: 90, toolMs: 65_000 }
+    view.rerender(<Dock {...props({ sessionStats: updated, tokenUsage: USAGE })} />)
+    expect(openDialog.textContent).toContain('200 turns 201 steps')
+    expect(openDialog.textContent).toContain('Tool time1m5s')
+    expect(openDialog.textContent).toContain('Tokens per second (TPS)30 tok/s')
     view.rerender(<Dock {...usageOnly} />)
     expect(view.queryByRole('dialog')).toBeNull()
     expect(view.getByRole('button').textContent).toBe('105 tok·Cache hit 90%')

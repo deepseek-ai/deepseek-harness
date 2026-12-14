@@ -175,7 +175,10 @@ export const ActivityPill = memo(function ActivityPill({ useProjection, usePerfo
   if (stats === undefined || stats.steps === 0) return null
   const speed = stats.decodeMs > 0 ? decodeSpeed(stats, t) : null
   const icon = <IconGaugeOutlineRegular />
-  if (mode === 'compact') return speed === null ? null : <PlainPill stat="activity" icon={icon} {...reading(speed, null)} />
+  if (mode === 'compact') {
+    if (speed === null) return null
+    return <PlainPill stat="activity" icon={icon} {...reading(speed, null)} />
+  }
   const counts = t('stats.counts', { turns: stats.turns, steps: stats.steps })
   const content: PillContent = { stat: 'activity', icon, ...reading(counts, speed) }
   if (stats.llmMs <= 0 && stats.toolMs <= 0 && stats.ttftSteps <= 0 && speed === null) return <PlainPill {...content} />

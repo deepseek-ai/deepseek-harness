@@ -1,20 +1,12 @@
 /**
- * The `sessionStats` projection unit: a pure fold of step boundaries,
- * embedded streams, tool pairs, and assembled assistant messages into whole-log counts
- * and wall times.
+ * The `sessionStats` projection counts each committed `step/end` once.
+ * A cancelled step can close without a message. A max-tokens message
+ * with empty content can still report usage.
  *
- * `step/end` — not `assistant/message` — is the counted step event because it
- * is the step lifecycle authority: the loop appends exactly one per entered
- * step, in a `finally`, so completed, failed, cancelled, and max-tokens steps
- * all land one. Counting assembled assistant messages instead would overcount
- * max-tokens usage-host messages (empty content, excluded from the surface)
- * and undercount cancelled steps (aborted before the message assembles).
- *
- * Model time spans step/start to assistant/message. The first non-empty
- * delta survives an in-step retry. Decode time runs from that delta to
- * the assembled message on steps reporting output tokens. A cancelled
- * request without a message contributes no model timing. Tool time pairs
- * tool/call and tool/result by callId.
+ * Model time spans step/start to assistant/message, including interrupted
+ * replies. The first non-empty delta survives an in-step retry. Decode time
+ * runs from that delta to the message on steps reporting output tokens.
+ * Tool time pairs tool/call and tool/result by callId.
  *
  * @module @deepseek-ai/dsh-session-stats/projection
  */

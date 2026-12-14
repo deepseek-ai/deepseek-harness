@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {
-  AssistantBlock, AssistantMessageNode, ConversationLocation, ConversationMatch,
+  AssistantBlock, ConversationLocation, ConversationMatch,
   ConversationNodeContext, ConversationNodeDefinition,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
@@ -187,7 +187,7 @@ function closedBoundary(location: ConversationLocation): { seq: number; time: nu
 function finalNode(
   state: AssistantState,
   context: ConversationNodeContext<AssistantState>,
-): AssistantMessageNode | undefined {
+): AssistantChatData['finalNode'] {
   const final = state.final
   if (final?.event.type === 'assistant/message') {
     const event = final.event
@@ -239,38 +239,20 @@ function fallbackState(context: ConversationNodeContext<AssistantState>): Assist
   return state
 }
 
-interface AssistantProjection {
-  readonly data: AssistantChatData
-  readonly anchorSeq: number
-  readonly visible: boolean
-  readonly settled: AssistantMessageNode | undefined
-}
-
-function projectAssistant(context: ConversationNodeContext<AssistantState>): AssistantProjection | undefined {
+function projectAssistant(context: ConversationNodeContext<AssistantState>): AssistantChatData | undefined {
   const state = context.state ?? fallbackState(context)
   if (state === undefined) return undefined
   const settled = finalNode(state, context)
-  const blocks = settled?.blocks ?? compactBlocks(state.blocks)
-  const visible = settled === undefined ? state.visibleBlocks > 0 : hasVisibleContent(blocks)
-  const status = settled?.interrupted === true
-    ? 'interrupted'
-    : settled === undefined ? 'running' : 'settled'
-  const anchorSeq = (settled?.interrupted === true ? settled.seq : state.firstVisibleSeq ?? settled?.seq)
-    ?? context.matches[0]?.event.seq ?? 0
-  const time = settled?.time ?? state.firstVisibleTime ?? context.matches[0]?.event.time ?? 0
+  let status: AssistantChatData['status'] = 'running'
+  if (settled !== undefined) status = settled.interrupted === true ? 'interrupted' : 'settled'
   return {
-    anchorSeq,
-    visible,
-    settled,
-    data: {
-      status,
-      turn: state.turn,
-      step: state.step,
-      blocks,
-      time,
-      ...state.usage === undefined ? {} : { usage: state.usage },
-      ...settled === undefined ? {} : { finalNode: settled },
-    },
+    status,
+    turn: state.turn,
+    step: state.step,
+    blocks: settled?.blocks ?? compactBlocks(state.blocks),
+    time: settled?.time ?? state.firstVisibleTime ?? context.matches[0]?.event.time ?? 0,
+    ...state.usage === undefined ? {} : { usage: state.usage },
+    ...settled === undefined ? {} : { finalNode: settled },
   }
 }
 
@@ -322,10 +304,10 @@ export const assistantDefinition: ConversationNodeDefinition<AssistantState> = {
     if (projected === undefined) return null
     return {
       kind: 'step',
-      turn: projected.data.turn,
-      step: projected.data.step,
+      turn: projected.turn,
+      step: projected.step,
       key: 'assistant-step',
-      value: projected.data,
+      value: projected,
     }
   },
   buildViewNode: (context) => {
