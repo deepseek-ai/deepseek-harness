@@ -62,7 +62,7 @@ ctx.tools.register(defineTool({
 }))
 ```
 
-定义中的 `guidance` 是既有工具只在该工具可用时显示的系统提示词段：`ctx.tools.register()` 在注册工具的同一个 effect 中注册该段，并且只有当查看方作用域的注册项解析出该定义时才原样渲染它；在随附的 Native 与 PTC 根注册表下，这意味着该作用域可以直接或在程序中调用该工具，因此限制或更近的同名定义会隐藏该段。以同一 `section` 命名的多个工具共享一个段，该段的文本会带上该作用域解析出的工具名称；这些工具必须声明相同的使用指引，因为由最近的注册作用域中最新的注册决定它。新增使用指引不被鼓励（[理由](../../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.zh.md)）；使用指引可以提及另一个插件的工具，而无需检查该工具是否存在。
+定义中的 `guidance` 是既有工具只在该工具可用时显示的系统提示词段：`ctx.tools.register()` 在注册工具的同一个 effect 中注册该段，并且只有当查看方作用域的注册项解析出该定义时才原样渲染它；在随附的 Native 与 PTC 根注册表下，这意味着该作用域可以直接或在程序中调用该工具，因此限制或更近的同名定义会隐藏该段。以同一 `section` 命名的多个工具共享一个段，该段的文本会带上该作用域解析出的工具名称；这些工具必须声明相同的使用指引，因为由最近的注册作用域中最新的注册决定它。新增使用指引不被鼓励（[理由](../../../docs/core-guidelines/prompt.zh.md#p1)）；使用指引可以提及另一个插件的工具，而无需检查该工具是否存在。
 
 统一 schema DSL 支持 `string`、`number`、`integer`、`boolean`、`null`、`array`、`object`、仅供作者使用的 `json` 与恰好匹配一个分支的 `oneOf`；`InferValue` 在 16 层容器内保留精确类型，之后加宽为 `JsonValue`。原始 JSON Schema（`JsonSchemaNode`）是与 subagent、工作流和 MCP 共享的协议级对应类型。
 
@@ -103,7 +103,7 @@ ctx.tools.register(defineTool({
 
 ### Host 展示描述
 
-工具可以为 Host 本地消费方保留纯函数 `presentCall()` 与 `presentResult()` 方法。内置 Web Client 不消费这些值，而是通过 `tool.call.toolview` 选择 renderer，并从原始调用参数、结果内容、失败状态与持久 metadata 派生 card props。[Client 派生展示决策](../../../.agents/notes/implemented/architecture/2026-08-23-client-derived-tool-presentation.zh.md)负责该 transport 拆分。
+工具可以为 Host 本地消费方保留纯函数 `presentCall()` 与 `presentResult()` 方法。内置 Web Client 不消费这些值，而是通过 `tool.call.toolview` 选择 renderer，并从原始调用参数、结果内容、失败状态与持久 metadata 派生 card props。[Web 工具 UI 包](../../client/ui-tool/README.zh.md)负责客户端卡片渲染与 `tool.call.toolview` 注册。
 
 -----
 
@@ -162,7 +162,6 @@ ctx.tools.register(defineTool({
 - [工具执行流水线](../../../docs/tool-execution-pipeline.zh.md)——可视化流水线。
 - [添加工具实操手册](../../../docs/cookbook/adding-a-tool.zh.md)——分步骤的工具编写指南。
 - [工具测试工具包](../../test-support/tool-testkit/README.zh.md)——测试和基准测试使用的工具定义与执行 fixture。
-- [协作式取消 Agent Note](../../../.agents/notes/implemented/architecture/2026-07-19-cooperative-tool-cancellation.zh.md)——完整取消约定。
 - [core 分组地图](../README.zh.md)——core 各包如何组合。
 
 -----

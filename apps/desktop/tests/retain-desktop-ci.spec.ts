@@ -1,3 +1,7 @@
+import { publishDesktopRelease, type DesktopPublishOperations, type DesktopRemoteObject } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish.ts'
+import { rollbackDesktopChannel } from '../scripts/desktop-rollback.ts'
+import { prepareDesktopRollout } from '@deepseek-ai/dsh-desktop-publisher/desktop-rollout.ts'
+import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -180,4 +184,91 @@ it('rejects unsupported archive arguments without emitting upload paths', async 
   expect(result.status).toBe(1)
   expect(result.stderr).toContain('desktop archival: usage: archive-desktop-ci.ts [--split-macos]')
   await expect(readFile(output)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('retains and plans only the verified nightly AppImage for the selected clean commit', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'linux-retain-'))
+  roots.push(root)
+  const target = 'linux-x64'
+  const artifacts = join(root, '.desktop-build', 'targets', target, 'artifacts')
+  const config = join(root, 'config')
+  const origin = 'https://updates.example.com'
+  const id = 'a'.repeat(32)
+  const commit = 'b'.repeat(40)
+  const filename = 'deepseek-harness-1.0.0-linux-x86_64.AppImage'
+  const env = {
+    DSH_PACKAGING_CONFIG_DIR: config, DSH_PACKAGING_PRESET: 'test', DSH_DESKTOP_UPDATE_CHANNEL: 'nightly',
+    DSH_DESKTOP_TARGET_PLATFORM: 'linux', DSH_DESKTOP_TARGET_ARCH: 'x64', PACKAGE_SOURCE_REF: 'master',
+    PACKAGE_SOURCE_SHA: commit, PACKAGE_VERSION: '1.0.0', GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1',
+    GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: 'c'.repeat(40), RUNNER_NAME: 'linux',
+    DESKTOP_PUBLISH_RUNNERS: JSON.stringify({ linux: { label: 'dsh-linux', target } }),
+  }
+  await mkdir(artifacts, { recursive: true })
+  await mkdir(join(config, 'presets'), { recursive: true })
+  await mkdir(join(config, 'publishing'))
+  await writeFile(join(config, 'publishing/test.json'), JSON.stringify({ origin, bucket: 'test-123', credentialsFile: join(root, 'absent') }))
+  await writeFile(join(config, 'presets/test.env'), `DSH_DESKTOP_AUTO_UPDATE_ENV=test\nDOWNLOAD_TEST_ORIGIN=${origin}\nDOWNLOAD_TEST_RELEASE_ID=${id}\n`)
+  await writeFile(join(root, 'package.json'), '{"version":"1.0.0"}')
+  const record = { schemaVersion: 1, target, environment: 'test', channel: 'nightly', version: '1.0.0',
+    publicUrl: `${origin}/dsh-desk/${id}/feeds/linux-x64/`, commit, dirty: false }
+  const payload = Buffer.from('AppImage fixture')
+  const entry = { url: filename, size: payload.length, sha512: createHash('sha512').update(payload).digest('base64') }
+  const yaml = (file = entry) => JSON.stringify({ version: record.version, files: [file], packages: { x64: { path: 'stale.7z' } } })
+  await writeFile(join(artifacts, filename), payload)
+  await writeFile(join(artifacts, 'deepseek-harness-0.9.0-linux-x86_64.AppImage'), payload)
+  await writeFile(join(artifacts, 'stable-linux.yml'), yaml())
+  const completionPath = join(artifacts, 'linux-x64-release.json')
+  await writeFile(completionPath, JSON.stringify(record))
+  await expect(retainDesktopCi(env, root)).rejects.toThrow('nightly-linux.yml')
+  for (const invalid of [{ size: payload.length + 1 }, { sha512: 'incorrect' }, { url: '../other.AppImage' }]) {
+    await writeFile(join(artifacts, 'nightly-linux.yml'), yaml({ ...entry, ...invalid }))
+    await expect(retainDesktopCi(env, root)).rejects.toThrow()
+  }
+  await writeFile(join(artifacts, 'nightly-linux.yml'), yaml())
+  await expect(retainDesktopCi({ ...env, PACKAGE_SOURCE_SHA: env.GITHUB_SHA }, root)).rejects.toThrow('identity')
+  await expect(readFile(join(root, 'releases/1/1/manifest.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+  await writeFile(completionPath, JSON.stringify({ ...record, dirty: true }))
+  await expect(retainDesktopCi(env, root)).rejects.toThrow('completion record')
+  await writeFile(completionPath, JSON.stringify(record))
+  const directory = await retainDesktopCi(env, root)
+  const manifest = await verifyRetainedDesktopRelease(desktopReleasesRoot(env), '1', '1')
+  expect(manifest.files.map(file => file.name)).toEqual([filename, 'nightly-linux.yml', 'linux-x64-release.json'])
+  const inputs = { ...env, DESKTOP_PUBLISH_ROUTE: JSON.stringify(manifest.source), DESKTOP_PUBLISH_NIGHTLY: 'true' }
+  for (const mixed of [{ DESKTOP_UPLOAD_WEBSITE: 'true' }, { DESKTOP_PUBLISH_STABLE: 'true' }, { DESKTOP_PUBLISH_DEVELOP: 'true' }]) {
+    await expect(prepareDesktopPublication({ ...inputs, ...mixed })).rejects.toThrow('only the test nightly feed')
+    await expect(prepareDesktopPublication({ ...inputs, ...mixed }, undefined, { rollbackChannel: 'nightly' })).rejects.toThrow('only the test nightly feed')
+  }
+  const rollout = await prepareDesktopRollout(directory, manifest, { DOWNLOAD_TEST_COS_BUCKET: 'test-123',
+    DOWNLOAD_TEST_ORIGIN: origin, DOWNLOAD_TEST_RELEASE_ID: id }, 'nightly')
+  expect(rollout.expected).not.toContain('stale.7z')
+  const objects = new Map<string, DesktopRemoteObject>()
+  const writes: string[] = []
+  const operations: DesktopPublishOperations = {
+    transport: {
+      async read(key) { return objects.get(key) ?? null },
+      async put(file, digest) {
+        writes.push(file.key)
+        objects.set(file.key, { ...digest, ...(file.contents === undefined ? {} : { contents: file.contents }) })
+      },
+    },
+    async record() {},
+    async tag() { throw new Error('unexpected test release tag') },
+  }
+  for (const options of [{}, { rollbackChannel: 'nightly' as const }]) {
+    const { plan } = await prepareDesktopPublication(inputs, async () => {}, options)
+    expect(plan?.artifacts.map(file => file.key)).toEqual([`dsh-desk/${id}/bin/linux-x64/${filename}`, `dsh-desk/${id}/feeds/linux-x64/nightly-linux.yml`])
+    if (!plan) throw new Error('missing Linux nightly plan')
+    const keys = plan.artifacts.map(file => file.key)
+    if (options.rollbackChannel) {
+      const newer = 'version: 2.0.0'
+      objects.set(keys[1]!, { contents: newer, size: newer.length, sha512: createHash('sha512').update(newer).digest('base64') })
+      await rollbackDesktopChannel(plan, '2.0.0', true, operations)
+      expect(writes).toEqual([...keys, keys[1]])
+    } else {
+      await publishDesktopRelease(plan, operations)
+      expect(writes).toEqual(keys)
+    }
+    expect(plan.artifacts[1]?.contents).toBe(rollout.expected)
+    expect(plan?.artifacts[1]?.contents).toContain(`${origin}/dsh-desk/${id}/bin/linux-x64/${filename}`)
+  }
 })

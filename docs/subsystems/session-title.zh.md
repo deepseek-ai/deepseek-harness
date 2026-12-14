@@ -169,9 +169,10 @@ Log-backed title fold plus asynchronous fallback generation.
 
 ```ts cordis-catalog
 /**
- * Read the latest folded title from one live or replayed session.
+ * Read the latest folded title from one live or replayed session through
+ * the host-only snapshot projection.
  * @param session - session whose log is the title source of truth.
- * @returns latest title snapshot, or `undefined` before eligible input.
+ * @returns latest immutable title snapshot, or `undefined` before the first accepted title.
  */
 get(session: Session): SessionTitleSnapshot | undefined
 

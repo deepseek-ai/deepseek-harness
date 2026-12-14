@@ -46,7 +46,7 @@ const storageRoot = await mkdtemp(join(tmpdir(), "jsonrpc-built-scope-"));
 const ctx = new Context();
 try {
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true });
-  await ctx.plugin(AgentLoop, { agents: [] });
+  await ctx.plugin(AgentLoop, {});
   await ctx.plugin(SubagentRuntime);
   await ctx.plugin(JsonlSessionPersistence, { root: storageRoot });
   await new Promise((ready) => setTimeout(ready, 50));
@@ -65,7 +65,7 @@ try {
     name: "built-local",
     capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
     inheritsParentContext: false,
-    prepareContinuable() { return Promise.resolve({}); },
+    continuable: true,
   });
   const run = await ctx.subagents.startActivation({
     provider: "built-local",

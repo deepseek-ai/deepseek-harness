@@ -9,8 +9,8 @@
   en: 4b312be894531bee
   zh: d655648ea5843ef5
 /agent-note-ptc-mode-the-model-writes-typescript-against-the-tool-registry/decision:
-  en: 9cae6eee03b02eb7
-  zh: 5b56ffa38f57fe94
+  en: 235c3ca5c644413c
+  zh: 1911e2fd68665203
 /agent-note-ptc-mode-the-model-writes-typescript-against-the-tool-registry/decision/per-program-execution-controls:
   en: da694641e1d009de
   zh: 9d7492d39039af66
@@ -18,11 +18,11 @@
   en: 1c9bcd5352f8521b
   zh: d4ef6ead2b62345e
 /agent-note-ptc-mode-the-model-writes-typescript-against-the-tool-registry/decision/the-run-code-tool-and-the-dispatch-bridge:
-  en: 988864419a4b05d6
-  zh: 6018c14026dba038
+  en: 2467eef54de75d19
+  zh: 9f016d5e846fe40e
 /agent-note-ptc-mode-the-model-writes-typescript-against-the-tool-registry/decision/observability-tool-ptc-dispatch:
-  en: 5b49e09f358f6425
-  zh: cc6a7e889ce6428c
+  en: 9e57a02a64c1b366
+  zh: 2a51902066c33d22
 /agent-note-ptc-mode-the-model-writes-typescript-against-the-tool-registry/decision/the-ptc-runtime-seam:
   en: 74c6e452354da983
   zh: 11f09d524ca731a2
@@ -39,8 +39,8 @@
   en: 97f1f6594bf0d551
   zh: 3fae7122bad02851
 /agent-note-ptc-mode-the-model-writes-typescript-against-the-tool-registry/testing:
-  en: 6e637b0970682265
-  zh: 7fed6e98f87b5f1a
+  en: 70105b603d08b6fe
+  zh: 0b152dd05390ddf9
 /agent-note-ptc-mode-the-model-writes-typescript-against-the-tool-registry/alternatives-considered:
   en: e78530994a88d14f
   zh: 49f64c7f1421f507

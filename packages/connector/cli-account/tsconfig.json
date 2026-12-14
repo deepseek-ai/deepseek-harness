@@ -31,6 +31,12 @@
     },
     {
       "path": "../../client/ui-connector-account/tsconfig.host.json"
+    },
+    {
+      "path": "../../experimental/tool-exec-host"
+    },
+    {
+      "path": "../../session/working-directory"
     }
   ]
 }

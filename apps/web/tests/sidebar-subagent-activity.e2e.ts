@@ -37,8 +37,8 @@ const STYLE_ISOLATION_OVERLAY = fileURLToPath(new URL('./session-panel-style-iso
 
 /**
  * The toggle under the panel's stylesheet, scoped or not: the accessible name,
- * the border glow's single linear transform animation (present only while a
- * section has work), and its perimeter-scaled duration clamped to 2.4–4.5 s.
+ * the border glow's linear transform bead animations (present only while a
+ * section has work), and their perimeter-scaled duration clamped to 3.6–6.75 s.
  */
 async function expectToggle(page: Page, scoped: boolean, name: string, running: boolean): Promise<void> {
   await page.getByRole('button', { name, exact: true }).waitFor({ timeout: 15_000 })
@@ -50,18 +50,23 @@ async function expectToggle(page: Page, scoped: boolean, name: string, running: 
     const rect = button.getBoundingClientRect()
     const radius = Math.min(parseFloat(getComputedStyle(button).borderTopLeftRadius) || 0, rect.width / 2, rect.height / 2)
     const perimeter = 2 * Math.max(0, rect.width - 2 * radius) + 2 * Math.max(0, rect.height - 2 * radius) + 2 * Math.PI * radius
-    const expectedMs = Math.min(4500, Math.max(2400, (perimeter / 72) * 1000))
+    const expectedMs = Math.min(6750, Math.max(3600, (perimeter / 48) * 1000))
+    const states = animations.map((animation) => {
+      const durationMs = Number(animation.effect!.getComputedTiming().duration)
+      const durationMatch = Math.abs(durationMs - expectedMs) < 5 ? 'paced' : `${Math.round(durationMs)}ms!=${Math.round(expectedMs)}ms`
+      return `${animation.playState} ${(animation.effect as KeyframeEffect).getKeyframes()[0]!.easing} ${durationMatch}`
+    })
     return {
       scope: [owner, sheets.length ? sheets.some(style => style.sheet?.cssRules[0] instanceof CSSScopeRule) : null],
-      glow: animations.map((animation) => {
-        const durationMs = Number(animation.effect!.getComputedTiming().duration)
-        const durationMatch = Math.abs(durationMs - expectedMs) < 5 ? 'paced' : `${Math.round(durationMs)}ms!=${Math.round(expectedMs)}ms`
-        return `${animation.playState} ${(animation.effect as KeyframeEffect).getKeyframes()[0]!.easing} ${durationMatch}`
-      }),
+      glow: animations.length === 0 ? [] : [...new Set(states)],
+      multiBead: animations.length > 1,
     }
   })
-  await expect.poll(sample, { timeout: 15_000 })
-    .toEqual({ scope: [PANEL, scoped], glow: running ? ['running linear paced'] : [] })
+  await expect.poll(sample, { timeout: 15_000 }).toEqual({
+    scope: [PANEL, scoped],
+    glow: running ? ['running linear paced'] : [],
+    multiBead: running,
+  })
 }
 
 /** Model stub that completes the owner turn, then holds its delegated child open. */
@@ -189,8 +194,8 @@ describe.each([
     await ownerRow.click()
     const toggle = sessionPanelToggle(page)
     const subagents = (await showSessionPanel(page)).locator('[data-session-panel-section="subagents"]')
-    await subagents.getByRole('treeitem').locator('[data-state="ongoing"]').waitFor({ timeout: 10_000 })
-    expect(await subagents.getByText('1 in progress', { exact: true }).isVisible()).toBe(true)
+    await subagents.locator('[data-activity-row] [data-state="ongoing"]').waitFor({ timeout: 10_000 })
+    expect(await subagents.locator('[data-activity-badge="total"] [aria-hidden="true"]').textContent()).toBe('1')
     // This directly created owner has no tool preset; the fixture collects its own job.
     scaffold.ctx.effect(() => scaffold.ctx.jobs.attachController('compact header fixture'), 'compact header job controller')
     const completion = Promise.withResolvers<{ status: 'completed' }>()

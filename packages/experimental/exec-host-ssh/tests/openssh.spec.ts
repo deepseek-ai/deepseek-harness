@@ -16,7 +16,7 @@ describe('OpenSSH quoting', () => {
   })
 
   it('runs a stdio execution process with quoted executable and daemon paths', () => {
-    const remote = { node: '/opt/node here', daemonPath: "/opt/it's here/daemon.js", digest: 'expected-digest', ripgrep: undefined }
+    const remote = { shell: 'posix' as const, node: '/opt/node here', daemonPath: "/opt/it's here/daemon.js", digest: 'expected-digest', ripgrep: undefined }
     const command = remoteCommand(remote)
     expect(command).toContain(`exec ${shellQuote('/opt/node here')} ${shellQuote('--input-type=module')} ${shellQuote('-e')}`)
     expect(command.endsWith(["/opt/it's here/daemon.js", 'serve', '--stdio'].map(shellQuote).join(' '))).toBe(true)

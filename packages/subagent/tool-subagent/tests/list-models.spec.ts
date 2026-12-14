@@ -77,7 +77,7 @@ async function setupListTool(routes = [
 ]) {
   const ctx = ownContext(new Context())
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(SubagentModelSelectionConfig, { enabled: true, allowedModels: routes })
   await mountWorkingDirectoryFixture(ctx)
   await ctx.plugin(SubagentRuntime)

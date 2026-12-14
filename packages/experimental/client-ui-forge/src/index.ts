@@ -46,7 +46,7 @@ import { Reader, ViewerLists } from './viewer-lists.ts'
 import type { KeptPanel, PanelConfig } from './panel.ts'
 import type {
   Config, ForgeBaseBranches, ForgeChangeCommits, ForgeChangeRequestDiff, ForgeChangeRequestStatesFrame, ForgeCommitRange, ForgeDiffFile,
-  ForgeReviewChangeRequest, ForgeReviewCountFrame, ForgeReviewFrame, ForgeReviewQuery,
+  ForgeProviderHostsFrame, ForgeReviewChangeRequest, ForgeReviewCountFrame, ForgeReviewFrame, ForgeReviewQuery,
   ForgeExtensionState, ForgeLens, ForgeLensFrame, ForgeLensRequest, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope,
   ForgeLocalWrite, ForgeLocalWriteResult,
   ForgeMissingWorktree, ForgePanelState, ForgeSessionWorktree, ForgeWorktreeBases, ForgeWorktreeState,
@@ -161,6 +161,10 @@ export class ForgePanelController extends TypertRemoteService {
   private readonly reviewRevisions = new Map<ChangeRequestKey, number>()
   private states: ChangeRequestStates | undefined
   private readonly viewerLists: ViewerLists
+  /** Readers of `providerHosts`, which take a frame after each provider change. */
+  private readonly hostReaders = new Set<Reader<ForgeProviderHostsFrame>>()
+  /** Ends every `providerHosts` stream once the Remote stops. */
+  private readonly hostStreams = new AbortController()
   /** The change request a review conversation's draft quotes, per Session, bound once its first message enters the inbox. */
   private readonly staged = new Map<SessionId, string>()
   /** Review page streams of change requests shown in full, which a review change makes publish again. */
@@ -203,6 +207,7 @@ export class ForgePanelController extends TypertRemoteService {
     this.viewed = new ReviewCache(resolved.maxCachedReviewBytes, resolved.reviewRefreshMs)
     this.lensResults = new LensCache(resolved.maxCachedLensBytes)
     ctx.effect(() => () => { this.lenses.close() }, 'forge-panel: lens streams')
+    ctx.effect(() => () => { this.hostStreams.abort() }, 'forge-panel: provider host streams')
     this.stopPanels = ctx.effect(() => async () => {
       const panels = [...this.panels.values()]
       this.panels.clear()
@@ -245,7 +250,10 @@ export class ForgePanelController extends TypertRemoteService {
       this.bindStaged(agent.session)
       this.holdTurn(agent, message)
     })
-    const providers = ctx.on('forge/providers-changed', () => { this.viewerLists.sourcesChanged() })
+    const providers = ctx.on('forge/providers-changed', () => {
+      this.viewerLists.sourcesChanged()
+      for (const reader of this.hostReaders) reader.push(this.providerHostsFrame())
+    })
     const events = ctx.on('session/event', (session: Session, event: SessionEvent) => {
       this.panels.get(session)?.observe(event)
     })
@@ -309,8 +317,8 @@ export class ForgePanelController extends TypertRemoteService {
    * the lists read so far first, then a frame after each read settles. Streams of the same repository, states, order,
    * and author share one reader, which reads each host every `reviewListIntervalMs` while some stream lasts, one state
    * after the other, and reads a host whose read failed again later each time, up to `reviewMaxBackoffMs`, without
-   * delaying the other hosts; nothing is read while no stream lasts. The stream ends when `signal` aborts or the
-   * Remote stops.
+   * delaying the other hosts; nothing is read while no stream lasts. The lists stay for the next stream of the same
+   * choice, which reads a host again only once it is due. The stream ends when `signal` aborts or the Remote stops.
    * @param query - the repository to list in, or every repository the user can read on every host; the states, whose
    * change requests each list holds up to `reviewPageSize` of; the order each host cuts a state to that size in; and
    * the one author to list, or every author.
@@ -333,6 +341,34 @@ export class ForgePanelController extends TypertRemoteService {
   @Remote({ mode: 'stream' })
   async *reviewCount(signal: AbortSignal): AsyncIterable<ForgeReviewCountFrame> {
     yield* this.viewerLists.count(signal)
+  }
+
+  /**
+   * Stream the hosts on which each registered provider lists the signed-in user's change requests, for the host lists
+   * on the Plugins page: the current hosts first, then the hosts after each provider change. A provider lists them on
+   * the hosts of its configuration and on the hosts it adds itself, such as the ones its command-line tool is signed in
+   * to. The read names no Session, so, like the review page reads, only callers that may use the Host's code host
+   * credentials reach it. The stream ends when `signal` aborts or the Remote stops.
+   * @param signal - ends the stream.
+   * @returns frames, each complete; a provider that lists no change requests is absent.
+   */
+  @Remote({ mode: 'stream' })
+  async *providerHosts(signal: AbortSignal): AsyncIterable<ForgeProviderHostsFrame> {
+    const ended = AbortSignal.any([signal, this.hostStreams.signal])
+    ended.throwIfAborted()
+    const reader = new Reader<ForgeProviderHostsFrame>(ended)
+    this.hostReaders.add(reader)
+    reader.push(this.providerHostsFrame())
+    try {
+      yield* reader.frames()
+    } finally {
+      reader.dispose()
+      this.hostReaders.delete(reader)
+    }
+  }
+
+  private providerHostsFrame(): ForgeProviderHostsFrame {
+    return { providers: this.home.forge.viewerSources().map(({ forge, hosts }) => ({ forge, hosts })) }
   }
 
   /**

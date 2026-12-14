@@ -34,7 +34,8 @@ import type {
   PreparedReferencedMessage, SessionReferenceCandidate, SessionReferenceInput,
   SessionReferenceMentionCandidate, SessionReferenceSource,
 } from './types.ts'
-import { formatSessionReferenceMention, parseSessionReferenceText } from './uri.ts'
+import { formatSessionReferenceMention } from './grammar.ts'
+import { parseSessionReferenceText } from './uri.ts'
 
 export type * from './types.ts'
 export type { Config, SessionReferenceErrorCode } from './config.ts'
@@ -44,13 +45,8 @@ export {
   MAX_REFERENCES,
   SessionReferenceError,
 } from './config.ts'
-export {
-  SESSION_REFERENCE_SCHEME,
-  decodeSessionReferenceUri,
-  encodeSessionReferenceUri,
-  formatSessionReferenceMention,
-  parseSessionReferenceText,
-} from './uri.ts'
+export { SESSION_REFERENCE_SCHEME, encodeSessionReferenceUri, formatSessionReferenceMention } from './grammar.ts'
+export { decodeSessionReferenceUri, parseSessionReferenceText } from './uri.ts'
 
 const DEFAULT_REFERENCE_CONTEXT_FRACTION = 0.2
 

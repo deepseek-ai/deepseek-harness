@@ -71,7 +71,6 @@ The Client plugin combines Session list baselines, `api-session/status` events, 
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [Session reading memory decision](../../../.agents/notes/implemented/feature/2026-10-23-session-reading-memory.md) — package structure, Host memory ownership, concurrency, and deferred persistence.
 - [Session UI adapter](../ui-session/README.md) — the parent `ctx.uiSession` service and pending-interaction registration.
 - [Workspace browser](../ui-workspace/README.md) — row menu and reminders.
 

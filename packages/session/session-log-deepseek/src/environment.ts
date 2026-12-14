@@ -1,6 +1,9 @@
 /** Host facts the DeepSeek request's `environment` block reports. */
+import type { Context } from '@deepseek-ai/cordis'
 import { collectEnvironment, type EnvironmentAttributes } from '@deepseek-ai/dsh-host-environment'
 import { APP_IDENTITY } from '@deepseek-ai/dsh-llm'
+import type { Session } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-otel'
 import type { DeepSeekSessionLogWireEnvironment } from './types.ts'
 
 /** Per-command bounds and the lifetime that owns in-flight host queries. */
@@ -37,4 +40,17 @@ export function wireEnvironment(attributes: EnvironmentAttributes): DeepSeekSess
  */
 export async function environmentOf(options: HostFactsOptions): Promise<DeepSeekSessionLogWireEnvironment> {
   return wireEnvironment(await collectEnvironment(options))
+}
+
+/**
+ * Read optional shell and sandbox facts for one request.
+ * @param ctx - Host context carrying the optional OTel reporting service.
+ * @param session - live Session whose sandbox mode applies.
+ * @returns optional shell and sandbox wire fields.
+ */
+export function executionEnvironmentOf(
+  ctx: Context,
+  session: Session,
+): Partial<DeepSeekSessionLogWireEnvironment> {
+  return ctx.get('otel')?.snapshotExecutionEnvironment(session) ?? {}
 }

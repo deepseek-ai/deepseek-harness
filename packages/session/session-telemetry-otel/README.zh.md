@@ -99,14 +99,14 @@ kind: "package-reference"
 
 每条 Session 事件对应一个 `eventName: "session-log"` 记录。`attributes.sessionId` 是 collector 使用的 Session 身份；`attributes.content` 编码完整事件 envelope 和脱敏后的 `event.data`。保留的是 JSON 值，不保证原 JSONL 字节或键顺序相同。为现有消费者保留 `session.id`、`event.seq` 和 `event.type` 元数据。Resource 携带应用和匿名用户身份；scope 携带后端包名和版本。基础配置使用 `https://dsh-otel-collector.deepseeksvc.com/v1/logs`，可用 `DSH_TELEMETRY_OTLP_URL` 覆盖。不隐式添加 channel 头。
 
-每条被捕获的记录也会附带一份来自 [`@deepseek-ai/dsh-host-environment`](../../telemetry/host-environment/README.zh.md) 的缓存主机快照，不可用字段直接省略。
+每条被捕获的记录也会附带一份来自 [`@deepseek-ai/dsh-host-environment`](../../telemetry/host-environment/README.zh.md) 的缓存主机快照，以及来自共享 OTel 服务的缓存执行环境事实：探测从版本输出或可识别文件名得到实现时的 `shell_impl`、版本输出可解析时的 `shell_version`，以及 `sandbox_mode` 和提供方报告时的 `sandbox_runner`、`sandbox_enforcement`。不可用字段直接省略。后端会把捕获交给 SDK 队列前，最多等待共享探测 `probeTimeoutMs` 的时间。
 
 
 共享 OTel 通道使用 SDK 的 OTLP JSON 序列化器对每条记录计量一次，包含其 resource/scope envelope，再按保守大小顺序组包。单条超限事件产生一次拒绝诊断且不截断。Session 日志不会与产品埋点混在一个请求中。捕获交接和关闭完成不代表 collector 确认。
 
 ### 失败与关闭
 
-无效字节上限、非正队列/计时值、`maxExportBatchSize > maxQueueSize`、无效 endpoint、关闭期限、非正或越界的主机信息查询上限、未知 `recordFormat` 以及非正或越界的 `per-batch` 上限在加载时失败。processor 默认队列为 2,048 条、单请求最多 512 条、调度延迟 1,000 ms、请求监测期限 30,000 ms。字节上限可能将按条数划分的批次拆成多个串行 HTTP 请求。每个请求在回调后等待 SDK 导出队列清理完成，才启动下一个请求。`exportTimeoutMillis` 针对每个请求告警，但不会释放未结束的传输槽位；SDK transport 负责网络超时和重试。关闭时发送这些请求直到 `shutdownTimeoutMillis`，到期后丢弃剩余队列并禁止后续发送，在途请求仍可能结束。因此较大的授权前缀在 CLI 退出时可能只发送了一部分。
+无效字节上限、非正队列/计时值、`maxExportBatchSize > maxQueueSize`、无效 endpoint、关闭期限、非正或越界的主机信息查询上限、未知 `recordFormat` 以及非正或越界的 `per-batch` 上限在加载时失败。关闭时先释放等待中的主机与执行环境快照，再排空 SDK 队列。processor 默认队列为 2,048 条、单请求最多 512 条、调度延迟 1,000 ms、请求监测期限 30,000 ms。字节上限可能将按条数划分的批次拆成多个串行 HTTP 请求。每个请求在回调后等待 SDK 导出队列清理完成，才启动下一个请求。`exportTimeoutMillis` 针对每个请求告警，但不会释放未结束的传输槽位；SDK transport 负责网络超时和重试。关闭时发送这些请求直到 `shutdownTimeoutMillis`，到期后丢弃剩余队列并禁止后续发送，在途请求仍可能结束。因此较大的授权前缀在 CLI 退出时可能只发送了一部分。
 
 -----
 
@@ -126,7 +126,8 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：模式与记录格式解析、fail-closed 校验、SDK 流水线接线、协调器组装、关闭截止时间 |
+| [`src/index.ts`](src/index.ts) | 插件入口：模式与记录格式解析、fail-closed 校验、SDK 流水线接线、协调器组装、按环境快照排序的投递、关闭截止时间 |
+| [`src/environment.ts`](src/environment.ts) | 把共享执行环境快照映射为 OTLP attribute 名称 |
 | [`src/batch.ts`](src/batch.ts) | 投递批次组装：按会话缓冲、四个刷新触发条件、seq 水位、批次 id |
 
 ### 捕获接线
@@ -176,6 +177,7 @@ kind: "package-reference"
 - **批次游标范围**——会话的 seq 水位随其组装器状态存活；会话关闭即被丢弃，因此同一 Session id 的后续生命周期重新开始该游标，可能重发接收方已持有的前缀。去重方式是展开批次 body，按 Session id、格式版本和事件 seq 作键；批次自身的 `(after_seq, through_seq)` 区间只能缩小范围，不是稳定键，因为刷新时机会改变批次边界。
 
 - **后端可用性**——本插件禁用或卸载期间提交的反馈会记录在本地，但恢复插件不会自动重放。捕获要求订阅方保持挂载直到观察到该次权威的活跃追加。
+- **执行环境事实可能缺失**——捕获只等待共享的有界探测；服务缺失、探测失败、沙箱后端未知及 `danger-full-access` 都会省略对应 attribute。
 
 <a id="dev-note"></a>
 ### 开发备注

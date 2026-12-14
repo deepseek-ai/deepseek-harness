@@ -174,7 +174,7 @@ class SessionBenchmarkHost {
         observation[Symbol.dispose]()
       })
     }
-    if (agentScenario) await ctx.plugin(AgentLoop, { agents: [] })
+    if (agentScenario) await ctx.plugin(AgentLoop, {})
     return new SessionBenchmarkHost(ctx, scenario, history)
   }
 

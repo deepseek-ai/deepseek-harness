@@ -140,8 +140,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'agentLoop',
-    summary: 'Concrete agent factory and driver service.',
-    description: 'Concrete agent factory and driver service.',
+    summary: 'Concrete agent driver service that registers its creation factory on `ctx.agents`.',
+    description: 'Concrete agent driver service that registers its creation factory on `ctx.agents`.',
     methods: [
       {
         signature: 'readonly config: Config',
@@ -150,27 +150,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async create(id: SessionId, options: AgentOptions = {}, meta: Pick<SessionHeader, \'cwd\'> = {}): Promise<Agent>',
-        description: 'Create an agent and session under one caller-supplied identity, owned by the accessing fiber. Constructor-driven config calls mint a fresh combined id before entering this boundary. When a persistence backend is mounted, the session\'s durable identity and any seed are stored before publication.',
+        description: 'Create an agent and session under one caller-supplied identity, owned by the accessing fiber. Delegates to `ctx.agents.create()`. When a persistence backend is mounted, the session\'s durable identity and any seed are stored before publication.',
         parameters: [{ name: 'id', description: 'shared agent/session identity.' }, { name: 'options', description: 'concrete loop options.' }, { name: 'meta', description: 'optional fresh-session workspace metadata.' }],
         returns: 'the published running agent.',
-      },
-      {
-        signature: 'async createAgent(ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle>',
-        description: 'Create an owned agent on a caller-supplied session id.',
-        parameters: [{ name: 'ownerCtx', description: 'caller context that structurally owns the lifecycle.' }, { name: 'options', description: 'identities, optional live parent, session seed/metadata, loop options, setup, and cancellation.' }],
-        returns: 'the published handle.',
-      },
-      {
-        signature: 'async createFromData(ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle>',
-        description: 'Create an owned agent on writable data handed over by the caller.',
-        parameters: [{ name: 'ownerCtx', description: 'caller context that structurally owns the lifecycle.' }, { name: 'data', description: 'writable data that no Session was constructed from; closed on failure and at teardown.' }, { name: 'options', description: 'mode, loop options, setup, and cancellation.' }],
-        returns: 'the published handle.',
-      },
-      {
-        signature: 'async resume(ownerCtx: Context, options: ResumeAgentOptions): Promise<AgentHandle>',
-        description: 'Resume an owned agent from the configured persistence service.',
-        parameters: [{ name: 'ownerCtx', description: 'caller context that owns load, setup, and the live lifecycle.' }, { name: 'options', description: 'persisted identity, optional live parent, loop options, setup, and cancellation.' }],
-        returns: 'the published handle.',
       },
     ],
   },
@@ -320,13 +302,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'setFactory(factory: AgentFactory): () => void',
-        description: 'Register the agent-creation factory (the loop calls this on construction, effect-scoped). A traced Cordis service is canonicalized to its concrete target; each create/resume call is then traced through that caller\'s context so ownership follows the caller without stacking proxy layers. Throws if a factory is already registered. Returns the disposer; on dispose the factory slot is cleared.',
+        description: 'Register the agent-creation factory (the loop registers its factory during startup, effect-scoped). A traced Cordis service is canonicalized to its concrete target; plain factories are called as-is. Each create/resume call passes the caller\'s traced context as `ownerCtx`, so ownership follows the caller without stacking proxy layers. Throws if a factory is already registered. Returns the disposer; on dispose the factory slot is cleared.',
         parameters: [{ name: 'factory', description: 'the loop-owned factory {@link create}/{@link resume} delegate to.' }],
         returns: 'the disposer that clears the factory slot. The exact Cordis effect disposer (single-shot): composite (generator) effects may yield it directly — exact identity nests the teardown in order.',
       },
       {
         signature: 'async create(options: CreateAgentOptions): Promise<AgentHandle>',
-        description: 'Create and publish a new agent through the registered factory. Distinct from register (which records an already-constructed agent): this constructs the agent and its session. Rejects if no factory is registered or creation/setup fails. The resolved AgentHandle lets the owner tear down exactly this agent.',
+        description: 'Create and publish a new agent through the registered factory. Rejects if no factory is registered or creation/setup fails. The resolved AgentHandle lets the owner tear down exactly this agent.',
         parameters: [{ name: 'options', description: 'shared identity, session seed/metadata, and agent options.' }],
         returns: 'the handle after setup, rollback-covered publication, and loop start complete.',
       },
@@ -343,14 +325,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the handle after setup, rollback-covered publication, and loop start complete.',
       },
       {
-        signature: 'register(agent: Agent): ReturnType<Context[\'effect\']>',
-        description: 'Register a live agent with source `startup`. Rejects if the id is already registered or a serial `agent/created` listener fails. Emits `agent/disposed` when the calling fiber is disposed — both with the agent\'s scope carrier (`scopeTarget(agent, agent)`): the subject is the agent in hand, so the emits are scope-filtered regardless of which context invoked `register` (calling through `agent.ctx` scopes EFFECTS; dispatch scoping always requires passing the carrier). Await registration before using the agent.',
-        parameters: [{ name: 'agent', description: 'the already-constructed agent to record in the store.' }],
-        returns: 'the awaitable Cordis effect disposer (single-shot; a repeat call returns undefined without awaiting an in-flight teardown). Exact identity is load-bearing: a composite (generator) effect that owns a teardown ORDER — the agent factory\'s lifecycle chain — must yield THIS function so Cordis nests the unregistration at that yield position; yielding a wrapper would leave it disposing as a concurrent sibling on owner unload, unregistering the agent (and emitting `agent/disposed`) while its final turn is still draining.',
-      },
-      {
         signature: 'enter(agent: Agent): () => void',
-        description: 'Insert an already-constructed agent without announcing it. This is the advanced ordered-lifecycle primitive used by the async agent factory: it first completes setup while the agent is unpublished, then assigns the returned detach closure into its pre-installed composite teardown before calling announce. Ordinary callers use register.',
+        description: 'Insert an already-constructed agent without announcing it. This is the advanced ordered-lifecycle primitive used by the async agent factory: it first completes setup while the agent is unpublished, then assigns the returned detach closure into its pre-installed composite teardown before calling announce. Ordinary callers use create, resume, or createFromData.',
         parameters: [{ name: 'agent', description: 'the prepared, unpublished agent.' }],
         returns: 'an idempotent closure that removes this exact entry and emits `agent/disposed` with listener failures contained. When called from a `agent/created` listener, removal and disposal wait until the serial creation dispatch settles.',
       },
@@ -928,8 +904,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'connectors',
-    summary: 'Streams and changes the MCP server rows of the profile\'s composition for the Connectors tab, and shows the account of each OAuth server row that is on.',
-    description: 'Streams and changes the MCP server rows of the profile\'s composition for the Connectors tab, and shows the account of each OAuth server row that is on.',
+    summary: 'Streams and changes the MCP server rows of the profile\'s composition for the Connectors tab, imports servers from the Codex and Claude Code configuration files as new rows, and shows the account of each OAuth server row that is on.',
+    description: 'Streams and changes the MCP server rows of the profile\'s composition for the Connectors tab, imports servers from the Codex and Claude Code configuration files as new rows, and shows the account of each OAuth server row that is on.',
     methods: [
       {
         signature: '@Remote({ mode: \'stream\' }) async* watchServers(signal: AbortSignal): AsyncIterable<CustomServersList>',
@@ -954,6 +930,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Switch one server row on or off through the plugin manager, which writes the switch to the profile patch and reloads the composition. A row that does not start after it is switched on stays switched on and is listed as failed.',
         parameters: [{ name: 'id', description: 'the row.' }, { name: 'enabled', description: 'whether the row runs.' }, { name: 'revision', description: 'the revision of the list the switch was made on.' }],
         throws: ['RemoteError `connectors/conflict` when the server rows changed after that revision, or `connectors/refused` when the switch did not take effect: the row did not start, another patch decides the switch, or the composition applies it only after a restart.'],
+      },
+      {
+        signature: '@Remote async scanImports(): Promise<readonly ImportSource[]>',
+        description: 'List the MCP servers that the user-level Codex `config.toml` and the Claude Code `.claude.json` hold, the latter in its user scope and in each project\'s local scope, with whether an import can write each. `CODEX_HOME` and `CLAUDE_CONFIG_DIR`, as the process inherited them, locate the files as the two tools do. The scan writes nothing and connects to no server.',
+        parameters: [],
+        returns: 'the Codex file, then the Claude Code file, each absent, unreadable, or read with the servers it holds.',
+        throws: ['RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be read.'],
+      },
+      {
+        signature: '@Remote importServers(picks: readonly ImportPick[]): Promise<readonly ImportResult[]>',
+        description: 'Import previewed servers, each as a new row that is switched on. The files are read again, and an item is written only while its digest is the one its preview gave it and no server row or manager server holds its name. Each item is written as the form saves a new server that has only a name and a URL, or a name and a command with its arguments and working directory: a remote server without headers and without authentication, and a command without environment variables. One item\'s refusal does not stop the others.',
+        parameters: [{ name: 'picks', description: 'the items, each with the digest its preview gave it.' }],
+        returns: 'one outcome per pick, in the order of the picks.',
+        throws: ['RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be read.'],
       },
     ],
   },
@@ -1084,6 +1074,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'False hides the preference.',
       },
       {
+        signature: '@Remote animationsAvailable(): boolean',
+        description: 'Read whether a loaded plugin displays operation animations.',
+        parameters: [],
+        returns: 'False hides the preference.',
+      },
+      {
         signature: '@Remote ptcConfiguration(): { persistent: boolean; writable: boolean }',
         description: 'Read PTC execution state separately from native permission checks.',
         parameters: [],
@@ -1127,15 +1123,27 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote revoke(id: CuaApplicationId): Promise<void>',
-        description: 'Remove saved and session access and join affected operations.',
+        description: 'Remove saved always-allow consent so future sessions ask again without interrupting active sessions.',
         parameters: [{ name: 'id', description: 'Application identity displayed on the permission page.' }],
-        returns: 'Completion after persistence and cancellation; dispatched input cannot be undone.',
+        returns: 'Completion after the saved decision is removed.',
+      },
+      {
+        signature: '@Remote async sessionAppIcon(sessionId: SessionId, id: CuaApplicationId): Promise<string | null>',
+        description: 'Load the icon of one application a Session (or a subagent that operated it and rolled up into it) holds a decision for. The saved decision names the native lookup target, so a caller cannot name a path.',
+        parameters: [{ name: 'sessionId', description: 'Session whose decision, or rolled-up subagent operators\' decisions, names the application.' }, { name: 'id', description: 'Application whose icon to load.' }],
+        returns: 'native PNG data URL; null without a decision, when it recorded no target, or when the target no longer exists.',
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *sessionApps(sessionId: SessionId, signal: AbortSignal): AsyncIterable<readonly CuaSessionApp[]>',
+        description: 'Stream the applications a live Session operated on through Computer Use window or `launchApp` operations. Yields the current list immediately and a replacement whenever a qualifying operation, turn start/end, handle change, or Agent disposal changes it; entries are kept in memory only and do not persist across Agent disposal or Host restarts.',
+        parameters: [{ name: 'sessionId', description: 'Session whose live applications to watch.' }, { name: 'signal', description: 'Stream lifetime.' }],
+        returns: 'Complete live application list on each change.',
       },
       {
         signature: '@Remote async retryApproval(id: CuaApplicationId): Promise<void>',
-        description: 'Clear this application\'s refusals across sessions so each session may ask for access again.',
-        parameters: [{ name: 'id', description: 'Refused or revoked application displayed on the permission page.' }],
-        returns: 'Completion after clearing refusals; no permission is granted and no action is replayed.',
+        description: 'Remove saved always-deny decisions and legacy session refusals so future selections ask again without interrupting active sessions.',
+        parameters: [{ name: 'id', description: 'Refused application displayed on the permission page.' }],
+        returns: 'Completion after clearing saved denials; no permission is granted and no action is replayed.',
       },
     ],
   },
@@ -1405,6 +1413,129 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'deviceHub',
+    summary: 'Registers provider-attested devices and reports the presence of their authenticated streams.',
+    description: 'Registers provider-attested devices and reports the presence of their authenticated streams.',
+    methods: [
+      {
+        signature: 'readonly hostId: DeviceId',
+        description: 'UUID of this Host, stable through plugin reloads.',
+        parameters: [],
+      },
+      {
+        signature: 'registerLogoutProvider(issuer: string, provider: DeviceLogoutProvider): () => void',
+        description: 'Register the issuer responsible for revoking its own device credentials.',
+        parameters: [{ name: 'issuer', description: 'plugin name included in the logout result.' }, { name: 'provider', description: 'credential owner and its logout policy.' }],
+        returns: 'a disposer scoped to the registering plugin.',
+      },
+      {
+        signature: 'notifyDeviceCredentialsChanged(issuer: string, deviceId: DeviceId): void',
+        description: 'Report a newly associated credential synchronously when its issuer identifies the device. An active logout includes owners reported during discovery. A new owner reported during revocation or a credential reported after its issuer starts revoking leaves that issuer\'s outcome unconfirmed.',
+        parameters: [{ name: 'issuer', description: 'registered credential owner.' }, { name: 'deviceId', description: 'device now recognized by the issuer.' }],
+      },
+      {
+        signature: '@Remote async requestLogout(deviceId: DeviceId, signal: AbortSignal): Promise<DeviceLogoutResult>',
+        description: 'Ask participating issuers to revoke their credentials for another device, including when it is offline.',
+        parameters: [{ name: 'deviceId', description: 'target device known to a credential issuer.' }, { name: 'signal', description: 'caller cancellation before the request starts.' }],
+        returns: 'the outcome for each participating issuer, or the reason the request was refused.',
+      },
+      {
+        signature: 'registerRecognition(source: string, verify?: DeviceRecognitionVerifier): DeviceRecognitionRegistration',
+        description: 'Register the one Host policy that can recognize devices behind admitted logins.',
+        parameters: [{ name: 'source', description: 'stable identity namespace and client evidence collector name.' }, { name: 'verify', description: 'optional verifier for the calling Peer\'s evidence. Honor its abort signal and return a verified key or undefined.' }],
+        returns: 'a scoped handle for reporting identities verified by the Host and withdrawing the policy.',
+      },
+      {
+        signature: 'bindLogin(peer: PeerScope, login: DeviceLogin): void',
+        description: 'Bind a login to its provisional identity. Recognition can associate it with an existing device later. Repeated registration updates display details and preserves the provisional ID and login time.',
+        parameters: [{ name: 'peer', description: 'live Peer supplied by the authentication provider.' }, { name: 'login', description: 'admitted login with its provisional ID and any device previously recorded for the same credential.' }],
+      },
+      {
+        signature: 'pending(device: DeviceIdentity): () => void',
+        description: 'Register an applicant before approval. Binding its Peer supersedes this pending row.',
+        parameters: [{ name: 'device', description: 'public identity generated by the Host accepting the application.' }],
+        returns: 'a disposer, or a no-op if the device has an active row or the idle limit has been reached.',
+      },
+      {
+        signature: 'bind(peer: PeerScope, device: DeviceLoginIdentity): () => void',
+        description: 'Associate one verified credential with the Peer chosen by its admitting provider.',
+        parameters: [{ name: 'peer', description: 'live Peer that owns this credential\'s connections.' }, { name: 'device', description: 'verified device identity and original login time when known.' }],
+        returns: 'disposer ending presence and retaining the last known status within the directory limit.',
+      },
+      {
+        signature: 'observeLifecycle(listener: (event: DeviceLifecycleEvent) => void | Promise<void>): () => void',
+        description: 'Observe the current directory and subsequent device and Peer transitions in commit order.',
+        parameters: [{ name: 'listener', description: 'receives an initial snapshot followed by lifecycle events. A listener\'s failure is logged independently.' }],
+        returns: 'an idempotent disposer. Unloading the caller or Hub also ends delivery.',
+      },
+      {
+        signature: 'registerAttribute<K extends DeviceAttributeKey>( key: K, options: DeviceAttributeOptions<Extract<DeviceAttributeMap[K], JsonValue>> = {}, ): DeviceAttributeRegistration<K>',
+        description: 'Claim one directory attribute for this plugin. Disposing the registration removes its values from all devices.',
+        parameters: [{ name: 'key', description: 'field declared by the contributing plugin in DeviceAttributeMap.' }, { name: 'options', description: 'optional rule to resolve conflicting values when a recognized device absorbs a login.' }],
+        returns: 'the scoped writer for this field on existing device rows.',
+      },
+      {
+        signature: 'registerPresence(peer: PeerScope, source: string, open: (signal: AbortSignal) => AsyncIterable<string>): () => Promise<void>',
+        description: 'Publish the latest status of one provider-owned connection in its bound device\'s directory entry.',
+        parameters: [{ name: 'peer', description: 'authenticated Peer whose binding owns these observations.' }, { name: 'source', description: 'provider\'s source name. The Hub reserves dsh/admission and dsh/gateway.' }, { name: 'open', description: 'called once at registration. Its stream must end pending reads on abort. Completion or failure withdraws its entry.' }],
+        returns: 'a disposer that withdraws the entry immediately and waits for the stream to finish.',
+      },
+      {
+        signature: 'lookup(peer: PeerScope): DeviceInfo | undefined',
+        description: 'Read the public facts associated with the actual Peer instance.',
+        parameters: [{ name: 'peer', description: 'admitted Peer supplied by the Host.' }],
+        returns: 'its device and presence, or undefined after unbinding.',
+      },
+      {
+        signature: 'hasPresence(peer: PeerScope): boolean',
+        description: 'Check for an open browser presence stream on this Peer.',
+        parameters: [{ name: 'peer', description: 'admitted Peer supplied by the Host.' }],
+        returns: 'true while at least one tab reports presence on this binding.',
+      },
+      {
+        signature: 'get(id: DeviceId): DeviceInfo | undefined',
+        description: 'Read a current directory entry by ID, including pending and retained devices.',
+        parameters: [{ name: 'id', description: 'device ID in this Host\'s directory.' }],
+        returns: 'the current device and its presence, or undefined when the ID is absent.',
+      },
+      {
+        signature: 'observeDevice(id: DeviceId, listener: (event: DeviceObservation) => void | Promise<void>): () => void',
+        description: 'Observe the current directory row for one ID and changes to its public fields.',
+        parameters: [{ name: 'id', description: 'ID to follow, including while the row is absent.' }, { name: 'listener', description: 'receives a snapshot, followed by updates or removals. Callback failures are logged independently.' }],
+        returns: 'an idempotent disposer. Unloading the caller or Hub also ends delivery.',
+      },
+      {
+        signature: 'observeDirectory(listener: (event: DeviceDirectoryObservation) => void | Promise<void>): () => void',
+        description: 'Observe every current row and subsequent changes to individual rows in commit order.',
+        parameters: [{ name: 'listener', description: 'receives an initial directory snapshot, then each updated or removed row. Failures are logged independently.' }],
+        returns: 'an idempotent disposer. Unloading the caller or Hub also ends delivery.',
+      },
+      {
+        signature: '@Remote list(signal: AbortSignal): DeviceList',
+        description: 'Read all devices visible to the authenticated owner.',
+        parameters: [{ name: 'signal', description: 'current request cancellation.' }],
+        returns: 'the Host instance, current rows and polling interval.',
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *presence(signal: AbortSignal): AsyncIterable<DevicePresence>',
+        description: 'Hold Gateway presence for the authenticated Peer. A policy accepting client evidence advertises its source.',
+        parameters: [{ name: 'signal', description: 'aborts when the stream closes.' }],
+        returns: 'the Host ID and recognition source after the provider binds this Peer, then updates when the policy changes.',
+      },
+      {
+        signature: '@Remote reportBrowserDetails(details: BrowserDetailsReport, signal: AbortSignal): void',
+        description: 'Add browser-collected display fields to the caller\'s active login.',
+        parameters: [{ name: 'details', description: 'the display fields available to the current page.' }, { name: 'signal', description: 'cancellation of the report before it changes the directory.' }],
+      },
+      {
+        signature: '@Remote async reportRecognition(source: string, evidence: JsonValue, signal: AbortSignal): Promise<void>',
+        description: 'Offer client-collected evidence to the active Host verifier for this authenticated Peer.',
+        parameters: [{ name: 'source', description: 'recognition source advertised by the directory.' }, { name: 'evidence', description: 'JSON the selected policy validates before recognizing the device.' }, { name: 'signal', description: 'cancellation of this report.' }],
+        returns: 'once the verifier has finished and any recognized identity has been applied.',
+      },
+    ],
+  },
+  {
     key: 'directoryPicker',
     summary: 'Abstract directory-picking service.',
     description: 'Abstract directory-picking service. Subclass, implement `capability()`, and load the subclass as a plugin — it registers as `ctx.directoryPicker` (one implementation per context; loading a second throws, cordis\' standard duplicate-service behavior). The capability object must be stable for the service lifetime: consumers may capture it across calls.',
@@ -1449,16 +1580,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: '@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async state(session: Session, signal: AbortSignal): Promise<ExecHostOptionState>',
-        description: 'Read what the option shows for one Session: the execution hosts its tool calls can run on, its current selection, and the directory its directory menu starts at. A Host without the tool-exec-host service answers no execution hosts, which leaves the option hidden.',
+        description: 'Read what the option shows for one Session: the execution hosts its tool calls can run on and its current selection. A Host without the tool-exec-host service answers no execution hosts, which leaves the option hidden.',
         parameters: [{ name: 'session', description: 'Session whose tool execution the option describes.' }, { name: 'signal', description: 'request cancellation.' }],
-        returns: 'the execution hosts, the selection, and the Session\'s local directory.',
-        throws: ['RemoteError `execHostOption/unavailable` when the Host runs no working-directory service.'],
+        returns: 'the execution hosts and the selection.',
       },
       {
-        signature: '@Remote async listDirectories(handle: string, path: string, signal: AbortSignal): Promise<ExecHostOptionListing>',
-        description: 'List one directory of an execution host, as the browser dialog lists it.',
-        parameters: [{ name: 'handle', description: 'execution host handle from {@link ExecHostOptionState.hosts}.' }, { name: 'path', description: 'absolute directory to list.' }, { name: 'signal', description: 'aborts the read.' }],
-        returns: 'the canonical directory, its breadcrumb ancestry, and its direct subdirectories in name order.',
+        signature: '@Remote async listDirectories(handle: string, path: string | undefined, signal: AbortSignal): Promise<ExecHostOptionListing>',
+        description: 'List one directory of an execution host, as the browser dialog lists it. Omitting `path` lists the execution host\'s home directory.',
+        parameters: [{ name: 'handle', description: 'execution host handle from {@link ExecHostOptionState.hosts}.' }, { name: 'path', description: 'absolute directory to list, or undefined for the execution host\'s home directory.' }, { name: 'signal', description: 'aborts the read.' }],
+        returns: 'the canonical directory, the execution host\'s home anchor, its breadcrumb ancestry, and its direct subdirectories in name order.',
         throws: ['RemoteError `execHostOption/unknown-host` when no execution host has the handle, `execHostOption/not-a-directory` when the path is missing or is not a directory, or `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no execution-host registry.'],
       },
       {
@@ -1478,8 +1608,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'execHosts',
-    summary: 'Owner of execution host registrations and of one daemon connection per execution host.',
-    description: 'Owner of execution host registrations and of one daemon connection per execution host. A connection opens on the first call and reopens on the next call after it closes; runs in flight when it closes fail and are never replayed. Providers contribute metadata and transports; the registry uses one common execution protocol for all of them.',
+    summary: 'Owner of execution host registrations and of each execution host\'s daemon connections: one for runs, and one for copies that need the daemon.',
+    description: 'Owner of execution host registrations and of each execution host\'s daemon connections: one for runs, and one for copies that need the daemon. A connection opens on the first call and reopens on the next call after it closes; runs in flight when it closes fail and are never replayed. Providers contribute metadata and transports; the registry uses one common execution protocol for all of them.',
     methods: [
       {
         signature: 'readonly limits: ExecHostLimits',
@@ -1511,10 +1641,16 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'its handle and display name; throws when the execution host is unavailable.',
       },
       {
+        signature: 'async copy(handle: ExecHostHandle, request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<ExecHostCopyResult>',
+        description: 'Copy one regular file without an execution run. The provider\'s native operation, if available, takes precedence over the execution host\'s reusable copy connection. A failed or cancelled copy is never retried and its destination must not be used. This is for trusted host callers; it does not apply a run\'s sandbox policy.',
+        parameters: [{ name: 'handle', description: 'provider-owned execution host identifier.' }, { name: 'request', description: 'absolute paths; the destination must be absent in a caller-owned directory.' }, { name: 'options', description: 'cancellation, optional transport trust confirmation, bandwidth limit, compression and progress.' }],
+        returns: 'the file\'s absolute path on the execution host, once the copy succeeds.',
+      },
+      {
         signature: 'async capabilities(handle: ExecHostHandle, options: { readonly signal: AbortSignal }): Promise<ExecHostCapabilities>',
-        description: 'Read what one execution host\'s daemon can enforce: its platform, its working directory and its sandbox capability. Opens or reuses the execution host\'s connection, so the facts are those of the daemon serving this registration; a daemon that goes idle and restarts reports the facts of its replacement.',
+        description: 'Read what one execution host\'s daemon reports about itself: its platform, its working directory, its canonical home directory, and its sandbox capability. Opens or reuses the execution host\'s connection, so the facts are those of the daemon serving this registration; a daemon that goes idle and restarts reports the facts of its replacement.',
         parameters: [{ name: 'handle', description: 'provider-owned execution host identifier.' }, { name: 'options', description: 'cancellation while the connection opens.' }],
-        returns: 'the daemon\'s platform, working directory and sandbox capability.',
+        returns: 'the daemon\'s platform, working directory, canonical home directory, and sandbox capability.',
         throws: ['{ExecHostError} `EXEC_HOST_UNREACHABLE` when the daemon cannot be reached, `EXEC_HOST_DISPOSED` after disposal, and a transport\'s own `HarnessError`.'],
       },
       {
@@ -1638,7 +1774,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async readiness(repository: Pick<ForgeRepository, \'forge\' | \'host\'>, signal: AbortSignal): Promise<ForgeReadiness>',
-        description: 'Report whether a provider can reach one host with current credentials.',
+        description: 'Report whether a provider can reach one host with current credentials. A provider replaced while it is probed gives no answer; its successor is probed instead.',
         parameters: [{ name: 'repository', description: 'forge family of a registered provider and the host to probe; a repository names both.' }, { name: 'signal', description: 'cancellation for the probe.' }],
         returns: 'the provider\'s readiness for the host.',
         throws: ['when no provider serves the forge.'],
@@ -1873,7 +2009,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote({ mode: \'stream\' }) async *reviewLists(query: ForgeReviewQuery, signal: AbortSignal): AsyncIterable<ForgeReviewFrame>',
-        description: 'Stream the review page\'s lists of the signed-in user\'s change requests on every host a provider lists them on: the lists read so far first, then a frame after each read settles. Streams of the same repository, states, order, and author share one reader, which reads each host every `reviewListIntervalMs` while some stream lasts, one state after the other, and reads a host whose read failed again later each time, up to `reviewMaxBackoffMs`, without delaying the other hosts; nothing is read while no stream lasts. The stream ends when `signal` aborts or the Remote stops.',
+        description: 'Stream the review page\'s lists of the signed-in user\'s change requests on every host a provider lists them on: the lists read so far first, then a frame after each read settles. Streams of the same repository, states, order, and author share one reader, which reads each host every `reviewListIntervalMs` while some stream lasts, one state after the other, and reads a host whose read failed again later each time, up to `reviewMaxBackoffMs`, without delaying the other hosts; nothing is read while no stream lasts. The lists stay for the next stream of the same choice, which reads a host again only once it is due. The stream ends when `signal` aborts or the Remote stops.',
         parameters: [{ name: 'query', description: 'the repository to list in, or every repository the user can read on every host; the states, whose change requests each list holds up to `reviewPageSize` of; the order each host cuts a state to that size in; and the one author to list, or every author.' }, { name: 'signal', description: 'ends the stream.' }],
         returns: 'frames, each complete.',
       },
@@ -1882,6 +2018,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Stream the number of open change requests that ask the signed-in user for a review, summed over the hosts read: the latest count first, then each change. It is read every `reviewCountIntervalMs` while some stream lasts, and a list stream of the open change requests of every author in every repository updates it as well. The stream ends when `signal` aborts or the Remote stops.',
         parameters: [{ name: 'signal', description: 'ends the stream.' }],
         returns: 'frames, each complete.',
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *providerHosts(signal: AbortSignal): AsyncIterable<ForgeProviderHostsFrame>',
+        description: 'Stream the hosts on which each registered provider lists the signed-in user\'s change requests, for the host lists on the Plugins page: the current hosts first, then the hosts after each provider change. A provider lists them on the hosts of its configuration and on the hosts it adds itself, such as the ones its command-line tool is signed in to. The read names no Session, so, like the review page reads, only callers that may use the Host\'s code host credentials reach it. The stream ends when `signal` aborts or the Remote stops.',
+        parameters: [{ name: 'signal', description: 'ends the stream.' }],
+        returns: 'frames, each complete; a provider that lists no change requests is absent.',
       },
       {
         signature: '@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async reviewRefresh(signal: AbortSignal): Promise<void>',
@@ -3449,6 +3591,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'options', description: 'transport, scope, resource, queue, and diagnostic settings selected by the consumer.' }],
         returns: 'the caller-owned channel, preserving complete accepted events within the request byte ceiling.',
       },
+      {
+        signature: 'snapshotExecutionEnvironment(session?: Session): ExecutionEnvironmentSnapshot',
+        description: 'Read settled shell and sandbox facts without waiting for background probes.',
+        parameters: [{ name: 'session', description: 'Session whose sandbox policy and working directory apply; absent for agentless calls.' }],
+        returns: 'currently available facts; unsettled or unavailable members stay omitted.',
+      },
+      {
+        signature: 'settleExecutionEnvironment(session?: Session, signal?: AbortSignal): Promise<ExecutionEnvironmentSnapshot>',
+        description: 'Start missing probes and wait for their bounded settlement.',
+        parameters: [{ name: 'session', description: 'Session whose sandbox policy and working directory apply; absent for agentless calls.' }, { name: 'signal', description: 'optional cancellation that releases the waiter without rejecting.' }],
+        returns: 'facts available when probes settle or the caller aborts.',
+      },
     ],
   },
   {
@@ -3951,20 +4105,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
-    key: 'rewind',
-    summary: 'A rewind is one Remote call: the plugin forks the source at the completed prefix before the retracted message\'s Turn, then archives the source with its running work stopped.',
-    description: 'A rewind is one Remote call: the plugin forks the source at the completed prefix before the retracted message\'s Turn, then archives the source with its running work stopped. The child is a seeded Session in the source\'s Workspace with `origin: \'rewind\'` and the source as `parentSession`, which names the lineage a reader follows back through archived sources, and the Chat draws no inherited-history divider in the child, as the inherited history is the conversation\'s own; the caller titles the child and opens it. The archived source keeps the retracted message and everything after it. An archive that fails is logged and reported through `sourceArchived: false`, leaving the source listed; the child is returned either way. A request for a source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once.',
-    methods: [
-      {
-        signature: '@Remote(\'rewind\') async rewind(request: RewindRequest): Promise<RewindResponse>',
-        description: 'Continue the conversation from before one sent message in a new Session that takes this one\'s place. The child inherits the completed prefix before the message\'s Turn and cancels the pending input it inherits, so the retracted message runs in neither Session again; once the child is published, the source is archived with its running work stopped, and an archive failure is logged and reported through `sourceArchived: false`. A source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once; a settled rewind leaves the source open to another.',
-        parameters: [{ name: 'request', description: 'source Session and the message to retract.' }],
-        returns: 'the child identity and whether the source archive committed.',
-        throws: ['{RemoteError} `session/not-found`, `gateway/bad-request` for a subagent or side-conversation source, `rewind/in-flight` if a rewind of the source is already running, `session/fork-unavailable` if the message is outside a Turn or has no preceding completed Turn, `session/workspace-attach-failed` after publication, or `gateway/internal`.'],
-      },
-    ],
-  },
-  {
     key: 'sandbox',
     summary: 'Abstract process-sandbox service.',
     description: 'Abstract process-sandbox service. confine must return enforcing argv or fail closed at wrap or runner-execution time; silent unconfined passthrough is forbidden. Functional probes arbitrate multi-runner chains and may be skipped for a sole candidate, whose own refusal remains the fail-closed end.',
@@ -3974,6 +4114,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Wrap `argv` so it executes confined under `policy` on this host; the caller spawns the returned argv in place of its own.',
         parameters: [{ name: 'argv', description: 'the exact argv the caller is about to spawn (program plus arguments), NOT a shell string — a shell-shaped consumer passes `[\'bash\', \'-c\', command]`.' }, { name: 'policy', description: 'the file-effect policy this execution runs under, carried per call (see {@link SandboxPolicy}).' }, { name: 'signal', description: 'cancellation while the provider resolves the policy and runner.' }],
         returns: 'the argv to spawn instead, plus the enforcement completeness the selected backend achieves for it.',
+      },
+      {
+        signature: 'describe(signal?: AbortSignal): Promise<SandboxBackendDescription | undefined>',
+        description: 'Report a backend already selected or deterministically known without probing. Reporting consumers use this fact; it wraps no argv, prepares no state, and starts no probe.',
+        parameters: [{ name: 'signal', description: 'checks cancellation before returning the current description.' }],
+        returns: 'the selected runner and enforcement, or `undefined` until selection is known.',
       },
     ],
   },
@@ -4739,9 +4885,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: 'get(session: Session): SessionTitleSnapshot | undefined',
-        description: 'Read the latest folded title from one live or replayed session.',
+        description: 'Read the latest folded title from one live or replayed session through the host-only snapshot projection.',
         parameters: [{ name: 'session', description: 'session whose log is the title source of truth.' }],
-        returns: 'latest title snapshot, or `undefined` before eligible input.',
+        returns: 'latest immutable title snapshot, or `undefined` before the first accepted title.',
       },
       {
         signature: 'rename(session: Session, title: string): SessionTitleSnapshot',
@@ -4907,14 +5053,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'sidechat',
-    summary: 'Register the `sideConversations` projection and record every side conversation on its source when its Agent is first created; a resumed, cleared, or compacted side conversation is already recorded.',
-    description: 'Register the `sideConversations` projection and record every side conversation on its source when its Agent is first created; a resumed, cleared, or compacted side conversation is already recorded. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. The record is appended after the creation returns, so the side conversation\'s own creation never waits on its source, and a source that already lists the side conversation is left alone. A source that cannot be resumed is logged and the side conversation stays unlisted. Pending records are drained before the plugin is released.',
+    summary: 'Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source\'s Session panel until used.',
+    description: 'Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source\'s Session panel until used. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. A source that already lists the side conversation is left alone, and a source that cannot be resumed is logged while the side conversation stays unlisted. Unload stops new `fork`, `archiveUnused`, and `session/event` admissions, drains in-flight forks and pending source records, and releases the projection last.',
     methods: [
       {
         signature: '@Remote(\'fork\') fork(request: SidechatForkRequest): Promise<SidechatForkValue>',
-        description: 'Fork a side conversation from the source\'s latest stored event, a running turn included, which requires a started turn. The child records the source as its `parentSession` with `origin: \'side\'`, joins the source\'s Workspace, and never runs the input its source had queued: the inherited queue is canceled before the child\'s setup. A subagent or a side conversation cannot be the source.',
-        parameters: [{ name: 'request', description: 'source Session.' }],
+        description: 'Fork a side conversation from the source\'s latest stored event, a running turn included, which requires a started turn. Concurrent forks of the same source run in arrival order so numbered initial titles never collide. The child records the source as its `parentSession` with `origin: \'side\'`, joins the source\'s Workspace, and never runs the input its source had queued: the inherited queue is canceled before the child\'s setup. A subagent or a side conversation cannot be the source.',
+        parameters: [{ name: 'request', description: 'source Session and optional localized title prefix.' }],
         returns: 'the new Session identity.',
+      },
+      {
+        signature: '@Remote(\'archiveUnused\') archiveUnused(request: SidechatArchiveUnusedRequest): Promise<SidechatArchiveUnusedValue>',
+        description: 'Silently archive a side conversation when its post-fork Host log contains no usage event.',
+        parameters: [{ name: 'request', description: 'side conversation Session identity.' }],
+        returns: 'whether the side conversation was archived.',
       },
     ],
   },
@@ -5281,7 +5433,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'registerProvider(provider: SubagentProvider): () => void',
-        description: 'Register a provider under its name. Registration is effect-scoped and HMR safe; removing a provider blocks new starts but does not revoke runs that were already returned to their holders. Providers without either execution method are rejected with UNSUPPORTED_CAPABILITY before registration.',
+        description: 'Register a provider under its name. Registration is effect-scoped and HMR safe; removing a provider blocks new starts but does not revoke runs that were already returned to their holders. A provider that neither declares `continuable` nor implements `start` is rejected with UNSUPPORTED_CAPABILITY before registration.',
         parameters: [{ name: 'provider', description: 'the trusted provider implementation.' }],
         returns: 'the exact Cordis effect disposer.',
       },
@@ -5417,7 +5569,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async openForAgent(agent: Agent, request: AgentTerminalRequest, signal: AbortSignal): Promise<AgentTerminal>',
-        description: 'Open a terminal for the Session\'s Agent under a caller-resolved sandbox policy; it appears in every window that watches the Session and passes to the person on the person\'s first typed input.',
+        description: 'Open a terminal for the Session\'s Agent under a caller-resolved sandbox policy; it appears in every window that watches the Session, passes to the person on the person\'s first typed input and returns to the Agent when the person hands it back.',
         parameters: [{ name: 'agent', description: 'Session owner whose Agent requests the terminal.' }, { name: 'request', description: 'title, directory, dimensions, sandbox policy and shell preference.' }, { name: 'signal', description: 'allocation cancellation; a committed terminal outlives it.' }],
         returns: 'the Agent\'s handle for the committed terminal.',
         throws: ['RemoteError `terminal/limit-reached` when the Session or Agent terminal limit is reached.', 'Error when the title is blank or longer than 120 characters.'],
@@ -5457,6 +5609,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote rename(agent: Agent, id: WebTerminalId, title: string): void',
         description: 'Rename a terminal without changing its shell.',
         parameters: [{ name: 'agent', description: 'Session owner supplied by the Gateway.' }, { name: 'id', description: 'terminal identity.' }, { name: 'title', description: 'nonempty display title, at most 120 characters.' }],
+      },
+      {
+        signature: '@Remote handBack(agent: Agent, id: WebTerminalId, confirmed: boolean): Promise<TerminalHandBackOutcome>',
+        description: 'Return input control of an Agent terminal to its Agent at the person\'s request.',
+        parameters: [{ name: 'agent', description: 'Session owner supplied by the Gateway.' }, { name: 'id', description: 'terminal identity.' }, { name: 'confirmed', description: 'the person accepted that a program other than the shell may receive the Agent\'s input.' }],
+        returns: '`returned` once the Agent controls input; `needs-confirmation` when the shell does not own the foreground, or the foreground cannot be observed, and `confirmed` is false; `unavailable` for a terminal the person opened, one its Agent released, or one that is not running.',
+        throws: ['RemoteError `terminal/unavailable` when the terminal is missing or closed.'],
       },
       {
         signature: '@Remote async close(agent: Agent, id: WebTerminalId): Promise<void>',
@@ -5634,8 +5793,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'toolExecHosts',
-    summary: 'Reads and records the host a Session\'s tool calls run on.',
-    description: 'Reads and records the host a Session\'s tool calls run on.',
+    summary: 'Reads and records the host a Session\'s tool calls run on, and reports whether the model can switch hosts.',
+    description: 'Reads and records the host a Session\'s tool calls run on, and reports whether the model can switch hosts.',
     methods: [
       {
         signature: 'hosts(): readonly ToolExecHost[]',
@@ -6120,7 +6279,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'set(agent: Agent, path: string, signal?: AbortSignal): Promise<string>',
         description: 'Move one Session\'s directory to `path`. Existing processes keep their directories. Callers are Host operations that chose the directory; a model-supplied path would move the workspace-write boundary with it.',
         parameters: [{ name: 'agent', description: 'live or unpublished Agent owning the Session.' }, { name: 'path', description: 'absolute path or a path relative to its current directory.' }, { name: 'signal', description: 'cancellation before the durable change.' }],
-        returns: 'the canonical absolute directory, committed before fulfillment. A notice failure is warned; the next request still receives the committed directory.',
+        returns: 'the canonical absolute directory, committed before fulfillment. A notice failure is warned and leaves the committed directory, which `dsh-working-directory-context` names in the next request.',
         throws: ['{@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a `working-directory/access` listener.'],
       },
     ],
@@ -6407,14 +6566,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
 /** Every harness event, sorted by name. */
 export const EVENT_API: readonly EventApiEntry[] = [
   {
-    name: 'agent-loop/config-start-failed',
-    mode: 'emit',
-    signature: '\'agent-loop/config-start-failed\'(payload: { sessionId: SessionId; error: unknown }): void',
-    summary: 'A declarative agent entry failed before it could publish a live agent.',
-    description: 'A declarative agent entry failed before it could publish a live agent. Consumers that buffer work for the configured identity use this transient signal to reject that work instead of waiting forever. Normal factory teardown suppresses failures from the cancelled startup attempt.',
-    parameters: [{ name: 'payload', description: '.error - persistence, setup, or publication failure.' }],
-  },
-  {
     name: 'agent-preset/selected',
     mode: 'emit',
     signature: '\'agent-preset/selected\'(sessionId: SessionId, agentPreset: string): void',
@@ -6663,11 +6814,19 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'ref', description: 'the reference whose stored value changed.' }],
   },
   {
-    name: 'cua/operation-dispatched',
+    name: 'cua/operation-prepare',
+    mode: 'parallel',
+    signature: '\'cua/operation-prepare\'(event: CuaOperationPrepareEvent): Promise<void> | void',
+    summary: 'The native helper has made every check that refuses a submitted operation before it acts, and is about to act; the operation can still fail afterwards.',
+    description: 'The native helper has made every check that refuses a submitted operation before it acts, and is about to act; the operation can still fail afterwards. Emitted once for each native request that was submitted while this event had a listener, and never for a request that the helper refused. Only an operation with pointer input waits: the helper acts on it after every listener settles, or after its own bound on the wait. Every other operation, including a key or mouse-button release, acts without waiting for the listeners. A listener of `typeText` and `paste` receives the submitted text, which can contain secrets. A listener\'s rejection is logged and does not prevent the operation.',
+    parameters: [{ name: 'event', description: 'Session, operation, the window it names, and its pointer, key or text input.' }],
+  },
+  {
+    name: 'cua/operation-submit',
     mode: 'emit',
-    signature: '\'cua/operation-dispatched\'(event: CuaOperationDispatchedEvent): void',
-    summary: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn.',
-    description: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each native request, after application consent admits an operation that names an application handle.',
+    signature: '\'cua/operation-submit\'(event: CuaOperationSubmitEvent): void',
+    summary: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn; the native helper then validates it and resolves its target.',
+    description: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn; the native helper then validates it and resolves its target. Emitted once for each native request, after application consent admits an operation that names an application handle.',
     parameters: [{ name: 'event', description: 'Session, operation, target, input route and request completion.' }],
   },
   {
@@ -7512,7 +7671,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AgentTerminal',
-    declaration: 'export interface AgentTerminal {\n    readonly id: WebTerminalId;\n    readonly pid: number;\n    readonly info: WebTerminalInfo;\n    readonly revision: number;\n    changed(after: number, signal: AbortSignal): Promise<number>;\n    write(data: string): Promise<void>;\n    drain(): Promise<void>;\n    read(request: TerminalScreenRequest): TerminalScreenPage;\n    mark(): TerminalScreenMark;\n    inspectForeground(): Promise<SubprocessTerminalForeground | undefined>;\n    signal(signal: SubprocessTerminalSignal): Promise<number>;\n    close(): Promise<void>;\n}',
+    declaration: 'export interface AgentTerminal {\n    readonly id: WebTerminalId;\n    readonly pid: number;\n    readonly info: WebTerminalInfo;\n    readonly revision: number;\n    changed(after: number, signal: AbortSignal): Promise<number>;\n    write(data: string): Promise<void>;\n    drain(): Promise<void>;\n    read(request: TerminalScreenRequest): TerminalScreenPage;\n    mark(): TerminalScreenMark;\n    inspectForeground(): Promise<SubprocessTerminalForeground | undefined>;\n    signal(signal: SubprocessTerminalSignal): Promise<number>;\n    close(): Promise<void>;\n    release(): void;\n}',
   },
   {
     name: 'AgentTerminalRequest',
@@ -7592,7 +7751,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AskUserQuestionIntent',
-    declaration: 'export type AskUserQuestionIntent = {\n    kind: \'plan-review\';\n    approve: string;\n    callId?: ToolCallId;\n} | {\n    kind: \'approval\';\n    approve: string;\n    reject: string;\n    always?: string;\n    subject?: {\n        name: string;\n        icon?: string;\n    };\n    display?: {\n        question: {\n            en: string;\n            [locale: string]: string;\n        };\n        detail?: {\n            en: string;\n            [locale: string]: string;\n        };\n        approve?: {\n            en: string;\n            [locale: string]: string;\n        };\n    };\n};',
+    declaration: 'export type AskUserQuestionIntent = {\n    kind: \'plan-review\';\n    approve: string;\n    callId?: ToolCallId;\n} | {\n    kind: \'approval\';\n    approve: string;\n    reject: string;\n    remember?: {\n        approve: string;\n        reject: string;\n    };\n    subject?: {\n        name: string;\n        icon?: string;\n    };\n    display?: {\n        question: {\n            en: string;\n            [locale: string]: string;\n        };\n        detail?: {\n            en: string;\n            [locale: string]: string;\n        };\n        approve?: {\n            en: string;\n            [locale: string]: string;\n        };\n    };\n};',
   },
   {
     name: 'AskUserQuestionItem',
@@ -7773,6 +7932,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'BrandedNumber',
     declaration: 'export type BrandedNumber<B extends string> = number & {\n    readonly [BRAND]: B;\n};',
+  },
+  {
+    name: 'BrowserDetailsReport',
+    declaration: 'export interface BrowserDetailsReport {\n    readonly platform?: string;\n    readonly platformVersion?: string;\n    readonly model?: string;\n    readonly browser?: DeviceBrowserInfo;\n    readonly desktopModeIPad?: true;\n}',
+  },
+  {
+    name: 'BrowserDeviceKind',
+    declaration: 'export type BrowserDeviceKind = \'phone\' | \'desktop\' | \'browser\' | \'unknown\';',
   },
   {
     name: 'BrowserUseProviderName',
@@ -8215,14 +8382,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ContextPressureProjection {\n    pressureTokens?: number;\n    projectedTokens?: number;\n    contextWindow?: number;\n}',
   },
   {
-    name: 'ContinuableCreateRequest',
-    declaration: 'export interface ContinuableCreateRequest {\n    readonly cwd: string;\n    readonly sessionId: SessionId;\n    readonly parent: Agent;\n    readonly signal: AbortSignal;\n}',
-  },
-  {
-    name: 'ContinuableCreateSpec',
-    declaration: 'export interface ContinuableCreateSpec {\n    readonly seed?: readonly SessionEvent[];\n}',
-  },
-  {
     name: 'CordisDynamicPackageId',
     declaration: 'export type CordisDynamicPackageId = Branded<\'CordisDynamicPackageId\'>;',
   },
@@ -8387,12 +8546,28 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CuaOperation = z.output<typeof SystemInputRequest>;',
   },
   {
-    name: 'CuaOperationDispatchedEvent',
-    declaration: 'export interface CuaOperationDispatchedEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly method: CuaOperation[\'method\'];\n    readonly target?: {\n        readonly appName: string;\n        readonly windowId?: string;\n    };\n    readonly useSystemInput?: boolean;\n    readonly finished: Promise<void>;\n}',
+    name: 'CuaOperationInput',
+    declaration: 'export type CuaOperationInput = {\n    readonly type: \'pointer\';\n} & NonNullable<NativePrepare[\'pointer\']> | {\n    readonly type: \'key\';\n    readonly key: string;\n    readonly modifiers: readonly string[];\n    readonly direction?: \'down\' | \'up\';\n} | {\n    readonly type: \'text\';\n    readonly text: string;\n};',
+  },
+  {
+    name: 'CuaOperationPrepareEvent',
+    declaration: 'export interface CuaOperationPrepareEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly method: CuaOperation[\'method\'];\n    readonly windowId?: string;\n    readonly input?: CuaOperationInput;\n}',
+  },
+  {
+    name: 'CuaOperationSubmitEvent',
+    declaration: 'export interface CuaOperationSubmitEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly method: CuaOperation[\'method\'];\n    readonly target?: {\n        readonly appId: CuaApplicationId;\n        readonly appName: string;\n        readonly windowId?: string;\n    };\n    readonly useSystemInput?: boolean;\n    readonly finished: Promise<{\n        readonly windowId?: string;\n    }>;\n}',
   },
   {
     name: 'CuaPermissionProcess',
     declaration: 'export interface CuaPermissionProcess {\n    pid: number;\n    path?: string | undefined;\n    name?: string | undefined;\n}',
+  },
+  {
+    name: 'CuaSessionApp',
+    declaration: 'export interface CuaSessionApp {\n    readonly appId: CuaApplicationGrant[\'id\'];\n    readonly appName: string;\n    readonly lastUsedAt: number;\n    readonly status: CuaSessionAppStatus;\n}',
+  },
+  {
+    name: 'CuaSessionAppStatus',
+    declaration: 'export type CuaSessionAppStatus = \'running\' | \'done\' | \'inactive\';',
   },
   {
     name: 'CuaSystemPermission',
@@ -8507,6 +8682,106 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DeveloperMessage extends MessageBase {\n    readonly role: \'developer\';\n}',
   },
   {
+    name: 'DeviceAttributeKey',
+    declaration: 'export type DeviceAttributeKey = Extract<keyof DeviceAttributeMap, string>;',
+  },
+  {
+    name: 'DeviceAttributeMap',
+    declaration: 'export interface DeviceAttributeMap {\n}',
+  },
+  {
+    name: 'DeviceAttributeOptions',
+    declaration: 'export interface DeviceAttributeOptions<Value extends JsonValue> {\n    merge?(this: void, profileValue: Value, loginValue: Value): Value;\n}',
+  },
+  {
+    name: 'DeviceAttributeRegistration',
+    declaration: 'export interface DeviceAttributeRegistration<K extends DeviceAttributeKey> {\n    set(id: DeviceId, value: Extract<DeviceAttributeMap[K], JsonValue>): void;\n    delete(id: DeviceId): boolean;\n    dispose(): void;\n}',
+  },
+  {
+    name: 'DeviceBrowserInfo',
+    declaration: 'export interface DeviceBrowserInfo {\n    readonly name: string;\n    readonly version?: string;\n}',
+  },
+  {
+    name: 'DeviceDirectoryObservation',
+    declaration: 'export type DeviceDirectoryObservation = {\n    readonly type: \'snapshot\';\n    readonly devices: readonly DeviceInfo[];\n} | DeviceContentChange;',
+  },
+  {
+    name: 'DeviceId',
+    declaration: 'export type DeviceId = Branded<\'device-id\'>;',
+  },
+  {
+    name: 'DeviceIdentity',
+    declaration: 'export interface DeviceIdentity {\n    readonly id: DeviceId;\n    readonly kind: DeviceKind;\n    readonly model?: string;\n    readonly platform?: string;\n    readonly platformVersion?: string;\n    readonly browser?: DeviceBrowserInfo;\n    readonly secure: boolean;\n}',
+  },
+  {
+    name: 'DeviceInfo',
+    declaration: 'export interface DeviceInfo extends Omit<DeviceIdentity, \'kind\'> {\n    readonly kind: string;\n    readonly lastLoginAt?: number;\n    readonly states: readonly DevicePresenceState[];\n    readonly attributes?: Record<string, JsonValue>;\n}',
+  },
+  {
+    name: 'DeviceKind',
+    declaration: 'export type DeviceKind = Extract<keyof DeviceKindMap, string>;',
+  },
+  {
+    name: 'DeviceKindMap',
+    declaration: 'export interface DeviceKindMap extends Record<BrowserDeviceKind, true> {\n}',
+  },
+  {
+    name: 'DeviceLifecycleEvent',
+    declaration: 'export type DeviceLifecycleEvent = {\n    readonly type: \'snapshot\';\n    readonly devices: readonly DeviceInfo[];\n    readonly bindings: readonly DevicePeerBinding[];\n} | {\n    readonly type: \'added\';\n    readonly device: DeviceInfo;\n} | ({\n    readonly type: \'bound\';\n} & DevicePeerBinding) | ({\n    readonly type: \'unbound\';\n} & DevicePeerBinding) | ({\n    readonly type: \'identified\';\n    readonly previousId: DeviceId;\n} & DevicePeerBinding) | {\n    readonly type: \'removed\';\n    readonly deviceId: DeviceId;\n};',
+  },
+  {
+    name: 'DeviceList',
+    declaration: 'export interface DeviceList {\n    readonly hostId: DeviceId;\n    readonly currentDeviceId: DeviceId | null;\n    readonly devices: readonly DeviceInfo[];\n    readonly pollIntervalMs: number;\n}',
+  },
+  {
+    name: 'DeviceLogin',
+    declaration: 'export interface DeviceLogin extends DeviceLoginIdentity {\n    readonly lastKnownDeviceId?: DeviceId;\n}',
+  },
+  {
+    name: 'DeviceLoginIdentity',
+    declaration: 'export interface DeviceLoginIdentity extends DeviceIdentity {\n    readonly loginAt?: number;\n}',
+  },
+  {
+    name: 'DeviceLogoutIssuer',
+    declaration: 'export interface DeviceLogoutIssuer {\n    readonly issuer: string;\n    readonly state: DeviceRevokeResult[\'state\'] | \'unsupported\';\n    readonly details?: JsonValue;\n}',
+  },
+  {
+    name: 'DeviceLogoutProvider',
+    declaration: 'export interface DeviceLogoutProvider {\n    readonly mode: LogoutMode;\n    ownsDevice(deviceId: DeviceId): MaybePromise<boolean>;\n    revokeDevice(deviceId: DeviceId): MaybePromise<DeviceRevokeResult>;\n    onLogoutFailed(failure: LogoutFailure, cause?: unknown): MaybePromise<void>;\n}',
+  },
+  {
+    name: 'DeviceLogoutResult',
+    declaration: 'export type DeviceLogoutResult = {\n    readonly status: \'completed\' | \'failed\';\n    readonly deviceId: DeviceId;\n    readonly issuers: readonly DeviceLogoutIssuer[];\n} | {\n    readonly status: \'rejected\';\n    readonly reason: \'not-found\' | \'in-progress\' | \'no-known-issuer\' | \'unsupported\';\n};',
+  },
+  {
+    name: 'DeviceObservation',
+    declaration: 'export type DeviceObservation = {\n    readonly type: \'snapshot\';\n    readonly device: DeviceInfo | null;\n} | DeviceContentChange;',
+  },
+  {
+    name: 'DevicePresence',
+    declaration: 'export interface DevicePresence {\n    readonly hostId: DeviceId;\n    readonly recognition: string | null;\n}',
+  },
+  {
+    name: 'DevicePresenceId',
+    declaration: 'export type DevicePresenceId = Branded<\'device-presence-id\'>;',
+  },
+  {
+    name: 'DevicePresenceState',
+    declaration: 'export type DevicePresenceState = {\n    readonly source: \'dsh/admission\';\n    readonly status: \'pending\' | \'preparing\' | \'unknown\';\n} | {\n    readonly source: \'dsh/gateway\';\n    readonly status: \'live\' | \'disconnected\';\n} | {\n    readonly source: string;\n    readonly status: string;\n    readonly streamId: DevicePresenceId;\n};',
+  },
+  {
+    name: 'DeviceRecognitionRegistration',
+    declaration: 'export interface DeviceRecognitionRegistration {\n    identify(peer: PeerScope, key: string): void;\n    dispose(): void;\n}',
+  },
+  {
+    name: 'DeviceRecognitionVerifier',
+    declaration: 'export type DeviceRecognitionVerifier = (peer: PeerScope, evidence: JsonValue, signal: AbortSignal) => string | undefined | Promise<string | undefined>;',
+  },
+  {
+    name: 'DeviceRevokeResult',
+    declaration: 'export interface DeviceRevokeResult {\n    readonly state: \'revoked\' | \'partial\' | \'failed\';\n    readonly details?: JsonValue;\n}',
+  },
+  {
     name: 'DiffCallView',
     declaration: 'export interface DiffCallView {\n    card: \'diff\';\n    title: string;\n    diffs: FileDiff[];\n    locations?: FileLocation[];\n}',
   },
@@ -8591,6 +8866,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DomainTableSpec<K extends string = string, V = unknown> {\n    readonly valueSchema: ZodType<V>;\n    readonly __key?: K;\n}',
   },
   {
+    name: 'DraftProblem',
+    declaration: 'export type DraftProblem = \'name-invalid\' | \'name-taken\' | \'url-invalid\' | \'command-missing\' | \'token-missing\' | \'row-key-missing\' | \'row-key-duplicate\' | \'row-key-reserved\' | \'row-secret-missing\' | \'authorization-header\' | \'name-oauth\';',
+  },
+  {
     name: 'DraftRow',
     declaration: 'export interface DraftRow {\n    readonly key: string;\n    readonly value: string;\n    readonly secret: boolean;\n    readonly ref?: string | undefined;\n}',
   },
@@ -8660,7 +8939,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ExecHostCapabilities',
-    declaration: 'export interface ExecHostCapabilities {\n    readonly platform: string;\n    readonly cwd: string;\n    readonly sandbox: ExecHostSandboxCapability;\n}',
+    declaration: 'export interface ExecHostCapabilities {\n    readonly platform: string;\n    readonly cwd: string;\n    readonly home: string;\n    readonly sandbox: ExecHostSandboxCapability;\n}',
   },
   {
     name: 'ExecHostChannel',
@@ -8676,7 +8955,23 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ExecHostContext',
-    declaration: 'export interface ExecHostContext<H extends ExecHostHandlers = Record<never, never>> {\n    readonly fs: typeof fs;\n    readonly path: typeof path;\n    readonly cwd: string;\n    readonly platform: string;\n    readonly ripgrep?: string;\n    readonly sandbox: ExecHostSandbox;\n    readonly signal: AbortSignal;\n    readonly limits: ExecHostLimits;\n    exec(argv: readonly string[], options?: {\n        readonly cwd?: string;\n        readonly input?: string;\n    }): Promise<ExecHostExecResult>;\n    readonly origin: {\n        readonly [K in keyof H & string]: (...params: Parameters<H[K]> extends [\n        ] ? [\n        ] : undefined extends Parameters<H[K]>[0] ? [\n            params?: OriginParams<Parameters<H[K]>[0]> | undefined\n        ] : [\n            params: OriginParams<Parameters<H[K]>[0]>\n        ]) => Promise<OriginCallResult<Awaited<ReturnType<H[K]>>>>;\n    };\n}',
+    declaration: 'export interface ExecHostContext<H extends ExecHostHandlers = Record<never, never>> {\n    readonly fs: typeof fs;\n    readonly files: ExecHostContextFiles;\n    readonly path: typeof path;\n    readonly cwd: string;\n    readonly platform: string;\n    readonly ripgrep?: string;\n    readonly sandbox: ExecHostSandbox;\n    readonly signal: AbortSignal;\n    readonly limits: ExecHostLimits;\n    exec(argv: readonly string[], options?: {\n        readonly cwd?: string;\n        readonly input?: string;\n    }): Promise<ExecHostExecResult>;\n    readonly origin: {\n        readonly [K in keyof H & string]: (...params: Parameters<H[K]> extends [\n        ] ? [\n        ] : undefined extends Parameters<H[K]>[0] ? [\n            params?: OriginParams<Parameters<H[K]>[0]> | undefined\n        ] : [\n            params: OriginParams<Parameters<H[K]>[0]>\n        ]) => Promise<OriginCallResult<Awaited<ReturnType<H[K]>>>>;\n    };\n}',
+  },
+  {
+    name: 'ExecHostContextFiles',
+    declaration: 'export type ExecHostContextFiles = Pick<FileSystem, \'resolve\' | \'processPath\' | \'stat\' | \'lstat\' | \'listDir\' | \'readText\' | \'streamText\' | \'readBytes\' | \'writeText\' | \'writeBytes\' | \'editText\' | \'patchText\' | \'deleteFile\' | \'moveFile\'>;',
+  },
+  {
+    name: 'ExecHostCopyOptions',
+    declaration: 'export interface ExecHostCopyOptions {\n    readonly signal: AbortSignal;\n    readonly confirm?: NonNullable<ExecHostOpenContext[\'confirm\']>;\n    readonly maxBytesPerSecond?: number;\n    readonly compression?: boolean;\n    readonly onProgress?: (bytesTransferred: number) => void;\n}',
+  },
+  {
+    name: 'ExecHostCopyRequest',
+    declaration: 'export interface ExecHostCopyRequest {\n    readonly direction: \'upload\' | \'download\';\n    readonly localPath: string;\n    readonly remotePath: string;\n}',
+  },
+  {
+    name: 'ExecHostCopyResult',
+    declaration: 'export interface ExecHostCopyResult {\n    readonly remotePath: string;\n}',
   },
   {
     name: 'ExecHostDefineOptions',
@@ -8732,7 +9027,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ExecHostOptionListing',
-    declaration: 'export interface ExecHostOptionListing {\n    readonly path: string;\n    readonly root: string;\n    readonly crumbs: readonly ExecHostOptionDirectory[];\n    readonly directories: readonly ExecHostOptionDirectory[];\n    readonly truncated: boolean;\n}',
+    declaration: 'export interface ExecHostOptionListing {\n    readonly path: string;\n    readonly root: string;\n    readonly home: string;\n    readonly crumbs: readonly ExecHostOptionDirectory[];\n    readonly directories: readonly ExecHostOptionDirectory[];\n    readonly truncated: boolean;\n}',
   },
   {
     name: 'ExecHostOptionSelection',
@@ -8740,7 +9035,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ExecHostOptionState',
-    declaration: 'export interface ExecHostOptionState {\n    readonly hosts: readonly ExecHostOptionHost[];\n    readonly selection: ExecHostOptionSelection | null;\n    readonly startDirectory: string;\n}',
+    declaration: 'export interface ExecHostOptionState {\n    readonly hosts: readonly ExecHostOptionHost[];\n    readonly selection: ExecHostOptionSelection | null;\n}',
   },
   {
     name: 'ExecHostRunner',
@@ -8764,11 +9059,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ExecHostTransport',
-    declaration: 'export interface ExecHostTransport {\n    open(context: ExecHostOpenContext): Promise<ExecHostChannel>;\n}',
+    declaration: 'export interface ExecHostTransport {\n    open(context: ExecHostOpenContext): Promise<ExecHostChannel>;\n    copy?(request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<\'copied\' | \'unsupported\'>;\n}',
   },
   {
     name: 'ExecHostValue',
     declaration: 'export type ExecHostValue = undefined | null | boolean | number | bigint | string | object;',
+  },
+  {
+    name: 'ExecutionEnvironmentSnapshot',
+    declaration: 'export interface ExecutionEnvironmentSnapshot {\n    readonly shellImpl?: ShellImplementation;\n    readonly shellVersion?: string;\n    readonly sandboxMode?: SandboxMode;\n    readonly sandboxRunner?: SandboxRunner;\n    readonly sandboxEnforcement?: SandboxEnforcement;\n}',
   },
   {
     name: 'FeedbackCategory',
@@ -8797,6 +9096,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'FileReferenceCandidate',
     declaration: 'export interface FileReferenceCandidate {\n    path: string;\n    kind: \'file\' | \'directory\';\n}',
+  },
+  {
+    name: 'FileSystem',
+    declaration: 'export abstract class FileSystem extends Service {\n    constructor(ctx: Context);\n    watch(target: FsTarget, changed: (error?: Error) => void, signal: AbortSignal): Promise<() => Promise<void>>;\n    get sandboxMode(): SandboxMode | undefined;\n    abstract resolve(path: string, opts?: {\n        cwd?: string;\n        signal?: AbortSignal;\n    }): Promise<FsTarget>;\n    abstract processPath(target: FsTarget): string;\n    processPathFromHostPath(hostPath: string): string | undefined;\n    abstract fileUrl(target: FsTarget): string;\n    abstract contains(parent: FsTarget, child: FsTarget): boolean;\n    abstract stat(target: FsTarget, signal?: AbortSignal): Promise<FsInfo | undefined>;\n    abstract lstat(path: string, opts?: {\n        cwd?: string;\n    }, signal?: AbortSignal): Promise<FsPathInfo | undefined>;\n    abstract readText(target: FsTarget, signal?: AbortSignal): Promise<string>;\n    abstract streamText(target: FsTarget, signal?: AbortSignal): Promise<AsyncIterable<string>>;\n    abstract readBytes(target: FsTarget, signal: AbortSignal | undefined, maxBytes: number): Promise<Uint8Array>;\n    abstract readByteRange(target: FsTarget, range: {\n        offset: number;\n        length: number;\n    }, signal?: AbortSignal): Promise<Uint8Array>;\n    abstract listDir(target: FsTarget, signal?: AbortSignal): Promise<FsDirEntry[]>;\n    abstract writeText(target: FsTarget, content: string, expected?: FsWriteIntent, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy): Promise< /* …truncated — full shape in source */',
   },
   {
     name: 'FileUploadReceiptId',
@@ -9029,6 +9332,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ForgeProvider',
     declaration: 'export interface ForgeProvider {\n    readonly forge: string;\n    readonly hosts: readonly string[];\n    readonly label: string;\n    readonly changeRequestNoun: ChangeRequestNoun;\n    readonly viewer?: ForgeViewerCapability;\n    listForViewer?(query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure>;\n    countForViewer?(host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure>;\n    readDescription?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestDescription | ForgeFailure>;\n    readActivity?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestActivity | ForgeFailure>;\n    addComment?(ref: ChangeRequestRef, body: string, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    submitReview?(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult>;\n    readReview?(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure>;\n    writeReview?(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult>;\n    repositoryFromRemote(url: string): ForgeRepository | undefined;\n    changeRequestFromUrl(url: string): ChangeRequestRef | undefined;\n    changeRequestUrl(ref: ChangeRequestRef): string;\n    fetch(refs: readonly ChangeRequestRef[], signal: AbortSignal): Promise<ReadonlyMap<ChangeRequestKey, ChangeRequestSnapshot | ForgeFailure>>;\n    fetchBrie /* …truncated — full shape in source */',
+  },
+  {
+    name: 'ForgeProviderHosts',
+    declaration: 'export interface ForgeProviderHosts {\n    readonly forge: string;\n    readonly hosts: readonly string[];\n}',
+  },
+  {
+    name: 'ForgeProviderHostsFrame',
+    declaration: 'export interface ForgeProviderHostsFrame {\n    readonly providers: readonly ForgeProviderHosts[];\n}',
   },
   {
     name: 'ForgeReadiness',
@@ -9627,6 +9938,34 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ImOutgoing {\n    readonly chat: ImChatKey;\n    readonly options: Readonly<ImSendOptions>;\n    readonly original: Fragment;\n    content: Fragment;\n    drop?: string;\n}',
   },
   {
+    name: 'ImportBlock',
+    declaration: 'export type ImportBlock = {\n    readonly kind: \'app-entry\' | \'template\' | \'directory\';\n} | {\n    readonly kind: \'transport\' | \'environment\' | \'entry\' | \'name-taken\';\n    readonly detail: string;\n} | {\n    readonly kind: \'draft\';\n    readonly problems: readonly DraftProblem[];\n};',
+  },
+  {
+    name: 'ImportItem',
+    declaration: 'export interface ImportItem {\n    readonly id: string;\n    readonly digest: string;\n    readonly name: string;\n    readonly project?: string | undefined;\n    readonly command?: string | undefined;\n    readonly disabled: boolean;\n    readonly blocked?: ImportBlock | undefined;\n}',
+  },
+  {
+    name: 'ImportOutcome',
+    declaration: 'export type ImportOutcome = {\n    readonly status: \'imported\' | \'skipped\';\n} | {\n    readonly status: \'failed\';\n    readonly message: string;\n};',
+  },
+  {
+    name: 'ImportPick',
+    declaration: 'export interface ImportPick {\n    readonly id: string;\n    readonly digest: string;\n}',
+  },
+  {
+    name: 'ImportResult',
+    declaration: 'export type ImportResult = ImportOutcome & {\n    readonly id: string;\n};',
+  },
+  {
+    name: 'ImportSource',
+    declaration: 'export type ImportSource = {\n    readonly kind: ImportSourceKind;\n    readonly path: string;\n} & ({\n    readonly state: \'missing\';\n} | {\n    readonly state: \'unreadable\';\n    readonly reason: \'access\' | \'syntax\';\n} | {\n    readonly state: \'read\';\n    readonly servers: readonly ImportItem[];\n});',
+  },
+  {
+    name: 'ImportSourceKind',
+    declaration: 'export type ImportSourceKind = \'codex\' | \'claude-code\';',
+  },
+  {
     name: 'ImProvisioned',
     declaration: 'export interface ImProvisioned {\n    appId: string;\n    secret: string;\n    owner?: string | undefined;\n    options?: Record<string, unknown> | undefined;\n}',
   },
@@ -10063,6 +10402,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type LogExporterOptions = Omit<OTLPExporterNodeConfigBase, \'selfObsMeterProvider\'> & {\n    url: string;\n};',
   },
   {
+    name: 'LogoutFailure',
+    declaration: 'export interface LogoutFailure {\n    readonly deviceId: DeviceId;\n    readonly issuer: string;\n    readonly code: \'DEVICE_HUB_OWNERSHIP_FAILED\' | \'DEVICE_HUB_REVOKE_FAILED\';\n}',
+  },
+  {
+    name: 'LogoutMode',
+    declaration: 'export type LogoutMode = \'none\' | \'revoke\';',
+  },
+  {
     name: 'LspHover',
     declaration: 'export interface LspHover {\n    readonly contents: string;\n    readonly range?: LspRange;\n}',
   },
@@ -10449,6 +10796,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'NativeFileApplication',
     declaration: 'export interface NativeFileApplication {\n    readonly id: string;\n    readonly name: string;\n    readonly default: boolean;\n    readonly icon: string | null;\n}',
+  },
+  {
+    name: 'NativePrepare',
+    declaration: 'export type NativePrepare = Pick<z.infer<typeof Prepare>, \'pointer\'>;',
   },
   {
     name: 'NormalRetryPolicyConfig',
@@ -10992,7 +11343,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PtcBindingFunction',
-    declaration: 'export type PtcBindingFunction = (args: unknown) => Promise<PtcJsonValue>;',
+    declaration: 'export type PtcBindingFunction = (args: unknown, signal?: AbortSignal) => Promise<PtcJsonValue>;',
   },
   {
     name: 'PtcBindingNamespace',
@@ -11327,14 +11678,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ReviewVerdict = \'approved\' | \'changes-requested\' | \'commented\' | \'dismissed\';',
   },
   {
-    name: 'RewindRequest',
-    declaration: 'export interface RewindRequest {\n    readonly sessionId: SessionId;\n    readonly retractedUserMessageId: MessageId;\n}',
-  },
-  {
-    name: 'RewindResponse',
-    declaration: 'export interface RewindResponse {\n    readonly newSessionId: SessionId;\n    readonly sourceArchived: boolean;\n}',
-  },
-  {
     name: 'RpcId',
     declaration: 'export type RpcId = Branded<\'rpc-id\'>;',
   },
@@ -11349,6 +11692,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SampleRequest',
     declaration: 'export interface SampleRequest {\n    readonly voice: string;\n    readonly language: string;\n}',
+  },
+  {
+    name: 'SandboxBackendDescription',
+    declaration: 'export interface SandboxBackendDescription {\n    readonly runner: SandboxRunner;\n    readonly enforcement: SandboxEnforcement;\n}',
   },
   {
     name: 'SandboxEnforcement',
@@ -11369,6 +11716,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SandboxPolicyRequest',
     declaration: 'export interface SandboxPolicyRequest {\n    session?: Session;\n    mode?: SandboxMode;\n}',
+  },
+  {
+    name: 'SandboxRunner',
+    declaration: 'export type SandboxRunner = typeof SANDBOX_RUNNERS[number];',
   },
   {
     name: 'SaveFileAttachment',
@@ -11907,12 +12258,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SessionLogProcessorOptions = Omit<BatchLogRecordProcessorOptions, \'exporter\' | \'selfObsMeterProvider\'>;',
   },
   {
-    name: 'SessionLogRecord',
-    declaration: 'export interface SessionLogRecord {\n    sessionId: SessionId;\n    event: Omit<SessionEvent, \'data\'> & {\n        data: unknown;\n    };\n    attributes?: Attributes;\n    severityNumber?: SeverityNumber;\n}',
-  },
-  {
     name: 'SessionLogReporter',
-    declaration: 'export class SessionLogReporter {\n    constructor(options: SessionLogOptions);\n    reportSessionLog(record: SessionLogRecord): void;\n    reportSessionLogBatch(batch: SessionLogBatch): void;\n    stopPending(): void;\n    shutdown(): Promise<void>;\n}',
+    declaration: 'export class SessionLogReporter {\n    constructor(options: SessionLogOptions);\n    reportSessionLogBatch(batch: SessionLogBatch): void;\n    stopPending(): void;\n    shutdown(): Promise<void>;\n}',
   },
   {
     name: 'SessionLogSnapshot',
@@ -12439,6 +12786,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ShellExpiryPolicy = \'kill\' | \'none\';',
   },
   {
+    name: 'ShellImplementation',
+    declaration: 'export type ShellImplementation = \'gnu-bash\' | \'zsh\' | \'dash\' | \'busybox-ash\' | \'fish\' | \'mksh\' | \'pwsh-5\' | \'pwsh-6\' | \'pwsh-7\' | \'other\';',
+  },
+  {
     name: 'ShellObservedStreams',
     declaration: 'export interface ShellObservedStreams {\n    stdout: SubprocessOutputReader;\n    stderr: SubprocessOutputReader;\n}',
   },
@@ -12463,8 +12814,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ShellSandboxInfo {\n    mode: SandboxMode;\n    denied: boolean;\n    enforcement?: SandboxEnforcement;\n    runnerFailed?: boolean;\n}',
   },
   {
+    name: 'SidechatArchiveUnusedRequest',
+    declaration: 'export interface SidechatArchiveUnusedRequest {\n    readonly sessionId: SessionId;\n}',
+  },
+  {
+    name: 'SidechatArchiveUnusedValue',
+    declaration: 'export interface SidechatArchiveUnusedValue {\n    readonly archived: boolean;\n}',
+  },
+  {
     name: 'SidechatForkRequest',
-    declaration: 'export interface SidechatForkRequest {\n    readonly sessionId: SessionId;\n}',
+    declaration: 'export interface SidechatForkRequest {\n    readonly sessionId: SessionId;\n    readonly titlePrefix?: string;\n}',
   },
   {
     name: 'SidechatForkValue',
@@ -12532,7 +12891,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SkillResourceBase',
-    declaration: 'export type SkillResourceBase = {\n    readonly kind: \'directory\';\n    readonly path: string;\n} | {\n    readonly kind: \'url\';\n    readonly url: string;\n} | {\n    readonly kind: \'opaque\';\n    readonly description: string;\n};',
+    declaration: 'export type SkillResourceBase = {\n    readonly kind: \'directory\';\n    readonly path: string;\n    readonly host?: string;\n} | {\n    readonly kind: \'url\';\n    readonly url: string;\n} | {\n    readonly kind: \'opaque\';\n    readonly description: string;\n};',
   },
   {
     name: 'SkillSource',
@@ -12748,7 +13107,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SubagentProvider',
-    declaration: 'export interface SubagentProvider {\n    readonly name: string;\n    readonly capabilities: SubagentCapabilities;\n    readonly inheritsParentContext: boolean;\n    readonly agentRouteDefaults?: Readonly<{\n        provider: string;\n        model: string;\n    }>;\n    start?(request: ResolvedSubagentStartRequest): Promise<SubagentRun>;\n    prepareContinuable?(request: ContinuableCreateRequest): Promise<ContinuableCreateSpec>;\n}',
+    declaration: 'export interface SubagentProvider {\n    readonly name: string;\n    readonly capabilities: SubagentCapabilities;\n    readonly inheritsParentContext: boolean;\n    readonly agentRouteDefaults?: Readonly<{\n        provider: string;\n        model: string;\n    }>;\n    readonly continuable?: true;\n    start?(request: ResolvedSubagentStartRequest): Promise<SubagentRun>;\n}',
   },
   {
     name: 'SubagentResult',
@@ -12956,7 +13315,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SystemPrompt',
-    declaration: 'export class SystemPrompt extends Service {\n    static inject;\n    static Config: z<Config>;\n    constructor(ctx: Context, config: Config);\n    section(section: PromptSection): () => void;\n    getSectionOrder(name: PromptSectionOrderName): number;\n    getContextOrder(name: PromptContextOrderName): number;\n    context(context: PromptContext): () => void;\n    suppressRuntimeContext(): () => void;\n    tools(provider: (context: AssembleContext) => ToolProviderResult): () => void;\n    variable(name: string, provider: (context: AssembleContext) => string | undefined): () => void;\n    refreshContext(assembly: PromptAssembly, context: AssembleContext = {}): PromptAssembly;\n    async assemble(context: AssembleContext = {}): Promise<PromptAssembly>;\n}',
+    declaration: 'export class SystemPrompt extends Service {\n    static inject;\n    static Config;\n    constructor(ctx: Context, config: Config);\n    section(section: PromptSection): () => void;\n    getSectionOrder(name: PromptSectionOrderName): number;\n    getContextOrder(name: PromptContextOrderName): number;\n    context(context: PromptContext): () => void;\n    suppressRuntimeContext(): () => void;\n    tools(provider: (context: AssembleContext) => ToolProviderResult): () => void;\n    variable(name: string, provider: (context: AssembleContext) => string | undefined): () => void;\n    refreshContext(assembly: PromptAssembly, context: AssembleContext = {}): PromptAssembly;\n    async assemble(context: AssembleContext = {}): Promise<PromptAssembly>;\n}',
   },
   {
     name: 'SystemPromptMessageSource',
@@ -13008,7 +13367,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TerminalBackendSession',
-    declaration: 'export interface TerminalBackendSession {\n    readonly motd: string;\n    readonly pid?: number;\n    startSend(request: TerminalSendRequest): TerminalSendOperation;\n    read(request: TerminalReadRequest): TerminalReadResult;\n    signal(signal: TerminalSignal): Promise<TerminalSignalResult>;\n    status(): TerminalSessionStatus;\n    close(reason: string): Promise<void>;\n}',
+    declaration: 'export interface TerminalBackendSession {\n    readonly motd: string;\n    readonly pid?: number;\n    readonly control?: TerminalSessionControl;\n    startSend(request: TerminalSendRequest): TerminalSendOperation;\n    read(request: TerminalReadRequest): TerminalReadResult;\n    signal(signal: TerminalSignal): Promise<TerminalSignalResult>;\n    status(): TerminalSessionStatus;\n    close(reason: string): Promise<void>;\n}',
   },
   {
     name: 'TerminalBackendSpawnSpec',
@@ -13029,6 +13388,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TerminalFrame',
     declaration: 'export type TerminalFrame = {\n    readonly type: \'snapshot\';\n    readonly sequence: number;\n    readonly screen: string;\n    readonly info: WebTerminalInfo;\n    readonly writable: boolean;\n    readonly inputWindow?: RemoteUplinkWindow;\n} | {\n    readonly type: \'output\';\n    readonly sequence: number;\n    readonly data: string;\n} | {\n    readonly type: \'state\';\n    readonly info: WebTerminalInfo;\n    readonly writable: boolean;\n} | {\n    readonly type: \'ack\';\n    readonly sequence: number;\n    readonly refusal?: \'read-only\' | \'not-running\';\n};',
+  },
+  {
+    name: 'TerminalHandBackOutcome',
+    declaration: 'export type TerminalHandBackOutcome = \'returned\' | \'needs-confirmation\' | \'unavailable\';',
   },
   {
     name: 'TerminalInput',
@@ -13087,6 +13450,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface TerminalSendResult {\n    viewport: string;\n    waitReason: TerminalWaitReason;\n    sessionStatus: TerminalSessionStatus;\n    truncated: boolean;\n}',
   },
   {
+    name: 'TerminalSessionControl',
+    declaration: 'export type TerminalSessionControl = \'agent\' | \'user\';',
+  },
+  {
     name: 'TerminalSessionId',
     declaration: 'export type TerminalSessionId = TerminalSessionIdValue;',
   },
@@ -13096,7 +13463,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TerminalSessionSnapshot',
-    declaration: 'export interface TerminalSessionSnapshot {\n    sessionId: TerminalSessionIdValue;\n    name?: string;\n    type: string;\n    pid?: number;\n    status: TerminalSessionStatus;\n}',
+    declaration: 'export interface TerminalSessionSnapshot {\n    sessionId: TerminalSessionIdValue;\n    name?: string;\n    type: string;\n    pid?: number;\n    status: TerminalSessionStatus;\n    control?: TerminalSessionControl;\n}',
   },
   {
     name: 'TerminalSessionStatus',
@@ -13764,7 +14131,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WebTerminalInfo',
-    declaration: 'export interface WebTerminalInfo {\n    readonly id: WebTerminalId;\n    readonly title: string;\n    readonly shell: TerminalShell;\n    readonly cwd: string;\n    readonly cols: number;\n    readonly rows: number;\n    readonly state: \'running\' | \'exited\' | \'failed\';\n    readonly exitCode: number | null;\n    readonly error?: string;\n    readonly origin: TerminalParty;\n    readonly control: TerminalParty;\n    readonly sandboxMode?: TerminalSandboxMode;\n}',
+    declaration: 'export interface WebTerminalInfo {\n    readonly id: WebTerminalId;\n    readonly title: string;\n    readonly shell: TerminalShell;\n    readonly cwd: string;\n    readonly cols: number;\n    readonly rows: number;\n    readonly state: \'running\' | \'exited\' | \'failed\';\n    readonly exitCode: number | null;\n    readonly error?: string;\n    readonly origin: TerminalParty;\n    readonly control: TerminalParty;\n    readonly agentReleased?: boolean;\n    readonly sandboxMode?: TerminalSandboxMode;\n}',
   },
   {
     name: 'WebUpgradeRoute',

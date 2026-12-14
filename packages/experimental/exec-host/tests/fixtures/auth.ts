@@ -57,6 +57,7 @@ export function authReply(capabilities: Partial<ExecHostCapabilities> = {}, over
   readonly capabilities: readonly string[]
   readonly platform: string
   readonly cwd: string
+  readonly home: string
   readonly sandbox: ExecHostSandboxCapability
   readonly daemon: ExecHostDaemonIdentity
 } {
@@ -66,6 +67,7 @@ export function authReply(capabilities: Partial<ExecHostCapabilities> = {}, over
     capabilities: overrides.capabilities ?? EXEC_HOST_CAPABILITIES,
     platform: capabilities.platform ?? process.platform,
     cwd: capabilities.cwd ?? '/',
+    home: capabilities.home ?? '/',
     sandbox: capabilities.sandbox ?? { runners: [], enforcement: 'none' },
     daemon: overrides.daemon ?? testIdentity,
   }

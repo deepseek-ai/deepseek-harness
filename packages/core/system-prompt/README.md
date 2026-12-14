@@ -51,6 +51,8 @@ The config owns the fixed opener, runtime context, deployment persona prefix and
 | `personaSuffix` | `''` | Global `deployment:persona-suffix` template at order `10200`, after first-party guidance |
 | `toolOrder` | — | Explicit model-facing tool order with one `'<unlisted-tools>'` rest entry |
 
+`personaPrefix` and `personaSuffix` are read at each assembly. A configuration update that changes only these two fields keeps the plugin and every registration mounted, and a Session receives the new text as an ordinary section update. A change to any other field remounts the plugin, and every contributor registers again.
+
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-system-prompt) is the exhaustive source for every accepted field. A `toolOrder` list without exactly one rest entry or with duplicates fails at load. At `assemble()`, each listed name must be offered by the assembling scope's own or inherited registrations and inclusions, or declared by its root; any other name rejects that assembly, so a name nothing registers rejects every one. `run_code` is declared only by a PTC root, so listing it rejects assemblies under a native root. A known name that the scope does not declare, because a restriction hides it or a PTC root binds it in programs, is absent from that scope's order.
 
 ### Contribute a prompt section
@@ -69,7 +71,7 @@ ctx.systemPrompt.section({
 })
 ```
 
-A tool section that must disappear while its tool is unavailable is the tool definition's `guidance`, which `ctx.tools.register()` registers with the tool and renders only while the viewing scope's registrations resolve the definition ([tools](../tools/README.md#register-a-tool)); a section registered with `section()` stays when its tool is restricted. Adding new tool guidance is discouraged: describe a tool in its schema ([rationale](../../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.md)). A provider that adds a tool to individual Agents chooses the section's per-Agent text from its own registry.
+A tool section that must disappear while its tool is unavailable is the tool definition's `guidance`, which `ctx.tools.register()` registers with the tool and renders only while the viewing scope's registrations resolve the definition ([tools](../tools/README.md#register-a-tool)); a section registered with `section()` stays when its tool is restricted. Adding new tool guidance is discouraged: describe a tool in its schema ([rationale](../../../docs/core-guidelines/prompt.md#p1)). A provider that adds a tool to individual Agents chooses the section's per-Agent text from its own registry.
 
 Set `interpolate: false` on a section or dynamic context to preserve its text literally, including `{{…}}` groups in generated tool documentation or directory names. Other contributions interpolate variables by default.
 
@@ -90,13 +92,13 @@ ctx.systemPrompt.section({
 
 ### Contribute a prompt variable
 
-Variables are referenced from section or context text as `{{name}}` and resolved at each assembly; scoped variables shadow a same-named global for that agent. The loop supplies `provider` and `model`; plugins can register the facts they own. The working-directory service supplies directory text as literal user context.
+Variables are referenced from section or context text as `{{name}}` and resolved at each assembly; scoped variables shadow a same-named global for that agent. The loop supplies `provider` and `model`; plugins can register the facts they own. The working-directory context plugin supplies directory text as literal user context.
 
 ```text
 ctx.systemPrompt.variable('response_language', () => 'English')
 ```
 
-Custom persona templates must not depend on a built-in `{{cwd}}` variable: the loop does not register it, so unresolved references fail prompt assembly before any model request. Remove the `Your working directory is {{cwd}}.` clause from home, profile, or invocation `personaSuffix` settings and preset `suffix` fields, preserving unrelated text. Omit or clear an otherwise empty suffix. The [working-directory service](../../session/working-directory/README.md) supplies the required current-directory context.
+Custom persona templates must not depend on a built-in `{{cwd}}` variable: the loop does not register it, so unresolved references fail prompt assembly before any model request. Remove the `Your working directory is {{cwd}}.` clause from home, profile, or invocation `personaSuffix` settings and preset `suffix` fields, preserving unrelated text. Omit or clear an otherwise empty suffix. The [working-directory context plugin](../../context/working-directory-context/README.md) supplies the required current-directory context.
 
 ### Contribute tool schemas
 
@@ -155,8 +157,6 @@ The package-level contract is enough for most consumers; read these when you nee
 
 - [System-prompt subsystem](../../../docs/subsystems/system-prompt.md) — the exact cross-package types and generated service API.
 - [tools package](../tools/README.md) — the tool registry whose schemas flow into assembly.
-- [Prompt variables Agent Note](../../../.agents/notes/implemented/architecture/2026-07-05-prompt-variables-and-tool-guidance-ownership.md) — who owns which prompt facts.
-- [First-party prompt order Agent Note](../../../.agents/notes/archived/architecture/2026-08-25-sparse-first-party-prompt-section-orders.md) — the sparse named order allocation.
 - [Core group map](../README.md) — how the core packages compose.
 
 -----

@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/feature/2026-10-13-web-install-icons-and-launch-display.md
+2026-10-13-web-install-icons-and-launch-display.md: c8c142e7548dd4e185f9af33bb13cbb4ee742dac
+2026-10-13-web-install-icons-and-launch-display.zh.md: 3c9c911915cec783c915f75ec35a90d48613a9b0

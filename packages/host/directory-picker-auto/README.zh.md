@@ -110,8 +110,6 @@ Host 面通过 `webserver/index-inject` 监听器追加 `{ kind: 'global', name:
 当选择器的契约不够用时先读 seam 定义，再读它在其间做选择的两类后端与 surface。
 
 - [目录选择 seam](../directory-picker/README.zh.md)——Host 后端实现的能力契约。
-- [目录选择能力 seam 决策](../../../.agents/notes/archived/architecture/2026-07-28-directory-picker-capability-seam.md)——为什么后端在交互形态上不同。
-- [常驻注册的 surface 决策](../../../.agents/notes/implemented/architecture/2026-12-03-directory-picker-surfaces-and-boot-advertisement.zh.md)——为什么把浏览器注册、Host 解析与 slot 占用分开。
 - [native 后端](../directory-picker-native/README.zh.md) 与 [browse 后端](../directory-picker-browse/README.zh.md)——本包挂载的两种能力。
 - [ui-directory-picker-native](../../client/ui-directory-picker-native/README.zh.md) 与 [ui-directory-picker-browse](../../client/ui-directory-picker-browse/README.zh.md)——浏览器半部在其间做选择的 provider Factory。
 

@@ -27,7 +27,7 @@ export function mergePlatformCookies(base: string, override: string): string {
  * @param client - identity of the requesting UI for this call.
  * @returns the five client headers; the bundle ID is intentionally empty.
  */
-export function platformClientHeaders(platform: 'darwin' | 'win32' | null, client: AccountClientMetadata): Record<string, string> {
+export function platformClientHeaders(platform: 'darwin' | 'win32' | 'linux' | null, client: AccountClientMetadata): Record<string, string> {
   return {
     'x-client-bundle-id': '',
     ...clientIdentityHeaders(platform, client.version),

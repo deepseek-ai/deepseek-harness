@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
-import { createUnpublishedSession, MemorySessionDataService, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedInbox, unsupportedModel, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import ExecHostRegistry from '@deepseek-ai/dsh-exec-host'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -66,7 +66,7 @@ async function agent(ctx: Context): Promise<Agent> {
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
   }
-  await ctx.agents.register(value)
+  await registerTestAgent(ctx, value)
   return value
 }
 
@@ -92,17 +92,20 @@ const selections = (owner: Agent) => owner.session.snapshotEvents().flatMap((eve
 })
 
 describe('allowHostSwitch', () => {
-  it('offers neither model tool by default while keeping Host selection available', async () => {
+  it('offers no model tool by default and reports that to other plugins, keeping Host selection available', async () => {
     const ctx = await boot()
     expect(ctx.tools.get('change_host')).toBeUndefined()
     expect(ctx.tools.get('list_host')).toBeUndefined()
-    expect(ctx.get('toolExecHosts')).toBeDefined()
+    expect(ctx.toolExecHosts.allowHostSwitch).toBe(false)
+    expect(ctx.toolExecHosts.localAlias).toBe('local')
   })
 
-  it('offers both model tools when enabled', async () => {
-    const ctx = await boot({ allowHostSwitch: true })
+  it('offers both model tools when enabled and reports that to other plugins', async () => {
+    const ctx = await boot({ allowHostSwitch: true, localAlias: 'here' })
     expect(ctx.tools.get('change_host')).toBeDefined()
     expect(ctx.tools.get('list_host')).toBeDefined()
+    expect(ctx.toolExecHosts.allowHostSwitch).toBe(true)
+    expect(ctx.toolExecHosts.localAlias).toBe('here')
   })
 })
 

@@ -10,8 +10,8 @@ import { cursorLineStart, lastContentRow, pageLines, renderLines } from './scree
 import { TerminalFollower } from './stream.ts'
 import { TerminalRetention, type TerminalRetentionPolicy } from './retention.ts'
 import type {
-  TerminalEnvironment, TerminalInput, TerminalFrame, TerminalRetentionFrame, TerminalScreenMark, TerminalScreenPage,
-  TerminalScreenRequest, WebTerminalInfo,
+  TerminalEnvironment, TerminalHandBackOutcome, TerminalInput, TerminalFrame, TerminalRetentionFrame, TerminalScreenMark,
+  TerminalScreenPage, TerminalScreenRequest, WebTerminalInfo,
 } from './types.ts'
 
 const requireHeadless = createLazyRequire<typeof import('@xterm/headless')>('@xterm/headless', import.meta.url)
@@ -257,6 +257,44 @@ export class BrowserTerminal {
    */
   inspectForeground(): Promise<SubprocessTerminalForeground | undefined> {
     return this.handle.inspectForeground()
+  }
+
+  /**
+   * Return input control of an Agent terminal to its Agent at the person's request, in order with browser input.
+   * @param confirmed - the person accepted that a program other than the shell may receive the Agent's input.
+   * @returns `returned` once the Agent controls input, including when it already did; `needs-confirmation` when
+   *   the shell does not own the foreground, or the foreground cannot be observed, and `confirmed` is false;
+   *   `unavailable` for a terminal the person opened, one its Agent released, or one that is not running.
+   */
+  handBack(confirmed: boolean): Promise<TerminalHandBackOutcome> {
+    return this.enqueue(async () => {
+      if (this.exited || this.closing !== undefined || this.info.state !== 'running') return 'unavailable'
+      if (this.info.origin !== 'agent' || this.info.agentReleased === true) return 'unavailable'
+      if (this.info.control === 'agent') return 'returned'
+      if (!confirmed && !await this.shellOwnsForeground()) return 'needs-confirmation'
+      this.info = { ...this.info, control: 'agent' }
+      this.broadcastState()
+      return 'returned'
+    })
+  }
+
+  private async shellOwnsForeground(): Promise<boolean> {
+    try {
+      return (await this.handle.inspectForeground())?.processGroupId === this.handle.pid
+    } catch (_inspectionFailed: unknown) {
+      // An unobservable foreground is treated like a foreground program: the person confirms the hand-back.
+      return false
+    }
+  }
+
+  /**
+   * Give the terminal up to the person on the Agent's behalf, without ending its process: input control passes to
+   * the person if the Agent still held it, and the terminal can no longer be handed back.
+   */
+  agentRelease(): void {
+    if (this.info.agentReleased === true) return
+    this.info = { ...this.info, control: 'user', agentReleased: true }
+    this.broadcastState()
   }
 
   /**

@@ -41,9 +41,12 @@ GitHub 要求 runner 同时匹配 job 的 `runs-on` 列表中的全部标签。[
 
 | Job | 同一台 runner 必须具备的标签 |
 | --- | --- |
+| Linux x64 打包 | `self-hosted`, `Linux`, `X64`, `dsh-linux-package` |
 | Windows 打包 | `dsh-win-package-trial` |
 | macOS 打包 | `self-hosted`、`macOS`、`ARM64`、`dsh-mac-package-trial` |
 | 所有原机发布和放量任务 | `self-hosted`，以及选中的 `DESKTOP_PUBLISH_RUNNERS` 条目中的 `label` |
+
+Linux runner 需要 `/usr/bin/zip`。发布范围见[打包指南](../../packaging/README.zh.md#configuration-and-local-builds)。
 
 只有 `dsh-win-package-trial` 的 runner 可以打包 Windows，却不能接发布任务。路由条目不会给 GitHub 中注册的 runner 添加标签。需由 runner 管理员修正注册标签；修改路由的 `target` 或重启正常监听的进程都不能补齐缺失标签。
 

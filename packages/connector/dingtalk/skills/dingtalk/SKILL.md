@@ -21,19 +21,19 @@ description: 钉钉插件：通过 dws 使用钉钉的日程与会议室、待�
 - `dingtalk-shared`：全局执行契约和跨产品导航；泛称钉钉、跨产品编排、需要判断链接类型或产品边界不清时先读。
 - `dingtalk-calendar`：日程、会议室、闲忙和参会人；视频会议的发起和会中控制见 `dingtalk-misc`。
 - `dingtalk-todo`：待办的创建、指派、完成、查询和循环待办。
-- `dingtalk-chat`：群聊与消息的收发和搜索、建群和群管理、机器人和 Webhook、群文件。
+- `dingtalk-chat`：群聊与消息的收发和搜索、建群和群管理、机器人和 Webhook、群文件、AI 卡片的流式发送。
 - `dingtalk-contact`：通讯录精确查询：按 userId 查详情、部门和职位，按完整手机号反查用户；按姓名模糊找人见 `dingtalk-aisearch`。
 - `dingtalk-aisearch`：AI 搜问：按语义找人，按主题或行为跨来源检索。
 - `dingtalk-doc`：钉钉在线文档的查找、读写、块、评论、附件、导入导出、版本、模板、权限和分享。
 - `dingtalk-drive`：钉盘与文档空间中的文件：查找、最近文档、上传下载、移动、重命名、删除、权限，以及与本地文件夹同步。
 - `dingtalk-wiki`：知识库与空间：创建、查找、成员、库内节点组织和动态。
-- `dingtalk-aitable`：AI 表格（多维表）：建表、记录与字段、筛选排序和公式、导入导出、仪表盘和数据同步。
+- `dingtalk-aitable`：AI 表格（多维表）：建表、记录与字段、视图、筛选排序和公式、自然语言问数和 SQL 查询、导入导出、仪表盘与图表和数据同步。
 - `dingtalk-mail`：钉钉邮箱的收发、搜索、回复、转发和附件。
-- `dingtalk-minutes`：AI 听记：摘要、逐字稿、行动项、录音、思维导图和分享权限。
-- `dingtalk-event`：个人消息、审批、通话邀请、待办和互动卡片等事件的长连接监听。
+- `dingtalk-minutes`：AI 听记：摘要、逐字稿、纪要模板、行动项、录音、听记内置思维导图和分享权限；独立脑图文件见 `dingtalk-misc`。
+- `dingtalk-event`：个人消息、审批、通话邀请、待办、日程、听记、AI 表格、文档和互动卡片等事件的长连接监听，以及企业自建应用三方事件的发送。
 - `dingtalk-aicard`：离线创建、编辑和校验钉钉 AI 卡片（A2UI）JSON。
 - `dingtalk-tag`：数字员工的创建、查询、修改、发布和删除。
-- `dingtalk-misc`：低频产品合集：审批、智能合同、考勤、直播、DING 消息、开放平台、Agoal 目标、日志周报、电子表格、白板、技能市场、组织大脑、Markdown 和 HTML 文件、行为授权和多组织 profile。
+- `dingtalk-misc`：低频产品合集：审批、智能合同、考勤、直播、DING 消息、开放平台、Agoal 目标、日志周报、电子表格、白板、独立脑图、技能市场、组织大脑、Markdown 和 HTML 文件、行为授权、多组织 profile、企业运动健康和 AI 语音外呼。
 
 ## 打开子指南
 

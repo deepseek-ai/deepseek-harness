@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/feature/2026-10-21-composer-image-upload-on-add.md
+2026-10-21-composer-image-upload-on-add.md: 4bbcd188625c20a63b404c3e93a5d0e9a17506c1
+2026-10-21-composer-image-upload-on-add.zh.md: ec4b637cde597b2ed0f7a83c4862fdb6ad07505e

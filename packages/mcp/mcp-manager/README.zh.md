@@ -214,8 +214,6 @@ export function apply(ctx: Context): void {
 - [app-boot README](../../boot/app-boot/README.zh.md#profiles) —— 新增、编辑与关闭服务器行所用的组合层与 patch 文件。
 - [Credentials 组 README](../../credentials/README.zh.md) —— `${credential:…}` 模板解析的凭据引用。
 - [生成的配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-mcp-manager) —— 每个可接受的配置字段。
-- [MCP 管理器 Agent Note](../../../.agents/notes/implemented/feature/2026-08-31-mcp-manager-plugin.zh.md) —— 设计决策、同类产品调研与被否决的替代方案。
-- [服务器行 Agent Note](../../../.agents/notes/implemented/architecture/2026-11-24-mcp-manager-server-rows.zh.md) —— 为什么服务器可以在 `servers` 之外独立成行，以及其他备选方案。
 
 -----
 
@@ -249,7 +247,7 @@ export function apply(ctx: Context): void {
 <details>
 <summary>维护者的工作上下文——点击展开</summary>
 
-本开发备注是维护者的工作上下文：开放设计问题与尚未决定的方向。它明确不具权威性——已交付行为、限制与既定理由以上文、包代码与所链接的 Agent Note 为准。
+本开发备注是维护者的工作上下文：开放设计问题与尚未决定的方向。它明确不具权威性——已交付行为、限制与既定理由以上文和包代码为准。
 
 - 滚动换代（先起新实例再销毁旧实例、保持公开工具名稳定）可以消除重建空窗；同类产品用代理世代实现这一点。
 - 逐服务器的工具允许/禁用清单是条目的自然扩展，待出现真实消费方再加。

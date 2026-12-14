@@ -245,6 +245,95 @@ describe('ViewerLists', () => {
     expect(fake.calls).toHaveLength(15)
   })
 
+  it('gives the lists of a query to its next stream after the last one ended, and reads a host again only once it is due', async () => {
+    vi.useFakeTimers()
+    const fake = registry([github])
+    const lists = hub(fake)
+    const first = new AbortController()
+    const one = follow(lists.lists(EVERY, first.signal))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fake.calls).toHaveLength(3)
+    first.abort()
+    await one.done
+    // Before the host is due: the next stream starts with what was read, announces no read, and reads nothing.
+    await vi.advanceTimersByTimeAsync(400)
+    const second = new AbortController()
+    const two = follow(lists.lists(EVERY, second.signal))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(two.frames).toHaveLength(1)
+    expect(two.frames[0]).toEqual(expect.objectContaining({ reading: false }))
+    expect(two.frames[0]?.hosts[0]?.lists.authored).toEqual(expect.objectContaining({ items: [summary(2)], total: 3 }))
+    expect(fake.calls).toHaveLength(3)
+    // The stream then reads the host when it is due, one interval after the round that read it.
+    await vi.advanceTimersByTimeAsync(600)
+    expect(fake.calls).toHaveLength(6)
+    second.abort()
+    await two.done
+    // After the host is due: the next stream starts with what was read and says that a read is under way.
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(fake.calls).toHaveLength(6)
+    const third = new AbortController()
+    const three = follow(lists.lists(EVERY, third.signal))
+    const started = await three.next(1)
+    expect(started.reading).toBe(true)
+    expect(started.hosts[0]?.lists['review-requested']).toEqual(expect.objectContaining({ items: [summary(1)], total: 3 }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fake.calls).toHaveLength(9)
+    expect(three.frames.at(-1)?.reading).toBe(false)
+    third.abort()
+    await three.done
+  })
+
+  it('starts a query anew after a refresh while no stream read it, and keeps the lists of the eight queries left last', async () => {
+    vi.useFakeTimers()
+    const fake = registry([github])
+    const lists = hub(fake)
+    const visit = async (query: ForgeReviewQuery): Promise<ForgeReviewFrame | undefined> => {
+      const controller = new AbortController()
+      const read = follow(lists.lists(query, controller.signal))
+      await vi.advanceTimersByTimeAsync(0)
+      controller.abort()
+      await read.done
+      return read.frames[0]
+    }
+    await visit(EVERY)
+    expect((await visit(EVERY))?.hosts[0]?.lists.authored?.items).toEqual([summary(2)])
+    lists.refresh()
+    expect((await visit(EVERY))?.hosts[0]?.lists.authored?.items).toBeNull()
+    // Eight more queries leave after it, so the hub holds it no longer; the query left after it is still held.
+    const authors = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+    for (const author of authors) await visit({ ...EVERY, author })
+    expect((await visit(EVERY))?.hosts[0]?.lists.authored?.items).toBeNull()
+    expect((await visit({ ...EVERY, author: 'b' }))?.hosts[0]?.lists.authored?.items).toEqual([summary(2)])
+  })
+
+  it('leaves the reading state to the next stream when a read outlives the stream that started it', async () => {
+    const fake = registry([github])
+    let release: (() => void) | undefined
+    fake.answer = async () => await new Promise<ForgeViewerList>((resolve) => {
+      release = () => { resolve({ viewer: 'octo', items: [summary(1)], total: 1 }) }
+    })
+    const lists = hub(fake)
+    const first = new AbortController()
+    const one = follow(lists.lists(EVERY, first.signal))
+    await vi.waitFor(() => { expect(fake.calls).toHaveLength(1) })
+    const held = release
+    first.abort()
+    // The first stream has left its scope once its cleanup ran, while its read is still in flight.
+    await new Promise<void>((resolve) => { setTimeout(resolve, 0) })
+    const second = new AbortController()
+    const two = follow(lists.lists(EVERY, second.signal))
+    await vi.waitFor(() => { expect(fake.calls).toHaveLength(2) })
+    // The first stream's read settles now; the second stream's read is still under way.
+    held?.()
+    await one.done
+    expect(two.frames.at(-1)?.reading).toBe(true)
+    expect(two.frames.at(-1)?.hosts[0]?.lists['review-requested']?.items).toBeNull()
+    second.abort()
+    release?.()
+    await two.done
+  })
+
   it('keeps the cadence of the other hosts while it reads a failing host again later each time, and reads every host on a refresh', async () => {
     vi.useFakeTimers()
     const fake = registry([github, { ...gitlab, filters: new Set(['authored']) }])

@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 
 import { productionOwnership, LOGIN, purgeWriteCredentials } from './blame-ownership.mjs'
 import { FIXED_AUTHOR_POINTS, authorCreditPoints, countMergedAuthorPulls } from './author-weight.mjs'
+import { compileProductApprovalGlobs, productApprovalScope } from './product-approval.mjs'
 
 const API_VERSION = '2026-03-10'
 const MAX_PULL_REQUEST_RECORDS = 3_000
@@ -18,6 +19,7 @@ export const APPROVAL_BOT_USER_ID = 345_756_341
 export const APPROVAL_BOT_LOGIN = 'dsh-weighted-approval[bot]'
 const WRITABLE_PERMISSIONS = new Set(['admin', 'write'])
 const REVIEW_STATES = new Set(['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED', 'DISMISSED', 'PENDING'])
+const TEAM_SLUG = /^[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?$/u
 
 class GitHubApiError extends Error {
   constructor(message, status) {
@@ -28,16 +30,16 @@ class GitHubApiError extends Error {
 }
 
 /**
- * Parse the approval score policy.
+ * Parse the approval score policy and declarative Product Approval path globs.
  * @param {string} source Approval policy JSON.
- * @returns {{requiredPoints: number, defaultPoints: number, reviewerPoints: Map<string, number>}} Validated policy.
+ * @returns {{requiredPoints: number, defaultPoints: number, reviewerPoints: Map<string, number>, productApprovalPaths: string[]}} Validated policy.
  */
 export function parseApprovalPolicy(source) {
   const value = JSON.parse(source)
   if (!isRecord(value)) throw new Error('approval policy must be an object')
   const fields = Object.keys(value).sort()
-  if (fields.join(',') !== 'defaultPoints,requiredPoints,reviewerPoints') {
-    throw new Error('approval policy must contain only defaultPoints, requiredPoints, and reviewerPoints')
+  if (fields.join(',') !== 'defaultPoints,productApprovalPaths,requiredPoints,reviewerPoints') {
+    throw new Error('approval policy must contain only defaultPoints, productApprovalPaths, requiredPoints, and reviewerPoints')
   }
   const requiredPoints = positiveInteger(value.requiredPoints, 'requiredPoints')
   const defaultPoints = positiveInteger(value.defaultPoints, 'defaultPoints')
@@ -49,7 +51,57 @@ export function parseApprovalPolicy(source) {
     if (reviewerPoints.has(key)) throw new Error(`duplicate approval policy reviewer @${login}`)
     reviewerPoints.set(key, positiveInteger(pointsValue, `reviewerPoints.${login}`))
   }
-  return { requiredPoints, defaultPoints, reviewerPoints }
+  compileProductApprovalGlobs(value.productApprovalPaths)
+  return { requiredPoints, defaultPoints, reviewerPoints, productApprovalPaths: [...value.productApprovalPaths] }
+}
+
+/**
+ * Parse the `DSH_PRODUCT_APPROVAL_TEAM` repository variable naming the Product Approvers team slug.
+ * An unset or blank value returns null (Product Approval gate disabled); any non-blank value is validated strictly.
+ * @param {string | undefined} source Raw repository variable value.
+ * @returns {string | null} Validated GitHub team slug, or null when unset/blank.
+ */
+export function parseProductApprovalTeam(source) {
+  if (source === undefined) return null
+  if (typeof source !== 'string') throw new Error('DSH_PRODUCT_APPROVAL_TEAM must be a string')
+  const trimmed = source.trim()
+  if (trimmed === '') return null
+  if (!TEAM_SLUG.test(trimmed)) {
+    throw new Error(`DSH_PRODUCT_APPROVAL_TEAM must be a valid GitHub team slug, not ${JSON.stringify(source)}`)
+  }
+  return trimmed
+}
+
+/**
+ * Fetch eligible Product Approver logins dynamically from an organization GitHub team.
+ * @param {((path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>) | undefined} teamApi Organization-members read API caller.
+ * @param {string} repository Owner/name repository identifier.
+ * @param {string} teamSlug Validated organization team slug.
+ * @returns {Promise<Map<string, string>>} Lowercase-keyed eligible team member logins.
+ */
+export async function listProductApprovers(teamApi, repository, teamSlug) {
+  const [owner] = repository.split('/')
+  if (typeof teamApi !== 'function') {
+    throw new Error(`TEAM_READ_TOKEN is not set; reading @${owner}/${teamSlug} members requires Organization Members (read) on the approval App`)
+  }
+  const members = await listRecords(
+    teamApi,
+    `/orgs/${encodeURIComponent(owner)}/teams/${encodeURIComponent(teamSlug)}/members`,
+    `team @${owner}/${teamSlug} members`,
+  )
+  const productApprovers = new Map()
+  for (const member of members) {
+    if (!isRecord(member)) throw new Error(`team @${owner}/${teamSlug} member is not an object`)
+    accountId(member, 'team member')
+    const login = validateLogin(member.login, 'team member')
+    const key = login.toLowerCase()
+    if (key === PUBLISHER_LOGIN || key === APPROVAL_BOT_LOGIN) continue
+    productApprovers.set(key, login)
+  }
+  if (productApprovers.size === 0) {
+    throw new Error(`team @${owner}/${teamSlug} has no eligible members`)
+  }
+  return productApprovers
 }
 
 /**
@@ -245,6 +297,7 @@ async function resolveReviewState(pull, readApi, reviews, commands) {
   const blockers = decisions.filter(({ login, state }) => writers.has(login.toLowerCase()) && state === 'CHANGES_REQUESTED')
     .map(({ login }) => login)
   const approved = new Set(decisions.filter(({ state }) => state === 'APPROVED').map(({ login }) => login.toLowerCase()))
+  const directApprovals = []
   for (const key of writers) {
     const delegation = delegations.get(key)
     const target = delegation?.delegate
@@ -255,30 +308,48 @@ async function resolveReviewState(pull, readApi, reviews, commands) {
         && ['APPROVED', 'CHANGES_REQUESTED'].includes(review.state.toUpperCase()))
         .map(review => positiveInteger(review.id, 'delegated review ID')),
     })
+    if (!delegatedTo && approved.has(key)) directApprovals.push(participants.get(key))
     if (!approved.has(delegatedTo ?? key)) continue
     approvals.push({
       login: participants.get(key),
       ...(delegatedTo ? { delegatedTo: participants.get(delegatedTo) } : {}),
     })
   }
-  return { approvals, delegations: activeDelegations, blockers, ignoredReviewers }
+  directApprovals.sort((left, right) => left.localeCompare(right, 'en'))
+  return { approvals, directApprovals, delegations: activeDelegations, blockers, ignoredReviewers }
 }
 
 /**
- * Evaluate approval points from current reviews and repository permissions.
- * @param {{event: unknown, policySource: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls}} options Runtime inputs; readApi performs every repository read with the read-only installation token.
- * @returns {Promise<{pull: {repository: string, number: number, headSha: string}, state: 'pending' | 'success', points: number, authorCredit: {mergedCount: number | null, points: number} | null, requiredPoints: number, approvals: Array<{login: string, points: number, delegatedTo?: string, ownership?: {ownedLines: number, totalLines: number}}>, delegations: Array<{login: string, delegatedTo: string, commentId: number, reviewIds: number[], approved: boolean}>, blockers: string[], ignoredReviewers: string[]}>} Approval decision; approval login owns the points, delegatedTo supplies its decision, delegations contains eligible active commands and their superseded decision review IDs, null author credit means credit was not evaluated, and null mergedCount means fixed author points.
+ * Evaluate approval points and diff-aware Product Approval from current reviews and repository permissions.
+ * @param {{event: unknown, policySource: string, productApprovalTeamSource?: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, teamApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, getProductApproval?: typeof productApprovalScope}} options Runtime inputs; readApi performs every repository read with the read-only installation token, and teamApi reads organization team members with Organization Members (read).
+ * @returns {Promise<{pull: {repository: string, number: number, headSha: string}, state: 'pending' | 'success', points: number, authorCredit: {mergedCount: number | null, points: number} | null, requiredPoints: number, approvals: Array<{login: string, points: number, delegatedTo?: string, ownership?: {ownedLines: number, totalLines: number}}>, delegations: Array<{login: string, delegatedTo: string, commentId: number, reviewIds: number[], approved: boolean}>, blockers: string[], ignoredReviewers: string[], productApproval: {team: string, required: boolean | null, satisfied: boolean, approvers: string[], files: string[]} | null}>} Approval decision; approval login owns the points, delegatedTo supplies its decision, delegations contains eligible active commands and their superseded decision review IDs, null author credit means credit was not evaluated, null mergedCount means fixed author points, and null productApproval means draft evaluation or unset DSH_PRODUCT_APPROVAL_TEAM skipped the Product Approval gate.
  */
-export async function evaluateApproval({ event, policySource, readApi, getOwnership = productionOwnership, getMergedCount = countMergedAuthorPulls }) {
+export async function evaluateApproval({
+  event,
+  policySource,
+  productApprovalTeamSource,
+  readApi,
+  teamApi,
+  getOwnership = productionOwnership,
+  getMergedCount = countMergedAuthorPulls,
+  getProductApproval = productApprovalScope,
+}) {
   const pull = pullRequestFromEvent(event)
   const policy = parseApprovalPolicy(policySource)
+  const productApprovalTeam = parseProductApprovalTeam(productApprovalTeamSource)
   if (pull.draft) {
     return approvalResult(pull, policy.requiredPoints, [], [], [], 'pending')
   }
 
   const reviews = await listPullRequestReviews(readApi, pull.repository, pull.number)
   const commands = await readCommands(pull, readApi)
-  const { approvals, delegations: activeDelegations, blockers, ignoredReviewers } = await resolveReviewState(pull, readApi, reviews, commands)
+  const {
+    approvals,
+    directApprovals,
+    delegations: activeDelegations,
+    blockers,
+    ignoredReviewers,
+  } = await resolveReviewState(pull, readApi, reviews, commands)
   for (const approval of approvals) approval.points = policy.reviewerPoints.get(approval.login.toLowerCase()) ?? policy.defaultPoints
   let authorCredit = null
   const reviewerPoints = approvals.reduce((sum, approval) => sum + approval.points, 0)
@@ -307,8 +378,30 @@ export async function evaluateApproval({ event, policySource, readApi, getOwners
     if (!Number.isFinite(next) || next > Number.MAX_SAFE_INTEGER) throw new Error('approval points must be finite and at most Number.MAX_SAFE_INTEGER')
     return next
   }, authorCredit?.points ?? 0)
+  let productApproval = null
+  if (productApprovalTeam !== null) {
+    const productApprovers = await listProductApprovers(teamApi, pull.repository, productApprovalTeam)
+    const productApproversApproved = directApprovals.filter(login => productApprovers.has(login.toLowerCase()))
+    if (productApproversApproved.length > 0) {
+      productApproval = { team: productApprovalTeam, required: null, satisfied: true, approvers: productApproversApproved, files: [] }
+    } else {
+      const scope = await getProductApproval(pull, readApi, { patterns: policy.productApprovalPaths })
+      if (!isRecord(scope) || !Array.isArray(scope.files) || scope.files.some(file => typeof file !== 'string' || file.length === 0)) {
+        throw new Error('product approval scope must return a files array of non-empty paths')
+      }
+      const files = [...new Set(scope.files)].sort((left, right) => left.localeCompare(right, 'en'))
+      productApproval = {
+        team: productApprovalTeam,
+        required: files.length > 0,
+        satisfied: files.length === 0,
+        approvers: [],
+        files,
+      }
+    }
+  }
   // Tolerate floating-point addition error without rounding approval scores.
-  const state = blockers.length === 0 && points + 1e-12 >= policy.requiredPoints ? 'success' : 'pending'
+  const productSatisfied = productApproval === null || productApproval.satisfied
+  const state = blockers.length === 0 && points + 1e-12 >= policy.requiredPoints && productSatisfied ? 'success' : 'pending'
   return approvalResult(
     pull,
     policy.requiredPoints,
@@ -318,6 +411,7 @@ export async function evaluateApproval({ event, policySource, readApi, getOwners
     state,
     authorCredit,
     activeDelegations,
+    productApproval,
   )
 }
 
@@ -438,7 +532,7 @@ async function requestDelegatedReviews(pull, delegations, readApi, writeApi, wri
   write(`Requested delegated reviews from ${[...recipients.values()].map(login => `@${login}`).join(', ')}.`)
 }
 
-function approvalResult(pull, requiredPoints, approvals, blockers, ignoredReviewers, state, authorCredit = null, delegations = []) {
+function approvalResult(pull, requiredPoints, approvals, blockers, ignoredReviewers, state, authorCredit = null, delegations = [], productApproval = null) {
   return {
     pull: { repository: pull.repository, number: pull.number, headSha: pull.headSha },
     state,
@@ -449,6 +543,7 @@ function approvalResult(pull, requiredPoints, approvals, blockers, ignoredReview
     delegations,
     blockers,
     ignoredReviewers,
+    productApproval,
   }
 }
 

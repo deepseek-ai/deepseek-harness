@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/process/2026-10-14-no-top-level-await-in-packages.md
+2026-10-14-no-top-level-await-in-packages.md: 7016e2c3466438e2f0bef73b622e5de093d7619d
+2026-10-14-no-top-level-await-in-packages.zh.md: 8d282e754e57339449784b7ba47ae6cfaf7c033b

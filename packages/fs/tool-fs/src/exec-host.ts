@@ -12,13 +12,14 @@ import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import type { EscalationHost, SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import { remoteSandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import { HostUnavailableError, type ToolHostTarget, type ToolExecution } from '@deepseek-ai/dsh-tools'
-import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host'
+import { ExecHostFiles, type ExecHostFileOperations } from '@deepseek-ai/dsh-fs-exec-host'
 import { sessionResolveOptions } from './session-cwd.ts'
 
 /** The filesystem operations of the file tools. */
 export type FileOperations = Pick<FileSystem,
   | 'resolve' | 'processPath' | 'stat' | 'lstat' | 'readText' | 'streamText' | 'readBytes'
   | 'writeText' | 'editText' | 'patchText' | 'deleteFile' | 'moveFile'>
+  & Partial<Pick<ExecHostFileOperations, 'readRegular'>>
 
 /** Files of one call's execution host. */
 export interface CallFiles {

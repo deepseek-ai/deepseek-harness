@@ -51,8 +51,8 @@ export type AgentPresetComposerSeatProps =
 /**
  * Render the composer agent-preset chip.
  * @param props - composed slot props.
- * @returns the chip, its notice until dismissed, and any pending selection refusal, or null for a blank Session,
- * a Session whose preset is fixed, or a view other than the main one.
+ * @returns the chip, its notice until dismissed, and any pending selection refusal, or null for a Session whose log
+ * has no started turn, a Session whose preset is fixed, or a view other than the main one.
  */
 export function AgentPresetComposerSeat({
   sessionId, useSessions, useSessionRetainInfo, load, select, dismissRefusal, dismissComposerNotice, yieldComposerNotice,
@@ -65,8 +65,11 @@ export function AgentPresetComposerSeat({
   // The chip controller follows the main view's Session, as the new-session chip does.
   const main = useSessionRetainInfo(info => (info?.retainedBy.mainView ?? 0) > 0)
   const offered = useSessions((sessions) => {
-    const session = sessions.byId[sessionId]
-    return session !== undefined && !session.blank && session.projectionValues?.agentPresetSelectable === true
+    const values = sessions.byId[sessionId]?.projectionValues
+    // `sessionListMetadata.blank`, not the summary's `blank`: it changes with `agentPresetSelectable`, in the frame
+    // of the Session's first `turn/start`. The summary's `blank` clears earlier, when this page's first prompt is
+    // accepted, and a new Session would show the chip until that frame arrives.
+    return values?.sessionListMetadata?.blank === false && values.agentPresetSelectable === true
   }) && main
 
   useEffect(() => {

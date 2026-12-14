@@ -4302,7 +4302,7 @@ describe('dynamic nested workspace context injection', () => {
       await ctx.plugin(ToolFs)
       pinHarnessHome(home)
       await mountAgentInstructionsPlugin(ctx, { maxBytes: 65536 })
-      await ctx.plugin(AgentLoop, { agents: [] })
+      await ctx.plugin(AgentLoop, {})
       ctx.llm.registerAdapter(['mock'], adapter)
       const agent = await ctx.agentLoop.create(brandString<SessionId>('workspace-context-abort'), { provider: 'mock', model: 'mock' }, { cwd: root })
       ctx.tools.register(defineContentToolFixture({

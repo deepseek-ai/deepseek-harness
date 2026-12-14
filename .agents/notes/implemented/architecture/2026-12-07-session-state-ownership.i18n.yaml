@@ -21,11 +21,11 @@
   en: 0ee7cf7ccb759252
   zh: 7c74b249858e1d31
 /agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views/relationship-to-existing-agent-notes:
-  en: 842786d5d77cd48a
-  zh: ded37a14da1c517a
+  en: 8b92cc9bee3e186a
+  zh: 63ac3b941148c978
 /agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views/alternatives-considered:
-  en: a1951cb6f0c774b4
-  zh: b3c6ed5c1389b08f
+  en: 551a08ef257b44e1
+  zh: d3ec5cce064b6662
 /agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views/consequences:
   en: f5310849749ab9c7
   zh: 8367106f0ca7a546

@@ -28,7 +28,8 @@
    keeps such a card inside the viewport instead, against its edges. */
 .compact {
   position-area: inline-end span-block-end;
-  inset: 0 8px 8px;
+  inset-block: 0 8px;
+  inset-inline: var(--dsh-hover-card-gap, 8px) 8px;
   position-try-fallbacks:
     flip-inline,
     --dsh-hover-card-low,
@@ -41,6 +42,37 @@
 @position-try --dsh-hover-card-low {
   position-area: inline-end span-all;
   align-self: end;
+}
+
+/* Start-preferred compact card (e.g. Session panel rows): opens to the left of
+   the panel with configurable gap and never flips across to the right side;
+   falls back below, above, or to the viewport corner only when too narrow. */
+.compactStart {
+  position-area: inline-start span-block-end;
+  inset-block: 0 8px;
+  inset-inline: 8px var(--dsh-hover-card-gap, 8px);
+  position-try-fallbacks:
+    --dsh-hover-card-low-start,
+    --dsh-hover-card-below,
+    --dsh-hover-card-above,
+    --dsh-hover-card-held;
+}
+
+@position-try --dsh-hover-card-low-start {
+  position-area: inline-start span-all;
+  align-self: end;
+}
+
+/* Theme-following compact surface matching elevated light/dark app panels. */
+.surfaceTheme {
+  border: 0;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  box-shadow: var(--dsw-elevation-panel);
+}
+
+.surfaceTheme .copied {
+  color: var(--dsw-alias-label-primary);
 }
 
 @position-try --dsh-hover-card-below {

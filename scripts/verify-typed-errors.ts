@@ -132,7 +132,7 @@ const gate: InventoryGate<UntypedError> = {
  * @param repoRoot - repository root containing the Git index and baseline.
  * @param prune - remove stale entries after verifying that no new use exists.
  * @returns the number of recorded uses still present.
- * @throws for new uses, malformed inventories, or stale entries without pruning.
+ * @throws for new uses or malformed inventories.
  */
 export function verifyTypedErrors(repoRoot: string, prune = false): number {
   return verifyInventory(gate, repoRoot, prune)

@@ -41,7 +41,7 @@ class GatedModel extends MockAdapter {
 async function setup(model = new MockAdapter([]), goal = false) {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  const loop = await ctx.plugin(AgentLoop, { agents: [] })
+  const loop = await ctx.plugin(AgentLoop, {})
   await ctx.plugin(CommandRuntime)
   let goals: { dispose(): Promise<void> } | undefined
   if (goal) {

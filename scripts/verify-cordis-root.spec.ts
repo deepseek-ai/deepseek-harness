@@ -149,13 +149,14 @@ describe('Cordis root read inventory', () => {
     expect(() => verifyCordisRoot(root, false, none)).toThrow(`${sourcePath}:2`)
   })
 
-  it('requires pruning a fixed read', () => {
+  it('tolerates a fixed read during ordinary checks and prunes it on demand', () => {
     const root = fixture()
     write(root, sourcePath, read)
     git(root, 'add', sourcePath)
-    recordBaseline(root)
+    const baseline = recordBaseline(root)
     write(root, sourcePath, 'export {}\n')
-    expect(() => verifyCordisRoot(root, false, none)).toThrow(/remove retired baseline entries/u)
+    expect(verifyCordisRoot(root, false, none)).toBe(0)
+    expect(readFileSync(join(root, baselinePath), 'utf8')).toBe(baseline)
     expect(verifyCordisRoot(root, true, none)).toBe(0)
     expect(readFileSync(join(root, baselinePath), 'utf8')).toBe('{}\n')
   })

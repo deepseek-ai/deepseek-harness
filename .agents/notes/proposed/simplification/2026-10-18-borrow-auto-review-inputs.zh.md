@@ -10,7 +10,7 @@ Status: proposed
 
 ## Proposal
 
-借用 `session.surface.nodes`，返回只读的中间结果，不再调用一次 `deepFreeze()`。保留全部操作校验和最终 `GenerateOptions` 的冻结。[Session 拥有的不可变性](../../implemented/architecture/2026-06-11-dev-invariants-over-deep-readonly.zh.md) 和[仅用于请求的输入冻结](../../implemented/architecture/2026-09-17-persistence-attribution-policy.zh.md) 保持不变。这会移除一次私有数组分配和冻结遍历，同时保持审核请求不变。
+借用 `session.surface.nodes`，返回只读的中间结果，不再调用一次 `deepFreeze()`。保留全部操作校验和最终 `GenerateOptions` 的冻结。[Session 拥有的不可变性](../../../../packages/core/session-store/README.zh.md) 和[仅用于请求的输入冻结](../../../../packages/core/agent-loop/README.zh.md) 保持不变。这会移除一次私有数组分配和冻结遍历，同时保持审核请求不变。
 
 ## Alternatives considered
 

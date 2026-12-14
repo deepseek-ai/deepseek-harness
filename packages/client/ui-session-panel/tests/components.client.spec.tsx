@@ -4,22 +4,29 @@ import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
 import { useRef, type ReactNode } from 'react'
-import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Tooltip, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { SlotTestRuntime, bindSnapshotSelector, contextMenuHook, makeTranslate, responsiveHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { EnvironmentSection } from '../src/client/EnvironmentSection.tsx'
-import { PanelDetails } from '../src/client/PanelDetails.tsx'
+import { PanelDetails, type PanelDetailsRenderProps } from '../src/client/PanelDetails.tsx'
 import { PanelFold } from '../src/client/PanelFold.tsx'
 import { ProjectRow } from '../src/client/ProjectRow.tsx'
 import { SessionPanel } from '../src/client/SessionPanel.tsx'
 import panelStyles from '../src/client/SessionPanel.module.css'
 import { SessionPanelToggle } from '../src/client/SessionPanelToggle.tsx'
 import type {
-  EnvironmentSectionProps, PanelDetailsProps, ProjectRowProps, SessionIsland, SessionIslandPart, SessionPanelDockable,
-  SessionPanelProbes, SessionPanelProps, SessionPanelSectionEntry, SessionPanelSectionOwnerProps, SessionPanelToggleProps,
-  SessionPanelVisibility,
+  EnvironmentSectionProps, ProjectRowProps, SessionPanelActivityItemActionsOwnerProps, SessionPanelActivityItemsBySession,
+  SessionIsland, SessionIslandPart,
+  SessionPanelDockable, SessionPanelProbes, SessionPanelProps, SessionPanelSection, SessionPanelSectionOwnerProps,
+  SessionPanelToggleProps, SessionPanelVisibility,
 } from '../src/client/slots.ts'
+import {
+  ActivitySection, formatActivityDuration, formatActivityRelativeTime, formatActivityTokens,
+  groupActivityItems, selectAutoCollapsedSections,
+} from '../src/client/ActivitySection.tsx'
+import { ActivityStatusIcon } from '../src/client/ActivityStatusIcon.tsx'
+import type { SessionPanelActivityItem } from '../src/client/activities.ts'
 import { SessionPanelState } from '../src/client/visibility.ts'
 import { en, zh } from '../src/client/locales.ts'
 
@@ -68,10 +75,8 @@ describe('SessionPanelToggle', () => {
     const entries: SessionPanelDockable = new Map(dockable === undefined ? [] : [[SID, dockable]])
     const island: SessionIsland = new Map(parts.length === 0 ? [] : [[SID, parts]])
     const watchIsland = vi.fn(() => () => {})
-    const renderSlot = vi.fn<SessionPanelToggleProps['renderSlot']>((slot, _owner, options) => (
-      slot === 'conversation.session.panel.activity.icon' && options?.entryKey !== undefined
-        ? <svg data-glyph={options.entryKey} />
-        : null
+    const renderSlot = vi.fn<SessionPanelToggleProps['renderSlot']>((_slot, _input, opts) => (
+      <svg data-glyph={opts?.entryKey} />
     ))
     const props = {
       ...responsiveHooks({ matches: () => false }),
@@ -257,9 +262,9 @@ describe('SessionPanelToggle', () => {
 })
 
 describe('SessionPanel', () => {
-  const SECTIONS: readonly SessionPanelSectionEntry[] = [
-    { id: 'environment', label: '环境' },
-    { id: 'change-requests', label: '变更请求' },
+  const SECTIONS: readonly SessionPanelSection[] = [
+    { id: 'environment', label: '环境', kind: 'slot' },
+    { id: 'change-requests', label: '变更请求', kind: 'slot' },
   ]
 
   /** Ids of the probes the rendered panels created, so a later props object answers for the mounted panel. */
@@ -272,11 +277,26 @@ describe('SessionPanel', () => {
   })
 
   /** Panel props whose dock probes all have, or all lack, room to dock. */
-  function panelProps(dockable: boolean, visibility: SessionPanelVisibility, closeOverlay = vi.fn()) {
+  function panelProps(
+    dockable: boolean,
+    visibility: SessionPanelVisibility,
+    closeOverlay = vi.fn(),
+    itemsByActivity: ReadonlyMap<string, readonly SessionPanelActivityItem[]> = new Map(),
+  ) {
     const owners: SessionPanelSectionOwnerProps[] = []
-    const renderSlot = ((key: string, owner: object, opts?: { only?: string; entryKey?: string }): ReactNode => {
+    const watchActivityItems = vi.fn(() => () => {})
+    const activityItems: SessionPanelActivityItemsBySession = new Map([[SID, itemsByActivity]])
+    const renderSlot = ((key: string, owner: object, opts?: { only?: string; entryKey?: string; fallback?: ReactNode }): ReactNode => {
       if (key === 'conversation.session.panel.section.actions') {
-        return opts?.entryKey === 'change-requests' ? <button type="button">刷新</button> : null
+        if (opts?.entryKey === 'change-requests') return <button type="button">刷新</button>
+        return opts?.fallback ?? null
+      }
+      if (key === 'conversation.session.panel.activity.item.status') {
+        return opts?.fallback ?? null
+      }
+      if (key === 'conversation.session.panel.activity.item.content') {
+        const { itemId } = owner as { itemId: string }
+        return <div data-expanded-body={itemId}>{`Expanded ${opts?.entryKey}:${itemId}`}</div>
       }
       owners.push(owner as SessionPanelSectionOwnerProps)
       return <p>{`${opts?.only ?? ''} body`}</p>
@@ -288,18 +308,23 @@ describe('SessionPanel', () => {
       return attached
     })
     const props = {
-      ...responsiveHooks({ matches: query => reducedMotion && query === '(prefers-reduced-motion: reduce)' }),
+      ...responsiveHooks({
+        matches: query => (reducedMotion && query === '(prefers-reduced-motion: reduce)') || query === '(hover: hover)',
+      }),
       sessionId: SID,
       useVisibility: selectorOf(visibility),
       useSections: selectorOf(SECTIONS),
       useProbes: <S,>(select: (probes: SessionPanelProbes) => S): S => select(new Map([...probeIds].map(id => [id, dockable]))),
+      useActivityItems: selectorOf(activityItems),
+      watchActivityItems,
       createProbeRef,
       closeOverlay,
       moveSection,
       renderSlot,
+      useContextMenu: contextMenuHook(),
       t,
     } as SessionPanelProps
-    return { props, owners, closeOverlay, createProbeRef, attached, moveSection }
+    return { props, owners, closeOverlay, createProbeRef, attached, moveSection, watchActivityItems }
   }
 
   it('attaches its dock probe through the injected ref once and detaches it on unmount', () => {
@@ -629,10 +654,10 @@ describe('SessionPanel', () => {
   })
 
   describe('section order', () => {
-    const THREE: readonly SessionPanelSectionEntry[] = [...SECTIONS, { id: 'jobs', label: '后台任务' }]
+    const THREE: readonly SessionPanelSection[] = [...SECTIONS, { id: 'jobs', label: '后台任务', kind: 'slot' }]
     const sectionOf = (id: string): HTMLElement => document.querySelector<HTMLElement>(`[data-session-panel-section="${id}"]`)!
     const headOf = (id: string): HTMLElement => sectionOf(id).firstElementChild as HTMLElement
-    const gripOf = (id: string): Element | null => headOf(id).querySelector('[data-session-panel-grip]')
+    const gripOf = (id: string): HTMLElement | null => headOf(id).querySelector<HTMLElement>('[data-session-panel-grip]')
     const transfer = () => ({
       setData: vi.fn(), effectAllowed: '', dropEffect: '',
       setDragImage: vi.fn<(image: HTMLElement, x: number, y: number) => void>(),
@@ -663,24 +688,44 @@ describe('SessionPanel', () => {
       return { ...base, props: { ...base.props, useSections: selectorOf(THREE) } as SessionPanelProps }
     }
 
-    it('makes every title row but Environment a drag source that ends with a handle, which is a mark and no control', () => {
+    it('makes every drag handle but Environment a drag source, keeps the title row non-draggable, and lets clicking the title collapse the section', () => {
       const { props } = threeSections()
       render(<SessionPanel {...props} />)
       for (const id of ['change-requests', 'jobs']) {
-        expect(headOf(id).draggable).toBe(true)
+        expect(headOf(id).draggable).toBe(false)
         const grip = gripOf(id)!
         expect(headOf(id).lastElementChild).toBe(grip)
-        expect([grip.tagName, grip.getAttribute('aria-hidden')]).toEqual(['SPAN', 'true'])
+        expect([grip.tagName, grip.draggable, grip.getAttribute('aria-hidden')]).toEqual(['SPAN', true, 'true'])
       }
-      // The panel's only button is the control a section put in its own title row.
-      expect(screen.getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['刷新'])
-      // Environment keeps its place: its title row is no drag source and has no handle.
+      // Each section title carries a collapse toggle, plus the section's own action button.
+      expect(screen.getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
+        .toEqual(['环境', '变更请求', '刷新', '后台任务'])
+      // Environment keeps its place: neither its title row nor a handle is draggable.
       expect(headOf('environment').draggable).toBe(false)
       expect(gripOf('environment')).toBeNull()
       const dataTransfer = transfer()
       fireEvent.dragStart(headOf('environment'), { dataTransfer })
       expect(dataTransfer.setData).not.toHaveBeenCalled()
       expect(marks()).toEqual(NONE)
+
+      // Clicking a section title collapses its body to title-only and flips aria-expanded; clicking again restores it.
+      const jobsToggle = headOf('jobs').querySelector<HTMLButtonElement>('[data-section-collapse]')!
+      const jobsBody = sectionOf('jobs').lastElementChild as HTMLElement
+      expect(jobsToggle.getAttribute('aria-expanded')).toBe('true')
+      expect(sectionOf('jobs').hasAttribute('data-section-collapsed')).toBe(false)
+      expect(jobsBody.hidden).toBe(false)
+      expect(headOf('jobs').querySelector('[data-section-fold-icon]')).not.toBeNull()
+      fireEvent.click(jobsToggle)
+      expect(jobsToggle.getAttribute('aria-expanded')).toBe('false')
+      expect(sectionOf('jobs').hasAttribute('data-section-collapsed')).toBe(true)
+      expect(jobsBody.hidden).toBe(true)
+      // Clicking the drag handle does not toggle collapse.
+      fireEvent.click(gripOf('jobs')!)
+      expect(sectionOf('jobs').hasAttribute('data-section-collapsed')).toBe(true)
+      fireEvent.click(jobsToggle)
+      expect(jobsToggle.getAttribute('aria-expanded')).toBe('true')
+      expect(sectionOf('jobs').hasAttribute('data-section-collapsed')).toBe(false)
+      expect(jobsBody.hidden).toBe(false)
     })
 
     it.each([
@@ -707,7 +752,7 @@ describe('SessionPanel', () => {
       const body = 'conversation.session.panel.section'
       const actions = 'conversation.session.panel.section.actions'
       const rows = 'conversation.session.panel.environment.row'
-      const sections = ['environment', 'missing', 'jobs', 'text', 'zero', 'element'].map(id => ({ id, label: id }))
+      const sections: readonly SessionPanelSection[] = ['environment', 'missing', 'jobs', 'text', 'zero', 'element'].map(id => ({ id, label: id, kind: 'slot' }))
       const { props } = panelProps(true, DOCKED)
       runtime.slots.register({ name: 'conversation.chat.aside', children: {
         [body]: { kind: 'list', scope: 'session' }, [actions]: { kind: 'keyed', scope: 'session' },
@@ -734,11 +779,12 @@ describe('SessionPanel', () => {
       runtime.renderSlot('conversation.chat.aside', {}, { session })
       const shown = screen.getAllByRole('region')
       expect(shown.map(region => region.dataset.sessionPanelSection)).toEqual(ids)
-      const start = createEvent.dragStart(headOf('text'))
+      const grip = gripOf('text')!
+      const start = createEvent.dragStart(grip)
       Object.defineProperty(start, 'dataTransfer', { value: transfer() })
-      fireEvent(headOf('text'), start)
+      fireEvent(grip, start)
       expect(start.defaultPrevented).toBe(!movable)
-      fireEvent.dragEnd(headOf('text'))
+      fireEvent.dragEnd(grip)
     })
 
     it('starts no drag while only one shown section can move, since it could land nowhere else', () => {
@@ -747,16 +793,17 @@ describe('SessionPanel', () => {
       // CSS hides a section whose body rendered nothing; here, the other movable one.
       sectionOf('change-requests').style.display = 'none'
       const dataTransfer = transfer()
-      const start = createEvent.dragStart(headOf('jobs'))
+      const grip = gripOf('jobs')!
+      const start = createEvent.dragStart(grip)
       Object.defineProperty(start, 'dataTransfer', { value: dataTransfer })
-      fireEvent(headOf('jobs'), start)
+      fireEvent(grip, start)
       expect(start.defaultPrevented).toBe(true)
       expect(dataTransfer.setData).not.toHaveBeenCalled()
       expect(marks()).toEqual(NONE)
       expect(moveSection).not.toHaveBeenCalled()
-      // With both shown the drag starts.
+      // With both shown the drag starts from the drag handle.
       sectionOf('change-requests').style.display = ''
-      fireEvent.dragStart(headOf('jobs'), { dataTransfer })
+      fireEvent.dragStart(grip, { dataTransfer })
       expect(dataTransfer.setData).toHaveBeenCalledWith('application/x-dsh-session-panel-section', 'jobs')
     })
 
@@ -767,7 +814,8 @@ describe('SessionPanel', () => {
       place('change-requests', 140)
       place('jobs', 180)
       const dataTransfer = transfer()
-      fireEvent.dragStart(headOf('jobs'), { dataTransfer })
+      const grip = gripOf('jobs')!
+      fireEvent.dragStart(grip, { dataTransfer })
       expect(dataTransfer.setData).toHaveBeenCalledWith('application/x-dsh-session-panel-section', 'jobs')
       expect(dataTransfer.effectAllowed).toBe('move')
       // The drag image is a copy of the title row.
@@ -803,7 +851,7 @@ describe('SessionPanel', () => {
       expect(drop.event.defaultPrevented).toBe(true)
       expect(moveSection.mock.calls).toEqual([['jobs', 'change-requests', 'before']])
       expect(marks()).toEqual(NONE)
-      fireEvent.dragEnd(headOf('jobs'))
+      fireEvent.dragEnd(grip)
       expect(marks()).toEqual(NONE)
     })
 
@@ -811,7 +859,7 @@ describe('SessionPanel', () => {
       const { props, moveSection } = threeSections()
       render(<SessionPanel {...props} />)
       place('environment', 100)
-      fireEvent.dragStart(headOf('jobs'), { dataTransfer: transfer() })
+      fireEvent.dragStart(gripOf('jobs')!, { dataTransfer: transfer() })
       drag(sectionOf('environment'), 'dragOver', { y: 105 })
       expect(marks()[0]).toEqual([null, 'after'])
       drag(sectionOf('environment'), 'dragOver', { y: 135 })
@@ -824,13 +872,14 @@ describe('SessionPanel', () => {
       const { props, moveSection } = threeSections()
       render(<SessionPanel {...props} />)
       place('change-requests', 140)
-      fireEvent.dragStart(headOf('jobs'), { dataTransfer: transfer() })
+      const grip = gripOf('jobs')!
+      fireEvent.dragStart(grip, { dataTransfer: transfer() })
       drag(sectionOf('change-requests'), 'dragOver', { y: 170 })
-      fireEvent.dragEnd(headOf('jobs'))
+      fireEvent.dragEnd(grip)
       expect(marks()).toEqual(NONE)
       expect(moveSection).not.toHaveBeenCalled()
       // A drag end that this panel did not start changes nothing.
-      fireEvent.dragEnd(headOf('jobs'))
+      fireEvent.dragEnd(grip)
       expect(marks()).toEqual(NONE)
     })
 
@@ -843,6 +892,101 @@ describe('SessionPanel', () => {
       expect(marks()).toEqual(NONE)
       expect(moveSection).not.toHaveBeenCalled()
     })
+  })
+
+  it('omits empty activity sections in SessionPanel and renders populated ones with [attention][total] badges and weighted auto-collapse', () => {
+    const sections: readonly SessionPanelSection[] = [
+      { id: 'environment', label: '环境', kind: 'slot' },
+      { id: 'empty-act', label: '空活动', kind: 'activity' },
+      { id: 'absent-act', label: '未报告', kind: 'activity' },
+      { id: 'jobs', label: '后台任务', kind: 'activity' },
+      { id: 'team', label: '协作团队', kind: 'activity' },
+    ]
+    const items = new Map<string, readonly SessionPanelActivityItem[]>([
+      ['empty-act', []],
+      ['jobs', [
+        { id: 'j0', status: 'attention', text: 'approve' },
+        { id: 'j1', status: 'running', text: 'pnpm test', time: Date.now() - 5_000 },
+        { id: 'j2', status: 'waiting', text: 'wait trigger' },
+        { id: 'j3', status: 'done', text: 'pnpm build', time: Date.now() - 65_000 },
+      ]],
+      ['team', [
+        { id: 't1', status: 'waiting', text: 'waiting task' },
+      ]],
+    ])
+    const base = panelProps(true, DOCKED, vi.fn(), items)
+    const view = render(
+      <SessionPanel {...base.props} useSections={selectorOf(sections)} />,
+    )
+    expect(base.watchActivityItems).toHaveBeenCalledWith(SID)
+    expect(view.container.querySelector('[data-session-panel-section="empty-act"]')).toBeNull()
+    const jobsSection = view.container.querySelector('[data-session-panel-section="jobs"]')!
+    expect(jobsSection).not.toBeNull()
+    expect(jobsSection.querySelector('[data-activity-badge="attention"]')).toBeNull()
+    const totalBadge = jobsSection.querySelector('[data-activity-badge="total"]')!
+    expect(totalBadge.hasAttribute('aria-label')).toBe(false)
+    expect(totalBadge.querySelector('[aria-hidden="true"]')?.textContent).toBe('4')
+    expect(totalBadge.textContent).toContain('共 4 项')
+    // The fold icon sits directly after the count badge inside the title row.
+    expect(totalBadge.parentElement?.nextElementSibling?.hasAttribute('data-section-fold-icon')).toBe(true)
+    expect(jobsSection.querySelector('[data-activity-badge="running"]')).toBeNull()
+    expect(jobsSection.querySelector('[data-activity-badge="rest"]')).toBeNull()
+    expect(jobsSection.querySelector('[data-session-panel-activities="jobs"]')).not.toBeNull()
+    const teamSection = view.container.querySelector('[data-session-panel-section="team"]')!
+    expect(teamSection.querySelector('[data-activity-badge="attention"]')).toBeNull()
+    expect(teamSection.querySelector('[data-activity-badge="total"] [aria-hidden="true"]')?.textContent).toBe('1')
+
+    // With <= 10 total activity items across all sections, every section expands with no fold controls.
+    expect(jobsSection.querySelectorAll('[data-activity-row]')).toHaveLength(4)
+    expect(view.container.querySelector('[data-activity-fold]')).toBeNull()
+
+    // Past 10 total items, only the lowest-collapsed-weight section collapses (jobs: 3 hidden, weight 3 < team: 4 hidden, weight 4),
+    // showing at most 4 active rows (8 <= 10 visible), leaving team expanded, and retaining jobs expansion across hide/show.
+    const manyItems = new Map<string, readonly SessionPanelActivityItem[]>([
+      ['jobs', [
+        ...Array.from({ length: 6 }, (_, i): SessionPanelActivityItem => ({
+          id: `jr${i}`, status: 'running', text: `run ${i}`, time: Date.now() - (i + 1) * 1_000,
+        })),
+        { id: 'jd0', status: 'done', text: 'done 0', time: Date.now() - 65_000 },
+      ]],
+      ['team', Array.from({ length: 4 }, (_, i): SessionPanelActivityItem => ({ id: `t${i}`, status: 'done', text: `task ${i}` }))],
+    ])
+    const crowded = panelProps(true, DOCKED, vi.fn(), manyItems)
+    view.rerender(<SessionPanel {...crowded.props} useSections={selectorOf(sections)} />)
+    const jobsNow = view.container.querySelector('[data-session-panel-section="jobs"]')!
+    const teamNow = view.container.querySelector('[data-session-panel-section="team"]')!
+    expect(jobsNow.querySelectorAll('[data-activity-row]')).toHaveLength(4)
+    expect(teamNow.querySelectorAll('[data-activity-row]')).toHaveLength(4)
+    expect(teamNow.querySelector('[data-activity-fold]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '展开（后台任务）' }))
+    expect(jobsNow.querySelectorAll('[data-activity-row]')).toHaveLength(7)
+    const hidden = panelProps(true, { pinned: false, overlay: null }, vi.fn(), manyItems)
+    view.rerender(<SessionPanel {...hidden.props} useSections={selectorOf(sections)} />)
+    expect(view.container.querySelector('[data-session-panel-section="jobs"]')).toBeNull()
+    view.rerender(<SessionPanel {...crowded.props} useSections={selectorOf(sections)} />)
+    expect(view.container.querySelector('[data-session-panel-section="jobs"]')?.querySelectorAll('[data-activity-row]')).toHaveLength(7)
+
+    // Manually opened folds and title-collapsed sections do not count toward the 10-item budget:
+    // with 7 jobs (manually expanded) + 7 team (7 <= 10), team stays fully expanded while jobs keeps its Collapse toggle;
+    // collapsing jobs back puts both in budget (14 > 10) so both fold, and collapsing jobs to title-only drops team to 7 <= 10.
+    const heavyBoth = new Map<string, readonly SessionPanelActivityItem[]>([
+      ['jobs', manyItems.get('jobs')!],
+      ['team', Array.from({ length: 7 }, (_, i): SessionPanelActivityItem => ({ id: `th${i}`, status: 'done', text: `task ${i}` }))],
+    ])
+    view.rerender(<SessionPanel {...panelProps(true, DOCKED, vi.fn(), heavyBoth).props} useSections={selectorOf(sections)} />)
+    expect(view.container.querySelector('[data-session-panel-section="jobs"]')?.querySelectorAll('[data-activity-row]')).toHaveLength(7)
+    expect(view.container.querySelector('[data-session-panel-section="jobs"] [data-activity-fold]')).not.toBeNull()
+    expect(view.container.querySelector('[data-session-panel-section="team"]')?.querySelectorAll('[data-activity-row]')).toHaveLength(7)
+    expect(view.container.querySelector('[data-session-panel-section="team"] [data-activity-fold]')).toBeNull()
+    // Closing the manually opened fold returns jobs to the budget (14 > 10), so both sections fold.
+    fireEvent.click(screen.getByRole('button', { name: '收起（后台任务）' }))
+    expect(view.container.querySelector('[data-session-panel-section="jobs"]')?.querySelectorAll('[data-activity-row]')).toHaveLength(4)
+    expect(view.container.querySelector('[data-session-panel-section="team"]')?.querySelectorAll('[data-activity-row]')).toHaveLength(0)
+    // Collapsing jobs via its section title excludes its 7 items from the budget, so team expands (7 <= 10).
+    fireEvent.click(view.container.querySelector('[data-session-panel-section="jobs"] [data-section-collapse]')!)
+    expect(view.container.querySelector('[data-session-panel-section="team"]')?.querySelectorAll('[data-activity-row]')).toHaveLength(7)
+    expect(view.container.querySelector('[data-session-panel-section="team"] [data-activity-fold]')).toBeNull()
+    expect(view.container.querySelectorAll('[data-session-panel-section="jobs"] [data-activity-row]')).toHaveLength(7)
   })
 })
 
@@ -985,21 +1129,21 @@ describe('PanelFold', () => {
 
 describe('PanelDetails', () => {
   /** Render the details with the props a row passes; the renderer's standard seats are left out, as the details read none. */
-  function details(input: PanelDetailsProps): HTMLElement {
-    const view = render(<PanelDetails {...input as FactoryComponentPropsOf<'conversation.session.panel.details'>} />)
+  function details(input: PanelDetailsRenderProps): HTMLElement {
+    const view = render(<PanelDetails {...input as PanelDetailsRenderProps & FactoryComponentPropsOf<'conversation.session.panel.details'>} />)
     return view.container.querySelector('[data-session-panel-details]') as HTMLElement
   }
 
-  it('stacks the title, lines, state, and measures in order, each measure after the icon of its kind', () => {
+  it('stacks the title, state (icon, label, time), description lines, and usage measures in order', () => {
     const root = details({
       title: 'Survey open-source harnesses',
+      status: { state: 'done', label: 'Completed', time: '5min' },
       lines: ['Owner: open-source-arch'],
-      status: { state: 'done', label: 'Completed' },
       facts: [{ kind: 'tokens', label: '3.3M tok' }, { kind: 'duration', label: '6m 56s' }],
     })
     expect([...root.children].map(child => child.textContent))
-      .toEqual(['Survey open-source harnesses', 'Owner: open-source-arch', 'Completed', '3.3M tok6m 56s'])
-    expect(root.children[2]?.querySelector('[data-state="done"]')).not.toBeNull()
+      .toEqual(['Survey open-source harnesses', 'Completed·5min', 'Owner: open-source-arch', '3.3M tok6m 56s'])
+    expect(root.children[1]?.querySelector('[data-state="done"]')).not.toBeNull()
     const facts = [...(root.children[3] as HTMLElement).children]
     expect(facts.map(fact => [fact.getAttribute('data-fact'), fact.querySelector('svg')?.getAttribute('data-icon')])).toEqual([
       ['tokens', 'dsw-icon-database-outline-regular'],
@@ -1008,13 +1152,814 @@ describe('PanelDetails', () => {
     expect(facts.every(fact => fact.firstElementChild?.getAttribute('aria-hidden') === 'true')).toBe(true)
   })
 
+  it('renders a custom status icon or omits the icon when neither icon nor state is supplied', () => {
+    const withCustom = details({
+      title: 'Task',
+      status: { label: 'Needs attention' },
+      statusIcon: <span data-custom-icon="" />,
+    })
+    expect(withCustom.querySelector('[data-custom-icon]')).not.toBeNull()
+    cleanup()
+    const textOnly = details({ status: { label: 'Plain status' } })
+    expect(textOnly.querySelector('[data-panel-details-status]')?.textContent).toBe('Plain status')
+  })
+
   it('renders only the title when nothing else is given', () => {
     expect(details({ title: 'sleep 30' }).children).toHaveLength(1)
   })
 
-  it('starts with the lines when the title is omitted', () => {
+  it('starts with the state row before description lines when the title is omitted', () => {
     const root = details({ lines: ['bash'], status: { state: 'ongoing', label: 'running' } })
-    expect([...root.children].map(child => child.textContent)).toEqual(['bash', 'running'])
+    expect([...root.children].map(child => child.textContent)).toEqual(['running', 'bash'])
+  })
+})
+
+describe('ActivityStatusIcon', () => {
+  it('renders StateDot ongoing for running and distinct circle-framed glyphs for all six other states', () => {
+    const runningView = render(<ActivityStatusIcon status="running" />)
+    expect(runningView.container.querySelector('[data-state="ongoing"]')).not.toBeNull()
+    runningView.unmount()
+
+    for (const status of ['attention', 'waiting', 'done', 'failed', 'canceled', 'inactive'] as const) {
+      const view = render(<ActivityStatusIcon status={status} />)
+      expect(view.container.querySelector(`[data-activity-icon="${status}"]`)).not.toBeNull()
+      view.unmount()
+    }
+  })
+})
+
+describe('ActivitySection', () => {
+  const renderSlot = ((key: string, owner: object, opts?: { entryKey?: string; fallback?: ReactNode }): ReactNode => {
+    if (key === 'conversation.session.panel.activity.item.status') {
+      if (opts?.entryKey === 'custom-status') {
+        const { itemId } = owner as { itemId: string }
+        return <span data-custom-status={itemId}>★</span>
+      }
+      return opts?.fallback ?? null
+    }
+    if (key === 'conversation.session.panel.activity.item.details') {
+      if (opts?.entryKey === 'demo') {
+        const { itemId } = owner as { itemId: string }
+        return <code data-hover-body={itemId}>{`Hover:${itemId}`}</code>
+      }
+      return null
+    }
+    if (key === 'conversation.session.panel.activity.item.content') {
+      const { itemId } = owner as { itemId: string }
+      return <div data-expanded-body={itemId}>{`Content:${opts?.entryKey}:${itemId}`}</div>
+    }
+    if (key === 'conversation.session.panel.activity.item.actions') {
+      if (opts?.entryKey === 'with-actions') {
+        const { itemId, status, dismissOverlay } = owner as SessionPanelActivityItemActionsOwnerProps
+        if (itemId === 'bare') return null
+        return (
+          <Tooltip label="Open elsewhere" delayMs={500} side="bottom" align="end" portal>
+            <button type="button" data-row-action={itemId} aria-label={`Open ${itemId} elsewhere`} onClick={dismissOverlay}>
+              {status}
+            </button>
+          </Tooltip>
+        )
+      }
+      return opts?.fallback ?? null
+    }
+    return null
+  }) as SessionPanelProps['renderSlot']
+
+  it('orders active items as attention -> running -> waiting, sorts settled newest-first, computes badges, durations, and relative times', () => {
+    const grouped = groupActivityItems([
+      { id: 'w1', status: 'waiting', text: 'wait 1', time: 10 },
+      { id: 'w2', status: 'waiting', text: 'wait 2', time: 20 },
+      { id: 'r1', status: 'running', text: 'run 1', time: 5 },
+      { id: 'r2', status: 'running', text: 'run 2', time: 15 },
+      { id: 'a1', status: 'attention', text: 'att 1', time: 1 },
+      { id: 'i1', status: 'inactive', text: 'idle 1' },
+      { id: 'd1', status: 'done', text: 'done 1', time: 10 },
+      { id: 'c1', status: 'canceled', text: 'cancel 1', time: 25 },
+      { id: 'f1', status: 'failed', text: 'fail 1', time: 30 },
+      { id: 'i2', status: 'inactive', text: 'idle 2' },
+    ])
+    expect(grouped.ongoing.map(a => a.id)).toEqual(['a1', 'r2', 'r1', 'w2', 'w1'])
+    expect(grouped.settled.map(a => a.id)).toEqual(['f1', 'c1', 'd1', 'i1', 'i2'])
+    expect(formatActivityDuration(5_000, t)).toBe('5秒')
+    expect(formatActivityDuration(125_000, t)).toBe('2分5秒')
+    expect(formatActivityDuration(3_720_000, t)).toBe('1小时2分')
+    expect(formatActivityDuration(90_000_000, t)).toBe('1天1小时')
+    const base = 1_000_000_000_000
+    expect(formatActivityRelativeTime(base - 10_000, base, t)).toBe('刚刚')
+    expect(formatActivityRelativeTime(base - 5 * 60_000, base, t)).toBe('5分钟前')
+    expect(formatActivityRelativeTime(base - 3 * 3_600_000, base, t)).toBe('3小时前')
+    expect(formatActivityRelativeTime(base - 4 * 86_400_000, base, t)).toBe('4天前')
+    expect(formatActivityRelativeTime(base - 60 * 86_400_000, base, t)).toBe('2个月前')
+    expect(formatActivityRelativeTime(base - 400 * 86_400_000, base, t)).toBe('1年前')
+    const enT = makeTranslate(en) as SessionPanelToggleProps['t']
+    expect(formatActivityRelativeTime(base - 10_000, base, enT)).toBe('now')
+    expect(formatActivityRelativeTime(base - 5 * 60_000, base, enT)).toBe('5m ago')
+    expect(formatActivityRelativeTime(base - 3 * 3_600_000, base, enT)).toBe('3h ago')
+    expect(formatActivityRelativeTime(base - 4 * 86_400_000, base, enT)).toBe('4d ago')
+    expect(formatActivityRelativeTime(base - 60 * 86_400_000, base, enT)).toBe('2mo ago')
+    expect(formatActivityRelativeTime(base - 400 * 86_400_000, base, enT)).toBe('1y ago')
+    expect(formatActivityTokens(-5, enT)).toBe('0 tok')
+    expect(formatActivityTokens(517, enT)).toBe('517 tok')
+    expect(formatActivityTokens(2_500, enT)).toBe('2.5K tok')
+    expect(formatActivityTokens(517_000, enT)).toBe('517K tok')
+    expect(formatActivityTokens(1_230_000, enT)).toBe('1.2M tok')
+    expect(formatActivityTokens(123_000_000, enT)).toBe('123M tok')
+    expect(en['activity.status.attention']).toBe('Action required')
+  })
+
+  it('renders status icons, automatic running/stopped times, goto vs expand actions, hover templates, and custom status overrides', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(200_000)
+    const onGoto = vi.fn()
+    const onContextMenu = vi.fn()
+    const dismissOverlay = vi.fn()
+    const gotoTarget = { kind: 'session' as const, value: { sessionId: SID, displayTitle: 'Running subagent' } }
+    const staticTarget = { kind: 'session' as const, value: { sessionId: SID, displayTitle: 'Needs approval' } }
+    const items: readonly SessionPanelActivityItem[] = [
+      {
+        id: 'goto-row',
+        status: 'running',
+        text: 'Running subagent',
+        time: 195_000,
+        action: { kind: 'goto', onClick: onGoto },
+        contextMenu: gotoTarget,
+        details: { description: ['worker'], usage: { tokens: 2_000, durationMs: 9_000 } },
+      },
+      {
+        id: 'expand-row',
+        status: 'waiting',
+        text: 'Expandable task',
+        time: 190_000,
+        action: { kind: 'expand' },
+        details: { title: 'Custom title', statusText: 'Blocked' },
+      },
+      {
+        id: 'static-row',
+        status: 'attention',
+        text: 'Needs approval',
+        time: 190_000,
+        contextMenu: staticTarget,
+      },
+      {
+        id: 'done-row',
+        status: 'done',
+        text: 'Finished build',
+        time: 80_000,
+        action: { kind: 'expand' },
+        details: { title: null, usage: { durationMs: 12_000 } },
+      },
+      {
+        id: 'failed-row',
+        status: 'failed',
+        text: 'Failed job',
+        time: 80_000,
+      },
+      {
+        id: 'canceled-row',
+        status: 'canceled',
+        text: 'Canceled job',
+        time: 80_000,
+      },
+    ]
+    const view = render(
+      <ActivitySection
+        activityId="demo"
+        sectionTitle="Demo"
+        items={items}
+        dismissOverlay={dismissOverlay}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook(onContextMenu)}
+        t={t}
+      />,
+    )
+    // Running ticks every second; waiting/attention/null omit time; status slot exposes accessible status.
+    expect(view.container.querySelector('[data-activity-row="goto-row"] [data-state="ongoing"]')).not.toBeNull()
+    expect(view.container.querySelector('[data-activity-row="goto-row"] [data-activity-status-slot]')?.getAttribute('role')).toBe('img')
+    expect(view.container.querySelector('[data-activity-row="goto-row"] [data-activity-status-slot]')?.getAttribute('aria-label')).toBe('运行中')
+    expect(view.container.querySelector('[data-activity-row="expand-row"] [data-activity-status-slot]')?.getAttribute('aria-label')).toBe('Blocked')
+    expect(view.container.querySelector('[data-activity-row="goto-row"] [data-activity-action="goto"]')).not.toBeNull()
+    expect(view.container.querySelector('[data-activity-row="goto-row"] [data-activity-time]')?.textContent).toBe('5秒')
+    expect(view.container.querySelector('[data-activity-row="expand-row"] [data-activity-time]')).toBeNull()
+    expect(view.container.querySelector('[data-activity-row="static-row"] [data-activity-time]')).toBeNull()
+    act(() => { vi.advanceTimersByTime(2_000) })
+    expect(view.container.querySelector('[data-activity-row="goto-row"] [data-activity-time]')?.textContent).toBe('7秒')
+
+    // Hover card for running row omits stopped-only durationMs but shows full name, state+time, description, and tokens.
+    const gotoText = view.container.querySelector('[data-activity-row="goto-row"] [data-activity-text]')!
+    expect(gotoText.children).toHaveLength(0)
+    expect(gotoText.hasAttribute('data-marquee')).toBe(false)
+    const gotoAnchor = view.container.querySelector('[data-activity-row="goto-row"]')!
+    fireEvent.pointerEnter(gotoAnchor, { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(document.querySelector('[data-session-panel-details]')?.textContent).toContain('Running subagent')
+    expect(document.querySelector('[data-session-panel-details] [data-hover-body="goto-row"]')?.textContent).toBe('Hover:goto-row')
+    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('运行中·7秒')
+    expect(document.querySelector('[data-session-panel-details] [data-fact="tokens"]')?.textContent).toBe('2K tok')
+    expect(document.querySelector('[data-session-panel-details] [data-fact="duration"]')).toBeNull()
+    fireEvent.pointerLeave(gotoAnchor, { pointerType: 'mouse' })
+
+    // Items without explicit details still render a hover card displaying their full name and status.
+    const staticAnchor = view.container.querySelector('[data-activity-row="static-row"]')!
+    fireEvent.pointerEnter(staticAnchor, { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(document.querySelector('[data-session-panel-details]')?.textContent).toContain('Needs approval')
+    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('需要处理')
+    fireEvent.pointerLeave(staticAnchor, { pointerType: 'mouse' })
+
+    // Goto action invokes callback and dismisses overlay; right-click opens its contextMenu target without nesting tabIndex.
+    const gotoButton = view.container.querySelector('[data-activity-row="goto-row"] button')!
+    expect(view.container.querySelector('[data-activity-row="goto-row"]')?.hasAttribute('tabindex')).toBe(false)
+    fireEvent.contextMenu(gotoButton)
+    expect(onContextMenu).toHaveBeenCalledWith(gotoTarget, expect.anything())
+    fireEvent.click(gotoButton)
+    expect(onGoto).toHaveBeenCalledOnce()
+    expect(dismissOverlay).toHaveBeenCalledOnce()
+
+    // Expand action exposes inner status + text (no overriding aria-label) and toggles aria-expanded; static row has no button.
+    const expandButton = view.container.querySelector<HTMLButtonElement>('[data-activity-row="expand-row"] button')!
+    expect(expandButton.hasAttribute('aria-label')).toBe(false)
+    expect(expandButton.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(expandButton)
+    expect(expandButton.getAttribute('aria-expanded')).toBe('true')
+    expect(view.container.querySelector('[data-expanded-body="expand-row"]')?.textContent).toBe('Content:demo:expand-row')
+    fireEvent.click(expandButton)
+    expect(expandButton.getAttribute('aria-expanded')).toBe('false')
+    expect(view.container.querySelector('[data-expanded-body="expand-row"]')).toBeNull()
+    expect(view.container.querySelector('[data-activity-row="static-row"] button')).toBeNull()
+    fireEvent.contextMenu(view.container.querySelector('[data-activity-row="static-row"]')!)
+    expect(onContextMenu).toHaveBeenCalledWith(staticTarget, expect.anything())
+    // Rows without contextMenu keep native contextmenu untouched.
+    fireEvent.contextMenu(expandButton)
+    expect(onContextMenu).toHaveBeenCalledTimes(2)
+
+    // Settled rows sit behind Expand when 2+ are hidden; expanding shows relative time with ago and stopped duration.
+    fireEvent.click(screen.getByRole('button', { name: '展开（Demo）' }))
+    expect(view.container.querySelector('[data-activity-row="done-row"] [data-activity-time]')?.textContent).toBe('2分钟前')
+    const doneAnchor = view.container.querySelector('[data-activity-row="done-row"]')!
+    fireEvent.pointerEnter(doneAnchor, { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(500) })
+    // `details.title: null` suppresses the hover-card title instead of falling back to row text.
+    expect(document.querySelector('[data-session-panel-details]')?.textContent).not.toContain('Finished build')
+    expect(document.querySelector('[data-session-panel-details] [data-fact="duration"]')?.textContent).toBe('12秒')
+    fireEvent.pointerLeave(doneAnchor, { pointerType: 'mouse' })
+
+    // Relative-only timer ticks every 30s when no running row is visible: 40s ago ("刚刚") advances to 70s ago ("1分钟前").
+    // Literal string time displays directly in the time slot and hover card without triggering a 1s timer.
+    vi.setSystemTime(200_000)
+    view.rerender(
+      <ActivitySection
+        activityId="custom-status"
+        sectionTitle="Custom"
+        items={[
+          { id: 'c1', status: 'done', text: 'Custom', time: 160_000 },
+          { id: 'void-run', status: 'running', text: 'Untimed task', time: null },
+          { id: 'label-wait', status: 'waiting', text: 'Scheduled task', time: 'in 5m' },
+        ]}
+        dismissOverlay={dismissOverlay}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />,
+    )
+    expect(view.container.querySelector('[data-custom-status="c1"]')).not.toBeNull()
+    expect(view.container.querySelector('[data-activity-row="void-run"] [data-activity-time]')).toBeNull()
+    expect(view.container.querySelector('[data-activity-row="label-wait"] [data-activity-time]')?.textContent).toBe('in 5m')
+    expect(view.container.querySelector('[data-activity-row="c1"] [data-activity-time]')?.textContent).toBe('刚刚')
+    const labelAnchor = view.container.querySelector('[data-activity-row="label-wait"]')!
+    fireEvent.pointerEnter(labelAnchor, { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('★等待中·in 5m')
+    fireEvent.pointerLeave(labelAnchor, { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(30_000) })
+    expect(view.container.querySelector('[data-activity-row="c1"] [data-activity-time]')?.textContent).toBe('1分钟前')
+  })
+
+  it('puts an activity\'s row-end controls in place of the goto arrow after the stop button and before the expand chevron', () => {
+    vi.useFakeTimers()
+    const dismissOverlay = vi.fn()
+    const onGoto = vi.fn()
+    const items: readonly SessionPanelActivityItem[] = [
+      { id: 'nav', status: 'running', text: 'Navigates', time: null, action: { kind: 'goto', onClick: onGoto }, onStop: vi.fn() },
+      { id: 'drawer', status: 'done', text: 'Expands', time: null, action: { kind: 'expand' } },
+      { id: 'bare', status: 'inactive', text: 'No controls', time: null, action: { kind: 'goto', onClick: onGoto } },
+    ]
+    const view = render(
+      <ActivitySection
+        activityId="with-actions"
+        sectionTitle="Actions"
+        items={items}
+        fold={false}
+        dismissOverlay={dismissOverlay}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />,
+    )
+    const row = (id: string) => view.container.querySelector<HTMLElement>(`[data-activity-row="${id}"]`)!
+    const follows = (earlier: Element, later: Element) => (earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    // An occupied key takes the arrow's place in every row, also where its entry renders nothing.
+    expect(view.container.querySelector('[data-activity-action="goto"]')).toBeNull()
+    expect(row('bare').querySelector('[data-activity-actions]')?.childElementCount).toBe(0)
+    const control = row('nav').querySelector('[data-row-action="nav"]')!
+    expect(follows(row('nav').querySelector('[data-stop-state]')!, control)).toBe(true)
+    expect(follows(row('drawer').querySelector('[data-row-action="drawer"]')!, row('drawer').querySelector('[data-activity-action="expand"]')!))
+      .toBe(true)
+
+    // The entry receives the item's status and the overlay dismissal, and pressing it does not press the row.
+    expect(control.textContent).toBe('running')
+    fireEvent.click(control)
+    expect(dismissOverlay).toHaveBeenCalledOnce()
+    expect(onGoto).not.toHaveBeenCalled()
+
+    // Hovering a row-end control shows only its own tooltip; moving directly from it to the row body
+    // inside the same anchor restarts the hover-card dwell without leaving the row.
+    const rowBody = row('nav').querySelector<HTMLElement>('[data-activity-text]')!.parentElement!
+    fireEvent.pointerEnter(control, { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(document.querySelector('[data-session-panel-details]')).toBeNull()
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('Open elsewhere')
+    fireEvent.pointerLeave(control, { pointerType: 'mouse', relatedTarget: rowBody })
+    expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull()
+    act(() => { vi.advanceTimersByTime(499) })
+    expect(document.querySelector('[data-session-panel-details]')).toBeNull()
+    act(() => { vi.advanceTimersByTime(1) })
+    expect(document.querySelector('[data-session-panel-details]')?.textContent).toContain('Navigates')
+
+    // Moving back onto the control dismisses the hover card and restores the exclusive button tooltip;
+    // leaving from the control to outside the row does not reopen the hover card.
+    fireEvent.pointerLeave(rowBody, { pointerType: 'mouse', relatedTarget: control })
+    fireEvent.pointerEnter(control, { pointerType: 'mouse', relatedTarget: rowBody })
+    expect(document.querySelector('[data-session-panel-details]')).toBeNull()
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(document.querySelector('[data-session-panel-details]')).toBeNull()
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('Open elsewhere')
+    fireEvent.pointerLeave(control, { pointerType: 'mouse', relatedTarget: document.body })
+    expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull()
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(document.querySelector('[data-session-panel-details]')).toBeNull()
+  })
+
+  it('handles stop confirmation, async stopping state in the duration slot (even when untimed), concurrent stops, sync callbacks, failure/rejection, and status reset', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(200_000)
+    const onStop = vi.fn<NonNullable<SessionPanelActivityItem['onStop']>>()
+    const onStop2 = vi.fn<NonNullable<SessionPanelActivityItem['onStop']>>()
+    const baseRow: SessionPanelActivityItem = {
+      id: 'j1',
+      status: 'running',
+      text: 'sleep 30',
+      time: 195_000,
+      onStop,
+      details: { title: 'sleep 30' },
+    }
+    const untimedRow: SessionPanelActivityItem = {
+      id: 'j2',
+      status: 'waiting',
+      text: 'queued task',
+      time: null,
+      onStop: onStop2,
+    }
+    const view = render(
+      <ActivitySection
+        activityId="jobs"
+        sectionTitle="Jobs"
+        items={[baseRow, untimedRow]}
+        canHover
+        dismissOverlay={vi.fn()}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />,
+    )
+    const rowEl = (id: string) => view.container.querySelector<HTMLElement>(`[data-activity-row="${id}"]`)!
+    const stopBtn = (id = 'j1') => view.container.querySelector<HTMLButtonElement>(`[data-activity-row="${id}"] [data-stop-state]`)
+    const timeEl = (id = 'j1') => view.container.querySelector<HTMLElement>(`[data-activity-row="${id}"] [data-activity-time]`)
+    // Hover enter/leave suppresses hover card while over stop button; blur while idle is a no-op.
+    fireEvent.pointerEnter(stopBtn()!)
+    fireEvent.pointerLeave(stopBtn()!)
+    fireEvent.blur(stopBtn()!)
+    // First click arms into text-only Stop pill (no SVG icon) and stays armed on desktop until pointer leaves or blurs.
+    fireEvent.click(stopBtn()!)
+    expect(stopBtn()!.getAttribute('data-stop-state')).toBe('armed')
+    expect(stopBtn()!.textContent).toBe('停止')
+    expect(stopBtn()!.querySelector('svg')).toBeNull()
+    act(() => { vi.advanceTimersByTime(5_000) })
+    expect(stopBtn()!.getAttribute('data-stop-state')).toBe('armed')
+    // Touch pointerleave does not disarm; mouse pointerleave disarms and releases pointer-triggered focus.
+    fireEvent.pointerLeave(rowEl('j1'), { pointerType: 'touch' })
+    expect(stopBtn()!.getAttribute('data-stop-state')).toBe('armed')
+    stopBtn()!.focus()
+    expect(document.activeElement).toBe(stopBtn())
+    fireEvent.pointerLeave(rowEl('j1'), { pointerType: 'mouse' })
+    expect(stopBtn()!.getAttribute('data-stop-state')).toBe('idle')
+    expect(document.activeElement).not.toBe(stopBtn())
+    // Blur also disarms keyboard-armed stop on hover-capable screens.
+    fireEvent.click(stopBtn()!)
+    fireEvent.blur(stopBtn()!)
+    expect(stopBtn()!.getAttribute('data-stop-state')).toBe('idle')
+
+    // On non-hover/touch screens, blur does not disarm; armed stop auto-disarms after 4 seconds.
+    view.rerender(
+      <ActivitySection
+        activityId="jobs"
+        sectionTitle="Jobs"
+        items={[baseRow, untimedRow]}
+        canHover={false}
+        dismissOverlay={vi.fn()}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />,
+    )
+    fireEvent.click(stopBtn()!)
+    fireEvent.blur(stopBtn()!)
+    expect(stopBtn()!.getAttribute('data-stop-state')).toBe('armed')
+    act(() => { vi.advanceTimersByTime(4_000) })
+    expect(stopBtn()!.getAttribute('data-stop-state')).toBe('idle')
+
+    // Pending Promise renders "正在停止" in the duration slot (even when untimed/invisible), hides the stop button,
+    // stays stopping past 5s until resolved, and updates status label + hover card.
+    expect(timeEl('j2')).toBeNull()
+    const stop1 = Promise.withResolvers<undefined>()
+    const stop2 = Promise.withResolvers<boolean>()
+    onStop.mockReturnValueOnce(stop1.promise)
+    onStop2.mockReturnValueOnce(stop2.promise)
+    fireEvent.click(stopBtn('j1')!)
+    fireEvent.click(stopBtn('j1')!)
+    expect(rowEl('j1').getAttribute('data-activity-stopping')).toBe('true')
+    expect(rowEl('j1').hasAttribute('data-stop-capable')).toBe(false)
+    expect(stopBtn('j1')).toBeNull()
+    expect(timeEl('j1')?.textContent).toBe('正在停止')
+    expect(rowEl('j1').querySelector('[data-activity-status-slot]')?.getAttribute('aria-label')).toBe('正在停止')
+
+    // Second row (untimed waiting item with time: null) also shows "正在停止" concurrently without clearing j1.
+    fireEvent.click(stopBtn('j2')!)
+    fireEvent.click(stopBtn('j2')!)
+    expect(rowEl('j1').getAttribute('data-activity-stopping')).toBe('true')
+    expect(rowEl('j2').getAttribute('data-activity-stopping')).toBe('true')
+    expect(timeEl('j2')?.textContent).toBe('正在停止')
+    expect(stopBtn('j2')).toBeNull()
+    // Stopping persists across arbitrary wait duration until the Promise actually settles.
+    act(() => { vi.advanceTimersByTime(10_000) })
+    expect(timeEl('j1')?.textContent).toBe('正在停止')
+    expect(timeEl('j2')?.textContent).toBe('正在停止')
+
+    // Resolving stop1 (void/true) ends stopping on j1 while j2 keeps stopping; resolving stop2 with false transitions j2 to failed.
+    await act(async () => {
+      stop1.resolve(undefined)
+      await Promise.resolve()
+    })
+    expect(rowEl('j1').hasAttribute('data-activity-stopping')).toBe(false)
+    expect(stopBtn('j1')?.getAttribute('data-stop-state')).toBe('idle')
+    expect(timeEl('j1')?.textContent).not.toBe('正在停止')
+    expect(rowEl('j2').getAttribute('data-activity-stopping')).toBe('true')
+
+    await act(async () => {
+      stop2.resolve(false)
+      await Promise.resolve()
+    })
+    expect(rowEl('j2').hasAttribute('data-activity-stopping')).toBe(false)
+    expect(timeEl('j2')).toBeNull()
+    expect(stopBtn('j2')?.getAttribute('data-stop-state')).toBe('failed')
+    expect(stopBtn('j2')?.textContent).toBe('无法停止')
+    expect(stopBtn('j2')?.querySelector('svg')).toBeNull()
+    act(() => { vi.advanceTimersByTime(4_000) })
+    expect(stopBtn('j2')?.getAttribute('data-stop-state')).toBe('idle')
+
+    // While j1 is stopping and j2 is armed, a late rejection on j1 ends j1's stopping without clobbering j2's armed state.
+    const lateReject = Promise.withResolvers<boolean>()
+    onStop.mockReturnValueOnce(lateReject.promise)
+    fireEvent.click(stopBtn('j1')!)
+    fireEvent.click(stopBtn('j1')!)
+    fireEvent.click(stopBtn('j2')!)
+    expect(stopBtn('j2')?.getAttribute('data-stop-state')).toBe('armed')
+    await act(async () => {
+      lateReject.reject(new Error('late'))
+      await Promise.resolve()
+    })
+    expect(rowEl('j1').hasAttribute('data-activity-stopping')).toBe(false)
+    expect(stopBtn('j2')?.getAttribute('data-stop-state')).toBe('armed')
+    act(() => { vi.advanceTimersByTime(4_000) })
+
+    // Rejection when nothing else is armed transitions to failed.
+    onStop.mockRejectedValueOnce(new Error('network'))
+    fireEvent.click(stopBtn('j1')!)
+    fireEvent.click(stopBtn('j1')!)
+    await act(async () => { await Promise.resolve() })
+    expect(stopBtn('j1')?.getAttribute('data-stop-state')).toBe('failed')
+    act(() => { vi.advanceTimersByTime(4_000) })
+
+    // Synchronous onStop callbacks: true/undefined returns to idle immediately; false or sync throw enters failed.
+    onStop.mockReturnValueOnce(undefined)
+    fireEvent.click(stopBtn('j1')!)
+    fireEvent.click(stopBtn('j1')!)
+    expect(rowEl('j1').hasAttribute('data-activity-stopping')).toBe(false)
+    expect(stopBtn('j1')?.getAttribute('data-stop-state')).toBe('idle')
+
+    onStop.mockReturnValueOnce(false)
+    fireEvent.click(stopBtn('j1')!)
+    fireEvent.click(stopBtn('j1')!)
+    expect(stopBtn('j1')?.getAttribute('data-stop-state')).toBe('failed')
+    act(() => { vi.advanceTimersByTime(4_000) })
+
+    onStop.mockImplementationOnce(() => { throw new Error('sync boom') })
+    fireEvent.click(stopBtn('j1')!)
+    fireEvent.click(stopBtn('j1')!)
+    expect(stopBtn('j1')?.getAttribute('data-stop-state')).toBe('failed')
+
+    // Leaving active status while failed clears phase; leaving active while stopping clears stopping and ignores late settlement.
+    const abandoned1 = Promise.withResolvers<boolean>()
+    const keep2 = Promise.withResolvers<boolean>()
+    onStop.mockReturnValueOnce(abandoned1.promise)
+    onStop2.mockReturnValueOnce(keep2.promise)
+    view.rerender(
+      <ActivitySection
+        activityId="jobs"
+        sectionTitle="Jobs"
+        items={[{ ...baseRow, status: 'canceled' }, untimedRow]}
+        dismissOverlay={vi.fn()}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />,
+    )
+    expect(stopBtn('j1')).toBeNull()
+    view.rerender(
+      <ActivitySection
+        activityId="jobs"
+        sectionTitle="Jobs"
+        items={[baseRow, untimedRow]}
+        dismissOverlay={vi.fn()}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />,
+    )
+    expect(stopBtn('j1')?.getAttribute('data-stop-state')).toBe('idle')
+    fireEvent.click(stopBtn('j1')!)
+    fireEvent.click(stopBtn('j1')!)
+    fireEvent.click(stopBtn('j2')!)
+    fireEvent.click(stopBtn('j2')!)
+    expect(rowEl('j1').getAttribute('data-activity-stopping')).toBe('true')
+    expect(rowEl('j2').getAttribute('data-activity-stopping')).toBe('true')
+    view.rerender(
+      <ActivitySection
+        activityId="jobs"
+        sectionTitle="Jobs"
+        items={[{ ...baseRow, status: 'canceled' }, untimedRow]}
+        dismissOverlay={vi.fn()}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />,
+    )
+    expect(rowEl('j1').hasAttribute('data-activity-stopping')).toBe(false)
+    expect(rowEl('j2').getAttribute('data-activity-stopping')).toBe('true')
+    await act(async () => {
+      abandoned1.resolve(false)
+      keep2.resolve(true)
+      await Promise.resolve()
+    })
+    expect(rowEl('j2').hasAttribute('data-activity-stopping')).toBe(false)
+    expect(stopBtn('j2')?.getAttribute('data-stop-state')).toBe('idle')
+  })
+
+  it('selects sections to auto-collapse by lowest collapsed weight and breaks ties lower in the panel first', () => {
+    const mk = (id: string, status: SessionPanelActivityItem['status'], weight?: number): SessionPanelActivityItem =>
+      ({ id, status, text: id, weight })
+
+    // At or below 10 total items, nothing collapses.
+    expect([...selectAutoCollapsedSections([
+      { id: 'top', items: Array.from({ length: 6 }, (_, i) => mk(`r${i}`, 'running')) },
+      { id: 'bottom', items: Array.from({ length: 4 }, (_, i) => mk(`d${i}`, 'done')) },
+    ])]).toEqual([])
+
+    // Item weights default to 1 when unspecified and are used verbatim with no active-item adjustment.
+    // top: 6 running (weight 0.1 each) => 2 collapsible items (shows 4), total collapsed weight 0.2.
+    // mid: 3 done (weight 0.2 each) => 3 collapsible items, total collapsed weight 0.6.
+    // bottom: 2 done (weight 0, weight 0.5) => 2 collapsible items, total collapsed weight 0.5.
+    // Total = 11 > 10. top collapses first (weight 0.2, hides 2 -> visible 9 <= 10) and loop stops.
+    expect([...selectAutoCollapsedSections([
+      { id: 'top', items: Array.from({ length: 6 }, (_, i) => mk(`tr${i}`, 'running', 0.1)) },
+      { id: 'mid', items: Array.from({ length: 3 }, (_, i) => mk(`md${i}`, 'done', 0.2)) },
+      { id: 'bottom', items: [mk('bd0', 'done', 0), mk('bd1', 'done', 0.5)] },
+    ])]).toEqual(['top'])
+
+    // Tie on collapsed weight: lower section in the panel (larger index) collapses first.
+    // top: 6 active (2 hidden, default weight 2); bottom: 5 active + 1 done (2 hidden, default weight 2). Total = 12 > 10.
+    // Collapsing bottom hides 2 -> visible = 10 <= 10, so only bottom collapses.
+    expect([...selectAutoCollapsedSections([
+      { id: 'top', items: Array.from({ length: 6 }, (_, i) => mk(`tr${i}`, 'running')) },
+      { id: 'bottom', items: [...Array.from({ length: 5 }, (_, i) => mk(`br${i}`, 'waiting')), mk('bd0', 'done')] },
+    ])]).toEqual(['bottom'])
+
+    // Tie when collapsing both is needed: bottom collapses first, then top.
+    expect([...selectAutoCollapsedSections([
+      { id: 'top', items: Array.from({ length: 6 }, (_, i) => mk(`tr${i}`, 'running')) },
+      { id: 'mid', items: Array.from({ length: 3 }, (_, i) => mk(`mr${i}`, 'running')) },
+      { id: 'bottom', items: [...Array.from({ length: 4 }, (_, i) => mk(`br${i}`, 'attention')), mk('bd0', 'done'), mk('bd1', 'done')] },
+    ])]).toEqual(['bottom', 'top'])
+
+    // Sections that would hide fewer than 2 items (<= 5 active with 0 settled, or <= 4 active with 1 settled) are ineligible.
+    expect([...selectAutoCollapsedSections([
+      { id: 'a', items: Array.from({ length: 5 }, (_, i) => mk(`a${i}`, 'running')) },
+      { id: 'b', items: [...Array.from({ length: 4 }, (_, i) => mk(`b${i}`, 'running')), mk('bd', 'done')] },
+      { id: 'c', items: [mk('c0', 'running'), mk('cd', 'done')] },
+    ])]).toEqual([])
+  })
+
+  it('keeps the >5 active threshold, folds to at most 4 active rows when >= 2 rows hide, and expands everything when fold is false', () => {
+    // Up to 5 active rows with 0 settled rows do not fold (only 1 row past 4, keeping the >5 active threshold).
+    const fiveOngoing = Array.from({ length: 5 }, (_, i): SessionPanelActivityItem => ({ id: `f-r${i}`, status: 'running', text: `Run ${i}`, time: i }))
+    const fiveView = render(
+      <ActivitySection
+        activityId="jobs"
+        sectionTitle="后台任务"
+        items={fiveOngoing}
+        dismissOverlay={vi.fn()}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />,
+    )
+    expect(fiveView.container.querySelectorAll('[data-activity-row]')).toHaveLength(5)
+    expect(fiveView.container.querySelector('[data-activity-fold]')).toBeNull()
+    fiveView.unmount()
+
+    // 6 active rows fold to 4 active rows (2 hidden) + compact toggle outside the list with a leading fold chevron (not a row).
+    const sixOngoing = Array.from({ length: 6 }, (_, i): SessionPanelActivityItem => ({ id: `s-r${i}`, status: 'running', text: `Run ${i}`, time: i }))
+    const sixView = render(
+      <ActivitySection
+        activityId="jobs"
+        sectionTitle="后台任务"
+        items={sixOngoing}
+        dismissOverlay={vi.fn()}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />,
+    )
+    expect(sixView.container.querySelectorAll('[data-activity-row]')).toHaveLength(4)
+    const sixFold = sixView.container.querySelector('[data-activity-fold]')!
+    expect(sixFold).not.toBeNull()
+    expect(sixFold.closest('ul')).toBeNull()
+    expect(sixFold.querySelector('svg')).not.toBeNull()
+    expect(sixView.container.querySelector('[data-session-panel-row="fold"]')).toBeNull()
+    fireEvent.click(sixFold)
+    expect(sixView.container.querySelectorAll('[data-activity-row]')).toHaveLength(6)
+    sixView.unmount()
+
+    // A single settled row does not fold (avoids replacing 1 row with 1 toggle).
+    const singleSettled = render(
+      <ActivitySection
+        activityId="jobs"
+        sectionTitle="后台任务"
+        items={[{ id: 'd0', status: 'done', text: 'Done 0', time: 1 }]}
+        dismissOverlay={vi.fn()}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />,
+    )
+    expect(singleSettled.container.querySelectorAll('[data-activity-row]')).toHaveLength(1)
+    expect(singleSettled.container.querySelector('[data-activity-fold]')).toBeNull()
+    singleSettled.unmount()
+
+    // Settled-only section with 2+ items shows 0 rows (no empty list) + "Expand" toggle until expanded.
+    const settled = Array.from({ length: 7 }, (_, i): SessionPanelActivityItem => ({ id: `d${i}`, status: 'done', text: `Done ${i}`, time: i }))
+    const settledOnly = render(
+      <ActivitySection
+        activityId="jobs"
+        sectionTitle="后台任务"
+        items={settled}
+        dismissOverlay={vi.fn()}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />,
+    )
+    expect(settledOnly.container.querySelectorAll('[data-activity-row]')).toHaveLength(0)
+    expect(settledOnly.container.querySelector('ul')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '展开（后台任务）' }))
+    expect(settledOnly.container.querySelectorAll('[data-activity-row]')).toHaveLength(7)
+    expect(screen.getByRole('button', { name: '收起（后台任务）' }).getAttribute('aria-expanded')).toBe('true')
+    settledOnly.unmount()
+
+    // Mixed section (7 active + 7 settled): shows first 4 active + "Expand"; expanding shows remaining active then settled.
+    const ongoing = Array.from({ length: 7 }, (_, i): SessionPanelActivityItem => ({ id: `r${i}`, status: 'running', text: `Run ${i}`, time: i }))
+    const view = render(
+      <ActivitySection
+        activityId="jobs"
+        sectionTitle="后台任务"
+        items={[...ongoing, ...settled]}
+        dismissOverlay={vi.fn()}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />,
+    )
+    expect(view.container.querySelectorAll('[data-activity-row]')).toHaveLength(4)
+    fireEvent.click(screen.getByRole('button', { name: '展开（后台任务）' }))
+    const rows = [...view.container.querySelectorAll('[data-activity-row]')]
+    expect(rows).toHaveLength(14)
+    expect(rows.slice(0, 7).every(r => r.getAttribute('data-activity-status') === 'running')).toBe(true)
+    expect(rows.slice(7).every(r => r.getAttribute('data-activity-status') === 'done')).toBe(true)
+
+    // With fold={false}, all rows render expanded and no fold control appears.
+    view.rerender(
+      <ActivitySection
+        activityId="jobs"
+        sectionTitle="后台任务"
+        items={[...ongoing, ...settled]}
+        fold={false}
+        dismissOverlay={vi.fn()}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />,
+    )
+    expect(view.container.querySelectorAll('[data-activity-row]')).toHaveLength(14)
+    expect(view.container.querySelector('[data-activity-fold]')).toBeNull()
+  })
+
+  it('retains fold expansion across remounts when lifted expanded state is supplied', () => {
+    const ongoing = Array.from({ length: 7 }, (_, i): SessionPanelActivityItem => ({ id: `r${i}`, status: 'running', text: `Run ${i}` }))
+    const settled = Array.from({ length: 7 }, (_, i): SessionPanelActivityItem => ({ id: `d${i}`, status: 'done', text: `Done ${i}` }))
+    let lifted = false
+    const renderControlled = () => (
+      <ActivitySection
+        activityId="jobs"
+        sectionTitle="后台任务"
+        items={[...ongoing, ...settled]}
+        dismissOverlay={vi.fn()}
+        expanded={lifted}
+        onExpandedChange={(_id, next) => { lifted = next }}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />
+    )
+    const first = render(renderControlled())
+    expect(first.container.querySelectorAll('[data-activity-row]')).toHaveLength(4)
+    fireEvent.click(screen.getByRole('button', { name: '展开（后台任务）' }))
+    expect(lifted).toBe(true)
+    first.unmount()
+
+    const reopened = render(renderControlled())
+    expect(reopened.container.querySelectorAll('[data-activity-row]')).toHaveLength(14)
+    expect(screen.getByRole('button', { name: '收起（后台任务）' }).getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('renders a custom item icon when provided, falls back to ActivityStatusIcon when omitted, and omits duplicate hover status time', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(200_000)
+    const view = render(
+      <ActivitySection
+        activityId="apps"
+        sectionTitle="自动电脑操作"
+        items={[
+          {
+            id: 'a1',
+            status: 'running',
+            text: 'Notes',
+            icon: 'data:image/png;base64,AAAA',
+            time: '操作中',
+            details: { statusText: '操作中' },
+          },
+          {
+            id: 'a2',
+            status: 'done',
+            text: 'Safari',
+            time: 140_000,
+            details: { statusText: '空闲' },
+          },
+        ]}
+        dismissOverlay={vi.fn()}
+        renderSlot={renderSlot}
+        useContextMenu={contextMenuHook()}
+        t={t}
+      />,
+    )
+    const iconRow = view.container.querySelector('[data-activity-row="a1"]')!
+    const customImg = iconRow.querySelector<HTMLImageElement>('img[data-activity-item-icon]')
+    expect(customImg?.getAttribute('src')).toBe('data:image/png;base64,AAAA')
+
+    const fallbackRow = view.container.querySelector('[data-activity-row="a2"]')!
+    expect(fallbackRow.querySelector('img[data-activity-item-icon]')).toBeNull()
+    expect(fallbackRow.querySelector('[data-activity-icon="done"]')).not.toBeNull()
+
+    // Hovering a row whose statusText equals its trailing time label suppresses the duplicate `· time` suffix.
+    fireEvent.pointerEnter(iconRow, { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('操作中')
+    fireEvent.pointerLeave(iconRow, { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(500) })
+
+    // Hovering a row with distinct statusText and relative time shows both (`空闲·1分钟前`).
+    fireEvent.pointerEnter(fallbackRow, { pointerType: 'mouse' })
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(document.querySelector('[data-session-panel-details] [data-panel-details-status]')?.textContent).toBe('空闲·1分钟前')
+    fireEvent.pointerLeave(fallbackRow, { pointerType: 'mouse' })
   })
 })
 

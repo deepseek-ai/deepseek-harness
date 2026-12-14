@@ -135,7 +135,7 @@ Each tool attaches structured metadata to its result (`output.presentationMeta`)
 <a id="further-exploration"></a>
 ## Further Exploration
 
-Read these pages when the package-level contract is not enough. They move from the shared vocabulary to the service, the generated catalogs, and the design rationale.
+Read these pages when the package-level contract is not enough. They move from the shared vocabulary to the service and the generated catalogs.
 
 - [Web subsystem](../../../docs/subsystems/web.md) — the exhaustive search/fetch requests and results, provider availability, and error codes.
 - [Web package map](../README.md) — the six-package family and each role.
@@ -143,8 +143,6 @@ Read these pages when the package-level contract is not enough. They move from t
 - [Generated tool catalog](../../../docs/tool-catalog.md#deepseek-aidsh-tool-web) — the exact `web_search` and `web_fetch` schemas.
 - [dsh-tool-call-timeout-policy](../../guard/timeout-policy/README.md) — the deployment policy that enforces each tool's timeout budget.
 - [Generated configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tool-web) — every accepted config field and its source declaration.
-- [Web capability seam decision](../../../.agents/notes/implemented/architecture/2026-06-24-web-capability-seam.md) — why search and fetch share one provider-selection service.
-- [Search readiness decision](../../../.agents/notes/implemented/architecture/2026-09-27-web-search-offered-by-provider-readiness.md) — why readiness splits across the provider, `ctx.web`, and this package.
 
 -----
 
@@ -276,8 +274,8 @@ These limits define when the tools are incomplete or need deployment cooperation
 
 - **There is no batch-wide native-search counter** — `searchMaxQueries` bounds `ctx.web.search` calls, but a provider may perform several native searches inside each call; for example a model-backed provider configured with `maxUses` can permit up to `searchMaxQueries × maxUses` native searches, and `searchMaxResults` limits only the combined sources returned to the caller. Deployments control cost through these independent consumer and provider settings because the service does not know provider-internal search units.
 - **One failed query fails the whole call** — queries in one call run concurrently, and the first provider failure aborts the rest and discards results that already succeeded. A provider rate limit therefore fails the call; [`dsh-web-deepseek-api`](../web-deepseek-api/README.md#known-limitations-and-deferred-work) paces its own Search requests to the account's 5 QPS limit within one process.
-- **HTML→markdown conversion omits inputs it cannot safely represent** — [turndown](https://github.com/mixmark-io/turndown) converts at most `fetchMaxOutputChars` source characters through a real DOM. A 512-level nesting guard and conversion exceptions produce a fixed omission marker instead of raw HTML; table `colspan` remains unsupported because GFM has no spanning-cell representation ([archived dependency decision](../../../.agents/notes/archived/simplification/2026-07-26-turndown-for-tool-web-html-markdown.md)).
-- **The model-facing API is minimal by design, with promotions deferred** — `max_results` stays a config bound (not a model argument), and `web_fetch` takes only `url` (no `format`/`prompt`/LLM-summarization mode); both are named later steps in [the seam Agent Note](../../../.agents/notes/implemented/architecture/2026-06-24-web-capability-seam.md).
+- **HTML→markdown conversion omits inputs it cannot safely represent** — [turndown](https://github.com/mixmark-io/turndown) converts at most `fetchMaxOutputChars` source characters through a real DOM. A 512-level nesting guard and conversion exceptions produce a fixed omission marker instead of raw HTML; table `colspan` remains unsupported because GFM has no spanning-cell representation.
+- **The model-facing API is minimal by design, with promotions deferred** — `max_results` stays a config bound (not a model argument), and `web_fetch` takes only `url` (no `format`/`prompt`/LLM-summarization mode).
 - **Readiness follows state changes, not each step** — the plugin checks again when the Agent's route, a stored credential, the account sign-in, or the registered Web providers change. A step that starts while a check runs uses the previous answer, so the first step after a model switch can declare a tool whose calls fail as `WEB_PROVIDER_CREDENTIAL_MISSING`, or omit one that would work. Settings edits that readiness reads without a change event — a Web provider's literal `apiKey` or its `apiKeyEnv` name, the `searchProvider` or `fetchProvider` selection, or a model route's settings — apply at the Agent's next check. A blank Web Session that follows the default model changes route without an event when another Session saves a new default: its first step uses the answer checked for the old route, that step's `request/header` starts a check, and if the new route is not ready the tool is withdrawn while the model answers, so a declared `web_search` call fails as `UNKNOWN_TOOL`, or with `WEB_PROVIDER_CREDENTIAL_MISSING` when it starts before the check settles.
 - **Fetches do not request approval** — the shipped `cordis`, `code`, and `standard` presets expose `web_fetch` in every sandbox and approval mode. The HTTP provider does not restrict destination addresses, so a model can reach loopback and private-network hosts and send data to any reachable URL. Deployments that need per-call confirmation must add a `tools/pre-execute` policy or disable fetch.
 
@@ -287,10 +285,10 @@ These limits define when the tools are incomplete or need deployment cooperation
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-This Dev Note is working context for maintainers: open questions and undecided directions. It is explicitly non-authoritative — shipped behavior, limits, and rationale live in the sections above and the linked Agent Notes.
+This Dev Note is working context for maintainers: open questions and undecided directions. It is explicitly non-authoritative — shipped behavior, limits, and rationale live in the sections above.
 
 #### Future: model-facing result-count argument
 
-Exposing `max_results` as a model argument instead of a config bound stays deferred; the seam Agent Note names it a later step. A model-facing bound would move cost control into the prompt, so the decision needs deployment experience first.
+Exposing `max_results` as a model argument instead of a config bound stays deferred. A model-facing bound would move cost control into the prompt, so the decision needs deployment experience first.
 
 </details>

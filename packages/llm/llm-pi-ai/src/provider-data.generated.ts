@@ -50,4 +50,5 @@ export const PROVIDER_DATA: Record<BuiltinProvider, ProviderData> & Partial<Reco
   'xiaomi-token-plan-sgp': { env: ['XIAOMI_TOKEN_PLAN_SGP_API_KEY'], defaultBaseURL: 'https://token-plan-sgp.xiaomimimo.com/v1' },
   'zai': { env: ['ZAI_API_KEY'], defaultBaseURL: 'https://api.z.ai/api/coding/paas/v4' },
   'zai-coding-cn': { env: ['ZAI_CODING_CN_API_KEY'], defaultBaseURL: 'https://open.bigmodel.cn/api/coding/paas/v4' },
+  'google-ai-ultra': { env: [], defaultBaseURL: 'https://generativelanguage.googleapis.com/v1beta' },
 }

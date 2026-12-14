@@ -4,7 +4,7 @@
  * npm packages publish only files inside their own directory and the canonical documentation lives in
  * the repository `docs/`, so a complete build (`pnpm run build` or `build:official`) writes the subset
  * into the ignored `apps/cli/docs` and every later pack of the package publishes that build product
- * ([decision](../.agents/notes/implemented/process/2026-10-08-published-source-and-docs.md)).
+ * ([decision](../.agents/notes/archived/process/2026-10-08-published-source-and-docs.md)).
  */
 
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'

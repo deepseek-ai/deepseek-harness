@@ -36,7 +36,7 @@ async function loop(persistent = false): Promise<Context> {
     roots.push(root)
     await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
   }
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   return ctx
 }
 

@@ -32,7 +32,7 @@ async function harnessWithLoop(adapter: MockAdapter = new MockAdapter([textRespo
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  const loopFiber = await ctx.plugin(AgentLoop, { agents: [] })
+  const loopFiber = await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
   return { ctx, loopFiber }
 }
@@ -700,7 +700,6 @@ describe('agent scope lifecycle', () => {
 
   it('AgentLoop unload is a structural co-owner of every live programmatic agent', async () => {
     const { ctx, loopFiber } = await harnessWithLoop()
-    const loop = ctx.agentLoop
     const sessionId = brandString<SessionId>('factory-live')
     const handle = await ctx.agents.create({
       sessionId: brandString<SessionId>('factory-live-s'),
@@ -715,9 +714,9 @@ describe('agent scope lifecycle', () => {
     // The consumer handle shares the provider's completed quiescence boundary.
     await handle.dispose()
 
-    await expect(loop.createAgent(ctx, {
+    await expect(ctx.agents.create({
       sessionId: brandString<SessionId>('factory-inactive-s'),
-    })).rejects.toThrow(/agent loop is not active|inactive context/)
+    })).rejects.toThrow(/no agent factory registered/)
     await ctx.fiber.dispose()
   })
 

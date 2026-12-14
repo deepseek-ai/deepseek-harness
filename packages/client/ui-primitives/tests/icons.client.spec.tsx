@@ -43,7 +43,7 @@ describe('product icon set', () => {
       'IconRemoteConnectionOutlineRegular',
       'IconPlanOutlineRegular', 'IconCompactOutlineRegular', 'IconShieldOutlineRegular', 'IconDeliverDocRegular',
       'IconWarningTriangleOutlineRegular', 'IconCompareSplitOutlineRegular', 'IconCloseCircleFillRegular',
-      'IconEyeOutlineRegular', 'IconEyeOffOutlineRegular',
+      'IconEyeOutlineRegular', 'IconEyeOffOutlineRegular', 'IconTerminalOutlineRegular', 'IconAgentsOutlineRegular',
     ]))
   })
 
@@ -141,6 +141,27 @@ describe('product icon set', () => {
     view.rerender(<Icon size={14} />)
     expect([rendered.getAttribute('width'), rendered.getAttribute('height')]).toEqual(['14', '14'])
     expect(rendered.querySelector('use')?.getAttribute('href')).toBe(`#dsw-icon-layers-outline-${weight}`)
+  })
+
+  it('draws the quote-outline glyph with opening quotation marks beside two short lines and above two full-width lines', () => {
+    for (const [weight, stroke] of [['regular', primitives.ICON_REGULAR_STROKE], ['medium', primitives.ICON_MEDIUM_STROKE]] as const) {
+      const svg = artwork('quote-outline', weight).documentElement
+      expect(svg.getAttribute('viewBox')).toBe('0 0 16 16')
+      expect(svg.getAttribute('stroke-width')).toBe(String(stroke))
+      expect(svg.getAttribute('stroke-linecap')).toBe('round')
+      const paths = [...svg.querySelectorAll('path')]
+      const filled = paths.filter(path => path.getAttribute('fill') === 'currentColor')
+      const stroked = paths.filter(path => path.getAttribute('stroke') === 'currentColor')
+      expect(filled).toHaveLength(2)
+      expect(stroked).toHaveLength(6)
+      expect(stroked.every(path => path.getAttribute('vector-effect') === 'non-scaling-stroke')).toBe(true)
+      expect(stroked.slice(-4).map(path => path.getAttribute('d'))).toEqual([
+        'M10.5 3H14',
+        'M10.5 6.5H14',
+        'M2.5 10H14',
+        'M2.5 13.5H14',
+      ])
+    }
   })
 
   it('exports the shield contour and regular stroke for composite glyphs', () => {

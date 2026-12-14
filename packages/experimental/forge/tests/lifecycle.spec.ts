@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import type { ChangeRequestUpdate, ForgeProvider } from '../src/types.ts'
+import type { ChangeRequestUpdate, ForgeProvider, ForgeReadiness } from '../src/types.ts'
 import ForgeService, { changeRequestKey } from '../src/index.ts'
 import { demo, FakeProvider, forgeContext, provide, ref, snapshot } from './fake-provider.ts'
 
@@ -174,6 +174,46 @@ it('cancels the calls of a replaced provider and waits for them when the registr
     result.resolve([])
     await rejected
   }
+})
+
+it('probes the successor when a provider is replaced during its readiness probe', async () => {
+  ctx = await forgeContext()
+  const first: ForgeProvider = new FakeProvider()
+  const entered = Promise.withResolvers<undefined>()
+  const held = Promise.withResolvers<ForgeReadiness>()
+  vi.spyOn(first, 'readiness').mockImplementation(async () => {
+    entered.resolve(undefined)
+    return await held.promise
+  })
+  const second = new FakeProvider()
+  second.readinessResult = { state: 'unauthenticated', message: 'run fake auth login', signIn: { command: 'fake auth login' } }
+  const registration = ctx.forge.register(first)
+  const probed = ctx.forge.readiness(demo, new AbortController().signal)
+  await entered.promise
+
+  registration.replace(second)
+  held.resolve({ state: 'ready', message: null, signIn: null })
+
+  await expect(probed).resolves.toEqual(second.readinessResult)
+})
+
+it('rejects a readiness probe its caller cancelled while the provider was replaced', async () => {
+  ctx = await forgeContext()
+  const first: ForgeProvider = new FakeProvider()
+  const entered = Promise.withResolvers<undefined>()
+  vi.spyOn(first, 'readiness').mockImplementation(async (_host, signal) => {
+    entered.resolve(undefined)
+    return await new Promise((_resolve, reject) => { signal.addEventListener('abort', () => { reject(signal.reason as Error) }, { once: true }) })
+  })
+  const registration = ctx.forge.register(first)
+  const caller = new AbortController()
+  const probed = expect(ctx.forge.readiness(demo, caller.signal)).rejects.toThrow('cancelled by the caller')
+  await entered.promise
+
+  caller.abort(new Error('cancelled by the caller'))
+  registration.replace(new FakeProvider())
+
+  await probed
 })
 
 it('forgets a replaced provider\'s call once it finishes', async () => {

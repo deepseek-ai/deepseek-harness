@@ -10,7 +10,9 @@ import type {
   ForgeViewerList, ForgeViewerQuery,
 } from '@deepseek-ai/dsh-experimental-forge'
 import ForgePanelController from '../src/index.ts'
-import type { Config, ForgeReviewChangeRequest, ForgeReviewCountFrame, ForgeReviewFrame, ForgeReviewQuery } from '../src/index.ts'
+import type {
+  Config, ForgeProviderHostsFrame, ForgeReviewChangeRequest, ForgeReviewCountFrame, ForgeReviewFrame, ForgeReviewQuery,
+} from '../src/index.ts'
 import { bench, demo, pullUrl, scratch, sendPrompt, snapshot } from './harness.ts'
 import type { Bench } from './harness.ts'
 
@@ -685,5 +687,32 @@ describe('forgePanel review page configuration', () => {
     const opened = await page({ reviewListIntervalMs: 20, reviewCountIntervalMs: 10, reviewMaxBackoffMs: 20 })
 
     expect(opened.ctx.get('forgePanel')).toBeDefined()
+  })
+})
+
+describe('forgePanel.providerHosts', () => {
+  it('streams the hosts of every provider that lists change requests and follows providers that come and go', async () => {
+    const opened = await page()
+    const hosts = streamed<ForgeProviderHostsFrame>(stop => opened.ctx.forgePanel.providerHosts(stop))
+
+    // The bench's provider lists no change requests of the signed-in user.
+    await expect(hosts.pull()).resolves.toEqual({ providers: [] })
+    const { registration } = await registerViewer(opened)
+    await expect(hosts.pull()).resolves.toEqual({ providers: [{ forge: 'viewer', hosts: ['view.test'] }] })
+    await registration.dispose()
+    await expect(hosts.pull()).resolves.toEqual({ providers: [] })
+  })
+
+  it('ends its streams when the Remote stops and opens none after that', async () => {
+    const opened = await page()
+    const service = opened.ctx.forgePanel
+    const hosts = streamed<ForgeProviderHostsFrame>(stop => service.providerHosts(stop))
+    await hosts.pull()
+    const ended = hosts.pull()
+
+    await opened.panel.dispose()
+
+    await expect(ended).resolves.toBeUndefined()
+    await expect(streamed<ForgeProviderHostsFrame>(stop => service.providerHosts(stop)).pull()).rejects.toThrow()
   })
 })

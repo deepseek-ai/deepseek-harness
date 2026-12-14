@@ -693,6 +693,24 @@ export const IconWindowOutlineRegular = productIcon('window-outline', 'regular')
 /** Application window with a title bar in 1.3px strokes. */
 export const IconWindowOutlineMedium = productIcon('window-outline', 'medium')
 
+/** Framed terminal window with a command prompt in one-pixel strokes. */
+export const IconTerminalOutlineRegular = productIcon('terminal-outline', 'regular')
+
+/** Framed terminal window with a command prompt in 1.3px strokes. */
+export const IconTerminalOutlineMedium = productIcon('terminal-outline', 'medium')
+
+/** Lead bot with a secondary bot silhouette behind it in one-pixel strokes. */
+export const IconAgentsOutlineRegular = productIcon('agents-outline', 'regular')
+
+/** Lead bot with a secondary bot silhouette behind it in 1.3px strokes. */
+export const IconAgentsOutlineMedium = productIcon('agents-outline', 'medium')
+
+/** Opening double quotation mark beside two short text lines above two full-width text lines in one-pixel strokes. */
+export const IconQuoteOutlineRegular = productIcon('quote-outline', 'regular')
+
+/** Opening double quotation mark beside two short text lines above two full-width text lines in 1.3px strokes. */
+export const IconQuoteOutlineMedium = productIcon('quote-outline', 'medium')
+
 /** Regular floppy-disk save action. */
 export const IconSaveOutlineRegular = productIcon('save-outline', 'regular')
 

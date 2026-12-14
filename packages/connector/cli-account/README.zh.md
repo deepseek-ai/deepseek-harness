@@ -159,7 +159,7 @@ Service 负责每个注册的生命周期，插件负责每条命令的含义。
 
 #### 模型看到什么
 
-每个通过 `ctx.cliAccounts` 注册、且 `prepare` 未设置或 `prepare.ready()` 返回 true 的插件，在上下文顺序 220 处有一条必需的运行时上下文条目；关闭可选运行时上下文时它仍然保留。第二行只在设置 `cli.scripts` 时出现。占位符取自注册的 `cli`。在 Windows 以外的平台上，引号内的值是 JSON 字符串；在 Windows 上是 PowerShell 单引号字符串，其中的单引号写成两个。没有插件注册时，Service 不向模型请求添加任何内容。
+每个通过 `ctx.cliAccounts` 注册、且 `prepare` 未设置或 `prepare.ready()` 返回 true 的插件，在上下文顺序 220 处有一条必需的运行时上下文条目；关闭可选运行时上下文时它仍然保留。若 `ctx.toolExecHosts` 报告模型无法切换主机，选中的执行主机就是 Agent 唯一的机器，此时该 Agent 不会收到此条目：CLI 位于本机。第二行只在设置 `cli.scripts` 时出现。占位符取自注册的 `cli`。在 Windows 以外的平台上，引号内的值是 JSON 字符串；在 Windows 上是 PowerShell 单引号字符串，其中的单引号写成两个。没有插件注册时，Service 不向模型请求添加任何内容。
 
 ##### 运行时上下文条目
 

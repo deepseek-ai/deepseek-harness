@@ -36,8 +36,10 @@ function fixture(kind: 'text' | 'spreadsheet' | 'presentation' = 'text', configu
   const props: Props = {
     document: { id: documentId, info: { renderBackend: 'ganesh', documentType: kind, width: 12000, height: 18000, part: 0,
       parts: [], rectangles: kind === 'text' ? '0,0,12000,18000' : '' },
+    // The 4-byte limit keeps page previews at the 1x1 pixel the fake returns; it also bounds frames, so sheets,
+    // which have no page previews, paint within the production default.
     rendering: { operationTimeoutMs: 30000, overscanViewports: 0.5, reanchorHysteresis: 0.25, zoomSettleMs: 120,
-      creditRetryLimit: 1, maxPagePreviewBytes: 4 } },
+      creditRetryLimit: 1, maxPagePreviewBytes: kind === 'spreadsheet' ? 32 * 1024 * 1024 : 4 } },
     connection, channelEpoch: 0, playing: false, suspended: false, failed: false, visible: true, zoom: 1,
     viewport: { current: scroll }, documentElement: { current: content }, previewLayer: { current: layer },
     rows: { current: kind === 'spreadsheet' ? document.createElement('div') : null },

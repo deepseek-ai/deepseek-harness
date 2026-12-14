@@ -14,7 +14,7 @@ The Python SDK distributes a native executable through four platform wheels. Its
 
 ### Launch scope
 
-Every supported Node application starts through the `dsh` CLI and one named profile. The shipped profiles are `web`, `headless`, `sdk`, `sdk-minimal`, and `acp`, selected with `dsh --profile <name>` or `dsh <name>`. `plugin` names the management command; a profile with that name requires `--profile plugin`.
+Every supported Node application starts through the `dsh` CLI and one named profile. The shipped profiles are `web`, `headless`, `sdk`, `sdk-preset`, `sdk-minimal`, and `acp`, selected with `dsh --profile <name>` or `dsh <name>`. `plugin` names the management command; a profile with that name requires `--profile plugin`.
 
 Vendor CLIs, build-only and test-only executables, direct in-process plugin mounting, and the private browser WebWorker preview are outside the application-launch inventory. A package app bin or root demo that launches a package entry is not an accepted extension point.
 
@@ -58,9 +58,9 @@ The executable family is `deepseek-harness-sdk-runtime-<platform>-<arch>`. The S
 
 The [CLI reference](../../../../apps/cli/reference/README.md) documents shorthand for every profile; this note retains authority over application composition and lifecycle ownership.
 
-This decision supersedes the application-launch and package-name facts in [profile plugin bundles](2026-08-05-profile-plugin-bundles.md), [TypeScript SDK client and subagent backend](../../archived/feature/2026-07-27-typescript-sdk-and-sdk-subagent-backend.md), [remove the SDK project toolchain](../../archived/simplification/2026-08-11-remove-sdk-project-toolchain.md), and [single-file Python SDK runtime distribution](2026-07-10-single-file-executable-sdk-runtime-distribution.md). Those notes retain independent authority for profile layering, client/wire semantics, deleted project tooling, and native packaging.
+The [profile composition rules](../../../../docs/architecture.md#application-launch) and [Python SDK packaging decision](2026-07-10-single-file-executable-sdk-runtime-distribution.md) apply to the same launcher. The [earlier SDK design](../../archived/feature/2026-07-27-typescript-sdk-and-sdk-subagent-backend.md) and [project toolchain removal](../../archived/simplification/2026-08-11-remove-sdk-project-toolchain.md) explain the previous entry points.
 
-The [ACP automation-only protocol](../simplification/2026-07-23-acp-automation-only-protocol.md) remains authoritative for ACP wire and interaction scope. The [adding-a-package cookbook](../../../../docs/cookbook/adding-a-package.md) owns role-based package names. The [standalone sdk-minimal profile](../../archived/architecture/2026-08-24-standalone-sdk-minimal-profile.md) partially supersedes this note's base-first rule and complete-tree alternative while retaining this note's launcher ownership. No active note is fully superseded or eligible for archival.
+The [ACP package](../../../../packages/acp/acp/README.md) defines its supported interactions. The [package cookbook](../../../../docs/cookbook/adding-a-package.md) covers role-based names. The [standalone SDK profile](../../archived/architecture/2026-08-24-standalone-sdk-minimal-profile.md) established that a profile can own its complete configuration while using the shared launcher.
 
 ## Alternatives considered
 

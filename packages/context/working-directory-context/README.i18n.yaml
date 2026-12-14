@@ -1,0 +1,55 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/context/working-directory-context/README.md
+/:
+  en: ce7bf6b9e8e7899f
+  zh: 22d0cc49793adc49
+/deepseek-ai-dsh-working-directory-context:
+  en: 67d2228e38c6a325
+  zh: 88d7bd8cf98f3add
+/deepseek-ai-dsh-working-directory-context/summary:
+  en: 29b75b6257a31f6d
+  zh: 97e01ab895384c6e
+/deepseek-ai-dsh-working-directory-context/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-working-directory-context/use-this-package:
+  en: 4a7efc32f8fd4cf4
+  zh: dc1ca782fa2c14e4
+/deepseek-ai-dsh-working-directory-context/understand-the-implementation:
+  en: 2d21fa2aad5a729d
+  zh: cfbfada0eb647435
+/deepseek-ai-dsh-working-directory-context/understand-the-implementation/design-concept:
+  en: 50c5a86366daa87f
+  zh: c81657d2406986ed
+/deepseek-ai-dsh-working-directory-context/understand-the-implementation/source-map:
+  en: 0e80455d9b370d85
+  zh: 9b1762273df3da2a
+/deepseek-ai-dsh-working-directory-context/further-exploration:
+  en: affab5c45de0e86b
+  zh: 4f2fd689386d923e
+/deepseek-ai-dsh-working-directory-context/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-working-directory-context/model-experience/working-directory-context:
+  en: 6fcebaf8006123ef
+  zh: 950162891001da33
+/deepseek-ai-dsh-working-directory-context/model-experience/working-directory-context/what-the-model-sees:
+  en: 9f081393cf159642
+  zh: 83093cae58ceb8b4
+/deepseek-ai-dsh-working-directory-context/model-experience/working-directory-context/what-the-model-sees/runtime-context-line:
+  en: 61127803bec1af59
+  zh: 8c1b432ddf7d20b5
+/deepseek-ai-dsh-working-directory-context/model-experience/working-directory-context/token-effect:
+  en: c3cfc511251572a0
+  zh: d724c6035be2163a
+/deepseek-ai-dsh-working-directory-context/model-experience/working-directory-context/kv-cache-effect:
+  en: 5ba3fba24217489b
+  zh: 4a666116041bb319
+/deepseek-ai-dsh-working-directory-context/known-limitations-and-deferred-work:
+  en: 8ce607401a7e44a8
+  zh: 04a7c62c93a13ec6
+/deepseek-ai-dsh-working-directory-context/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

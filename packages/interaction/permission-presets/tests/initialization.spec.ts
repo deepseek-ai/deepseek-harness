@@ -17,7 +17,7 @@ async function setup() {
     await ctx.fiber.dispose()
   })
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(ApprovalService, { policy: 'ask' })
   ctx.provide('shell', {
     sandboxMode: 'workspace-write',

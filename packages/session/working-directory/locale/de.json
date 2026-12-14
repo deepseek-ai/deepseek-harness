@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Sitzungsarbeitsverzeichnisse",
-    "description": "Verwalten Sie Sitzungsarbeitsverzeichnisse, speichern Sie Verzeichnisänderungen und stellen Sie dem Modell Arbeitsverzeichniskontext zur Verfügung."
+    "description": "Verwalten Sie Sitzungsarbeitsverzeichnisse, speichern Sie Verzeichnisänderungen und benachrichtigen Sie das Modell, wenn sich das Verzeichnis ändert."
   }
 }

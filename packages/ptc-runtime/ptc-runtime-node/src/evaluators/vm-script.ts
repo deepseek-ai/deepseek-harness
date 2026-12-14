@@ -2,6 +2,7 @@
 import { resolve } from 'node:path'
 import { constants, createContext, Script, type Context, type ScriptOptions } from 'node:vm'
 import { VmModuleImportLoader } from '../imports/vm-modules.ts'
+import { populateContextGlobals } from '../node-api-policy.ts'
 import { processTopLevelAwait } from './vm-script-await.ts'
 import type { ProgramEvaluator, ProgramEvaluatorOptions } from './types.ts'
 
@@ -11,8 +12,10 @@ import type { ProgramEvaluator, ProgramEvaluatorOptions } from './types.ts'
  * @returns Retained globals, asynchronous evaluation and resource cleanup.
  */
 export function createVmScriptEvaluator(options: ProgramEvaluatorOptions): ProgramEvaluator {
-  const context = createScriptContext()
-  const imports = options.importHandler === undefined ? undefined : new VmModuleImportLoader(options.importHandler, context)
+  const context = createScriptContext(options.disableNodeApi === true)
+  const imports = options.importHandler || options.disableNodeApi
+    ? new VmModuleImportLoader(context, options.importHandler, options.disableNodeApi)
+    : undefined
   return {
     globals: context,
     evaluate(code, finish) {
@@ -26,18 +29,15 @@ export function createVmScriptEvaluator(options: ProgramEvaluatorOptions): Progr
 }
 
 /**
- * Create an independent program context with Node globals.
+ * Create an independent program context with Node or filtered globals.
+ * @param disableNodeApi - When true, omit Node-specific globals and the `global` alias.
  * @returns A context reusable for sequential evaluations.
  */
-function createScriptContext(): Context {
+function createScriptContext(disableNodeApi: boolean): Context {
   const globals = Object.create(null) as Record<string, unknown>
-  const context = createContext(globals)
+  const context = createContext(globals, disableNodeApi ? { codeGeneration: { strings: false, wasm: false } } : {})
   const realm = new Script('globalThis').runInContext(context) as Record<string, unknown>
-  for (const key of Reflect.ownKeys(globalThis)) {
-    if (key === 'global' || Object.hasOwn(realm, key)) continue
-    Object.defineProperty(globals, key, Object.getOwnPropertyDescriptor(globalThis, key) as PropertyDescriptor)
-  }
-  globals.global = realm
+  populateContextGlobals(globals, realm, disableNodeApi)
   return context
 }
 

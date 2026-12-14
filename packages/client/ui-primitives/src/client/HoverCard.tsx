@@ -45,18 +45,23 @@ const ANCHORED: CardPosition = {}
  * @param props.inline - keep the anchor in prose; show a contained preview on hover or keyboard focus.
  * Its hover region connects the anchor and preview across the visual gap.
  * @param props.fitContent - size an inline card to its content within the usual width cap.
- * @param props.disabled - suppress opening; turning true dismisses an open card.
+ * @param props.disabled - suppress opening; turning true dismisses an open card,
+ * and turning false while a hover-capable pointer remains inside the anchor without an intervening anchor press restarts the dwell delay.
  * @param props.grouped - share first-display dwell across the surrounding list and active portal.
  * Group replacement removes the previous card immediately, including a fading preview.
  * @param props.copyText - optional primary value copied by activation and
  * included in the card's accessible name.
  * @param props.copyLabel - localized accessible activation-label prefix.
  * @param props.copiedLabel - localized visible success label.
+ * @param props.side - preferred horizontal side for compact cards (`end` defaults to right in LTR; `start` prefers left).
+ * @param props.gap - horizontal gap in pixels between anchor and compact card (defaults to 8).
+ * @param props.surface - compact card surface palette (`dark` stays dark in both themes; `theme` follows app light/dark surface).
  * @returns anchor wrapper with the conditional portaled card.
  */
 export function HoverCard({
   anchor, content, openDelayMs = 500, disabled = false, grouped = false,
   copyText, copyLabel, copiedLabel, variant = 'compact', widthAnchorRef, inline = false, fitContent = false,
+  side = 'end', gap, surface = 'dark',
 }: {
   anchor: ReactNode
   /** Inline media preview using the shared menu material and keyboard focus. */
@@ -68,6 +73,12 @@ export function HoverCard({
   grouped?: boolean
   variant?: 'compact' | 'preview'
   widthAnchorRef?: RefObject<HTMLElement | null>
+  /** Preferred horizontal side for compact cards (`end` defaults to right in LTR; `start` prefers left). */
+  side?: 'end' | 'start'
+  /** Horizontal gap in pixels between anchor and compact card (defaults to 8). */
+  gap?: number
+  /** Compact card surface palette (`dark` stays dark in both themes; `theme` follows app light/dark surface). */
+  surface?: 'dark' | 'theme'
 } & ({ copyText?: string | undefined; copyLabel: string; copiedLabel: string } | {
   copyText?: undefined
   copyLabel?: string
@@ -83,6 +94,8 @@ export function HoverCard({
   const copyHeightRef = useRef<number | null>(null)
   const copyEpochRef = useRef(0)
   const copyingRef = useRef(false)
+  const hoveredRef = useRef(false)
+  const prevDisabledRef = useRef(disabled)
   const mountedRef = useRef(true)
   const [phase, setPhase] = useState<'closed' | 'open' | 'closing'>('closed')
   const open = phase !== 'closed'
@@ -140,13 +153,24 @@ export function HoverCard({
     return () => { clearTimeout(timer) }
   }, [closing])
 
-  // Owner disabling mid-hover (menu opened, drag started) starts dismissal.
+  // Owner disabling mid-hover (menu opened, drag started, nested control hovered)
+  // starts dismissal; re-enabling while a hover-capable pointer remains inside the
+  // anchor restarts the dwell delay without requiring another pointerenter.
   useEffect(() => {
-    if (!disabled) return
-    clearTimer()
-    cancelClose()
-    close()
-  }, [disabled, cancelClose, close])
+    const wasDisabled = prevDisabledRef.current
+    prevDisabledRef.current = disabled
+    if (disabled) {
+      clearTimer()
+      cancelClose()
+      close()
+      return
+    }
+    if (wasDisabled && hoveredRef.current) {
+      cancelClose()
+      clearTimer()
+      timerRef.current = setTimeout(() => { setPhase('open') }, openDelayMs)
+    }
+  }, [disabled, openDelayMs, cancelClose, clearTimer, close])
 
   useEffect(() => {
     mountedRef.current = true
@@ -272,6 +296,7 @@ export function HoverCard({
   const dismissFromAnchor = (event: SyntheticEvent<HTMLSpanElement>): void => {
     // Portal content is a React child, but its clicks and text selection do not activate the anchor.
     if (portalRef.current?.contains(event.target as Node)) return
+    hoveredRef.current = false
     clearTimer()
     cancelClose()
     close()
@@ -280,8 +305,14 @@ export function HoverCard({
     <div
       ref={cardRef}
       className={clsx(
-        css.card, compact && css.compact, variant === 'preview' && css.preview, inline && css.media, inline && fitContent && css.fitContent,
-        copyable && css.copyable, copied && css.feedback,
+        css.card,
+        compact && (side === 'start' ? css.compactStart : css.compact),
+        compact && surface === 'theme' && css.surfaceTheme,
+        variant === 'preview' && css.preview,
+        inline && css.media,
+        inline && fitContent && css.fitContent,
+        copyable && css.copyable,
+        copied && css.feedback,
       )}
       data-closing={closing || undefined}
       style={{
@@ -289,6 +320,7 @@ export function HoverCard({
         left: pos.left, top: pos.top, width: pos.width, maxWidth: pos.maxWidth, maxHeight: pos.maxHeight,
         minHeight: copied && copyHeightRef.current !== null ? copyHeightRef.current : undefined,
         '--dsh-hover-preview-fade': `${PREVIEW_FADE_MS}ms`,
+        ...compact && gap !== undefined ? { '--dsh-hover-card-gap': `${gap}px` } : {},
       } as CSSProperties}
       role={copyable ? 'button' : undefined}
       tabIndex={copyable ? 0 : undefined}
@@ -328,8 +360,10 @@ export function HoverCard({
         if (!event.currentTarget.contains(event.relatedTarget)) { clearTimer(); cancelClose(); close() }
       } : undefined}
       onPointerEnter={(event) => {
-        if (disabled || event.pointerType === 'touch') return
+        if (event.pointerType === 'touch') return
         if (event.pointerType === 'mouse' && !window.matchMedia('(any-hover: hover)').matches) return
+        hoveredRef.current = true
+        if (disabled) return
         // Coming back inside during the grace (the gap, or the card itself)
         // keeps the current card rather than restarting the dwell.
         cancelClose()
@@ -339,6 +373,7 @@ export function HoverCard({
         else timerRef.current = setTimeout(() => { setPhase('open') }, openDelayMs)
       }}
       onPointerLeave={() => {
+        hoveredRef.current = false
         clearTimer()
         // Leaving a closed card schedules a no-op close; only arm while
         // open, matching Menu's shape.

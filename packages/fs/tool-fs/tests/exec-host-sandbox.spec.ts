@@ -136,7 +136,7 @@ class FakeExecHosts extends ExecHostRegistry {
       }
       signal.throwIfAborted()
       const host: ExecHostContext<H> = {
-        fs: fsPromises, path, cwd: this.cwd, platform: this.platform, signal, limits: this.limits,
+        fs: fsPromises, files: undefined as never, path, cwd: this.cwd, platform: this.platform, signal, limits: this.limits,
         sandbox: runSandbox(sandbox, this.cwd),
         exec: () => Promise.reject(new Error('no command runs here')),
         origin: {} as ExecHostContext<H>['origin'],
@@ -147,7 +147,7 @@ class FakeExecHosts extends ExecHostRegistry {
 
   /** The daemon's capability report: its platform, its default directory and its sandbox capability. */
   override async capabilities(): Promise<ExecHostCapabilities> {
-    return { platform: this.platform, cwd: this.cwd, sandbox: { runners: ['bwrap'], enforcement: 'full' } }
+    return { platform: this.platform, cwd: this.cwd, home: this.cwd, sandbox: { runners: ['bwrap'], enforcement: 'full' } }
   }
 }
 

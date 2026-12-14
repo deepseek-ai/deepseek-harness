@@ -20,7 +20,7 @@ const MAX_DEPTH = 256
 
 /**
  * Fold State of one root Tool call. Dispatch updates mutate it in place and return the same object, as the
- * [Assembler update rule](../../../../../../.agents/notes/implemented/architecture/2026-08-09-client-conversation-node-assembly.md)
+ * [Assembler update rule](../../../../../../docs/subsystems/conversation.md)
  * permits.
  */
 interface ToolState {
@@ -32,7 +32,7 @@ interface ToolState {
 
 /**
  * Nested dispatch edges, keyed by parent then child call id and mutated in place
- * ([rationale](../../../../../../.agents/notes/implemented/bug-fix/2026-11-27-ptc-dispatch-fold-quadratic.md)).
+ * ([rationale](../../../../../../.agents/notes/archived/bug-fix/2026-11-27-ptc-dispatch-fold-quadratic.md)).
  * Published Tool call blocks carry their own arrays and never alias this tree.
  */
 interface DispatchTree {

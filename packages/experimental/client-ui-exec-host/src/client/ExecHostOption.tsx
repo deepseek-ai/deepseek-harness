@@ -63,6 +63,7 @@ const hostIcon = <IconHubOutlineRegular size={14} />
 function browserListing(listing: ExecHostOptionListing): DirectoryBrowserListing {
   return {
     path: listing.path,
+    home: listing.home,
     crumbs: listing.crumbs,
     entries: listing.directories,
     truncated: listing.truncated,
@@ -104,25 +105,27 @@ function refusalTextOf(refusal: Refusal, t: Translate): string {
 }
 
 /** The localized directory notice consumed by the shared browser dialog. */
-function listingFailureText(failure: RemoteFailure, path: string, host: string, t: Translate): string {
-  if (failure.code === 'execHostOption/not-a-directory') return t('missingDirectory', { path })
+function listingFailureText(failure: RemoteFailure, path: string | undefined, host: string, t: Translate): string {
+  if (failure.code === 'execHostOption/not-a-directory') {
+    return t('missingDirectory', { path: failure.details.path })
+  }
   if (failure.code === 'execHostOption/unknown-host') return t('invalidSelection', { host })
   if (failure.code === 'execHostOption/unavailable' && failure.details.reason !== undefined) {
     return t(failure.details.reason, { host })
   }
-  return t('directoryReadFailed', { path, host })
+  return path === undefined ? t('hostReadFailed', { host }) : t('directoryReadFailed', { path, host })
 }
 
 /** Props of the option once the Host has described the Session and there is something to choose. */
 type ReadyOptionProps = Pick<ExecHostOptionProps, 'listDirectories' | 'select' | 'clear' | 't' | 'renderFactorySlot'> & {
-  /** The Host's execution hosts, the Session's selection, and the directory browsing starts at. */
+  /** The Host's execution hosts and the Session's selection. */
   readonly state: ExecHostOptionState
 }
 
 /**
  * Render the New Session option: where the Session's tool calls run, over the generated `execHostOption` Remote.
  * The menu states where calls run now and lists the local machine and the registered execution hosts; choosing
- * one closes it and opens the directory browser Factory on that host, starting at the Session's local directory.
+ * one closes it and opens the directory browser Factory on that host, starting at that host's home directory.
  * Confirming a directory records the selection, cancelling keeps the previous one, and a refused selection stays pinned
  * under the chip with its reason. The option shows nothing until the Host describes the Session — nor once it has no
  * execution host to offer and none selected to return from.
@@ -155,7 +158,7 @@ export function ExecHostOption({
  * @returns the option.
  */
 function ReadyOption({ state, listDirectories, select, clear, t, renderFactorySlot }: ReadyOptionProps): ReactNode {
-  const { hosts, selection, startDirectory } = state
+  const { hosts, selection } = state
   const [open, setOpen] = useState(false)
   const [browsing, setBrowsing] = useState<ExecHostOptionHost | undefined>(undefined)
   const [refusal, setRefusal] = useState<Refusal | undefined>(undefined)
@@ -177,14 +180,13 @@ function ReadyOption({ state, listDirectories, select, clear, t, renderFactorySl
     const call = AbortSignal.any(signal === undefined ? [controller.signal] : [signal, controller.signal])
     /* v8 ignore next -- the dialog only renders for a chosen execution host */
     if (browsing === undefined) throw new Error('no execution host is being browsed')
-    const directory = path ?? startDirectory
-    const answer = await listDirectories(browsing.handle, directory, call)
+    const answer = await listDirectories(browsing.handle, path, call)
     if (!answer.ok) {
-      const message = listingFailureText(answer.error, directory, browsing.displayName, t)
+      const message = listingFailureText(answer.error, path, browsing.displayName, t)
       throw new HarnessError(message, DIRECTORY_READ_FAILED, { cause: answer.error })
     }
     return browserListing(answer.value)
-  }, [browsing, listDirectories, startDirectory, t])
+  }, [browsing, listDirectories, t])
   /** Run one selection call: the dialog closes when the Host committed it, and the reason stays pinned when it refused. */
   const settle = useCallback((call: Promise<RemoteResult<unknown>>, refused: (failure: RemoteFailure) => Refusal): void => {
     setWorking(true)
@@ -264,7 +266,7 @@ function ReadyOption({ state, listDirectories, select, clear, t, renderFactorySl
         align="end"
         portal
         dense
-        maxVisibleRows={12}
+        maxVisibleRows={8}
         selectedId={selection === null ? LOCAL : `${HOST}${selection.host}`}
       />
       {refusing}

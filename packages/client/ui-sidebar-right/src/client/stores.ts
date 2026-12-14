@@ -281,6 +281,7 @@ type SidebarRightActions = {
   setExpanded: (draft: SidebarRightState, sessionId: string, expanded: boolean) => void
   toggleExpanded: (draft: SidebarRightState, sessionId: string) => void
   setMode: (draft: SidebarRightState, sessionId: string, mode: DockMode) => void
+  setFullscreen: (draft: SidebarRightState, sessionId: string, fullscreen: boolean, autoFullscreen: boolean) => void
   splitPane: (draft: SidebarRightState, sessionId: string, paneId?: PaneId, settled?: (paneId: PaneId) => void) => void
   openContent: (
     draft: SidebarRightState,
@@ -341,6 +342,21 @@ export function createSidebarRightStore(
       // back through the sequence puts the surface back the way it was drawn.
       setMode: (d, sessionId: string, mode: DockMode) => {
         d.bySession = seat(d, sessionId, s => advance(s, state => planSetMode(state, mode), seed))
+      },
+      // Enter or leave fullscreen as one history entry, expanding when entering from collapsed and collapsing
+      // when leaving automatic narrow-viewport fullscreen without mutating manual mode on narrow entry.
+      setFullscreen: (d, sessionId: string, fullscreen: boolean, autoFullscreen: boolean) => {
+        d.bySession = seat(d, sessionId, s => advance(s, (state) => {
+          if (fullscreen) {
+            return autoFullscreen
+              ? planSetExpanded(state, true)
+              : [...planSetExpanded(state, true), ...planSetMode(state, 'fullscreen')]
+          }
+          if (!state.expanded || (!autoFullscreen && state.mode !== 'fullscreen')) return []
+          return autoFullscreen
+            ? [...planSetMode(state, 'push'), ...planSetExpanded(state, false)]
+            : planSetMode(state, 'push')
+        }, seed))
       },
       // `settled` reports the pane the split created, synchronously, because
       // actions return nothing; it is not called when nothing was split.

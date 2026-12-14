@@ -79,7 +79,7 @@ buildAddon('shared-texture-hop', 'dsh_shared_texture_hop', ['hop.cc', `hop-${pro
 buildAddon('shared-texture-ingress', 'dsh_shared_texture_ingress', ['ingress.cc', `ingress-${process.platform}.cc`],
   { darwin: ['-lbsm'], win32: ['bcrypt.lib', 'dxgi.lib'] })
 
-const receiver = resolve(root, '../../../../packages/experimental/frame-forwarding/native')
+const receiver = resolve(root, '../../../../packages/shared-texture/frame-forwarding/native')
 const header = readFileSync(join(receiver, 'transport.h'), 'utf8')
 const protocolVersion = Number(/DSH_FRAME_FORWARDING_PROTOCOL_VERSION (\d+)/u.exec(header)?.[1])
 if (!Number.isInteger(protocolVersion)) throw new Error('Missing frame-forwarding protocol version in transport.h')

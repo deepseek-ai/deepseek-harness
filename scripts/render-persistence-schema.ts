@@ -27,10 +27,6 @@ function code(text: string): string {
   return '`' + text.replaceAll('`', '\\`').replaceAll('|', '\\|') + '`'
 }
 
-function sourcePath(source: string): string {
-  return source.replace(/:\d+(?::\d+)?$/u, '')
-}
-
 function nodeAt(schema: CanonicalSchema, index: number): SchemaNode {
   const node = schema.nodes[index]
   if (!node) throw new Error(`persistence catalog: missing schema node ${String(index)}`)
@@ -77,7 +73,7 @@ function historicalDisplays(inventory: PersistenceSchemaInventory): Map<string, 
   const used = new Set<string>()
   return new Map(labels.map(({ type, label: original }) => {
     const label = (counts.get(original) ?? 0) > 1
-      ? `${original} (${type.sources[0] ? sourcePath(type.sources[0]) : paths.get(type.digest) ?? 'anonymous'})`
+      ? `${original} (${type.sources[0] ?? paths.get(type.digest) ?? 'anonymous'})`
       : original
     const base = `persistence-type-${githubSlug(label)}`
     let anchor = base
@@ -196,9 +192,10 @@ function definition(
   const node = nodeAt(schema, 0)
   const lines = [...[entry.anchor, ...entry.aliases].flatMap(anchor => [`<a id="${anchor}"></a>`, '']), `${'#'.repeat(headingLevel)} ${code(entry.label)}`, '', `SHA-256: ${code(entry.type.digest)}`, '']
   if (entry.type.sources.length > 0) {
-    lines.push(`${text.sources}${entry.type.sources.map((source) => {
-      const href = sourceLink(sourcePath(source))
-      return href === undefined ? code(source) : `[${code(source)}](${href})`
+    const files = [...new Set(entry.type.sources)]
+    lines.push(`${text.sources}${files.map((file) => {
+      const href = sourceLink(file)
+      return href === undefined ? code(file) : `[${code(file)}](${href})`
     }).join(' · ')}`, '')
   }
   const expression = (index: number): string => typeExpression(schema, index, entries, locale)

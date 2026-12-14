@@ -6,7 +6,7 @@ English | [中文](2026-11-18-linked-worktree-git-directory-grant.zh.md)
 
 ## Problem
 
-The `workspace-write` boundary of a Session is the directory it works in, and the sandbox policy [reads no Git layout](2026-11-03-session-workspace-root.md). A linked worktree stores its index, its `HEAD`, and the repository's objects and refs in the repository's Git directory, outside the worktree. A Session that enters a worktree therefore cannot run `git add` or `git commit` under `workspace-write`, the default mode of the shipped compositions, without an escalation for each command.
+The `workspace-write` boundary of a Session is the directory it works in, and the sandbox policy [reads no Git layout](../../../../docs/subsystems/working-directory.md). A linked worktree stores its index, its `HEAD`, and the repository's objects and refs in the repository's Git directory, outside the worktree. A Session that enters a worktree therefore cannot run `git add` or `git commit` under `workspace-write`, the default mode of the shipped compositions, without an escalation for each command.
 
 A grant derived from the worktree has a forgery risk: the Session can write every file in its directory, including the `.git` file that names the Git directory.
 
@@ -28,7 +28,7 @@ The grant is the whole Git directory. On Windows the plugin registers nothing, s
 
 **Read once per directory and keep the result.** It saves filesystem round trips in a remote execution world. A Git directory that is removed and restored then stays ungranted, and a result kept across a Host move can describe a layout that changed.
 
-**Derive the grant inside the sandbox policy.** The policy would carry Git worktree knowledge and an asynchronous derivation behind a synchronous `resolve`; the [workspace-root decision](2026-11-03-session-workspace-root.md) removed both.
+**Derive the grant inside the sandbox policy.** This would couple synchronous policy resolution to asynchronous Git layout discovery. [Workspace root selection](../../../../docs/subsystems/working-directory.md) must also work outside Git repositories.
 
 **Grant only worktrees the Host recorded.** The worktree service's creation and entry records name worktrees no pointer file can forge. A Session opened directly in a linked worktree has no such record and would stay unable to commit, and the plugin would read the records of the service that mounts it.
 

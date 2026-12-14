@@ -250,7 +250,7 @@ export function parsePersistenceSnapshot(text: string): PersistenceSchemaInvento
   return parseSnapshot(text, false)
 }
 
-/** Parse a historical inventory with path-only source references and optional surface operations.
+/** Parse a historical inventory with optional surface operations.
  * @param text - JSON text captured from a historical source tree.
  * @returns the validated inventory; current acknowledgements use the strict parser.
  */
@@ -330,8 +330,8 @@ function parseSnapshot(text: string, historical: boolean): PersistenceSchemaInve
     const typeNames = array(type.names, 'type names').map(name => textValue(name, 'type name'))
     const sources = array(type.sources, 'type sources').map((source) => {
       const location = textValue(source, 'type source')
-      if (historical && /:\d+(?::\d+)?$|#L\d+(?:-L\d+)?$/u.test(location)) {
-        throw new Error('historical schema sources must omit line numbers')
+      if (/:\d+(?::\d+)?$|#L\d+(?:-L\d+)?$/u.test(location)) {
+        throw new Error('schema sources must omit line numbers')
       }
       return location
     })

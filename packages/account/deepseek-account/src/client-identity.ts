@@ -5,9 +5,9 @@
  * @param platform - operating system supplied by the Desktop composition; null for other compositions.
  * @returns the native client platform header, or an empty record outside Desktop.
  */
-export function desktopClientHeaders(platform: 'darwin' | 'win32' | null): Record<string, string> {
+export function desktopClientHeaders(platform: 'darwin' | 'win32' | 'linux' | null): Record<string, string> {
   if (platform === null) return {}
-  return { 'x-client-platform': platform === 'win32' ? 'desktop-win' : 'desktop-mac' }
+  return { 'x-client-platform': { darwin: 'desktop-mac', win32: 'desktop-win', linux: 'desktop-linux' }[platform] }
 }
 
 /**
@@ -16,6 +16,6 @@ export function desktopClientHeaders(platform: 'darwin' | 'win32' | null): Recor
  * @param version - version of the caller issuing the request.
  * @returns the two client identity headers.
  */
-export function clientIdentityHeaders(platform: 'darwin' | 'win32' | null, version: string): Record<string, string> {
+export function clientIdentityHeaders(platform: 'darwin' | 'win32' | 'linux' | null, version: string): Record<string, string> {
   return { 'x-client-platform': 'web', ...desktopClientHeaders(platform), 'x-client-version': version }
 }
