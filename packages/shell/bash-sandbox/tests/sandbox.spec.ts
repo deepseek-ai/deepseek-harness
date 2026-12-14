@@ -120,7 +120,6 @@ describe('the provider hand-off', () => {
       await expect(execution.result()).rejects.toBe(reason)
     } finally {
       spawn.mockRestore()
-      await ctx.fiber.dispose()
     }
   })
 
@@ -149,7 +148,6 @@ describe('the provider hand-off', () => {
     } finally {
       completion.reject(reason)
       await pending.catch(() => {})
-      await ctx.fiber.dispose()
     }
   })
 
@@ -176,7 +174,6 @@ describe('the provider hand-off', () => {
     } finally {
       response.resolve(passthrough(['bash', '-c', 'true']))
       await pending.catch(() => {})
-      await ctx.fiber.dispose()
     }
   })
 
@@ -198,7 +195,7 @@ describe('the provider hand-off', () => {
       expect(spawn).toHaveBeenCalledOnce()
     } finally {
       response.resolve(passthrough(['bash', '-c', 'printf ready']))
-      await ctx.fiber.dispose()
+      await pending.catch(() => {})
     }
   })
 

@@ -37,7 +37,7 @@ Call `resolve(request)` to validate the current budgets before passing the resul
 <details>
 <summary>Implementation internals</summary>
 
-The [provider base](src/index.ts) resolves the working directory and limits. At spawn it applies the terminal environment, then `env`, then `dshEnv`. The subprocess service enforces each stream's memory and spill limits. The [command lifecycle](src/local.ts) keeps the consuming cursor separate from offset reads and the final result.
+The [provider base](src/index.ts) resolves the working directory and limits. At spawn it applies the terminal environment, then `env`, then `dshEnv`. The subprocess service enforces each stream's memory and spill limits. `executeArgv` keeps the consuming cursor separate from offset reads and the final result.
 
 With `onExpiry: 'kill'`, preparation and execution use the same abort signal. Expiry during preparation returns a timed-out handle with empty output. Caller cancellation during preparation rejects `execute()`. Neither permits a late spawn. With `'none'`, the caller can cancel without an executor deadline.
 

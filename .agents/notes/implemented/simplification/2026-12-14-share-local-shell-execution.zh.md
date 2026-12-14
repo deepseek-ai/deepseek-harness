@@ -12,7 +12,7 @@ Bash 和 PowerShell 需要遵循相同的命令启动和停止规则。分开实
 
 [LocalShellExecutor](../../../../packages/shell/shell-local/src/index.ts) 解析请求并提供子进程设置。两个提供方共用它的配置字段，各自选择可执行文件、参数和环境。只有 PowerShell 解析 `pwshPath` 并设置 UTF-8 输出。沙箱子类准备受限执行的参数并判定沙箱是否拒绝了操作。
 
-[executeLocalCommand](../../../../packages/shell/shell-local/src/local.ts) 负责单条命令直至结算。当 `onExpiry` 为 `'kill'` 时，异步准备与执行共用一个 deadline。执行器根据中止原因识别自己的定时器，在结算时记录停止原因。即使外层 deadline 使用相同的错误码，或调用方随后取消，结果也不会因此改变。
+[LocalShellExecutor.executeArgv](../../../../packages/shell/shell-local/src/index.ts) 负责单条命令直至结算。当 `onExpiry` 为 `'kill'` 时，异步准备与执行共用一个 deadline。执行器根据中止原因识别自己的定时器，在结算时记录停止原因。即使外层 deadline 使用相同的错误码，或调用方随后取消，结果也不会因此改变。
 
 [子进程服务](../architecture/2026-07-28-portable-execution-world-consumers.zh.md) 管理进程范围。重载执行器时，正在运行的子进程仍由该服务管理。shell 工具负责任务登记、前台等待和结果渲染。持久终端需要跨命令保留状态，有独立的生命周期。
 

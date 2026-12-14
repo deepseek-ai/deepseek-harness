@@ -92,7 +92,7 @@ This section explains the design of the executor and points at the code that rea
 
 | File | Role |
 |---|---|
-| [`executeLocalCommand`](../shell-local/src/local.ts) | Shared deadlines, output collection and process settlement |
+| [`LocalShellExecutor.executeArgv`](../shell-local/src/index.ts) | Shared deadlines, output collection and process settlement |
 | [`src/index.ts`](src/index.ts) | `PwshLocalExecutor`, `Config`, command arguments and terminal settings |
 | [`src/resolve.ts`](src/resolve.ts) | Pure `resolvePwshPath`/`candidatePwshPaths` executable resolution |
 | `tests/` | Exercised behavior: budgets, classification, resolution, background handles |

@@ -37,7 +37,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节</summary>
 
-[提供方基类](src/index.ts) 解析工作目录和各项限制。启动进程时依次应用终端环境、`env` 和 `dshEnv`。子进程服务对每个流分别执行内存和 spill 限制。[命令执行逻辑](src/local.ts) 将消费游标与按偏移读取、最终结果分开管理。
+[提供方基类](src/index.ts) 解析工作目录和各项限制。启动进程时依次应用终端环境、`env` 和 `dshEnv`。子进程服务对每个流分别执行内存和 spill 限制。`executeArgv` 将消费游标与按偏移读取、最终结果分开管理。
 
 当 `onExpiry: 'kill'` 时，准备与执行共用一个中止信号。准备期间超时会返回输出为空的超时句柄。调用方在准备期间取消会导致 `execute()` 拒绝。两种情况下都不会在准备完成后启动进程。当策略为 `'none'` 时，执行器不设 deadline，调用方仍可取消。
 

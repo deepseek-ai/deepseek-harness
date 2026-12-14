@@ -87,7 +87,7 @@ if (result.timedOut) console.log('timed out after', result.timeoutMs)
 
 | 文件 | 职责 |
 |---|---|
-| [`executeLocalCommand`](../shell-local/src/local.ts) | 两种 shell 共用的 deadline、输出收集和进程结算逻辑 |
+| [`LocalShellExecutor.executeArgv`](../shell-local/src/index.ts) | 两种 shell 共用的 deadline、输出收集和进程结算逻辑 |
 | [`src/index.ts`](src/index.ts) | `LocalBashExecutor`、`Config`、命令参数和终端设置 |
 | `tests/executor.spec.ts` | 已演练的行为：预算、分类、后台句柄、归属 |
 | `tests/settings.spec.ts` | 设置段叠加在组合条目之上 |

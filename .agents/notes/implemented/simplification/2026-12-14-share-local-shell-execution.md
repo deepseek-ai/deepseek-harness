@@ -12,7 +12,7 @@ Bash and PowerShell need the same rules for starting and stopping a command. Sep
 
 [LocalShellExecutor](../../../../packages/shell/shell-local/src/index.ts) resolves a request and supplies the subprocess settings. Both providers use its configuration fields. Each selects its executable, arguments and environment. PowerShell alone resolves `pwshPath` and sets UTF-8 output. Sandbox subclasses prepare confined arguments and classify denials.
 
-[executeLocalCommand](../../../../packages/shell/shell-local/src/local.ts) owns one command through settlement. A single deadline covers asynchronous preparation and execution when `onExpiry` is `'kill'`. The executor identifies its own timer by its abort reason and records the cause at settlement. This keeps an outer deadline with the same code and a later cancellation from changing the result.
+[LocalShellExecutor.executeArgv](../../../../packages/shell/shell-local/src/index.ts) owns one command through settlement. A single deadline covers asynchronous preparation and execution when `onExpiry` is `'kill'`. The executor identifies its own timer by its abort reason and records the cause at settlement. This keeps an outer deadline with the same code and a later cancellation from changing the result.
 
 The [subprocess service](../architecture/2026-07-28-portable-execution-world-consumers.md) owns the process range. Reloading an executor leaves a running child under that service's control. The shell tools own job registration, foreground waits and rendering. A persistent terminal keeps state across commands and has its own lifetime.
 

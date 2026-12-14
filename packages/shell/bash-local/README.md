@@ -87,7 +87,7 @@ This section explains the design of the executor and points at the code that rea
 
 | File | Role |
 |---|---|
-| [`executeLocalCommand`](../shell-local/src/local.ts) | Shared deadlines, output collection and process settlement |
+| [`LocalShellExecutor.executeArgv`](../shell-local/src/index.ts) | Shared deadlines, output collection and process settlement |
 | [`src/index.ts`](src/index.ts) | `LocalBashExecutor`, `Config`, command arguments and terminal settings |
 | `tests/executor.spec.ts` | Exercised behavior: budgets, classification, background handles, ownership |
 | `tests/settings.spec.ts` | Settings layering over the composition entry |
