@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 /// One motion in target-window points. The sequence stays fixed when the target moves or resizes.
 struct CursorCue: Equatable {

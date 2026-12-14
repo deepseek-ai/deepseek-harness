@@ -84,6 +84,52 @@ export const CLIENT_NOTES: readonly string[] = [
 // detection is told to skip the data rather than the file.
 export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
   {
+    key: 'app-cast.post-effect',
+    kind: 'keyed',
+    scope: 'root',
+    summary: 'A provider renders its latest snapshot in the preview, above video and below panel controls.',
+    doc: 'A provider renders its latest snapshot in the preview, above video and below panel controls.',
+    registerOptions: [
+      {
+        name: 'key',
+        requirement: 'required',
+        type: 'string',
+        doc: 'Your cell key: the entry renders where the owner dispatches this exact key. Registering an already-occupied key replaces that occupant.',
+      },
+    ],
+    ownerProps: [
+      '/** A snapshot for a registered post-effect. Replacing it does not replace the captured video. */\nexport interface AppCastEffect {\n  /** Provider-owned scalar values. The matching Client component validates its own fields. */\n  readonly data: Readonly<Record<string, string | number | boolean>>\n  /** Bounds from the document\'s top left in window units. Omit for a full-document effect. */\n  readonly rect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }\n}',
+    ],
+    ownerPropsReferences: [],
+    standardProps: [
+      'useRemoteAccess: (action: RemoteEndpoint) => boolean',
+      'useResource: UseResource',
+      'useContextMenu: UseContextMenu',
+      'useWorkspaces: SnapshotSelectorHook<WorkspaceSnapshot>',
+      'usePanelInfo: UsePanelInfo',
+      'useDocumentPortal: () => FC<DocumentPortalProps>',
+      'useDocumentViewport: () => DocumentViewport',
+      'useMediaQuery: (query: string) => boolean',
+      'useMobile: () => boolean',
+      'useSessionStatus: UseSessionStatus',
+      'useSessions: UseSessions',
+      'useSessionRetainInfo: UseSessionRetainInfo',
+      'useSessionAccess: (sessionId: SessionId, action: RemoteEndpoint) => boolean',
+      'useTheme: SnapshotSelectorHook<ThemeSnapshot>',
+      'useWorkspaceAccess: (workspaceId: WorkspaceId, action: RemoteEndpoint) => boolean',
+    ],
+    keyDomain: 'open: any string the owner dispatches (no compile-time key set), already taken: cua-pointer',
+    hookContext: '',
+    slotInject: '',
+    declaredBy: 'an entry in \'shell.overlay\' (app-cast), so it exists while that entry is mounted',
+    occupants: [
+      'cua-animations Pointer key \'cua-pointer\'',
+    ],
+    replaceRisk: 'shadows-shipped-ui',
+    example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'app-cast.post-effect\', () => ctx.slots.register(\n      { name: \'app-cast.post-effect\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+    source: 'packages/computer-use/app-cast/src/client/mount.ts:24',
+  },
+  {
     key: 'connectors.actions',
     kind: 'list',
     scope: 'root',
