@@ -30,10 +30,15 @@ function position(progress: number): number {
 }
 
 function cadence(ms: number, frameRate: number): string {
-  const frames = Math.min(600, Math.floor(ms * frameRate / 1000))
+  // Hold each sample for one preview interval, clipping only the last interval to the end of the move.
+  const interval = Math.max(1000 / frameRate, ms / 600)
+  const frames = Math.ceil(ms / interval)
   if (frames < 2) return 'step-end'
-  const stops = Array.from({ length: frames }, (_, i) =>
-    [position(i / frames), String(i / frames * 100) + '%', String((i + 1) / frames * 100) + '%'].join(' '))
+  const stops = Array.from({ length: frames }, (_, i) => {
+    const start = i * interval / ms
+    const end = Math.min(1, (i + 1) * interval / ms)
+    return `${position(start)} ${start * 100}% ${end * 100}%`
+  })
   return 'linear(' + stops.join(', ') + ', 1 100%)'
 }
 
@@ -54,13 +59,16 @@ function Motion({ cue, width, height, frameRate }: MotionProps): ReactNode {
   const down = 75
   const contact = travel + down
   const slideStart = reducedMotion ? 200 : contact + 200
-  const lastContact = clicks > 1 ? contact + holdMs + 118.5 : contact
+  const lift = contact + holdMs
+  const pressAgain = lift + 60
+  const lastContact = clicks > 1 ? pressAgain + 58.5 : contact
   const release = drag ? slideStart + slide : lastContact + holdMs
   const delay = (at: number) => `${at - elapsed}ms`
   const style = {
     '--from': translate(fromX, fromY), '--at': translate(x, y), '--delta': translate(toX - x, toY - y),
     '--begin': delay(0), '--travel': `${travel}ms`, '--approach-curve': approachCurve,
-    '--press': delay(travel), '--down': `${down}ms`, '--contact': delay(contact), '--second': delay(lastContact),
+    '--press': delay(travel), '--down': `${down}ms`, '--contact': delay(contact),
+    '--lift': delay(lift), '--press-again': delay(pressAgain), '--second': delay(lastContact),
     '--start': delay(slideStart), '--slide': `${slide}ms`, '--slide-curve': slideCurve,
     '--release': delay(release),
   } as CSSProperties
@@ -75,7 +83,7 @@ function Motion({ cue, width, height, frameRate }: MotionProps): ReactNode {
         {clicks > 0 && <span className={css.ripple} />}
         {clicks > 1 && <span className={css.ripple} />}
         <div className={drag ? css.slide : undefined}>
-          <span className={css.tip} data-pressed={clicks > 0 || undefined} />
+          <span className={css.tip} data-pressed={clicks > 0 || undefined} data-double={clicks > 1 || undefined} />
         </div>
       </div>
     </div>

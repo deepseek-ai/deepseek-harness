@@ -42,6 +42,14 @@
   animation: press var(--down) ease-out var(--press) forwards, release 170ms ease-out var(--release) forwards;
 }
 
+.tip[data-double] {
+  animation:
+    press var(--down) ease-out var(--press) forwards,
+    release calc(var(--press-again) - var(--lift)) ease-out var(--lift) forwards,
+    press calc(var(--second) - var(--press-again)) ease-out var(--press-again) forwards,
+    release 170ms ease-out var(--release) forwards;
+}
+
 @keyframes press {
   to { transform: scale(0.86); }
 }

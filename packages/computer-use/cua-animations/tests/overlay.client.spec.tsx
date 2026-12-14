@@ -100,8 +100,25 @@ it.each([
   const view = render(<Pointer {...props({ clicks, holdMs })} frameRate={120} />)
   const style = (view.container.firstElementChild as HTMLElement).style
   expect(style.getPropertyValue('--contact')).toBe('375ms')
+  expect(view.container.querySelector('[data-double]') !== null).toBe(clicks === 2)
+  if (clicks === 2) {
+    expect(style.getPropertyValue('--lift')).toBe(`${375 + holdMs}ms`)
+    expect(style.getPropertyValue('--press-again')).toBe(`${435 + holdMs}ms`)
+  }
   expect(style.getPropertyValue('--second')).toBe(`${lastContact}ms`)
   expect(style.getPropertyValue('--release')).toBe(`${release}ms`)
   expect(style.getPropertyValue('--slide')).toBe('0ms')
   expect(style.getPropertyValue('--slide-curve')).toBe('step-end')
+})
+
+it('keeps the sample at 66.7 ms when a 120 ms slide ends before the next frame at 15 fps', () => {
+  const view = render(<Pointer {...props({ clicks: 1, toX: 150, dragMs: 120 })} />)
+  const style = (view.container.firstElementChild as HTMLElement).style
+  const curve = style.getPropertyValue('--slide-curve')
+  const stopsMs = Array.from(curve.matchAll(/([\d.]+)%/gu), match => Number(match[1]) / 100 * 120)
+  expect(stopsMs).toHaveLength(5)
+  expect(stopsMs[1]).toBeCloseTo(1000 / 15)
+  expect(stopsMs[2]).toBeCloseTo(1000 / 15)
+  expect(stopsMs.slice(3)).toEqual([120, 120])
+  expect(style.getPropertyValue('--slide')).toBe('120ms')
 })
