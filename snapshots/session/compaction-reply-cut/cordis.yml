@@ -1,0 +1,30 @@
+# The trigger is 7,098 tokens: the 10,098-token window less the 3,000-token
+# output cap. The second request stays below it and still leaves less room
+# than that cap with its margin, so the adapter receives a lower cap. The
+# scripted reply stops there: the session condenses its history and asks again.
+
+- id: agent-instructions
+  disabled: true
+
+- id: llm-deepseek
+  config:
+    models:
+      - id: deepseek-v4-flash
+        contextWindow: 10098
+        maxTokens: 3000
+
+- id: compaction-basic
+  config:
+    thresholdRatio: 0.99
+    headroomTokens: 0
+    quoteTokens: 20
+    maxTokens: 512
+
+- insert:
+    - id: compaction-working-directory
+      name: '../../../packages/test-support/session-snapshot/tests/fixtures/compaction-working-directory.ts'
+
+# Fixed-budget compaction scenario: keep the recorded tool set, whose token counts the thresholds were tuned to.
+- id: tool-fs
+  config:
+    applyPatch: false

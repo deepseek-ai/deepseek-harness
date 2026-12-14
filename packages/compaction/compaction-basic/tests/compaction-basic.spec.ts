@@ -3495,11 +3495,15 @@ describe('automatic listener and loader composition', () => {
   function recover(
     ctx: Context,
     owner: Agent,
-    error: Error & { code?: string },
+    error: Error & { code?: string; cutAtMaxTokens?: number },
     signal = SIGNAL,
     next: () => Promise<RequestFinishAction> = () => Promise.resolve(undefined),
   ): Promise<boolean> {
-    const failure: LlmFailure = { message: error.message, code: error.code ?? 'UNKNOWN' }
+    const failure: LlmFailure = {
+      message: error.message,
+      code: error.code ?? 'UNKNOWN',
+      ...error.cutAtMaxTokens === undefined ? {} : { cutAtMaxTokens: error.cutAtMaxTokens },
+    }
     const turn = owner.session.snapshotEvents().findLast(event => event.type === 'turn/start')?.data.turn ?? 1
     return agentEvents(ctx, owner).waterfall(
       'agent/request-finish',
@@ -3520,6 +3524,14 @@ describe('automatic listener and loader composition', () => {
 
   function overflow(message = 'provider overflow'): Error & { code: string } {
     return Object.assign(new Error(message), { code: CONTEXT_WINDOW_EXCEEDED_CODE })
+  }
+
+  /** The failure that replaces a reply cut at an output cap lowered to fit the window. */
+  function cutReply(): Error & { code: string; cutAtMaxTokens: number } {
+    return Object.assign(new Error('reply stopped at the lowered output cap'), {
+      code: CONTEXT_WINDOW_EXCEEDED_CODE,
+      cutAtMaxTokens: 100,
+    })
   }
 
   it('compacts before a step above threshold using the durable routed model and remains idle below it', async () => {
@@ -3839,6 +3851,42 @@ describe('automatic listener and loader composition', () => {
       code: CONTEXT_WINDOW_EXCEEDED_CODE,
     })
     expect(warnings).toContainEqual(expect.stringContaining('preserving the original request error'))
+  })
+
+  it('sends a reply cut at a lowered output cap again once when recovery throws', async () => {
+    const ctx = createContext()
+    const warnings: string[] = []
+    ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof ctx.logger.warn
+    const compact = new TestCompactionEngine(ctx, { maxOverflowRetries: 1 })
+    compact.error = new Error('summary unavailable')
+    const compactSpy = vi.spyOn(compact, 'compactIfNeeded')
+    const owner = agent(await conversation(ctx, 3), MODEL)
+
+    expect(await recover(ctx, owner, cutReply())).toBe(true)
+    expect(warnings).toContainEqual(expect.stringContaining('sending the request again unchanged'))
+    compactSpy.mockClear()
+    expect(await recover(ctx, owner, cutReply())).toBe(false)
+    expect(compactSpy).not.toHaveBeenCalled()
+  })
+
+  it('sends a cut reply again once when the backend replaces nothing', async () => {
+    const ctx = createContext()
+    const compact = new TestCompactionEngine(ctx, { maxOverflowRetries: 1 })
+    vi.spyOn(compact, 'compactIfNeeded').mockResolvedValue(null)
+    const owner = agent(await conversation(ctx, 2), MODEL)
+
+    expect(await recover(ctx, owner, cutReply())).toBe(true)
+    expect(await recover(ctx, owner, cutReply())).toBe(false)
+  })
+
+  it('does not send a cut reply again when cancellation lands during the failed recovery', async () => {
+    const ctx = createContext()
+    const controller = new AbortController()
+    const compact = new TestCompactionEngine(ctx)
+    compact.mutateDuringSummary = () => { controller.abort('cancelled during summary') }
+    compact.error = new Error('summary cancelled')
+
+    expect(await recover(ctx, agent(await conversation(ctx, 3), MODEL), cutReply(), controller.signal)).toBe(false)
   })
 
   it('delegates once when overflow recovery throws a non-Error value', async () => {

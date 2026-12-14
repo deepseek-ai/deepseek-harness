@@ -10,8 +10,8 @@ import { CompactionEngine, ManualCompactionError } from '@deepseek-ai/dsh-compac
 import type { CompactionResult, CompactionTrigger } from '@deepseek-ai/dsh-compaction'
 import type { EpochHeader, Session, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
-import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, errorChain } from '@deepseek-ai/dsh-llm'
-import type { LlmCallConfig } from '@deepseek-ai/dsh-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, errorChain, isAgentLoopRequest } from '@deepseek-ai/dsh-llm'
+import type { LlmCallConfig, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { Agent, ModelSelection, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
@@ -31,6 +31,7 @@ import {
   compactSurfaceRegion,
   selectCompactableRange,
 } from './region.ts'
+import { fittedRequestCap } from './output-cap.ts'
 import { isSummaryInputFailure, isSummarySizeFailure, summarizeWithLlm } from './summarizer.ts'
 import type { SummarizationInput, SummaryResult, SummaryRoute } from './summarizer.ts'
 import type {
@@ -70,6 +71,30 @@ function switchedHeader(previous: EpochHeader | undefined, selection: Readonly<M
   const header: EpochHeader = { ...previous, config }
   delete header.adapterDefaults
   return header
+}
+
+/** Replace a `max-tokens` finish at a lowered output cap with a context-overflow failure. */
+async function * overflowOnCut(
+  stream: AsyncIterable<StreamChunk>,
+  maxTokens: number,
+  configured: number,
+): AsyncIterable<StreamChunk> {
+  for await (const chunk of stream) {
+    yield chunk.type === 'finish' && chunk.reason.kind === 'max-tokens'
+      ? {
+        type: 'finish',
+        reason: {
+          kind: 'error',
+          failure: {
+            code: CONTEXT_WINDOW_EXCEEDED_CODE,
+            message: `The reply stopped at an output cap of ${maxTokens} tokens, lowered from ${configured} `
+              + 'because the context window is nearly full.',
+            cutAtMaxTokens: maxTokens,
+          },
+        },
+      }
+      : chunk
+  }
 }
 
 /** Resolve the exact provider/model durably routed for the latest request. */
@@ -238,6 +263,36 @@ export class BasicCompactionEngine extends CompactionEngine {
       if (agent !== undefined) this.overflowRetries.delete(agent)
     })
 
+    // Overflow recoveries the session's current request has used, or `undefined` when none is left.
+    const usedOverflowRetries = (session: Session): number | undefined => {
+      const target = routedTarget(session)
+      if (target === undefined) return undefined
+      const agent = this.overflowAgents.get(session)
+      const retries = agent === undefined ? 0 : this.overflowRetries.get(agent) ?? 0
+      return retries < resolveTargetPolicy(this.config, target).maxOverflowRetries ? retries : undefined
+    }
+
+    // A request above the room its input leaves reaches its adapter with a
+    // lower output cap. While the step has a recovery left and history to
+    // compact, a reply cut at that cap ends as an overflow failure, which the
+    // listener below recovers.
+    ctx.on('llm/stream', (options, next) => {
+      const session = options.sessionId === undefined || !isAgentLoopRequest(options)
+        ? undefined
+        : ctx.sessions.get(options.sessionId)
+      const contextWindow = session?.requestContext()?.contextWindow
+      const configured = options.maxTokens
+      if (session === undefined || contextWindow === undefined || configured === undefined) return next()
+      const measurement = this.ctx.tokenMeter.measure(session)
+      const maxTokens = fittedRequestCap(configured, contextWindow, measurement.totalTokens)
+      if (maxTokens >= configured) return next()
+      ctx.llm.lowerMaxTokens(options, maxTokens)
+      return usedOverflowRetries(session) !== undefined
+        && selectCompactableRange(session, measurement, 0, false) !== null
+        ? overflowOnCut(next(), maxTokens, configured)
+        : next()
+    })
+
     ctx.on('agent/request-finish', async (
       { agent, reason, signal },
       next,
@@ -246,11 +301,11 @@ export class BasicCompactionEngine extends CompactionEngine {
       const { failure } = reason
       if (failure.code !== CONTEXT_WINDOW_EXCEEDED_CODE || signal.aborted) return next()
       this.overflowAgents.set(agent.session, agent)
-      const target = routedTarget(agent.session)
-      if (target === undefined) return next()
-      const policy = resolveTargetPolicy(this.config, target)
-      const retries = this.overflowRetries.get(agent) ?? 0
-      if (retries >= policy.maxOverflowRetries) return next()
+      const retries = usedOverflowRetries(agent.session)
+      if (retries === undefined) return next()
+      // A reply cut at a lowered output cap is sent again once, whether or not the compaction succeeds.
+      const cut = failure.cutAtMaxTokens !== undefined
+      if (cut) this.overflowRetries.set(agent, retries + 1)
 
       const generation = agent.session.surface.replaceGeneration
       let result: CompactionResult | null
@@ -270,17 +325,19 @@ export class BasicCompactionEngine extends CompactionEngine {
           this.overflowRetries.set(agent, retries + 1)
           return { kind: 'retry' }
         }
+        const unrecovered = cut ? 'sending the request again unchanged' : 'preserving the original request error'
         ctx.logger.warn(
           // oxlint-disable-next-line typescript/no-unnecessary-condition -- the signal can abort while recovery is awaited.
           `context-overflow compaction failed: ${message}; ${signal.aborted
             ? 'cancellation prevents retry'
-            : 'preserving the original request error'}`,
+            : unrecovered}`,
         )
-        return next()
+        // oxlint-disable-next-line typescript/no-unnecessary-condition -- the signal can abort while recovery is awaited.
+        return cut && !signal.aborted ? { kind: 'retry' } : next()
       }
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- the signal can abort while compaction is awaited.
-      if (signal.aborted
-        || agent.session.surface.replaceGeneration <= generation) return next()
+      if (signal.aborted) return next()
+      if (agent.session.surface.replaceGeneration <= generation) return cut ? { kind: 'retry' } : next()
       if (result !== null) logResult(result, 'context overflow recovery')
       this.overflowRetries.set(agent, retries + 1)
       return { kind: 'retry' }
