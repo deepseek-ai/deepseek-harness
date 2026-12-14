@@ -20,7 +20,7 @@ DSH no longer ships `@deepseek-ai/dsh-agent-tool-presentation`. Custom profiles,
    | `native` | `@deepseek-ai/dsh-tool-registry-native` |
    | `ptc` | `@deepseek-ai/dsh-tool-registry-ptc` |
 
-2. In a custom bundle or plugin, replace the selector in `package.json` dependencies and imports with each registry you use. Match the installed DSH version. Keep `@deepseek-ai/dsh-tools` on the host. It rejects `mode`.
+2. If a custom plugin mounts the selector with `ctx.plugin()` in `apply`, remove that call and the selector import. Declare the registry directly in the preset’s `plugins` list. The loader checks each row’s own dependencies. A plugin that requires only `tools` can still expose inherited native tools while its PTC child waits for `ptcRuntime`. In `package.json`, replace the selector dependency with the registry packages the bundle or plugin loads. Match the installed DSH version. Keep `@deepseek-ai/dsh-tools` on the host. It rejects `mode`.
 3. Enable one root per scope or omit the row to inherit the nearest root. The base bundle already declares both roots. To switch the base to PTC, set `disabled: true` on `tool-registry-native` and `disabled: false` on `tool-registry-ptc`.
 4. For PTC, the host must supply `systemPrompt` and a TypeScript `ptcRuntime`. Programs that run for an agent also need `workingDirectory`. The base bundle provides these services through `@deepseek-ai/dsh-system-prompt`, `@deepseek-ai/dsh-ptc-runtime-node` and `@deepseek-ai/dsh-working-directory`.
 5. Restart the profile and activate the preset. If it reports `waiting for ptcRuntime`, enable the provider on the host and retry activation. Run a tool and verify a direct call for native or a `run_code` call for PTC.
