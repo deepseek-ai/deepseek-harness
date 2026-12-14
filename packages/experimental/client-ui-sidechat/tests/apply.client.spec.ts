@@ -74,11 +74,19 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const refreshProjections = vi.fn((id: string) => id === 'failing' ? Promise.reject(new Error('offline')) : Promise.resolve())
   const binding = { sessionId: 'child' as SessionId }
   ctx.provide('sessions', { retain: vi.fn(() => ({ release, binding })), list, refreshProjections } as never)
-  const workspaceList = createSnapshotStore<{ archivedSessionIds: readonly SessionId[] }>({ archivedSessionIds: [] })
+  interface ListState {
+    archivedSessionIds: readonly SessionId[]
+    deletingSessionIds: readonly SessionId[]
+    capabilities: { sessionDelete: boolean }
+  }
+  const workspaceList = createSnapshotStore<ListState>({
+    archivedSessionIds: [], deletingSessionIds: [], capabilities: { sessionDelete: true },
+  })
   ctx.provide('workspaces', { list: workspaceList } as never)
   const archiveSession = vi.fn(() => Promise.resolve())
   const unarchiveSession = vi.fn(() => Promise.resolve())
-  ctx.provide('uiWorkspace', { archiveSession, unarchiveSession } as never)
+  const requestSessionDelete = vi.fn()
+  ctx.provide('uiWorkspace', { archiveSession, unarchiveSession, requestSessionDelete } as never)
   const allowed = createSnapshotStore(true)
   ctx.provide('remoteAccess', { source: () => allowed } as never)
   const setInheritedHistoryFolded = vi.fn()
@@ -143,17 +151,23 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   overlay.dismiss()
   expect(overlay.hooks.notice.getSnapshot()).toBeNull()
 
-  // The three `sidechat` context menu contributions resolve without shortcut commandIds and wire to the control.
+  // The four `sidechat` context menu contributions resolve without shortcut commandIds and wire to the control.
   const target: SidechatMenuTarget = { sessionId: 'child' as SessionId, title: 'Old', displayTitle: 'Child' }
   const signal = new AbortController().signal
-  expect([...menus.keys()]).toEqual(['sidechat.rename', 'sidechat.id', 'sidechat.archive'])
+  expect([...menus.keys()]).toEqual(['sidechat.rename', 'sidechat.id', 'sidechat.archive', 'sidechat.delete'])
   for (const entry of menus.values()) expect(entry.observe?.(target).length).toBeGreaterThan(0)
   const renameItems = await menus.get('sidechat.rename')!.resolve(target, signal)
   const copyItems = await menus.get('sidechat.id')!.resolve(target, signal)
   const archiveItems = await menus.get('sidechat.archive')!.resolve(target, signal)
+  const deleteItems = await menus.get('sidechat.delete')!.resolve(target, signal)
   expect(renameItems.map(item => [item.id, item.commandId])).toEqual([['rename', undefined]])
   expect(copyItems.map(item => [item.id, item.commandId])).toEqual([['copy', undefined]])
   expect(archiveItems.map(item => [item.id, item.commandId])).toEqual([['archive', undefined]])
+  // Delete follows archive in its group, without a separator, and asks for the Workspace delete confirmation.
+  expect(deleteItems).toMatchObject([{ id: 'delete', label: 'menu.delete', icon: { key: 'workspace.delete' }, danger: true }])
+  expect(deleteItems[0]!.separatorBefore).toBeUndefined()
+  void deleteItems[0]!.run?.()
+  expect(requestSessionDelete).toHaveBeenCalledExactlyOnceWith('child')
 
   void renameItems[0]!.run?.()
   expect(overlay.hooks.renameTarget.getSnapshot()).toEqual({ sessionId: 'child', title: 'Old' })
@@ -176,7 +190,7 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   // Archiving in `workspaces.list` closes open sidechat tabs on a microtask while leaving other tabs alone,
   // and pinning an already-archived tab skips retention and closes it too.
   closeIn.mockClear()
-  workspaceList.set({ archivedSessionIds: ['listed' as SessionId, 'child' as SessionId] })
+  workspaceList.set({ ...workspaceList.getSnapshot(), archivedSessionIds: ['listed' as SessionId, 'child' as SessionId] })
   expect(closeIn).not.toHaveBeenCalled()
   await Promise.resolve()
   expect(closeIn).toHaveBeenCalledExactlyOnceWith('main', 'tab-child')
@@ -186,10 +200,15 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   await Promise.resolve()
   expect(closeIn).toHaveBeenCalledExactlyOnceWith('main', 'tab-child')
   expect(await menus.get('sidechat.archive')!.resolve(target, signal)).toEqual([])
-  workspaceList.set({ archivedSessionIds: [] })
+  workspaceList.set({ ...workspaceList.getSnapshot(), archivedSessionIds: [] })
+  // A Host whose Session storage cannot delete offers no delete action.
+  workspaceList.set({ ...workspaceList.getSnapshot(), capabilities: { sessionDelete: false } })
+  expect(await menus.get('sidechat.delete')!.resolve(target, signal)).toEqual([])
+  workspaceList.set({ ...workspaceList.getSnapshot(), capabilities: { sessionDelete: true } })
   allowed.set(false)
   expect(await menus.get('sidechat.rename')!.resolve(target, signal)).toEqual([])
   expect(await menus.get('sidechat.archive')!.resolve(target, signal)).toEqual([])
+  expect(await menus.get('sidechat.delete')!.resolve(target, signal)).toEqual([])
 
   expect(records.get('conversation.session.panel.section')!.label!()).toBe('section.title')
   const section = records.get('conversation.session.panel.section')!.inject!('main' as SessionId) as SidechatSectionInjected
@@ -211,7 +230,7 @@ it('mounts the Remote, registers contributions through effects, and removes all 
 
   await fiber.dispose()
   closeIn.mockClear()
-  workspaceList.set({ archivedSessionIds: ['child' as SessionId] })
+  workspaceList.set({ ...workspaceList.getSnapshot(), archivedSessionIds: ['child' as SessionId] })
   await Promise.resolve()
   expect(closeIn).not.toHaveBeenCalled()
   expect(records.size).toBe(0)
@@ -234,7 +253,7 @@ it('loads the browser entry through its generated Remote contribution', async ()
   ctx.provide('slots', { inject: (_name: string, register: () => () => void) => ctx.effect(register), register: () => () => {} } as never)
   ctx.provide('locale', { register: () => () => {}, bind: () => (key: string) => key } as never)
   ctx.provide('sessions', { list: { getSnapshot: () => ({ ids: [], byId: {} }), subscribe: () => () => {} } } as never)
-  ctx.provide('workspaces', { list: { getSnapshot: () => ({ archivedSessionIds: [] }), subscribe: () => () => {} } } as never)
+  ctx.provide('workspaces', { list: { getSnapshot: () => ({ archivedSessionIds: [], deletingSessionIds: [] }), subscribe: () => () => {} } } as never)
   ctx.provide('uiWorkspace', {} as never)
   ctx.provide('remoteAccess', { source: () => ({ getSnapshot: () => true, subscribe: () => () => {} }) } as never)
   for (const name of ['resources', 'sidebarRightTabs', 'commandUi', 'contextMenus']) ctx.provide(name, { register: () => () => {} } as never)

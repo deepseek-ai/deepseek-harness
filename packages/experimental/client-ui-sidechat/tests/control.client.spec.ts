@@ -33,7 +33,9 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
   const unclosableSessions = new Set<SessionId>()
   const mountedStore = createSnapshotStore<SessionId | undefined>(mounted ?? undefined)
   const openTabs = createSnapshotStore<{ sessionId: SessionId; tabId: string; kind: string; contentId: string }[]>([])
-  const workspaceList = createSnapshotStore<{ archivedSessionIds: readonly SessionId[] }>({ archivedSessionIds: [] })
+  const workspaceList = createSnapshotStore<{ archivedSessionIds: readonly SessionId[]; deletingSessionIds: readonly SessionId[] }>({
+    archivedSessionIds: [], deletingSessionIds: [],
+  })
   const fork = vi.fn((_request: { sessionId: SessionId }) => Promise.resolve(ok({ sessionId: CHILD })))
   const rename = vi.fn((_request: { sessionId: SessionId; title: string }) => Promise.resolve(ok({ title: 'renamed', seq: 1 })))
   const archiveSession = vi.fn((_sessionId: SessionId, _options?: { readonly stopActivity?: boolean }) => Promise.resolve())
@@ -308,9 +310,9 @@ describe('SidechatControl row actions', () => {
     expect(h.error).toHaveBeenCalledTimes(3)
   })
 
-  it('stops and archives on confirmation, watches archived tabs across windows, reopens closed tabs on Undo, and drops late outcomes after disposal', async () => {
+  it('stops and archives on confirmation, watches archived and deleting tabs across windows, reopens closed tabs on Undo, and drops late outcomes after disposal', async () => {
     const h = harness()
-    const stopWatching = h.control.watchArchivedTabs()
+    const stopWatching = h.control.watchHiddenTabs()
     onTestFinished(() => { stopWatching() })
     // Simulate workspace archive arriving inside `archiveSession` before its Promise settles (and across other tabs).
     h.openTabs.set([
@@ -318,7 +320,7 @@ describe('SidechatControl row actions', () => {
       { sessionId: MAIN, tabId: 'tab-file', kind: 'file', contentId: 'dsh-resource://file/session/main/a.ts' },
     ])
     h.archiveSession.mockImplementationOnce(async () => {
-      h.workspaceList.set({ archivedSessionIds: [CHILD] })
+      h.workspaceList.set({ archivedSessionIds: [CHILD], deletingSessionIds: [] })
     })
     await h.control.stopAndArchive(CHILD)
     expect(h.archiveSession).toHaveBeenCalledWith(CHILD, { stopActivity: true })
@@ -335,7 +337,7 @@ describe('SidechatControl row actions', () => {
     })
     h.openTabs.set([{ sessionId: SOURCE, tabId: 'tab-restored', kind: 'sidechat', contentId: sidechatAddress(CHILD) }])
     // Coalesce a second notification in the same synchronous turn before the microtask flushes.
-    h.workspaceList.set({ archivedSessionIds: [CHILD] })
+    h.workspaceList.set({ archivedSessionIds: [CHILD], deletingSessionIds: [] })
     insidePublish = false
     unsubscribeProbe()
     expect(closedSynchronously).toEqual([])
@@ -351,7 +353,13 @@ describe('SidechatControl row actions', () => {
     h.control.closeArchivedTab(CHILD)
     expect(h.closedTabs.at(-1)).toEqual({ sessionId: MAIN, tabId: 'tab-adopted' })
 
-    h.workspaceList.set({ archivedSessionIds: [] })
+    // A child being deleted closes its tabs like an archived one.
+    h.openTabs.set([{ sessionId: MAIN, tabId: 'tab-deleting', kind: 'sidechat', contentId: sidechatAddress(CHILD) }])
+    h.workspaceList.set({ archivedSessionIds: [], deletingSessionIds: [CHILD] })
+    await Promise.resolve()
+    expect(h.closedTabs.at(-1)).toEqual({ sessionId: MAIN, tabId: 'tab-deleting' })
+
+    h.workspaceList.set({ archivedSessionIds: [], deletingSessionIds: [] })
     h.control.undoArchive(CHILD, [MAIN])
     await vi.waitFor(() => {
       expect(h.opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD), options: { kind: 'sidechat' } }])
@@ -365,19 +373,19 @@ describe('SidechatControl row actions', () => {
 
     // Unsubscribing or disposing before a queued microtask runs cancels the pending close pass.
     const unsubscribedBeforeFlush = harness()
-    unsubscribedBeforeFlush.workspaceList.set({ archivedSessionIds: [CHILD] })
+    unsubscribedBeforeFlush.workspaceList.set({ archivedSessionIds: [CHILD], deletingSessionIds: [] })
     unsubscribedBeforeFlush.openTabs.set([{ sessionId: MAIN, tabId: 'tab-skip', kind: 'sidechat', contentId: sidechatAddress(CHILD) }])
-    const stopEarly = unsubscribedBeforeFlush.control.watchArchivedTabs()
+    const stopEarly = unsubscribedBeforeFlush.control.watchHiddenTabs()
     stopEarly()
     await Promise.resolve()
     expect(unsubscribedBeforeFlush.closedTabs).toEqual([])
 
     const disposedBeforeFlush = harness()
-    const stopDisposed = disposedBeforeFlush.control.watchArchivedTabs()
+    const stopDisposed = disposedBeforeFlush.control.watchHiddenTabs()
     onTestFinished(() => { stopDisposed() })
     await Promise.resolve()
     disposedBeforeFlush.openTabs.set([{ sessionId: MAIN, tabId: 'tab-disposed', kind: 'sidechat', contentId: sidechatAddress(CHILD) }])
-    disposedBeforeFlush.workspaceList.set({ archivedSessionIds: [CHILD] })
+    disposedBeforeFlush.workspaceList.set({ archivedSessionIds: [CHILD], deletingSessionIds: [] })
     disposedBeforeFlush.control.dispose()
     disposedBeforeFlush.control.closeArchivedTab(CHILD)
     await Promise.resolve()

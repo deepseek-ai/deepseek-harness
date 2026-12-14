@@ -29,9 +29,11 @@ function side(id: string, updatedAt: number, extra: Partial<Summary> = {}): Summ
   return { id, displayTitle: `Title ${id}`, origin: 'side', parentId: 'main', running: false, updatedAt, ...extra }
 }
 
-/** Section seats the rows read beside the Session list: the archive set, the open menu's opener, and the menu gesture. */
+/** Section seats the rows read beside the Session list: the archive and deletion sets, the open menu's opener, and the menu gesture. */
 function rowSeats(archived: readonly string[] = []) {
-  const workspaces = createSnapshotStore<{ archivedSessionIds: readonly string[] }>({ archivedSessionIds: archived })
+  const workspaces = createSnapshotStore<{ archivedSessionIds: readonly string[]; deletingSessionIds: readonly string[] }>({
+    archivedSessionIds: archived, deletingSessionIds: [],
+  })
   const menuOpener = createSnapshotStore<string | null>(null)
   const onRowContextMenu = vi.fn()
   const onRowKeyDown = vi.fn((event: React.KeyboardEvent<HTMLElement>) => {
@@ -220,11 +222,19 @@ it('leaves archived side conversations out and lists them again once unarchived'
   const { view, workspaces } = renderSection([side('kept', 2), side('gone', 1)], new Map(), 'main', undefined, ['gone'])
   expect(view.getAllByRole('button').map(row => row.textContent)).toEqual(['Title kept'])
   // The last unarchived one archived: the section renders nothing, title and all.
-  act(() => { workspaces.set({ archivedSessionIds: ['gone', 'kept'] }) })
+  act(() => { workspaces.set({ archivedSessionIds: ['gone', 'kept'], deletingSessionIds: [] }) })
   expect(view.container.innerHTML).toBe('')
   // Undo from the archive notice restores both rows.
-  act(() => { workspaces.set({ archivedSessionIds: [] }) })
+  act(() => { workspaces.set({ archivedSessionIds: [], deletingSessionIds: [] }) })
   expect(view.getAllByRole('button').map(row => row.textContent)).toEqual(['Title kept', 'Title gone'])
+})
+
+it('leaves side conversations being deleted out, and lists one again when its deletion fails', () => {
+  const { view, workspaces } = renderSection([side('kept', 2), side('doomed', 1)], new Map())
+  act(() => { workspaces.set({ archivedSessionIds: [], deletingSessionIds: ['doomed'] }) })
+  expect(view.getAllByRole('button').map(row => row.textContent)).toEqual(['Title kept'])
+  act(() => { workspaces.set({ archivedSessionIds: [], deletingSessionIds: [] }) })
+  expect(view.getAllByRole('button').map(row => row.textContent)).toEqual(['Title kept', 'Title doomed'])
 })
 
 it('folds a list that would hold back two rows or more and unfolds it on request', () => {
@@ -279,7 +289,7 @@ it('re-renders only when its own rows change, not on updates or archives elsewhe
   act(() => {
     list.set({ byId: { ...list.getSnapshot().byId, other: { id: 'other', displayTitle: 'Renamed', running: true, updatedAt: 9 } }, projectionsBySession: projection(['mine']) })
     statuses.set(new Map([['other', { running: true }]]))
-    workspaces.set({ archivedSessionIds: ['other'] })
+    workspaces.set({ archivedSessionIds: ['other'], deletingSessionIds: ['other'] })
   })
   expect(renders).toBe(1)
 

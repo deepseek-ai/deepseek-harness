@@ -656,6 +656,12 @@ describe('ui-workspace apply', () => {
     expect(deleteSession).not.toHaveBeenCalled()
     confirm.settleSessionDelete()
     expect(confirm.hooks.deleteRequest.getSnapshot()).toBeNull()
+    // Another plugin's menu asks through the service and raises the same confirmation; a later request replaces it.
+    b.ctx.uiWorkspace.requestSessionDelete(sid('side'))
+    b.ctx.uiWorkspace.requestSessionDelete(sid('doomed'))
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'doomed' })
+    confirm.settleSessionDelete()
+    expect(deleteSession).not.toHaveBeenCalled()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       const outcomes = ['sessionDeleted', 'sessionDeleted', 'sessionDeleteInUse', 'sessionDeleteFailed', 'sessionDeleteFailed']

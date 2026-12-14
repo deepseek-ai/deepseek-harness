@@ -47,7 +47,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import {
   type ArchiveSessionInjected, type DirectoryFlowSlotName, type ForkSessionInjected, menuOpenStateFactory, type PinSessionInjected,
   type SessionArchiveConfirmInjected, type SessionArchiveConfirmRequest,
-  type DeleteSessionInjected, type SessionDeleteConfirmInjected, type SessionDeleteConfirmRequest,
+  type DeleteSessionInjected, type SessionDeleteConfirmInjected,
   type RenameSessionInjected, type RowToast, type RowToastInjected, type RowToastState, type SessionRenameDialogInjected,
   type WorkspaceActionRequest, type SessionIdInjected, type WorkspaceBrowserInjected, type WorkspacePickerInjected,
 } from './contract/slots.ts'
@@ -294,13 +294,12 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   // Deletion asks first because it cannot be undone. The dialog closes as soon
   // as it starts, the Sessions disappear while the Host deletes them, and a
   // notice reports the outcome; a Session already gone reads as deleted.
-  const deleteRequest = createSnapshotStore<SessionDeleteConfirmRequest | null>(null)
   const deleteInjected = (): DeleteSessionInjected => ({
-    requestSessionDelete: (sessionId) => { deleteRequest.set({ sessionId }) },
+    requestSessionDelete: (sessionId) => { uiWorkspace.requestSessionDelete(sessionId) },
   })
   const deleteConfirmInjected = (): SessionDeleteConfirmInjected => ({
-    hooks: { deleteRequest },
-    settleSessionDelete: () => { deleteRequest.set(null) },
+    hooks: { deleteRequest: uiWorkspace.deleteRequest },
+    settleSessionDelete: () => { uiWorkspace.deleteRequest.set(null) },
     deleteSession: (sessionId) => {
       uiWorkspace.deleteSession(sessionId).then(() => { notify({ kind: 'sessionDeleted' }) }).catch((reason: unknown) => {
         // Client plugin bundles do not share error-class identity, so the check goes by name.

@@ -177,10 +177,10 @@ function SidechatRow({ row, dismissOverlay, useMenuOpener, useContextMenu, open,
 /**
  * List the Session's side conversations, read from its `sideConversations` projection, each with its status dot in
  * the icon column while it runs or waits for the user and the conversation glyph otherwise. An archived side
- * conversation leaves the list. Running ones and ones waiting for the user come first, then the most recently
+ * conversation, or one being deleted, leaves the list. Running ones and ones waiting for the user come first, then the most recently
  * updated; five rows show and then a fold control, once that holds back two rows or more. A row opens its
  * conversation in the right Sidebar and closes the panel's overlay; its More
- * button, and a context-menu gesture on the row, open the `sidechat` context menu: rename, copy session ID, and archive.
+ * button, and a context-menu gesture on the row, open the `sidechat` context menu: rename, copy session ID, archive, and delete.
  * The section renders nothing while the Session has no unarchived side conversation.
  * @param props - Session list, status, Workspace and menu seats, the panel owner values, the fold store, the open callback, and copy.
  * @returns the section body, or null with nothing to show.
@@ -203,17 +203,19 @@ export function SidechatSection({
     const status = statuses.get(member.id)
     return status === undefined ? undefined : dotState(status, member.running)
   }), shallowEqual)
-  const archived = useWorkspaces(state => members.map(member => state.archivedSessionIds.includes(member.id)), shallowEqual)
+  // Archived side conversations and ones being deleted leave the list, as they leave the left sidebar.
+  const hidden = useWorkspaces(state => members.map(member => state.archivedSessionIds.includes(member.id)
+    || state.deletingSessionIds.includes(member.id)), shallowEqual)
   const unfolded = useStore(state => state.unfolded)
   // Rows that run or wait for the user come first, then the most recently updated.
   const rows = useMemo((): readonly SidechatRow[] => members
     .flatMap((member, index) => {
-      if (archived[index] === true) return []
+      if (hidden[index] === true) return []
       const fallback: SidechatDotState = member.running ? 'ongoing' : 'idle'
       return [{ ...member, state: states[index] ?? fallback }]
     })
     .sort((left, right) => Number(active(right.state)) - Number(active(left.state)) || right.updatedAt - left.updatedAt),
-  [members, states, archived])
+  [members, states, hidden])
   if (rows.length === 0) return null
   // Folding holds back two rows or more, since the fold control takes a row itself.
   const foldable = rows.length > FOLD_LIMIT + 1

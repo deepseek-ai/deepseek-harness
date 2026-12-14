@@ -22,7 +22,7 @@ import type {
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { DraftInitializationOptions } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { RowToast } from './contract/slots.ts'
+import type { RowToast, SessionDeleteConfirmRequest } from './contract/slots.ts'
 import { pinOrderAccounts, pinOrderSource } from './pin-order.ts'
 import { RecentSessionViews } from './recent-views.ts'
 import type { WorkspaceViewStoreActions } from './stores.ts'
@@ -111,6 +111,14 @@ export interface UiWorkspace {
    */
   deleteSession(sessionId: SessionId): Promise<readonly SessionId[]>
   /**
+   * Ask the user to confirm the permanent deletion of a Session in the
+   * Workspace delete confirmation; a confirmed deletion runs
+   * {@link deleteSession} and reports its outcome in a Workspace notice.
+   * A later request replaces one the user has not answered.
+   * @param sessionId - Session to delete with its subagents and side conversations.
+   */
+  requestSessionDelete(sessionId: SessionId): void
+  /**
    * Pin a Session on the Host, then lead it in its accounts' saved orders
    * (its Workspace group or Ungrouped, and the flat list). The order write
    * reads the memberships current at completion, so reorders that landed
@@ -190,6 +198,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   private readonly selection = createSnapshotStore<MainSelection>(
     {}, { persist: { name: 'dsh.sessions.current' } },
   )
+  /** The deletion awaiting the user's confirmation; the delete confirmation dialog reads and settles it. */
+  readonly deleteRequest = createSnapshotStore<SessionDeleteConfirmRequest | null>(null)
   private mainReference: SessionReference | undefined
   private readonly recentViews: RecentSessionViews
   private restorationNavigation: AbortSignal | undefined
@@ -437,6 +447,10 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     const current = this.mainReference?.sessionId
     if (current !== undefined && deleted.includes(current)) this.clearMain()
     return deleted
+  }
+
+  requestSessionDelete(sessionId: SessionId): void {
+    this.deleteRequest.set({ sessionId })
   }
 
   async archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[]> {

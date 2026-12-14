@@ -89,7 +89,7 @@ function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.slots.inject('sidechat.conversation', () => ctx.slots.register({
     name: 'sidechat.conversation',
   }, SidechatConversation)), 'sidechat: embedded Conversation')
-  ctx.effect(() => control.watchArchivedTabs(), 'sidechat: close archived tabs')
+  ctx.effect(() => control.watchHiddenTabs(), 'sidechat: close archived and deleting tabs')
   // The section reads the `useSessionStatus` seat, so it follows the status service; its rows open the plugin's
   // `sidechat` context menu, whose `opener` tells each row whether its own menu is open.
   ctx.inject(['uiSession.sessionStatus'], (scope) => {
@@ -155,4 +155,20 @@ function registerSidechatMenu(ctx: Context, control: SidechatControl, t: PropsLo
       }]
       : [],
   }), 'sidechat: archive menu')
+  // Same group as archive, after it; the Workspace delete confirmation asks first and reports the outcome.
+  ctx.effect(() => ctx.contextMenus.register({
+    id: 'sidechat.delete',
+    target: 'sidechat',
+    order: 400,
+    observe: ({ sessionId }) => [
+      ctx.workspaces.list, ctx.locale, ctx.remoteAccess.source('session', sessionId, 'workspace/deleteSession'),
+    ],
+    resolve: ({ sessionId }) => ctx.workspaces.list.getSnapshot().capabilities.sessionDelete
+      && ctx.remoteAccess.source('session', sessionId, 'workspace/deleteSession').getSnapshot()
+      ? [{
+        id: 'delete', label: t('menu.delete'), icon: { key: 'workspace.delete' }, danger: true,
+        run: () => { ctx.uiWorkspace.requestSessionDelete(sessionId) },
+      }]
+      : [],
+  }), 'sidechat: delete menu')
 }
