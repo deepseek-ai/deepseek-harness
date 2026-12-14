@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readlink, rm, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readlink, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -30,6 +30,13 @@ it('registers the outer AppImage, refreshes a moved image, and preserves an exte
   await installLinuxAppImageEntry(data, original, resources, refresh)
   expect(await readFile(entry, 'utf8')).toBe(previous)
   expect(refresh.mock.calls).toEqual([[join(data, 'applications')], [join(data, 'applications')]])
+  await unlink(entry)
+  const missing = join(root, 'missing.desktop')
+  await symlink(missing, entry)
+  await installLinuxAppImageEntry(data, moved, resources, refresh)
+  expect(await readlink(entry)).toBe(missing)
+  expect(await readlink(launch)).toBe(original)
+  await unlink(entry)
   await installLinuxAppImageEntry(data, moved, resources, refresh)
   expect(await readFile(entry, 'utf8')).toBe(previous)
   expect(await readlink(launch)).toBe(moved)

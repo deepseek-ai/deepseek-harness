@@ -1,11 +1,12 @@
 /** StatusNotifier queries for the session tray host and this process’s registered indicator. */
+import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
 const watcher = 'org.kde.StatusNotifierWatcher'
 
 async function busValue(...args: string[]): Promise<unknown> {
-  const { stdout } = await promisify(execFile)('busctl', ['--user', '--json=short', ...args], { timeout: 1500 })
+  const { stdout } = await promisify(execFile)('busctl', ['--user', '--json=short', ...args], { env: scrubbedParentEnv(), timeout: 1500 })
   const reply: unknown = JSON.parse(stdout)
   return typeof reply === 'object' && reply !== null && 'data' in reply ? reply.data : undefined
 }

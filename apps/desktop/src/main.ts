@@ -1627,7 +1627,11 @@ async function main(): Promise<void> {
 
   focusPrimaryWindow = (secondLaunch = false) => {
     if (quitting) return
-    if (isMandatory()) { mandatoryUI?.focus(); return }
+    if (isMandatory()) {
+      if (mainWindow) pendingLinuxCloses.delete(mainWindow)
+      mandatoryUI?.focus()
+      return
+    }
     const window = welcomeWindow ?? mainWindow
     if (window === undefined || window.isDestroyed()) {
       try { createMainWindow() } catch (error) { reportFatal(error, 'main'); return }

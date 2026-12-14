@@ -1940,6 +1940,31 @@ describe('desktop main startup', () => {
     expect(harness.trays[0]!.setContextMenu.mock.calls.length).toBe(relabels + 1)
   })
 
+  it('cancels a pending Linux close when a second launch activates the mandatory update', async () => {
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
+    harness.embeddedPolicy = { origin: 'https://policy.example.com', allowedPageOrigins: ['https://downloads.example.com'] }
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ code: 40005, data: {
+      show_content: { title: 'Update required', detail: 'Please update' }, desktop_app_link: 'https://downloads.example.com/',
+    } })))
+    const linuxTray = await import('../src/linux-tray.ts')
+    const item = Promise.withResolvers<boolean>()
+    const watcher = vi.spyOn(linuxTray, 'hasLinuxTrayHost').mockResolvedValue(true)
+    const probe = vi.spyOn(linuxTray, 'hasLinuxTrayItem').mockReturnValue(item.promise)
+    try {
+      await readyWorkspace()
+      await harness.policyBlocked.promise
+      const window = harness.windows[0]!
+      const hides = window.hide.mock.calls.length
+      window.close()
+      expect(probe).toHaveBeenCalledOnce()
+      harness.app.emit('second-instance')
+      item.resolve(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(window.hide).toHaveBeenCalledTimes(hides)
+      expect(window.minimize).not.toHaveBeenCalled()
+    } finally { probe.mockRestore(); watcher.mockRestore() }
+  })
+
   it('hides a macOS owner with a mandatory view without quitting or stopping the Host', async () => {
     vi.stubGlobal('process', { ...process, platform: 'darwin' })
     harness.embeddedPolicy = { origin: 'https://policy.example.com', allowedPageOrigins: ['https://downloads.example.com'] }
