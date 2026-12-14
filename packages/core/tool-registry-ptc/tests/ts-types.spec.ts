@@ -136,9 +136,9 @@ describe('renderToolsSdk', () => {
     expect(text).toContain('readonly toolName: string;')
     expect(text).toContain('readonly attachmentId: string;')
     expect(text).toContain('type JsonValue = null | boolean | number | string')
-    expect(text).toContain('### bash\nRun a shell command.\n```ts\ntools.bash: (args: {')
-    expect(text).toContain('### my-mcp.tool\nExotic name.\n```ts\ntools["my-mcp.tool"]: (args: Record<string, JsonValue>) => Promise<string[]>\n```')
-    expect(text.indexOf('### bash\n')).toBeLessThan(text.indexOf('### my-mcp.tool\n'))
+    expect(text).toContain('Available `run_code` tool `bash`:\nRun a shell command.\n```ts\ntools.bash: (args: {')
+    expect(text).toContain('Available `run_code` tool `my-mcp.tool`:\nExotic name.\n```ts\ntools["my-mcp.tool"]: (args: Record<string, JsonValue>) => Promise<string[]>\n```')
+    expect(text.indexOf('Available `run_code` tool `bash`:\n')).toBeLessThan(text.indexOf('Available `run_code` tool `my-mcp.tool`:\n'))
     expect(text).toContain('exitCode: number;')
     // The fixed instruction lines the model relies on.
     expect(text).toContain('and `description`, a short summary of what the program does')
@@ -245,20 +245,20 @@ describe('renderToolsSdk', () => {
     const text = renderToolsSdk([])
     expect(text).toContain('declare class ToolCallError extends Error')
     expect(text).toContain('Program-only SDK bindings:')
-    expect(text).not.toMatch(/^### /mu)
+    expect(text).not.toContain('Available `run_code` tool')
     expect(text.slice(text.indexOf('Program-only SDK bindings:'))).not.toContain('tools.')
   })
 
   it('neutralizes Markdown heading and code-fence sequences in tool names and descriptions', () => {
     const tricky: ToolSdkSchema = {
-      name: 'line1\n### injected',
+      name: 'line1\n### injected`tick',
       description: '```ts\n# not a heading',
       parameters: { type: 'object', properties: {} },
       output: { type: 'string' },
     }
     const text = renderToolsSdk([tricky])
-    expect(text).toContain('### line1 ### injected\n\\```ts # not a heading\n```ts')
-    expect(text).not.toContain('\n### injected\n')
+    expect(text).toContain('Available `run_code` tool `line1 ### injected\\`tick`:\n\\```ts # not a heading\n```ts')
+    expect(text).not.toContain('\n### injected')
   })
 
   it('omits the description line when a tool description is empty or whitespace-only', () => {
@@ -269,7 +269,7 @@ describe('renderToolsSdk', () => {
       output: { type: 'boolean' },
     }
     const text = renderToolsSdk([noDesc])
-    expect(text).toContain('### ping\n```ts\ntools.ping: (args: Record<string, JsonValue>) => Promise<boolean>\n```')
+    expect(text).toContain('Available `run_code` tool `ping`:\n```ts\ntools.ping: (args: Record<string, JsonValue>) => Promise<boolean>\n```')
   })
 })
 

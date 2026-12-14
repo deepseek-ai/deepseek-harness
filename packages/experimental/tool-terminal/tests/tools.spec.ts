@@ -244,7 +244,7 @@ describe('tool-terminal foreground API', () => {
       .map(schema => schema.name)
       .sort()
       .map((name) => {
-        const start = sdk.indexOf(`### ${name}\n`)
+        const start = sdk.indexOf(`Available \`run_code\` tool \`${name}\`:\n`)
         const arrow = sdk.indexOf('=> Promise<', start)
         const end = sdk.indexOf('\n```', arrow)
         return `${name}: ${sdk.slice(arrow + '=> Promise<'.length, end - 1)}`

@@ -374,11 +374,11 @@ export function renderToolsSdk(schemas: readonly ToolSdkSchema[], programFormat:
     const output = schema.name === 'read_image' ? 'Image'
       : `${schema.name === 'cua' ? 'Image | ' : ''}${jsonSchemaToTs(schema.output, 0)}`
     const signature = `\`\`\`ts\n${binding}: (args: ${params}) => Promise<${output}>\n\`\`\``
-    const heading = collapseProse(schema.name)
+    const heading = `Available \`run_code\` tool \`${collapseProse(schema.name).replaceAll('`', '\\`')}\`:`
     const description = collapseProse(schema.description).replace(/^(?:#|```)/, '\\$&')
     return description.length > 0
-      ? `### ${heading}\n${description}\n${signature}`
-      : `### ${heading}\n${signature}`
+      ? `${heading}\n${description}\n${signature}`
+      : `${heading}\n${signature}`
   })
   const instructions = renderSdkInstructions(programFormat)
   const programInstructions = renderSdkProgramInstructions()

@@ -646,7 +646,7 @@ describe('mode-aware wire contribution', () => {
     expect(assembly.tools.map(tool => tool.name)).toEqual([RUN_CODE_NAME])
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text
     expect(sdk).toContain('tools.echo: (args: {')
-    expect(sdk).not.toContain('### hidden\n')
+    expect(sdk).not.toContain('Available `run_code` tool `hidden`:\n')
 
     runtime.behavior = request => Promise.resolve(printed(Object.keys(request.bindings[0]!.functions).sort().join(',')))
     const result = await runCode(ctx, 'return Object.keys(tools)', { agent })
@@ -669,7 +669,7 @@ describe('mode-aware wire contribution', () => {
     const assembly = await assembleStep(ctx, agent)
     expect(assembly.tools.map(tool => tool.name)).toEqual([RUN_CODE_NAME])
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text
-    expect(sdk).not.toContain('### denied\n')
+    expect(sdk).not.toContain('Available `run_code` tool `denied`:\n')
     expect(sdk).toContain('tools.kept: (args: {')
 
     runtime.behavior = request => Promise.resolve(printed(Object.keys(request.bindings[0]!.functions).sort().join(',')))

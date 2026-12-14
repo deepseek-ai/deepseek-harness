@@ -69,7 +69,7 @@ it('runs a known definition without a registry lookup and refuses other names', 
 it('lists declared entries, or the bindings a PTC step declares in its SDK', () => {
   expect(stepToolNames({ tools: [{ name: 'write' }, { name: 'read' }], sections: [] })).toEqual(['read', 'write'])
   const sdk = [
-    '### read',
+    'Available `run_code` tool `read`:',
     'tools.fake: (args: {}) => Promise<void> in description text should not match.',
     '```ts',
     'tools.read: (args: {',
@@ -77,7 +77,7 @@ it('lists declared entries, or the bindings a PTC step declares in its SDK', () 
     '}) => Promise<string>',
     '```',
     '',
-    '### mcp-server.tool',
+    'Available `run_code` tool `mcp-server.tool`:',
     '```ts',
     'tools["mcp-server.tool"]: (args: {}) => Promise<JsonValue>',
     '```',

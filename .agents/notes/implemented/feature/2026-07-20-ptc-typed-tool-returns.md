@@ -32,7 +32,7 @@ declare class ToolCallError extends Error {
 ```
 
 ````markdown
-### <name>
+Available `run_code` tool `<name>`:
 <description>
 ```ts
 tools.<name>: (args: /* inferred parameters */) => Promise</* inferred output */>

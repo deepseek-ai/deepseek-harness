@@ -59,7 +59,7 @@ declare class ToolCallError extends Error {
 }
 ```
 
-### apply_patch
+Available `run_code` tool `apply_patch`:
 Create, update, delete, or move UTF-8 text files with one patch; prefer it over multiple edit calls when a change spans several files or separated regions.
 ```ts
 tools.apply_patch: (args: {
@@ -92,7 +92,7 @@ tools.apply_patch: (args: {
 }>
 ```
 
-### create_goal
+Available `run_code` tool `create_goal`:
 Create a persisted goal that keeps this session working across automatic continuation rounds. Use it when the direct human request is a long-running objective, even if the user did not say "goal"; not for single-turn work.
 ```ts
 tools.create_goal: (args: {
@@ -119,7 +119,7 @@ tools.create_goal: (args: {
 }>
 ```
 
-### edit
+Available `run_code` tool `edit`:
 Edit an existing UTF-8 text file by replacing literal text.
 ```ts
 tools.edit: (args: {
@@ -143,7 +143,7 @@ tools.edit: (args: {
 }>
 ```
 
-### get_goal
+Available `run_code` tool `get_goal`:
 Read the current session goal, including the id and revision that update_goal requires.
 ```ts
 tools.get_goal: (args: Record<string, JsonValue>) => Promise<{
@@ -165,7 +165,7 @@ tools.get_goal: (args: Record<string, JsonValue>) => Promise<{
 }>
 ```
 
-### glob
+Available `run_code` tool `glob`:
 Find files, not directories, whose paths match a glob pattern, including hidden and ignored files. Returns up to 100 paths in modification-time order; a larger result keeps the first paths and reports where the complete list was saved.
 ```ts
 tools.glob: (args: {
@@ -181,7 +181,7 @@ tools.glob: (args: {
 }>
 ```
 
-### grep
+Available `run_code` tool `grep`:
 Search file contents with a ripgrep regular expression. Returns matching lines with line numbers, grouped by file. Returns up to 250 matches; a larger result reports where the complete match list was saved.
 ```ts
 tools.grep: (args: {
@@ -202,7 +202,7 @@ tools.grep: (args: {
 }>
 ```
 
-### job_kill
+Available `run_code` tool `job_kill`:
 Request cancellation of a running background job.
 ```ts
 tools.job_kill: (args: {
@@ -224,7 +224,7 @@ tools.job_kill: (args: {
 }>
 ```
 
-### job_list
+Available `run_code` tool `job_list`:
 List your background jobs (running and finished) with their ids, kinds, and statuses.
 ```ts
 tools.job_list: (args: Record<string, JsonValue>) => Promise<({
@@ -238,7 +238,7 @@ tools.job_list: (args: Record<string, JsonValue>) => Promise<({
 })[]>
 ```
 
-### job_output
+Available `run_code` tool `job_output`:
 Read a background job: output since the previous read for stream jobs, or the result of a finished final-output job.
 ```ts
 tools.job_output: (args: {
@@ -262,7 +262,7 @@ tools.job_output: (args: {
 }>
 ```
 
-### list_agents
+Available `run_code` tool `list_agents`:
 List your entire subagent tree: the root agent and all reachable continuable descendants, including yourself. Shared capacity reports running/limit; do not spawn more agents when capacity is limited. Rows carry names, descriptions, and status. A descendant's name is its path from the root, such as reviewer/checker. You can message any other agent in the subagent tree. running means it is working; inactive means no turn is executing; it does not indicate task completion, success, or failure. corrupt, unsupported, or unavailable means this row's own descendants could not be read; the row itself is still a member you can message. While you remain active, you will be notified when a direct child finishes; there is no need to keep checking its status. Use send_message to continue the conversation.
 ```ts
 tools.list_agents: (args: Record<string, JsonValue>) => Promise<{
@@ -276,7 +276,7 @@ tools.list_agents: (args: Record<string, JsonValue>) => Promise<{
 }>
 ```
 
-### load_workspace_dependencies
+Available `run_code` tool `load_workspace_dependencies`:
 Get absolute paths to bundled Python and library directories, plus bundled Python distribution versions. Node.js and pnpm paths are included when the payload provides them. Python includes numpy, pandas, python-docx, python-pptx, openpyxl, Pillow, lxml, and XlsxWriter. Use these libraries for Office files unless the user or workspace instructions select another environment. When Node.js and pnpm paths are returned, run pnpm with that Node executable and pnpm script path. This does not change PATH or package-manager settings.
 ```ts
 tools.load_workspace_dependencies: (args: Record<string, JsonValue>) => Promise<{
@@ -293,7 +293,7 @@ tools.load_workspace_dependencies: (args: Record<string, JsonValue>) => Promise<
 }>
 ```
 
-### read
+Available `run_code` tool `read`:
 Read a UTF-8 text file and return line-numbered content.
 ```ts
 tools.read: (args: {
@@ -315,7 +315,7 @@ tools.read: (args: {
 }>
 ```
 
-### read_image
+Available `run_code` tool `read_image`:
 Read a PNG/JPEG/WebP/GIF file and return the image itself. Large images are downscaled automatically; do not install image libraries or create thumbnails to inspect an image.
 ```ts
 tools.read_image: (args: {
@@ -324,7 +324,7 @@ tools.read_image: (args: {
 }) => Promise<Image>
 ```
 
-### send_message
+Available `run_code` tool `send_message`:
 Send a message to an agent. A working agent receives it at its next step; an idle agent starts a new turn with it. Returns delivery confirmation.
 ```ts
 tools.send_message: (args: {
@@ -337,7 +337,7 @@ tools.send_message: (args: {
 }>
 ```
 
-### skill
+Available `run_code` tool `skill`:
 Load the full instructions for a skill. Call it before acting on a task that names or clearly matches a skill in the session skill catalog.
 ```ts
 tools.skill: (args: {
@@ -361,7 +361,7 @@ tools.skill: (args: {
 }>
 ```
 
-### subagent
+Available `run_code` tool `subagent`:
 Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context. The subagent returns its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.
 ```ts
 tools.subagent: (args: {
@@ -377,7 +377,7 @@ tools.subagent: (args: {
 }>
 ```
 
-### subagent_fork
+Available `run_code` tool `subagent_fork`:
 Delegate a task to a subagent that inherits this conversation: a child agent seeded with all completed turns so far (it does not see the current in-flight turn). Use this when the subtask builds on this conversation's context — a follow-up analysis, a review, a continuation — without consuming this conversation's context for the work itself. You receive its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.
 ```ts
 tools.subagent_fork: (args: {
@@ -393,7 +393,7 @@ tools.subagent_fork: (args: {
 }>
 ```
 
-### todo_write
+Available `run_code` tool `todo_write`:
 Record and update a task list to plan multi-step work and show progress; skip it for trivial single-step tasks. Add one todo per concrete step before you start. While work remains, keep the todos being worked on `in_progress`, several only when work runs in parallel. Mark each todo `completed` as soon as it is done.
 ```ts
 tools.todo_write: (args: {
@@ -417,7 +417,7 @@ tools.todo_write: (args: {
 }>
 ```
 
-### update_goal
+Available `run_code` tool `update_goal`:
 Update the current goal.
 ```ts
 tools.update_goal: (args: {
@@ -452,7 +452,7 @@ tools.update_goal: (args: {
 }>
 ```
 
-### wait_agent
+Available `run_code` tool `wait_agent`:
 Wait for input at your next step, including agent messages, completion notifications, and user steering. Returns immediately if new input is pending. `timedOut: false` means new input is pending. Pending input is delivered to the model after code execution finishes.
 ```ts
 tools.wait_agent: (args: {
@@ -463,7 +463,7 @@ tools.wait_agent: (args: {
 }>
 ```
 
-### web_fetch
+Available `run_code` tool `web_fetch`:
 Fetch the content of a specific HTTP(S) URL and return it decoded to text.
 ```ts
 tools.web_fetch: (args: {
@@ -483,7 +483,7 @@ tools.web_fetch: (args: {
 }>
 ```
 
-### web_search
+Available `run_code` tool `web_search`:
 Search the web for current information. Returns an optional summary answer and a list of source URLs.
 ```ts
 tools.web_search: (args: {
@@ -502,7 +502,7 @@ tools.web_search: (args: {
 }>
 ```
 
-### workflow
+Available `run_code` tool `workflow`:
 Run a JavaScript workflow script that orchestrates subagents at scale. Use this for work that fans out across many independent pieces — an audit over many files, a migration, multi-angle research, adversarial verification of findings — where you write the orchestration as a script instead of delegating turn by turn. Script-body hooks: - `agent(prompt, opts?): Promise<any>` — run one subagent to completion. Without `opts.schema` it resolves to the child's final text; with `opts.schema` (an object-rooted JSON Schema using ONLY type/properties/required/additionalProperties/items/enum/const/oneOf) it resolves to the validated object. Resolves `null` when the child fails (filter with `.filter(Boolean)`). Other opts: `label` (display), `phase` (progress group), and independent `provider`/`model` LLM target overrides. - `pipeline(items, ...stages): Promise<any[]>` — run each item through the stages independently with NO barrier between stages (prefer this for multi-stage work). Each stage receives `(prev, item, index)`. A stage throw drops that ITEM to `null` and skips its remaining stages. - `parallel(thunks): Promise<any[]>` — run zero-argument functions concurrently and await ALL of them (a barrier; use only when a stage genuinely needs every prior result together). A throwing thunk resolves to `null`. - `phase(title)` — start a progress phase; `log(message)` — narrate progress; `args` — the tool call's `args` input, verbatim. Misused hooks (bad arguments, unknown options, unsupported schemas, tripped caps) end the whole script instead of producing `null`. The script has no filesystem, network, timer, or Node.js APIs; the agents do the work.
 ```ts
 tools.workflow: (args: {
@@ -544,7 +544,7 @@ tools.workflow: (args: {
 }>
 ```
 
-### write
+Available `run_code` tool `write`:
 Create or fully replace a UTF-8 text file.
 ```ts
 tools.write: (args: {
@@ -596,7 +596,7 @@ declare class ToolCallError extends Error {
 }
 ```
 
-### apply_patch
+Available `run_code` tool `apply_patch`:
 Create, update, delete, or move UTF-8 text files with one patch; prefer it over multiple edit calls when a change spans several files or separated regions.
 ```ts
 tools.apply_patch: (args: {
@@ -629,7 +629,7 @@ tools.apply_patch: (args: {
 }>
 ```
 
-### create_goal
+Available `run_code` tool `create_goal`:
 Create a persisted goal that keeps this session working across automatic continuation rounds. Use it when the direct human request is a long-running objective, even if the user did not say "goal"; not for single-turn work.
 ```ts
 tools.create_goal: (args: {
@@ -656,7 +656,7 @@ tools.create_goal: (args: {
 }>
 ```
 
-### document_convert
+Available `run_code` tool `document_convert`:
 Convert a document to another format. Return a temporary file to copy to its destination with the shell.
 ```ts
 tools.document_convert: (args: {
@@ -680,7 +680,7 @@ tools.document_convert: (args: {
 }>
 ```
 
-### document_recalculate
+Available `run_code` tool `document_recalculate`:
 Recalculate spreadsheet formulas. Return a temporary workbook to copy to its destination with the shell.
 ```ts
 tools.document_recalculate: (args: {
@@ -702,7 +702,7 @@ tools.document_recalculate: (args: {
 }>
 ```
 
-### document_render
+Available `run_code` tool `document_render`:
 Render document pages, slides, or worksheet areas as images you can view.
 ```ts
 tools.document_render: (args: {
@@ -744,7 +744,7 @@ tools.document_render: (args: {
 }>
 ```
 
-### edit
+Available `run_code` tool `edit`:
 Edit an existing UTF-8 text file by replacing literal text.
 ```ts
 tools.edit: (args: {
@@ -768,7 +768,7 @@ tools.edit: (args: {
 }>
 ```
 
-### get_goal
+Available `run_code` tool `get_goal`:
 Read the current session goal, including the id and revision that update_goal requires.
 ```ts
 tools.get_goal: (args: Record<string, JsonValue>) => Promise<{
@@ -790,7 +790,7 @@ tools.get_goal: (args: Record<string, JsonValue>) => Promise<{
 }>
 ```
 
-### glob
+Available `run_code` tool `glob`:
 Find files, not directories, whose paths match a glob pattern, including hidden and ignored files. Returns up to 100 paths in modification-time order; a larger result keeps the first paths and reports where the complete list was saved.
 ```ts
 tools.glob: (args: {
@@ -806,7 +806,7 @@ tools.glob: (args: {
 }>
 ```
 
-### grep
+Available `run_code` tool `grep`:
 Search file contents with a ripgrep regular expression. Returns matching lines with line numbers, grouped by file. Returns up to 250 matches; a larger result reports where the complete match list was saved.
 ```ts
 tools.grep: (args: {
@@ -827,7 +827,7 @@ tools.grep: (args: {
 }>
 ```
 
-### job_kill
+Available `run_code` tool `job_kill`:
 Request cancellation of a running background job.
 ```ts
 tools.job_kill: (args: {
@@ -849,7 +849,7 @@ tools.job_kill: (args: {
 }>
 ```
 
-### job_list
+Available `run_code` tool `job_list`:
 List your background jobs (running and finished) with their ids, kinds, and statuses.
 ```ts
 tools.job_list: (args: Record<string, JsonValue>) => Promise<({
@@ -863,7 +863,7 @@ tools.job_list: (args: Record<string, JsonValue>) => Promise<({
 })[]>
 ```
 
-### job_output
+Available `run_code` tool `job_output`:
 Read a background job: output since the previous read for stream jobs, or the result of a finished final-output job.
 ```ts
 tools.job_output: (args: {
@@ -887,7 +887,7 @@ tools.job_output: (args: {
 }>
 ```
 
-### list_agents
+Available `run_code` tool `list_agents`:
 List your entire subagent tree: the root agent and all reachable continuable descendants, including yourself. Shared capacity reports running/limit; do not spawn more agents when capacity is limited. Rows carry names, descriptions, and status. A descendant's name is its path from the root, such as reviewer/checker. You can message any other agent in the subagent tree. running means it is working; inactive means no turn is executing; it does not indicate task completion, success, or failure. corrupt, unsupported, or unavailable means this row's own descendants could not be read; the row itself is still a member you can message. While you remain active, you will be notified when a direct child finishes; there is no need to keep checking its status. Use send_message to continue the conversation.
 ```ts
 tools.list_agents: (args: Record<string, JsonValue>) => Promise<{
@@ -901,7 +901,7 @@ tools.list_agents: (args: Record<string, JsonValue>) => Promise<{
 }>
 ```
 
-### load_workspace_dependencies
+Available `run_code` tool `load_workspace_dependencies`:
 Get absolute paths to bundled Python and library directories, plus bundled Python distribution versions. Node.js and pnpm paths are included when the payload provides them. Python includes numpy, pandas, python-docx, python-pptx, openpyxl, Pillow, lxml, and XlsxWriter. Use these libraries for Office files unless the user or workspace instructions select another environment. When Node.js and pnpm paths are returned, run pnpm with that Node executable and pnpm script path. This does not change PATH or package-manager settings.
 ```ts
 tools.load_workspace_dependencies: (args: Record<string, JsonValue>) => Promise<{
@@ -918,7 +918,7 @@ tools.load_workspace_dependencies: (args: Record<string, JsonValue>) => Promise<
 }>
 ```
 
-### read
+Available `run_code` tool `read`:
 Read a UTF-8 text file and return line-numbered content.
 ```ts
 tools.read: (args: {
@@ -940,7 +940,7 @@ tools.read: (args: {
 }>
 ```
 
-### read_image
+Available `run_code` tool `read_image`:
 Read a PNG/JPEG/WebP/GIF file and return the image itself. Large images are downscaled automatically; do not install image libraries or create thumbnails to inspect an image.
 ```ts
 tools.read_image: (args: {
@@ -949,7 +949,7 @@ tools.read_image: (args: {
 }) => Promise<Image>
 ```
 
-### send_message
+Available `run_code` tool `send_message`:
 Send a message to an agent. A working agent receives it at its next step; an idle agent starts a new turn with it. Returns delivery confirmation.
 ```ts
 tools.send_message: (args: {
@@ -962,7 +962,7 @@ tools.send_message: (args: {
 }>
 ```
 
-### skill
+Available `run_code` tool `skill`:
 Load the full instructions for a skill. Call it before acting on a task that names or clearly matches a skill in the session skill catalog.
 ```ts
 tools.skill: (args: {
@@ -986,7 +986,7 @@ tools.skill: (args: {
 }>
 ```
 
-### subagent
+Available `run_code` tool `subagent`:
 Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context. The subagent returns its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.
 ```ts
 tools.subagent: (args: {
@@ -1002,7 +1002,7 @@ tools.subagent: (args: {
 }>
 ```
 
-### subagent_fork
+Available `run_code` tool `subagent_fork`:
 Delegate a task to a subagent that inherits this conversation: a child agent seeded with all completed turns so far (it does not see the current in-flight turn). Use this when the subtask builds on this conversation's context — a follow-up analysis, a review, a continuation — without consuming this conversation's context for the work itself. You receive its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.
 ```ts
 tools.subagent_fork: (args: {
@@ -1018,7 +1018,7 @@ tools.subagent_fork: (args: {
 }>
 ```
 
-### todo_write
+Available `run_code` tool `todo_write`:
 Record and update a task list to plan multi-step work and show progress; skip it for trivial single-step tasks. Add one todo per concrete step before you start. While work remains, keep the todos being worked on `in_progress`, several only when work runs in parallel. Mark each todo `completed` as soon as it is done.
 ```ts
 tools.todo_write: (args: {
@@ -1042,7 +1042,7 @@ tools.todo_write: (args: {
 }>
 ```
 
-### update_goal
+Available `run_code` tool `update_goal`:
 Update the current goal.
 ```ts
 tools.update_goal: (args: {
@@ -1077,7 +1077,7 @@ tools.update_goal: (args: {
 }>
 ```
 
-### wait_agent
+Available `run_code` tool `wait_agent`:
 Wait for input at your next step, including agent messages, completion notifications, and user steering. Returns immediately if new input is pending. `timedOut: false` means new input is pending. Pending input is delivered to the model after code execution finishes.
 ```ts
 tools.wait_agent: (args: {
@@ -1088,7 +1088,7 @@ tools.wait_agent: (args: {
 }>
 ```
 
-### web_fetch
+Available `run_code` tool `web_fetch`:
 Fetch the content of a specific HTTP(S) URL and return it decoded to text.
 ```ts
 tools.web_fetch: (args: {
@@ -1108,7 +1108,7 @@ tools.web_fetch: (args: {
 }>
 ```
 
-### web_search
+Available `run_code` tool `web_search`:
 Search the web for current information. Returns an optional summary answer and a list of source URLs.
 ```ts
 tools.web_search: (args: {
@@ -1127,7 +1127,7 @@ tools.web_search: (args: {
 }>
 ```
 
-### workflow
+Available `run_code` tool `workflow`:
 Run a JavaScript workflow script that orchestrates subagents at scale. Use this for work that fans out across many independent pieces — an audit over many files, a migration, multi-angle research, adversarial verification of findings — where you write the orchestration as a script instead of delegating turn by turn. Script-body hooks: - `agent(prompt, opts?): Promise<any>` — run one subagent to completion. Without `opts.schema` it resolves to the child's final text; with `opts.schema` (an object-rooted JSON Schema using ONLY type/properties/required/additionalProperties/items/enum/const/oneOf) it resolves to the validated object. Resolves `null` when the child fails (filter with `.filter(Boolean)`). Other opts: `label` (display), `phase` (progress group), and independent `provider`/`model` LLM target overrides. - `pipeline(items, ...stages): Promise<any[]>` — run each item through the stages independently with NO barrier between stages (prefer this for multi-stage work). Each stage receives `(prev, item, index)`. A stage throw drops that ITEM to `null` and skips its remaining stages. - `parallel(thunks): Promise<any[]>` — run zero-argument functions concurrently and await ALL of them (a barrier; use only when a stage genuinely needs every prior result together). A throwing thunk resolves to `null`. - `phase(title)` — start a progress phase; `log(message)` — narrate progress; `args` — the tool call's `args` input, verbatim. Misused hooks (bad arguments, unknown options, unsupported schemas, tripped caps) end the whole script instead of producing `null`. The script has no filesystem, network, timer, or Node.js APIs; the agents do the work.
 ```ts
 tools.workflow: (args: {
@@ -1169,7 +1169,7 @@ tools.workflow: (args: {
 }>
 ```
 
-### write
+Available `run_code` tool `write`:
 Create or fully replace a UTF-8 text file.
 ```ts
 tools.write: (args: {
