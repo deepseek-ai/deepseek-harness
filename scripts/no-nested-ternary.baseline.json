@@ -3254,7 +3254,6 @@
     "af443f9acde31a332d115db2098bfa7541029d97c80be36248f4e33a2e724564": 1
   },
   "snapshots/session/cua-run-code/native-channel.mjs": {
-    "b67c8ccb0898b5beff8f1a3f590dc1ec1fd51b2c392b4261b0ac9fe00b11d4ed": 1,
     "ea7047b3cca15b6f0df9ddcffbc7e3b131c8e036b9b3db6921a47e7b0b7e141c": 1
   },
   "snapshots/session/headless.snapshot.ts": {

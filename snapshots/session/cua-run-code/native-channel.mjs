@@ -28,10 +28,12 @@ export function createNativeFixture(selectorPid) {
     let blocked
     let heldCallId
     function dispatch(method, params) {
-      if (method === 'getHeldInputs') return held.filter(press => press.connection === connection).map(press => press.kind === 'key'
-        ? { kind: 'key', key: press.key, appHandle: press.appHandle, ...press.windowId === undefined
-          ? { mode: 'application' } : { windowId: press.windowId, mode: press.mode } }
-        : { kind: 'mouse', button: press.key, appHandle: press.appHandle, windowId: press.windowId, mode: press.mode })
+      if (method === 'getHeldInputs') return held.filter(press => press.connection === connection).map(press => {
+        const { appHandle, windowId, mode } = press
+        if (press.kind === 'mouse') return { kind: 'mouse', button: press.key, appHandle, windowId, mode }
+        if (windowId === undefined) return { kind: 'key', key: press.key, appHandle, mode: 'application' }
+        return { kind: 'key', key: press.key, appHandle, windowId, mode }
+      })
       if (method === 'releaseHeldInputs') {
         const released = dispatch('getHeldInputs', params).reverse()
         for (let index = held.length - 1; index >= 0; index--) {
