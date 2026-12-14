@@ -519,6 +519,20 @@ describe('Computer Use MCP composition', () => {
     expect(native.calls.filter(call => call.method === 'releaseHeldInputs')).toHaveLength(1)
   })
 
+  it('concurrent environment releases accept the same confirmed disconnect without repeating input', async () => {
+    const { ctx, native, run, client, adapter } = await setup({ confirmReleaseOnClose: true })
+    await run('var app = await cua.getApp("test.fixture"); await app.sendKeyEvent("w", "down")')
+    const release = native.controlNext('releaseHeldInputs')
+    const first = client.callTool({ name: 'cua_reset', arguments: {} })
+    await release.entered
+    release.reply({ code: 'INPUT_CLEANUP_FAILED', message: 'Release refused' })
+    expect((await first).isError).toBe(true)
+    await Promise.all([ctx.cuaPrograms.release(adapter.agent), ctx.cuaPrograms.release(adapter.agent)])
+    expect(native.calls.filter(call => call.method === 'releaseHeldInputs')).toHaveLength(1)
+    expect((await run('await cua.getCapabilities()')).isError).not.toBe(true)
+    expect(native.state.openedChannels).toBe(2)
+  })
+
   it('resets only the program environment: a fresh process and cua object, the same Agent and native connection', async () => {
     const { ctx, native, run, client, adapter, directory } = await setup()
     const first = await run(`globalThis.visits = 1; var app = await cua.getApp("test.fixture"); var win = await app.getWindow("7"); ${identifyProcess(directory)}`)

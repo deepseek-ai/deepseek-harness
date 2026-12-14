@@ -603,6 +603,16 @@ it('a late policy refusal closes only the owner captured by that execution', asy
   expect(f.native.calls.filter(call => call.method === 'releaseHeldInputs')).toHaveLength(1)
 })
 
+it('a failure after mouse up sends no duplicate up or release notice', async () => {
+  const f = await setup(['var app = await cua.getApp("test.fixture"); var win = await app.getWindow("7"); '
+    + 'await win.toggleMouse("left", "down"); await win.toggleMouse("left", "up"); throw Error("program failed")'],
+  'windows', undefined, true, true)
+  await f.run()
+  expect(f.native.events).toEqual(['left:down', 'left:up'])
+  expect(f.native.calls.filter(call => call.method === 'releaseHeldInputs')).toHaveLength(1)
+  expect(JSON.stringify(f.agent.session.deriveMessages())).not.toContain('CUA inputs were released')
+})
+
 it('releases keyboard and mouse in mixed reverse order on program failure', async () => {
   const f = await setup([holdProgram,
     'await app.sendKeyEvent("shift", "down"); var win = await app.getWindow("7"); await win.toggleMouse("left", "down"); await app.sendKeyEvent("d", "down"); throw Error("program failed")', 'inspect("recovered")'],
