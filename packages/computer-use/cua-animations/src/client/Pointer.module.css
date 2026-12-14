@@ -9,9 +9,23 @@
   pointer-events: none;
 }
 
+/* The negative start offset lets a late preview join every phase of the same gesture. */
+.motion {
+  --down: 75ms;
+  --contact: calc(var(--press) + var(--down));
+  --lift: calc(var(--contact) + var(--hold));
+  --release: var(--lift);
+  --lift-duration: 60ms;
+  --press-again: calc(var(--lift) + var(--lift-duration));
+  --second-down: 58.5ms;
+  --second: calc(var(--press-again) + var(--second-down));
+  --slide-start: calc(var(--contact) + 200ms);
+  --slide: max(60ms, var(--drag));
+}
+
 .travel {
   transform: var(--at);
-  animation: approach var(--travel) var(--approach-curve) var(--begin) backwards;
+  animation: approach var(--travel) cubic-bezier(0.2, 0, 0.2, 1) var(--begin) backwards;
 }
 
 @keyframes approach {
@@ -19,8 +33,9 @@
 }
 
 .slide {
+  --release: calc(var(--slide-start) + var(--slide));
   transform: var(--delta);
-  animation: slide var(--slide) var(--slide-curve) var(--start) backwards;
+  animation: slide var(--slide) cubic-bezier(0.2, 0, 0.2, 1) var(--slide-start) backwards;
 }
 
 @keyframes slide {
@@ -45,9 +60,9 @@
 .tip[data-double] {
   animation:
     press var(--down) ease-out var(--press) forwards,
-    release calc(var(--press-again) - var(--lift)) ease-out var(--lift) forwards,
-    press calc(var(--second) - var(--press-again)) ease-out var(--press-again) forwards,
-    release 170ms ease-out var(--release) forwards;
+    release var(--lift-duration) ease-out var(--lift) forwards,
+    press var(--second-down) ease-out var(--press-again) forwards,
+    release 170ms ease-out calc(var(--second) + var(--hold)) forwards;
 }
 
 @keyframes press {
@@ -87,11 +102,16 @@
   stroke-width: 1.5;
   stroke-dasharray: 5 4;
   opacity: 0;
-  animation: visible var(--slide) step-end var(--start);
+  animation: visible var(--slide) step-end var(--slide-start);
 }
 
 @keyframes visible {
   from { opacity: 1; }
+}
+
+.motion[data-static] {
+  --slide-start: calc(var(--begin) + 200ms);
+  --slide: 0ms;
 }
 
 .motion[data-static] .travel {

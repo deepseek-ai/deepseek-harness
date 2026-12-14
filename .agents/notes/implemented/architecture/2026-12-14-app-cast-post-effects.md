@@ -20,4 +20,4 @@ Application previews capture window contents. The virtual pointer is drawn in a 
 
 ## Consequences
 
-The desktop and preview plan their animations independently. The native animator plays immediately after cooldown and answers at dispatch without a round trip for keyframes. The preview follows the reported positions and travel duration but can use its own easing, press and ripple effects.
+The desktop and preview plan their animations independently. The native animator plays immediately after cooldown and answers at dispatch without a round trip for keyframes. The preview follows the reported positions and travel duration. CSS animates the pointer at the browser’s refresh cadence independently of the video capture rate.

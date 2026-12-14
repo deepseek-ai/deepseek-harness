@@ -105,7 +105,7 @@ For each border and pointer, the last owner's deadline determines when it can di
 
 ### Animator protocol
 
-With [Application cast](../app-cast/README.md) loaded, the Host registers the `cua-pointer` source through `ctx.appCastOverlays`. Subscriptions never launch the animator. The Host sends active subscriptions on startup. Swift and C# each plan and play desktop motion locally. The Host forwards snapshots to the TypeScript and CSS renderer in `app-cast.overlay`. The preview uses the reported start, target and travel duration and computes its own press, slide and release times. Moves and slides advance at the preview cadence. Late mounts join the action in progress. Dispatch never waits for the preview.
+With [Application cast](../app-cast/README.md) loaded, the Host registers the `cua-pointer` source through `ctx.appCastOverlays`. Subscriptions never launch the animator. The Host sends active subscriptions on startup. Swift and C# each plan and play desktop motion locally. The Host forwards snapshots to the TypeScript and CSS renderer in `app-cast.overlay`. TypeScript passes the coordinates and gesture durations to CSS and computes the start and press offsets at mount. CSS sequences the press, slide and release, interpolating motion independently of the video frame rate. Dispatch never waits for the preview.
 
 The animator's `cursor` event carries the subscription ID, action sequence, start time and motion parameters, with a null pointer when hidden. A transient includes a `rect` relative to the document's top left, in macOS points or Windows physical pixels. Moving or resizing either window updates placement only if the relative rectangle changes. The sequence stays the same so the preview does not replay the action.
 
