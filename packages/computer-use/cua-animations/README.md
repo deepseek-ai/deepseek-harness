@@ -48,6 +48,8 @@ For `mouseMove`, `click`, `drag`, `scroll`, `setValue`, `performAction` and `inv
 
 Each Session keeps the border for 60 seconds after a window operation and the pointer for about 30 seconds after a pointer action. The Session releases both when its turn ends or its Agent is disposed. Other Sessions can keep either overlay visible. During a fade, a new operation can restore the border without replaying its entrance or continue from the pointer's current position.
 
+On macOS, wait for the border and pointer to disappear before clicking a window in the system screenshot picker. The screenshot captures the window without either overlay. Their timers keep running. After you capture or cancel, only unexpired overlays return.
+
 In static mode, the animator acknowledges a pointer action after scheduling the feedback. Input can still wait for that reply, including process startup and IPC. The helper does not wait for the static frames to finish. A new pointer action in the same window replaces them immediately.
 
 ### Configuration
@@ -97,6 +99,8 @@ The plugin starts the animator through `ctx.subprocess` on the first instruction
 ### Window tracking and expiry
 
 SkyLight notifications on macOS and WinEvent hooks on Windows drive window updates. Both animators react to system motion preferences while overlays are visible. When the overlays are idle, neither animator polls window geometry. During a move or resize, macOS samples geometry on display frames until about 100 ms after the last change. Corners keep their size as edges stretch. After the entrance, lighting redraws at most once per 100 ms during continuous resizing and catches up after about 45 ms of quiet.
+
+While tracking windows on macOS, the animator checks the current user’s process names every 100 ms for `screencapture`. It confirms the picker by checking the owner of an on-screen window against the system executable. It stops checking when tracking ends.
 
 For each border and pointer, the last owner's deadline determines when it can disappear. A single wake-up covers the earliest pending change across windows. Core Animation handles fades on macOS. Windows updates opacity about every 16 ms during a fade and schedules the last step at the fade deadline.
 

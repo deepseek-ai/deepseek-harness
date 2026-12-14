@@ -56,6 +56,8 @@ import QuartzCore
     }
     private var entries: [UInt32: Entry] = [:]
     private var expiry: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?
+    private var pickerWatch: Task<Void, Never>?
+    private var pickingWindow = false
     private var dragMonitor: Any?
     private var followLink: CADisplayLink?
     private var followUntil = ContinuousClock.now
@@ -172,19 +174,30 @@ import QuartzCore
         return (i, frame, screen)
     }
 
-    private func refresh() {
+    private func onScreenWindows() -> [[String: Any]]? {
+        guard !sessionLocked() else { return nil }
+        return CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], 0) as? [[String: Any]]
+    }
+
+    // The picker belongs to another process, so it need not cause any change to a tracked target window.
+    private func checkPicker() {
+        guard pickingWindow || ScreenshotPicker.mayBeRunning(), let rows = onScreenWindows(),
+            ScreenshotPicker.isVisible(in: rows) != pickingWindow
+        else { return }
+        refresh(windows: rows)
+    }
+
+    private func refresh(windows: [[String: Any]]? = nil) {
         let now = ContinuousClock.now
-        // A locked session shows no window.
-        let rows =
-            sessionLocked()
-            ? nil : CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], 0) as? [[String: Any]]
+        let rows = windows ?? onScreenWindows()
+        if let rows { pickingWindow = ScreenshotPicker.isVisible(in: rows) }
         let animated = self.animated
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (window, e) in entries {
             let place = rows.flatMap { placement(of: window, pid: e.pid, in: $0) }
             // Only a drawing that is on screen fades; one whose window has left is gone with it.
-            let fades = animated && place != nil && e.panel.isVisible
+            let fades = animated && !pickingWindow && place != nil && e.panel.isVisible
             let lit = e.lit.phase(at: now, fades: fades)
             let pointed = e.pointed.phase(at: now, fades: fades)
             if lit == .gone && pointed == .gone {
@@ -215,7 +228,7 @@ import QuartzCore
                 e.border.layout(nil, animated: false)
             } else {
                 // A fading border keeps the frame it shows, and a border lit again during its fade continues from it.
-                e.border.frozen = lit != .shown
+                e.border.frozen = pickingWindow || lit != .shown
                 e.border.layout(
                     BorderGrid(
                         size: frame.size, scale: screen.backingScaleFactor,
@@ -226,12 +239,20 @@ import QuartzCore
             if pointed != .gone { e.pointer.prepare(size: frame.size, scale: screen.backingScaleFactor) }
             e.pointer.show(pointed != .gone, animated: animated)
             e.pointer.layer.play(pointed)
+            // Keep placement, gestures and owners current without putting the panel back in the picker's list.
+            if pickingWindow {
+                // AppKit's default order-out animation leaves the panel selectable for several more frames.
+                e.panel.animationBehavior = .none
+                if e.panel.isVisible { e.panel.orderOut(nil) }
+                continue
+            }
             let level = NSWindow.Level(rawValue: rows?[i][kCGWindowLayer as String] as? Int ?? 0)
             if e.panel.level != level { e.panel.level = level }
             if !e.panel.isVisible || i == 0
                 || rows?[i - 1][kCGWindowNumber as String] as? Int != e.panel.windowNumber
             {
                 e.panel.order(.above, relativeTo: Int(window))
+                e.panel.animationBehavior = .default
             }
         }
         CATransaction.commit()
@@ -260,6 +281,13 @@ import QuartzCore
         server.observe(Set(entries.keys))
         if !entries.isEmpty && server.tracking {
             if !wasTracking {
+                pickerWatch = Task { [weak self] in
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                        guard let self, !Task.isCancelled else { return }
+                        self.checkPicker()
+                    }
+                }
                 NSWorkspace.shared.notificationCenter.addObserver(
                     self, selector: #selector(displayOptionsChanged(_:)),
                     name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
@@ -272,6 +300,9 @@ import QuartzCore
         }
         for entry in entries.values { entry.panel.close() }
         entries.removeAll()
+        pickerWatch?.cancel()
+        pickerWatch = nil
+        pickingWindow = false
         server.observe([])
         expiry?.task.cancel()
         expiry = nil
@@ -293,7 +324,7 @@ import QuartzCore
         // A pointer that is fading out stays and plays this action from where it rests.
         e.pointed.hold(owner, until: deadline.advanced(by: .seconds(Self.stay)))
         refresh()
-        guard e.panel.isVisible else { return }
+        guard entries[window] === e, !e.pointer.layer.isHidden else { return }
         var taps = 0
         var hold: Double?
         var drag: (end: CGPoint, milliseconds: Int)?
