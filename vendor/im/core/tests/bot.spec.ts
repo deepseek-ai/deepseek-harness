@@ -735,6 +735,31 @@ describe('bot.stream', () => {
     expect(adapter.ops.filter(op => op.op === 'deletePart').map(op => op.part!.id)).toEqual(['stream1'])
     await expect(stream.done).rejects.toMatchObject({ name: 'AbortError' })
   })
+
+  it('resumes an edit handle on a fresh bot and refuses live, settled, or unknown-mode handles', async () => {
+    const log1: string[] = []
+    const { bot: bot1 } = await setup(TestAdapter, { driver: () => editDriver(log1) })
+    const stream1 = bot1.stream(target, { firstDelayMs: 0 })
+    stream1.update(message(h('p', 'first')))
+    await settle()
+    const handle = stream1.handle!
+
+    // Same bot refuses while stream1 is still live, and also after stream1 settles.
+    expect(() => bot1.stream(target, { resumeHandle: handle })).toThrow(/already owned by a live stream/)
+    await stream1.close(message(h('p', 'done')))
+    expect(() => bot1.stream(target, { resumeHandle: handle })).toThrow(/already settled/)
+
+    // Unknown mode on the bot is refused with PlatformError('invalid').
+    expect(() => bot1.stream(target, { resumeHandle: { ...handle, mode: 'no-such-mode' } })).toThrow(/handle mode/)
+
+    // A fresh bot instance (simulating process restart) resumes the persisted edit handle in place.
+    const log2: string[] = []
+    const { bot: bot2 } = await setup(TestAdapter, { driver: () => editDriver(log2) })
+    const resumed = bot2.stream(target, { resumeHandle: handle })
+    expect(resumed.handle?.parts[0]?.id).toBe('stream1')
+    await resumed.close(message(h('p', 'continued')))
+    expect(log2).toEqual(['close:continued'])
+  })
 })
 
 // ---- status without the registry ------------------------------------------------------------------------------------

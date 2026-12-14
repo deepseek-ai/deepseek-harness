@@ -135,8 +135,8 @@ export class ImSender {
   /** Open domain; set by {@link start}. */
   private domain: ImReceiptsDomain | undefined
   private readonly receipts = new Map<string, StoredReceipt>()
-  /** Own stored message → session whose send produced it (button attribution). */
-  private readonly attribution = new Map<ImMessageKey, SessionId>()
+  /** Own message → session and admitted chat whose send or stream produced it (button attribution). */
+  private readonly attribution = new Map<ImMessageKey, { session: SessionId; chat: ImChatKey }>()
   /** Per-operation dispatch chain (see {@link serial}). */
   private readonly chains = new Map<string, Promise<unknown>>()
   /** In-flight un-receipted sends awaited by {@link dispose}. */
@@ -236,7 +236,7 @@ export class ImSender {
     const quoteId = this.quoteId(chat, options.quote)
     const id = options.operationId
     if (id === undefined) {
-      const stream = bot.stream(target, options)
+      const stream = this.openStream(bot, target, chat, options)
       this.openStreams.add(stream)
       return this.watched(this.quoted(stream, quoteId), bot, chat, options.session, stream)
     }
@@ -254,7 +254,7 @@ export class ImSender {
       // full store) never opens a platform stream, and a synchronous open failure settles that receipt.
       let stream: MessageStream
       try {
-        stream = bot.stream(target, { ...options, idempotencyKey: options.idempotencyKey ?? id })
+        stream = this.openStream(bot, target, chat, { ...options, idempotencyKey: options.idempotencyKey ?? id })
       } catch (error) {
         await this.settle(id, pending, { status: 'failed', error: messageOf(error) })
         throw error
@@ -262,12 +262,12 @@ export class ImSender {
       this.openStreams.add(stream)
       const settlement = stream.done.then(
         async (result) => {
-          this.attribute(result.handle, options.session)
+          this.attribute(result.handle, chat, options.session)
           await this.settle(id, pending, await this.confirmed(result))
         },
         (error: unknown) => {
           const result = this.failure(error, stream.handle)
-          if (result.handle !== undefined) this.attribute(result.handle, options.session)
+          if (result.handle !== undefined) this.attribute(result.handle, chat, options.session)
           return this.settle(id, pending, result)
         },
       ).catch((error: unknown) => {
@@ -279,6 +279,24 @@ export class ImSender {
       this.settlements.add(settlement)
       return this.watched(this.quoted(stream, quoteId), bot, chat)
     })
+  }
+
+  /** Open a platform stream, attributing a resumed or newly opened handle to `options.session` right away. */
+  private openStream(
+    bot: Bot, target: Target, chat: ImChatKey, options: ImSendOptions & StreamOptions,
+  ): MessageStream {
+    const streamOptions: ImSendOptions & StreamOptions = options.session === undefined
+      ? options
+      : {
+        ...options,
+        onOpen: (handle) => {
+          this.attribute(handle, chat, options.session)
+          return options.onOpen?.(handle)
+        },
+      }
+    const stream = bot.stream(target, streamOptions)
+    if (stream.handle !== undefined) this.attribute(stream.handle, chat, options.session)
+    return stream
   }
 
   /**
@@ -296,10 +314,10 @@ export class ImSender {
     const done = stream.done.then(
       (result) => {
         this.deps.onResult?.(bot, result)
-        this.attribute(result.handle, session)
+        this.attribute(result.handle, chat, session)
       },
       (error: unknown) => {
-        if (stream.handle !== undefined) this.attribute(stream.handle, session)
+        if (stream.handle !== undefined) this.attribute(stream.handle, chat, session)
         this.ctx.logger.warn('IM stream to %s failed: %s', chat, messageOf(error))
       },
     ).finally(() => {
@@ -375,12 +393,16 @@ export class ImSender {
   }
 
   /**
-   * Session whose send produced a stored own message (button attribution).
-   * @param message - stored own message key.
+   * Session whose send or stream produced a message (button attribution).
+   * @param message - platform message key.
+   * @param chat - when provided, require that the message was attributed in this chat (guards unstored live streams).
    * @returns the sending session, when this process (or a receipt it loaded) knows it.
    */
-  sessionOf(message: ImMessageKey): SessionId | undefined {
-    return this.attribution.get(message)
+  sessionOf(message: ImMessageKey, chat?: ImChatKey): SessionId | undefined {
+    const entry = this.attribution.get(message)
+    if (entry === undefined) return undefined
+    if (chat !== undefined && entry.chat !== chat) return undefined
+    return entry.session
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -446,12 +468,13 @@ export class ImSender {
       const result = await bot.send(target, content, {
         ...options, ...key === undefined ? {} : { idempotencyKey: key }, signal: deadline.signal,
       })
+      const chat = ImChatKey(bot.id, target.chat.id)
       this.deps.onResult?.(bot, result)
-      this.attribute(result.handle, options.session)
+      this.attribute(result.handle, chat, options.session)
       return await this.confirmed(result)
     } catch (error) {
       const result = this.failure(error)
-      if (result.handle !== undefined) this.attribute(result.handle, options.session)
+      if (result.handle !== undefined) this.attribute(result.handle, ImChatKey(bot.id, target.chat.id), options.session)
       return result
     } finally {
       deadline.clear()
@@ -534,11 +557,11 @@ export class ImSender {
     })
   }
 
-  /** Remember the first stored platform message of one publication (button attribution). */
-  private attribute(handle: MessageHandle, session: SessionId | undefined): void {
+  /** Remember the first platform message of one publication or stream (button attribution). */
+  private attribute(handle: MessageHandle, chat: ImChatKey, session: SessionId | undefined): void {
     const part = handle.parts[0]
     if (part === undefined) return
-    if (session !== undefined) this.attribution.set(ImMessageKey(handle.bot, part.id), session)
+    if (session !== undefined) this.attribution.set(ImMessageKey(handle.bot, part.id), { session, chat })
   }
 
   /** The bounded publication deadline of one dispatch (its own alarm, fused with the caller's signal). */
@@ -689,7 +712,7 @@ export class ImSender {
   private index(id: string, receipt: StoredReceipt): void {
     this.receipts.set(id, receipt)
     if (receipt.message !== undefined && receipt.session !== undefined) {
-      this.attribution.set(receipt.message, receipt.session)
+      this.attribution.set(receipt.message, { session: receipt.session, chat: receipt.chat })
     }
   }
 

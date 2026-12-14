@@ -390,7 +390,15 @@ export abstract class Bot<C = unknown> {
    * @returns the stream; `done` settles with the final result.
    */
   stream(target: Target, options: StreamOptions = {}): MessageStream {
-    const mode = this.streamMode(target)
+    let mode = this.streamMode(target)
+    const resume = options.resumeHandle
+    if (resume !== undefined) {
+      try {
+        mode = this.modeOf(resume.mode)
+      } catch {
+        // Unknown mode on this bot: keep default mode so Scheduler refuses the mismatch with PlatformError('invalid').
+      }
+    }
     const driver = this.driverOf(mode.id, target)
     const strategy = driver?.strategy ?? 'final'
     const host: StreamHost<any> = {

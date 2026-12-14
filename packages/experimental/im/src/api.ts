@@ -760,6 +760,11 @@ export interface ImActivity {
   session: ImSessionRecord
   turn: number
   status: 'running' | 'done' | 'cancelled' | 'error'
+  /**
+   * True when the turn was interrupted by host or agent disposal (shutdown/restart) rather than a user stop:
+   * `status` is `'cancelled'` when the agent aborted the turn, or `'running'` when the IM service shut down first.
+   */
+  disposed?: boolean
   segments: readonly ImSegment[]
   trigger?: ImMessage
   /** Error message when `status === 'error'`. */

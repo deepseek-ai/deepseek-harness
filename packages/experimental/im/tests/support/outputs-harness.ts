@@ -39,9 +39,15 @@ export class FakeSender {
   readonly streams: Stream[] = []
   /** Session attributed to a stored own message. */
   readonly owners = new Map<ImMessageKey, SessionId>()
+  /** Chat scoping an unstored own message's attribution (defaults to unrestricted when absent). */
+  readonly ownerChats = new Map<ImMessageKey, ImChatKey>()
 
-  sessionOf(key: ImMessageKey): SessionId | undefined {
-    return this.owners.get(key)
+  sessionOf(key: ImMessageKey, chat?: ImChatKey): SessionId | undefined {
+    const owner = this.owners.get(key)
+    if (owner === undefined) return undefined
+    const scopedChat = this.ownerChats.get(key)
+    if (chat !== undefined && scopedChat !== undefined && scopedChat !== chat) return undefined
+    return owner
   }
 
   async send(chat: ImChatKey, content: Fragment, options?: ImSendOptions): Promise<ImSendResult> {

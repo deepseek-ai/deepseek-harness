@@ -215,7 +215,7 @@ describe('ImOutputRegistry lifecycle', () => {
     expect(probe.calls).toEqual(['begin:1', 'end:running', 'begin:2'])
   })
 
-  it('ends every open turn on dispose', async () => {
+  it('ends every open turn on dispose with disposed: true', async () => {
     const harness = booted()
     const probe = new Probe()
     harness.registry.register(probe)
@@ -225,6 +225,7 @@ describe('ImOutputRegistry lifecycle', () => {
 
     await harness.registry.dispose()
     expect(probe.calls).toEqual(['begin:1', 'end:running'])
+    expect(probe.seen.at(-1)).toMatchObject({ status: 'running', disposed: true })
   })
 
   it('renders into the chat of the trigger when the session may write there, and nowhere otherwise', async () => {
@@ -383,6 +384,28 @@ describe('ImOutputRegistry buttons', () => {
     // An envelope without a button is not a click.
     harness.registry.button(noClick())
     expect(harness.buttons).toHaveLength(1)
+  })
+
+  it('attributes a click on an unstored live or resumed stream message only inside its own chat', async () => {
+    const harness = booted()
+    const hosted = harness.host({ output: 'probe' })
+    const key = ImMessageKey(BOT.id, 'm-resumed')
+    // Not in `im_messages` (e.g. host crashed after `onOpen` before `close()`), but attributed to `chat` by `ImSender`.
+    harness.sender.owners.set(key, hosted.sessionId)
+    harness.sender.ownerChats.set(key, chatOf().key)
+
+    harness.registry.button(click('dsh:stop', { message: 'm-resumed' }))
+    expect(harness.buttons).toHaveLength(1)
+    expect(harness.buttons[0]?.message).toBeUndefined()
+    expect(harness.buttons[0]?.session).toBe(hosted.sessionId)
+
+    // The same message id clicked from another admitted chat does not cross-attribute to this session.
+    const otherKey = ImMessageKey(BOT.id, 'm-other-chat')
+    harness.sender.owners.set(otherKey, hosted.sessionId)
+    harness.sender.ownerChats.set(otherKey, chatOf('other').key)
+    harness.registry.button(click('dsh:stop', { message: 'm-other-chat' }))
+    expect(harness.buttons).toHaveLength(2)
+    expect(harness.buttons[1]?.session).toBeUndefined()
   })
 
   it('ignores a stored message belonging to another chat when attributing an interaction', async () => {

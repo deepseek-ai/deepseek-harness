@@ -121,7 +121,7 @@ kind: "package-reference"
 
 ### 活动跟踪与输出渲染器
 
-对于托管会话的每一个轮次，活动跟踪器维护一份 `ImActivity` 快照，包含轮次号、状态（`running`、`done`、`cancelled`、`error`）、触发消息，以及按顺序累积的 `segments`（助手 `text`、`reasoning` 以及带有限长度参数和结果预览的 `tool` 调用）。每次更新都会发出带变更类型（`start`、`delta`、`tool`、`end`）的 `im/activity` 事件。
+对于托管会话的每一个轮次，活动跟踪器维护一份 `ImActivity` 快照，包含轮次号、状态（`running`、`done`、`cancelled`、`error`）、可选的 `disposed` 标记（当宿主或 agent 释放打断本轮时为 `true`——agent 释放时 `status` 为 `'cancelled'`，IM 服务先关闭时 `status` 仍为 `'running'`；用户主动停止不会置位）、触发消息，以及按顺序累积的 `segments`（助手 `text`、`reasoning` 以及带有限长度参数和结果预览的 `tool` 调用）。每次更新都会发出带变更类型（`start`、`delta`、`tool`、`end`）的 `im/activity` 事件。
 
 若会话在 `output` 中指定了某个已挂载插件注册的渲染器，`ctx.im.outputs` 会在轮次开始时调用 `renderer.begin(activity, io)`，在后续变化时调用 `update(activity, change)`，在结束时调用一次 `end(activity)`。当会话对触发消息所在聊天拥有可写绑定时，渲染目标为该聊天（及该绑定限定的线程），否则回退到可写的 `home` 绑定；若两者都不可写，则不渲染任何输出。当 `output` 为默认的 `'none'` 时，不运行任何渲染器，agent 仅在主动调用 `im_send`、`im_reply` 或 `im_send_file` 时才向聊天发消息。此外，`ctx.im.outputs` 会将已接纳聊天中的按钮点击转发为 `im/button` 事件、把 `<select>` 的选项选择转发为 `im/select` 事件、把勾选框的切换转发为 `im/check` 事件；控件的行为由渲染它的插件自行处理。
 
@@ -296,7 +296,7 @@ You are the IM session of a bot: you receive every message that addresses the bo
 - **待处理消息与不确定回执无图形界面** — 未决的 `pending` 消息与 `uncertain` 发送回执只能通过 `ctx.im.status()` 和进程日志排查。
 - **托管会话的 agent 常驻内存** — 非 `ephemeral` 会话在首次打开后会将 `Agent` 实例保留在内存中，直到会话重置或服务关闭，宿主不会按空闲时间自动卸载。
 - **`reset` 会更换 `sessionId`** — 重置会话会递增 `generation` 并生成新的 `sessionId`，因此指向旧 `sessionId` 的外部记录（如后台任务归属记录）不会自动迁移到新会话。
-- **流式输出不跨重启续传** — 若进程在轮次运行中途重启，已发出的流式消息会停留在最后一次更新的状态，不会在重启后继续更新。
+- **宿主不会自动跨重启续传流式输出** — 若进程在轮次运行中途重启，宿主本身不会自动续接流式消息；输出渲染器插件可以持久化 `StreamOptions.onOpen` 返回的句柄，并在重启后的 `edit` 流中传入 `StreamOptions.resumeHandle` 以就地继续更新原平台消息（与目标、模式或单 part 约束不符，或仍被同 bot 上活跃流持有、或所属流已终结的句柄会被以 `PlatformError('invalid')` 显式拒绝）。
 - **消息格式化仅支持固定样式** — `ctx.im.format` 仅提供 `xml` 与 `line` 两种样式，需要其他格式记录的插件需自行拼装内容。
 - **暂存的文件会多一份副本，远端后端还限制单次写入大小** — `im_read_file` 通过 `ctx.fs.writeBytes`（挂载的文件系统限制写入时传入该会话解析出的 `ctx.sandboxPolicy`）把已准入的字节写入会话工作目录下 `tools.fileDir`（按聊天键分目录，两个聊天不会写到同一个文件名），投递的消息里只保留持久的 `file` 块。字节写入受传输帧限制的执行文件系统（SSH 辅助进程为 8 MiB）会拒绝更大的元素；附件存储仍然保留它。
 - **读不受限，IM 自身也不加读策略** — `im_send_file` 会发布本进程能打开的任何文件（`cwd` 只用于锚定相对路径，`~` 会展开），托管会话自身的工具也能读到同样的文件：DSH 的文件系统沙箱只围住五个写操作，任何模式下读都放行，shell 的沙箱 profile 也把整个文件系统以只读方式挂载。因此能影响模型的人就能让它读取并发布本进程能读到的任何内容。收窄会话的工具集（`dispatch.restrict`）并不会收窄这个范围：除非按名字撤掉，`im_send_file` 与发布时的抓取依然可用。

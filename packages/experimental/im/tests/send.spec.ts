@@ -816,6 +816,93 @@ describe('ImSender.stream', () => {
     await vi.waitFor(() => { expect(receiptsOf(pool).get('op-partial-stream')?.status).toBe('partial') })
     expect(receiptsOf(pool).get('op-partial-stream')?.message).toBe('fake:bot|m_stream_1')
     expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_stream_1'))).toBe(sessionId)
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_stream_1'), CHAT)).toBe(sessionId)
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_stream_1'), ImChatKey('fake:bot', 'other'))).toBeUndefined()
+    streamSpy.mockRestore()
+  })
+
+  it('attributes resumed and newly opened streams to the owning session immediately before close', async () => {
+    const { bot, sender, sessions } = await boot()
+    const sessionId = sessions.add('im-resumed-stream', [{ chat: CHAT, writable: true, home: true }]).sessionId
+    const resumedHandle: MessageHandle = {
+      bot: 'fake:bot',
+      target: { chat: { id: 'c1', type: 'group' } },
+      mode: 'text',
+      parts: [{ id: 'm_resumed_1', kind: 'text', time: 1 }],
+      createdAt: 1,
+      edits: 0,
+      content: h('message'),
+    }
+    const openedHandle: MessageHandle = {
+      bot: 'fake:bot',
+      target: { chat: { id: 'c1', type: 'group' } },
+      mode: 'text',
+      parts: [{ id: 'm_opened_1', kind: 'text', time: 2 }],
+      createdAt: 2,
+      edits: 0,
+      content: h('message'),
+    }
+    let resolveDone!: (result: SendResult) => void
+    const done = new Promise<SendResult>((resolve) => { resolveDone = resolve })
+    const openedSeen: MessageHandle[] = []
+    const streamSpy = vi.spyOn(bot, 'stream').mockImplementation((_target, opts) => ({
+      update: () => { void opts?.onOpen?.(openedHandle) },
+      close: async () => await done,
+      abort: async () => false,
+      get state() { return 'open' as const },
+      get handle() { return opts?.resumeHandle },
+      strategy: 'edit',
+      done,
+    }))
+
+    // Resumed stream: attributed immediately upon return from `sender.stream()` before `close()`.
+    const resumed = await sender.stream(CHAT, {
+      session: sessionId,
+      resumeHandle: resumedHandle,
+      onOpen: (handle) => { openedSeen.push(handle) },
+    })
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_resumed_1'), CHAT)).toBe(sessionId)
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_resumed_1'), ImChatKey('fake:bot', 'other'))).toBeUndefined()
+
+    // Newly opened stream: attributed as soon as `onOpen` fires, while forwarding caller's `onOpen`.
+    resumed.update(h.text('live'))
+    expect(openedSeen).toEqual([openedHandle])
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_opened_1'), CHAT)).toBe(sessionId)
+
+    // Without caller `onOpen`, `sender.stream()` still attributes newly opened handles safely.
+    const noCallback = await sender.stream(CHAT, { session: sessionId })
+    noCallback.update(h.text('live-2'))
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_opened_1'), CHAT)).toBe(sessionId)
+
+    resolveDone({ handle: resumedHandle, report: createRenderReport() })
+    await done
+    streamSpy.mockRestore()
+  })
+
+  it('does not attribute a refused resumeHandle and fails any reserved receipt', async () => {
+    const { bot, sender, sessions, pool } = await boot()
+    const sessionId = sessions.add('im-refused-resume', [{ chat: CHAT, writable: true, home: true }]).sessionId
+    const badHandle: MessageHandle = {
+      bot: 'fake:bot',
+      target: { chat: { id: 'other', type: 'group' } },
+      mode: 'text',
+      parts: [{ id: 'm_refused_1', kind: 'text', time: 1 }],
+      createdAt: 1,
+      edits: 0,
+      content: h('message'),
+    }
+    const streamSpy = vi.spyOn(bot, 'stream').mockImplementation(() => {
+      throw new PlatformError('invalid', 'cannot resume stream: handle target chat does not match stream target', { published: 'no' })
+    })
+
+    await expect(sender.stream(CHAT, { session: sessionId, resumeHandle: badHandle }))
+      .rejects.toMatchObject({ kind: 'invalid', published: 'no' })
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_refused_1'), CHAT)).toBeUndefined()
+
+    await expect(sender.stream(CHAT, { session: sessionId, operationId: 'op-refused-resume', resumeHandle: badHandle }))
+      .rejects.toMatchObject({ kind: 'invalid', published: 'no' })
+    expect(receiptsOf(pool).get('op-refused-resume')).toMatchObject({ status: 'failed' })
+    expect(sender.sessionOf(ImMessageKey('fake:bot', 'm_refused_1'), CHAT)).toBeUndefined()
     streamSpy.mockRestore()
   })
 

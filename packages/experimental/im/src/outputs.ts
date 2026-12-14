@@ -274,11 +274,17 @@ export class ImOutputRegistry implements ImOutputs {
     // next inbound frame is re-admitted against the current rules, so the controls have to be as well.
     if (!admitsChat(source, interaction.bot.id, interaction.chat)) return
     if (!allows(source.users, interaction.user.id)) return
-    const candidate = interaction.message === undefined
+    const key = interaction.message === undefined
       ? undefined
-      : this.deps.im.history.get(ImMessageKey(interaction.bot.id, interaction.message.id))
+      : ImMessageKey(interaction.bot.id, interaction.message.id)
+    const candidate = key === undefined ? undefined : this.deps.im.history.get(key)
     const message = candidate?.chat.key === chat.key ? candidate : undefined
-    const owner = message === undefined ? undefined : this.deps.sender.sessionOf(message.key)
+    let owner: SessionId | undefined
+    if (message !== undefined) {
+      owner = this.deps.sender.sessionOf(message.key)
+    } else if (candidate === undefined && key !== undefined) {
+      owner = this.deps.sender.sessionOf(key, chat.key)
+    }
     return { chat, ...message === undefined ? {} : { message }, ...owner === undefined ? {} : { session: owner } }
   }
 
@@ -288,7 +294,10 @@ export class ImOutputRegistry implements ImOutputs {
     const open = [...this.open.values()]
     this.open.clear()
     this.seenReactions.clear()
-    await Promise.all(open.map(entry => this.close(entry)))
+    await Promise.all(open.map((entry) => {
+      entry.activity = { ...entry.activity, disposed: true }
+      return this.close(entry)
+    }))
   }
 
   // -------------------------------------------------------------------------------------------------------------
