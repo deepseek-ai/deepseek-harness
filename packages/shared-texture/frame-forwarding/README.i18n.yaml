@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/shared-texture/frame-forwarding/README.md
+/:
+  en: 8fe2cfa62e9d1917
+  zh: f2ce6265d95593a3
+/deepseek-ai-dsh-frame-forwarding:
+  en: c7f1787452318aea
+  zh: 4f9fe9d9c817f974
+/deepseek-ai-dsh-frame-forwarding/summary:
+  en: fa4f498cad277b75
+  zh: 340124c143f3b066
+/deepseek-ai-dsh-frame-forwarding/table-of-contents:
+  en: 5163cf3b0e765765
+  zh: 81a0600301a417d5
+/deepseek-ai-dsh-frame-forwarding/use-this-package:
+  en: 486d48942447c90d
+  zh: cb27699023299026
+/deepseek-ai-dsh-frame-forwarding/security-semantics:
+  en: 9cccff102b695d1a
+  zh: 87cb99ad17da182f
+/deepseek-ai-dsh-frame-forwarding/understand-the-implementation:
+  en: 9604de794dd63874
+  zh: e5a05f22faae3a79
+/deepseek-ai-dsh-frame-forwarding/model-experience:
+  en: f2b63814794ab9f8
+  zh: 9ecf4374968f6448
+/deepseek-ai-dsh-frame-forwarding/model-experience/kv-cache-effect:
+  en: 4f0eadf94828e66e
+  zh: 97d3eb3e79199354
+/deepseek-ai-dsh-frame-forwarding/known-limitations-and-deferred-work:
+  en: f6201635bd3dff43
+  zh: 0c0c59f8d836da07
+/deepseek-ai-dsh-frame-forwarding/known-limitations-and-deferred-work/dev-note:
+  en: f8c8a34eadb6466f
+  zh: b8ac75292dbac4f5

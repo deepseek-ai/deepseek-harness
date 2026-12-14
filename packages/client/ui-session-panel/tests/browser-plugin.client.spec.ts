@@ -1,10 +1,10 @@
 /**
  * ui-session-panel plugin halves: the browser entry's dictionaries, fold
- * control Factory, header toggle, panel, Environment section, and project row against the real
- * SlotRegistry, the inject faces those entries receive, the section roster
- * projection, the `sessionActivities` service and the Session island it
- * derives, fiber teardown removing every contribution (HMR safety), and
- * the inert node entry.
+ * control Factory, header toggle, panel, Environment section, and project row
+ * against the real SlotRegistry, the inject faces those entries receive, the
+ * unified section roster projection, the `sessionPanelActivities` service and both
+ * the panel activity lists and Session island it derives, fiber teardown
+ * removing every contribution (HMR safety), and the inert node entry.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -14,7 +14,11 @@ import { StaticUiResponsive, stubConfigForm } from '@deepseek-ai/dsh-client-test
 import { apply as applyLocale, inject as localeInject } from '@deepseek-ai/dsh-client-locale/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { apply, inject } from '../src/client/index.ts'
-import type { SessionActivity, SessionActivitySource, SessionActivityStatus } from '../src/client/activities.ts'
+import {
+  SessionPanelActivityHub,
+  type SessionPanelActivity, type SessionPanelActivityItem, type SessionPanelActivityItemStatus,
+} from '../src/client/activities.ts'
+import { islandSource } from '../src/client/island.ts'
 import type { ProjectRowInjected, SessionPanelInjected, SessionPanelToggleInjected } from '../src/client/slots.ts'
 import { apply as applyNode } from '../src/index.ts'
 
@@ -22,21 +26,21 @@ const SID = 'session-1' as SessionId
 
 /**
  * An activity source the test drives: `publish` reports one activity per given
- * status for a Session the service observes, and `released` records each
- * Session whose reports ended.
+ * status for a Session the service observes, `publishRows` publishes arbitrary
+ * rich rows, and `released` records each Session whose reports ended.
  */
-function source(id: string, over: Partial<SessionActivitySource> = {}) {
-  const stores = new Map<SessionId, ReturnType<typeof createSnapshotStore<readonly SessionActivity[]>>>()
+function activityFixture(id: string, over: Partial<SessionPanelActivity> = {}) {
+  const stores = new Map<SessionId, ReturnType<typeof createSnapshotStore<readonly SessionPanelActivityItem[]>>>()
   const released = vi.fn<(sessionId: SessionId) => void>()
   const storeOf = (sessionId: SessionId) => {
     let store = stores.get(sessionId)
     if (store === undefined) {
-      store = createSnapshotStore<readonly SessionActivity[]>([])
+      store = createSnapshotStore<readonly SessionPanelActivityItem[]>([])
       stores.set(sessionId, store)
     }
     return store
   }
-  const observe = vi.fn<SessionActivitySource['observe']>((sessionId) => {
+  const observe = vi.fn<SessionPanelActivity['observe']>((sessionId) => {
     const store = storeOf(sessionId)
     return {
       getSnapshot: () => store.getSnapshot(),
@@ -50,10 +54,13 @@ function source(id: string, over: Partial<SessionActivitySource> = {}) {
     }
   })
   return {
-    source: { id, title: () => id, observe, ...over } satisfies SessionActivitySource,
+    activity: { id, title: () => id, observe, ...over } satisfies SessionPanelActivity,
     released,
-    publish: (sessionId: SessionId, ...statuses: SessionActivityStatus[]): void => {
-      storeOf(sessionId).set(statuses.map((status, index) => ({ id: `${id}-${index}`, status })))
+    publish: (sessionId: SessionId, ...statuses: SessionPanelActivityItemStatus[]): void => {
+      storeOf(sessionId).set(statuses.map((status, index) => ({ id: `${id}-${index}`, status, text: `${id} ${index}` })))
+    },
+    publishItems: (sessionId: SessionId, items: readonly SessionPanelActivityItem[]): void => {
+      storeOf(sessionId).set(items)
     },
   }
 }
@@ -107,6 +114,9 @@ describe('ui-session-panel browser half', () => {
     expect(ctx.slots.snapshot('factory:conversation.session.panel.details')).toHaveLength(1)
     const toggle = ctx.slots.entries('conversation.session.header.utilities').find(entry => entry.options.id === 'session-panel')
     expect(toggle?.options.order).toBe(-10)
+    const iconRegistered = vi.fn(() => () => {})
+    ctx.slots.inject('conversation.session.panel.activity.icon', iconRegistered)
+    expect(iconRegistered).toHaveBeenCalledOnce()
     expect(ctx.slots.entries('conversation.chat.aside')).toHaveLength(1)
     const section = ctx.slots.entries('conversation.session.panel.section').find(entry => entry.options.id === 'environment')
     expect(section?.options.order).toBe(0)
@@ -135,118 +145,229 @@ describe('ui-session-panel browser half', () => {
     expect(panel.hooks.visibility.getSnapshot().overlay).toBe(SID)
   })
 
-  it('projects the section roster in the active locale and keeps it stable between changes', async () => {
+  it('projects the unified section roster (slots + activity sources) in the active locale and keeps it stable between changes', async () => {
     const { ctx } = await bench()
     const panel = faceOf(ctx, 'conversation.chat.aside', undefined) as SessionPanelInjected
     const roster = panel.hooks.sections
     const first = roster.getSnapshot()
-    expect(first).toEqual([{ id: 'environment', label: '环境' }])
+    expect(first).toEqual([{ id: 'environment', label: '环境', kind: 'slot' }])
     expect(roster.getSnapshot()).toBe(first)
     const listener = vi.fn()
     const off = roster.subscribe(listener)
     ctx.locale.setLocale('en')
     expect(listener).toHaveBeenCalled()
-    expect(roster.getSnapshot()).toEqual([{ id: 'environment', label: 'Environment' }])
+    expect(roster.getSnapshot()).toEqual([{ id: 'environment', label: 'Environment', kind: 'slot' }])
+
+    const jobs = activityFixture('jobs', { order: 300, title: () => ctx.locale.getSnapshot().active === 'en' ? 'Jobs' : '后台任务' })
+    const disposeJobs = ctx.sessionPanelActivities.register(jobs.activity)
+    expect(roster.getSnapshot()).toEqual([
+      { id: 'environment', label: 'Environment', kind: 'slot' },
+      { id: 'jobs', label: 'Jobs', kind: 'activity' },
+    ])
 
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const dispose = ctx.slots.register({ name: 'conversation.session.panel.section', id: 'untitled', order: 5 }, () => null)
-    expect(roster.getSnapshot()).toEqual([{ id: 'environment', label: 'Environment' }])
+    expect(roster.getSnapshot()).toEqual([
+      { id: 'environment', label: 'Environment', kind: 'slot' },
+      { id: 'jobs', label: 'Jobs', kind: 'activity' },
+    ])
     roster.getSnapshot()
     expect(error).toHaveBeenCalledTimes(1)
     ctx.locale.setLocale('zh')
-    roster.getSnapshot()
+    expect(roster.getSnapshot()).toEqual([
+      { id: 'environment', label: '环境', kind: 'slot' },
+      { id: 'jobs', label: '后台任务', kind: 'activity' },
+    ])
     expect(error).toHaveBeenCalledTimes(1)
     dispose()
+    disposeJobs()
     off()
   })
 
-  it('moves a section from the panel and keeps the order for the roster, with Environment first', async () => {
+  it('moves custom and activity sections together, keeping Environment first', async () => {
     const { ctx } = await bench()
     const panel = faceOf(ctx, 'conversation.chat.aside', undefined) as SessionPanelInjected
     const ids = (): string[] => panel.hooks.sections.getSnapshot().map(section => section.id)
     const disposers = [
-      ctx.slots.register({ name: 'conversation.session.panel.section', id: 'subagents', order: 200, label: 'Subagents' }, () => null),
-      ctx.slots.register({ name: 'conversation.session.panel.section', id: 'jobs', order: 300, label: 'Jobs' }, () => null),
+      ctx.slots.register({ name: 'conversation.session.panel.section', id: 'change-requests', order: 100, label: 'CRs' }, () => null),
+      ctx.sessionPanelActivities.register(activityFixture('subagents', { order: 200 }).activity),
+      ctx.sessionPanelActivities.register(activityFixture('jobs', { order: 300 }).activity),
     ]
-    expect(ids()).toEqual(['environment', 'subagents', 'jobs'])
-    panel.moveSection('jobs', 'subagents', 'before')
-    expect(ids()).toEqual(['environment', 'jobs', 'subagents'])
+    expect(ids()).toEqual(['environment', 'change-requests', 'subagents', 'jobs'])
+    panel.moveSection('jobs', 'change-requests', 'before')
+    expect(ids()).toEqual(['environment', 'jobs', 'change-requests', 'subagents'])
     panel.moveSection('environment', 'subagents', 'after')
-    expect(ids()).toEqual(['environment', 'jobs', 'subagents'])
+    expect(ids()).toEqual(['environment', 'jobs', 'change-requests', 'subagents'])
     for (const dispose of disposers) dispose()
   })
 
-
-  it('provides the sessionActivities service and withdraws it with the fiber', async () => {
+  it('provides the sessionPanelActivities service and withdraws it with the fiber', async () => {
     const { ctx, fiber } = await bench()
-    expect(ctx.get('sessionActivities')).toBeDefined()
+    expect(ctx.get('sessionPanelActivities')).toBeDefined()
     await fiber.dispose()
-    await vi.waitFor(() => { expect(ctx.get('sessionActivities')).toBeUndefined() })
+    await vi.waitFor(() => { expect(ctx.get('sessionPanelActivities')).toBeUndefined() })
   })
 
-  it('shows what its sources report as ongoing, in the reader order, while a toggle holds the Session', async () => {
+  it('shares observations between toggle and panel, filters showOnIsland: false from the island, and compares activity details by value', async () => {
     const { ctx, fiber } = await bench()
     const toggle = faceOf(ctx, 'conversation.session.header.utilities', 'session-panel') as SessionPanelToggleInjected
+    const panel = faceOf(ctx, 'conversation.chat.aside', undefined) as SessionPanelInjected
     const parts = (sessionId = SID) => toggle.hooks.island.getSnapshot().get(sessionId)
-    // The sources register against the section order, and one of them has no section.
-    const terminal = source('terminal')
-    const jobs = source('jobs')
-    const subagents = source('subagents')
+    const terminal = activityFixture('terminal', { order: 400 })
+    const jobs = activityFixture('jobs', { order: 300 })
+    const subagents = activityFixture('subagents', { order: 200 })
+    const tasks = activityFixture('shared-tasks', { order: 250, showOnIsland: false })
     const disposers = [
-      ctx.sessionActivities.registerSource(terminal.source),
-      ctx.sessionActivities.registerSource(jobs.source),
-      ctx.sessionActivities.registerSource(subagents.source),
-      ctx.slots.register({ name: 'conversation.session.panel.section', id: 'subagents', order: 200, label: 'S' }, () => null),
-      ctx.slots.register({ name: 'conversation.session.panel.section', id: 'jobs', order: 300, label: 'J' }, () => null),
+      ctx.sessionPanelActivities.register(terminal.activity),
+      ctx.sessionPanelActivities.register(jobs.activity),
+      ctx.sessionPanelActivities.register(subagents.activity),
+      ctx.sessionPanelActivities.register(tasks.activity),
     ]
     await flush()
-    // Nothing is observed until a Session's toggle mounts.
+    // Nothing is observed until a Session's toggle or panel mounts.
     expect(toggle.hooks.island.getSnapshot().size).toBe(0)
-    expect(jobs.source.observe).not.toHaveBeenCalled()
-    const release = toggle.watchIsland(SID)
-    expect(jobs.source.observe).toHaveBeenCalledWith(SID)
-    // A source with nothing ongoing keeps its part, which the toggle collapses; a source without a section comes last.
+    expect(panel.hooks.activityItems.getSnapshot().size).toBe(0)
+    expect(jobs.activity.observe).not.toHaveBeenCalled()
+    const releaseToggle = toggle.watchIsland(SID)
+    const releasePanel = panel.watchActivityItems(SID)
+    expect(jobs.activity.observe).toHaveBeenCalledTimes(1)
+    expect(jobs.activity.observe).toHaveBeenCalledWith(SID)
+    // Island parts follow section order and omit showOnIsland: false activities.
     expect(parts()).toEqual([
       { id: 'subagents', title: 'subagents', count: 0 },
       { id: 'jobs', title: 'jobs', count: 0 },
       { id: 'terminal', title: 'terminal', count: 0 },
     ])
-    // Only what runs or winds down counts: not what waits, ended, or is idle.
-    jobs.publish(SID, 'running', 'stopping', 'queued', 'done', 'failed', 'inactive')
+    // Only running and attention count on the island; waiting and settled do not; panel activity items receive every activity.
+    jobs.publish(SID, 'running', 'attention', 'waiting', 'done', 'failed', 'canceled', 'inactive')
     subagents.publish(SID, 'running', 'running', 'running')
+    tasks.publish(SID, 'running', 'waiting')
     expect(parts()?.map(part => part.count)).toEqual([3, 2, 0])
-    // A source that publishes the same activities again keeps the published snapshot.
+    expect(panel.hooks.activityItems.getSnapshot().get(SID)?.get('shared-tasks')).toHaveLength(2)
+    // Fallback state-change timestamps are stamped when omitted and preserved while status stays unchanged.
+    const stamped = panel.hooks.activityItems.getSnapshot().get(SID)?.get('jobs')?.[0]?.time
+    expect(typeof stamped).toBe('number')
+
+    // Value-equal rich items (action, details, description, usage) do not notify listeners.
+    const itemListener = vi.fn()
+    const offItems = panel.hooks.activityItems.subscribe(itemListener)
+    const gotoA = (): void => {}
+    const gotoB = (): void => {}
+    const item = (over: Partial<SessionPanelActivityItem> = {}): SessionPanelActivityItem => ({
+      id: 'rich',
+      status: 'running',
+      text: 'build',
+      time: 100,
+      action: { kind: 'goto', onClick: gotoA },
+      details: {
+        title: 'Build',
+        statusText: 'Running',
+        description: ['bash'],
+        usage: { tokens: 1_000, durationMs: 500 },
+      },
+      ...over,
+    })
+    const firstItem = item()
+    terminal.publishItems(SID, [firstItem])
+    expect(itemListener).toHaveBeenCalledTimes(1)
+    const snap = panel.hooks.activityItems.getSnapshot()
+    expect(panel.hooks.activityItems.getSnapshot()).toBe(snap)
+    // Same object reference and identical nested values both keep the cached snapshot without notifying.
+    terminal.publishItems(SID, [firstItem])
+    terminal.publishItems(SID, [item()])
+    expect(itemListener).toHaveBeenCalledTimes(1)
+    // Changing nested action, description, statusText, or usage notifies.
+    terminal.publishItems(SID, [item({ action: { kind: 'goto', onClick: gotoB } })])
+    expect(itemListener).toHaveBeenCalledTimes(2)
+    terminal.publishItems(SID, [item({ action: { kind: 'expand' } })])
+    expect(itemListener).toHaveBeenCalledTimes(3)
+    terminal.publishItems(SID, [item({ action: { kind: 'expand' } })])
+    expect(itemListener).toHaveBeenCalledTimes(3)
+    terminal.publishItems(SID, [item({ action: undefined, details: { title: 'Build', description: ['sh'] } })])
+    expect(itemListener).toHaveBeenCalledTimes(4)
+    terminal.publishItems(SID, [item({ action: undefined, details: { title: 'Build', description: ['zsh'] } })])
+    expect(itemListener).toHaveBeenCalledTimes(5)
+    terminal.publishItems(SID, [item({ action: undefined, details: { title: 'Build', description: ['zsh'] } })])
+    expect(itemListener).toHaveBeenCalledTimes(5)
+    terminal.publishItems(SID, [item({ action: undefined, details: { title: 'Build', description: ['sh', 'extra'] } })])
+    expect(itemListener).toHaveBeenCalledTimes(6)
+    terminal.publishItems(SID, [item({ action: undefined, details: { title: 'Build', description: undefined } })])
+    expect(itemListener).toHaveBeenCalledTimes(7)
+    terminal.publishItems(SID, [item({ action: undefined, details: { title: 'Other' } })])
+    expect(itemListener).toHaveBeenCalledTimes(8)
+    terminal.publishItems(SID, [item({ action: undefined, details: { title: 'Other', statusText: 'Done' } })])
+    expect(itemListener).toHaveBeenCalledTimes(9)
+    terminal.publishItems(SID, [item({ action: undefined, details: { title: 'Other', statusText: 'Done', usage: { durationMs: 1_000 } } })])
+    expect(itemListener).toHaveBeenCalledTimes(10)
+    terminal.publishItems(SID, [item({ action: undefined, details: { title: 'Other', statusText: 'Done', usage: { durationMs: 2_000 } } })])
+    expect(itemListener).toHaveBeenCalledTimes(11)
+    terminal.publishItems(SID, [item({ action: undefined, details: { title: 'Other', statusText: 'Done', usage: undefined } })])
+    expect(itemListener).toHaveBeenCalledTimes(12)
+    terminal.publishItems(SID, [item({ action: undefined, details: undefined })])
+    expect(itemListener).toHaveBeenCalledTimes(13)
+    // Value-equal contextMenu targets deduplicate; changing kind, value, or presence notifies.
+    const targetA = { kind: 'session' as const, value: { sessionId: SID, displayTitle: 'One' } }
+    terminal.publishItems(SID, [item({ contextMenu: targetA })])
+    expect(itemListener).toHaveBeenCalledTimes(14)
+    terminal.publishItems(SID, [item({ contextMenu: { kind: 'session', value: { sessionId: SID, displayTitle: 'One' } } })])
+    expect(itemListener).toHaveBeenCalledTimes(14)
+    terminal.publishItems(SID, [item({ contextMenu: { kind: 'session', value: { sessionId: SID, displayTitle: 'Two' } } })])
+    expect(itemListener).toHaveBeenCalledTimes(15)
+    terminal.publishItems(SID, [item({ contextMenu: { kind: 'url', value: { sessionId: SID, url: 'https://example.test' } } })])
+    expect(itemListener).toHaveBeenCalledTimes(16)
+    terminal.publishItems(SID, [item({ contextMenu: undefined })])
+    expect(itemListener).toHaveBeenCalledTimes(17)
+    terminal.publishItems(SID, [item({ contextMenu: undefined, weight: 0.5 })])
+    expect(itemListener).toHaveBeenCalledTimes(18)
+    // Mixing explicit and omitted timestamps reuses the fallback stamp until status changes.
+    terminal.publishItems(SID, [
+      { id: 'explicit', status: 'running', text: 'e', time: 50 },
+      { id: 'fallback', status: 'running', text: 'f' },
+    ])
+    const fallbackAt = panel.hooks.activityItems.getSnapshot().get(SID)?.get('terminal')?.[1]?.time
+    expect(typeof fallbackAt).toBe('number')
+    terminal.publishItems(SID, [
+      { id: 'explicit', status: 'running', text: 'e', time: 50 },
+      { id: 'fallback', status: 'running', text: 'f' },
+    ])
+    expect(panel.hooks.activityItems.getSnapshot().get(SID)?.get('terminal')?.[1]?.time).toBe(fallbackAt)
+    // Registering and removing an activity notifies subscribed item listeners.
+    const extraDispose = ctx.sessionPanelActivities.register(activityFixture('extra').activity)
+    expect(itemListener).toHaveBeenCalledTimes(20)
+    extraDispose()
+    expect(itemListener).toHaveBeenCalledTimes(21)
+    terminal.publishItems(SID, [])
+    offItems()
+
+    // Island stability when counts stay equal despite status swap: no listener fires and the snapshot stays identical.
     const published = toggle.hooks.island.getSnapshot()
-    const listener = vi.fn()
-    const off = toggle.hooks.island.subscribe(listener)
-    subagents.publish(SID, 'running', 'running', 'running')
-    expect(listener).not.toHaveBeenCalled()
+    const islandListener = vi.fn()
+    const offIsland = toggle.hooks.island.subscribe(islandListener)
+    jobs.publish(SID, 'attention', 'running', 'waiting', 'done', 'failed', 'canceled', 'inactive')
+    expect(islandListener).not.toHaveBeenCalled()
     expect(toggle.hooks.island.getSnapshot()).toBe(published)
-    // A status that changes without changing the count republishes nothing either.
-    jobs.publish(SID, 'stopping', 'running', 'queued', 'done', 'failed', 'inactive')
-    expect(listener).toHaveBeenCalledTimes(1)
-    expect(toggle.hooks.island.getSnapshot()).toBe(published)
-    // A changed count republishes.
     subagents.publish(SID, 'running', 'done', 'done')
-    expect(listener).toHaveBeenCalledTimes(2)
+    expect(islandListener).toHaveBeenCalledTimes(1)
     expect(parts()?.map(part => part.count)).toEqual([1, 2, 0])
-    off()
-    // The reader's order decides the order of the parts instead of registration order.
-    const panel = faceOf(ctx, 'conversation.chat.aside', undefined) as SessionPanelInjected
+
+    // Reader reorder updates island order and notifies subscribed island listeners.
     panel.moveSection('jobs', 'environment', 'after')
     await flush()
+    expect(islandListener).toHaveBeenCalledTimes(2)
     expect(parts()?.map(part => part.id)).toEqual(['jobs', 'subagents', 'terminal'])
-    // A second toggle of the same Session shares the reports, and the last one releases them.
-    const second = toggle.watchIsland(SID)
-    expect(jobs.source.observe).toHaveBeenCalledTimes(1)
-    release()
+    offIsland()
+
+    // Releasing one holder keeps observations open until the last holder releases.
+    releaseToggle()
     expect(jobs.released).not.toHaveBeenCalled()
-    expect(parts()?.map(part => part.count)).toEqual([2, 1, 0])
-    // Another Session's toggle takes the place of this one: the snapshot follows the Session that is held.
     const other = toggle.watchIsland('session-2' as SessionId)
+    const sidMapBefore = panel.hooks.activityItems.getSnapshot().get(SID)
+    expect(sidMapBefore).toBeDefined()
+    // Updating an unrelated Session keeps this Session's inner map reference stable.
     jobs.publish('session-2' as SessionId, 'running')
-    second()
-    second()
+    expect(panel.hooks.activityItems.getSnapshot().get(SID)).toBe(sidMapBefore)
+    releasePanel()
+    releasePanel()
     expect(jobs.released).toHaveBeenCalledExactlyOnceWith(SID)
     expect([...toggle.hooks.island.getSnapshot().keys()]).toEqual(['session-2'])
     expect(parts('session-2' as SessionId)?.map(part => part.count)).toEqual([1, 0, 0])
@@ -260,13 +381,122 @@ describe('ui-session-panel browser half', () => {
     for (const dispose of disposers) dispose()
   })
 
-  it('shows no count for a source that reports no number, and reads each title in the active locale', async () => {
+  it('derives standalone island snapshots with or without a section roster and shares one upstream subscription across listeners', () => {
+    const hub = new SessionPanelActivityHub()
+    const solo = activityFixture('solo')
+    const off = hub.register(solo.activity)
+    const release = hub.hold(SID)
+    const cachedActivities = hub.registeredActivities.getSnapshot()
+    expect(hub.registeredActivities.getSnapshot()).toBe(cachedActivities)
+    const cachedItems = hub.items.getSnapshot()
+    expect(hub.items.getSnapshot()).toBe(cachedItems)
+    const standaloneIsland = islandSource(hub)
+    expect(standaloneIsland.getSnapshot().get(SID)).toEqual([{ id: 'solo', title: 'solo', count: 0 }])
+    const listenerA = vi.fn()
+    const listenerB = vi.fn()
+    const offA = standaloneIsland.subscribe(listenerA)
+    const offB = standaloneIsland.subscribe(listenerB)
+    solo.publish(SID, 'running')
+    expect(listenerA).toHaveBeenCalledTimes(1)
+    expect(listenerB).toHaveBeenCalledTimes(1)
+    // Detaching one listener keeps the second active; repeated unsubscribe is a no-op.
+    offA()
+    offA()
+    solo.publish(SID, 'running', 'running')
+    expect(listenerA).toHaveBeenCalledTimes(1)
+    expect(listenerB).toHaveBeenCalledTimes(2)
+    offB()
+
+    const customSections = {
+      getSnapshot: () => [{ id: 'named', label: 'Named', kind: 'activity' as const }],
+      subscribe: () => () => {},
+    }
+    const boundHub = new SessionPanelActivityHub()
+    boundHub.register(activityFixture('unlisted').activity)
+    boundHub.register(activityFixture('named').activity)
+    boundHub.hold(SID)
+    const boundIsland = islandSource(boundHub, customSections)
+    expect(boundIsland.getSnapshot().get(SID)?.map(part => part.id)).toEqual(['named', 'unlisted'])
+    off()
+    release()
+    hub.dispose()
+    boundHub.dispose()
+  })
+
+  it('stamps omitted time with the clock, advances it only on status change, and preserves explicit null and string labels without stamping', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(100_000)
+    const hub = new SessionPanelActivityHub()
+    const src = activityFixture('tasks')
+    const off = hub.register(src.activity)
+    const release = hub.hold(SID)
+
+    src.publishItems(SID, [
+      { id: 'explicit', status: 'running', text: 'e', time: 50_000 },
+      { id: 'omitted', status: 'running', text: 'o' },
+      { id: 'void', status: 'running', text: 'v', time: null },
+      { id: 'custom', status: 'waiting', text: 'c', time: 'in 5m' },
+    ])
+    const first = hub.items.getSnapshot().get(SID)?.get('tasks')
+    expect(first?.map(item => [item.id, item.time])).toEqual([
+      ['explicit', 50_000],
+      ['omitted', 100_000],
+      ['void', null],
+      ['custom', 'in 5m'],
+    ])
+
+    // Advancing the clock without a status change keeps the original fallback stamp and leaves null and strings unstamped.
+    vi.setSystemTime(150_000)
+    src.publishItems(SID, [
+      { id: 'explicit', status: 'running', text: 'e', time: 50_000 },
+      { id: 'omitted', status: 'running', text: 'o' },
+      { id: 'void', status: 'running', text: 'v', time: null },
+      { id: 'custom', status: 'waiting', text: 'c', time: 'in 5m' },
+    ])
+    const second = hub.items.getSnapshot().get(SID)?.get('tasks')
+    expect(second?.map(item => [item.id, item.time])).toEqual([
+      ['explicit', 50_000],
+      ['omitted', 100_000],
+      ['void', null],
+      ['custom', 'in 5m'],
+    ])
+
+    // Changing status advances the fallback stamp to the new clock, while null and string labels stay verbatim.
+    src.publishItems(SID, [
+      { id: 'explicit', status: 'done', text: 'e', time: 140_000 },
+      { id: 'omitted', status: 'done', text: 'o' },
+      { id: 'void', status: 'done', text: 'v', time: null },
+      { id: 'custom', status: 'running', text: 'c', time: '2/5' },
+    ])
+    const third = hub.items.getSnapshot().get(SID)?.get('tasks')
+    expect(third?.map(item => [item.id, item.time])).toEqual([
+      ['explicit', 140_000],
+      ['omitted', 150_000],
+      ['void', null],
+      ['custom', '2/5'],
+    ])
+
+    // When every item carries an explicit timestamp, string, or null (fast path), the array is returned unchanged without copying.
+    const allExplicit: readonly SessionPanelActivityItem[] = [
+      { id: 'explicit', status: 'done', text: 'e', time: 140_000 },
+      { id: 'void', status: 'done', text: 'v', time: null },
+      { id: 'custom', status: 'running', text: 'c', time: '2/5' },
+    ]
+    src.publishItems(SID, allExplicit)
+    expect(hub.items.getSnapshot().get(SID)?.get('tasks')).toBe(allExplicit)
+
+    off()
+    release()
+    hub.dispose()
+    vi.useRealTimers()
+  })
+
+  it('shows no count for an activity that reports no number, and reads each title in the active locale', async () => {
     const { ctx } = await bench()
     const toggle = faceOf(ctx, 'conversation.session.header.utilities', 'session-panel') as SessionPanelToggleInjected
-    const shell = source('shell', { uncounted: true, title: () => ctx.locale.getSnapshot().active === 'en' ? 'Terminal' : '终端' })
-    const dispose = ctx.sessionActivities.registerSource(shell.source)
+    const shell = activityFixture('shell', { uncounted: true, title: () => ctx.locale.getSnapshot().active === 'en' ? 'Terminal' : '终端' })
+    const dispose = ctx.sessionPanelActivities.register(shell.activity)
     const release = toggle.watchIsland(SID)
-    // Nothing ongoing counts zero, so the toggle shows no part for it.
     expect(toggle.hooks.island.getSnapshot().get(SID)).toEqual([{ id: 'shell', title: '终端', count: 0 }])
     shell.publish(SID, 'running')
     expect(toggle.hooks.island.getSnapshot().get(SID)).toEqual([{ id: 'shell', title: '终端', count: undefined }])
@@ -277,31 +507,27 @@ describe('ui-session-panel browser half', () => {
     release()
   })
 
-  it('starts only the reports of a source that joins, ends only those of one that leaves, and refuses a taken id', async () => {
+  it('starts only the reports of an activity that joins, ends only those of one that leaves, and refuses a taken id', async () => {
     const { ctx } = await bench()
     const toggle = faceOf(ctx, 'conversation.session.header.utilities', 'session-panel') as SessionPanelToggleInjected
     const ids = (): string[] | undefined => toggle.hooks.island.getSnapshot().get(SID)?.map(part => part.id)
-    const first = source('first')
-    const second = source('second')
-    const disposeFirst = ctx.sessionActivities.registerSource(first.source)
+    const first = activityFixture('first')
+    const second = activityFixture('second')
+    const disposeFirst = ctx.sessionPanelActivities.register(first.activity)
     const release = toggle.watchIsland(SID)
-    expect(first.source.observe).toHaveBeenCalledTimes(1)
-    // The newcomer starts its own reports, while the source already observed keeps its own open.
-    const disposeSecond = ctx.sessionActivities.registerSource(second.source)
-    expect(second.source.observe).toHaveBeenCalledWith(SID)
-    expect(first.source.observe).toHaveBeenCalledTimes(1)
+    expect(first.activity.observe).toHaveBeenCalledTimes(1)
+    const disposeSecond = ctx.sessionPanelActivities.register(second.activity)
+    expect(second.activity.observe).toHaveBeenCalledWith(SID)
+    expect(first.activity.observe).toHaveBeenCalledTimes(1)
     expect(first.released).not.toHaveBeenCalled()
     expect(ids()).toEqual(['first', 'second'])
-    // An id names one source at a time.
-    expect(() => ctx.sessionActivities.registerSource(source('second').source)).toThrow('sessionActivities: source "second" is already registered')
-    // A source that leaves ends its own reports only, and its disposer runs once — even if the same object re-registers.
+    expect(() => ctx.sessionPanelActivities.register(activityFixture('second').activity)).toThrow('sessionPanelActivities: activity "second" is already registered')
     disposeFirst()
     expect(first.released).toHaveBeenCalledExactlyOnceWith(SID)
     expect(second.released).not.toHaveBeenCalled()
     expect(ids()).toEqual(['second'])
-    // Re-registering the same source object starts a fresh observation that the stale disposer cannot remove.
-    const disposeFirstAgain = ctx.sessionActivities.registerSource(first.source)
-    expect(first.source.observe).toHaveBeenCalledTimes(2)
+    const disposeFirstAgain = ctx.sessionPanelActivities.register(first.activity)
+    expect(first.activity.observe).toHaveBeenCalledTimes(2)
     expect(ids()).toEqual(['second', 'first'])
     disposeFirst()
     expect(ids()).toEqual(['second', 'first'])
@@ -316,31 +542,30 @@ describe('ui-session-panel browser half', () => {
   it('notifies subscribers once with the complete snapshot even when subscribe fires synchronously', async () => {
     const { ctx } = await bench()
     const toggle = faceOf(ctx, 'conversation.session.header.utilities', 'session-panel') as SessionPanelToggleInjected
-    const syncSource = (id: string) => ({
+    const syncActivity = (id: string) => ({
       id,
       title: () => id,
       observe: () => {
-        let activities: readonly SessionActivity[] = []
+        let items: readonly SessionPanelActivityItem[] = []
         return {
-          getSnapshot: () => activities,
+          getSnapshot: () => items,
           subscribe: (listener) => {
-            activities = [{ id: `${id}-0`, status: 'running' }]
+            items = [{ id: `${id}-0`, status: 'running', text: `${id} 0` }]
             listener()
             return () => {}
           },
         }
       },
-    } satisfies SessionActivitySource)
-    const disposeFirst = ctx.sessionActivities.registerSource(syncSource('first'))
-    const disposeSecond = ctx.sessionActivities.registerSource(syncSource('second'))
+    } satisfies SessionPanelActivity)
+    const disposeFirst = ctx.sessionPanelActivities.register(syncActivity('first'))
+    const disposeSecond = ctx.sessionPanelActivities.register(syncActivity('second'))
     const snapshots: (readonly string[] | undefined)[] = []
     const off = toggle.hooks.island.subscribe(() => {
       snapshots.push(toggle.hooks.island.getSnapshot().get(SID)?.map(part => `${part.id}:${part.count}`))
     })
     const release = toggle.watchIsland(SID)
     expect(snapshots).toEqual([['first:1', 'second:1']])
-    // A third synchronous source joining a held Session also notifies once, after its observation is stored.
-    const disposeThird = ctx.sessionActivities.registerSource(syncSource('third'))
+    const disposeThird = ctx.sessionPanelActivities.register(syncActivity('third'))
     expect(snapshots).toEqual([['first:1', 'second:1'], ['first:1', 'second:1', 'third:1']])
     off()
     release()
@@ -352,18 +577,16 @@ describe('ui-session-panel browser half', () => {
   it('releases open observations once on disposal and ignores late releases, disposals, or post-disposal holds', async () => {
     const { ctx, fiber } = await bench()
     const toggle = faceOf(ctx, 'conversation.session.header.utilities', 'session-panel') as SessionPanelToggleInjected
-    const jobs = source('jobs')
-    const disposeJobs = ctx.sessionActivities.registerSource(jobs.source)
+    const jobs = activityFixture('jobs')
+    const disposeJobs = ctx.sessionPanelActivities.register(jobs.activity)
     const release = toggle.watchIsland(SID)
     await fiber.dispose()
     expect(jobs.released).toHaveBeenCalledExactlyOnceWith(SID)
-    // Late cleanups from React unmount or another plugin fiber do not release a second time.
     release()
     disposeJobs()
     expect(jobs.released).toHaveBeenCalledExactlyOnceWith(SID)
-    // A hold after disposal starts no new observation and returns a safe no-op release.
     const lateRelease = toggle.watchIsland(SID)
-    expect(jobs.source.observe).toHaveBeenCalledTimes(1)
+    expect(jobs.activity.observe).toHaveBeenCalledTimes(1)
     lateRelease()
   })
 
@@ -376,6 +599,25 @@ describe('ui-session-panel browser half', () => {
     ctx.emit('connection/reset' as never)
     expect(listener).toHaveBeenCalledTimes(1)
     off()
+  })
+
+  it('updates observed items when an item icon changes', async () => {
+    const { ctx } = await bench()
+    const apps = activityFixture('apps')
+    ctx.sessionPanelActivities.register(apps.activity)
+    const panel = faceOf(ctx, 'conversation.chat.aside', undefined) as SessionPanelInjected
+    const release = panel.watchActivityItems(SID)
+    const listener = vi.fn()
+    const off = panel.hooks.activityItems.subscribe(listener)
+    apps.publishItems(SID, [{ id: 'app-1', status: 'running', text: 'Notes' }])
+    expect(listener).toHaveBeenCalledTimes(1)
+    apps.publishItems(SID, [{ id: 'app-1', status: 'running', text: 'Notes', icon: 'data:image/png;base64,AAAA' }])
+    expect(listener).toHaveBeenCalledTimes(2)
+    expect(panel.hooks.activityItems.getSnapshot().get(SID)?.get('apps')?.[0]?.icon).toBe('data:image/png;base64,AAAA')
+    apps.publishItems(SID, [{ id: 'app-1', status: 'running', text: 'Notes', icon: 'data:image/png;base64,AAAA' }])
+    expect(listener).toHaveBeenCalledTimes(2)
+    off()
+    release()
   })
 
   it('removes every contribution with the fiber (HMR safety)', async () => {

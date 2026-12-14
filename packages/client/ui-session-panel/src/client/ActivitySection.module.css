@@ -1,0 +1,292 @@
+/* Unified activity section list: shares the Session panel's column alignment
+   (status glyph centered 14px from row start, primary text at 30px, trailing
+   controls aligned with the 14px end column). */
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rowLine {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 28px;
+  padding: 4px 6px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+}
+
+@media (hover: hover) {
+  .rowInteractive:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.rowLine:focus-visible,
+.rowLine:has(> .rowBody:focus-visible) {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.rowBody {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+button.rowBody {
+  cursor: pointer;
+}
+
+button.rowBody::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: '';
+}
+
+button.rowBody:focus-visible {
+  outline: none;
+}
+
+.statusSlot {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 20px;
+}
+
+.itemIcon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--dsw-radius-xs);
+  object-fit: contain;
+}
+
+.text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.time {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+/* Two-press stop button: icon at rest, text-only "Stop" pill once armed. */
+.stop {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  margin: -2px -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.stop:focus-visible {
+  outline-offset: -2px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+/* On hover-capable pointer devices, hide the stop control until the row is
+   hovered, keyboard-focused, or armed, and hide the trailing time in its place.
+   On touch/non-hover screens, keep the stop control visible at rest. */
+@media (hover: hover) {
+  .stop:hover {
+    color: var(--dsw-alias-state-error-primary);
+  }
+
+  .rowLine[data-stop-capable='true']:not(:hover):not(:focus-within):not([data-stop-active='true']) > .stop {
+    position: absolute;
+    right: 6px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .rowLine[data-stop-capable='true']:is(:hover, :focus-within, [data-stop-active='true']) .time {
+    display: none;
+  }
+}
+
+.rowLine[data-stop-active='true'] .time {
+  display: none;
+}
+
+.stopArmed,
+.stopFailed {
+  height: 20px;
+  margin: 0;
+  padding: 0 6px;
+  border-radius: var(--dsw-radius-sm);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.stopLabel {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.chevron,
+.gotoIcon {
+  display: grid;
+  flex: none;
+  align-self: center;
+  place-items: center;
+  width: 16px;
+  height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+  pointer-events: none;
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
+}
+
+/* Row-end controls an activity registers, in the 16px end column the goto
+   arrow takes while the activity registers none. They sit above the row
+   body's press area. */
+.actions {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  gap: 8px;
+}
+
+/* Without an entry or fallback, or with an entry that renders nothing for
+   this item, the column takes no room. */
+.actions:has(> [data-slot]:empty) {
+  display: none;
+}
+
+/* The goto arrow is decoration: a press on it reaches the row body below. */
+.actions:has(> [data-slot] > [data-activity-action='goto']) {
+  pointer-events: none;
+}
+
+/* A plain button gets a 24px target that keeps a 16px footprint, and a
+   tertiary glyph that darkens on hover and focus without a fill. Its own
+   class at one-class specificity adjusts it. */
+.actions :where(button) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.actions :where(button:focus-visible) {
+  outline-offset: -2px;
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .actions :where(button:hover) {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.content {
+  min-width: 0;
+  margin-top: 2px;
+}
+
+/* Compact clickable toggle for collapsed/expanded activity lists, visually
+   distinct from full-width activity item rows: its 16px chevron slot sits at
+   the 6px row start (center at 14px) and its 8px gap puts the label at 30px,
+   aligned with the icons and item names above it. */
+.foldRow {
+  display: flex;
+  align-items: center;
+  padding: 2px 6px 0;
+}
+
+.foldButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxs-12);
+  cursor: pointer;
+}
+
+.foldIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.foldButton:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .foldButton:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "macOS computer use provider",
+    "description": "Provide native macOS applications and windows for the shared computer use service."
+  }
+}

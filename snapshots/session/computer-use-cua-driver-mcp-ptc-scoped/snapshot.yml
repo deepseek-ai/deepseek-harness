@@ -6,4 +6,4 @@ recording: authored
 header:
   class: computer-use-cua-driver-mcp-ptc-scoped
   pin: true
-  toolSchemasSource: ptc-scoped-repl
+  toolSchemasSource: ptc-turn-scoped

@@ -24,8 +24,8 @@
   en: 35df252a14dccd5a
   zh: a64b68fb80853dd4
 /deepseek-ai-dsh-app-boot/use-this-package/profiles:
-  en: a4cc085e4a8a252b
-  zh: ae9dd5f4f51265a1
+  en: 3a9f7824c37be18a
+  zh: f3b65871d0f14597
 /deepseek-ai-dsh-app-boot/use-this-package/previewing-the-effective-configuration:
   en: 646a0ccdd7881ad1
   zh: e3696acb1573dd7b
@@ -42,8 +42,8 @@
   en: f4a2695cb4c8a570
   zh: 89837235d2f376cf
 /deepseek-ai-dsh-app-boot/understand-the-implementation/design-notes:
-  en: 8c05d8f6db35fd92
-  zh: 2065925d8da763a0
+  en: 55a4f8b6355d3474
+  zh: 41014e24a0e5bda5
 /deepseek-ai-dsh-app-boot/understand-the-implementation/helper-behavior:
   en: 6fa850d1bb000d0e
   zh: aa83a40a9d3db295
@@ -51,8 +51,8 @@
   en: 541700d5c39e0ab4
   zh: 7522dbd9cd68c930
 /deepseek-ai-dsh-app-boot/further-exploration:
-  en: 401269cc5ea8593e
-  zh: cd337c356b320565
+  en: 195990d945dc07eb
+  zh: 23013f465411902d
 /deepseek-ai-dsh-app-boot/model-experience:
   en: d2d0a21502d88c50
   zh: 82a60c7a490a6834
@@ -63,7 +63,7 @@
   en: d1abaadd169b14ae
   zh: dfc7ed3818a88e55
 /deepseek-ai-dsh-app-boot/known-limitations-and-deferred-work/dev-note:
-  en: d2f0d68fe29fb750
+  en: 7de02cd33a767bd6
   zh: 323d21ee73a9e3f6
 /deepseek-ai-dsh-app-boot/known-limitations-and-deferred-work/dev-note/open-yaml-config-dump-stability:
   en: 032f14ed5cd78efa

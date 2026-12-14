@@ -71,7 +71,7 @@ describe('subagent timing projection', () => {
       event('turn/end', 5, 4_100),
       event('turn/start', 6, 10_000),
       event('turn/end', 7, 12_000),
-    ])).toEqual({ settledMs: 5_100, lastTurnCompleted: true })
+    ])).toEqual({ settledMs: 5_100, lastTurnCompleted: true, lastTurnEndedAt: 12_000 })
   })
 
   it('exposes an open turn start and never subtracts time for reversed boundaries', () => {
@@ -84,21 +84,25 @@ describe('subagent timing projection', () => {
     ])).toEqual({ settledMs: 0, active: { since: 2_000, through: 2_500 } })
   })
 
-  it('publishes only the latest closed turn completion and clears it when another turn opens', () => {
-    expect(fold([
+  it('publishes only the latest closed turn completion and end time and clears both when another turn opens', () => {
+    const closed = fold([
       event('turn/start', 0, 100),
       event('subagent/descriptor', 1, 110),
       event('turn/end', 2, 200),
       event('turn/start', 3, 300),
       event('turn/end', 4, 400, { kind: 'interrupted' }),
-    ])).toEqual({ settledMs: 200, lastTurnCompleted: false })
+    ])
+    expect(closed).toEqual({ settledMs: 200, lastTurnCompleted: false, lastTurnEndedAt: 400 })
+    expect(subagentTimingProjectionDefinition.wire.viewSchema.parse(closed)).toEqual(closed)
 
-    expect(fold([
+    const reopened = fold([
       event('turn/start', 0, 100),
       event('subagent/descriptor', 1, 110),
       event('turn/end', 2, 200),
       event('turn/start', 3, 300),
-    ])).toEqual({ settledMs: 100, active: { since: 300, through: 300 } })
+    ])
+    expect(reopened).toEqual({ settledMs: 100, active: { since: 300, through: 300 } })
+    expect(subagentTimingProjectionDefinition.wire.viewSchema.parse(reopened)).toEqual(reopened)
   })
 
   it('ignores completed pre-descriptor turns and unrelated events', () => {
@@ -124,5 +128,30 @@ describe('subagent timing projection', () => {
       event('turn/end', 1, 200),
       event('subagent/descriptor', 2, 300),
     ])).toEqual({ settledMs: 0 })
+  })
+
+  it('accepts pre-existing v3 checkpoints without lastTurnEndedAt and matches full replay across subsequent turns', () => {
+    const v3Closed = subagentTimingProjectionDefinition.stateSchema.parse({
+      descriptorSeen: true,
+      settledMs: 4_000,
+      lastTurnCompleted: true,
+    })
+    expect(subagentTimingProjectionDefinition.wire.view(v3Closed)).toEqual({
+      settledMs: 4_000,
+      lastTurnCompleted: true,
+    })
+
+    const suffix = [
+      event('turn/start', 3, 10_000),
+      event('turn/end', 4, 12_500),
+    ]
+    let fromCheckpoint: TimingState = v3Closed
+    for (const item of suffix) fromCheckpoint = subagentTimingProjectionDefinition.apply(fromCheckpoint, item)
+    expect(subagentTimingProjectionDefinition.wire.view(fromCheckpoint)).toEqual(fold([
+      event('turn/start', 0, 1_000),
+      event('subagent/descriptor', 1, 1_100),
+      event('turn/end', 2, 5_000),
+      ...suffix,
+    ]))
   })
 })

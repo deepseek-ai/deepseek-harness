@@ -7,4 +7,4 @@ header:
   class: mcp-empty-ptc-scoped
   pin: true
   systemPromptSource: ptc-persistent
-  toolSchemasSource: ptc-scoped-repl
+  toolSchemasSource: ptc-turn-scoped

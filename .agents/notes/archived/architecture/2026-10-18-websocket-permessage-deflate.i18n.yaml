@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-10-18-websocket-permessage-deflate.md
+2026-10-18-websocket-permessage-deflate.md: 2ed7176faa7b33db734a32c9fa5ebab13cf31931
+2026-10-18-websocket-permessage-deflate.zh.md: cbbf2b4e42348a0cbdfd17431f5e8c52745d67e1

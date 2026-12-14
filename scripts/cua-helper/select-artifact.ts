@@ -1,11 +1,12 @@
-/** Find a matching retained helper on the Mac runner before installing dependencies. */
+/** Find a matching retained helper on the packaging runner before installing dependencies. */
 import assert from 'node:assert/strict'
 import { appendFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { isEntry } from '../release/process.ts'
 import { cuaHelperSourceMatches } from './build-inputs.ts'
 
-const workflows = ['cua-helper-package-macos.yml', 'release-publish.yml'] as const
+type Source = { platform: 'macos'; matches: (commit: string) => Promise<boolean> }
+  | { platform: 'windows'; commit: string; currentRun: string; currentAttempt: number }
 
 function record(value: unknown): Record<string, unknown> {
   assert(value !== null && typeof value === 'object' && !Array.isArray(value), 'CUA reuse: invalid GitHub object')
@@ -26,7 +27,11 @@ function rows(value: unknown, key: string): Record<string, unknown>[] {
   })
 }
 
-/** Exact producer attempt and immutable artifact selected by the Mac workflow. */
+function hasStep(job: Record<string, unknown>, name: string, conclusion: string): boolean {
+  return Array.isArray(job.steps) && job.steps.map(record).some(step => step.name === name && step.conclusion === conclusion)
+}
+
+/** Exact producer attempt and immutable artifact selected for npm packaging. */
 export interface CuaHelperSelection {
   readonly runId: string
   readonly attempt: string
@@ -47,13 +52,23 @@ export interface CuaHelperSelection {
 export async function selectCuaHelperArtifact(repository: string, runId: string, buildKey: string,
   api: (path: string, paginate?: boolean) => Promise<unknown>, matchesSource: (commit: string) => Promise<boolean>,
   now = new Date()): Promise<CuaHelperSelection | undefined> {
+  return selectArtifact(repository, runId, buildKey, api, { platform: 'macos', matches: matchesSource }, now)
+}
+
+async function selectArtifact(repository: string, runId: string, buildKey: string,
+  api: (path: string, paginate?: boolean) => Promise<unknown>, source: Source, now: Date): Promise<CuaHelperSelection | undefined> {
+  const workflows = ['release-publish.yml']
+  if (source.platform === 'macos') workflows.unshift('cua-helper-package-macos.yml')
   assert(/^[\w.-]+\/[\w.-]+$/u.test(repository) && !repository.split('/').some(part => part === '.' || part === '..'),
     'CUA reuse: invalid repository')
   assert(runId === '' || /^[1-9]\d*$/u.test(runId), 'CUA reuse: enter the numeric run ID after /actions/runs/ in the run URL')
   assert(/^[a-f0-9]{64}$/u.test(buildKey), 'CUA reuse: invalid build key')
   const base = `repos/${repository}/actions`
   const selectRun = async (candidate: string, retained?: Record<string, unknown>[]): Promise<CuaHelperSelection | string> => {
-    const attempt = id(record(await api(`${base}/runs/${candidate}`)).run_attempt)
+    // A full rerun can still use its own last completed attempt. Never count the job doing this lookup.
+    const rerun = source.platform === 'windows' && source.currentRun === candidate
+    if (rerun && source.currentAttempt === 1) return 'the current run has no completed attempt'
+    const attempt = rerun ? String(source.currentAttempt - 1) : id(record(await api(`${base}/runs/${candidate}`)).run_attempt)
     const run = record(await api(`${base}/runs/${candidate}/attempts/${attempt}`))
     assert(id(run.id) === candidate && id(run.run_attempt) === attempt
       && record(run.repository).full_name === repository && record(run.head_repository).full_name === repository,
@@ -62,16 +77,24 @@ export async function selectCuaHelperArtifact(repository: string, runId: string,
     assert(workflow && run.event === 'workflow_dispatch', 'CUA reuse: select a supported repository packaging or release run')
     if (run.status !== 'completed') return 'the latest attempt has not completed'
     if (workflow === 'cua-helper-package-macos.yml' && run.conclusion !== 'success') return 'the latest packaging attempt did not succeed'
-    const jobName = workflow === 'cua-helper-package-macos.yml' ? 'package' : 'cua-helper-macos / package'
+    const releaseJob = `cua-helper-${source.platform} / package`
+    const jobName = workflow === 'cua-helper-package-macos.yml' ? 'package' : releaseJob
     const jobs = rows(await api(`${base}/runs/${candidate}/jobs?filter=all&per_page=100`, true), 'jobs')
-      .filter(job => job.name === jobName)
-    if (jobs.length === 0) return `this run contains no ${jobName} job. Select a run that built the macOS helper`
+      .filter(job => job.name === jobName && !(rerun && job.run_attempt === source.currentAttempt))
+      // A successful reuse-only rerun has no new ZIP. Keep its original producer eligible.
+      .filter(job => source.platform !== 'windows' || job.conclusion !== 'success'
+        || !hasStep(job, 'Find reusable signed Windows CUA helper', 'success')
+        || !hasStep(job, 'Sign and verify Windows CUA helper', 'skipped'))
+    if (jobs.length === 0) return `this run contains no ${jobName} job. Select a run that built the helper`
     const attempts = jobs.map(job => Number(id(job.run_attempt)))
     assert(attempts.every(value => value <= Number(attempt)), 'CUA reuse: run advanced during selection; retry with the same run ID')
     const producerAttempt = Math.max(...attempts)
     const producers = jobs.filter(job => job.run_attempt === producerAttempt)
     if (producers.length !== 1 || producers[0]?.conclusion !== 'success') return `the last executed ${jobName} job did not succeed`
-    const name = `cua-helper-macos-${candidate}-${producerAttempt}-${buildKey}`
+    if (source.platform === 'windows' && !hasStep(producers[0], 'Sign and verify Windows CUA helper', 'success')) {
+      return 'this attempt did not sign a Windows helper; use the original producer run ID'
+    }
+    const name = `cua-helper-${source.platform}-${candidate}-${producerAttempt}-${buildKey}`
     const artifacts = (retained ?? rows(await api(`${base}/runs/${candidate}/artifacts?per_page=100`, true), 'artifacts'))
       .filter(artifact => artifact.name === name)
     if (artifacts.length === 0) return 'no artifact matches the current source bytes and build configuration; use the producer run linked in its summary or rebuild'
@@ -80,7 +103,8 @@ export async function selectCuaHelperArtifact(repository: string, runId: string,
     assert(typeof artifact.expired === 'boolean' && typeof artifact.size_in_bytes === 'number', 'CUA reuse: invalid artifact metadata')
     if (artifact.expired || artifact.size_in_bytes <= 0) return 'the matching artifact is expired or empty'
     assert(typeof run.head_sha === 'string' && /^[a-f0-9]{40}$/u.test(run.head_sha), 'CUA reuse: invalid producer head SHA')
-    if (!await matchesSource(run.head_sha)) return 'the producer commit has different helper build inputs'
+    const matches = source.platform === 'windows' ? run.head_sha === source.commit : await source.matches(run.head_sha)
+    if (!matches) return 'the producer commit has different helper build inputs'
     return { runId: candidate, attempt: String(producerAttempt), artifactId: id(artifact.id) }
   }
   if (runId !== '') {
@@ -90,17 +114,19 @@ export async function selectCuaHelperArtifact(repository: string, runId: string,
   }
   const since = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000).toISOString()
   const candidates: Record<string, unknown>[] = []
+  const filter = source.platform === 'windows' ? `&head_sha=${source.commit}` : ''
+  if (source.platform === 'windows' && source.currentAttempt > 1) candidates.push({ id: Number(source.currentRun) })
   for (const workflow of workflows) {
     candidates.push(...rows(await api(
-      `${base}/workflows/${workflow}/runs?event=workflow_dispatch&status=completed&created=${encodeURIComponent(`>=${since}`)}&per_page=100`,
+      `${base}/workflows/${workflow}/runs?event=workflow_dispatch&status=completed${filter}&created=${encodeURIComponent(`>=${since}`)}&per_page=100`,
       true), 'workflow_runs'))
   }
   candidates.sort((left, right) => Number(id(right.id)) - Number(id(left.id)))
   for (const candidate of candidates) {
     const candidateId = id(candidate.id)
     const artifacts = rows(await api(`${base}/runs/${candidateId}/artifacts?per_page=100`, true), 'artifacts')
-    if (!artifacts.some(artifact => typeof artifact.name === 'string'
-      && artifact.name.startsWith(`cua-helper-macos-${candidateId}-`) && artifact.name.endsWith(`-${buildKey}`))) continue
+    const prefix = `cua-helper-${source.platform}-${candidateId}-`
+    if (!artifacts.some(({ name }) => typeof name === 'string' && name.startsWith(prefix) && name.endsWith(`-${buildKey}`))) continue
     const selected = await selectRun(candidateId, artifacts)
     if (typeof selected !== 'string') return selected
   }
@@ -192,19 +218,28 @@ if (isEntry(import.meta.url)) {
   }
   const githubJson = createGitHubJsonReader(env)
   const repository = env.GITHUB_REPOSITORY
-  const root = resolve(import.meta.dirname, '../..')
-  const sourceMatches = new Map<string, boolean>()
-  const selection = await selectCuaHelperArtifact(repository, env.CUA_MACOS_RUN_ID ?? '', env.CUA_BUILD_KEY, githubJson, async (commit) => {
-    let matches = sourceMatches.get(commit)
-    if (matches === undefined) {
-      matches = await cuaHelperSourceMatches(root, repository, commit, githubJson)
-      sourceMatches.set(commit, matches)
-    }
-    return matches
-  })
+  let selection: CuaHelperSelection | undefined
+  if (process.argv[2] === '--windows') {
+    const { GITHUB_SHA: commit, GITHUB_RUN_ID: currentRun, GITHUB_RUN_ATTEMPT: attempt } = env
+    assert(commit && /^[a-f0-9]{40}$/u.test(commit) && currentRun && /^[1-9]\d*$/u.test(currentRun)
+      && attempt && /^[1-9]\d*$/u.test(attempt), 'CUA reuse: missing Windows run identity')
+    selection = await selectArtifact(repository, env.CUA_WINDOWS_RUN_ID ?? '', env.CUA_BUILD_KEY, githubJson,
+      { platform: 'windows', commit, currentRun, currentAttempt: Number(attempt) }, new Date())
+  } else {
+    const root = resolve(import.meta.dirname, '../..')
+    const sourceMatches = new Map<string, boolean>()
+    selection = await selectCuaHelperArtifact(repository, env.CUA_MACOS_RUN_ID ?? '', env.CUA_BUILD_KEY, githubJson, async (commit) => {
+      let matches = sourceMatches.get(commit)
+      if (matches === undefined) {
+        matches = await cuaHelperSourceMatches(root, repository, commit, githubJson)
+        sourceMatches.set(commit, matches)
+      }
+      return matches
+    })
+  }
   appendFileSync(env.GITHUB_OUTPUT, `artifact-id=${selection?.artifactId ?? ''}\nrun-id=${selection?.runId ?? ''}\n`)
   const summary = selection
-    ? `复用 [CUA helper 构建](https://github.com/${repository}/actions/runs/${selection.runId}/attempts/${selection.attempt})，run ID \`${selection.runId}\`，artifact ID \`${selection.artifactId}\`。跳过依赖安装、编译、签名和公证。`
+    ? `复用 [CUA helper 构建](https://github.com/${repository}/actions/runs/${selection.runId}/attempts/${selection.attempt})，run ID \`${selection.runId}\`，artifact ID \`${selection.artifactId}\`。跳过依赖安装、编译和签名。`
     : '未找到源码逐字节一致且构建配置匹配的可用 CUA helper 产物，执行依赖安装和重新构建。'
   appendFileSync(env.GITHUB_STEP_SUMMARY, `${summary}\n`)
   console.log(summary)

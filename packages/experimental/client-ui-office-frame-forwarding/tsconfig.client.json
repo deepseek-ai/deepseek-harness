@@ -34,7 +34,7 @@
       "path": "../../client/ui-renderer"
     },
     {
-      "path": "../frame-forwarding/tsconfig.client.json"
+      "path": "../../shared-texture/frame-forwarding/tsconfig.client.json"
     },
     {
       "path": "../../util/crypto"

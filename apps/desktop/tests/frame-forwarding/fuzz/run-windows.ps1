@@ -5,7 +5,7 @@ Builds and runs the frame-forwarding native fuzz targets with MSVC AddressSaniti
 .DESCRIPTION
 Compiles the harnesses in this directory against a native source snapshot, never against the working tree, so a fuzz
 run is unaffected by edits in flight. The snapshot is the directory that contains `transport.cc` and `transport.h`, for example an export of `git archive HEAD
-packages/experimental/frame-forwarding/native`.
+packages/shared-texture/frame-forwarding/native`.
 
 `cl.exe` is not on PATH. The script locates `vcvarsall.bat`, builds through it, and puts the MSVC bin directory that
 holds `clang_rt.asan_dynamic-x86_64.dll` on PATH for the runs.
@@ -32,7 +32,7 @@ Build only, or build before running.
 Run only, or build before running. Passing neither builds and runs.
 
 .EXAMPLE
-.\run-windows.ps1 -NativeDir "$env:TEMP\dsh-frame-forwarding-fuzz\src\packages\experimental\frame-forwarding\native" -Build
+.\run-windows.ps1 -NativeDir "$env:TEMP\dsh-frame-forwarding-fuzz\src\packages\shared-texture\frame-forwarding\native" -Build
 #>
 [CmdletBinding()]
 param(

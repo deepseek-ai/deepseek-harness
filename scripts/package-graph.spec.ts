@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { renderModuleGraph } from './gen-module-graph.ts'
 import { collectPackageGraph } from './package-graph.ts'
@@ -63,10 +63,16 @@ describe('renderModuleGraph', () => {
 
     expect(english).toContain('# Shared-instance dependency graph')
     expect(chinese).toContain('# 共享实例依赖关系图')
-    expect(chinese).toContain('[English](module-graph.md) | 中文')
+    expect(chinese).toContain('peer 依赖关系')
     for (const output of [english, chinese]) {
       expect(output).toContain('pkg_consumer --> pkg_provider')
-      expect(output).toContain('| [`consumer`](../packages/core/consumer) | `core` | [`provider`](../packages/core/provider) |')
+      expect(output).toContain('| [`consumer`](packages/core/consumer) | `core` | [`provider`](packages/core/provider) |')
     }
+
+    const fromDocs = renderModuleGraph(packages, 'en', resolve(import.meta.dirname, '..', 'docs'))
+    expect(fromDocs).toContain('| [`consumer`](../packages/core/consumer) | `core` | [`provider`](../packages/core/provider) |')
+
+    const fromNested = renderModuleGraph(packages, 'en', resolve(import.meta.dirname, '..', 'docs', 'nested'))
+    expect(fromNested).toContain('| [`consumer`](../../packages/core/consumer) | `core` | [`provider`](../../packages/core/provider) |')
   })
 })

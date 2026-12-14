@@ -6,10 +6,11 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { attempt, attemptEchoed, type CommandResult } from './process.ts'
+import { attempt, attemptEchoed, capture, type CommandResult } from './process.ts'
 import { publishRelease } from './publish.ts'
 import { cuaHelperSourceDigest } from '../cua-helper/build-inputs.ts'
 import { verifyCuaHelperTarball } from '../cua-helper/verify-tarball.ts'
+import { verifyWindowsHelperTarball } from '../cua-helper/verify-windows.ts'
 import { packedIdentity, readPublishOrder } from './tarball.ts'
 
 vi.mock('./process.ts', async importOriginal => ({
@@ -26,6 +27,7 @@ vi.mock('./tarball.ts', async importOriginal => ({
 }))
 
 vi.mock('../cua-helper/verify-tarball.ts', () => ({ verifyCuaHelperTarball: vi.fn() }))
+vi.mock('../cua-helper/verify-windows.ts', () => ({ verifyWindowsHelperTarball: vi.fn() }))
 
 vi.mock('node:timers/promises', async importOriginal => ({
   ...await importOriginal<typeof import('node:timers/promises')>(),
@@ -33,6 +35,7 @@ vi.mock('node:timers/promises', async importOriginal => ({
 }))
 
 const CHANNEL = 'dsh-0-2-1-alpha-1'
+const windowsName = '@deepseek-ai/dsh-cua-windows'
 const ABSENT: CommandResult = { status: 1, stdout: '', stderr: 'npm error code E404' }
 const SUCCESS: CommandResult = { status: 0, stdout: '', stderr: '' }
 const CONFLICT: CommandResult = { status: 1, stdout: '', stderr: 'npm error code E409 Failed to save packument' }
@@ -44,11 +47,11 @@ interface PackedFixture {
   readonly integrity: string
 }
 
-function packedRelease(versions: readonly string[]): { directory: string; packages: PackedFixture[] } {
+function packedRelease(versions: readonly string[], names: readonly string[] = []): { directory: string; packages: PackedFixture[] } {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-publish-channel-'))
   onTestFinished(() => { rmSync(directory, { recursive: true, force: true }) })
   const packages = versions.map((version, index) => {
-    const name = `@deepseek-ai/release-fixture-${String(index)}`
+    const name = names[index] ?? `@deepseek-ai/release-fixture-${String(index)}`
     const path = join(directory, `${String(index)}.tgz`)
     const bytes = Buffer.from(`${name}@${version}\n`)
     writeFileSync(path, bytes)
@@ -120,7 +123,7 @@ describe('release publication channels', () => {
     ['dsh', '0.2.1-canary.1', 'canary'],
     ['dsh', '0.2.1-rc.1', 'next'],
   ] as const)('uses the default %s channel for %s when no override is supplied', async (family, version, tag) => {
-    const fixture = packedRelease([version])
+    const fixture = packedRelease([version], family === 'dsh' ? [windowsName] : [])
     const [entry] = fixture.packages
     expect(entry).toBeDefined()
     registry()
@@ -155,7 +158,7 @@ describe('release publication channels', () => {
   })
 
   it('uses an explicit channel instead of the dsh prerelease default', async () => {
-    const fixture = packedRelease(['0.2.1-alpha.1'])
+    const fixture = packedRelease(['0.2.1-alpha.1'], [windowsName])
     registry()
 
     await publishRelease('dsh', fixture.directory, CHANNEL)
@@ -315,17 +318,28 @@ describe('release publication channels', () => {
   })
 })
 
-it('verifies helper sources from the repository root when publication is invoked from a subdirectory', async () => {
-  const fixture = packedRelease(['1.0.0'])
-  vi.mocked(packedIdentity).mockReturnValue({ name: '@deepseek-ai/dsh-cua-macos', version: '1.0.0' })
+it.each([0, 2])('rejects a DSH release with %i Windows providers before any npm command', async (count) => {
+  const names = ['@deepseek-ai/release-fixture', ...Array<string>(count).fill(windowsName)]
+  const fixture = packedRelease(names.map(() => '1.0.0'), names)
+  await expect(publishRelease('dsh', fixture.directory, CHANNEL)).rejects.toThrow('exactly one Windows CUA package')
+  expect(attempt).not.toHaveBeenCalled()
+  expect(attemptEchoed).not.toHaveBeenCalled()
+})
+
+it('verifies both selected helper tarballs before npm when invoked from a subdirectory', async () => {
+  const fixture = packedRelease(['1.0.0', '1.0.0'], ['@deepseek-ai/dsh-cua-macos', windowsName])
   vi.mocked(verifyCuaHelperTarball).mockResolvedValue(undefined)
   registry()
   const root = resolve(import.meta.dirname, '../..')
   const sourceDigest = cuaHelperSourceDigest(root)
+  const commit = capture('git', ['rev-parse', 'HEAD'], { cwd: root })
   const cwd = vi.spyOn(process, 'cwd').mockReturnValue(join(root, 'scripts'))
   try {
     await publishRelease('dsh', fixture.directory)
     expect(verifyCuaHelperTarball).toHaveBeenCalledExactlyOnceWith(fixture.packages[0]!.path, { sourceDigest })
-    expect(attemptEchoed).toHaveBeenCalledOnce()
+    expect(verifyWindowsHelperTarball).toHaveBeenCalledExactlyOnceWith(fixture.packages[1]!.path, { commit })
+    expect(verifyWindowsHelperTarball).toHaveBeenCalledBefore(vi.mocked(attempt))
+    expect(verifyCuaHelperTarball).toHaveBeenCalledBefore(vi.mocked(attempt))
+    expect(attemptEchoed).toHaveBeenNthCalledWith(2, 'npm', ['publish', fixture.packages[1]!.path])
   } finally { cwd.mockRestore() }
 })

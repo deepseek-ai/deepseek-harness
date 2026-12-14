@@ -33,7 +33,7 @@ export interface ToolOutputDefinition {
  * nearer same-name definition hides it. It keeps the prompt text that existing
  * tools had; adding guidance is discouraged, and a new tool puts what the
  * model needs into its description and parameter descriptions
- * ([rationale](../../../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.md)).
+ * ([rationale](../../../../.agents/notes/archived/architecture/2026-11-19-composable-tool-registries.md)).
  */
 export interface ToolGuidance {
   /**

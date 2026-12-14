@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概述
 
-本组列出 `dsh --profile` 使用的可安装 patch 层。每个包都声明 `dsh.bundle.patch`；启动器会叠放这些 patch 文档来组装具名 profile。`web`、`headless`、`acp`、`sdk` 与 `sdk-preset` profile 以 `dsh-base` 为基础，`sdk-minimal` 则由一个组合包提供完整配置树。领域包也可以在本目录之外声明附加层。
+本组列出 `dsh --profile` 使用的可安装 patch 层。每个包都声明 `dsh.bundle.patch`；启动器会叠放这些 patch 文档来组装具名 profile。随附 profile 列表与组合包元组见 [`@deepseek-ai/dsh-official-bundles`](../util/official-bundles/README.zh.md)，分层优先级与实时重载默认策略见 [CLI profile 启动](../../apps/cli/reference/README.zh.md#profile-boot)。领域包也可以在本目录之外声明独立层（例如 [`dsh-cua-mcp`](../computer-use/cua-mcp/README.zh.md)）。
 
 ## 目录
 
@@ -37,8 +37,7 @@ kind: "package-group"
 
 - [dsh 应用](../../apps/cli/README.zh.md)——启动 profile 的 `dsh` 命令。
 - [app-boot](../boot/app-boot/README.zh.md)——profile 如何解析、分层与定制。
-- [Profile 插件组合包设计笔记](../../.agents/notes/implemented/architecture/2026-08-05-profile-plugin-bundles.zh.md)——profile 与组合包的组合设计。
-- [生成组合图](../../apps/cli/composition.md)——每个随发行版交付的 profile 使用的确切组合。
+- [基础组合包 patch](base/cordis.patch.yml)——共享基础插件行（可运行 `pnpm run gen-doc-graphs --print composition` 按需渲染组合图）。
 
 <a id="dev-note"></a>
 ## 开发备注

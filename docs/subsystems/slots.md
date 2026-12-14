@@ -86,7 +86,7 @@ The slot declaration fixes two independent axes.
 | `hoc` | `[data-slot]`; `[data-slot-children]` where a layer forwards children | The outermost applicable layer, or the caller with no layers. Each children outlet names the supplier of its *contents*: the next layer, or the original caller at the innermost layer. |
 | Component Factory | `[data-slot-factory]`; `[data-slot-factory-children]` for a mounted local replacement | The definition supplies the body; the caller supplies the selected local. A default local has no separate root. A missing definition returns the caller's fallback without a Factory root. |
 
-No additional DOM element or render permission comes with these attributes. The [style scoping decision](../../.agents/notes/implemented/architecture/2026-11-23-slot-module-boundaries-for-css-scope.md) shows how a button keeps its caller's styles inside another package's Factory and how HOC layers forward children.
+No additional DOM element or render permission comes with these attributes.
 
 <a id="list-item-roots"></a>
 
@@ -213,13 +213,19 @@ Factory: conversation.content [ConversationContent]
 ├─ conversation.session [ConversationSession / DefaultConversationViews]
 │  └─ conversation.view
 │     ├─ id=chat [ChatView]
-│     │  ├─ conversation.chat.text-interaction [list]
+│     │  ├─ conversation.chat.text-interaction [keyed]
+│     │  │  └─ key=quote [QuoteSelectionAction]
+│     │  │     └─ conversation.chat.selection-actions [list]
 │     │  ├─ conversation.chat.markdown.fence [hoc, keyed by fence language]
 │     │  ├─ conversation.chat.aside [SessionPanel]
 │     │  │  ├─ conversation.session.panel.section [list]
 │     │  │  │  └─ id=environment [EnvironmentSection]
 │     │  │  │     └─ conversation.session.panel.environment.row [list]
-│     │  │  └─ conversation.session.panel.section.actions [keyed]
+│     │  │  ├─ conversation.session.panel.section.actions [keyed]
+│     │  │  ├─ conversation.session.panel.activity.item.status [keyed, inline]
+│     │  │  ├─ conversation.session.panel.activity.item.details [keyed]
+│     │  │  ├─ conversation.session.panel.activity.item.content [keyed]
+│     │  │  └─ conversation.session.panel.activity.item.actions [keyed, inline]
 │     │  └─ conversation.chat.flow [ChatFlow]
 │     │     └─ conversation.chat.node [ChatNodeSeat dispatch]
 │     │        ├─ key=user [UserMessageNodeView]

@@ -6,4 +6,4 @@ recording: authored
 header:
   class: mcp-resources-ptc-scoped
   pin: true
-  toolSchemasSource: ptc-scoped-repl
+  toolSchemasSource: ptc-turn-scoped

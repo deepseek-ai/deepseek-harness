@@ -6,7 +6,7 @@ Status: implemented
 
 ## 问题
 
-[逐会话 agent preset](2026-09-18-declarative-agent-presets.zh.md) 把每一个面向模型的行搬上了 agent 平面，此后的每一处修复都是一个仍按搬迁之前的世界写成的读取点。`tasks` 因为 realm 之外的 preset 行要解析它而搬回宿主；`goals` 因为同样的理由从未离开；而当所有面向模型的工具都变成祖先贡献之后，子 agent 的 `toolFilter` 也已被修好（[历史子 agent 加入父方 preset](../../archived/bug-fix/2026-08-10-child-agents-join-their-parent-preset.md)）。
+[逐会话 agent preset](../../../../packages/preset/agent-preset-registry/README.zh.md) 把每一个面向模型的行搬上了 agent 平面，此后的每一处修复都是一个仍按搬迁之前的世界写成的读取点。`tasks` 因为 realm 之外的 preset 行要解析它而搬回宿主；`goals` 因为同样的理由从未离开；而当所有面向模型的工具都变成祖先贡献之后，子 agent 的 `toolFilter` 也已被修好（[历史子 agent 加入父方 preset](../../archived/bug-fix/2026-08-10-child-agents-join-their-parent-preset.md)）。
 
 还有两个读取点仍站在这条线的错误一侧。
 
@@ -20,7 +20,7 @@ Status: implemented
 
 **入口显式让 Agent 加入。** 没有运行时检查会拒绝未加入的 Agent，因为未绑定的 Agent 可以合法地稍后通过 `recompose` 绑定。
 
-投影 key 是否存在不能代表逐会话能力（[会话投影](../../../../packages/session/session-projection/README.zh.md)）。通过 `cordis_mount` 挂载的临时插件属于组装，而非调用会话（[Cordis 工具](../../../../packages/extensions/tool-cordis/README.zh.md)）。[声明式 preset](2026-09-18-declarative-agent-presets.zh.md) 负责代际保留，在最后一个引用释放后回收退役树。
+投影 key 是否存在不能代表逐会话能力（[会话投影](../../../../packages/session/session-projection/README.zh.md)）。通过 `cordis_mount` 挂载的临时插件属于组装，而非调用会话（[Cordis 工具](../../../../packages/extensions/tool-cordis/README.zh.md)）。[声明式 preset](../../../../packages/preset/agent-preset-registry/README.zh.md) 负责代际保留，在最后一个引用释放后回收退役树。
 
 ## 测试
 
@@ -40,4 +40,4 @@ Status: implemented
 
 context meter 是独立于挂载历史的逐会话事实。Preset 使用宿主 meter 进行 token 记账，并选择自己的压缩后端；`minimal` 同时支持自动压缩和用户 `/compact` 命令。
 
-生产入口必须显式组装 Agent；仅安装注册表不会自动绑定。未加入的 Agent 不会获得 preset 所拥有的工具、提示词段落或 skill，未加入这一点也不会报告错误。CUA 提供方在 preset 之外注册：它为未加入的 Agent 提供 `cua_run_code` 及其指引，并在该工具的程序服务不可用时拒绝创建这个 Agent（[未组合 preset 的 Agent 使用 CUA 程序工具](2026-11-12-cua-program-tool-without-presets.zh.md)）。
+生产入口必须显式组装 Agent；仅安装注册表不会自动绑定。未加入的 Agent 不会获得 preset 所拥有的工具、提示词段落或 skill，未加入这一点也不会报告错误。CUA 提供方在 preset 之外注册：它为未加入的 Agent 提供 `cua_run_code` 及其指引，并在该工具的程序服务不可用时拒绝创建这个 Agent（[未组合 preset 的 Agent 使用 CUA 程序工具](../../../../packages/computer-use/cua/README.zh.md)）。

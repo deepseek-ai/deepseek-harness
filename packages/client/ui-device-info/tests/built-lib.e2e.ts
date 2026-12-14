@@ -1,14 +1,16 @@
-/** The published browser entry runs before authentication without Node or Cordis. */
+/** The published Client plugin reads browser information before authentication. */
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { chromium } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
-import type { BrowserDeviceInfo } from '../src/types.ts'
+import type { BrowserDeviceInfo, DeviceInfoService } from '../src/types.ts'
 
-const browserEntry = new URL('../lib/types/browser.js', import.meta.url)
+const clientEntry = new URL('../lib/client.js', import.meta.url)
 
-it.skipIf(!existsSync(browserEntry))('reads from the published browser entry synchronously before authentication', async () => {
-  const source = await readFile(browserEntry, 'utf8')
+it.skipIf(!existsSync(clientEntry))('reads through the published Client plugin before authentication', async () => {
+  const { resolve } = createRequire(import.meta.url)
+  const source = await readFile(resolve('@deepseek-ai/dsh-client-ui-device-info/client'), 'utf8')
   const browser = await chromium.launch()
   onTestFinished(() => browser.close())
   const page = await browser.newPage()
@@ -16,22 +18,41 @@ it.skipIf(!existsSync(browserEntry))('reads from the published browser entry syn
     Object.defineProperty(navigator, 'userAgentData', {
       get() { throw new Error('getClientInfo must not read Client Hints') },
     })
+    let service: DeviceInfoService | undefined
+    Object.defineProperty(window, '__ModuleLoader__', {
+      value: {
+        load({ factory }: {
+          factory: (require: (specifier: string) => never) => {
+            apply(ctx: { provide(key: string, value: DeviceInfoService): void }): void
+          }
+        }) {
+          const plugin = factory((specifier) => {
+            throw new Error(`Unexpected Client plugin dependency: ${specifier}`)
+          })
+          plugin.apply({
+            provide(key, value) {
+              if (key === 'deviceInfo') service = value
+            },
+          })
+        },
+      },
+    })
+    Object.defineProperty(window, 'readDeviceInfo', { value: () => service?.getClientInfo() })
   })
   await page.route('https://device-info.test/**', async (route) => {
     const pathname = new URL(route.request().url()).pathname
-    if (pathname === '/collector.js') {
+    if (pathname === '/client.js') {
       await route.fulfill({ contentType: 'text/javascript', body: source })
-    } else if (pathname === '/browser-ua.js') {
-      await route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL('browser-ua.js', browserEntry), 'utf8') })
     } else {
-      await route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Device collection</title>' })
+      await route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><title>Device collection</title><script src="/client.js"></script>',
+      })
     }
   })
   await page.goto('https://device-info.test/')
-  // A browser script string keeps its native import outside Vite's server transform.
-  const observation = await page.evaluate<Pick<BrowserDeviceInfo, 'source' | 'platform' | 'browserName' | 'evidence'> & { processType: string }>(`(async () => {
-    const collector = await import('/collector.js')
-    const result = collector.getClientInfo()
+  const observation = await page.evaluate<Pick<BrowserDeviceInfo, 'source' | 'platform' | 'browserName' | 'evidence'> & { processType: string }>(`(() => {
+    const result = window.readDeviceInfo()
     return { source: result.source, platform: result.platform, browserName: result.browserName, evidence: result.evidence, processType: typeof process }
   })()`)
   expect(observation).toMatchObject({ source: 'browser', processType: 'undefined' })

@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-NATIVE = Path(__file__).resolve().parents[4] / "packages/experimental/cua-macos/native"
+NATIVE = Path(__file__).resolve().parents[4] / "packages/computer-use/cua-macos/native"
 
 
 def module(name):

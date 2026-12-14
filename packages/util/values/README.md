@@ -51,6 +51,10 @@ Use `hasPlainPrototype(value)` when a caller checks only the container and reads
 
 `WeakMapWithValues<Key, Value>` combines weak object-key lookup with a strongly retained, insertion-ordered `values` set. Each value belongs to one key. The owner must call `delete(key)` or `clear()` at the corresponding lifecycle boundary; the collection does not perform automatic cleanup.
 
+### Read browser details from a User-Agent
+
+`readBrowserUserAgent(userAgent)` reads browser, operating-system, and device details from an explicit User-Agent string. `readBrowserModel(model)` trims a supplied model and discards generic placeholders. Both omit details that the input cannot identify.
+
 ### Close a discriminated union
 
 Use `assertNever(value, context?)` in the default branch of a closed discriminated union. A newly added variant then fails TypeScript compilation at every exhaustive switch, while a runtime value that escaped its declared type throws with the optional context label.
@@ -70,6 +74,7 @@ The JSON validator keeps one cursor per active container, reads one child at a t
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | JSON value type, plain-prototype recognition, validation and snapshot traversal, structural equality, deep freezing, weak-key/strong-value associations, and exhaustive-union failure |
+| [`src/browser-user-agent.ts`](src/browser-user-agent.ts) | User-Agent token parsing and browser model filtering |
 | [`src/partial-json.ts`](src/partial-json.ts) | Lazy top-level argument scanning and observed-answer change detection |
 
 </details>

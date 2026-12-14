@@ -721,7 +721,7 @@ export function ChangeRequestCard({
   })
   return (
     <li className={css.change} data-forge-change={entry.url} data-expanded={expanded ? '' : undefined}>
-      {details === undefined ? head : <HoverCard grouped anchor={head} content={details} />}
+      {details === undefined ? head : <HoverCard grouped side="start" gap={16} surface="theme" anchor={head} content={details} />}
       {notice !== undefined && (
         <div className={css.notice}>
           <span>{t(notice)}</span>
