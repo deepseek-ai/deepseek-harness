@@ -24,7 +24,7 @@ async function fixture(script: ConstructorParameters<typeof MockAdapter>[0] = [t
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(persistence, { root, compression: 'none' })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
   await ctx.plugin(SubagentRuntime, { maxActiveSubagents: 1 })
   await ctx.plugin(fork, { providerName: 'fork' })

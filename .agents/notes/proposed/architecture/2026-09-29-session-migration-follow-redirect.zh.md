@@ -16,7 +16,7 @@ Session 对象层编排跳转、等待、失败和重新读取。React 必须看
 
 迁移操作仍由实际持久化准备入口拥有；多个等待者共享任务，后加入者立即取得当前状态。关闭一个视图只释放其等待，不取消其他等待者。已开始的 durable publication 遵守既有运行至结算规则。进度不写入 Session log，不使用 `session.control` 作为本流程的进度通道。
 
-create/adopt 和全文搜索保持自动处理；fork 和目录读取采用[迁移前置检查](../../implemented/architecture/2026-09-29-explicit-session-history-preparation.zh.md)。
+create/adopt 和全文搜索保持自动处理；fork 和目录读取采用[迁移前置检查](../../../../docs/subsystems/persistence.zh.md)。
 
 ### 完成里程碑仍待确定
 

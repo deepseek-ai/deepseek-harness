@@ -1,0 +1,10 @@
+version: 1
+scenario: preset-session-resume
+profile: sdk-preset
+composition: sdk-preset
+recording: authored
+header:
+  class: sdk-preset-standard
+  pin: true
+  systemPromptSource: desktop-context
+  changes: 1

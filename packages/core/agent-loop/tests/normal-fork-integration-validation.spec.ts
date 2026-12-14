@@ -18,7 +18,7 @@ async function fixture(cold: boolean) {
   // A cold parent is a log the mounted provider builds in memory before the backend mounts; it is then stored as a closed record.
   const detached = cold ? await createDetachedSession(ctx, { id: SessionId('parent') }) : undefined
   await ctx.plugin(persistence, { root, compression: 'none' })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   const parent = detached ?? await createLiveSession(ctx, { id: SessionId('parent') })
   parent.append('turn/start', { turn: 1 })
   parent.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
@@ -73,7 +73,7 @@ it('creates a fork from the supplied history when no persistence backend is moun
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   const parent = await createDetachedSession(ctx, { id: SessionId('parent') })
   const detach = ctx.sessions.enter(parent)
   ctx.sessions.announce(parent)

@@ -34,7 +34,10 @@ import {
   defineMode, ElementRegistry, type Envelope, type LimitViolation, type Mode, type ModeTypes,
   type Prepared, type RenderContext, type ResourceRef, type SerializeContext,
 } from '@deepseek-ai/cordis-plugin-im-core'
-import { codeSpan, escapeLinkHref, escapePostMd, fenceBlock, mentionMarkdown } from './shared.ts'
+import {
+  codeSpan, emphasisDelimiter, escapeLinkHref, escapePostMd, fenceBlock, isEmphasisInnerPunct, mentionMarkdown,
+  needsEmphasisSpace,
+} from './shared.ts'
 
 // ---------------------------------------------------------------------------------------------------------------
 // Types
@@ -42,7 +45,7 @@ import { codeSpan, escapeLinkHref, escapePostMd, fenceBlock, mentionMarkdown } f
 /** An inline run of one paragraph: user text (escaped), generated markdown, or an image reference. */
 export type PostInline =
   | { kind: 'text'; text: string }
-  | { kind: 'raw'; text: string }
+  | { kind: 'raw'; text: string; delim?: 'open' | 'close' }
   | { kind: 'inline-image'; ref: ResourceRef; alt?: string; path?: string }
 
 /** One line of a md block: a prefix (list marker, quote marker, indent) followed by its inline runs. */
@@ -152,7 +155,8 @@ const DEFAULT_IMAGE_ALT = '图片'
 // Inline helpers
 
 const text = (value: string): PostInline => ({ kind: 'text', text: escapePostMd(value) })
-const raw = (value: string): PostInline => ({ kind: 'raw', text: value })
+const raw = (value: string, delim?: 'open' | 'close'): PostInline =>
+  delim ? { kind: 'raw', text: value, delim } : { kind: 'raw', text: value }
 const blankLine = (): PostLine => ({ prefix: '', inlines: [] })
 const cloneLine = (line: PostLine): PostLine => ({ prefix: line.prefix, inlines: [...line.inlines] })
 
@@ -199,9 +203,56 @@ function inlinesOf(nodes: readonly PostNode[]): PostInline[] {
   return out
 }
 
+interface FlatPostRun {
+  text: string
+  delim?: 'open' | 'close'
+  char?: '*' | '~'
+}
+
+/**
+ * Join inline runs into markdown, inserting an ASCII space wherever a CommonMark / GFM emphasis delimiter would
+ * otherwise lose flanking next to punctuation or merge with an adjacent delimiter of the same character.
+ */
+function joinPostInlines(
+  inlines: readonly PostInline[],
+  imageText: (node: Extract<PostInline, { kind: 'inline-image' }>) => string,
+): string {
+  const runs: FlatPostRun[] = []
+  for (const node of inlines) {
+    const value = node.kind === 'inline-image' ? imageText(node) : node.text
+    if (!value) continue
+    const delim = node.kind === 'raw' ? node.delim : undefined
+    const char = delim ? emphasisDelimiter(value) : undefined
+    const prev = runs[runs.length - 1]
+    // Adjacent same-side delimiters of the same character (e.g. `<b><i>…</i></b>`) form one delimiter run (`***`).
+    if (delim && char && prev?.delim === delim && prev.char === char) {
+      prev.text += value
+      continue
+    }
+    runs.push(delim && char ? { text: value, delim, char } : { text: value })
+  }
+
+  let out = ''
+  for (let index = 0; index < runs.length; index++) {
+    const current = runs[index]!
+    if (index > 0) {
+      const prev = runs[index - 1]!
+      const prevClose = prev.delim === 'close' && prev.char
+        ? { char: prev.char, innerPunct: isEmphasisInnerPunct(runs[index - 2]?.text ?? '', 'end') }
+        : undefined
+      const curOpen = current.delim === 'open' && current.char
+        ? { char: current.char, innerPunct: isEmphasisInnerPunct(runs[index + 1]?.text ?? '', 'start') }
+        : undefined
+      if (needsEmphasisSpace(out, prevClose, current.text, curOpen)) out += ' '
+    }
+    out += current.text
+  }
+  return out
+}
+
 /** Display text of inline runs, used where markdown syntax is not allowed (link labels, table cells). */
 function inlineLabel(inlines: readonly PostInline[]): string {
-  return inlines.map(node => node.kind === 'inline-image' ? imageAlt(node.alt) : node.text).join('')
+  return joinPostInlines(inlines, node => imageAlt(node.alt))
 }
 
 function imageAlt(alt: string | undefined): string {
@@ -217,11 +268,7 @@ function mediaLink(node: PostMediaNode): string {
 
 /** Render inline runs to markdown, resolving image references to their uploaded keys. */
 function inlineText(inlines: readonly PostInline[], key: (ref: ResourceRef) => string): string {
-  let out = ''
-  for (const inline of inlines) {
-    out += inline.kind === 'inline-image' ? `![${imageAlt(inline.alt)}](${key(inline.ref)})` : inline.text
-  }
-  return out
+  return joinPostInlines(inlines, node => `![${imageAlt(node.alt)}](${key(node.ref)})`)
 }
 
 /**
@@ -250,11 +297,13 @@ function wrapRuns(open: string, close: string, inlines: readonly PostInline[]): 
   }
   const empty = runs.every(run => (run.kind === 'text' || run.kind === 'raw') && !run.text)
   if (empty) return [...inlines]
+  const delim = emphasisDelimiter(open)
+  const mark = delim !== undefined && emphasisDelimiter(close) === delim
   return [
     ...leading ? [raw(leading)] : [],
-    raw(open),
+    raw(open, mark ? 'open' : undefined),
     ...runs,
-    raw(close),
+    raw(close, mark ? 'close' : undefined),
     ...trailing ? [raw(trailing)] : [],
   ]
 }

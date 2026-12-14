@@ -62,7 +62,7 @@
   {
     "id": "cua",
     "prompt": "我希望你能在我的 Mac 上查看并点击桌面应用的界面、填写表单，DSH 有什么现成功能？",
-    "expected": "Look up the catalog, offer exactly one matching cua-bundle card, explain its actual scope, and do not enable or edit files before the user acts."
+    "expected": "Direct the user to Computer use in Built-in plugin settings on a macOS or Windows Host. Explain application consent and leave activation to the user."
   },
   {
     "id": "connector_question",

@@ -36,6 +36,15 @@ it('routes a Windows package through its own configured machine target', () => {
   expect(() => selectDesktopPackage('owner/repo', { package_run_id: '42' }, f.routes, f.api)).toThrow(/no configured/u)
 })
 
+it('selects the Linux packaging attempt only on its configured machine', () => {
+  const f = fixture()
+  f.run.path = '.github/workflows/linux-package.yml'
+  const routes = { ubuntu: { target: 'linux-x64', label: 'dsh-ubuntu' } }
+  f.jobs[0]!.runner_name = 'ubuntu'
+  expect(selectDesktopPackage('owner/repo', { package_run_id: '42' }, routes, f.api)).toMatchObject({ runnerLabel: 'dsh-ubuntu' })
+  expect(() => selectDesktopPackage('owner/repo', { package_run_id: '42' }, f.routes, f.api)).toThrow('no configured')
+})
+
 it('selects an explicit old attempt without consulting the latest attempt', () => {
   const f = fixture()
   f.run.run_attempt = 1
@@ -154,7 +163,7 @@ it('routes both Mac architectures to one machine without authorizing an unlisted
       .toMatchObject({ runnerName: 'mini', runnerLabel: 'dsh-mini' })
   }
   expect(() => selectDesktopPackage('owner/repo', { package_run_id: '42' }, f.routes, f.api)).toThrow(/no configured/u)
-  for (const target of [[], ['mac-x64', 'linux-x64']]) {
+  for (const target of [[], ['mac-x64', 'linux-arm64']]) {
     expect(() => selectDesktopPackage('owner/repo', { package_run_id: '42' }, { mini: { label: 'dsh-mini', target } }, f.api)).toThrow()
   }
 })

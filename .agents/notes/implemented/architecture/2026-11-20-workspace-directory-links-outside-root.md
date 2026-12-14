@@ -14,7 +14,7 @@ A directory passes the workspace check of `list` and `changes` in either of two 
 
 A listing names a directory inside the root by its resolved position, and a directory outside the root by its child names below the root. An absolute directory outside the root, the home directory the backend expands from `~`, and a `..` traversal that resolves outside the root remain `workspace-file/outside-workspace`. Search does not follow links, and the file methods are unchanged.
 
-This supersedes two earlier choices. The [Workspace Files service](2026-09-05-workspace-files-service.md) and the [workspace file read authority](2026-09-09-workspace-file-read-authority.md) had `list` and `changes` judge a directory by resolved containment alone, and the [archived directory link listing note](../../archived/bug-fix/2026-09-18-windows-directory-junction-listing.md) refused a link that resolves outside the workspace.
+The [Workspace Files service](../../../../packages/api/workspace-files/README.md) retains the [distinction between reads and directory access](2026-09-09-workspace-file-read-authority.md). The [earlier listing rule](../../archived/bug-fix/2026-09-18-windows-directory-junction-listing.md) refused every link whose resolved target left the workspace.
 
 ## Alternatives considered
 

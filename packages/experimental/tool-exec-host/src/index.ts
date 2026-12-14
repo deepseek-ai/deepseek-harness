@@ -53,8 +53,10 @@ export interface Config {
   /** Name the model uses for the local host. */
   localAlias: string
   /**
-   * Whether the switch style offers `list_host` and `change_host` and shows the selected host in the model's runtime context.
-   * False by default; a Host plugin can still select the host through `ctx.toolExecHosts`.
+   * Whether the switch style offers `list_host` and `change_host`, shows the selected host in the model's runtime context,
+   * and lets workspace instructions and skills name the host of their paths. Without it, model context treats a selected
+   * execution host as the agent's only machine. False by default; a Host plugin can still select the host through
+   * `ctx.toolExecHosts`.
    */
   allowHostSwitch: boolean
 }
@@ -94,7 +96,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (config.allowHostSwitch) ctx.tools.register(listHostTool(aliases))
       // The model switches hosts only when configured; a Host plugin records a selection through the service.
       const resolve = ctx.execHosts.define(resolveDirectory, { result: directorySchema })
-      new ToolExecHostService(ctx, ctx.execHosts, aliases, selection, ctx.workingDirectory, resolve)
+      new ToolExecHostService(ctx, ctx.execHosts, aliases, selection, ctx.workingDirectory, resolve, config.allowHostSwitch)
       if (!config.allowHostSwitch) break
       ctx.tools.register(changeHostTool(ctx.execHosts, aliases, selection, ctx.workingDirectory))
       ctx.systemPrompt.context({

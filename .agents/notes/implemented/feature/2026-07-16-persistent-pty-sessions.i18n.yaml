@@ -9,8 +9,8 @@
   en: cd408e9b6e9705e8
   zh: 7811f9216b6961fa
 /agent-note-persistent-pty-sessions/decision:
-  en: 5656c117648160c8
-  zh: 7f7c3de8e2ea6d9a
+  en: 36f8d73972b4de9b
+  zh: 04d344665859a2b6
 /agent-note-persistent-pty-sessions/decision/package-topology:
   en: 0187ac573d06a360
   zh: 13e08f4f22bacfff
@@ -18,14 +18,14 @@
   en: c2a38b8c0403e1e4
   zh: 6063cf5e41a6582e
 /agent-note-persistent-pty-sessions/decision/security-and-process-boundary:
-  en: cf7666742795b0fe
-  zh: 4fccb74f8271dca6
+  en: c270928ff0e3a769
+  zh: 5d29f0b930c546a3
 /agent-note-persistent-pty-sessions/decision/six-model-facing-tools:
   en: b92715f36550c728
   zh: e18d7e0e2363347a
 /agent-note-persistent-pty-sessions/decision/local-readiness-detection:
-  en: 8f36f06869bd5367
-  zh: f3560477a8965cbe
+  en: d85d9237cce79766
+  zh: 1e296237b810d4bc
 /agent-note-persistent-pty-sessions/decision/model-visible-output-and-durability:
   en: 1b504ab41b47216d
   zh: 8fb3d360b3a4e6a1

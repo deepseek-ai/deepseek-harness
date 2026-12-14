@@ -1,0 +1,32 @@
+- insert:
+    - id: ui-cua
+      name: '@deepseek-ai/dsh-cua'
+      disabled: !!js "process.platform !== 'darwin' && process.platform !== 'win32'"
+    - id: cua-runtime
+      name: '@deepseek-ai/dsh-cua/runtime-group'
+      group: true
+      config:
+        - id: cua-provider-registry
+          name: '@deepseek-ai/dsh-computer-use'
+          inject: [cuaEnabled]
+        - id: cua-macos
+          name: '@deepseek-ai/dsh-cua-macos'
+          inject: [cuaEnabled]
+          disabled: !!js process.platform !== 'darwin'
+          config:
+            agentPreset: ptc
+        - id: cua-windows
+          name: '@deepseek-ai/dsh-cua-windows'
+          inject: [cuaEnabled]
+          disabled: !!js process.platform !== 'win32'
+          config:
+            agentPreset: ptc
+        - id: frame-forwarding
+          name: '@deepseek-ai/dsh-frame-forwarding'
+          inject: [cuaEnabled]
+        - id: app-cast
+          name: '@deepseek-ai/dsh-app-cast'
+          inject: [cuaEnabled]
+        - id: cua-animations
+          name: '@deepseek-ai/dsh-cua-animations'
+          inject: [cuaEnabled]

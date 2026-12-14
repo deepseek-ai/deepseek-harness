@@ -10,7 +10,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest'
 import * as Markdown from '@deepseek-ai/cordis-plugin-im-markdown'
-import { type Fragment, h } from '@deepseek-ai/satori-element'
+import { type Element, type Fragment, h } from '@deepseek-ai/satori-element'
 import {
   expectGolden, mountFakeAdapter, payloadText, renderContent, renderCorpus, runConformance,
 } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
@@ -507,6 +507,72 @@ describe('card structure', () => {
     const { payloads } = await render(h('p', 'x'))
     const payload = payloads[0] as CardPayload
     expect(JSON.parse(cardRequestBody(payload).content)).toEqual(payload.content)
+  })
+
+  it('keeps CommonMark flanking valid around punctuation-adjacent and adjacent inline emphasis', async () => {
+    const cases: { content: Fragment; expected: string; tags: string[] }[] = [
+      { content: h('p', h('b', '标签：'), '内容'), expected: '**标签：** 内容', tags: ['b'] },
+      { content: h('p', h('b', '日期：'), '2026-01-02'), expected: '**日期：** 2026-01-02', tags: ['b'] },
+      { content: h('p', h('b', '状态：'), '🚀运行中'), expected: '**状态：** 🚀运行中', tags: ['b'] },
+      { content: h('p', h('i', '注：'), '详情'), expected: '*注：* 详情', tags: ['i'] },
+      { content: h('p', h('s', '旧值：'), '新值'), expected: '~~旧值：~~ 新值', tags: ['s'] },
+      { content: h('p', '请看', h('b', '「重点」'), '说明'), expected: '请看 **「重点」** 说明', tags: ['b'] },
+      { content: h('p', 'prefix', h('b', '(note)'), 'suffix'), expected: 'prefix **(note)** suffix', tags: ['b'] },
+      { content: h('p', 'a', h('b', h('code', 'foo')), 'b'), expected: 'a **`foo`** b', tags: ['b', 'code'] },
+      {
+        content: h('p', h('b', h('a', { href: 'https://example.com' }, 'docs')), 'bar'),
+        expected: '**[docs](https://example.com)** bar',
+        tags: ['b', 'a'],
+      },
+      { content: h('p', h('b', h('i', '标签：')), '内容'), expected: '***标签：*** 内容', tags: ['b', 'i'] },
+      { content: h('p', 'a', h('b', h('s', 'x')), 'b'), expected: 'a **~~x~~** b', tags: ['b', 's'] },
+      { content: h('p', h('span', h('b', '标签：')), '内容'), expected: '**标签：** 内容', tags: ['b'] },
+      { content: h('p', h('b', 'one'), h('b', 'two')), expected: '**one** **two**', tags: ['b'] },
+      { content: h('p', h('i', 'one'), h('i', 'two')), expected: '*one* *two*', tags: ['i'] },
+      { content: h('p', h('s', 'one'), h('s', 'two')), expected: '~~one~~ ~~two~~', tags: ['s'] },
+      { content: h('p', h('b', 'one:'), h('i', 'two')), expected: '**one:** *two*', tags: ['b', 'i'] },
+      { content: h('p', h('b', h('i', 'one')), h('i', 'two')), expected: '***one*** *two*', tags: ['b', 'i'] },
+    ]
+    const collectTags = (nodes: readonly Element[]): Set<string> => {
+      const found = new Set<string>()
+      const walk = (list: readonly Element[]) => {
+        for (const node of list) {
+          found.add(node.type)
+          walk(node.children)
+        }
+      }
+      walk(nodes)
+      return found
+    }
+    for (const item of cases) {
+      const { payloads } = await render(item.content)
+      const content = elements(payloads[0])[0]!.content as string
+      expect(content).toBe(item.expected)
+      const parsed = Markdown.fromMarkdown(content)
+      const found = collectTags(parsed)
+      for (const tag of item.tags) expect(found.has(tag)).toBe(true)
+    }
+    // Colored spans inside bold and hoisted inline buttons between bold and text keep flanking valid too.
+    const colored = await render(h('p', 'a', h('b', h('span', { color: 'danger' }, 'alert')), 'b'))
+    expect(elements(colored.payloads[0])[0]!.content).toBe("a **<font color='red'>alert</font>** b")
+    const hoisted = await render(h('p', h('b', '标签：'), h('button', { type: 'action', id: 'go', onClick: () => {} }, 'Go'), '内容'))
+    expect(elements(hoisted.payloads[0])[0]!.content).toBe('**标签：** 内容')
+  })
+
+  it('does not insert extra spaces when emphasis flanking is already satisfied', async () => {
+    const unchanged: [Fragment, string][] = [
+      [h('p', h('b', '标签：'), ' 内容'), '**标签：** 内容'],
+      [h('p', h('b', '标签： '), '内容'), '**标签：** 内容'],
+      [h('p', h('b', '标签：')), '**标签：**'],
+      [h('p', '（', h('b', '标签：'), '）'), '（**标签：**）'],
+      [h('p', h('b', 'hello'), 'world'), '**hello**world'],
+      [h('p', h('b', '标签：'), h('br'), '下一行'), '**标签：**<br>下一行'],
+      [h('p', h('b', '标签：'), h('at', { type: 'user', id: 'ou_1', name: 'A' })), '**标签：**<at id=ou_1></at>'],
+    ]
+    for (const [content, expected] of unchanged) {
+      const { payloads } = await render(content)
+      expect(elements(payloads[0])[0]!.content).toBe(expected)
+    }
   })
 })
 

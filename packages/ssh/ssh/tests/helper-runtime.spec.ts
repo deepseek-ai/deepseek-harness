@@ -113,6 +113,7 @@ describe.skipIf(process.platform === 'win32')('SSH helper runtime', () => {
       argv: ['confined', ...argv], enforcement: 'full', denialSignatures: [], runnerFailureRules: [],
     }))
     const resolveExecutable = vi.spyOn(LocalSubprocessRuntime.prototype, 'resolveExecutable')
+    const describe = vi.spyOn(LocalSandboxProvider.prototype, 'describe').mockResolvedValue({ runner: 'seatbelt', enforcement: 'full' })
     try {
       await expect(test.client.request('sandbox', { argv: ['true'], policy: { mode: 'danger-full-access', workspaceRoot: test.root } }, z.unknown())).rejects.toThrow('does not need')
       expect(await test.client.request('executable', { command: process.execPath, env: { REMOVED: null } }, z.string())).toBe(process.execPath)
@@ -125,10 +126,21 @@ describe.skipIf(process.platform === 'win32')('SSH helper runtime', () => {
       resolveExecutable.mockRejectedValueOnce(missing)
       await expect(test.client.request('executable', { command: 'foreign-missing' }, z.string()))
         .rejects.toMatchObject({ code: 'SUBPROCESS_EXECUTABLE_NOT_FOUND', message: 'absent module copy' })
-      const wrapped = await test.client.request('sandbox', { argv: ['true'], policy: policy(test.root) }, z.looseObject({ argv: z.array(z.string()), enforcement: z.enum(['full', 'partial']) }))
+      const factsSchema = z.looseObject({
+        argv: z.array(z.string()),
+        enforcement: z.enum(['full', 'partial']),
+        backend: z.looseObject({ runner: z.string(), enforcement: z.enum(['full', 'partial']) }).nullable(),
+      })
+      const wrapped = await test.client.request('sandbox', { argv: ['true'], policy: policy(test.root) }, factsSchema)
       expect(wrapped.argv).toEqual(['confined', 'true'])
+      expect(wrapped.backend).toEqual({ runner: 'seatbelt', enforcement: 'full' })
       expect(confine).toHaveBeenCalledWith(['true'], policy(test.root), expect.any(AbortSignal))
-    } finally { resolveExecutable.mockRestore(); confine.mockRestore(); await test.close() }
+      expect(describe).toHaveBeenCalledWith(expect.any(AbortSignal))
+      describe.mockResolvedValueOnce(undefined)
+      expect((await test.client.request('sandbox', { argv: ['true'], policy: policy(test.root) }, factsSchema)).backend).toBeNull()
+      describe.mockRejectedValueOnce(new Error('description unavailable'))
+      expect((await test.client.request('sandbox', { argv: ['true'], policy: policy(test.root) }, factsSchema)).backend).toBeNull()
+    } finally { resolveExecutable.mockRestore(); confine.mockRestore(); describe.mockRestore(); await test.close() }
   })
 })
 

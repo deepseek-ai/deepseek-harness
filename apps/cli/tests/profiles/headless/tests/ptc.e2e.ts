@@ -72,7 +72,7 @@ async function ptcModeHarness(cwd: string): Promise<Context> {
     systemPrompt: { personaPrefix: PERSONA },
     tools: { mode: 'ptc' },
   })
-  await harness.plugin(AgentLoop, { agents: [] })
+  await harness.plugin(AgentLoop, {})
   await harness.plugin(DeepSeekAuth)
   await harness.plugin(LlmDeepSeek)
   if (harness.get('subprocess') === undefined) await harness.plugin(LocalSubprocessRuntime)
@@ -93,7 +93,7 @@ async function workspacePtcModeHarness(): Promise<Context> {
   })
   await harness.plugin(ToolFs)
   await harness.plugin(AgentInstructions, { maxBytes: 65536 })
-  await harness.plugin(AgentLoop, { agents: [] })
+  await harness.plugin(AgentLoop, {})
   await harness.plugin(DeepSeekAuth)
   await harness.plugin(LlmDeepSeek, { models: [{ id: 'deepseek-v4-flash' }] })
   await mountRuntime(harness, PER_CALL)

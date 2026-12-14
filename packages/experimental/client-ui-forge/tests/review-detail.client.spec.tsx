@@ -122,7 +122,7 @@ describe('ReviewDetail before a status', () => {
     expect(b.actions.openLink).toHaveBeenCalledWith(URL7)
     fireEvent.click(b.view.getByRole('button', { name: 'Copy link' }))
     expect(b.actions.copyLink).toHaveBeenCalledWith(URL7)
-    fireEvent.click(b.view.getByRole('button', { name: 'Refresh status' }))
+    fireEvent.click(b.view.getByRole('button', { name: 'Refresh' }))
     expect(b.actions.retry).toHaveBeenCalledOnce()
     fireEvent.click(b.view.getByRole('button', { name: 'Code review Back to list' }))
     expect(b.props.navigation?.onBack).toHaveBeenCalledOnce()
@@ -203,7 +203,7 @@ describe('ReviewDetail before a status', () => {
     fireEvent.click(within(status).getByRole('button', { name: 'Open in browser' }))
     expect(b.actions.openLink).toHaveBeenCalledWith(URL7)
     // The header's refresh opens the stream again as well, since a poll cannot reach a stopped stream.
-    fireEvent.click(b.view.getByRole('button', { name: 'Refresh status' }))
+    fireEvent.click(b.view.getByRole('button', { name: 'Refresh' }))
     expect(b.props.read.retry).toHaveBeenCalledTimes(2)
     expect(b.actions.retry).not.toHaveBeenCalled()
     expect(b.view.container.querySelector('[data-forge-review-skeleton]')).toBeNull()
@@ -274,7 +274,7 @@ describe('ReviewDetail header', () => {
 
     const links = b.view.container.querySelector('[data-forge-review-actions]') as HTMLElement
     expect(primary.compareDocumentPosition(links) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
-    expect(within(links).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual(['Open on GitHub', 'Copy link', 'Refresh status'])
+    expect(within(links).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual(['Open on GitHub', 'Copy link', 'Refresh'])
     const open = within(links).getByRole('button', { name: 'Open on GitHub' })
     expect(open.querySelector(SITE_MARK)).not.toBeNull()
     fireEvent.click(open)
@@ -291,7 +291,7 @@ describe('ReviewDetail header', () => {
     // The refresh glyph turns until the read it started ends.
     const read = deferred<undefined>()
     b.actions.retry.mockReturnValueOnce(read.promise)
-    const refresh = within(links).getByRole('button', { name: 'Refresh status' })
+    const refresh = within(links).getByRole('button', { name: 'Refresh' })
     fireEvent.click(refresh)
     expect(b.actions.retry).toHaveBeenCalledOnce()
     expect(refresh.querySelector('[data-turning]')).not.toBeNull()
@@ -307,7 +307,7 @@ describe('ReviewDetail header', () => {
     for (const [row, check] of [
       ['Open on GitHub', () => { expect(b.actions.openLink).toHaveBeenCalledWith(URL7) }],
       ['Copy change request link', () => { expect(b.actions.copyLink).toHaveBeenCalledWith(URL7) }],
-      ['Refresh status', () => { expect(b.actions.retry).toHaveBeenCalledOnce() }],
+      ['Refresh', () => { expect(b.actions.retry).toHaveBeenCalledOnce() }],
     ] as const) {
       fireEvent.click(more)
       expect(more.getAttribute('aria-expanded')).toBe('true')
@@ -576,7 +576,7 @@ describe('ReviewDetail status', () => {
     expect(panel.closest('[role="tabpanel"]')).toBeNull()
     expect(panel.parentElement).toBe(b.view.getByRole('tabpanel').parentElement)
     expect([...panel.children].map(child => Object.keys((child as HTMLElement).dataset)[0])).toEqual([
-      'forgeReviewMerge', 'forgeReviewChecks', 'forgeReviewReviewers', 'forgeReviewChanges',
+      'forgeReviewMerge', 'forgeReviewChecks', 'forgeReviewReviewers',
     ])
     expect([toggle.getAttribute('aria-expanded'), toggle.getAttribute('aria-controls')]).toEqual(['true', panel.id])
     expect(document.activeElement).toBe(panel)
@@ -967,7 +967,7 @@ describe('ReviewDetail description', () => {
     const region = b.view.getByRole('region', { name: 'Description' })
     expect(region.getAttribute('aria-busy')).toBeNull()
     expect(region.querySelector('[data-forge-review-skeleton="description"]')).not.toBeNull()
-    expect(region.textContent).toBe('Description')
+    expect(region.textContent).toBe('')
     read.settle(ok(description('Hello **world** <img alt="shot" src="https://example.test/a.png">')))
     await settle()
     expect(within(region).getByText('world').tagName).toBe('STRONG')

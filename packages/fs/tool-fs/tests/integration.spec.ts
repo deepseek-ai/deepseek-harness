@@ -609,7 +609,7 @@ describe('current working directory', () => {
     try {
       await ctx.plugin(LocalFileSystem, { cwd: dir })
       await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-      await ctx.plugin(AgentLoop, { agents: [] })
+      await ctx.plugin(AgentLoop, {})
       await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: dir })
       fiber = await ctx.plugin(ToolFs)
       const handle = await ctx.agents.create({

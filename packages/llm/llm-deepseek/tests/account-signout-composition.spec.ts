@@ -115,7 +115,7 @@ async function boot(origin: string) {
     ['@deepseek-ai/dsh-llm', { module: LlmRuntime }], ['@deepseek-ai/dsh-session-store', { module: SessionStore }], ['@deepseek-ai/dsh-session-data-persisted', { module: PersistedSessionDataService }],
     ['@deepseek-ai/dsh-session-projection', { module: SessionProjectionRegistry }], ['@deepseek-ai/dsh-system-prompt', { module: SystemPrompt }],
     ['@deepseek-ai/dsh-tools', { module: ToolRuntime }], ['@deepseek-ai/dsh-tool-registry-native', { module: NativeToolRegistry }],
-    ['@deepseek-ai/dsh-agent', { module: AgentRegistry }], ['@deepseek-ai/dsh-agent-loop', { module: AgentLoop, config: { agents: [] } }],
+    ['@deepseek-ai/dsh-agent', { module: AgentRegistry }], ['@deepseek-ai/dsh-agent-loop', { module: AgentLoop, config: {} }],
     ['@deepseek-ai/dsh-credentials-local', { module: LocalCredentials, config: { path: join(home, '.credentials.yaml'), watch: false } }],
     ['@deepseek-ai/dsh-authorization', { module: AuthorizationService }],
     ['@deepseek-ai/dsh-deepseek-account', { module: DeepSeekAccount, config: {

@@ -9,7 +9,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-ptc-runtime'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode, type WebScaffold } from './scaffold.ts'
 import { connectFreshWorkspaceZh, ZH_BROWSER_LOCALE } from './support.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -54,23 +54,15 @@ it.skipIf(process.platform !== 'darwin').each([
     if (selectedDefault !== undefined) await scaffold.ctx.settings.update('agent-preset-registry', { selectedDefault })
     await scaffold.ctx.settings.update('ui-settings', { enabled: codingTools })
     const settingsPath = join(harnessHome, 'profiles/scaffold/cordis.patch.yml')
-    const beforeEnable = await readFile(settingsPath, 'utf8')
     browser = await chromium.launch()
     const page = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
     await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
     const plugins = page.locator('[data-plugin-panel]')
-    await plugins.getByRole('button', { name: '更多', exact: true }).waitFor()
-    expect(await page.locator('[data-plugin-package="@deepseek-ai/dsh-cua-bundle"]').count()).toBe(0)
-    await plugins.getByRole('button', { name: '更多', exact: true }).click()
-    // The installation ships the bundle off; the Experimental plugins list offers it without an installation step.
-    const card = page.locator('[data-plugin-package="@deepseek-ai/dsh-cua-bundle"]')
-    await plugins.locator('[data-plugin-group="more"] [data-plugin-package="@deepseek-ai/dsh-cua-bundle"]').waitFor()
-    const listed = (await scaffold.ctx.pluginManager.listBundles()).find(bundle => bundle.name === '@deepseek-ai/dsh-cua-bundle')
-    expect(listed).toMatchObject({ availability: 'installation', optional: true, enabled: false, installed: false })
-    expect(listed).not.toHaveProperty('listedByDefault')
-    let toggle = card.getByRole('switch', { name: '启用 自动电脑操作', exact: true })
+    const card = plugins.locator('[data-plugin-group="basic"] [data-plugin-item="ui-cua"]')
+    await card.waitFor()
+    let toggle = card.getByRole('switch', { name: '启用自动电脑操作', exact: true })
     const originalAgent = scaffold.ctx.agents.list()[0]!
     const ptcAgent = (await scaffold.ctx.agents.create({
       sessionId: brandString<SessionId>('cua-existing-ptc'),
@@ -85,31 +77,9 @@ it.skipIf(process.platform !== 'darwin').each([
     expect(originalRuntime.programFormat).toBe(script ? 'script' : 'function-body')
     expect(scaffold.ctx.get('computerUse')).toBeUndefined()
     const profileManifest = () => readProfileManifest('scaffold', join(scaffold.harnessHome, 'profiles/scaffold'))
-    const selected = () => profileManifest().dsh?.profile?.bundles
-    const dependencies = profileManifest().dependencies
-    expect(selected()).not.toContain('@deepseek-ai/dsh-cua-bundle')
-
-    const enabling = Promise.withResolvers<undefined>()
-    const setEnabled = scaffold.ctx.pluginManager.setBundleEnabled.bind(scaffold.ctx.pluginManager)
-    let applying: ReturnType<typeof setEnabled> | undefined
-    // Hold the Host request so the pending UI does not depend on machine speed; release into the real operation.
-    const enableCall = vi.spyOn(scaffold.ctx.pluginManager, 'setBundleEnabled').mockImplementationOnce((name, enabled) => {
-      applying = enabling.promise.then(() => setEnabled(name, enabled))
-      return applying
-    })
-    try {
-      await toggle.click()
-      await card.getByRole('status').getByText('正在应用 自动电脑操作 的更改', { exact: true }).waitFor()
-      await compareOrRefreshGolden(fileURLToPath(new URL('./expected/cua-permissions/enabling.expected.md', import.meta.url)),
-        await captureStableAria(page, '[data-plugin-package="@deepseek-ai/dsh-cua-bundle"] [role="status"]', scaffold.workspaceCwd), webSnapshotMode())
-    } finally {
-      enabling.resolve(undefined)
-      enableCall.mockRestore()
-      await applying
-    }
-    // Bundle transitions await native cleanup under the browser action deadline.
-    await toggle.and(page.locator('[aria-checked="true"]')).waitFor({ state: 'visible' })
-    await card.getByRole('status').getByText('正在应用 自动电脑操作 的更改', { exact: true }).waitFor({ state: 'hidden' })
+    const initialManifest = profileManifest()
+    await toggle.click()
+    await toggle.and(page.locator('[aria-checked="true"]')).waitFor()
     const setup = page.getByRole('dialog', { name: '配置自动电脑操作', exact: true })
     await setup.waitFor()
     expect(await setup.getByText('“自动电脑操作”已开启，但暂时无法检查系统权限。请前往插件详情页查看详情并重试。', { exact: true }).count()).toBe(1)
@@ -117,9 +87,8 @@ it.skipIf(process.platform !== 'darwin').each([
       await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), webSnapshotMode())
     expect(await setup.getByRole('group', { name: '新会话默认模式', exact: true }).count()).toBe(0)
     expect(scaffold.ctx.agentPresets.defaultId).toBe(initialDefault)
-    expect(selected()).toContain('@deepseek-ai/dsh-cua-bundle')
-    expect(profileManifest().dependencies).toEqual(dependencies)
-    expect(await card.getByText('实验性', { exact: true }).count()).toBe(1)
+    expect(profileManifest()).toEqual(initialManifest)
+    expect(await card.getByText('实验性', { exact: true }).count()).toBe(0)
     expect(await card.textContent()).not.toContain('将 PTC 模式改为可持久化')
     expect(await card.textContent()).not.toContain('请切换到 PTC 模式')
     expect(await card.textContent()).toContain('允许智能体直接操作电脑上的应用程序。')
@@ -162,7 +131,7 @@ it.skipIf(process.platform !== 'darwin').each([
     await setup.getByRole('button', { name: '稍后', exact: true }).click()
     await setup.waitFor({ state: 'hidden' })
     const saved = await readFile(settingsPath, 'utf8')
-    expect(saved).toBe(beforeEnable)
+    expect(parseEntryYaml(saved)).toContainEqual(expect.objectContaining({ id: 'ui-cua', config: expect.objectContaining({ enabled: true }) as object }))
     expect(scaffold.ctx.settings.describe().find(row => row.ns === 'ui-settings')?.value).toMatchObject({ enabled: codingTools })
     expect(saved).not.toContain('executionMode:')
     if (selectedDefault === undefined) {
@@ -187,12 +156,12 @@ it.skipIf(process.platform !== 'darwin').each([
     expect((await reachable(scaffold, fresh)).includes('cua')).toBe(true)
     await card.getByRole('button', { name: '查看 自动电脑操作', exact: true }).click()
     const detail = plugins.locator('[data-detail-document]')
-    await detail.getByRole('img', { name: '在多窗口桌面中自动操作选定任务看板窗口的示意图' }).waitFor()
+    await detail.getByRole('img', { name: '允许智能体直接操作电脑上的应用程序。' }).waitFor()
     const guidance = plugins.locator('[data-cua-guidance]')
     await guidance.getByText(/请谨慎在重要或生产环境中使用/).waitFor()
     expect(await guidance.textContent()).not.toContain('helperPath')
     expect(await detail.textContent()).not.toContain('PTC')
-    toggle = page.locator('[data-plugin-panel]').getByRole('switch', { name: '启用 自动电脑操作', exact: true })
+    toggle = page.locator('[data-plugin-panel]').getByRole('switch', { name: '启用自动电脑操作', exact: true })
     const panel = page.locator('[data-cua-settings]')
     await expect.poll(() => panel.getAttribute('aria-busy')).toBe('false')
     for (const title of ['新会话默认模式', 'PTC 执行方式']) {
@@ -228,7 +197,7 @@ it.skipIf(process.platform !== 'darwin').each([
       expect((await reachable(scaffold, agent)).includes('cua')).toBe(false)
       expect((await scaffold.ctx.systemPrompt.assemble({ scope: agent })).tools.map(tool => tool.name)).toEqual(['run_code'])
     }
-    expect(await readFile(settingsPath, 'utf8')).toBe(saved)
+    expect(scaffold.ctx.settings.describe().find(row => row.ns === 'ui-cua')?.value).toMatchObject({ enabled: false })
     await toggle.click()
     await toggle.and(page.locator('[aria-checked="true"]')).waitFor({ state: 'visible' })
     await setup.waitFor()

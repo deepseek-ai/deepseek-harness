@@ -1,14 +1,27 @@
 /**
- * Worker-thread half of daemon runs. The daemon ships as one file and starts every worker from the source text of
- * {@link runWorker}, so that function uses only its port, globals and `process.getBuiltinModule`.
+ * Worker-thread half of daemon runs. Bundled into the standalone daemon artifact and launched directly from a worker
+ * thread; evaluates each run's function source in a fresh `node:vm` context with sandbox-fenced `env.fs` and
+ * `FileSystem`-aligned `env.files`.
  */
 
+import { constants } from 'node:fs'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { types } from 'node:util'
+import * as vm from 'node:vm'
 import type { Script } from 'node:vm'
 import type { MessagePort } from 'node:worker_threads'
+import { FsError } from '@deepseek-ai/dsh-fs'
+import {
+  fileOperation, fileOperationError, fileOperations,
+  type FileOperationRequest, type FileOperationResults,
+} from '@deepseek-ai/dsh-util-file-operations'
 import type { ThrownFields } from './protocol.ts'
 import type { RunSandbox } from './sandbox.ts'
 import type {
-  ExecHostContext, ExecHostExecResult, ExecHostHandler, ExecHostLimits, ExecHostSandbox, ExecHostValue,
+  ExecHostContext, ExecHostContextFiles, ExecHostExecResult, ExecHostHandler, ExecHostLimits,
+  ExecHostSandbox, ExecHostValue,
 } from './types.ts'
 
 /** An error crossing the worker boundary; structured cloning alone drops custom names and `code`. */
@@ -83,20 +96,14 @@ interface Fence {
  * @returns the handlers the worker installs for errors that no code caught.
  */
 export function runWorker(port: MessagePort): WorkerErrorHandlers {
-  const vm = process.getBuiltinModule('node:vm')
-  const fs = process.getBuiltinModule('node:fs/promises')
-  const { constants } = process.getBuiltinModule('node:fs')
-  const path = process.getBuiltinModule('node:path')
-
   /**
-   * The path one `node:fs/promises` argument names, in the three forms that face documents. Declared here because the
-   * worker evaluates this function's own text, which cannot see module-scope helpers.
+   * The path one `node:fs/promises` argument names, in the three forms that face documents.
    * @param argument - the argument at a path position.
    * @returns the path as a string, or undefined for a form this face does not document.
    */
   const pathFormOf = (argument: unknown): string | undefined => {
     if (typeof argument === 'string') return argument
-    if (argument instanceof URL) return process.getBuiltinModule('node:url').fileURLToPath(argument)
+    if (argument instanceof URL) return fileURLToPath(argument)
     if (Buffer.isBuffer(argument)) return argument.toString()
     return undefined
   }
@@ -139,7 +146,6 @@ export function runWorker(port: MessagePort): WorkerErrorHandlers {
     'chmod', 'chown', 'utimes', 'truncate', 'write', 'writev', 'writeFile', 'appendFile',
   ])
 
-  const { types } = process.getBuiltinModule('node:util')
   /** `open` flags that reach a file for writing: any of them fences the target path. */
   const WRITE_ACCESS = constants.O_WRONLY | constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | constants.O_TRUNC
   const scripts = new Map<string, Script>()
@@ -375,8 +381,33 @@ export function runWorker(port: MessagePort): WorkerErrorHandlers {
         atob, btoa, performance,
       }))
       if (typeof fn !== 'function') throw new TypeError('Execution host source must evaluate to a function')
+      const fenced = fencedFs()
+      const capacity = Math.max(0, Math.floor((limits.maxMessageBytes - 4096) / 2))
+      const runFileOp = async <R extends FileOperationRequest>(
+        req: R, callSignal?: AbortSignal,
+      ): Promise<FileOperationResults[R['op']]> => {
+        const sig = callSignal === undefined ? signal : AbortSignal.any([signal, callSignal])
+        if (sig.aborted) throw new FsError(`${req.op} aborted`, 'FS_ABORTED')
+        try {
+          return await fileOperation(req, {
+            fs: fenced, path, platform: process.platform, cwd: process.cwd(), signal: sig, limits, sandbox,
+          })
+        } catch (error) {
+          throw fileOperationError(error)
+        }
+      }
+      const ops = fileOperations(runFileOp, {
+        keyOf: real => real, pathOf: target => target.targetKey, cwd: undefined, basisMaxBytes: capacity, maxTextUnits: capacity,
+      })
+      const files: ExecHostContextFiles = {
+        ...ops,
+        async streamText(target, callSignal) {
+          const text = await ops.readText(target, callSignal)
+          return (async function* () { yield await Promise.resolve(text) })()
+        },
+      }
       const env: RunContext = {
-        fs: fencedFs(), path, cwd: process.cwd(), platform: process.platform, sandbox, signal, limits,
+        fs: fenced, files, path, cwd: process.cwd(), platform: process.platform, sandbox, signal, limits,
         ...ripgrep === undefined ? {} : { ripgrep },
         exec: (argv, options) => request(id => ({
           type: 'exec', id, argv, options: { cwd: options?.cwd, input: options?.input },

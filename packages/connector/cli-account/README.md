@@ -159,7 +159,7 @@ The Service owns each registration's lifetime and the plugin owns the meaning of
 
 #### What the model sees
 
-One required runtime-context entry, at context order 220, for each plugin registered with `ctx.cliAccounts` whose `prepare` is absent or whose `prepare.ready()` returns true; it stays when optional runtime context is off. The second line appears only with `cli.scripts`. The placeholders come from the registration's `cli`. Outside Windows the quoted values are JSON strings; on Windows they are PowerShell single-quoted strings, in which a single quote is doubled. While no plugin is registered, the Service adds nothing to a model request.
+One required runtime-context entry, at context order 220, for each plugin registered with `ctx.cliAccounts` whose `prepare` is absent or whose `prepare.ready()` returns true; it stays when optional runtime context is off. An Agent whose only machine is a selected execution host, because `ctx.toolExecHosts` reports that the model cannot switch hosts, receives no entry: the CLI is on this machine. The second line appears only with `cli.scripts`. The placeholders come from the registration's `cli`. Outside Windows the quoted values are JSON strings; on Windows they are PowerShell single-quoted strings, in which a single quote is doubled. While no plugin is registered, the Service adds nothing to a model request.
 
 ##### Runtime-context entry
 

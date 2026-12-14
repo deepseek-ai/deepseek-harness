@@ -4,7 +4,7 @@ Status: implemented
 
 [English](2026-09-16-host-schedule-storage.md) | 中文
 
-本 note 仍拥有宿主权威来源、整单元持久性和已保存收件箱回执。[带类型规则存储](2026-10-21-schedule-rule-storage.zh.md)和 [Session 目标](2026-09-17-standalone-schedules.zh.md)替代原管理与目标契约。
+本 note 仍拥有宿主权威来源、整单元持久性和已保存收件箱回执。[带类型规则存储](../../../../packages/schedule/schedule/README.zh.md)和 [Session 目标](../../../../docs/subsystems/schedule.zh.md)替代原管理与目标契约。
 
 ## Problem
 
@@ -12,7 +12,7 @@ Status: implemented
 
 ## Decision
 
-原有 `schedule` 领域和整单元布局仍是权威来源；v2 接受 v1。[带类型规则存储](2026-10-21-schedule-rule-storage.zh.md)替代原按 Session 所有的管理 API、顶层绑定写入和两状态生命周期；[Session 目标](2026-09-17-standalone-schedules.zh.md)拥有宿主管理范围与执行目标。七种正常时间类型保留已提交发生时点。显式目标优先；缺少目标时读取旧 Session 绑定或预留稳定的首次新建后复用身份。不运行启动迁移。
+`schedule` 领域保留整单元布局。版本 2 可读取版本 1 的数据。[Schedule 服务](../../../../packages/schedule/schedule/README.zh.md)在整个 Host 范围内管理规则。七种时间类型都保留已提交发生时点的[投递目标](../../../../docs/subsystems/schedule.zh.md)。显式目标优先。旧记录缺少目标时使用已保存的会话绑定或预留稳定的首次新建后复用身份，无需在启动时迁移。
 
 任务 domain 声明整 unit 布局。任务是权威数据，因此 JSON 后端会把文件不可读、文档损坏、版本不受支持或任务非法作为整批加载失败，而不是解释为删除。恢复失败不会改写 `schedule.json`，初始不存在的文件则作为空 domain 打开；修复该文件后会保留任务身份。`Service.init` 等待存储校验和运行时初始化，管理方法等待同一初始化结果；拥有方卸载时释放迟到的存储资源，而不开始投递。投递调度准入与初始化分开：任务变更提交后、运行时清理开始前，祖先可能关闭 Agent 准入。此类拒绝会记录日志而不自动重试，不会将已持久化的变更变成失败的管理结果。存储非法和清理注册失败仍拒绝启动。
 

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/exec-host-ssh-node-runtime/guide.md
+/:
+  en: e70a294872d3e9af
+  zh: 7e9921a62b9ed27e
+/ssh-execution-hosts-provision-node-by-default:
+  en: d90731fec2e51b98
+  zh: 953e28995db0fc47
+/ssh-execution-hosts-provision-node-by-default/change:
+  en: 19adc7ebbfa3b0a2
+  zh: b8b961047b0c28ed
+/ssh-execution-hosts-provision-node-by-default/migration:
+  en: c12c1a08c781d42a
+  zh: f450f9a78780febc

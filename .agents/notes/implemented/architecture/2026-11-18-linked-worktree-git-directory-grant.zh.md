@@ -6,7 +6,7 @@ Status: implemented
 
 ## 问题
 
-Session 的 `workspace-write` 边界是它工作的目录，沙箱策略[不读取任何 Git 布局](2026-11-03-session-workspace-root.zh.md)。链接工作树把自己的索引、`HEAD` 以及仓库的对象和引用存放在仓库的 Git 目录中，位于工作树之外。因此进入工作树的 Session 无法在 `workspace-write`（随产品发布的组合的默认模式）下运行 `git add` 或 `git commit`，除非对每条命令升权。
+Session 的 `workspace-write` 边界是它工作的目录，沙箱策略[不读取任何 Git 布局](../../../../docs/subsystems/working-directory.zh.md)。链接工作树把自己的索引、`HEAD` 以及仓库的对象和引用存放在仓库的 Git 目录中，位于工作树之外。因此进入工作树的 Session 无法在 `workspace-write`（随产品发布的组合的默认模式）下运行 `git add` 或 `git commit`，除非对每条命令升权。
 
 从工作树推导授权有伪造风险：Session 可以写入自己目录中的每个文件，包括指明 Git 目录的 `.git` 文件。
 
@@ -28,7 +28,7 @@ Session 的 `workspace-write` 边界是它工作的目录，沙箱策略[不读�
 
 **每个目录只读取一次并保留结果。** 这能在远程执行环境中节省文件系统往返。但 Git 目录被删除再恢复后将一直得不到授权，而且跨越 Host 移动保留的结果可能描述的是已经变化的布局。
 
-**在沙箱策略内部推导授权。** 策略将携带 Git 工作树知识，并在同步的 `resolve` 背后进行异步推导；[工作区根决策](2026-11-03-session-workspace-root.zh.md)已经移除了这两者。
+**让沙箱策略推导授权。** 这会让同步策略解析依赖异步 Git 布局探测。[工作区根目录选择](../../../../docs/subsystems/working-directory.zh.md)在 Git 仓库之外也必须可用。
 
 **只授权 Host 记录过的工作树。** 工作树服务的创建与进入记录所指明的工作树无法用指针文件伪造。但直接在链接工作树中打开的 Session 没有这样的记录，仍然无法提交，而且本插件要读取挂载它的那个服务的记录。
 

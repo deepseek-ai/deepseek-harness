@@ -1,0 +1,17 @@
+<Project>
+
+  <PropertyGroup>
+    <LangVersion>14.0</LangVersion>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <!-- build.mjs points this at a temporary directory, so a build inside an installed package writes only to native/bin. -->
+    <AnimatorBuildRoot Condition="'$(AnimatorBuildRoot)' == ''">$(MSBuildThisFileDirectory)../.build/windows/</AnimatorBuildRoot>
+    <BaseOutputPath>$(AnimatorBuildRoot)$(MSBuildProjectName)/bin/</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(AnimatorBuildRoot)$(MSBuildProjectName)/obj/</BaseIntermediateOutputPath>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="PolySharp" Version="1.15.0" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

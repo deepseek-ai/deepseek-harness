@@ -116,12 +116,12 @@ function prepareFacts(root: string, currentVersion = 3): void {
 }
 
 describe('archive current persistence format', () => {
-  it('keeps every reachable type and drops extractor-retained types and source line numbers', () => {
+  it('keeps every reachable type and drops extractor-retained types while preserving path-only sources', () => {
     const root = fixture()
     const original = inventory(3)
     const sources = [
-      'packages/example/src/types.ts:12', 'packages/other/src/types.ts:8:2', 'packages/example/src/types.ts:34:5',
-      'packages/plain/src/types.ts', 'packages/fragment/src/types.ts#L8', 'packages/fragment/src/types.ts#L8-L12',
+      'packages/example/src/types.ts', 'packages/other/src/types.ts',
+      'packages/plain/src/types.ts', 'packages/fragment/src/types.ts',
     ]
     const types = original.types.map(type => ({ ...type, names: ['Example'], sources }))
     const schema = canonicalizeSchema([{ kind: 'literal', value: 'unreferenced' }], 0)
@@ -133,9 +133,7 @@ describe('archive current persistence format', () => {
     const archived = parseHistoricalPersistenceSnapshot(serialized)
     expect(archived).toEqual({
       ...original,
-      types: types.map(type => ({ ...type, sources: [
-        'packages/example/src/types.ts', 'packages/other/src/types.ts', 'packages/plain/src/types.ts', 'packages/fragment/src/types.ts',
-      ] })),
+      types: types.map(type => ({ ...type, sources })),
     })
     expect(serialized).toBe(encodePersistenceSnapshot(archived))
     expect(readFileSync(join(root, 'docs/persistence-schema.json'), 'utf8')).toBe(before)

@@ -122,8 +122,7 @@ pnpm exec vitest run packages/core/system-prompt/tests
 ## 延伸阅读
 
 - [系统提示 API 参考](../subsystems/system-prompt.zh.md)——类型和服务方法。
-- [按节准入的设计理由](../../.agents/notes/implemented/architecture/2026-10-21-section-based-system-updates.zh.md)——注册、作用域覆盖与退役。
-- [延后的压缩重建](../../.agents/notes/implemented/architecture/2026-11-09-deferred-system-compaction.zh.md)——已捕获的段与压缩后重建的指令。
+- [系统提示包参考](../../packages/core/system-prompt/README.zh.md)——按节准入、作用域覆盖、退役与压缩后重建。
 
 <a id="dev-note"></a>
 

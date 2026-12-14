@@ -30,7 +30,7 @@ description: 企业微信插件：通过 wecom-cli 使用企业微信的通讯�
 - `wecomcli-smartpage`：智能文档；用户只说“文档”“新建文档”“整理成文档”等未指定类型时使用，也负责把 .md 导入为文档。
 - `wecomcli-doc`：doc 文档；仅当用户明确说 doc、docx、word、在线文档或 office 文档，或给出 `doc.weixin.qq.com/doc/` 链接时使用。
 - `wecomcli-smartsheet`：智能表格的记录、字段、视图、图表和样式；用户没有明确说“在线表格”时默认使用。
-- `wecomcli-sheet`：在线表格；用户明确说“在线表格”或“excel 表格”、要导入 CSV 或 Excel，或给出 `doc.weixin.qq.com/sheet/` 链接时使用。
+- `wecomcli-sheet`：在线表格的单元格读写、子表、行列、样式、筛选和版本历史，以及本地 Excel、CSV、TSV 文件的读取、分析和编辑；用户明确说“在线表格”或“excel 表格”、要导入或处理 CSV、Excel 文件，或给出 `doc.weixin.qq.com/sheet/` 链接时使用。
 - `wecomcli-pptx`：生成、编辑在线 PPT，或把本地 .ppt、.pptx 导入为在线文档；只读取本地 PPT 内容时改用 `wecomcli-media`。
 
 ## 打开子指南

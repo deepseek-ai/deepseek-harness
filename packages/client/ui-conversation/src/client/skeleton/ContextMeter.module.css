@@ -72,19 +72,17 @@
   overflow-y: auto;
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
-  position-area: none;
-  /* Anchor insets stay linear because scroll compensation runs after layout;
-     a clamp would drift from a sticky trigger while the transcript grows. */
-  top: max(12px, var(--dsh-frame-overlay-top, 12px));
-  bottom: calc(anchor(top) + 8px);
-  left: anchor(left);
-  right: 12px;
-  position-try-fallbacks: --dsh-context-window, --dsh-context-opposite, --dsh-context-wide-opposite, --dsh-context-tall, --dsh-context-viewport;
+  /* Insets stay auto and margins hold the 8px gap and the window edges: WebKit
+     keeps a card in a `display: contents` portal on a sticky trigger that moves
+     while the transcript grows only when position-area places it; anchor()
+     insets, with or without fallbacks, leave it behind. */
+  position-area: top span-right;
+  margin: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 8px 0;
   align-self: end;
   justify-self: start;
+  position-try-fallbacks: --dsh-context-window, flip-block, --dsh-context-window flip-block, --dsh-context-tall, --dsh-context-viewport;
   height: fit-content;
   min-height: 0;
-  margin: 0;
 }
 
 .header {
@@ -178,47 +176,27 @@
   color: var(--dsw-alias-label-primary);
 }
 
+/* Fallbacks keep the panel inside the window: above the trigger, below it, then
+   over it, first on the trigger's left edge and then across the window. The
+   last option always fits, so a resize never keeps an earlier choice.
+   Chromium stops trying after five fallbacks once it remembers an earlier
+   choice, so the list holds five. */
 @position-try --dsh-context-window {
-  position-area: none;
-  top: max(12px, var(--dsh-frame-overlay-top, 12px));
-  bottom: calc(anchor(top) + 8px);
-  left: 12px;
-  right: 12px;
-  margin: 0;
+  position-area: top span-all;
+  margin: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 8px;
   align-self: safe end;
   justify-self: safe end;
 }
 
-@position-try --dsh-context-opposite {
-  top: calc(anchor(bottom) + 8px);
-  bottom: 12px;
-  align-self: start;
-}
-
-@position-try --dsh-context-wide-opposite {
-  top: calc(anchor(bottom) + 8px);
-  bottom: 12px;
-  left: 12px;
-  right: 12px;
-  align-self: start;
-  justify-self: safe end;
-}
-
 @position-try --dsh-context-tall {
-  position-area: none;
-  top: max(12px, var(--dsh-frame-overlay-top, 12px));
-  bottom: 12px;
-  left: anchor(left);
-  right: 12px;
-  margin: 0;
+  position-area: span-all span-right;
+  margin: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 12px 0;
   align-self: safe start;
-  justify-self: start;
 }
 
 @position-try --dsh-context-viewport {
-  position-area: none;
-  inset: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 12px;
-  margin: 0;
+  position-area: span-all;
+  margin: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 12px;
   align-self: safe start;
   justify-self: safe end;
 }

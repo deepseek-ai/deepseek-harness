@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-12-08-anthropic-conversation-updates-on-declared-routes.md
+2026-12-08-anthropic-conversation-updates-on-declared-routes.md: 423c735a23c9e67bd541887bd5206eeb6864f1f4
+2026-12-08-anthropic-conversation-updates-on-declared-routes.zh.md: e3f14deae1ef7bd4a52ffba455b4e80543751864

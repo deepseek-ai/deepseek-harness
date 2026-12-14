@@ -51,7 +51,7 @@ async function setup() {
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'none' })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(Storage)
   await ctx.plugin(StorageJson, { root: join(root, 'schedule-storage') })
   await ctx.plugin(StorageDomain, { backend: 'json' })

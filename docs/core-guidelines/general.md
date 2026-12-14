@@ -152,7 +152,7 @@ In the same change as the rule:
 - Register the gate in `scripts/run-gates.ts`.
 - Name the gate in the rule's `Enforcement` section.
 
-The gate also fails when a list entry no longer matches any code. Reviewers reject changes that add entries to the list, so the list only shrinks.
+Ordinary checks tolerate stale list entries and report them with the `--prune` command; run `--prune` on demand to remove them. Reviewers reject changes that add entries to the list, so the list only shrinks.
 
 For a TypeScript or JavaScript syntax form, build the gate on `scripts/baseline-inventory.ts`. It records each violation by file and syntax fingerprint, and `--prune` removes entries that no longer match code.
 
@@ -294,20 +294,22 @@ Each test stands alone, and the last line is visibly the remaining case.
 
 - A sequence of tests: `if` statements that return or assign, or a `switch` on the discriminant.
 - One value per case: a lookup table typed over the discriminant, such as `Record<Status, string>`.
-- A branch that computes, calls or builds a value: an `if` statement that computes it inside the branch it takes, so only the taken branch runs.
+- A branch past the forms the Note allows: an `if` statement that computes the value inside the branch it takes, so only the taken branch runs.
 
 ### Exception
 
-Code that an operand contains runs when it is called or constructed rather than when the operand evaluates: a function body, a class property initializer, a static block. A conditional expression there is not another nesting level.
+- Code that an operand contains runs when it is called or constructed rather than when the operand evaluates: a function body, a class property initializer, a static block. A conditional expression there is not another nesting level.
+- A branch that holds a call, a `new`, an `await` or an operator, such as `host === undefined ? await resolveCwd(agent) : host.cwd`: a conditional expression evaluates only the branch its test selects (short-circuit evaluation), so the operation runs only when its branch is selected. Keep such a branch as simple as possible. This exception does not allow nesting.
 
 ### Note
 
 An allowed conditional expression reads `condition ? A : B`, such as `enabled ? 'on' : 'off'`.
 
-- `A` and `B` are literal-level: a literal, a reference such as `undefined`, `this` or `count`, or a property or element access over one, such as `entry.label`.
+- `A` and `B` are literal-level: a literal, a reference such as `undefined`, `this` or `count`, or a chain of property or element accesses over one, such as `entry.label` or `host.limits.maxBytes`.
 - `condition` is one of those expressions, or one operator over two of them, such as `a === b` or `x || y`, optionally behind one `!`.
+- A branch under the short-circuit exception is as simple as possible when it is one call or one `new`, each with a literal-level callee and arguments, or one operator over literal-level expressions, optionally behind `await` or one `!`, such as `await resolveCwd(agent)`, `!entry.isFile()` or `host.limits.maxBytes - reserved`.
 
-An operand past these forms is a judgment about reading: review decides whether it still counts as literal-level ([G.3](#g3)).
+An operand past these forms is a judgment about reading: review decides whether it still counts as literal-level or as simple ([G.3](#g3)).
 
 ### Enforcement
 

@@ -65,7 +65,7 @@ session-projection-cache  → session-data, storage-domain, session   static inj
 | 既有记录 | 关系 |
 |---|---|
 | [Session data service](2026-12-01-session-data-service.zh.md) | 把“登记、按 key 读、持久化”留给了本次变更；它预期保留的 `evaluateState` 被删除，因为仅有的生产调用方改用了 `getState`。其余决策不变。 |
-| [Session 投影与命令生命周期日志](../../proposed/architecture/2026-07-27-session-projection-and-command-log.zh.md) | 单元契约（`init/apply/view`、整值规则、host 为唯一计算点、`asOfSeq`、客户端高 seq 优先）全部保留。持久缓存保留行形式 `(sessionId, key, ver, seq, val)` 与写点；行来源改为 `getStates`，冷读配方改为“`open` 恢复 + `getState` 推进”。 |
+| [Session 投影与命令生命周期日志](2026-07-27-session-projection-and-command-log.zh.md) | 单元契约（`init/apply/view`、整值规则、host 为唯一计算点、`asOfSeq`、客户端高 seq 优先）全部保留。持久缓存保留行形式 `(sessionId, key, ver, seq, val)` 与写点；行来源改为 `getStates`，冷读配方改为“`open` 恢复 + `getState` 推进”。 |
 | [投影缓存只读面匹配 lifecycle 身份](2026-09-19-projection-cache-listing-identity-and-cached-rows.zh.md) | 四字段只读身份、五字段 fold 身份与客户端 `cached`/`sequenced` 的区分保留；身份判定留在缓存的两个行读取里，解码移入 State Map。 |
 | [异步投影注册与保留的读者](2026-10-12-session-projection-registration-handles.zh.md) | `ProjectionHandle.stateOf/readerFor/dispose` 保留并转发到 `SessionStateHandle`；“释放后仍可读并推进”由 State Map 的代际承载。 |
 | [Session 投影作为必需的读者接缝](2026-08-19-session-projection-mandatory-seam.zh.md) | 保留；注册表自己现在是带必需 `sessionData` 注入的消费方。 |
@@ -82,7 +82,7 @@ session-projection-cache  → session-data, storage-domain, session   static inj
 
 **读模式数据在首次 `getState` 时懒恢复。** 不采用：这让数据对象在读路径上反查缓存，并要求 `getState` 区分“从未读过”与“没有记录”；在 `open` 恢复只发生一次、不回写、同步可见。
 
-**保留 `coldSnapshot`，为导入把缓存的写入口放宽到 data。** 不采用：缓存只写 live Session。导入经 `sessionData.create` 与一个短暂的 Agent 创建数据，其 `session/created` 写出行（[对话导入](../feature/2026-11-11-deepseek-chat-export-import.zh.md)）。
+**保留 `coldSnapshot`，为导入把缓存的写入口放宽到 data。** 不采用：缓存只写 live Session。导入经 `sessionData.create` 与一个短暂的 Agent 创建数据，其 `session/created` 写出行（[对话导入](../../../../packages/account/deepseek-chat-import/README.zh.md)）。
 
 **删除 predecessor title 回退。** 不采用：Host 重启后 fork 的 Session 的标题来自更早格式代的记录。`acceptLowerFormatVersion: true` 选项保留它，由调用方指明 `['title']`。
 

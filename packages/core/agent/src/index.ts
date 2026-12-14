@@ -188,8 +188,7 @@ export interface CreateAgentFromDataOptions {
  *
  * `ctx.agents.get(id)` still returns a bare {@link Agent} — the handle is
  * exposed only to the consumer owner that created it; the structural provider
- * reaches the same teardown internally. Config-created agents (the loop's own
- * startup) are owned by the loop fiber and never need a handle.
+ * reaches the same teardown internally.
  */
 export interface AgentHandle {
   agent: Agent
@@ -408,12 +407,12 @@ export class AgentRegistry extends Service {
   }
 
   /**
-   * Register the agent-creation factory (the loop calls this on construction,
-   * effect-scoped). A traced Cordis service is canonicalized to its concrete
-   * target; each create/resume call is then traced through that caller's
-   * context so ownership follows the caller without stacking proxy layers.
-   * Throws if a factory is already registered. Returns the disposer; on
-   * dispose the factory slot is cleared.
+   * Register the agent-creation factory (the loop registers its factory during
+   * startup, effect-scoped). A traced Cordis service is canonicalized to its
+   * concrete target; plain factories are called as-is. Each create/resume call
+   * passes the caller's traced context as `ownerCtx`, so ownership follows the
+   * caller without stacking proxy layers. Throws if a factory is already
+   * registered. Returns the disposer; on dispose the factory slot is cleared.
    * @param factory - the loop-owned factory {@link create}/{@link resume} delegate to.
    * @returns the disposer that clears the factory slot. The exact
    *   Cordis effect disposer (single-shot): composite (generator) effects may
@@ -429,10 +428,9 @@ export class AgentRegistry extends Service {
       this.factory = { target }
       return () => { this.factory = undefined }
     }, 'agents.setFactory()')
-    // The exact cordis effect disposer (the agents.register() convention): a
-    // caller's composite effect can yield it for in-order teardown; the
-    // loop's constructor effect returns it directly, identity-nesting the
-    // registration under that effect.
+    // The exact cordis effect disposer: a caller's composite effect can yield it
+    // for in-order teardown; the loop's constructor effect returns it directly,
+    // identity-nesting the registration under that effect.
     // oxlint-disable-next-line typescript/no-misused-promises -- synchronous cleanup; direct return preserves disposer identity
     return dispose
   }
@@ -444,11 +442,9 @@ export class AgentRegistry extends Service {
   }
 
   /**
-   * Create and publish a new agent through the registered factory.
-   * Distinct from {@link register} (which records an already-constructed
-   * agent): this constructs the agent and its session. Rejects if no factory is
-   * registered or creation/setup fails. The resolved {@link AgentHandle} lets
-   * the owner tear down exactly this agent.
+   * Create and publish a new agent through the registered factory. Rejects if
+   * no factory is registered or creation/setup fails. The resolved
+   * {@link AgentHandle} lets the owner tear down exactly this agent.
    * @param options - shared identity, session seed/metadata, and agent options.
    * @returns the handle after setup, rollback-covered publication, and loop start complete.
    */
@@ -504,36 +500,12 @@ export class AgentRegistry extends Service {
   }
 
   /**
-   * Register a live agent with source `startup`. Rejects if the id is already registered or a
-   * serial `agent/created` listener fails. Emits `agent/disposed`
-   * when the calling fiber is disposed — both with the agent's scope carrier
-   * (`scopeTarget(agent, agent)`): the subject is the agent in hand, so the
-   * emits are scope-filtered regardless of which context invoked `register`
-   * (calling through `agent.ctx` scopes EFFECTS; dispatch scoping always
-   * requires passing the carrier). Await registration before using the agent.
-   * @param agent - the already-constructed agent to record in the store.
-   * @returns the awaitable Cordis effect disposer (single-shot; a repeat call
-   *   returns undefined without awaiting an in-flight teardown). Exact
-   *   identity is load-bearing: a composite (generator) effect that owns a
-   *   teardown ORDER — the agent factory's lifecycle chain — must yield THIS
-   *   function so Cordis nests the unregistration at that yield position;
-   *   yielding a wrapper would leave it disposing as a concurrent sibling on
-   *   owner unload, unregistering the agent (and emitting `agent/disposed`)
-   *   while its final turn is still draining.
-   */
-  register(agent: Agent): ReturnType<Context['effect']> {
-    return this.ctx.effect(async function* (this: AgentRegistry) {
-      yield this.enter(agent)
-      await this.announce(agent, 'startup')
-    }.bind(this), 'agents.register()')
-  }
-
-  /**
    * Insert an already-constructed agent without announcing it. This is the
    * advanced ordered-lifecycle primitive used by the async agent factory: it
    * first completes setup while the agent is unpublished, then assigns the
    * returned detach closure into its pre-installed composite teardown before
-   * calling {@link announce}. Ordinary callers use {@link register}.
+   * calling {@link announce}. Ordinary callers use {@link create},
+   * {@link resume}, or {@link createFromData}.
    * @param agent - the prepared, unpublished agent.
    * @returns an idempotent closure that removes this exact entry and emits
    *   `agent/disposed` with listener failures contained. When called from a

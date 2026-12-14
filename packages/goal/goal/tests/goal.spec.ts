@@ -21,6 +21,7 @@ import type { GoalChangeMeta, GoalRef, GoalSnapshotChangeMeta } from '@deepseek-
 import {
   checkpointRowsOf, createDetachedSession, createLiveSession, createUnpublishedSession, MemorySessionDataService,
   unsupportedModel, createInboxStub,
+  registerTestAgent,
 } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
 
@@ -114,7 +115,7 @@ async function harness(config: { defaultMaxGoalRounds?: number } = {}) {
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(GoalService, config)
   const stub = await stubAgent(`goal-test-${Math.random()}`, undefined, ctx)
-  await ctx.agents.register(stub.agent)
+  await registerTestAgent(ctx, stub.agent)
   return { ctx, ...stub }
 }
 
@@ -193,7 +194,7 @@ describe('GoalService creation and replay', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const stub = await stubAgent('goal-direct-construction')
-    await ctx.agents.register(stub.agent)
+    await registerTestAgent(ctx, stub.agent)
     class DirectGoalService extends GoalService {
       initialize(): Promise<void> { return this[Service.init]() }
     }
@@ -237,7 +238,7 @@ describe('GoalService creation and replay', () => {
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(GoalService)
     const resumed = await stubAgent('seeded-goal', first.session.snapshotEvents())
-    await ctx.agents.register(resumed.agent)
+    await registerTestAgent(ctx, resumed.agent)
     expect(ctx.goals.get(resumed.agent)).toMatchObject({
       id: created.id,
       roundsStarted: 2,
@@ -253,7 +254,7 @@ describe('GoalService creation and replay', () => {
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(GoalService)
     const parent = stubAgentForSession(await createLiveSession(ctx, { id: brandString<SessionId>('goal-fork-parent') }), ctx)
-    await ctx.agents.register(parent.agent)
+    await registerTestAgent(ctx, parent.agent)
     const goal = ctx.goals.create(parent.agent, { objective: 'inherit through fork', maxGoalRounds: 5 })
     appendRound(parent.session, goal, 1)
 
@@ -266,7 +267,7 @@ describe('GoalService creation and replay', () => {
       meta: { isSeeded: true },
     })
     const child = stubAgentForSession(fork, ctx)
-    await ctx.agents.register(child.agent)
+    await registerTestAgent(ctx, child.agent)
     expect(ctx.goals.get(child.agent)).toMatchObject({
       id: goal.id,
       objective: goal.objective,
@@ -318,7 +319,7 @@ describe('GoalService creation and replay', () => {
     const fiber = await ctx.plugin(GoalService)
     const first = ctx.goals
     const stub = stubAgentForSession(await createDetachedSession(ctx, { id: brandString<SessionId>('goal-hmr') }))
-    await ctx.agents.register(stub.agent)
+    await registerTestAgent(ctx, stub.agent)
     const goal = ctx.goals.create(stub.agent, { objective: 'survive service reload' })
     const row = checkpointRowsOf(ctx, stub.session).goal
 
@@ -531,7 +532,7 @@ describe('GoalService mutations', () => {
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(GoalService)
     const stub = stubAgentForSession(await createLiveSession(ctx, { id: brandString<SessionId>('goal-reentrant-observer') }), ctx)
-    await ctx.agents.register(stub.agent)
+    await registerTestAgent(ctx, stub.agent)
     let observed: ReturnType<GoalService['get']>
     ctx.on('session/event', (session, event) => {
       if (session === stub.session && event.type === 'goal/change') observed = ctx.goals.get(stub.agent)
@@ -552,7 +553,7 @@ describe('GoalService mutations', () => {
     await ctx.plugin(GoalService)
     const stub = await stubAgent('goal-independent-injection')
     stub.agent.inject = () => { throw new Error('injection must not be called') }
-    await ctx.agents.register(stub.agent)
+    await registerTestAgent(ctx, stub.agent)
 
     expect(ctx.goals.create(stub.agent, { objective: 'persist directly' })).toMatchObject({
       objective: 'persist directly',

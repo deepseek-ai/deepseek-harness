@@ -58,7 +58,7 @@ export function SessionPanelToggle({
   const nameId = useId()
   const islandId = useId()
   const glowRef = useRef<HTMLSpanElement>(null)
-  const discRef = useRef<HTMLSpanElement>(null)
+  const trackRef = useRef<HTMLSpanElement>(null)
   const glowController = useRef<BorderGlowController | null>(null)
   const onToggle = useCallback((): void => { toggle(sessionId) }, [sessionId, toggle])
   // The activity sources report while the toggle is mounted, so a closed panel still counts what runs.
@@ -66,10 +66,13 @@ export function SessionPanelToggle({
   // Create the border-glow controller once per mounted toggle and dispose it on unmount.
   useEffect(() => {
     const glow = glowRef.current
-    const disc = discRef.current
+    const track = trackRef.current
     /* v8 ignore next -- both spans mount unconditionally inside the toggle button. */
-    if (glow === null || disc === null) return
-    const controller = createBorderGlowController(glow, disc)
+    if (glow === null || track === null) return
+    const controller = createBorderGlowController(glow, track, {
+      head: css.beadHead,
+      tail: css.beadTail,
+    })
     glowController.current = controller
     return () => {
       controller.dispose()
@@ -118,7 +121,7 @@ export function SessionPanelToggle({
           </span>
         )}
         <span ref={glowRef} className={css.glow} aria-hidden="true">
-          <span ref={discRef} className={css.disc} />
+          <span ref={trackRef} className={css.track} />
         </span>
       </Button>
     </Tooltip>

@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-Windows Computer Use retains its window AUMID, package process AUMID and executable-path rules for `cua.listApps()`, `cua.findApps()` and `cua.getApp()` IDs, and the `windows-aumid` authorization-key algorithm is unchanged. `getApp` additionally reports [permission attributes](../../../../packages/experimental/cua-windows/README.md#permission-attributes): AUMIDs, including Shell-resolved ones, and executable paths. A saved decision applies to any selection sharing one attribute value, so Feishu's Start menu entry, launcher and runtime share one grant through `com.electron.Feishu`.
+Windows Computer Use retains its window AUMID, package process AUMID and executable-path rules for `cua.listApps()`, `cua.findApps()` and `cua.getApp()` IDs, and the `windows-aumid` authorization-key algorithm is unchanged. `getApp` additionally reports [permission attributes](../../../../packages/computer-use/cua-windows/README.md#permission-attributes): AUMIDs, including Shell-resolved ones, and executable paths. A saved decision applies to any selection sharing one attribute value, so Feishu's Start menu entry, launcher and runtime share one grant through `com.electron.Feishu`.
 
 Saved application records gain an optional `attributes` field. Grants saved separately for applications that now share an attribute appear as one entry after a selection connects them; revoking that entry removes access for all of them. Windows application approvals support **Always allow**; existing session grants remain session-scoped until the user explicitly chooses it. Shared consent does not change launch targets or window association. macOS identity rules are unchanged.
 

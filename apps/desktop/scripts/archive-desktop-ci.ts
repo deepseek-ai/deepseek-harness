@@ -57,9 +57,10 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
     const tar = windows ? join(process.env.SystemRoot!, 'System32', 'tar.exe') : '/usr/bin/tar'
     const metadata = process.platform === 'darwin' ? ['--no-mac-metadata', '--no-xattrs'] : []
     try {
-      execFileSync(tar, ['--format', 'zip', '--options', 'zip:compression=store', ...metadata, '-cf', path, '--', ...archived], { cwd: directory, stdio: 'inherit' })
+      if (process.platform === 'linux') execFileSync('/usr/bin/zip', ['-0', path, ...archived], { cwd: directory, stdio: 'inherit' })
+      else execFileSync(tar, ['--format', 'zip', '--options', 'zip:compression=store', ...metadata, '-cf', path, '--', ...archived], { cwd: directory, stdio: 'inherit' })
     } catch (cause) {
-      throw new Error(`desktop archival: ZIP creation failed with ${tar}. Check system bsdtar availability, its stderr and free space in RUNNER_TEMP.`, { cause })
+      throw new Error(`desktop archival: ZIP creation failed with ${process.platform === 'linux' ? 'zip' : tar}. Check archiver availability, its stderr and free space in RUNNER_TEMP.`, { cause })
     }
     await appendFile(output, `${outputs.join('\n')}\n`)
   } catch (error) {

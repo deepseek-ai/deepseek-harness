@@ -42,14 +42,14 @@ async function harness() {
   await ctx.plugin(TypertRegistry)
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
   await createSessionTestController(ctx, { defaultModelSelection: () => ({ provider: 'mock', model: 'mock' }), cwd: root })
   await ctx.plugin(SubagentRuntime)
   ctx.subagents.registerProvider({
     name: 'test', inheritsParentContext: false,
     capabilities: { agentOptions: true, agentPreset: false, outputSchema: false, depthLimit: false },
-    prepareContinuable: async () => ({}),
+    continuable: true,
   })
   const adapter = new MockAdapter(['hang'])
   // User model selection accepts only catalog models.

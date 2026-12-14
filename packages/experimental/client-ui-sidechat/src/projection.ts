@@ -27,13 +27,13 @@ const stateSchema: z.ZodType<SideConversationsState> = z.object({
 }).strict()
 
 /**
- * The side conversations a Session forked, in creation order. Only records
- * naming the Session itself as their source count: a fork of a conversation
- * inherits the conversation's records with the rest of the log, and they name
- * the conversation, so the fork lists none of its side conversations. A record
- * whose data an earlier build wrote differently is skipped as well. The state
- * holds one id per side conversation, which stays small: side conversations
- * are created by hand, one `/side` at a time.
+ * The side conversations a Session forked, in the order they were first used.
+ * Only records naming the Session itself as their source count: a fork of a
+ * conversation inherits the conversation's records with the rest of the log,
+ * and they name the conversation, so the fork lists none of its side
+ * conversations. A record whose data an earlier build wrote differently is
+ * skipped as well. The state holds one id per side conversation, which stays
+ * small: side conversations are created by hand, one `/side` at a time.
  */
 export const sideConversationsProjection = {
   key: 'sideConversations',

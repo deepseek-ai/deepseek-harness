@@ -7,8 +7,8 @@
  * subscription, the per-session state cells (held by `sessionData`), and change notification;
  * carriers consume the snapshot read face and the change feed. Neither side
  * knows the other
- * (capability-seam three-way split). Design authority: the session-projection
- * RFC (.agents/notes/proposed/architecture/2026-07-27-session-projection-and-command-log.md).
+ * (capability-seam three-way split). Design rationale: the session-projection
+ * decision (.agents/notes/implemented/architecture/2026-07-27-session-projection-and-command-log.md).
  *
  * Whole-value event rule (load-bearing): a state-carrying log event MUST
  * carry the complete post-change state, never a bare delta — it keeps every

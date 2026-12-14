@@ -40,7 +40,7 @@ extensions 组为 agent 提供只读运行时 API 发现、供程序和浏览器
 - [生成的工具目录](../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-cordis)——只读检查工具的 schema。
 - [生成的配置目录](../../docs/config-catalog.zh.md#deepseek-aidsh-cordis-host-runner)——runner 的受支持配置字段。
 - [自引用 Cordis 工具集 参考](cordis-host-runner/README.zh.md)——沙箱语义、生命周期与组合的设计居所。
-- [客户端外壳与动态包 Agent Note](../../.agents/notes/implemented/architecture/2026-08-15-client-shells-and-dynamic-packages.zh.md)——浏览器半的包归属与构建面。
+- [Web 客户端栈规则](../client/AGENTS.md)——浏览器半的包归属、依赖规则与构建面。
 
 -----
 

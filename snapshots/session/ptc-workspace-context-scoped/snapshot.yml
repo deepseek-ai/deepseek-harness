@@ -6,7 +6,7 @@ recording: authored
 header:
   class: ptc-workspace-context-scoped
   pin: true
-  systemPromptSource: ptc-turn-scoped
+  systemPromptSource: ptc-persistent
   toolSchemasSource: ptc-turn-scoped
 replay:
   override: true

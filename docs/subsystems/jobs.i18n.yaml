@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/jobs.md
 /background-job-runtime:
-  en: dd515d8548864a91
-  zh: 16a117d39989a373
+  en: 627f541a240a9ea2
+  zh: 01d78cc89b4d18ff
 /background-job-runtime/ids-and-status:
   en: 4b286c70e4a83b99
   zh: 7edbf090e9cb6487

@@ -126,7 +126,6 @@ Service 按顺序从每个 `skillsUrls` 前缀下载 `<前缀>/<owner>/<reposito
 ## 延伸阅读
 
 - [Connector 包](../README.zh.md)——这个包和 CLI 应用插件所属的分组。
-- [运行时下载上游技能](../../../.agents/notes/implemented/architecture/2026-10-28-upstream-skills-runtime-download.zh.md)——插件为什么下载这些文件，而不是携带副本。
 - [Skill registry](../../skill/skill/README.zh.md)——Service 注册每个入口技能时使用的提供方与目录 API。
 - [Skill 子系统参考](../../../docs/subsystems/skills.zh.md)——技能如何到达模型。
 - [Base bundle](../../bundle/base/README.zh.md)——加载这个 Service 的组合包，以及 profile 如何覆盖它的某一行。

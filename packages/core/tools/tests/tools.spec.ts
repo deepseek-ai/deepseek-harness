@@ -905,7 +905,7 @@ describe('ToolRuntime', () => {
       await ctx.plugin(ToolRuntime)
       await ctx.plugin(NativeToolRegistry)
       await ctx.plugin(AgentRegistry)
-      await ctx.plugin(AgentLoop, { agents: [] })
+      await ctx.plugin(AgentLoop, {})
       await ctx.plugin(ApprovalService)
       ctx.tools.register(echoTool)
       return ctx

@@ -16,7 +16,7 @@ import type { ExecHostOptionState } from '../src/types.ts'
 
 const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-client-ui-exec-host', descriptors: [] }
 const STATE: ExecHostOptionState = {
-  hosts: [{ handle: 'build', displayName: 'Build host' }], selection: null, startDirectory: '/srv/app',
+  hosts: [{ handle: 'build', displayName: 'Build host' }], selection: null,
 }
 const SESSION = 'session-one' as SessionId
 const OTHER = 'session-two' as SessionId
@@ -60,8 +60,8 @@ function namespace() {
       { ok: true as const, value: { host: handle, cwd } }
     )),
     clearSelection: vi.fn(async (_sessionId: SessionId) => ({ ok: true as const, value: undefined })),
-    listDirectories: vi.fn(async (_handle: string, path: string) => ({
-      ok: true as const, value: { path, parent: null, directories: [] },
+    listDirectories: vi.fn(async (_handle: string, path: string | undefined) => ({
+      ok: true as const, value: { path: path ?? '/home/build', root: '/', home: '/home/build', crumbs: [], directories: [], truncated: false },
     })),
   }
 }

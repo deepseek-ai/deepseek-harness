@@ -43,7 +43,7 @@ async function setupPresetHost(
   await mountAgentLoopTestDependencies(ctx)
   await mountLocalActivations(ctx)
   await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(AgentPresets, { default: 'coding' })
   const unregister = new Map<string, () => Promise<void>>()
   for (const [id, tool] of [['coding', 'preset_only'], ['reviewing', 'reviewing_only']] as const) {

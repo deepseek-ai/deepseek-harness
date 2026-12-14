@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-11-30-app-cast-window-access-events.md
+2026-11-30-app-cast-window-access-events.md: 84ebede71561e27b77b58af175c8499ef3646878
+2026-11-30-app-cast-window-access-events.zh.md: c22db242aa6441edb9a5f707c972d2100eb5aa2c

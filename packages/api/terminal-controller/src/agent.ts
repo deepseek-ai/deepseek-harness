@@ -39,8 +39,9 @@ export interface AgentTerminalRequest {
 }
 
 /**
- * The agent's capability over one terminal it opened. Input, signals and closing require Agent control;
- * reads continue after the person takes over.
+ * The agent's capability over one terminal it opened. Input, signals and closing require Agent control, which
+ * passes to the person on their first typed input and returns when the person hands the terminal back; reads
+ * continue throughout.
  */
 export interface AgentTerminal {
   /** Host identity of the sidebar terminal. */
@@ -100,6 +101,11 @@ export interface AgentTerminal {
    * @throws AgentTerminalError after the person takes over; the terminal then stays open for the person.
    */
   close(): Promise<void>
+  /**
+   * Give up a terminal without ending its process, for an Agent that stops using a terminal the person took over:
+   * the person controls it from then on and can no longer hand it back.
+   */
+  release(): void
 }
 
 /** The controller's {@link AgentTerminal} over one committed Session terminal; the package does not export it. */
@@ -136,4 +142,6 @@ export class AgentTerminalHandle implements AgentTerminal {
     if (this.terminal.info.control !== 'agent') throw new AgentTerminalError('user-control', 'The user has taken over this terminal')
     await this.closeTerminal()
   }
+
+  release(): void { this.terminal.agentRelease() }
 }

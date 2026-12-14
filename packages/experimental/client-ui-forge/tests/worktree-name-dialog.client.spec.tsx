@@ -13,23 +13,24 @@ afterEach(() => {
 
 const t = makeTranslate(en)
 
-function mount(props: Partial<WorktreeNameDialogProps> = {}) {
+function mount(props: Partial<WorktreeNameDialogProps> = {}, prefixed = true) {
   const submit = vi.fn<WorktreeNameDialogProps['submit']>(async () => 'accepted')
   const close = vi.fn()
-  render(<WorktreeNameDialog mode="name" initial="dsh-" prefix="dsh-" from="refs/heads/main" named={false} submit={submit} close={close}
-    t={t} {...props} />)
+  const prefixChoice = { get: vi.fn(() => prefixed), set: vi.fn<(prefixed: boolean) => void>() }
+  render(<WorktreeNameDialog mode="name" initial={null} prefix="dsh-" prefixChoice={prefixChoice} from="refs/heads/main" named={false}
+    submit={submit} close={close} t={t} {...props} />)
   const dialog = (): HTMLElement => screen.getByRole('dialog')
   const field = (): HTMLInputElement => within(dialog()).getByRole('textbox', { name: en['nameDialog.field'] })
   const confirm = (): HTMLElement => within(dialog()).getByRole('button', { name: props.mode === 'retry' ? en['nameDialog.retry'] : en['nameDialog.confirm'] })
   const type = (value: string): void => { fireEvent.change(field(), { target: { value } }) }
   const message = (): string | null => field().getAttribute('aria-describedby') === null
     ? null : document.getElementById(field().getAttribute('aria-describedby') ?? '')?.textContent ?? null
-  return { submit, close, dialog, field, confirm, type, message }
+  const prefix = (): HTMLInputElement => within(dialog()).getByRole('checkbox', { name: 'Start with dsh-' })
+  return { submit, close, prefixChoice, dialog, field, confirm, type, message, prefix }
 }
 
 describe('WorktreeNameDialog rules', () => {
   it.each([
-    ['', en['branchName.empty']],
     ['fix login', en['branchName.space']],
     ['fix~1', en['branchName.character']],
     ['-fix', en['branchName.leading-dash']],
@@ -54,7 +55,7 @@ describe('WorktreeNameDialog rules', () => {
   })
 
   it('hints at the prefix it starts with, and at the base once a name follows it', () => {
-    const d = mount({ prefix: 'agent/', initial: 'agent/' })
+    const d = mount({ prefix: 'agent/' })
     expect(d.message()).toBe(en['nameDialog.prefixOnly'])
     expect(d.field().getAttribute('aria-invalid')).toBe('false')
     expect(d.confirm().hasAttribute('disabled')).toBe(true)
@@ -64,15 +65,73 @@ describe('WorktreeNameDialog rules', () => {
   })
 
   it('without a prefix, starts empty with the base hint, and names the current HEAD for a request without a base', () => {
-    const d = mount({ prefix: '', initial: '', from: null })
+    const d = mount({ prefix: '', from: null })
+    expect(d.field().value).toBe('')
     expect(d.message()).toBe(en['nameDialog.hintHead'])
     expect(d.confirm().hasAttribute('disabled')).toBe(true)
+    expect(within(d.dialog()).queryByRole('checkbox')).toBeNull()
   })
 
   it('takes the keyboard with the caret after the starting text', () => {
     const d = mount({ initial: 'dsh-fix', named: true })
     expect(document.activeElement).toBe(d.field())
     expect(d.field().selectionStart).toBe(7)
+  })
+})
+
+describe('WorktreeNameDialog prefix', () => {
+  it('starts without the prefix once the browser chose so, and gives an empty field the base hint', () => {
+    const d = mount({}, false)
+    expect(d.field().value).toBe('')
+    expect(d.prefix().checked).toBe(false)
+    expect(d.message()).toBe('The first message creates this branch from main; the worktree directory takes its name')
+    expect(d.field().getAttribute('aria-invalid')).toBe('false')
+    expect(d.confirm().hasAttribute('disabled')).toBe(true)
+  })
+
+  it('removes and adds the prefix in front of the typed name, records each choice, and never doubles it', async () => {
+    const d = mount()
+    expect(d.prefix().checked).toBe(true)
+    d.type('dsh-fix')
+    fireEvent.click(d.prefix())
+    expect([d.field().value, d.prefix().checked]).toEqual(['fix', false])
+    expect(d.prefixChoice.set).toHaveBeenLastCalledWith(false)
+    fireEvent.click(d.prefix())
+    expect([d.field().value, d.prefix().checked]).toEqual(['dsh-fix', true])
+    expect(d.prefixChoice.set).toHaveBeenLastCalledWith(true)
+    d.type('fix')
+    expect(d.prefix().checked).toBe(false)
+    d.type('dsh-fix')
+    expect(d.prefix().checked).toBe(true)
+    await act(async () => { fireEvent.click(d.confirm()) })
+    expect(d.submit).toHaveBeenCalledWith('dsh-fix')
+  })
+
+  it('records the requested name, so a prefix deleted by typing is remembered too', async () => {
+    const d = mount()
+    d.type('fix-login')
+    expect(d.prefixChoice.set).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.keyDown(d.field(), { key: 'Enter' }) })
+    expect(d.submit).toHaveBeenCalledWith('fix-login')
+    expect(d.prefixChoice.set).toHaveBeenCalledExactlyOnceWith(false)
+  })
+
+  it('records nothing for a return to generated names or an empty prefix', async () => {
+    const d = mount({ initial: 'fix', named: true })
+    await act(async () => { fireEvent.click(within(d.dialog()).getByRole('button', { name: en['nameDialog.auto'] })) })
+    expect(d.submit).toHaveBeenCalledWith(null)
+    expect(d.prefixChoice.set).not.toHaveBeenCalled()
+    cleanup()
+    const e = mount({ prefix: '' })
+    e.type('fix')
+    await act(async () => { fireEvent.click(e.confirm()) })
+    expect(e.prefixChoice.set).not.toHaveBeenCalled()
+  })
+
+  it('reflects a chosen name without the prefix, whatever the browser chose', () => {
+    const d = mount({ initial: 'fix', named: true })
+    expect([d.field().value, d.prefix().checked]).toEqual(['fix', false])
+    expect(d.prefixChoice.get).not.toHaveBeenCalled()
   })
 })
 

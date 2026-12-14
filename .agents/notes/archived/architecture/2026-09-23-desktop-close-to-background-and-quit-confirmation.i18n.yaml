@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-09-23-desktop-close-to-background-and-quit-confirmation.md
+2026-09-23-desktop-close-to-background-and-quit-confirmation.md: f10fb32945cd1535f001030b23a41f72d7b6f328
+2026-09-23-desktop-close-to-background-and-quit-confirmation.zh.md: 4dac249bbbcb2faf2e23a0dd7697262bfdcd43c3

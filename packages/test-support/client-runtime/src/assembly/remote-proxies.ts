@@ -27,6 +27,7 @@ const PREFIX = 'remote.'
 const SELF_MOUNTED_NAMESPACES: Readonly<Record<string, string>> = {
   pluginEvents: '@deepseek-ai/dsh-client-hmr',
   remoteConnection: '@deepseek-ai/dsh-client-remote-connection',
+  deviceHub: '@deepseek-ai/dsh-device-hub',
 }
 
 /**

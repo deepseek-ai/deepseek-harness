@@ -6,3 +6,4 @@ recording: live
 header:
   class: web-ptc
   pin: true
+  toolSchemasSource: session/ptc-turn

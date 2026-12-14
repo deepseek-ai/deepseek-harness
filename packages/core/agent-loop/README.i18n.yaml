@@ -9,20 +9,17 @@
   en: b711ded29c7b9a17
   zh: cbccba927743f35f
 /deepseek-ai-dsh-agent-loop/summary:
-  en: f26c71eebc040098
-  zh: a3845dc9a1430ed7
+  en: 5836906789b485cc
+  zh: 95bd7340176d19d1
 /deepseek-ai-dsh-agent-loop/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-agent-loop/use-this-package:
-  en: 7a72df4db7e0fd98
-  zh: 69656c92ea8565a5
-/deepseek-ai-dsh-agent-loop/use-this-package/configure-declarative-agents:
-  en: 7e02e5c26a3657b8
-  zh: 219fffe5e426cbd9
-/deepseek-ai-dsh-agent-loop/use-this-package/create-or-resume-agents-programmatically:
-  en: 2d62bfe1359ef060
-  zh: 5e3410fdbfe86024
+  en: 6bf5894d6f212b36
+  zh: ab299cd768da78ab
+/deepseek-ai-dsh-agent-loop/use-this-package/create-or-resume-agents:
+  en: 1c60807faa31d531
+  zh: c6111cc486de9e36
 /deepseek-ai-dsh-agent-loop/use-this-package/what-a-step-does:
   en: 4e474a90c26b30a1
   zh: 8b3204189d95737e
@@ -30,20 +27,20 @@
   en: ce7e776e9d516bdb
   zh: 59d2751743db7795
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/design-concept:
-  en: 030202c112f89366
-  zh: 621d53ed755cafa3
+  en: 6e6fc214c114232c
+  zh: be1f5b17785481eb
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/request-headers-and-adapter-defaults:
   en: 21547fd3591f1ff7
   zh: 80b622e5a0827505
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/source-map:
-  en: 3eba408186a57e7f
-  zh: 27444fdfa8b5ab93
+  en: 0be721916f34dc20
+  zh: 923d0f71bcbe77e5
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/creation-and-teardown:
   en: 9529bb8451dbd62b
   zh: adfd85bee8f149ee
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/persistence-integration:
-  en: 9c434a19e82b163e
-  zh: e4cda57d09ba4bea
+  en: d805944944d09cc5
+  zh: 2efb2a138c2c8cbf
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/turn-and-step-flow:
   en: 19076901aef1df5a
   zh: 1adfa1ae24767abe
@@ -60,8 +57,8 @@
   en: 5507d83eb979c737
   zh: 0ffde85d627b3933
 /deepseek-ai-dsh-agent-loop/model-experience/complete-conversation-request/what-the-model-sees:
-  en: 10392c157a73add5
-  zh: 20e5a2b1ec26cc2c
+  en: 3cc4840c21bbde66
+  zh: 5af824c59b874d62
 /deepseek-ai-dsh-agent-loop/model-experience/complete-conversation-request/token-effect:
   en: 217896e30a56d4e6
   zh: ec66befa356795dc

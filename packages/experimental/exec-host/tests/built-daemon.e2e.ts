@@ -61,6 +61,18 @@ describe.skipIf(!existsSync(daemon))('built daemon bundle (plain node, outside t
     const reverse = ctx.execHosts.define((bytes: Uint8Array) => bytes.toReversed(), { result: z.instanceof(Uint8Array) })
     const bytes = new Uint8Array(200_000).map((_, index) => index % 251)
     await expect(reverse(built, bytes, { signal: new AbortController().signal })).resolves.toEqual(bytes.toReversed())
+    // The standalone bundle also wires fileOperation into worker threads as env.files.
+    const fileRoundTrip = ctx.execHosts.define(async (name: string, env) => {
+      const target = await env.files.resolve(name)
+      const created = await env.files.writeText(target, 'bundled\n', { kind: 'createIfAbsent' })
+      const edited = await env.files.editText(target, { oldString: 'bundled', newString: 'verified', replaceAll: false }, { version: created.version })
+      const text = await env.files.readText(target)
+      await env.files.deleteFile(target, { version: edited.version })
+      return { text, statAfterDelete: await env.files.stat(target) ?? null }
+    }, { result: z.object({ text: z.string(), statAfterDelete: z.null() }) })
+    await expect(fileRoundTrip(built, 'smoke.txt', { signal: new AbortController().signal })).resolves.toEqual({
+      text: 'verified\n', statAfterDelete: null,
+    })
     await ctx.fiber.dispose()
     expect(stopped).toHaveLength(1)
     await stopped[0]

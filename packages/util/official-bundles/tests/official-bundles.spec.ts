@@ -41,13 +41,22 @@ describe('Optional Office bundle', () => {
 })
 
 describe('Shipped profile templates', () => {
-  it('stack each mode bundle on base except the standalone minimal SDK', () => {
+  it('stack each mode bundle on base except the standalone minimal SDK and Computer Use MCP trees, and the preset roster on the SDK app', () => {
     expect(PROFILE_TEMPLATES).toEqual({
       acp: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-acp-app'] },
       web: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] },
       headless: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'] },
       sdk: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-sdk-app'] },
+      'sdk-preset': { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-sdk-app', '@deepseek-ai/dsh-sdk-preset'] },
       'sdk-minimal': { bundles: ['@deepseek-ai/dsh-sdk-minimal'] },
+      'cua-mcp': { bundles: ['@deepseek-ai/dsh-cua-mcp'] },
     })
+  })
+
+  it('keep every template bundle off the plugin manager page and out of the optional list', () => {
+    for (const name of Object.values(PROFILE_TEMPLATES).flatMap(template => template.bundles)) {
+      expect(HIDDEN_BUNDLES.has(name)).toBe(true)
+      expect(OPTIONAL_BUNDLES).not.toContain(name)
+    }
   })
 })

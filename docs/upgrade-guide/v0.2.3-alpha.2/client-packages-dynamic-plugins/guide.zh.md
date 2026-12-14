@@ -16,7 +16,7 @@ description: "ui-slots、ui-primitives、ui-dockkit 改为带 immediately: true 
 - **TypeScript。** 代码可以从包根导入类型，用 `declare module '<包名>'` 扩展包根，也可以在同一文件或不同文件中与 `/client` 写法混用：已发布包的根 `types` 与 `./client` types 是同一个声明文件，所以每种写法读到的都是同一个合并后的接口。[`verify-client-package-consumer-types`](../../../../scripts/verify-client-package-consumer-types.ts) 在 NodeNext 与 Bundler 两种解析设置下编译[外部消费者 fixture](../../../../scripts/fixtures/client-package-consumer/)。
 - **浏览器。** 已构建插件的 `require('<包名>')` 从模块表拿到的导出与 `require('<包名>/client')` 相同（[单元测试](../../../../packages/client/modules/tests/loader.client.spec.ts)、[浏览器测试](../../../../apps/web/tests/client-package-specifiers.e2e.ts)）。
 
-其余一律按新形态：在 Node 中，包根是只导出空 `apply` 的 Host 入口 `lib/index.js`，不提供其他值；`__$dsh_client_module_manifest` 导出已不存在；只有组合中列出这几个 row 时，Web 客户端才拥有这些包。它们导出的 API 仍属预稳定。[Agent Note](../../../../.agents/notes/implemented/architecture/2026-11-27-client-packages-as-immediately-dynamic-plugins.zh.md) 记录了这一决定。
+其余一律按新形态：在 Node 中，包根是只导出空 `apply` 的 Host 入口 `lib/index.js`，不提供其他值；`__$dsh_client_module_manifest` 导出已不存在；只有组合中列出这几个 row 时，Web 客户端才拥有这些包。它们导出的 API 仍属预稳定。[Agent Note](../../../../.agents/notes/archived/architecture/2026-11-27-client-packages-as-immediately-dynamic-plugins.md) 记录了这一决定。
 
 受影响的有：在 Node 中运行这些包的代码或读取 manifest 导出的测试和工具，以及组合完整 Web 客户端的自定义 `cordis.yml`。
 

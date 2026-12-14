@@ -14,7 +14,7 @@
           [
             {
               "tag": "md",
-              "text": "plain **bold***italic*<u>under</u>~~strike~~secret`inline-code`[link-text](https://example.com/everything)<at user_id=\"u-alice\">Alice</at><at user_id=\"all\"></at>@在线成员@Admins\\#general:party:green-text\\\nafter the break"
+              "text": "plain **bold** *italic*<u>under</u>~~strike~~secret`inline-code`[link-text](https://example.com/everything)<at user_id=\"u-alice\">Alice</at><at user_id=\"all\"></at>@在线成员@Admins\\#general:party:green-text\\\nafter the break"
             }
           ],
           [

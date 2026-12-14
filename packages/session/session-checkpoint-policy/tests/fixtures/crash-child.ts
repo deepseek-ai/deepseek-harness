@@ -38,7 +38,7 @@ class CrashAdapter extends LlmAdapter {
 
 const ctx = new Context()
 await mountAgentLoopTestDependencies(ctx)
-await ctx.plugin(AgentLoop, { agents: [] })
+await ctx.plugin(AgentLoop, {})
 await ctx.plugin(JsonlSessionPersistence, { root: persistenceRoot, compression: 'none' })
 await ctx.plugin(checkpointPolicy)
 ctx.llm.registerAdapter(['crash'], new CrashAdapter())

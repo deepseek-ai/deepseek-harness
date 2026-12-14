@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-这些 libFuzzer 测试覆盖 `packages/experimental/frame-forwarding/native` 中的原生解析代码。它们把任意字节交给两类解析器：一类解析 producer 进程发给 receiver 的数据，另一类是 producer 解析从 receiver 收到的数据。Windows 和 macOS 上都启用 AddressSanitizer，macOS 上另外启用 UndefinedBehaviorSanitizer，因为 MSVC 不支持 UBSan。这些目标只在手动启动时运行，任何测试套件和 CI 任务都不会运行它们。
+这些 libFuzzer 测试覆盖 `packages/shared-texture/frame-forwarding/native` 中的原生解析代码。它们把任意字节交给两类解析器：一类解析 producer 进程发给 receiver 的数据，另一类是 producer 解析从 receiver 收到的数据。Windows 和 macOS 上都启用 AddressSanitizer，macOS 上另外启用 UndefinedBehaviorSanitizer，因为 MSVC 不支持 UBSan。这些目标只在手动启动时运行，任何测试套件和 CI 任务都不会运行它们。
 
 测试把生产代码的 `transport.cc` 编译进自己的翻译单元，因而不必从 addon 导出，就能调用其文件内的 `decode_packet` 和 `encode_header`。脚本编译的是源码快照，例如 `git archive HEAD` 的输出，因此工作区里正在进行的修改不会影响运行结果。
 
@@ -26,9 +26,9 @@
 ```powershell
 $root = Join-Path $env:TEMP 'dsh-frame-forwarding-fuzz'
 New-Item -ItemType Directory -Force "$root\src" | Out-Null
-git archive --output "$root\src.tar" HEAD packages/experimental/frame-forwarding/native
+git archive --output "$root\src.tar" HEAD packages/shared-texture/frame-forwarding/native
 tar -x -f "$root\src.tar" -C "$root\src"
-apps/desktop/tests/frame-forwarding/fuzz/run-windows.ps1 -NativeDir "$root\src\packages\experimental\frame-forwarding\native" -MaxTotalTime 600
+apps/desktop/tests/frame-forwarding/fuzz/run-windows.ps1 -NativeDir "$root\src\packages\shared-texture\frame-forwarding\native" -MaxTotalTime 600
 ```
 
 脚本会找到 `vcvarsall.bat`，用 `/fsanitize=address /fsanitize=fuzzer` 编译（MSVC 不接受逗号分隔的写法），把包含 `clang_rt.asan_dynamic-x86_64.dll` 的目录加入 `PATH`，并以 `-timeout=10 -rss_limit_mb=2048` 运行每个目标。`-Build` 或 `-Run` 只执行其中一步。二进制文件、生成的语料、日志和崩溃样本都放在 `%TEMP%\dsh-frame-forwarding-fuzz\work` 下。
@@ -39,9 +39,9 @@ Apple clang 不带 libFuzzer，因此脚本使用 Homebrew LLVM。在仓库根�
 
 ```bash
 d=$(mktemp -d /tmp/dsh-frame-forwarding-fuzz.XXXXXX)
-git archive HEAD packages/experimental/frame-forwarding/native | tar -x -C "$d"
+git archive HEAD packages/shared-texture/frame-forwarding/native | tar -x -C "$d"
 CXX=/opt/homebrew/opt/llvm/bin/clang++ bash apps/desktop/tests/frame-forwarding/fuzz/run-macos.sh \
-  --native "$d/packages/experimental/frame-forwarding/native" --work "$d/work" --max-total-time 600
+  --native "$d/packages/shared-texture/frame-forwarding/native" --work "$d/work" --max-total-time 600
 ```
 
 脚本用 `-fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined` 编译，并链接 `IOSurface`、`CoreFoundation` 和 `libbsm`。

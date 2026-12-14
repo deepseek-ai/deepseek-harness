@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render } from '@testing-library/react'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
-import { IconUsersOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconAgentsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { TeamCommandRow, type TeamCommandRowProps } from '../src/client/TeamCommandRow.tsx'
 import { zh, en, ja, es, fr, de, ru, pt } from '../src/client/locales.ts'
 
@@ -74,7 +74,7 @@ describe.each([
 
 it('uses the shared agent glyph for a failed command', () => {
   const view = render(<TeamCommandRow node={command('on', { kind: 'error' })} t={makeTranslate(en)} />)
-  const icon = render(<IconUsersOutlineRegular size={14} />)
+  const icon = render(<IconAgentsOutlineRegular size={14} />)
   expect(view.container.querySelector('svg')?.outerHTML).toBe(icon.container.querySelector('svg')?.outerHTML)
 })
 

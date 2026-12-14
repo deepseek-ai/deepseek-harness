@@ -70,7 +70,7 @@ async function harness(adapter: ScriptedAdapter): Promise<Context> {
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(offload)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
   return ctx
 }
@@ -424,7 +424,7 @@ describe('compaction-image-offload', () => {
     await fiber.dispose()
     const adapter = new ScriptedAdapter([offloadRequired(1)])
     ctx.llm.registerAdapter(['mock'], adapter)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     const agent = await ctx.agentLoop.create(brandString<SessionId>('offload-unloaded'), { provider: 'mock', model: 'mock' })
     agent.followup(createUserMessage({ content: [image('a')], source: { kind: 'user' } }))
     await agent.whenIdle()

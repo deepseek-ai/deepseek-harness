@@ -65,6 +65,8 @@ describe('attributesOf', () => {
       'packages/experimental/client-ui-forge/locale/en.json', 'packages/experimental/client-ui-forge/src/client/locales.ts',
       'packages/experimental/client-ui-forge/src/types.ts', 'packages/typert/generator/tests/fixtures/remote-model/packages/domain/src/types.ts',
       'packages/client/locale/package.json', 'snapshots/session/headless.snapshot.ts', 'README.i18n.yaml', 'docs/persistence-schema.json',
+      'docs/config-catalog.md', 'docs/config-catalog.zh.md', 'docs/cordis-api/context.md', 'docs/cordis-api/context.zh.md',
+      'docs/subsystems/core.md', 'packages/extensions/cordis-host-runner/src/api-catalog.ts', 'packages/core/session/src/known-event-types.ts',
     ]
     const { stdout } = await run('git', ['check-attr', 'dsh-review-layer', 'linguist-generated', '--', ...paths])
     const expected = paths.map((path) => {
@@ -74,6 +76,14 @@ describe('attributesOf', () => {
     })
     const read = attributesOf(await readFile(new URL('../../../../.gitattributes', import.meta.url), 'utf8'))
     expect(paths.map(path => read(path))).toEqual(expected)
+    expect(read('README.i18n.yaml').generated).toBe(true)
+    expect(read('docs/config-catalog.zh.md').generated).toBe(true)
+    expect(read('packages/extensions/cordis-host-runner/src/api-catalog.ts').generated).toBe(true)
+    expect(read('docs/config-catalog.md').generated).toBe(false)
+    expect(read('docs/cordis-api/context.md').generated).toBe(false)
+    expect(read('docs/cordis-api/context.zh.md').generated).toBe(false)
+    expect(read('docs/subsystems/core.md').generated).toBe(false)
+    expect(read('packages/core/session/src/known-event-types.ts').generated).toBe(false)
   })
 })
 

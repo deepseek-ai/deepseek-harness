@@ -47,7 +47,7 @@ async function setup(config: Omit<tool.Config, 'provider'>, providerConfig: Part
   await ctx.plugin(Loader)
   ctx.loader.builtins.include = Include
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(AgentPresets, { default: 'writer' })
   const presets = new Map<string, () => Promise<void>>()
   for (const id of ['writer', 'reviewer']) {

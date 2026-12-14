@@ -25,6 +25,7 @@ The agent can read and edit workspace files, run commands, delegate work, and ma
 ## Continue
 
 - [Configure models](./providers.md)
+- [Import DeepSeek chats](./deepseek-chat-import.md)
 - [Send messages between Sessions](../session-control.md)
 - [Use the Python SDK](./python-sdk.md)
 - [Publish the Web UI behind a reverse proxy](./public-deployments.md)

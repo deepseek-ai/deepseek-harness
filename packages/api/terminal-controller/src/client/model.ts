@@ -8,7 +8,7 @@ import { RemoteError, remoteErrorOf, type RemoteResult, type RemoteStreamHandle,
 import type {} from '@deepseek-ai/dsh-api-terminal-controller/remote'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
-  TerminalInput, TerminalEnvironment, TerminalFrame,
+  TerminalInput, TerminalEnvironment, TerminalFrame, TerminalHandBackOutcome,
   WebTerminalId, WebTerminalInfo,
 } from '../types.ts'
 
@@ -299,6 +299,16 @@ export class TerminalView {
       if (current !== undefined) this.inventory.update({ ...current, title: title.trim() })
       this.patch({ ...(current === undefined ? {} : { info: { ...current, title: title.trim() } }), title: title.trim() })
     } catch (error) { this.fail(error) }
+  }
+
+  /**
+   * Ask the Host to return input control of this Agent terminal to its Agent.
+   * @param confirmed - the person accepted that a program other than the shell may receive the Agent's input.
+   * @returns the Host's outcome; the changed control arrives through the terminal's state frames.
+   * @throws RemoteError when the request fails; the view and its attachment are unaffected.
+   */
+  async handBack(confirmed: boolean): Promise<TerminalHandBackOutcome> {
+    return valueOf(await this.remote.handBack(this.sessionId, this.id, confirmed))
   }
 
   /**

@@ -4,7 +4,8 @@
   gap: 12px;
 }
 
-/* The heading wraps its text beside the actions; they move below it once its longest word no longer fits beside them. */
+/* The actions move below the heading once both no longer fit on one line, and wrap among themselves once they exceed
+   the row. */
 .headingRow {
   display: flex;
   flex-wrap: wrap;
@@ -13,7 +14,6 @@
 }
 
 .heading {
-  flex: 1;
   margin: 0;
   font-size: 14px;
   font-weight: 500;
@@ -22,10 +22,12 @@
 }
 
 .actions {
-  display: inline-flex;
-  flex: none;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+  min-width: 0;
   margin-inline-start: auto;
 }
 
@@ -57,8 +59,8 @@
   border-radius: var(--dsw-radius-xl);
 }
 
-/* An installed connector's row opens its page as an Installed card does: the name button stretches over the row,
-   and the switch sits above it. */
+/* A row whose state is read opens the connector's page as an Installed card does: the name button stretches over the
+   row, and the switch or Install sits above it. */
 .link {
   position: relative;
 }
@@ -143,4 +145,52 @@
   display: inline-flex;
   flex: none;
   align-items: center;
+}
+
+/* A connector's own page follows a bundle's page: the icon with the action at its end, the title with its state, the
+   description, then the preview at its drawn size or the page's width, whichever is smaller, with the corners a
+   detail document's image has. */
+.pageHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pageMain {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 20px;
+}
+
+.pageTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pageTitle {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 28px;
+}
+
+.pageDescription {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.preview {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-top: 32px;
+  border-radius: var(--dsw-radius-md);
 }

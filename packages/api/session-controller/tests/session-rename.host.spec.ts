@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -46,7 +46,7 @@ async function composed(withTitles = true): Promise<Context> {
         ...options.meta === undefined ? {} : { meta: options.meta },
       })
       const agent = { id: session.id, session, status: 'idle', ctx: ownerCtx } as Agent
-      await ctx.agents.register(agent)
+      await registerTestAgent(ctx, agent)
       return Promise.resolve({ agent, dispose: () => Promise.resolve() })
     },
     resume: () => Promise.reject(new Error('resume must not run: every source is attached')),
@@ -66,7 +66,7 @@ async function liveAgent(ctx: Context, id: string, turns: number): Promise<Sessi
     }), { surfaceOp: 'append' })
     session.append('turn/end', { turn, reason: { kind: 'completed' } })
   }
-  await ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
+  await registerTestAgent(ctx, { id: session.id, session, status: 'idle', ctx } as Agent)
   return session
 }
 
@@ -110,7 +110,7 @@ describe('sessions.rename', () => {
     // read as the user's fault.
     const foreign = await composed(false)
     const stale = await liveAgent(foreign, 'session-rename-stale', 1)
-    await ctx.agents.register({ id: stale.id, session: stale, status: 'idle', ctx } as Agent)
+    await registerTestAgent(ctx, { id: stale.id, session: stale, status: 'idle', ctx } as Agent)
 
     const response = await (await remote(ctx)).rename(request({ sessionId: stale.id, title: 'name' }))
     expect(response.ok).toBe(false)

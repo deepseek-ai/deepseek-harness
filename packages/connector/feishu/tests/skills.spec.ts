@@ -1,4 +1,4 @@
-/** The packaged entry skill: its index names exactly the guides lark-cli 1.0.97 embeds, and it stays below the pruner threshold. */
+/** The packaged entry skill: its index names exactly the guides lark-cli 1.0.100 embeds, and it stays below the pruner threshold. */
 import { readdirSync, readFileSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -11,12 +11,12 @@ import { FeishuSkillProvider } from '../src/skills.ts'
 const skills = fileURLToPath(new URL('../skills/', import.meta.url))
 const entry = join(skills, 'feishu')
 
-/** The guides `lark-cli skills list` reports in the pinned `@larksuite/cli` 1.0.97. */
+/** The guides `lark-cli skills list` reports in the pinned `@larksuite/cli` 1.0.100. */
 const GUIDES = [
   'lark-approval', 'lark-apps', 'lark-attendance', 'lark-base', 'lark-calendar', 'lark-contact', 'lark-doc', 'lark-drive',
-  'lark-event', 'lark-im', 'lark-mail', 'lark-markdown', 'lark-meeting', 'lark-minutes', 'lark-note', 'lark-okr',
-  'lark-openapi-explorer', 'lark-shared', 'lark-sheets', 'lark-skill-maker', 'lark-slides', 'lark-task', 'lark-vc',
-  'lark-vc-agent', 'lark-whiteboard', 'lark-wiki', 'lark-workflow-meeting-summary', 'lark-workflow-standup-report',
+  'lark-event', 'lark-im', 'lark-mail', 'lark-markdown', 'lark-meeting', 'lark-note', 'lark-okr', 'lark-openapi-explorer',
+  'lark-shared', 'lark-sheets', 'lark-skill-maker', 'lark-slides', 'lark-task', 'lark-whiteboard', 'lark-wiki',
+  'lark-workflow-meeting-summary', 'lark-workflow-standup-report',
 ]
 
 /**

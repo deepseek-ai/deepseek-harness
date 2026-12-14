@@ -3,7 +3,7 @@
  * of one change request.
  */
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-store'
 import type { FactoryComponentPropsOf, HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
@@ -33,14 +33,17 @@ function fixedHook<T>(value: T): SnapshotSelectorHook<T> {
 
 const NO_LENSES = fixedHook<readonly ForgeLensDescription[]>([])
 const NO_EXTENSIONS = fixedHook<StreamSnapshot<ForgeExtensionState | null>>({ state: null, disconnected: false })
-const NO_BINDING = (): (() => void) => () => {}
+/* v8 ignore next -- the detail's panel facts never report a disconnect, so the changes view never reconnects */
+const NO_RECONNECT = (): void => {}
 /* v8 ignore next -- the changes view renders plugin slots only for a target, and the review detail passes none */
 const NO_SLOT = (): null => null
 
 /** The changes view of one change request, kept while its URL stays shown. */
-function ReviewChanges({ frame, visible, changes, queueId, useStore, actions, t }: {
+function ReviewChanges({ frame, visible, bindCommands, changes, queueId, useStore, actions, t }: {
   readonly frame: ForgeReviewChangeRequest
   readonly visible: boolean
+  /** Receives the view's refresh, which the detail's header runs. */
+  readonly bindCommands: ChangesViewTab['actions']['bindCommands']
   readonly changes: Omit<ChangesTabInjected, 'keyedHooks' | 'hooks' | 'reconnect' | 'changeActions'>
   readonly queueId?: string | undefined
   readonly useStore: ReviewPageProps['useStore']
@@ -57,8 +60,8 @@ function ReviewChanges({ frame, visible, changes, queueId, useStore, actions, t 
   }, [url])
   const tab = useMemo((): ChangesViewTab | null => lifetime === null ? null : {
     id: changesTabOf(url), visible, navigation: { address: url, params: undefined, revision: 1 }, signal: lifetime.signal,
-    actions: { bindCommands: NO_BINDING },
-  }, [url, visible, lifetime])
+    actions: { bindCommands },
+  }, [url, visible, lifetime, bindCommands])
   const source = useMemo(() => ({ kind: 'change' as const, url }), [url])
   const snapshot = useMemo((): { readonly state: ChangesPanelState; readonly disconnected: boolean } => ({
     state: { checkout: { state: 'none' }, repository: frame.ref.repository, local: null, changeRequests: [frame] }, disconnected: false,
@@ -66,9 +69,9 @@ function ReviewChanges({ frame, visible, changes, queueId, useStore, actions, t 
   if (tab === null) return null
   const reviewQueueId = queueId === undefined ? undefined : `${queueId}:${changesTabOf(url)}`
   return (
-    <ChangesView {...changes} tab={tab} source={source} target={null} snapshot={snapshot} annotations={undefined} openFile={undefined}
-      quoteCopy={CHAT_QUOTE_COPY} reviewQueueId={reviewQueueId}
-      reconnect={NO_BINDING} useLenses={NO_LENSES} useExtensions={NO_EXTENSIONS} renderSlot={NO_SLOT}
+    <ChangesView {...changes} tab={tab} source={source} target={null} toolbarRefresh={false} snapshot={snapshot} annotations={undefined}
+      openFile={undefined} quoteCopy={CHAT_QUOTE_COPY} reviewQueueId={reviewQueueId}
+      reconnect={NO_RECONNECT} useLenses={NO_LENSES} useExtensions={NO_EXTENSIONS} renderSlot={NO_SLOT}
       useStore={useStore} actions={actions} t={t} />
   )
 }
@@ -221,10 +224,23 @@ function ReviewDetailView({
   const tabbed = useCallback((value: ReviewTab): void => { actions.tabbed(value) }, [actions])
   const openedCommit = useCallback((sha: string): void => { actions.openedCommit(url, sha) }, [actions, url])
   const toggledStatus = useCallback((): void => { actions.toggledStatus() }, [actions])
+  // The header's refresh reads the status again and, through the command the changes view binds, the changes.
+  const changesRefresh = useRef<(() => void) | undefined>(undefined)
+  const bindChanges = useCallback<ChangesViewTab['actions']['bindCommands']>((commands) => {
+    changesRefresh.current = commands.refresh
+    return () => { changesRefresh.current = undefined }
+  }, [])
+  const detailActions = useMemo((): ChangeRequestActions => ({
+    ...cardActions,
+    retry: async () => {
+      changesRefresh.current?.()
+      await cardActions.retry()
+    },
+  }), [cardActions])
   const showChangesTab = useCallback((frame: ForgeReviewChangeRequest): ReactNode => (
-    <ReviewChanges frame={frame} visible={tab === 'changes' && hostVisible} changes={quoteChanges} queueId={queueId}
-      useStore={useStore} actions={actions} t={t} />
-  ), [actions, hostVisible, quoteChanges, queueId, tab, useStore, t])
+    <ReviewChanges frame={frame} visible={tab === 'changes' && hostVisible} bindCommands={bindChanges} changes={quoteChanges}
+      queueId={queueId} useStore={useStore} actions={actions} t={t} />
+  ), [actions, bindChanges, hostVisible, quoteChanges, queueId, tab, useStore, t])
   const showChatTab = useCallback((frame: ForgeReviewChangeRequest): ReactNode => (
     <ReviewChat frame={frame} sessionId={conversationId} conversation={conversation} onConversation={onConversation} chat={chat}
       renderSlot={renderSlot} SessionProvider={SessionProvider} t={t} />
@@ -241,7 +257,7 @@ function ReviewDetailView({
       onToggleStatus={toggledStatus}
       now={now}
       locale={locale}
-      actions={cardActions}
+      actions={detailActions}
       readDescription={readDescription}
       readActivity={readActivity}
       addComment={addComment}

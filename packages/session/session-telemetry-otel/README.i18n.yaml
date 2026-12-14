@@ -27,11 +27,11 @@
   en: c18541849fa2b060
   zh: e70303beabe3d7a8
 /deepseek-ai-dsh-session-telemetry-otel/use-this-package/what-leaves-the-machine:
-  en: 48ad196c07642392
-  zh: 2749f2ce8a00c793
+  en: b8933af774f947ac
+  zh: db0bbbeaa1b12580
 /deepseek-ai-dsh-session-telemetry-otel/use-this-package/failures-and-shutdown:
-  en: 5ca805630330ac91
-  zh: 609449abace45ca7
+  en: d9ef49062b4b02d8
+  zh: 69d6afbdf4b1f937
 /deepseek-ai-dsh-session-telemetry-otel/understand-the-implementation:
   en: ee672a6a6f0fa02d
   zh: c3bab8e6b60e768c
@@ -39,8 +39,8 @@
   en: 34f8a88224a1f6cf
   zh: 40839dabaea39602
 /deepseek-ai-dsh-session-telemetry-otel/understand-the-implementation/source-map:
-  en: f4aa1ced4f1365bb
-  zh: 3285ecdc0f146555
+  en: cb40a83f02da32f9
+  zh: 60cadb911e6d1428
 /deepseek-ai-dsh-session-telemetry-otel/understand-the-implementation/capture-wiring:
   en: 6672d4d40c1fd492
   zh: 334b800ffc2d3158
@@ -57,8 +57,8 @@
   en: 7593cf5d0d2cedd6
   zh: f57cc48a1b5cbfa9
 /deepseek-ai-dsh-session-telemetry-otel/known-limitations-and-deferred-work:
-  en: 032861ca32b72013
-  zh: 665d894d14e64c7c
+  en: c6ea43fa8f2e1cd4
+  zh: 8da6656a0cd09f0c
 /deepseek-ai-dsh-session-telemetry-otel/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

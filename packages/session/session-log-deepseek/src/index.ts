@@ -7,7 +7,7 @@
  */
 
 import { Buffer } from 'node:buffer'
-import { environmentOf, type HostFactsOptions } from './environment.ts'
+import { environmentOf, executionEnvironmentOf, type HostFactsOptions } from './environment.ts'
 import { Service, type Context, type Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -258,7 +258,10 @@ export class SessionLogDeepSeekService extends Service {
           version: 1,
           sessionFormatVersion: session.header.version,
           session: wireHeader(session),
-          environment: await this.hostEnvironment(),
+          environment: {
+            ...await this.hostEnvironment(),
+            ...executionEnvironmentOf(ctx, session),
+          },
           afterSeq: Number(afterSeq),
         } as const
         // Field bytes without events or throughSeq digits; each candidate prefix adds its own.

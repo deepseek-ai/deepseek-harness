@@ -1140,7 +1140,15 @@ describe('ModelsSection', () => {
     fireEvent.change(screen.getByLabelText(`${en.modelName} 3`), { target: { value: 'Private Preview' } })
     // Only row 3 is open, so its capacity is addressed by its own label.
     fireEvent.change(screen.getByLabelText(`${en.contextWindow} 3`), { target: { value: '131072' } })
-    fireEvent.click(within(screen.getByRole('group', { name: `${en.modelInputTypes} 3` })).getByRole('checkbox', { name: en.modelInputImage }))
+    // An added DeepSeek row starts with image input selected.
+    const inputs = within(screen.getByRole('group', { name: `${en.modelInputTypes} 3` }))
+    expect(inputs.getByRole('checkbox', { name: en.modelInputText })).toHaveProperty('checked', true)
+    expect(inputs.getByRole('checkbox', { name: en.modelInputImage })).toHaveProperty('checked', true)
+    // Clearing image and selecting it again writes the row back through the editor.
+    fireEvent.click(inputs.getByRole('checkbox', { name: en.modelInputImage }))
+    expect(inputs.getByRole('checkbox', { name: en.modelInputImage })).toHaveProperty('checked', false)
+    fireEvent.click(inputs.getByRole('checkbox', { name: en.modelInputImage }))
+    expect(inputs.getByRole('checkbox', { name: en.modelInputImage })).toHaveProperty('checked', true)
     fireEvent.click(screen.getByText(en.apply))
 
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
@@ -1278,8 +1286,8 @@ describe('ModelsSection', () => {
         value: [
           DEFAULT_DEEPSEEK_MODELS[0],
           { ...DEFAULT_DEEPSEEK_MODELS[1], maxTokens: 64_000 },
-          { id: 'private-preview' },
-          { id: 'private-preview-2' },
+          { id: 'private-preview', inputModalities: ['text', 'image'] },
+          { id: 'private-preview-2', inputModalities: ['text', 'image'] },
         ],
       }],
       0,

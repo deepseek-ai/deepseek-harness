@@ -219,3 +219,22 @@ it('contains a reporting failure instead of escaping the collector path', () => 
   expect(() => { batcher.push(item(SESSION_A, 0)) }).not.toThrow()
   expect(warnings).toEqual(['session telemetry batch report failed: Error: transport exploded'])
 })
+
+it('splits batches when the environment snapshot changes without losing the watermark', () => {
+  const { batcher, batches, warnings } = harness()
+  const first = { shell_impl: 'gnu-bash' }
+  const second = { shell_impl: 'gnu-bash', sandbox_mode: 'read-only' }
+  batcher.push(item(SESSION_A, 0, { environment: first }))
+  batcher.push(item(SESSION_A, 1, { environment: first }))
+  batcher.push(item(SESSION_A, 1, { environment: second }))
+  batcher.push(item(SESSION_A, 2, { environment: second }))
+  batcher.push(item(SESSION_A, 3, { environment: { ...second } }))
+  batcher.push(item(SESSION_A, 4))
+  batcher.flushSession(SESSION_A)
+  expect(batches.map(batch => [batch.afterSeq, batch.throughSeq, batch.environment])).toEqual([
+    [-1, 1, first],
+    [1, 3, second],
+    [3, 4, undefined],
+  ])
+  expect(warnings).toEqual([`session telemetry ignored batch event 1 for session "${String(SESSION_A)}"; it is already covered`])
+})

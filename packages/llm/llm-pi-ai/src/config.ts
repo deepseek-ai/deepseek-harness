@@ -72,8 +72,12 @@ export const DEFAULT_MAX_REQUEST_IMAGES = 50
 export const DEFAULT_IMAGE_OFFLOAD_COUNT_QUANTUM = 10
 /** Number of equal image allocations used to derive the default hard per-image byte limit. */
 export const DEFAULT_REQUEST_IMAGE_BUDGET_COUNT = 20
-/** Default total-pixel budget preserves the complete 2048px normalized attachment. */
+/** Matches the attachment normalizer's default total-pixel budget of 2048 × 2048 pixels. */
 export const DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET = 2048 * 2048
+/** Maximum image width in pixels when neither the route nor the catalog specifies it. */
+export const DEFAULT_REQUEST_IMAGE_MAX_WIDTH = 2000
+/** Maximum image height in pixels when neither the route nor the catalog specifies it. */
+export const DEFAULT_REQUEST_IMAGE_MAX_HEIGHT = 2000
 /** Fallback hard per-image byte cap when the catalog declares none, before sharing the aggregate budget. */
 export const DEFAULT_REQUEST_IMAGE_MAX_BYTES = 1024 * 1024
 
@@ -203,7 +207,7 @@ export interface PiAiProviderProfile {
   requestImageBudgetCount?: number
   /** Total-pixel budget for each deterministic inline request version. */
   requestImagePixelBudget?: number
-  /** Maximum width and height for each request image; omission uses the selected pi-ai model's resize limits. */
+  /** Sets both request image limits in pixels. Omission uses the catalog width and height, defaulting each missing limit to 2000. */
   requestImageMaxDimension?: number
   /**
    * Hard per-image encoded-byte cap overriding the selected model's base64 budget.

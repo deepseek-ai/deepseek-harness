@@ -18,10 +18,11 @@ const evaluators: Record<PtcProgramFormat, (options: ProgramEvaluatorOptions) =>
  * @param format - Evaluation syntax selected by the host.
  * @param reportError - Asynchronous diagnostics attributed to the active evaluation.
  * @param importHandler - Runner-local import handling; omission uses Node's loader.
+ * @param disableNodeApi - When true, forbid Node built-in module imports and Node-specific globals.
  * @returns Globals, evaluation entry point, and resource cleanup.
  */
 export function createProgramEvaluator(
-  format: PtcProgramFormat, reportError: (message: string) => void, importHandler?: ProgramImportHandler,
+  format: PtcProgramFormat, reportError: (message: string) => void, importHandler?: ProgramImportHandler, disableNodeApi = false,
 ): ProgramEvaluator {
-  return evaluators[format]({ reportError, ...importHandler === undefined ? {} : { importHandler } })
+  return evaluators[format]({ reportError, disableNodeApi, ...importHandler === undefined ? {} : { importHandler } })
 }

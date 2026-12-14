@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/bug-fix/2026-10-28-forge-git-session-permissions.md
+2026-10-28-forge-git-session-permissions.md: 6fc80a870b4efb2f4b99b23b7e5dd2eb81ab6b79
+2026-10-28-forge-git-session-permissions.zh.md: b260a764a037debd311cb13a9e7aac3b2c883cff

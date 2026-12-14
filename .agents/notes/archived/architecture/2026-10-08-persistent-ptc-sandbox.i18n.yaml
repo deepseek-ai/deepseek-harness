@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-10-08-persistent-ptc-sandbox.md
+2026-10-08-persistent-ptc-sandbox.md: c7da87e123bb452bf1d6e2cbd92dadb3fc3e816f
+2026-10-08-persistent-ptc-sandbox.zh.md: 042e995f8f7a6f7dc96313de7462743589bb7e78

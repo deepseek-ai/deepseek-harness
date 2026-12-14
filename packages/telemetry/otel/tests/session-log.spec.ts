@@ -9,7 +9,8 @@ import type { MeterProvider } from '@opentelemetry/api'
 import { CompressionAlgorithm } from '@opentelemetry/otlp-exporter-base'
 import { JsonLogsSerializer } from '@opentelemetry/otlp-transformer'
 import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import { SESSION_LOG_MAX_REQUEST_BYTES, type SessionLogProcessorOptions, type SessionLogRecord, type SessionLogOptions } from '../src/session-log.ts'
+import { SESSION_LOG_MAX_REQUEST_BYTES, type SessionLogProcessorOptions, type SessionLogOptions, type SessionLogReporter } from '../src/session-log.ts'
+import type { SessionLogBatchEvent } from '../src/session-log-batch.ts'
 import type { LogExporterOptions } from '../src/transport.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -74,12 +75,26 @@ async function collector(statuses = [200]) {
   return { captures, endpoint: `http://127.0.0.1:${address.port}/v1/logs` }
 }
 
-function sessionRecord(text: string, seq = 0): SessionLogRecord {
+let batchSequence = 0
+
+function sessionRecord(text: string, seq = 0) {
   return {
     sessionId: brandString<SessionId>('synthetic-session'),
     event: { type: 'user/message', seq: SessionSeq(seq), time: 1_800_000_000_000, surfaceOp: 'append',
-      data: { content: [{ type: 'text', text }], nested: { items: [null, true, false, 0, 1.5, { text }] } } },
+      data: { content: [{ type: 'text', text }], nested: { items: [null, true, false, 0, 1.5, { text }] } } } as SessionLogBatchEvent,
   }
+}
+
+function reportRecord(sender: SessionLogReporter, record: ReturnType<typeof sessionRecord>): void {
+  sender.reportSessionLogBatch({
+    sessionId: record.sessionId,
+    formatVersion: 4,
+    afterSeq: Number(record.event.seq) - 1,
+    throughSeq: Number(record.event.seq),
+    batchId: `test-batch-${++batchSequence}`,
+    purpose: 'conversation',
+    events: [record.event],
+  })
 }
 
 function logs(capture: Capture) {
@@ -88,9 +103,11 @@ function logs(capture: Capture) {
 
 function contents(captures: Capture[]): string[] {
   return captures.flatMap(capture => logs(capture).map((record) => {
-    const attributes = record['attributes'] as { key: string; value: { stringValue: string } }[]
-    return attributes.find(attribute => attribute.key === 'content')!.value.stringValue
-  }))
+    const body = record['body'] as { stringValue?: string } | undefined
+    if (typeof body?.stringValue !== 'string') return []
+    const parsed = JSON.parse(body.stringValue) as { events?: unknown[] }
+    return (parsed.events ?? []).map(event => JSON.stringify(event))
+  })).flat()
 }
 
 function parseContent(content: string): unknown {
@@ -114,7 +131,7 @@ it('preserves full nested events without truncation or ambient headers and retai
   const target = await collector()
   const { sender } = reporter(target.endpoint)
   const record = sessionRecord('中文\n"quote"\\path 😀')
-  sender.reportSessionLog(record)
+  reportRecord(sender, record)
   await sender.shutdown()
   expect(contents(target.captures).map(parseContent)).toEqual([record.event])
   expect(logs(target.captures[0]!)[0]).toMatchObject({ eventName: 'session-log' })
@@ -129,7 +146,7 @@ it.each([CompressionAlgorithm.GZIP, CompressionAlgorithm.NONE])('bounds %s reque
   const target = await collector()
   const { sender, onFailure } = reporter(target.endpoint, { exporter: { url: target.endpoint, compression, concurrencyLimit: 1 } })
   const records = [0,1,2].map(seq => sessionRecord('中"\\'.repeat(100000), seq))
-  for (const record of records) sender.reportSessionLog(record)
+  for (const record of records) reportRecord(sender, record)
   await sender.shutdown()
   expect(target.captures.length).toBeGreaterThan(1)
   expect(target.captures.every(c => c.bytes <= SESSION_LOG_MAX_REQUEST_BYTES)).toBe(true)
@@ -141,14 +158,14 @@ it('admits an exact request and diagnoses an oversized record only once', async 
   const target = await collector()
   const record = sessionRecord('边界"\\')
   const baseline = reporter(target.endpoint).sender
-  baseline.reportSessionLog(record)
+  reportRecord(baseline, record)
   await baseline.shutdown()
   const limit = target.captures[0]!.bytes
   const exact = reporter(target.endpoint, { maxRequestBytes: limit }).sender
-  exact.reportSessionLog(record)
+  reportRecord(exact, record)
   await exact.shutdown()
   const small = reporter(target.endpoint, { maxRequestBytes: limit - 1 })
-  small.sender.reportSessionLog(record)
+  reportRecord(small.sender, record)
   await small.sender.shutdown()
   expect(target.captures.map(c => c.bytes)).toEqual([limit, limit])
   expect(small.onFailure).toHaveBeenCalledTimes(1)
@@ -157,9 +174,9 @@ it('admits an exact request and diagnoses an oversized record only once', async 
 
 it('continues after an oversized record and a failed HTTP request', async () => {
   const target = await collector([400,200])
-  const { sender, onFailure } = reporter(target.endpoint, { maxRequestBytes: 1300 })
+  const { sender, onFailure } = reporter(target.endpoint, { maxRequestBytes: 2000 })
   const records = [sessionRecord('first'.repeat(25)), sessionRecord('x'.repeat(4000000),1), sessionRecord('last'.repeat(25),2)]
-  for(const record of records) sender.reportSessionLog(record)
+  for(const record of records) reportRecord(sender, record)
   await sender.shutdown()
   expect(contents(target.captures).map(parseContent)).toEqual([records[0]!.event,records[2]!.event])
   expect(onFailure).toHaveBeenCalledTimes(2)
@@ -182,7 +199,7 @@ it('honors explicit routing headers and caller-owned agent settings', async () =
   const agent = new Agent({ keepAlive:false })
   cleanup.push(async () => {agent.destroy()})
   const { sender } = reporter(target.endpoint,{ exporter:{ url:target.endpoint,userAgent:'session-test',keepAlive:true,httpAgentOptions:async () => agent,headers:async () => ({ 'x-channel':'test-channel' }) } })
-  sender.reportSessionLog(sessionRecord('agent'))
+  reportRecord(sender, sessionRecord('agent'))
   await sender.shutdown()
   expect(target.captures[0]!.headers.connection).toBe('close')
   expect(target.captures[0]!.headers['x-channel']).toBe('test-channel')
@@ -192,16 +209,16 @@ it('honors explicit routing headers and caller-owned agent settings', async () =
 it.each([new Error('serialize'), 'serialize', undefined])('contains serializer failures %s', (failure) => {
   const { sender,onFailure } = reporter('http://collector.test/logs')
   vi.spyOn(JsonLogsSerializer,'serializeRequest').mockImplementationOnce(() => { if(failure===undefined)return undefined; throw failure })
-  sender.reportSessionLog(sessionRecord('invalid'))
+  reportRecord(sender, sessionRecord('invalid'))
   expect(onFailure).toHaveBeenCalledWith('Session log serialization failed; record rejected',expect.any(Error))
 })
 
 it('measures each record once instead of serializing the full candidate batch', async () => {
   const target = await collector()
-  const { sender } = reporter(target.endpoint,{ maxRequestBytes:1300 })
+  const { sender } = reporter(target.endpoint,{ maxRequestBytes:2000 })
   const serialize = vi.spyOn(JsonLogsSerializer,'serializeRequest')
   const records = Array.from({ length:100 },(_,seq) => sessionRecord('batch'.repeat(20),seq))
-  for(const record of records)sender.reportSessionLog(record)
+  for(const record of records)reportRecord(sender, record)
   await sender.shutdown()
   expect(contents(target.captures).map(parseContent)).toEqual(records.map(r=>r.event))
   expect(serialize.mock.calls.every(([records])=>records.length===1)).toBe(true)
@@ -218,17 +235,17 @@ it('keeps one transport slot across multiple byte batches and times each request
     export(records, callback) {
       active++
       peak = Math.max(peak, active)
-      sent.push(...records.map(r => (JSON.parse(r.attributes.content as string) as { seq: number }).seq))
+      sent.push(...records.map(r => (JSON.parse(typeof r.body === 'string' ? r.body : JSON.stringify(r.body)) as { events: { seq: number }[] }).events[0]!.seq))
       setTimeout(() => { active--; callback({ code: 0 }) }, 800)
     },
     forceFlush: async () => {}, shutdown: async () => {},
   })
   const { sender, onFailure } = reporter('http://collector.test/logs', {
     exporter: { url: 'http://collector.test/logs', concurrencyLimit: 1 },
-    maxRequestBytes: 1300,
+    maxRequestBytes: 2000,
     processor: { maxExportBatchSize: 3, maxQueueSize: 6, scheduledDelayMillis: 60000, exportTimeoutMillis: 1500 },
   })
-  for(let seq = 0; seq < 6; seq++) sender.reportSessionLog(sessionRecord('content'.repeat(20), seq))
+  for(let seq = 0; seq < 6; seq++) reportRecord(sender, sessionRecord('content'.repeat(20), seq))
   const done = sender.shutdown()
   await vi.advanceTimersByTimeAsync(4800)
   await done
@@ -246,19 +263,19 @@ it('does not release the transport slot on a watchdog timeout or send queued rec
   const { sender, onFailure } = reporter('http://collector.test/logs', {
     processor: { maxExportBatchSize: 1, maxQueueSize: 2, exportTimeoutMillis: 100, scheduledDelayMillis: 1000 },
   })
-  sender.reportSessionLog(sessionRecord('first'))
+  reportRecord(sender, sessionRecord('first'))
   const finish = await callback.promise
   cleanup.push(async () => { sender.stopPending(); finish({ code: 0 }) })
-  sender.reportSessionLog(sessionRecord('queued',1))
+  reportRecord(sender, sessionRecord('queued',1))
   await vi.advanceTimersByTimeAsync(500)
   expect(send).toHaveBeenCalledTimes(1)
   expect(onFailure).toHaveBeenCalledWith('Session log request exceeded exportTimeoutMillis; waiting for transport settlement')
   sender.stopPending()
-  sender.reportSessionLog(sessionRecord('after deadline',2))
+  reportRecord(sender, sessionRecord('after deadline',2))
   const done = sender.shutdown()
   finish({ code:0 })
   await done
-  sender.reportSessionLog(sessionRecord('late',2))
+  reportRecord(sender, sessionRecord('late',2))
   expect(send).toHaveBeenCalledTimes(1)
 })
 
@@ -269,8 +286,8 @@ it.each([new Error('transport'), 'transport', undefined])('contains transport fa
     .mockImplementation((_records, callback) => { callback({ code:0 }) })
   vi.spyOn(transport,'createLogExporter').mockReturnValue({ export:send,forceFlush:async()=>{},shutdown:async()=>{} })
   const { sender,onFailure } = reporter('http://collector.test/logs',{ processor:{ maxExportBatchSize:1 } })
-  sender.reportSessionLog(sessionRecord('failed'))
-  sender.reportSessionLog(sessionRecord('next',1))
+  reportRecord(sender, sessionRecord('failed'))
+  reportRecord(sender, sessionRecord('next',1))
   await sender.shutdown()
   expect(send).toHaveBeenCalledTimes(2)
   expect(onFailure).toHaveBeenCalledTimes(1)
@@ -283,7 +300,7 @@ it('bounds the queued record count while a transport request is unsettled', asyn
     export(_records,callback){release.resolve(callback)},forceFlush:async()=>{},shutdown:async()=>{},
   })
   const { sender,onFailure } = reporter('http://collector.test/logs',{ processor:{ maxExportBatchSize:1,maxQueueSize:2 } })
-  for(let seq=0;seq<4;seq++)sender.reportSessionLog(sessionRecord('queued',seq))
+  for(let seq=0;seq<4;seq++)reportRecord(sender, sessionRecord('queued',seq))
   const finish = await release.promise
   cleanup.push(async () => { sender.stopPending(); finish({ code: 0 }) })
   expect(onFailure).toHaveBeenCalledWith('Session log queue is full; record rejected')
@@ -305,7 +322,7 @@ it('keeps ordinary events and Session logs in independent channels through one C
   cleanup.push(() => ordinary.shutdown())
   const { sender } = reporter(target.endpoint)
   ordinary.emit({ eventName: 'ui.click', body: 'click', timestamp: Date.now() })
-  sender.reportSessionLog(sessionRecord('authorized'))
+  reportRecord(sender, sessionRecord('authorized'))
   expect(target.captures).toEqual([])
   await sender.shutdown()
   expect(target.captures.flatMap(logs).map(r => r.eventName)).toEqual(['session-log'])

@@ -143,7 +143,7 @@ export async function boot(options: BootOptions = {}): Promise<SessionsHarness> 
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   const persistence = await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'none' })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(Storage)
   ctx.storage.backend.register('memory', new MemoryStorageBackend(pool))
   const facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })

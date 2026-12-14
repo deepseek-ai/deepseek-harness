@@ -38,7 +38,7 @@ kind: "package-reference"
 | `terminal_read` | 不发送输入，读取一页有界保留输出 | 带行分页元数据的文本 |
 | `terminal_signal` | 向前台进程组投递一个允许的信号 | `delivered` 加目标进程组 id |
 | `terminal_close` | 关闭会话并等待其进程树结束 | 已关闭或正在关闭的结果 |
-| `terminal_list` | 列出调用方的活跃会话 | 限定所有者范围的会话摘要 |
+| `terminal_list` | 列出调用方的活跃会话 | 限定所有者范围的会话摘要；后端报告会话由谁控制时，行尾带 `control=agent` 或 `control=user` |
 
 ### 组合方式
 
@@ -110,7 +110,6 @@ kind: "package-reference"
 - [terminal 服务](../../terminal/terminal/README.zh.md)——会话操作、所有者限制与清理语义。
 - [terminal-bash 后端](../../terminal/terminal-bash/README.zh.md)——提供会话的随附 shell 后端。
 - [jobs 包映射](../../jobs/README.zh.md)——收集与停止后台发送的后台任务接口面。
-- [持久 PTY Agent Note](../../../.agents/notes/implemented/feature/2026-07-16-persistent-pty-sessions.zh.md)——能力设计与暂缓边界。
 
 -----
 

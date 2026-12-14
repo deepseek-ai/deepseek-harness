@@ -1,0 +1,23 @@
+/* Activity status icons: semantic theme inks matching the panel and HoverCard surfaces. */
+.icon {
+  display: block;
+  flex: none;
+}
+
+.icon[data-activity-icon='attention'] {
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.icon[data-activity-icon='done'] {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.icon[data-activity-icon='failed'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.icon[data-activity-icon='waiting'],
+.icon[data-activity-icon='canceled'],
+.icon[data-activity-icon='inactive'] {
+  color: var(--dsw-alias-label-tertiary);
+}

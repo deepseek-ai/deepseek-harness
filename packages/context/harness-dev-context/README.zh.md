@@ -66,9 +66,8 @@ kind: "package-reference"
 <a id="further-exploration"></a>
 ## 进一步探索
 
-包级约定不够用时阅读这些页面。它们从决策记录走到本插件读取的服务。
+包级约定不够用时阅读这些页面。它们涵盖本插件读取的服务与同组的上下文包。
 
-- [进程相关值改走运行时上下文](../../../.agents/notes/implemented/bug-fix/2026-10-11-process-specific-prompt-values-in-runtime-context.zh.md)——这些值为什么离开系统提示词，以及早期会话如何保持稳定。
 - [会话投影子系统](../../../docs/subsystems/session-projection.zh.md)——早期格式状态使用的投影约定。
 - [Web app bundle](../../bundle/web-app/README.zh.md)——`webApp` 服务与挂载本插件的行。
 - [Context 组地图](../README.zh.md)——同组的请求上下文包。
@@ -82,7 +81,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-两个系统提示词段落，位于可复用指令之后的第一方顺序 10000 与 10100；两行运行时上下文，位于上下文顺序 200 与 210。在早期版本下提交过提示词的会话看到的是自己的早期段落，而不是下面两段。
+两个系统提示词段落，位于可复用指令之后的第一方顺序 10000 与 10100；两行运行时上下文，位于上下文顺序 200 与 210。在早期版本下提交过提示词的会话看到的是自己的早期段落，而不是下面两段。若 `ctx.toolExecHosts` 报告模型无法切换宿主，选中的执行宿主就是 Agent 唯一的机器，此时该 Agent 不会收到这两行运行时上下文，因为两行描述的都是本机。
 
 ##### 系统提示词段落
 
@@ -117,6 +116,7 @@ Current DeepSeek Harness Web GUI URL: "<advertised URL>".
 - **只覆盖两段**——版本之间变化的其他系统提示词文本，在不支持 in-history 提示词更新的路由上仍会改写第一条 system 消息。
 - **早期值保留**——早期格式会话在整个生命周期内都在系统提示词里保留旧 checkout 路径与 URL；只有之后的运行时上下文行是当前值。
 - **混用版本**——不含本包的版本会改写以本包启动的会话的第一条 system 消息，因此共用同一 `DSH_HOME` 的每个 checkout 都需要先包含本包，才能交替运行。
+- **另一台机器上的段落**——选中的执行宿主是 Agent 唯一的机器时，两个系统提示词段落仍指向运行时上下文已不再给出的 checkout 与 Web GUI URL；若移除这两段，每次选择宿主都会改写会话的系统提示词。
 - **可选值**——两行运行时上下文是可选的，因此设置 `includeRuntimeContext: false` 但未设置 `complete: true` 的自定义 persona 会保留指向其请求从不携带之值的段落。随附的 `minimal` persona 两者都设置。
 - **没有段落的会话**——在 `surfaceContext: false` 隐藏两段时创建的会话，日志中两段都没有，因此恢复后的第一个请求会加入新段落，并在不支持 in-history 提示词更新的路由上改写第一条 system 消息。
 - **只认一版早期措辞**——投影按本包之前紧邻的版本渲染的段落识别；保存更早措辞的会话会得到当前说明。

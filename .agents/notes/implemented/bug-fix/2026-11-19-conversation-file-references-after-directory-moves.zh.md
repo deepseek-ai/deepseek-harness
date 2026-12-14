@@ -6,7 +6,7 @@ Status: implemented
 
 ## 问题
 
-Session 的目录在其生命周期内会移动：`enter_worktree`、`exit_worktree` 与 Host 操作各自记录一条 `workspace-root/change`（[Session 工作目录](../architecture/2026-09-13-session-working-directory.zh.md)）。工具行、产出文件提及、交付文件与变更文件卡片保存了产生它们的操作的绝对路径，因此始终指向原来的文件。只保存相对文本的引用则不然：
+Session 的目录在其生命周期内会移动：`enter_worktree`、`exit_worktree` 与 Host 操作各自记录一条 `workspace-root/change`（[Session 工作目录](../../../../docs/subsystems/working-directory.zh.md)）。工具行、产出文件提及、交付文件与变更文件卡片保存了产生它们的操作的绝对路径，因此始终指向原来的文件。只保存相对文本的引用则不然：
 
 - 较早回复里的相对 Markdown 链接，以及较早消息里选中的 `@文件`，按点击时的目录解析。目录移动后，它们打开另一个检出里的同名路径，或报告文件不存在。
 - 相对路径的内联图片按头部目录解析，因此在工作树里写下的图片即使没有之后的移动也无法加载。

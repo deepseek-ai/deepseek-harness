@@ -328,22 +328,30 @@ export function claimSharedSnapshot(
  *
  * @param kind Human-readable snapshot kind for the diagnostic.
  * @param snapshots The committed files to compare.
+ * @param reuseHint Optional guidance naming the manifest field used to share one source.
  * @returns Nothing.
  */
 export function assertUniqueSnapshotContents(
   kind: string,
   snapshots: readonly NamedSnapshotContent[],
+  reuseHint?: string,
 ): void {
-  const firstPathByContent = new Map<string, string>()
+  const pathsByContent = new Map<string, string[]>()
   for (const snapshot of snapshots) {
-    const firstPath = firstPathByContent.get(snapshot.content)
-    if (firstPath !== undefined) {
-      throw new Error(
-        `acp-snapshot: identical ${kind} snapshots appear in ${firstPath} and ${snapshot.path}; reuse one source`,
-      )
-    }
-    firstPathByContent.set(snapshot.content, snapshot.path)
+    const paths = pathsByContent.get(snapshot.content) ?? []
+    paths.push(snapshot.path)
+    pathsByContent.set(snapshot.content, paths)
   }
+  const groups = [...pathsByContent.values()]
+    .filter(paths => paths.length > 1)
+    .map(paths => [...paths].sort().join(', '))
+    .sort((left, right) => left.localeCompare(right))
+  if (groups.length === 0) return
+  const guidance = reuseHint === undefined ? 'reuse one source' : `reuse one source via ${reuseHint}`
+  const details = groups.map(group => `  ${group}`).join('\n')
+  throw new Error(
+    `session-snapshot: identical ${kind} snapshots appear at multiple paths (${guidance}):\n${details}`,
+  )
 }
 
 /** Read one scenario directory's validated session-fixture inventory. */
@@ -862,7 +870,7 @@ export function reconcileCatalogCreationTimes(logs: readonly string[], policy: '
   return logs.map(log => log.split('\n').map((line) => {
     if (line.length === 0) return line
     const record = JSON.parse(line) as Record<string, unknown>
-    if (record.type !== 'subagent/catalog' || !isRecord(record.data)) return line
+    if ((record.type !== 'subagent/catalog' && record.type !== 'plugin:client-ui-sidechat/forked') || !isRecord(record.data)) return line
     const child = headers.get(record.data.childId)
     // Partial harvested corpora need not retain every cataloged child log.
     if (child === undefined || record.data.childCreatedAt === child.createdAt) return line
@@ -1721,8 +1729,8 @@ export function defineAcpSnapshotSuite(options: SnapshotSuiteOptions): void {
         path: `${owner}/${TOOL_SCHEMAS_SNAPSHOT}`,
         content: await readFile(join(snapshotsDir, owner, TOOL_SCHEMAS_SNAPSHOT), 'utf8'),
       })))
-      assertUniqueSnapshotContents('system-prompt', prompts)
-      assertUniqueSnapshotContents('tool-schema', schemas)
+      assertUniqueSnapshotContents('system-prompt', prompts, 'header.systemPromptSource')
+      assertUniqueSnapshotContents('tool-schema', schemas, 'header.toolSchemasSource')
     })
 
     it('every declared child sidecar is canonical and names a real child', async () => {

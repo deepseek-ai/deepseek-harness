@@ -1089,6 +1089,16 @@ describe('renderSkillContent', () => {
     ].join('\n'))
   })
 
+  it('gives the host of a directory that names one', () => {
+    const text = renderSkillContent({
+      name: 'remote-skill',
+      provider: 'memory',
+      resourceBase: { kind: 'directory', path: '/srv/<app>', host: 'build<1>' },
+      content: 'Body.',
+    })
+    expect(text).toContain('Base directory for this skill: /srv/&lt;app&gt; on host "build&lt;1&gt;"\n')
+  })
+
   it('renders url and opaque resource hints', () => {
     const url = renderSkillContent({
       name: 'url-skill',

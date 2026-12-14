@@ -168,4 +168,4 @@ Backend 仍存在一个更广泛的既有 lifecycle 缺口：dispose 不拥有�
 - **让第一个 caller signal 取消共享工作**——使后续 caller 依赖无关的 cancellation timing。
 - **Source drift 后重跑 migration**——可能替换已经展示给 reader 的历史，也会让一次逻辑 operation 重复处理同一大文件。
 - **Read handle 永远停留在 primed memory**——无法观察后续 append，并偏离普通 persistence refresh 行为。
-- [Session 构造消费 Session 数据](2026-12-04-session-construction-over-data.zh.md)拥有消费该 event state 的数据到 Session 边界。
+- [会话构造](../../../../packages/core/session-store/README.zh.md)拥有消费该 event state 的数据到 Session 边界。

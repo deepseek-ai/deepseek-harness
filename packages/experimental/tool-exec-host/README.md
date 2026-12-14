@@ -49,7 +49,9 @@ Over a PTC root, the plugin offers `run_code` on the selected host, and the call
 | `parameter` | `host` | Parameter name of the `parameter` style |
 | `separator` | `_` | Separator between host and tool name in the `prefix` style |
 | `localAlias` | `local` | Host name of the machine dsh runs on |
-| `allowHostSwitch` | `false` | In the `switch` style, offer `list_host` and `change_host` and show the selected host to the model |
+| `allowHostSwitch` | `false` | In the `switch` style, offer `list_host` and `change_host`, show the selected host to the model, and name the host of instruction and skill paths |
+
+Other plugins read `allowHostSwitch` and the local alias from `ctx.toolExecHosts`. Without `allowHostSwitch`, a host that a Host plugin selects is the model's only machine: the working-directory line and the `workspace-write` root in the model's context give that host's directory; workspace instructions keep this machine's user-global instructions and add the host's `~/.dsh/AGENTS.md` and `~/.agents/AGENTS.md`, named by absolute path, before that host's checkout; the skill catalog holds the host's project and home skills, and other skills whose resources are at a URL or that have no resource base, and none installed on this machine; connector CLI paths and the DeepSeek Harness checkout and Web GUI URL of this machine are left out. With `allowHostSwitch`, this machine's user-global instructions and skills stay available while another host is selected, and instruction and skill paths name their host.
 
 If you restrict which tools the model can call, include `list_host` so it can discover host names before it switches.
 
@@ -65,7 +67,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 
 `ExecHostToolRegistry` is the execution-host registry: it has no tools of its own, and `ctx.tools` includes in it a view of the root each viewing scope selects, resolved at every query. It offers that view as an `ExecHostStyle` rewrites it. `SwitchStyle` copies each entry that declares neither `host: 'explicit'` nor `'independent'`, preserving its prototype and property descriptors, and adds `resolveHost`, which returns the target the calling Agent's Session selected: the host and its directory. Each copy names its source in `origin`, which the PTC root's prompt sections follow. A style keeps one copy per root definition, because a model step admits only the entry objects it declared. The tools pipeline calls `resolveHost` once while preparing a root call, refuses unsupported combinations before policy, and gives program calls the target of their `run_code` call.
 
-`ctx.toolExecHosts` is the Host service a Host plugin uses instead: `hosts()` lists the selectable hosts, `selectionOf(session)` reads the selection, and `set(session, { host, cwd } | undefined)` records one after checking the directory with one remote function run. Both paths append `workspace-root/change` `{ cwd, host: { id, cwd } }`, whose `cwd` is the Session's current local directory and whose `host` names the execution host and its directory; selecting the local host appends `{ cwd }` alone. The working-directory service has no operation for this event, so the plugin appends it directly, reading the local directory in the same synchronous step. Directory readers read only `cwd`, so they never treat a path on another host as a local directory. The host-only `toolExecHost` projection folds these events into the last directory of each execution host and whether the Session used the worktree plugin.
+`ctx.toolExecHosts` is the Host service a Host plugin uses instead: `hosts()` lists the selectable hosts, `selectionOf(session)` reads the selection, and `set(session, { host, cwd } | undefined)` records one after checking the directory with one remote function run. `allowHostSwitch` and `localAlias` report the configuration that decides how model context describes hosts. Both paths append `workspace-root/change` `{ cwd, host: { id, cwd } }`, whose `cwd` is the Session's current local directory and whose `host` names the execution host and its directory; selecting the local host appends `{ cwd }` alone. The working-directory service has no operation for this event, so the plugin appends it directly, reading the local directory in the same synchronous step. Directory readers read only `cwd`, so they never treat a path on another host as a local directory. The host-only `toolExecHost` projection folds these events into the last directory of each execution host and whether the Session used the worktree plugin.
 
 Tools that support execution hosts read the target from `exec.host` and run through the execution-host registry themselves.
 
@@ -78,7 +80,7 @@ Tools that support execution hosts read the target from `exec.host` and run thro
 | [`src/aliases.ts`](src/aliases.ts) | Host names of the local and registered execution hosts |
 | [`src/selection.ts`](src/selection.ts) | Selection projection over `workspace-root/change` |
 | [`src/list-host.ts`](src/list-host.ts), [`src/change-host.ts`](src/change-host.ts) | Host discovery, selection, and the remote directory check |
-| [`src/service.ts`](src/service.ts) | `ctx.toolExecHosts`: hosts, selection, and recording one |
+| [`src/service.ts`](src/service.ts) | `ctx.toolExecHosts`: hosts, selection, recording one, and whether the model can switch hosts |
 
 </details>
 
@@ -120,7 +122,7 @@ Registering or removing a host does not change the tool schemas. `list_host` add
 
 #### What the model sees
 
-In the switch style with `allowHostSwitch` enabled, the runtime context directly after the working directory names the selected host. It names the local host when selected, so the model can see when execution returns to it, such as after a change to the local working directory. With `allowHostSwitch` disabled, this entry is absent even if a Host plugin selects a remote host. The separate working-directory entry still shows the Session's local directory.
+In the switch style with `allowHostSwitch` enabled, the runtime context directly after the working directory names the selected host. It names the local host when selected, so the model can see when execution returns to it, such as after a change to the local working directory. With `allowHostSwitch` disabled, this entry is absent even if a Host plugin selects a remote host; the separate working-directory entry then shows the selected host's directory. With `allowHostSwitch` enabled, the working-directory entry still shows the Session's local directory, and [workspace instruction](../../context/agent-instructions/README.md#model-experience) paths and the [base directory of a loaded skill](../../skill/tool-skill/README.md#model-experience) end with `on host "<host>"`, which names the local alias or the execution host that holds the file, as in `Instructions from: AGENTS.md on host "build"`.
 
 ##### Verbatim text while the local host is selected
 
@@ -136,7 +138,7 @@ Tool calls run on host "<host>" (<display name>) in directory "<cwd>"; relative 
 
 #### Token effect
 
-About 12 tokens per request while the local host is selected, and about 60 while another host is selected.
+About 12 tokens per request while the local host is selected, and about 60 while another host is selected. Each instruction or skill path that names its host adds about 5 tokens. A host switch sends the workspace instructions whose files differ in the selected checkout, and the complete chain only when the working directory lies at another depth under its project root.
 
 #### KV Cache effect
 
@@ -188,7 +190,7 @@ Append-only: results join the transcript like any tool result.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Only tools that support execution hosts run on another host** — every other tool fails with `HOST_UNSUPPORTED` while another host is selected, except tools whose calls take no target machine, which declare `host: 'independent'`.
+- **Only tools that support execution hosts run on another host** — every other tool fails with `HOST_UNSUPPORTED` while another host is selected, except tools whose calls take no target machine, which declare `host: 'independent'`. The error names the selected host and suggests switching back to the local host, also when the model cannot switch hosts.
 - **The model switches hosts only where a deployment allows it** — no profile or bundle sets `allowHostSwitch`; the Execution Host bundle's New Session option selects the host through `ctx.toolExecHosts.set()`, and a composition that wants model-driven switching sets the flag.
 - **A Session that used the worktree plugin stays on this machine** — checkout records describe local directories, so `change_host` refuses to switch hosts in such a Session; start a new Session to use another host. The `parameter` and `prefix` styles do not check this, since their calls record no selection.
 - **A local directory move returns tool calls to this machine** — the working-directory service records Host moves, such as entering a worktree, as `workspace-root/change` without `host`, which selects the local host; call `change_host` again afterwards.
@@ -198,6 +200,7 @@ Append-only: results join the transcript like any tool result.
 - **Result paths carry no host** — `path` values in results are paths on the selected host, with no marker naming it.
 - **Remote confinement needs a runner for commands only** — a call on another host runs under the mode it resolved, or the wider mode a person approved on this host. The daemon's file guard fences the writes of `write`, `edit`, and `apply_patch` there on any platform, while a `bash` command under `read-only` or `workspace-write` needs a usable sandbox runner on that host (`bwrap` on Linux) and otherwise fails with `SANDBOX_UNAVAILABLE` instead of running unconfined. No additional writable roots are sent.
 - **This plugin requests no approval** — a call on another host runs without an approval prompt; policy is the only gate.
+- **The skill menu lists this machine's skills** — the Web UI's `/` menu reads the Session's local directory on this machine, so while another host is selected it can offer a skill that the agent's catalog lacks, and choosing one sends its name as plain text.
 - **Windows is not covered** — the composition test starts POSIX-tested execution-host daemons.
 
 <a id="dev-note"></a>

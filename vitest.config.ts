@@ -53,7 +53,9 @@ const windowsUnsupportedPackages = process.platform === 'win32'
 
 const windowsUnsupportedTests = process.platform === 'win32'
   ? [
-      ...windowsUnsupportedPackages.map(path => `${path}/tests/**/*.spec.ts`),
+      ...windowsUnsupportedPackages.map(path => path === 'packages/experimental/exec-host-ssh'
+        ? `${path}/tests/**/!(windows-launch|runtime-platform|node-runtime).spec.ts`
+        : `${path}/tests/**/*.spec.ts`),
       'packages/subprocess/subprocess/tests/**/*.spec.ts',
       'packages/subprocess/subprocess-local/tests/local.spec.ts',
       'packages/subprocess/subprocess-local/tests/process-inspector.spec.ts',
@@ -133,7 +135,7 @@ const windowsRunnerCoverageExclusions = process.platform === 'win32'
       'packages/session/session-persistence-jsonl/src/lease.ts',
       'packages/session/session-persistence-sqlite/src/lease.ts',
       // The macOS provider transport uses Unix sockets; POSIX lanes cover its real socket lifecycle.
-      'packages/experimental/cua-macos/src/shared-native.ts',
+      'packages/computer-use/cua-macos/src/shared-native.ts',
       // The GitHub CLI runner's suite stands in for `gh` with POSIX shell
       // scripts and skips on Windows: the Linux and macOS lanes hold its
       // per-file 100%, while the provider suite pins its callers everywhere.
@@ -229,7 +231,9 @@ const hmrRemoteBuild = fileURLToPath(new URL('./packages/client/hmr/lib/typert.r
 const connectorsRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-connectors/lib/typert.remote-client.js', import.meta.url))
 const sidechatRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-sidechat/lib/typert.remote-client.js', import.meta.url))
 const execHostRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-exec-host/lib/typert.remote-client.js', import.meta.url))
-const rewindRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-rewind/lib/typert.remote-client.js', import.meta.url))
+const cuaRemoteBuild = fileURLToPath(new URL('./packages/computer-use/cua/lib/typert.remote-client.js', import.meta.url))
+const appCastRemoteBuild = fileURLToPath(new URL('./packages/computer-use/app-cast/lib/typert.remote-client.js', import.meta.url))
+const frameForwardingRemoteBuild = fileURLToPath(new URL('./packages/shared-texture/frame-forwarding/lib/typert.remote-client.js', import.meta.url))
 const generatedRemoteAliases = {
   ...existsSync(hmrRemoteBuild) ? {} : {
     '@deepseek-ai/dsh-client-hmr/remote': fileURLToPath(new URL('./packages/client/hmr/tests/generated-remote-stub.ts', import.meta.url)),
@@ -252,14 +256,21 @@ const generatedRemoteAliases = {
   ...existsSync(autoResumeRemoteBuild) ? {} : {
     '@deepseek-ai/dsh-session-auto-resume/remote': fileURLToPath(new URL('./packages/experimental/session-auto-resume/tests/generated-remote-stub.ts', import.meta.url)),
   },
-  ...existsSync(rewindRemoteBuild) ? {} : {
-    '@deepseek-ai/dsh-client-ui-rewind/remote': fileURLToPath(new URL('./packages/experimental/client-ui-rewind/tests/generated-remote-stub.ts', import.meta.url)),
+  ...existsSync(cuaRemoteBuild) ? {} : {
+    '@deepseek-ai/dsh-cua/remote': fileURLToPath(new URL('./packages/computer-use/cua/tests/generated-remote-stub.ts', import.meta.url)),
+  },
+  ...existsSync(appCastRemoteBuild) ? {} : {
+    '@deepseek-ai/dsh-app-cast/remote': fileURLToPath(new URL('./packages/computer-use/app-cast/tests/generated-remote-stub.ts', import.meta.url)),
+  },
+  ...existsSync(frameForwardingRemoteBuild) ? {} : {
+    '@deepseek-ai/dsh-frame-forwarding/remote': fileURLToPath(new URL('./packages/shared-texture/frame-forwarding/tests/generated-remote-stub.ts', import.meta.url)),
   },
 }
 const testingAliases = { ...claudeCodeTestingAliases, ...generatedRemoteAliases }
 const testPlugins = () => [
   pathsPlugin(),
   standardDecoratorPlugin(),
+  sourceRemotePlugin(import.meta.dirname, '@deepseek-ai/dsh-device-hub'),
   sourceRemotePlugin(import.meta.dirname, '@deepseek-ai/dsh-client-remote-connection'),
 ]
 
@@ -390,6 +401,10 @@ export default defineConfig({
         // inspector session, or a browser realm, outside attributable parent
         // Vitest coverage.
         'packages/experimental/inspector/src/client/**',
+        // The Slot inspector binds live page DOM and browser layout geometry;
+        // source specs pin the query and state branches and the tab-host Web
+        // e2e owns the assembled browser interaction.
+        'packages/experimental/client-ui-slot-inspector/src/client/**',
         'packages/experimental/inspector/src/host/bridge/**',
         'packages/experimental/inspector/src/host/cdp/**',
         'packages/experimental/inspector/src/worker/bridge/**',
@@ -429,7 +444,7 @@ export default defineConfig({
         'packages/experimental/client-ui-read-aloud/src/client/index.ts',
         // The permission entry binds generated Remote code; cua-permissions.e2e.ts covers
         // its built entry, while source tests exercise mountCuaPermissions and its UI.
-        'packages/experimental/cua/src/client/index.ts',
+        'packages/computer-use/cua/src/client/index.ts',
         // The mods band entry imports the bridge's generated Remote contribution, which exists only in lib;
         // the Web snapshot exercises the built entry, while source tests cover mountModsBand.
         'packages/experimental/client-ui-claude-code-mods/src/client/index.ts',
@@ -443,9 +458,9 @@ export default defineConfig({
         // the built Desktop Client loads it, while source tests cover mountOfficePreview.
         'packages/experimental/client-ui-office-frame-forwarding/src/client/index.ts',
         // The frame-forwarding entry imports its generated Remote contribution the same way; source tests cover mountFrameForwarding.
-        'packages/experimental/frame-forwarding/src/client/index.ts',
+        'packages/shared-texture/frame-forwarding/src/client/index.ts',
         // The application casting entry imports its generated Remote contribution the same way; source tests cover mountAppCast.
-        'packages/experimental/app-cast/src/client/index.ts',
+        'packages/computer-use/app-cast/src/client/index.ts',
         // Slash/command/input round: per-file gaps deferred with the same
         // client-lane debt. TODO(gui): cover and remove with the lane above.
         'packages/client/ui-commands/src/index.ts',

@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-10-13-cua-continuous-hover.md
+2026-10-13-cua-continuous-hover.md: d2e8c9d830e0e2eae35db84bd22a25b6b7567426
+2026-10-13-cua-continuous-hover.zh.md: 1e156f3fa418b7c15b70a69cb28f512bcec42066

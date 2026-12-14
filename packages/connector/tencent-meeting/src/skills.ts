@@ -12,10 +12,10 @@ export const ENTRY = fileURLToPath(new URL('../skills/tencent-meeting/SKILL.md',
  */
 export const TMEET_SKILLS: UpstreamSkillSet = {
   repository: 'TencentCloud/tencentmeeting-cli',
-  commit: 'e631b355da2b001d24b82f453b65d96f39c59865',
+  commit: 'fae35f62615d2b9edf2fa3683957bbaab872e00b',
   directory: 'skills/tmeet-skill',
   exclude: ['skills/tmeet-skill/scripts/agent_init.py'],
   license: 'LICENSE',
-  bytes: 181_429,
-  sha256: '9bbdf81af17a49e1610063acd2a29f274313411e64a91e028588e3feb55bb7db',
+  bytes: 190_307,
+  sha256: '67226c613c4e0ac4013b2dec9b5c1d11d445d0e067f8cee787de7bff95745caf',
 }

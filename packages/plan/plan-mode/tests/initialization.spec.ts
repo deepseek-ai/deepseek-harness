@@ -22,7 +22,7 @@ describe('plan-mode activation', () => {
     })
     await memory.plugin(MemorySessionDataService)
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     const adapter = new MockAdapter([textResponse('ready')])
     ctx.llm.registerAdapter(['mock'], adapter)
     const seed = await createUnpublishedSession(memory, { id: brandString<SessionId>('plan-seed') })

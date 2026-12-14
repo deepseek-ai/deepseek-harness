@@ -23,10 +23,14 @@ export const zh = {
   attachmentEnded: '终端连接已结束，请重新连接。',
   invalidOutput: '终端画面传输异常，请重新连接。',
   terminalLimit: '终端数量已达上限，请关闭不用的终端后重试。已退出的终端也计入数量。',
-  'badge.agent': 'Agent', 'badge.agentHint': '由 Agent 打开。你一输入就由你接管，Agent 之后只能读取。',
+  'badge.agent': 'Agent', 'badge.agentHint': '由 Agent 打开。你一输入就由你接管，交还之前 Agent 只能读取。',
   'badge.sandbox': '沙箱',
   'badge.readOnlyHint': '命令在 Agent 的只读沙箱里运行，包括你在这里输入的命令。',
   'badge.workspaceWriteHint': '命令在 Agent 的工作区沙箱里运行，包括你在这里输入的命令。',
+  'handBack.action': '交还给 Agent', 'handBack.hint': '交还后 Agent 可以继续向这个终端输入；你再次输入会重新接管。',
+  'handBack.confirmTitle': '把终端交还给 Agent？',
+  'handBack.confirmBody': '终端里可能有程序正在运行。交还后，Agent 的输入会直接发给它。',
+  'handBack.cancel': '取消', 'handBack.close': '关闭',
 } satisfies Record<string, string>
 
 /** English terminal copy. */
@@ -45,10 +49,14 @@ export const en = {
   attachmentEnded: 'The terminal connection ended. Reconnect to continue.',
   invalidOutput: 'The terminal screen could not be received. Reconnect to recover it.',
   terminalLimit: 'The terminal limit has been reached. Close unused terminals and try again. Exited terminals also count toward the limit.',
-  'badge.agent': 'Agent', 'badge.agentHint': 'Opened by the agent. Typing here takes over; the agent can then only read it.',
+  'badge.agent': 'Agent', 'badge.agentHint': 'Opened by the agent. Typing here takes over; the agent can then only read it until you hand it back.',
   'badge.sandbox': 'Sandbox',
   'badge.readOnlyHint': "Commands run in the agent's read-only sandbox, including commands you type here.",
   'badge.workspaceWriteHint': "Commands run in the agent's workspace sandbox, including commands you type here.",
+  'handBack.action': 'Hand back to agent', 'handBack.hint': 'The agent can type into this terminal again; typing here takes over once more.',
+  'handBack.confirmTitle': 'Hand this terminal back to the agent?',
+  'handBack.confirmBody': "A program may be running in this terminal. After you hand it back, the agent's input goes straight to that program.",
+  'handBack.cancel': 'Cancel', 'handBack.close': 'Close',
 } satisfies Record<keyof typeof zh, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -82,10 +90,14 @@ export const ja = {
   'invalidOutput': 'ターミナル画面を受信できませんでした。再接続して復元してください。',
   'terminalLimit': 'ターミナルの上限に達しました。未使用のターミナルを閉じて再試行してください。終了したターミナルも上限に含まれます。',
   'badge.agent': 'エージェント',
-  'badge.agentHint': 'エージェントが開きました。ここで入力すると操作を引き継ぎ、以後エージェントは読み取りのみ可能になります。',
+  'badge.agentHint': 'エージェントが開きました。ここで入力すると操作を引き継ぎ、戻すまでエージェントは読み取りのみ可能になります。',
   'badge.sandbox': 'サンドボックス',
   'badge.readOnlyHint': 'コマンドはエージェントの読み取り専用サンドボックスで実行されます（ここで入力したコマンドも含みます）。',
   'badge.workspaceWriteHint': 'コマンドはエージェントのワークスペースサンドボックスで実行されます（ここで入力したコマンドも含みます）。',
+  'handBack.action': 'エージェントに戻す', 'handBack.hint': 'エージェントが再びこのターミナルに入力できるようになります。ここで入力すると、もう一度操作を引き継ぎます。',
+  'handBack.confirmTitle': 'このターミナルをエージェントに戻しますか？',
+  'handBack.confirmBody': 'このターミナルでプログラムが実行中の可能性があります。戻すと、エージェントの入力はそのプログラムに直接送られます。',
+  'handBack.cancel': 'キャンセル', 'handBack.close': '閉じる',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -104,10 +116,14 @@ export const es = {
   attachmentEnded: 'La conexión del terminal terminó. Vuelva a conectarse para continuar.',
   invalidOutput: 'No se pudo recibir la pantalla del terminal. Vuelva a conectarse para recuperarlo.',
   terminalLimit: 'Se ha alcanzado el límite terminal. Cierre los terminales no utilizados y vuelva a intentarlo. Las terminales salidas también cuentan para el límite.',
-  'badge.agent': 'Agente', 'badge.agentHint': 'Abierto por el agente. Al escribir aquí toma el control; después el agente solo podrá leerlo.',
+  'badge.agent': 'Agente', 'badge.agentHint': 'Abierto por el agente. Al escribir aquí toma el control; hasta que lo devuelva, el agente solo podrá leerlo.',
   'badge.sandbox': 'Sandbox',
   'badge.readOnlyHint': 'Los comandos se ejecutan en el sandbox de solo lectura del agente, incluidos los que escriba aquí.',
   'badge.workspaceWriteHint': 'Los comandos se ejecutan en el sandbox del espacio de trabajo del agente, incluidos los que escriba aquí.',
+  'handBack.action': 'Devolver al agente', 'handBack.hint': 'El agente podrá volver a escribir en este terminal; si escribe aquí, tomará el control de nuevo.',
+  'handBack.confirmTitle': '¿Devolver este terminal al agente?',
+  'handBack.confirmBody': 'Puede que haya un programa en ejecución en este terminal. Al devolverlo, lo que escriba el agente irá directamente a ese programa.',
+  'handBack.cancel': 'Cancelar', 'handBack.close': 'Cerrar',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -126,10 +142,14 @@ export const fr = {
   attachmentEnded: 'La connexion du terminal est terminée. Reconnectez-vous pour continuer.',
   invalidOutput: "L'écran du terminal n'a pas pu être reçu. Reconnectez-vous pour le récupérer.",
   terminalLimit: 'La limite terminale a été atteinte. Fermez les terminaux inutilisés et réessayez. Les terminaux sortis comptent également dans la limite.',
-  'badge.agent': 'Agent', 'badge.agentHint': 'Ouvert par l’agent. Saisir du texte ici vous en donne le contrôle ; l’agent ne peut ensuite que le lire.',
+  'badge.agent': 'Agent', 'badge.agentHint': 'Ouvert par l’agent. Saisir du texte ici vous en donne le contrôle ; l’agent ne peut alors que le lire, jusqu’à ce que vous le lui rendiez.',
   'badge.sandbox': 'Sandbox',
   'badge.readOnlyHint': 'Les commandes s’exécutent dans le sandbox en lecture seule de l’agent, y compris celles que vous saisissez ici.',
   'badge.workspaceWriteHint': 'Les commandes s’exécutent dans le sandbox de l’espace de travail de l’agent, y compris celles que vous saisissez ici.',
+  'handBack.action': 'Rendre à l’agent', 'handBack.hint': 'L’agent pourra de nouveau saisir dans ce terminal ; si vous y saisissez du texte, vous en reprenez le contrôle.',
+  'handBack.confirmTitle': 'Rendre ce terminal à l’agent ?',
+  'handBack.confirmBody': 'Un programme est peut-être en cours d’exécution dans ce terminal. Une fois le terminal rendu, la saisie de l’agent ira directement à ce programme.',
+  'handBack.cancel': 'Annuler', 'handBack.close': 'Fermer',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -148,10 +168,14 @@ export const de = {
   attachmentEnded: 'Die Terminalverbindung wurde beendet. Stellen Sie die Verbindung wieder her, um fortzufahren.',
   invalidOutput: 'Der Terminalbildschirm konnte nicht empfangen werden. Stellen Sie die Verbindung wieder her, um es wiederherzustellen.',
   terminalLimit: 'Das Endlimit wurde erreicht. Schließen Sie nicht verwendete Terminals und versuchen Sie es erneut. Auch verlassene Terminals werden auf das Limit angerechnet.',
-  'badge.agent': 'Agent', 'badge.agentHint': 'Vom Agenten geöffnet. Wenn Sie hier tippen, übernehmen Sie die Kontrolle; der Agent kann es danach nur noch lesen.',
+  'badge.agent': 'Agent', 'badge.agentHint': 'Vom Agenten geöffnet. Wenn Sie hier tippen, übernehmen Sie die Kontrolle; bis Sie es zurückgeben, kann der Agent es nur lesen.',
   'badge.sandbox': 'Sandbox',
   'badge.readOnlyHint': 'Befehle laufen in der schreibgeschützten Sandbox des Agenten, auch Befehle, die Sie hier eingeben.',
   'badge.workspaceWriteHint': 'Befehle laufen in der Arbeitsbereich-Sandbox des Agenten, auch Befehle, die Sie hier eingeben.',
+  'handBack.action': 'An Agent zurückgeben', 'handBack.hint': 'Der Agent kann wieder in dieses Terminal schreiben; wenn Sie hier tippen, übernehmen Sie erneut die Kontrolle.',
+  'handBack.confirmTitle': 'Dieses Terminal an den Agenten zurückgeben?',
+  'handBack.confirmBody': 'In diesem Terminal läuft möglicherweise ein Programm. Nach der Rückgabe gehen die Eingaben des Agenten direkt an dieses Programm.',
+  'handBack.cancel': 'Abbrechen', 'handBack.close': 'Schließen',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -170,10 +194,14 @@ export const ru = {
   attachmentEnded: 'Терминальное соединение завершилось. Подключитесь повторно, чтобы продолжить.',
   invalidOutput: 'Не удалось получить экран терминала. Повторно подключитесь, чтобы восстановить его.',
   terminalLimit: 'Достигнут лимит терминала. Закройте неиспользуемые терминалы и повторите попытку. Вышедшие терминалы также учитываются в лимите.',
-  'badge.agent': 'Агент', 'badge.agentHint': 'Открыт агентом. Если вы начнёте вводить здесь, управление перейдёт к вам; после этого агент сможет только читать его.',
+  'badge.agent': 'Агент', 'badge.agentHint': 'Открыт агентом. Если вы начнёте вводить здесь, управление перейдёт к вам; пока вы не вернёте терминал, агент сможет только читать его.',
   'badge.sandbox': 'Песочница',
   'badge.readOnlyHint': 'Команды выполняются в песочнице агента только для чтения, включая команды, которые вы вводите здесь.',
   'badge.workspaceWriteHint': 'Команды выполняются в песочнице рабочей области агента, включая команды, которые вы вводите здесь.',
+  'handBack.action': 'Вернуть агенту', 'handBack.hint': 'Агент снова сможет вводить команды в этот терминал; если вы начнёте вводить здесь, управление опять перейдёт к вам.',
+  'handBack.confirmTitle': 'Вернуть этот терминал агенту?',
+  'handBack.confirmBody': 'Возможно, в этом терминале выполняется программа. После возврата ввод агента будет поступать прямо в неё.',
+  'handBack.cancel': 'Отмена', 'handBack.close': 'Закрыть',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -192,8 +220,12 @@ export const pt = {
   attachmentEnded: 'A conexão do terminal terminou. Reconecte para continuar.',
   invalidOutput: 'A tela do terminal não pôde ser recebida. Reconecte para recuperá-lo.',
   terminalLimit: 'O limite terminal foi atingido. Feche os terminais não utilizados e tente novamente. Os terminais encerrados também contam para o limite.',
-  'badge.agent': 'Agente', 'badge.agentHint': 'Aberto pelo agente. Digitar aqui assume o controle; depois o agente só poderá lê-lo.',
+  'badge.agent': 'Agente', 'badge.agentHint': 'Aberto pelo agente. Digitar aqui assume o controle; até você devolvê-lo, o agente só poderá lê-lo.',
   'badge.sandbox': 'Sandbox',
   'badge.readOnlyHint': 'Os comandos são executados no sandbox somente leitura do agente, incluindo os que você digitar aqui.',
   'badge.workspaceWriteHint': 'Os comandos são executados no sandbox do espaço de trabalho do agente, incluindo os que você digitar aqui.',
+  'handBack.action': 'Devolver ao agente', 'handBack.hint': 'O agente poderá voltar a digitar neste terminal; se você digitar aqui, assumirá o controle novamente.',
+  'handBack.confirmTitle': 'Devolver este terminal ao agente?',
+  'handBack.confirmBody': 'Pode haver um programa em execução neste terminal. Depois de devolvê-lo, o que o agente digitar irá diretamente para esse programa.',
+  'handBack.cancel': 'Cancelar', 'handBack.close': 'Fechar',
 } satisfies Record<keyof typeof en, string>

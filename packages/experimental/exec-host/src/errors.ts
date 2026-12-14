@@ -19,6 +19,7 @@ export { SANDBOX_DENIED, SANDBOX_UNAVAILABLE }
  *   send its result; `remote` describes which.
  * - `EXEC_HOST_INVALID_RESULT`: the remote function's result failed the run's result validation.
  * - `EXEC_HOST_DISPOSED`: the service was disposed.
+ * - `EXEC_HOST_COPY_FAILED`: a file copy was refused, failed, or ended without confirmation; its destination is not usable.
  * - `EXEC_HOST_PROTOCOL_UNSUPPORTED`: the two ends cannot work together — different protocol majors, or a daemon that
  *   lacks a capability this host requires; nothing ran.
  * - `EXEC_HOST_DAEMON_UPGRADE_REQUIRED`: a transport found a daemon file that only a person can reconcile; it reports
@@ -33,6 +34,7 @@ export type ExecHostErrorCode =
   | 'EXEC_HOST_RUN_FAILED'
   | 'EXEC_HOST_INVALID_RESULT'
   | 'EXEC_HOST_DISPOSED'
+  | 'EXEC_HOST_COPY_FAILED'
   | typeof EXEC_HOST_PROTOCOL_UNSUPPORTED
   | typeof EXEC_HOST_DAEMON_UPGRADE_REQUIRED
   | typeof SANDBOX_UNAVAILABLE

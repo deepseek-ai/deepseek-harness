@@ -23,6 +23,7 @@ import type { ScheduleCatalogEntry, ScheduleRecord } from '@deepseek-ai/dsh-sche
 import * as ToolSchedule from '../src/index.ts'
 import { agentFor, boundTask, harness, mountToolSchedule, PromptRuntime, seedTasks } from './harness.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const TOOL_NAMES = ['schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view']
 const AUTHORIZATION = 'Only create or modify scheduled tasks at the user\'s explicit request; '
@@ -234,7 +235,7 @@ describe('Schedule model tools', () => {
   it('refuses every call from a registered delegated child whose scope mounts the tools', async () => {
     const test = await harness(); tests.push(test)
     const child = await agentFor(test.ctx, 'delegated-child', { delegationDepth: 1 })
-    await test.ctx.agents.register(child)
+    await registerTestAgent(test.ctx, child)
     await mountToolSchedule(test.ctx, child)
     for (const [name, args] of CALLS) {
       const result = await executeToolFixture(test.ctx, {
@@ -249,7 +250,7 @@ describe('Schedule model tools', () => {
   it('fails with the coded depth error when the caller carries an invalid runtime delegation depth', async () => {
     const test = await harness(); tests.push(test)
     const caller = { ...await agentFor(test.ctx, 'invalid-depth'), options: { subagentDepth: -1 } }
-    await test.ctx.agents.register(caller)
+    await registerTestAgent(test.ctx, caller)
     await mountToolSchedule(test.ctx, caller)
     for (const [name, args] of CALLS) {
       const result = await executeToolFixture(test.ctx, {

@@ -6,5 +6,6 @@ recording: authored
 header:
   class: web-ptc-official-subagent
   pin: true
+  toolSchemasSource: session/ptc-turn
 workspace:
   final: true

@@ -305,7 +305,7 @@ export function countCordisRootReads(reads: readonly CordisRootRead[]): CordisRo
  * @param prune - remove stale entries only after establishing that no new read exists.
  * @param exemptions - repository paths left unscanned, each of which must still read the root.
  * @returns the number of recorded reads still present.
- * @throws for new reads, malformed inventories, stale entries without pruning, or stale exemptions.
+ * @throws for new reads, malformed inventories, or stale exemptions.
  */
 export function verifyCordisRoot(
   repoRoot: string,

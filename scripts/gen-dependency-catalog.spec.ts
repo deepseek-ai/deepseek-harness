@@ -1,13 +1,13 @@
-/** Production dependency selection and offline catalog freshness regressions. */
+/** Production dependency selection, rendering, and npm environment isolation regressions. */
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runCommandWithTimeout } from './benchmark-npm-resolution.ts'
 import {
-  collectDependencies, computeDependencyCatalog, createNpmResolutionEnvironment,
-  deduplicateDependencies, isDependencyCatalogCurrent,
+  collectDependencies, createNpmResolutionEnvironment,
+  deduplicateDependencies, renderDependencyCatalog,
 } from './gen-dependency-catalog.ts'
 
 const roots: string[] = []
@@ -43,15 +43,16 @@ function lockfile() {
   return lock
 }
 
-function fixture(): string {
-  const root = mkdtempSync(join(tmpdir(), 'dsh-dependency-catalog-test-'))
-  roots.push(root)
-  mkdirSync(join(root, 'scripts/dependency-catalog'), { recursive: true })
-  writeFileSync(join(root, 'scripts/dependency-catalog/package-lock.json'), JSON.stringify(lockfile()))
-  writeFileSync(join(root, 'scripts/dependency-catalog/resolution.json'), JSON.stringify({
+function metadata() {
+  return {
     capturedAt: '2026-09-12T00:00:00.000Z', npm: '11.17.0', node: '24.19.0',
     platform: 'darwin', arch: 'arm64', registry: 'https://registry.npmjs.org/', installStrategy: 'hoisted',
-  }))
+  }
+}
+
+function temporaryRoot(): string {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-dependency-catalog-test-'))
+  roots.push(root)
   return root
 }
 
@@ -118,36 +119,36 @@ describe('published npm dependency catalog', () => {
     expect(packages.flatMap(entry => entry.installations)).toHaveLength(rows.length)
   })
 
-  it('rejects missing, edited, or stale JSON without rewriting it', () => {
-    const root = fixture()
-    const output = computeDependencyCatalog(root)
-    const path = join(root, 'docs/dependency-catalog.json')
-    expect(isDependencyCatalogCurrent(root)).toBe(false)
-    mkdirSync(join(root, 'docs'))
-    writeFileSync(path, output)
-    expect(isDependencyCatalogCurrent(root)).toBe(true)
-    writeFileSync(path, `${output}stale\n`)
-    expect(isDependencyCatalogCurrent(root)).toBe(false)
-    expect(readFileSync(path, 'utf8')).toBe(`${output}stale\n`)
-    writeFileSync(path, output)
-    const updated = lockfile()
-    updated.packages['node_modules/peer'].version = '3.1.0'
-    writeFileSync(join(root, 'scripts/dependency-catalog/package-lock.json'), JSON.stringify(updated))
-    expect(isDependencyCatalogCurrent(root)).toBe(false)
+  it('renders deterministic JSON with validated resolution metadata', () => {
+    const output = renderDependencyCatalog(lockfile(), metadata())
+    expect(output.endsWith('\n')).toBe(true)
+    const parsed = JSON.parse(output) as {
+      package: string
+      version: string
+      requested: string
+      resolution: ReturnType<typeof metadata>
+      dependencies: { name: string; version: string }[]
+    }
+    expect(parsed).toMatchObject({
+      package: '@deepseek-ai/dsh',
+      version: '1.0.0',
+      requested: '@deepseek-ai/dsh@latest',
+      resolution: metadata(),
+    })
+    expect(parsed.dependencies.length).toBeGreaterThan(0)
+    expect(renderDependencyCatalog(lockfile(), metadata())).toBe(output)
   })
 
   it('rejects non-public package sources and incorrect registry metadata', () => {
     const input = lockfile()
     Object.assign(input.packages['node_modules/library'], { resolved: 'https://private.invalid/library.tgz' })
     expect(() => collectDependencies(input)).toThrow('not resolved from the public npm registry')
-    const root = fixture()
-    const metadataPath = join(root, 'scripts/dependency-catalog/resolution.json')
-    writeFileSync(metadataPath, JSON.stringify({ registry: 'https://private.invalid/', installStrategy: 'hoisted' }))
-    expect(() => computeDependencyCatalog(root)).toThrow('expected the public npm registry and hoisted install strategy')
+    expect(() => renderDependencyCatalog(lockfile(), { registry: 'https://private.invalid/', installStrategy: 'hoisted' }))
+      .toThrow('expected the public npm registry and hoisted install strategy')
   })
 
   it('isolates scoped registries, resolver settings, and caches from user, global, and environment configuration', async () => {
-    const root = fixture()
+    const root = temporaryRoot()
     const userConfig = join(root, 'user.npmrc')
     const globalConfig = join(root, 'global.npmrc')
     writeFileSync(userConfig, '@deepseek-ai:registry=https://user-override.invalid/\nstrict-peer-deps=true\n')
@@ -180,9 +181,5 @@ describe('published npm dependency catalog', () => {
     expect(settings['@other:registry']).toBeUndefined()
     expect(isolated['NPM_CONFIG_USER_AGENT']).toBeUndefined()
     expect(inherited['npm_config_userconfig']).toBe(userConfig)
-  })
-
-  it('keeps the checked-in JSON synchronized with its recorded npm resolution', () => {
-    expect(isDependencyCatalogCurrent(resolve(import.meta.dirname, '..'))).toBe(true)
   })
 })

@@ -701,6 +701,65 @@ describe.skipIf(process.platform === 'win32')('Web sidebar terminal', () => {
     expect(tripwire.pageErrors).toEqual([])
   })
 
+  it('hands a taken-over Agent terminal back to its Agent, confirming while a program holds the foreground', async () => {
+    onTestFailed(() => saveFailureShot(page, 'sidebar-terminal-hand-back'))
+    const agent = scaffold.ctx.agents.list()[0]!
+    const policy = agent.ctx.get('sandboxPolicy')!.resolve({ session: agent.session })
+    const terminal = await scaffold.ctx.terminalController.openForAgent(agent, {
+      title: 'publish', cols: 100, rows: 30, policy: { ...policy, mode: 'danger-full-access' }, preferredShells: [],
+    }, new AbortController().signal)
+    const screen = page.locator('.xterm-rows:visible')
+    await expect.poll(() => screen.innerText(), { timeout: 20_000 }).toContain('bash-')
+    const body = page.locator('[data-sidebar-terminal]')
+    const tab = page.locator('[data-dockkit-tab][aria-selected="true"]')
+    const handBack = body.getByRole('button', { name: 'Hand back to agent' })
+    const confirmation = page.getByRole('dialog', { name: 'Hand this terminal back to the agent?' })
+    await expect.poll(() => tab.innerText()).toContain('Agent')
+    expect(await handBack.count()).toBe(0)
+
+    // The Agent's command waits for a code; the person's first key takes the terminal over.
+    await terminal.write("sh -c 'printf \"CODE: \"; read code; echo \"got=$code\"'\r")
+    await expect.poll(() => screen.innerText()).toContain('CODE: ')
+    const rows = (): number => scaffold.ctx.terminalController.list(agent.id)[0]!.rows
+    const fitted = rows()
+    await page.locator('.xterm-helper-textarea:visible').click()
+    await page.keyboard.insertText('48')
+    await handBack.waitFor()
+    expect(terminal.info.control).toBe('user')
+    await expect(terminal.write('x')).rejects.toMatchObject({ code: 'user-control' })
+    expect(await tab.innerText()).not.toContain('Agent')
+    // The action floats over the screen, so the terminal keeps its size.
+    expect(rows()).toBe(fitted)
+    await body.screenshot({ path: `${shots}/hand-back.png`, animations: 'disabled' })
+
+    // `sh` still holds the foreground: the person has to confirm, and may decline.
+    await handBack.click()
+    await confirmation.waitFor()
+    await confirmation.getByRole('button', { name: 'Cancel' }).click()
+    await confirmation.waitFor({ state: 'hidden' })
+    expect(terminal.info.control).toBe('user')
+    await handBack.click()
+    await confirmation.getByRole('button', { name: 'Hand back to agent' }).click()
+    await handBack.waitFor({ state: 'detached' })
+    expect(terminal.info.control).toBe('agent')
+    await expect.poll(() => tab.innerText()).toContain('Agent')
+    // The Agent's input continues the line the person left in the foreground program.
+    await terminal.write('29\r')
+    await expect.poll(() => screen.innerText()).toContain('got=4829')
+
+    // Back at the shell prompt a hand-back needs no confirmation.
+    await page.locator('.xterm-helper-textarea:visible').click()
+    await page.keyboard.insertText('echo person')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => screen.innerText()).toContain('\nperson')
+    await handBack.click()
+    await handBack.waitFor({ state: 'detached' })
+    expect(await confirmation.count()).toBe(0)
+    await terminal.write("printf 'AGENT_%s\\n' AGAIN\r")
+    await expect.poll(() => screen.innerText()).toContain('AGENT_AGAIN')
+    expect(tripwire.pageErrors).toEqual([])
+  })
+
 })
 
 function contrastRatio(first: string, second: string): number {

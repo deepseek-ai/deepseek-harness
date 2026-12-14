@@ -120,6 +120,11 @@ describe('session-telemetry-otel through the production headless profile', () =>
       }
     }
 
+    const shipped = new Map(records[0]!.record.attributes?.map(attribute => [attribute.key, attribute.value['stringValue']]) ?? [])
+    expect(shipped.get('os_name')).toBeTypeOf('string')
+    expect(shipped.get('shell_impl')).toMatch(/^(gnu-bash|zsh|dash|busybox-ash|fish|mksh|pwsh-[567]|other)$/)
+    expect(shipped.get('sandbox_mode')).toBe('workspace-write')
+
     const types = eventTypes(output.captures)
     for (const expected of ['turn/start', 'user/message', 'tool/call', 'tool/result', 'assistant/message', 'turn/end']) {
       expect(types, expected).toContain(expected)

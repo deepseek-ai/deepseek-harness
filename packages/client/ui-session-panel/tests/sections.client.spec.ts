@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { StoredEntry } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { SessionPanelActivity } from '../src/client/activities.ts'
 import { orderSections, projectSections } from '../src/client/sections.ts'
+import type { SessionPanelSection } from '../src/client/slots.ts'
 
 function entry(id: string, order: number | undefined, label: StoredEntry['options']['label'], registrant?: string): StoredEntry {
   return {
@@ -10,41 +12,66 @@ function entry(id: string, order: number | undefined, label: StoredEntry['option
   }
 }
 
+function activity(id: string, title: string, order?: number): SessionPanelActivity {
+  return {
+    id,
+    title: () => title,
+    ...order === undefined ? {} : { order },
+    observe: () => ({ getSnapshot: () => [], subscribe: () => () => {} }),
+  }
+}
+
 describe('projectSections', () => {
-  it('orders sections by ascending order, keeping registration order for ties, and resolves locale thunks', () => {
+  it('orders slot and activity sections by ascending order, keeping registration order for ties, and resolves locale thunks', () => {
     const report = vi.fn()
     const sections = projectSections([
       entry('later', 100, 'Change requests'),
       entry('first', 0, () => 'Environment'),
       entry('tie', 100, 'Outputs'),
       entry('default', undefined, 'Default order'),
-    ], report)
+    ], report, [
+      activity('jobs', 'Jobs', 300),
+      activity('subagents', 'Subagents'),
+      // Duplicate id already registered as a custom slot section is skipped.
+      activity('later', 'Duplicate', 50),
+    ])
     expect(sections).toEqual([
-      { id: 'first', label: 'Environment' },
-      { id: 'default', label: 'Default order' },
-      { id: 'later', label: 'Change requests' },
-      { id: 'tie', label: 'Outputs' },
+      { id: 'first', label: 'Environment', kind: 'slot' },
+      { id: 'default', label: 'Default order', kind: 'slot' },
+      { id: 'later', label: 'Change requests', kind: 'slot' },
+      { id: 'tie', label: 'Outputs', kind: 'slot' },
+      { id: 'subagents', label: 'Subagents', kind: 'activity' },
+      { id: 'jobs', label: 'Jobs', kind: 'activity' },
     ])
     expect(report).not.toHaveBeenCalled()
   })
 
-  it('reports and leaves out a section that cannot be titled', () => {
+  it('reports and leaves out a slot section or activity that cannot be titled', () => {
     const report = vi.fn()
     const sections = projectSections([
       entry('untitled', 0, undefined, 'acme-plugin'),
       entry('blank', 1, ''),
       entry('titled', 2, 'Titled'),
-    ], report)
-    expect(sections).toEqual([{ id: 'titled', label: 'Titled' }])
-    expect(report).toHaveBeenCalledTimes(2)
+    ], report, [
+      activity('empty-activity', ''),
+      activity('valid-activity', 'Valid'),
+    ])
+    expect(sections).toEqual([
+      { id: 'titled', label: 'Titled', kind: 'slot' },
+      { id: 'valid-activity', label: 'Valid', kind: 'activity' },
+    ])
+    expect(report).toHaveBeenCalledTimes(3)
     expect(report.mock.calls[0]?.[0]).toContain('"untitled" from acme-plugin')
     expect(report.mock.calls[1]?.[0]).toContain('"blank" from an unknown registrant')
+    expect(report.mock.calls[2]?.[0]).toContain('activity "empty-activity"')
   })
 })
 
 describe('orderSections', () => {
-  const section = (id: string) => ({ id, label: id.toUpperCase() })
-  const registered = [section('environment'), section('changes'), section('subagents'), section('jobs')]
+  const section = (id: string, kind: SessionPanelSection['kind'] = 'slot'): SessionPanelSection => ({
+    id, label: id.toUpperCase(), kind,
+  })
+  const registered = [section('environment'), section('changes'), section('subagents', 'activity'), section('jobs', 'activity')]
   const ids = (preferred: readonly string[], sections = registered): string[] => orderSections(sections, preferred).map(entry => entry.id)
 
   it('keeps the registered order, and the same array, while the reader chose none of the live sections', () => {

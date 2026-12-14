@@ -119,7 +119,7 @@ export interface InheritedEntry {
   name: string
   /** One-line description rendered into the catalog. */
   summary: string
-  /** Source pointer such as `vendor/…:line`. */
+  /** Repository-relative source path such as `vendor/…`. */
   source: string
 }
 
@@ -1070,7 +1070,7 @@ function anchorFor(headingText: string): string[] {
   return [`<a id="${githubSlug(headingText)}"></a>`, '']
 }
 
-/** Render a subsystem `file:line` source pointer as a file-only link. */
+/** Render a source pointer as a file-only link relative to `docs/<subdir>/`. */
 function sourceLink(source: string): string {
   const file = source.split(':')[0]
   return `[\`${file}\`](../../${file})`
@@ -1169,7 +1169,7 @@ export function renderInheritedPage(policy: CordisCatalogPolicy): string {
     '',
   ]
   for (const s of policy.inheritedServices) {
-    lines.push(`- \`${s.name}\` — ${s.summary} ([\`${s.source}\`](../../${s.source.split(':')[0]}))`)
+    lines.push(`- \`${s.name}\` — ${s.summary} (${sourceLink(s.source)})`)
   }
   lines.push(
     '',
@@ -1177,7 +1177,7 @@ export function renderInheritedPage(policy: CordisCatalogPolicy): string {
     '',
   )
   for (const e of policy.inheritedEvents) {
-    lines.push(`- \`${e.name}\` — ${e.summary} ([\`${e.source}\`](../../${e.source.split(':')[0]}))`)
+    lines.push(`- \`${e.name}\` — ${e.summary} (${sourceLink(e.source)})`)
   }
   lines.push('')
   return lines.join('\n')

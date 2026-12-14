@@ -6,4 +6,5 @@ recording: authored
 header:
   class: web-minimal-compact
   pin: true
+  systemPromptSource: sdk/minimal-image-compaction
   changes: 1

@@ -274,7 +274,7 @@ export type PiAiReasoningEfforts = Partial<Record<ModelThinkingLevel, string | n
  * sets them. The gateway in front of the model decides whether their request
  * forms are accepted, and a model the installed catalog does not list has no
  * entry to inherit them from on any route
- * ([rationale](../../../../.agents/notes/implemented/architecture/2026-12-08-anthropic-conversation-updates-on-declared-routes.md)).
+ * ([rationale](../../../../.agents/notes/archived/architecture/2026-12-08-anthropic-conversation-updates-on-declared-routes.md)).
  */
 type CompatDisposition = 'offer' | 'withhold'
 

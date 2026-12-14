@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-09-24-deepseek-account-remote-model-catalog.md
+2026-09-24-deepseek-account-remote-model-catalog.md: 1dbb0af92ff1becb702bd9ee89f3059703806c26
+2026-09-24-deepseek-account-remote-model-catalog.zh.md: b021177b070010ea4461430e825c1aa712fbe6bd

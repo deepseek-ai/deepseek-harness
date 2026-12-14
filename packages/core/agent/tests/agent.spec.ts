@@ -1,4 +1,4 @@
-import { checkpointRowsOf, createUnpublishedSession, MemorySessionDataService, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createUnpublishedSession, MemorySessionDataService, unsupportedModel, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
 import { Context, Service, symbols } from '@deepseek-ai/cordis'
@@ -99,7 +99,7 @@ describe('AgentRegistry', () => {
     await agentFiber
     await ctx.plugin(TypertRegistry)
     const agent = await stubAgent(ctx, 'remote-agent')
-    const disposeAgent = await ctx.agents.register(agent)
+    const disposeAgent = await registerTestAgent(ctx, agent)
 
     const lookup = ctx.typert.lookups.get('agent')
     expect(lookup).toMatchObject({
@@ -131,10 +131,11 @@ describe('AgentRegistry', () => {
     ctx.on('agent/disposed', ({ agent }) => void lifecycle.push(`disposed:${agent.id}`))
 
     const agent = await stubAgent(ctx, 'a1')
-    const dispose = await ctx.agents.register(agent)
+    const dispose = await registerTestAgent(ctx, agent)
+    expect(ctx.fiber.getEffects().map(effect => effect.label)).toContain('registerTestAgent()')
     expect(ctx.agents.get(agent.id)).toBe(agent)
     expect(ctx.agents.list()).toEqual([agent])
-    await expect(Promise.resolve(ctx.agents.register(await stubAgent(ctx, 'a1')))).rejects.toThrow(/already registered/)
+    await expect(Promise.resolve(registerTestAgent(ctx, await stubAgent(ctx, 'a1')))).rejects.toThrow(/already registered/)
 
     await dispose()
     expect(ctx.agents.get(agent.id)).toBeUndefined()
@@ -163,7 +164,7 @@ describe('AgentRegistry', () => {
     ctx.on('agent/created', () => { throw new Error('creation veto') })
     ctx.on('agent/disposed', ({ agent }) => void lifecycle.push(`disposed:${agent.id}`))
 
-    await expect(Promise.resolve(ctx.agents.register(await stubAgent(ctx, 'vetoed')))).rejects.toThrow('creation veto')
+    await expect(Promise.resolve(registerTestAgent(ctx, await stubAgent(ctx, 'vetoed')))).rejects.toThrow('creation veto')
     expect(ctx.agents.get(brandString<SessionId>('vetoed'))).toBeUndefined()
     expect(lifecycle).toEqual(['created:vetoed', 'disposed:vetoed'])
   })
@@ -182,7 +183,7 @@ describe('AgentRegistry', () => {
     ctx.on('agent/disposed', () => Promise.reject(new Error('disposed async')) as never)
     ctx.on('agent/disposed', ({ agent }) => void heard.push(agent.id))
 
-    await expect(Promise.resolve(ctx.agents.register(await stubAgent(ctx, 'contained')))).rejects.toThrow('created async')
+    await expect(Promise.resolve(registerTestAgent(ctx, await stubAgent(ctx, 'contained')))).rejects.toThrow('created async')
     await Promise.resolve()
 
     expect(heard).toEqual(['contained'])
@@ -209,7 +210,7 @@ describe('AgentRegistry', () => {
     })
     ctx.on('agent/created', () => { order.push('second') })
     const agent = await stubAgent(ctx, 'serial')
-    const registration = ctx.agents.register(agent)
+    const registration = registerTestAgent(ctx, agent)
     const ready = Promise.resolve(registration).then(() => { order.push('ready') })
     try {
       await entered.promise

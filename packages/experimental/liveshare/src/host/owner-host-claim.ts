@@ -14,7 +14,7 @@
  * rather than a crash. Two properties differ because this directory is not session data: the claim is
  * advisory and gates Relay registrations rather than file writes, and a record naming this process is
  * reclaimed, because every host in one process shares the same owner state. The
- * [owner state note](../../../../../.agents/notes/implemented/feature/2026-11-11-liveshare-owner-state-host-claim.md)
+ * [archived owner state note](../../../../../.agents/notes/archived/feature/2026-11-11-liveshare-owner-state-host-claim.md)
  * records why a recorded claim beats kernel arbitration.
  *
  * The claim is created exclusively (`wx`), so at most one creator wins on a local filesystem. A

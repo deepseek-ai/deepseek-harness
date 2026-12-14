@@ -1,0 +1,470 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import test from 'node:test'
+import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
+
+import {
+  compileProductApprovalGlobs,
+  inspectProductApprovalDiff,
+  isCommentExemptScriptPath,
+  isCommentOrWhitespaceOnlyScriptChange,
+  isProductApprovalPath,
+  productApprovalScope,
+  scanScript,
+} from './product-approval.mjs'
+
+const exec = promisify(execFile)
+const policyPaths = JSON.parse(await readFile(new URL('approval-policy.json', import.meta.url), 'utf8')).productApprovalPaths
+
+async function createTempGitRepo(t) {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-product-approval-test-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const git = async (...args) => {
+    const { stdout } = await exec('git', ['-C', root, ...args], {
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    })
+    return stdout.trim()
+  }
+  await git('init', '-q')
+  await git('config', 'user.name', 'Approval Fixture')
+  await git('config', 'user.email', 'fixture@example.invalid')
+  await git('config', 'commit.gpgsign', 'false')
+  await git('config', 'core.hooksPath', join(root, 'no-hooks'))
+  const write = async (relPath, content) => {
+    const full = join(root, relPath)
+    await mkdir(dirname(full), { recursive: true })
+    await writeFile(full, content)
+  }
+  const commit = async (message = 'fixture') => {
+    await git('add', '-A')
+    await git('commit', '-qm', message)
+    return git('rev-parse', 'HEAD')
+  }
+  return { root, git, write, commit }
+}
+
+test('matches the repository Product Approval include and exclude path patterns', () => {
+  const repositoryGlobs = compileProductApprovalGlobs(policyPaths)
+  const included = [
+    'apps/desktop/src/main.ts',
+    'apps/desktop/src/client/WelcomePage.tsx',
+    'apps/desktop/src/assets/icon.png',
+    'packages/account/deepseek-account/locale/en.json',
+    'packages/client/ui-chat/locale/sub/zh.json',
+    'packages/client/modules/src/index.ts',
+    'packages/client/ui-chat/src/client/conversation-nodes/tool.ts',
+    'packages/client/ui-chat/src/client/App.tsx',
+    'packages/client/ui-chat/src/client/App.module.css',
+    'packages/web/web-deepseek-api/src/index.js',
+    'packages/web/web-deepseek-api/src/index.mjs',
+    'packages/web/web-deepseek-api/src/index.cjs',
+    'packages/bundle/base/src/cordis.yaml',
+    'packages/bundle/base/src/cordis.yml',
+    'packages/client/ui-primitives/src/icon.svg',
+    'packages/client/ui-primitives/src/README.md',
+    'packages/experimental/client-ui-exec-host/src/client/ExecHostOption.tsx',
+    'packages/experimental/tool-exec-host/src/index.ts',
+    'packages/fs/fs-exec-host/src/index.ts',
+    'packages/experimental/client-ui-im-connector/src/client/AddBotDialog.tsx',
+    'packages/experimental/imagegen/src/index.ts',
+  ]
+  for (const path of included) {
+    assert.equal(isProductApprovalPath(path, repositoryGlobs), true, path)
+  }
+
+  const excluded = [
+    '',
+    'docs/architecture.md',
+    'scripts/verify-doc-refs.ts',
+    'apps/desktop/tests/main.spec.ts',
+    'apps/web/src/index.ts',
+    'packages/core/session/src/session.ts',
+    'packages/core/session/locale/en.json',
+    'packages/test-support/llm-mock-server/src/index.ts',
+    'packages/typert/typert/src/index.ts',
+    'packages/experimental/exec-host/src/types.ts',
+    'packages/experimental/exec-host-local/src/index.ts',
+    'packages/experimental/exec-host-ssh/src/bootstrap/daemon.ts',
+    'packages/experimental/exec-host-ssh-config/locale/en.json',
+    'packages/experimental/im/src/index.ts',
+    'packages/experimental/im-connector-lark/src/index.ts',
+    'packages/experimental/im-bundle/locale/en.json',
+    'packages/extensions/cordis-host-runner/src/api-catalog.ts',
+    'packages/extensions/cordis-client-runner/src/client/api-catalog.ts',
+    'packages/extensions/cordis-client-runner/src/client/slot-catalog.ts',
+    'packages/client/ui-chat/tests/tool.spec.ts',
+    'packages/client/ui-chat/README.md',
+    'packages/client/ui-chat/src/data.json',
+    'packages/client/src/index.ts',
+  ]
+  for (const path of excluded) {
+    assert.equal(isProductApprovalPath(path, repositoryGlobs), false, path)
+  }
+
+  // Ordered negation and re-inclusion + single-character `?` wildcard
+  const ordered = compileProductApprovalGlobs([
+    'packages/**/*.ts',
+    '!packages/core/**/*',
+    'packages/core/keep?.ts',
+  ])
+  assert.equal(isProductApprovalPath('packages/client/a.ts', ordered), true)
+  assert.equal(isProductApprovalPath('packages/core/skip.ts', ordered), false)
+  assert.equal(isProductApprovalPath('packages/core/keep1.ts', ordered), true)
+  assert.equal(isProductApprovalPath('packages/core/keep12.ts', ordered), false)
+
+  for (const [invalid, message] of [
+    [[], /non-empty array/u],
+    [[''], /non-empty strings/u],
+    [['!packages/core/**/*'], /at least one positive/u],
+    [['/abs/path.ts'], /invalid productApprovalPaths glob/u],
+    [['trailing/'], /invalid productApprovalPaths glob/u],
+    [['a//b.ts'], /invalid productApprovalPaths glob/u],
+    [['a\\b.ts'], /invalid productApprovalPaths glob/u],
+    [['packages/*/src/*.{ts,tsx}'], /unsupported glob syntax/u],
+    [['packages/[a-z]/src/*.ts'], /unsupported glob syntax/u],
+    [['packages/a]/src/*.ts'], /unsupported glob syntax/u],
+    [['packages/../secret.ts'], /invalid path segment/u],
+    [['packages/a**b/index.ts'], /invalid globstar segment/u],
+  ]) {
+    assert.throws(() => compileProductApprovalGlobs(invalid), message)
+  }
+})
+
+test('marks only non-JSX JS/TS extensions eligible for comment-only exemption', () => {
+  for (const path of ['a.ts', 'a.mts', 'a.cts', 'a.js', 'a.mjs', 'a.cjs']) {
+    assert.equal(isCommentExemptScriptPath(path), true, path)
+  }
+  for (const path of ['a.tsx', 'a.jsx', 'a.json', 'a.yaml', 'a.yml', 'a.svg', 'a.md', 'a.css', '']) {
+    assert.equal(isCommentExemptScriptPath(path), false, path)
+  }
+})
+
+test('exempts line comments, block comments, JSDoc, and whitespace-only script changes', () => {
+  const cases = [
+    [
+      'line comment link rewrite',
+      '// See .agents/notes/implemented/a.md\nexport const x = 1\n',
+      '// See .agents/notes/archived/a.md\nexport const x = 1\n',
+    ],
+    [
+      'JSDoc @deprecated link rewrite',
+      '/**\n * @deprecated See ../../../../.agents/notes/implemented/a.md\n */\nexport function f() { return 1 }\n',
+      '/**\n * @deprecated See ../../../../.agents/notes/archived/a.md\n */\nexport function f() { return 1 }\n',
+    ],
+    [
+      'multiline JSDoc reflowed to single-line JSDoc',
+      '/**\n * Line one\n * Line two\n */\nexport const v = 1\n',
+      '/** Line one Line two */\nexport const v = 1\n',
+    ],
+    [
+      'adding and removing trailing comments and blank lines',
+      'export const a = 1 // old\n\nexport const b = 2 /* inline */\n',
+      '  export const a = 1\nexport const b = 2\n// footer note\n',
+    ],
+    [
+      'inline comment inside expression replaced with whitespace',
+      'const sum = a + /* add */ b\n',
+      'const sum = a + b\n',
+    ],
+    [
+      'comment inside template expression and after division',
+      'const r = (a + b) / 2 // division\nconst s = `hi ${x /* c */ + 1}`\n',
+      'const r = (a + b) / 2 // updated\nconst s = `hi ${x /* d */ + 1}`\n',
+    ],
+    [
+      'property named return followed by division and trailing comment',
+      'const v = obj.return / 2 // old\n',
+      'const v = obj.return / 2 // new\n',
+    ],
+    [
+      'comment after regex literal and string division',
+      'const re = /foo\\/bar/gi // old\nconst d = "10" / 2 // old\n',
+      'const re = /foo\\/bar/gi // new\nconst d = "10" / 2 // new\n',
+    ],
+    [
+      'comment edit beside unchanged triple-slash directive, export default regex, and for await regex',
+      '/// <reference path="./a  b.d.ts" />\n// old\nasync function f(xs) { for await (const x of xs) /[//]x/.test(x) }\nexport default /[//]y/\n',
+      '/// <reference path="./a  b.d.ts" />\n// new\nasync function f(xs) { for await (const x of xs) /[//]x/.test(x) }\nexport default /[//]y/\n',
+    ],
+    [
+      'CRLF vs LF line endings only',
+      'export const x = 1\r\nexport const y = 2\r\n',
+      'export const x = 1\nexport const y = 2\n',
+    ],
+  ]
+  for (const [label, before, after] of cases) {
+    assert.equal(
+      isCommentOrWhitespaceOnlyScriptChange(Buffer.from(before, 'utf8'), Buffer.from(after, 'utf8')),
+      true,
+      label,
+    )
+  }
+})
+
+test('fails closed on code, string, template, regex, ASI, directive, binary, and syntax hazards', () => {
+  const cases = [
+    [
+      'runtime code change',
+      'export const x = 1\n',
+      'export const x = 2\n',
+    ],
+    [
+      'string containing comment-like text',
+      'const url = "https://example.test/old"\n',
+      'const url = "https://example.test/new"\n',
+    ],
+    [
+      'template literal containing comment-like text',
+      'const msg = `hello // old /* block */`\n',
+      'const msg = `hello // new /* block */`\n',
+    ],
+    [
+      'regex literal containing slashes after control paren',
+      'if (ok) /foo\\/\\/old/g.test(s)\n',
+      'if (ok) /foo\\/\\/new/g.test(s)\n',
+    ],
+    [
+      'regex literal containing // inside char class after export default',
+      'export default /[//]old/.test(x) ? 1 : 2\n',
+      'export default /[//]new/.test(x) ? 999 : 0\n',
+    ],
+    [
+      'regex literal containing // inside char class after instanceof',
+      'const ok = x instanceof /[//]old/\n',
+      'const ok = x instanceof /[//]new/\n',
+    ],
+    [
+      'regex literal containing // inside char class after for await control paren',
+      'async function f(xs) { for await (const x of xs) /[//]old/.test(x) }\n',
+      'async function f(xs) { for await (const x of xs) /[//]new/.test(x) }\n',
+    ],
+    [
+      'Unicode line separator U+2028 after line comment fails closed',
+      '// note\u2028export const x = 1\n',
+      '// note\u2028export const x = 2\n',
+    ],
+    [
+      'Unicode paragraph separator U+2029 inside block comment fails closed',
+      'function f() { return /*\u2029*/ 1 }\n',
+      'function f() { return 1 }\n',
+    ],
+    [
+      'regex literal flags changed',
+      'const re = /foo/g\n',
+      'const re = /foo/i\n',
+    ],
+    [
+      'ASI newline removed from multiline block comment',
+      'function f() { return /*\n*/ 1 }\n',
+      'function f() { return 1 }\n',
+    ],
+    [
+      'ASI newline removed between return and value',
+      'function f() {\n  return\n  foo()\n}\n',
+      'function f() {\n  return foo()\n}\n',
+    ],
+    [
+      'unary plus vs increment spacing change',
+      'const x = a + +b\n',
+      'const x = a ++b\n',
+    ],
+    [
+      'TypeScript triple-slash reference directive changed',
+      '/// <reference types="node" />\nexport const x = 1\n',
+      '/// <reference types="vite/client" />\nexport const x = 1\n',
+    ],
+    [
+      'TypeScript triple-slash reference attribute whitespace changed',
+      '/// <reference path="./a  b.d.ts" />\nexport const x = 1\n',
+      '/// <reference path="./a b.d.ts" />\nexport const x = 1\n',
+    ],
+    [
+      'whitespace inside string literal changed',
+      'const s = "a  b"\n',
+      'const s = "a b"\n',
+    ],
+    [
+      'unclosed block comment fails closed',
+      '/* unclosed\n',
+      '/* still unclosed\n',
+    ],
+    [
+      'unclosed template literal fails closed',
+      'const s = `unclosed ${x\n',
+      'const s = `unclosed ${x // comment\n',
+    ],
+    [
+      'unclosed string literal fails closed',
+      'const s = "unclosed\n',
+      'const s = "unclosed // comment\n',
+    ],
+    [
+      'hashbang change is treated as code',
+      '#!/usr/bin/env node\nconsole.log(1)\n',
+      '#!/usr/bin/env tsx\nconsole.log(1)\n',
+    ],
+  ]
+  for (const [label, before, after] of cases) {
+    assert.equal(
+      isCommentOrWhitespaceOnlyScriptChange(Buffer.from(before, 'utf8'), Buffer.from(after, 'utf8')),
+      false,
+      label,
+    )
+  }
+
+  assert.equal(scanScript('/* unclosed'), null)
+  assert.equal(scanScript('const r = /unclosed\n'), null)
+  assert.equal(scanScript('// line\u2028const x = 1\n'), null)
+  assert.equal(scanScript('// line\u2029const x = 1\n'), null)
+  // Linear scan check: a 200 KB single code segment without comments or strings must scan cleanly.
+  const largeBody = 'export const identifierName = otherIdentifier + 12345\n'.repeat(4000)
+  assert.equal(
+    isCommentOrWhitespaceOnlyScriptChange(
+      Buffer.from(`// before\n${largeBody}`, 'utf8'),
+      Buffer.from(`// after\n${largeBody}`, 'utf8'),
+    ),
+    true,
+    'large single-segment file scans linearly and exempts comment-only edit',
+  )
+  assert.equal(
+    isCommentOrWhitespaceOnlyScriptChange(Buffer.from([0x61, 0x00, 0x62]), Buffer.from([0x61, 0x00, 0x63])),
+    false,
+    'NUL byte fails closed',
+  )
+  assert.equal(
+    isCommentOrWhitespaceOnlyScriptChange(Buffer.from([0xff, 0xfe]), Buffer.from([0xff, 0xfd])),
+    false,
+    'invalid UTF-8 fails closed',
+  )
+})
+
+test('inspectProductApprovalDiff exempts comment-only .ts edits and catches code, .tsx, adds, deletes, renames, modes, and symlinks', async t => {
+  const { root, git, write, commit } = await createTempGitRepo(t)
+  await write('packages/client/modules/src/comment-only.ts', '/**\n * See implemented/a.md\n */\nexport const a = 1\n')
+  await write('packages/client/modules/src/code-change.ts', '// header\nexport const b = 1\n')
+  await write('packages/client/modules/src/view.tsx', 'export const V = () => <div>hello // old</div>\n')
+  await write('packages/client/modules/src/mode-only.ts', 'export const m = 1\n')
+  await write('packages/client/modules/src/to-delete.ts', '// only comment\n')
+  await write('packages/client/modules/src/to-rename.ts', 'export const r = 1\n')
+  await write('packages/core/session/src/core-code.ts', 'export const c = 1\n')
+  await write('apps/desktop/src/main.ts', '// old link\nexport const d = 1\n')
+  const base = await commit('base')
+
+  // Comment-only PR: touches comment-only.ts, apps/desktop/src/main.ts, and core code
+  await write('packages/client/modules/src/comment-only.ts', '/**\n * See archived/a.md\n */\nexport const a = 1\n')
+  await write('apps/desktop/src/main.ts', '// new link\nexport const d = 1\n')
+  await write('packages/core/session/src/core-code.ts', 'export const c = 2\n')
+  await write('docs/note.md', 'hello\n')
+  const commentOnlyHead = await commit('comment-only')
+
+  const exempt = await inspectProductApprovalDiff(root, base, commentOnlyHead, { patterns: policyPaths })
+  assert.equal(exempt.mergeBase, base)
+  assert.deepEqual(exempt.files, [])
+
+  // Code, .tsx JSX text, add, delete, rename, mode flip, and symlink must all trigger
+  await write('packages/client/modules/src/code-change.ts', '// header\nexport const b = 2\n')
+  await write('packages/client/modules/src/view.tsx', 'export const V = () => <div>hello // new</div>\n')
+  await write('packages/client/modules/src/added.ts', '// comment only new file\n')
+  await git('rm', 'packages/client/modules/src/to-delete.ts')
+  await git('mv', 'packages/client/modules/src/to-rename.ts', 'packages/client/modules/src/renamed.ts')
+  await write('packages/client/modules/locale/en.json', '{"ok":"yes"}\n')
+  await git('add', '-A')
+  // Stage executable bit flip and symlink directly in the Git index so the fixture is OS-independent.
+  await git('update-index', '--chmod=+x', 'packages/client/modules/src/mode-only.ts')
+  const targetFile = join(root, '.git', 'symlink-target.txt')
+  await writeFile(targetFile, 'code-change.ts', 'utf8')
+  const linkOid = await git('hash-object', '-w', targetFile)
+  await git('update-index', '--add', '--cacheinfo', `120000,${linkOid},packages/client/modules/src/link.ts`)
+  await git('commit', '-qm', 'mixed')
+  const mixedHead = await git('rev-parse', 'HEAD')
+
+  const triggered = await inspectProductApprovalDiff(root, base, mixedHead, { patterns: policyPaths })
+  assert.deepEqual(triggered.files, [
+    'packages/client/modules/locale/en.json',
+    'packages/client/modules/src/added.ts',
+    'packages/client/modules/src/code-change.ts',
+    'packages/client/modules/src/link.ts',
+    'packages/client/modules/src/mode-only.ts',
+    'packages/client/modules/src/renamed.ts',
+    'packages/client/modules/src/to-delete.ts',
+    'packages/client/modules/src/to-rename.ts',
+    'packages/client/modules/src/view.tsx',
+  ])
+})
+
+test('productApprovalScope fetches via isolated bare repo, deepens when needed, ignores base-only edits, and strips credentials', async t => {
+  const { root, git, write, commit } = await createTempGitRepo(t)
+  await write('packages/client/modules/src/index.ts', '// old\nexport const x = 1\n')
+  await write('apps/desktop/src/base-only.ts', 'export const base = 1\n')
+  const fork = await commit('fork')
+
+  // Advance PR branch with comment-only edit
+  await write('packages/client/modules/src/index.ts', '// new\nexport const x = 1\n')
+  const prCommentHead = await commit('pr-comment')
+
+  // Also create a code-change head
+  await write('packages/client/modules/src/index.ts', '// new\nexport const x = 2\n')
+  const prCodeHead = await commit('pr-code')
+
+  // Advance master by 3 commits touching apps/desktop/src/base-only.ts (so depth=1 must deepen!)
+  await git('checkout', '--detach', fork)
+  for (let step = 2; step <= 4; step++) {
+    await write('apps/desktop/src/base-only.ts', `export const base = ${step}\n`)
+    await commit(`base-${step}`)
+  }
+  const masterTip = await git('rev-parse', 'HEAD')
+
+  const remoteRoot = await mkdtemp(join(tmpdir(), 'dsh-product-approval-remote-'))
+  t.after(() => rm(remoteRoot, { recursive: true, force: true }))
+  const bareRemote = join(remoteRoot, 'owner', 'repo.git')
+  await mkdir(dirname(bareRemote), { recursive: true })
+  await exec('git', ['clone', '--bare', '-q', root, bareRemote])
+  await exec('git', ['-C', bareRemote, 'update-ref', 'refs/heads/master', masterTip])
+  await exec('git', ['-C', bareRemote, 'update-ref', 'refs/pull/42/head', prCommentHead])
+  await exec('git', ['-C', bareRemote, 'update-ref', 'refs/pull/43/head', prCodeHead])
+
+  const serverUrl = pathToFileURL(remoteRoot).href
+  const env = {
+    PATH: process.env.PATH,
+    READ_TOKEN: 'secret-read-token',
+    GITHUB_TOKEN: 'unused-job-token',
+    APPROVAL_TOKEN: 'secret-pat',
+    COMMENT_TOKEN: 'secret-comment-token',
+    GITHUB_SERVER_URL: serverUrl,
+  }
+
+  // Test with initialDepth=1 so deepening (--unshallow) is exercised cleanly
+  const exemptResult = await productApprovalScope(
+    { repository: 'owner/repo', number: 42, headSha: prCommentHead },
+    async path => {
+      assert.equal(path, '/repos/owner/repo/pulls/42')
+      return { head: { sha: prCommentHead }, base: { ref: 'master' } }
+    },
+    { environment: env, initialDepth: 1, patterns: policyPaths },
+  )
+  assert.deepEqual(exemptResult, { files: [] })
+
+  const codeResult = await productApprovalScope(
+    { repository: 'owner/repo', number: 43, headSha: prCodeHead },
+    async path => {
+      assert.equal(path, '/repos/owner/repo/pulls/43')
+      return { head: { sha: prCodeHead }, base: { ref: 'master' } }
+    },
+    { environment: env, initialDepth: 1, patterns: policyPaths },
+  )
+  assert.deepEqual(codeResult, { files: ['packages/client/modules/src/index.ts'] })
+
+  // Verify missing READ_TOKEN fails without falling back to GITHUB_TOKEN
+  await assert.rejects(
+    productApprovalScope(
+      { repository: 'owner/repo', number: 42, headSha: prCommentHead },
+      async () => { throw new Error('must not call GitHub without READ_TOKEN') },
+      { environment: { GITHUB_TOKEN: 'job-token' }, patterns: policyPaths },
+    ),
+    /READ_TOKEN is not set/u,
+  )
+})

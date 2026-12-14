@@ -12,7 +12,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest'
 import * as Markdown from '@deepseek-ai/cordis-plugin-im-markdown'
-import { h, type Fragment } from '@deepseek-ai/satori-element'
+import { type Element, h, type Fragment } from '@deepseek-ai/satori-element'
 import type { Prepared, SerializeContext } from '@deepseek-ai/cordis-plugin-im-core'
 import { expectGolden, mountFakeAdapter, renderCorpus, runConformance } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
 import {
@@ -20,7 +20,8 @@ import {
   type PostTextDraft,
 } from '../src/modes/post.ts'
 import {
-  codeSpan, escapeBlockStart, escapePostMd, fenceBlock, idempotencyUuid, mentionMarkdown, wrapInline,
+  codeSpan, emphasisDelimiter, escapeBlockStart, escapePostMd, fenceBlock, idempotencyUuid, isEmphasisInnerPunct,
+  mentionMarkdown, needsEmphasisSpace, wrapInline,
 } from '../src/modes/shared.ts'
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -185,6 +186,25 @@ describe('shared markdown builders', () => {
     expect(wrapInline('**', '   ')).toBe('   ')
     expect(wrapInline('<u>', 'x', '</u>')).toBe('<u>x</u>')
   })
+
+  it('detects emphasis flanking conflicts and same-delimiter collisions', () => {
+    expect(emphasisDelimiter('**')).toBe('*')
+    expect(emphasisDelimiter('*')).toBe('*')
+    expect(emphasisDelimiter('~~')).toBe('~')
+    expect(emphasisDelimiter('<u>')).toBeUndefined()
+    expect(isEmphasisInnerPunct('标签：', 'end')).toBe(true)
+    expect(isEmphasisInnerPunct('「重点」', 'start')).toBe(true)
+    expect(isEmphasisInnerPunct('🚀', 'start')).toBe(true)
+    expect(isEmphasisInnerPunct('abc', 'end')).toBe(false)
+    expect(needsEmphasisSpace('**标签：**', { char: '*', innerPunct: true }, '内容', undefined)).toBe(true)
+    expect(needsEmphasisSpace('**标签：**', { char: '*', innerPunct: true }, '🚀', undefined)).toBe(true)
+    expect(needsEmphasisSpace('**标签：**', { char: '*', innerPunct: true }, ' 内容', undefined)).toBe(false)
+    expect(needsEmphasisSpace('**标签：**', { char: '*', innerPunct: true }, '）', undefined)).toBe(false)
+    expect(needsEmphasisSpace('请看', undefined, '**「重点」**', { char: '*', innerPunct: true })).toBe(true)
+    expect(needsEmphasisSpace('（', undefined, '**「重点」**', { char: '*', innerPunct: true })).toBe(false)
+    expect(needsEmphasisSpace('**a**', { char: '*', innerPunct: false }, '**b**', { char: '*', innerPunct: false })).toBe(true)
+    expect(needsEmphasisSpace('**a**', { char: '*', innerPunct: false }, '~~b~~', { char: '~', innerPunct: false })).toBe(false)
+  })
 })
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -222,6 +242,50 @@ describe('post inline content', () => {
   it('escapes user text inside a mark and keeps the markers working', async () => {
     const payload = await renderOne(h('p', h('b', 'a * b'), ' ', h('b', ' padded ')))
     expect(mdTexts(payload)).toEqual(['**a \\* b**  **padded** '])
+  })
+
+  it('keeps CommonMark flanking valid around punctuation-adjacent and adjacent inline emphasis', async () => {
+    const cases: { content: Fragment; expected: string; tags: string[] }[] = [
+      { content: h('p', h('b', '标签：'), '内容'), expected: '**标签：** 内容', tags: ['b'] },
+      { content: h('p', h('b', '日期：'), '2026-01-02'), expected: '**日期：** 2026-01-02', tags: ['b'] },
+      { content: h('p', h('b', '状态：'), '🚀运行中'), expected: '**状态：** 🚀运行中', tags: ['b'] },
+      { content: h('p', h('i', '注：'), '详情'), expected: '*注：* 详情', tags: ['i'] },
+      { content: h('p', h('s', '旧值：'), '新值'), expected: '~~旧值：~~ 新值', tags: ['s'] },
+      { content: h('p', '请看', h('b', '「重点」'), '说明'), expected: '请看 **「重点」** 说明', tags: ['b'] },
+      { content: h('p', 'a', h('b', h('code', 'foo')), 'b'), expected: 'a **`foo`** b', tags: ['b', 'code'] },
+      { content: h('p', h('b', h('i', '标签：')), '内容'), expected: '***标签：*** 内容', tags: ['b', 'i'] },
+      { content: h('p', 'a', h('b', h('s', 'x')), 'b'), expected: 'a **~~x~~** b', tags: ['b', 's'] },
+      { content: h('p', h('b', '链接：'), h('a', { href: 'https://example.com' })), expected: '**链接：** https://example.com', tags: ['b', 'a'] },
+      { content: h('p', h('b', 'one'), h('b', 'two')), expected: '**one** **two**', tags: ['b'] },
+      { content: h('p', h('s', 'one'), h('s', 'two')), expected: '~~one~~ ~~two~~', tags: ['s'] },
+      { content: h('p', h('b', 'one:'), h('i', 'two')), expected: '**one:** *two*', tags: ['b', 'i'] },
+    ]
+    const collectTags = (nodes: readonly Element[]): Set<string> => {
+      const found = new Set<string>()
+      const walk = (list: readonly Element[]) => {
+        for (const node of list) {
+          found.add(node.type)
+          walk(node.children)
+        }
+      }
+      walk(nodes)
+      return found
+    }
+    for (const item of cases) {
+      const payload = await renderOne(item.content)
+      const [line] = mdTexts(payload)
+      expect(line).toBe(item.expected)
+      const found = collectTags(Markdown.fromMarkdown(line!))
+      for (const tag of item.tags) expect(found.has(tag)).toBe(true)
+    }
+    const tablePayload = await renderOne(h('table',
+      h('tr', h('th', 'Field')),
+      h('tr', h('td', h('b', '标签：'), '内容'))))
+    expect(mdText(tablePayload)).toContain('| **标签：** 内容 |')
+
+    expect(mdTexts(await renderOne(h('p', h('b', '标签：'), ' 内容')))).toEqual(['**标签：** 内容'])
+    expect(mdTexts(await renderOne(h('p', '（', h('b', '标签：'), '）')))).toEqual(['（**标签：**）'])
+    expect(mdTexts(await renderOne(h('p', h('b', 'hello'), 'world')))).toEqual(['**hello**world'])
   })
 
   it('writes a link and autolinks a bare url', async () => {

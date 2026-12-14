@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/computer-use/cua-macos/README.md
+/:
+  en: a1503331d3f35516
+  zh: fcb8e5220ff732e1
+/deepseek-ai-dsh-cua-macos:
+  en: e65083a66c5b443f
+  zh: a04be335a0054143
+/deepseek-ai-dsh-cua-macos/summary:
+  en: 45a590f335a3425a
+  zh: ade4171d8752fb5d
+/deepseek-ai-dsh-cua-macos/table-of-contents:
+  en: 99f658fd899bdda6
+  zh: e2f25fa656cba592
+/deepseek-ai-dsh-cua-macos/use-this-package:
+  en: 7d90179d6ac63037
+  zh: 8896aa1dbbfe42cb
+/deepseek-ai-dsh-cua-macos/use-this-package/connect-an-external-execution-environment:
+  en: c8842cb9271a850f
+  zh: 32b5115083d880dd
+/deepseek-ai-dsh-cua-macos/understand-the-implementation:
+  en: ae26094236275d47
+  zh: 0c2441d1c66cd6a9
+/deepseek-ai-dsh-cua-macos/further-exploration:
+  en: ff9fac614001a98f
+  zh: 329678941154aaea
+/deepseek-ai-dsh-cua-macos/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-cua-macos/model-experience/native-application-operations:
+  en: ab7cba4a42334ab9
+  zh: f77cd9d84624b6c2
+/deepseek-ai-dsh-cua-macos/model-experience/native-application-operations/what-the-model-sees:
+  en: 57ed3241a4516637
+  zh: 8e135c92dda3ae37
+/deepseek-ai-dsh-cua-macos/model-experience/native-application-operations/what-the-model-sees/ptc-operation-guidance-verbatim:
+  en: 9142df90fd94ef91
+  zh: cad17384c7f7452b
+/deepseek-ai-dsh-cua-macos/model-experience/native-application-operations/token-effect:
+  en: 75db5557a3bfb338
+  zh: 52b34e266737c582
+/deepseek-ai-dsh-cua-macos/model-experience/native-application-operations/kv-cache-effect:
+  en: a2c9acb5a4320dda
+  zh: e8d1586af60215c4
+/deepseek-ai-dsh-cua-macos/known-limitations-and-deferred-work:
+  en: b157fae5d8047ef0
+  zh: 7428fb25c46ea25c
+/deepseek-ai-dsh-cua-macos/known-limitations-and-deferred-work/dev-note:
+  en: b836f01bd0bceb4a
+  zh: 8122fa08b2aa95fa

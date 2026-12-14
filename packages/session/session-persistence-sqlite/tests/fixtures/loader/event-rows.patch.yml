@@ -7,14 +7,6 @@
 - id: headless-runner
   disabled: true
 
-- id: agent-loop
-  config:
-    agents:
-      - id: main
-        provider: cli-mock
-        model: cli-mock
-        cwd: !!js process.cwd()
-
 - id: session-persistence-jsonl
   disabled: true
 
@@ -26,6 +18,13 @@
 
     - id: cli-mock-llm
       name: '../../../../../test-support/loader-smoke/tests/fixtures/cli-mock-llm.ts'
+
+    - id: fixture-root-agent
+      name: '../../../../../test-support/loader-smoke/tests/fixtures/fixture-root-agent.ts'
+      config:
+        provider: cli-mock
+        model: cli-mock
+        cwd: !!js process.cwd()
 
 - id: sandbox-policy
   inject: []

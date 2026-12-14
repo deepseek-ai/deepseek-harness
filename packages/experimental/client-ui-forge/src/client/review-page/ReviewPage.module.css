@@ -1065,13 +1065,6 @@
   min-width: 0;
 }
 
-.caption {
-  margin: 0 0 8px;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  font-weight: 400;
-}
-
 .muted {
   color: var(--dsw-alias-label-tertiary);
 }
@@ -1118,8 +1111,11 @@
 }
 
 /* The activity under the description: one line per commit run, review, and change of state, and a card per comment. */
+/* Neither part has a heading, so a line parts the description from the activity. */
 .activity {
-  margin-top: 28px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
 }
 
 .activityLines {

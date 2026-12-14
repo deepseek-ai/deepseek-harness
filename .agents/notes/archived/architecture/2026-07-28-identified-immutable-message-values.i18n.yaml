@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-07-28-identified-immutable-message-values.md
+2026-07-28-identified-immutable-message-values.md: da2a207e2503704cea2e74b6e9964b2fecd70ae1
+2026-07-28-identified-immutable-message-values.zh.md: cbf55e9c41cb8908be8f628721084b41137d8886

@@ -16,7 +16,7 @@ export interface FixtureTurnResult {
   readonly usage?: TokenUsage
 }
 
-/** Options for one fixture turn against exactly one configured root agent. */
+/** Options for one fixture turn against exactly one fixture root agent. */
 export interface FixtureTurnOptions {
   readonly task: string
   readonly onEvent?: (sessionId: string, event: SessionEvent) => void
@@ -41,7 +41,7 @@ function assistantText(event: Extract<SessionEvent, { type: 'assistant/message' 
 async function onlyRootAgent(ctx: Context): Promise<Agent> {
   const registry = ctx.get('agents')
   if (registry === undefined) throw new Error('fixture turn requires exactly one top-level agent, found 0')
-  // Configured agents publish asynchronously (persistence create/resume runs
+  // Fixture agents may publish asynchronously (persistence create/resume runs
   // before publication), so a settled Loader does not imply a registered
   // agent yet; wait for the first publication instead of requiring it.
   if (registry.list().filter(agent => agent.session.header.origin !== 'subagent').length === 0) {
@@ -62,7 +62,7 @@ async function onlyRootAgent(ctx: Context): Promise<Agent> {
 
 /**
  * Drive one task from its durable inbox receipt through whole-agent idle.
- * @param ctx - settled Loader context with exactly one configured root agent.
+ * @param ctx - settled Loader context with exactly one fixture root agent.
  * @param options - task and optional canonical-event observer.
  * @returns the final assistant text and accumulated model usage.
  */

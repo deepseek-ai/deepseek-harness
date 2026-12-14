@@ -93,7 +93,6 @@ No runtime invariant companion is published: the sandbox policy owns the registr
 - [Sandbox policy](../../sandbox/sandbox-policy/README.md) — registration rules and the model-visible policy text.
 - [Working directory](../../session/working-directory/README.md) — Host moves and the `working-directory/access` waterfall.
 - [Worktree service](../worktree/README.md) — the operations that move a Session into and out of a worktree.
-- [Grant decision](../../../.agents/notes/implemented/architecture/2026-11-18-linked-worktree-git-directory-grant.md) — why the whole Git directory is granted and why these checks.
 
 -----
 

@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-11-07-browser-authentication-development.md
+2026-11-07-browser-authentication-development.md: 856d68a1c407fc0fc14f6caa39b9df4231d0399d
+2026-11-07-browser-authentication-development.zh.md: fc16e430426aea8b8839880af208241eab38eca0

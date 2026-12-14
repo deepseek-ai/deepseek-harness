@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-10-28-im-fallback-alternatives-replace-capabilities.md
+2026-10-28-im-fallback-alternatives-replace-capabilities.md: 63a37c55e4034a2b23056941e7a604bcc2d666ae
+2026-10-28-im-fallback-alternatives-replace-capabilities.zh.md: 5bd1e33a181dea7a245942b91eff87a807ce3797

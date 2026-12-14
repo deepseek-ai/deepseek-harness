@@ -1,9 +1,10 @@
 /**
  * OpenSSH helpers for the SSH transport: `ssh -G` configuration, known-hosts
- * lookup and scanning, fingerprints, and POSIX quoting of the remote command.
+ * lookup and scanning, fingerprints, and remote shell commands.
  */
 
 import { readFile, rm } from 'node:fs/promises'
+import { finished } from 'node:stream/promises'
 import type SubprocessRuntime from '@deepseek-ai/dsh-subprocess'
 import { expandHomePath } from '@deepseek-ai/dsh-home-paths'
 import { SshExecHostError } from './errors.ts'
@@ -37,7 +38,12 @@ export type ToolArgv = readonly [string, ...string[]]
 
 /** Runs one OpenSSH helper command with collected output; `input`, text or bytes, is its complete standard input. */
 export type CommandRunner = (
-  tool: ToolArgv, args: readonly string[], options: { readonly input?: string | Uint8Array; readonly signal: AbortSignal },
+  tool: ToolArgv, args: readonly string[], options: {
+    readonly input?: string | Uint8Array
+    readonly signal: AbortSignal
+    /** Receives each standard error line as it arrives; a line it returns false for is left out of the result. */
+    readonly stderrLine?: (line: string) => boolean
+  },
 ) => Promise<SshCommandResult>
 
 /**
@@ -49,7 +55,7 @@ export type CommandRunner = (
  * @returns the runner.
  */
 export function commandRunner(subprocess: SubprocessRuntime, cwd: string, graceMs: number, maxBytes: number): CommandRunner {
-  return async ([program, ...prefix], args, { input, signal }) => {
+  return async ([program, ...prefix], args, { input, signal, stderrLine }) => {
     let executable: string
     try {
       executable = await subprocess.resolveExecutable(program, undefined, signal)
@@ -59,12 +65,36 @@ export function commandRunner(subprocess: SubprocessRuntime, cwd: string, graceM
     }
     const handle = subprocess.spawn({
       argv: [executable, ...prefix, ...args], cwd, graceMs, signal,
-      stdio: { stdin: input === undefined ? 'ignore' : 'pipe', stdout: { maxBytes }, stderr: { maxBytes } },
+      stdio: {
+        stdin: input === undefined ? 'ignore' : 'pipe', stdout: { maxBytes }, stderr: stderrLine === undefined ? { maxBytes } : 'pipe',
+      },
     })
+    let kept = ''
+    let partial = ''
+    let reporting = true
+    handle.stderr?.setEncoding('utf8').on('data', (text: string) => {
+      const received = `${partial}${text}`
+      const end = received.lastIndexOf('\n') + 1
+      partial = received.slice(end)
+      for (const line of received.slice(0, end).split(/\r?\n/).slice(0, -1)) {
+        if (reporting && stderrLine?.(line) === true) kept = `${kept}${line}\n`.slice(-maxBytes)
+      }
+    })
+    // The exit status judges the command, so a failed read of its standard error only ends the line reports.
+    const drained = handle.stderr === undefined ? undefined : Promise.allSettled([finished(handle.stderr)])
     // The outcome judges a command that exits without reading its input, so a failed write is not reported.
     handle.stdin?.on('error', () => {})
     handle.stdin?.end(input)
-    const outcome = await handle.done
+    let outcome: Awaited<typeof handle.done>
+    try {
+      outcome = await handle.done
+    } finally {
+      if (signal.aborted) {
+        reporting = false
+        await handle.waitForExit()
+      }
+    }
+    signal.throwIfAborted()
     const read = (stream: 'stdout' | 'stderr'): { text: string; truncated: boolean } => {
       /* v8 ignore next -- collect dispositions always expose their readers. */
       const reader = handle.collected[stream] ?? { readFrom: () => ({ text: '', lossy: false }) }
@@ -73,7 +103,8 @@ export function commandRunner(subprocess: SubprocessRuntime, cwd: string, graceM
     }
     const stdout = read('stdout')
     if (stdout.truncated) throw new Error(`${program} printed more than ${maxBytes} bytes`)
-    return { exitCode: outcome.exitCode, stdout: stdout.text, stderr: read('stderr').text.trim() }
+    await drained
+    return { exitCode: outcome.exitCode, stdout: stdout.text, stderr: (handle.stderr === undefined ? read('stderr').text : `${kept}${partial}`).trim() }
   }
 }
 
@@ -145,7 +176,7 @@ export async function fetchHostKeys(
     const probe = await run(tools.ssh, [
       '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'HashKnownHosts=no',
       '-o', `UserKnownHostsFile=${sshOptionQuote(scratch)}`, '-o', 'GlobalKnownHostsFile=/dev/null',
-      '-o', 'PreferredAuthentications=none', '--', host, 'true',
+      '-o', 'ControlPath=none', '-o', 'PreferredAuthentications=none', '--', host, 'true',
     ], { signal })
     stderr = probe.stderr
     lines = (await readFile(scratch, 'utf8').catch(() => '')).split('\n').map(line => line.trim()).filter(line => line !== '' && !line.startsWith('#'))
@@ -195,6 +226,60 @@ export function shellQuote(word: string): string {
 }
 
 /**
+ * Express a string literally in Windows PowerShell, including the Unicode quotes its parser recognizes.
+ * @param value - text to preserve unchanged.
+ * @returns a single-quoted PowerShell expression.
+ */
+export function powershellLiteral(value: string): string {
+  return `'${value.replace(/['‘’‚‛]/gu, '$&$&')}'`
+}
+
+/**
+ * Invoke Windows PowerShell without passing the script through the OpenSSH login shell's parser.
+ * @param script - PowerShell script to execute without profiles or prompts.
+ * @returns a command line accepted by the Windows OpenSSH command shell.
+ */
+export function powershellCommand(script: string): string {
+  return `powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(script, 'utf16le').toString('base64')}`
+}
+
+/**
+ * Start remote Node through Windows PowerShell without passing any SSH bytes through its pipeline.
+ * @param node - Node application path or name on the destination.
+ * @param inputType - JavaScript module format of the source.
+ * @param source - Node code, encoded separately from its eval argument.
+ * @returns the OpenSSH command, which exits with the child status or 127 when Node is missing.
+ */
+export function windowsNodeCommand(node: string, inputType: 'module' | 'commonjs', source: string): string {
+  const encoded = Buffer.from(source).toString('base64')
+  const evaluate = inputType === 'module'
+    ? "await import('data:text/javascript;base64,'+process.argv.splice(1,1)[0])"
+    : "eval(Buffer.from(process.argv.splice(1,1)[0],'base64').toString())"
+  const argumentsLiteral = powershellLiteral(`--input-type=${inputType} -e "${evaluate}" ${encoded}`)
+  const command = powershellCommand(String.raw`
+$ErrorActionPreference = 'Stop'
+$nodePath = ${powershellLiteral(node)}
+if ($nodePath -notmatch '[/\\]') {
+  $name = [System.Management.Automation.WildcardPattern]::Escape($nodePath)
+  $nodePath = (Get-Command -Name $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Path
+} else { $nodePath = [IO.Path]::GetFullPath($nodePath) }
+if (-not [IO.File]::Exists($nodePath)) { [Console]::Error.WriteLine('DSH_NODE_NOT_FOUND'); exit 127 }
+$start = [Diagnostics.ProcessStartInfo]::new()
+$start.FileName = $nodePath
+$start.Arguments = ${argumentsLiteral}
+$start.UseShellExecute = $false
+$process = [Diagnostics.Process]::Start($start)
+try { $process.WaitForExit(); $status = $process.ExitCode } finally { $process.Dispose() }
+exit $status
+`)
+  // Windows OpenSSH can route this through cmd.exe; leave space for its command prefix.
+  if (command.length > 8000) {
+    throw new SshExecHostError('EXEC_HOST_SSH_BOOTSTRAP_FAILED', 'Windows SSH cannot launch the daemon with these path lengths. Configure shorter Node and daemon paths.')
+  }
+  return command
+}
+
+/**
  * Quote one path inside an OpenSSH option value.
  * @param path - file path.
  * @returns the double-quoted path.
@@ -231,6 +316,8 @@ export interface RemoteDaemon {
   readonly node: string
   readonly daemonPath: string
   readonly digest: string
+  /** Detected login shell family; Windows launches Node through Windows PowerShell. */
+  readonly shell: 'posix' | 'windows'
   /** Absolute path of the installed ripgrep executable; undefined when none is installed. */
   readonly ripgrep: string | undefined
 }
@@ -241,14 +328,18 @@ export interface RemoteDaemon {
  * @returns the quoted command for ssh.
  */
 export function remoteCommand(remote: RemoteDaemon): string {
+  const ripgrep = remote.ripgrep === undefined ? [] : ['--ripgrep', remote.ripgrep]
+  const args = [remote.daemonPath, 'serve', '--stdio', ...ripgrep]
+  const windows = remote.shell === 'windows'
+  const argv = windows ? `process.argv.push(...${JSON.stringify(args)});\n` : ''
   // A standalone ESM bundle must also run inside a destination's CommonJS package.
   const launch = `import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-const source = readFileSync(process.argv[1]);
+${argv}const source = readFileSync(process.argv[1]);
 if (createHash('sha256').update(source).digest('hex') !== ${JSON.stringify(remote.digest)}) {
   throw new Error('Execution daemon changed after bootstrap; retry the connection.');
 }
 await import('data:text/javascript;base64,' + source.toString('base64'));`
-  const ripgrep = remote.ripgrep === undefined ? [] : ['--ripgrep', remote.ripgrep]
-  return `exec ${[remote.node, '--input-type=module', '-e', launch, remote.daemonPath, 'serve', '--stdio', ...ripgrep].map(shellQuote).join(' ')}`
+  if (windows) return windowsNodeCommand(remote.node, 'module', launch)
+  return `exec ${[remote.node, '--input-type=module', '-e', launch, ...args].map(shellQuote).join(' ')}`
 }

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-把 DeepSeek 官网（chat.deepseek.com）导出的会话带进 DSH 并继续对话。“设置 → 通用设置”的“数据管理”分组中有“导入 DeepSeek 会话”一行，它打开的对话框从已登录的 DeepSeek 账号取得会话，或上传 `deepseek_data-*.zip` 文件；Host 把最近的会话存为你所选工作区中的会话。导入的会话保留原始标题和时间，显示原有的提问及其附带文件、思考、联网搜索卡片、阅读链接和回答。设计与取舍见 [Agent Note](../../../.agents/notes/implemented/feature/2026-11-11-deepseek-chat-export-import.zh.md)。
+把 DeepSeek 官网（chat.deepseek.com）导出的会话带进 DSH 并继续对话。“设置 → 通用设置”的“数据管理”分组中有“导入 DeepSeek 会话”一行，它打开的对话框从已登录的 DeepSeek 账号取得会话，或上传 `deepseek_data-*.zip` 文件；Host 把最近的会话存为你所选工作区中的会话。导入的会话保留原始标题和时间，显示原有的提问及其附带文件、思考、联网搜索卡片、阅读链接和回答。
 
 ## 目录
 
@@ -133,7 +133,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 
 ### 事件映射
 
-每个 USER 消息开一个 turn：`turn/start`、`step/start`、`user/message`。第一个 turn 还在 `user/message` 之前写入一条空的 `system/message` 作为受保护的 surface 头，恢复的 Agent 会用真实的系统提示替换它；它不产生模型消息，也没有可见的行。正常完成的回答按 fragment 顺序切成 step：THINK 和 RESPONSE 追加到当前 step 的 `assistant/message`，联网搜索与打开网页追加为工具调用。带 `stage_id` 的工具调用在取值不变时同属一个 step，取值不同时开新 step；由正文开启的 step 采用第一个加入它的调用的 stage，因此不是最后一个 step 一定带有调用。工具调用之后再出现思考或正文就开新 step。turn 以 `turn/end { kind: 'completed' }` 结束。被排除的回答不写 `assistant/message`，以 `turn/end { kind: 'error' }` 结束。assistant 消息来源为 `deepseek-chat-export` / `deepseek-chat-export`，`stream` 为空，不写 `usage`、请求头或模型选择。完整的 fragment 与状态映射表见 [Agent Note](../../../.agents/notes/implemented/feature/2026-11-11-deepseek-chat-export-import.zh.md)。
+每个 USER 消息开一个 turn：`turn/start`、`step/start`、`user/message`。第一个 turn 还在 `user/message` 之前写入一条空的 `system/message` 作为受保护的 surface 头，恢复的 Agent 会用真实的系统提示替换它；它不产生模型消息，也没有可见的行。正常完成的回答按 fragment 顺序切成 step：THINK 和 RESPONSE 追加到当前 step 的 `assistant/message`，联网搜索与打开网页追加为工具调用。带 `stage_id` 的工具调用在取值不变时同属一个 step，取值不同时开新 step；由正文开启的 step 采用第一个加入它的调用的 stage，因此不是最后一个 step 一定带有调用。工具调用之后再出现思考或正文就开新 step。turn 以 `turn/end { kind: 'completed' }` 结束。被排除的回答不写 `assistant/message`，以 `turn/end { kind: 'error' }` 结束。assistant 消息来源为 `deepseek-chat-export` / `deepseek-chat-export`，`stream` 为空，不写 `usage`、请求头或模型选择。完整的 fragment 与状态映射定义见 [`src/conversation.ts`](src/conversation.ts)。
 
 ### 写入
 
@@ -146,7 +146,6 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 <a id="further-exploration"></a>
 ## 深入探索
 
-- [设计 Agent Note](../../../.agents/notes/implemented/feature/2026-11-11-deepseek-chat-export-import.zh.md)——格式差异、映射、备选方案与后果。
 - [Session 持久化](../../session/session-persistence/README.zh.md)——导入写入的存储。
 - [工作区注册表](../../workspace/workspace/README.zh.md)——工作区成员关系。
 - [联网工具](../../web/tool-web/README.zh.md)——导入的调用复用的搜索与抓取结果和卡片。
@@ -197,6 +196,6 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 <details>
 <summary>维护者工作上下文——点击展开</summary>
 
-`tests/conversation.host.spec.ts` 覆盖映射规则，`tests/archive.host.spec.ts` 覆盖基于暂存文件的压缩包视图，`tests/upload.host.spec.ts` 覆盖两条路由与暂存，`tests/account-export.host.spec.ts` 覆盖请求导出、等待与下载，`tests/importer.host.spec.ts` 用合成 ZIP 覆盖编排，`tests/resume.host.spec.ts` 覆盖经生产 agent loop 继续对话，`tests/composition.host.spec.ts` 覆盖 Loader 组合，`tests/*.client.spec.*` 覆盖设置行、对话框、上传与挂载。`apps/web/tests/deepseek-chat-import-account.e2e.ts` 在随发行版交付的 Web 组合中、面向本机回环的账号服务器驱动账号导入。keyless Web 快照 `snapshots/web/deepseek-chat-import/`（驱动为 `apps/web/tests/deepseek-chat-import.e2e.ts`）经路由导入一个合成导出，并以一轮录制的模型回复继续其中一个导入的会话。修改 fragment 映射时，在同一变更中更新 Agent Note 中的映射表。
+`tests/conversation.host.spec.ts` 覆盖映射规则，`tests/archive.host.spec.ts` 覆盖基于暂存文件的压缩包视图，`tests/upload.host.spec.ts` 覆盖两条路由与暂存，`tests/account-export.host.spec.ts` 覆盖请求导出、等待与下载，`tests/importer.host.spec.ts` 用合成 ZIP 覆盖编排，`tests/resume.host.spec.ts` 覆盖经生产 agent loop 继续对话，`tests/composition.host.spec.ts` 覆盖 Loader 组合，`tests/*.client.spec.*` 覆盖设置行、对话框、上传与挂载。`apps/web/tests/deepseek-chat-import-account.e2e.ts` 在随发行版交付的 Web 组合中、面向本机回环的账号服务器驱动账号导入。keyless Web 快照 `snapshots/web/deepseek-chat-import/`（驱动为 `apps/web/tests/deepseek-chat-import.e2e.ts`）经路由导入一个合成导出，并以一轮录制的模型回复继续其中一个导入的会话。
 
 </details>

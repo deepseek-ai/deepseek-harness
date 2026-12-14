@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概述
 
-`mcp/` 组让模型调用外部 Model Context Protocol（MCP）工具并读取服务器资源。可以直接配置 `mcp-client` 条目，也可以让 `mcp-manager` 运行一支由管理界面在运行时编辑的、设置驱动的编队；随附 profile 已统一挂载 `mcp-resources` 一次。只有作用域中存在已配置服务器的调用方才会看到 MCP 工具与提示词文本。连接还会提供服务器指令。配置与限制由各包的 README 说明。
+`mcp/` 组让模型调用外部 Model Context Protocol（MCP）工具并读取服务器资源。可以直接配置 `mcp-client` 条目，也可以让 `mcp-manager` 运行一支由管理界面在运行时编辑的、设置驱动的编队；运行模型回合的随附 profile 已统一挂载 `mcp-resources` 一次。只有作用域中存在已配置服务器的调用方才会看到 MCP 工具与提示词文本。连接还会提供服务器指令。配置与限制由各包的 README 说明。
 
 ## 目录
 
@@ -36,11 +36,8 @@ kind: "package-group"
 <a id="related-documentation"></a>
 ## 相关文档
 
-先用可运行的示例配置体验插件，再阅读 Agent Note 了解其背后的行为决策。
+先用可运行的示例配置体验 MCP，或阅读共享资源与工具子系统参考文档。
 
-- [历史MCP 客户端插件 Agent Note](../../.agents/notes/archived/feature/2026-07-07-mcp-client-plugin.md)——桥接的设计：服务器限定命名、发现、执行与环境清洗。
-- [MCP 管理器 Agent Note](../../.agents/notes/implemented/feature/2026-08-31-mcp-manager-plugin.zh.md)——设置驱动的编队：对账语义、模板、状态面与被否决的替代方案。
-- [服务器行 Agent Note](../../.agents/notes/implemented/architecture/2026-11-24-mcp-manager-server-rows.zh.md)——在管理器的 `servers` 字典之外，每台服务器独立成行。
 - [资源与指令 参考](mcp-resources/README.zh.md)——按需资源访问与作用域服务器指引。
 - [第三方记忆 MCP 指南](../../docs/user/guide/mcp-memory.zh.md)——可运行的 overlay 配置行与设置说明。
 - [工具子系统参考](../../docs/subsystems/tools.zh.md)——接收已注册工具的 `ToolRuntime`。

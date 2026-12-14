@@ -8,8 +8,10 @@ import {
   normalizeWebSessionVolatiles,
   parseSeedFixture,
   recordedSessionFixturePath,
+  resolveWebSidecar,
   selectedSessionFixture,
 } from './scaffold.ts'
+import { REPO_ROOT } from './support.ts'
 
 const roots: string[] = []
 
@@ -131,5 +133,23 @@ describe('Web snapshot working directories', () => {
     expect(normalizeWebSessionVolatiles(log)).toBe(
       `${JSON.stringify({ type: 'session', cwd: '{{cwd}}' })}\n`,
     )
+  })
+})
+
+describe('Web sidecar resolution', () => {
+  it('resolves owned, same-suite, and cross-suite sidecar sources', () => {
+    const fixtureDir = join(REPO_ROOT, 'snapshots/web/connector-recommendations')
+    expect(resolveWebSidecar(fixtureDir, undefined, 'system-prompt.expected.md')).toEqual({
+      path: join(fixtureDir, 'system-prompt.expected.md'),
+      owned: true,
+    })
+    expect(resolveWebSidecar(fixtureDir, 'fresh-round-trip', 'system-prompt.expected.md')).toEqual({
+      path: join(REPO_ROOT, 'snapshots/web/fresh-round-trip/system-prompt.expected.md'),
+      owned: false,
+    })
+    expect(resolveWebSidecar(fixtureDir, 'session/ptc-turn', 'tool-schemas.expected.json')).toEqual({
+      path: join(REPO_ROOT, 'snapshots/session/ptc-turn/tool-schemas.expected.json'),
+      owned: false,
+    })
   })
 })

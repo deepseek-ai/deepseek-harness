@@ -56,8 +56,12 @@ import {
 } from '@deepseek-ai/cordis-plugin-im-core'
 import {
   CARD_BREAK, cardCodeSpan, cardElementId, cardFence, cardFont, cardLink, cardMention, escapeCardText, escapeLinkHref,
-  fencedLines, imagePlaceholder, normalizeCardMarkdown, prefixLines, resolveImagePlaceholders, textMarkdown, wrapInline,
+  fencedLines, imagePlaceholder, normalizeCardMarkdown, prefixLines, resolveImagePlaceholders, textMarkdown,
+  trimInlineEdges,
 } from './card-markdown.ts'
+import {
+  emphasisDelimiter, type EmphasisEdge, type EmphasisEdges, isEmphasisInnerPunct, needsEmphasisSpace,
+} from './shared.ts'
 
 // ---------------------------------------------------------------------------------------------------------------
 // Draft components (one platform card before resource resolution)
@@ -222,7 +226,7 @@ export function cardRequestBody(payload: CardPayload): { msg_type: CardPayload['
 // ---------------------------------------------------------------------------------------------------------------
 // Nodes (handler output)
 
-interface Md {
+interface Md extends EmphasisEdges {
   md: string
   refs: ResourceRef[]
   /** Buttons hoisted out of inline content; placed after the enclosing flow block. */
@@ -303,8 +307,19 @@ const HEADER_TEMPLATES: Readonly<Record<Theme, string>> = {
 // ---------------------------------------------------------------------------------------------------------------
 // Node helpers
 
-const inline = (md: string, refs: ResourceRef[] = [], buttons: CardButtonComponent[] = []): CardInlineNode =>
-  ({ kind: 'inline', md, refs, buttons })
+const inline = (
+  md: string,
+  refs: ResourceRef[] = [],
+  buttons: CardButtonComponent[] = [],
+  edges?: EmphasisEdges,
+): CardInlineNode => ({
+  kind: 'inline',
+  md,
+  refs,
+  buttons,
+  ...edges?.open ? { open: edges.open } : {},
+  ...edges?.close ? { close: edges.close } : {},
+})
 
 /** Markdown of a component when it has to live inside markdown (list item, quote, cell, folded panel). */
 function componentMd(component: CardComponent): Md & { tables: number } {
@@ -408,13 +423,24 @@ function joinBlocks(blocks: readonly (Md & { tables: number; list: boolean })[],
 /** Inline concatenation of any nodes: blocks are flattened onto one line, joined by hard breaks. */
 function concatInline(nodes: readonly CardNode[]): Md {
   let md = ''
+  let open: EmphasisEdge | undefined
+  let close: EmphasisEdge | undefined
   const refs: ResourceRef[] = []
   const buttons: CardButtonComponent[] = []
   for (const node of nodes) {
     if (node.kind === 'inline') {
-      md += node.md
       refs.push(...node.refs)
       buttons.push(...node.buttons)
+      if (!node.md) continue
+      if (!md) {
+        md = node.md
+        open = node.open
+        close = node.close
+      } else {
+        if (needsEmphasisSpace(md, close, node.md, node.open)) md += ' '
+        md += node.md
+        close = node.close
+      }
       continue
     }
     const block = blockOf(node)
@@ -422,14 +448,37 @@ function concatInline(nodes: readonly CardNode[]): Md {
     buttons.push(...block.buttons)
     if (!block.md) continue
     const flat = block.md.replace(/\n+/g, CARD_BREAK)
-    md += md && !md.endsWith(CARD_BREAK) ? `${CARD_BREAK}${flat}` : flat
+    if (!md) {
+      md = flat
+      open = undefined
+      close = undefined
+    } else {
+      md += !md.endsWith(CARD_BREAK) ? `${CARD_BREAK}${flat}` : flat
+      close = undefined
+    }
   }
-  return { md, refs, buttons }
+  return { md, refs, buttons, ...open ? { open } : {}, ...close ? { close } : {} }
 }
 
 function wrapNode(open: string, close: string, ctx: RenderContext<CardTypes>, el: Element): CardInlineNode {
   const run = concatInline(ctx.render(el.children))
-  return inline(wrapInline(open, run.md, close), run.refs, run.buttons)
+  const { leading, core, trailing } = trimInlineEdges(run.md)
+  if (!core) return inline(run.md, run.refs, run.buttons)
+  const delim = emphasisDelimiter(open)
+  const edges: EmphasisEdges = {}
+  if (delim) {
+    if (!leading) {
+      edges.open = run.open?.char === delim
+        ? run.open
+        : { char: delim, innerPunct: isEmphasisInnerPunct(core, 'start') }
+    }
+    if (!trailing) {
+      edges.close = run.close?.char === delim
+        ? run.close
+        : { char: delim, innerPunct: isEmphasisInnerPunct(core, 'end') }
+    }
+  }
+  return inline(`${leading}${open}${core}${close}${trailing}`, run.refs, run.buttons, edges)
 }
 
 function block(ctx: RenderContext<CardTypes>, el: Element, run: Md, extra: Partial<CardBlockNode> = {}): CardBlockNode {
@@ -961,7 +1010,7 @@ export function createCardMode(config: CardModeConfig = {}): Mode<CardTypes> {
     .register('a', (el, ctx) => {
       const href = el.attrs.href?.trim()
       const run = concatInline(ctx.render(el.children))
-      if (!href) return inline(run.md, run.refs, run.buttons)
+      if (!href) return inline(run.md, run.refs, run.buttons, run)
       const plain = ctx.text(el.children).trim()
       return inline(cardLink(plain === href ? '' : run.md, href), run.refs, run.buttons)
     })
@@ -972,7 +1021,8 @@ export function createCardMode(config: CardModeConfig = {}): Mode<CardTypes> {
     }, { variants: config.allowAtAll === false ? ['user'] : ['user', 'all'] })
     .register('span', (el, ctx) => {
       const run = concatInline(ctx.render(el.children))
-      return inline(cardFont(el.attrs.color, run.md), run.refs, run.buttons)
+      const md = cardFont(el.attrs.color, run.md)
+      return inline(md, run.refs, run.buttons, md === run.md ? run : undefined)
     }, { variants: ['color'] })
     .register('h1', heading(HEADING_LEVELS.h1))
     .register('h2', heading(HEADING_LEVELS.h2))

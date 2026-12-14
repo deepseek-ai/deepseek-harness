@@ -36,7 +36,7 @@ kind: "package-bundle"
 | `tool-exec-host` | [`@deepseek-ai/dsh-tool-exec-host`](../tool-exec-host/README.zh.md) | 会话已记录的选择，以及在默认 switch 风格下为支持执行主机的工具调用选择运行位置 |
 | `client-ui-exec-host` | 本包 | 新建会话选项与会话面板中的一行 |
 
-`~/.ssh/config` 中有 `Host dev` 时，加入这个 bundle 就是全部设置：启动**新会话**，选择 `dev`，选择一个目录，会话的工具调用就在那里运行。SSH 连接在第一次读取目录时建立。每个目标机器需要 SSH 服务器、POSIX shell 和受支持的 Node，其主机密钥必须已在 `known_hosts` 中或已固定在 `ssh.hostKeys` 中；[SSH 配置提供方](../exec-host-ssh-config/README.zh.md#use-this-package)和[单个 SSH 提供方](../exec-host-ssh/README.zh.md)说明这些要求。profile patch 可以在 `exec-host-ssh-config` 行上调整发现方式，例如指定不在远程 `PATH` 上的 Node 可执行文件，或只列出部分别名：
+`~/.ssh/config` 中有 `Host dev` 时，加入这个 bundle 就是全部设置：启动**新会话**，选择 `dev`，选择一个目录，会话的工具调用就在那里运行。SSH 连接在第一次读取目录时建立。目标机器需要 SSH 服务端和[单 SSH 提供方](../exec-host-ssh/README.zh.md#node-runtime)支持的登录 shell；提供方默认会为可识别的目标平台安装 Node。主机密钥必须已在 `known_hosts` 中或已固定在 `ssh.hostKeys` 中；参见 [SSH 配置提供方](../exec-host-ssh-config/README.zh.md#use-this-package)。profile patch 可以在 `exec-host-ssh-config` 行上调整发现方式，例如指定不在远程 `PATH` 上的 Node 可执行文件，或只列出部分别名：
 
 ```yaml
 - id: exec-host-ssh-config
@@ -46,7 +46,7 @@ kind: "package-bundle"
       node: /opt/node/bin/node
 ```
 
-注册了执行主机之后，启动**新会话**，点开输入框行右侧的选项，未选择主机时它显示**本机**。菜单先说明工具调用当前在哪里运行，再列出本机和已注册的执行主机。选择某台执行主机后，菜单关闭，并在该主机上打开本应用的目录浏览器，起点是会话的本地目录，所以主机上同一路径放着同一个项目时只需再点一次；**打开**记录浏览器当前显示的目录，**取消**保持原来的选择不变。
+注册了执行主机之后，启动**新会话**，点开输入框行右侧的选项，未选择主机时它显示**本机**。菜单先说明工具调用当前在哪里运行，再列出本机和已注册的执行主机。选择某台执行主机后，菜单关闭，并在该主机上打开本应用的目录浏览器，起点是该主机的主目录；**打开**记录浏览器当前显示的目录，**取消**保持原来的选择不变。
 
 这个浏览器就是用来选取本地工作区目录的那一个，因此这里的导航方式完全相同：面包屑、上一级、输入路径、隐藏文件开关，以及可滚动的子项列表。打开主机没有的目录不会进入任何内容，浏览器在自己的错误提示区报告它，在那里编辑路径就能到达主机确实有的目录。这里没有浏览器自身的**新建文件夹**操作，因为执行主机无法创建目录。
 
@@ -65,8 +65,8 @@ Host 侧注册一个名为 `execHostOption` 的 Typert Remote 服务，共四个
 
 | 方法 | 行为 |
 |---|---|
-| `state(session, signal)` | 列出已注册的执行主机、会话当前的选择，以及会话的本地目录（目录菜单的起点）。Host 没有 tool-exec-host 服务时不列出任何主机，选项因此隐藏。 |
-| `listDirectories(handle, path, signal)` | 通过 `ctx.execHosts` 上的 `ExecHostFiles` 列出某台执行主机的一个目录：规范路径、从该主机自身根目录开始的面包屑路径，以及按名称排序的直接子目录。读取失败时报告所请求路径的上一级目录，并按该路径自身显示的写法解析，所以菜单仍能向上浏览。 |
+| `state(session, signal)` | 列出已注册的执行主机和会话当前的选择。Host 没有 tool-exec-host 服务时不列出任何主机，选项因此隐藏。 |
+| `listDirectories(handle, path, signal)` | 通过 `ctx.execHosts` 上的 `ExecHostFiles` 列出某台执行主机的一个目录（省略 `path` 时列出该主机的主目录）：规范路径、该主机的主目录锚点、从该主机自身根目录开始的面包屑路径，以及按名称排序的直接子目录。目录读取失败时报告所请求路径的上一级目录，并按该路径自身显示的写法解析；在解析出路径之前失败时报告 `execHostOption/unavailable`。 |
 | `setSelection(session, handle, cwd, signal)` | 通过 `ctx.toolExecHosts.set()` 记录执行主机和目录：这次调用校验该主机、在其上检查目录，并追加会话的 `workspace-root/change`，其中的 `cwd` 是会话不变的本地目录。 |
 | `clearSelection(session, signal)` | 用同样的方式记录本机，追加一条不带 `host` 的 `workspace-root/change`。 |
 
@@ -87,7 +87,7 @@ Host 侧注册一个名为 `execHostOption` 的 Typert Remote 服务，共四个
 <a id="model-experience"></a>
 ## 模型体验
 
-间接通过 [`tool-exec-host` 插件](../tool-exec-host/README.zh.md#model-experience)影响模型：插件在所选主机上运行支持执行主机的工具调用，且按本 bundle 的默认设置，不在模型的运行时上下文中说明所选主机。
+间接通过 [`tool-exec-host` 插件](../tool-exec-host/README.zh.md#model-experience)影响模型。该插件在所选主机上运行支持执行主机的工具调用；按本 bundle 的默认设置，它使该主机成为模型唯一的机器：模型的工作目录就是所选目录，其上下文不标明主机，资源位于本机上的 skill（技能）由该主机自己的 skill 取代。
 
 #### KV Cache 影响
 

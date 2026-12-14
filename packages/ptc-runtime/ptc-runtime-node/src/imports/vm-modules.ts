@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { types } from 'node:util'
 import { registerHooks, type ImportAttributes, type ResolveFnOutput } from 'node:module'
 import type { ProgramImportHandler } from '../evaluators/types.ts'
+import { disabledImportError } from '../node-api-policy.ts'
 import { ImportEvaluationEndedError } from './evaluation-ended.ts'
 
 /* v8 ignore next 4 -- Typed decisions exhaust this union; the standalone child cannot depend on built workspace packages. */
@@ -36,6 +37,7 @@ export class VmModuleImportLoader {
   private files = new Map<string, Promise<ModuleRecord>>()
   private readonly handler: ProgramImportHandler
   private readonly context: vm.Context
+  private readonly disableNodeApi: boolean
   private closed = false
   // Keep resolved URLs on Node's loader even when this file's importer transforms import().
   private readonly nativeImport = vm.compileFunction('return import(url, { with: attributes })', ['url', 'attributes'], {
@@ -44,12 +46,14 @@ export class VmModuleImportLoader {
 
   /**
    * Own module instances for one evaluator's runner-local handler.
-   * @param handler - Runner-local import decisions.
    * @param context - Script context receiving the imported modules.
+   * @param handler - Runner-local import decisions.
+   * @param disableNodeApi - When true, reject all imports not satisfied by `handler` as a module.
    */
-  constructor(handler: ProgramImportHandler, context: vm.Context) {
+  constructor(context: vm.Context, handler: ProgramImportHandler = () => ({ type: 'default' }), disableNodeApi = false) {
     this.handler = handler
     this.context = context
+    this.disableNodeApi = disableNodeApi
     if (typeof vm.SyntheticModule !== 'function') {
       throw new Error('PTC importHandler requires the runner to start with --experimental-vm-modules')
     }
@@ -107,8 +111,13 @@ export class VmModuleImportLoader {
     this.assertOpen(true)
     switch (result.type) {
       case 'module': return this.module(result.exports)
-      case 'redirect': specifier = result.specifier; break
-      case 'default': break
+      case 'redirect':
+        specifier = result.specifier
+        if (this.disableNodeApi) throw disabledImportError(specifier)
+        break
+      case 'default':
+        if (this.disableNodeApi) throw disabledImportError(specifier)
+        break
       /* v8 ignore next -- The runner supplies the closed ProgramImportResult union. */
       default: return assertNever(result)
     }

@@ -157,13 +157,26 @@ export function cardFence(text: string, lang?: string): string {
 }
 
 /**
- * Wrap `inner` in a marker pair (`**`, `*`, `~~`), moving boundary whitespace outside: CommonMark refuses to open
- * emphasis before a space. Whitespace-only content is returned unchanged.
+ * Split leading and trailing whitespace or `<br>` tokens off `inner` so emphasis markers hug the visible core.
+ * @param inner - inline card markdown to split.
+ * @returns the hoisted leading prefix, trimmed core, and trailing suffix.
  */
-export function wrapInline(open: string, inner: string, close = open): string {
+export function trimInlineEdges(inner: string): { leading: string; core: string; trailing: string } {
   const leading = /^(?:\s|<br>)*/.exec(inner)?.[0] ?? ''
   const trailing = /(?:\s|<br>)*$/.exec(inner.slice(leading.length))?.[0] ?? ''
-  const core = inner.slice(leading.length, inner.length - trailing.length)
+  return { leading, core: inner.slice(leading.length, inner.length - trailing.length), trailing }
+}
+
+/**
+ * Wrap `inner` in a marker pair (`**`, `*`, `~~`), moving boundary whitespace outside: CommonMark refuses to open
+ * emphasis before a space. Whitespace-only content is returned unchanged.
+ * @param open - opening marker.
+ * @param inner - inline card markdown to wrap.
+ * @param close - closing marker (defaults to `open`).
+ * @returns wrapped card markdown, or `inner` unchanged when the core is empty.
+ */
+export function wrapInline(open: string, inner: string, close = open): string {
+  const { leading, core, trailing } = trimInlineEdges(inner)
   if (!core) return inner
   return `${leading}${open}${core}${close}${trailing}`
 }

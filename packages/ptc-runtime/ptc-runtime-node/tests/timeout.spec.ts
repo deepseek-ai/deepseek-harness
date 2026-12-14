@@ -315,3 +315,77 @@ it('does not interrupt an evaluation that completed before its deadline', async 
     expect(h.terminate).not.toHaveBeenCalled()
   } finally { vi.useRealTimers() }
 })
+
+it('aborts the binding signal before revoke settles when timeout expires with an in-flight binding', async () => {
+  const h = await retainedChild()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const controller = new AbortController()
+    const entered = Promise.withResolvers<undefined>()
+    const bindingAborted = Promise.withResolvers<string>()
+    let receivedSignal: AbortSignal | undefined
+    const pending = h.start({
+      ...h.request,
+      signal: controller.signal,
+      bindings: [{
+        global: 'tools',
+        functions: {
+          slow: async (_args, signal) => {
+            receivedSignal = signal
+            signal?.addEventListener('abort', () => {
+              controller.abort(signal.reason)
+              bindingAborted.resolve(String(signal.reason))
+            }, { once: true })
+            entered.resolve(undefined)
+            await bindingAborted.promise
+            return null
+          },
+        },
+      }],
+    })
+    await h.booted.promise
+    h.emit({ t: 'q', i: 'in-flight', m: 'invoke', a: ['tools', 'slow', encodePtcJsonWire(null)] })
+    await entered.promise
+    expect(receivedSignal?.aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(receivedSignal?.aborted).toBe(true)
+    expect(controller.signal.aborted).toBe(true)
+    expect(await bindingAborted.promise).toBe('execution timed out during execution (100ms)')
+    expect(h.messages).toContainEqual({ t: 'q', m: 'revoke', a: [] })
+    h.complete({})
+    expect(await pending).toMatchObject({
+      output: [],
+      error: { kind: 'timeout', message: 'execution timed out during execution (100ms); retained variables were preserved' },
+    })
+  } finally { await h.runtime.release(h.request.stateOwner); vi.useRealTimers() }
+})
+
+it('aborts an orphaned binding signal when the evaluation completes normally', async () => {
+  const h = await retainedChild()
+  try {
+    const entered = Promise.withResolvers<undefined>()
+    const bindingAborted = Promise.withResolvers<string>()
+    const pending = h.start({
+      ...h.request,
+      bindings: [{
+        global: 'tools',
+        functions: {
+          orphaned: async (_args, signal) => {
+            signal?.addEventListener('abort', () => {
+              bindingAborted.resolve(String(signal.reason))
+            }, { once: true })
+            entered.resolve(undefined)
+            await bindingAborted.promise
+            return null
+          },
+        },
+      }],
+    })
+    await h.booted.promise
+    h.emit({ t: 'q', i: 'orphaned', m: 'invoke', a: ['tools', 'orphaned', encodePtcJsonWire(null)] })
+    await entered.promise
+    h.complete({})
+    expect((await pending).error).toBeUndefined()
+    expect(await bindingAborted.promise).toBe('evaluation settled')
+  } finally { await h.runtime.release(h.request.stateOwner) }
+})

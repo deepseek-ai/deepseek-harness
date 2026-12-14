@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write apps/desktop/tests/frame-forwarding/fuzz/README.md
 /frame-forwarding-wire-protocol-fuzz-targets:
-  en: bd1987338940c30d
-  zh: 4ab14df2903a7f3e
+  en: 10c5f67e29d43166
+  zh: 68e8a32fd52fae77
 /frame-forwarding-wire-protocol-fuzz-targets/targets:
   en: 4771e92b7db05572
   zh: a39f94cc47d29264

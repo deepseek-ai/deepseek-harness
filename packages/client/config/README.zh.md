@@ -51,7 +51,6 @@ kind: "package-reference"
 <a id="further-exploration"></a>
 ## 进一步探索
 
-- [Agent Note：前端插件配置同步](../../../.agents/notes/implemented/architecture/2026-11-15-client-config-sync.zh.md)
 - [Client Modules 同步插件配置](../modules/README.zh.md#synced-plugin-configuration)
 
 -----

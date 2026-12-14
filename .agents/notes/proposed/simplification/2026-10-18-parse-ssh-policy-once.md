@@ -10,7 +10,7 @@ The [`sandbox` and `fs.write`/`fs.edit` handlers](../../../../packages/ssh/ssh/s
 
 ## Proposal
 
-Accept `z.output<typeof policySchema>` in the private resolver and remove its parse. Retain both wire parsers, execution-host path resolution, cancellation, SessionId branding, and explicit omission of undefined optional fields. The [SSH execution decision](../../implemented/architecture/2026-09-11-posix-ssh-runtime.md) continues to own remote policy enforcement.
+Accept `z.output<typeof policySchema>` in the private resolver and remove its parse. Retain both wire parsers, execution-host path resolution, cancellation, SessionId branding, and explicit omission of undefined optional fields. The [SSH provider](../../../../docs/subsystems/ssh.md) continues to own remote policy enforcement.
 
 ## Alternatives considered
 

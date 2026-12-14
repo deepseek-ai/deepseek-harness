@@ -34,10 +34,10 @@ These two packages together provide program execution; each README describes wha
 <a id="related-documentation"></a>
 ## Related documentation
 
-Start with the subsystem reference for the service contract, then the PTC mode design that consumes this capability and the capability-seam model it follows.
+Start with the subsystem reference for the service contract, then the PTC tool registry that consumes this capability and the capability-seam model it follows.
 
 - [PTC runtime subsystem reference](../../docs/subsystems/ptc-runtime.md) — request/result vocabulary, bindings, and the `ctx.ptcRuntime` Cordis surface.
-- [PTC mode Agent Note](../../.agents/notes/implemented/feature/2026-06-15-ptc.md) — how the tool registry presents `run_code` to the model.
+- [PTC tool registry](../core/tool-registry-ptc/README.md) — how the tool registry presents `run_code` to the model.
 - [Capability seams](../../docs/capability-seams.md) — the Service Definition / Service Provider / Consumer split this family follows.
 
 <a id="dev-note"></a>

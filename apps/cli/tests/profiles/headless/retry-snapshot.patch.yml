@@ -8,14 +8,6 @@
 - id: llm-deepseek
   disabled: true
 
-- id: agent-loop
-  config:
-    agents:
-      - id: main
-        provider: deepseek-official
-        model: deepseek-v4-flash
-        cwd: !!js process.cwd()
-
 - id: session-persistence-jsonl
   config:
     root: './.sessions'
@@ -24,6 +16,13 @@
 - insert:
     - id: retry-snapshot-backend
       name: './tests/fixtures/retry-snapshot-backend.mjs'
+
+    - id: fixture-root-agent
+      name: '../../../../../packages/test-support/loader-smoke/tests/fixtures/fixture-root-agent.ts'
+      config:
+        provider: deepseek-official
+        model: deepseek-v4-flash
+        cwd: !!js process.cwd()
 
 - id: sandbox-policy
   inject: []

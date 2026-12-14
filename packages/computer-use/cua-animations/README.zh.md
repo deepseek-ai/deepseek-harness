@@ -1,0 +1,171 @@
+---
+description: "自动电脑操作在所操作窗口上绘制的边框和虚拟指针，供配置、关闭或排查该动画及其 animator 进程的用户和维护者阅读。"
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-cua-animations
+
+[English](README.md) | 中文
+
+## 概述
+
+`dsh-cua-animations` 用钴蓝色边框标出自动电脑操作的目标窗口，用虚拟指针指示操作位置。独立的原生进程 animator 绘制这两种覆盖层，鼠标点击可穿透。你可以在减少动态效果时保留提示，也可以关闭组件来隐藏两者。即使没有加载插件或构建 animator，自动电脑操作也能正常工作。
+
+## 目录
+
+- [使用本包](#use-this-package)
+- [理解实现](#understand-the-implementation)
+- [进一步探索](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与后续工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## 使用本包
+
+在 macOS 和 Windows 上开启[自动电脑操作](../cua/README.zh.md)时，同时加载**自动电脑操作动画**。组件已启用且 animator 可执行文件存在时，插件向 CUA 的 `cuaAnimationPreference` 注册，**偏好设置**中会出现**显示操作动画**开关。
+
+- 关闭**显示操作动画**（`ui-cua.blockAnimations: true`）可保留静态边框和指针。macOS 开启**减弱动态效果**或 Windows 关闭客户区动画时，也使用静态模式。即使重新打开插件开关，系统设置仍然生效。
+- 开启自动电脑操作期间，边框和指针始终显示；插件页没有移除它们的开关。
+
+Desktop 在打包时构建 animator。在源码检出中，如果 macOS 缺少 Swift 工具链或 Windows 缺少 .NET SDK，`pnpm run build` 会警告并跳过 animator。安装工具链后，可在仓库根目录运行 `pnpm --dir packages/computer-use/cua-animations run build:native`，或在已安装的包目录中运行 `pnpm run build:native`。
+
+### 显示的内容
+
+读取或操作选定窗口时，操作结束后该窗口的边框亮起。未指定窗口的 `app.activate()` 或 `app.show()` 会点亮本次操作带到前台或恢复的窗口。窗口移动或缩放时边框跟随，窗口关闭、最小化或离开屏幕时边框随即消失。
+
+`mouseMove`、`click`、`drag`、`scroll`、`setValue`、`performAction` 和 `invoke` 的指针指向解析后的坐标或目标元素中心。元素中心在窗口外时不显示指针。鼠标点击可穿透两种覆盖层。
+
+| 反馈 | 动画模式 | 静态模式 |
+|---|---|---|
+| 边框 | 轮廓从两侧中点向上下边中心延伸，光晕再向外扩散，入场持续 2 秒。 | 直接显示完整边框。 |
+| 指针 | 移向目标，停留时光晕呈呼吸效果。 | 直接定位到目标，保持静止。 |
+| 点击 | 指针按下，波纹扩散。 | 指针缩小、变亮，显示固定波纹，持续 200 毫秒。 |
+| 拖拽 | 指针沿拖拽路径移动。 | 在起点显示 200 毫秒的按压效果，然后跳到终点，显示 260 毫秒的虚线。 |
+| 最后一个持有者释放覆盖层 | 用 1 秒淡出。 | 立即隐藏。 |
+
+每个 Session 在窗口操作结束后保留边框 60 秒，在指针操作结束后保留指针约 30 秒。轮次结束或 Agent 被释放时，该 Session 提前释放这两种覆盖层。其他 Session 仍可继续保留其中任一种。淡出期间，新操作可以直接恢复边框而不重播入场动画，指针也可从当前位置继续移动。
+
+在静态模式下，animator 安排好反馈后就应答。输入仍可能等待这次应答，包括进程启动和进程间通信的时间。原生 helper 无需等静态反馈显示完毕，同一窗口的新指针操作会立即替换上一段反馈。
+
+### 配置
+
+| 字段 | 默认值 | 含义 |
+|---|---|---|
+| `timeoutMs` | `10000` | animator 处理指针手势的时限，也是停止进程时留给它退出的宽限期，单位为毫秒。 |
+
+在动画模式下，animator 通常在移动到达时、点击按下时，或在拖拽握持 200 毫秒后开始滑动时应答。后续操作会在移动前等完剩余的按住或拖拽滑动时间再加 200 毫秒冷却，默认时限足以容纳 5000 毫秒按住或拖拽后的这段等待。原生 helper 等待派发的时间最多为 2 秒，还会在自身截止时间前为手势耗时和额外的 1 秒留出余量。因此较长的动画可能在输入发出后仍在播放。可接受的配置值见[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-cua-animations)。
+
+### 失败
+
+如果原生 helper 在发出指针目标之前拒绝操作，指针不会出现。等待派发后，helper 会重新检查目标。窗口移动或缩放可能导致 `WINDOW_CHANGED`，用户重新开始操作或目标被遮挡等情况也可能阻止输入。操作结束时边框仍可能亮起。
+
+如果边框和指针一起消失，可在 Host 日志中查找 `CUA_ANIMATOR_DIAGNOSTIC`。Host 在 animator 运行期间实时读取标准错误输出，每个进程的每类已知警告只记录首次出现的一条。跟踪失败时，自动电脑操作继续执行，下一次窗口操作会重试跟踪。
+
+| Host 日志中的警告 | 失败原因 | 影响 |
+|---|---|---|
+| `NATIVE_TRACKING_SYMBOLS` | macOS 上缺少必需的 SkyLight 函数。 | animator 关闭全部覆盖层。 |
+| `NATIVE_TRACKING_SUBSCRIBE` | SkyLight 事件订阅失败，警告包含事件编号和状态码。 | animator 关闭全部覆盖层。 |
+| `NATIVE_TRACKING_SELECT` | SkyLight 选择待跟踪窗口失败，警告包含状态码。 | animator 关闭全部覆盖层。 |
+| `NATIVE_TRACKING_HOOK` | Windows 无法为日志中标明的事件范围安装 WinEvent 钩子。 | animator 撤销已成功的部分注册，跳过该目标的绘制。 |
+
+GPU 光照不可用时，边框可能缺失，指针仍可显示。启动失败、指令被拒绝或进程异常退出时，Host 也会记录警告。拒绝单条指令后 animator 仍会运行。进程意外以非零状态退出或被信号终止时，`CUA_ANIMATOR_EXITED` 附带标准错误输出末尾最多 64 KiB 的内容。
+
+如果应答无法解析，或发出 `point` 后经过两倍 `timeoutMs` 仍未收到应答，插件会停止 animator。下一条指令会按需启动新进程。卸载插件时会关闭标准输入、终止进程并等待它退出。
+
+-----
+
+<a id="understand-the-implementation"></a>
+## 理解实现
+
+<details>
+<summary>实现内部细节——点击展开</summary>
+
+### 设计思路
+
+Host 插件将 [`cua/*` 事件](../../../docs/subsystems/computer-use.zh.md#cua-events)转换为 animator 指令，用 Session ID 标识 `owner`。
+
+- 收到 `cua/operation-prepare` 时，插件仅为指明窗口的指针输入发送 `point`，监听器等待应答。若 helper 要求等待且请求仍有效，Host 在所有准备阶段的监听器完成后发送 `dispatch`。
+- `cua/operation-submit` 对应的操作结束时，插件为指定的窗口发送 `settle`。如果未指定窗口，就使用 `activate` 或 `show` 返回的窗口。两者都没有窗口 ID 时不发送。
+- 收到 `turn/end` 或 `agent/disposed` 时，插件向运行中的 animator 发送 `clear`。
+- `cuaAnimationPreference` 变化时，插件向运行中的 animator 发送 `configure`。如果插件偏好设置关闭了动画，新启动的 animator 会在首次操作前收到 `configure`。
+
+插件加载后或 animator 退出后，插件在收到下一条指令时通过 `ctx.subprocess` 启动 animator。可执行文件是 [`native/build.mjs`](native/build.mjs) 产出的 `native/bin/<platform>-<arch>/dsh-cua-animator`，Windows 上带 `.exe`；在打包后的 Desktop 中，它是解包在 `app.asar` 旁的那一份。该文件不存在时，插件不注册任何监听器。animator 自身不需要任何授权：它从系统窗口列表读取窗口位置，不使用辅助功能 API，也不采集屏幕。
+
+### 窗口跟踪与到期
+
+macOS 通过 SkyLight 通知、Windows 通过 WinEvent 钩子跟踪窗口变化。覆盖层显示期间，两端都会响应系统动态效果偏好的变化。覆盖层空闲时，两端都不会定期查询窗口位置和尺寸。移动或缩放时，macOS 会逐帧采样窗口位置和尺寸，直到最后一次变化后约 100 毫秒。边框的角保持原尺寸，边随窗口拉伸。入场完成后，连续缩放期间光照最多每 100 毫秒重绘一次，尺寸稳定约 45 毫秒后按最终尺寸补绘。
+
+每个边框和指针都以最后一个持有者的截止时间决定何时可以消失。animator 在所有窗口中选取最近的待处理时间，安排一次唤醒。macOS 由 Core Animation 执行淡出。Windows 在淡出期间约每 16 毫秒更新一次透明度，最后一次更新安排在淡出结束时。
+
+### animator 协议
+
+animator 从标准输入读取 UTF-8 JSON 行。对于每条带数字 `id` 的指令，animator 向标准输出写一行应答，成功时写 `{"id":1}`，拒绝时写 `{"id":1,"error":"…"}`。多条指令可以同时执行，通过 `id` 匹配应答。目标窗口不存在时，指令成功但不绘制任何内容。标准输入关闭后，animator 移除所有覆盖层并退出。
+
+| 指令 | 效果 | 应答时机 |
+|---|---|---|
+| `{"id","method":"configure","reducedMotion"}` | 切换 animator 是否强制启用静态减少动态效果表现（与操作系统设置共同生效），并立即刷新当前覆盖层。 | 立即。 |
+| `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | 把 `window` 的指针移到窗口坐标中的该位置并演示 `gesture`：`{"kind":"move"}`、`{"kind":"click","count","holdMs"}` 或 `{"kind":"drag","toX","toY","durationMs"}`。 | 静态模式在安排反馈后应答，动画模式在手势应派发时或达到时限时应答。 |
+| `{"id","method":"settle","owner","window"}` | 开始该 owner 各指针的 30 秒停留，并把 `window` 的边框点亮 60 秒。 | 立即。 |
+| `{"id","method":"clear","owner"}` | 结束该 owner 在所有边框和指针上的计时。其他 owner 的计时不受影响。 | 立即。 |
+
+`window` 是 provider 签发的窗口标识。该协议为本包及其两个 animator 私有；animator 与 Host 插件在同一次构建中发布，因此协议不带版本。
+
+### 源码地图
+
+| 路径 | 职责 |
+|---|---|
+| [`src/index.ts`](src/index.ts) | 事件监听器和配置。 |
+| [`src/animator.ts`](src/animator.ts) | 管理进程生命周期、处理指令应答并向 Host 转发原生警告。 |
+| [`native/macos`](native/macos) | macOS animator：指令循环、覆盖面板、Metal 边框、指针图层。 |
+| [`native/windows`](native/windows) | Windows animator：指令循环、覆盖窗口、D3D12 边框、指针。 |
+| [`native/window-border`](native/window-border) | Metal 与 HLSL 着色器共用的边框颜色公式。 |
+| [`native/build.mjs`](native/build.mjs) | 为 Host 所在平台把 animator 构建到 `native/bin`，并写出 Desktop 打包时核对的构建记录。在 macOS 上还把 Metal 源码放在可执行文件旁。 |
+
+两端的 animator 都在首次绘制时构建边框渲染管线。Windows 将编译好的着色器缓存在 `%LOCALAPPDATA%\DeepSeekHarness\cua\shaders`，重启后可复用。缓存键涵盖展开共用头文件后的 HLSL、入口函数、目标配置和编译选项。
+
+在 macOS 上，Metal 将边缘图块直接光栅化到 sRGB `CAMetalLayer` 的可绘制对象并交由 Core Animation 合成，无须 CPU 回读，入场期间每秒最多重绘 60 次。在 Windows 上，D3D12 将其光栅化到预乘 BGRA8 DirectComposition 交换链；像素着色器与 Metal 使用同一份颜色公式，所有边框隐藏后 animator 释放 D3D12 设备。
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## 进一步探索
+
+- [自动电脑操作子系统](../../../docs/subsystems/computer-use.zh.md)——本插件监听的事件。
+- [macOS provider](../cua-macos/README.zh.md) 和 [Windows provider](../cua-windows/README.zh.md)——发出 `cua/operation-prepare` 背后那一帧 `prepare` 的 helper。
+
+-----
+
+<a id="model-experience"></a>
+## 模型体验
+
+无：动画画给观看桌面的人看，不增加模型上下文、工具或 Session 事件。
+
+#### KV Cache effect
+
+无。
+
+## 已知限制与后续工作
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- 如果系统漏发窗口通知，覆盖层可能暂时错位，直到下一次事件、操作或到期时才更新。
+- 只有窗口的宽和高都达到 80 点（macOS）或 80 个设备无关像素（Windows）时，才显示边框和指针。
+- 每个覆盖层都是 animator 进程的窗口，紧贴在被操作窗口之上。枚举屏幕上窗口的 helper 代码必须跳过它；macOS helper 读取最前面的窗口时，按可执行文件名 `dsh-cua-animator` 识别 animator。
+- 所有覆盖层消失后，animator 停止跟踪窗口，但进程继续运行，可能保留缓存的绘制资源。插件被释放或 Host 退出时它才退出。
+- animator 运行在 Host 自己的平台上。在 WSL 中驱动 Windows helper 的 Host 没有 animator，不绘制任何内容。
+- 本包发布 animator 的源码，不发布预先构建的可执行文件。
+
+<a id="dev-note"></a>
+### 开发备注
+
+<details>
+<summary>维护者工作上下文</summary>
+
+macOS animator 是一个 Swift 包：`python3 packages/computer-use/cua-macos/native/tests/test_swift.py --package-path packages/computer-use/cua-animations/native --no-parallel` 运行其测试，这些测试把边框像素与 [`tests/fixtures/window-border-pixels.csv`](native/tests/fixtures/window-border-pixels.csv) 比较，把指针曲线与共用向量比较。Windows animator 的检查是独立的工程：先构建 [`native/windows/CuaAnimator.slnx`](native/windows/CuaAnimator.slnx)，再运行 `dotnet run --project packages/computer-use/cua-animations/native/windows/tests/CuaAnimator.Tests.csproj --configuration Release --no-build`；在交互会话中加 `--gpu-border <目录>` 检查边框像素，或加 `--overlays <animator 可执行文件>` 检查构建出的 animator 保留边框和指针窗口的时间，以及边框淡出时不透明度的逐步变化。`native/tests/benchmark/border_resize.py` 测量脚本化缩放期间的边框重绘。
+
+</details>

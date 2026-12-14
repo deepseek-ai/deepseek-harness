@@ -550,7 +550,7 @@ const workspaceSetups: Record<string, (cwd: string) => Promise<void>> = {
   },
   async 'cua-script-guidance'(cwd) {
     // Keep the real prompt's bridge URL under the fixture workspace on every host.
-    const source = join(repoRoot, 'packages/experimental/cua')
+    const source = join(repoRoot, 'packages/computer-use/cua')
     const target = join(cwd, 'cua-runtime')
     const face = resolveExampleMode() === 'lib' ? 'lib' : 'src'
     const extension = face === 'lib' ? 'js' : 'ts'
@@ -558,7 +558,7 @@ const workspaceSetups: Record<string, (cwd: string) => Promise<void>> = {
     await cp(join(source, face), join(target, face), { recursive: true })
     await copyFile(join(source, 'package.json'), join(target, 'package.json'))
     await symlink(join(source, 'node_modules'), join(target, 'node_modules'), 'dir')
-    const macos = join(repoRoot, 'packages/experimental/cua-macos', guidanceDirectory)
+    const macos = join(repoRoot, 'packages/computer-use/cua-macos', guidanceDirectory)
     for (const module of ['guidance', 'input-gap']) {
       const filename = `${module}.${extension}`
       await copyFile(join(macos, filename), join(target, filename))

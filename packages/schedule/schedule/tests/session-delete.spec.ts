@@ -32,7 +32,7 @@ describe('workspace/session-deleting', () => {
     })
     tests.push(test)
     const watcher = await agentFor(test.ctx, 'observer')
-    await test.ctx.agents.register(watcher)
+    test.ctx.effect(() => test.ctx.agents.enter(watcher))
     const changed = vi.fn()
     test.ctx.on('schedule/changed', changed)
 

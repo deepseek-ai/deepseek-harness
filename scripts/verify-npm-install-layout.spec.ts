@@ -261,6 +261,8 @@ describe('resolution work budget', () => {
     [320, 2836, 907_520],
     [340, 3320, 1_128_800],
     [341, 3332, 1_136_212],
+    [377, 3740, 1_409_980],
+    [377, 3744, 1_411_488],
   ])('accepts the measured dual-release graph with %i packages and %i edges', (packages, edges, units) => {
     expect(assertResolutionWorkBudget({ dshPackagesPerVersion: packages, checkedDshEdges: edges }))
       .toBe(units)
@@ -272,7 +274,7 @@ describe('resolution work budget', () => {
   })
 
   it('accepts a graph exactly at the budget and rejects one internal edge above it', () => {
-    const packages = 341
+    const packages = 377
     const edgesAtBudget = Math.floor(MAX_RESOLUTION_WORK_UNITS / packages)
 
     expect(packages * edgesAtBudget).toBe(MAX_RESOLUTION_WORK_UNITS)
@@ -285,9 +287,9 @@ describe('resolution work budget', () => {
   })
 
   it('accepts the headroom and rejects a runaway graph with its own measured counts', () => {
-    expect(assertResolutionWorkBudget({ dshPackagesPerVersion: 380, checkedDshEdges: 3700 }))
-      .toBe(1_406_000)
-    expect(() => assertResolutionWorkBudget({ dshPackagesPerVersion: 420, checkedDshEdges: 3500 }))
-      .toThrow(`420 package(s) per release x 3500 internal edge(s) = 1470000 unit(s), budget ${String(MAX_RESOLUTION_WORK_UNITS)} unit(s)`)
+    expect(assertResolutionWorkBudget({ dshPackagesPerVersion: 400, checkedDshEdges: 4400 }))
+      .toBe(1_760_000)
+    expect(() => assertResolutionWorkBudget({ dshPackagesPerVersion: 420, checkedDshEdges: 4300 }))
+      .toThrow(`420 package(s) per release x 4300 internal edge(s) = 1806000 unit(s), budget ${String(MAX_RESOLUTION_WORK_UNITS)} unit(s)`)
   })
 })

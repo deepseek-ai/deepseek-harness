@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-06-30-event-domain-semantics.md
+2026-06-30-event-domain-semantics.md: 40dd6b4a203bd645433c22162acfc90d238036e1
+2026-06-30-event-domain-semantics.zh.md: 75eaea63567cc5a1e95d902f80f7ddfbc1cf76ef

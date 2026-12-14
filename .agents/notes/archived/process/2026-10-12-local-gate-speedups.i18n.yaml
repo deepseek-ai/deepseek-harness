@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/process/2026-10-12-local-gate-speedups.md
+2026-10-12-local-gate-speedups.md: f2bf702d13907ee8f5d7a555f2a0c7bf9c420947
+2026-10-12-local-gate-speedups.zh.md: 8aae5ea46ea6c6569383441c6596af01ecbcfaf3

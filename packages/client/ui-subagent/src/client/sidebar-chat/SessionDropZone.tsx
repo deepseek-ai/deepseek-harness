@@ -1,6 +1,6 @@
 /** Drop target that opens a Session dragged from the Session list in the right Sidebar. */
-import { useCallback, useState, type DragEvent } from 'react'
-import { IconPanelLeftOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useCallback } from 'react'
+import { DropZone, IconPanelLeftOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionDragType } from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -69,48 +69,13 @@ function BoundDropTarget({ target, quiet, label, sessionId, openAside }: {
   readonly openAside: (sessionId: SessionId, paneId?: PaneId) => void
 }) {
   const drop = useCallback((): void => { openAside(sessionId, target.paneId) }, [openAside, sessionId, target.paneId])
-  return <DropTarget target={target} quiet={quiet} label={label} onDrop={drop} />
-}
-
-function DropTarget({ target, quiet, label, onDrop }: {
-  readonly target: SessionDropTarget
-  /** Show the card only while the pointer is over this target, because another target shares the drag. */
-  readonly quiet: boolean
-  readonly label: string
-  readonly onDrop: () => void
-}) {
-  const [over, setOver] = useState(false)
-  // Stop propagation so document-level handlers of the list's reorder drag
-  // keep neither the drop nor their `move` effect.
-  const accept = (event: DragEvent<HTMLDivElement>): void => {
-    event.preventDefault()
-    event.stopPropagation()
-    event.dataTransfer.dropEffect = 'copy'
-    setOver(true)
-  }
   return (
-    <div
-      className={css.zone}
-      style={{ left: target.left, top: target.top, width: target.width, height: target.height }}
-      data-session-drop-zone={target.paneId ?? ''}
-      data-active={over || undefined}
-      data-quiet={quiet || undefined}
-      onDragEnter={accept}
-      onDragOver={accept}
-      onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false)
-      }}
-      onDrop={(event) => {
-        event.preventDefault()
-        event.stopPropagation()
-        setOver(false)
-        onDrop()
-      }}
-    >
-      <div className={css.card}>
-        <IconPanelLeftOutlineRegular className={css.icon} aria-hidden="true" />
-        <span className={css.label}>{label}</span>
-      </div>
-    </div>
+    <DropZone
+      rect={target}
+      quiet={quiet}
+      icon={<IconPanelLeftOutlineRegular className={css.icon} aria-hidden="true" />}
+      label={label}
+      onDrop={drop}
+    />
   )
 }

@@ -7,8 +7,8 @@ import type { CliAccountView } from '@deepseek-ai/dsh-cli-account/types'
  * missing and the download that check waited for did not finish.
  */
 export type TencentMeetingAccountState =
-  | { readonly state: 'unchecked' | 'not-installed' | 'signed-out' | 'unverified' }
-  | { readonly state: 'connected'; readonly userName: string }
+  | { readonly state: 'unchecked' | 'not-installed' | 'signed-out' }
+  | { readonly state: 'connected'; readonly userName?: string }
 
 /** The account operations the Plugins page starts. */
 export type TencentMeetingOperationKind = 'check' | 'sign-in' | 'sign-out'

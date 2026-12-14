@@ -65,7 +65,7 @@ Every record below is a partial supersession, kept and cross-linked.
 | Existing record | Relationship |
 |---|---|
 | [Session data service](2026-12-01-session-data-service.md) | Left "registration, reading by key, persistence" to this change, which is it; `evaluateState`, which it expected to survive, is deleted because its only production callers switched to `getState`. Its other decisions stand. |
-| [Session projections and command lifecycle logging](../../proposed/architecture/2026-07-27-session-projection-and-command-log.md) | The unit contract (`init/apply/view`, whole-value rule, host as the single computation site, `asOfSeq`, higher-seq-wins on the client) is kept. The persistent cache keeps its row form `(sessionId, key, ver, seq, val)` and write points; the row source is `getStates`, and the cold-read recipe is "`open` restore + `getState` advancement". |
+| [Session projections and command lifecycle logging](2026-07-27-session-projection-and-command-log.md) | The unit contract (`init/apply/view`, whole-value rule, host as the single computation site, `asOfSeq`, higher-seq-wins on the client) is kept. The persistent cache keeps its row form `(sessionId, key, ver, seq, val)` and write points; the row source is `getStates`, and the cold-read recipe is "`open` restore + `getState` advancement". |
 | [Projection cache read-only face matches the lifecycle identity](2026-09-19-projection-cache-listing-identity-and-cached-rows.md) | The four-field read-only identity, the five-field fold identity, and the client's `cached`/`sequenced` distinction are kept; the identity decision stays in the cache's two row reads, decoding moves to the State Map. |
 | [Asynchronous projection registration and retained readers](2026-10-12-session-projection-registration-handles.md) | `ProjectionHandle.stateOf/readerFor/dispose` are kept and forward to `SessionStateHandle`; "readable and advancing after release" is carried by the State Map's generations. |
 | [Session projections as a required reader seam](2026-08-19-session-projection-mandatory-seam.md) | Kept; the registry itself is now a consumer with a required `sessionData` injection. |
@@ -82,7 +82,7 @@ Every record below is a partial supersession, kept and cross-linked.
 
 **Lazy restore of read-mode data on the first `getState`.** Not adopted: it makes the data object look up the cache on the read path and requires `getState` to distinguish "never read" from "no record"; restoring at `open` happens once, writes nothing back, and is synchronous.
 
-**Keep `coldSnapshot` and widen the cache's write entry to a data for the importer.** Not adopted: the cache writes live Sessions only. The importer creates the data through `sessionData.create` and a short-lived Agent whose `session/created` writes the rows ([chat import](../feature/2026-11-11-deepseek-chat-export-import.md)).
+**Keep `coldSnapshot` and widen the cache's write entry to a data for the importer.** Not adopted: the cache writes live Sessions only. The importer creates the data through `sessionData.create` and a short-lived Agent whose `session/created` writes the rows ([chat import](../../../../packages/account/deepseek-chat-import/README.md)).
 
 **Delete the predecessor-title fallback.** Not adopted: after a Host restart a forked Session's title comes from a record of an earlier format generation. The `acceptLowerFormatVersion: true` option keeps it, and the caller names `['title']`.
 

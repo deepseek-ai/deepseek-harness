@@ -60,15 +60,15 @@ export interface DwsReleaseManifest {
 
 /** The release this plugin version installs. */
 export const DWS_RELEASE: DwsReleaseManifest = {
-  version: '1.0.64',
+  version: '1.0.71',
   archives: {
-    'darwin-arm64': { name: 'dws-darwin-arm64.tar.gz', bytes: 16_333_159, sha256: '6a33ac7573343ba1cfb26ef126cfa1bdd17e126ddfdff49e450bae336107da23' },
-    'darwin-x64': { name: 'dws-darwin-amd64.tar.gz', bytes: 17_987_992, sha256: 'c3c7cde614012ef217debaeb80b42857b0f49e2227bfd8d88718c7aff8718e26' },
-    'linux-arm64': { name: 'dws-linux-arm64.tar.gz', bytes: 17_654_096, sha256: '351504a475b60c51a7b4abeb1a79f4e8de8b2ce1f06f97e0a5791a996bfe29a9' },
-    'linux-x64': { name: 'dws-linux-amd64.tar.gz', bytes: 18_807_746, sha256: '68fd68effdb05c4f7af5771dfc7bf6c10d97d219b3fb992dc99165b198fddb32' },
-    'win32-x64': { name: 'dws-windows-amd64.zip', bytes: 20_453_705, sha256: 'c037bd1a66d50d8427b446ae479e60b8548600f0b5296c0d90d97c8ab898bdd6' },
+    'darwin-arm64': { name: 'dws-darwin-arm64.tar.gz', bytes: 18_407_054, sha256: '9f6a33341bdcdeace1110c5067c0f54ab059037e26fd8b15258ce307c4ac7897' },
+    'darwin-x64': { name: 'dws-darwin-amd64.tar.gz', bytes: 20_214_958, sha256: '15bdb5c6367ee4d61081d5162a2973e954193a6671f65596d16606ae72289796' },
+    'linux-arm64': { name: 'dws-linux-arm64.tar.gz', bytes: 19_480_268, sha256: '615b8d5eea72961b008b4b5cbc7c734c6ef88e5d4615e0320deba067cd48d851' },
+    'linux-x64': { name: 'dws-linux-amd64.tar.gz', bytes: 20_762_076, sha256: '5fbd26ca9861cefef071b02c0bde05826abb9bc48226bc4644d8f6d3d34dce2f' },
+    'win32-x64': { name: 'dws-windows-amd64.zip', bytes: 25_966_350, sha256: '8d9e0f00d7f58104bbf523bde55fa3517086b1396ce3412d4a6b86ddb895bd56' },
   },
-  skills: { name: 'dws-skills.zip', bytes: 3_260_967, sha256: '106999fc60c713aabbcf67fc183553d62feae210bf650a148ed38670468389de' },
+  skills: { name: 'dws-skills.zip', bytes: 3_656_376, sha256: '34957be184831f82ef6419e7ca95c1279155b358ee013e6b42c19c38263228c4' },
 }
 
 /** Where dws and its skills come from. */

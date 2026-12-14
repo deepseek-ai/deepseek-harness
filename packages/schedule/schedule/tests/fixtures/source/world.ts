@@ -71,7 +71,7 @@ export default class SourceComposition extends Service {
   protected async [Service.init](): Promise<void> {
     const ctx = this.ctx
     ctx.effect(() => ctx.llm.registerAdapter(['source-fixture'], this.adapter))
-    const handle = await ctx.agentLoop.createAgent(ctx, {
+    const handle = await ctx.agents.create({
       sessionId: SessionId('source-composition-session'),
       agentOptions: { provider: 'source-fixture', model: 'deterministic' },
     })

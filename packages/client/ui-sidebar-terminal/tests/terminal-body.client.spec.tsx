@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 /** Terminal startup, title editing and xterm's screen lifetime. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import type { ITheme } from '@xterm/xterm'
 import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { TerminalViewState } from '@deepseek-ai/dsh-api-terminal-controller/client'
-import type { WebTerminalId } from '@deepseek-ai/dsh-api-terminal-controller/types'
+import type { TerminalHandBackOutcome, WebTerminalId } from '@deepseek-ai/dsh-api-terminal-controller/types'
 import { TerminalBody, type TerminalBodyProps } from '../src/client/terminal.tsx'
 import { TerminalTitle } from '../src/client/TerminalTitle.tsx'
 import { en, zh } from '../src/client/locales.ts'
@@ -99,6 +99,7 @@ function mount(initial: TerminalViewState | undefined = idle, dictionary = en) {
   const model = {
     mount: vi.fn(() => detach), refresh: vi.fn(async () => {}),
     rename: vi.fn(async () => {}), connect: vi.fn(), write: vi.fn(), resize: vi.fn(), acknowledge: vi.fn(),
+    handBack: vi.fn(async (_confirmed: boolean): Promise<TerminalHandBackOutcome> => 'returned'),
   }
   const openTab = vi.fn()
   const tab = () => ({ tab: { id: 'tab', title: 'Terminal', visible, actions: { openTab } } })
@@ -363,6 +364,82 @@ it('displays disconnect, close and exit states and offers explicit reconnection 
   expect(h.view.getByRole('alert').textContent).toContain('provider stopped')
   h.update({ ...idle, info: { ...info, state: 'failed', error: 'provider unreachable' }, phase: 'connected' })
   expect(h.view.getByRole('status').textContent).toBe(en.unavailable)
+})
+
+const takenOver = { ...info, origin: 'agent' as const, control: 'user' as const, sandboxMode: 'workspace-write' as const }
+
+it('offers hand-back only for a running Agent terminal the person controls and its Agent still holds', () => {
+  const h = mount({ ...idle, info: takenOver, phase: 'connected', writable: true })
+  const offered = () => h.view.queryByRole('button', { name: en['handBack.action'] }) !== null
+  expect(offered()).toBe(true)
+  // A window without input control can still hand the terminal back.
+  h.update({ ...idle, info: takenOver, phase: 'connected' })
+  expect(offered()).toBe(true)
+  const withheld: TerminalViewState[] = [
+    { ...idle, info: { ...takenOver, control: 'agent' }, phase: 'connected', writable: true },
+    { ...idle, info: { ...takenOver, agentReleased: true }, phase: 'connected', writable: true },
+    { ...idle, info: { ...takenOver, state: 'exited' }, phase: 'connected' },
+    { ...idle, info: takenOver, phase: 'disconnected' },
+    { ...idle, info, phase: 'connected', writable: true },
+  ]
+  for (const state of withheld) {
+    h.update(state)
+    expect(offered()).toBe(false)
+  }
+})
+
+it('hands a terminal back at once at the shell prompt and after the person confirms otherwise', async () => {
+  const h = mount({ ...idle, info: takenOver, phase: 'connected', writable: true }, zh)
+  const action = h.view.getByRole('button', { name: zh['handBack.action'] })
+  fireEvent.click(action)
+  await waitFor(() => { expect(h.model.handBack).toHaveBeenCalledExactlyOnceWith(false) })
+  expect(h.view.queryByRole('dialog')).toBeNull()
+
+  h.model.handBack.mockResolvedValueOnce('needs-confirmation')
+  fireEvent.click(action)
+  const dismissed = await h.view.findByRole('dialog', { name: zh['handBack.confirmTitle'] })
+  expect(dismissed.textContent).toContain(zh['handBack.confirmBody'])
+  fireEvent.click(within(dismissed).getByRole('button', { name: zh['handBack.cancel'] }))
+  expect(h.view.queryByRole('dialog')).toBeNull()
+  expect(h.model.handBack).toHaveBeenCalledTimes(2)
+
+  h.model.handBack.mockResolvedValueOnce('needs-confirmation')
+  fireEvent.click(action)
+  const confirmed = await h.view.findByRole('dialog')
+  fireEvent.click(within(confirmed).getByRole('button', { name: zh['handBack.action'] }))
+  await waitFor(() => { expect(h.model.handBack).toHaveBeenLastCalledWith(true) })
+  await waitFor(() => { expect(h.view.queryByRole('dialog')).toBeNull() })
+})
+
+it('reports a failed hand-back in place, keeps the terminal usable and clears the notice on the next attempt', async () => {
+  const h = mount({ ...idle, info: takenOver, phase: 'connected', writable: true })
+  const action = h.view.getByRole('button', { name: en['handBack.action'] })
+  h.model.handBack.mockRejectedValueOnce(new Error('connection lost'))
+  fireEvent.click(action)
+  expect((await h.view.findByRole('alert')).textContent).toContain('connection lost')
+  expect(fake.terminals[0]!.options.disableStdin).toBe(false)
+  h.model.handBack.mockRejectedValueOnce('offline')
+  fireEvent.click(action)
+  await waitFor(() => { expect(h.view.getByRole('alert').textContent).toContain('offline') })
+  fireEvent.click(action)
+  await waitFor(() => { expect(h.view.queryByRole('alert')).toBeNull() })
+  expect(h.model.handBack).toHaveBeenCalledTimes(3)
+})
+
+it('sends one hand-back request at a time and keeps its action focusable meanwhile', async () => {
+  const h = mount({ ...idle, info: takenOver, phase: 'connected', writable: true })
+  const action = h.view.getByRole('button', { name: en['handBack.action'] })
+  const pending = Promise.withResolvers<TerminalHandBackOutcome>()
+  h.model.handBack.mockReturnValueOnce(pending.promise)
+  action.focus()
+  fireEvent.click(action)
+  fireEvent.click(action)
+  expect(h.model.handBack).toHaveBeenCalledOnce()
+  expect(document.activeElement).toBe(action)
+  pending.resolve('needs-confirmation')
+  await h.view.findByRole('dialog')
+  fireEvent.click(action)
+  await waitFor(() => { expect(h.model.handBack).toHaveBeenCalledTimes(2) })
 })
 
 it('updates screen, cursor and selection colors without replacing the terminal or clearing output', () => {

@@ -31,6 +31,21 @@
     },
     {
       "path": "../../util/launch-environment"
+    },
+    {
+      "path": "../../telemetry/otel"
+    },
+    {
+      "path": "../../shell/bash-sandbox"
+    },
+    {
+      "path": "../../sandbox/sandbox-local"
+    },
+    {
+      "path": "../../sandbox/sandbox-policy"
+    },
+    {
+      "path": "../../subprocess/subprocess-local"
     }
   ]
 }

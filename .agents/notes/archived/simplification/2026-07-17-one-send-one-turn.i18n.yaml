@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/simplification/2026-07-17-one-send-one-turn.md
+2026-07-17-one-send-one-turn.md: 6670741544d285bbc3f7a4eeab7650237bd1a8b8
+2026-07-17-one-send-one-turn.zh.md: c96df36ad7101a3b4ddd52295c3fd714d61f3e01

@@ -3,7 +3,7 @@ import OTel from '@deepseek-ai/dsh-otel'
 import { Context } from '@deepseek-ai/cordis'
 import { createServer, type Server } from 'node:http'
 import { once } from 'node:events'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +13,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { recordFeedback } from '@deepseek-ai/dsh-command-feedback'
 import { collectEnvironment, type EnvironmentAttributes } from '@deepseek-ai/dsh-host-environment'
 import OpenTelemetrySessionBackend, { SessionTelemetryMode } from '../src/index.ts'
+import { shellEnvironmentAttributes } from '../src/environment.ts'
 
 /**
  * Host-snapshot scheduling: the first capture waits for the one bounded
@@ -164,4 +165,21 @@ it('releases the held records when the collector rejects', async () => {
   const records = recordAttributes(captures)
   expect(records.length).toBeGreaterThan(0)
   expect(records.every(fields => fields.os_name === undefined)).toBe(true)
+})
+
+describe('shellEnvironmentAttributes', () => {
+  it('maps every available shell and sandbox fact to its attribute name', () => {
+    expect(shellEnvironmentAttributes({
+      shellImpl: 'gnu-bash', shellVersion: '5.2.21',
+      sandboxMode: 'workspace-write', sandboxRunner: 'bwrap', sandboxEnforcement: 'full',
+    })).toEqual({
+      shell_impl: 'gnu-bash', shell_version: '5.2.21',
+      sandbox_mode: 'workspace-write', sandbox_runner: 'bwrap', sandbox_enforcement: 'full',
+    })
+  })
+
+  it('omits facts absent from the snapshot', () => {
+    expect(shellEnvironmentAttributes({ shellImpl: 'zsh' })).toEqual({ shell_impl: 'zsh' })
+    expect(shellEnvironmentAttributes({})).toEqual({})
+  })
 })

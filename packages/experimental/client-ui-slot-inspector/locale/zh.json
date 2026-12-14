@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "插槽",
+    "description": "检查实时 Slot 与 Factory 树、声明属性及其在页面中的 DOM 实例。"
+  }
+}

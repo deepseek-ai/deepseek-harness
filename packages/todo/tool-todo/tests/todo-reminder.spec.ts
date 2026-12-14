@@ -57,7 +57,7 @@ async function loopHarness(reminder?: ToolTodo.ReminderConfig): Promise<Context>
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(ToolTodo, { allowParallelInProgress: true, ...reminder ? { reminder } : {} })
   ctx.tools.register(defineContentToolFixture({
     name: 'probe',

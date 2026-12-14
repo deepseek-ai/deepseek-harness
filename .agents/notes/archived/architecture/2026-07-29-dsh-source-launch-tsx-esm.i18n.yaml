@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-07-29-dsh-source-launch-tsx-esm.md
+2026-07-29-dsh-source-launch-tsx-esm.md: 12ebca91fbe380a7584ed64bf042ac6a04317eeb
+2026-07-29-dsh-source-launch-tsx-esm.zh.md: 003b2700446d7655f6e8d5304b618f4555c81848

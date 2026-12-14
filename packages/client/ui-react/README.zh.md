@@ -99,7 +99,6 @@ window.__ModuleLoader__.load({
 - [Web 启动内核](../web/README.zh.md#the-shared-module-table) — 共享模块表，以及外壳自己预置的模块。
 - [Client 模块系统](../modules/README.zh.md#provided-module-ids) — 提供的模块 id、惰性物化和 `immediately` 层。
 - [Client 编写规则](../AGENTS.md#shared-modules-and-the-module-graph) — 插件 bundle 如何请求共享模块。
-- [决策记录](../../../.agents/notes/implemented/architecture/2026-11-28-react-runtime-as-a-client-row.zh.md) — 外壳为什么不含 React，以及声明为什么是登记上的字段。
 
 -----
 

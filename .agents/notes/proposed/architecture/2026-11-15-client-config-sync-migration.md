@@ -6,7 +6,7 @@ English | [中文](2026-11-15-client-config-sync-migration.zh.md)
 
 ## Problem
 
-Before [browser plugin configuration sync](../../implemented/architecture/2026-11-15-client-config-sync.md), every package whose browser face needs Host configuration implemented its own read. These reads take effect only at page load, duplicate injection code, or use the settings editing channel as a runtime read channel. This Note inventories them and plans their migration; nothing runs before the architecture lands.
+Before [browser plugin configuration sync](../../../../packages/client/config/README.md), every package whose browser face needs Host configuration implemented its own read. These reads take effect only at page load, duplicate injection code, or use the settings editing channel as a runtime read channel. This Note inventories them and plans their migration; nothing runs before the architecture lands.
 
 ## Proposal
 
@@ -62,5 +62,5 @@ Before [browser plugin configuration sync](../../implemented/architecture/2026-1
 | Risk | Description |
 |---|---|
 | Changed meaning | Values that took effect only at load become runtime-changeable, and plugins must support live updates |
-| Pinned configuration | Making a field volatile brings it into the settings form's profile row, subject to the pinning rules in [profile-owned live configuration](../../implemented/architecture/2026-09-19-profile-owned-live-configuration.md) |
+| Pinned configuration | Making a field volatile brings it into the settings form's profile row, subject to the pinning rules in [profile-owned live configuration](../../../../packages/boot/app-boot/README.md#profiles) |
 | First-render timing | `connection` needs its recovery parameters before it activates, earlier than synced configuration can take part |
