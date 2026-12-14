@@ -1449,6 +1449,21 @@ it('prices each occurrence for the selected gateway model without reading image 
   expect(adapter.imageRequestPricing('gateway', 'missing')).toBeUndefined()
 })
 
+it.each([
+  [430, 8192, 105, 2000],
+  [8192, 430, 2000, 105],
+  [2000, 430, 2000, 430],
+])('limits a %ix%i image on a custom route without catalog metadata', (width, height, targetWidth, targetHeight) => {
+  const adapter = adapterOf({ gateway: {
+    api: 'anthropic-messages', baseURL: 'https://gateway.invalid', models: [{ id: 'vision', input: ['text', 'image'] }],
+  } })
+  const ref = { ...IMAGE_REF, width, height }
+  const expected = { width: targetWidth, height: targetHeight }
+  expect(adapter.imageRequestTarget('gateway', 'vision', ref)).toMatchObject(expected)
+  expect(adapter.imageRequestPricing('gateway', 'vision')?.priceImages([{ type: 'image', attachment: ref }]))
+    .toMatchObject([{ text: requestImageHandleText(ref, expected) }])
+})
+
 it('resolves the exact pi-ai image budget for screenshot coordinates', () => {
   const adapter = adapterOf({ deepseek: { apiKeyEnv: 'PI_TEST_KEY', requestImagePixelBudget: 10_000, requestImageMaxBytes: 50_000 } })
   expect(adapter.imageRequestTarget('deepseek', 'deepseek-flash', { ...IMAGE_REF, width: 1000, height: 1000 }))
