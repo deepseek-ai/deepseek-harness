@@ -252,16 +252,12 @@ export function SessionPanel({
     setCollapsedSections(current => ({ ...current, [id]: current[id] !== true }))
   }, [])
   const activityEntries: { readonly id: string; readonly items: readonly SessionPanelActivityItem[] }[] = []
-  let budgetItems = 0
   for (const section of sections) {
     if (section.kind !== 'activity') continue
-    // Sections collapsed to title-only or whose fold was manually opened do not count toward the 10-item budget.
-    if (collapsedSections[section.id] === true || expandedSections[section.id] === true) continue
+    // Sections collapsed to title-only do not count toward the 10-item budget; manually expanding a fold does not alter the budget.
+    if (collapsedSections[section.id] === true) continue
     const items = itemsByActivity?.get(section.id) ?? EMPTY_ITEMS
-    if (items.length > 0) {
-      activityEntries.push({ id: section.id, items })
-      budgetItems += items.length
-    }
+    if (items.length > 0) activityEntries.push({ id: section.id, items })
   }
   const autoCollapsed = selectAutoCollapsedSections(activityEntries, ACTIVITY_PANEL_FOLD_THRESHOLD)
   const dismissOverlay = useCallback(() => { closeOverlay(sessionId) }, [closeOverlay, sessionId])
@@ -360,8 +356,7 @@ export function SessionPanel({
                         items={items}
                         dismissOverlay={owner.dismissOverlay}
                         canHover={canHover}
-                        fold={autoCollapsed.has(section.id)
-                          || (expandedSections[section.id] === true && budgetItems + items.length > ACTIVITY_PANEL_FOLD_THRESHOLD)}
+                        fold={autoCollapsed.has(section.id)}
                         expanded={expandedSections[section.id] ?? false}
                         onExpandedChange={setSectionExpanded}
                         renderSlot={renderSlot}
