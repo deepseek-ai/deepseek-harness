@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-[应用投屏](../../../../packages/computer-use/app-cast/README.zh.md)为每个文档维护一路视频，在画面上方提供按键注册的 `app-cast.post-effect` 插槽。每个可选插件提供 Host 快照和对应的客户端组件。动画程序为订阅的会话报告动作和位置变化。窗口移动或缩放不会改变动作序号。输入派发不等待预览绘制。
+[应用投屏](../../../../packages/computer-use/app-cast/README.zh.md)为每个文档维护一路视频，在画面上方提供按键注册的 `app-cast.overlay` 插槽。每个可选插件提供 Host 快照和对应的客户端组件。动画程序为订阅的会话报告动作和位置变化。窗口移动或缩放不会改变动作序号。输入派发不等待预览绘制。
 
 ## Alternatives considered
 
@@ -20,4 +20,4 @@ Status: implemented
 
 ## Consequences
 
-预览可以在两帧视频之间播放动画，无需额外采集。各插件负责客户端图形和动画时序。虚拟指针沿用原生目标位置和移动时长，外形变化与原生效果有差异。
+桌面和预览各自计算动画。原生程序直接播放并在输入时刻应答，无需等待 Host 回传轨迹。预览沿用快照中的位置和移动时长。CSS 按浏览器刷新节奏播放指针动画，视频仍按投屏帧率采集。

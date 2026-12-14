@@ -1,7 +1,7 @@
 /** The animator process as this Host runs it: a child process that reads instructions on standard input. */
 import assert from 'node:assert/strict'
 import { dirname, resolve } from 'node:path'
-import type { AppCastEffect, AppCastTarget } from '@deepseek-ai/dsh-app-cast'
+import type { AppCastOverlayData, AppCastTarget } from '@deepseek-ai/dsh-app-cast'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { CuaOperationInput } from '@deepseek-ai/dsh-cua'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -20,7 +20,7 @@ interface Watch {
   readonly owner: SessionId
   readonly window: string
   readonly document: string | undefined
-  readonly changed: (effect: AppCastEffect | undefined) => void
+  readonly changed: (overlay: AppCastOverlayData | undefined) => void
 }
 
 /**
@@ -131,8 +131,8 @@ export class Animator {
     }
   }
 
-  private notify(watch: Watch, effect: AppCastEffect | undefined): void {
-    try { watch.changed(effect) } catch (error) { this.report(error) }
+  private notify(watch: Watch, overlay: AppCastOverlayData | undefined): void {
+    try { watch.changed(overlay) } catch (error) { this.report(error) }
   }
 
   private disconnected(running: Running): void {

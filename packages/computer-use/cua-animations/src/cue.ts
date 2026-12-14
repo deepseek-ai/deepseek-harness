@@ -1,7 +1,7 @@
 /** One action in native target coordinates. Geometry can change independently of its sequence. */
 import { z } from 'zod'
 
-/** Shared validation for the animator's output and the Client's post-effect input. */
+/** Shared validation for the animator's output and the Client's overlay input. */
 export const PointerCue = z.strictObject({
   sequence: z.number().int().positive(),
   startedAt: z.number().nonnegative(),

@@ -7,7 +7,7 @@ import css from './FloatLayer.module.css'
 
 /** Props of the `shell.overlay` preview layer. */
 export type FloatLayerProps = PropsRuntime<'shell.overlay'> & PropsLocale<'appCast'> & InjectFace<CastLayerInjected>
-  & PropsRenderSlots<'app-cast.post-effect'>
+  & PropsRenderSlots<'app-cast.overlay'>
 
 function whole<T>(value: T): T {
   return value

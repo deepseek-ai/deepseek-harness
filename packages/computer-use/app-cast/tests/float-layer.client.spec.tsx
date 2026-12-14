@@ -235,21 +235,21 @@ it('renders nothing without a displayed capture, including a record whose captur
   expect(f.container.innerHTML).toBe('')
 })
 
-it('positions independent keyed post-effects without remounting the document or replaying a moved layer', () => {
+it('positions independent keyed overlays without remounting the document or replaying a moved layer', () => {
   const window = streaming('a')
   const cursor = { key: 'pointer', frameRate: 15, data: { x: 56 } }
   const highlight = { key: 'highlight', frameRate: 15, data: { active: true } }
   const f = setup([{ ...window, overlays: [highlight, cursor] }])
   const effect = () => panel('App · a').querySelector('[data-effect="pointer"]')!
   const first = effect()
-  expect(f.renderSlot).toHaveBeenCalledWith('app-cast.post-effect',
+  expect(f.renderSlot).toHaveBeenCalledWith('app-cast.overlay',
     { data: cursor.data, frameRate: 15, width: 1600, height: 900 }, { entryKey: 'pointer' })
   expect(first.parentElement!.getAttribute('aria-hidden')).toBe('true')
   const moved = { ...cursor, rect: { x: 400, y: 90, width: 320, height: 450 } }
   f.show([{ ...window, overlays: [moved] }])
   expect(effect()).toBe(first)
   expect(placement(first.parentElement!)).toEqual(['25%', '10%', '20%', '50%'])
-  expect(f.renderSlot).toHaveBeenLastCalledWith('app-cast.post-effect',
+  expect(f.renderSlot).toHaveBeenLastCalledWith('app-cast.overlay',
     { data: cursor.data, frameRate: 15, width: 320, height: 450 }, { entryKey: 'pointer' })
   f.show([window])
   expect(effect()).toBeNull()

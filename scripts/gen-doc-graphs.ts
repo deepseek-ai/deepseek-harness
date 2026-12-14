@@ -391,7 +391,7 @@ const SERVICE_ROLES: ServiceRole[] = [
   {
     key: 'appCastOverlays', pkg: 'app-cast', title: 'Application preview overlays',
     mode: 'seam', implementations: ['cua-animations'], consumers: ['app-cast'],
-    note: 'Plugins publish independent snapshots for keyed Client post-effects. The animator supplies pointer motion.',
+    note: 'Plugins publish independent snapshots for keyed Client overlays. The animator supplies pointer motion.',
   },
   {
     key: 'sharedTexture',

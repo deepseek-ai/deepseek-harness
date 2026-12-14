@@ -67,6 +67,7 @@ test('the prepared operation waits for the animator to answer its pointer instru
   expect(prepared).toBe(false)
   animator.answer(1)
   await preparing
+  expect(animator.received.map(message => message.method)).toEqual(['point'])
   // The animator is the executable that this package's native build leaves for the Host's platform.
   const executable = animatorExecutable(fileURLToPath(new URL('..', import.meta.url)), process.platform, process.arch)
   expect(p.specs).toEqual([expect.objectContaining({ argv: [executable], graceMs: 2500 })])
@@ -329,6 +330,7 @@ test('cursor watches do not launch the animator, follow replacements and end ind
   expect(changed).toHaveBeenCalledWith({ data: motion(301), rect })
   animator.answer(3)
   await pending
+  expect(animator.received.map(message => message.method)).toEqual(['watch', 'point'])
   const failing = new Error('viewer failed')
   const other = service.watch({ ...target, sessionId: child, documentId: '42' }, () => { throw failing })
   animator.answer((await animator.at(2)).id)

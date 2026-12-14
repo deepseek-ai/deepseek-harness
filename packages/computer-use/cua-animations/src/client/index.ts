@@ -8,11 +8,11 @@ import { Pointer } from './Pointer.tsx'
 export const inject = ['slots']
 
 /**
- * Contribute the pointer only while application previews declare the post-effect slot.
+ * Contribute the pointer only while application previews declare the overlay slot.
  * @param ctx Client plugin scope.
  */
 export function apply(ctx: Context): void {
-  ctx.slots.inject('app-cast.post-effect', () => ctx.slots.register({
-    name: 'app-cast.post-effect', key: 'cua-pointer',
+  ctx.slots.inject('app-cast.overlay', () => ctx.slots.register({
+    name: 'app-cast.overlay', key: 'cua-pointer',
   }, Pointer))
 }
