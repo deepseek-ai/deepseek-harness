@@ -129,10 +129,10 @@ export interface Config {
    */
   maxParallelToolCalls: Volatile<number>
   /**
-   * Removed declarative Agent startup list; any configured value fails validation.
+   * Ignored at startup. Falsy values and empty arrays are silent. Other values produce one warning per load.
    * @deprecated Create and resume Agents through `ctx.agents`.
    */
-  agents?: never
+  agents?: unknown
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-agent-loop -->
