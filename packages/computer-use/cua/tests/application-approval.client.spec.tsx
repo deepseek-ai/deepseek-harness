@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Fixed decisions retain the caller's answer labels and pending-question lifetime. */
-import { cleanup, render } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ApprovalCardInput } from '@deepseek-ai/dsh-client-ui-approval/client'
@@ -109,4 +109,36 @@ it('shows the mouse interruption and expiry with only session approval and refus
   expect(card).toMatchObject({ title: display.question.zh, description: display.detail.zh, allowLabel: display.approve.zh })
   expect(card.remember).toBeUndefined()
   expect(card.warning).toBeUndefined()
+})
+
+it('forwards blocking countdown updates to the shared card and clears them on interaction', () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    const pending = new PendingQuestion('s1' as SessionId, [{
+      id: 'cua-app-access',
+      question: 'Allow?',
+      detail: 'Scope',
+      intent: { kind: 'approval', approve: 'Allow', reject: 'Deny' },
+    }])
+    const request = createWaterfallRequest(undefined, undefined, () => {})
+    pending.attachWaterfall(request.channel)
+    const clearedOnHost = vi.fn()
+    pending.setBlockingTimeout(Date.now() + 30_000, clearedOnHost)
+
+    const factory = vi.fn((_name: string, _input: ApprovalCardInput) => null)
+    render(<ApplicationApproval {...{ matched: selectApplicationApproval(pending)!, renderFactorySlot: factory,
+      t: makeTranslate(en), resolveText: text => text.en } as ApplicationApprovalProps} />)
+
+    expect(factory.mock.calls.at(-1)?.[1].rejectCountdown?.remainingMs).toBe(30_000)
+
+    act(() => { vi.advanceTimersByTime(1_000) })
+    expect(factory.mock.calls.at(-1)?.[1].rejectCountdown?.remainingMs).toBe(29_000)
+
+    act(() => { factory.mock.calls.at(-1)?.[1].rejectCountdown?.onClear() })
+    expect(clearedOnHost).toHaveBeenCalledTimes(1)
+    expect(factory.mock.calls.at(-1)?.[1].rejectCountdown).toBeUndefined()
+  } finally {
+    vi.useRealTimers()
+  }
 })

@@ -8,7 +8,9 @@ import type { InboxWireState } from '@deepseek-ai/dsh-agent/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
-import type { PendingUserQuestion, UserQuestionProjectionView } from '@deepseek-ai/dsh-user-questions/types'
+import type {
+  BlockingQuestionTimeoutEvent, BlockingQuestionTimeoutId, PendingUserQuestion, UserQuestionProjectionView,
+} from '@deepseek-ai/dsh-user-questions/types'
 import { QuestionComposer } from '../src/client/QuestionComposer.tsx'
 import { PendingQuestion } from '../src/client/contract/slots.ts'
 import { createQuestionDraftStore } from '../src/client/draft-store.ts'
@@ -42,6 +44,7 @@ type QuestionRequest = {
   questions: PendingQuestion['questions']
   signal?: AbortSignal
   wait?: { callId: ToolCallId; timed?: boolean }
+  blockingTimeout?: { readonly id: BlockingQuestionTimeoutId; readonly timeoutMs: number }
 }
 type QuestionAnswer = typeof ANSWER
 type QuestionNext = () => Promise<QuestionAnswer>
@@ -82,9 +85,16 @@ async function bench(
   )[SESSION_SCOPE])
   const projection = createSnapshotStore<UserQuestionProjectionView | undefined>(durable === 'absent' ? undefined : view(durable))
   const inbox = createSnapshotStore<InboxWireState | undefined>(initialInbox)
-  const list = createSnapshotStore({
+  const list = createSnapshotStore<{
+    ids: SessionId[]
+    byId: Record<string, { id: SessionId; retainedBy?: { mainView?: number } }>
+    phase: 'ready'
+    subagentsByParent: Record<string, never>
+    jobsBySession: Record<string, never>
+    currentAddress: undefined
+  }>({
     ids: [SESSION_ID],
-    byId: { [SESSION_ID]: { id: SESSION_ID } },
+    byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: {} } },
     phase: 'ready',
     subagentsByParent: {},
     jobsBySession: {},
@@ -134,6 +144,30 @@ async function bench(
     }),
     answer: vi.fn(async (
       _sessionId: SessionId, _callId: string, _answer: QuestionAnswer,
+    ): Promise<RemoteBooleanResult> => ({ ok: true, value: true })),
+    observeBlockingTimeout: vi.fn((
+      _sessionId: SessionId, _timeoutId: BlockingQuestionTimeoutId, signal?: AbortSignal,
+    ) => {
+      const ended = Promise.withResolvers<IteratorResult<BlockingQuestionTimeoutEvent>>()
+      const dispose = (): void => {
+        signal?.removeEventListener('abort', dispose)
+        ended.resolve({ done: true, value: undefined })
+      }
+      signal?.addEventListener('abort', dispose, { once: true })
+      let first = true
+      return {
+        dispose, send: () => {}, end: () => {},
+        [Symbol.asyncIterator]: () => ({
+          next: () => {
+            if (!first) return ended.promise
+            first = false
+            return Promise.resolve({ done: false as const, value: { cleared: false as const, remainingMs } })
+          },
+        }),
+      }
+    }),
+    clearBlockingTimeout: vi.fn(async (
+      _sessionId: SessionId, _timeoutId: BlockingQuestionTimeoutId,
     ): Promise<RemoteBooleanResult> => ({ ok: true, value: true })),
   }
   ctx.provide('remote.userQuestions', remoteQuestions as never)
@@ -820,5 +854,159 @@ describe('apply', () => {
 
     b.projection.set(view([CONTINUED, { callId: brandString<ToolCallId>('call-after-dispose'), questions: [...QUESTIONS], state: 'continued' }]))
     expect(b.pending.getSnapshot()).toEqual([])
+  })
+
+  it('keeps blocking countdown running in the active session until cleared locally, then notifies Host', async () => {
+    const b = await bench(true, [], 30_000)
+    b.list.set({
+      ...b.list.getSnapshot(),
+      byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: { mainView: 1 } } },
+    })
+    const timeoutId = brandString<BlockingQuestionTimeoutId>('blocking-active')
+    const result = b.invoke(b.agent, {
+      questions: QUESTIONS,
+      blockingTimeout: { id: timeoutId, timeoutMs: 30_000 },
+    }, async () => ANSWER)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    const card = b.pending.getSnapshot()[0]!
+    expect(b.remoteQuestions.observeBlockingTimeout).toHaveBeenCalledWith(SESSION_ID, timeoutId, expect.any(AbortSignal))
+    expect(card.snapshot().blockingCountdown?.remainingMs).toBeGreaterThan(0)
+    expect(b.remoteQuestions.clearBlockingTimeout).not.toHaveBeenCalled()
+
+    card.clearBlockingTimeout()
+    expect(card.snapshot().blockingCountdown).toBeUndefined()
+    expect(b.remoteQuestions.clearBlockingTimeout).toHaveBeenCalledTimes(1)
+    expect(b.remoteQuestions.clearBlockingTimeout).toHaveBeenCalledWith(SESSION_ID, timeoutId)
+
+    await card.answer(ANSWER)
+    await expect(result).resolves.toBe(ANSWER)
+  })
+
+  it('clears a blocking countdown started on another session as soon as the user switches to it', async () => {
+    const b = await bench(true, [], 30_000)
+    const timeoutId = brandString<BlockingQuestionTimeoutId>('blocking-inactive')
+    const result = b.invoke(b.agent, {
+      questions: QUESTIONS,
+      blockingTimeout: { id: timeoutId, timeoutMs: 30_000 },
+    }, async () => ANSWER)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    const card = b.pending.getSnapshot()[0]!
+    expect(card.snapshot().blockingCountdown?.remainingMs).toBeGreaterThan(0)
+    expect(b.remoteQuestions.clearBlockingTimeout).not.toHaveBeenCalled()
+
+    // User switches to this session.
+    b.list.set({
+      ...b.list.getSnapshot(),
+      byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: { mainView: 1 } } },
+    })
+    expect(card.snapshot().blockingCountdown).toBeUndefined()
+    expect(b.remoteQuestions.clearBlockingTimeout).toHaveBeenCalledTimes(1)
+    expect(b.remoteQuestions.clearBlockingTimeout).toHaveBeenCalledWith(SESSION_ID, timeoutId)
+
+    // Switching away and back does not restart the countdown or re-send clear.
+    b.list.set({
+      ...b.list.getSnapshot(),
+      byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: {} } },
+    })
+    b.list.set({
+      ...b.list.getSnapshot(),
+      byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: { mainView: 1 } } },
+    })
+    expect(card.snapshot().blockingCountdown).toBeUndefined()
+    expect(b.remoteQuestions.clearBlockingTimeout).toHaveBeenCalledTimes(1)
+
+    await card.answer(ANSWER)
+    await expect(result).resolves.toBe(ANSWER)
+  })
+
+  it('clears the local blocking countdown when Host broadcasts cleared from another tab', async () => {
+    const b = await bench(true, [], 30_000)
+    const timeoutId = brandString<BlockingQuestionTimeoutId>('blocking-multitab')
+    const nextEvent = Promise.withResolvers<IteratorResult<BlockingQuestionTimeoutEvent>>()
+    b.remoteQuestions.observeBlockingTimeout.mockImplementationOnce((_sessionId, _id, signal) => {
+      let step = 0
+      return {
+        dispose: () => { nextEvent.resolve({ done: true, value: undefined }) },
+        send: () => {}, end: () => {},
+        [Symbol.asyncIterator]: () => ({
+          next: () => {
+            if (signal?.aborted) return Promise.resolve({ done: true, value: undefined })
+            step += 1
+            if (step === 1) return Promise.resolve({ done: false as const, value: { cleared: false as const, remainingMs: 20_000 } })
+            if (step === 2) return nextEvent.promise
+            return Promise.resolve({ done: true, value: undefined })
+          },
+        }),
+      }
+    })
+
+    const result = b.invoke(b.agent, {
+      questions: QUESTIONS,
+      blockingTimeout: { id: timeoutId, timeoutMs: 30_000 },
+    }, async () => ANSWER)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    const card = b.pending.getSnapshot()[0]!
+    expect(card.snapshot().blockingCountdown?.remainingMs).toBeGreaterThan(0)
+
+    nextEvent.resolve({ done: false, value: { cleared: true } })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(card.snapshot().blockingCountdown).toBeUndefined()
+    expect(b.remoteQuestions.clearBlockingTimeout).not.toHaveBeenCalled()
+
+    await card.answer(ANSWER)
+    await expect(result).resolves.toBe(ANSWER)
+  })
+
+  it('ignores late remaining frames after clearing early and absorbs clearBlockingTimeout failures', async () => {
+    const b = await bench(true, [], 30_000)
+    const timeoutId = brandString<BlockingQuestionTimeoutId>('blocking-early-clear')
+    const firstFrame = Promise.withResolvers<IteratorResult<BlockingQuestionTimeoutEvent>>()
+    const ended = Promise.withResolvers<IteratorResult<BlockingQuestionTimeoutEvent>>()
+    let yielded = false
+    b.remoteQuestions.observeBlockingTimeout.mockImplementationOnce(() => ({
+      dispose: () => {
+        firstFrame.resolve({ done: true, value: undefined })
+        ended.resolve({ done: true, value: undefined })
+      },
+      send: () => {}, end: () => {},
+      [Symbol.asyncIterator]: () => ({
+        next: () => {
+          if (!yielded) {
+            yielded = true
+            return firstFrame.promise
+          }
+          return ended.promise
+        },
+      }),
+    }))
+    b.remoteQuestions.clearBlockingTimeout.mockRejectedValueOnce(new Error('transport closed'))
+
+    const result = b.invoke(b.agent, {
+      questions: QUESTIONS,
+      blockingTimeout: { id: timeoutId, timeoutMs: 30_000 },
+    }, async () => ANSWER)
+    await Promise.resolve()
+
+    const card = b.pending.getSnapshot()[0]!
+    // Switch to the session before the first observe frame lands.
+    b.list.set({
+      ...b.list.getSnapshot(),
+      byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: { mainView: 1 } } },
+    })
+    firstFrame.resolve({ done: false, value: { cleared: false, remainingMs: 25_000 } })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(card.snapshot().blockingCountdown).toBeUndefined()
+    await card.answer(ANSWER)
+    await expect(result).resolves.toBe(ANSWER)
   })
 })

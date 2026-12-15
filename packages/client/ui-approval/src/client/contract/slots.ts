@@ -232,4 +232,11 @@ export interface ApprovalCardInput {
     /** Refuse persistently when the remember checkbox is checked. */
     onReject: () => Promise<void>
   }
+  /** Optional auto-reject countdown shown inside the Reject button and cleared on pointer motion in the card. */
+  rejectCountdown?: {
+    /** Remaining milliseconds before the Host rejects the request. */
+    readonly remainingMs: number
+    /** Permanently clear the countdown once the user attends to the card. */
+    readonly onClear: () => void
+  }
 }

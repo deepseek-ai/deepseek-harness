@@ -198,4 +198,43 @@ describe('PendingQuestion', () => {
     })
     await cancelled
   })
+
+  it('tracks Host-owned blocking countdown ticks and clears permanently on clear or mark', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+      const { card } = attached(new PendingQuestion(SID, QUESTIONS))
+      const onClear = vi.fn()
+      card.setBlockingTimeout(Date.now() + 3_000, onClear)
+      expect(card.snapshot().blockingCountdown).toEqual({ remainingMs: 3_000 })
+      expect(card.snapshot().countdown).toBeUndefined()
+
+      vi.advanceTimersByTime(1_000)
+      expect(card.snapshot().blockingCountdown).toEqual({ remainingMs: 2_000 })
+
+      card.clearBlockingTimeout()
+      expect(card.snapshot().blockingCountdown).toBeUndefined()
+      expect(onClear).toHaveBeenCalledTimes(1)
+
+      // Once cleared, the countdown never restarts.
+      card.setBlockingTimeout(Date.now() + 30_000, onClear)
+      expect(card.snapshot().blockingCountdown).toBeUndefined()
+      card.clearBlockingTimeout()
+      expect(onClear).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+
+      // A Host-side clear notification clears locally without invoking onClear.
+      const second = attached(new PendingQuestion(SID, QUESTIONS))
+      const secondClear = vi.fn()
+      second.card.setBlockingTimeout(Date.now() + 5_000, secondClear)
+      expect(second.card.snapshot().blockingCountdown).toEqual({ remainingMs: 5_000 })
+      second.card.markBlockingTimeoutCleared()
+      expect(second.card.snapshot().blockingCountdown).toBeUndefined()
+      expect(secondClear).not.toHaveBeenCalled()
+      second.card.setBlockingTimeout(Date.now() + 5_000, secondClear)
+      expect(second.card.snapshot().blockingCountdown).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

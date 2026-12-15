@@ -93,7 +93,14 @@ interface AskUserQuestionItem {
 
 ```ts type-equiv
 /** Request for a human answer. */
-interface AskUserQuestionRequest extends AskUserQuestionRequestEvent {}
+interface AskUserQuestionRequest extends Omit<AskUserQuestionRequestEvent, 'blockingTimeout'> {
+  /**
+   * Optional Host-enforced timeout in milliseconds for a blocking request.
+   * Unless a Client clears it before the deadline, `ask()` rejects with
+   * `UserQuestionError(..., 'ASK_TIMED_OUT')`. Cannot be combined with a timed `wait`.
+   */
+  timeoutMs?: number
+}
 ```
 
 ## Answer
@@ -140,6 +147,17 @@ interface AskUserQuestionRequestEvent {
     callId: ToolCallId
     /** True for a foreground wait that requires a Client claim; absent for indefinite waits. */
     timed?: boolean
+  }
+  /**
+   * Optional Host-owned timeout handle for a blocking request. Listeners may
+   * observe remaining duration and permanently clear it through `UserQuestionService`;
+   * unless cleared first, the Host rejects the request with `ASK_TIMED_OUT`.
+   */
+  blockingTimeout?: {
+    /** Opaque Host-issued handle for this pending blocking timeout. */
+    readonly id: BlockingQuestionTimeoutId
+    /** Initial configured duration in milliseconds. */
+    readonly timeoutMs: number
   }
 }
 ```

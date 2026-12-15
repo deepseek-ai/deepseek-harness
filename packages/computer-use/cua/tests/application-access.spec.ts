@@ -51,7 +51,10 @@ const alias = (letter: string, attributes: Record<string, string[]>) => Applicat
   ...identity, id: letter.repeat(64), attributes,
 })
 
-async function setup(choice = 'Allow for this session', options: { writable?: boolean; questions?: boolean; initial?: readonly CuaApplicationGrant[] } = {}) {
+async function setup(
+  choice = 'Allow for this session',
+  options: { writable?: boolean; questions?: boolean; initial?: readonly CuaApplicationGrant[]; approvalTimeoutMs?: number } = {},
+) {
   native.instances.length = 0
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
@@ -63,7 +66,10 @@ async function setup(choice = 'Allow for this session', options: { writable?: bo
   const answer = vi.fn<(request: AskUserQuestionRequest) => Promise<AskUserQuestionAnswer>>(async () => ({ answers: [{ id: 'cua-app-access', selected: [choice] }] }))
   ctx.on('user-questions/request', answer)
   const permissions = permissionFixture(ctx, options.initial, options.writable)
-  const access = new ApplicationAccess(ctx, { store: permissions.store })
+  const access = new ApplicationAccess(ctx, {
+    store: permissions.store,
+    ...(options.approvalTimeoutMs === undefined ? {} : { approvalTimeoutMs: options.approvalTimeoutMs }),
+  })
   const client = new NativeClient(ctx, nativeConfig, unusedConnector)
   return { ctx, owner, agent: owner.agent, answer, access, client, ...permissions }
 }
@@ -1146,4 +1152,37 @@ it('contains throwing onHandlesChanged listeners so subsequent listeners and for
   expect(warn).toHaveBeenCalledTimes(2)
   offThrowing()
   offSecond()
+})
+
+it('auto-rejects with APP_ACCESS_TIMED_OUT without persisting denial when approvalTimeoutMs expires', async () => {
+  vi.useFakeTimers()
+  try {
+    const f = await setup('Allow for this session', { approvalTimeoutMs: 30_000 })
+    f.answer.mockImplementationOnce(request => new Promise((_resolve, reject) => {
+      request.signal?.addEventListener('abort', () => { reject(new Error('cancelled')) }, { once: true })
+    }))
+
+    const pending = f.access.select(f.agent, f.client, handle, identity, signal)
+    const rejection = expect(pending).rejects.toMatchObject({
+      name: 'NativeError',
+      code: 'APP_ACCESS_TIMED_OUT',
+    })
+    await vi.advanceTimersByTimeAsync(30_000)
+    await rejection
+
+    // Verify timeout guidance differs from explicit user denial and saves no persistent denial.
+    const timedOutError = await pending.catch((error: unknown) => error)
+    expect(timedOutError).toBeInstanceOf(Error)
+    const message = (timedOutError as Error).message
+    expect(message).toContain('timed out without a user response')
+    expect(message).not.toContain('Do not use another tool to bypass')
+    expect(f.save).not.toHaveBeenCalled()
+    expect((await f.access.status()).blockedApps).toEqual([])
+
+    // A later request asks again and can still be approved.
+    await f.access.select(f.agent, f.client, handle, identity, signal)
+    expect(f.answer).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
 })

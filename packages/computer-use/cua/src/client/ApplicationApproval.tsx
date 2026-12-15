@@ -1,4 +1,5 @@
 /** Computer Use presentation over the existing pending-question answer channel. */
+import { useSyncExternalStore } from 'react'
 import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-user-questions/client'
@@ -28,6 +29,8 @@ export type ApplicationApprovalProps = PropsRuntime<'conversation.composer'> & P
  * @returns Fixed actions with the provider's original answer labels.
  */
 export function ApplicationApproval({ matched: { pending, item, intent }, resolveText, renderFactorySlot, t }: ApplicationApprovalProps) {
+  const snapshot = useSyncExternalStore(pending.subscribe, pending.snapshot, pending.snapshot)
+  const blockingCountdown = snapshot.blockingCountdown
   const remember = intent.remember
   const answer = (label: string) => pending.answer({ answers: [{ id: item.id, selected: [label] }] })
   let allowLabel: string | undefined
@@ -47,6 +50,12 @@ export function ApplicationApproval({ matched: { pending, item, intent }, resolv
     onReject: () => answer(intent.reject),
     ...(remember === undefined ? {} : {
       remember: { onAllow: () => answer(remember.approve), onReject: () => answer(remember.reject) },
+    }),
+    ...(blockingCountdown === undefined ? {} : {
+      rejectCountdown: {
+        remainingMs: blockingCountdown.remainingMs,
+        onClear: () => { pending.clearBlockingTimeout() },
+      },
     }),
   })
 }

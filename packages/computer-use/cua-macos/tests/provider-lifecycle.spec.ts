@@ -110,7 +110,7 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
 const config = {
   permissionPollIntervalMs: 1000, recentActivityWindowMs: 30_000,
   inputGap: NativeProvider.Config({}).inputGap,
-  blockSystemInput: false, requireSystemInputApproval: true,
+  blockSystemInput: false, requireSystemInputApproval: true, approvalTimeoutMs: 30_000,
   agentPreset: false, offerSkill: false,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
   helperPath: resolve('fixture-helper'), sourceSigning: 'ad-hoc', buildTimeoutMs: 300_000, timeoutMs: 10_000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1024, maxResponseBytes: 4096, maxClipboardBytes: 8192, pasteReadTimeoutMs: 1000, maxAppMatches: 20,

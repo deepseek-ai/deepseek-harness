@@ -396,4 +396,15 @@ describe('PlanReviewPanel', () => {
     expect(screen.queryByRole('button', { name: 'Refuse' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Request changes' })).toBeTruthy()
   })
+
+  it('clears a blocking countdown on mouse movement inside the plan review card', () => {
+    const { carrier } = wait()
+    const onClear = vi.fn()
+    carrier.setBlockingTimeout(Date.now() + 30_000, onClear)
+    const { container } = render(<QuestionComposer matched={carrier} {...kit} />)
+
+    fireEvent.mouseMove(container.querySelector('section')!)
+    expect(onClear).toHaveBeenCalledTimes(1)
+    expect(carrier.snapshot().blockingCountdown).toBeUndefined()
+  })
 })

@@ -212,6 +212,11 @@ export interface QuestionCardSnapshot {
    * still times out; `running` is false while a hold or an edit froze it.
    */
   readonly countdown: { readonly remainingMs: number; readonly running: boolean } | undefined
+  /**
+   * Remaining duration of a Host-owned blocking-request timeout, absent when the
+   * request carries no blocking timeout or once it has been permanently cleared.
+   */
+  readonly blockingCountdown: { readonly remainingMs: number } | undefined
   /** Channel a submission would use right now. */
   readonly channel: 'waterfall' | 'rpc' | 'none'
   /**
@@ -262,6 +267,9 @@ export class PendingQuestion {
   #timer: ReturnType<typeof setInterval> | undefined
   #deadline: number | undefined
   #remainingMs: number | undefined
+  #blockingDeadline: number | undefined
+  #blockingTimeoutCleared = false
+  #clearBlockingTimeout: (() => void) | undefined
   #focused = false
   #engaged = false
   #held = false
@@ -352,6 +360,9 @@ export class PendingQuestion {
           running: this.#deadline !== undefined,
         }
         : undefined,
+      blockingCountdown: this.#blockingDeadline === undefined
+        ? undefined
+        : { remainingMs: Math.max(0, this.#blockingDeadline - Date.now()) },
       channel,
       closed: this.#closed,
     }
@@ -369,7 +380,8 @@ export class PendingQuestion {
    * the component would leave the tool call waiting past its deadline.
    */
   #reschedule(): void {
-    const wanted = this.#deadline !== undefined && !this.#closed
+    const blockingActive = this.#blockingDeadline !== undefined && Date.now() < this.#blockingDeadline
+    const wanted = (this.#deadline !== undefined || blockingActive) && !this.#closed
     if (wanted === (this.#timer !== undefined)) return
     if (!wanted) {
       clearInterval(this.#timer)
@@ -381,9 +393,7 @@ export class PendingQuestion {
 
   #tick(): void {
     const deadline = this.#deadline
-    /* v8 ignore next -- #reschedule clears the interval in the same publish that drops the deadline. */
-    if (deadline === undefined) return
-    if (Date.now() >= deadline) {
+    if (deadline !== undefined && Date.now() >= deadline) {
       this.timeout()
       return
     }
@@ -398,6 +408,9 @@ export class PendingQuestion {
     this.#waterfall = channel
     this.#withdrawn = false
     this.#timedWait = channel.deadline !== undefined
+    this.#blockingDeadline = undefined
+    this.#blockingTimeoutCleared = false
+    this.#clearBlockingTimeout = undefined
     if (!this.#held && !this.#engaged) {
       this.#deadline = channel.deadline
       if (this.#focused && channel.deadline !== undefined) {
@@ -419,6 +432,40 @@ export class PendingQuestion {
     this.#withdrawn = withdrawn
     this.#timedWait = false
     this.#deadline = undefined
+    this.#blockingDeadline = undefined
+    this.#clearBlockingTimeout = undefined
+    this.publish()
+  }
+
+  /**
+   * Display a Host-owned blocking-request countdown until settled, expired, or permanently cleared.
+   * @param deadline - Client-clock deadline in epoch milliseconds derived from Host remaining duration.
+   * @param onClear - Notifies the Host when the user attends to the prompt so expiry stops permanently.
+   */
+  setBlockingTimeout(deadline: number, onClear: () => void): void {
+    if (this.#closed || this.#blockingTimeoutCleared || this.#waterfall === undefined) return
+    this.#blockingDeadline = deadline
+    this.#clearBlockingTimeout = onClear
+    this.publish()
+  }
+
+  /** Permanently clear this card's blocking countdown locally and notify the Host. */
+  readonly clearBlockingTimeout = (): void => {
+    if (this.#blockingTimeoutCleared) return
+    this.#blockingTimeoutCleared = true
+    const clear = this.#clearBlockingTimeout
+    this.#blockingDeadline = undefined
+    this.#clearBlockingTimeout = undefined
+    this.publish()
+    clear?.()
+  }
+
+  /** Permanently clear this card's blocking countdown after a Host or sibling-tab clear notification. */
+  markBlockingTimeoutCleared(): void {
+    if (this.#blockingTimeoutCleared && this.#blockingDeadline === undefined) return
+    this.#blockingTimeoutCleared = true
+    this.#blockingDeadline = undefined
+    this.#clearBlockingTimeout = undefined
     this.publish()
   }
 
@@ -548,6 +595,8 @@ export class PendingQuestion {
   close(): void {
     if (this.#closed) return
     this.#closed = true
+    this.#blockingDeadline = undefined
+    this.#clearBlockingTimeout = undefined
     this.publish()
   }
 

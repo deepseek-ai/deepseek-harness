@@ -1326,3 +1326,14 @@ it('retains custom-answer focus across Enter navigation between option questions
   expect((second as HTMLTextAreaElement).value).toBe('second answer')
   expect(screen.getByRole('radio', { name: 'Two' }).getAttribute('aria-describedby')).toBeNull()
 })
+
+it('clears a blocking countdown on mouse movement inside the question card', () => {
+  const { carrier } = wait([{ id: 'one', question: 'Confirm?' }])
+  const onClear = vi.fn()
+  carrier.setBlockingTimeout(Date.now() + 30_000, onClear)
+  const { container } = render(<QuestionComposer matched={carrier} {...kit} />)
+
+  fireEvent.mouseMove(container.querySelector('section')!)
+  expect(onClear).toHaveBeenCalledTimes(1)
+  expect(carrier.snapshot().blockingCountdown).toBeUndefined()
+})

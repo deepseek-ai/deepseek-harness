@@ -1,5 +1,6 @@
 /** Client-safe question, answer, and event types. @module @deepseek-ai/dsh-user-questions/types */
 
+import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type { Agent } from '@deepseek-ai/dsh-agent/types'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
@@ -142,6 +143,14 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
   }
 }
 
+/** Opaque Host-issued handle for one pending blocking-request timeout. */
+export type BlockingQuestionTimeoutId = Branded<'BlockingQuestionTimeoutId'>
+
+/** Stream event reporting remaining time or permanent clearing of a blocking timeout. */
+export type BlockingQuestionTimeoutEvent =
+  | { readonly cleared: false; readonly remainingMs: number }
+  | { readonly cleared: true }
+
 /** Client-safe payload declared for the user-question answerer waterfall. */
 export interface AskUserQuestionRequestEvent {
   /** Questions to display. */
@@ -159,6 +168,17 @@ export interface AskUserQuestionRequestEvent {
     callId: ToolCallId
     /** True for a foreground wait that requires a Client claim; absent for indefinite waits. */
     timed?: boolean
+  }
+  /**
+   * Optional Host-owned timeout handle for a blocking request. Listeners may
+   * observe remaining duration and permanently clear it through `UserQuestionService`;
+   * unless cleared first, the Host rejects the request with `ASK_TIMED_OUT`.
+   */
+  blockingTimeout?: {
+    /** Opaque Host-issued handle for this pending blocking timeout. */
+    readonly id: BlockingQuestionTimeoutId
+    /** Initial configured duration in milliseconds. */
+    readonly timeoutMs: number
   }
 }
 

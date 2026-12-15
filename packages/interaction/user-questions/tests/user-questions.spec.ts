@@ -1024,3 +1024,195 @@ describe('fixed approval presentation', () => {
     expect(p.seen).toEqual([])
   })
 })
+
+describe('blocking request timeout', () => {
+  const approvalQuestion = [{
+    id: 'cua-app-access',
+    question: 'Allow access?',
+    detail: 'Scope of access',
+    options: [{ label: 'Allow' }, { label: 'Deny' }],
+    intent: { kind: 'approval' as const, approve: 'Allow', reject: 'Deny' },
+  }]
+
+  it('rejects invalid timeoutMs values and combining timeoutMs with timed wait', async () => {
+    const ctx = await timedContext()
+    onTestFinished(() => ctx.fiber.dispose())
+    const agent = await liveAgent('blocking-bad-timeout')
+    ctx.agents.enter(agent)
+    const p = provider('Allow')
+    registerAnswerer(ctx, p)
+    for (const timeoutMs of [0, -1, 1.5, Number.NaN, 2_147_483_648]) {
+      await expect(ctx.userQuestions.ask({ agent, questions: approvalQuestion, timeoutMs }))
+        .rejects.toMatchObject({ name: 'UserQuestionError', code: 'BAD_TIMEOUT' })
+    }
+    await expect(ctx.userQuestions.ask({
+      agent,
+      questions: timedQuestions,
+      wait: { callId: timedCallId, timed: true },
+      timeoutMs: 1_000,
+    })).rejects.toMatchObject({ name: 'UserQuestionError', code: 'BAD_TIMEOUT' })
+    expect(p.seen).toEqual([])
+  })
+
+  it('fails immediately with NO_PROVIDER instead of waiting for timeoutMs', async () => {
+    vi.useFakeTimers()
+    try {
+      const ctx = await timedContext()
+      onTestFinished(() => ctx.fiber.dispose())
+      const agent = await liveAgent('blocking-no-provider')
+      ctx.agents.enter(agent)
+      await expect(ctx.userQuestions.ask({ agent, questions: approvalQuestion, timeoutMs: 30_000 }))
+        .rejects.toMatchObject({ name: 'UserQuestionError', code: 'NO_PROVIDER' })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('aborts the waterfall and rejects with ASK_TIMED_OUT when unattended or uncleared', async () => {
+    vi.useFakeTimers()
+    try {
+      const ctx = await timedContext()
+      onTestFinished(() => ctx.fiber.dispose())
+      const agent = await liveAgent('blocking-expires')
+      ctx.agents.enter(agent)
+      let forwardedSignal: AbortSignal | undefined
+      let blockingId: NonNullable<Parameters<Parameters<typeof ctx.on<'user-questions/request'>>[1]>[0]['blockingTimeout']>['id'] | undefined
+      ctx.on('user-questions/request', (request) => {
+        forwardedSignal = request.signal
+        blockingId = request.blockingTimeout?.id
+        expect(request.blockingTimeout?.timeoutMs).toBe(30_000)
+        return new Promise((_resolve, reject) => {
+          request.signal?.addEventListener('abort', () => { reject(new Error('gateway cancelled')) }, { once: true })
+        })
+      })
+
+      let settled = false
+      const asked = ctx.userQuestions.ask({ agent, questions: approvalQuestion, timeoutMs: 30_000 })
+        .finally(() => { settled = true })
+      const rejection = expect(asked).rejects.toMatchObject({ name: 'UserQuestionError', code: 'ASK_TIMED_OUT' })
+
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect(settled).toBe(false)
+      expect(forwardedSignal?.aborted).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(1)
+      await rejection
+      expect(forwardedSignal?.aborted).toBe(true)
+      expect(blockingId).toBeDefined()
+      expect(ctx.userQuestions.clearBlockingTimeout(agent, blockingId!)).toBe(false)
+      expect(await ctx.userQuestions.observeBlockingTimeout(agent, blockingId!, new AbortController().signal)
+        [Symbol.asyncIterator]().next()).toEqual({ done: true, value: undefined })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('streams remaining duration, stops expiring permanently once cleared, and notifies observers', async () => {
+    vi.useFakeTimers()
+    try {
+      const ctx = await timedContext()
+      onTestFinished(() => ctx.fiber.dispose())
+      const agent = await liveAgent('blocking-clear')
+      ctx.agents.enter(agent)
+      const answer = Promise.withResolvers<{ answers: Array<{ id: string; selected: string[] }> }>()
+      let blockingId: NonNullable<Parameters<Parameters<typeof ctx.on<'user-questions/request'>>[1]>[0]['blockingTimeout']>['id'] | undefined
+      ctx.on('user-questions/request', (request) => {
+        blockingId = request.blockingTimeout?.id
+        return answer.promise
+      })
+
+      let settled = false
+      const asked = ctx.userQuestions.ask({ agent, questions: approvalQuestion, timeoutMs: 30_000 })
+        .finally(() => { settled = true })
+      await Promise.resolve()
+      expect(blockingId).toBeDefined()
+
+      await vi.advanceTimersByTimeAsync(5_000)
+      const observer = ctx.userQuestions.observeBlockingTimeout(agent, blockingId!, new AbortController().signal)[Symbol.asyncIterator]()
+      expect(await observer.next()).toEqual({ done: false, value: { cleared: false, remainingMs: 25_000 } })
+
+      const clearedEvent = observer.next()
+      expect(ctx.userQuestions.clearBlockingTimeout(agent, blockingId!)).toBe(true)
+      expect(await clearedEvent).toEqual({ done: false, value: { cleared: true } })
+      expect(await observer.next()).toEqual({ done: true, value: undefined })
+
+      // A reconnecting Client after clear immediately sees cleared=true and never starts a countdown.
+      const reconnected = ctx.userQuestions.observeBlockingTimeout(agent, blockingId!, new AbortController().signal)[Symbol.asyncIterator]()
+      expect(await reconnected.next()).toEqual({ done: false, value: { cleared: true } })
+      expect(await reconnected.next()).toEqual({ done: true, value: undefined })
+
+      // Advancing well past the original 30s deadline keeps the request open until answered.
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(settled).toBe(false)
+
+      const batch = { answers: [{ id: 'cua-app-access', selected: ['Allow'] }] }
+      answer.resolve(batch)
+      await expect(asked).resolves.toEqual(batch)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('preserves caller ASK_ABORTED when the turn signal aborts before blocking timeout expiry', async () => {
+    vi.useFakeTimers()
+    try {
+      const ctx = await timedContext()
+      onTestFinished(() => ctx.fiber.dispose())
+      const agent = await liveAgent('blocking-caller-abort')
+      ctx.agents.enter(agent)
+      const controller = new AbortController()
+      ctx.on('user-questions/request', request => new Promise((_resolve, reject) => {
+        request.signal?.addEventListener('abort', () => { reject(new Error('cancelled')) }, { once: true })
+      }))
+
+      const asked = ctx.userQuestions.ask({ agent, signal: controller.signal, questions: approvalQuestion, timeoutMs: 30_000 })
+      const rejection = expect(asked).rejects.toMatchObject({ name: 'UserQuestionError', code: 'ASK_ABORTED' })
+      await vi.advanceTimersByTimeAsync(2_000)
+      controller.abort()
+      await rejection
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('supports agentless blocking timeouts, concurrent agent timeouts, and service disposal cleanup', async () => {
+    vi.useFakeTimers()
+    try {
+      const ctx = await timedContext()
+      const agent = await liveAgent('blocking-lifecycle')
+      ctx.agents.enter(agent)
+      const resolvers: Array<PromiseWithResolvers<{ answers: Array<{ id: string; selected: string[] }> }>> = []
+      ctx.on('user-questions/request', (request) => {
+        const deferred = Promise.withResolvers<{ answers: Array<{ id: string; selected: string[] }> }>()
+        request.signal?.addEventListener('abort', () => { deferred.reject(new Error('cancelled')) }, { once: true })
+        resolvers.push(deferred)
+        return deferred.promise
+      })
+
+      // Agentless blocking timeout still expires at its deadline.
+      const agentless = ctx.userQuestions.ask({ questions: approvalQuestion, timeoutMs: 2_000 })
+      const agentlessRejected = expect(agentless).rejects.toMatchObject({ name: 'UserQuestionError', code: 'ASK_TIMED_OUT' })
+      await vi.advanceTimersByTimeAsync(2_000)
+      await agentlessRejected
+
+      // Two concurrent agent blocking timeouts keep the second tracked after the first resolves.
+      const first = ctx.userQuestions.ask({ agent, questions: approvalQuestion, timeoutMs: 10_000 })
+      const second = ctx.userQuestions.ask({ agent, questions: approvalQuestion, timeoutMs: 10_000 })
+      const batch = { answers: [{ id: 'cua-app-access', selected: ['Allow'] }] }
+      resolvers[1]!.resolve(batch)
+      await expect(first).resolves.toEqual(batch)
+
+      // Disposing the service closes any remaining blocking timeouts cleanly.
+      const secondRejected = expect(second).rejects.toMatchObject({ name: 'UserQuestionError', code: 'PROVIDER_ERROR' })
+      await ctx.fiber.dispose()
+      await secondRejected
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
