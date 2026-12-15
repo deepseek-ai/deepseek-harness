@@ -4491,7 +4491,9 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     hookContext: '',
     slotInject: '',
     declaredBy: 'an entry in \'shell.overlay\' (client-ui-permission-presets), so it exists while that entry is mounted',
-    occupants: [],
+    occupants: [
+      'experimental-auto-review AutoConfirmation',
+    ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'permission.confirmation.content\', () => ctx.slots.register(\n      { name: \'permission.confirmation.content\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
     source: 'packages/client/ui-permission-presets/src/client/PermissionConfirmationHost.tsx:35',

@@ -6,6 +6,7 @@ import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { expect, it } from 'vitest'
 import { apply, inject } from '../src/client/index.ts'
+import type { AutoConfirmationInjected } from '../src/client/AutoConfirmation.tsx'
 import type { AutoReviewSettings, ReviewSettingsInjected } from '../src/client/ReviewSettings.tsx'
 import type { ReviewBadgeInjected } from '../src/client/ReviewBadge.tsx'
 
@@ -40,11 +41,12 @@ async function fixture() {
   ctx.slots.register({ name: 'root', children: {
     'tool.call.annotation': { kind: 'list', scope: 'session', inline: true },
     'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
+    'permission.confirmation.content': { kind: 'keyed', scope: 'root' },
   } } as never, () => null)
   return { ctx, handlers, locale, modelCatalog, form, permissionModes }
 }
 
-it('registers the tool mark, mode presentation, and settings, then withdraws them', async () => {
+it('registers the tool mark, mode presentation, confirmation content, and settings, then withdraws them', async () => {
   const f = await fixture()
   try {
     const fiber = f.ctx.use({ inject: [...inject], apply })
@@ -86,8 +88,36 @@ it('registers the tool mark, mode presentation, and settings, then withdraws the
 
     await fiber.dispose()
     expect(f.permissionModes.resolve('auto')).toBeUndefined()
-    for (const name of ['tool.call.annotation', 'plugins.bundle.config'] as const) {
+    for (const name of ['tool.call.annotation', 'plugins.bundle.config', 'permission.confirmation.content'] as const) {
       expect(f.ctx.slots.entries(name)).toHaveLength(0)
     }
+  } finally { await f.ctx.fiber.dispose() }
+})
+
+it('shows the configured review model in the Auto confirmation and opens its settings while the Plugins page is reachable', async () => {
+  const f = await fixture()
+  try {
+    await f.ctx.plugin({ inject: [...inject], apply })
+    const entry = f.ctx.slots.entries('permission.confirmation.content')[0]!
+    expect(entry.options.key).toBe('auto')
+    const content = entry.inject!()
+    assertFace<AutoConfirmationInjected>(content, ['hooks', 'openSettings'])
+
+    expect(content.hooks.reviewModel.getSnapshot()).toBeUndefined()
+    f.form.publish({ status: 'ready', value: { safeCalls: true } })
+    expect(content.hooks.reviewModel.getSnapshot()).toBeNull()
+    f.form.publish({ value: { safeCalls: true, model: { provider: 'p', model: 'flash' } } })
+    expect(content.hooks.reviewModel.getSnapshot()).toBe('flash')
+
+    expect(content.hooks.settingsNavigation.getSnapshot()).toBe(false)
+    expect(() => { content.openSettings() }).not.toThrow()
+    const openBundle = vi.fn()
+    const navigation = f.ctx.plugin({ apply: (ctx: Context) => { ctx.provide('pluginNavigation', { openBundle } as never) } })
+    await navigation
+    await vi.waitFor(() => { expect(content.hooks.settingsNavigation.getSnapshot()).toBe(true) })
+    content.openSettings()
+    expect(openBundle).toHaveBeenCalledWith(PACKAGE)
+    await navigation.dispose()
+    expect(content.hooks.settingsNavigation.getSnapshot()).toBe(false)
   } finally { await f.ctx.fiber.dispose() }
 })

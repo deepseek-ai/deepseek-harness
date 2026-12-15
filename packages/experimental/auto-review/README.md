@@ -33,7 +33,7 @@ From this source checkout, install the package into the Web profile through the 
 pnpm dsh plugin --profile web add ./packages/experimental/auto-review
 ```
 
-The CLI initializes the profile when needed and appends this package's declared patch after the base and Web layers. Select `Auto` with its `EXP` badge in the composer menu or `/permission` picker and confirm the current-session risk dialog. An explicit `/permission auto` command switches directly. General settings and future-session defaults do not offer Auto. The profile's `permission` row must configure the `workspace-write` and `danger-full-access` presets; loading fails otherwise.
+The CLI initializes the profile when needed and appends this package's declared patch after the base and Web layers. Select `Auto` with its `EXP` badge in the composer menu or `/permission` picker and confirm the current-session risk dialog. The dialog names the review model, links to its setting while the Plugins page is reachable, and states the added token cost of reviewing with the conversation's model. An explicit `/permission auto` command switches directly. General settings and future-session defaults do not offer Auto. The profile's `permission` row must configure the `workspace-write` and `danger-full-access` presets; loading fails otherwise.
 
 Remove the layer through the same CLI:
 

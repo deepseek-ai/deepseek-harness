@@ -1,7 +1,8 @@
 /**
  * Browser half of Auto mode: the Tool-row mark from the `autoReview`
- * Session projection, the settings section on the bundle's Plugins page, and
- * the `auto` mode presentation registered into `ctx.permissionModes`.
+ * Session projection, the settings section on the bundle's Plugins page, the
+ * `auto` mode presentation registered into `ctx.permissionModes`, and the
+ * review model content of the Auto confirmation.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import {
@@ -15,8 +16,12 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { AutoConfirmation, type AutoConfirmationInjected } from './AutoConfirmation.tsx'
+import { createCatalogSource } from './catalog-source.ts'
 import { ReviewBadge, type ReviewBadgeInjected } from './ReviewBadge.tsx'
 import { createReviewedCallLookup } from './review-model.ts'
+import { createReviewModelSource } from './review-model-source.ts'
 import { ReviewSettings, type AutoReviewSettings, type ReviewSettingsInjected } from './ReviewSettings.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type AutoReviewLocaleKey } from './locales.ts'
 
@@ -91,4 +96,20 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.configForms.whileServed([ROW_ID], () => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
     name: 'plugins.bundle.config', key: PACKAGE, locale: NS, inject: () => settings,
   }, ReviewSettings))), 'auto-review: settings section')
+
+  // The Plugins page provides its navigation only while the current Peer may use it.
+  const settingsNavigation = createSnapshotStore(false)
+  ctx.inject(['pluginNavigation'], (scope: Context) => {
+    scope.effect(() => {
+      settingsNavigation.set(true)
+      return () => { settingsNavigation.set(false) }
+    }, 'auto-review: plugin navigation presence')
+  })
+  const confirmation: AutoConfirmationInjected = {
+    hooks: { reviewModel: createReviewModelSource(form, catalog), settingsNavigation },
+    openSettings: () => { ctx.get('pluginNavigation')?.openBundle(PACKAGE) },
+  }
+  ctx.slots.inject('permission.confirmation.content', () => ctx.slots.register({
+    name: 'permission.confirmation.content', key: AUTO_PRESET, locale: NS, inject: () => confirmation,
+  }, AutoConfirmation))
 }

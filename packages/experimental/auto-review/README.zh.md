@@ -33,7 +33,7 @@ Web 和 headless profile 默认关闭实验性的 Auto 模式。启用后，审�
 pnpm dsh plugin --profile web add ./packages/experimental/auto-review
 ```
 
-CLI 会在需要时初始化 profile，并把本包声明的 patch 追加在 base 和 Web 层之后。在输入框菜单或 `/permission` 选择器中选择带 `EXP` 标记的“自动”（`Auto`），并确认当前会话的风险对话框。显式的 `/permission auto` 命令会直接切换。常规设置和新会话默认值不提供 Auto。profile 的 `permission` 行必须配置 `workspace-write` 和 `danger-full-access` 预设，否则加载失败。
+CLI 会在需要时初始化 profile，并把本包声明的 patch 追加在 base 和 Web 层之后。在输入框菜单或 `/permission` 选择器中选择带 `EXP` 标记的“自动”（`Auto`），并确认当前会话的风险对话框。对话框显示审查模型，在插件页可访问时提供前往该设置的入口，并说明使用对话模型审查所增加的 token 花销。显式的 `/permission auto` 命令会直接切换。常规设置和新会话默认值不提供 Auto。profile 的 `permission` 行必须配置 `workspace-write` 和 `danger-full-access` 预设，否则加载失败。
 
 通过同一 CLI 移除这一层：
 
