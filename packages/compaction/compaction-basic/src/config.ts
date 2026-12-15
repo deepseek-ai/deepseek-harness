@@ -37,6 +37,7 @@ const POLICY_CONFIG_KEYS = [
   'retainTokens',
   'quoteRatio',
   'quoteTokens',
+  'quotePosition',
   'summarizationProvider',
   'summarizationModel',
   'maxTokens',
@@ -113,6 +114,7 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
     ...retention,
     quoteRatio: config.quoteRatio ?? DEFAULT_QUOTE_RATIO,
     quoteTokens: config.quoteTokens ?? DEFAULT_QUOTE_TOKENS,
+    quotePosition: config.quotePosition ?? 'afterSummary',
     summarizationProvider: config.summarizationProvider ?? '',
     summarizationModel: config.summarizationModel ?? '',
     maxTokens,
@@ -146,6 +148,7 @@ export function resolveTargetPolicy(
     ...resolveRetention(override ?? {}, inheritedRetention),
     quoteRatio: override?.quoteRatio ?? config.quoteRatio,
     quoteTokens: override?.quoteTokens ?? config.quoteTokens,
+    quotePosition: override?.quotePosition ?? config.quotePosition,
     summarizationProvider: override?.summarizationProvider ?? config.summarizationProvider,
     summarizationModel: override?.summarizationModel ?? config.summarizationModel,
     maxTokens: override?.maxTokens ?? config.maxTokens,
@@ -229,6 +232,7 @@ export function resolveCompactSpec(
     thresholdTokens,
     retainTokens,
     quoteTokens: resolveQuoteTokens(policy, contextWindow),
+    quotePosition: policy.quotePosition,
     summarizationProvider: policy.summarizationProvider,
     summarizationModel: policy.summarizationModel,
     maxTokens: policy.maxTokens,
@@ -320,11 +324,12 @@ function validatePolicy(
   const retainTokens = config.retainTokens
   const quoteRatio = config.quoteRatio
   const quoteTokens = config.quoteTokens
+  const quotePosition = config.quotePosition
   const maxTokens = config.maxTokens
   const maxOverflowRetries = config.maxOverflowRetries
   if (thresholdRatio !== undefined) assertRatio(`${name}.thresholdRatio`, thresholdRatio)
   if (headroomTokens !== undefined) assertNonNegativeInteger(`${name}.headroomTokens`, headroomTokens)
-  if (retainAs !== undefined) assertRetentionForm(`${name}.retainAs`, retainAs)
+  if (retainAs !== undefined) assertOneOf(`${name}.retainAs`, retainAs, ['quote', 'tail'])
   if (retainRatio !== undefined) assertRatio(`${name}.retainRatio`, retainRatio)
   if (retainTokens !== undefined) assertNonNegativeInteger(`${name}.retainTokens`, retainTokens)
   if (retainRatio !== undefined && retainTokens !== undefined) {
@@ -332,6 +337,9 @@ function validatePolicy(
   }
   if (quoteRatio !== undefined) assertRatio(`${name}.quoteRatio`, quoteRatio)
   if (quoteTokens !== undefined) assertNonNegativeInteger(`${name}.quoteTokens`, quoteTokens)
+  if (quotePosition !== undefined) {
+    assertOneOf(`${name}.quotePosition`, quotePosition, ['afterSummary', 'beforeSummary'])
+  }
   if (maxTokens !== undefined) assertPositiveInteger(`${name}.maxTokens`, maxTokens)
   if (maxOverflowRetries !== undefined) {
     assertNonNegativeInteger(`${name}.maxOverflowRetries`, maxOverflowRetries)
@@ -392,10 +400,10 @@ function assertNonNegativeInteger(name: string, value: unknown): asserts value i
   }
 }
 
-function assertRetentionForm(name: string, value: unknown): asserts value is 'quote' | 'tail' {
-  if (value !== 'quote' && value !== 'tail') {
+function assertOneOf(name: string, value: unknown, allowed: readonly [string, string]): void {
+  if (value !== allowed[0] && value !== allowed[1]) {
     throw /* plain-error: plugin load-time config validation matching sibling checks. */ new Error(
-      `${name} (${String(value)}) must be 'quote' or 'tail'`,
+      `${name} (${String(value)}) must be '${allowed[0]}' or '${allowed[1]}'`,
     )
   }
 }

@@ -68,6 +68,8 @@ interface CompactionTransactionOptions {
   readonly sourceCommandId?: CommandId
   /** Most tokens of recent dialogue the checkpoint may quote; `0` quotes none. */
   readonly quoteTokens: number
+  /** Whether that quote follows or precedes the summary. */
+  readonly quotePosition: 'afterSummary' | 'beforeSummary'
   /** Checkpoint price at which the next request reaches the pressure threshold, when one applies. */
   readonly checkpointLimitTokens?: number
 }
@@ -462,7 +464,7 @@ async function summarizeCompaction(
   }
   const source = compactCheckpointSource(compactionId, options.sourceCommandId)
   const frame = (recent?: string): UserMessage => createUserMessage({
-    content: frameSummary(summaryResult.summary, recent),
+    content: frameSummary(summaryResult.summary, recent, options.quotePosition),
     source,
   })
   const quote = (budgetTokens: number): string | undefined => recentMessages(

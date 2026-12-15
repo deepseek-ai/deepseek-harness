@@ -344,6 +344,7 @@ describe('compact configuration and defaults', () => {
       retainRatio: 0.16,
       quoteRatio: 0.16,
       quoteTokens: 32_768,
+      quotePosition: 'afterSummary',
       summarizationProvider: '',
       summarizationModel: '',
       maxTokens: 65_536,
@@ -543,6 +544,20 @@ describe('compact configuration and defaults', () => {
       })
   })
 
+  it('resolves the quote position from the defaults and the exact model override', () => {
+    expect(resolveConfig({ quotePosition: 'afterSummary' }).quotePosition).toBe('afterSummary')
+    const config = resolveConfig({
+      quotePosition: 'beforeSummary',
+      modelPolicies: [{ provider: MODEL, model: MODEL, quotePosition: 'afterSummary' }],
+    })
+    const inherited = resolveTargetPolicy(config, { provider: 'other-provider', model: MODEL })
+    const overridden = resolveTargetPolicy(config, { provider: MODEL, model: MODEL })
+
+    expect(config.quotePosition).toBe('beforeSummary')
+    expect(resolveCompactSpec(inherited, 100_000, 0).quotePosition).toBe('beforeSummary')
+    expect(resolveCompactSpec(overridden, 100_000, 0).quotePosition).toBe('afterSummary')
+  })
+
   it('caps the quoted dialogue by the smaller of the absolute and window-fraction budgets', () => {
     const target = { provider: MODEL, model: MODEL }
     const defaults = resolveTargetPolicy(resolveConfig({}), target)
@@ -660,6 +675,10 @@ describe('compact configuration and defaults', () => {
       [{ quoteRatio: 1.1 }, /quoteRatio.*number in \(0, 1\]/],
       [{ quoteTokens: -1 }, /quoteTokens.*non-negative integer/],
       [{ quoteTokens: 0.5 }, /quoteTokens.*non-negative integer/],
+      [
+        { quotePosition: 'middle' },
+        /BasicCompactionConfig\.quotePosition \(middle\) must be 'afterSummary' or 'beforeSummary'/,
+      ],
       [{ modelPolicies: {} }, /modelPolicies must be an array/],
       [{ modelPolicies: [1] }, /modelPolicies\[0\] must be an object/],
       [{ modelPolicies: [null] }, /modelPolicies\[0\] must be an object/],
@@ -693,6 +712,10 @@ describe('compact configuration and defaults', () => {
       ],
       [{ modelPolicies: [{ provider: MODEL, model: MODEL, quoteRatio: 1.1 }] }, /modelPolicies\[0\].quoteRatio.*number in \(0, 1\]/],
       [{ modelPolicies: [{ provider: MODEL, model: MODEL, quoteTokens: -1 }] }, /modelPolicies\[0\].quoteTokens.*non-negative integer/],
+      [
+        { modelPolicies: [{ provider: MODEL, model: MODEL, quotePosition: 1 }] },
+        /modelPolicies\[0\]\.quotePosition \(1\) must be 'afterSummary' or 'beforeSummary'/,
+      ],
       [{ modelPolicies: [{ provider: MODEL, model: MODEL }, { provider: MODEL, model: MODEL }] }, /duplicate model policy/],
       [{ models: { [MODEL]: { retainTokens: 10 } } }, /BasicCompactionConfig: unknown key "models"/],
       [{ thresholdRato: 0.5 }, /BasicCompactionConfig: unknown key "thresholdRato"/],
@@ -1240,6 +1263,31 @@ describe('pressure measurement and retention', () => {
     expect(summarizedText(quoting.calls[0]!.input)).toContain('user 6')
   })
 
+  it('places the recorded messages before the summary under beforeSummary on the pressure and region entries', async () => {
+    const before = /<\/recent-messages>\n\n<compacted-summary>.*<\/compacted-summary>$/s
+    const after = /<\/compacted-summary>\n\n<recent-messages>\n.*<\/recent-messages>$/s
+    const pressured = async (config: BasicCompactionConfig): Promise<Session> => {
+      const ctx = createContext(4_000)
+      const session = await conversation(ctx, 6, 'fixture '.repeat(200).trim())
+      await expect(compactIfNeeded(service({ ...eitherForm, ...config }, ctx), session)).resolves.not.toBeNull()
+      return session
+    }
+
+    expect(checkpointText(await pressured({}))).toMatch(after)
+    expect(checkpointText(await pressured({ quotePosition: 'beforeSummary' }))).toMatch(before)
+    // The exact model override decides the position for its target.
+    expect(checkpointText(await pressured({
+      quotePosition: 'beforeSummary',
+      modelPolicies: [{ provider: MODEL, model: MODEL, quotePosition: 'afterSummary' }],
+    }))).toMatch(after)
+
+    const ctx = createContext(10_000)
+    const session = await toolConversation(ctx)
+    await service({ auto: false, quoteTokens: 1_600, quotePosition: 'beforeSummary' }, ctx)
+      .compactRegion(session.surface.nodes[0]!, session.surface.nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+    expect(checkpointText(session)).toMatch(before)
+  })
+
   it.each(['context-overflow', 'region'] as const)('keeps no tail on the %s entry under tail retention', async (entry) => {
     const run = async (retainAs: 'quote' | 'tail'): Promise<Session> => {
       const ctx = createContext(4_000)
@@ -1573,6 +1621,25 @@ describe('compaction region transaction', () => {
 
     const replay = await createDetachedSession(fixtureCtx, { id: brandString<SessionId>('replay'), seed: session.snapshotEvents() })
     expect(replay.deriveMessages()).toEqual(session.deriveMessages())
+  })
+
+  it('frames the recorded recent messages before the summary under beforeSummary', () => {
+    const summary: ContentBlock[] = [{ type: 'text', text: 'summary body' }]
+    const quoted = '[User] question\n\n[Assistant] answer'
+    const block = `\n\n<recent-messages>\n${quoted}\n</recent-messages>`
+    const opening = '\n\n<compacted-summary>'
+    const texts = (blocks: readonly ContentBlock[]): string[] => blocks.map(item => item.type === 'text' ? item.text : '')
+    const after = texts(frameSummary(summary, quoted, 'afterSummary'))
+
+    expect(texts(frameSummary(summary, quoted))).toEqual(after)
+    expect(after.slice(1)).toEqual(['summary body', `</compacted-summary>${block}`])
+    // The preamble and the note are the same text in both positions; only the block moves.
+    expect(texts(frameSummary(summary, quoted, 'beforeSummary'))).toEqual([
+      `${after[0]!.slice(0, -opening.length)}${block}${opening}`,
+      'summary body',
+      '</compacted-summary>',
+    ])
+    expect(frameSummary(summary, undefined, 'beforeSummary')).toEqual(frameSummary(summary))
   })
 
   it('frames the checkpoint with the recorded recent messages after the summary', () => {

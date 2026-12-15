@@ -109,6 +109,7 @@ const retainRatioSchema = z.number()
 const retainTokensSchema = z.number().step(1).min(0)
 const quoteRatioSchema = z.number()
 const quoteTokensSchema = z.number().step(1).min(0)
+const quotePositionSchema = z.union(['afterSummary', 'beforeSummary'])
 const summarizationProviderSchema = z.string()
 const summarizationModelSchema = z.string()
 const maxTokensSchema = z.number().step(1).min(1)
@@ -124,6 +125,7 @@ const modelPolicy: z<ModelCompactPolicyConfig> = z.object({
   retainTokens: retainTokensSchema,
   quoteRatio: quoteRatioSchema,
   quoteTokens: quoteTokensSchema,
+  quotePosition: quotePositionSchema,
   summarizationProvider: summarizationProviderSchema,
   summarizationModel: summarizationModelSchema,
   maxTokens: maxTokensSchema,
@@ -149,6 +151,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     retainTokens: retainTokensSchema,
     quoteRatio: quoteRatioSchema,
     quoteTokens: quoteTokensSchema,
+    quotePosition: quotePositionSchema,
     summarizationProvider: summarizationProviderSchema,
     summarizationModel: summarizationModelSchema,
     maxTokens: maxTokensSchema,
@@ -407,6 +410,7 @@ export class BasicCompactionEngine extends CompactionEngine {
         owner: 'current-turn',
         stability: 'whole-surface',
         quoteTokens: spec.quoteTokens,
+        quotePosition: spec.quotePosition,
         checkpointLimitTokens: spec.thresholdTokens - (measurement.totalTokens - range.tokens),
       },
       signal,
@@ -444,7 +448,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       {
         owner: 'current-turn',
         stability: 'whole-surface',
-        quoteTokens: this.routedQuoteTokens(agent.session),
+        ...this.routedQuote(agent.session),
       },
       signal,
     )
@@ -486,7 +490,7 @@ export class BasicCompactionEngine extends CompactionEngine {
             {
               owner: null,
               stability: 'selected-span',
-              quoteTokens: this.routedQuoteTokens(agent.session),
+              ...this.routedQuote(agent.session),
               ...sourceCommandId === undefined ? {} : { sourceCommandId },
               flush: async () => {
                 await this.ctx.sessions.flush(agent.session)
@@ -515,12 +519,16 @@ export class BasicCompactionEngine extends CompactionEngine {
     }
   }
 
-  /** Recent-dialogue cap under the latest routed request's policy and context window. */
-  private routedQuoteTokens(session: Session): number {
-    const contextWindow = session.requestContext()?.contextWindow
+  /** Recent-dialogue cap and position under the latest routed request's policy and context window. */
+  private routedQuote(session: Session): Pick<
+    Parameters<typeof compactSurfaceRegion>[5], 'quoteTokens' | 'quotePosition'
+  > {
     const target = routedTarget(session)
-    if (target === undefined) return resolveQuoteTokens(this.config, contextWindow)
-    return resolveQuoteTokens(resolveTargetPolicy(this.config, target), contextWindow)
+    const policy = target === undefined ? this.config : resolveTargetPolicy(this.config, target)
+    return {
+      quoteTokens: resolveQuoteTokens(policy, session.requestContext()?.contextWindow),
+      quotePosition: policy.quotePosition,
+    }
   }
 
   /** Bind the effective token meter and dynamically dispatched summarizer hook. */

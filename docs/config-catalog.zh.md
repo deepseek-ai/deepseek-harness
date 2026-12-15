@@ -1032,6 +1032,8 @@ export interface CompactionPolicyConfig {
   quoteRatio?: number
   /** Under `quote`: absolute cap on that dialogue. Non-negative integer; `0` omits the dialogue. Defaults to `32768`. */
   quoteTokens?: number
+  /** Under `quote`: `afterSummary` places the quoted dialogue after the summary, `beforeSummary` before it. Defaults to `afterSummary`. */
+  quotePosition?: 'afterSummary' | 'beforeSummary'
   /** Summary provider; set together with `summarizationModel`, or inherit the conversation target. */
   summarizationProvider?: string
   /** Summary model; set together with `summarizationProvider`, or inherit the conversation target. */

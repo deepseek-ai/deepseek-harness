@@ -167,20 +167,24 @@ export async function summarizeWithLlm(
 
 /**
  * Wrap raw summary blocks in the durable checkpoint framing, with the recorded
- * recent messages after the summary when present.
+ * recent messages after the summary, or before it, when present.
  * @param summary - safe text-only model output.
  * @param recentMessages - recorded recent messages of the replaced span, when any are kept.
+ * @param quotePosition - `beforeSummary` places those messages before the summary; otherwise they follow it.
  * @returns content for the synthesized replacement user message.
  */
 export function frameSummary(
   summary: readonly ContentBlock[],
   recentMessages?: string,
+  quotePosition?: 'afterSummary' | 'beforeSummary',
 ): ContentBlock[] {
   let head = CHECKPOINT_PREAMBLE
   let tail = SUMMARY_CLOSE_TAG
   if (recentMessages !== undefined) {
+    const recent = `\n\n${RECENT_OPEN_TAG}\n${recentMessages}\n${RECENT_CLOSE_TAG}`
     head = `${CHECKPOINT_PREAMBLE} ${RECENT_MESSAGES_NOTE}`
-    tail = `${SUMMARY_CLOSE_TAG}\n\n${RECENT_OPEN_TAG}\n${recentMessages}\n${RECENT_CLOSE_TAG}`
+    if (quotePosition === 'beforeSummary') head += recent
+    else tail += recent
   }
   return [
     { type: 'text', text: `${head}\n\n${SUMMARY_OPEN_TAG}` },
