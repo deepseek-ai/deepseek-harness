@@ -4,7 +4,7 @@ English | [中文](computer-use.zh.md)
 
 Computer use lets a model observe and operate the local desktop through a configured provider. The shared DSH capability is called **computer use**; **Cua Driver** names the upstream implementation.
 
-[Computer Use](../../packages/computer-use/cua/README.md) is available on macOS and Windows. Enable it in **Plugins → Built-in plugin settings**.
+[Computer Use](../../packages/computer-use/cua/README.md) is available on macOS and Windows and on by default. Turn it on or off with the **Computer use** switch under **Plugins → Built-in plugin settings**.
 
 Both native providers use the [shared CUA library](../../packages/computer-use/cua/README.md#use-this-package) to check configured and saved application grants. When a decision is needed, the library asks the user through User Questions.
 

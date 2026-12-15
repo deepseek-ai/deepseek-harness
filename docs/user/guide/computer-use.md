@@ -18,7 +18,7 @@ To expose computer use to external apps such as Claude Code, Cursor, or VS Code,
 <a id="enable-computer-use"></a>
 ## Turn computer use on or off
 
-Starting with DSH 0.3.0-rc.3, computer use is on by default. To turn it on or off, open **Plugins** in the sidebar and use the **Computer use** switch under **Built-in plugin settings**.
+Computer use is on by default. To turn it on or off, open **Plugins** in the sidebar and use the **Computer use** switch under **Built-in plugin settings**.
 
 ![The Computer use switch under Built-in plugin settings](computer-use-enable.png)
 
