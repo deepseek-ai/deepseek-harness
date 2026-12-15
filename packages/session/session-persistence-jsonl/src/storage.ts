@@ -487,7 +487,7 @@ export class JsonlBackendTracker {
     const started = probe()
     this.writeProbes.set(id, started)
     void started.finally(() => {
-      if (this.writeProbes.get(id) === started) this.writeProbes.delete(id)
+      this.writeProbes.delete(id)
     }).catch(() => {
       // The waiting callers observe the probe's rejection.
     })
