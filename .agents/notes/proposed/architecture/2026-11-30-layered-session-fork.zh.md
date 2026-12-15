@@ -12,7 +12,7 @@ Status: proposed
 
 1. **子 Session 可以继承来源从未存储的事件。** 以只读方式打开崩溃过的 Session 时，会在 `persistedEventCount` 之后于内存中追加 `interrupted` 轮次收尾事件。`SessionCommandController.fork` 在包含这些收尾事件的 `source.events` 上选切点，`ReadonlySessionData.fork` 接受该切点，只用 `Math.min` 调低 `parentSource.endSeq`。子 Session 的 `inheritedEventCount` 因此大于它与来源共享的前缀，差出的部分是只存在于子 Session 中的收尾事件。[一个测试](../../../../packages/api/session-controller/tests/fork-source.host.spec.ts)把这记录为有意的行为。它的代价是：`inheritedEventCount` 与 `parentSource.endSeq` 成了每个后端和每个读取 `inheritedEventCount` 的地方都必须区分的两个值，而且子 Session 会为来源之后可能完成的轮次报告一次崩溃。
 2. **`sidechat.fork` 重新实现了 Host fork。** [`forkSideConversation`](../../../../packages/experimental/client-ui-sidechat/src/fork.ts) 调用 `buildForkSeed` 与 `ctx.agents.create({ seed, parentSource, inheritedEventCount })`，并重复了 `SessionCommandController.fork` 中的来源观察、沿 `parentSession` 祖先链查找 Workspace、`agentPresets` 组装、默认模型选项与 Workspace 挂接。
-3. **两条 Host 路径创建的侧栏对话状态不同。** `session.fork` 接受 `origin: 'side'` 并记录来源，但不清除继承的输入、todo 列表、plan 模式或目标；`sidechat.fork` 四项都清除。本仓库中没有调用方向 `session.fork` 传 `origin`。
+3. **两条 Host 路径创建的侧栏对话状态不同。** `session.fork` 接受 `origin: 'side'` 并记录来源，但不清除继承的输入、todo 列表、plan 模式或目标；`sidechat.fork` 四项都清除。本仓库中没有生产调用方向 `session.fork` 传 `origin`。
 
 ## 提案
 
@@ -85,13 +85,13 @@ interface SessionPersistenceCreateOptions {
 - 复制前缀的后端执行同样的等待和同样的两种拒绝，然后像只读打开那样读取来源已存储的前 `endSeq` 个事件，并把它们写在续接事件之前。
 - 存储格式不变。
 
-JSONL 后端写入调用方传入的事件，不读取来源；[它的测试](../../../../packages/session/session-persistence-jsonl/tests/segment-fork-source.spec.ts)把这记录为有意的行为。按这条规则，两个后端接受的请求不同：SQLite 拒绝不存在的来源以及比已存储前缀更长的前缀，JSONL 两者都会存储。`ReadonlySessionData.fork` 拒绝未存储的切点之后，本仓库中没有调用方会发出这两种请求，因此本改动不修正任何已知的已存储日志。它让两个后端接受相同的请求，并使调用方无法表达与已存储前缀不同的前缀。
+目前 JSONL 后端写入调用方传入的事件，不读取来源；[它的测试](../../../../packages/session/session-persistence-jsonl/tests/segment-fork-source.spec.ts)把这记录为有意的行为，因此 SQLite 拒绝不存在的来源与比已存储前缀更长的前缀，而 JSONL 两者都会存储。本次改动后，JSONL 也执行同样的等待并读取来源已存储的前 `endSeq` 个事件，像 SQLite 一样拒绝这两种请求。`ReadonlySessionData.fork` 拒绝未存储的切点之后，本仓库中没有调用方会发出这两种请求，因此本改动不修正任何已知的已存储日志；它让两个后端接受相同的请求，并使调用方无法表达与已存储前缀不同的前缀。
 
 #### SessionData
 
 `ReadonlySessionData.fork` 的签名不变，有两处改动：
 
-1. 它以 `SessionForkError`（`INVALID_BOUNDARY`）拒绝 `at >= persistedEventCount`。只读打开时在内存中补出的 `interrupted` 收尾事件因此永远不会被继承，`inheritedEventCount` 恒等于 `parentSource.endSeq`。切在崩溃轮次内部的 fork 仍然成功，子 Session 以 `forked` 闭合该轮次。
+1. 它以 `SessionForkError`（`INVALID_BOUNDARY`）拒绝 `at < 0` 或 `at >= (persistedEventCount ?? seq)`；`persistedEventCount` 限定只读打开的数据，`seq` 限定 live 或可写数据（后端在读取或共享前缀前会排空其打开的写入方）。只读打开时在内存中补出的 `interrupted` 收尾事件因此永远不会被继承，`inheritedEventCount` 恒等于 `parentSource.endSeq`。切在崩溃轮次内部的 fork 仍然成功，子 Session 以 `forked` 闭合该轮次。
 2. `sessionData` 的 provider 仍像现在一样在内存中校验完整子日志，但只把 `endSeq` 之后的事件传给 `SessionPersistence.create`。
 
 #### Session Controller
@@ -115,7 +115,7 @@ interface ForkPlan {
 }
 ```
 
-Session Controller 中的一个纯函数在来源的已存储事件（即观察到的、位于 `persistedEventCount` 之前的事件）上解析 `ForkCut`：
+Session Controller 中的一个纯函数在来源的已存储事件（即观察到的、位于 `source.persistedEventCount ?? (source.cursor + 1)` 之前的事件）上解析 `ForkCut`：
 
 | 切点 | 解析出的 `at` | 拒绝条件 |
 |---|---|---|
@@ -125,7 +125,7 @@ Session Controller 中的一个纯函数在来源的已存储事件（即观察�
 
 被拒绝的切点报告为 `RemoteError('session/fork-unavailable')`。前两条规则就是 `SessionCommandController.fork` 中的 `latestCompletedPrefixBoundary` 与 `atSeq` 检查；第三条是 `client-ui-sidechat` 中的 `latestStartedBoundary`。“切在指定消息之前的切点”一节给出 `message-before` 的规则。
 
-`forkSession` 用两个调用方目前使用的错误码报告失败：`session/not-found`、`session/fork-unavailable`、携带子 id 的 `session/workspace-attach-failed`，以及 `gateway/internal`。它传入 Session Controller 其他激活路径都使用的 Agent 选项，这些选项在每次访问时从 `agentDefaultModel` 读取 provider、模型与推理强度；`session.fork` 目前只复制一次 provider 与模型，并且不带推理强度。
+`forkSession` 原样透传 `plan(source)` 抛出的错误（例如 `sidechat.fork` 拒绝 `side` 或 `subagent` 来源时的 `gateway/bad-request`）以及 preset 组装抛出的 `agent-preset/*` 拒绝，并用两个调用方目前使用的错误码报告自身失败：`session/not-found`、`session/fork-unavailable`、携带子 id 的 `session/workspace-attach-failed`，以及 `gateway/internal`（`session.fork` 仍在调用 `forkSession` 前以 `gateway/bad-request` 拒绝非法 `atSeq`）。它传入 Session Controller 其他激活路径都使用的 Agent 选项，这些选项在每次访问时从 `agentDefaultModel` 读取 provider、模型与推理强度；`session.fork` 目前只复制一次 provider 与模型，并且不带推理强度。
 
 #### 功能调用方
 
@@ -172,12 +172,13 @@ Session Controller 中的一个纯函数在来源的已存储事件（即观察�
 
 - [Session 构造消费 Session 数据](../../archived/architecture/2026-12-04-session-construction-over-data.md)把 fork 放在 `ReadonlySessionData` 上。本 Note 保留这一点，并收窄它接受的切点。
 - [侧栏对话把来源记录为 `parentSession`](../../archived/architecture/2026-11-26-side-conversation-source.md)定义了 `origin: 'side'` 与 `parentSession`。本 Note 不改这两个 header 字段，并让 `sidechat.fork` 成为它们唯一的写入方。
+- [Session 数据服务](../../implemented/architecture/2026-12-01-session-data-service.zh.md)定义了 `SessionDataService`，目前规定存储在创建 fork 时接收完整子日志；第 3 步把 `SessionPersistence.create` 收窄为只接收 `parentSource.continuation`，并同步更新该 Note。
 
 ### PR 顺序
 
 | 步骤 | 改动 | 类型 | 依赖 |
 |---|---|---|---|
-| 1 | `ReadonlySessionData.fork` 拒绝 `at >= persistedEventCount`；`SessionCommandController.fork` 在已存储事件上选切点 | 行为 | 无 |
+| 1 | `ReadonlySessionData.fork` 拒绝 `at >= (persistedEventCount ?? seq)`；`SessionCommandController.fork` 在已存储事件上选切点 | 行为 | 无 |
 | 2 | 新增支持四种切点的 `SessionCommandController.forkSession`；`session.fork` 与 `sidechat.fork` 调用它；从 `SessionForkRequest` 和 Client 的 `sessions.fork` 选项中移除 `origin` | 重构与 wire 改动 | 第 1 步 |
 | 3 | `SessionPersistence.create` 接收 `parentSource.continuation`；JSONL 读取来源前缀 | 接口 | 第 1 步 |
 
@@ -203,9 +204,9 @@ Session Controller 中的一个纯函数在来源的已存储事件（即观察�
 
 ## 验收标准
 
-- `ReadonlySessionData.fork` 以 `SessionForkError`（`INVALID_BOUNDARY`）拒绝 `at >= persistedEventCount`，且没有任何 fork 子 Session 的 `inheritedEventCount` 与它和来源共享的前缀不同。
+- `ReadonlySessionData.fork` 以 `SessionForkError`（`INVALID_BOUNDARY`）拒绝 `at >= (persistedEventCount ?? seq)`，且没有任何 fork 子 Session 的 `inheritedEventCount` 与它和来源共享的前缀不同。
 - 对只被只读打开过的崩溃 Session 执行默认的 `session.fork` 时只继承已存储的事件：它选取最后一个已存储的 `turn/end`，没有时以 `session/fork-unavailable` 拒绝。期望继承 `interrupted` 收尾事件的那个测试随之修改。
-- `client-ui-sidechat` 既不调用 `buildForkSeed` 也不调用 `ctx.agents.create`；`session.fork` 与 `sidechat.fork` 都运行 `SessionCommandController.forkSession`。
+- `client-ui-sidechat` 既不调用 `buildForkSeed` 也不调用 `ctx.agents.create`；`session.fork` 与 `sidechat.fork` 都运行 `SessionCommandController.forkSession`，且 `sidechat.fork` 仍以 `gateway/bad-request` 拒绝 `side` 与 `subagent` 来源。
 - `SessionForkRequest` 没有 `origin` 字段，任何 `session.fork` 请求都不会创建 `origin: 'side'` 的子 Session。
 - 侧栏对话子 Session 的输入队列为空，没有 todo 列表、没有生效的 plan 模式、没有目标，并保留带编号的初始标题。分支子 Session 保留来源在切点时刻的队列。
 - `message-before` 把其规则表的每一行解析为所述的切点或拒绝；切在插话之前时保留所在轮次此前已完成的步骤，并以 `forked` 闭合该轮次。

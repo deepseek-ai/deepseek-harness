@@ -12,7 +12,7 @@ A fork creates a new Session, the child, whose event log starts with a stored pr
 
 1. **A child can inherit events its source never stored.** Opening a crashed Session for reading appends `interrupted` turn closers in memory after `persistedEventCount`. `SessionCommandController.fork` selects the cut over `source.events`, which includes those closers, and `ReadonlySessionData.fork` accepts the cut and lowers only `parentSource.endSeq` with `Math.min`. The child's `inheritedEventCount` then exceeds the prefix it shares with the source, and the difference is closers that exist only in the child. [A test](../../../../packages/api/session-controller/tests/fork-source.host.spec.ts) records this as intended. Its cost is that `inheritedEventCount` and `parentSource.endSeq` are two values every backend and every `inheritedEventCount` reader must keep apart, and that the child reports a crash for a turn its source may later complete.
 2. **`sidechat.fork` reimplements the Host fork.** [`forkSideConversation`](../../../../packages/experimental/client-ui-sidechat/src/fork.ts) calls `buildForkSeed` and `ctx.agents.create({ seed, parentSource, inheritedEventCount })` and repeats source observation, Workspace lookup through `parentSession` lineage, `agentPresets` composition, default model options, and Workspace attachment from `SessionCommandController.fork`.
-3. **Two Host paths create side conversations with different state.** `session.fork` accepts `origin: 'side'` and records the source, but it clears no inherited input, todo list, plan mode, or goal. `sidechat.fork` clears all four. No caller in this repository passes `origin` to `session.fork`.
+3. **Two Host paths create side conversations with different state.** `session.fork` accepts `origin: 'side'` and records the source, but it clears no inherited input, todo list, plan mode, or goal. `sidechat.fork` clears all four. No production caller in this repository passes `origin` to `session.fork`.
 
 ## Proposal
 
@@ -85,13 +85,13 @@ interface SessionPersistenceCreateOptions {
 - A backend that copies applies the same wait and the same two rejections, then reads the source's first `endSeq` stored events as a read open does and writes them before the continuation.
 - Stored formats do not change.
 
-The JSONL backend writes the caller's events and does not read the source; [its test](../../../../packages/session/session-persistence-jsonl/tests/segment-fork-source.spec.ts) records that as intended. Under that rule the two backends accept different requests: SQLite rejects a missing source and a prefix longer than the stored one, and JSONL stores both. No caller in this repository sends either request once `ReadonlySessionData.fork` rejects unstored cuts, so this change corrects no known stored log. It makes both backends accept the same requests and leaves a caller no way to state a prefix that differs from the stored one.
+Today the JSONL backend writes the caller's events and does not read the source; [its test](../../../../packages/session/session-persistence-jsonl/tests/segment-fork-source.spec.ts) records that as intended, so SQLite rejects a missing source and a prefix longer than the stored one while JSONL stores both. After this change, JSONL applies the same wait and reads the source's first `endSeq` stored events, rejecting both cases as SQLite does. No caller in this repository sends either request once `ReadonlySessionData.fork` rejects unstored cuts, so this change corrects no known stored log; it makes both backends accept the same requests and leaves a caller no way to state a prefix that differs from the stored one.
 
 #### SessionData
 
 `ReadonlySessionData.fork` keeps its signature. It changes in two places:
 
-1. It rejects `at >= persistedEventCount` with `SessionForkError` (`INVALID_BOUNDARY`). The in-memory `interrupted` closers of a read open are therefore never inherited, and `inheritedEventCount` always equals `parentSource.endSeq`. A fork that cuts inside the crashed turn still succeeds, and the child closes that turn as `forked`.
+1. It rejects `at < 0` or `at >= (persistedEventCount ?? seq)` with `SessionForkError` (`INVALID_BOUNDARY`); `persistedEventCount` bounds a read-only open and `seq` bounds live or writable data, whose open writer the backend drains before reading or sharing the prefix. The in-memory `interrupted` closers of a read open are therefore never inherited, and `inheritedEventCount` always equals `parentSource.endSeq`. A fork that cuts inside the crashed turn still succeeds, and the child closes that turn as `forked`.
 2. The `sessionData` provider validates the complete child log in memory, as it does today, and passes only the events from `endSeq` to `SessionPersistence.create`.
 
 #### Session Controller
@@ -115,7 +115,7 @@ interface ForkPlan {
 }
 ```
 
-A pure function in the Session Controller resolves `ForkCut` over the source's stored events, that is, the observed events below `persistedEventCount`:
+A pure function in the Session Controller resolves `ForkCut` over the source's stored events, that is, the observed events below `source.persistedEventCount ?? (source.cursor + 1)`:
 
 | Cut | Resolved `at` | Rejects when |
 |---|---|---|
@@ -125,7 +125,7 @@ A pure function in the Session Controller resolves `ForkCut` over the source's s
 
 A rejected cut is reported as `RemoteError('session/fork-unavailable')`. The first two rules are `latestCompletedPrefixBoundary` and the `atSeq` check in `SessionCommandController.fork`; the third is `latestStartedBoundary` in `client-ui-sidechat`. The section "A cut before a named message" gives the rules of `message-before`.
 
-`forkSession` reports failures with the codes the two callers use today: `session/not-found`, `session/fork-unavailable`, `session/workspace-attach-failed` carrying the child id, and `gateway/internal`. It passes the Agent options every other Session Controller activation uses, which read the provider, model, and reasoning effort from `agentDefaultModel` on each access; `session.fork` copies the provider and model once and omits the reasoning effort today.
+`forkSession` propagates whatever `plan(source)` throws (such as `gateway/bad-request` when `sidechat.fork` refuses a `side` or `subagent` source) and any `agent-preset/*` refusal from preset composition, and reports its own failures with the codes the two callers use today: `session/not-found`, `session/fork-unavailable`, `session/workspace-attach-failed` carrying the child id, and `gateway/internal` (`session.fork` still rejects a bad `atSeq` with `gateway/bad-request` before calling `forkSession`). It passes the Agent options every other Session Controller activation uses, which read the provider, model, and reasoning effort from `agentDefaultModel` on each access; `session.fork` copies the provider and model once and omits the reasoning effort today.
 
 #### Feature callers
 
@@ -172,12 +172,13 @@ Neither feature moves a terminal, schedule, or other process-local resource to t
 
 - [Session construction consumes Session data](../../archived/architecture/2026-12-04-session-construction-over-data.md) places fork on `ReadonlySessionData`. This Note keeps that and narrows which cuts it accepts.
 - [A side conversation records its source as `parentSession`](../../archived/architecture/2026-11-26-side-conversation-source.md) defines `origin: 'side'` and `parentSession`. This Note leaves the header fields unchanged and makes `sidechat.fork` their only writer.
+- [Session data service](../../implemented/architecture/2026-12-01-session-data-service.md) defines `SessionDataService` and currently states that storage receives the complete child log at fork creation; step 3 narrows `SessionPersistence.create` to receive `parentSource.continuation` and updates that Note.
 
 ### Pull request sequence
 
 | Step | Change | Kind | Requires |
 |---|---|---|---|
-| 1 | `ReadonlySessionData.fork` rejects `at >= persistedEventCount`; `SessionCommandController.fork` selects its cut over stored events | Behavior | Nothing |
+| 1 | `ReadonlySessionData.fork` rejects `at >= (persistedEventCount ?? seq)`; `SessionCommandController.fork` selects its cut over stored events | Behavior | Nothing |
 | 2 | Add `SessionCommandController.forkSession` with the four cut kinds; `session.fork` and `sidechat.fork` call it; remove `origin` from `SessionForkRequest` and from the Client `sessions.fork` options | Refactor and wire change | Step 1 |
 | 3 | `SessionPersistence.create` takes `parentSource.continuation`; JSONL reads the source prefix | Interface | Step 1 |
 
@@ -203,9 +204,9 @@ Steps 2 and 3 are independent of each other.
 
 ## Acceptance criteria
 
-- `ReadonlySessionData.fork` rejects `at >= persistedEventCount` with `SessionForkError` (`INVALID_BOUNDARY`), and no fork child has an `inheritedEventCount` different from the prefix it shares with its source.
+- `ReadonlySessionData.fork` rejects `at >= (persistedEventCount ?? seq)` with `SessionForkError` (`INVALID_BOUNDARY`), and no fork child has an `inheritedEventCount` different from the prefix it shares with its source.
 - A default `session.fork` of a crashed Session that was only opened for reading inherits stored events only: it selects the last stored `turn/end`, and is rejected with `session/fork-unavailable` when none is stored. The test that expects the inherited `interrupted` closer changes with it.
-- `client-ui-sidechat` calls neither `buildForkSeed` nor `ctx.agents.create`; `session.fork` and `sidechat.fork` both run `SessionCommandController.forkSession`.
+- `client-ui-sidechat` calls neither `buildForkSeed` nor `ctx.agents.create`; `session.fork` and `sidechat.fork` both run `SessionCommandController.forkSession`, and `sidechat.fork` still rejects `side` and `subagent` sources with `gateway/bad-request`.
 - `SessionForkRequest` has no `origin` field, and no `session.fork` request creates a child with `origin: 'side'`.
 - A side conversation child has an empty input queue, no todo list, no active plan mode, and no goal, and keeps its numbered initial title. A branch child keeps the source's queue as of the cut.
 - `message-before` resolves every row of its table to the stated cut or rejection; a cut before a steering message keeps the earlier completed steps of its turn and closes the turn as `forked`.
