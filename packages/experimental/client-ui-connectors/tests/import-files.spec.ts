@@ -83,6 +83,8 @@ it('reads the servers each tool\'s file holds through the tool\'s adapter', asyn
   await writeFile(join(root, 'mcp.json'), JSON.stringify({ mcpServers: { wiki: { transport: 'http', url: DOCS_URL } } }))
   await mkdir(dirname(join(root, ZCODE_FILE)), { recursive: true })
   await writeFile(join(root, ZCODE_FILE), JSON.stringify({ mcp: { servers: { tools: { type: 'stdio', command: 'node' } } } }))
+  await mkdir(dirname(join(root, ANTIGRAVITY_FILE)), { recursive: true })
+  await writeFile(join(root, ANTIGRAVITY_FILE), JSON.stringify({ mcpServers: { search: { serverUrl: DOCS_URL } } }))
   expect(await readingIn(root, 'config.toml')).toMatchObject({
     state: 'read', servers: [{ name: 'files', draft: { transport: 'stdio', command: 'npx' } }],
   })
@@ -95,6 +97,16 @@ it('reads the servers each tool\'s file holds through the tool\'s adapter', asyn
   expect(await readingIn(root, ZCODE_FILE)).toMatchObject({
     state: 'read', servers: [{ name: 'tools', draft: { transport: 'stdio', command: 'node' } }],
   })
+  expect(await readingIn(root, ANTIGRAVITY_FILE)).toMatchObject({
+    state: 'read', servers: [{ name: 'search', draft: { transport: 'streamable-http', url: DOCS_URL } }],
+  })
+})
+
+it('reads an empty Antigravity file as one that holds no server', async () => {
+  const root = await scratch()
+  await mkdir(dirname(join(root, ANTIGRAVITY_FILE)), { recursive: true })
+  await writeFile(join(root, ANTIGRAVITY_FILE), '')
+  expect(await readingIn(root, ANTIGRAVITY_FILE)).toStrictEqual({ state: 'read', servers: [] })
 })
 
 it('decides for every server of a file what the server form can hold', async () => {
@@ -135,6 +147,7 @@ it.each([
   ['a Claude Code file whose servers are not an object', '.claude.json', '{"mcpServers":["sk-live-secret"]}'],
   ['a Kimi Code file that is not JSON', 'mcp.json', '{"mcpServers":{"files":{"env":{"API_KEY":"sk-live-secret"'],
   ['a ZCode file whose servers are not an object', ZCODE_FILE, '{"mcp":{"servers":["sk-live-secret"]}}'],
+  ['an Antigravity file that is not JSON', ANTIGRAVITY_FILE, '{"mcpServers":{"files":{"env":{"API_KEY":"sk-live-secret"'],
 ])('reports %s as unreadable, without the parser\'s message', async (_case, name, text) => {
   const root = await scratch()
   await mkdir(dirname(join(root, name)), { recursive: true })
