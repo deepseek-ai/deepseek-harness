@@ -70,11 +70,11 @@ export interface Config {
   indexThinking?: boolean
   /** Index tool result text so `tool-result` can be searched. Defaults to `false`. */
   indexToolResults?: boolean
-  /** UTF-8 bytes of tool-call arguments kept per call; `0` keeps all. Defaults to 4096. */
+  /** UTF-8 bytes of tool-call arguments kept per call; `0` keeps all. Defaults to 1048576. */
   maxToolCallBytes?: number
   /** UTF-8 bytes of tool-result text kept per result; `0` keeps all. Defaults to 4096. */
   maxToolResultBytes?: number
-  /** UTF-8 bytes of each prompt, response, or reasoning text kept; `0` keeps all. Defaults to 65536. */
+  /** UTF-8 bytes of each prompt, response, or reasoning text kept; `0` keeps all. Defaults to 1048576. */
   maxMessageBytes?: number
   /**
    * Fields searched when a query omits `fields`; unindexed entries are dropped.
@@ -100,17 +100,41 @@ export interface Config {
   candidateDepth?: number
   /** Stored events indexed per transaction while catching up with a SQLite store. Defaults to 250. */
   indexBatchEvents?: number
-  /** Minimum milliseconds between listings of stored Sessions with the `persistence` source. Defaults to 30000. */
+  /** Session headers registered per transaction when catching up with an attached SQLite store. Defaults to 500. */
+  sessionHeaderBatch?: number
+  /** Minimum milliseconds between fallback full-store reconciliations triggered by queries after startup. Defaults to 86400000. */
   refreshIntervalMs?: number
-  /** Sessions one build slice reads before the next query may run. Defaults to 8. */
+  /**
+   * Shorter minimum milliseconds between stoppable background reconciliations triggered while search is actively used
+   * (`0` disables opportunistic active-search scans and keeps `refreshIntervalMs` only). Defaults to 5000.
+   */
+  activeSearchRefreshMs?: number
+  /** Sessions one build slice reads before yielding to queries and the background cooldown. Defaults to 2. */
   buildSessions?: number
   /**
    * Milliseconds a query waits for outstanding indexing before it answers from the
    * part already indexed and reports `complete: false`. Defaults to 250.
    */
   queryWaitMs?: number
-  /** Start indexing when the service starts instead of at the first query. Defaults to `true`. */
+  /** Minimum pause in milliseconds between background indexing slices. Defaults to 5. */
+  backgroundPauseMs?: number
+  /**
+   * Rest-to-work multiplier applied to warmup slice duration to reduce average background CPU use
+   * (`0` uses `backgroundPauseMs` only). Defaults to 3.
+   */
+  warmupCooldownMultiplier?: number
+  /** Maximum adaptive pause in milliseconds between two warmup slices. Defaults to 2000. */
+  maxWarmupPauseMs?: number
+  /** Milliseconds after startup before warmup indexing begins. Defaults to 5000. */
+  warmupDelayMs?: number
+  /** Start indexing in the background after startup instead of waiting for the first query. Defaults to `true`. */
   warmup?: boolean
+  /** Searchable live events one Session buffers in memory before falling back to persistence reads. Defaults to 10000. */
+  maxLiveBufferEvents?: number
+  /** Minimum UTF-8 byte length of stored doc text compressed as Zstandard (`0` stores plain text). Defaults to 2048. */
+  compressDocBytes?: number
+  /** Milliseconds SQLite waits on a concurrent index lock before failing. Defaults to 5000. */
+  busyTimeoutMs?: number
 }
 
 interface ResolvedConfig extends SearchQueryPlanConfig {
@@ -125,10 +149,19 @@ interface ResolvedConfig extends SearchQueryPlanConfig {
   readonly candidateLimit: number
   readonly candidateDepth: number
   readonly indexBatchEvents: number
+  readonly sessionHeaderBatch: number
   readonly refreshIntervalMs: number
+  readonly activeSearchRefreshMs: number
   readonly buildSessions: number
   readonly queryWaitMs: number
+  readonly backgroundPauseMs: number
+  readonly warmupCooldownMultiplier: number
+  readonly maxWarmupPauseMs: number
+  readonly warmupDelayMs: number
   readonly warmup: boolean
+  readonly maxLiveBufferEvents: number
+  readonly compressDocBytes: number
+  readonly busyTimeoutMs: number
 }
 
 const FieldSchema = z.union(['title', 'prompt', 'response', 'thinking', 'tool-call', 'tool-result'] as const)
@@ -162,9 +195,9 @@ export class SqliteSessionSearch extends SessionSearchService {
     journalMode: z.union(['wal', 'delete', 'truncate', 'persist'] as const).default('wal'),
     indexThinking: z.boolean().default(true),
     indexToolResults: z.boolean().default(false),
-    maxToolCallBytes: z.natural().default(4096),
+    maxToolCallBytes: z.natural().default(1_048_576),
     maxToolResultBytes: z.natural().default(4096),
-    maxMessageBytes: z.natural().default(65536),
+    maxMessageBytes: z.natural().default(1_048_576),
     defaultFields: z.array(FieldSchema).default(['title', 'prompt', 'response', 'thinking', 'tool-call']),
     weights: z.object({
       title: weight(4),
@@ -181,10 +214,19 @@ export class SqliteSessionSearch extends SessionSearchService {
     candidateLimit: z.natural().min(1).max(10_000_000).default(4096),
     candidateDepth: z.natural().min(1).max(10_000_000).default(65_536),
     indexBatchEvents: z.natural().min(1).max(1_000_000).default(250),
-    refreshIntervalMs: z.natural().max(86_400_000).default(30_000),
-    buildSessions: z.natural().min(1).max(10_000).default(8),
+    sessionHeaderBatch: z.natural().min(1).max(1_000_000).default(500),
+    refreshIntervalMs: z.natural().max(604_800_000).default(86_400_000),
+    activeSearchRefreshMs: z.natural().max(604_800_000).default(5_000),
+    buildSessions: z.natural().min(1).max(10_000).default(2),
     queryWaitMs: z.natural().max(60_000).default(250),
+    backgroundPauseMs: z.natural().max(60_000).default(5),
+    warmupCooldownMultiplier: z.number().min(0).max(20).default(3),
+    maxWarmupPauseMs: z.natural().min(1).max(60_000).default(2_000),
+    warmupDelayMs: z.natural().max(300_000).default(5_000),
     warmup: z.boolean().default(true),
+    maxLiveBufferEvents: z.natural().min(1).max(1_000_000).default(10_000),
+    compressDocBytes: z.natural().max(1_048_576).default(2048),
+    busyTimeoutMs: z.natural().max(60_000).default(5_000),
   })
 
   private readonly resolved: ResolvedConfig
@@ -195,6 +237,7 @@ export class SqliteSessionSearch extends SessionSearchService {
   private opening: Promise<void> | undefined
   private closing: Promise<void> | undefined
   private updating: Promise<Update> | undefined
+  private scheduled: ReturnType<typeof setTimeout> | undefined
   /** Indexing and single-Session queries in flight, which closing waits for before it releases the index. */
   private readonly work = new Set<Promise<unknown>>()
   private closed = false
@@ -209,16 +252,20 @@ export class SqliteSessionSearch extends SessionSearchService {
         const source = new PersistenceSource(this.resolved.extraction, {
           persistence,
           refreshIntervalMs: this.resolved.refreshIntervalMs,
+          activeSearchRefreshMs: this.resolved.activeSearchRefreshMs,
           buildSessions: this.resolved.buildSessions,
+          maxLiveBufferEvents: this.resolved.maxLiveBufferEvents,
           onPending: () => { this.background() },
           logger: ctx.logger,
           now: () => Date.now(),
         })
         this.binding = { persistence, source }
+        child.on('session/created', (session) => { if (!this.closed) source.created(session) })
         child.on('session/event', (session, event) => { if (!this.closed) source.observe(session, event) })
         child.on('session/disposed', (session) => { source.disposed(session) })
+        child.on('session-persistence/flush', (sessionIds) => { if (!this.closed) source.flushed(sessionIds) })
         // Warmup waits for this binding: the service may start before persistence is mounted.
-        if (this.resolved.warmup && !this.closed) this.background('warmup')
+        if (this.resolved.warmup && !this.closed) this.scheduleBackground('warmup', this.resolved.warmupDelayMs)
         child.effect(() => () => {
           /* v8 ignore next -- a replaced binding's disposer runs after its successor bound */
           if (this.binding?.source === source) this.binding = undefined
@@ -232,18 +279,43 @@ export class SqliteSessionSearch extends SessionSearchService {
   /** Begin indexing in the background when warmup is configured; failures are logged and retried by the next query. */
   protected [Service.init](): void {
     if (!this.resolved.warmup || !this.sourceReady()) return
-    this.background('warmup')
+    this.scheduleBackground('warmup', this.resolved.warmupDelayMs)
   }
 
   /**
-   * Keep indexing one slice at a time until the whole store is covered, so a query
-   * that arrives in between answers from what the index already holds.
+   * Schedule the next paced background slice when none is already pending.
    */
-  private background(origin: 'warmup' | 'query' = 'query'): void {
-    this.update().then((progress) => {
+  private scheduleBackground(origin: 'warmup' | 'query', delayMs: number): void {
+    if (this.scheduled !== undefined) return
+    const timer = setTimeout(() => {
+      this.scheduled = undefined
+      this.background(origin)
+    }, delayMs)
+    timer.unref()
+    this.scheduled = timer
+  }
+
+  private clearScheduled(): void {
+    if (this.scheduled === undefined) return
+    clearTimeout(this.scheduled)
+    this.scheduled = undefined
+  }
+
+  /**
+   * Keep indexing one paced slice at a time until the store is covered, resting in proportion
+   * to slice duration during warmup. Capture the service once: a caller's Cordis shadow
+   * must not be wrapped again on every timer callback.
+   */
+  private readonly background = (origin: 'warmup' | 'query' = 'query'): void => {
+    this.clearScheduled()
+    const started = Date.now()
+    this.update(false).then((progress) => {
       // An idle source waits for a later query; archived history it cannot read yet does not keep it busy.
       if (progress.idle || this.closed) return
-      setImmediate(() => { this.background(origin) })
+      const elapsed = Math.max(0, Date.now() - started)
+      const scaled = origin === 'warmup' ? Math.ceil(elapsed * this.resolved.warmupCooldownMultiplier) : 0
+      const pause = Math.min(this.resolved.maxWarmupPauseMs, Math.max(this.resolved.backgroundPauseMs, scaled))
+      this.scheduleBackground(origin, pause)
     }, (error: unknown) => {
       // Closing interrupted the work; nothing is wrong with the index.
       if (this.closed) return
@@ -272,11 +344,11 @@ export class SqliteSessionSearch extends SessionSearchService {
     let index: OpenIndex
     // A reopen between indexing and reading invalidates that slice's completeness.
     do {
-      progress = await this.ready(signal)
+      progress = await this.ready(signal, !options?.continuation)
       index = await this.acquire()
     } while (progress.index !== undefined && progress.index !== index)
     if (!progress.idle) this.background()
-    const batches = index.searcher.sessions(spec, compiled, predicate)
+    const batches = index.searcher.sessions(spec, compiled, predicate, options?.preferContentExcerpt)
     for (;;) {
       assertNotAborted(signal)
       // The stream reads the index lazily between frames; closing may have released it since the last one.
@@ -284,7 +356,8 @@ export class SqliteSessionSearch extends SessionSearchService {
       assertCurrent(index)
       const next = batches.next()
       if (next.done === true) {
-        yield { type: 'done', hasMore: next.value, complete: progress.complete }
+        const status = progress.progress ?? { state: progress.idle ? 'settled' : 'indexing' } as const
+        yield { type: 'done', hasMore: next.value, complete: progress.complete, ...progress.complete ? {} : { progress: status } }
         return
       }
       yield { type: 'matches', items: next.value }
@@ -333,6 +406,8 @@ export class SqliteSessionSearch extends SessionSearchService {
    */
   close(): Promise<void> {
     this.closed = true
+    this.clearScheduled()
+    this.binding?.source.cancelListing()
     this.closing ??= this.shutdown().finally(() => { this.closing = undefined })
     return this.closing
   }
@@ -353,12 +428,14 @@ export class SqliteSessionSearch extends SessionSearchService {
    * Index one slice and report what it left outstanding.
    * Waits at most `queryWaitMs` for the slice so a large first build cannot hold a query.
    * @param signal - optional cancellation.
+   * @param discover - allow an opportunistic listing for a new search, not each page or retry.
    * @returns what the update left outstanding, or {@link UNSETTLED} when the wait ended first.
    */
-  private async ready(signal: AbortSignal | undefined): Promise<Update> {
+  private async ready(signal: AbortSignal | undefined, discover = true): Promise<Update> {
     this.assertOpen()
     assertNotAborted(signal)
-    const work = this.update().catch(indexFailure)
+    this.clearScheduled()
+    const work = this.update(discover).catch(indexFailure)
     const timer = new Promise<Update>((resolve) => {
       const handle = setTimeout(() => { resolve(UNSETTLED) }, this.resolved.queryWaitMs)
       handle.unref()
@@ -366,11 +443,11 @@ export class SqliteSessionSearch extends SessionSearchService {
     return untilAborted(Promise.race([work, timer]), signal)
   }
 
-  private update(): Promise<Update> {
+  private update(activeSearch: boolean): Promise<Update> {
     const index = this.index
     if (this.updating !== undefined && index !== undefined && !index.current()) index.stopped = true
     this.updating ??= this.track(this.using(async index => ({
-      ...await this.writing(index, () => index.source.update(() => this.closed || index.stopped)), index,
+      ...await this.writing(index, () => index.source.update(() => this.closed || index.stopped, activeSearch)), index,
     })).finally(() => { this.updating = undefined }))
     return this.updating
   }
@@ -415,43 +492,49 @@ export class SqliteSessionSearch extends SessionSearchService {
     const index = this.index
     if (index === undefined) return
     index.stopped = true
+    if (index.source instanceof PersistenceSource) index.source.cancelListing()
     while (index.writes.size > 0) await Promise.allSettled([...index.writes])
     if (index.source instanceof PersistenceSource) await index.source.settled()
-    runStatement(index.db.prepare('DELETE FROM writers WHERE instance = ?'), index.instance)
     index.source.close()
+    runStatement(index.db.prepare(this.sql.text('db/remove-writer')), index.instance)
     index.db.close()
     this.index = undefined
   }
 
   private async open(): Promise<OpenIndex> {
-    const { persistencePath, journalMode, extraction } = this.resolved
+    const { persistencePath, journalMode, extraction, compressDocBytes, busyTimeoutMs } = this.resolved
     const attached = this.resolved.source === 'sqlite-store'
     const binding = this.binding
     if (!attached && binding === undefined) {
       throw new SessionSearchError('no Session persistence service is mounted', 'SESSION_SEARCH_SOURCE_UNAVAILABLE')
     }
     const file = attached ? fileIdentity(persistencePath as string) : undefined
-    const locator = attached ? JSON.stringify([persistencePath, file]) : binding?.persistence.storeKey
-    const optionsKey = JSON.stringify([TEXT_FOLD_VERSION, extraction])
+    const locator = attached ? JSON.stringify([persistencePath, file]) : binding?.persistence.persistenceId
+    const optionsKey = JSON.stringify([TEXT_FOLD_VERSION, extraction, compressDocBytes])
     const indexPath = this.resolved.indexPath ?? defaultIndexPath(this.resolved.source, locator, optionsKey)
     const current = attached ? () => fileIdentity(persistencePath as string) === file : () => this.binding === binding
-    const db = await openSearchDatabase(indexPath, journalMode, this.sql, attached ? persistencePath : undefined)
+    const db = await openSearchDatabase(indexPath, journalMode, this.sql, attached ? persistencePath : undefined, busyTimeoutMs)
     try {
       if ((attached && file === undefined) || !current()) {
         throw new SessionSearchError('the Session store changed while opening its index; search again', 'SESSION_SEARCH_INDEX_FAILED')
       }
-      const writer = new IndexWriter(db, this.folder)
-      const source = binding?.source ?? new AttachedStoreSource(db, this.sql, writer, extraction, this.resolved.indexBatchEvents)
+      const writer = new IndexWriter(db, this.folder, compressDocBytes)
+      const source = binding?.source ?? new AttachedStoreSource(db, this.sql, writer, extraction, {
+        batchEvents: this.resolved.indexBatchEvents,
+        sessionHeaderBatch: this.resolved.sessionHeaderBatch,
+        refreshIntervalMs: this.resolved.refreshIntervalMs,
+        activeSearchRefreshMs: this.resolved.activeSearchRefreshMs,
+      })
       const instance = binding?.source.instance ?? randomUUID()
       const searcher = new SessionSearcher(db, this.resolved, this.folder)
       transaction(db, () => {
         const tag = JSON.stringify([source.tag(), file ?? locator ?? instance])
-        const meta = readMeta(db)
+        const meta = readMeta(db, this.sql)
         if (meta === undefined || meta.sourceTag !== tag || meta.optionsKey !== optionsKey || source.outdated(meta.event)) {
           rebuildDerivedTables(db, this.sql)
-          runStatement(db.prepare("INSERT INTO search_meta (singleton, source_tag, options_key, cursors) VALUES (1, ?, ?, '{}')"), tag, optionsKey)
+          runStatement(db.prepare(this.sql.text('db/write-meta')), tag, optionsKey)
         }
-        runStatement(db.prepare('INSERT INTO writers (instance, pid) VALUES (?, ?)'), instance, process.pid)
+        runStatement(db.prepare(this.sql.text('db/add-writer')), instance, process.pid)
         binding?.source.attach(db, writer)
       })
       return { db, searcher, source, instance, current, writes: new Set(), stopped: false }
@@ -575,10 +658,19 @@ function resolveConfig(config: Config): ResolvedConfig {
     candidateLimit: parsed.candidateLimit,
     candidateDepth: parsed.candidateDepth,
     indexBatchEvents: parsed.indexBatchEvents,
+    sessionHeaderBatch: parsed.sessionHeaderBatch,
     refreshIntervalMs: parsed.refreshIntervalMs,
+    activeSearchRefreshMs: parsed.activeSearchRefreshMs,
     buildSessions: parsed.buildSessions,
     queryWaitMs: parsed.queryWaitMs,
+    backgroundPauseMs: parsed.backgroundPauseMs,
+    warmupCooldownMultiplier: parsed.warmupCooldownMultiplier,
+    maxWarmupPauseMs: parsed.maxWarmupPauseMs,
+    warmupDelayMs: parsed.warmupDelayMs,
     warmup: parsed.warmup,
+    maxLiveBufferEvents: parsed.maxLiveBufferEvents,
+    compressDocBytes: parsed.compressDocBytes,
+    busyTimeoutMs: parsed.busyTimeoutMs,
   }
 }
 

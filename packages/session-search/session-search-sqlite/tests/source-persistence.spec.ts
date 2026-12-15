@@ -121,21 +121,37 @@ describe('persistence source', () => {
     expect(sessions()).toEqual(['a', 'b'])
   })
 
+  it('reports a failed listing without claiming a total from an earlier listing', async () => {
+    const s = await jsonlStore()
+    const { source, clock } = await indexed(s.ctx.sessionPersistence, 1)
+    await source.update(stopped)
+    vi.spyOn(s.ctx.sessionPersistence, 'list').mockRejectedValue(new Error('offline'))
+    clock.now = 10
+    await source.update(stopped)
+    await source.settled()
+    expect(await source.update(stopped)).toEqual({ idle: true, complete: false, progress: { state: 'failed' } })
+  })
+
   it('waits idle with incomplete coverage for unreadable revisions and missing live events', async () => {
     const s = await jsonlStore()
     await s.store('a', turns(0, 'alpha'))
     const persistence = s.ctx.sessionPersistence
     const { source, clock } = await indexed(persistence, 1)
-    vi.spyOn(persistence, 'open').mockRejectedValueOnce(new Error('try later'))
-    expect(await source.update(stopped)).toEqual({ idle: true, complete: false })
+    const open = vi.spyOn(persistence, 'open').mockRejectedValueOnce(new Error('try later'))
+    const failed = { idle: true, complete: false, progress: { state: 'failed', counts: { indexed: 0, total: 1 } } }
+    expect(await source.update(stopped)).toEqual(failed)
     clock.now = 10
     await source.update(stopped)
     await source.settled()
+    expect(await source.update(stopped)).toEqual(failed)
+    expect(open).toHaveBeenCalledTimes(1)
+    await s.append('a', turns(6, 'change'))
+    source.flushed([SessionId('a')])
     expect(await source.update(stopped)).toEqual({ idle: true, complete: true })
-    for (const event of turns(12, 'later')) source.observe(s.live('a'), event)
-    expect(await source.update(stopped)).toEqual({ idle: true, complete: false })
+    for (const event of turns(18, 'later')) source.observe(s.live('a'), event)
+    expect(await source.update(stopped)).toMatchObject({ idle: true, complete: false, progress: { state: 'indexing' } })
     expect(await source.ensure('a')).toBe(false)
-    await s.append('a', turns(6, 'gap'))
+    await s.append('a', turns(12, 'gap'))
     expect(await source.update(stopped)).toEqual({ idle: true, complete: true })
   })
 
@@ -145,7 +161,7 @@ describe('persistence source', () => {
     const persistence = s.ctx.sessionPersistence
     const { source, clock } = await indexed(persistence, 1)
     vi.spyOn(persistence, 'open').mockRejectedValueOnce(new Error('temporarily offline'))
-    expect(await source.update(stopped)).toEqual({ idle: true, complete: false })
+    expect(await source.update(stopped)).toMatchObject({ idle: true, complete: false })
     vi.spyOn(persistence, 'list').mockResolvedValue([])
     clock.now = 10
     await source.update(stopped)
@@ -160,7 +176,7 @@ describe('persistence source', () => {
     await s.store('a', turns(0, 'alpha'), { createdAt: 3000 })
     const persistence = s.ctx.sessionPersistence
     const { source, clock, sessions } = await indexed(persistence, 1)
-    expect(await source.update(stopped)).toEqual({ idle: false, complete: false })
+    expect(await source.update(stopped)).toEqual({ idle: false, complete: false, progress: { state: 'indexing', counts: { indexed: 1, total: 3 } } })
     // The next update lists again behind its slice; the listing returns while the slice reads `b`.
     const list = persistence.list.bind(persistence)
     const listGate = Promise.withResolvers<undefined>()
@@ -176,9 +192,8 @@ describe('persistence source', () => {
     listGate.resolve(undefined)
     await source.settled()
     read.release()
-    expect(await second).toEqual({ idle: false, complete: false })
-    // The listing still names `b`, which the slice has read since; `c` is left.
-    expect(await source.update(stopped)).toEqual({ idle: false, complete: false })
+    expect(await second).toMatchObject({ idle: false, complete: false })
+    // The listing still names `b`, but the completed point read leaves the next slice free for `c`.
     expect(await source.update(stopped)).toEqual({ idle: true, complete: true })
     expect(sessions()).toEqual(['a', 'b', 'c'])
   })
@@ -203,7 +218,7 @@ describe('persistence source', () => {
     // The query waits for the build read instead of reading the same Session beside it.
     expect(stat).not.toHaveBeenCalled()
     read.release()
-    expect(await building).toEqual({ idle: false, complete: false })
+    expect(await building).toMatchObject({ idle: false, complete: false })
     statGate.resolve(undefined)
     expect(await ensured).toBe(true)
     expect(seqs('a')).toEqual([2, 3, 8, 9])
@@ -224,5 +239,125 @@ describe('persistence source', () => {
     })
     await source.update(() => closed)
     expect(sessions()).toEqual(['a'])
+  })
+
+  it('keeps notifications received during a point read and retries interrupted reads', async () => {
+    const s = await jsonlStore()
+    const persistence = s.ctx.sessionPersistence
+    const { source } = await indexed(persistence, 1)
+    await source.update(stopped)
+    const id = SessionId('changed')
+    const stat = vi.spyOn(persistence, 'stat').mockImplementationOnce(async () => {
+      source.flushed([id])
+      return undefined
+    }).mockRejectedValueOnce(new Error('interrupted'))
+    source.flushed([id])
+    expect((await source.update(stopped)).idle).toBe(false)
+    await expect(source.update(stopped)).rejects.toThrow('interrupted')
+    expect((await source.update(stopped)).complete).toBe(true)
+    expect(stat).toHaveBeenCalledTimes(3)
+  })
+
+  it('checks only one configured slice of changed ids per update', async () => {
+    const s = await jsonlStore()
+    const persistence = s.ctx.sessionPersistence
+    const { source } = await indexed(persistence, 2)
+    await source.update(stopped)
+    const stat = vi.spyOn(persistence, 'stat')
+    source.flushed(['a', 'b', 'c'].map(SessionId))
+    expect((await source.update(stopped)).idle).toBe(false)
+    expect(stat).toHaveBeenCalledTimes(2)
+    expect((await source.update(stopped)).complete).toBe(true)
+    expect(stat).toHaveBeenCalledTimes(3)
+  })
+
+  it('skips live and stored work consumed by an overlapping targeted query', async () => {
+    const s = await jsonlStore()
+    await s.store('live', turns(0, 'first'))
+    const persistence = s.ctx.sessionPersistence
+    const { source, seqs } = await indexed(persistence, 3)
+    await source.update(stopped)
+    for (const event of turns(6, 'next')) source.observe(s.live('live'), event)
+    const writing = source.ensure(SessionId('live'))
+    await Promise.all([writing, source.update(stopped)])
+    expect(seqs('live')).toEqual([2, 3, 8, 9])
+    source.flushed(['a', 'b', 'c'].map(SessionId))
+    let halt = false
+    const stat = vi.spyOn(persistence, 'stat').mockImplementation(async (id) => {
+      if (id === 'b') halt = true
+      return undefined
+    })
+    const pending = source.update(() => halt)
+    await source.ensure(SessionId('a'))
+    await pending
+    expect(stat).toHaveBeenCalledTimes(2)
+    expect((await source.update(stopped)).complete).toBe(true)
+    expect(stat).toHaveBeenCalledTimes(3)
+  })
+
+  it('handles deleted pending Sessions, stops readDropped on close, and aborts active-search background scans cleanly', async () => {
+    const s = await jsonlStore()
+    await s.store('c', turns(0, 'charlie'), { createdAt: 1000 })
+    await s.store('b', turns(0, 'bravo'), { createdAt: 2000 })
+    await s.store('a', turns(0, 'alpha'), { createdAt: 3000 })
+    const persistence = s.ctx.sessionPersistence
+    const { source, db, clock, sessions } = await indexed(persistence, 1)
+    // Initial update lists a, b, c and indexes a; b and c stay in pending.
+    expect(await source.update(stopped)).toMatchObject({ idle: false, complete: false })
+    vi.spyOn(persistence, 'stat').mockResolvedValueOnce(undefined)
+    source.flushed([SessionId('b')])
+    expect(await source.update(stopped)).toEqual({ idle: true, complete: true })
+    expect(sessions()).toEqual(['a', 'c'])
+
+    // Concurrent ensure() consumes a dropped id while readDropped is queued, and stopped() halts remaining dropped items.
+    await s.store('d', turns(0, 'delta'), { createdAt: 4000 })
+    await s.store('e', turns(0, 'echo'), { createdAt: 5000 })
+    await s.store('f', turns(0, 'foxtrot'), { createdAt: 6000 })
+    source.flushed(['d', 'e', 'f'].map(SessionId))
+    let halt = false
+    const originalStat = persistence.stat.bind(persistence)
+    const statGate = Promise.withResolvers<undefined>()
+    const statEntered = Promise.withResolvers<undefined>()
+    vi.spyOn(persistence, 'stat').mockImplementationOnce(async (id, options) => {
+      statEntered.resolve(undefined)
+      const res = await originalStat(id, options)
+      await statGate.promise
+      return res
+    })
+    // Queue another dropped item and consume it via ensure() before readDropped reaches it.
+    const running = source.update(() => halt)
+    await statEntered.promise
+    const ensured = source.ensure(SessionId('e'))
+    vi.spyOn(persistence, 'stat').mockImplementationOnce(async (id, options) => {
+      halt = true
+      return originalStat(id, options)
+    })
+    statGate.resolve(undefined)
+    await running
+    await ensured
+
+    // Active-search refresh triggers a stoppable background list whose abort on close is ignored.
+    vi.spyOn(persistence, 'list').mockImplementationOnce(options => new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener('abort', () => { reject(new Error('scan aborted')) }, { once: true })
+    }))
+    clock.now = 10_000
+    expect(await source.update(stopped, true)).toMatchObject({ idle: true, complete: false })
+    source.close()
+    await source.settled()
+
+    // A flush notification arriving while list() is in flight prevents a stale listing from evicting that Session.
+    source.attach(db, new IndexWriter(db, new TextFolder()))
+    source.flushed([SessionId('mid-list')])
+    await source.update(stopped)
+    vi.spyOn(persistence, 'list').mockImplementationOnce(async () => {
+      await s.store('mid-list', turns(0, 'midway'))
+      source.flushed([SessionId('mid-list')])
+      return []
+    })
+    clock.now = 20_000
+    await source.update(stopped)
+    await source.settled()
+    expect((await source.update(stopped)).complete).toBe(true)
+    expect(sessions()).toContain('mid-list')
   })
 })

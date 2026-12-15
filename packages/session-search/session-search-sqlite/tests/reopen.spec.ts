@@ -108,7 +108,7 @@ describe('store identity', () => {
     replaced.set(store.path, -50)
     try {
       vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementationOnce((sql) => {
-        expect(sql).toBe('DELETE FROM writers WHERE instance = ?')
+        expect(sql).toContain('DELETE FROM writers WHERE instance = ?')
         throw new Error('database is locked')
       })
       await expect(search.search({ query: 'needle' })).rejects.toMatchObject({ code: 'SESSION_SEARCH_INDEX_FAILED' })

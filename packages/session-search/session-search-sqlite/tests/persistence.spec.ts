@@ -74,23 +74,26 @@ describe('persistence source', () => {
     expect(await ids(search, { query: 'phantom' })).toEqual([])
   })
 
-  it('re-reads a disposed live Session at the next listing and drops events persistence never wrote', async () => {
+  it('reconciles a disposed live Session by point stat without a full listing and drops events persistence never wrote', async () => {
     const s = await jsonlStore()
     await s.store('a', turns(0, 'kept'))
-    const search = await s.mount({ refreshIntervalMs: 0 })
+    const search = await s.mount()
     expect(await ids(search, { query: 'kept' })).toEqual(['a'])
+    const listings = vi.spyOn(s.ctx.sessionPersistence, 'list')
     const session = s.live('a')
     s.emit(session, ...turns(6, 'unwritten'), event(12, 'session/title', { title: 'lost name', messageSeqs: [], source: { kind: 'user' } }))
     expect(await ids(search, { query: 'unwritten' })).toEqual(['a'])
     expect((await search.search({ query: 'unwritten' })).items[0]?.title).toBe('lost name')
-    s.emit(session, ...turns(13, 'applied after disposal'))
     s.ctx.emit('session/disposed', session)
     s.ctx.emit('session/disposed', s.live('never-seen'))
     await ids(search, { query: 'flush the disposal' })
     await vi.waitFor(async () => { expect(await ids(search, { query: 'unwritten' })).toEqual([]) })
+    expect(listings).not.toHaveBeenCalled()
     const kept = (await search.search({ query: 'kept' })).items
     expect(kept.map(item => [item.sessionId, item.title])).toEqual([['a', undefined]])
     await (search as SqliteSessionSearch).close()
+    s.ctx.emit('session/created', s.live('after-close', 6))
+    s.ctx.emit('session-persistence/flush', [SessionId('after-close')])
     s.emit(session, ...turns(19, 'after close'))
   })
 
@@ -291,7 +294,7 @@ describe('persistence source', () => {
     await s.store('a', turns(0, 'alpha'))
     const warnings: string[] = []
     s.ctx.logger.exporter({ export: (message) => { warnings.push(JSON.stringify(message)) } })
-    const listed = await s.mount({ refreshIntervalMs: 0, warmup: true })
+    const listed = await s.mount({ refreshIntervalMs: 0, warmup: true, warmupDelayMs: 0 })
     expect(await ids(listed, { query: 'alpha' })).toEqual(['a'])
     vi.spyOn(s.ctx.sessionPersistence, 'list').mockRejectedValue(new Error('listing failed'))
     expect(await ids(listed, { query: 'alpha' })).toEqual(['a'])
@@ -344,8 +347,9 @@ describe('persistence source', () => {
       }
       return open(id, access, options)
     })
-    const search = await s.mount({ buildSessions: 1 })
-    // The first slice reads the newest Session; `a` stays listed while it appends unpersisted events.
+    const search = await s.mount({ buildSessions: 2 })
+    // One slice reads the newest Session and then `a`, which went live while that read waited, so the slice
+    // leaves `a` to its live flush instead of reading its stored history.
     const first = search.search({ query: 'alpha' })
     await entered.promise
     s.emit(s.live('a'), ...turns(6, 'live words'))
@@ -452,6 +456,9 @@ describe('persistence source', () => {
 
     await s.store('b', turns(0, 'bravo'))
     const readFailure = new Error('unreadable log')
+    // First `within()` runs `ready()`, whose `readDropped` warns and marks `b`'s revision unreadable;
+    // `ensure('b')` then attempts the targeted read and surfaces `SESSION_SEARCH_SOURCE_UNAVAILABLE`.
+    vi.spyOn(s.ctx.sessionPersistence, 'open').mockRejectedValueOnce(readFailure)
     vi.spyOn(s.ctx.sessionPersistence, 'open').mockRejectedValueOnce(readFailure)
     const within = () => search.searchSession({ sessionId: SessionId('b'), query: 'bravo' })
     await expect(within()).rejects.toMatchObject({ code: 'SESSION_SEARCH_SOURCE_UNAVAILABLE', cause: readFailure })
@@ -464,5 +471,43 @@ describe('persistence source', () => {
     vi.spyOn(IndexWriter.prototype, 'addEvent').mockImplementationOnce(() => { throw writeFailure })
     await expect(search.search({ query: 'comet' })).rejects.toMatchObject({ code: 'SESSION_SEARCH_INDEX_FAILED', cause: writeFailure })
     expect(await ids(search, { query: 'comet' })).toEqual(['a'])
+  })
+
+  it('indexes seeded creations such as forks and imports from session/created without full-store listings', async () => {
+    const s = await jsonlStore()
+    await s.store('parent', turns(0, 'shared harbor'))
+    const search = await s.mount()
+    expect(await ids(search, { query: 'harbor' })).toEqual(['parent'])
+    const listings = vi.spyOn(s.ctx.sessionPersistence, 'list')
+    const stats = vi.spyOn(s.ctx.sessionPersistence, 'stat')
+
+    // Blank creations cause zero persistence reads until an event arrives.
+    s.ctx.emit('session/created', s.live('blank', 0))
+    expect(await ids(search, { query: 'harbor' })).toEqual(['parent'])
+    expect(stats).not.toHaveBeenCalled()
+
+    // Unstored ephemeral Sessions are remembered and ignored on later session/created announcements.
+    const ghost = s.live('ghost', 6)
+    s.emit(ghost, ...turns(0, 'phantom'))
+    expect(await ids(search, { query: 'phantom' })).toEqual([])
+    stats.mockClear()
+    s.ctx.emit('session/created', ghost)
+    expect(await ids(search, { query: 'phantom' })).toEqual([])
+    expect(stats).not.toHaveBeenCalled()
+
+    // Seeded fork and imported chat sessions are indexed via point stat without calling list().
+    await s.fork('forked', 'parent', 6, [])
+    s.ctx.emit('session/created', s.live('forked', 7))
+    await s.store('imported', turns(0, 'imported lantern'))
+    s.ctx.emit('session/created', s.live('imported', 6))
+    s.ctx.emit('session/disposed', s.live('imported', 6))
+    expect((await ids(search, { query: 'harbor' })).sort()).toEqual(['forked', 'parent'])
+    expect(await ids(search, { query: 'imported lantern' })).toEqual(['imported'])
+    expect(listings).not.toHaveBeenCalled()
+
+    vi.spyOn(s.ctx.sessionPersistence, 'stat').mockResolvedValueOnce(undefined)
+    s.ctx.emit('session-persistence/flush', [SessionId('imported')])
+    expect(await ids(search, { query: 'imported lantern' })).toEqual([])
+    expect(listings).not.toHaveBeenCalled()
   })
 })

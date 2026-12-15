@@ -179,7 +179,7 @@ describe('index lifecycle', () => {
     const store = await sessionStore()
     store.session({ id: 'warm' })
     store.events('warm', [{ seq: 0, type: 'assistant/message', data: assistant('ember') }])
-    await store.mount({ warmup: true })
+    await store.mount({ warmup: true, warmupDelayMs: 0 })
     await vi.waitFor(() => {
       const index = new DatabaseSync(join(store.root, 'search.sqlite'), { readOnly: true })
       try {
@@ -193,11 +193,22 @@ describe('index lifecycle', () => {
     await writeFile(join(store.root, 'search.sqlite'), 'not a database '.repeat(512))
     const logged: string[] = []
     const capture = (context: Context) => { context.logger.exporter({ export: (message) => { logged.push(JSON.stringify(message)) } }) }
-    await store.mount({ warmup: true }, capture)
+    await store.mount({ warmup: true, warmupDelayMs: 0 }, capture)
     await vi.waitFor(() => { expect(logged.join('\n')).toContain('session search warmup indexing failed') })
     logged.length = 0
-    const closing = await store.mount({ warmup: true }, capture) as SqliteSessionSearch
-    await closing.close()
+    const gate = Promise.withResolvers<undefined>()
+    const entered = Promise.withResolvers<undefined>()
+    vi.spyOn(AttachedStoreSource.prototype, 'update').mockImplementationOnce(async () => {
+      entered.resolve(undefined)
+      await gate.promise
+      throw new Error('interrupted warmup')
+    })
+    await rm(join(store.root, 'search.sqlite'))
+    const closing = await store.mount({ warmup: true, warmupDelayMs: 0 }, capture) as SqliteSessionSearch
+    await entered.promise
+    const settled = closing.close()
+    gate.resolve(undefined)
+    await settled
     await sleep(20)
     expect(logged.join('\n')).not.toContain('warmup')
   })
@@ -214,8 +225,12 @@ describe('index lifecycle', () => {
     store.session({ id: 'a' })
     store.events('a', Array.from({ length: 5 }, (_, seq) => ({ seq, type: 'assistant/message', data: assistant(`word${seq}`) })))
     const search = await store.mount({ indexBatchEvents: 1 }) as SqliteSessionSearch
+    const slice = holdSlice()
     const pending = search.search({ query: 'word4' })
-    await search.close()
+    await slice.entered
+    const closing = search.close()
+    slice.release()
+    await closing
     await expect(pending).rejects.toMatchObject({ code: 'SESSION_SEARCH_CLOSED' })
     expect(search.capabilities().enabled).toBe(false)
     await expect(search.search({ query: 'word' })).rejects.toMatchObject({ code: 'SESSION_SEARCH_CLOSED' })
@@ -245,11 +260,14 @@ describe('index lifecycle', () => {
     const aborted = AbortSignal.abort(new Error('stop'))
     await expect(search.search({ query: 'aurora' }, { signal: aborted }))
       .rejects.toMatchObject({ code: 'SESSION_SEARCH_ABORTED', cause: new Error('stop') })
+    const slice = holdSlice()
     const controller = new AbortController()
     const waiting = search.search({ query: 'aurora' }, { signal: controller.signal })
+    await slice.entered
     controller.abort(new Error('later'))
+    slice.release()
     await expect(waiting).rejects.toMatchObject({ code: 'SESSION_SEARCH_ABORTED' })
-    expect(await ids(search, { query: 'aurora' })).toEqual(['a'])
+    await vi.waitFor(async () => { expect(await ids(search, { query: 'aurora' })).toEqual(['a']) })
     const live = new AbortController()
     expect((await search.search({ query: 'aurora' }, { signal: live.signal })).items).toHaveLength(1)
     expect((await search.searchSession({ sessionId: SessionId('a'), query: 'aurora' }, { signal: live.signal })).items).toHaveLength(1)
@@ -386,7 +404,7 @@ describe('configuration and request validation', () => {
     store.session({ id: 'cold-only', createdAt: 3000 })
     store.events('cold-only', [{ seq: 0, type: 'assistant/message', data: assistant('glacier') }])
     store.evict('cold-only')
-    const search = await store.mount({ queryWaitMs: 0 })
+    const search = await store.mount({ queryWaitMs: 0, refreshIntervalMs: 0 })
     await vi.waitFor(async () => {
       expect((await search.search({ query: 'ember' })).items.map(hit => hit.sessionId).sort()).toEqual(['fork', 'parent'])
     })
@@ -411,4 +429,106 @@ describe('configuration and request validation', () => {
     })
     expect(await ids(search, { query: 'parent tail' })).toEqual([])
   })
+
+  it('yields after a configured header slice even with a larger event budget', async () => {
+    const store = await sessionStore()
+    for (const id of ['a', 'b', 'c']) {
+      store.session({ id })
+      store.events(id, [{ seq: 0, type: 'assistant/message', data: assistant('marker') }])
+    }
+    const search = await store.mount({ sessionHeaderBatch: 1, indexBatchEvents: 250 })
+    expect((await search.search({ query: 'marker' })).complete).toBe(false)
+    await vi.waitFor(async () => { expect(await ids(search, { query: 'marker' })).toHaveLength(3) })
+  })
+
+  it('paces multi-slice warmup, preempts warmup delays on query, and catches up multiple restored and forward batches', async () => {
+    const store = await sessionStore()
+    for (let index = 0; index < 4; index += 1) {
+      store.session({ id: `s${index}`, createdAt: 1000 + index })
+      store.events(`s${index}`, [{ seq: 0, type: 'assistant/message', data: assistant(`ember ${index}`) }])
+    }
+    store.evict('s0')
+    store.evict('s1')
+    // Multi-slice warmup with a proportional cooldown.
+    const paced = await store.mount({
+      indexPath: join(store.root, 'paced.sqlite'), warmup: true, warmupDelayMs: 5, backgroundPauseMs: 5, warmupCooldownMultiplier: 3, indexBatchEvents: 1,
+    }) as SqliteSessionSearch
+    await vi.waitFor(async () => {
+      expect((await paced.search({ query: 'ember 3' })).items).toHaveLength(1)
+    })
+    await paced.close()
+
+    // Zero cooldown multiplier uses backgroundPauseMs directly during warmup.
+    const unscaled = await store.mount({
+      indexPath: join(store.root, 'unscaled.sqlite'), warmup: true, warmupDelayMs: 0, backgroundPauseMs: 5, warmupCooldownMultiplier: 0, indexBatchEvents: 1,
+    }) as SqliteSessionSearch
+    await vi.waitFor(() => {
+      const index = new DatabaseSync(join(store.root, 'unscaled.sqlite'), { readOnly: true })
+      try {
+        expect(index.prepare('SELECT count(*) AS n FROM docs').get()?.n).toBe(2)
+      } finally { index.close() }
+    })
+    await unscaled.close()
+
+    const flat = await store.mount({
+      indexPath: join(store.root, 'flat.sqlite'), warmup: true, warmupDelayMs: 500, backgroundPauseMs: 5, warmupCooldownMultiplier: 0, indexBatchEvents: 1, queryWaitMs: 0,
+    }) as SqliteSessionSearch
+    // Query arrives while warmupDelayMs is still pending, preempting the long warmup timer with query catch-up.
+    await flat.search({ query: 'ember' })
+    await vi.waitFor(async () => {
+      expect((await flat.search({ query: 'ember' })).items.map(hit => hit.sessionId).sort()).toEqual(['s2', 's3'])
+    })
+    // Wait until the descending backfill reaches 0 and records both s0 and s1 in pending_cold.
+    await vi.waitFor(() => {
+      const index = new DatabaseSync(join(store.root, 'flat.sqlite'), { readOnly: true })
+      try {
+        expect(index.prepare('SELECT count(*) AS n FROM pending_cold').get()?.n).toBe(2)
+      } finally { index.close() }
+    })
+    // Restore two cold Segments and append two forward events with indexBatchEvents: 1 to exercise multi-batch catch-up.
+    store.restore('s0', [{ seq: 0, type: 'assistant/message', data: assistant('ember 0') }])
+    store.restore('s1', [{ seq: 0, type: 'assistant/message', data: assistant('ember 1') }])
+    await flat.search({ query: 'ember' })
+    store.events('s3', [
+      { seq: 1, type: 'assistant/message', data: assistant('forward 1') },
+      { seq: 2, type: 'assistant/message', data: assistant('forward 2') },
+    ])
+    await vi.waitFor(async () => {
+      const res = await flat.search({ query: 'ember' })
+      expect(res.complete).toBe(true)
+      expect(res.items).toHaveLength(4)
+    })
+    await vi.waitFor(async () => {
+      expect(await ids(flat, { query: 'forward 2' })).toEqual(['s3'])
+    })
+    // activeSearchRefreshMs: 0 disables active-search sweeps until refreshIntervalMs elapses.
+    const noActiveSweep = await store.mount({
+      indexPath: join(store.root, 'no-sweep.sqlite'), warmup: false, activeSearchRefreshMs: 0, refreshIntervalMs: 60_000,
+    }) as SqliteSessionSearch
+    expect((await noActiveSweep.search({ query: 'ember 3' })).items).toHaveLength(1)
+    expect((await noActiveSweep.search({ query: 'ember 3' })).items).toHaveLength(1)
+    await noActiveSweep.close()
+    await flat.close()
+  })
+
+  it('completes multi-thousand-slice background builds triggered through the Cordis service proxy without shadow recursion', async () => {
+    const many = await sessionStore()
+    many.session({ id: 'big', createdAt: 1000 })
+    many.events('big', Array.from({ length: 3000 }, (_, seq) => ({ seq, type: 'assistant/message', data: assistant(`tok${seq}`) })))
+    const manyCtx = new Context()
+    try {
+      await manyCtx.plugin(SqliteSessionSearch, {
+        source: 'sqlite-store', persistencePath: many.path, indexPath: ':memory:',
+        // No pacing pause: the case measures slice recursion, not the warmup CPU limit.
+        warmup: false, indexBatchEvents: 1, backgroundPauseMs: 0, warmupCooldownMultiplier: 0, queryWaitMs: 0,
+      })
+      await manyCtx.sessionSearch.search({ query: 'tok0' })
+      await vi.waitFor(async () => {
+        expect((await manyCtx.sessionSearch.search({ query: 'tok0' })).complete).toBe(true)
+      // Coverage instrumentation on Windows runners slows each of the 3,000 slices about fivefold.
+      }, { timeout: 60_000 })
+    } finally {
+      await manyCtx.fiber.dispose()
+    }
+  }, 70_000)
 })

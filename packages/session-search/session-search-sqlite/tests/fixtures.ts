@@ -251,9 +251,9 @@ export async function jsonlStore() {
     await writer.close()
   }
 
-  function live(id: string): Session {
+  function live(id: string, seq = 0): Session {
     // The search provider reads only these members of a live Session.
-    return { id: SessionId(id), header: header(id), inheritedEventCount: SessionLogOffset(0) } as Session
+    return { id: SessionId(id), header: header(id), inheritedEventCount: SessionLogOffset(0), seq: SessionLogOffset(seq) } as Session
   }
 
   function emit(session: Session, ...events: SessionEvent[]): void {
@@ -262,7 +262,7 @@ export async function jsonlStore() {
 
   async function mount(config: Partial<Config> = {}, context = ctx): Promise<Search> {
     // Specs about results wait for the whole index; specs about partial results lower the wait themselves.
-    await context.plugin(SqliteSessionSearch, { indexPath: join(root, 'index.sqlite'), warmup: false, queryWaitMs: 60_000, ...config })
+    await context.plugin(SqliteSessionSearch, { indexPath: join(root, 'index.sqlite'), warmup: false, queryWaitMs: 60_000, buildSessions: 8, ...config })
     return context.sessionSearch as SqliteSessionSearch
   }
 

@@ -8,6 +8,7 @@
  * @module @deepseek-ai/dsh-session-search-sqlite/source-persistence
  */
 
+import { SearchSqlFiles } from './sql.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { setImmediate as yieldToLoop } from 'node:timers/promises'
@@ -24,15 +25,10 @@ import type { IndexWriter, IndexPath } from './writer.ts'
 /** Exclusive end of a Session's own history. */
 const OPEN_END = Number.MAX_SAFE_INTEGER
 
-/** Live events one Session may buffer before the index catches up; beyond it the Session is read from persistence. */
-const MAX_BUFFERED_EVENTS = 10_000
-
 const STATE_ROW = {
   session_key: 'int', revision: 'text', stored_count: 'int', prefix_hash: 'text',
   header_hash: 'text', indexed_count: 'int', inherited: 'int', live_writer: 'text?',
 } as const
-
-const STATE_COLUMNS = 'st.session_key, st.revision, st.stored_count, st.prefix_hash, st.header_hash, st.indexed_count, st.inherited, st.live_writer'
 
 /** Events of one live Session received since the last flush. */
 interface LiveBuffer {
@@ -55,8 +51,12 @@ export interface PersistenceSourceOptions {
   readonly persistence: SessionPersistence
   /** Minimum time between full listings of stored Sessions after the first. */
   readonly refreshIntervalMs: number
+  /** Shorter minimum interval between stoppable background listings triggered while a caller actively searches (`0` disables). */
+  readonly activeSearchRefreshMs?: number
   /** Sessions one build slice reads before the next query may run. */
   readonly buildSessions: number
+  /** Searchable live events one Session buffers in memory before falling back to persistence. */
+  readonly maxLiveBufferEvents?: number
   /** Notified when a listing that ran behind a query found Sessions left to index. */
   readonly onPending: () => void
   /** Receives warnings about Sessions that could not be read. */
@@ -66,13 +66,19 @@ export interface PersistenceSourceOptions {
 
 /** Indexes Sessions read through `ctx.sessionPersistence` and live Session events. */
 export class PersistenceSource implements IndexSource {
+  private readonly sql = new SearchSqlFiles()
   private readonly live = new Map<SessionId, LiveBuffer>()
-  /** Disposed Sessions whose buffers held events not indexed yet; the next update reads them from persistence. */
+  /** Only buffers with unflushed events participate in update work. */
+  private readonly dirty = new Map<SessionId, LiveBuffer>()
+  /** Seeded creations, direct persistence writes, and disposed live Sessions reconciled by point `stat` on the next update. */
   private readonly dropped = new Set<SessionId>()
   /** Sessions the persistence service does not store; their live events are ignored. */
   private readonly unstored = new Set<SessionId>()
-  /** Unreadable revisions wait for the next listing or a targeted read, without keeping the builder busy. */
+  /** Unreadable revisions wait for a revision change or a targeted read. */
   private readonly failed = new Map<SessionId, string>()
+  /** Membership and outstanding revisions from discovery, maintained by point reads between listings. */
+  private known = new Set<SessionId>()
+  private outstanding = new Set<SessionId>()
   /** Event types whose fields the index keeps; live events of other types are not buffered. */
   private readonly indexedTypes: ReadonlySet<string>
   /** Identity recorded on the live progress this instance writes and in the `writers` table while it runs. */
@@ -80,7 +86,9 @@ export class PersistenceSource implements IndexSource {
   private index: { db: DatabaseSync; writer: IndexWriter } | undefined
   private listingFailed = false
   private listedAt: number | undefined
-  private listing: Promise<void> | undefined
+  private listing: { promise: Promise<void>; abort: AbortController } | undefined
+  private readonly activeSearchRefreshMs: number
+  private readonly maxLiveBufferEvents: number
   /** Sessions a listing found, newest first, that the build has not read yet. */
   private pending: SessionPersistenceSnapshot[] = []
   /** Settles after the last queued Session read or flush; they run one at a time. */
@@ -88,6 +96,8 @@ export class PersistenceSource implements IndexSource {
 
   constructor(private readonly extraction: ExtractionConfig, private readonly options: PersistenceSourceOptions) {
     this.indexedTypes = new Set(indexedEventTypes(extraction))
+    this.activeSearchRefreshMs = options.activeSearchRefreshMs ?? 5_000
+    this.maxLiveBufferEvents = options.maxLiveBufferEvents ?? 10_000
   }
 
   /**
@@ -96,8 +106,38 @@ export class PersistenceSource implements IndexSource {
    * @param writer - its writer.
    */
   attach(db: DatabaseSync, writer: IndexWriter): void {
+    this.cancelListing()
     this.index = { db, writer }
     this.listedAt = undefined
+    this.listingFailed = false
+    this.pending = []
+    this.known.clear()
+    this.outstanding.clear()
+    this.failed.clear()
+    this.unstored.clear()
+  }
+
+  /**
+   * Record a newly announced Session that already carries seed or fork history (such as a fork or chat import)
+   * so the next update indexes it by point `stat` without listing the whole store. Blank Sessions wait for their
+   * first `session/event`.
+   * @param session - the announced Session.
+   */
+  created(session: Session): void {
+    if (this.unstored.has(session.id) || session.seq === 0) return
+    this.dropped.add(session.id)
+  }
+
+  /**
+   * Record one or more durable persistence writes, restorations, or removals so non-live Sessions
+   * (such as background migrations, direct handle writes, or deletions) reconcile by point `stat`.
+   * @param sessionIds - coalesced stored Session identities.
+   */
+  flushed(sessionIds: readonly SessionId[]): void {
+    for (const sessionId of sessionIds) {
+      this.unstored.delete(sessionId)
+      if (!this.live.has(sessionId)) this.dropped.add(sessionId)
+    }
   }
 
   /**
@@ -107,15 +147,17 @@ export class PersistenceSource implements IndexSource {
    */
   observe(session: Session, event: SessionEvent): void {
     if (this.unstored.has(session.id)) return
+    this.dropped.delete(session.id)
     const buffer = this.buffer(session.id)
     if (buffer.first === undefined || event.seq !== buffer.through + 1) {
       buffer.first = event.seq
       buffer.events = []
     }
+    this.dirty.set(session.id, buffer)
     buffer.waiting = false
     buffer.through = event.seq
     if (this.indexedTypes.has(event.type)) buffer.events.push(event)
-    if (buffer.events.length > MAX_BUFFERED_EVENTS) {
+    if (buffer.events.length > this.maxLiveBufferEvents) {
       // Too far behind to replay from memory: the events up to this one are read from persistence.
       buffer.events = []
       buffer.first = event.seq + 1
@@ -123,15 +165,13 @@ export class PersistenceSource implements IndexSource {
   }
 
   /**
-   * Drop a disposed live Session's buffer. Persistence holds its events, so the next update reads the Session
-   * when the buffer held events not indexed yet, and the next listing reads it when earlier live events were.
+   * Drop a disposed live Session's buffer and queue a point `stat` reconciliation on the next update,
+   * so unpersisted tails and final revisions settle without a full listing.
    * @param session - the disposed Session.
    */
   disposed(session: Session): void {
-    const buffer = this.live.get(session.id)
-    if (buffer === undefined) return
-    this.live.delete(session.id)
-    if (buffer.first !== undefined) this.dropped.add(session.id)
+    this.dirty.delete(session.id)
+    if (this.live.delete(session.id)) this.dropped.add(session.id)
   }
 
   tag(): string {
@@ -142,11 +182,15 @@ export class PersistenceSource implements IndexSource {
     return false
   }
 
-  async update(stopped: () => boolean): Promise<IndexProgress> {
+  async update(stopped: () => boolean, activeSearch = false): Promise<IndexProgress> {
+    this.options.persistence.drainFlushed()
     await this.flush(stopped)
-    await this.readDropped()
+    await this.readDropped(stopped)
+    const interval = activeSearch && this.activeSearchRefreshMs > 0 && !this.hasPendingWork()
+      ? Math.min(this.options.refreshIntervalMs, this.activeSearchRefreshMs)
+      : this.options.refreshIntervalMs
     if (this.listedAt === undefined) await this.list(stopped)
-    else if (this.options.now() - this.listedAt >= this.options.refreshIntervalMs) {
+    else if (this.options.now() - this.listedAt >= interval) {
       // Later listings run behind the query; the index already holds what this process wrote.
       this.list(stopped).catch((error: unknown) => {
         this.listingFailed = true
@@ -155,15 +199,22 @@ export class PersistenceSource implements IndexSource {
     }
     // One slice per call keeps a query's wait proportional to the slice, not to the whole store.
     await this.buildSlice(stopped)
-    const buffers = [...this.live.values()].filter(buffer => buffer.first !== undefined)
+    const buffers = [...this.dirty.values()]
     const idle = !stopped() && !this.hasPendingWork() && this.dropped.size === 0 && buffers.every(buffer => buffer.waiting)
-    const complete = idle && !this.listingFailed && this.failed.size === 0 && buffers.length === 0
-    return { idle, complete }
+    const complete = idle && this.listing === undefined && !this.listingFailed && this.failed.size === 0 && buffers.length === 0
+    if (complete) return { idle, complete }
+    if (this.listingFailed) return { idle, complete, progress: { state: 'failed' } }
+    if (this.listing || this.dropped.size || buffers.length) return { idle, complete, progress: { state: 'indexing' } }
+    const total = this.known.size
+    const counts = { indexed: total - this.outstanding.size, total }
+    return { idle, complete, progress: { state: idle ? 'failed' : 'indexing', counts } }
   }
 
   ensure(sessionId: string): Promise<boolean> {
     const id = sessionId as SessionId
     return this.exclusive(async () => {
+      this.options.persistence.drainFlushed()
+      this.dropped.delete(id)
       const buffer = this.live.get(id)
       if (buffer?.first !== undefined) return this.flushBuffer(id, buffer)
       // Live progress this process wrote is current; stored progress is current only at the stored revision.
@@ -179,7 +230,13 @@ export class PersistenceSource implements IndexSource {
     })
   }
 
+  /** Interrupt discovery without releasing the connection used by an in-flight write. */
+  cancelListing(): void {
+    this.listing?.abort.abort()
+  }
+
   close(): void {
+    this.cancelListing()
     this.index = undefined
   }
 
@@ -189,7 +246,7 @@ export class PersistenceSource implements IndexSource {
    */
   async settled(): Promise<void> {
     try {
-      await this.listing
+      await this.listing?.promise
     } catch (_listingFailed) {
       // The listing reported its own failure.
     }
@@ -230,8 +287,7 @@ export class PersistenceSource implements IndexSource {
   }
 
   private state(sessionId: SessionId): RowOf<typeof STATE_ROW> | undefined {
-    return readRow(this.bound().db.prepare(`SELECT ${STATE_COLUMNS}
-      FROM sessions AS s JOIN stored_sessions AS st ON st.session_key = s.session_key WHERE s.session_id = ?`).get(sessionId), STATE_ROW)
+    return readRow(this.sql.prepare(this.bound().db, 'persistence/session-state').get(sessionId), STATE_ROW)
   }
 
   private forget(id: SessionId, state = this.state(id)): void {
@@ -239,6 +295,8 @@ export class PersistenceSource implements IndexSource {
       const { db, writer } = this.bound()
       transaction(db, () => { writer.removeSession(state.session_key) })
     }
+    this.known.delete(id)
+    this.outstanding.delete(id)
     this.failed.delete(id)
   }
 
@@ -248,28 +306,41 @@ export class PersistenceSource implements IndexSource {
    */
   private writerRuns(instance: string | null): boolean {
     if (instance === null || instance === this.instance) return false
-    const writer = readRow(this.bound().db.prepare('SELECT pid FROM writers WHERE instance = ?').get(instance), { pid: 'int' })
+    const writer = readRow(this.bound().db.prepare(this.sql.text('db/writer-pid')).get(instance), { pid: 'int' })
     return writer !== undefined && processRuns(writer.pid)
   }
 
   /** Index buffered live events, reading a Session from persistence first when the index lacks its earlier events. */
   private async flush(stopped: () => boolean): Promise<void> {
-    for (const [id, buffer] of [...this.live]) {
+    for (const [id, buffer] of [...this.dirty]) {
       if (stopped()) return
       await this.exclusive(async () => {
-        if (buffer.first !== undefined) await this.flushBuffer(id, buffer)
+        if (this.dirty.get(id) === buffer) await this.flushBuffer(id, buffer)
       })
     }
   }
 
-  /** Read the disposed Sessions whose dropped buffers held events the index lacks. */
-  private async readDropped(): Promise<void> {
-    for (const id of [...this.dropped]) {
+  /** Reconcile seeded, directly stored, or disposed Sessions by point `stat`. */
+  private async readDropped(stopped: () => boolean): Promise<void> {
+    // Copy only the slice so writes arriving during stat wait until the next update.
+    const ids: SessionId[] = []
+    for (const id of this.dropped) {
+      ids.push(id)
+      if (ids.length >= this.options.buildSessions) break
+    }
+    for (const id of ids) {
+      if (stopped()) return
       await this.exclusive(async () => {
-        const snapshot = await this.fromStore(persistence => persistence.stat(id))
-        if (snapshot !== undefined) await this.readListed(snapshot)
-        else this.forget(id)
-        this.dropped.delete(id)
+        // Consume before awaiting: a second write during stat must queue a new check.
+        if (!this.dropped.delete(id)) return
+        try {
+          const snapshot = await this.fromStore(persistence => persistence.stat(id))
+          if (snapshot !== undefined) await this.readListed(snapshot)
+          else this.forget(id)
+        } catch (error: unknown) {
+          this.dropped.add(id)
+          throw error
+        }
       })
     }
   }
@@ -293,9 +364,10 @@ export class PersistenceSource implements IndexSource {
         if (event.seq < state.indexed_count) continue
         writer.addEvent(state.session_key, event.seq, event.time, extractEventFields(event.type, event.data, this.extraction))
       }
-      runStatement(db.prepare('UPDATE stored_sessions SET indexed_count = max(indexed_count, ?), live_writer = ? WHERE session_key = ?'),
+      runStatement(this.sql.prepare(db, 'persistence/record-live'),
         buffer.through + 1, this.instance, state.session_key)
     })
+    if (this.dirty.get(id) === buffer) this.dirty.delete(id)
     buffer.first = undefined
     buffer.events = []
     return true
@@ -312,6 +384,7 @@ export class PersistenceSource implements IndexSource {
       // A Session the persistence service does not store is not searchable.
       this.forget(id)
       this.unstored.add(id)
+      this.dirty.delete(id)
       this.live.delete(id)
       return undefined
     }
@@ -323,54 +396,73 @@ export class PersistenceSource implements IndexSource {
 
   /** List stored Sessions once at a time and read those whose revision changed. */
   private list(stopped: () => boolean): Promise<void> {
-    this.listing ??= this.runList(stopped).finally(() => { this.listing = undefined })
-    return this.listing
+    if (this.listing === undefined) {
+      const abort = new AbortController()
+      const promise = this.runList(stopped, abort.signal).finally(() => { this.listing = undefined })
+      this.listing = { promise, abort }
+    }
+    return this.listing.promise
   }
 
-  private async runList(stopped: () => boolean): Promise<void> {
+  private async runList(stopped: () => boolean, signal: AbortSignal): Promise<void> {
     const started = this.options.now()
-    const snapshots = [...await this.fromStore(persistence => persistence.list())]
-      // Newest first: a query that runs before the build finishes finds recent Sessions.
-      .sort((left, right) => right.header.createdAt - left.header.createdAt || right.header.id.localeCompare(left.header.id))
+    let listed: readonly SessionPersistenceSnapshot[]
+    try {
+      listed = await this.fromStore(persistence => persistence.list({ signal }))
+    } catch (error: unknown) {
+      if (stopped() || signal.aborted) return
+      throw error
+    }
     if (stopped()) return
-    this.forgetAbsent(new Set(snapshots.map(snapshot => snapshot.header.id)))
+    this.options.persistence.drainFlushed()
+    this.known = new Set(listed.map(snapshot => snapshot.header.id))
+    for (const id of this.dropped) this.known.add(id)
+    this.forgetAbsent(this.known, this.dropped)
     this.listingFailed = false
-    const pending = snapshots.filter(snapshot => this.needsRead(snapshot))
-    // Try unreadable Sessions after new work, in least-recently-attempted order.
-    const retryOrder = new Map([...this.failed.keys()].map((id, i) => [id, i]))
-    this.pending = pending.sort((a, b) => (retryOrder.get(a.header.id) ?? -1) - (retryOrder.get(b.header.id) ?? -1))
+    // Sort only changed revisions. Pop newest first without shifting the remaining queue.
+    this.pending = listed.filter(snapshot => !this.dropped.has(snapshot.header.id) && this.needsRead(snapshot))
+      .sort((a, b) => a.header.createdAt - b.header.createdAt || a.header.id.localeCompare(b.header.id))
+    this.outstanding = new Set(this.failed.keys())
+    for (const snapshot of this.pending) this.outstanding.add(snapshot.header.id)
     this.listedAt = started
     // A listing that ran behind a query leaves work the background build resumes.
     if (this.hasPendingWork()) this.options.onPending()
   }
 
   private hasPendingWork(): boolean {
-    return this.pending.some(snapshot => this.failed.get(snapshot.header.id) !== snapshot.revision)
+    return this.pending.length > 0
   }
 
   /** Report whether a listed Session differs from what the index holds. */
   private needsRead(snapshot: SessionPersistenceSnapshot): boolean {
     const id = snapshot.header.id
-    if (this.live.has(id)) return false
+    if (this.live.has(id) || this.failed.get(id) === snapshot.revision) return false
     return this.storedChanged(snapshot, this.state(id))
   }
 
   private storedChanged(snapshot: SessionPersistenceSnapshot, state: RowOf<typeof STATE_ROW> | undefined): boolean {
     const changed = state?.revision !== snapshot.revision || (state.live_writer !== null
       && !(state.live_writer === this.instance && this.live.has(snapshot.header.id)) && !this.writerRuns(state.live_writer))
-    if (!changed) this.failed.delete(snapshot.header.id)
+    if (!changed) {
+      this.failed.delete(snapshot.header.id)
+      this.outstanding.delete(snapshot.header.id)
+    }
     return changed
   }
 
   /** Read the next slice of the newest-first build, leaving the rest for the next update. */
   private async buildSlice(stopped: () => boolean): Promise<void> {
-    const slice = this.pending.splice(0, this.options.buildSessions)
-    for (const [index, snapshot] of slice.entries()) {
+    let remaining = this.options.buildSessions
+    while (remaining > 0 && this.pending.length > 0) {
       if (stopped()) return
+      const snapshot = this.pending.pop() as SessionPersistenceSnapshot
+      // Point reads and removals invalidate a queued revision without scanning the queue.
+      if (!this.outstanding.has(snapshot.header.id)) continue
+      remaining -= 1
       try {
         await this.exclusive(() => this.readListed(snapshot))
       } catch (error: unknown) {
-        this.pending.unshift(...slice.slice(index))
+        this.pending.push(snapshot)
         throw error
       }
       await yieldToLoop()
@@ -386,20 +478,20 @@ export class PersistenceSource implements IndexSource {
       await this.read(snapshot.header, snapshot.revision)
     } catch (error: unknown) {
       if (!(error instanceof SessionSearchError) || error.code !== 'SESSION_SEARCH_SOURCE_UNAVAILABLE') throw error
-      if (this.failed.get(id) !== snapshot.revision) {
-        this.options.logger.warn(`session search skipped Session ${id}, which could not be read: ${errorMessage(error)}`)
-      }
-      this.failed.delete(id)
+      this.options.logger.warn(`session search skipped Session ${id}, which could not be read: ${errorMessage(error)}`)
+      this.known.add(id)
+      this.outstanding.add(id)
       this.failed.set(id, snapshot.revision)
     }
   }
 
   /** Drop Sessions the store no longer lists, such as after the profile moved its Session root. */
-  private forgetAbsent(present: ReadonlySet<string>): void {
+  private forgetAbsent(present: ReadonlySet<string>, touched: ReadonlySet<SessionId>): void {
     const { db, writer } = this.bound()
-    const indexed = readRows(db.prepare('SELECT session_key, session_id FROM sessions').all(), { session_key: 'int', session_id: 'text' })
+    const indexed = readRows(db.prepare(this.sql.text('persistence/indexed-sessions')).all(), { session_key: 'int', session_id: 'text' })
     for (const id of this.failed.keys()) if (!present.has(id)) this.failed.delete(id)
-    const absent = indexed.filter(row => !present.has(row.session_id) && !this.live.has(row.session_id as SessionId))
+    const absent = indexed.filter(row => !present.has(row.session_id)
+      && !this.live.has(row.session_id as SessionId) && !touched.has(row.session_id as SessionId))
     if (absent.length > 0) transaction(db, () => { for (const row of absent) writer.removeSession(row.session_key) })
   }
 
@@ -449,11 +541,11 @@ export class PersistenceSource implements IndexSource {
         writer.addEvent(key, seq, event.time, extractEventFields(event.type, event.data, this.extraction))
       }
       const digest = this.hashEvents(events, hashed, events.length, hash).digest('hex')
-      runStatement(db.prepare(`INSERT INTO stored_sessions (session_key, revision, stored_count, prefix_hash, header_hash, indexed_count, inherited, live_writer)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (session_key) DO UPDATE SET revision = excluded.revision,
-        stored_count = excluded.stored_count, prefix_hash = excluded.prefix_hash, indexed_count = excluded.indexed_count, live_writer = excluded.live_writer`),
-      key, revision, events.length, digest, headerHash, live?.indexed_count ?? events.length, start, live?.live_writer ?? null)
+      runStatement(this.sql.prepare(db, 'persistence/record-revision'),
+        key, revision, events.length, digest, headerHash, live?.indexed_count ?? events.length, start, live?.live_writer ?? null)
     })
+    this.known.add(header.id)
+    this.outstanding.delete(header.id)
     this.failed.delete(header.id)
   }
 

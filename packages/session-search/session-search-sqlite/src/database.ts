@@ -69,10 +69,8 @@ async function persistenceFileExists(persistencePath: string): Promise<boolean> 
   }
 }
 
-function listUserTables(db: DatabaseSync): string[] {
-  return readRows(db.prepare(
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' ORDER BY name",
-  ).all(), { name: 'text' }).map(row => row.name)
+function listUserTables(db: DatabaseSync, sql: SearchSqlFiles): string[] {
+  return readRows(db.prepare(sql.text('db/tables')).all(), { name: 'text' }).map(row => row.name)
 }
 
 function quoteIdentifier(name: string): string {
@@ -85,6 +83,7 @@ function quoteIdentifier(name: string): string {
  * @param journalMode - SQLite journal mode for the index.
  * @param sql - packaged SQL resource reader.
  * @param persistencePath - SQLite Session store to attach, if the source reads one.
+ * @param busyTimeoutMs - milliseconds SQLite waits on a concurrent index lock before failing.
  * @returns initialized `DatabaseSync`, with `persist` attached read-only when `persistencePath` was given.
  */
 export async function openSearchDatabase(
@@ -92,6 +91,7 @@ export async function openSearchDatabase(
   journalMode: SearchJournalMode,
   sql: SearchSqlFiles,
   persistencePath?: string,
+  busyTimeoutMs = 5_000,
 ): Promise<DatabaseSync> {
   const resolvedSource = persistencePath === undefined ? undefined : resolve(persistencePath)
   const resolvedIndex = indexPath === ':memory:' ? indexPath : resolve(indexPath)
@@ -108,11 +108,11 @@ export async function openSearchDatabase(
   const { DatabaseSync } = await import('node:sqlite')
   const db = new DatabaseSync(resolvedIndex)
   try {
-    db.exec('PRAGMA page_size = 16384; PRAGMA busy_timeout = 5000;')
+    db.exec(`PRAGMA page_size = 16384; PRAGMA busy_timeout = ${busyTimeoutMs};`)
     transaction(db, () => {
       const appId = readOne(db.prepare('PRAGMA application_id').get(), { application_id: 'int' }).application_id
       const version = readOne(db.prepare('PRAGMA user_version').get(), { user_version: 'int' }).user_version
-      const tables = listUserTables(db)
+      const tables = listUserTables(db, sql)
       if (appId !== 0 && appId !== SESSION_SEARCH_SQLITE_APPLICATION_ID) {
         throw new SessionSearchError(
           `session-search index at "${resolvedIndex}" belongs to another SQLite application`,
@@ -134,8 +134,8 @@ export async function openSearchDatabase(
           )
         }
         if (version !== SESSION_SEARCH_SQLITE_SCHEMA_VERSION) {
-          if (tables.includes('writers')) assertNoWriters(db)
-          resetDerivedTables(db)
+          if (tables.includes('writers')) assertNoWriters(db, sql)
+          resetDerivedTables(db, sql)
         }
       }
       if (appId !== SESSION_SEARCH_SQLITE_APPLICATION_ID || version !== SESSION_SEARCH_SQLITE_SCHEMA_VERSION) {
@@ -147,8 +147,8 @@ export async function openSearchDatabase(
     db.exec(`PRAGMA journal_mode = ${journalMode.toUpperCase()}; PRAGMA synchronous = NORMAL;`)
 
     if (resolvedSource !== undefined) {
-      runStatement(db.prepare('ATTACH DATABASE ? AS persist'), `${pathToFileURL(resolvedSource).href}?mode=ro`)
-      verifyAttachedPersistence(db, resolvedSource)
+      runStatement(db.prepare(sql.text('db/attach')), `${pathToFileURL(resolvedSource).href}?mode=ro`)
+      verifyAttachedPersistence(db, sql, resolvedSource)
     }
     return db
   } catch (error: unknown) {
@@ -202,14 +202,14 @@ export function transaction<T>(db: DatabaseSync, body: () => T): T {
  * @param sql - packaged SQL resource reader.
  */
 export function rebuildDerivedTables(db: DatabaseSync, sql: SearchSqlFiles): void {
-  assertNoWriters(db)
-  resetDerivedTables(db)
+  assertNoWriters(db, sql)
+  resetDerivedTables(db, sql)
   db.exec(sql.text('schema'))
   db.exec(`PRAGMA user_version = ${SESSION_SEARCH_SQLITE_SCHEMA_VERSION}`)
 }
 
-function assertNoWriters(db: DatabaseSync): void {
-  if (readRows(db.prepare('SELECT DISTINCT pid FROM writers').all(), { pid: 'int' }).some(row => processRuns(row.pid))) {
+function assertNoWriters(db: DatabaseSync, sql: SearchSqlFiles): void {
+  if (readRows(db.prepare(sql.text('db/writer-pids')).all(), { pid: 'int' }).some(row => processRuns(row.pid))) {
     throw new SessionSearchError(
       'another provider is using this index with a different source or extraction configuration; stop it or select another indexPath',
       'SESSION_SEARCH_INDEX_FAILED',
@@ -217,10 +217,10 @@ function assertNoWriters(db: DatabaseSync): void {
   }
 }
 
-function resetDerivedTables(db: DatabaseSync): void {
+function resetDerivedTables(db: DatabaseSync, sql: SearchSqlFiles): void {
   // Virtual tables first: dropping one removes its shadow tables.
   for (const name of ['docs_fts', 'cjk_fts']) db.exec(`DROP TABLE IF EXISTS ${name}`)
-  for (const name of listUserTables(db)) {
+  for (const name of listUserTables(db, sql)) {
     db.exec(`DROP TABLE IF EXISTS ${quoteIdentifier(name)}`)
   }
 }
@@ -239,7 +239,7 @@ export function processRuns(pid: number): boolean {
   }
 }
 
-function verifyAttachedPersistence(db: DatabaseSync, sourcePath: string): void {
+function verifyAttachedPersistence(db: DatabaseSync, sql: SearchSqlFiles, sourcePath: string): void {
   const sourceAppId = readOne(db.prepare('PRAGMA persist.application_id').get(), { application_id: 'int' }).application_id
   if (sourceAppId !== PERSISTENCE_SQLITE_APPLICATION_ID) {
     throw new SessionSearchError(
@@ -247,9 +247,7 @@ function verifyAttachedPersistence(db: DatabaseSync, sourcePath: string): void {
       'SESSION_SEARCH_SOURCE_UNAVAILABLE',
     )
   }
-  const present = new Set(readRows(db.prepare(
-    "SELECT name FROM persist.sqlite_master WHERE type = 'table'",
-  ).all(), { name: 'text' }).map(row => row.name))
+  const present = new Set(readRows(db.prepare(sql.text('db/persistence-tables')).all(), { name: 'text' }).map(row => row.name))
   for (const required of REQUIRED_PERSISTENCE_TABLES) {
     if (!present.has(required)) {
       throw new SessionSearchError(

@@ -5,7 +5,8 @@
  * @module @deepseek-ai/dsh-session-search-sqlite/writer
  */
 
-import type { DatabaseSync, StatementSync } from 'node:sqlite'
+import { SearchSqlFiles } from './sql.ts'
+import type { DatabaseSync } from 'node:sqlite'
 import type { SessionSearchField } from '@deepseek-ai/dsh-session-search'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { runStatement } from './database.ts'
@@ -60,10 +61,12 @@ export interface IndexPath {
 
 /** Index writer bound to one open search database. */
 export class IndexWriter {
-  /** Prepared on first use: the build asks once for every stored event it reads. */
-  private hasEventStatement: StatementSync | undefined
-
-  constructor(private readonly db: DatabaseSync, private readonly folder: TextFolder) {}
+  private readonly sql = new SearchSqlFiles()
+  constructor(
+    private readonly db: DatabaseSync,
+    private readonly folder: TextFolder,
+    private readonly compressFromBytes = 2048,
+  ) {}
 
   /**
    * Record a Session's header once; later calls keep the first header.
@@ -72,9 +75,9 @@ export class IndexWriter {
    * @returns the Session's key.
    */
   addSession(header: IndexedSessionHeader, key?: number): number {
-    runStatement(this.db.prepare(`INSERT INTO sessions (session_key, session_id, cwd, created_at, origin, parent_session) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT (session_id) DO NOTHING`), key ?? null, header.sessionId, header.cwd, header.createdAt, header.origin, header.parentSession)
-    return (readRow(this.db.prepare('SELECT session_key FROM sessions WHERE session_id = ?').get(header.sessionId),
+    runStatement(this.sql.prepare(this.db, 'index/add-session'),
+      key ?? null, header.sessionId, header.cwd, header.createdAt, header.origin, header.parentSession)
+    return (readRow(this.sql.prepare(this.db, 'index/session-key').get(header.sessionId),
       { session_key: 'int' }) as { session_key: number }).session_key
   }
 
@@ -84,7 +87,7 @@ export class IndexWriter {
    * @param paths - owners and exclusive sequence ends of its history.
    */
   setPaths(sessionKey: number, paths: readonly IndexPath[]): void {
-    const insert = this.db.prepare('INSERT OR REPLACE INTO paths (owner, session_key, end_seq) VALUES (?, ?, ?)')
+    const insert = this.sql.prepare(this.db, 'index/write-path')
     for (const path of paths) runStatement(insert, path.owner, sessionKey, path.endSeq)
     this.refreshTitle(sessionKey)
   }
@@ -95,7 +98,7 @@ export class IndexWriter {
    * @returns its paths.
    */
   paths(sessionKey: number): IndexPath[] {
-    return readRows(this.db.prepare('SELECT owner, end_seq FROM paths WHERE session_key = ?').all(sessionKey),
+    return readRows(this.sql.prepare(this.db, 'index/session-paths').all(sessionKey),
       { owner: 'int', end_seq: 'int' }).map(row => ({ owner: row.owner, endSeq: row.end_seq }))
   }
 
@@ -106,8 +109,7 @@ export class IndexWriter {
    * @returns `true` when a doc exists for the event.
    */
   hasEvent(owner: number, seq: number): boolean {
-    this.hasEventStatement ??= this.db.prepare('SELECT 1 AS present FROM docs WHERE owner = ? AND seq = ? LIMIT 1')
-    return this.hasEventStatement.get(owner, seq) !== undefined
+    return this.sql.prepare(this.db, 'index/has-event').get(owner, seq) !== undefined
   }
 
   /**
@@ -122,14 +124,10 @@ export class IndexWriter {
   addEvent(owner: number, seq: number, time: number, fields: ExtractedEventFields): boolean {
     for (const { field, text } of fields) {
       // Titles stay plain text: they are short, and Session rows read them directly.
-      const docId = this.insertDoc(owner, seq, time, fieldCode(field), field === 'title' ? text : encodeStoredText(text), text)
+      const stored = field === 'title' ? text : encodeStoredText(text, this.compressFromBytes)
+      const docId = this.insertDoc(owner, seq, time, fieldCode(field), stored, text)
       if (field === 'title') {
-        runStatement(this.db.prepare(`INSERT INTO titles (session_key, doc_id)
-          SELECT p.session_key, ? FROM paths AS p
-          LEFT JOIN titles AS t ON t.session_key = p.session_key
-          LEFT JOIN docs AS current ON current.doc_id = t.doc_id
-          WHERE p.owner = ? AND ? < p.end_seq AND (current.seq IS NULL OR current.seq < ?)
-          ON CONFLICT (session_key) DO UPDATE SET doc_id = excluded.doc_id`), docId, owner, seq, seq)
+        runStatement(this.sql.prepare(this.db, 'index/update-titles'), docId, owner, seq, seq)
       }
     }
     return fields.length > 0
@@ -142,17 +140,17 @@ export class IndexWriter {
    * @param endSeq - exclusive end, or the rest of the owner when omitted.
    */
   removeDocs(owner: number, fromSeq: number, endSeq = Number.MAX_SAFE_INTEGER): void {
-    const removed = readRows(this.db.prepare('SELECT doc_id, field FROM docs WHERE owner = ? AND seq >= ? AND seq < ?').all(owner, fromSeq, endSeq),
+    const removed = readRows(this.sql.prepare(this.db, 'index/removed-docs').all(owner, fromSeq, endSeq),
       { doc_id: 'int', field: 'int' })
-    const deletePosting = this.db.prepare('DELETE FROM docs_fts WHERE rowid = ?')
-    const deleteGrams = this.db.prepare('DELETE FROM cjk_fts WHERE rowid = ?')
+    const deletePosting = this.sql.prepare(this.db, 'index/delete-trigrams')
+    const deleteGrams = this.sql.prepare(this.db, 'index/delete-bigrams')
     for (const row of removed) {
       if (row.field === 0) continue
       runStatement(deletePosting, row.doc_id)
       runStatement(deleteGrams, row.doc_id)
     }
-    runStatement(this.db.prepare('DELETE FROM docs WHERE owner = ? AND seq >= ? AND seq < ?'), owner, fromSeq, endSeq)
-    const affected = readRows(this.db.prepare('SELECT session_key FROM paths WHERE owner = ?').all(owner), { session_key: 'int' })
+    runStatement(this.sql.prepare(this.db, 'index/delete-docs'), owner, fromSeq, endSeq)
+    const affected = readRows(this.sql.prepare(this.db, 'index/affected-sessions').all(owner), { session_key: 'int' })
     for (const { session_key: sessionKey } of affected) this.refreshTitle(sessionKey)
   }
 
@@ -163,13 +161,13 @@ export class IndexWriter {
    */
   removeSession(sessionKey: number): void {
     // A fork is indexed after the Sessions it shares, so ascending keys copy into a fork's parent before the fork.
-    const sharing = readRows(this.db.prepare('SELECT session_key, end_seq FROM paths WHERE owner = ? AND session_key <> ? ORDER BY session_key')
+    const sharing = readRows(this.sql.prepare(this.db, 'index/sharing-sessions')
       .all(sessionKey, sessionKey), { session_key: 'int', end_seq: 'int' })
     for (const path of sharing) this.copyDocs(sessionKey, path.session_key, path.end_seq)
-    runStatement(this.db.prepare('DELETE FROM paths WHERE owner = ?'), sessionKey)
+    runStatement(this.sql.prepare(this.db, 'index/delete-paths'), sessionKey)
     this.removeDocs(sessionKey, 0)
     for (const table of ['paths', 'titles', 'stored_sessions', 'sessions']) {
-      runStatement(this.db.prepare(`DELETE FROM ${table} WHERE session_key = ?`), sessionKey)
+      runStatement(this.db.prepare(this.sql.text('index/remove-session-row').replaceAll('{{table}}', table)), sessionKey)
     }
     for (const path of sharing) this.refreshTitle(path.session_key)
   }
@@ -179,13 +177,11 @@ export class IndexWriter {
    * @param sessionKey - the Session.
    */
   refreshTitle(sessionKey: number): void {
-    const latest = readRow(this.db.prepare(`SELECT d.doc_id FROM paths AS p
-      JOIN docs AS d ON d.owner = p.owner AND d.seq < p.end_seq AND d.field = 0
-      WHERE p.session_key = ? ORDER BY d.seq DESC LIMIT 1`).get(sessionKey), { doc_id: 'int' })
+    const latest = readRow(this.sql.prepare(this.db, 'index/latest-title').get(sessionKey), { doc_id: 'int' })
     if (latest === undefined) {
-      runStatement(this.db.prepare('DELETE FROM titles WHERE session_key = ?'), sessionKey)
+      runStatement(this.sql.prepare(this.db, 'index/delete-title'), sessionKey)
     } else {
-      runStatement(this.db.prepare('INSERT INTO titles (session_key, doc_id) VALUES (?, ?) ON CONFLICT (session_key) DO UPDATE SET doc_id = excluded.doc_id'),
+      runStatement(this.sql.prepare(this.db, 'index/write-title'),
         sessionKey, latest.doc_id)
     }
   }
@@ -195,11 +191,8 @@ export class IndexWriter {
    * Events its history already holds through its other paths are skipped.
    */
   private copyDocs(owner: number, sessionKey: number, endSeq: number): void {
-    const rows = readRows(this.db.prepare(`SELECT d.seq, d.time, d.field, d.text FROM docs AS d
-      WHERE d.owner = ? AND d.seq < ? AND NOT EXISTS (SELECT 1 FROM paths AS p
-        JOIN docs AS held ON held.owner = p.owner AND held.seq = d.seq AND held.seq < p.end_seq
-        WHERE p.session_key = ? AND p.owner <> ?)
-      ORDER BY d.doc_id`).all(owner, endSeq, sessionKey, owner), { seq: 'int', time: 'int', field: 'int', text: 'payload' })
+    const rows = readRows(this.sql.prepare(this.db, 'index/inherited-docs').all(owner, endSeq, sessionKey, owner),
+      { seq: 'int', time: 'int', field: 'int', text: 'payload' })
     for (const row of rows) this.insertDoc(sessionKey, row.seq, row.time, row.field, row.text, decodeStoredText(row.text))
   }
 
@@ -208,13 +201,13 @@ export class IndexWriter {
    * @returns the doc's id.
    */
   private insertDoc(owner: number, seq: number, time: number, field: number, stored: string | Uint8Array, text: string): number {
-    const docId = Number(runStatement(this.db.prepare('INSERT INTO docs (owner, seq, time, field, text) VALUES (?, ?, ?, ?, ?)'),
+    const docId = Number(runStatement(this.sql.prepare(this.db, 'index/add-doc'),
       owner, seq, time, field, stored).lastInsertRowid)
     if (field !== fieldCode('title')) {
       const folded = this.folder.foldText(text)
-      runStatement(this.db.prepare('INSERT INTO docs_fts (rowid, text) VALUES (?, ?)'), docId, folded)
+      runStatement(this.sql.prepare(this.db, 'index/add-trigrams'), docId, folded)
       const grams = cjkGrams(folded)
-      if (grams !== '') runStatement(this.db.prepare('INSERT INTO cjk_fts (rowid, grams) VALUES (?, ?)'), docId, grams)
+      if (grams !== '') runStatement(this.sql.prepare(this.db, 'index/add-bigrams'), docId, grams)
     }
     return docId
   }

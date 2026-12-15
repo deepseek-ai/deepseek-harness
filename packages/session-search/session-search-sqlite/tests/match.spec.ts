@@ -47,6 +47,7 @@ describe('folding', () => {
     expect(encodeStoredText('short')).toBe('short')
     expect(encodeStoredText('é'.repeat(700))).toBe('é'.repeat(700))
     const repetitive = 'abc '.repeat(1000)
+    expect(encodeStoredText(repetitive, 0)).toBe(repetitive)
     const packed = encodeStoredText(repetitive)
     expect(packed).toBeInstanceOf(Uint8Array)
     expect(decodeStoredText(packed)).toBe(repetitive)

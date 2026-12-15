@@ -7,6 +7,7 @@
  * @module @deepseek-ai/dsh-session-search-sqlite/searcher
  */
 
+import { SearchSqlFiles } from './sql.ts'
 import type { DatabaseSync } from 'node:sqlite'
 import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type {
@@ -17,7 +18,7 @@ import type {
 } from '@deepseek-ai/dsh-session-search'
 import { buildExcerpt, matchScore, matchText, type CompiledQuery } from './match.ts'
 import type { CompiledSessionPredicate, ResolvedSessionSearchQuery, ResolvedWithinSearchQuery } from './query-plan.ts'
-import { SESSION_ROW, readRow, readRows, type RowOf } from './rows.ts'
+import { SESSION_ROW, readOne, readRow, readRows, type RowOf } from './rows.ts'
 import { decodeStoredText, type TextFolder } from './text.ts'
 import { fieldCode, fieldOfCode } from './writer.ts'
 
@@ -56,8 +57,6 @@ const MATCH_ROW = { ...SESSION_ROW, doc_id: 'int', seq: 'int', time: 'int', fiel
 type MatchRow = RowOf<typeof MATCH_ROW>
 type SessionRow = RowOf<typeof SESSION_ROW>
 
-const SESSION_COLUMNS = 's.session_key, s.session_id, s.cwd, s.created_at, s.parent_session'
-
 function rangeClauses(column: string, range: SessionSearchNumberRange | undefined, params: Array<string | number>): string[] {
   const clauses: string[] = []
   if (range?.from !== undefined) { clauses.push(`${column} >= ?`); params.push(range.from) }
@@ -93,6 +92,7 @@ function postingsQuery(query: CompiledQuery): Postings | undefined {
 interface SessionMatches {
   readonly session: SessionRow
   best: MatchRow
+  content?: MatchRow
 }
 
 function better(left: MatchRow, right: MatchRow): boolean {
@@ -105,6 +105,7 @@ function rank(left: SessionMatches, right: SessionMatches): number {
 
 /** Executes ranked reads; owns no transaction and never writes. */
 export class SessionSearcher {
+  private readonly sql = new SearchSqlFiles()
   private query: CompiledQuery | undefined
   private readonly weightByCode: readonly number[]
 
@@ -120,12 +121,14 @@ export class SessionSearcher {
    * @param spec - resolved request.
    * @param query - compiled query.
    * @param predicate - compiled Session predicate.
+   * @param preferContent - show a verified body match even when the title ranks higher.
    * @returns a generator of hit batches whose return value says whether more Sessions match.
    */
   *sessions(
     spec: ResolvedSessionSearchQuery,
     query: CompiledQuery,
     predicate: CompiledSessionPredicate,
+    preferContent = false,
   ): Generator<SessionSearchSessionHit[], boolean> {
     const found = new Map<number, SessionMatches>()
     if (spec.searchTitle) {
@@ -134,18 +137,23 @@ export class SessionSearcher {
     if (spec.eventFields.length === 0) return yield* this.ranked(found, query, spec.limit)
     const postings = postingsQuery(query)
     if (postings !== undefined) {
-      // The newest `candidateLimit` candidates are ranked together. Older candidates are read only while no more
-      // Sessions than the limit matched, so a rare match is found below many candidates that fail verification.
-      let below = BELOW_EVERYTHING
-      let verified = 0
-      for (;;) {
-        const size = Math.min(this.config.candidateLimit, this.config.candidateDepth - verified)
-        const rows = this.bound(query, () => this.indexedMatches(spec, predicate, postings, below, size))
-        for (const row of rows) this.collect(found, row)
-        verified += size
-        below = rows.below
-        if (rows.exhausted || found.size > spec.limit || verified >= this.config.candidateDepth) break
+      // Traverse the ordered posting list once, not once per verification window.
+      const { candidateLimit, candidateDepth } = this.config
+      const sql = this.sql.text('search/postings').replaceAll('{{table}}', postings.table)
+      const candidates = this.db.prepare(sql).iterate(postings.match, candidateDepth)
+      const batch: number[] = []
+      const verify = (): void => {
+        const rows = this.bound(query, () => this.verify(spec, predicate, batch))
+        for (const row of rows) this.collect(found, row, preferContent)
+        batch.length = 0
       }
+      for (const candidate of candidates) {
+        batch.push(readOne(candidate, { doc_id: 'int' }).doc_id)
+        if (batch.length < candidateLimit) continue
+        verify()
+        if (found.size > spec.limit) break
+      }
+      if (batch.length > 0) verify()
       return yield* this.ranked(found, query, spec.limit)
     }
     // Short terms outside CJK have no postings: scan stored text newest first and send each window's new Sessions.
@@ -155,10 +163,10 @@ export class SessionSearcher {
     const emitted = new Set<number>()
     for (let scanned = 0; scanned < this.config.candidateDepth; scanned += this.config.candidateWindow) {
       const size = Math.min(this.config.candidateWindow, this.config.candidateDepth - scanned)
-      const rows = this.bound(query, () => this.scannedMatches(spec, predicate, below, size))
-      below = rows.below
-      for (const row of rows) {
-        if (!emitted.has(row.session_key)) this.collect(found, row)
+      const window = this.bound(query, () => this.scannedMatches(spec, predicate, below, size))
+      below = window.below
+      for (const row of window.rows) {
+        if (!emitted.has(row.session_key)) this.collect(found, row, preferContent)
       }
       const fresh = [...found.values()].sort(rank)
       found.clear()
@@ -166,7 +174,7 @@ export class SessionSearcher {
       for (const entry of batch) emitted.add(entry.session.session_key)
       if (batch.length > 0) yield batch.map(entry => this.hit(entry, query))
       if (fresh.length > batch.length) return true
-      if (rows.exhausted) return false
+      if (window.exhausted) return false
     }
     // The depth bound ended the scan before another Session matched; none is known beyond those sent.
     return false
@@ -178,7 +186,7 @@ export class SessionSearcher {
    * @returns the Session row, or `undefined` when it is not indexed.
    */
   session(sessionId: SessionId): SessionRow | undefined {
-    return readRow(this.db.prepare(`SELECT ${SESSION_COLUMNS} FROM sessions AS s WHERE s.session_id = ?`).get(sessionId), SESSION_ROW)
+    return readRow(this.sql.prepare(this.db, 'search/header').get(sessionId), SESSION_ROW)
   }
 
   /**
@@ -194,17 +202,13 @@ export class SessionSearcher {
     const clauses = [...rangeClauses('d.seq', spec.seq, params), ...rangeClauses('d.time', spec.time, params)]
     const postings = postingsQuery(query)
     if (postings !== undefined) {
-      clauses.push(`(d.field = 0 OR d.doc_id IN (SELECT rowid FROM ${postings.table} WHERE ${postings.table} MATCH ?))`)
+      clauses.push(this.sql.text('search/within-postings').replaceAll('{{table}}', postings.table).trim())
       params.push(postings.match)
     }
     params.push(spec.limit + 1)
-    const rows = this.bound(query, () => readRows(this.db.prepare(`WITH h AS MATERIALIZED (
-        SELECT d.doc_id, d.seq, d.time, d.field, d.text, search_score(d.text, d.field) AS score
-        FROM paths AS p CROSS JOIN docs AS d ON d.owner = p.owner AND d.seq < p.end_seq
-        WHERE p.session_key = ? AND d.field IN (SELECT value FROM json_each(?))${where(clauses)}
-          AND (d.field != 0 OR d.doc_id = (SELECT doc_id FROM titles WHERE session_key = p.session_key)))
-      SELECT doc_id, seq, time, field, text, score FROM h WHERE score >= 0 ORDER BY score DESC, seq ASC LIMIT ?`).all(...params),
-    { doc_id: 'int', seq: 'int', time: 'int', field: 'int', text: 'payload', score: 'real' }))
+    const sql = this.sql.text('search/within').replace('/*ranges*/', where(clauses))
+    const rows = this.bound(query, () => readRows(this.db.prepare(sql).all(...params),
+      { doc_id: 'int', seq: 'int', time: 'int', field: 'int', text: 'payload', score: 'real' }))
     return rows.map(row => ({
       seq: SessionSeq(row.seq),
       time: row.time,
@@ -231,42 +235,10 @@ export class SessionSearcher {
   private titleMatches(spec: ResolvedSessionSearchQuery, predicate: CompiledSessionPredicate): MatchRow[] {
     const params: Array<string | number> = [...predicate.params]
     const clauses = [...rangeClauses('d.time', spec.eventTime, params), ...rangeClauses('d.seq', spec.eventSeq, params)]
-    return readRows(this.db.prepare(`WITH h AS MATERIALIZED (
-        SELECT ${SESSION_COLUMNS}, d.doc_id, d.seq, d.time, d.field, search_score(d.text, d.field) AS score
-        FROM titles AS t CROSS JOIN docs AS d ON d.doc_id = t.doc_id CROSS JOIN sessions AS s ON s.session_key = t.session_key
-        WHERE ${predicate.sql}${where(clauses)})
-      SELECT * FROM h WHERE score >= 0`).all(...params), MATCH_ROW)
-  }
-
-  /** Verify the next `size` candidates of a postings query below `below`, newest first. */
-  private indexedMatches(
-    spec: ResolvedSessionSearchQuery,
-    predicate: CompiledSessionPredicate,
-    postings: Postings,
-    below: RecencyCursor,
-    size: number,
-  ): MatchRow[] & { exhausted: boolean; below: RecencyCursor } {
-    const { table, match } = postings
-    const window = readRows(this.db.prepare(`SELECT posting.rowid AS doc_id, ranked.time
-      FROM ${table} AS posting CROSS JOIN docs AS ranked ON ranked.doc_id = posting.rowid
-      WHERE ${table} MATCH ? AND (ranked.time, ranked.doc_id) < (?, ?)
-      ORDER BY ranked.time DESC, ranked.doc_id DESC LIMIT ?`).all(match, below.time, below.doc_id, size),
-    { doc_id: 'int', time: 'int' })
-    return this.verifyWindow(spec, predicate, window, below, size)
-  }
-
-  /** Verify one newest-first window of texts and report where the next window starts. */
-  private verifyWindow(
-    spec: ResolvedSessionSearchQuery,
-    predicate: CompiledSessionPredicate,
-    window: ReadonlyArray<{ doc_id: number; time: number }>,
-    below: RecencyCursor,
-    size: number,
-  ): MatchRow[] & { exhausted: boolean; below: RecencyCursor } {
-    const last = window[window.length - 1]
-    if (last === undefined) return Object.assign<MatchRow[], { exhausted: boolean; below: RecencyCursor }>([], { exhausted: true, below })
-    const rows = this.verify(spec, predicate, window.map(row => row.doc_id))
-    return Object.assign(rows, { exhausted: window.length < size, below: { time: last.time, doc_id: last.doc_id } })
+    const sql = this.sql.text('search/titles')
+      .replace('/*ranges*/', where(clauses))
+      .replace('/*sessions*/', predicate.sql)
+    return readRows(this.db.prepare(sql).all(...params), MATCH_ROW)
   }
 
   /** Score the given texts against the bound query and join each match to the Sessions whose history holds it. */
@@ -274,14 +246,10 @@ export class SessionSearcher {
     const params: Array<string | number> = [JSON.stringify(docIds), JSON.stringify(spec.eventFields.map(fieldCode))]
     const clauses = [...rangeClauses('d.time', spec.eventTime, params), ...rangeClauses('d.seq', spec.eventSeq, params)]
     params.push(...predicate.params)
-    return readRows(this.db.prepare(`WITH h AS MATERIALIZED (
-        SELECT d.doc_id, d.owner, d.seq, d.time, d.field, search_score(d.text, d.field) AS score
-        FROM (SELECT value AS doc_id FROM json_each(?)) AS w CROSS JOIN docs AS d ON d.doc_id = w.doc_id
-        WHERE d.field IN (SELECT value FROM json_each(?))${where(clauses)})
-      SELECT ${SESSION_COLUMNS}, h.doc_id, h.seq, h.time, h.field, h.score
-      FROM h CROSS JOIN paths AS p ON p.owner = h.owner AND h.seq < p.end_seq
-      CROSS JOIN sessions AS s ON s.session_key = p.session_key
-      WHERE h.score >= 0 AND ${predicate.sql}`).all(...params), MATCH_ROW)
+    const sql = this.sql.text('search/verify')
+      .replace('/*ranges*/', where(clauses))
+      .replace('/*sessions*/', predicate.sql)
+    return readRows(this.db.prepare(sql).all(...params), MATCH_ROW)
   }
 
   private scannedMatches(
@@ -289,18 +257,22 @@ export class SessionSearcher {
     predicate: CompiledSessionPredicate,
     below: RecencyCursor,
     size: number,
-  ): MatchRow[] & { exhausted: boolean; below: RecencyCursor } {
-    const window = readRows(this.db.prepare(`SELECT doc_id, time FROM docs
-      WHERE (time, doc_id) < (?, ?) ORDER BY time DESC, doc_id DESC LIMIT ?`).all(below.time, below.doc_id, size),
-    { doc_id: 'int', time: 'int' })
-    return this.verifyWindow(spec, predicate, window, below, size)
+  ): { rows: MatchRow[]; exhausted: boolean; below: RecencyCursor } {
+    const window = readRows(this.sql.prepare(this.db, 'search/recent').all(below.time, below.doc_id, size),
+      { doc_id: 'int', time: 'int' })
+    const last = window.at(-1)
+    const rows = last ? this.verify(spec, predicate, window.map(row => row.doc_id)) : []
+    return { rows, exhausted: window.length < size, below: last ?? below }
   }
 
-  private collect(found: Map<number, SessionMatches>, row: MatchRow): void {
+  private collect(found: Map<number, SessionMatches>, row: MatchRow, content = false): void {
     // Title rows are collected first, at most one per Session, so a known Session only gains event rows.
     const entry = found.get(row.session_key)
     if (entry === undefined) found.set(row.session_key, { session: row, best: row })
-    else if (better(row, entry.best)) entry.best = row
+    else {
+      if (better(row, entry.best)) entry.best = row
+      if (content && entry.best.field === 0 && (entry.content === undefined || better(row, entry.content))) entry.content = row
+    }
   }
 
   /** Send the best `limit` Sessions; the return value says whether another matching Session was found. */
@@ -315,9 +287,9 @@ export class SessionSearcher {
   }
 
   private hit(entry: SessionMatches, query: CompiledQuery): SessionSearchSessionHit {
-    const { session, best } = entry
-    const texts = readRows(this.db.prepare(`SELECT d.doc_id, d.text FROM docs AS d WHERE d.doc_id = ?
-      UNION ALL SELECT d.doc_id, d.text FROM titles AS t JOIN docs AS d ON d.doc_id = t.doc_id WHERE t.session_key = ?`)
+    const { session } = entry
+    const best = entry.best.field === 0 ? entry.content ?? entry.best : entry.best
+    const texts = readRows(this.sql.prepare(this.db, 'search/excerpt')
       .all(best.doc_id, session.session_key), { doc_id: 'int', text: 'payload' }).map(row => decodeStoredText(row.text))
     const bestText = texts[0] as string
     const title = texts[1]

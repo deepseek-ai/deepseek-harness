@@ -198,18 +198,16 @@ export function cjkGrams(folded: string): string {
   return grams.join(' ')
 }
 
-/** Stored text at least this many UTF-8 bytes long is kept as a Zstandard frame. */
-const COMPRESS_FROM_BYTES = 2048
-
 /**
  * Encode stored text for the index: long text becomes a Zstandard frame.
  * @param text - stored text.
+ * @param compressFromBytes - minimum UTF-8 byte length compressed as a Zstandard frame; `0` stores plain text.
  * @returns the text, or its compressed UTF-8 bytes.
  */
-export function encodeStoredText(text: string): string | Uint8Array {
-  if (text.length * 3 < COMPRESS_FROM_BYTES) return text
+export function encodeStoredText(text: string, compressFromBytes = 2048): string | Uint8Array {
+  if (compressFromBytes === 0 || text.length * 3 < compressFromBytes) return text
   const bytes = Buffer.from(text, 'utf8')
-  if (bytes.length < COMPRESS_FROM_BYTES) return text
+  if (bytes.length < compressFromBytes) return text
   return new Uint8Array(zstdCompressSync(bytes))
 }
 

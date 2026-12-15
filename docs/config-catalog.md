@@ -4686,7 +4686,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-session-search-sqlite`
 
 - `refs`: [`SessionSearchField`](subsystems/session-search.md)
-- `source`: [`packages/session-search/session-search-sqlite/src/index.ts:54`](../packages/session-search/session-search-sqlite/src/index.ts)
+- `source`: [`packages/session-search/session-search-sqlite/src/index.ts`](../packages/session-search/session-search-sqlite/src/index.ts)
 
 ```ts config-catalog
 /** Index location and source, field selection, ranking weights, and result bounds of the search provider. */
@@ -4709,11 +4709,11 @@ export interface Config {
   indexThinking?: boolean
   /** Index tool result text so `tool-result` can be searched. Defaults to `false`. */
   indexToolResults?: boolean
-  /** UTF-8 bytes of tool-call arguments kept per call; `0` keeps all. Defaults to 4096. */
+  /** UTF-8 bytes of tool-call arguments kept per call; `0` keeps all. Defaults to 1048576. */
   maxToolCallBytes?: number
   /** UTF-8 bytes of tool-result text kept per result; `0` keeps all. Defaults to 4096. */
   maxToolResultBytes?: number
-  /** UTF-8 bytes of each prompt, response, or reasoning text kept; `0` keeps all. Defaults to 65536. */
+  /** UTF-8 bytes of each prompt, response, or reasoning text kept; `0` keeps all. Defaults to 1048576. */
   maxMessageBytes?: number
   /**
    * Fields searched when a query omits `fields`; unindexed entries are dropped.
@@ -4739,17 +4739,41 @@ export interface Config {
   candidateDepth?: number
   /** Stored events indexed per transaction while catching up with a SQLite store. Defaults to 250. */
   indexBatchEvents?: number
-  /** Minimum milliseconds between listings of stored Sessions with the `persistence` source. Defaults to 30000. */
+  /** Session headers registered per transaction when catching up with an attached SQLite store. Defaults to 500. */
+  sessionHeaderBatch?: number
+  /** Minimum milliseconds between fallback full-store reconciliations triggered by queries after startup. Defaults to 86400000. */
   refreshIntervalMs?: number
-  /** Sessions one build slice reads before the next query may run. Defaults to 8. */
+  /**
+   * Shorter minimum milliseconds between stoppable background reconciliations triggered while search is actively used
+   * (`0` disables opportunistic active-search scans and keeps `refreshIntervalMs` only). Defaults to 5000.
+   */
+  activeSearchRefreshMs?: number
+  /** Sessions one build slice reads before yielding to queries and the background cooldown. Defaults to 2. */
   buildSessions?: number
   /**
    * Milliseconds a query waits for outstanding indexing before it answers from the
    * part already indexed and reports `complete: false`. Defaults to 250.
    */
   queryWaitMs?: number
-  /** Start indexing when the service starts instead of at the first query. Defaults to `true`. */
+  /** Minimum pause in milliseconds between background indexing slices. Defaults to 5. */
+  backgroundPauseMs?: number
+  /**
+   * Rest-to-work multiplier applied to warmup slice duration to reduce average background CPU use
+   * (`0` uses `backgroundPauseMs` only). Defaults to 3.
+   */
+  warmupCooldownMultiplier?: number
+  /** Maximum adaptive pause in milliseconds between two warmup slices. Defaults to 2000. */
+  maxWarmupPauseMs?: number
+  /** Milliseconds after startup before warmup indexing begins. Defaults to 5000. */
+  warmupDelayMs?: number
+  /** Start indexing in the background after startup instead of waiting for the first query. Defaults to `true`. */
   warmup?: boolean
+  /** Searchable live events one Session buffers in memory before falling back to persistence reads. Defaults to 10000. */
+  maxLiveBufferEvents?: number
+  /** Minimum UTF-8 byte length of stored doc text compressed as Zstandard (`0` stores plain text). Defaults to 2048. */
+  compressDocBytes?: number
+  /** Milliseconds SQLite waits on a concurrent index lock before failing. Defaults to 5000. */
+  busyTimeoutMs?: number
 }
 
 /** Where the index reads Sessions from. */
