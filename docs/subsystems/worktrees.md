@@ -133,7 +133,7 @@ A new Session can start in a worktree. `ctx.worktrees.request` records the choic
 
 The service creates the requested worktree at one of two points. A consumer that lets a message wait calls `ctx.worktrees.holdTurn` from its `agent/inbox/inserted` listener, as the [worktree surfaces](#worktree-surfaces) do: while the Agent is idle, the service holds the message's turn with maintenance of the [Agent](../../packages/core/agent/README.md) that starts before the delivery wakes the Agent, creates the worktree, and after a failed or stopped attempt waits for `retry` or for the request's withdrawal. For a Session that works in its created worktree the hold checks that worktree and, when its directory is gone, waits until `restoreMissing` checks it out again or `continueInProject` moves the Session to the source checkout. In a composition without such a consumer no message waits. The first step proposal creates the worktree for a message that no hold took. `request` and `cancel` reject once the first turn has started or the worktree exists. Outside a hold, `restoreMissing` and `continueInProject` run as maintenance of the Session's Agent, so a message from another client waits for them.
 
-`sessionState` reports the open request, the created worktree, a running creation or restoration, the last failed attempt, the missing worktree, and what a message waits for; `worktree/session-changed` announces each change. `inspectSource` reads the checkout a new worktree would start from and whether the Session's sandbox lets one be created there, `checkMissing` records whether the worktree the Session works in is gone, and `baseBranches` lists the branches a worktree can start from, naming each remote's repository by the path of its fetch URL, or by the URL without its user information when it has no path, so no remote URL leaves the service. Each query runs Git under the Session's sandbox policy within `queryTimeoutMs`.
+`sessionState` reports the open request, the created worktree, a running creation or restoration, the last failed attempt, the missing worktree, and what a message waits for; `worktree/session-changed` announces each change. `inspectSource` reads the checkout a new worktree would start from and whether the Session's sandbox lets one be created there, `checkMissing` records whether the worktree the Session works in is gone, and `baseBranches` lists the branches a worktree can start from, naming each remote's repository by the path of its fetch address and leaving it unnamed when that path is empty or contains `@`, so the listing carries no remote URL. Each query runs Git under the Session's sandbox policy within `queryTimeoutMs`.
 
 ```ts type-equiv
 /** The worktree a Session requested before its first step, created, and entered. */
@@ -324,9 +324,10 @@ interface WorktreeRemoteBranches {
   /** Remote name such as `origin`; it may contain `/`. */
   readonly name: string
   /**
-   * The repository the remote's fetch URL names: the path of a network URL without scheme, user, host, and a trailing
-   * `.git`, such as `owner/name`; any other URL, such as a local path, as Git configures it without its user
-   * information; or null without a URL.
+   * The repository the remote's fetch address names, as a path and never as a URL: the path of a `scheme://` URL or
+   * of an scp-like address without user, host, an http query, and a trailing `.git`, such as `owner/name`; a local
+   * path as Git configures it; or null for a remote without a URL, an address whose path is empty or contains `@`,
+   * and a remote helper address that wraps anything but a `scheme://` URL.
    */
   readonly repository: string | null
   /** Branches named `<remote>/<branch>`, most recently committed first, at most `maxBaseBranches`. */

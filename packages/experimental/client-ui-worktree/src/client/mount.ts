@@ -105,27 +105,28 @@ function registerUi(ctx: Context): void {
     }
     return Object.assign(states(), { dispose: () => { inner?.dispose() } })
   }
-  const sources = new Map<SessionId, WorktreeSource>()
+  /** The source of each Session a surface asked for, and what releases it. */
+  const sources = new Map<SessionId, { readonly source: WorktreeSource; readonly release: () => void }>()
   ctx.effect(() => () => {
-    for (const source of [...sources.values()]) source.close()
+    for (const { release } of [...sources.values()]) release()
     sources.clear()
   }, 'worktree-ui: state streams')
-  /** The source of a retained Session, released with the Session's scope. */
+  /** The source of a retained Session, released with the Session's scope or with this plugin, whichever ends first. */
   const sourceOf = (sessionId: SessionId): WorktreeSource => {
-    let source = sources.get(sessionId)
-    if (source === undefined) {
-      const created = createWorktreeSource({
-        open: signal => followOpened(sessionId, signal),
-        subscribeReset: listener => ctx.on('connection/reset', listener),
-      })
-      source = created
-      sources.set(sessionId, created)
-      // A surface renders inside its Session's scope, so the scope exists while a surface asks for the source.
-      ctx.sessions.scope(sessionId)?.effect(() => () => {
-        created.close()
-        sources.delete(sessionId)
-      }, 'worktree-ui: release Session state')
+    const held = sources.get(sessionId)
+    if (held !== undefined) return held.source
+    const source = createWorktreeSource({
+      open: signal => followOpened(sessionId, signal),
+      subscribeReset: listener => ctx.on('connection/reset', listener),
+    })
+    const close = (): void => {
+      source.close()
+      sources.delete(sessionId)
     }
+    // A surface renders inside its Session's scope, so the scope exists while a surface asks for the source. The
+    // registration lives on that scope, which outlives this plugin, so unloading withdraws it.
+    const withdraw = ctx.sessions.scope(sessionId)?.effect(() => close, 'worktree-ui: release Session state')
+    sources.set(sessionId, { source, release: withdraw === undefined ? close : () => { void withdraw() } })
     return source
   }
   const settled = (result: RemoteResult<unknown>, failure: WorktreeUiKey, codes: Partial<Record<string, WorktreeUiKey>> = {}): boolean => {

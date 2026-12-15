@@ -706,7 +706,7 @@ describe('worktreeUi.worktreeBases', () => {
 
   it.each([
     ['with a path', 'https://oauth2:glpat-secret@gitlab.internal.test/group/repo.git', 'group/repo'],
-    ['without a path', 'https://alice:glpat-secret@gitlab.internal.test', 'https://gitlab.internal.test'],
+    ['without a path', 'https://alice:glpat-secret@gitlab.internal.test', null],
   ])('answers the repository name the worktree service gives a remote %s, so no user information reaches the browser', async (_label, url, shown) => {
     const { repo } = await project()
     await git(repo, 'remote', 'set-url', 'origin', url)

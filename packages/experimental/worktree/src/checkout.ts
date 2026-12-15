@@ -35,24 +35,57 @@ interface Remote {
   readonly repository: string | null
 }
 
-/** A network remote URL: `scheme://[user@]host[:port]/path`, or the scp-like `[user@]host:path` that is no Windows drive path. */
-const NETWORK_URL = /^(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/]+\/|(?![A-Za-z]:[\\/])[^/:]+:(?!\/))(?<path>.+)$/
+/** The prefix of a remote helper address, `<transport>::<address>`, with the transport characters Git accepts. */
+const HELPER_PREFIX = /^[A-Za-z0-9][A-Za-z0-9+.-]*::/
 
-/** The user information of a `scheme://` URL: everything up to the last `@` before its path, query, or fragment. */
-const USER_INFO = /^([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^/?#]*@/
+/** The start of a `scheme://` URL. */
+const URL_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//
+
+/** A `scheme://[user[:password]@][host][:port]/path` URL; everything before the first `/` after the scheme is authority. */
+const URL_PATH = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/]*\/(?<path>.+)$/
+
+/** The query and fragment of a URL, which only `http` and `https` have: other transports read `?` and `#` as address text. */
+const HTTP_QUERY = /[?#].*$/
+
+/** The scp-like `[user@]host:path`, whose host can be a bracketed IPv6 address; a Windows drive path is none. */
+const SCP_PATH = /^(?![A-Za-z]:[\\/])(?:[^/:]*@)?(?:\[[^\]/]*\]|[^/:[\]]+):(?<path>.*)$/
 
 /**
- * Name the repository a remote URL points at: the path of a network URL without its scheme, user, host, and a
- * trailing `.git`, which reads `owner/name` for a code host; any other URL, such as a local path or a URL without a
- * path, as Git configures it without its user information. The name is the only form in which a remote URL leaves
- * this module, so the user name and password a URL can carry as a token reach no caller.
+ * The name a network address's path gives a repository: without leading slashes and a trailing `.git`. Null when
+ * nothing is left and when the path contains `@`: user information ends in `@`, and a mistyped address, such as one
+ * with a `/` in its password or without its scheme, puts it in what Git reads as the path.
+ */
+function pathName(path: string): string | null {
+  const name = path.replace(/^\/+/, '').replace(/\.git\/?$/, '')
+  return name === '' || name.includes('@') ? null : name
+}
+
+/**
+ * Name the repository a remote address points at, as a path and never as a URL. The address is read in the order
+ * Git reads it:
+ * - a remote helper address `<transport>::<address>` names what the wrapped `scheme://` URL names, and nothing when
+ *   it wraps anything else, because that text is the helper's own and can be a command line;
+ * - a `scheme://` URL names its path, which reads `owner/name` for a code host, without the authority, and for
+ *   `http` and `https` without the query and fragment;
+ * - an scp-like `[user@]host:path` names its path;
+ * - anything else is a local path, named as Git configures it.
+ *
+ * A URL and an scp-like address name nothing when the path is empty or contains `@`.
  * @param url - the remote's URL, or undefined for a remote without one.
- * @returns the name, or null without a URL.
+ * @returns the name, or null for a remote without a URL and for an address that names nothing.
  */
 export function remoteRepository(url: string | undefined): string | null {
   if (url === undefined) return null
-  const path = NETWORK_URL.exec(url)?.groups?.path
-  return path === undefined ? url.replace(USER_INFO, '$1') : path.replace(/\.git\/?$/, '')
+  let address = url
+  while (HELPER_PREFIX.test(address)) address = address.replace(HELPER_PREFIX, '')
+  if (URL_SCHEME.test(address)) {
+    const located = /^https?:/i.test(address) ? address.replace(HTTP_QUERY, '') : address
+    const path = URL_PATH.exec(located)?.groups?.path
+    return path === undefined ? null : pathName(path)
+  }
+  if (address !== url) return null
+  const path = SCP_PATH.exec(address)?.groups?.path
+  return path === undefined ? url : pathName(path)
 }
 
 const LOCAL_REFS = 'refs/heads/'

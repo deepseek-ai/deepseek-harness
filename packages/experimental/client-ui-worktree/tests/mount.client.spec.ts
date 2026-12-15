@@ -378,6 +378,19 @@ describe('mountWorktreeUi Session state', () => {
     await f.dispose()
     expect(f.streams[0]?.disposed).toHaveBeenCalled()
   })
+
+  it('withdraws its registration from the scope of a Session that stays open when it unloads', async () => {
+    const f = await fixture()
+    f.toggle(S1).hooks.worktree.subscribe(() => {})
+    await vi.waitFor(() => { expect(f.streams).toHaveLength(1) })
+    const registered = (): string[] => f.scopes.get(S1)?.getEffects().map(effect => effect.label) ?? []
+    expect(registered()).toContain('worktree-ui: release Session state')
+
+    await f.dispose()
+
+    expect(registered()).not.toContain('worktree-ui: release Session state')
+    expect(f.streams[0]?.signal?.aborted).toBe(true)
+  })
 })
 
 describe('mountWorktreeUi option actions', () => {
