@@ -1,4 +1,6 @@
+# Only a composition with ui-cua applies approvalTimeoutMs.
 - id: cua-native
+  inject: [cuaInputPreference]
   config:
     agentPreset: false
     blockSystemInput: false
@@ -14,5 +16,7 @@
   disabled: true
 
 - insert:
+    - id: ui-cua
+      name: '@deepseek-ai/dsh-cua'
     - id: cua-unattended
       name: './unattended.mjs'

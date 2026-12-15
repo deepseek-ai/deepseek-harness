@@ -9,8 +9,8 @@ import { CuaConfig } from '../src/index.ts'
 import { SystemInputControl } from '../src/system-input.ts'
 
 describe('CuaConfig.approvalTimeoutMs', () => {
-  it('defaults to no deadline and accepts a positive duration or false', () => {
-    expect(CuaConfig({}).approvalTimeoutMs).toBe(false)
+  it('defaults to 30 seconds and accepts a positive duration or false', () => {
+    expect(CuaConfig({}).approvalTimeoutMs).toBe(30_000)
     expect(CuaConfig({ approvalTimeoutMs: 15_000 }).approvalTimeoutMs).toBe(15_000)
     expect(CuaConfig({ approvalTimeoutMs: false }).approvalTimeoutMs).toBe(false)
     for (const invalid of [0, -1, 1.5, 2_147_483_648, '30000', true]) {
