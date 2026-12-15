@@ -1,7 +1,7 @@
 /**
  * Host half of Connectors: the `connectors` service, present while the Connectors bundle is enabled. Its Remote streams
  * the MCP server rows of the profile's composition, saves, removes, or switches one as a single Host operation, and
- * imports the servers of the Codex and Claude Code configuration files; while the MCP account service runs, it shows
+ * imports the servers that other tools' configuration files hold; while the MCP account service runs, it shows
  * the account of each OAuth server row that is on.
  */
 import { createHash, createHmac, randomBytes } from 'node:crypto'
@@ -126,8 +126,8 @@ function revisionOf(rows: readonly ServerRow[]): string {
 }
 
 /**
- * Streams and changes the MCP server rows of the profile's composition for the Connectors tab, imports servers from the
- * Codex and Claude Code configuration files as new rows, and shows the account of each OAuth server row that is on.
+ * Streams and changes the MCP server rows of the profile's composition for the Connectors tab, imports servers from
+ * other tools' configuration files as new rows, and shows the account of each OAuth server row that is on.
  */
 export class Connectors extends TypertRemoteService {
   /** A service method's `this.ctx` is the caller's context, so the methods reach the other services through this one. */
@@ -238,14 +238,16 @@ export class Connectors extends TypertRemoteService {
   }
 
   /**
-   * List the MCP servers that the user-level Codex `config.toml` and the Claude Code `.claude.json` hold, the latter in
-   * its user scope and in each project's local scope, with whether an import can write each. `CODEX_HOME` and
-   * `CLAUDE_CONFIG_DIR`, as the process inherited them, locate the files as the two tools do. A server is counted and
-   * not listed when a server row the form can edit already holds it: the row has the server's name, or one that
-   * differs only in case, `-`, or `_`, and the URL, or the command, arguments, and working directory, that an import
-   * would write. The scan writes nothing and connects to no server.
-   * @returns the Codex file, then the Claude Code file, each absent, unreadable, or read with the servers it holds that
-   *   no server row holds already, and the number of the others.
+   * List the MCP servers that four user-level files hold, with whether an import can write each: the Codex
+   * `config.toml`; the Claude Code `.claude.json`, in its user scope and in each project's local scope; the Kimi Code
+   * `mcp.json`; and the ZCode `config.json`. `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, and `KIMI_CODE_HOME`, as the process
+   * inherited them, locate the first three files as their tools do; the ZCode file lies under the home directory,
+   * which `HOME` or else `USERPROFILE` names for ZCode. A server is counted and not listed when a server row the form
+   * can edit already holds it: the row has the server's name, or one that differs only in case, `-`, or `_`, and the
+   * URL, or the command, arguments, and working directory, that an import would write. The scan writes nothing and
+   * connects to no server.
+   * @returns the Codex file, then the Claude Code, Kimi Code, and ZCode files, each absent, unreadable, or read with the
+   *   servers it holds that no server row holds already, and the number of the others.
    * @throws RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be
    *   read.
    */
@@ -312,7 +314,7 @@ export class Connectors extends TypertRemoteService {
     return { ...services, rows }
   }
 
-  /** The value the process inherited for a variable. A `.env` file's value is not read, as the two tools read none. */
+  /** The value the process inherited for a variable. A `.env` file's value is not read, as the tools read none. */
   private inherited(name: string): string | undefined {
     const environment = this.host.get('launchEnvironment')
     return environment === undefined ? process.env[name] : environment.getFrom(name, ['process'])?.value

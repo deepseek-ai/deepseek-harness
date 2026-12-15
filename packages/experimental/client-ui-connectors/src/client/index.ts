@@ -1,7 +1,7 @@
 /**
  * Connectors, browser half: the Plugins page tab that lists the official connectors, installs a missing one through
  * the page's install dialog, and opens each one's page, with the section and the add action that edit the
- * custom MCP servers, and the action that imports the MCP servers of Codex and Claude Code, through the Host's
+ * custom MCP servers, and the action that imports the MCP servers of other tools, through the Host's
  * `connectors` Remote.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
@@ -22,8 +22,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     /**
      * The Connectors tab's actions at the end of its first heading's row, shown while the tab shows its lists; once
      * the manager's Remote exists, this plugin registers there the button that opens the import of the MCP servers of
-     * Codex and Claude Code, then the button that opens a new custom MCP server's form. The tab passes the change of
-     * its view.
+     * other tools, then the button that opens a new custom MCP server's form. The tab passes the change of its view.
      */
     'connectors.actions': { kind: 'list'; scope: 'root'; owner: ConnectorsActionOwnerProps }
     /**
