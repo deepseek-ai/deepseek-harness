@@ -279,9 +279,12 @@ declare module '@deepseek-ai/cordis' {
      * Remove owner data that refers to the Sessions being deleted, such as
      * scheduled tasks or cached projections. Dispatched while the registry
      * holds every member's write lock and before stored history is removed,
-     * so listeners can still read the Session logs. A deletion that fails
-     * later may be retried, so listeners must be idempotent. A rejection is
-     * logged and does not fail the deletion.
+     * so listeners can still read the Session logs. The registry waits up to
+     * `deleteCleanupTimeoutMs`; a cleanup that outlives the timeout keeps
+     * running while the deletion removes the stored history, so a later
+     * result must stay idempotent against an already-removed Session. A
+     * deletion that fails later may be retried, so listeners must be
+     * idempotent. A rejection is logged and does not fail the deletion.
      * @param request - the deletion set.
      * @mode parallel
      */
@@ -304,6 +307,9 @@ const DEFAULT_INDEX_CONCURRENCY = 4
 /** Default wait for `workspace/session-release` listeners during a deletion. */
 const DEFAULT_DELETE_RELEASE_TIMEOUT_MS = 10_000
 
+/** Default wait for `workspace/session-deleting` listeners during a deletion. */
+const DEFAULT_DELETE_CLEANUP_TIMEOUT_MS = 10_000
+
 /** Workspace registry deployment policy. */
 export interface Config {
   /**
@@ -316,6 +322,12 @@ export interface Config {
    * listeners before it fails. Defaults to 10000.
    */
   readonly deleteReleaseTimeoutMs?: number
+  /**
+   * Milliseconds a Session deletion waits for the `workspace/session-deleting`
+   * listeners before it removes the stored history without them. Defaults to
+   * 10000.
+   */
+  readonly deleteCleanupTimeoutMs?: number
 }
 
 interface BootstrapGroup {
@@ -372,6 +384,7 @@ export class WorkspaceRegistry extends Service {
   static Config: z<Config, Required<Config>> = z.object({
     indexConcurrency: z.natural().min(1).default(DEFAULT_INDEX_CONCURRENCY),
     deleteReleaseTimeoutMs: z.natural().min(1).default(DEFAULT_DELETE_RELEASE_TIMEOUT_MS),
+    deleteCleanupTimeoutMs: z.natural().min(1).default(DEFAULT_DELETE_CLEANUP_TIMEOUT_MS),
   })
 
   private table?: KvTable<WorkspaceId, WorkspaceRecord>
@@ -380,6 +393,7 @@ export class WorkspaceRegistry extends Service {
   /** Bounds Session cwd resolutions across concurrent header indexing. */
   private readonly indexLimit: LimitFunction
   private readonly deleteReleaseTimeoutMs: number
+  private readonly deleteCleanupTimeoutMs: number
   private readonly entities = new Map<WorkspaceId, WorkspaceEntity>()
   private readonly headers = new Map<SessionId, SessionHeader>()
   private readonly sessionPaths = new Map<SessionId, string>()
@@ -417,6 +431,7 @@ export class WorkspaceRegistry extends Service {
     const resolved = WorkspaceRegistry.Config(config)
     this.indexLimit = pLimit(resolved.indexConcurrency)
     this.deleteReleaseTimeoutMs = resolved.deleteReleaseTimeoutMs
+    this.deleteCleanupTimeoutMs = resolved.deleteCleanupTimeoutMs
   }
 
   /** Open the domain, finish bootstrap when required, and rebuild the ordered cache. */
@@ -842,11 +857,7 @@ export class WorkspaceRegistry extends Service {
     const reservations: SessionDeletionReservation[] = []
     try {
       for (const id of sessionIds) reservations.push(await persistence.reserveDeletion(id))
-      try {
-        await this.ctx.parallel('workspace/session-deleting', request)
-      } catch (error: unknown) {
-        this.logListenerFailures(error, `cleaning owner data of deleted session(s) ${sessionIds.join(', ')} failed`)
-      }
+      await this.cleanDeletionSet(request)
       // Descendants go first: a failed child leaves the root as the retry entry.
       for (const reservation of [...reservations].reverse()) await reservation.delete()
     } finally {
@@ -857,6 +868,33 @@ export class WorkspaceRegistry extends Service {
           this.ctx.logger.warn(`workspace: releasing a session deletion reservation failed: ${String(error)}`)
         }
       }
+    }
+  }
+
+  /**
+   * Dispatch `workspace/session-deleting` and wait for it up to the configured
+   * timeout. Listener failures are logged, and a cleanup that outlives the
+   * timeout keeps running: the deletion removes the stored history anyway, so
+   * a later result must stay idempotent against an already-removed Session.
+   */
+  private async cleanDeletionSet(request: SessionDeletionRequest): Promise<void> {
+    const cleaned = this.ctx.parallel('workspace/session-deleting', request).then(() => true, (error: unknown) => {
+      this.logListenerFailures(error, `cleaning owner data of deleted session(s) ${request.sessionIds.join(', ')} failed`)
+      return true
+    })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timedOut = new Promise<false>((resolve) => {
+      timer = setTimeout(() => { resolve(false) }, this.deleteCleanupTimeoutMs)
+    })
+    try {
+      if (!(await Promise.race([cleaned, timedOut]))) {
+        this.ctx.logger.warn(
+          `workspace: cleaning owner data of deleted session(s) ${request.sessionIds.join(', ')} `
+          + `did not finish within ${String(this.deleteCleanupTimeoutMs)} ms; the deletion continues without it`,
+        )
+      }
+    } finally {
+      clearTimeout(timer)
     }
   }
 

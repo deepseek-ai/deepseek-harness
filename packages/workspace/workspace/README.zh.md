@@ -52,6 +52,8 @@ kind: "package-reference"
 
 `deleteReleaseTimeoutMs`（默认 `10000`）是会话删除等待其 live 会话的持有方释放它们的时长；释放超过这个时长时，删除失败，会话重新出现。
 
+`deleteCleanupTimeoutMs`（默认 `10000`）是会话删除等待 `workspace/session-deleting` 监听器清理各所有者数据的时长；清理超过这个时长时继续在后台执行，删除照常移除已存储的历史。
+
 ### 创建与排序项目
 
 从任何已存在的绝对目录路径创建项目：`C:\` 等文件系统根目录和普通目录都有效。相对路径、`C:work` 等 Windows 盘符相对路径、不存在的路径和文件都会被拒绝，且不会创建项目；为已有项目的目录再次创建会原样返回现有项目。你可以随时重命名项目，并把它移动到列表中的任意位置：
@@ -113,7 +115,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 
 `workspace/session-archived` 在归档持久化并发出停止请求后，接纳可选的后续工作。它在注册表的写队列内派发，因此监听器只登记工作并返回；工作本身及其所需的无界 I/O 在之后执行。提供方负责取消、失败报告和释放；准入失败会记录日志，但不撤销归档。`workspace/session-unarchiving` 让提供方在移除归档标记前取消或结束后续工作。注册表不包含 Git 清理策略。
 
-`deleteSession(sessionId)` 永久删除一个会话，返回被删除的 id，root 排第一。删除集合从 root 沿 `parentSession` 出发，只进入 `origin` 为 `subagent` 或 `side` 的子会话（[src/deletion.ts](src/deletion.ts)）。删除在自己的串行链上逐个执行；只有写标记和收尾进入注册表写队列，因此其他归档、置顶调用不会等待释放。写入之前，调用对未知 root 以 `WorkspaceUnknownSessionError` 拒绝，对子代理 root 以 `WorkspaceSessionDeleteOriginError` 拒绝，对 `capabilities().delete` 为 false 的后端以 `WorkspaceSessionDeleteUnsupportedError` 拒绝，对被其他进程持有写锁（`isWriteHeldElsewhere`）的集合以 `WorkspaceSessionInUseError` 拒绝。随后写入 `pendingDeletion`（同时归档并取消置顶这些成员），并派发三个宿主事件：`workspace/session-release`（parallel，最多等待 `deleteReleaseTimeoutMs`）请 live Agent 的持有方释放它们；`workspace/session-deleting`（parallel，等待完成）在注册表持有每个成员的删除预留时执行，所有者仍可读取日志；`workspace/session-deleted`（parallel，不等待）宣布一个成员全部已删除的集合。三个事件的监听器失败只记日志，不会使删除失败。删除不派发 `workspace/session-stop` 和 `workspace/session-archived`，也不询问活动提供方。标记存在期间，`unarchiveSession` 让成员留在归档集合中，`pinSession` 按未知会话拒绝它们。已存储历史按后代优先的顺序删除，因此某个子会话删除失败时 root 仍然存在，可以作为重试入口。写标记之后的任何失败（包括释放超时）都以收尾结束并抛出 `WorkspaceSessionDeleteFailedError`，其 `remainingSessionIds` 列出仍然存在的成员。
+`deleteSession(sessionId)` 永久删除一个会话，返回被删除的 id，root 排第一。删除集合从 root 沿 `parentSession` 出发，只进入 `origin` 为 `subagent` 或 `side` 的子会话（[src/deletion.ts](src/deletion.ts)）。删除在自己的串行链上逐个执行；只有写标记和收尾进入注册表写队列，因此其他归档、置顶调用不会等待释放。写入之前，调用对未知 root 以 `WorkspaceUnknownSessionError` 拒绝，对子代理 root 以 `WorkspaceSessionDeleteOriginError` 拒绝，对 `capabilities().delete` 为 false 的后端以 `WorkspaceSessionDeleteUnsupportedError` 拒绝，对被其他进程持有写锁（`isWriteHeldElsewhere`）的集合以 `WorkspaceSessionInUseError` 拒绝。随后写入 `pendingDeletion`（同时归档并取消置顶这些成员），并派发三个宿主事件：`workspace/session-release`（parallel，最多等待 `deleteReleaseTimeoutMs`）请 live Agent 的持有方释放它们；`workspace/session-deleting`（parallel，最多等待 `deleteCleanupTimeoutMs`）在注册表持有每个成员的删除预留时执行，所有者仍可读取日志；`workspace/session-deleted`（parallel，不等待）宣布一个成员全部已删除的集合。三个事件的监听器失败只记日志，不会使删除失败。删除不派发 `workspace/session-stop` 和 `workspace/session-archived`，也不询问活动提供方。标记存在期间，`unarchiveSession` 让成员留在归档集合中，`pinSession` 按未知会话拒绝它们。已存储历史按后代优先的顺序删除，因此某个子会话删除失败时 root 仍然存在，可以作为重试入口。写标记之后的任何失败（包括释放超时）都以收尾结束并抛出 `WorkspaceSessionDeleteFailedError`，其 `remainingSessionIds` 列出仍然存在的成员。
 
 ### 源码地图
 

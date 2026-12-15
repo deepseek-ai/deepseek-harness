@@ -136,6 +136,7 @@ interface HarnessOptions {
   readonly live?: SessionHeader[]
   readonly faults?: { global: boolean }
   readonly deleteReleaseTimeoutMs?: number
+  readonly deleteCleanupTimeoutMs?: number
   /** Leave out the live Session store, as compositions without one do. */
   readonly withoutSessions?: boolean
 }
@@ -169,9 +170,10 @@ async function harness(options: HarnessOptions) {
     events.push(`activity:${sessionId}`)
     return next()
   })
-  const fiber = await ctx.plugin(WorkspaceRegistry, options.deleteReleaseTimeoutMs === undefined
-    ? {}
-    : { deleteReleaseTimeoutMs: options.deleteReleaseTimeoutMs })
+  const fiber = await ctx.plugin(WorkspaceRegistry, {
+    ...(options.deleteReleaseTimeoutMs === undefined ? {} : { deleteReleaseTimeoutMs: options.deleteReleaseTimeoutMs }),
+    ...(options.deleteCleanupTimeoutMs === undefined ? {} : { deleteCleanupTimeoutMs: options.deleteCleanupTimeoutMs }),
+  })
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
   return { ctx, fiber, pool, registry: ctx.workspaceRegistry, events, live, warn }
 }
@@ -377,6 +379,28 @@ describe('WorkspaceRegistry.deleteSession', () => {
     await expect(result.registry.deleteSession(id('next'))).resolves.toEqual(['next'])
     finishRelease?.()
     await vi.waitFor(() => { expect(result.warn).toHaveBeenCalledWith(expect.stringContaining('late release exploded')) })
+  })
+
+  it('continues the deletion when owner clean-up outlives its timeout', async () => {
+    const dir = await makeDir('late-cleanup')
+    const persistence = new FakePersistence([header('slow', dir), header('later', dir)])
+    const result = await harness({ persistence, deleteCleanupTimeoutMs: 20 })
+    let failCleanup: (() => void) | undefined
+    result.ctx.on('workspace/session-deleting', ({ sessionIds }) => {
+      if (!sessionIds.includes(id('slow'))) return
+      return new Promise<void>((_resolve, reject) => {
+        failCleanup = () => { reject(new Error('late clean-up exploded')) }
+      })
+    })
+
+    // The stored history goes even though the owners have not finished.
+    await expect(result.registry.deleteSession(id('slow'))).resolves.toEqual(['slow'])
+    expect(persistence.stored.has(id('slow'))).toBe(false)
+    expect(result.warn).toHaveBeenCalledWith(expect.stringContaining('did not finish within 20 ms'))
+    // The deletion chain is free: the next deletion starts while clean-up still runs.
+    await expect(result.registry.deleteSession(id('later'))).resolves.toEqual(['later'])
+    failCleanup?.()
+    await vi.waitFor(() => { expect(result.warn).toHaveBeenCalledWith(expect.stringContaining('late clean-up exploded')) })
   })
 
   it('releases taken locks and keeps every member when a write lock cannot be taken', async () => {
