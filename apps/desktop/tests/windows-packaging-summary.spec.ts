@@ -7,6 +7,17 @@ import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 import { windowsPackagingSummary } from '../scripts/windows-packaging-summary.mjs'
 
+it.each(['x64', 'arm64'])('reports the explicit Windows %s target', (arch) => {
+  const summary = windowsPackagingSummary({ DSH_DESKTOP_TARGET_ARCH: arch })
+  expect(summary).toContain(`| 平台 | <code>win-${arch}</code> |`)
+})
+
+it.each([undefined, '', 'ia32'])('keeps diagnostics without inferring a target from %s', (arch) => {
+  const summary = windowsPackagingSummary({ DSH_DESKTOP_TARGET_ARCH: arch, PACKAGE_SOURCE_REF: 'test-ref' })
+  expect(summary).toContain('| 平台 | 未指定有效架构 |')
+  expect(summary).toContain('| 源码 ref | <code>test-ref</code> |')
+})
+
 it('separates workflow identity, requested source, and resolved build version', () => {
   const summary = windowsPackagingSummary({
     PACKAGE_SOURCE_REF: 'feature/windows', PACKAGE_SOURCE_SHA: 'source-sha',
@@ -15,8 +26,6 @@ it('separates workflow identity, requested source, and resolved build version', 
     PACKAGE_VERSION: '0.2.2-rc.1.20261110.1.1', PACKAGE_SIGNING: 'signed',
     DSH_PACKAGING_PRESET: 'test', DSH_DESKTOP_UPDATE_CHANNEL: 'nightly',
   })
-  expect(summary).toContain('win-x64')
-  expect(windowsPackagingSummary({ DSH_DESKTOP_TARGET_ARCH: 'arm64' })).toContain('win-arm64')
   expect(summary).toContain('| 源码 ref | <code>feature/windows</code> |')
   expect(summary).toContain('| 检出源码 SHA | <code>source-sha</code> |')
   expect(summary).toContain('| 工作流 SHA | <code>workflow-sha</code> |')

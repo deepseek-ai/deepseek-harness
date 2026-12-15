@@ -1,8 +1,18 @@
+import { spawnSync } from 'node:child_process'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { windowsCiVersion } from '../scripts/prepare-windows-ci.mjs'
 
 const inputs = { PACKAGE_BUILD_VERSION: 'auto', GITHUB_RUN_NUMBER: '42', GITHUB_RUN_ATTEMPT: '2' }
 const now = new Date('2026-10-09T01:02:03Z')
+
+it.each([undefined, '', 'ia32'])('rejects target architecture %s before reading the machine preset', (arch) => {
+  const run = spawnSync(process.execPath, [join(import.meta.dirname, '../scripts/prepare-windows-ci.mjs')], {
+    env: { DSH_DESKTOP_TARGET_ARCH: arch }, encoding: 'utf8', timeout: 20_000,
+  })
+  expect(run.status).toBe(1)
+  expect(run.stderr).toContain('DSH_DESKTOP_TARGET_ARCH must be x64 or arm64')
+})
 
 describe('manual Windows CI version', () => {
   it('uses the selected product prefix and UTC run identity', () => {

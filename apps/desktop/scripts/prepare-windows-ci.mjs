@@ -8,6 +8,8 @@ import { loadDesktopPackageEnvironment, validateDesktopPackageEnvironment } from
 import { resolveWindowsPackageSettings } from './windows-package-settings.mjs'
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename) {
+  const arch = process.env.DSH_DESKTOP_TARGET_ARCH
+  if (arch !== 'x64' && arch !== 'arm64') throw new Error('DSH_DESKTOP_TARGET_ARCH must be x64 or arm64')
   const appRoot = resolve(import.meta.dirname, '..')
   const product = JSON.parse(readFileSync(resolve(appRoot, 'package.json'), 'utf8'))
   const version = windowsCiVersion(process.env, product.version)
@@ -22,8 +24,6 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
       process.stdout.write(`::add-mask::${escaped}\n`)
     }
   }
-  const arch = process.env.DSH_DESKTOP_TARGET_ARCH ?? 'x64'
-  if (arch !== 'x64' && arch !== 'arm64') throw new Error('Select x64 or arm64 Windows packaging')
   validateDesktopPackageEnvironment(environment, { platform: 'win32', arch }, { unsigned: mode === 'unsigned' })
   console.log(`Windows installer compression level: ${resolveWindowsPackageSettings(environment).compressionLevel}`)
   if (!process.env.GITHUB_OUTPUT || !process.env.GITHUB_STEP_SUMMARY) throw new Error('Run this adapter from GitHub Actions')
