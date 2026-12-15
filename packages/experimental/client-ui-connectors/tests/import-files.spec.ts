@@ -15,6 +15,8 @@ const HOME = resolve('/home/user')
 const DOCS_URL = 'https://docs.example/mcp'
 // The ZCode file below the home directory.
 const ZCODE_FILE = join('.zcode', 'cli', 'config.json')
+// The Antigravity file below the home directory.
+const ANTIGRAVITY_FILE = join('.gemini', 'config', 'mcp_config.json')
 
 /** A directory of the running test's own, removed when the test ends. */
 async function scratch(): Promise<string> {
@@ -44,6 +46,7 @@ it.each([
     { kind: 'claude-code', path: join(HOME, '.claude.json') },
     { kind: 'kimi-code', path: join(HOME, '.kimi-code', 'mcp.json') },
     { kind: 'zcode', path: join(HOME, ZCODE_FILE) },
+    { kind: 'antigravity', path: join(HOME, ANTIGRAVITY_FILE) },
   ])
 })
 
@@ -57,6 +60,7 @@ it('locates each tool\'s file by the directory its variable names, as the variab
     { kind: 'claude-code', path: join(claude, '.claude.json') },
     { kind: 'kimi-code', path: join(kimi, 'mcp.json') },
     { kind: 'zcode', path: join(home, ZCODE_FILE) },
+    { kind: 'antigravity', path: join(home, ANTIGRAVITY_FILE) },
   ])
 })
 
@@ -68,6 +72,7 @@ it('resolves a relative directory against the working directory', async () => {
     { kind: 'claude-code', path: resolve('tools/claude', '.claude.json') },
     { kind: 'kimi-code', path: resolve('tools/kimi', 'mcp.json') },
     { kind: 'zcode', path: resolve('tools/home', ZCODE_FILE) },
+    { kind: 'antigravity', path: resolve('tools/home', ANTIGRAVITY_FILE) },
   ])
 })
 

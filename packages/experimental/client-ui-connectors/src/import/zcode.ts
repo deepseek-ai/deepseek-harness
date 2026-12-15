@@ -1,6 +1,6 @@
 /** The import adapter of ZCode: locates its user-level `config.json` and reads the MCP servers the file holds. */
 import { resolve } from 'node:path'
-import { blockedServer, Fields, isTable, tableAt, type FoundServer, type ImportAdapter, type Table } from './adapter.ts'
+import { blockedServer, Fields, isTable, tableAt, userHome, type FoundServer, type ImportAdapter, type Table } from './adapter.ts'
 
 // The `type` values ZCode reads as a streamable HTTP server: its CLI reads `remote` as `http`, and the server form of
 // its desktop application saves `streamableHttp`.
@@ -40,14 +40,10 @@ function read(text: string): FoundServer[] {
   return Object.entries(tableAt(tableAt(document, 'mcp'), 'servers')).map(([name, entry]) => server(name, entry))
 }
 
-/** The home directory as the ZCode desktop application finds it: the one `HOME` names, or else `USERPROFILE`. */
-function userHome(inherited: (name: string) => string | undefined, home: string): string {
-  return inherited('HOME')?.trim() || inherited('USERPROFILE')?.trim() || home
-}
-
 /**
- * Reads the `mcp.servers` entries of the ZCode `config.json`, which lies in `.zcode/cli` under the home directory; no
- * variable of ZCode names another directory. ZCode reads an entry by its `type`, and one without a `type` as a command
+ * Reads the `mcp.servers` entries of the ZCode `config.json`, which lies in `.zcode/cli` under the home directory as
+ * the ZCode desktop application finds it: the one `HOME` names, or else `USERPROFILE`; no variable of ZCode names
+ * another directory. ZCode reads an entry by its `type`, and one without a `type` as a command
  * when it has a `command`, or else as a remote server when it has a `url`. Of a command the adapter reads the arguments
  * and the working directory, and of a remote server the URL alone: it reads no environment variable, header, or OAuth
  * setting. Reading throws when the text is not JSON, or the document, `mcp`, or `mcp.servers` is not an object.
