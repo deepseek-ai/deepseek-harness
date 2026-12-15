@@ -309,7 +309,8 @@ it('browses the chosen host under a title that names it, and has the header add 
   action.press()
   const dialog = await browse('Build host')
   expect(dialog.querySelector('h2')?.textContent).toBe('Select a folder on Build host')
-  expect(action.listDirectories).toHaveBeenCalledWith('build', undefined, expect.any(AbortSignal))
+  // The dialog asks for its first level in an effect, which runs after the dialog is on the page.
+  await waitFor(() => { expect(action.listDirectories).toHaveBeenCalledWith('build', undefined, expect.any(AbortSignal)) })
   expect(await screen.findByRole('button', { name: copy('browser.home') })).toBeTruthy()
   // The Host creates no folder on a host, so the dialog offers no New folder action.
   expect(screen.queryByRole('button', { name: copy('browser.newFolder') })).toBeNull()
@@ -405,9 +406,10 @@ it('keeps the list free of the failure of a host whose directory browser was alr
   await browse('Build host')
   fireEvent.click(screen.getByRole('button', { name: copy('browser.cancel') }))
   await waitFor(() => { expect(listed()).toHaveLength(2) })
-  answer({ ok: false, error: unavailable('unreachable') })
-  await new Promise((resolve) => { setImmediate(resolve) })
+  // The read fails once its dialog is gone. Whatever the flow made of that is on the page when this act returns.
+  await act(async () => { answer({ ok: false, error: unavailable('unreachable') }) })
   expect(screen.queryByRole('alert')).toBeNull()
+  expect(asked()).toBe(CHOOSE)
 })
 
 it('opens the only host\'s directory browser at once, with no list to choose from', async () => {
@@ -415,7 +417,7 @@ it('opens the only host\'s directory browser at once, with no list to choose fro
   action.press()
   const dialog = await screen.findByRole('dialog', { name: 'Select a folder on Build host' })
   expect(screen.queryByRole('dialog', { name: LIST })).toBeNull()
-  expect(action.listDirectories).toHaveBeenCalledWith('build', undefined, expect.any(AbortSignal))
+  await waitFor(() => { expect(action.listDirectories).toHaveBeenCalledWith('build', undefined, expect.any(AbortSignal)) })
   // A second host that appears meanwhile does not take the dialog away.
   action.hosts.set([BUILD, CI])
   await screen.findByRole('button', { name: copy('browser.home') })
@@ -705,6 +707,7 @@ it('opens the chosen host before its folders, without a dialog for a connection 
   await browse('CI host')
   expect(action.connect).toHaveBeenCalledWith('ci', expect.any(AbortSignal), expect.any(Function))
   // The folders are read once the connection is open.
+  await waitFor(() => { expect(action.listDirectories).toHaveBeenCalledWith('ci', undefined, expect.any(AbortSignal)) })
   expect(action.connect.mock.invocationCallOrder[0]).toBeLessThan(action.listDirectories.mock.invocationCallOrder[0]!)
   expect(screen.queryByRole('dialog', { name: opening('CI host') })).toBeNull()
 })
