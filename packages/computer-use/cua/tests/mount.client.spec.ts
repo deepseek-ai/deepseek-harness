@@ -136,6 +136,15 @@ it('withdraws the permission Remote and all controls with the optional plugin', 
     pendingInteractions.set(new Map())
     expect(presentation.keyedHooks.questionCard(pending.key)).toBeUndefined()
     expect(presentation.resolveText({ en: 'Localized', zh: 'Localized' })).toBe('Localized')
+    const firstUse = f.ctx.slots.entries('conversation.composer')[1]!
+    const selectFirstUse = firstUse.select as (owner: { pendingInteraction: undefined }) => unknown
+    expect(selectFirstUse({ pendingInteraction: undefined })).toBeNull()
+    const notice = (firstUse.inject as (id: typeof sessionId) => {
+      openDetails: unknown
+      keyedHooks: { questionCard(key: string): PendingQuestion | undefined }
+    })(sessionId)
+    expect(typeof notice.openDetails).toBe('function')
+    expect(notice.keyedHooks.questionCard('other')).toBeUndefined()
     const entry = f.ctx.slots.entries('plugins.item')[0]!
     const actions = entry.inject!()
     actionsOf(actions)
