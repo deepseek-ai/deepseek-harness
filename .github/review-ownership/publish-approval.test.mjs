@@ -283,6 +283,41 @@ test('comments a write-capable change request while ignoring the author and read
   assert.ok(readCalls.every(call => call.method === 'GET'))
 })
 
+test('keeps delegation and ignored-reviewer details in the weighted score section when reviews block approval', async () => {
+  const readApi = delegationApi({
+    comments: [comment('turtle1999', '/delegate @writer')],
+    reviews: [review('blocker', 'CHANGES_REQUESTED'), review('reader', 'CHANGES_REQUESTED')],
+    permissions: { reader: 'read' },
+  })
+  const { commentApi, comments } = pilotApis()
+  const result = await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi,
+    commentApi,
+    write: () => {},
+  })
+  assert.equal(result.state, 'pending')
+  assert.deepEqual(result.blockers, ['blocker'])
+  assert.equal(result.delegations[0].approved, false)
+  const sections = comments[0].body.split('\n## ')
+  assert.equal(sections.length, 4)
+  assert.equal(sections[1].trim(), `Weighted approval: 0/2 points
+
+Counted approvals:
+- (none)
+
+2 more approval points are required.
+
+Delegated reviews awaited:
+- @writer for @turtle1999
+
+Reviews without write access are not counted: @reader.`)
+  assert.equal(sections[2].trim(), 'Blocking change requests\n\n- @blocker')
+  assert.match(sections[3], /^\(Optional\) Review coverage\n/u)
+})
+
 test('submits the approving review and removes a stale status comment', async () => {
   const output = []
   const { readApi, commentApi, reviewApi, readCalls, reviewCalls, commentCalls, comments } = pilotApis({

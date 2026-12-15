@@ -284,10 +284,6 @@ function statusCommentBody(result, reviewResult) {
   if (result.authorCredit) lines.push('', `Author credit: ${pointLabel(result.authorCredit.points)}.`)
   const remaining = remainingPoints(result.points, result.requiredPoints)
   if (remaining > 0) lines.push('', `${remaining} more approval ${remaining === 1 ? 'point is' : 'points are'} required.`)
-  if (result.blockers.length > 0) {
-    lines.push('', '## Blocking change requests', '')
-    for (const login of result.blockers) lines.push(`- @${login}`)
-  }
   const waiting = result.delegations.filter(({ approved }) => !approved)
   if (waiting.length > 0) {
     lines.push('', 'Delegated reviews awaited:')
@@ -295,6 +291,10 @@ function statusCommentBody(result, reviewResult) {
   }
   if (result.ignoredReviewers.length > 0) {
     lines.push('', `Reviews without write access are not counted: ${result.ignoredReviewers.map(login => `@${login}`).join(', ')}.`)
+  }
+  if (result.blockers.length > 0) {
+    lines.push('', '## Blocking change requests', '')
+    for (const login of result.blockers) lines.push(`- @${login}`)
   }
   if (result.productApproval !== null && result.productApproval.required && !result.productApproval.satisfied) {
     const count = result.productApproval.files.length
