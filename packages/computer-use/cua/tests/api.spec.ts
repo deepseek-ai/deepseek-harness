@@ -281,13 +281,15 @@ describe('mouseMove across observations', () => {
       } })
     }
     f.dispatch.mockClear()
-    await expect(win.mouseMove(element('0'), options)).rejects.toThrow('pair')
+    await expect(win.mouseMove(element('0'), options)).rejects.toMatchObject({
+      code: 'INVALID_ARGS', violations: ['mouseMove moveBy requires a [dx, dy] pair'],
+    })
     await expect(win.mouseMove([1.2, 3], options)).rejects.toThrow()
     const move = win.mouseMove.bind(win)
     for (const invalid of [{ moveBy: true }, { moveBy: 0 }, { ...options, useSystemInput: false }, { ...options, normalized: true }]) {
       await expect(Reflect.apply(move, win, [[1, 2], invalid])).rejects.toThrow()
     }
-    await expect(win.click([1, 2], options)).rejects.toThrow('Only mouseMove')
+    await expect(win.click([1, 2], options)).rejects.toMatchObject({ code: 'INVALID_ARGS' })
     await expect(win.drag([1, 2], [3, 4], options)).rejects.toThrow('Only mouseMove')
     expect(f.dispatch).not.toHaveBeenCalled()
   })
@@ -297,7 +299,9 @@ describe('mouseMove across observations', () => {
     f.setCapabilities({ ...capabilities, platform: 'windows', moveBy: false })
     const win = await (await f.api.getApp('Editor')).getWindow('23')
     f.dispatch.mockClear()
-    await expect(win.mouseMove([5, 6], { moveBy: true, useSystemInput: true })).rejects.toThrow('moveBy is not supported')
+    await expect(win.mouseMove([5, 6], { moveBy: true, useSystemInput: true })).rejects.toMatchObject({
+      code: 'UNSUPPORTED', message: expect.stringContaining('moveBy is not supported'),
+    })
     expect(f.dispatch).not.toHaveBeenCalled()
   })
 
@@ -306,7 +310,7 @@ describe('mouseMove across observations', () => {
     const win = await (await f.api.getApp('Editor')).getWindow('23')
     const options = { normalized: false, relative: true }
     f.dispatch.mockClear()
-    await expect(win.mouseMove([1, 2], options)).rejects.toThrow('normalized')
+    await expect(win.mouseMove([1, 2], options)).rejects.toMatchObject({ code: 'INVALID_ARGS' })
     await expect(win.click([1, 2], options)).rejects.toThrow('normalized')
     await expect(win.drag([1, 2], [3, 4], options)).rejects.toThrow('normalized')
     await expect(win.scroll({ ...options, x: 1, y: 2, deltaLinesX: 0, deltaLinesY: 1 })).rejects.toThrow('normalized')

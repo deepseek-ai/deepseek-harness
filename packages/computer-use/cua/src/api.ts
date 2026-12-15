@@ -1,6 +1,8 @@
 /** Object facade over logged native operations; its caller owns evaluator persistence. */
 import type { z } from 'zod'
+import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { NativeError } from './native-client.ts'
 import { ActionNamesResult, ActionResult, ActionSchemaResult, AppResult, AppsResult, CapabilitiesResult, HoverResult, MouseMotionRequest, MouseMoveTargets, NativeAppsResult, Request, ShowResult, StateResult, WindowsResult } from './protocol.ts'
 import type { CuaApi, CuaApp, CuaAppHandle, CuaCapabilities, CuaCoordinateOptions, CuaDispatch, CuaOperation, CuaProgramImage, CuaSurface, CuaWindow } from './types.ts'
 export type * from './types.ts'
@@ -23,9 +25,9 @@ function requestIssueMessage(issues: readonly z.core.$ZodIssue[], parent: readon
 }
 
 function coordinateOptions(options?: CuaCoordinateOptions, allowMotion = false) {
-  if (options && 'relative' in options) throw new Error('Use normalized instead of relative for window coordinates')
+  if (options && 'relative' in options) throw new ToolArgsError(['Use normalized instead of relative for window coordinates'])
   if (options && 'moveBy' in options && options.moveBy !== undefined) {
-    if (!allowMotion || typeof options.moveBy !== 'boolean') throw new Error('Only mouseMove accepts a boolean moveBy option')
+    if (!allowMotion || typeof options.moveBy !== 'boolean') throw new ToolArgsError(['Only mouseMove accepts a boolean moveBy option'])
   }
   return options?.normalized === undefined ? {} : { normalized: options.normalized }
 }
@@ -206,8 +208,8 @@ function createCuaObjects(call: ReturnType<typeof validatedCall>): {
         base.systemInputOptions('mouseMove', options?.useSystemInput)
         const normalized = coordinateOptions(options, true)
         if (options?.moveBy) {
-          if (!capabilities.moveBy) throw new Error('mouseMove moveBy is not supported by this provider')
-          if (typeof targetPoint === 'string') throw new Error('mouseMove moveBy requires a [dx, dy] pair')
+          if (!capabilities.moveBy) throw new NativeError('UNSUPPORTED', 'mouseMove moveBy is not supported by this provider')
+          if (typeof targetPoint === 'string') throw new ToolArgsError(['mouseMove moveBy requires a [dx, dy] pair'])
           const [x, y] = targetPoint
           return HoverResult.parse(await base.call('mouseMove', { x, y, ...normalized, moveBy: options.moveBy, useSystemInput: options.useSystemInput }, options))
         }
