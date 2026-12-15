@@ -8,8 +8,10 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
 {
     internal readonly record struct Target(string AppHandle, nint Window, uint ProcessId);
     private sealed record Press(Guid Connection, Target Target, ushort Control, string Name, bool Keyboard,
-        bool System, Action Release, Action? Repeat)
+        Action Release, Action? Repeat, Func<bool>? DiscardIfGone)
     {
+        internal bool System => DiscardIfGone is null;
+
         internal object Describe() => new
         {
             kind = Keyboard ? "key" : "mouse", key = Keyboard ? Name : null,
@@ -32,7 +34,11 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
     // from the same connection and window can hold different system buttons together.
     internal void RequirePointerAvailable(Target target, string button, bool system, Guid? connection = null)
     {
-        lock (gate) CheckPointer(target, button, system, connection);
+        lock (gate)
+        {
+            PruneWindowHolds();
+            CheckPointer(target, button, system, connection);
+        }
     }
 
     private void CheckPointer(Target target, string button, bool system, Guid? connection)
@@ -61,13 +67,40 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
         lock (gate) FindKey(connection, target, control, name, system);
     }
 
-    private Press? FindKey(Guid connection, Target target, ushort control, string name, bool system)
+    // A layout change can assign the same name a different virtual key. Repeats use the original event.
+    internal Func<bool>? ResolveKeyRepeat(Guid connection, Target target, string name, bool system,
+        CancellationToken cancellation)
     {
-        var existing = pressed.Find(press => press.Keyboard && press.Control == control
-            && (press.Target.ProcessId == target.ProcessId || system && press.System));
-        if (existing is null) return null;
-        if (existing.Connection != connection || existing.Target != target || existing.Name != name)
-            throw new NativeFailure("INPUT_BUSY", "This key or button is already held by another input target");
+        lock (gate)
+        {
+            var existing = FindKey(connection, target, null, name, system);
+            if (existing is null) return null;
+            return () =>
+            {
+                lock (gate)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    if (!pressed.Exists(press => ReferenceEquals(press, existing)))
+                        throw new NativeFailure("INPUT_NOT_HELD", "The original key was released before the repeat");
+                    existing.Repeat!();
+                    return true;
+                }
+            };
+        }
+    }
+
+    private Press? FindKey(Guid connection, Target target, ushort? control, string name, bool system)
+    {
+        PruneWindowHolds();
+        var existing = pressed.Find(press => press.Keyboard && press.Connection == connection
+            && press.Target == target && press.Name == name);
+        if (existing is null)
+        {
+            if (control.HasValue && pressed.Exists(press => press.Keyboard && press.Control == control.Value
+                && (press.Target.ProcessId == target.ProcessId || system && press.System)))
+                throw new NativeFailure("INPUT_BUSY", "This key is already held by another input target");
+            return null;
+        }
         if (existing.System != system)
             throw new NativeFailure("INVALID_ARGUMENT", "Match useSystemInput to the held key");
         if (name is "ctrl" or "shift" or "alt" or "win")
@@ -79,14 +112,14 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
         Win32.Input up, CancellationToken cancellation)
     {
         var keyboard = up.Type == 1;
-        return Dispatch(new(connection, target, control, name, keyboard, true, () => send(up),
-            keyboard ? () => send(down) : null), () => send(down), cancellation);
+        return Dispatch(new(connection, target, control, name, keyboard, () => send(up),
+            keyboard ? () => send(down) : null, null), () => send(down), cancellation);
     }
 
     // Window releases run on the desktop STA and retain only the original recipient and its input state.
     internal bool WindowDown(Guid connection, Target target, ushort control, string name, bool keyboard,
-        Action down, Action up, Action? repeat, CancellationToken cancellation) =>
-        Dispatch(new(connection, target, control, name, keyboard, false, up, repeat), down, cancellation);
+        Action down, Action up, Action? repeat, Func<bool> discardIfGone, CancellationToken cancellation) =>
+        Dispatch(new(connection, target, control, name, keyboard, up, repeat, discardIfGone), down, cancellation);
 
     private bool Dispatch(Press press, Action down, CancellationToken cancellation)
     {
@@ -101,9 +134,9 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
             }
             pressed.Add(press);
             try { down(); }
-            catch (NativeFailure)
+            catch (Exception error) when (error is NativeFailure or OperationCanceledException)
             {
-                // A single down reports a native failure only before Windows accepts the event.
+                // Single-event posts can refuse or observe cancellation only before accepting the down.
                 pressed.Remove(press);
                 throw;
             }
@@ -127,15 +160,20 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
         lock (gate) return pressed[RequirePress(connection, app, window, name, keyboard)].System;
     }
 
-    internal void Up(Guid connection, string app, nint? window, string name, bool keyboard)
+    internal bool Up(Guid connection, string app, nint? window, string name, bool keyboard)
     {
-        lock (gate) ReleaseAt(RequirePress(connection, app, window, name, keyboard));
+        lock (gate) return ReleaseAt(RequirePress(connection, app, window, name, keyboard));
     }
+
+    private void PruneWindowHolds() => pressed.RemoveAll(press => press.DiscardIfGone?.Invoke() == true);
 
     internal object[] Get(Guid connection)
     {
         lock (gate)
+        {
+            PruneWindowHolds();
             return pressed.Where(press => press.Connection == connection).Select(press => press.Describe()).ToArray();
+        }
     }
 
     internal async Task ReleaseOnDisconnect(Guid connection, SemaphoreSlim desktopQueue, int graceMs,
@@ -169,7 +207,7 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
                 var press = pressed[index];
                 if (press.Connection != connection) continue;
                 cancellation.ThrowIfCancellationRequested();
-                try { ReleaseAt(index); released.Add(press.Describe()); }
+                try { if (ReleaseAt(index)) released.Add(press.Describe()); }
                 catch (NativeFailure error) { failures.Add(error.Message); }
             }
             if (failures.Count != 0) throw new NativeFailure("INPUT_CLEANUP_FAILED", string.Join("; ", failures));
@@ -177,9 +215,20 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
         }
     }
 
-    private void ReleaseAt(int index)
+    private bool ReleaseAt(int index)
     {
-        pressed[index].Release();
+        var press = pressed[index];
+        var sent = false;
+        if (press.DiscardIfGone?.Invoke() != true)
+        {
+            try { press.Release(); sent = true; }
+            catch (NativeFailure)
+            {
+                // The recipient can disappear between validation and the post.
+                if (press.DiscardIfGone?.Invoke() != true) throw;
+            }
+        }
         pressed.RemoveAt(index);
+        return sent;
     }
 }

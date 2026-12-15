@@ -175,8 +175,8 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
             if (system) return Acting(() => ReleaseSystem(handle, name, keyboard));
             return new(async () =>
             {
-                await sta.Invoke(() => inputs.Up(state.Connection, handle, id, name, keyboard), cancellation);
-                return Completed(state.App(handle).Windows.GetValueOrDefault(id!.Value));
+                var sent = await sta.Invoke(_ => inputs.Up(state.Connection, handle, id, name, keyboard), cancellation);
+                return Completed(state.App(handle).Windows.GetValueOrDefault(id!.Value), dispatched: sent);
             });
         }
         ActionResult Completed(WindowState? window, nint before = 0, bool dispatched = true)

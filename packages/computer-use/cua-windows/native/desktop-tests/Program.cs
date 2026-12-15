@@ -55,6 +55,8 @@ internal sealed class FixtureForm : Form
         }
     }
 
+    internal void DestroyButton() => button.Dispose();
+
     internal void PointAtButton() => Cursor.Position = button.PointToScreen(new Point(button.Width / 2, button.Height / 2));
 
     internal void SetIdentity()
@@ -170,6 +172,9 @@ internal static class Program
                             case "change-text": form.Editor.Text = "CUA notification sample"; Write(form.Inspect()); break;
                             case "inspect": Write(form.Inspect()); break;
                             case "identity": form.SetIdentity(); Write(form.Inspect()); break;
+                            case "sibling-pointer": sibling.PointAtButton(); Write(sibling.Inspect()); break;
+                            case "destroy-sibling-button": sibling.DestroyButton(); Write(form.Inspect()); break;
+                            case "close-sibling": sibling.Close(); Write(form.Inspect()); break;
                             case "inspect-sibling": Write(sibling.Inspect()); break;
                             case "focus": form.Activate(); form.Editor.Focus(); Write(form.Inspect()); break;
                             case "pointer": form.PointAtButton(); Write(form.Inspect()); break;

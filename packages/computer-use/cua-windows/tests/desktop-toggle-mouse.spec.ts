@@ -170,14 +170,14 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     await key('a', 'down')
     await native.request('sendKeyEvent', { ...windowTarget, key: 'B', direction: 'down' }, signal)
     await key('c', 'down')
-    await expect.poll(async () => (await inspect()).inputEvents.slice(mixedOffset)).toEqual(['A:down', 'B:down', 'C:down'])
+    // SendInput and PostMessage use different queues. The helper records dispatch order, the fixture observes delivery.
+    const mixedEvents = async () => (await inspect()).inputEvents.slice(mixedOffset).sort()
+    await expect.poll(mixedEvents).toEqual(['A:down', 'B:down', 'C:down'])
     expect(await holds()).toMatchObject([
       { mode: 'system', key: 'a' }, { mode: 'window', key: 'b', windowId }, { mode: 'system', key: 'c' },
     ])
     expect(await native.requestCleanup('releaseHeldInputs', {})).toMatchObject([{ key: 'c' }, { key: 'b' }, { key: 'a' }])
-    await expect.poll(async () => (await inspect()).inputEvents.slice(mixedOffset)).toEqual([
-      'A:down', 'B:down', 'C:down', 'C:up', 'B:up', 'A:up',
-    ])
+    await expect.poll(mixedEvents).toEqual(['A:down', 'A:up', 'B:down', 'B:up', 'C:down', 'C:up'])
     const prior = await inspect()
     await native.request('toggleMouse', { ...windowTarget, mouseButton: 'left', direction: 'down' }, signal)
     await expect(toggle('left', 'down')).rejects.toMatchObject({ code: 'INPUT_BUSY' })
@@ -231,6 +231,18 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     await fixture.command('focus', FixtureState)
     expect(await other.request('sendKeyEvent', { ...peerTarget, direction: 'up' }, signal))
       .toMatchObject({ dispatched: true, foregroundChanged: null })
+
+    const closingWindow = { appHandle: otherApp.appHandle, windowId: switched.window }
+    await fixture.command('sibling', FixtureState)
+    await fixture.command('sibling-pointer', FixtureState)
+    const button = { ...closingWindow, mouseButton: 'left' }
+    await other.request('toggleMouse', { ...button, direction: 'down' }, signal)
+    await fixture.command('destroy-sibling-button', FixtureState)
+    expect(await other.request('toggleMouse', { ...button, direction: 'up' }, signal)).toMatchObject({ dispatched: false })
+    await other.request('sendKeyEvent', { ...closingWindow, key: 'b', direction: 'down' }, signal)
+    await fixture.command('close-sibling', FixtureState)
+    expect(await other.requestCleanup('releaseHeldInputs', {})).toEqual([])
+    expect(await other.request('getHeldInputs', {}, signal)).toEqual([])
   }, 120_000)
 
 it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(

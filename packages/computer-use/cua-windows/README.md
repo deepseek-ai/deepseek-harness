@@ -98,9 +98,9 @@ In the Computer Use plugin details, **Allow requests to use the system mouse and
 
 `useSystemInput` selects the route for one `mouseMove`, `toggleMouse` (`down`), `click`, `drag`, `pressKey`, or `sendKeyEvent`. Omitted or false posts window messages to the selected window without changing foreground. True uses the system keyboard and mouse queue and requires the intended foreground window; system pointer actions also check the target window.
 
-`win.toggleMouse(button, direction)` uses the current pointer. A system down requires the foreground window under the pointer. Release through the original window. An up follows the route of its down. While a button is held, switching between system and window input for a button press, click or drag returns `INPUT_BUSY`, even across windows. With system input, only the same connection and target can hold another button. Window messages cannot press the same button again in the same process.
+`win.toggleMouse(button, direction)` uses the current pointer. A system down requires the foreground window under the pointer. Release through the original window. An up follows the route of its down. While a button is held, switching between system and window input for a button press, click or drag returns `INPUT_BUSY`, even across windows. With system input, only the same connection and target can hold another button. Window messages cannot press the same button again in the same process. A complete click or drag cannot release another operation’s button.
 
-`sendKeyEvent` repeats an ordinary key on the original route without adding a second hold. Use the same input mode for the key up. A held modifier must be released before another down.
+`sendKeyEvent` repeats an ordinary key with its original key code and recipient even after a layout change, without adding a second hold. Use the same input mode for the key up. A held modifier must be released before another down.
 
 <a id="npm-release"></a>
 ## npm release and recovery
@@ -118,7 +118,7 @@ After a partial npm publication, rerun only **Publish to npm** with the original
 
 #### What the model sees
 
-The program receives application and window identifiers, observations, and action results. Selection alone does not provide an accessibility tree. After a successful program, a reminder lists any held keys and buttons with their window and desktop input mode. While one connection holds a key or button, another connection can use different keys or buttons. `getHeldInputs` reports both `window` and `system` holds. On failure, cancellation or reset, `releaseHeldInputs` releases both in reverse dispatch order. Window messages use the original recipient. Mouse releases convert the latest window position to that recipient’s client coordinates. At disconnect, the helper makes a final bounded release attempt. If it fails or times out, the helper silently discards that connection’s records.
+The program receives application and window identifiers, observations, and action results. Selection alone does not provide an accessibility tree. After a successful program, a reminder lists any held keys and buttons with their window and desktop input mode. While one connection holds a key or button, another connection can use different keys or buttons. `getHeldInputs` reports both `window` and `system` holds. On failure, cancellation or reset, `releaseHeldInputs` releases both in reverse dispatch order. Window messages use the original recipient. Mouse releases convert the latest pointer position in the window to that recipient’s client coordinates. If the original window or control was destroyed, the helper drops the corresponding window hold without reporting a dispatched release. System input still receives its up. A cancelled or interrupted window drag attempts to release at the last position it posted. At disconnect, the helper makes a final bounded release attempt. If it fails or times out, the helper silently discards that connection’s records.
 
 ##### Recent window activity
 

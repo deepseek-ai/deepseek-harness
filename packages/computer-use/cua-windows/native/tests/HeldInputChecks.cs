@@ -106,10 +106,10 @@ internal static class HeldInputChecks
         var start = events.Count;
         Key(a, 65, "a");
         inputs.WindowDown(a, target, 66, "b", true, () => events.Add("window:b:down"),
-            () => events.Add("window:b:up"), () => events.Add("window:b:repeat"), default);
+            () => events.Add("window:b:up"), () => events.Add("window:b:repeat"), () => false, default);
         Key(a, 67, "c");
-        inputs.WindowDown(a, target, 66, "b", true, () => throw new Exception("Duplicate window down"),
-            () => throw new Exception("Duplicate window up"), null, default);
+        inputs.WindowDown(a, target, 99, "b", true, () => throw new Exception("Duplicate window down"),
+            () => throw new Exception("Duplicate window up"), null, () => false, default);
         described = JsonSerializer.SerializeToElement(inputs.Get(a), WireJson.Options);
         check(described.GetArrayLength() == 3 && described[1].GetProperty("mode").GetString() == "window"
             && described[1].GetProperty("key").GetString() == "b" && described[1].GetProperty("windowId").GetString() == "72",
@@ -119,13 +119,69 @@ internal static class HeldInputChecks
             "65:down", "window:b:down", "67:down", "window:b:repeat", "67:up", "window:b:up", "65:up"]),
             "Release interleaved system and window input in reverse dispatch order");
 
+        var repeatStart = events.Count;
+        Key(a, 220, "backslash");
+        var repeat = inputs.ResolveKeyRepeat(a, target, "backslash", true, default);
+        check(repeat is not null && repeat(), "Resolve a repeat by name before consulting a new keyboard layout");
+        Key(a, 226, "backslash");
+        inputs.Up(a, "app", 72, "backslash", true);
+        check(inputs.Get(a).Length == 0 && events.Skip(repeatStart).SequenceEqual(["220:down", "220:down", "220:down", "220:up"]),
+            "A layout change cannot change the repeat or leave a second hold");
+        refuses(() => repeat!(), "INPUT_NOT_HELD");
+
+        using (var interrupted = new CancellationTokenSource())
+        {
+            try
+            {
+                inputs.WindowDown(a, target, 1, "left", false, () =>
+                {
+                    interrupted.Cancel();
+                    interrupted.Token.ThrowIfCancellationRequested();
+                }, () => throw new Exception("Unposted down has no up"), null, () => false, interrupted.Token);
+                throw new Exception("Expected cancellation before window dispatch");
+            }
+            catch (OperationCanceledException)
+            {
+                check(inputs.Release(a, default).Length == 0, "Cancellation before posting rolls back the window hold");
+            }
+        }
+
+        var gone = false;
+        var removed = 0;
+        bool Discard()
+        {
+            if (!gone) return false;
+            removed++;
+            return true;
+        }
+        void HoldWindowKey() => inputs.WindowDown(a, target, 66, "b", true, () => { },
+            () => throw new Exception("Do not post to a destroyed recipient"), () => { }, Discard, default);
+        HoldWindowKey();
+        gone = true;
+        check(!inputs.Up(a, "app", 72, "b", true) && removed == 1 && inputs.Get(a).Length == 0,
+            "An explicit up drops the destroyed recipient without claiming a dispatch");
+        gone = false;
+        HoldWindowKey();
+        Key(a, 65, "a");
+        gone = true;
+        check(inputs.Get(a).Length == 1 && removed == 2 && inputs.Release(a, default).Length == 1 && events.Last() == "65:up",
+            "Pruning a destroyed window leaves system input for release");
+        gone = false;
+        inputs.WindowDown(a, target, 1, "left", false, () => { }, () =>
+        {
+            gone = true;
+            throw new NativeFailure("WINDOW_CHANGED", "Recipient exited during post");
+        }, null, Discard, default);
+        check(inputs.Release(a, default).Length == 0 && removed == 3 && inputs.Get(a).Length == 0,
+            "A window destroyed during release leaves no hold or false release notice");
+
         var windowBlocked = false;
         bool WindowButton(Guid connection, HeldInputs.Target window) =>
             inputs.WindowDown(connection, window, 1, "left", false, () => events.Add("window:left:down"), () =>
             {
                 if (windowBlocked) throw new NativeFailure("INPUT_BLOCKED", "PostMessage failed");
                 events.Add("window:left:up");
-            }, null, default);
+            }, null, () => false, default);
         bool SystemButton() => inputs.Down(a, target, 1, "left",
             new() { Data = new() { Mouse = new() { Flags = 2 } } },
             new() { Data = new() { Mouse = new() { Flags = 4 } } }, default);
