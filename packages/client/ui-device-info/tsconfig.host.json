@@ -7,8 +7,6 @@
   },
   "include": [
     "src/index.ts",
-    "src/browser.ts",
-    "src/browser-ua.ts",
     "src/types.ts"
   ]
 }

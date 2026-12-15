@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createLiveSession, prepareStoredSession, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, prepareStoredSession, unsupportedInbox, unsupportedModel, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import type { ConfinedArgv, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
@@ -110,7 +110,7 @@ async function fixture(options: {
   await worktrees
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('archive-owner'), meta: { cwd: root } })
   const agent = agentFor(ctx, session)
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
   const worktree = await ctx.worktrees.create(agent, { name: 'archive-me' })
   return { ctx, root, session, agent, worktree, temporary, worktrees, confine }
 }
@@ -157,7 +157,7 @@ async function detachable(
 async function coldCreator(f: Fixture, id: string, options: { mode?: SandboxMode; cache?: boolean } = {}) {
   const owner = await detachable(f, id, { cwd: f.root })
   const agent = agentFor(f.ctx, owner.session)
-  const registration = f.ctx.agents.register(agent)
+  const registration = registerTestAgent(f.ctx, agent)
   await registration
   const worktree = await f.ctx.worktrees.create(agent, { name: id })
   if (options.mode !== undefined) owner.session.append('sandbox/mode', { mode: options.mode })
@@ -382,7 +382,7 @@ describe('archive-triggered worktree cleanup', () => {
       seed, inheritedEventCount: SessionLogOffset(seed.length), meta: { isSeeded: true, cwd: f.root },
     })
     const agent = agentFor(f.ctx, fork)
-    await f.ctx.agents.register(agent)
+    await registerTestAgent(f.ctx, agent)
     await f.ctx.workingDirectory.set(agent, f.root)
     expect(f.ctx.workingDirectory.get(fork)).toBe(f.root)
     await f.ctx.workspaceRegistry.archiveSession(f.session.id)
@@ -469,7 +469,7 @@ describe('archive-triggered worktree cleanup', () => {
     await entered.promise
     const other = await createLiveSession(f.ctx, { id: brandString<SessionId>('elsewhere'), meta: { cwd: f.root } })
     const otherAgent = agentFor(f.ctx, other)
-    await f.ctx.agents.register(otherAgent)
+    await registerTestAgent(f.ctx, otherAgent)
     expect(await f.ctx.workingDirectory.ensure(otherAgent)).toBe(f.root)
     let settledEntry = false
     const entering = f.ctx.workingDirectory.set(otherAgent, f.worktree.path)

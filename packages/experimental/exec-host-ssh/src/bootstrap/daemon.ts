@@ -11,6 +11,7 @@ import { installBinaryWithFallback, readBootstrapFile, tryBinarySources } from '
 import { SshExecHostError } from '../errors.ts'
 import { shellQuote, windowsNodeCommand, type SshCommandResult } from '../openssh.ts'
 import { downloadRipgrep, RIPGREP_TARBALL_MAX_BYTES, type RipgrepDownload } from './ripgrep.ts'
+import { SILENT_PROGRESS } from '../progress.ts'
 
 
 const metadataPrefix = '// dsh-exec-host-daemon '
@@ -82,9 +83,18 @@ const errorCodes = [
 const machine = { nodeVersion: z.string(), platform: z.string(), arch: z.string() }
 /**
  * The versioned ripgrep path beside the daemon, the SHA-256 digest of the regular file there, null when there is none,
- * and whether its directory admits a new file.
+ * whether its directory admits a new file, and the `rg` on the destination's `PATH` with the ripgrep version it
+ * reports, null when none answers there.
  */
-const ripgrepFile = z.object({ path: z.string().min(1), digest: z.string().nullable(), writable: z.boolean() }).strict()
+const ripgrepFile = z.object({
+  path: z.string().min(1), digest: z.string().nullable(), writable: z.boolean(),
+  onPath: z.object({ path: z.string().min(1), version: z.string() }).strict().nullable(),
+}).strict()
+/**
+ * ripgrep releases whose `rg` on a destination's `PATH` is used. Earlier releases accept `--sort` but print `--files`
+ * results unsorted, and `glob` returns paths in the order ripgrep prints them.
+ */
+const ripgrepOnPathRange = '>=14.0.0'
 const responseSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('ready'), daemonPath: z.string().min(1), ...machine }).strict(),
   z.object({ status: z.literal('missing'), daemonPath: z.string().min(1), ...machine, ripgrep: ripgrepFile }).strict(),
@@ -112,7 +122,7 @@ const downloadRipgrep = ${downloadRipgrep.toString()};
     try { dependencies[name] = require('node:' + name); }
     catch (error) { fail('EXEC_HOST_SSH_DEPENDENCY_MISSING', 'Node builtin node:' + name + ' is unavailable: ' + error.message); }
   }
-  const { fs, path, crypto, os } = dependencies;
+  const { fs, path, crypto, os, child_process: childProcess } = dependencies;
   // A daemon serves the protocol major it was built for, so releases of different majors keep their own file.
   daemonPath = daemonPath || path.join(os.homedir(), '.cache', 'dsh', 'daemon', 'daemon-' + request.protocol.major + '.js');
   // The name carries the release and target, so Harness releases that pin different ripgrep releases keep their own file.
@@ -142,6 +152,21 @@ const downloadRipgrep = ${downloadRipgrep.toString()};
   const writable = (directory) => {
     try { fs.accessSync(directory, fs.constants.W_OK | fs.constants.X_OK); return true; }
     catch (error) { return error.code === 'ENOENT'; }
+  };
+  // The first executable rg file in an absolute PATH directory and the ripgrep version it reports; null when there is
+  // none, it reports no ripgrep version, or it does not exit within the limit. The name has no extension, so a Windows
+  // destination finds none.
+  const ripgrepOnPath = (timeout) => {
+    const found = (process.env.PATH || '').split(path.delimiter).map((directory) => path.join(directory, 'rg')).find((candidate) => {
+      try { fs.accessSync(candidate, fs.constants.X_OK); return path.isAbsolute(candidate) && fs.statSync(candidate).isFile(); }
+      catch (error) { return false; }
+    });
+    if (found === undefined) return null;
+    let reported;
+    try { reported = childProcess.execFileSync(found, ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout, killSignal: 'SIGKILL' }); }
+    catch (error) { return null; }
+    const version = /^ripgrep (\d+\.\d+\.\d+)/.exec(reported);
+    return version === null ? null : { path: found, version: version[1] };
   };
   const incompatible = (detail) => fail('EXEC_HOST_SSH_DAEMON_INCOMPATIBLE', daemonPath + ': ' + detail + '. Choose an absent daemon path or remove the incompatible file after inspection.');
   const parseBanner = (line) => {
@@ -199,7 +224,10 @@ const downloadRipgrep = ${downloadRipgrep.toString()};
     && current.version === request.previous.version && current.digest === request.previous.digest;
   const initial = inspect();
   if (request.mode === 'probe') {
-    const ripgrep = { path: ripgrepPath, digest: regularDigest(ripgrepPath), writable: writable(path.dirname(ripgrepPath)) };
+    const ripgrep = {
+      path: ripgrepPath, digest: regularDigest(ripgrepPath), writable: writable(path.dirname(ripgrepPath)),
+      onPath: request.ripgrep === undefined ? null : ripgrepOnPath(request.lookupTimeoutMs),
+    };
     report(initial === null ? { status: 'missing', ripgrep } : { status: 'existing', ...initial, ripgrep });
   } else if (request.mode === 'ripgrep') {
     // Both the downloaded and the uploaded executable must have the pinned digest.
@@ -337,8 +365,8 @@ export interface Installation {
   /** Lowercase SHA-256 digest of the daemon bytes verified or installed at `daemonPath`. */
   readonly digest: string
   /**
-   * Absolute path of the installed ripgrep executable, or why none could be installed there; undefined when bootstrap
-   * was given no release to install.
+   * Absolute path of the destination's ripgrep executable, found on its `PATH` or installed beside the daemon, or why
+   * none could be installed there; undefined when bootstrap was given no release to install.
    */
   readonly ripgrep: { readonly path: string } | { readonly failure: string } | undefined
 }
@@ -359,7 +387,7 @@ export interface BootstrapConfig {
   readonly ripgrepFile?: string | undefined
   /** Time one tarball download may take. */
   readonly downloadTimeoutMs: number
-  /** Time one tarball download may go without receiving bytes. */
+  /** Time one tarball download may go without receiving bytes, and time the `rg` on `PATH` may take to report its version. */
   readonly downloadStallTimeoutMs: number
   /** Time the whole ripgrep setup may take: every download attempt, verification, the upload and installation. */
   readonly ripgrepSetupTimeoutMs: number
@@ -375,21 +403,24 @@ const sshUnavailable = (error: unknown): boolean => error instanceof RipgrepSshU
 /**
  * Resolve the remote daemon path and reconcile the daemon there with the local bundle: install a missing one, reuse one
  * that covers every required capability, or atomically replace one that predates a required capability or is a
- * different build of the same release. Then make the pinned ripgrep available beside it, at
+ * different build of the same release. The probe that inspects the daemon also asks the `rg` on the destination's
+ * `PATH` for its version, within `downloadStallTimeoutMs`: one that reports ripgrep 14.0.0 or later is used where it
+ * is, and nothing is installed. Otherwise make the pinned ripgrep available beside the daemon, at
  * `rg-<version>-<platform>-<arch>`: a regular file there with the pinned SHA-256 digest is reused; otherwise, when that
  * directory admits a new file, a configured local executable is checked against the pinned digest and uploaded without
  * downloading. Without one, the destination downloads and verifies the tarball first; if it fails, this host downloads
  * and verifies it and uploads the executable. The destination verifies the digest before atomically publishing the
  * executable with mode 0755. A symlink at its path is replaced, never followed. `ripgrepSetupTimeoutMs` bounds the
- * entire setup.
+ * entire installation.
  * @param run - strict-host-key SSH command runner; omitted input leaves stdin unused, and the signal ends the command.
  * @param config - destination, Node executable, optional absolute daemon path and the ripgrep download settings.
  * @param bundle - locally loaded daemon artifact.
- * @param release - pinned ripgrep release; undefined installs no ripgrep.
+ * @param release - pinned ripgrep release; undefined looks for no ripgrep and installs none.
  * @param signal - cancellation checked before each remote phase and after it settles.
- * @returns the daemon's path and SHA-256 digest, and ripgrep's path or why it could not be installed. A destination whose platform and
- * architecture the release has no build for, a directory that admits no new file, a failure of both downloads and an
- * installation that outlasts its budget leave the daemon usable.
+ * @param progress - receives the daemon and ripgrep stages and their diagnostic lines.
+ * @returns the daemon's path and SHA-256 digest, and ripgrep's path or why it could not be installed. Without a usable
+ * `rg` on `PATH`, a destination whose platform and architecture the release has no build for, a directory that admits no
+ * new file, a failure of both downloads and an installation that outlasts its budget leave the daemon usable.
  * @throws SshExecHostError for incompatible prerequisites, artifacts, a protocol a person must upgrade, or a failed
  * daemon installation; the reason of `signal` when it aborts.
  */
@@ -399,6 +430,7 @@ export async function bootstrapDaemon(
   bundle: DaemonBundle,
   release: BootstrapRelease<'ripgrep'> | undefined,
   signal: AbortSignal,
+  progress = SILENT_PROGRESS,
 ): Promise<Installation> {
   let daemonPath = config.daemonPath
   const phase = async <S extends Response['status']>(
@@ -457,10 +489,21 @@ export async function bootstrapDaemon(
   const installRipgrep = async (
     pinned: BootstrapRelease<'ripgrep'>, { platform, arch, ripgrep }: Extract<Response, { status: 'missing' | 'existing' }>,
   ): Promise<NonNullable<Installation['ripgrep']>> => {
+    if (ripgrep.onPath !== null) {
+      const { path, version } = ripgrep.onPath
+      if (satisfies(version, ripgrepOnPathRange)) {
+        progress.log('info', `Use ripgrep ${version} at ${path} on ${config.host}`)
+        return { path }
+      }
+      progress.log('info', `ripgrep ${version} at ${path} on ${config.host} does not satisfy ${ripgrepOnPathRange}`)
+    }
     const target = `${platform}-${arch}`
     const build = pinned.builds.find(candidate => candidate.target === target)?.artifact
     if (build === undefined) return { failure: `${config.host} runs ${target}, for which @vscode/ripgrep ${pinned.version} has no build` }
-    if (ripgrep.digest === build.executableSha256) return { path: ripgrep.path }
+    if (ripgrep.digest === build.executableSha256) {
+      progress.log('info', `Reuse installed ripgrep ${pinned.version} at ${ripgrep.path}`)
+      return { path: ripgrep.path }
+    }
     if (!ripgrep.writable) {
       return { failure: `ripgrep cannot be installed on ${config.host}, because ${posix.dirname(ripgrep.path)} admits no new file` }
     }
@@ -484,24 +527,33 @@ export async function bootstrapDaemon(
     try {
       if (config.ripgrepFile !== undefined) {
         try {
+          progress.log('info', `Read local ripgrep executable ${config.ripgrepFile}`)
           const bytes = await readBootstrapFile(config.ripgrepFile, { label: 'ripgrep', maxBytes: RIPGREP_TARBALL_MAX_BYTES, code: failed }, stop)
           const actual = createHash('sha256').update(bytes).digest('hex')
           if (actual !== build.executableSha256) throw new SshExecHostError(failed, `ripgrep SHA-256 mismatch: expected ${build.executableSha256}, found ${actual}`)
           await upload(bytes)
+          progress.log('info', `ripgrep installed at ${ripgrep.path}`)
           return { path: ripgrep.path }
         } catch (error) {
           signal.throwIfAborted()
           return { failure: `ripgrep could not be installed on ${config.host} from bootstrap.ripgrep.file: ${describeError(error)}` }
         }
       }
+      progress.log('info', `Download ripgrep ${pinned.version} on ${config.host}`)
       const acquired = await installBinaryWithFallback({
         remote: () => tryBinarySources(config.ripgrepSources,
           source => phase({ mode: 'ripgrep', sha256: build.executableSha256, download: download(source) }, ['ready'], undefined, stop), stop, failed, sshUnavailable),
         download: () => tryBinarySources(config.ripgrepSources, source => downloadRipgrep(download(source), stop), stop, failed),
         upload,
         cannotFallback: sshUnavailable,
-      }, signal)
-      if (acquired.ok) return { path: ripgrep.path }
+      }, signal, (remoteError) => {
+        progress.log('warn', `Downloading ripgrep on ${config.host} failed: ${describeError(remoteError)}`)
+        progress.log('info', `Download ripgrep on this host and upload it to ${config.host}`)
+      })
+      if (acquired.ok) {
+        progress.log('info', `ripgrep installed at ${ripgrep.path}`)
+        return { path: ripgrep.path }
+      }
       return {
         failure: `ripgrep could not be installed on ${config.host}; downloading on the destination failed: ${describeError(acquired.remoteError)}; `
           + `downloading on this host and uploading failed: ${describeError(acquired.hostError)}`,
@@ -514,13 +566,20 @@ export async function bootstrapDaemon(
     }
   }
 
-  const current = await phase({ mode: 'probe' }, ['missing', 'existing'])
+  progress.stage('daemon')
+  const current = await phase({ mode: 'probe', lookupTimeoutMs: config.downloadStallTimeoutMs }, ['missing', 'existing'])
   let digest = bundle.digest
   if (current.status === 'missing' || decide(config.host, current, bundle) === 'replace') {
     const previous = current.status === 'existing' ? { version: current.version, digest: current.digest } : undefined
+    progress.log('info', `Upload execution daemon to ${current.daemonPath}`)
     await phase({ mode: 'upload', previous }, ['ready'], bundle.source)
   } else {
     digest = current.digest
+    progress.log('info', `Reuse execution daemon at ${current.daemonPath}`)
   }
-  return { daemonPath: current.daemonPath, digest, ripgrep: release === undefined ? undefined : await installRipgrep(release, current) }
+  if (release === undefined) return { daemonPath: current.daemonPath, digest, ripgrep: undefined }
+  progress.stage('ripgrep')
+  const ripgrep = await installRipgrep(release, current)
+  if ('failure' in ripgrep) progress.log('warn', ripgrep.failure)
+  return { daemonPath: current.daemonPath, digest, ripgrep }
 }

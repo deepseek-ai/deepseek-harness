@@ -47,11 +47,10 @@ function workflow(file: string): Workflow {
 // Missing context properties use the Actions empty-string value.
 function evaluate(expression: string, context: Record<string, string | boolean>): unknown {
   const source = expression.trim().replace(/^\$\{\{|\}\}$/g, '')
-    .replace(/\b(?:github|vars|runner|inputs|needs|steps)(?:\.[a-zA-Z_][a-zA-Z_0-9-]*)+/g,
+    .replace(/\b(?:github|vars|runner|inputs|steps)(?:\.[a-zA-Z_][a-zA-Z_0-9-]*)+/g,
       key => JSON.stringify(context[key] ?? ''))
   return runInNewContext(source, {
     fromJSON: JSON.parse, startsWith: (value: string, prefix: string) => value.startsWith(prefix),
-    cancelled: () => context['cancelled'] ?? false,
   }, { timeout: 1000 })
 }
 
@@ -185,7 +184,7 @@ it('keeps vendor publication manual and entirely hosted', () => {
   expect(Object.keys(publish.on)).toEqual(['workflow_dispatch'])
   for (const job of Object.values(publish.jobs)) expect(job['runs-on']).toBe(hosted)
 })
-it('keeps DSH publication manual, selects the macOS helper and builds a fresh Windows helper', () => {
+it('keeps DSH publication manual, selects the macOS and signed Windows helpers', () => {
   const publish = workflow('release-publish.yml')
   expect(Object.keys(publish.on)).toEqual(['workflow_dispatch'])
   const helper = publish.jobs['cua-helper-macos']!
@@ -194,7 +193,11 @@ it('keeps DSH publication manual, selects the macOS helper and builds a fresh Wi
     uses: './.github/workflows/cua-helper-package-macos.yml',
     with: { reuse: true, preset: 'production', cua_macos_run_id: '${{ inputs.cua_macos_run_id }}' },
   })
-  expect(publish.jobs['cua-helper-windows']).toEqual({ if: helper.if, uses: './.github/workflows/cua-helper-package-windows.yml' })
+  expect(publish.jobs['cua-helper-windows']).toEqual({
+    if: helper.if, uses: './.github/workflows/cua-helper-package-windows.yml',
+    with: { sign: true, cua_windows_run_id: '${{ inputs.cua_windows_run_id }}' },
+  })
+  expect(publish.on['workflow_dispatch']).toMatchObject({ inputs: { cua_windows_run_id: { type: 'string', default: '' } } })
   for (const [name, job] of Object.entries(publish.jobs)) {
     if (name !== 'cua-helper-macos' && name !== 'cua-helper-windows') expect(job['runs-on']).toBe(hosted)
   }
@@ -305,59 +308,163 @@ it('skips installation and signing on a helper match and exports the original pr
     expect(evaluate(step.if!, { 'steps.retained.outputs.artifact-id': '456' })).toBe(false)
     expect(evaluate(step.if!, { 'steps.retained.outputs.artifact-id': '' })).toBe(true)
   }
-  expect(job.outputs).toMatchObject({
+})
+
+it.each(['macos', 'windows'])('identifies the original %s helper artifact and build', (platform) => {
+  const job = workflow(`cua-helper-package-${platform}.yml`).jobs['package']!
+  expect(job.outputs).toEqual({
     'artifact-id': '${{ steps.retained.outputs.artifact-id || steps.upload.outputs.artifact-id }}',
     'run-id': '${{ steps.retained.outputs.run-id || github.run_id }}',
     'build-key': '${{ steps.build-inputs.outputs.build-key }}',
   })
+  const upload = job.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'))
+  const name = [`cua-helper-${platform}`, '${{ github.run_id }}', '${{ github.run_attempt }}', '${{ steps.build-inputs.outputs.build-key }}'].join('-')
+  expect(upload?.with?.name).toBe(name)
 })
 
-it.each(['macos', 'windows'])('uploads an artifact named for the %s helper and its exact build', (platform) => {
-  const steps = workflow(`cua-helper-package-${platform}.yml`).jobs['package']!.steps
-  const upload = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'))
-  const build = platform === 'macos' ? '${{ steps.build-inputs.outputs.build-key }}' : '${{ steps.metadata.outputs.build-key }}'
-  expect(upload?.with?.name).toBe([`cua-helper-${platform}`, '${{ github.run_id }}', '${{ github.run_attempt }}', build].join('-'))
-})
-
-it('downloads the selected macOS producer artifact and verifies its build key before packing', () => {
+it.each([
+  ['macos', 'dist/cua-helper', 'Stage verified macOS helper applications'],
+  ['windows', 'dist/cua-helper-windows', 'Stage Windows CUA helper'],
+])('stages the selected %s artifact after building and before packing', (platform, path, stageName) => {
   const publish = workflow('release-publish.yml')
   expect(publish.permissions).toEqual({ contents: 'read', actions: 'read' })
   const pack = publish.jobs['pack']!
   expect(pack.permissions).toEqual({ contents: 'read', actions: 'read' })
-  const download = pack.steps.find(step => step.name === 'Download selected macOS CUA helper')!
-  expect(download).toMatchObject({ uses: 'actions/download-artifact@v8.0.1', with: {
-    'artifact-ids': '${{ needs.cua-helper-macos.outputs.artifact-id }}', 'run-id': '${{ needs.cua-helper-macos.outputs.run-id }}',
-    'github-token': '${{ github.token }}', path: 'dist/cua-helper',
-  } })
+  const download = pack.steps.find(step => step.with?.path === path)!
+  const producer = 'needs.cua-helper-' + platform + '.outputs'
+  expect(download.uses).toBe('actions/download-artifact@v8.0.1')
+  expect(download.with).toEqual({
+    'artifact-ids': '${{ ' + producer + '.artifact-id }}', 'run-id': '${{ ' + producer + '.run-id }}',
+    'github-token': '${{ github.token }}', path,
+  })
   expect(download.if).toBeUndefined()
-  expect(download.with?.name).toBeUndefined()
-  const stage = pack.steps.find(step => step.name === 'Stage verified macOS helper applications')!
+  const stage = pack.steps.find(step => step.name === stageName)!
   expect(stage.if).toBeUndefined()
-  expect(stage.env).toEqual({ CUA_EXPECTED_BUILD_KEY: '${{ needs.cua-helper-macos.outputs.build-key }}' })
-  expect(stage.run).toContain('scripts/cua-helper/stage.ts --from dist/cua-helper/extracted')
+  if (platform === 'macos') {
+    expect(stage.env).toEqual({ CUA_EXPECTED_BUILD_KEY: '${{ needs.cua-helper-macos.outputs.build-key }}' })
+    expect(stage.run).toContain('scripts/cua-helper/stage.ts --from dist/cua-helper/extracted')
+  } else {
+    expect(stage.env).toEqual({ CUA_BUILD_KEY: '${{ needs.cua-helper-windows.outputs.build-key }}' })
+    expect(stage.run).toContain('.signing == "authenticode" and .commit == env.GITHUB_SHA and .buildKey == env.CUA_BUILD_KEY')
+    expect(stage.run).toContain('dest=packages/computer-use/cua-windows/native/bin/win-x64')
+    expect(stage.run).toContain('unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d "$dest"')
+  }
   expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.indexOf(download))
   expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.findIndex(step => step.name === 'Build'))
   expect(pack.steps.indexOf(stage)).toBeLessThan(pack.steps.findIndex(step => step.name === 'Pack release tarballs'))
 })
 
-it('downloads and extracts the Windows CUA helper into the provider before packing', () => {
-  const pack = workflow('release-publish.yml').jobs['pack']!
-  const download = pack.steps.find(step => step.name === 'Download Windows CUA helper')!
-  expect(download).toMatchObject({ uses: 'actions/download-artifact@v8.0.1', with: {
-    'artifact-ids': '${{ needs.cua-helper-windows.outputs.artifact-id }}',
-    'run-id': '${{ needs.cua-helper-windows.outputs.run-id }}',
-    'github-token': '${{ github.token }}', path: 'dist/cua-helper-windows',
-  } })
-  expect(download.if).toBeUndefined()
-  expect(download.with?.name).toBeUndefined()
-  const stage = pack.steps.find(step => step.name === 'Stage Windows CUA helper')!
-  expect(stage.if).toBeUndefined()
-  expect(stage.env).toBeUndefined()
-  expect(stage.run).toContain('dest=packages/experimental/cua-windows/native/bin/win-x64')
-  expect(stage.run).toContain('unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d "$dest"')
-  expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.indexOf(download))
-  expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.findIndex(step => step.name === 'Build'))
-  expect(pack.steps.indexOf(stage)).toBeLessThan(pack.steps.findIndex(step => step.name === 'Pack release tarballs'))
+function checkHelperRef(step: Step, env: NodeJS.ProcessEnv, allowed: boolean, diagnostic: string): void {
+  const source = /^node -e '([\s\S]+)'$/u.exec(step.run!.trim())?.[1]
+  expect(source).toBeDefined()
+  const cwd = mkdtempSync(join(tmpdir(), 'cua-workflow-ref-'))
+  onTestFinished(() => { rmSync(cwd, { recursive: true, force: true }) })
+  writeFileSync(join(cwd, 'package.json'), JSON.stringify({ version: '1.2.3' }))
+  const result = spawnSync(process.execPath, ['-e', source!], {
+    cwd, encoding: 'utf8', timeout: 15_000, env: { SystemRoot: process.env.SystemRoot, ...env },
+  })
+  expect(result.error).toBeUndefined()
+  expect(result.signal).toBeNull()
+  expect(result.status, result.stderr).toBe(allowed ? 0 : 1)
+  if (!allowed) expect(result.stderr).toContain(diagnostic)
+}
+
+it.each([
+  ['refs/heads/master', 'workflow_dispatch', true],
+  ['refs/tags/dsh-v1.2.3', 'workflow_dispatch', true],
+  ['refs/tags/dsh-v1.2.4', 'workflow_dispatch', false],
+  ['refs/heads/topic', 'workflow_dispatch', false],
+  ['refs/heads/dsh-v1.2.3', 'workflow_dispatch', false],
+  ['refs/heads/master', 'pull_request_target', false],
+] as const)('checks the Windows signing source %s on %s immediately after checkout', (ref, event, allowed) => {
+  const steps = workflow('cua-helper-package-windows.yml').jobs['package']!.steps
+  const validation = steps[2]!
+  expect(validation).toMatchObject({ id: 'validate-signing-source', if: 'inputs.sign' })
+  expect(validation).not.toHaveProperty('continue-on-error')
+  checkHelperRef(validation, { GITHUB_REF: ref, GITHUB_EVENT_NAME: event }, allowed, 'Windows npm signing requires')
+})
+
+it('resets the persistent Windows signing checkout before Git can traverse pnpm junctions', () => {
+  const desktop = workflow('windows-package.yml').jobs['package']!.steps
+  const reset = desktop.find(step => step.name === 'Reset packaging checkout')!
+  const steps = workflow('cua-helper-package-windows.yml').jobs['package']!.steps
+  expect(reset.run).toBeTruthy()
+  expect(steps[0]).toEqual({ ...reset, if: 'inputs.sign' })
+  expect(steps[1]?.uses).toMatch(/^actions\/checkout@/u)
+})
+
+it('retains Windows signing diagnostics even on failure, only after source validation succeeds', () => {
+  const job = workflow('cua-helper-package-windows.yml').jobs['package']!
+  expect(job.steps.at(-1)).toMatchObject({
+    if: "always() && inputs.sign && steps.validate-signing-source.outcome == 'success' && steps.retained.outputs.artifact-id == ''",
+    'continue-on-error': true,
+    uses: 'actions/upload-artifact@v7.0.1',
+    with: {
+      name: 'cua-windows-signing-logs-${{ github.run_id }}-${{ github.run_attempt }}',
+      path: '${{ github.workspace }}/apps/desktop/.desktop-build/packaging-runs/',
+      'include-hidden-files': true, 'if-no-files-found': 'warn', 'retention-days': 14,
+    },
+  })
+  expect(job.steps.find(step => step.with?.path === 'dist/cua-helper-win-x64.zip')).toMatchObject({ id: 'upload' })
+})
+
+it('signs only npm builds and hashes the verified files before archiving', () => {
+  const helper = workflow('cua-helper-package-windows.yml')
+  expect(Object.keys(helper.on).sort()).toEqual(['workflow_call', 'workflow_dispatch'])
+  expect(helper.on['workflow_dispatch']).toBeNull()
+  expect(helper.on['workflow_call']).toMatchObject({
+    inputs: { sign: { type: 'boolean', default: false }, cua_windows_run_id: { type: 'string', default: '' } },
+  })
+  expect(workflow('dsh-internal-release.yml').jobs['cua-helper-windows']!.with).toBeUndefined()
+  expect(Object.keys(helper.jobs)).toEqual(['package'])
+  const job = helper.jobs['package']!
+  expect(job.needs).toBeUndefined()
+  expect(job.if).toBeUndefined()
+  expect(job).toHaveProperty('concurrency', {
+    group: "${{ inputs.sign && 'ci4web-package' || format('cua-windows-{0}-{1}', github.run_id, github.run_attempt) }}",
+    queue: 'max', 'cancel-in-progress': false,
+  })
+  expect(job.steps.find(step => step.name === 'Install signing dependencies')?.run)
+    .toBe('pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile')
+  expect(evaluate(job['runs-on'], { 'inputs.sign': true })).toBe('dsh-win-package-trial')
+  expect(evaluate(job['runs-on'], { 'inputs.sign': false })).toBe('windows-latest')
+  const signing = job.steps.find(step => step.run === 'node --import tsx/esm scripts/cua-helper/sign-windows.ts')!
+  expect(signing).toMatchObject({ if: "inputs.sign && steps.retained.outputs.artifact-id == ''", id: 'signing' })
+  const metadata = job.steps.find(step => step.name === 'Add helper metadata')!
+  expect(metadata.env).toEqual({
+    SIGNED: "${{ steps.signing.outcome == 'success' }}", CUA_BUILD_KEY: '${{ steps.build-inputs.outputs.build-key }}',
+  })
+  expect(metadata.run).toContain("signing = if ($env:SIGNED -eq 'true') { 'authenticode' } else { 'unsigned' }")
+  expect(metadata.run).toContain('Get-FileHash $_.FullName -Algorithm SHA256')
+  const names = job.steps.map(step => step.name)
+  expect(names.indexOf('Publish Windows CUA helper')).toBeGreaterThan(-1)
+  expect(job.steps.indexOf(signing)).toBeGreaterThan(names.indexOf('Publish Windows CUA helper'))
+  expect(job.steps.indexOf(metadata)).toBeGreaterThan(job.steps.indexOf(signing))
+  expect(names.indexOf('Archive publish output')).toBeGreaterThan(job.steps.indexOf(metadata))
+})
+
+it('reuses the original Windows ZIP without signing or uploading a copy', () => {
+  const helper = workflow('cua-helper-package-windows.yml')
+  expect(helper.permissions).toEqual({ contents: 'read', actions: 'read' })
+  const job = helper.jobs['package']!
+  const selection = job.steps.find(step => step.name === 'Find reusable signed Windows CUA helper')!
+  expect(selection).toMatchObject({
+    id: 'retained', if: 'inputs.sign', run: 'node scripts/cua-helper/select-artifact.ts --windows',
+    env: { GH_TOKEN: '${{ github.token }}', CUA_WINDOWS_RUN_ID: '${{ inputs.cua_windows_run_id }}', CUA_BUILD_KEY: '${{ steps.build-inputs.outputs.build-key }}' },
+  })
+  const inputs = job.steps.find(step => step.name === 'Record Windows CUA helper build inputs')!
+  expect(inputs.run).toContain('$env:GITHUB_SHA`n$sdk`nwin-x64')
+  expect(job.steps.indexOf(inputs)).toBeLessThan(job.steps.indexOf(selection))
+  const build = job.steps.slice(job.steps.indexOf(selection) + 1, -1)
+  expect(build).toHaveLength(8)
+  for (const step of build) {
+    expect(evaluate(step.if!, { 'inputs.sign': true, 'steps.retained.outputs.artifact-id': '456' })).toBe(false)
+    expect(evaluate(step.if!, { 'inputs.sign': true, 'steps.retained.outputs.artifact-id': '' })).toBe(true)
+  }
+  expect(build.filter(step => evaluate(step.if!, { 'inputs.sign': false })).map(step => step.name ?? step.uses)).toEqual([
+    'Restore locked Windows helper and run protocol checks', 'Publish Windows CUA helper', 'Add helper metadata',
+    'Archive publish output', 'actions/upload-artifact@v7.0.1',
+  ])
 })
 
 it('checks out the Actions run commit and exposes only the preset on the manual helper form', () => {
@@ -383,21 +490,9 @@ it.each([
   ['refs/pull/42/merge', 'test', false, 'Select a trusted repository branch or release tag'],
   ['', 'test', false, 'Select a trusted repository branch or release tag'],
 ] as const)('validates the run ref %s and preset %s before dependency installation', (ref, preset, accepted, diagnostic) => {
-  const directory = mkdtempSync(join(tmpdir(), 'cua-workflow-ref-'))
-  onTestFinished(() => { rmSync(directory, { recursive: true, force: true }) })
-  writeFileSync(join(directory, 'package.json'), JSON.stringify({ version: '1.2.3' }))
   const job = workflow('cua-helper-package-macos.yml').jobs['package']!
   const validation = job.steps.find(step => step.name === 'Validate run ref and preset')!
-  const source = /^node -e '([\s\S]+)'$/u.exec(validation.run!.trim())?.[1]
-  expect(source).toBeDefined()
-  const result = spawnSync(process.execPath, ['-e', source!], {
-    cwd: directory, encoding: 'utf8', timeout: 60_000,
-    env: { ...process.env, GITHUB_REF: ref, DSH_PACKAGING_PRESET: preset, PACKAGE_SOURCE_REF: 'refs/tags/dsh-v0.0.0' },
-  })
-  expect(result.error).toBeUndefined()
-  expect(result.signal).toBeNull()
-  expect(result.status, result.stderr).toBe(accepted ? 0 : 1)
-  if (!accepted) expect(result.stderr).toContain(diagnostic)
+  checkHelperRef(validation, { GITHUB_REF: ref, DSH_PACKAGING_PRESET: preset, PACKAGE_SOURCE_REF: 'refs/tags/dsh-v0.0.0' }, accepted, diagnostic)
   expect(job.steps.indexOf(validation)).toBeLessThan(job.steps.findIndex(step => step.name === 'Record CUA helper build inputs'))
 })
 

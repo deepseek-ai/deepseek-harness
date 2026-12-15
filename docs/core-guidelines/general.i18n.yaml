@@ -60,8 +60,8 @@
   en: b9b5449b4e5cc2bf
   zh: fa9be57f4cf4a267
 /g-general/g-3-add-a-gate-with-every-new-rule-that-a-script-can-check/note:
-  en: eb3f42b5e9b91cb5
-  zh: c8e994f5dfaba3d5
+  en: 35e3a237610eb4df
+  zh: b6192036113719cc
 /g-general/g-3-add-a-gate-with-every-new-rule-that-a-script-can-check/enforcement:
   en: c5cac5841b316c5d
   zh: 4007a45f7e1172ae
@@ -102,14 +102,14 @@
   en: d716bcca45e6a66e
   zh: 88604d5e0c972dd1
 /g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/alternative:
-  en: 350bcc90cf3fab6b
-  zh: 06c442e27628fef9
+  en: 1f7ebba4c916d55c
+  zh: 39d5b85ca6d4a96f
 /g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/exception:
-  en: 1aad3520b35c129e
-  zh: c9a597e8f3aa96be
+  en: 6fb59eb6eb31d05f
+  zh: 44890fca35cf010c
 /g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/note:
-  en: d28e269dc9e1b752
-  zh: 8f8d4200b7dbafdb
+  en: 3e728cd1b50b73d4
+  zh: 84f60070b1056083
 /g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/enforcement:
   en: 359f61e1caadb518
   zh: e0cac54c6f4619fc

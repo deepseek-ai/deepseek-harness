@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { globSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
+import ts from 'typescript'
 import { afterEach, describe, expect, it } from 'vitest'
 import { collectProjectReferenceFaceViolations } from './project-reference-faces.ts'
 
@@ -96,5 +97,40 @@ describe('Project Reference compiler faces', () => {
       'packages/core/client-consumer/tsconfig.json: Project Reference "../../api/split/tsconfig.host.json" enters split project packages/api/split from a Client config; reference "packages/api/split/tsconfig.client.json" instead',
       'packages/core/host-consumer/tsconfig.json: Project Reference "../../api/split/tsconfig.client.json" enters split project packages/api/split from a Host config; reference "packages/api/split/tsconfig.host.json" instead',
     ])
+  })
+
+  it('partitions apps/web/tests by glob across tsconfig.host.json and apps/web/tsconfig.json', () => {
+    const repoRoot = resolve(import.meta.dirname, '..')
+    const parse = (configPath: string) => {
+      const read = ts.readConfigFile(configPath, file => ts.sys.readFile(file))
+      expect(read.error).toBeUndefined()
+      const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, dirname(configPath))
+      return {
+        raw: read.config as { include?: string[]; exclude?: string[] },
+        files: new Set(parsed.fileNames.map(file => relative(repoRoot, file).split(sep).join('/'))),
+      }
+    }
+    const host = parse(resolve(repoRoot, 'tsconfig.host.json'))
+    const web = parse(resolve(repoRoot, 'apps/web/tsconfig.json'))
+
+    // Neither tsconfig should reintroduce per-file apps/web/tests/* lists.
+    const concreteWebTestEntry = (entry: string) =>
+      /(?:^|\/)tests\//.test(entry) && !entry.includes('*')
+    expect([...(host.raw.include ?? []), ...(host.raw.exclude ?? [])].filter(entry => entry.startsWith('apps/web/tests/') && !entry.includes('*'))).toEqual([])
+    expect([...(web.raw.include ?? []), ...(web.raw.exclude ?? [])].filter(concreteWebTestEntry)).toEqual([])
+
+    const webTestFiles = globSync(['apps/web/tests/**/*.ts', 'apps/web/tests/**/*.tsx'], { cwd: repoRoot })
+      .map(file => file.split(sep).join('/'))
+      .sort()
+    expect(webTestFiles.length).toBeGreaterThan(0)
+    const uncovered = webTestFiles.filter(file => !host.files.has(file) && !web.files.has(file))
+    const duplicated = webTestFiles.filter(file => host.files.has(file) && web.files.has(file))
+    const wrongFace = webTestFiles.filter((file) => {
+      const isClient = /\.client\.[^/]+$/.test(file)
+      return isClient ? !web.files.has(file) : !host.files.has(file)
+    })
+    expect(uncovered).toEqual([])
+    expect(duplicated).toEqual([])
+    expect(wrongFace).toEqual([])
   })
 })

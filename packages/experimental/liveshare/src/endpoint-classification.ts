@@ -207,6 +207,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'claudeCodeMods/watchBand': 'owner-only', // owner Claude Code mods UI
   'cotTranslation/limits': 'owner-only', // owner chain-of-thought translation UI
   'cotTranslation/translate': 'owner-only', // owner chain-of-thought translation UI
+  'cuaAccess/animationsAvailable': 'owner-only', // owner computer-use permissions
   'cuaAccess/applicationIcons': 'owner-only', // owner computer-use permissions
   'cuaAccess/applications': 'owner-only', // owner computer-use permissions
   'cuaAccess/enablePersistentPtc': 'owner-only', // owner computer-use permissions
@@ -216,6 +217,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'cuaAccess/requestPermission': 'owner-only', // owner computer-use permissions
   'cuaAccess/retryApproval': 'owner-only', // owner computer-use permissions
   'cuaAccess/revoke': 'owner-only', // owner computer-use permissions
+  'cuaAccess/sessionAppIcon': 'owner-only', // owner computer-use permissions
+  'cuaAccess/sessionApps': 'owner-only', // owner computer-use permissions
   'cuaAccess/setSystemInputBlocked': 'owner-only', // owner computer-use permissions
   'cuaAccess/systemInputConfiguration': 'owner-only', // owner computer-use permissions
   'cuaAccess/systemStatus': 'owner-only', // owner computer-use permissions

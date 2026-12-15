@@ -1,0 +1,70 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/computer-use/cua/README.md
+/:
+  en: ed2539c6d12f814a
+  zh: 55a6c9d7f0d21fb7
+/deepseek-ai-dsh-cua:
+  en: 69e4517596d3c94f
+  zh: 66b55bb26affd116
+/deepseek-ai-dsh-cua/summary:
+  en: 7d9662a3f14dddc4
+  zh: 526fb51ae76cb44a
+/deepseek-ai-dsh-cua/table-of-contents:
+  en: 55c57ba6018bdde9
+  zh: 824ac31b2b6601f3
+/deepseek-ai-dsh-cua/use-this-package:
+  en: 491232767b2d28b8
+  zh: 882f4ece88d3d5c2
+/deepseek-ai-dsh-cua/use-this-package/action-rows-in-the-conversation:
+  en: bd083b98f3c61e6b
+  zh: 443fdb85fd5e711d
+/deepseek-ai-dsh-cua/use-this-package/permission-controls:
+  en: beb30368c0dbf774
+  zh: e2165bbc514356b2
+/deepseek-ai-dsh-cua/use-this-package/computer-use-skill-switch:
+  en: e7eac5115fb6acea
+  zh: 8dc9d7ad581d0fb4
+/deepseek-ai-dsh-cua/understand-the-implementation:
+  en: ad73c376c1499d57
+  zh: d204b12b1e534742
+/deepseek-ai-dsh-cua/further-exploration:
+  en: 1204816f492b9564
+  zh: d72f2bc47a264aa3
+/deepseek-ai-dsh-cua/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-cua/model-experience/authorized-application-operations:
+  en: 0faf1e4d409d61aa
+  zh: 1866dd0b702f2a26
+/deepseek-ai-dsh-cua/model-experience/authorized-application-operations/what-the-model-sees:
+  en: 298d977dad98c550
+  zh: a686164fdf02789a
+/deepseek-ai-dsh-cua/model-experience/authorized-application-operations/token-effect:
+  en: b9b9827c0baf946d
+  zh: 137bf1a711bba968
+/deepseek-ai-dsh-cua/model-experience/authorized-application-operations/kv-cache-effect:
+  en: 2d5df52dafa1d940
+  zh: 06e815759b9150c3
+/deepseek-ai-dsh-cua/model-experience/computer-use-skill:
+  en: e439ee17abf4198c
+  zh: a30f902a8d2f1d30
+/deepseek-ai-dsh-cua/model-experience/computer-use-skill/what-the-model-sees:
+  en: 159b480ea74e3c69
+  zh: bdba8893009ed521
+/deepseek-ai-dsh-cua/model-experience/computer-use-skill/what-the-model-sees/catalog-description-verbatim:
+  en: a40fe6a294258114
+  zh: 982dec72b8a31ee1
+/deepseek-ai-dsh-cua/model-experience/computer-use-skill/token-effect:
+  en: c11867f1bc96272c
+  zh: cff54eeb9ff9fc67
+/deepseek-ai-dsh-cua/model-experience/computer-use-skill/kv-cache-effect:
+  en: 81c3a588450aae76
+  zh: aadfdd09a2ef3aa5
+/deepseek-ai-dsh-cua/known-limitations-and-deferred-work:
+  en: e2a21cd1e8c63112
+  zh: 0db0794a6a1a7f76
+/deepseek-ai-dsh-cua/known-limitations-and-deferred-work/dev-note:
+  en: 0a1253c6f7b5e8b9
+  zh: 9f56528562c7c914

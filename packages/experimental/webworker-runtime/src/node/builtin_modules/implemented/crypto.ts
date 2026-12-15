@@ -3,10 +3,12 @@
  * synchronous digests Node's streaming Hash object provides (SubtleCrypto is
  * async, and every caller here hashes synchronously).
  */
+import { hmac } from '@noble/hashes/hmac.js'
 import { sha1 } from '@noble/hashes/legacy.js'
 import { sha256, sha512 } from '@noble/hashes/sha2.js'
 import { randomUUID as mintUUID } from '@deepseek-ai/dsh-util-crypto'
 import { Buffer } from 'buffer'
+import { notAvailableError } from '../../notImplementedFail.ts'
 
 type Hasher = (input: Uint8Array) => Uint8Array
 
@@ -41,6 +43,25 @@ export function createHash(algorithm: string): Hash {
   if (hasher === undefined) {
     throw new Error(`web-preview: node:crypto.createHash("${algorithm}") is not available in the worker host`)
   }
+  return streamingDigest(hasher)
+}
+
+/**
+ * Create the synchronous HMAC used by the browser login issuers.
+ * @param algorithm - SHA-256 digest name.
+ * @param key - secret key bytes or a UTF-8 string.
+ * @returns the streaming update/digest methods.
+ * @throws An error with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` for unsupported algorithms.
+ */
+export function createHmac(algorithm: string, key: string | Uint8Array): Hash {
+  if (algorithm.toLowerCase() !== 'sha256') {
+    throw notAvailableError('node:crypto', `createHmac(${JSON.stringify(algorithm)})`)
+  }
+  const secret = Buffer.from(toBytes(key))
+  return streamingDigest(data => hmac(sha256, secret, data))
+}
+
+function streamingDigest(hasher: Hasher): Hash {
   const chunks: Uint8Array[] = []
   const hash: Hash = {
     update(data) {
@@ -109,18 +130,17 @@ export const webcrypto = globalThis.crypto
 export const __esModule = true
 
 /**
- * The `node:crypto` declarations this module stands in for. Three members keep
- * this module's own types: Node declares `createHash` as returning a Transform
- * stream, while this Hash is the synchronous update/digest pair the host tree
- * calls; `webcrypto` is the browser `Crypto` object, whose `subtle` face is
+ * The `node:crypto` declarations this module stands in for. The digest methods keep
+ * this module’s synchronous update/digest interface. Node returns Transform streams.
+ * `webcrypto` is the browser `Crypto` object, whose `subtle` face is
  * declared by the DOM library rather than by Node; and `getRandomValues` accepts
  * only a typed-array view, the values WebCrypto can fill, where Node's
  * declaration also admits a bare `ArrayBuffer`.
  */
-type NodeFace = Partial<Omit<typeof import('node:crypto'), 'createHash' | 'getRandomValues' | 'webcrypto'>>
-  & Record<'createHash' | 'getRandomValues' | 'webcrypto', unknown>
+type NodeFace = Partial<Omit<typeof import('node:crypto'), 'createHash' | 'createHmac' | 'getRandomValues' | 'webcrypto'>>
+  & Record<'createHash' | 'createHmac' | 'getRandomValues' | 'webcrypto', unknown>
 
 /** CommonJS default export: the members `require()` hands a caller of this module. */
 export default {
-  createHash, randomBytes, randomUUID, getRandomValues, randomInt, webcrypto,
+  createHash, createHmac, randomBytes, randomUUID, getRandomValues, randomInt, webcrypto,
 } satisfies NodeFace

@@ -26,7 +26,7 @@ kind: "package-bundle"
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
-[`cordis.patch.yml`](cordis.patch.yml) 以所有帧转发消费者 bundle 共用的行 `frame-forwarding` 插入[帧转发](../frame-forwarding/README.zh.md)，使其他已启用的消费者运行在同一个实例上，然后以行 `office-preview` 插入 [Office 预览](../client-ui-office-frame-forwarding/README.zh.md)。此 bundle 不提供任何 Electron 主进程代码或 preload：[Desktop 应用](../../../apps/desktop/README.zh.md)持有通用的共享纹理 API 及其跳转与 ingress addon、`dshDesktop.textures` preload 桥接以及 Desktop Host 的 `sharedTexture` 服务；帧转发包持有在 Desktop Host 进程中运行的原生接收器及其 renderer 侧视图；Office 预览消费两者。Office Host 插件向其 Client 报告 `availability`，Client 仅在 Desktop 文档中、且 Host 通过帧转发本地渲染此工作区时才注册原生预览。bundle 的包名不带 `experimental` 前缀，因此能力移出实验分组时，启用它的 profile 保留其引用；依赖隔离和晋升仍由实验性分类约束。
+[`cordis.patch.yml`](cordis.patch.yml) 让 Web 组合的 `frame-forwarding` 行在自动电脑操作关闭时也能提供帧转发，并加载 [Office 预览](../client-ui-office-frame-forwarding/README.zh.md)。Desktop 提供共享纹理，Office 预览和窗口投屏共用一个接收器。
 
 <a id="model-experience"></a>
 ## 模型体验

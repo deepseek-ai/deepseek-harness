@@ -33,7 +33,13 @@
       "path": "../../client/resources"
     },
     {
+      "path": "../../client/shortcuts/tsconfig.client.json"
+    },
+    {
       "path": "../../client/store"
+    },
+    {
+      "path": "../../client/ui-chat/tsconfig.client.json"
     },
     {
       "path": "../../client/ui-commands"
@@ -67,6 +73,9 @@
     },
     {
       "path": "../../core/session"
+    },
+    {
+      "path": "../../session/message-quotes"
     },
     {
       "path": "../../session/session-projection"

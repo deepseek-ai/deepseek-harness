@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/testing/2026-09-27-plugin-manager-git-child-environment.md
+2026-09-27-plugin-manager-git-child-environment.md: faa3f821392457edd5844bbaee64cd659e50354b
+2026-09-27-plugin-manager-git-child-environment.zh.md: d2ab4a303a56856d6d9b4eab6ba424ec5ca1ba39

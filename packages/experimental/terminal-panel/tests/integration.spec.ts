@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import { MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, provideWorkingDirectoryFixture, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { TerminalController } from '@deepseek-ai/dsh-api-terminal-controller'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -39,7 +39,7 @@ describe.skipIf(process.platform === 'win32')('sidebar terminals in a real shell
         policy: session => ctx.sandboxPolicy.resolve({ session }),
       }, config))
       const owner = await agentFor(ctx, 'panel-session', { cwd: root })
-      await ctx.agents.register(owner)
+      await registerTestAgent(ctx, owner)
 
       const opened = await ctx.terminals.spawn(owner, { type: 'shell', name: 'dev server', cwd: root })
       expect(controller.list(owner.id)).toEqual([expect.objectContaining({

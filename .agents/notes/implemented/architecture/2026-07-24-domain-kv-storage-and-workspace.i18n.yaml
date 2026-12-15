@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-07-24-domain-kv-storage-and-workspace.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-07-24-domain-kv-storage-and-workspace.md
+/agent-note-domain-kv-storage-and-workspace-identity:
+  en: 96cc6d5078d7af7c
+  zh: 8991003af4a0e341
+/agent-note-domain-kv-storage-and-workspace-identity/problem:
+  en: ebe73941d56c471c
+  zh: 9e9ad32e66ad1df0
+/agent-note-domain-kv-storage-and-workspace-identity/decision:
+  en: 771a100df61583eb
+  zh: a781e3a32d0888bc
+/agent-note-domain-kv-storage-and-workspace-identity/alternatives-considered:
+  en: 5f2df3655be629a9
+  zh: 49d780258358dbe0
+/agent-note-domain-kv-storage-and-workspace-identity/consequences:
+  en: bfa129eabf839f80
+  zh: a698cd775d0fb5bd

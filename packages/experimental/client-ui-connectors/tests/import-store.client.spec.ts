@@ -1,6 +1,6 @@
 /**
- * The import controller scans the Codex and Claude Code configuration files when the dialog opens, imports the picked
- * servers as one call, closes the dialog when the Host imported every pick, and scans again when it skipped every pick.
+ * The import controller scans other tools' configuration files when the dialog opens, imports the picked servers as
+ * one call, closes the dialog when the Host imported every pick, and scans again when it skipped every pick.
  */
 import { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -19,7 +19,7 @@ const refused = (message: string): Answer<never> => ({ ok: false, error: { code:
 
 const IDLE: CustomServersState = { status: 'idle', revision: '', servers: [], saving: false, failure: undefined, probes: {} }
 const FIRST: readonly ImportSource[] = [
-  { kind: 'codex', path: '/home/u/.codex/config.toml', state: 'read', servers: [] },
+  { kind: 'codex', path: '/home/u/.codex/config.toml', state: 'read', servers: [], held: 0 },
   { kind: 'claude-code', path: '/home/u/.claude.json', state: 'missing' },
 ]
 const SECOND: readonly ImportSource[] = [

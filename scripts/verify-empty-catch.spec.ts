@@ -7,24 +7,16 @@ import {
   removeInventoryRepos,
   writeFixture as write,
 } from './baseline-inventory.fixture.ts'
-import { countEmptyCatches, findEmptyCatches, scanEmptyCatches, verifyEmptyCatch } from './verify-empty-catch.ts'
+import { findEmptyCatches, scanEmptyCatches, verifyEmptyCatch } from './verify-empty-catch.ts'
 
-const baselinePath = 'scripts/empty-catch.baseline.json'
 const sourcePath = 'packages/example/src/index.ts'
 const seed = 'try { run() } catch (_failure) { /* seed */ }\n'
 const broken = 'try { run() } catch {}\n'
-const recorded = 'try { run() } catch { /* reason */ }\n'
 
 afterEach(removeInventoryRepos)
 
 function fixture(): string {
-  return createInventoryRepo(baselinePath, seed)
-}
-
-function recordBaseline(root: string): string {
-  const text = `${JSON.stringify(countEmptyCatches(scanEmptyCatches(root)), null, 2)}\n`
-  write(root, baselinePath, text)
-  return text
+  return createInventoryRepo('scripts/unused.baseline.json', seed)
 }
 
 function defects(file: string, text: string): (readonly string[])[] {
@@ -98,72 +90,27 @@ describe('empty catch syntax', () => {
   it('reports normalized paths and the catch keyword line', () => {
     const findings = findEmptyCatches('packages\\example\\index.ts', '\n\ntry { run() }\ncatch {}')
     expect(findings).toHaveLength(1)
-    expect(findings[0]).toMatchObject({ file: 'packages/example/index.ts', line: 4 })
-    expect(findings[0]?.fingerprint).toMatch(/^[a-f0-9]{64}$/u)
-  })
-
-  it('changes the fingerprint when a clause gains a defect', () => {
-    const [recorded] = findEmptyCatches('input.ts', 'try { run() } catch { /* already gone */ }')
-    const [widened] = findEmptyCatches('input.ts', 'try { first(); second() } catch { /* already gone */ }')
-    const [unexplained] = findEmptyCatches('input.ts', 'try { run() } catch {}')
-    expect(widened?.fingerprint).not.toBe(recorded?.fingerprint)
-    expect(unexplained?.fingerprint).not.toBe(recorded?.fingerprint)
-    expect(findEmptyCatches('input.ts', 'try { stop() } catch { /* already gone */ }')[0]?.fingerprint)
-      .toBe(recorded?.fingerprint)
-  })
-
-  it('keeps syntax fingerprints through whitespace and comment edits', () => {
-    const original = findEmptyCatches('input.ts', 'try { run() } catch (_missing) {}')
-    const formatted = findEmptyCatches('input.ts', '\ntry {\n  /* retried above */ run()\n}\ncatch (\n_missing\n) {\n}\n')
-    expect(formatted.map(finding => finding.fingerprint)).toEqual(original.map(finding => finding.fingerprint))
-    expect(findEmptyCatches('input.ts', 'try { run() } catch (_other) {}').map(finding => finding.fingerprint))
-      .not.toEqual(original.map(finding => finding.fingerprint))
-  })
-
-  it('counts identical clauses per file', () => {
-    expect(countEmptyCatches(findEmptyCatches('input.ts', `${broken}${broken}`))).toEqual({
-      'input.ts': { [findEmptyCatches('input.ts', broken)[0]?.fingerprint ?? '']: 2 },
+    expect(findings[0]).toEqual({
+      file: 'packages/example/index.ts',
+      line: 4,
+      defects: ['unnamed', 'unexplained'],
     })
   })
 })
 
-describe('empty catch inventory', () => {
-  it('accepts a recorded clause after formatting without rewriting the baseline', () => {
-    const root = fixture()
-    write(root, sourcePath, broken)
-    const baseline = recordBaseline(root)
-    write(root, sourcePath, 'try { run() }\ncatch {\n}\n')
-    expect(verifyEmptyCatch(root)).toBe(1)
-    expect(verifyEmptyCatch(root, true)).toBe(1)
-    expect(readFileSync(join(root, baselinePath), 'utf8')).toBe(baseline)
-  })
-
+describe('empty catch enforcement', () => {
   it.each([
-    ['another copy of a recorded clause', `${recorded}${recorded}`],
-    ['a differently bound clause', 'try { stop() } catch (error) {}\n'],
+    ['an unnamed and unexplained clause', broken],
+    ['an unnamed clause', 'try { run() } catch { /* reason */ }\n'],
     ['an unexplained clause', 'try { run() } catch (_missing) {}\n'],
     ['a wide try', 'try { first(); second() } catch (_missing) { /* reason */ }\n'],
-    ['a recorded clause with a widened try', 'try { first(); second() } catch { /* reason */ }\n'],
-    ['a recorded clause without its reason', 'try { run() } catch {}\n'],
-  ])('rejects %s without changing the baseline', (_name, text) => {
+  ])('rejects %s', (_name, text) => {
     const root = fixture()
-    write(root, sourcePath, recorded)
-    const baseline = recordBaseline(root)
     write(root, sourcePath, text)
     expect(() => verifyEmptyCatch(root)).toThrow(/verify-empty-catch: an empty catch/u)
-    expect(() => verifyEmptyCatch(root, true)).toThrow(/verify-empty-catch: an empty catch/u)
-    expect(readFileSync(join(root, baselinePath), 'utf8')).toBe(baseline)
   })
 
-  it('keeps a recorded clause inside its file allowance when only its try statement changes', () => {
-    const root = fixture()
-    write(root, sourcePath, broken)
-    recordBaseline(root)
-    write(root, sourcePath, 'try { stop() } catch {}\n')
-    expect(verifyEmptyCatch(root)).toBe(1)
-  })
-
-  it('rejects a new clause when the inventory is empty', () => {
+  it('reports file, line, and defects for a broken clause', () => {
     const root = fixture()
     write(root, sourcePath, broken)
     expect(() => verifyEmptyCatch(root)).toThrow(`${sourcePath}:1 (unnamed, unexplained)`)
@@ -175,45 +122,6 @@ describe('empty catch inventory', () => {
     const skillPath = '.agents/skills/dsh-error-handling/SKILL.md'
     expect(() => verifyEmptyCatch(root)).toThrow(`(see ${skillPath}#empty-catch-clauses)`)
     expect(readFileSync(join(import.meta.dirname, '..', skillPath), 'utf8')).toMatch(/^### Empty catch clauses$/mu)
-  })
-
-  it('requires pruning retired counts while preserving the remaining clause', () => {
-    const root = fixture()
-    write(root, sourcePath, `${broken}${broken}`)
-    write(root, 'apps/retired.ts', broken)
-    recordBaseline(root)
-    write(root, sourcePath, broken)
-    unlinkSync(join(root, 'apps/retired.ts'))
-    expect(() => verifyEmptyCatch(root)).toThrow(/remove retired baseline entries/u)
-    expect(verifyEmptyCatch(root, true)).toBe(1)
-    expect(JSON.parse(readFileSync(join(root, baselinePath), 'utf8'))).toEqual(
-      countEmptyCatches(findEmptyCatches(sourcePath, broken)),
-    )
-    expect(verifyEmptyCatch(root)).toBe(1)
-  })
-
-  it('prunes a fixed clause and a deleted tracked file without treating them as discovery failures', () => {
-    const root = fixture()
-    write(root, sourcePath, broken)
-    git(root, 'add', sourcePath)
-    recordBaseline(root)
-    write(root, sourcePath, seed)
-    expect(() => verifyEmptyCatch(root)).toThrow(/remove retired baseline entries/u)
-    expect(verifyEmptyCatch(root, true)).toBe(0)
-    expect(readFileSync(join(root, baselinePath), 'utf8')).toBe('{}\n')
-  })
-
-  // The shared inventory reader owns the complete malformed-input table; these two rows prove this
-  // gate reads through it rather than around it.
-  it.each([
-    ['not an object', '[]'],
-    ['excluded path', '{"vendor/input.ts":{"HASH":1}}'],
-  ])('rejects a malformed baseline: %s', (_name, text) => {
-    const root = fixture()
-    const contents = text.replaceAll('HASH', 'a'.repeat(64))
-    write(root, baselinePath, contents)
-    expect(() => verifyEmptyCatch(root, true)).toThrow()
-    expect(readFileSync(join(root, baselinePath), 'utf8')).toBe(contents)
   })
 })
 

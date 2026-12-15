@@ -4,7 +4,7 @@ Status: implemented
 
 [English](2026-08-27-adjacent-agent-steer-messaging.md) | 中文
 
-邻接消息、发现范围和父子生命周期限制已由[整树通信](2026-10-16-tree-wide-agent-communication.zh.md)替代；其余决策仍然有效。 下文的工具身份标记和初始任务通信指导由[工具拥有通信指导](2026-10-22-subagent-tool-owned-communication.zh.md)取代。
+邻接消息、发现范围和父子生命周期限制已由[整树通信](../../../../packages/subagent/subagent/README.zh.md)替代；其余决策仍然有效。 下文的工具身份标记和初始任务通信指导由[工具拥有通信指导](2026-10-22-subagent-tool-owned-communication.zh.md)取代。
 
 ## 问题
 
@@ -16,7 +16,7 @@ child 专属工具与系统提示词 section 还位于每个继承 fork 轮次�
 
 ## 决策
 
-`SubagentRuntime.sendMessage(sender, targetId, content, { signal })` 是唯一公开的模型编写消息操作。继续执行管理器只接受确切在线 sender 与同一根树中的目标；[整树通信](2026-10-16-tree-wide-agent-communication.zh.md)负责授权与发现规则。
+`SubagentRuntime.sendMessage(sender, targetId, content, { signal })` 是唯一公开的模型编写消息操作。继续执行管理器只接受确切在线 sender 与同一根树中的目标；[整树通信](../../../../packages/subagent/subagent/README.zh.md)负责授权与发现规则。
 
 自身目标、过期 Agent 对象、未知目标和外部执行不是替代路由。操作不接受调用方提供的 source、投递模式、离线根邮箱或提供方分发。
 

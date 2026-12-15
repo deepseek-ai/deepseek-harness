@@ -1,8 +1,9 @@
 /** Per-user freedesktop integration for a directly launched AppImage. */
+import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, readlink, rename, symlink, unlink } from 'node:fs/promises'
+import { lstat, mkdir, readFile, readlink, rename, symlink, unlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 
@@ -17,7 +18,7 @@ const owned = 'X-DeepSeek-Harness-Managed=true'
  */
 export async function installLinuxAppImageEntry(dataHome: string, image: string, resources: string,
   refresh: (directory: string) => Promise<void> = async (directory) => {
-    await promisify(execFile)('update-desktop-database', [directory], { timeout: 10_000 })
+    await promisify(execFile)('update-desktop-database', [directory], { env: scrubbedParentEnv(), timeout: 10_000 })
   },
 ): Promise<void> {
   await installEntry(dataHome, image, resources)
@@ -30,10 +31,12 @@ async function installEntry(dataHome: string, image: string, resources: string):
     throw /* plain-error: The AppImage runtime supplies an absolute executable path representable in Exec. */ new TypeError('Invalid AppImage path for desktop registration')
   }
   const entry = join(dataHome, 'applications', 'deepseek-harness.desktop')
-  const previous = await readFile(entry, 'utf8').catch((error: unknown) => {
+  const info = await lstat(entry).catch((error: unknown) => {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined
     throw error
   })
+  if (info && !info.isFile()) return
+  const previous = info ? await readFile(entry, 'utf8') : undefined
   if (previous !== undefined && !previous.split('\n').includes(owned)) return
   // Exec quoting is decoded after desktop-entry string escaping.
   const launch = join(dataHome, 'deepseek-harness', 'launch')
@@ -55,11 +58,8 @@ async function installEntry(dataHome: string, image: string, resources: string):
     await symlink(image, launch)
   } catch (error) {
     if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
-    // readlink rejects regular files. Only replace a link referenced by our managed entry.
+    // The app owns this link even after a partial install. readlink rejects regular files.
     if (await readlink(launch) !== image) {
-      if (!previous?.split('\n').includes(execLine)) {
-        throw /* plain-error: Preserve an existing launcher not referenced by the managed desktop entry. */ new Error('Linux desktop launch path already in use')
-      }
       const temporary = `${launch}.${randomUUID()}`
       await symlink(image, temporary)
       try { await rename(temporary, launch) } catch (renameError) { await unlink(temporary); throw renameError }

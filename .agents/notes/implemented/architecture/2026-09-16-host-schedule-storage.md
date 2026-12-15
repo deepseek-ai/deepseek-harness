@@ -4,7 +4,7 @@ Status: implemented
 
 English | [中文](2026-09-16-host-schedule-storage.zh.md)
 
-This note remains current for Host authority, whole-unit durability, and saved inbox receipts. [Typed rule storage](2026-10-21-schedule-rule-storage.md) and [Session targets](2026-09-17-standalone-schedules.md) replace its original management and target contracts.
+This note remains current for Host authority, whole-unit durability, and saved inbox receipts. [Typed rule storage](../../../../packages/schedule/schedule/README.md) and [Session targets](../../../../docs/subsystems/schedule.md) replace its original management and target contracts.
 
 ## Problem
 
@@ -12,7 +12,7 @@ Scheduled messages must remain discoverable after restart without loading every 
 
 ## Decision
 
-The original `schedule` domain and whole-unit layout remain authoritative; v2 accepts v1. [Typed rule storage](2026-10-21-schedule-rule-storage.md) supersedes the original Session-owned management API, top-level binding writes, and two-state lifecycle; [Session targets](2026-09-17-standalone-schedules.md) owns Host-wide management and delivery targets. The seven normal timing kinds preserve committed targets. An explicit target wins; absent targets read the old Session binding or reserve a stable new-once identity. No startup migration runs.
+The `schedule` domain retains its whole-unit layout. Version 2 reads version 1 data. The [Schedule service](../../../../packages/schedule/schedule/README.md) manages rules across the Host. [Delivery targets](../../../../docs/subsystems/schedule.md) remain stable for committed occurrences across all seven timing kinds. An explicit target wins. An older record without a target uses the saved Session binding or reserves a stable new-once identity without a startup migration.
 
 The task domain declares the whole-unit layout. Tasks are authoritative, so the JSON backend rejects an unreadable file, malformed document, unsupported version, or invalid task as a complete load failure instead of interpreting it as deletion. Failed recovery leaves `schedule.json` unchanged, while an initially absent file opens as an empty domain; repairing the file preserves task identity. `Service.init` waits for both storage validation and runtime setup, management methods wait for the same initialization result, and an unloading owner releases late-acquired storage without starting dispatch. Dispatch admission is separate from initialization: an ancestor can close Agent admission after a task mutation commits but before runtime cleanup starts. That refusal is logged without automatic retry and does not turn the persisted mutation into a failed management result. Invalid storage and failed cleanup registration still reject startup.
 

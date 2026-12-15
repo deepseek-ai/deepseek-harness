@@ -1,6 +1,6 @@
 /**
  * `glob` and `grep` on a non-local execution host: one self-contained function, run through `ctx.execHosts`,
- * starts the ripgrep executable the exec host's provider installed (`host.ripgrep`) through `host.exec`, with the
+ * starts the ripgrep executable the exec host's provider supplies (`host.ripgrep`) through `host.exec`, with the
  * argv the local search builds. This host then interprets the outcome with {@link interpretRipgrep}, as the local
  * search does. The `@deepseek-ai/dsh-exec-host` package is a development dependency imported only for types; the
  * service is read with `ctx.get('execHosts')`.

@@ -70,14 +70,7 @@ Every operation uses a target from `resolve(path, { cwd })`; aliases share an op
 
 ### The `fs/*` policy events
 
-The package declares four events shared by consumers and observation policy. Intent waterfalls have one decision owner; observation recording is synchronous and carries an opaque actor. Callers dispatch the applicable intent before a mutation and record completed effects afterwards.
-
-| Event | Use |
-|---|---|
-| `fs/write-intent` | Write and move destination guards. |
-| `fs/edit-intent` | Literal edit, patch, and move source guards. |
-| `fs/delete-intent` | Delete source guard. |
-| `fs/observed` | Patch/write: present with version; delete: absent; move: destination present and source absent only if removed. |
+The package declares four events shared by consumers and observation policy; intent waterfalls have one decision owner, and observation recording is synchronous with an opaque actor. Callers dispatch the applicable intent before a mutation and record completed effects afterwards. See [the filesystem subsystem](../../../docs/subsystems/filesystem.md#fs-events) for the event list and signatures.
 
 ### Invariants
 
@@ -99,7 +92,7 @@ Read these pages when the package-level contract is not enough. They move from t
 - [fs-sandbox](../fs-sandbox/README.md) — the sandbox-enforcing backend implementing this contract.
 - [tool-fs](../tool-fs/README.md) — the model-facing tools that consume `ctx.fs`.
 - [fs-observation-policy](../fs-observation-policy/README.md) — the policy plugin that guards mutations through the `fs/*` events.
-- [Capability seams note](../../../.agents/notes/implemented/architecture/2026-06-13-capability-seams.md) — why the filesystem stack splits into contract, provider, policy, and tools.
+- [Capability seam](../../../docs/glossary.md#capability-seam) — why the filesystem stack splits into contract, provider, policy, and tools.
 
 -----
 

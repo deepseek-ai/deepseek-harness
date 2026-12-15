@@ -102,3 +102,11 @@ it('keeps valid update preferences when the invalid tray setting warning fails',
   expect(await readDesktopSettings(userData)).toEqual({ linuxTrayEnabled: true, updates: { allowTestAuthPopupWindow: true } })
   expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('linuxTrayEnabled'))
 })
+
+it('leaves legacy settings untouched when the tray preference is invalid', async () => {
+  const { userData, path } = fixture()
+  const raw = '{"linuxTrayEnabled":"false","updates":{"channel":"nightly"}}'
+  writeFileSync(path, raw)
+  expect((await readDesktopSettings(userData)).linuxTrayEnabled).toBe(true)
+  expect(readFileSync(path, 'utf8')).toBe(raw)
+})

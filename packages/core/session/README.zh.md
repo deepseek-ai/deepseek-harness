@@ -171,7 +171,7 @@ surface 事件（`system/message`、`developer/message`、`user/message`、`assi
 
 ### 接口与类
 
-`interface Session` 与 `interface SessionStore` 是所有 Session 类型参数、所有 `session/*` 事件载荷以及 `ctx.sessions` 的类型。Session 存储以相同的名字声明实现它们的类，成员文档写在接口上（[`src/session.ts`](src/session.ts)、[`src/store.ts`](src/store.ts)）。`Session.fromData(data, options)` 是保留的类静态构造入口；`SessionStore.prepare` 与 `create` 由数据包的模块增强贡献给接口。同时用到接口与类的文件见[接口名与类名](../session-store/README.zh.md#interface-and-class-names)，该服务以接口作为类型的原因见 [Agent Note](../../../.agents/notes/implemented/architecture/2026-12-01-session-definitions-and-session-store.zh.md)。
+`interface Session` 与 `interface SessionStore` 是所有 Session 类型参数、所有 `session/*` 事件载荷以及 `ctx.sessions` 的类型。Session 存储以相同的名字声明实现它们的类，成员文档写在接口上（[`src/session.ts`](src/session.ts)、[`src/store.ts`](src/store.ts)）。`Session.fromData(data, options)` 是保留的类静态构造入口；`SessionStore.prepare` 与 `create` 由数据包的模块增强贡献给接口。同时用到接口与类的文件见[接口名与类名](../session-store/README.zh.md#interface-and-class-names)。
 
 ### 请求头
 
@@ -208,7 +208,6 @@ surface 事件（`system/message`、`developer/message`、`user/message`、`assi
 - [会话子系统](../../../docs/subsystems/session.zh.md)——完整事件词汇、surface 类型与生成的服务 API。
 - [生成持久化目录](../../../docs/persistence-catalog.zh.md)——每个会话事件及其载荷与声明位置。
 - [core 分组地图](../README.zh.md)——core 各包如何组合。
-- [Session 定义与 Session 存储分属两个包](../../../.agents/notes/implemented/architecture/2026-12-01-session-definitions-and-session-store.zh.md)——各导出所在的包及其原因。
 
 -----
 
@@ -235,7 +234,7 @@ surface 事件（`system/message`、`developer/message`、`user/message`、`assi
 
 这些限制说明 Session 定义何时需要特别留意。它们是当前包约束，不是任务积压。
 
-- **`SESSION_FORMAT_VERSION` 命名[当前逻辑表示](../../../docs/session-format-status.zh.md)**——当前读取器拒绝已退役的 `header.system`，并校验 `system/message` 载荷与受保护头节点的重写。历史 header 与事件归相邻格式包所有；[相邻迁移链](../../session/session-format-catalog/README.zh.md)在构造 `Session` 前转换受支持的历史，写打开只发布当前格式的后继代际。同版本未知事件要求信封显式带有 `ignorable` 标记，但这不保证结构迁移的安全性（[机制](../../../.agents/notes/implemented/architecture/2026-08-31-released-session-format-migrations.zh.md)）。[读取器兼容性](../../../.agents/notes/implemented/process/2026-10-08-session-reader-compatibility-review.zh.md)决定变更是否需要升版本。
+- **`SESSION_FORMAT_VERSION` 命名[当前逻辑表示](../../../docs/session-format-status.zh.md)**——当前读取器拒绝已退役的 `header.system`，并校验 `system/message` 载荷与受保护头节点的重写。历史 header 与事件归相邻格式包所有；[相邻迁移链](../../session/session-format-catalog/README.zh.md)在构造 `Session` 前转换受支持的历史，写打开只发布当前格式的后继代际。同版本未知事件要求信封显式带有 `ignorable` 标记，但这不保证结构迁移的安全性（[机制](../../../.agents/notes/implemented/architecture/2026-08-31-released-session-format-migrations.zh.md)）。[读取器兼容性](../../../docs/persistence-changes/README.zh.md#compatibility-rules)决定变更是否需要升版本。
 - **`TurnEndReasonMap` 不含 ACP（Agent Client Protocol）命名的 `refusal`／`max_turn_requests` 变体**：受生产方约束；只有当适配器或循环首次产生这些变体时才加入。
 - **`/types` 是 Client 入口，不是只含类型的模块**：Client 代码不能导入包根入口（见[入口](#entry-points)），因此 `src/types.ts` 重导出 `src/surface.ts` 的函数，`/types` 加载的每个模块都必须不含 `node:` 导入。
 

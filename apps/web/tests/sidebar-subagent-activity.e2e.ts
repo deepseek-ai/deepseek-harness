@@ -194,8 +194,8 @@ describe.each([
     await ownerRow.click()
     const toggle = sessionPanelToggle(page)
     const subagents = (await showSessionPanel(page)).locator('[data-session-panel-section="subagents"]')
-    await subagents.getByRole('treeitem').locator('[data-state="ongoing"]').waitFor({ timeout: 10_000 })
-    expect(await subagents.getByText('1 in progress', { exact: true }).isVisible()).toBe(true)
+    await subagents.locator('[data-activity-row] [data-state="ongoing"]').waitFor({ timeout: 10_000 })
+    expect(await subagents.locator('[data-activity-badge="total"] [aria-hidden="true"]').textContent()).toBe('1')
     // This directly created owner has no tool preset; the fixture collects its own job.
     scaffold.ctx.effect(() => scaffold.ctx.jobs.attachController('compact header fixture'), 'compact header job controller')
     const completion = Promise.withResolvers<{ status: 'completed' }>()

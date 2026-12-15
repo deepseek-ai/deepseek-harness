@@ -19,7 +19,12 @@ import type { Context as PiContext, ImageContent, Message as PiMessage, SystemMe
 import { toPiAssistant } from './replay.ts'
 import type { PrefixDigests } from './prefix-binding.ts'
 import { requestImageDimensions } from '@deepseek-ai/dsh-attachment'
-import { DEFAULT_REQUEST_IMAGE_MAX_BYTES, DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET } from './config.ts'
+import {
+  DEFAULT_REQUEST_IMAGE_MAX_BYTES,
+  DEFAULT_REQUEST_IMAGE_MAX_HEIGHT,
+  DEFAULT_REQUEST_IMAGE_MAX_WIDTH,
+  DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET,
+} from './config.ts'
 
 function textBlocks(content: readonly ContentBlock[]): TextContent[] {
   return content.filter((block): block is TextContent => block.type === 'text' && block.text.length > 0)
@@ -251,7 +256,7 @@ export interface PiImageRequestContext {
   maxRequestImages?: number
   /** Oldest occurrences offloaded per count overflow; omission offloads the minimum. */
   imageOffloadCountQuantum?: number
-  /** Route pixel and raw encoded-byte budgets. */
+  /** Resolved image limits for the route. Omission uses the adapter defaults without catalog limits. */
   requestImagePolicy?: PiImageRequestBudget
 }
 
@@ -259,10 +264,10 @@ export interface PiImageRequestContext {
 export interface PiImageRequestBudget {
   /** Total-pixel budget; larger sources are downscaled proportionally. */
   maxPixels: number
-  /** Maximum width inherited from the model or explicitly overridden by the route. */
-  maxWidth?: number
-  /** Maximum height inherited from the model or explicitly overridden by the route. */
-  maxHeight?: number
+  /** Maximum request width in pixels. */
+  maxWidth: number
+  /** Maximum request height in pixels. */
+  maxHeight: number
   /** Hard encoded-byte limit for one request image; pi also uses it as the preferred target. */
   maxImageBytes: number
 }
@@ -343,6 +348,8 @@ async function toPiContextWithImages(
   const { attachments, resolveImageAccess, maxRequestImageBytes, maxRequestImages, imageOffloadCountQuantum } = images
   const requestImagePolicy = images.requestImagePolicy ?? {
     maxPixels: DEFAULT_REQUEST_IMAGE_PIXEL_BUDGET,
+    maxWidth: DEFAULT_REQUEST_IMAGE_MAX_WIDTH,
+    maxHeight: DEFAULT_REQUEST_IMAGE_MAX_HEIGHT,
     maxImageBytes: DEFAULT_REQUEST_IMAGE_MAX_BYTES,
   }
   assertSupportedHistory(options.messages)

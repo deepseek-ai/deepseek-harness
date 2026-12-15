@@ -114,7 +114,7 @@ describe.skipIf(MODE === 'record')('web e2e: live job stream', () => {
     // The job row reaches the open section over the job roster stream.
     // Expanding the row opens the output observation stream; the row then
     // renders the command's real stdout while the process is still running.
-    const expand = list.getByRole('button', { name: /Show live output/ })
+    const expand = list.locator('[data-activity-row]').getByRole('button', { expanded: false })
     await expand.waitFor({ timeout: 15_000 })
     await expand.click()
     await list.getByText('streamed-marker-line').waitFor({ timeout: 15_000 })
@@ -131,21 +131,30 @@ describe.skipIf(MODE === 'record')('web e2e: live job stream', () => {
     await list.waitFor({ state: 'detached' })
     expect(await page.getByText('streamed-marker-line', { exact: true }).count()).toBe(0)
     await showSessionPanel(page)
-    await list.getByRole('button', { name: /Show live output/ }).click()
-    await list.getByRole('button', { name: /Hide live output/ }).waitFor()
+    await list.locator('[data-activity-row]').getByRole('button', { expanded: false }).click()
+    await list.locator('[data-activity-row]').getByRole('button', { expanded: true }).waitFor()
     await list.getByText('streamed-marker-line', { exact: true }).waitFor({ timeout: 15_000 })
     expect(scaffold.ctx.jobs.get(jobId, agent.id).status).toBe('running')
 
     phase = 'settled'
     expect(scaffold.ctx.jobs.kill(jobId, agent.id, 'web e2e cancellation')).toBe('requested')
 
-    // The settled section line owns the settlement signal; the expanded row moves under it.
-    await list.getByRole('button', { name: 'Finished 1', exact: true }).waitFor({ timeout: 20_000 })
-    await expect.poll(() => list.textContent()).toContain('web e2e cancellation')
-    expect(scaffold.ctx.jobs.get(jobId, agent.id).status).toBe('killed')
+    // With <= 10 total activity items, the canceled row stays visible directly in place.
+    // Collapsing the expanded output re-enables the row hover card carrying the cancellation detail.
+    const settledRow = list.locator('[data-activity-row][data-activity-status="canceled"]').first()
+    await settledRow.waitFor({ timeout: 20_000 })
     await list.getByText('streamed-marker-line').waitFor({ timeout: 10_000 })
+    await settledRow.getByRole('button').click()
+    await page.mouse.move(1, 1)
+    await settledRow.hover()
+    const card = page.locator('[data-session-panel-details]')
+    await card.waitFor({ timeout: 10_000 })
+    expect(await card.textContent()).toContain('web e2e cancellation')
+    await page.mouse.move(1, 1)
+    await card.waitFor({ state: 'detached' })
+    expect(scaffold.ctx.jobs.get(jobId, agent.id).status).toBe('killed')
 
-    const settled = await captureStableAria(page, SECTION, scaffold.workspaceCwd)
+    const settled = await captureStableAria(page, SECTION, scaffold.workspaceCwd, { normalizeAge: true })
     await compareOrRefreshGolden(SETTLED_EXPECTED, settled, MODE)
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])

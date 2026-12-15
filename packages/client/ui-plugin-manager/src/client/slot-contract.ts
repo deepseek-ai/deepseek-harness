@@ -164,6 +164,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * `plugins.bundle.config` or `plugins.row.config` instead.
      */
     'plugins.item': { kind: 'list'; scope: 'root'; owner: PluginConfigViewProps }
+    /** Optional control shared by a built-in item's card and detail header, keyed by its registration id. */
+    'plugins.item.control': { kind: 'keyed'; scope: 'root'; owner: {} }
     /**
      * A bundle's own configuration, keyed by the bundle's package name and
      * rendered on the bundle's page between its description and its rows

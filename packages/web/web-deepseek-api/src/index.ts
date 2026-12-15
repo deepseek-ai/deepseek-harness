@@ -12,7 +12,7 @@
  * origin `DEEPSEEK_BASE_URL` names, by default the official one. An operation that needs a mounted route whose
  * settings do not resolve fails instead of changing its endpoint or credential. A capability with its own `*BaseURL`
  * or `*ApiKeyEnv` uses only that endpoint and key instead, whatever its billing
- * ([rationale](../../../../.agents/notes/implemented/architecture/2026-10-29-web-provider-selection.md#credential-resolution)).
+ * ([rationale](../../../../.agents/notes/archived/architecture/2026-10-29-web-provider-selection.md#credential-resolution)).
  * Both providers report themselves not ready when their next operation would have no credential.
  * @module @deepseek-ai/dsh-web-deepseek-api
  */

@@ -1,0 +1,114 @@
+.section {
+  container-name: devices;
+  --identity-indent: 26px;
+}
+
+.collection { padding-inline: 16px; }
+.list { margin: 0; padding: 0; list-style: none; }
+.row, .skeleton {
+  display: grid;
+  grid-template: 'details action' auto 'record action' auto / minmax(0, 1fr) auto;
+  column-gap: 16px;
+  padding-block: 12px 14px;
+}
+.row + .row { position: relative; }
+.row + .row::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: var(--identity-indent) 0;
+  border-block-start: .5px solid var(--dsw-alias-border-l2);
+}
+.row:focus-visible { border-radius: var(--dsw-radius-xs); outline-offset: 4px; }
+.details { grid-area: details; display: grid; grid-template-columns: var(--identity-indent) minmax(0, 1fr); }
+.icon { margin-block-start: 3px; }
+.text { min-width: 0; }
+.titleLine, .record { display: flex; flex-wrap: wrap; align-items: baseline; }
+.titleLine { align-items: center; gap: 2px 8px; }
+.name { font-size: 14px; line-height: 22px; font-weight: 500; overflow-wrap: anywhere; text-wrap: balance; }
+.record, .presence { color: var(--dsw-alias-label-secondary); }
+.record, .presence, .current { font-size: 12px; line-height: 18px; }
+.record { grid-area: record; min-width: 0; gap: 0 6px; margin: 4px 0 0; padding-inline-start: var(--identity-indent); }
+.record dt, .record time { white-space: nowrap; }
+.record dd { margin: 0; font-variant-numeric: tabular-nums; }
+.presence, .current { border-radius: var(--dsw-radius-xs); padding-inline: 6px; white-space: nowrap; }
+.presence { display: inline-flex; align-items: center; background: var(--dsw-alias-interactive-bg-active); }
+.current {
+  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 70%, var(--dsw-alias-label-primary));
+  background: var(--dsw-alias-state-business-tertiary);
+}
+.presence::before {
+  content: '';
+  flex: none;
+  width: 4px;
+  height: 4px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: currentColor;
+}
+.presence[data-live] {
+  color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 48%, var(--dsw-alias-label-primary));
+  background: var(--dsw-alias-state-success-tertiary);
+}
+button.action, button.reload { background-clip: padding-box; }
+button.action {
+  grid-area: action;
+  place-self: center end;
+  min-inline-size: 64px;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+.state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px;
+}
+.skeleton {
+  grid-template: 'icon name' 22px '. record' 18px / var(--identity-indent) minmax(0, 1fr);
+  gap: 4px 0;
+}
+.skeleton i {
+  align-self: center;
+  height: 10px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-skeleton);
+}
+.skeleton i:nth-child(1) { grid-area: icon; width: 16px; height: 16px; }
+.skeleton i:nth-child(2) { grid-area: name; width: min(220px, 100%); }
+.skeleton i:nth-child(3) { grid-area: record; width: min(160px, 100%); }
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.dialog { max-height: 100%; overflow: auto; }
+.dialog h2 { overflow-wrap: anywhere; text-wrap: balance; }
+.dialog button.danger {
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 74%, var(--dsw-alias-label-primary));
+  color: var(--dsw-alias-label-primary-foreground);
+}
+@media (hover: hover) {
+  button.action:hover:not(:disabled), button.reload:hover:not(:disabled) { background-clip: padding-box; }
+  .dialog button.danger:hover { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 86%, var(--dsw-alias-label-primary)); }
+}
+@container devices (width < 552px) {
+  .collection { --identity-indent: 23px; padding-inline: 12px; }
+  .row { column-gap: 12px; }
+}
+@media (pointer: coarse) {
+  button.action, button.reload { position: relative; }
+  button.action::after, button.reload::after {
+    content: '';
+    position: absolute;
+    inset: -8px 0;
+  }
+  .dialog button:not([aria-label]) { min-height: 44px; }
+}

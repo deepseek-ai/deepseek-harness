@@ -15,8 +15,8 @@
   en: 127ea90553cb6af7
   zh: 7b1c5aec8558c684
 /deepseek-harness-desktop/application-overview:
-  en: e0a0260a136549d1
-  zh: 03638f60b6f9a09d
+  en: 63126da3737a75ae
+  zh: 9f449a3aac5243e8
 /deepseek-harness-desktop/terminal-command:
   en: 988bf8bb84cf7c9a
   zh: 28cefc949c7f52ce
@@ -24,11 +24,11 @@
   en: c9c60e87de1d26d0
   zh: 7cbfa6854c68d440
 /deepseek-harness-desktop/key-technical-decisions:
-  en: 19642526da04f108
-  zh: 506ea427d46bb38f
+  en: c4352414bfb711ae
+  zh: 7ecdc0cf2a308505
 /deepseek-harness-desktop/key-technical-decisions/bundled-workspace-dependencies:
-  en: 2a78ce533d2a9a2b
-  zh: b8d94edf93bbd089
+  en: 8d3bd80438842e9b
+  zh: f3449ac8742aec5a
 /deepseek-harness-desktop/bundled-command-runtime:
   en: 372297005b57a08b
   zh: 074a635ac17e4362
@@ -36,8 +36,8 @@
   en: 4861ca7e4da28b50
   zh: 99416c31e2947148
 /deepseek-harness-desktop/installation-ownership/runtime-and-plugin-activation:
-  en: 4951cd3ee659eb33
-  zh: 96bdd6358dad587a
+  en: dbf798f33f42d263
+  zh: 97d728554b256f5c
 /deepseek-harness-desktop/installation-ownership/host-environment:
   en: 98cf848762482d48
   zh: 74f9100a39ec8c2f
@@ -48,8 +48,8 @@
   en: 67dc7ef3e293236a
   zh: 1b224db684a2d1d7
 /deepseek-harness-desktop/develop/welcome-window-appearance:
-  en: 617a89aeb28131b9
-  zh: 4d84bd5d86501c86
+  en: 33f9a804c5b58f5b
+  zh: e07ad738d58b53d3
 /deepseek-harness-desktop/package:
   en: 7200a35dbed997c3
   zh: 511d6961530757f1
@@ -60,14 +60,14 @@
   en: baa06e17e7baaf54
   zh: 772955486975b1a9
 /deepseek-harness-desktop/updates/local-desktop-settings:
-  en: 4309fec655fed1a7
-  zh: 776a10e90a9ce5da
+  en: 7c68cc0ec1b6a6f5
+  zh: c226955bc131e344
 /deepseek-harness-desktop/updates/mandatory-update-policy:
   en: 27992faa0c2fc30b
   zh: d0fcf60a3c776553
 /deepseek-harness-desktop/updates/local-updater-qualification:
-  en: 46e16d14db4d3382
-  zh: 661c49dda2706a8b
+  en: b577fbf5819f94b2
+  zh: 62c42fb057258bad
 /deepseek-harness-desktop/low-level-development-overrides:
   en: 8264b135871e8978
   zh: 0939aafb1b2961fc

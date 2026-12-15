@@ -91,7 +91,6 @@ provider 可以实现 `submitReview`，在指定的 head 提交上发布行内�
 - [Forge 子系统](../../../docs/subsystems/forge.zh.md)——提供方契约、变更请求类型与服务参考。
 - [GitHub 提供方](../forge-github/README.zh.md)——服务 GitHub 主机的提供方。
 - [Session 绑定](../forge-session/README.zh.md)——把变更请求绑定到 Session 的消费方。
-- [绑定决策](../../../.agents/notes/implemented/feature/2026-10-09-session-change-request-bindings.zh.md)——为何绑定从 shell 结果派生、状态只留在宿主侧。
 
 -----
 

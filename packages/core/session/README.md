@@ -171,7 +171,7 @@ Each model attempt that reaches settlement commits one event: `assistant/message
 
 ### Interfaces and classes
 
-`interface Session` and `interface SessionStore` are the types of every Session-typed parameter, every `session/*` event payload, and `ctx.sessions`. The Session Store declares the classes that implement them under the same names, and the member documentation is on the interfaces ([`src/session.ts`](src/session.ts), [`src/store.ts`](src/store.ts)). `Session.fromData(data, options)` is the retained static class constructor; `SessionStore.prepare` and `create` are contributed to the interface by the data package's module augmentation. [Interface and class names](../session-store/README.md#interface-and-class-names) covers a file that uses both, and the [Agent Note](../../../.agents/notes/implemented/architecture/2026-12-01-session-definitions-and-session-store.md) records why an interface types the service.
+`interface Session` and `interface SessionStore` are the types of every Session-typed parameter, every `session/*` event payload, and `ctx.sessions`. The Session Store declares the classes that implement them under the same names, and the member documentation is on the interfaces ([`src/session.ts`](src/session.ts), [`src/store.ts`](src/store.ts)). `Session.fromData(data, options)` is the retained static class constructor; `SessionStore.prepare` and `create` are contributed to the interface by the data package's module augmentation. [Interface and class names](../session-store/README.md#interface-and-class-names) covers a file that uses both.
 
 ### Request headers
 
@@ -208,7 +208,6 @@ The package-level contract is enough for most consumers; read these when you nee
 - [Session subsystem](../../../docs/subsystems/session.md) — the full event vocabulary, surface types, and generated service API.
 - [Generated persistence catalog](../../../docs/persistence-catalog.md) — every session event with its payload and declaration site.
 - [Core group map](../README.md) — how the core packages compose.
-- [Session definitions and the Session Store are separate packages](../../../.agents/notes/implemented/architecture/2026-12-01-session-definitions-and-session-store.md) — which export lives in which package, and why.
 
 -----
 
@@ -235,7 +234,7 @@ Append-only; newly visible content follows the reusable request prefix and does 
 
 These limits define when the Session definitions need special care. They are current package constraints, not a task backlog.
 
-- **`SESSION_FORMAT_VERSION` names the [current logical representation](../../../docs/session-format-status.md)** — the current reader rejects retired `header.system` and validates `system/message` payloads and protected-head rewrites. Historical headers and events belong to adjacent format packages; the [adjacent migration chain](../../session/session-format-catalog/README.md) converts supported history before constructing `Session`, and the write-open path publishes only the current-format successor. Equal-version unknown events require the envelope's explicit `ignorable` marker, which does not promise safe structural migration ([mechanism](../../../.agents/notes/implemented/architecture/2026-08-31-released-session-format-migrations.md)). [Reader compatibility](../../../.agents/notes/implemented/process/2026-10-08-session-reader-compatibility-review.md) determines whether a change needs a version increase.
+- **`SESSION_FORMAT_VERSION` names the [current logical representation](../../../docs/session-format-status.md)** — the current reader rejects retired `header.system` and validates `system/message` payloads and protected-head rewrites. Historical headers and events belong to adjacent format packages; the [adjacent migration chain](../../session/session-format-catalog/README.md) converts supported history before constructing `Session`, and the write-open path publishes only the current-format successor. Equal-version unknown events require the envelope's explicit `ignorable` marker, which does not promise safe structural migration ([mechanism](../../../.agents/notes/implemented/architecture/2026-08-31-released-session-format-migrations.md)). [Reader compatibility](../../../docs/persistence-changes/README.md#compatibility-rules) determines whether a change needs a version increase.
 - **`TurnEndReasonMap` omits the ACP-named `refusal` / `max_turn_requests` variants** — producer-gated: they land when an adapter or the loop first emits them.
 - **`/types` is the Client entry and not a types-only module** — Client code cannot import the root ([Entry points](#entry-points)), so `src/types.ts` re-exports the functions of `src/surface.ts`, and every module that `/types` loads must stay free of `node:` imports.
 

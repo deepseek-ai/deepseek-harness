@@ -6,7 +6,8 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import type { Provider } from '@earendil-works/pi-ai'
-import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
+import type { BuiltinProvider } from '@earendil-works/pi-ai/providers/all'
+import { builtinProviders, getBuiltinModels, getBuiltinProviders } from '@earendil-works/pi-ai/providers/all'
 
 interface ProviderData {
   env: readonly string[]
@@ -85,11 +86,43 @@ export async function resolverEnv(provider: Provider): Promise<string[]> {
 }
 
 /**
+ * A catalog provider whose provider object needs an app-supplied client ships
+ * models but no constructible provider, so its metadata comes from the model
+ * catalog alone. It reads no environment and authenticates through that client,
+ * which is why only its endpoint is recorded.
+ * @param id - catalog provider id.
+ * @returns a provider reporting that catalog's models and no api-key contract.
+ */
+function catalogOnlyProvider(id: string): Provider {
+  return {
+    id,
+    name: id,
+    auth: { apiKey: { name: id, resolve: () => Promise.resolve({ auth: {} }) } },
+    getModels: () => getBuiltinModels(id as BuiltinProvider),
+    stream: () => { throw new Error(`${id}: catalog-only provider has no stream`) },
+    streamSimple: () => { throw new Error(`${id}: catalog-only provider has no stream`) },
+  }
+}
+
+/**
+ * Every provider the generated metadata records: the constructible catalog,
+ * then the catalog entries that need an app-supplied client.
+ * @returns the recorded providers, in emitted order.
+ */
+export function recordedProviders(): Provider[] {
+  const built = new Set(builtinProviders().map(provider => provider.id))
+  return [
+    ...builtinProviders(),
+    ...getBuiltinProviders().filter(id => !built.has(id)).map(catalogOnlyProvider),
+  ]
+}
+
+/**
  * Generate metadata without resolving real credentials or streaming a request.
  * @param providers - Public installed catalog, or isolated providers for verification.
  * @returns Display metadata keyed by provider id.
  */
-export async function generateProviderData(providers: readonly Provider[] = builtinProviders()): Promise<Record<string, ProviderData>> {
+export async function generateProviderData(providers: readonly Provider[] = recordedProviders()): Promise<Record<string, ProviderData>> {
   const data: Record<string, ProviderData> = {}
   for (const provider of providers) {
     let env: readonly string[]

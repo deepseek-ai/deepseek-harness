@@ -1654,9 +1654,23 @@ async function main(): Promise<void> {
       await enterWorkspace()
     }
   }
+  if (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE) {
+    const xdgData = process.env.XDG_DATA_HOME
+    const dataHome = xdgData && isAbsolute(xdgData) ? xdgData : join(app.getPath('home'), '.local', 'share')
+    try {
+      await installLinuxAppImageEntry(dataHome, process.env.APPIMAGE, process.resourcesPath)
+    } catch (error) {
+      console.warn('Could not register the Linux AppImage desktop entry. Check desktop-file-utils (update-desktop-database) and XDG data directory permissions.', error)
+    }
+  } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
+
   focusPrimaryWindow = (secondLaunch = false) => {
     if (quitting) return
-    if (isMandatory()) { mandatoryUI?.focus(); return }
+    if (isMandatory()) {
+      if (mainWindow) pendingLinuxCloses.delete(mainWindow)
+      mandatoryUI?.focus()
+      return
+    }
     const window = welcomeWindow ?? mainWindow
     if (window === undefined || window.isDestroyed()) {
       try { createMainWindow() } catch (error) { reportFatal(error, 'main'); return }
@@ -1677,15 +1691,6 @@ async function main(): Promise<void> {
     window.focus()
   }
 
-  if (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE) {
-    const xdgData = process.env.XDG_DATA_HOME
-    const dataHome = xdgData && isAbsolute(xdgData) ? xdgData : join(app.getPath('home'), '.local', 'share')
-    try {
-      await installLinuxAppImageEntry(dataHome, process.env.APPIMAGE, process.resourcesPath)
-    } catch (error) {
-      console.warn('Could not register the Linux AppImage desktop entry. Check desktop-file-utils (update-desktop-database) and XDG data directory permissions.', error)
-    }
-  } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
   app.on('open-url', (event, url) => {
     event.preventDefault()
     if (url === 'dsh://open' || url === 'dsh://open/') focusPrimaryWindow()

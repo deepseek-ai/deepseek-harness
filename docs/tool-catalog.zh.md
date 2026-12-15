@@ -65,7 +65,7 @@
 
 ### `im_history`
 
-Read a bounded page of one IM chat you may read. Page older messages with before or newer ones with after, both cursors being seq numbers.
+读取你有权读取的 IM 聊天中有限长度的一页历史消息。用 before 向前翻更早的消息，或用 after 向后翻更新的消息，两个游标均为 seq 序号。
 
 ```json
 {
@@ -73,7 +73,7 @@ Read a bounded page of one IM chat you may read. Page older messages with before
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "before": {
       "type": "integer",
@@ -91,11 +91,11 @@ Read a bounded page of one IM chat you may read. Page older messages with before
 }
 ```
 
-Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
+来源：[`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
 
 ### `im_members`
 
-List the people a chat you may read has as members, each with the markdown that mentions them: a mention addresses the platform user id and shows the name. Filter with query rather than paging by hand.
+列出你有权读取的聊天成员，每项附带用于提及对方的 markdown：提及会指向平台用户 id 并显示名称。请用 query 过滤，而不要手动翻页。
 
 ```json
 {
@@ -103,7 +103,7 @@ List the people a chat you may read has as members, each with the markdown that 
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "query": {
       "type": "string",
@@ -113,11 +113,11 @@ List the people a chat you may read has as members, each with the markdown that 
 }
 ```
 
-Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
+来源：[`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
 
 ### `im_read`
 
-Read one message of an IM chat you may read: its sender, time, text, quote and media labels.
+读取你有权读取的 IM 聊天中的单条消息：发送者、时间、正文、引用与媒体标签。
 
 ```json
 {
@@ -129,7 +129,7 @@ Read one message of an IM chat you may read: its sender, time, text, quote and m
     },
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     }
   },
   "required": [
@@ -138,11 +138,11 @@ Read one message of an IM chat you may read: its sender, time, text, quote and m
 }
 ```
 
-Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
+来源：[`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
 
 ### `im_read_file`
 
-Save the file of one media label such as [文件 #12.2 report.pdf] into your workspace and get the path to open with your file tools.
+将单个媒体标签（如 [文件 #12.2 report.pdf]）对应的文件保存到工作区，并返回可供文件工具打开的路径。
 
 ```json
 {
@@ -150,7 +150,7 @@ Save the file of one media label such as [文件 #12.2 report.pdf] into your wor
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "id": {
       "type": "string",
@@ -163,11 +163,11 @@ Save the file of one media label such as [文件 #12.2 report.pdf] into your wor
 }
 ```
 
-Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
+来源：[`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
 
 ### `im_read_image`
 
-Read the image of one media label such as [图片 #12.1] and see it.
+读取单个媒体标签（如 [图片 #12.1]）对应的图片并查看其内容。
 
 ```json
 {
@@ -175,7 +175,7 @@ Read the image of one media label such as [图片 #12.1] and see it.
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "id": {
       "type": "string",
@@ -188,11 +188,11 @@ Read the image of one media label such as [图片 #12.1] and see it.
 }
 ```
 
-Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
+来源：[`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
 
 ### `im_reply`
 
-Publish one markdown reply to a message of an IM chat you may write; a reply to a message inside a thread or topic stays there.
+向你有权写入的 IM 聊天发布一条引用某消息的 markdown 回复。
 
 ```json
 {
@@ -200,7 +200,7 @@ Publish one markdown reply to a message of an IM chat you may write; a reply to 
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "message": {
       "type": "string",
@@ -209,10 +209,6 @@ Publish one markdown reply to a message of an IM chat you may write; a reply to 
     "text": {
       "type": "string",
       "description": "Complete markdown reply."
-    },
-    "thread": {
-      "type": "boolean",
-      "description": "Also answer inside that message thread."
     }
   },
   "required": [
@@ -222,11 +218,11 @@ Publish one markdown reply to a message of an IM chat you may write; a reply to 
 }
 ```
 
-Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
+来源：[`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
 
 ### `im_send`
 
-Publish one markdown message into an IM chat you may write. Returns the delivery status: confirmed, failed, uncertain or partial.
+向你有权写入的 IM 聊天发布一条 markdown 消息。返回投递状态：confirmed、failed、uncertain 或 partial。
 
 ```json
 {
@@ -234,15 +230,11 @@ Publish one markdown message into an IM chat you may write. Returns the delivery
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "text": {
       "type": "string",
       "description": "Complete markdown to publish as one message."
-    },
-    "thread": {
-      "type": "string",
-      "description": "Thread id to publish into; omit to answer in the thread this session answered last, or the chat itself when none."
     }
   },
   "required": [
@@ -251,11 +243,11 @@ Publish one markdown message into an IM chat you may write. Returns the delivery
 }
 ```
 
-Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
+来源：[`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
 
 ### `im_send_file`
 
-Publish one local file into an IM chat you may write as an image, video, audio or file message; the extension picks the platform message kind.
+将本地文件作为图片、视频、音频或文件消息发布到你有权写入的 IM 聊天中；扩展名决定平台消息类型。
 
 ```json
 {
@@ -263,7 +255,7 @@ Publish one local file into an IM chat you may write as an image, video, audio o
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "path": {
       "type": "string",
@@ -271,7 +263,7 @@ Publish one local file into an IM chat you may write as an image, video, audio o
     },
     "quote": {
       "type": "string",
-      "description": "Message to answer, by key or seq; omit to publish in the thread this session answered last, or the chat itself when none."
+      "description": "Message to answer, by key or seq; omit to publish without quoting."
     }
   },
   "required": [
@@ -280,9 +272,9 @@ Publish one local file into an IM chat you may write as an image, video, audio o
 }
 ```
 
-Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
+来源：[`packages/experimental/im/src/tools.ts`](../packages/experimental/im/src/tools.ts)
 
-Read messages, history pages and images of the chats the caller may use, explicitly publish markdown messages, replies, or files, and read one image of a message. `tools.readOnly` registers only the reads. Assistant output remains private unless the session streams replies; uncertain sends are never automatically repeated.
+读取调用方可使用的聊天中的消息、历史页与媒体，显式发布 markdown 消息、回复或文件，并读取消息中的一张图片或一个文件。`tools.readOnly` 只注册读取工具。除非会话以流式方式回复，否则助手输出保持私有；结果不确定的发送绝不会自动重试。
 
 <a id="deepseek-aidsh-tool-session-control"></a>
 
