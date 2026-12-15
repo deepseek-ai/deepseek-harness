@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-开启**主机**后，可以把已注册执行主机上的文件夹添加为工作区。侧边栏头部在**添加工作区**旁边多出**添加其他机器上的文件夹**按钮，**添加工作区**保持原样。打开主机时会先显示连接阶段、进度条和诊断日志，然后才显示它的文件夹。这种工作区的每个会话都在该主机的这个文件夹中运行工具调用，新会话的工作区控件会标出这台主机。这个 bundle 为 SSH 配置中的每个具体 `Host` 别名注册一台执行主机。文件树、终端和 diff 显示的是一个空的本地文件夹。随附的 profile 不启用这个 bundle。
+开启**主机**后，可以把已注册执行主机上的文件夹添加为工作区。侧边栏头部在**添加工作区**旁边多出**添加其他机器上的文件夹**按钮，**添加工作区**保持原样。连接超过片刻仍未完成时，会先显示连接阶段、进度条和诊断日志，然后才显示文件夹。这种工作区的每个会话都在该主机的这个文件夹中运行工具调用，新会话的工作区控件会标出这台主机。这个 bundle 为 SSH 配置中的每个具体 `Host` 别名注册一台执行主机。文件树、终端和 diff 显示的是一个空的本地文件夹。随附的 profile 不启用这个 bundle。
 
 ## 目录
 
@@ -71,7 +71,7 @@ Host 侧注册一个名为 `execHostOption` 的 Typert Remote 服务，共五个
 |---|---|
 | `watchHosts(signal)` | 所列执行主机的流，所列执行主机即 `ctx.execHosts` 注册的执行主机中除去与本地主机同名者：先是当前列表，之后是每次 `exec-hosts/change` 后的列表。Host 没有 exec-host-policy 服务时不列出任何主机。流随其 signal 结束，也在插件卸载时结束。 |
 | `state(session, signal)` | 为会话面板中的那一行列出同样的执行主机，以及 `ctx.execHostPolicy.currentHost(session)` 从会话日志中读出的选择。不联系任何主机。Host 没有 exec-host-policy 服务时不列出任何主机，也不列出选择，这一行因此隐藏。 |
-| `connect(handle, signal)` | 一个流方法，打开或复用该执行主机的连接而不读取目录，因此连接可以在浏览器打开之前完成。它产出打开过程进入的每个阶段及其诊断日志的每一行，对于已在进行中的打开，先产出它当前所处的阶段；它在连接打开后结束，连接已经打开时立即结束。执行主机不可用或准备失败时，流以 `execHostOption/unavailable` 结束；句柄不对应任何已列出的主机时，以 `execHostOption/unknown-host` 结束。 |
+| `connect(handle, signal)` | 一个流方法，打开或复用该执行主机的连接而不读取目录，因此连接可以在浏览器打开之前完成。它产出打开过程进入的每个阶段及其诊断日志的每一行，对于已在进行中的打开，先产出它当前所处的阶段；它在连接打开后结束，连接已经打开时立即结束。执行主机不可用，或出现配置或启动故障时，流以 `execHostOption/unavailable` 结束；句柄不对应任何已列出的主机时，以 `execHostOption/unknown-host` 结束。 |
 | `listDirectories(handle, path, signal)` | 通过 `ctx.execHosts` 上的 `ExecHostFiles` 列出某台所列执行主机的一个目录（省略 `path` 时列出该主机的主目录）：规范路径、该主机的主目录锚点、从该主机自身根目录开始的面包屑路径，以及按名称排序的直接子目录。目录读取失败时报告所请求路径的上一级目录，并按该路径自身显示的写法解析；在解析出路径之前失败时报告 `execHostOption/unavailable`。 |
 | `createWorkspace(handle, cwd, signal)` | 像 `listDirectories` 那样检查句柄，因此同一个句柄在两个方法中以相同方式失败；随后用一次 resolve 和一次 stat 检查执行主机上的该目录，由此得到其规范路径，并拒绝不存在的路径或文件。它不列出该目录的内容，因此条目无法读取或多到无法报告的目录仍然可以添加。接着创建该工作区的本地目录及其 `<id>.json`，或者找到先前某次调用为同一主机和同一规范目录创建的那一对，并返回规范的本地路径。针对同一主机和目录的调用在文件锁下逐个运行。它不注册工作区：浏览器侧把该路径交给侧边栏头部，对于已持有的路径，头部的工作区注册表以现有的工作区作答。 |
 
@@ -81,7 +81,7 @@ Host 侧监听 `agent/created`。对于每个不加载已存储日志的会话�
 
 本包既不自己写入允许的主机，也不自己写入 `workspace-root/change`：二者都归 exec-host-policy 服务所有，所以模型的 `change_host` 和工作区提交的是同一份选择，会话的 `workingDirectory.host(session)` 投影对两者给出同一个答案。
 
-失败通过带错误码的 Remote 错误报告，包括 `execHostOption/unknown-host`（句柄不对应任何所列执行主机）、`execHostOption/not-a-directory`（主机没有该目录）、`execHostOption/unavailable`（执行主机或所需的 Host 服务不可用），以及 `execHostOption/workspace-failed`（无法创建本地目录）。`unavailable` 在识别出配置或启动故障时还携带原因，例如远端缺少 Node。主机列表和目录浏览器把每种失败显示为本地化的恢复指引；原始 Host 诊断保留在 Remote 错误中，不在这个界面中显示。
+失败通过带错误码的 Remote 错误报告，包括 `execHostOption/unknown-host`（句柄不对应任何所列执行主机）、`execHostOption/not-a-directory`（主机没有该目录）、`execHostOption/unavailable`（执行主机或所需的 Host 服务不可用），以及 `execHostOption/workspace-failed`（无法创建本地目录）。`unavailable` 在识别出配置或启动故障时还携带原因，例如远端缺少 Node。连接对话框、主机列表和目录浏览器把每种失败显示为本地化的恢复指引。连接对话框还显示这次打开过程的日志；Remote 错误本身的消息不在这个界面中显示。
 
 浏览器侧通过一条在连接断开后会重连的流跟随 `watchHosts`。列表中有主机时，它在侧边栏头部的 action 列表 [`sidebar.workspaces.header.action`](../../client/ui-workspace/README.zh.md#header-actions) 中以 id `exec-host.add` 注册一个条目；列表中没有主机时它不注册任何条目，因此头部与没有这个 bundle 时完全一样。它从不占用目录流 slot，因此无论哪种情况，**添加工作区**都由页面自己的选择器处理。该条目渲染该列表要求的普通图标按钮，包在共享的 `Tooltip` 中，在头部报告 `busy` 期间禁用，按钮的外观由头部提供。它的图标就是标记和会话面板那一行用来表示主机的图标。按下按钮会启动流程，流程的对话框通过 portal 挂在 body 下：先是主机列表（流程开始时恰好只列出一台主机则跳过），然后是所选主机的连接，然后是 [`ui-directory-picker-browse`](../../client/ui-directory-picker-browse/README.zh.md) 的可复用 `directory.browser.dialog` Factory，它通过 slot 渲染器渲染，并使用本包的列目录调用和一个写明主机的标题，因此对话框的其他 label 来自该包的 locale 命名空间。流程在调用头部的回调时才读取它，并在所选主机不变期间保留它的列目录调用，因此头部在背后再次渲染时，对话框保持它所在的文件夹。流程同一时间只保留一次连接尝试，并把它作为自身的状态：`connect` 流最后报告的阶段，以及最多 200 行日志。连接对话框在短暂延迟后渲染该次尝试，因此已经打开的连接不会闪现模态框，主机列表在此期间保持显示；失败时报告本地化的原因，取消、在列表中另选一项或卸载都会中止 Remote 调用。页面没有定义文件夹对话框的 Factory 时，流程改为显示一条提示。确认的目录交给 `createWorkspace`，返回的本地路径交给头部的 `addWorkspace`，后者像添加所选本地目录的工作区一样添加这个工作区；在头部应答之前对话框保持忙碌状态，随后流程结束。Host 拒绝的目录由头部在它自己的文件夹错误对话框中显示，因此流程不报告它。目录就绪时如果头部报告 `busy`，它会拒绝这次请求，因此流程带着它的对话框等待，在头部空闲后才调用 `addWorkspace`。主目录读取失败和 `createWorkspace` 失败由流程报告：它带着本地化的原因回到主机列表，列表的说明此时写明选择主机即可重试，流程先前跳过了列表时则为此显示列表。`execHostOption/workspace-failed` 有自己的消息，它指明是本机，而不是建议检查主机。`createWorkspace` 失败后，流程保留该文件夹，并在该主机的下一个对话框请求起始层级时用它作答，直到有人离开该对话框、选择另一台主机，或该文件夹无法读取。每个对话框都把焦点还给原先持有焦点的元素，在流程结束时这个元素就是头部的按钮。
 
