@@ -747,6 +747,18 @@ Serves the New Session execution-host option. The execution hosts and the Sessio
 @Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async state(session: Session, signal: AbortSignal): Promise<ExecHostOptionState>
 
 /**
+ * Open or reuse one execution host's connection, so the directory browser that follows it reads an already
+ * connected host. The stream ends once the connection is open, at once when it already is, and carries what the open
+ * reports from the moment this call joins it.
+ * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.
+ * @param signal - abort while connecting.
+ * @returns the stages the open enters and the lines of its diagnostic log, in order.
+ * @throws RemoteError `execHostOption/unknown-host` when no execution host has the handle, or
+ *   `execHostOption/unavailable` when the host cannot be reached or the Host runs no execution-host registry.
+ */
+@Remote({ mode: 'stream' }) async* connect(handle: string, signal: AbortSignal): AsyncIterable<ExecHostOptionConnectProgress>
+
+/**
  * List one directory of an execution host, as the browser dialog lists it. Omitting `path` lists the execution host's
  * home directory.
  * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.

@@ -194,6 +194,13 @@ it.skipIf(process.platform === 'win32')('starts the daemon with the Node and rg 
     node: undefined, hostKeys: [fingerprint],
     bootstrap: { node: { file: offline, sources: ['https://node.example.invalid/dist'] }, ripgrep: { file: offline, sources: [registry] } },
   } })
+  const lines: string[] = []
+  await ctx.execHosts.capabilities(ctx.execHosts.handle('box'), {
+    signal: new AbortController().signal, progress: { stage: () => {}, log: (_level, message) => { lines.push(message) } },
+  })
+  // The connection log names the executables the destination already had.
+  expect(lines).toContain(`Use Node.js ${process.versions.node} at ${join(bin, 'node')} on box`)
+  expect(lines).toContain(`Use ripgrep 14.1.0 at ${join(bin, 'rg')} on box`)
   const search = ctx.execHosts.define(async (_input: null, env) => ({
     ripgrep: env.ripgrep, version: (await env.exec([env.ripgrep!, '--version'])).stdout,
   }), { result: z.object({ ripgrep: z.string(), version: z.string() }) })
@@ -525,7 +532,20 @@ describe('SSH transport through real Loader composition', () => {
     const bootstrap = vi.spyOn(Bootstrap, 'bootstrapDaemon')
     const { ctx } = await boot({ config: { hostKeys: [fingerprint], bootstrap: { ripgrep: { sources: ['http://127.0.0.1:9'] } } } })
     const warnings = providerWarnings(ctx)
+    const stages: string[] = []
+    const warnLogs: string[] = []
+    await ctx.execHosts.capabilities(ctx.execHosts.handle('box'), {
+      signal: new AbortController().signal,
+      progress: {
+        stage: (stage) => { stages.push(stage) },
+        log: (level, message) => { if (level === 'warn') warnLogs.push(message) },
+      },
+    })
     await expect(installed(ctx)).resolves.toBe(false)
+    expect(stages).toEqual(['connect', 'platform', 'node', 'daemon', 'ripgrep', 'start'])
+    expect(warnLogs).toHaveLength(2)
+    expect(warnLogs[0]).toMatch(/^Downloading ripgrep on box failed: /u)
+    expect(warnLogs[1]).toContain('ripgrep could not be installed on box')
     // Port 9 is one fetch refuses to contact, so both downloads fail at once.
     const [warning, ...others] = warnings.filter(text => text.startsWith('exec-host-ssh:'))
     expect(others).toEqual([])
