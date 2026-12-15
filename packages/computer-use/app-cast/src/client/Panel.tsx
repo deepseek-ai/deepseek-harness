@@ -46,7 +46,7 @@ function frameOf(gesture: Gesture, x: number, y: number, ratio: number): DragFra
  * resistance past a viewport edge and an eased return on release unless reduced motion is requested; dragging a corner
  * resizes it proportionally around the opposite corner. A press released in place records nothing, and a press during
  * the eased return starts from the position the panel keeps. The window follows the pointer through capture loss
- * until release, cancellation or loss of window focus.
+ * until release, cancellation or loss of window focus. The pressed handle covers embedded pages for that lifetime.
  * @param props Capture, panel record, viewport, stacking rank, copy and layer operations.
  * @returns The panel.
  */
@@ -81,6 +81,8 @@ export function Panel({
     const controller = new view.AbortController()
     tracking.current = controller
     const { signal } = controller
+    currentTarget.setAttribute('data-dragging', '')
+    signal.addEventListener('abort', () => { currentTarget.removeAttribute('data-dragging') }, { once: true })
     const end = (): void => {
       controller.abort()
       tracking.current = undefined

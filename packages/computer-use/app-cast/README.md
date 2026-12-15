@@ -69,6 +69,8 @@ Each viewing connection is the preview subscription that one Client keeps for it
 
 The Client registers one `shell.overlay` entry that renders the previews in a layer portalled to the document body. ui-theme defines no z-index scale, so the layer states its own stacking level, 65: above the right Sidebar's floating panels (60) and below the narrow-window drawer and DockKit menus (70). `CastFloats` publishes each displayed capture's rectangle, stacking order and whether the user moved or resized the preview, and drops that entry when the capture leaves. Placement measures the other previews at the size they draw at. A smaller window draws previews fitted inside it without changing their recorded rectangles. When a window's aspect ratio arrives or changes, a preview the user has not moved or resized is placed again at its new size and keeps its position if the new size still fits there; a moved or resized preview keeps its top-left corner and long edge.
 
+While a preview is being moved or resized, the pressed handle covers embedded pages with a transparent layer. The preview can then receive the release over a browser tab or HTML preview even if pointer capture ends early. The layer disappears when the gesture ends or the preview closes.
+
 On an interactive Windows D3D11 desktop, run `node --test packages/computer-use/app-cast/native/tests/windows-capture.test.mjs` from the repository root in an MSVC developer shell after building the helper and Desktop’s native modules. On macOS, run `node --test packages/computer-use/app-cast/native/tests/macos-capture.test.mjs` the same way from a terminal with screen-recording permission; it skips when the permission is missing.
 
 </details>
