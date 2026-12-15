@@ -246,6 +246,7 @@ function SourceSwitch({ kinds, shown, disabled, t, onShow }: {
     const root = track.current
     const buttons = root?.querySelectorAll('button')
     const [first, last] = [buttons?.[0], buttons?.[buttons.length - 1]]
+    /* v8 ignore next -- The track is mounted whenever it scrolls or is measured, and holds a button for each file. */
     if (root === null || first === undefined || last === undefined) return
     const start = root.scrollLeft > first.offsetLeft
     // A button's measured edge is a whole number of pixels, up to one pixel past the edge the track lays out.
@@ -255,6 +256,7 @@ function SourceSwitch({ kinds, shown, disabled, t, onShow }: {
   const place = useCallback((press: boolean): void => {
     const root = track.current
     const pressed = root?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    /* v8 ignore next -- The track is mounted whenever it is measured, and the button of the shown file is pressed. */
     if (root == null || pressed == null) return
     const { offsetLeft: left, offsetWidth: width } = pressed
     setThumb(placed => ({ left, width, slides: press && placed !== undefined }))
@@ -264,7 +266,8 @@ function SourceSwitch({ kinds, shown, disabled, t, onShow }: {
   useLayoutEffect(() => { place(true) }, [place, shown])
   useLayoutEffect(() => {
     const root = track.current
-    if (root === null || typeof ResizeObserver === 'undefined') return
+    /* v8 ignore next -- The track is mounted whenever the effect runs. */
+    if (root === null) return
     const observer = new ResizeObserver(() => { place(false) })
     observer.observe(root)
     for (const button of root.querySelectorAll('button')) observer.observe(button)
