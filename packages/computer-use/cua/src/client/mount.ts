@@ -13,6 +13,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { ApplicationApproval, selectApplicationApproval } from './ApplicationApproval.tsx'
 import { appIconResource } from './app-icon-resource.ts'
@@ -56,11 +57,21 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
       return { ok: true, value: result.value.includes('windows') }
     })
     const face = controller.face()
-    ctx.slots.inject('conversation.composer', () => ctx.slots.register({
-      name: 'conversation.composer', priority: -1, locale: NS,
-      select: ({ pendingInteraction }: ComposerChainProps) => selectApplicationApproval(pendingInteraction),
-      inject: () => ({ resolveText: (text: { en: string; [locale: string]: string }) => ctx.locale.resolveText(text) }),
-    }, ApplicationApproval))
+    ctx.inject(['uiSession'], (scope) => {
+      scope.slots.inject('conversation.composer', () => scope.slots.register({
+        name: 'conversation.composer', priority: -1, locale: NS,
+        select: ({ pendingInteraction }: ComposerChainProps) => selectApplicationApproval(pendingInteraction),
+        inject: (sessionId: SessionId) => ({
+          keyedHooks: {
+            questionCard: (key: string) => {
+              const pending = scope.uiSession.pendingInteractions.getSnapshot().get(sessionId)
+              return pending?.kind === 'question' && pending.key === key ? pending : undefined
+            },
+          },
+          resolveText: (text: { en: string; [locale: string]: string }) => scope.locale.resolveText(text),
+        }),
+      }, ApplicationApproval))
+    })
     const inputForm = ctx.configForms.get<CuaPreferences>('ui-cua')
     const settings = {
       ...face,

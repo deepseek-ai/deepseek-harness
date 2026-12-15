@@ -5,8 +5,8 @@ import UserQuestionService, {
   TIMED_WAIT_PARAMETER,
   UserQuestionError,
   type AskUserQuestionAnswer,
-  type AskUserQuestionRequest,
 } from '@deepseek-ai/dsh-user-questions'
+import type { AskUserQuestionRequestEvent } from '@deepseek-ai/dsh-user-questions/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { createToolResultMessage, createUserMessage, type ToolCallId, type ToolSchema, type UserMessage } from '@deepseek-ai/dsh-llm'
@@ -25,15 +25,15 @@ async function memoryFixtureContext(): Promise<Context> {
 }
 
 interface QuestionAnswerer {
-  ask(request: AskUserQuestionRequest): Promise<AskUserQuestionAnswer>
+  ask(request: AskUserQuestionRequestEvent): Promise<AskUserQuestionAnswer>
 }
 
 function registerAnswerer(ctx: Context, answerer: QuestionAnswerer): () => void {
   return ctx.on('user-questions/request', request => answerer.ask(request))
 }
 
-function provider(answer = 'approved'): QuestionAnswerer & { seen: AskUserQuestionRequest[] } {
-  const seen: AskUserQuestionRequest[] = []
+function provider(answer = 'approved'): QuestionAnswerer & { seen: AskUserQuestionRequestEvent[] } {
+  const seen: AskUserQuestionRequestEvent[] = []
   return {
     seen,
     async ask(request) {
@@ -526,7 +526,7 @@ describe('askTimed', () => {
     const ctx = await timedContext()
     const agent = await liveAgent('timed-answered')
     ctx.agents.enter(agent)
-    const seen: AskUserQuestionRequest[] = []
+    const seen: AskUserQuestionRequestEvent[] = []
     registerAnswerer(ctx, {
       ask: async (request) => { seen.push(request); return { answers: [{ id: 'scope', selected: ['Tool only'] }] } },
     })
@@ -1022,5 +1022,115 @@ describe('fixed approval presentation', () => {
       ...(kind === 'timed' ? { wait: { callId: brandString<ToolCallId>('call') } } : {}),
     })).rejects.toMatchObject({ code: 'BAD_INTENT', message })
     expect(p.seen).toEqual([])
+  })
+})
+
+describe('blocking question timeout', () => {
+  const questions = [{ id: 'access', question: 'Allow?', detail: 'Access an app',
+    options: [{ label: 'Allow' }, { label: 'Deny' }],
+    intent: { kind: 'approval' as const, approve: 'Allow', reject: 'Deny' } }]
+  const approved = { answers: [{ id: 'access', selected: ['Allow'] }] }
+
+  async function setup() {
+    const ctx = await timedContext()
+    onTestFinished(() => ctx.fiber.dispose())
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    return ctx
+  }
+
+  it('validates the timeout and reports missing or failing providers immediately', async () => {
+    const ctx = await setup()
+    for (const timeoutMs of [0, -1, 1.5, Number.NaN, 2_147_483_648]) {
+      await expect(ctx.userQuestions.ask({ questions, timeoutMs })).rejects.toMatchObject({ code: 'BAD_TIMEOUT' })
+    }
+    const ask = () => ctx.userQuestions.ask({ questions, timeoutMs: 30_000 })
+    await expect(ask()).rejects.toMatchObject({ code: 'NO_PROVIDER' })
+    ctx.on('user-questions/request', () => { throw new Error('offline') })
+    await expect(ask()).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: 'offline' })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('settles without waiting for an unresponsive provider and ignores its late answer', async () => {
+    const ctx = await setup()
+    const answer = Promise.withResolvers<AskUserQuestionAnswer>()
+    let signal: AbortSignal | undefined
+    ctx.on('user-questions/request', (request) => {
+      signal = request.signal
+      return answer.promise
+    })
+    const asked = ctx.userQuestions.ask({ questions, timeoutMs: 30_000 })
+    const rejection = expect(asked).rejects.toMatchObject({ code: 'ASK_TIMED_OUT' })
+    vi.advanceTimersByTime(29_999)
+    expect(signal?.aborted).toBe(false)
+    vi.advanceTimersByTime(1)
+    await rejection
+    expect(signal?.aborted).toBe(true)
+    answer.resolve(approved)
+    await expect(asked).rejects.toMatchObject({ code: 'ASK_TIMED_OUT' })
+  })
+
+  it.each(['abort', 'timeout', 'dispose', 'delayed timer'])('discards a provider approval during %s', async (reason) => {
+    const ctx = await setup()
+    const caller = new AbortController()
+    const answer = Promise.withResolvers<AskUserQuestionAnswer>()
+    let signal: AbortSignal | undefined
+    ctx.on('user-questions/request', (request) => {
+      signal = request.signal
+      signal?.addEventListener('abort', () => { answer.resolve(approved) }, { once: true })
+      return answer.promise
+    })
+    const asked = ctx.userQuestions.ask({ questions, signal: caller.signal, timeoutMs: 1000 })
+    const code = reason === 'abort' || reason === 'dispose' ? 'ASK_ABORTED' : 'ASK_TIMED_OUT'
+    const rejection = expect(asked).rejects.toMatchObject({ code })
+    if (reason === 'abort') caller.abort()
+    else if (reason === 'dispose') await ctx.fiber.dispose()
+    else if (reason === 'timeout') vi.advanceTimersByTime(1000)
+    else {
+      vi.setSystemTime(Date.now() + 1001)
+      answer.resolve(approved)
+    }
+    await rejection
+    expect(signal?.aborted).toBe(true)
+    expect(caller.signal.aborted).toBe(reason === 'abort')
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('shares a hold across observers of one live question and rejects unrelated handles', async () => {
+    const ctx = await setup()
+    const agent = await liveAgent('deadline-owner')
+    const other = await liveAgent('other-session')
+    ctx.agents.enter(agent)
+    ctx.agents.enter(other)
+    const answer = Promise.withResolvers<AskUserQuestionAnswer>()
+    const requests: AskUserQuestionRequestEvent[] = []
+    ctx.on('user-questions/request', (request) => {
+      requests.push(request)
+      return answer.promise
+    })
+    const ask = () => ctx.userQuestions.ask({ agent, questions, timeoutMs: 1000 })
+    const first = ask()
+    const second = expect(ask()).rejects.toMatchObject({ code: 'ASK_TIMED_OUT' })
+    const id = requests[0]?.timeout?.id
+    if (id === undefined) throw new Error('missing timeout handle')
+    expect(requests[0]).not.toHaveProperty('timeoutMs')
+    expect(requests[0]).not.toHaveProperty('wait')
+    const watch = (owner: Agent) => ctx.userQuestions.watchTimeout(owner, id, new AbortController().signal)[Symbol.asyncIterator]()
+    expect((await watch(other).next()).done).toBe(true)
+    expect(ctx.userQuestions.holdTimeout(other, id)).toBe(false)
+    vi.advanceTimersByTime(500)
+    const observers = [watch(agent), watch(agent)]
+    for (const observer of observers) expect((await observer.next()).value).toEqual({ remainingMs: 500 })
+    const held = observers.map(observer => observer.next())
+    expect(ctx.userQuestions.holdTimeout(agent, id)).toBe(true)
+    for (const frame of held) expect((await frame).value).toEqual({ held: true })
+    vi.advanceTimersByTime(1000)
+    await second
+    expect((await watch(agent).next()).value).toEqual({ held: true })
+    answer.resolve(approved)
+    await expect(first).resolves.toEqual(approved)
+    expect(ctx.userQuestions.holdTimeout(agent, id)).toBe(false)
+    expect((await watch(agent).next()).done).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
