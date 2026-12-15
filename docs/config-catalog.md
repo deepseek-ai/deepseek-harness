@@ -642,9 +642,9 @@ export interface Config {
 ```ts config-catalog
 /** Application-owned collection policy; no user settings surface. */
 export interface Config {
-  /** Live application collection policy; ordinary Web does not mount this service. */
+  /** Live application collection policy for Web and Desktop. */
   enabled: Volatile<boolean>
-  /** Running Desktop release, absent when unavailable. */
+  /** Running application release, absent when unavailable. */
   appVersion?: string
   /** Maximum execution time per static environment query, in milliseconds. */
   environmentQueryTimeoutMillis: number
