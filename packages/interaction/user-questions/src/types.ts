@@ -143,35 +143,29 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
   }
 }
 
-/** Opaque Host-issued timeout handle passed to `attachTimeout` and `holdTimeout`. */
+/** Host-issued identity of a live blocking question deadline. */
 export type QuestionTimeoutId = Branded<'QuestionTimeoutId'>
 
-/** Stream event yielded by `attachTimeout`: remaining duration while counting, or permanent hold. */
-export type QuestionTimeoutEvent =
-  | { readonly held: false; readonly remainingMs: number }
-  | { readonly held: true }
-
-/** Host-owned timeout handle that Clients observe via `attachTimeout` and permanently hold via `holdTimeout`. */
-export interface AskUserQuestionTimeout {
-  /** Opaque Host-issued handle passed to `attachTimeout` and `holdTimeout`. */
-  readonly id: QuestionTimeoutId
-  /** Outcome when the timeout expires: `continue` lets the agent keep working; `reject` fails `ask()` with `ASK_TIMED_OUT`. */
-  readonly onExpire: 'continue' | 'reject'
-}
+/** Initial time left on the Host or confirmation that expiry was permanently disabled. */
+export type QuestionTimeoutEvent = { remainingMs: number } | { held: true }
 
 /** Client-safe payload declared for the user-question answerer waterfall. */
-export interface AskUserQuestionRequestEvent {
+export type AskUserQuestionRequestEvent = {
   /** Questions to display. */
   questions: AskUserQuestionItem[]
   /** Agent identity projected to the corresponding Client Context in transit. */
   agent?: Agent
   /** Cancellation lifetime of the pending request. */
   signal?: AbortSignal
-  /** Durable tool-call identity when this request belongs to a projection-tracked `ask_user_question` call. */
-  callId?: ToolCallId
-  /** Host-owned timeout observed via `attachTimeout` and permanently held via `holdTimeout`. */
-  timeout?: AskUserQuestionTimeout
-}
+} & ({
+  /** Tool-call card identity. A timed Client claims the foreground wait through `attachWait`. */
+  wait?: { callId: ToolCallId; timed?: boolean }
+  timeout?: never
+} | {
+  wait?: never
+  /** Blocking deadline observed through `watchTimeout`. */
+  timeout: { readonly id: QuestionTimeoutId }
+})
 
 declare module '@deepseek-ai/cordis' {
   interface Events {

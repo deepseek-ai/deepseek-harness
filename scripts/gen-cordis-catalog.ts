@@ -1172,7 +1172,6 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ResolvedCredential: 'credentials.md',
   AskUserQuestionAnswer: 'user-questions.md',
   AskUserQuestionRequest: 'user-questions.md',
-  AskUserQuestionTimeout: 'user-questions.md',
   QuestionTimeoutEvent: 'user-questions.md',
   QuestionTimeoutId: 'user-questions.md',
   TimedUserQuestionResult: 'user-questions.md',

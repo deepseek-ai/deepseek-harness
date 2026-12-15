@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { QuestionTimeout } from '../src/question-timeout.ts'
+import { TimedQuestionWait } from '../src/timed-wait.ts'
 
-const waits: QuestionTimeout[] = []
+const waits: TimedQuestionWait[] = []
 afterEach(() => {
   for (const wait of waits.splice(0)) wait.close(new Error('test ended'))
   vi.useRealTimers()
 })
 
-function start(parent?: AbortSignal, pauseOnClaim = true) {
+function start(parent?: AbortSignal) {
   vi.useFakeTimers()
   const timeout = new Error('question timed out')
-  const wait = new QuestionTimeout(Date.now() + 5_000, parent, timeout, pauseOnClaim)
+  const wait = new TimedQuestionWait(Date.now() + 5_000, parent, timeout)
   waits.push(wait)
   return { wait, timeout }
 }
@@ -32,7 +32,7 @@ describe('foreground question claims', () => {
     const second = new AbortController()
     const a = wait.attach(first.signal)[Symbol.asyncIterator]()
     const b = wait.attach(second.signal)[Symbol.asyncIterator]()
-    expect(await a.next()).toEqual({ done: false, value: { held: false, remainingMs: 5_000 } })
+    expect(await a.next()).toEqual({ done: false, value: { remainingMs: 5_000 } })
     const aEnd = a.next()
     await b.next()
     const bEnd = b.next()
@@ -51,7 +51,7 @@ describe('foreground question claims', () => {
     const client = new AbortController()
     const stream = wait.attach(client.signal)[Symbol.asyncIterator]()
     await vi.advanceTimersByTimeAsync(1_000)
-    expect(await stream.next()).toEqual({ done: false, value: { held: false, remainingMs: 4_000 } })
+    expect(await stream.next()).toEqual({ done: false, value: { remainingMs: 4_000 } })
     const end = stream.next()
     await vi.advanceTimersByTimeAsync(2_000)
     client.abort()
@@ -104,57 +104,5 @@ describe('foreground question claims', () => {
     vi.setSystemTime(Date.now() + 6_000)
     expect(await live.attach(new AbortController().signal)[Symbol.asyncIterator]().next()).toMatchObject({ done: true })
     expect(live.signal.aborted).toBe(true)
-    expect(live.timedOut).toBe(true)
-    expect(live.hold()).toBe(false)
-  })
-
-  it('continues counting while attached when pauseOnClaim is false and stops permanently once held', async () => {
-    const { wait, timeout } = start(undefined, false)
-    const first = new AbortController()
-    const stream = wait.attach(first.signal)[Symbol.asyncIterator]()
-    expect(await stream.next()).toEqual({ done: false, value: { held: false, remainingMs: 5_000 } })
-    const heldFrame = stream.next()
-
-    await vi.advanceTimersByTimeAsync(2_000)
-    expect(wait.signal.aborted).toBe(false)
-
-    // Holding cancels expiry permanently and notifies attached observers.
-    expect(wait.hold()).toBe(true)
-    expect(wait.hold()).toBe(true)
-    expect(await heldFrame).toEqual({ done: false, value: { held: true } })
-    expect(vi.getTimerCount()).toBe(0)
-
-    // Reattaching after hold yields { held: true } immediately and stays open until wait closes.
-    const late = new AbortController()
-    const lateStream = wait.attach(late.signal)[Symbol.asyncIterator]()
-    expect(await lateStream.next()).toEqual({ done: false, value: { held: true } })
-    const lateEnd = lateStream.next()
-
-    await vi.advanceTimersByTimeAsync(10_000)
-    expect(wait.signal.aborted).toBe(false)
-    expect(wait.timedOut).toBe(false)
-
-    // Closing the wait ends open observer streams cleanly.
-    wait.close(new Error('answered'))
-    expect(await stream.next()).toEqual({ done: true, value: undefined })
-    expect(await lateEnd).toEqual({ done: true, value: undefined })
-
-    // Without hold, pauseOnClaim=false expires even while an observer is attached.
-    const expiring = start(undefined, false)
-    const observer = expiring.wait.attach(new AbortController().signal)[Symbol.asyncIterator]()
-    expect(await observer.next()).toEqual({ done: false, value: { held: false, remainingMs: 5_000 } })
-    const expiredEnd = observer.next()
-    await vi.advanceTimersByTimeAsync(5_000)
-    expect(expiring.wait.signal.reason).toBe(expiring.timeout)
-    expect(expiring.wait.timedOut).toBe(true)
-    expect(await expiredEnd).toEqual({ done: true, value: undefined })
-
-    // Holding between the opening frame and the second pull still yields { held: true }.
-    const raced = start(undefined, false)
-    const racedStream = raced.wait.attach(new AbortController().signal)[Symbol.asyncIterator]()
-    expect(await racedStream.next()).toEqual({ done: false, value: { held: false, remainingMs: 5_000 } })
-    expect(raced.wait.hold()).toBe(true)
-    expect(await racedStream.next()).toEqual({ done: false, value: { held: true } })
-    expect(timeout).toBeInstanceOf(Error)
   })
 })

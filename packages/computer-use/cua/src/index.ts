@@ -45,7 +45,7 @@ export interface CuaConfig {
   requireSystemInputApproval: boolean
   /**
    * Timeout in milliseconds for application and system-input approval prompts;
-   * `0` or `false` disables auto-rejection and waits indefinitely.
+   * `false` disables auto-rejection and waits indefinitely.
    */
   approvalTimeoutMs: number | false
   /**
@@ -245,8 +245,7 @@ export interface CuaBackend {
 }
 
 function resolveApprovalTimeoutMs(approvalTimeoutMs: number | false): number | undefined {
-  if (approvalTimeoutMs === false || approvalTimeoutMs === 0) return undefined
-  return approvalTimeoutMs
+  return approvalTimeoutMs === false ? undefined : approvalTimeoutMs
 }
 
 /**

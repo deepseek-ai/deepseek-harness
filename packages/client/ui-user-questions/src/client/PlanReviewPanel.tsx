@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import {
   Button, extractMarkdownPlainText, IconEditOutlineRegular, StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -56,17 +56,9 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
     return { title, description: description === title ? '' : description }
   }, [review.plan])
 
-  const snapshot = useSyncExternalStore(pending.subscribe, pending.snapshot, pending.snapshot)
-  const hasBlockingCountdown = pending.rejectOnExpire() && snapshot.countdown?.running === true
-
   return (
     <div className={css.frame} data-plan-review-key={pending.key}>
-      <section
-        className={css.card}
-        aria-label={review.question}
-        aria-busy={busy}
-        onMouseMove={hasBlockingCountdown ? pending.takeTime : undefined}
-      >
+      <section className={css.card} aria-label={review.question} aria-busy={busy}>
         <div className={css.strip}>
           <StateDot state={busy ? 'ongoing' : 'warning'} />
           {t('plan.header')}

@@ -161,7 +161,7 @@ const VIEWER_SESSION_READ_ROLE: RemoteAccessRole<'session'> = {
     'session/state',
     'sessionReferenceResolver/candidates',
     'userQuestions/answer',
-    'userQuestions/attachTimeout',
+    'userQuestions/attachWait',
     'session/wait',
     'skills/list',
     'toolResults/watch',

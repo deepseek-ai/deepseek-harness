@@ -19,7 +19,7 @@ import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { PendingInteractionPublisher } from '@deepseek-ai/dsh-client-ui-session/client'
 import type { TypertClientEventListener } from '@deepseek-ai/dsh-typert-protocol'
-import type { AskUserQuestionItem, PendingUserQuestion, UserQuestionProjectionView } from '@deepseek-ai/dsh-user-questions/types'
+import type { AskUserQuestionItem, PendingUserQuestion, QuestionTimeoutId, UserQuestionProjectionView } from '@deepseek-ai/dsh-user-questions/types'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { UserQuestionPanels, UserQuestionRecord } from '@deepseek-ai/dsh-client-ui-tool/client'
@@ -204,10 +204,47 @@ class QuestionCards {
   }
 }
 
-/** Whether this Session is currently displayed in the Client's main conversation view. */
-function isMainViewSession(sessions: ClientContext['sessions'], sessionId: SessionId): boolean {
-  const row = sessions.list.getSnapshot().byId[sessionId]
-  return (row?.retainedBy.mainView ?? 0) > 0
+/** Observe a blocking deadline without claiming the wait or settling the answer locally. */
+async function watchTimeout(ctx: ClientContext, pending: PendingQuestion, id: QuestionTimeoutId, signal: AbortSignal): Promise<void> {
+  const { sessionId } = pending
+  let holding = false
+  const release = (): void => { holding = false }
+  const hold = (): void => {
+    if (holding || signal.aborted) return
+    holding = true
+    // Only the stream confirms a hold. A failed RPC leaves the next gesture free to retry.
+    void ctx.remote.userQuestions.holdTimeout(sessionId, id).then(release, release)
+  }
+
+  const visible = (): boolean => (ctx.sessions.list.getSnapshot().byId[sessionId]?.retainedBy.mainView ?? 0) > 0
+  let wasVisible = visible()
+  const unsubscribe = ctx.sessions.list.subscribe(() => {
+    const active = visible()
+    if (active && !wasVisible) hold()
+    wasVisible = active
+  })
+
+  let timer: ReturnType<typeof setInterval> | undefined
+  try {
+    for await (const frame of ctx.remote.userQuestions.watchTimeout(sessionId, id, signal)) {
+      if ('held' in frame || signal.aborted) return
+      const deadline = Date.now() + frame.remainingMs
+      const tick = (): void => {
+        const remainingMs = Math.max(0, deadline - Date.now())
+        if (remainingMs === 0) clearInterval(timer)
+        pending.setAutoReject({ remainingMs, hold })
+      }
+      clearInterval(timer)
+      timer = setInterval(tick, 1000)
+      tick()
+    }
+  } catch (error) {
+    if (!signal.aborted) ctx.logger.warn('question countdown unavailable: %s', error)
+  } finally {
+    clearInterval(timer)
+    unsubscribe()
+    pending.setAutoReject(undefined)
+  }
 }
 
 /** Present one forwarded request through its card until the waterfall settles. */
@@ -220,18 +257,17 @@ async function answerQuestion(
 ): Promise<ClientQuestionAnswer> {
   const sessionId = ctx.sessions.scopeOf(owner)
   if (sessionId === undefined) return next()
-  const callId = request.callId
-  const timeout = request.timeout
+  const callId = request.wait?.callId
   const card = cards.ensure(sessionId, request.questions, callId)
   const claimLifetime = new AbortController()
   const claimSignal = request.signal === undefined ? claimLifetime.signal
     : AbortSignal.any([claimLifetime.signal, request.signal])
-  let claim: ReturnType<typeof ctx.remote.userQuestions.attachTimeout> | undefined
+  let claim: ReturnType<typeof ctx.remote.userQuestions.attachWait> | undefined
   let claimEnded: Promise<never> | undefined
   let delegateRequest: (() => void) | undefined
-  const releaseClaim = timeout !== undefined
+  const releaseClaim = request.wait?.timed === true && callId !== undefined
     ? ctx.effect(() => {
-      claim = ctx.remote.userQuestions.attachTimeout(sessionId, timeout.id, claimSignal)
+      claim = ctx.remote.userQuestions.attachWait(sessionId, callId, claimSignal)
       return async () => {
         delegateRequest?.()
         claimLifetime.abort()
@@ -240,89 +276,46 @@ async function answerQuestion(
       }
     }, 'ui-user-questions: foreground claim')
     : undefined
-  let stopSessionWatch: (() => void) | undefined
-  const sessionWatch = { attached: false, switchedToVisible: false }
-  if (timeout?.onExpire === 'reject') {
-    let wasVisible = isMainViewSession(ctx.sessions, sessionId)
-    stopSessionWatch = ctx.sessions.list.subscribe(() => {
-      const visible = isMainViewSession(ctx.sessions, sessionId)
-      if (!wasVisible && visible) {
-        if (sessionWatch.attached) card.pending.takeTime()
-        else sessionWatch.switchedToVisible = true
-      }
-      wasVisible = visible
-    })
-  }
+  const observation = request.timeout === undefined ? undefined : watchTimeout(ctx, card.pending, request.timeout.id, claimSignal)
   const completed = Promise.withResolvers<void>()
   const finishRequest = card.trackRequest(completed.promise)
   try {
     const iterator = claim?.[Symbol.asyncIterator]()
     const opening = iterator === undefined ? undefined : await iterator.next()
     if (opening?.done === true) return await next()
-    const initiallyHeld = opening?.value.held === true
-    const holdOnHost = timeout?.onExpire === 'reject'
-      ? async (): Promise<boolean> => {
-        const result = await ctx.remote.userQuestions.holdTimeout(sessionId, timeout.id)
-        return result.ok && result.value
-      }
-      : undefined
-    const deadline = opening === undefined || opening.value.held
-      ? undefined
-      : Date.now() + opening.value.remainingMs
-    let timeoutOptions: { onExpire: 'continue' | 'reject'; hold?: () => Promise<boolean> } | undefined
-    if (timeout !== undefined) {
-      timeoutOptions = holdOnHost === undefined
-        ? { onExpire: timeout.onExpire }
-        : { onExpire: timeout.onExpire, hold: holdOnHost }
-    }
     const waterfall = createWaterfallRequest(
-      deadline,
+      opening === undefined ? undefined : Date.now() + opening.value.remainingMs,
       claimSignal,
       (channel, withdrawn) => { card.pending.detachWaterfall(channel, withdrawn) },
-      timeoutOptions,
     )
     // Cancellation may win between the first claim frame and this continuation.
     // The request has already settled, so its channel must never reach the card.
     if (claimSignal.aborted) return await waterfall.result
     delegateRequest = () => { waterfall.channel.delegate() }
     card.pending.attachWaterfall(waterfall.channel)
-    if (initiallyHeld) {
-      stopSessionWatch?.()
-      stopSessionWatch = undefined
-    } else {
-      sessionWatch.attached = true
-      if (sessionWatch.switchedToVisible) card.pending.takeTime()
-    }
     if (iterator !== undefined) {
       claimEnded = (async () => {
-        for (;;) {
-          const frame = await iterator.next()
-          if (frame.done) {
-            // The Host stopped waiting before this Client settled the request.
-            card.pending.detachWaterfall(waterfall.channel, true)
-            throw new Error('the foreground question wait ended')
-          }
-          if (frame.value.held) {
-            card.pending.markHeld()
-          }
-        }
+        await iterator.next()
+        // The Host stopped waiting before this Client settled the request.
+        card.pending.detachWaterfall(waterfall.channel, true)
+        throw new Error('the foreground question wait ended')
       })()
     }
     try {
       return await (claimEnded === undefined ? waterfall.result : Promise.race([waterfall.result, claimEnded]))
     } catch (error) {
       if (waterfall.isDelegation(error)) {
-        stopSessionWatch?.()
-        stopSessionWatch = undefined
+        if (observation !== undefined) claimLifetime.abort()
         await releaseClaim?.()
         return await next()
       }
       throw error
     }
   } finally {
-    stopSessionWatch?.()
-    if (releaseClaim === undefined) claimLifetime.abort()
-    else if (claimEnded === undefined) await releaseClaim()
+    if (releaseClaim === undefined) {
+      claimLifetime.abort()
+      if (observation !== undefined) await observation
+    } else if (claimEnded === undefined) await releaseClaim()
     else {
       // The Host closes the claim after accepting the waterfall outcome.
       // A local return precedes transmission and cannot release that claim.

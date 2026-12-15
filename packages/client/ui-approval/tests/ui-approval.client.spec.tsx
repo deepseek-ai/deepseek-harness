@@ -769,7 +769,7 @@ it.each(['window blur', 'hidden tab'] as const)('dismisses risk details on %s wi
   expect(trigger.getAttribute('aria-expanded')).toBe('false')
 })
 
-it('shows countdown inside the Reject button and clears it on mouse movement within the card', () => {
+it('requests a countdown hold on pointer movement, keyboard focus or a key press', () => {
   const onClear = vi.fn()
   const onAllow = vi.fn(async () => {})
   const onReject = vi.fn(async () => {})
@@ -796,11 +796,20 @@ it('shows countdown inside the Reject button and clears it on mouse movement wit
   expect(screen.getByRole('button', { name: 'Reject (30s)' })).toBeTruthy()
 
   const card = container.querySelector('[data-approval-key="approval-timeout"] > div')!
+  expect(onClear).not.toHaveBeenCalled()
   fireEvent.mouseMove(card)
   expect(onClear).toHaveBeenCalledTimes(1)
+  const detail = screen.getByRole('group')
+  act(() => { detail.focus() })
+  expect(onClear).toHaveBeenCalledTimes(2)
+  fireEvent.keyDown(detail, { key: 'ArrowDown' })
+  expect(onClear).toHaveBeenCalledTimes(3)
+  expect(onAllow).not.toHaveBeenCalled()
+  expect(onReject).not.toHaveBeenCalled()
 
   rerender(<ApprovalCard {...baseProps} />)
   expect(screen.getByRole('button', { name: 'Reject' })).toBeTruthy()
   fireEvent.mouseMove(card)
-  expect(onClear).toHaveBeenCalledTimes(1)
+  fireEvent.keyDown(detail, { key: 'ArrowDown' })
+  expect(onClear).toHaveBeenCalledTimes(3)
 })

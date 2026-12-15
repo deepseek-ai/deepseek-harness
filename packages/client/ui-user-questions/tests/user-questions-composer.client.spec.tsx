@@ -1327,18 +1327,19 @@ it('retains custom-answer focus across Enter navigation between option questions
   expect(screen.getByRole('radio', { name: 'Two' }).getAttribute('aria-describedby')).toBeNull()
 })
 
-it('labels a reject-on-expire blocking countdown as rejection and clears it after Host hold confirms', async () => {
-  const carrier = new PendingQuestion(SID, [{ id: 'one', question: 'Confirm?' }])
-  const onClear = vi.fn(async () => true)
-  const request = createWaterfallRequest(Date.now() + 30_000, undefined, () => {}, {
-    onExpire: 'reject',
-    hold: onClear,
-  })
-  carrier.attachWaterfall(request.channel)
+it('requests a hold on user interaction and keeps displaying the deadline until the Host confirms', () => {
+  const { carrier } = wait([{ id: 'one', question: 'Confirm?' }])
+  const hold = vi.fn()
+  carrier.setAutoReject({ remainingMs: 29_500, hold })
   const { container } = render(<QuestionComposer matched={carrier} {...kit} />)
 
   expect(screen.getByText('30 秒后超时拒绝')).toBeTruthy()
+  expect(hold).not.toHaveBeenCalled()
   fireEvent.mouseMove(container.querySelector('section')!)
-  expect(onClear).toHaveBeenCalledTimes(1)
-  await vi.waitFor(() => { expect(carrier.snapshot().countdown?.running).toBe(false) })
+  fireEvent.focus(screen.getByRole('textbox'))
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'a' })
+  expect(hold).toHaveBeenCalledTimes(3)
+  expect(screen.getByText('30 秒后超时拒绝')).toBeTruthy()
+  act(() => { carrier.setAutoReject(undefined) })
+  expect(screen.queryByText('30 秒后超时拒绝')).toBeNull()
 })

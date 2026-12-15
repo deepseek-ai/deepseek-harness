@@ -396,19 +396,4 @@ describe('PlanReviewPanel', () => {
     expect(screen.queryByRole('button', { name: 'Refuse' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Request changes' })).toBeTruthy()
   })
-
-  it('clears a blocking countdown on mouse movement inside the plan review card', async () => {
-    const carrier = new PendingQuestion(SID, questions())
-    const onClear = vi.fn(async () => true)
-    const request = createWaterfallRequest(Date.now() + 30_000, undefined, () => {}, {
-      onExpire: 'reject',
-      hold: onClear,
-    })
-    carrier.attachWaterfall(request.channel)
-    const { container } = render(<QuestionComposer matched={carrier} {...kit} />)
-
-    fireEvent.mouseMove(container.querySelector('section')!)
-    expect(onClear).toHaveBeenCalledTimes(1)
-    await vi.waitFor(() => { expect(carrier.snapshot().countdown?.running).toBe(false) })
-  })
 })

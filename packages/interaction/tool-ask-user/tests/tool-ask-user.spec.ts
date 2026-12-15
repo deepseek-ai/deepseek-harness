@@ -22,7 +22,7 @@ import ToolRuntime, { projectToolSchema } from '@deepseek-ai/dsh-tools'
 import UserQuestionService, {
   isTimedAskUserQuestionSchema,
   type AskUserQuestionAnswer,
-  type AskUserQuestionRequestEvent,
+  type AskUserQuestionRequest,
 } from '@deepseek-ai/dsh-user-questions'
 // The fold is the projection's own reader of a recorded result, not a service method.
 import { foldUserQuestions } from '@deepseek-ai/dsh-user-questions/src/projection.ts'
@@ -58,7 +58,7 @@ function resultedEvent(seq: number, callId: string, text: string): SessionEvent 
 }
 
 interface QuestionAnswerer {
-  ask(request: AskUserQuestionRequestEvent): Promise<AskUserQuestionAnswer>
+  ask(request: AskUserQuestionRequest): Promise<AskUserQuestionAnswer>
 }
 
 function registerQuestionAnswerer(ctx: Context, answerer: QuestionAnswerer): () => void {
@@ -231,7 +231,7 @@ describe('ask_user_question tool', () => {
 
   it('lets Cordis select the exact legacy blocking tool instead of the timed tool', async () => {
     const ctx = await setup({ mode: 'legacy' })
-    const seen: AskUserQuestionRequestEvent[] = []
+    const seen: AskUserQuestionRequest[] = []
     const firstAnswerer = registerQuestionAnswerer(ctx, {
       async ask(request) {
         seen.push(request)
@@ -268,7 +268,7 @@ describe('ask_user_question tool', () => {
     })
     // The legacy request stays unkeyed: its Client card has no tool call row to
     // reopen from, so closing that card still cancels the whole request.
-    expect(seen[0]?.timeout).toBeUndefined()
+    expect(seen[0]?.wait).toBeUndefined()
     expect(seen[0]?.agent).toBeUndefined()
     expect(seen[0]?.questions).toEqual([{ id: 'continue', question: 'Continue?' }])
 
@@ -306,7 +306,7 @@ describe('ask_user_question tool', () => {
 
   it('asks the registered user-questions provider and projects structured answers to text', async () => {
     const ctx = await setup()
-    const seen: AskUserQuestionRequestEvent[] = []
+    const seen: AskUserQuestionRequest[] = []
     registerQuestionAnswerer(ctx, {
       async ask(request) {
         seen.push(request)
@@ -339,14 +339,14 @@ describe('ask_user_question tool', () => {
       }],
       // Keyed by the call with no deadline: the Client card is reopenable from
       // the tool call row, and the wait itself stays indefinite.
-      callId: 'ask-1',
+      wait: { callId: 'ask-1' },
     }])
-    expect(seen[0]?.timeout).toBeUndefined()
+    expect(seen[0]?.wait?.timed).toBeUndefined()
   })
 
   it('passes recommended option labels through without adding schema fields', async () => {
     const ctx = await setup()
-    const seen: AskUserQuestionRequestEvent[] = []
+    const seen: AskUserQuestionRequest[] = []
     registerQuestionAnswerer(ctx, {
       async ask(request) {
         seen.push(request)
@@ -433,7 +433,7 @@ describe('ask_user_question tool', () => {
 
   it('passes the tool abort signal to the user-questions request', async () => {
     const ctx = await setup()
-    const seen: AskUserQuestionRequestEvent[] = []
+    const seen: AskUserQuestionRequest[] = []
     registerQuestionAnswerer(ctx, {
       async ask(request) {
         seen.push(request)
@@ -454,7 +454,7 @@ describe('ask_user_question tool', () => {
 
   it('passes optional header and a resumed runtime root through to the user-questions request', async () => {
     const ctx = await setup()
-    const seen: AskUserQuestionRequestEvent[] = []
+    const seen: AskUserQuestionRequest[] = []
     registerQuestionAnswerer(ctx, {
       async ask(request) {
         seen.push(request)
@@ -481,7 +481,7 @@ describe('ask_user_question tool', () => {
 
   it('reports a pending question when the Client settles the configured deadline', async () => {
     const ctx = await setup({ mode: 'timed', timeout: 1 })
-    const seen: AskUserQuestionRequestEvent[] = []
+    const seen: AskUserQuestionRequest[] = []
     registerQuestionAnswerer(ctx, {
       ask: (request) => {
         seen.push(request)
@@ -501,8 +501,8 @@ describe('ask_user_question tool', () => {
       agent,
     })
 
-    expect(seen[0]?.callId).toBe('ask-timeout')
-    expect(seen[0]?.timeout).toEqual({ id: expect.any(String) as string, onExpire: 'continue' })
+    expect(seen[0]?.wait?.callId).toBe('ask-timeout')
+    expect(seen[0]?.wait?.timed).toBe(true)
     expect(settled).toMatchObject({
       isError: false,
       value: { pending: true, callId: 'ask-timeout' },
@@ -652,7 +652,7 @@ describe('ask_user_question tool', () => {
 
   it('rejects a live subagent with a structured DELEGATED_CALLER error', async () => {
     const ctx = await setup()
-    const seen: AskUserQuestionRequestEvent[] = []
+    const seen: AskUserQuestionRequest[] = []
     registerQuestionAnswerer(ctx, {
       async ask(request) {
         seen.push(request)

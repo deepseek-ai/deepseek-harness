@@ -9,7 +9,8 @@ import * as Domains from '@deepseek-ai/dsh-storage-domain'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
-import UserQuestions, { UserQuestionError, type AskUserQuestionAnswer, type AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
+import UserQuestions, { UserQuestionError, type AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions'
+import type { AskUserQuestionRequestEvent } from '@deepseek-ai/dsh-user-questions/types'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { bindSubagentActivation } from '../../../subagent/subagent/tests/manager-internals.ts'
 import { ApplicationAuthorizationResult, ApplicationAccess } from '../src/application-access.ts'
@@ -63,7 +64,7 @@ async function setup(
   await ctx.plugin(SubagentRuntime)
   if (options.questions !== false) await ctx.plugin(UserQuestions)
   const owner = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-access-test') })
-  const answer = vi.fn<(request: AskUserQuestionRequest) => Promise<AskUserQuestionAnswer>>(async () => ({ answers: [{ id: 'cua-app-access', selected: [choice] }] }))
+  const answer = vi.fn<(request: AskUserQuestionRequestEvent) => Promise<AskUserQuestionAnswer>>(async () => ({ answers: [{ id: 'cua-app-access', selected: [choice] }] }))
   ctx.on('user-questions/request', answer)
   const permissions = permissionFixture(ctx, options.initial, options.writable)
   const access = new ApplicationAccess(ctx, {
@@ -1170,16 +1171,11 @@ it('auto-rejects with APP_ACCESS_TIMED_OUT without persisting denial when approv
     await vi.advanceTimersByTimeAsync(30_000)
     await rejection
 
-    // Verify timeout guidance differs from explicit user denial and saves no persistent denial.
-    const timedOutError = await pending.catch((error: unknown) => error)
-    expect(timedOutError).toBeInstanceOf(Error)
-    const message = (timedOutError as Error).message
-    expect(message).toContain('timed out without a user response')
-    expect(message).not.toContain('Do not use another tool to bypass')
+    await expect(pending).rejects.toThrow('timed out without a user response')
+    await expect(pending).rejects.not.toThrow('Do not use another tool to bypass')
     expect(f.save).not.toHaveBeenCalled()
     expect((await f.access.status()).blockedApps).toEqual([])
 
-    // A later request asks again and can still be approved.
     await f.access.select(f.agent, f.client, handle, identity, signal)
     expect(f.answer).toHaveBeenCalledTimes(2)
   } finally {

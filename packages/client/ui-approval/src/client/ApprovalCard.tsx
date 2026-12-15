@@ -56,6 +56,7 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
   }
   const answerReject = useCallback(() => { answer(currentReject) }, [answer, currentReject])
   const answerAllow = useCallback(() => { answer(currentAllow) }, [answer, currentAllow])
+  const clearCountdown = answered ? undefined : rejectCountdown?.onClear
   let rejectLabel = t('reject')
   if (rejectCountdown !== undefined) {
     const seconds = Math.max(0, Math.ceil(rejectCountdown.remainingMs / 1000))
@@ -69,7 +70,9 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
       onCompositionEndCapture={() => { composing.current = false; compositionEnded.current = true }}>
       <div
         className={[css.card, subject !== undefined && css.withSubject, remember !== undefined && css.withRemember].filter(Boolean).join(' ')}
-        onMouseMove={answered || rejectCountdown === undefined ? undefined : rejectCountdown.onClear}
+        onMouseMove={clearCountdown}
+        onFocusCapture={clearCountdown}
+        onKeyDownCapture={clearCountdown}
       >
         <div className={css.strip}><StateDot state={answered ? 'ongoing' : 'warning'} />{t('waiting')}</div>
         <div

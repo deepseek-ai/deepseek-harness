@@ -202,9 +202,10 @@ export function registerTimedAskUser(ctx: Context, timeout = 120): void {
         const result = await ctx.userQuestions.askTimed({ ...request, agent: exec.agent }, exec.callId, timeout * 1000)
         return 'pending' in result ? { ...result, message: pendingNotice } : answerResult(result)
       }
-      // `callId` without a foreground timeout still keys the Client card by
-      // tool call so the UI can reopen a closed panel from the tool call.
-      const result = await ctx.userQuestions.ask({ ...request, callId: exec.callId })
+      // `wait` without `timed`: this tool's indefinite form still keys the
+      // Client card by call id, so the UI can reopen a closed panel from the
+      // tool call. The legacy tool keeps its unkeyed request.
+      const result = await ctx.userQuestions.ask({ ...request, wait: { callId: exec.callId } })
       return answerResult(result)
     },
   }))

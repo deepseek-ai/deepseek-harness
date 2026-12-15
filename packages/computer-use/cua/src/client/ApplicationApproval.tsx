@@ -1,8 +1,7 @@
 /** Computer Use presentation over the existing pending-question answer channel. */
-import { useSyncExternalStore } from 'react'
 import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type {} from '@deepseek-ai/dsh-client-ui-user-questions/client'
+import type { QuestionComposerProps } from '@deepseek-ai/dsh-client-ui-user-questions/client'
 import type {} from '@deepseek-ai/dsh-client-ui-approval/client'
 
 /**
@@ -18,19 +17,20 @@ export function selectApplicationApproval(pending: ComposerChainProps['pendingIn
 }
 
 /** Composer bindings for a Computer Use decision and caller-owned localized copy. */
-export type ApplicationApprovalProps = PropsRuntime<'conversation.composer'> & PropsRenderFactories & PropsLocale<'cuaPermissions'> & {
-  matched: NonNullable<ReturnType<typeof selectApplicationApproval>>
-  resolveText: (text: { en: string; [locale: string]: string }) => string
-}
+export type ApplicationApprovalProps = PropsRuntime<'conversation.composer'> & PropsRenderFactories & PropsLocale<'cuaPermissions'>
+  & Pick<QuestionComposerProps, 'useQuestionCard'> & {
+    matched: NonNullable<ReturnType<typeof selectApplicationApproval>>
+    resolveText: (text: { en: string; [locale: string]: string }) => string
+  }
 
 /**
  * Render the shared approval card without creating another request or answer lifetime.
  * @param props The existing pending question and renderer bindings.
  * @returns Fixed actions with the provider's original answer labels.
  */
-export function ApplicationApproval({ matched: { pending, item, intent }, resolveText, renderFactorySlot, t }: ApplicationApprovalProps) {
-  const snapshot = useSyncExternalStore(pending.subscribe, pending.snapshot, pending.snapshot)
-  const countdown = snapshot.countdown
+export function ApplicationApproval(props: ApplicationApprovalProps) {
+  const { matched: { pending, item, intent }, useQuestionCard, resolveText, renderFactorySlot, t } = props
+  const countdown = useQuestionCard(pending.key, snapshot => snapshot?.autoReject)
   const remember = intent.remember
   const answer = (label: string) => pending.answer({ answers: [{ id: item.id, selected: [label] }] })
   let allowLabel: string | undefined
@@ -51,11 +51,8 @@ export function ApplicationApproval({ matched: { pending, item, intent }, resolv
     ...(remember === undefined ? {} : {
       remember: { onAllow: () => answer(remember.approve), onReject: () => answer(remember.reject) },
     }),
-    ...(countdown?.running === true ? {
-      rejectCountdown: {
-        remainingMs: countdown.remainingMs,
-        onClear: pending.takeTime,
-      },
-    } : {}),
+    ...(countdown === undefined ? {} : {
+      rejectCountdown: { remainingMs: countdown.remainingMs, onClear: countdown.hold },
+    }),
   })
 }
