@@ -391,9 +391,9 @@ export function buildReviewRequest(input: ReviewInput): ReviewRequest {
   const { nodes, tools, facts, compactionSummary } = input
   const end = nodes.findIndex(node => node.message.id === input.reviewed)
   const reviewed = nodes[end]?.message
-  if (reviewed?.role !== 'assistant') throw new Error('auto-review: the reviewed response is not in the agent\'s current history')
+  if (reviewed?.role !== 'assistant') throw /* plain-error: internal caller invariant; buildReviewRequest requires a reviewed assistant message in nodes */ new Error('auto-review: the reviewed response is not in the agent\'s current history')
   const reviewedCalls = toolCallsOf(reviewed)
-  if (reviewedCalls.length === 0) throw new Error('auto-review: the reviewed response has no tool calls')
+  if (reviewedCalls.length === 0) throw /* plain-error: internal caller invariant; buildReviewRequest requires at least one tool call */ new Error('auto-review: the reviewed response has no tool calls')
 
   const first = nodes[0]
   const hasSystem = first?.message.role === 'system'

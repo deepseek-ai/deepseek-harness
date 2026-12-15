@@ -1192,10 +1192,10 @@ describe('lifecycle', () => {
     const h = await mount()
     const agent = await h.agent('hmr')
     expect(h.ctx.permissionPresets.names).toContain(AUTO_PRESET)
-    expect(h.ctx.sessionProjections.snapshot(agent.session).values).toHaveProperty('autoReview')
+    expect(h.ctx.sessionProjections.getProjections(agent.session).values).toHaveProperty('autoReview')
     await h.auto.dispose()
     expect(h.ctx.permissionPresets.names).not.toContain(AUTO_PRESET)
-    expect(h.ctx.sessionProjections.snapshot(agent.session).values).not.toHaveProperty('autoReview')
+    expect(h.ctx.sessionProjections.getProjections(agent.session).values).not.toHaveProperty('autoReview')
     // A non-Auto Session now runs without review.
     respond(h, { id: 'c1', name: 'probe', args: {} })
     await h.turn(agent, 'Probe.')

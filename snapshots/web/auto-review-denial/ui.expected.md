@@ -20,7 +20,7 @@
 - text: "Stopped: another call was rejected Failed"
 - button "Bash Remove the build directory"
 - text: "Rejected: conflicts with instructions"
-- button "List the build output 1 tool call"
+- button "Run command List the build output"
 - text: "Allowed: low risk"
 - button "Read notes.txt":
   - text: Read
@@ -35,6 +35,7 @@
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
 - 'button "Access mode, current: Auto"': Auto
+- 'button "Agent preset: Standard mode"': Standard mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
 - button "1 turns 4 steps"
@@ -64,7 +65,7 @@
 - button "Bash Remove the build directory" [expanded]
 - text: "Rejected: conflicts with instructions OUT Tool was not executed. Reason: The user asked to keep build/ for comparison. Deleting it is forbidden."
 - button "Inspect"
-- button "List the build output 1 tool call"
+- button "Run command List the build output"
 - text: "Allowed: low risk"
 - button "Read notes.txt":
   - text: Read
@@ -79,6 +80,7 @@
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
 - 'button "Access mode, current: Auto"': Auto
+- 'button "Agent preset: Standard mode"': Standard mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
 - button "1 turns 4 steps"
@@ -164,6 +166,7 @@
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
 - 'button "Access mode, current: Auto"': Auto
+- 'button "Agent preset: Standard mode"': Standard mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
 - button "1 turns 4 steps"

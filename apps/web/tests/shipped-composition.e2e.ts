@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, expect, it } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { LlmAdapter, type ToolCallId } from '@deepseek-ai/dsh-llm'
-import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
+import { LlmAdapter, resolveRetryPolicy, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, LlmResolvedModelInfo, ResolvedRetryPolicy, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { canonicalPath, writableRoots } from '@deepseek-ai/dsh-sandbox'
 import { SESSION_FORMAT_VERSION, SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
@@ -201,6 +201,10 @@ class ShippedAutoAdapter extends LlmAdapter {
     super()
   }
 
+  override providerRetryPolicy(_provider: string): ResolvedRetryPolicy {
+    return resolveRetryPolicy({ mode: 'normal', maxRetries: 0 }, 'shipped auto-review test retryPolicy')
+  }
+
   override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
     return Promise.resolve({ provider, id: model, name: model, contextWindow: 128_000 })
   }
@@ -258,6 +262,10 @@ class ShippedChildAutoAdapter extends LlmAdapter {
 
   setContinuableChild(id: SessionId): void {
     this.continuableChildId = id
+  }
+
+  override providerRetryPolicy(_provider: string): ResolvedRetryPolicy {
+    return resolveRetryPolicy({ mode: 'normal', maxRetries: 0 }, 'shipped auto-review test retryPolicy')
   }
 
   override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {

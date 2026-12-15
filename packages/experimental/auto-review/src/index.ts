@@ -158,7 +158,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const logger = ctx.logger('auto-review')
   for (const preset of [REMOVAL_PRESET, FALLBACK_PRESET]) {
     if (!permissionPresets.names.includes(preset)) {
-      throw new Error(`auto-review: the permission preset "${preset}" must be configured; Auto Sessions move to it when this plugin is removed`)
+      throw /* plain-error: plugin startup configuration invariant; callers do not branch on a code */ new Error(`auto-review: the permission preset "${preset}" must be configured; Auto Sessions move to it when this plugin is removed`)
     }
   }
   const facts: ProjectionHandle<AutoReviewFacts> = await ctx.sessionProjections.register(factsProjection)

@@ -821,7 +821,7 @@ describe('review view', () => {
     const failedOld = appendPluginRecord(session, 'plugin:auto-review/review', { kind: 'failed', message: m3, calls: [ref], failure, attended: true })
     const failed = appendPluginRecord(session, 'plugin:auto-review/review', { kind: 'failed', message: m3, calls: [ref], failure, attended: false })
     appendPluginRecord(session, 'plugin:auto-review/review', { kind: 'user-decision', message: m3, decision: 'unavailable' })
-    const view = ctx.sessionProjections.snapshot(session, ['autoReview']).values.autoReview
+    const view = ctx.sessionProjections.getProjections(session, ['autoReview']).values.autoReview
     const time = expect.any(Number) as number
     expect(view).toEqual({
       responses: [
