@@ -1396,7 +1396,7 @@ async function main(): Promise<void> {
       assertDesktopSender(event, ['app'])
       if (mainWindow === undefined || event.sender !== mainWindow.webContents
         || event.senderFrame !== mainWindow.webContents.mainFrame) throw new Error('desktop menu: rejected sender')
-      if ((name !== 'application' && name !== 'edit')
+      if ((name !== 'application' && name !== 'edit' && !(name === 'terminal' && process.platform === 'linux'))
         || typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)
         || x < 0 || y < 0 || x > 100_000 || y > 100_000) throw new Error('desktop menu: invalid popup request')
       const window = mainWindow
@@ -1408,19 +1408,28 @@ async function main(): Promise<void> {
           shortcuts.sendEditingKey(keyCode, modifiers)
         },
       })
-      const items: MenuItemConstructorOptions[] = name === 'application' ? applicationItems() : [
-        editItem(currentDesktopLocale().messages.undo, 'Z', ['control'], 'Ctrl+Z'),
-        editItem(currentDesktopLocale().messages.redo, 'Y', ['control'], 'Ctrl+Y'),
+      const { messages } = currentDesktopLocale()
+      let items: MenuItemConstructorOptions[]
+      if (name === 'application') items = applicationItems()
+      else if (name === 'terminal') {
+        // Synthetic editing keys can send control characters to the foreground process.
+        items = [
+          { role: 'copy', label: messages.copy },
+          { role: 'paste', label: messages.paste },
+          { label: messages.selectAll, click: () => { window.webContents.send(DESKTOP_IPC.terminalSelectAll) } },
+        ]
+      } else items = [
+        editItem(messages.undo, 'Z', ['control'], 'Ctrl+Z'),
+        editItem(messages.redo, 'Y', ['control'], 'Ctrl+Y'),
         { type: 'separator' },
-        editItem(currentDesktopLocale().messages.cut, 'X', ['control'], 'Ctrl+X'),
-        // A terminal can interpret a synthetic Ctrl+C as an interrupt.
+        editItem(messages.cut, 'X', ['control'], 'Ctrl+X'),
         process.platform === 'linux'
-          ? { role: 'copy', label: currentDesktopLocale().messages.copy, accelerator: 'Ctrl+C' }
-          : editItem(currentDesktopLocale().messages.copy, 'C', ['control'], 'Ctrl+C'),
-        editItem(currentDesktopLocale().messages.paste, 'V', ['control'], 'Ctrl+V'),
-        editItem(currentDesktopLocale().messages.delete, 'Delete', []),
+          ? { role: 'copy', label: messages.copy, accelerator: 'Ctrl+C' }
+          : editItem(messages.copy, 'C', ['control'], 'Ctrl+C'),
+        editItem(messages.paste, 'V', ['control'], 'Ctrl+V'),
+        editItem(messages.delete, 'Delete', []),
         { type: 'separator' },
-        editItem(currentDesktopLocale().messages.selectAll, 'A', ['control'], 'Ctrl+A'),
+        editItem(messages.selectAll, 'A', ['control'], 'Ctrl+A'),
       ]
       const zoom = mainWindow.webContents.getZoomFactor()
       return new Promise<void>((resolve) => {

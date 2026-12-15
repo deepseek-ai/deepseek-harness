@@ -1522,6 +1522,21 @@ describe('desktop main startup', () => {
     }
     harness.popup.mock.lastCall![0].callback!()
     await edit
+    if (platform === 'win32') {
+      expect(() => handler(event, 'terminal', 104, 34)).toThrow('invalid popup request')
+      return
+    }
+    window.webContents.sendInputEvent.mockClear()
+    const terminal = handler(event, 'terminal', 104, 34)
+    const items = harness.menu.buildFromTemplate.mock.lastCall![0]
+    expect(items).toMatchObject([
+      { role: 'copy', label: '复制' }, { role: 'paste', label: '粘贴' }, { label: '全选' },
+    ])
+    ;(items[2]!.click as () => void)()
+    expect(window.webContents.send).toHaveBeenCalledWith(DESKTOP_IPC.terminalSelectAll)
+    expect(window.webContents.sendInputEvent).not.toHaveBeenCalled()
+    harness.popup.mock.lastCall![0].callback!()
+    await terminal
   })
 
   it('declares the macOS application, File, Edit and Window menus', async () => {
@@ -2158,7 +2173,7 @@ describe('desktop main startup', () => {
     harness.dialog.showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
     harness.app.quit()
     await vi.advanceTimersByTimeAsync(0)
-    const prompt = expect.objectContaining({
+    const prompt: unknown = expect.objectContaining({
       type: 'none', title: '', message: en.quitTitle, cancelId: 1,
       icon: { path: join('desktop-test-resources', 'icon.png'), width: 48, height: 48 },
     })

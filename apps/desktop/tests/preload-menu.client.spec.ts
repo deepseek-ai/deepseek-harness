@@ -4,7 +4,9 @@ import { installCaptionMenu } from '../src/preload-menu.ts'
 import { DESKTOP_IPC } from '../src/ipc.ts'
 
 const invoke = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<void>>())
-vi.mock('electron', () => ({ ipcRenderer: { invoke } }))
+const on = vi.hoisted(() => vi.fn<(channel: string, listener: () => void) => void>())
+const off = vi.hoisted(() => vi.fn())
+vi.mock('electron', () => ({ ipcRenderer: { invoke, on, off } }))
 let menu: ReturnType<typeof installCaptionMenu> | undefined
 
 beforeEach(() => {
@@ -146,4 +148,25 @@ it('hides the caption menu when the document enters native fullscreen', () => {
   menu = installCaptionMenu()
   const style = document.querySelector('[data-windows-menu]')!.shadowRoot!.querySelector('style')!
   expect(style.textContent).toContain(':host-context(html[data-fullscreen]) { display: none; }')
+})
+
+it('targets only the focused Linux terminal and drops selection requests after focus leaves', () => {
+  vi.stubGlobal('process', { ...process, platform: 'linux' })
+  menu = installCaptionMenu()
+  const input = document.createElement('textarea')
+  input.dataset.terminalInput = ''
+  document.body.append(input)
+  const select = vi.fn()
+  input.addEventListener('dsh-terminal-select-all', select)
+  input.focus()
+  document.querySelector('[data-windows-menu]')!.shadowRoot!.querySelectorAll('button')[1]!.click()
+  expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC.windowsMenu, 'terminal', 0, 0)
+  const listener = on.mock.calls[0]![1]
+  listener()
+  input.blur()
+  listener()
+  expect(select).toHaveBeenCalledOnce()
+  menu.dispose()
+  menu = undefined
+  expect(off).toHaveBeenCalledWith(DESKTOP_IPC.terminalSelectAll, listener)
 })

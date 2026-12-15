@@ -51,6 +51,9 @@ export function installCaptionMenu(): { update(): void; dispose(): void } {
     }
   }
   document.addEventListener('focusout', rememberEditor, true)
+  const focusedTerminal = () => document.activeElement?.closest('[data-terminal-input]')
+  const selectAll = (): void => { focusedTerminal()?.dispatchEvent(new Event('dsh-terminal-select-all')) }
+  if (process.platform === 'linux') ipcRenderer.on(DESKTOP_IPC.terminalSelectAll, selectAll)
   const createButton = (name: 'application' | 'edit', index: 0 | 1): HTMLButtonElement => {
     const button = document.createElement('button')
     button.type = 'button'
@@ -65,7 +68,8 @@ export function installCaptionMenu(): { update(): void; dispose(): void } {
       const rect = button.getBoundingClientRect()
       button.setAttribute('aria-expanded', 'true')
       if (document.activeElement === host) restoreEditor()
-      try { await ipcRenderer.invoke(DESKTOP_IPC.windowsMenu, name, rect.left, rect.bottom) }
+      const popup = name === 'edit' && process.platform === 'linux' && focusedTerminal() ? 'terminal' : name
+      try { await ipcRenderer.invoke(DESKTOP_IPC.windowsMenu, popup, rect.left, rect.bottom) }
       catch (error) { console.error('Desktop caption menu failed', error) }
       finally { button.setAttribute('aria-expanded', 'false') }
     }
@@ -107,6 +111,7 @@ export function installCaptionMenu(): { update(): void; dispose(): void } {
     update,
     dispose: () => {
       observer.disconnect()
+      if (process.platform === 'linux') ipcRenderer.off(DESKTOP_IPC.terminalSelectAll, selectAll)
       document.removeEventListener('focusout', rememberEditor, true)
       host.remove()
     },
