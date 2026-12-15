@@ -75,11 +75,11 @@ it('builds the official Linux AppImage and records its selected feed after smoke
     expect.stringContaining('feeds/linux-x64/'))
 })
 
-it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('builds %s native addons before package and runtime preparation in every signing mode', async (target) => {
+it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64'] as const)('builds %s native addons before package and runtime preparation in every signing mode', async (target) => {
   for (const mode of [undefined, '--unsigned', '--prepare-only']) {
     const { run, stages } = supervisor()
     const invocation = parseDesktopPackageInvocation([target, ...(mode === undefined ? [] : [mode])],
-      target === 'win-x64' ? 'win32' : 'darwin', target === 'win-x64' ? 'x64' : 'arm64')
+      target.startsWith('win-') ? 'win32' : 'darwin', target.startsWith('win-') ? 'x64' : 'arm64')
     await packageTarget(invocation, environment, run)
     const native = `run build:native --arch ${invocation.target.arch}`
     expect(stages.filter(stage => stage.startsWith('run build'))).toEqual([
@@ -88,10 +88,12 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('builds %s native addons b
     const pack = mode === '--unsigned' ? 'exec tsx apps/desktop/scripts/pack-local-packages.ts' : 'run release:pack'
     const packIndex = stages.findIndex(stage => stage.startsWith(pack))
     expect(stages.indexOf(native)).toBeLessThan(packIndex)
-    if (target === 'win-x64') {
-      expect(stages.slice(0, packIndex)).toEqual(expect.arrayContaining([buildHelper, buildCaptureHelper]))
-      const capture = run.run.mock.calls.find(([stage]) => stage === buildCaptureHelper)!
-      expect(capture[3].env).toMatchObject({ VSCMD_ARG_TGT_ARCH: 'x64' })
+    if (target.startsWith('win-')) {
+      const { arch } = invocation.target
+      const captureStage = buildCaptureHelper.replace('x64', arch)
+      expect(stages.slice(0, packIndex)).toEqual(expect.arrayContaining([buildHelper.replace('x64', arch), captureStage]))
+      const capture = run.run.mock.calls.find(([stage]) => stage === captureStage)!
+      expect(capture[3].env).toMatchObject({ VSCMD_ARG_TGT_ARCH: arch })
       expect(capture[3].env).not.toHaveProperty('DSH_DESKTOP_WINDOWS_TOKEN_PIN')
     } else {
       expect(stages.some(stage => stage.startsWith('--dir packages/experimental/'))).toBe(false)

@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { signWindowsPrimaryRuntime, signWindowsDesktopRuntime } from '../scripts/sign-primary-runtime.ts'
 import { inspectWindowsRuntimeSignature, preserveWindowsRuntimeSignature, windowsRuntimeCode, verifyWindowsCode, signWindowsCode } from '../scripts/windows-runtime-signature.mjs'
 import { runtimeFixture } from './runtime-fixture.ts'
-import { verifyDesktopRuntime } from '../src/runtime-tree.ts'
+import { verifyDesktopRuntime, writeDesktopRuntime } from '../src/runtime-tree.ts'
 import { createPackagingRun } from '../scripts/packaging-run.mjs'
 
 const roots: string[] = []
@@ -288,6 +288,29 @@ it('rejects a newly added unsigned dependency in the final artifact audit', asyn
   const root = await fixture(['new-dependency.node', 'vendor.dll'])
   await expect(verifyWindowsCode(root, async path => path.endsWith('.node') ? unsigned : valid)).rejects.toThrow('NotSigned')
   await expect(verifyWindowsCode(root, async () => valid)).resolves.toBeUndefined()
+})
+
+it('retains the ARM64 descriptor when a Windows x64 host signs a cross-build', async () => {
+  const root = await fixture(['dependency.node'])
+  const fixtureRuntime = runtimeFixture(root)
+  const target = { platform: 'win32' as const, arch: 'arm64' }
+  writeDesktopRuntime(root, fixtureRuntime.release, fixtureRuntime.sharedPackages.map(entry => entry.name), target)
+  vi.stubEnv('DSH_DESKTOP_TARGET_PLATFORM', 'win32')
+  vi.stubEnv('DSH_DESKTOP_TARGET_ARCH', 'arm64')
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' }, arch: { value: 'x64' } }))
+  try {
+    const smoke = vi.fn(async () => {})
+    await signWindowsDesktopRuntime(root, '1.0.0', { thumbprint, smoke, sign: vi.fn(),
+      inspect: async () => valid, record: () => {} })
+    expect(smoke).toHaveBeenCalledWith(expect.objectContaining(target))
+    await expect(verifyDesktopRuntime(root, '1.0.0', target)).resolves.toMatchObject(target)
+    vi.stubEnv('DSH_DESKTOP_TARGET_ARCH', 'x64')
+    await expect(signWindowsDesktopRuntime(root, '1.0.0', { thumbprint, smoke, sign: vi.fn(),
+      inspect: async () => valid, record: () => {} })).rejects.toThrow(/incompatible/u)
+  } finally {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  }
 })
 
 it('records signed dependency bytes before smoke and rejects changes after smoke', async () => {

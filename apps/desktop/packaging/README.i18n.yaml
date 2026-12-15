@@ -21,14 +21,14 @@
   en: 6d0c3cad939711e6
   zh: a33673892a46dd64
 /desktop-packaging/configuration-and-local-builds:
-  en: b9a31659d66f79e6
-  zh: 971e29bb99c59ebe
+  en: 3985cbf7bbda5f95
+  zh: 0f12042399b78119
 /desktop-packaging/linux-runner-vm-operations:
   en: 7e46eb98e5a1a8a6
   zh: 5db278b0e061a739
 /desktop-packaging/windows-actions-packaging:
-  en: 9d2edd3fdd144258
-  zh: 059768116d9211b3
+  en: 2c0e3f10e7e007c7
+  zh: cb2d03a24c3564e0
 /desktop-packaging/linux-packaging-vm-recovery:
   en: dc66c51b8bee10e9
   zh: 3c424f1ccabfce11
@@ -36,8 +36,8 @@
   en: f8a1186317de0afa
   zh: 28ce3d7591520843
 /desktop-packaging/unsigned-windows-test-installer:
-  en: 3430e2cb5541068f
-  zh: 50d72271b5a6106a
+  en: 4ef63a284e3afb7f
+  zh: 8feb361db3630b9c
 /desktop-packaging/local-macos-dmg-without-release-signing:
   en: 1146bbc11be43960
   zh: 7c13543a0513c059

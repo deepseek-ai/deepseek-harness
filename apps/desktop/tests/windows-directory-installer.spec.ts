@@ -9,6 +9,17 @@ const require = createRequire(import.meta.url)
 const section = readFileSync(join(dirname(require.resolve('app-builder-lib/package.json')),
   'templates/nsis/installSection.nsh'), 'utf8')
 
+it('checks disk space against the unpacked size supplied by each Windows target', () => {
+  const path = readFileSync(join(import.meta.dirname, '../installer/path.nsh'), 'utf8')
+  expect(path.split(/\r?\n/u).map(line => line.trim()).join('\n')).toContain([
+    '!ifdef APP_ARM64_UNPACKED_SIZE',
+    'IntOp $2 ${APP_ARM64_UNPACKED_SIZE} + 65536',
+    '!else',
+    'IntOp $2 ${APP_64_UNPACKED_SIZE} + 65536',
+    '!endif',
+  ].join('\n'))
+})
+
 it('retains data without preserving obsolete registrations when uninstalling another directory', () => {
   const source = readFileSync(join(dirname(require.resolve('app-builder-lib/package.json')), 'templates/nsis/include/installUtil.nsh'), 'utf8')
   const adapted = directoryInstallUtil(source)

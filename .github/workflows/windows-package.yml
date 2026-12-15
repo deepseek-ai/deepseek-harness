@@ -1,8 +1,14 @@
-name: Package Desktop · Windows · x64
+name: Package Desktop · Windows
 
 on:
   workflow_dispatch:
     inputs:
+      arch:
+        description: 'Windows 目标架构'
+        type: choice
+        options: [x64, arm64]
+        default: x64
+        required: true
       source_ref:
         description: '打包源码：test 支持仓库内分支或 dsh-v* tag；production 仅支持 master 或 dsh-v* tag；源码须包含 CI 适配脚本'
         type: string
@@ -80,6 +86,7 @@ jobs:
       run:
         shell: pwsh
     env:
+      DSH_DESKTOP_TARGET_ARCH: ${{ inputs.arch }}
       PACKAGE_SOURCE_REF: ${{ inputs.source_ref }}
       # TODO: Remove this legacy source_ref mode mapping on 2027-01-04 with the parser aliases.
       PACKAGE_VERSION_MODE: ${{ inputs.version_mode == 'follow-dsh' && 'product' || inputs.version_mode == 'build-number' && 'auto' || inputs.version_mode }}
@@ -199,7 +206,7 @@ jobs:
         env:
           PACKAGE_VERSION: ${{ steps.settings.outputs.version }}
         run: |
-          $packageArgs = @('run', 'package:desktop:win:x64', '--check', '--build-version', $env:PACKAGE_VERSION)
+          $packageArgs = @('run', "package:desktop:win:$env:DSH_DESKTOP_TARGET_ARCH", '--check', '--build-version', $env:PACKAGE_VERSION)
           if ($env:PACKAGE_SIGNING -eq 'unsigned') { $packageArgs += '--unsigned' }
           pnpm @packageArgs
           exit $LASTEXITCODE
@@ -208,7 +215,7 @@ jobs:
           PACKAGE_VERSION: ${{ steps.settings.outputs.version }}
         run: |
           & "$env:PACKAGE_CI_HELPERS/windows-packaging-priority.ps1" -BestEffort
-          $packageArgs = @('run', 'package:desktop:win:x64', '--build-version', $env:PACKAGE_VERSION)
+          $packageArgs = @('run', "package:desktop:win:$env:DSH_DESKTOP_TARGET_ARCH", '--build-version', $env:PACKAGE_VERSION)
           if ($env:PACKAGE_SIGNING -eq 'unsigned') { $packageArgs += '--unsigned' }
           pnpm @packageArgs
           exit $LASTEXITCODE
@@ -240,7 +247,7 @@ jobs:
     env:
       PACKAGE_CACHE_NAMESPACE: ${{ inputs.cache_namespace }}
       DESKTOP_RETAINED_DIRECTORY: ${{ needs.package.outputs.directory }}
-      DESKTOP_ARCHIVE_NAME: windows-x64-${{ inputs.signing }}-${{ needs.package.outputs.version }}-${{ github.run_id }}-${{ needs.package.outputs.attempt }}.zip
+      DESKTOP_ARCHIVE_NAME: windows-${{ inputs.arch }}-${{ inputs.signing }}-${{ needs.package.outputs.version }}-${{ github.run_id }}-${{ needs.package.outputs.attempt }}.zip
       DESKTOP_PACKAGE_ATTEMPT: ${{ needs.package.outputs.attempt }}
       DESKTOP_PACKAGE_RUNNER: ${{ needs.package.outputs.runner-name }}
     steps:

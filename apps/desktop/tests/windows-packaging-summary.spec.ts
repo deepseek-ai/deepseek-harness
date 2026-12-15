@@ -15,6 +15,8 @@ it('separates workflow identity, requested source, and resolved build version', 
     PACKAGE_VERSION: '0.2.2-rc.1.20261110.1.1', PACKAGE_SIGNING: 'signed',
     DSH_PACKAGING_PRESET: 'test', DSH_DESKTOP_UPDATE_CHANNEL: 'nightly',
   })
+  expect(summary).toContain('win-x64')
+  expect(windowsPackagingSummary({ DSH_DESKTOP_TARGET_ARCH: 'arm64' })).toContain('win-arm64')
   expect(summary).toContain('| 源码 ref | <code>feature/windows</code> |')
   expect(summary).toContain('| 检出源码 SHA | <code>source-sha</code> |')
   expect(summary).toContain('| 工作流 SHA | <code>workflow-sha</code> |')

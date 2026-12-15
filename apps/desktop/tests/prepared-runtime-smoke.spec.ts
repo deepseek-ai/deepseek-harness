@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -42,6 +42,31 @@ it('retains payload progress and termination details when the child fails', asyn
   expect(stderr).toHaveBeenCalledWith('runtime payload: pty\n')
   expect(stderr).toHaveBeenCalledWith('runtime payload: killed=true, signal=SIGTERM\n')
   expect(smokeDesktopRuntime).not.toHaveBeenCalled()
+})
+
+it('verifies a Windows cross-build without executing a foreign binary', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'windows-cross-smoke-'))
+  roots.push(root)
+  const fixture = runtimeFixture(root)
+  const target = { platform: 'win32' as const, arch: 'arm64' }
+  writeDesktopRuntime(root, fixture.release, fixture.sharedPackages.map(entry => entry.name), target)
+  const descriptor = await verifyDesktopRuntime(root, fixture.release.version, target)
+  const node = join(root, 'electron.exe')
+  const pe = Buffer.alloc(96)
+  pe.write('MZ')
+  pe.writeUInt32LE(64, 60)
+  pe.write('PE', 64)
+  pe.writeUInt16LE(0x8664, 68)
+  writeFileSync(node, pe)
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' }, arch: { value: 'x64' } }))
+  try {
+    await expect(smokePreparedRuntime(root, node, root, descriptor)).rejects.toThrow(/architecture/u)
+    pe.writeUInt16LE(0xaa64, 68)
+    writeFileSync(node, pe)
+    await smokePreparedRuntime(root, node, root, descriptor)
+    expect(payload).not.toHaveBeenCalled()
+    expect(smokeDesktopRuntime).not.toHaveBeenCalled()
+  } finally { vi.unstubAllGlobals() }
 })
 
 it('smokes an x64 target verified on an arm64 build host without revalidating against the host', async () => {

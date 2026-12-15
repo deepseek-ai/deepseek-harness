@@ -21,6 +21,16 @@ describe('desktop package target', () => {
     })
   })
 
+  it.each(['x64', 'arm64'])('builds either Windows target on a Windows %s host', (host) => {
+    for (const arch of ['arm64', 'x64']) {
+      const name = 'win-' + arch
+      const { target } = parseDesktopPackageInvocation([name, '--unsigned'], 'win32', host)
+      expect(target).toMatchObject({ name, platform: 'win32', arch, builderPlatform: '--win', builderArch: '--' + arch })
+    }
+    expect(parseDesktopPackageInvocation(['--unsigned'], 'win32', host).target.arch).toBe(host)
+    expect(() => resolveDesktopPackageTarget('win-arm64', 'win32', 'ia32')).toThrow(/Windows/u)
+  })
+
   it('builds official Ubuntu AppImages by default', () => {
     const invocation = parseDesktopPackageInvocation([], 'linux', 'x64')
     expect(invocation.unsigned).toBe(false)

@@ -28,7 +28,7 @@ export function windowsPackagingSummary(environment) {
     row('测试 release ID（输入）', environment.PACKAGE_TEST_RELEASE_ID, '使用机器默认值（本摘要不读取）'),
     row('缓存命名空间', environment.PACKAGE_CACHE_NAMESPACE, '共享缓存'), '',
     '### 执行信息', '', '| 项目 | 已知值 |', '| --- | --- |',
-    row('平台', 'win-x64'),
+    row('平台', 'win-' + (environment.DSH_DESKTOP_TARGET_ARCH ?? 'x64')),
     row('工作流 ref', environment.GITHUB_WORKFLOW_REF),
     row('工作流 SHA', environment.GITHUB_WORKFLOW_SHA),
     row('检出源码 SHA', environment.PACKAGE_SOURCE_SHA, '尚未取得'),

@@ -24,22 +24,22 @@ const digest = (contents: string) => ({
   size: Buffer.byteLength(contents), sha512: createHash('sha512').update(contents).digest('base64'),
 })
 
-async function fixture(target: 'mac-arm64' | 'mac-x64' | 'win-x64' = 'mac-arm64',
+async function fixture(target: 'mac-arm64' | 'mac-x64' | 'win-x64' | 'win-arm64' = 'mac-arm64',
   preset: 'production' | 'test' = 'production', channel: 'nightly' | 'stable' | 'develop' = 'nightly') {
   const root = await mkdtemp(join(tmpdir(), 'desktop-rollout-'))
   try {
     const directory = join(root, 'releases', '42', '1')
     await mkdir(directory, { recursive: true })
     const version = '0.2.2-rc.1'
-    const payload = `deepseek-harness-${version}-${target}.${target === 'win-x64' ? 'exe' : 'zip'}`
+    const payload = `deepseek-harness-${version}-${target}.${target.startsWith('win-') ? 'exe' : 'zip'}`
     const contents = dump({ version, files: [{ url: payload, ...digest('installer') }],
       path: payload, sha512: digest('installer').sha512, releaseDate: '2026-11-04T00:00:00.000Z' })
-    const filename = `${channel}${target === 'win-x64' ? '' : '-mac'}.yml`
-    const installer = `deepseek-harness-${version}-${target}.${target === 'win-x64' ? 'exe' : 'dmg'}`
+    const filename = `${channel}${target.startsWith('win-') ? '' : '-mac'}.yml`
+    const installer = `deepseek-harness-${version}-${target}.${target.startsWith('win-') ? 'exe' : 'dmg'}`
     const manifest: DesktopRetainedManifest = { schemaVersion: 1, source: {
       repository: 'owner/repo', runId: '42', attempt: '1', commit: 'a'.repeat(40), workflowCommit: 'b'.repeat(40),
       sourceRef: 'dsh-v0.2.2-rc.1', runnerName: 'runner', target, preset, channel,
-      productVersion: version, version, testReleaseId: preset === 'test' ? 'a'.repeat(32) : null, qualification: target === 'win-x64' ? 'signed' : 'notarized',
+      productVersion: version, version, testReleaseId: preset === 'test' ? 'a'.repeat(32) : null, qualification: target.startsWith('win-') ? 'signed' : 'notarized',
     }, files: [
       { name: filename, ...digest(contents) },
       { name: payload, ...digest('installer') },
@@ -75,6 +75,7 @@ function transport(contents: string) {
 }
 
 it.each([
+  ['win-arm64', 'production', 'nightly'], ['win-arm64', 'test', 'stable'],
   ['mac-arm64', 'production', 'develop'], ['win-x64', 'production', 'develop'],
   ['mac-arm64', 'production', 'nightly'], ['win-x64', 'production', 'nightly'],
   ['mac-x64', 'production', 'stable'], ['mac-arm64', 'test', 'nightly'], ['win-x64', 'test', 'stable'],
@@ -377,14 +378,14 @@ it('runs the real route CLI without gh and emits the selected route and preset',
   }
 })
 
-it.each(['mac-arm64', 'win-x64'] as const)('accepts %s metadata produced by the original full upload planner', async (target) => {
+it.each(['mac-arm64', 'win-x64', 'win-arm64'] as const)('accepts %s metadata produced by the original full upload planner', async (target) => {
   const f = await fixture(target)
   try {
     const base = `deepseek-harness-${f.manifest.source.version}-${target}`
-    const extension = target === 'win-x64' ? 'exe' : 'zip'
+    const extension = target.startsWith('win-') ? 'exe' : 'zip'
     await writeFile(join(f.directory, `${base}.${extension}`), 'installer')
     await writeFile(join(f.directory, `${base}.${extension}.blockmap`), 'blockmap')
-    if (target !== 'win-x64') await writeFile(join(f.directory, `${base}.dmg`), 'installer')
+    if (!target.startsWith('win-')) await writeFile(join(f.directory, `${base}.dmg`), 'installer')
     await writeFile(join(f.directory, desktopBuildRecordFilename(target)), JSON.stringify({
       schemaVersion: 1, target, version: f.manifest.source.version, channel: 'nightly',
       environment: 'production', publicUrl: f.plan.upload.publicUrl, commit: f.manifest.source.commit, dirty: false,

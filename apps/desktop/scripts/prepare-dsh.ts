@@ -3,8 +3,9 @@
 import { resolveMacOSSignatureCacheDirectory } from './macos-signature-cache-directory.mjs'
 import { packagingStep } from './packaging-step.mjs'
 import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { createHash } from 'node:crypto'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, relative, resolve } from 'node:path'
 import { desktopNodeEnvironment } from '../src/node-environment.ts'
@@ -39,6 +40,7 @@ import { buildCuaAnimator } from './build-cua-animator.ts'
 import { verifyWindowsCuaHelper } from './verify-windows-cua-helper.ts'
 import { readCuaApplication } from '../../../scripts/cua-helper/payload.ts'
 import { downloadRuntimeNpmPackage } from '../../../scripts/primary-runtime/prepare.ts'
+import { acceptsNpmPlatform } from '../../../scripts/npm-platform.ts'
 import { selectOfficeEngine } from '../../../scripts/libreoffice-packages.mjs'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
@@ -49,7 +51,10 @@ const STORE_ROOT = BUILD_PATHS.pnpmStore
 const RUNTIME_ROOT = BUILD_PATHS.runtime
 const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
 const PACKAGE_SET_ROOT = BUILD_PATHS.packageSet
-const NODE = preparedElectronExecutable(BUILD_PATHS.electron, desktopTargetPlatform(resolveDesktopBuildTarget()).platform)
+const TARGET = desktopTargetPlatform(resolveDesktopBuildTarget())
+const CROSS_WINDOWS = TARGET.platform === 'win32' && TARGET.arch !== process.arch
+const NODE = preparedElectronExecutable(BUILD_PATHS.electron, TARGET.platform)
+const BUILD_NODE = CROSS_WINDOWS ? createRequire(import.meta.url)('electron') as string : NODE
 const PNPM = join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
 
 function manifestVersion(path: string, subject: string): string {
@@ -83,7 +88,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
     const userConfig = join(config, 'npmrc')
     mkdirSync(config, { recursive: true })
     writeFileSync(userConfig, '')
-    const child = spawn(NODE, [
+    const child = spawn(BUILD_NODE, [
       '--expose-internals',
       PNPM,
       `--config.registry=${registry}`,
@@ -103,7 +108,8 @@ function runPnpm(args: readonly string[]): Promise<void> {
         NPM_CONFIG_REGISTRY: registry,
         NPM_CONFIG_STORE_DIR: STORE_ROOT,
         NPM_CONFIG_USERCONFIG: userConfig,
-        ...desktopNodeEnvironment(NODE, join(RUNTIME_ROOT, 'bin'), {}),
+        ...(CROSS_WINDOWS ? { npm_config_arch: TARGET.arch } : {}),
+        ...desktopNodeEnvironment(BUILD_NODE, join(RUNTIME_ROOT, 'bin'), {}),
         PATH: `${join(RUNTIME_ROOT, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
         XDG_CACHE_HOME: join(PNPM_BUILD_STATE, 'cache'),
         XDG_CONFIG_HOME: config,
@@ -132,6 +138,11 @@ async function main(): Promise<void> {
       copyFileSync(join(PACKAGE_SET_ROOT, DESKTOP_PACKAGE_SET_FILE), join(BUILD_ROOT, DESKTOP_PACKAGE_SET_FILE))
       cpSync(join(PACKAGE_SET_ROOT, DESKTOP_PACKAGES_DIR), join(BUILD_ROOT, DESKTOP_PACKAGES_DIR), { recursive: true })
       createRuntimeProjectMetadata(BUILD_ROOT, release)
+      if (CROSS_WINDOWS) {
+        // Install-time checks load host bindings. The packaged runtime selects the target bindings.
+        appendFileSync(join(BUILD_ROOT, 'pnpm-workspace.yaml'),
+          'supportedArchitectures:\n  os: [win32]\n  cpu: [x64, arm64]\n')
+      }
       return prepareRuntimePatches(BUILD_ROOT, resolve(APP_ROOT, '..', '..'))
     })
     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:lockfile', () => runPnpm(['install', '--lockfile-only']))
@@ -153,7 +164,15 @@ async function main(): Promise<void> {
     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:materialize-modules', async () => {
       cpSync(modules, join(DSH_OUTPUT_ROOT, 'node_modules'), {
         recursive: true, dereference: true,
-        filter: source => desktopRuntimeFileExclusion(relative(modules, source), target, officeEngine) === undefined,
+        filter: (source) => {
+          const path = relative(modules, source)
+          if (desktopRuntimeFileExclusion(path, target, officeEngine) !== undefined) return false
+          if (!CROSS_WINDOWS || !/(?:^|[\\/]node_modules[\\/])(?:@[^\\/]+[\\/])?[^\\/]+$/u.test(path)) return true
+          const manifest = join(source, 'package.json')
+          if (!existsSync(manifest)) return true
+          const { cpu } = JSON.parse(readFileSync(manifest, 'utf8')) as { cpu?: unknown }
+          return acceptsNpmPlatform(cpu, target.arch)
+        },
       })
       if (targetName === 'linux-x64') {
         await downloadRuntimeNpmPackage({

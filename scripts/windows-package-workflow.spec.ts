@@ -79,8 +79,10 @@ it('routes manual packaging to the dedicated runner with explicit preset and sig
   expect(job.concurrency).toEqual({ group: 'ci4web-package', queue: 'max', 'cancel-in-progress': false })
   expect(workflow.permissions).toEqual({ contents: 'read' })
   expect(Object.keys(workflow.on.workflow_dispatch!.inputs).sort()).toEqual([
-    'build_version', 'cache_namespace', 'compression_level', 'preset', 'signing', 'source_ref', 'test_release_id', 'update_channel', 'version_mode',
+    'arch', 'build_version', 'cache_namespace', 'compression_level', 'preset', 'signing', 'source_ref', 'test_release_id', 'update_channel', 'version_mode',
   ])
+  expect(workflow.on.workflow_dispatch!.inputs.arch).toMatchObject({ type: 'choice', options: ['x64', 'arm64'], default: 'x64', required: true })
+  expect(job.env.DSH_DESKTOP_TARGET_ARCH).toBe('${{ inputs.arch }}')
   expect(workflow.on.workflow_dispatch!.inputs.signing!.default).toBe('signed')
   expect(workflow.on.workflow_dispatch!.inputs.compression_level).toMatchObject({ type: 'choice', options: ['3', '7'], default: '3', required: true })
   expect(job.env.PACKAGE_WINDOWS_COMPRESSION_LEVEL).toBe('${{ inputs.compression_level }}')
@@ -101,7 +103,7 @@ it('routes manual packaging to the dedicated runner with explicit preset and sig
 it('validates before building and passes the same mode and version to checks and packaging', () => {
   const settings = job.steps.find(step => step.id === 'settings')!
   expect(settings.env).toEqual({ PACKAGE_BUILD_VERSION: '${{ inputs.build_version }}' })
-  const commands = job.steps.filter(step => step.run?.includes('package:desktop:win:x64'))
+  const commands = job.steps.filter(step => step.run?.includes('package:desktop:win:$env:DSH_DESKTOP_TARGET_ARCH'))
   expect(commands).toHaveLength(2)
   expect(commands[0]!.run).toContain("'--check'")
   for (const step of commands) {
@@ -124,7 +126,7 @@ it('retains failure diagnostics and uploads only the selected successful install
     path: '${{ github.workspace }}/apps/desktop/.desktop-build/packaging-runs/',
     'include-hidden-files': true,
   })
-  expect(archive.env.DESKTOP_ARCHIVE_NAME).toBe('windows-x64-${{ inputs.signing }}-${{ needs.package.outputs.version }}-${{ github.run_id }}-${{ needs.package.outputs.attempt }}.zip')
+  expect(archive.env.DESKTOP_ARCHIVE_NAME).toBe('windows-${{ inputs.arch }}-${{ inputs.signing }}-${{ needs.package.outputs.version }}-${{ github.run_id }}-${{ needs.package.outputs.attempt }}.zip')
   expect(archival[0]!.with).toMatchObject({ path: '${{ steps.archive.outputs.path }}', 'if-no-files-found': 'error', archive: false, overwrite: true, name: '${{ env.DESKTOP_ARCHIVE_NAME }}' })
 })
 

@@ -120,7 +120,7 @@ describe('desktop upload plan', () => {
   it('uploads only the selected latest installer to each deployment using the existing COS transport', async () => {
     const published = []
     for (const environment of ['production', 'test'] as const) {
-      for (const target of ['mac-arm64', 'mac-x64', 'win-x64'] as const) {
+      for (const target of ['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64'] as const) {
         const paths = await fixture(target, '1.2.3', environment, 'stable')
         const plan = await createDesktopUploadPlan(target, { ...paths, latest: true })
         const loopback = await startCosLoopback()
@@ -135,7 +135,7 @@ describe('desktop upload plan', () => {
           expect(request.method).toBe('PUT')
           expect(request.path).toBe(`/${artifact.key}`)
           expect(request.body).toEqual(await readFile(artifact.path))
-          expect(request.headers['content-disposition']).toBe(`attachment; filename="deepseek-harness-1.2.3-${target}.${target === 'win-x64' ? 'exe' : 'dmg'}"`)
+          expect(request.headers['content-disposition']).toBe(`attachment; filename="deepseek-harness-1.2.3-${target}.${target.startsWith('win-') ? 'exe' : 'dmg'}"`)
           expect(JSON.parse(await readFile(join(directory, 'result.json'), 'utf8'))).toMatchObject({
             success: true, confirmedPuts: 1, publicReadback: 'not-performed',
           })
@@ -188,15 +188,15 @@ describe('desktop upload plan', () => {
     }
   })
 
-  it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('publishes manually selected prereleases on stable for %s', async (target) => {
+  it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64'] as const)('publishes manually selected prereleases on stable for %s', async (target) => {
     const summaries: { environment: string; version: string; keys: string[] }[] = []
     for (const environment of ['test', 'production'] as const) {
       for (const version of ['1.2.3-alpha.1', '1.2.3-rc.1']) {
         const plan = await createDesktopUploadPlan(target, await fixture(target, version, environment, 'stable'))
         expect(plan.version).toBe(version)
         const feed = plan.artifacts.find(file => file.channelMetadata)!
-        expect(feed.filename).toBe(target === 'win-x64' ? 'stable.yml' : 'stable-mac.yml')
-        const payload = plan.artifacts.find(file => file.filename.endsWith(target === 'win-x64' ? '.exe' : '.zip'))!
+        expect(feed.filename).toBe(target.startsWith('win-') ? 'stable.yml' : 'stable-mac.yml')
+        const payload = plan.artifacts.find(file => file.filename.endsWith(target.startsWith('win-') ? '.exe' : '.zip'))!
         expect(payload.key).toContain(`/bin/${target}/stable/`)
         expect(load(feed.contents!)).toMatchObject({ version, files: [{
           url: `${environment === 'test' ? TEST_ORIGIN : 'https://download.deepseek.com'}/${payload.key}`,
@@ -245,11 +245,11 @@ describe('desktop upload plan', () => {
     })
   })
 
-  it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('publishes every %s object and YAML reference inside the test release directory', async (target) => {
+  it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64'] as const)('publishes every %s object and YAML reference inside the test release directory', async (target) => {
     const paths = await fixture(target)
     const plan = await createDesktopUploadPlan(target, paths)
     const prefix = `dsh-desk/${RELEASE_ID}`
-    const payload = plan.artifacts.find(artifact => artifact.filename.endsWith(target === 'win-x64' ? '.exe' : '.zip'))!
+    const payload = plan.artifacts.find(artifact => artifact.filename.endsWith(target.startsWith('win-') ? '.exe' : '.zip'))!
     for (const artifact of plan.artifacts) {
       expect(artifact.key).toBe(`${prefix}/${artifact.channelMetadata ? 'feeds' : 'bin'}/${target}/${artifact.filename}`)
       if (artifact.channelMetadata) {
@@ -261,6 +261,13 @@ describe('desktop upload plan', () => {
     }
     await expect(JSON.stringify(plan.artifacts.map(({ key, contents }) => ({ key, contents })), null, 2) + '\n')
       .toMatchFileSnapshot(`./expected/test-release-upload-${target}.json`)
+  })
+
+  it('rejects an x64 completion record copied into an ARM64 release', async () => {
+    const arm = await fixture('win-arm64')
+    const intel = await fixture('win-x64')
+    await writeFile(join(arm.artifactsRoot, 'win-arm64-release.json'), await readFile(join(intel.artifactsRoot, 'win-x64-release.json')))
+    await expect(createDesktopUploadPlan('win-arm64', arm)).rejects.toThrow(/does not match/u)
   })
 
   it('rejects a changed or missing release ID before uploading a completed package', async () => {

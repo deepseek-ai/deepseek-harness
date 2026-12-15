@@ -1,6 +1,6 @@
 /** Check payloads and Host boot with private native-cache and Harness directories. */
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
@@ -9,6 +9,7 @@ import { desktopNodeEnvironment } from '../src/node-environment.ts'
 import type { DesktopRuntimeDescriptor } from '../src/runtime-tree.ts'
 import { scrubWindowsSigningEnvironment } from './windows-sign.mjs'
 import { smokeDesktopRuntime } from './smoke-runtime.ts'
+import { matchingArchitecture } from './native-package-builds.mjs'
 import { verifyRuntimeArchive } from './verify-runtime-archive.ts'
 
 /**
@@ -17,7 +18,7 @@ import { verifyRuntimeArchive } from './verify-runtime-archive.ts'
  * @param node Target Electron executable.
  * @param resourcesRuntime External runtime directory beside the archive.
  * @param descriptor Runtime descriptor already verified against the selected target, which may differ from the build host.
- * @returns Resolves after archive integrity, payload checks, Host startup, Office conversion and teardown.
+ * @returns Resolves after archive verification and runtime checks. Windows cross-builds defer execution to the target host.
  */
 export async function smokePreparedRuntime(
   root: string, node: string, resourcesRuntime: string, descriptor: DesktopRuntimeDescriptor,
@@ -28,6 +29,13 @@ export async function smokePreparedRuntime(
   try {
     const archive = runtimeArchivePath(root)
     if (archive !== undefined) await verifyRuntimeArchive(archive, descriptor)
+    if (process.platform === 'win32' && descriptor.platform === 'win32' && descriptor.arch !== process.arch) {
+      if (!matchingArchitecture(await readFile(node), descriptor)) {
+        throw new Error('desktop runtime: executable architecture differs from the Windows runtime descriptor')
+      }
+      console.log('desktop runtime: Windows execution deferred to the ' + descriptor.arch + ' host')
+      return
+    }
     const { stdout } = await promisify(execFile)(node, [
       '--expose-internals', resolve(import.meta.dirname, '../tests/fixtures/runtime-payload-smoke.mjs'), root, resourcesRuntime,
     ], { timeout: 120_000, windowsHide: true,

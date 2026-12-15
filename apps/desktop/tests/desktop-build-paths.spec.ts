@@ -54,7 +54,7 @@ describe('desktop build paths', () => {
     const paths = resolveDesktopTargetBuildPaths(environment, 'win32', 'x64')
     expect(paths).toEqual({ ...defaults, downloads: join(cache, 'downloads'), pnpmStore: join(cache, 'pnpm-store') })
     expect(desktopTargetBuildPaths('mac-arm64', environment).pnpmStore).toBe(paths.pnpmStore)
-    for (const target of ['mac-arm64', 'mac-x64', 'win-x64'] as const) {
+    for (const target of ['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64'] as const) {
       const configured = desktopTargetBuildPaths(target, environment)
       expect(configured.downloads).toBe(join(cache, 'downloads'))
       expect(configured.pnpmStore).toBe(join(cache, 'pnpm-store'))
@@ -74,7 +74,15 @@ describe('desktop build paths', () => {
     expect(developmentRuntimeDirectory({}, 'darwin', 'x64'))
       .toContain(join('targets', 'mac-x64', 'runtime', 'primary-runtime'))
     expect(developmentRuntimeDirectory({}, 'win32', 'arm64'))
+      .toContain(join('targets', 'win-arm64', 'runtime', 'primary-runtime'))
+    expect(developmentRuntimeDirectory({ DSH_DESKTOP_TARGET_ARCH: 'x64' }, 'win32', 'arm64'))
       .toContain(join('targets', 'win-x64', 'runtime', 'primary-runtime'))
+    expect(resolveDesktopBuildTarget({ DSH_DESKTOP_TARGET_ARCH: 'arm64' }, 'win32', 'x64')).toBe('win-arm64')
+    expect(desktopTargetPlatform('win-arm64')).toEqual({ platform: 'win32', arch: 'arm64' })
+    expect(unpackedDesktopPaths('out', 'win-arm64')).toEqual({
+      executable: join('out', 'win-arm64-unpacked', 'DeepSeek Harness.exe'),
+      resources: join('out', 'win-arm64-unpacked', 'resources'),
+    })
   })
 
   it('locates the extracted and assembled Linux executables and resources', () => {
