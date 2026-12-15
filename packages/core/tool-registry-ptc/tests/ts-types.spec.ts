@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { jsonSchemaToTs, omitSandboxParameters, renderToolsSdk } from '@deepseek-ai/dsh-tool-registry-ptc/src/ts-types.ts'
+import { ESCALATION_SCHEMA_FIELDS } from '@deepseek-ai/dsh-sandbox'
 import type { ToolSdkSchema } from '@deepseek-ai/dsh-tool-registry-ptc/src/ts-types.ts'
 import type { JsonSchemaNode } from '@deepseek-ai/dsh-tools/src/json-schema.ts'
 import { parameterSchemaSpecToJsonSchema } from '@deepseek-ai/dsh-tools'
@@ -256,14 +257,13 @@ describe('renderToolsSdk', () => {
 })
 
 describe('omitSandboxParameters', () => {
-  it('strips sandbox_permissions and justification from object properties and required', () => {
+  it('strips canonical sandbox_permissions and justification from object properties and required', () => {
     const input = {
       type: 'object',
       additionalProperties: false,
       properties: {
         command: { type: 'string' },
-        sandbox_permissions: { type: 'string' },
-        justification: { type: 'string' },
+        ...ESCALATION_SCHEMA_FIELDS.command,
       },
       required: ['command', 'sandbox_permissions', 'justification'],
     }
@@ -277,18 +277,28 @@ describe('omitSandboxParameters', () => {
     })
   })
 
-  it('removes required entirely when only sandbox parameters were required and leaves unrelated schemas intact', () => {
+  it('removes required entirely when only canonical sandbox parameters were required and leaves non-matching schemas intact', () => {
     const onlySandboxRequired = {
       type: 'object',
       properties: {
-        sandbox_permissions: { type: 'string' },
+        ...ESCALATION_SCHEMA_FIELDS.operation,
       },
-      required: ['sandbox_permissions'],
+      required: ['sandbox_permissions', 'justification'],
     }
     expect(omitSandboxParameters(onlySandboxRequired)).toEqual({
       type: 'object',
       properties: {},
     })
+
+    const externalSameName = {
+      type: 'object',
+      properties: {
+        sandbox_permissions: { type: 'string', description: 'Custom third-party field' },
+        justification: { type: 'string', description: 'Business justification' },
+      },
+      required: ['justification'],
+    }
+    expect(omitSandboxParameters(externalSameName)).toBe(externalSameName)
 
     const untouched = {
       type: 'object',

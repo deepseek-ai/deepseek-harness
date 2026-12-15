@@ -20,11 +20,11 @@ import type { ContentBlock, MessageId, ToolCallId, ToolSchema } from '@deepseek-
 import { PtcImage, PtcInspectableValue } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcJsonValue, PtcOutput } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcBindingFunction, PtcRunResult, PtcRunSandbox, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
-import { approveEscalation, ESCALATION_TARGETS, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
+import { approveEscalation, ESCALATION_SCHEMA_FIELDS, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-working-directory'
-import { isParentSandboxInherited, markParentSandboxInherited } from '@deepseek-ai/dsh-sandbox-policy'
+import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import { deepFreeze, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
   defineTool, parameterSchemaSpecToJsonSchema, projectToolSchema, RUN_CODE_NAME, TOOL_ABORTED, ToolArgsError,
@@ -108,8 +108,7 @@ const RUN_CODE_DESCRIPTION_PARAM_DESCRIPTION
 
 const RUN_CODE_CONTROLS = {
   timeoutMs: { type: 'number', description: 'Positive elapsed-time budget in milliseconds, capped by the deployment maximum.' },
-  sandbox_permissions: { type: 'string', enum: [...ESCALATION_TARGETS], description: 'Wider sandbox mode for this complete program execution; requires justification and approval.' },
-  justification: { type: 'string', description: 'Reason this complete program needs wider access, shown to the user for approval. Use the language of the user’s current request.' },
+  ...ESCALATION_SCHEMA_FIELDS.program,
 } as const
 
 function controlParameters(runtime: PtcRuntime) {
@@ -343,7 +342,7 @@ export function createRunCodeTransport(
     retainedProgram(agent, toolName, true).proposed = message.id
     return { ...decision, messages: [...decision.messages, message] }
   })
-  const definition = markParentSandboxInherited(defineTool({
+  const definition = defineTool({
     name: toolName,
     ...entry.host === undefined ? {} : { host: entry.host },
     // Getters below project the current program format; argument validation uses this static spec.
@@ -749,10 +748,7 @@ export function createRunCodeTransport(
         // Bindings come from the owning registry, pinned to the call's model step when it has one.
         const schemas = entry.bindings(exec).map((definition) => {
           const projected = projectToolSchema(definition, true)
-          return {
-            ...projected,
-            parameters: isParentSandboxInherited(definition) ? omitSandboxParameters(projected.parameters) : projected.parameters,
-          }
+          return { ...projected, parameters: omitSandboxParameters(projected.parameters) }
         })
         for (const schema of schemas) {
           Object.defineProperty(functions, schema.name, { enumerable: true, value: binding(deepFreeze(schema)) })
@@ -895,7 +891,7 @@ export function createRunCodeTransport(
     // Deliberately no presentResult: the generic card fallback keeps this
     // title and reads durable result content without duplicating a large raw
     // result into the host view payload.
-  }))
+  })
   // Read current runtime instructions and controls whenever the schema is projected.
   Object.defineProperty(definition, 'description', {
     enumerable: true,

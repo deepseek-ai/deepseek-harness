@@ -124,33 +124,6 @@ export interface SandboxPolicyRequest {
   parent?: symbol
 }
 
-const parentSandboxInheritedTools = new WeakSet<object>()
-
-/**
- * Mark a tool definition as inheriting an enclosing execution's sandbox
- * escalation via `exec.parent`, so PTC registries can omit its redundant
- * escalation parameters without touching unrelated tool schemas.
- * @param tool - tool definition that forwards `exec.parent.token` to `resolve()`.
- * @returns the same `tool` definition.
- */
-export function markParentSandboxInherited<T extends object>(tool: T): T {
-  parentSandboxInheritedTools.add(tool)
-  return tool
-}
-
-/**
- * Check whether a tool definition (or an entry in its `.origin` chain)
- * opts into parent sandbox escalation inheritance.
- * @param tool - tool definition or host-derived wrapper.
- * @returns `true` when `tool` or an origin ancestor was marked via {@link markParentSandboxInherited}.
- */
-export function isParentSandboxInherited(tool: object & { readonly origin?: object }): boolean {
-  for (let cur: (object & { readonly origin?: object }) | undefined = tool; cur !== undefined; cur = cur.origin) {
-    if (parentSandboxInheritedTools.has(cur)) return true
-  }
-  return false
-}
-
 /** The sandbox-mode projection's state schema (state equals the public shape). */
 const sandboxModeStateSchema = zod.union([
   zod.literal('read-only'),

@@ -5,7 +5,8 @@ import { PtcToolRegistry, CodeRunFailedError, CodeResetFailedError } from '../sr
 import { createRunCodeTransport } from '../src/ptc.ts'
 import { PtcCalls } from '../src/ptc-calls.ts'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tool-registry-native'
-import SandboxPolicy, { markParentSandboxInherited, setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+import SandboxPolicy, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+import { ESCALATION_SCHEMA_FIELDS } from '@deepseek-ai/dsh-sandbox'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createLiveSession, createUnpublishedSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
@@ -3487,13 +3488,12 @@ describe('per-program execution controls', () => {
     try {
       let observedParentMode: string | undefined
       let approvalCount = 0
-      ctx.tools.register(markParentSandboxInherited(defineTool({
+      ctx.tools.register(defineTool({
         name: 'nested_sandboxed',
         description: 'Tool with sandbox parameters',
         parameters: {
           cmd: { type: 'string', required: true },
-          sandbox_permissions: { type: 'string' },
-          justification: { type: 'string' },
+          ...ESCALATION_SCHEMA_FIELDS.command,
         },
         output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
         execute: async (_args, exec) => {
@@ -3503,7 +3503,7 @@ describe('per-program execution controls', () => {
           }).mode
           return observedParentMode
         },
-      })))
+      }))
       ctx.tools.register(defineTool({
         name: 'external_justified',
         description: 'External tool with its own justification parameter',

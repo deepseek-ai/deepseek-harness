@@ -28,9 +28,9 @@ import type { JobId, JobRegistry, JobSpec, JobView } from '@deepseek-ai/dsh-jobs
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-shell-env'
 import type { EscalationHost, SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
-import { ESCALATION_TARGETS, approveEscalation, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
+import { ESCALATION_TARGETS, approveEscalation, escalationSchemaFields, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
 import { subprocessSpawnFailure } from '@deepseek-ai/dsh-subprocess'
-import { markParentSandboxInherited, type SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
+import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
 import { DSH_ENV_PREFIX } from '@deepseek-ai/dsh-shell'
 import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import { processJob, processOutcome, processSources, ringDelta } from './background.ts'
@@ -489,7 +489,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       const stopped = attached.stopped()
       return { kind: 'foreground' as const, ...canonicalBashResult(result, spec.workdir), ...stopped !== undefined ? { stopped } : {} }
     }
-    return markParentSandboxInherited(defineTool({
+    return defineTool({
       name: 'bash',
       description: bashDescription(),
       parameters: {
@@ -511,18 +511,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         ...background ? {
           run_in_background: { type: 'boolean' as const, description: 'Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies.' },
         } : {},
-        ...escalationModes.length > 0 ? {
-          sandbox_permissions: {
-            type: 'string' as const,
-            enum: [...escalationModes],
-            description: sandboxPermissionsDescription('command'),
-          },
-          justification: {
-            type: 'string' as const,
-            description: 'Required with sandbox_permissions: one sentence for the user explaining why this exact command needs the wider access. '
-              + 'Use the language of the user’s current request.',
-          },
-        } : {},
+        ...escalationModes.length > 0 ? escalationSchemaFields('command', escalationModes) : {},
       },
       output: {
         schema: {
@@ -656,7 +645,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       },
       presentCall: presentBashCall,
       presentResult: presentBashResult,
-    }))
+    })
   }
 
   // The background surface follows the registry. The foreground-only variant

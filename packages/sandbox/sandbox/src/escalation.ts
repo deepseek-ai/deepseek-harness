@@ -133,6 +133,82 @@ export function sandboxPermissionsDescription(subject: string): string {
   return `The narrowest wider sandbox mode for a one-shot retry of the exact ${subject} the sandbox just denied; the retry asks the user for approval.`
 }
 
+/** Subject kind for a tool's sandbox escalation parameter pair. */
+export type EscalationSchemaSubject = 'command' | 'operation' | 'program'
+
+/** Parameter schema fields for the `sandbox_permissions` / `justification` pair. */
+export interface EscalationSchemaFields {
+  readonly sandbox_permissions: {
+    readonly type: 'string'
+    readonly enum: SandboxMode[]
+    readonly description: string
+  }
+  readonly justification: {
+    readonly type: 'string'
+    readonly description: string
+  }
+}
+
+/**
+ * Canonical escalation parameter schemas by tool family, shared by tools that
+ * advertise escalation and by PTC registries that omit inherited escalation fields.
+ */
+export const ESCALATION_SCHEMA_FIELDS: Readonly<Record<EscalationSchemaSubject, EscalationSchemaFields>> = {
+  command: {
+    sandbox_permissions: {
+      type: 'string',
+      enum: [...ESCALATION_TARGETS],
+      description: sandboxPermissionsDescription('command'),
+    },
+    justification: {
+      type: 'string',
+      description: 'Required with sandbox_permissions: one sentence for the user explaining why this exact command needs the wider access. '
+        + 'Use the language of the user’s current request.',
+    },
+  },
+  operation: {
+    sandbox_permissions: {
+      type: 'string',
+      enum: [...ESCALATION_TARGETS],
+      description: sandboxPermissionsDescription('operation'),
+    },
+    justification: {
+      type: 'string',
+      description: 'Required with sandbox_permissions: one sentence for the user explaining '
+        + 'why this exact file operation needs the wider access. Use the language of the user’s current request.',
+    },
+  },
+  program: {
+    sandbox_permissions: {
+      type: 'string',
+      enum: [...ESCALATION_TARGETS],
+      description: 'Wider sandbox mode for this complete program execution; requires justification and approval.',
+    },
+    justification: {
+      type: 'string',
+      description: 'Reason this complete program needs wider access, shown to the user for approval. Use the language of the user’s current request.',
+    },
+  },
+}
+
+/**
+ * Build the escalation parameter fields for a confining tool, optionally
+ * narrowing the advertised target enum to `modes`.
+ * @param subject - tool family noun (`command`, `operation`, or `program`).
+ * @param modes - advertised target modes (defaults to {@link ESCALATION_TARGETS}).
+ * @returns parameter specs for `sandbox_permissions` and `justification`.
+ */
+export function escalationSchemaFields(
+  subject: EscalationSchemaSubject,
+  modes: readonly SandboxMode[] = ESCALATION_TARGETS,
+): EscalationSchemaFields {
+  const base = ESCALATION_SCHEMA_FIELDS[subject]
+  return {
+    sandbox_permissions: { ...base.sandbox_permissions, enum: [...modes] },
+    justification: { ...base.justification },
+  }
+}
+
 /**
  * The closed outcome vocabulary of one escalation ask — structurally identical
  * to the approval seam's `ApprovalOutcome` so an `ApprovalService.request`

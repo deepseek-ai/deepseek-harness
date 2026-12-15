@@ -10,6 +10,7 @@ import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 import type { PtcProgramFormat } from '@deepseek-ai/dsh-ptc-runtime'
 import { assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { JsonSchemaNode, JsonSchemaScalar } from '@deepseek-ai/dsh-tools'
+import { ESCALATION_SCHEMA_FIELDS } from '@deepseek-ai/dsh-sandbox'
 /** Internal PTC mode projection: the model-facing schema plus the canonical output schema. */
 export interface ToolSdkSchema extends Readonly<ToolSchema> {
   /** Validated canonical value returned by the tool binding. */
@@ -296,19 +297,38 @@ function renderBashExample(schemas: ToolSdkSchema[]): string {
 /** Property names stripped from inner PTC tool schemas because nested calls inherit `run_code`'s sandbox policy. */
 const OMITTED_SANDBOX_PARAMETERS = new Set(['sandbox_permissions', 'justification'])
 
+function isSameStringField(
+  actual: unknown,
+  expected: { readonly type: 'string'; readonly description: string; readonly enum?: readonly string[] },
+): boolean {
+  if (typeof actual !== 'object' || actual === null) return false
+  const node = actual as { type?: unknown; description?: unknown; enum?: unknown }
+  if (node.type !== expected.type || node.description !== expected.description) return false
+  if (expected.enum === undefined) return node.enum === undefined
+  const actualEnum: unknown = node.enum
+  return Array.isArray(actualEnum)
+    && actualEnum.length === expected.enum.length
+    && expected.enum.every((value, index) => actualEnum[index] === value)
+}
+
+function hasCanonicalEscalationFields(properties: Record<string, unknown>): boolean {
+  return Object.values(ESCALATION_SCHEMA_FIELDS).some(expected =>
+    isSameStringField(properties.sandbox_permissions, expected.sandbox_permissions)
+    && isSameStringField(properties.justification, expected.justification),
+  )
+}
+
 /**
  * Strip per-call sandbox escalation parameters from an inner PTC tool's object schema
- * because nested tool calls inherit the outer `run_code` sandbox policy.
+ * when both `sandbox_permissions` and `justification` match the canonical
+ * `@deepseek-ai/dsh-sandbox` escalation fields, leaving unrelated tool parameters untouched.
  * @param parameters - Projected tool parameter schema.
- * @returns Schema copy without `sandbox_permissions` or `justification` properties.
+ * @returns Schema copy without the canonical `sandbox_permissions` and `justification` properties.
  */
 export function omitSandboxParameters<T extends Record<string, unknown>>(parameters: T): T {
   const properties = parameters.properties as Record<string, unknown> | undefined
-  if (parameters.type !== 'object' || properties === undefined) return parameters
-  const hasOmitted = [...OMITTED_SANDBOX_PARAMETERS].some(name => Object.hasOwn(properties, name))
+  if (parameters.type !== 'object' || properties === undefined || !hasCanonicalEscalationFields(properties)) return parameters
   const required = Array.isArray(parameters.required) ? parameters.required as string[] : undefined
-  const hasOmittedRequired = required?.some(name => OMITTED_SANDBOX_PARAMETERS.has(name)) ?? false
-  if (!hasOmitted && !hasOmittedRequired) return parameters
   const nextProperties = Object.fromEntries(
     Object.entries(properties).filter(([name]) => !OMITTED_SANDBOX_PARAMETERS.has(name)),
   )

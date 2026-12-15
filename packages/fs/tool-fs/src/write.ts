@@ -7,7 +7,6 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import { ToolArgsError, defineTool } from '@deepseek-ai/dsh-tools'
-import { markParentSandboxInherited } from '@deepseek-ai/dsh-sandbox-policy'
 import type { DiffCallView, DiffResultView, ToolResult } from '@deepseek-ai/dsh-tools'
 import type { FsWriteOutcome } from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-fs'
@@ -63,7 +62,7 @@ interface WriteToolArgs {
  * @param selection - the plugin's selection of each call's files.
  */
 export function applyWriteTool(ctx: Context, sandbox: FsSandboxController, withEdit: boolean, selection: CallFileSelection): void {
-  ctx.tools.register(markParentSandboxInherited(defineTool({
+  ctx.tools.register(defineTool({
     name: 'write',
     guidance: {
       order: 'TOOL_WRITE',
@@ -149,5 +148,5 @@ export function applyWriteTool(ctx: Context, sandbox: FsSandboxController, withE
         ?? [{ path: pathFromMeta(result.meta) ?? args.file_path, oldText: null, newText: args.content }]
       return { card: 'diff', title: `Write ${args.file_path}`, diffs }
     },
-  })))
+  }))
 }

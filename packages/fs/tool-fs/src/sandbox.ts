@@ -15,8 +15,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
-import { ESCALATION_TARGETS, approveEscalation, escalationHintMarker, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
+import type { EscalationSchemaFields, SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
+import { ESCALATION_TARGETS, approveEscalation, escalationHintMarker, escalationSchemaFields, sandboxDenialMarker, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
 import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import type { CallFileSelection } from './exec-host.ts'
@@ -27,11 +27,7 @@ export interface FsEscalationArgs {
   justification?: string
 }
 
-/** The schema fields for the escalation arguments, spread into a tool's `parameters` when a confining backend is mounted. */
-export interface EscalationSchemaFields {
-  sandbox_permissions: { type: 'string'; enum: string[]; description: string }
-  justification: { type: 'string'; description: string }
-}
+export type { EscalationSchemaFields }
 
 /**
  * The filesystem escalation API: advertisement gating, per-call policy
@@ -61,18 +57,7 @@ export class FsSandboxController {
    * @returns the two escalation parameter specs.
    */
   schemaFields(): EscalationSchemaFields {
-    return {
-      sandbox_permissions: {
-        type: 'string',
-        enum: [...this.escalationModes],
-        description: sandboxPermissionsDescription('operation'),
-      },
-      justification: {
-        type: 'string',
-        description: 'Required with sandbox_permissions: one sentence for the user explaining '
-          + 'why this exact file operation needs the wider access. Use the language of the user’s current request.',
-      },
-    }
+    return escalationSchemaFields('operation', this.escalationModes)
   }
 
   /**
