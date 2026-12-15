@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This optional package lets a new Session start in its own Git worktree. The Client adds the New worktree option to the New Session row, a card above the composer that follows the creation of the worktree and the restoration of a removed one, the worktree settings on the Plugins page, the archive notices of a worktree cleanup, and a worktree mark in the Session list. The Host `worktreeUi` Remote streams each followed Session's worktree state from the [worktree service](../worktree/README.md), which owns the request, the creation, and the restoration, and forwards the user's choices to that service.
+This optional package lets a new Session start in its own Git worktree. The Client adds the New worktree option to the New Session row, a card above the composer that follows the creation of the worktree and the restoration of a removed one, the worktree settings on the Plugins page, the archive notices of a worktree cleanup, and the worktree lines of a Session row's hover card. The Host `worktreeUi` Remote streams each followed Session's worktree state from the [worktree service](../worktree/README.md), which owns the request, the creation, and the restoration, and forwards the user's choices to that service.
 
 ## Table of Contents
 
@@ -77,7 +77,7 @@ The browser entry mounts the Remote, then the UI. One stream per Session feeds t
 | [`src/client/branch-name.ts`](src/client/branch-name.ts) | Branch-name rules the dialog checks while a name is typed |
 | [`src/client/worktree-prefix-store.ts`](src/client/worktree-prefix-store.ts) | Remembered choice of the naming dialog's prefix checkbox |
 | [`src/client/WorktreeProgress.tsx`](src/client/WorktreeProgress.tsx) | Worktree creation and removed-worktree card |
-| [`src/client/SessionListWorktree.tsx`](src/client/SessionListWorktree.tsx) | Session row icon and hover card section |
+| [`src/client/SessionListWorktree.tsx`](src/client/SessionListWorktree.tsx) | Worktree section of a Session row's hover card |
 | [`src/client/WorktreeSettings.tsx`](src/client/WorktreeSettings.tsx) | Worktree row settings on the Plugins page |
 | [`src/client/worktree-settings-form.ts`](src/client/worktree-settings-form.ts) | Staged values of those settings |
 | [`src/client/notices.ts`](src/client/notices.ts) | Notices of worktree actions |
@@ -93,7 +93,7 @@ The browser entry mounts the Remote, then the UI. One stream per Session feeds t
 
 - [Worktree subsystem](../../../docs/subsystems/worktrees.md) — Session worktree types and the service reference.
 - [Worktree service](../worktree/README.md) — how a worktree is requested, created, and restored.
-- [Forge panel](../client-ui-forge/README.md) — the checkout row's Restore and the change request marks beside the worktree mark in the Session list.
+- [Forge panel](../client-ui-forge/README.md) — the checkout row's Restore, and the change request lines after the worktree lines in a Session row's hover card.
 - [Conversation slots](../../client/ui-conversation/README.md) — the New Session row and the dock above the composer.
 
 -----
@@ -116,7 +116,7 @@ None for a new worktree, as its notice belongs to the first request of the Sessi
 - **Waiting messages** — while a message waits, the Agent stays idle in maintenance and the composer offers no stop; the card's actions, the Agent's cancellation, or the Remote's stop release it, and callers that wait for the Agent to become idle wait as well.
 - **Restoring** — restoring recreates the checkout from the branch, or from the commit the branch started from when the branch is gone; changes that were never committed are lost with the removed directory. The [worktree service](../worktree/README.md#use-this-package) validates the recorded target and removes only its missing, unlocked registration. An existing or incomplete directory stays blocked; preserve its files and remove the directory before retrying, or continue in the source project.
 - **Linked-worktree projects** — the option is unavailable when the project is itself a linked worktree, unless the sandbox policy grants its Git directory: under workspace-write that directory lies outside the writable root, so neither the new branch nor later commits could be written. On macOS and Linux the worktree service's [linked-worktree grant](../sandbox-policy-git/README.md) registers it for each Session, which makes the option available there. A grant registered while the option shows takes effect at the next inspection. Windows processes ignore such grants, so there the option is offered and creation fails. Commits inside a created worktree need the grant too, as the [worktree service](../worktree/README.md#known-limitations-and-deferred-work) describes.
-- **Unopened Sessions in the list** — the Session list reads the worktree of a Session that is not loaded from its cached summary: a Session without a cached summary shows no mark until it is opened.
+- **Unopened Sessions in the list** — the Session list reads the worktree of a Session that is not loaded from its cached summary: the hover card of a Session without a cached summary names no worktree until the Session is opened.
 - **Lost stream** — when the state stream of a Session ends while the option or the card shows, both disappear until the connection is established again or a surface subscribes anew; there is no manual retry.
 
 -----

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-这个可选包让新 Session 在自己的 Git 工作树中开始。客户端在新会话那一行增加“新建工作树”选项，在输入框上方增加一张卡片，显示工作树的创建以及已删除工作树的恢复，并在插件页增加工作树设置，还提供工作树清理的归档提示，以及会话列表中的工作树标记。宿主端的 `worktreeUi` Remote 从 [worktree 服务](../worktree/README.zh.md)以流的形式推送每个被跟随 Session 的工作树状态，并把用户的选择转给该服务；请求、创建与恢复都由该服务负责。
+这个可选包让新 Session 在自己的 Git 工作树中开始。客户端在新会话那一行增加“新建工作树”选项，在输入框上方增加一张卡片，显示工作树的创建以及已删除工作树的恢复，并在插件页增加工作树设置，还提供工作树清理的归档提示，以及会话行悬浮卡片中的工作树分支与基准。宿主端的 `worktreeUi` Remote 从 [worktree 服务](../worktree/README.zh.md)以流的形式推送每个被跟随 Session 的工作树状态，并把用户的选择转给该服务；请求、创建与恢复都由该服务负责。
 
 ## 目录
 
@@ -77,7 +77,7 @@ kind: "package-reference"
 | [`src/client/branch-name.ts`](src/client/branch-name.ts) | 对话框在输入名称时检查的分支名规则 |
 | [`src/client/worktree-prefix-store.ts`](src/client/worktree-prefix-store.ts) | 记住命名对话框前缀复选框的选择 |
 | [`src/client/WorktreeProgress.tsx`](src/client/WorktreeProgress.tsx) | 工作树创建卡片与工作树已被删除卡片 |
-| [`src/client/SessionListWorktree.tsx`](src/client/SessionListWorktree.tsx) | 会话行图标与悬浮卡片部分 |
+| [`src/client/SessionListWorktree.tsx`](src/client/SessionListWorktree.tsx) | 会话行悬浮卡片中的工作树部分 |
 | [`src/client/WorktreeSettings.tsx`](src/client/WorktreeSettings.tsx) | 插件页上 worktree 行的设置 |
 | [`src/client/worktree-settings-form.ts`](src/client/worktree-settings-form.ts) | 这些设置的暂存值 |
 | [`src/client/notices.ts`](src/client/notices.ts) | 工作树操作的提示 |
@@ -93,7 +93,7 @@ kind: "package-reference"
 
 - [Worktree 子系统](../../../docs/subsystems/worktrees.zh.md)——Session 工作树类型与服务参考。
 - [Worktree 服务](../worktree/README.zh.md)——工作树如何请求、创建与恢复。
-- [Forge 面板](../client-ui-forge/README.zh.md)——检出行的“恢复”，以及会话列表中工作树标记旁的变更请求标记。
+- [Forge 面板](../client-ui-forge/README.zh.md)——检出行的“恢复”，以及会话行悬浮卡片中排在工作树信息之后的变更请求信息。
 - [对话 slot](../../client/ui-conversation/README.zh.md)——新会话那一行与输入框上方的停靠区。
 
 -----
@@ -116,7 +116,7 @@ kind: "package-reference"
 - **等待中的消息**——消息等待期间，Agent 以空闲状态处于维护任务中，输入框不提供停止；只有卡片上的操作、Agent 的取消或 Remote 的停止能放行它，等待 Agent 空闲的调用方也会一并等待。
 - **恢复**——恢复会从分支重新检出；分支也已删除时，从它开始时的提交重新创建。从未提交的修改随被删除的目录一起丢失。[worktree 服务](../worktree/README.zh.md#use-this-package)校验记录的目标，只移除该目标缺失且未锁定的登记。已有或未恢复完成的目录仍会阻止恢复；请先保存其中的文件并移除目录再重试，或在源项目继续。
 - **链接 worktree 项目**——项目本身是链接 worktree 时该选项不可用，除非沙箱策略授权了它的 Git 目录：在 workspace-write 下该目录位于可写根之外，新分支与之后的提交都无法写入。在 macOS 和 Linux 上，worktree 服务的[链接工作树授权](../sandbox-policy-git/README.zh.md)会为每个 Session 注册它，因此该选项在那里可用。选项显示期间注册的授权在下一次检查时生效。Windows 的进程忽略这类授权，因此在 Windows 上该选项可用但创建会失败。在创建出的 worktree 内提交同样需要该授权，见 [worktree 服务](../worktree/README.zh.md#known-limitations-and-deferred-work)的说明。
-- **会话列表中未打开的 Session**——会话列表从缓存的摘要中读取未加载 Session 的工作树：没有缓存摘要的 Session 要打开之后才显示标记。
+- **会话列表中未打开的 Session**——会话列表从缓存的摘要中读取未加载 Session 的工作树：没有缓存摘要的 Session 要打开之后，悬浮卡片才写出它的工作树。
 - **流中断**——选项或卡片显示期间，Session 的状态流结束后，两者都会消失，直到连接重新建立或有界面重新订阅；没有手动重试。
 
 -----

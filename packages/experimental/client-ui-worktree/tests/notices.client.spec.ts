@@ -1,5 +1,5 @@
 /** The notice store of worktree actions: one shown notice, replaced by each report and cleared on dismissal. */
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { createWorktreeNotices } from '../src/client/notices.ts'
 
 describe('createWorktreeNotices', () => {
@@ -25,27 +25,5 @@ describe('createWorktreeNotices', () => {
     expect(notices.hooks.notice.getSnapshot()).toBeNull()
     notices.fail('toast.leaveFailed')
     expect(notices.hooks.notice.getSnapshot()).toMatchObject({ key: 'toast.leaveFailed', seq: 2 })
-  })
-
-  it('tells every reader about each change until the reader leaves', () => {
-    const notices = createWorktreeNotices()
-    const first = vi.fn()
-    const second = vi.fn()
-    const leave = notices.hooks.notice.subscribe(first)
-    notices.hooks.notice.subscribe(second)
-    notices.fail('toast.worktreeFailed')
-    leave()
-    notices.dismiss()
-    expect(first).toHaveBeenCalledTimes(1)
-    expect(second).toHaveBeenCalledTimes(2)
-  })
-
-  it('lets a reader leave while a change is being announced', () => {
-    const notices = createWorktreeNotices()
-    const later = vi.fn()
-    const leave = notices.hooks.notice.subscribe(() => { leave() })
-    notices.hooks.notice.subscribe(later)
-    notices.succeed('toast.restored')
-    expect(later).toHaveBeenCalledOnce()
   })
 })

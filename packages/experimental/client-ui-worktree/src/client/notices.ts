@@ -1,5 +1,6 @@
 /** The store behind the notices of worktree actions. */
 
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { WorktreeUiKey } from './locales.ts'
 
@@ -39,25 +40,12 @@ export interface WorktreeNotices {
  * @returns the store.
  */
 export function createWorktreeNotices(): WorktreeNotices {
-  let shown: WorktreeNotice | null = null
+  const shown = createSnapshotStore<WorktreeNotice | null>(null)
   let reports = 0
-  const readers = new Set<() => void>()
-  const show = (next: WorktreeNotice | null): void => {
-    shown = next
-    for (const reader of [...readers]) reader()
-  }
   return {
-    hooks: {
-      notice: {
-        getSnapshot: () => shown,
-        subscribe(reader) {
-          readers.add(reader)
-          return () => { readers.delete(reader) }
-        },
-      },
-    },
-    fail: (key, params = {}) => { show({ key, params, tone: 'failure', seq: ++reports }) },
-    succeed: (key) => { show({ key, params: {}, tone: 'success', seq: ++reports }) },
-    dismiss: () => { show(null) },
+    hooks: { notice: shown },
+    fail: (key, params = {}) => { shown.set({ key, params, tone: 'failure', seq: ++reports }) },
+    succeed: (key) => { shown.set({ key, params: {}, tone: 'success', seq: ++reports }) },
+    dismiss: () => { shown.set(null) },
   }
 }
