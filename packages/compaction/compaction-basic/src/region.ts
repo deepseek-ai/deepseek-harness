@@ -92,7 +92,7 @@ interface CompactionTransactionOptions {
   readonly checkpointLimitTokens?: number
   /** Most times one summary step may drop its oldest messages after an input rejection; `0` never drops. */
   readonly maxSummaryOmissions: number
-  /** Budgets for the one resend that cuts long tool results in the request. */
+  /** Budgets for long tool arguments and results in the quote, and for the one resend that cuts long tool results in the request. */
   readonly toolResultLimits: ToolResultLimits
 }
 
@@ -658,6 +658,7 @@ async function summarizeCompaction(
     budgetTokens,
     message => dependencies.meter.estimateMessage(message),
     dependencies.fileText,
+    options.toolResultLimits,
     options.includeFailedToolCalls,
   )
   const recent = quote(options.quoteTokens)

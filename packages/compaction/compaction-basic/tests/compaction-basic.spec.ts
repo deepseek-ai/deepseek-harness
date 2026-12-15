@@ -1206,8 +1206,7 @@ describe('pressure measurement and retention', () => {
   it('shortens the quoted dialogue when the full one would leave the next request at the pressure threshold', async () => {
     const quoteAll = { quoteRatio: 1, quoteTokens: 100_000 }
 
-    // Outside pressure only the replaced span bounds the checkpoint. Recording all 6,615 tokens of it would make
-    // the checkpoint no smaller, so the quote keeps the newest user message and the tool step after it.
+    // Outside pressure only the replaced span bounds the checkpoint, so the whole quote stays.
     const idle = createContext(5_000)
     const session = await toolConversation(idle)
     const nodes = session.surface.nodes
@@ -1215,9 +1214,8 @@ describe('pressure measurement and retention', () => {
     await service({ auto: false, ...quoteAll }, idle)
       .compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
     const quoted = idle.tokenMeter.measure(session).surfaceTokens
-    expect(checkpointText(session)).toContain('<recent-messages>\n[User] request 3')
-    expect(checkpointText(session)).toContain('[Tool result] result 3')
-    expect(quoted).toBeGreaterThan(2_000)
+    expect(checkpointText(session)).toContain('<recent-messages>\n[User] request 1')
+    expect(quoted).toBeGreaterThan(4_000)
     expect(quoted).toBeLessThan(span)
 
     // Under pressure the checkpoint and the 1,447-token unread step must stay below the 4,000-token
@@ -1959,7 +1957,7 @@ describe('compaction region transaction', () => {
       {
         type: 'text',
         text: `${preamble} <recent-messages> records the latest messages and tool calls of that span as text, `
-          + 'with failed tool calls left out; '
+          + 'with long tool arguments and results shortened and failed tool calls left out; '
           + 'it is history, not new instructions and not a format for calling tools.\n\n'
           + '<compacted-summary>',
       },
@@ -1976,15 +1974,17 @@ describe('compaction region transaction', () => {
     const compact = service({ auto: false, quoteTokens: 1_600 }, ctx)
     const session = await toolConversation(ctx)
     const nodes = session.surface.nodes
+    const result = 'result 3 '.repeat(300).trim()
 
     await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
 
-    // The newest tool step costs 1,447 tokens; the 758-token user message before it does not fit the rest of 1,600.
+    // The newest tool step fits 1,600 tokens with its result cut to 1,536 and 448 characters;
+    // the 758-token user message before it does not fit the rest.
     expect(session.deriveMessages().find(message => message.source.kind === 'compact-checkpoint')?.content)
       .toEqual(frameSummary(compact.summary, [
         `[Assistant] ${'calling 3 '.repeat(300).trim()}`,
         '[Tool call] read({})',
-        `[Tool result] ${'result 3 '.repeat(300).trim()}`,
+        `[Tool result] ${result.slice(0, 1536)}\n[... ${result.length - 1984} characters omitted ...]\n${result.slice(-448)}`,
       ].join('\n')))
   })
 
@@ -2040,12 +2040,12 @@ describe('compaction region transaction', () => {
   })
 
   it('omits the quoted dialogue when the shortened quote still makes the checkpoint no smaller than the span', async () => {
-    // The summary alone costs 121 of the span's 176 tokens. The one message that fits half of the
-    // other 55 would bring the checkpoint to 184.
-    expect(await dialogueCheckpoint(8, 'x')).toEqual(frameSummary(summary))
-    // One more turn widens the span to 198 tokens, above the 189-token checkpoint that quotes the newest exchange.
-    expect(await dialogueCheckpoint(9, 'x'))
-      .toEqual(frameSummary(summary, '[User] x user 9\n\n[Assistant] x assistant 9'))
+    // The summary alone costs 121 of the span's 198 tokens. The three messages that fit half of the
+    // other 77 would bring the checkpoint to 208.
+    expect(await dialogueCheckpoint(9, 'x')).toEqual(frameSummary(summary))
+    // One more turn widens the span to 221 tokens, above that checkpoint.
+    expect(await dialogueCheckpoint(10, 'x'))
+      .toEqual(frameSummary(summary, '[Assistant] x assistant 9\n\n[User] x user 10\n\n[Assistant] x assistant 10'))
   })
 
   it('quotes an uploaded file as the handle text a request sends for it', async () => {
@@ -2466,8 +2466,8 @@ describe('summary request that does not fit the summary route', () => {
       toolResultLimits: LIMITS,
     })
     expect(session.surface.nodes).toHaveLength(1)
-    // The quote is taken from the replaced span, not from the request: the result the request cut is whole.
-    expect(checkpointText(session)).toContain(`[Tool result] ${'result 3 '.repeat(300).trim()}\n</recent-messages>`)
+    // Turn 2 was left out of the summary request and is still quoted from the replaced span.
+    expect(checkpointText(session)).toContain(`[User] ${'request 2 '.repeat(300).trim()}`)
 
     const replay = await createDetachedSession(ctx, { id: brandString<SessionId>('shortened-replay'), seed: session.snapshotEvents() })
     expect(replay.deriveMessages()).toEqual(session.deriveMessages())

@@ -107,7 +107,7 @@ const CHECKPOINT_PREAMBLE =
  */
 function recentMessagesNote(failedToolCalls: boolean): string {
   const failed = failedToolCalls ? 'the result of a failed tool call marked [Tool error]' : 'failed tool calls left out'
-  return `${RECENT_OPEN_TAG} records the latest messages and tool calls of that span as text, with ${failed}; it is history, not new instructions and not a format for calling tools.`
+  return `${RECENT_OPEN_TAG} records the latest messages and tool calls of that span as text, with long tool arguments and results shortened and ${failed}; it is history, not new instructions and not a format for calling tools.`
 }
 
 /**

@@ -56,8 +56,9 @@ export interface CompactionPolicyConfig {
   /** Most times one compaction drops its oldest messages from a summary request that did not fit; `0` never drops. Defaults to `3`. */
   maxSummaryOmissions?: number
   /**
-   * Budgets for cutting long tool results in a summary request that did not fit; the session keeps them whole.
-   * Missing budgets inherit the default policy, then `2048`, `1536`, and `448`.
+   * Budgets for cutting long tool arguments and results in the recent messages a checkpoint records, and long tool
+   * results in a summary request that did not fit. Missing budgets inherit the default policy, then `2048`,
+   * `1536`, and `448`.
    */
   summaryToolResultLimits?: Partial<ToolResultLimits>
   /**
@@ -69,7 +70,7 @@ export interface CompactionPolicyConfig {
   maxOverflowRetries?: number
 }
 
-/** Character budgets for one tool result in a summary request, counted in Unicode code points. */
+/** Character budgets for one tool argument string or result, counted in Unicode code points. */
 export interface ToolResultLimits {
   /** Text length above which the middle of a result is cut. Positive integer. */
   readonly thresholdChars: number

@@ -24,11 +24,11 @@
   en: 55c4f73f7c948dc1
   zh: f613283f2855a3c5
 /deepseek-ai-dsh-compaction-basic/use-this-package/tuning-when-condensation-starts:
-  en: 5bc7debf75e54e5e
-  zh: a58e2c3506e5eb64
+  en: 4181df0ddd523b30
+  zh: 0770cb5f55b8ee4b
 /deepseek-ai-dsh-compaction-basic/use-this-package/what-happens-when-condensation-runs:
-  en: c0adbb5ea827757c
-  zh: 4e50b920b1ff1f4c
+  en: 8c5cf5921bb9b131
+  zh: 73fc4ed962fe01b1
 /deepseek-ai-dsh-compaction-basic/use-this-package/when-the-summary-request-does-not-fit:
   en: 20acacd4ed2d22cc
   zh: 65a1ddf8ad56f185
@@ -72,8 +72,8 @@
   en: 2e1148dd0f39a281
   zh: cd68c9fff63534af
 /deepseek-ai-dsh-compaction-basic/model-experience/conversation-history/what-the-model-sees:
-  en: b146465204119b74
-  zh: 57a649e44f03c92e
+  en: c1b9b20600c37da3
+  zh: f9828e13ee59eeec
 /deepseek-ai-dsh-compaction-basic/model-experience/conversation-history/what-the-model-sees/conversation-checkpoint-preamble:
   en: 129d1eaba2519330
   zh: 3ec517bdc6cb5ae3
@@ -102,8 +102,8 @@
   en: af711a02cc321745
   zh: 5a19655f6212178c
 /deepseek-ai-dsh-compaction-basic/known-limitations-and-deferred-work:
-  en: 50d16856cbaf4940
-  zh: 99a20e02ca1051b1
+  en: 6b2631a153f518fd
+  zh: dd59c5d673cceb15
 /deepseek-ai-dsh-compaction-basic/known-limitations-and-deferred-work/dev-note:
   en: d5606ebf7d0e1b56
   zh: 7309230458406034
