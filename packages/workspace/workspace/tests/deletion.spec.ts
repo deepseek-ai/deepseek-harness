@@ -390,13 +390,15 @@ describe('WorkspaceRegistry.deleteSession', () => {
     await vi.waitFor(() => { expect(result.warn).toHaveBeenCalledWith(expect.stringContaining('late release exploded')) })
   })
 
-  it('continues the deletion when owner clean-up outlives its timeout', async () => {
+  it('continues the deletion when owner clean-up outlives its timeout and aborts it', async () => {
     const dir = await makeDir('late-cleanup')
     const persistence = new FakePersistence([header('slow', dir), header('later', dir)])
     const result = await harness({ persistence, deleteCleanupTimeoutMs: 20 })
     let failCleanup: (() => void) | undefined
-    result.ctx.on('workspace/session-deleting', ({ sessionIds }) => {
+    let cleanupSignal: AbortSignal | undefined
+    result.ctx.on('workspace/session-deleting', ({ sessionIds, signal }) => {
       if (!sessionIds.includes(id('slow'))) return
+      cleanupSignal = signal
       return new Promise<void>((_resolve, reject) => {
         failCleanup = () => { reject(new Error('late clean-up exploded')) }
       })
@@ -406,10 +408,36 @@ describe('WorkspaceRegistry.deleteSession', () => {
     await expect(result.registry.deleteSession(id('slow'))).resolves.toEqual(['slow'])
     expect(persistence.stored.has(id('slow'))).toBe(false)
     expect(result.warn).toHaveBeenCalledWith(expect.stringContaining('did not finish within 20 ms'))
+    // The signal tells the late listener that the registry stopped waiting.
+    expect(cleanupSignal?.aborted).toBe(true)
     // The deletion chain is free: the next deletion starts while clean-up still runs.
     await expect(result.registry.deleteSession(id('later'))).resolves.toEqual(['later'])
     failCleanup?.()
     await vi.waitFor(() => { expect(result.warn).toHaveBeenCalledWith(expect.stringContaining('late clean-up exploded')) })
+  })
+
+  it('completes the deletion when the owner plugin unloads during its clean-up', async () => {
+    const dir = await makeDir('unload-cleanup')
+    const persistence = new FakePersistence([header('root', dir)])
+    const result = await harness({ persistence, deleteCleanupTimeoutMs: 20 })
+    const started = Promise.withResolvers<undefined>()
+    let finishCleanup: (() => void) | undefined
+    const owner = await result.ctx.plugin({
+      name: 'deletion-cleanup-owner-test',
+      apply: (ownerCtx: Context) => {
+        ownerCtx.on('workspace/session-deleting', () => {
+          started.resolve(undefined)
+          return new Promise<void>((resolve) => { finishCleanup = () => { resolve() } })
+        })
+      },
+    })
+
+    const deletion = result.registry.deleteSession(id('root'))
+    await started.promise
+    await owner.dispose()
+    await expect(deletion).resolves.toEqual(['root'])
+    expect(persistence.stored.size).toBe(0)
+    finishCleanup?.()
   })
 
   it('releases taken locks and keeps every member when a write lock cannot be taken', async () => {
@@ -447,6 +475,22 @@ describe('WorkspaceRegistry.deleteSession', () => {
     expect(workspace.sessionIds).toEqual(['root'])
     expect(result.registry.archivedSessionIds).toEqual([])
     expect(result.warn).toHaveBeenCalledWith(expect.stringContaining('lock release exploded'))
+    // The member that did leave is announced; the survivor is not.
+    expect(result.events.filter(event => event.startsWith('deleted:'))).toEqual(['deleted:kid'])
+  })
+
+  it('announces the members a failed deletion removed, then the survivors on its retry', async () => {
+    const dir = await makeDir('partial-announce')
+    const persistence = new FakePersistence([header('root', dir), header('kid', dir, { parent: 'root', origin: 'side' })])
+    persistence.deleteFailure = id('root')
+    const result = await harness({ persistence })
+
+    await expect(result.registry.deleteSession(id('root'))).rejects.toMatchObject({ remainingSessionIds: ['root'] })
+    expect(result.events.filter(event => event.startsWith('deleted:'))).toEqual(['deleted:kid'])
+
+    persistence.deleteFailure = undefined
+    await expect(result.registry.deleteSession(id('root'))).resolves.toEqual(['root'])
+    expect(result.events.filter(event => event.startsWith('deleted:'))).toEqual(['deleted:kid', 'deleted:root'])
   })
 
   it('reports a member that is still live after removal as remaining', async () => {
@@ -507,6 +551,8 @@ describe('WorkspaceRegistry.deleteSession', () => {
     })
     await expect(result.registry.deleteSession(id('other'))).resolves.toEqual(['other'])
     expect(storedState(result.pool).pendingDeletion).toBeUndefined()
+    // Finalizing the leftover marker announced the member it found gone.
+    expect(result.events.filter(event => event.startsWith('deleted:'))).toEqual(['deleted:root', 'deleted:other'])
   })
 
   it('reports both a removal failure and a finalization failure', async () => {
@@ -622,8 +668,11 @@ describe('WorkspaceRegistry.deleteSession', () => {
     expect(persistence.stored.size).toBe(0)
   })
 
-  it('defaults the release timeout to ten seconds and rejects a zero timeout', () => {
+  it('defaults both deletion timeouts to ten seconds and rejects a zero timeout', () => {
     expect(WorkspaceRegistry.Config({}).deleteReleaseTimeoutMs).toBe(10_000)
+    expect(WorkspaceRegistry.Config({}).deleteCleanupTimeoutMs).toBe(10_000)
     expect(() => WorkspaceRegistry.Config({ deleteReleaseTimeoutMs: 0 })).toThrow()
+    expect(() => WorkspaceRegistry.Config({ deleteCleanupTimeoutMs: 0 })).toThrow()
+    expect(() => WorkspaceRegistry.Config({ deleteCleanupTimeoutMs: -1 })).toThrow()
   })
 })

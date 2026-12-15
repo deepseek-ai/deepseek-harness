@@ -244,6 +244,8 @@ export class ScheduleService extends TypertRemoteService {
   private chain: Promise<unknown> = Promise.resolve()
   private notifications: Promise<void> = Promise.resolve()
   private runtime: ScheduleRuntime | undefined
+  /** Sessions whose removal a failed batch left behind, retried inside the next queue slot. */
+  private readonly pendingForget = new Set<SessionId>()
   private webController: Context['sessionController'] | undefined
   private readonly controllerChild: ReturnType<Context['inject']>
   private operation: {
@@ -336,7 +338,10 @@ export class ScheduleService extends TypertRemoteService {
           if ('error' in resolved) throw resolved.error
           return resolved.agent
         },
-        () => this.borrowSessionController())
+        () => this.borrowSessionController(),
+        async (ids: readonly ScheduleId[]) => {
+          await this.removeRows(ids, 'schedule deletion clean-up failed', true)
+        })
       runtime.requestDrive()
       // The composite effect owns resource teardown; this effect only joins initialization.
       return () => undefined
@@ -814,28 +819,63 @@ export class ScheduleService extends TypertRemoteService {
   /**
    * Forget permanently deleted Sessions inside the queue the tools use, without notifying any Session.
    *
-   * Every task that delivers to a deleted Session is removed whatever its status, because its target can never
-   * receive a delivery again. A `new` task keeps running and only drops a reserved delivery Session that was deleted,
-   * so its next delivery reserves a fresh one.
+   * A failed batch keeps the Sessions in {@link pendingForget}, which the next queue slot retries, and rethrows so
+   * the deletion announcement reports it.
    * @param sessionIds - Sessions being deleted.
    */
   private async forgetDeletedSessions(sessionIds: readonly SessionId[]): Promise<void> {
-    const deleted = new Set(sessionIds)
     await this.serialize(async () => {
-      const tasks = (await this.getDomain()).table('tasks')
-      const removed: ScheduleRecord['id'][] = []
-      const unreserved: ScheduleTask[] = []
-      for (const [, task] of tasks.entries()) {
-        if (task.target.kind !== 'new') {
-          if (deleted.has(task.target.sessionId)) removed.push(task.record.id)
-        } else if (task.pendingDelivery !== undefined && deleted.has(task.pendingDelivery.targetSessionId)) {
-          unreserved.push(task)
-        }
+      try {
+        await this.removeDeletedTasks(new Set(sessionIds))
+      } catch (error: unknown) {
+        for (const sessionId of sessionIds) this.pendingForget.add(sessionId)
+        throw error
       }
-      for (const { pendingDelivery: _deleted, ...task } of unreserved) await tasks.put(task.record.id, task)
-      if (unreserved.length > 0) this.emitChanged()
-      await this.removeRows(removed, 'schedule deletion clean-up failed', true)
     })
+  }
+
+  /**
+   * Retry the removals a failed batch left behind, inside the current queue slot.
+   *
+   * A repeated failure keeps them queued and is logged, because it must not fail the operation that triggered the
+   * retry.
+   */
+  private async retryPendingForget(): Promise<void> {
+    if (this.pendingForget.size === 0) return
+    const deleted = new Set(this.pendingForget)
+    this.pendingForget.clear()
+    try {
+      await this.removeDeletedTasks(deleted)
+    } catch (error: unknown) {
+      for (const sessionId of deleted) this.pendingForget.add(sessionId)
+      this.ctx.logger.warn(
+        `schedule: removing tasks of deleted session(s) ${[...deleted].join(', ')} failed again: ${String(error)}`,
+      )
+    }
+  }
+
+  /**
+   * Remove tasks whose target Session no longer exists, inside the current queue slot.
+   *
+   * Every task that delivers to a deleted Session is removed whatever its status, because its target can never
+   * receive a delivery again. A `new` task keeps running and only drops a reserved delivery Session that was deleted,
+   * so its next delivery reserves a fresh one.
+   * @param deleted - Sessions known to be gone.
+   */
+  private async removeDeletedTasks(deleted: ReadonlySet<SessionId>): Promise<void> {
+    const tasks = (await this.getDomain()).table('tasks')
+    const removed: ScheduleRecord['id'][] = []
+    const unreserved: ScheduleTask[] = []
+    for (const [, task] of tasks.entries()) {
+      if (task.target.kind !== 'new') {
+        if (deleted.has(task.target.sessionId)) removed.push(task.record.id)
+      } else if (task.pendingDelivery !== undefined && deleted.has(task.pendingDelivery.targetSessionId)) {
+        unreserved.push(task)
+      }
+    }
+    for (const { pendingDelivery: _deleted, ...task } of unreserved) await tasks.put(task.record.id, task)
+    if (unreserved.length > 0) this.emitChanged()
+    await this.removeRows(removed, 'schedule deletion clean-up failed', true)
   }
 
   /**
@@ -885,6 +925,7 @@ export class ScheduleService extends TypertRemoteService {
       const settled = Promise.withResolvers<void>()
       this.operation = { settled: settled.promise, controller: undefined }
       try {
+        await this.retryPendingForget()
         return await work()
       } finally {
         this.operation = undefined

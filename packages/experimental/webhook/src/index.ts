@@ -2,7 +2,7 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import { randomUUID } from 'node:crypto'
-import type { AgentHandle } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { errorChain } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -56,6 +56,12 @@ function snapshotDelivery(delivery: VerifiedWebhookDelivery): VerifiedWebhookDel
   const snapshot = snapshotJsonValue(delivery)
   if (snapshot === undefined) throw new TypeError('webhook delivery must be lossless JSON')
   return deepFreeze(snapshot)
+}
+
+/** Subagent teardown the runtime borrows when that optional provider is mounted. */
+interface SubagentLifecycle {
+  /** Dispose subagent descendants below exact host-owned parents child-first. */
+  drainDescendants(parents: readonly Agent[]): Promise<void>
 }
 
 /** Fire-and-forget rule runtime. Session creation is the only built-in action. */
@@ -114,7 +120,8 @@ export class WebhookRuntime extends Service {
     if (targets.length === 0) return
     const failures: unknown[] = []
     try {
-      await this.selfCtx.get('subagents')?.drainDescendants(targets.map(handle => handle.agent))
+      const subagents = this.selfCtx.get('subagents') as SubagentLifecycle | undefined
+      await subagents?.drainDescendants(targets.map(handle => handle.agent))
     } catch (error: unknown) {
       failures.push(error)
     }

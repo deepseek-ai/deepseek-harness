@@ -1019,7 +1019,10 @@ describe('SessionProjectionCache permanent deletion', () => {
     mark(session, ['gone'])
     // Releasing the live Session queues its detach write; the deletion lands after it.
     await owner.dispose()
-    await ctx.parallel('workspace/session-deleting', { sessionIds: [deleted, brandString<SessionId>('never-cached')] })
+    await ctx.parallel('workspace/session-deleting', {
+      sessionIds: [deleted, brandString<SessionId>('never-cached')],
+      signal: new AbortController().signal,
+    })
     expect(await storedRecord(root, deleted)).toBeUndefined()
     expect(cache.checkpointRowsForHeader(session.header)).toBeUndefined()
     expect(await storedRecord(root, kept)).toBeDefined()

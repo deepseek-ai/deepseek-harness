@@ -579,7 +579,10 @@ describe('archive-triggered worktree cleanup', () => {
 
 describe('deletion-triggered worktree cleanup', () => {
   const deleting = (f: Fixture, ...sessions: Session[]) =>
-    f.ctx.parallel('workspace/session-deleting', { sessionIds: sessions.map(session => session.id) })
+    f.ctx.parallel('workspace/session-deleting', {
+      sessionIds: sessions.map(session => session.id),
+      signal: new AbortController().signal,
+    })
 
   it('removes the checkout before the deletion continues and keeps its branch', async () => {
     const f = await fixture()
@@ -637,7 +640,10 @@ describe('deletion-triggered worktree cleanup', () => {
   it('logs a member whose log cannot be read and continues with the rest', async () => {
     const f = await fixture()
     const warning = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
-    await f.ctx.parallel('workspace/session-deleting', { sessionIds: [brandString<SessionId>('missing'), f.session.id] })
+    await f.ctx.parallel('workspace/session-deleting', {
+      sessionIds: [brandString<SessionId>('missing'), f.session.id],
+      signal: new AbortController().signal,
+    })
     expect(warning).toHaveBeenCalledOnce()
     expect(warning.mock.calls[0]?.[2]).toBe('(unread)')
     await expect(access(f.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })

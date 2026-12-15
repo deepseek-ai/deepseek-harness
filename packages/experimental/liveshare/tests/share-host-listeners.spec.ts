@@ -516,7 +516,10 @@ describe('Session deletion listener', () => {
       forks: [forkRecord(), forkRecord({ childSessionId: 'child-2', shareId: 'share-2', sourceSessionId: 'session-2' })],
     })
     const mounted = await mount({ state })
-    await mounted.ctx.parallel('workspace/session-deleting', { sessionIds: ['session-1', 'child-2'] as never })
+    await mounted.ctx.parallel('workspace/session-deleting', {
+      sessionIds: ['session-1', 'child-2'] as never,
+      signal: new AbortController().signal,
+    })
     const owner = JSON.parse(readFileSync(state.file, 'utf8')) as { shares: { shareId: string }[] }
     expect(owner.shares.map(entry => entry.shareId)).toEqual(['share-2'])
     const forks = JSON.parse(readFileSync(state.forkFile, 'utf8')) as { forks: { childSessionId: string; revokedAt?: string }[] }

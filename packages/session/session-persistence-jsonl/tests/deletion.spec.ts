@@ -293,6 +293,25 @@ describe('JSONL session deletion', () => {
     await writer.close()
   })
 
+  it('releases held reservations at unload and reports a release failure', async () => {
+    const root = await freshRoot()
+    const ctx = new Context()
+    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    const reported = vi.spyOn(ctx.logger, 'error').mockImplementation(() => undefined)
+    await stored(ctx.sessionPersistence, 'held-at-unload')
+    const reservation = await ctx.sessionPersistence.reserveDeletion(id('held-at-unload'))
+    const failure = new Error('release exploded')
+    vi.spyOn(reservation, 'release').mockRejectedValue(failure)
+    await ctx.fiber.dispose()
+    // Cordis contains effect-disposal failures and reports them; the backend's
+    // teardown aggregate names the reservation that refused to release.
+    const aggregate = reported.mock.calls
+      .map((call): unknown => call[0])
+      .find((value): value is AggregateError => value instanceof AggregateError)
+    expect(aggregate?.message).toContain('session-persistence-jsonl dispose failed')
+    expect(aggregate?.errors).toEqual([failure])
+  })
+
   it('deletes every stored generation and forgets the session', async () => {
     const root = await freshRoot()
     const first = (await mount(root)).persistence

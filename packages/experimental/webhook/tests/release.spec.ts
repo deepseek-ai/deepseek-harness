@@ -37,6 +37,7 @@ interface FakeAgent {
 
 interface StackOptions {
   readonly createGate?: Promise<void>
+  readonly createFailure?: Error
   readonly drainFailure?: Error
   readonly disposeFailure?: Error
 }
@@ -75,6 +76,7 @@ function harness(options: StackOptions = {}) {
     create: async (request: { sessionId: SessionId }) => {
       createdId.resolve(request.sessionId)
       await options.createGate
+      if (options.createFailure !== undefined) throw options.createFailure
       const agent: FakeAgent = { id: request.sessionId, session: {}, followup: () => {} }
       return {
         agent,
@@ -138,10 +140,12 @@ describe('WebhookRuntime deletion release', () => {
     fixture.runtime.dispatch(delivery())
     const sessionId = await fixture.createdId
 
-    await expect(release(fixture.ctx, [sessionId])).rejects.toMatchObject({
-      name: 'AggregateError',
-      errors: [expect.objectContaining({ message: expect.stringMatching(/releasing the Agents/) })],
-    })
+    const failure: unknown = await release(fixture.ctx, [sessionId]).catch((error: unknown) => error)
+    if (!(failure instanceof AggregateError)) throw new Error('expected a release failure')
+    const inner: unknown = failure.errors[0]
+    if (!(inner instanceof AggregateError)) throw new Error('expected the listener failure')
+    expect(inner.message).toMatch(/releasing the Agents/)
+    expect(inner.errors.map(String)).toEqual(['Error: drain refused'])
     expect(fixture.disposed).toEqual([sessionId])
   })
 
@@ -150,10 +154,41 @@ describe('WebhookRuntime deletion release', () => {
     fixture.runtime.dispatch(delivery())
     const sessionId = await fixture.createdId
 
-    await expect(release(fixture.ctx, [sessionId])).rejects.toMatchObject({
-      name: 'AggregateError',
-      errors: [{ message: expect.stringMatching(/releasing the Agents/) }],
-    })
+    const failure: unknown = await release(fixture.ctx, [sessionId]).catch((error: unknown) => error)
+    if (!(failure instanceof AggregateError)) throw new Error('expected a release failure')
+    const inner: unknown = failure.errors[0]
+    if (!(inner instanceof AggregateError)) throw new Error('expected the listener failure')
+    expect(inner.message).toMatch(/releasing the Agents/)
+    expect(inner.errors.map(String)).toEqual(['Error: dispose refused'])
+  })
+
+  it('reports a creation failure and forgets the failed Session', async () => {
+    const gate = Promise.withResolvers<undefined>()
+    const fixture = harness({ createGate: gate.promise, createFailure: new Error('creation refused') })
+    const warn = vi.spyOn(fixture.ctx.logger, 'warn').mockImplementation(() => undefined)
+    fixture.runtime.dispatch(delivery())
+    const sessionId = await fixture.createdId
+
+    const releasing = release(fixture.ctx, [sessionId])
+    gate.resolve(undefined)
+    await expect(releasing).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/creation refused/))
+    expect(fixture.drained).toEqual([])
+    expect(fixture.disposed).toEqual([])
+  })
+
+  it('drops a failed creation whose Agent was already disposed', async () => {
+    const gate = Promise.withResolvers<undefined>()
+    const fixture = harness({ createGate: gate.promise, createFailure: new Error('creation refused') })
+    const warn = vi.spyOn(fixture.ctx.logger, 'warn').mockImplementation(() => undefined)
+    fixture.runtime.dispatch(delivery())
+    const sessionId = await fixture.createdId
+
+    fixture.ctx.emit('agent/disposed', { agent: { id: sessionId } as never })
+    gate.resolve(undefined)
+    await vi.waitFor(() => { expect(warn).toHaveBeenCalled() })
+    await expect(release(fixture.ctx, [sessionId])).resolves.toBeUndefined()
+    expect(fixture.drained).toEqual([])
   })
 
   it('leaves Sessions it did not create alone', async () => {
