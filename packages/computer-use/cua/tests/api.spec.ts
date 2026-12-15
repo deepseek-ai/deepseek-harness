@@ -282,14 +282,14 @@ describe('mouseMove across observations', () => {
     }
     f.dispatch.mockClear()
     await expect(win.mouseMove(element('0'), options)).rejects.toMatchObject({
-      code: 'INVALID_ARGS', violations: ['mouseMove moveBy requires a [dx, dy] pair'],
+      name: 'ZodError', issues: [{ path: ['target'], message: 'mouseMove moveBy requires a [dx, dy] pair' }],
     })
     await expect(win.mouseMove([1.2, 3], options)).rejects.toThrow()
     const move = win.mouseMove.bind(win)
     for (const invalid of [{ moveBy: true }, { moveBy: 0 }, { ...options, useSystemInput: false }, { ...options, normalized: true }]) {
       await expect(Reflect.apply(move, win, [[1, 2], invalid])).rejects.toThrow()
     }
-    await expect(win.click([1, 2], options)).rejects.toMatchObject({ code: 'INVALID_ARGS' })
+    await expect(win.click([1, 2], options)).rejects.toMatchObject({ issues: [{ path: ['moveBy'] }] })
     await expect(win.drag([1, 2], [3, 4], options)).rejects.toThrow('Only mouseMove')
     expect(f.dispatch).not.toHaveBeenCalled()
   })
@@ -300,7 +300,7 @@ describe('mouseMove across observations', () => {
     const win = await (await f.api.getApp('Editor')).getWindow('23')
     f.dispatch.mockClear()
     await expect(win.mouseMove([5, 6], { moveBy: true, useSystemInput: true })).rejects.toMatchObject({
-      code: 'UNSUPPORTED', message: 'UNSUPPORTED: mouseMove moveBy is not supported by this provider',
+      name: 'ZodError', issues: [{ path: ['moveBy'], message: 'mouseMove moveBy is not supported by this provider' }],
     })
     expect(f.dispatch).not.toHaveBeenCalled()
   })
@@ -310,7 +310,7 @@ describe('mouseMove across observations', () => {
     const win = await (await f.api.getApp('Editor')).getWindow('23')
     const options = { normalized: false, relative: true }
     f.dispatch.mockClear()
-    await expect(win.mouseMove([1, 2], options)).rejects.toMatchObject({ code: 'INVALID_ARGS' })
+    await expect(win.mouseMove([1, 2], options)).rejects.toMatchObject({ issues: [{ path: ['relative'] }] })
     await expect(win.click([1, 2], options)).rejects.toThrow('normalized')
     await expect(win.drag([1, 2], [3, 4], options)).rejects.toThrow('normalized')
     await expect(win.scroll({ ...options, x: 1, y: 2, deltaLinesX: 0, deltaLinesY: 1 })).rejects.toThrow('normalized')
