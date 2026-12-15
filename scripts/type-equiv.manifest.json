@@ -998,6 +998,21 @@
     },
     {
       "doc": "docs/subsystems/user-questions.md",
+      "symbol": "QuestionWaitId",
+      "source": "packages/interaction/user-questions/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/user-questions.md",
+      "symbol": "QuestionWaitEvent",
+      "source": "packages/interaction/user-questions/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/user-questions.md",
+      "symbol": "AskUserQuestionWait",
+      "source": "packages/interaction/user-questions/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/user-questions.md",
       "symbol": "AskUserQuestionRequestEvent",
       "source": "packages/interaction/user-questions/src/types.ts"
     },

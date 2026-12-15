@@ -30,7 +30,7 @@ export type ApplicationApprovalProps = PropsRuntime<'conversation.composer'> & P
  */
 export function ApplicationApproval({ matched: { pending, item, intent }, resolveText, renderFactorySlot, t }: ApplicationApprovalProps) {
   const snapshot = useSyncExternalStore(pending.subscribe, pending.snapshot, pending.snapshot)
-  const blockingCountdown = snapshot.blockingCountdown
+  const countdown = snapshot.countdown
   const remember = intent.remember
   const answer = (label: string) => pending.answer({ answers: [{ id: item.id, selected: [label] }] })
   let allowLabel: string | undefined
@@ -51,11 +51,11 @@ export function ApplicationApproval({ matched: { pending, item, intent }, resolv
     ...(remember === undefined ? {} : {
       remember: { onAllow: () => answer(remember.approve), onReject: () => answer(remember.reject) },
     }),
-    ...(blockingCountdown === undefined ? {} : {
+    ...(countdown?.running === true ? {
       rejectCountdown: {
-        remainingMs: blockingCountdown.remainingMs,
-        onClear: () => { pending.clearBlockingTimeout() },
+        remainingMs: countdown.remainingMs,
+        onClear: pending.takeTime,
       },
-    }),
+    } : {}),
   })
 }

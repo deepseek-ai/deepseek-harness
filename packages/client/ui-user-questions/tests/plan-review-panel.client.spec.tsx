@@ -398,13 +398,17 @@ describe('PlanReviewPanel', () => {
   })
 
   it('clears a blocking countdown on mouse movement inside the plan review card', () => {
-    const { carrier } = wait()
+    const carrier = new PendingQuestion(SID, questions())
     const onClear = vi.fn()
-    carrier.setBlockingTimeout(Date.now() + 30_000, onClear)
+    const request = createWaterfallRequest(Date.now() + 30_000, undefined, () => {}, {
+      onTimeout: 'reject',
+      hold: onClear,
+    })
+    carrier.attachWaterfall(request.channel)
     const { container } = render(<QuestionComposer matched={carrier} {...kit} />)
 
     fireEvent.mouseMove(container.querySelector('section')!)
     expect(onClear).toHaveBeenCalledTimes(1)
-    expect(carrier.snapshot().blockingCountdown).toBeUndefined()
+    expect(carrier.snapshot().countdown?.running).toBe(false)
   })
 })

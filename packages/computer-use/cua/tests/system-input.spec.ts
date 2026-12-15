@@ -57,7 +57,7 @@ describe('SystemInputControl approval timeout', () => {
       })
       await vi.advanceTimersByTimeAsync(30_000)
       await rejection
-      expect(seen[0]?.blockingTimeout?.timeoutMs).toBe(30_000)
+      expect(seen[0]?.wait).toEqual({ id: expect.any(String) as string, timeoutMs: 30_000, onTimeout: 'reject' })
 
       // Timeout is not cached as a session denial, so a later request asks again and can succeed.
       const second = control.resolve(owner.agent, true)
@@ -86,6 +86,6 @@ describe('SystemInputControl approval timeout', () => {
     const control = new SystemInputControl(ctx, true, undefined)
     const route = control.resolve(owner.agent, true)
     await route.prepare!(new AbortController().signal)
-    expect(seen[0]?.blockingTimeout).toBeUndefined()
+    expect(seen[0]?.wait).toBeUndefined()
   })
 })

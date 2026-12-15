@@ -93,11 +93,12 @@ interface AskUserQuestionItem {
 
 ```ts type-equiv
 /** Request for a human answer. */
-interface AskUserQuestionRequest extends Omit<AskUserQuestionRequestEvent, 'blockingTimeout'> {
+interface AskUserQuestionRequest extends Omit<AskUserQuestionRequestEvent, 'wait'> {
   /**
    * Optional Host-enforced timeout in milliseconds for a blocking request.
-   * Unless a Client clears it before the deadline, `ask()` rejects with
-   * `UserQuestionError(..., 'ASK_TIMED_OUT')`. Cannot be combined with a timed `wait`.
+   * When set, the Host attaches a `wait` with `onTimeout: 'reject'`; unless a
+   * Client holds the wait before expiry, `ask()` rejects with
+   * `UserQuestionError(..., 'ASK_TIMED_OUT')`.
    */
   timeoutMs?: number
 }
@@ -127,7 +128,31 @@ interface AskUserQuestionAnswer {
 }
 ```
 
-Timed answerers receive `wait: { callId, timed: true }`. The call id identifies the card and the foreground wait. The Client calls `attachWait` to claim the wait and obtain its remaining duration; transport forwards the original event without inspecting or rewriting these fields. A `wait` without `timed` identifies an indefinite card-keyed request. An absent `wait` identifies a blocking request without a card key.
+Timed answerers receive `callId` (for durable card identity) and `wait: { id, timeoutMs, onTimeout: 'continue' }`. Blocking requests with `timeoutMs` receive `wait: { id, timeoutMs, onTimeout: 'reject' }` without `callId`. In both cases, the Client opens `attachWait(agent, wait.id, signal)` to obtain the Host-computed remaining duration (or `{ held: true }`); transport forwards the original event without inspecting or rewriting these fields. A request with `callId` and no `wait` identifies an indefinite card-keyed request; neither `callId` nor `wait` identifies an indefinite blocking request without a card key.
+
+```ts type-equiv
+/** Opaque Host-issued wait handle passed to `attachWait` and `holdWait`. */
+type QuestionWaitId = Branded<'QuestionWaitId'>
+```
+
+```ts type-equiv
+/** Stream event yielded by `attachWait`: remaining duration while counting, or permanent hold. */
+type QuestionWaitEvent =
+  | { readonly held: false; readonly remainingMs: number }
+  | { readonly held: true }
+```
+
+```ts type-equiv
+/** Host-owned countdown wait that Clients observe via `attachWait` and permanently clear via `holdWait`. */
+interface AskUserQuestionWait {
+  /** Opaque Host-issued handle passed to `attachWait` and `holdWait`. */
+  readonly id: QuestionWaitId
+  /** Initial timeout duration configured by the Host, in milliseconds. */
+  readonly timeoutMs: number
+  /** Disposition on expiry: `continue` lets the agent keep working; `reject` fails `ask()` with `ASK_TIMED_OUT`. */
+  readonly onTimeout: 'continue' | 'reject'
+}
+```
 
 ```ts type-equiv
 /** Client-safe payload declared for the user-question answerer waterfall. */
@@ -138,27 +163,10 @@ interface AskUserQuestionRequestEvent {
   agent?: Agent
   /** Cancellation lifetime of the pending request. */
   signal?: AbortSignal
-  /**
-   * Tool call the Client card is keyed by. Timed answerers attach to the
-   * business wait stream before starting their local countdown.
-   */
-  wait?: {
-    /** Tool call the Client card is keyed by. */
-    callId: ToolCallId
-    /** True for a foreground wait that requires a Client claim; absent for indefinite waits. */
-    timed?: boolean
-  }
-  /**
-   * Optional Host-owned timeout handle for a blocking request. Listeners may
-   * observe remaining duration and permanently clear it through `UserQuestionService`;
-   * unless cleared first, the Host rejects the request with `ASK_TIMED_OUT`.
-   */
-  blockingTimeout?: {
-    /** Opaque Host-issued handle for this pending blocking timeout. */
-    readonly id: BlockingQuestionTimeoutId
-    /** Initial configured duration in milliseconds. */
-    readonly timeoutMs: number
-  }
+  /** Durable tool-call identity when this request belongs to a projection-tracked `ask_user_question` call. */
+  callId?: ToolCallId
+  /** Host-owned countdown wait claimed via `attachWait` and permanently cleared via `holdWait`. */
+  wait?: AskUserQuestionWait
 }
 ```
 
@@ -171,7 +179,7 @@ A timed question waits for a bounded foreground window and then lets the agent c
 type TimedUserQuestionResult = AskUserQuestionAnswer | { pending: true; callId: ToolCallId }
 ```
 
-A Client claim is a business Remote stream, not a Gateway delivery. `TimedQuestionWait` holds the original Host deadline and runs its timer only while no claim exists. Its `attachWait` stream yields the current remaining duration, and the Client counts down with its own clock. Focus, editing, and Take time stay local. Stream cancellation releases that claim; after the last claim leaves, the Host resumes the original deadline. An unattended timeout aborts the foreground waterfall's private signal and returns pending without cancelling the Turn. Gateway and `api-remotes` contain no question-specific timing policy.
+A Client wait stream is a business Remote stream, not a Gateway delivery. `TimedQuestionWait` holds the original Host deadline. For `onTimeout: 'continue'` (`askTimed`), its timer runs only while no claim exists: `attachWait` yields `{ held: false, remainingMs }` and the Client counts down with its own clock, while focus, editing, and Take time stay local and stream cancellation releases that claim so Host resumes the original deadline after the last claim leaves. For `onTimeout: 'reject'` (blocking `ask` with `timeoutMs`), the Host timer keeps running while observed until an owner Client calls `holdWait`, which cancels expiry permanently and broadcasts `{ held: true }` to all attached Clients; otherwise Host aborts the waterfall's private signal and rejects `ask()` with `ASK_TIMED_OUT` without cancelling the Turn. Gateway and `api-remotes` contain no question-specific timing policy.
 
 The `userQuestions` Session projection folds existing events into the answerable question set and the settled one; no wait state, focus state, or deadline is logged. Each `request/header` records the exact tool schemas the model saw. Native calls are tracked only when that header declares the timed `ask_user_question` schema with a `timeout` parameter; the blocking legacy tool never declares it. A native `tool/call` opens a question. A `tool/result` marks it `continued` only when it carries the pending payload or is the synthetic `TOOL_OUTCOME_UNKNOWN` result Session resume repair appends; an answer batch moves it into `settled` with that batch, and any failure drops it. A `run_code` PTC sub-call enters the projection when its `tool/ptc-dispatch` result is pending, even though the request header exposes only `run_code`. A late reply moves a continued question into `settled` when its message is admitted as `user/message`, together with the answer batch read out of that message: the timed call's own result recorded the timeout, so a transcript row has nowhere else to read what the user finally chose. A queued reply can be canceled before admission and leaves the question answerable. A reply whose text carries no readable batch settles the call with no answers; one naming a call that is not active changes nothing.
 
@@ -269,11 +277,12 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
  * for PTC, a pending dispatch) or by resume repair recording
  * `TOOL_OUTCOME_UNKNOWN` for a call the process never finished. Plan review
  * (`plan-review`) and the CUA approvals (`approval`) reach `ctx.userQuestions.ask`
- * without a `wait` and without a `timeout`, so their result is a settled
- * answer, an abort, or a failure, never a pending result, and they stay out
- * of the projection. A future approval surface must keep asking without
- * `wait`/`timeout`, or it must gain its own owner-only gate; giving it a timed
- * form makes an approval answerable by a share viewer.
+ * without `callId` (and never through `askTimed`), so their result is a settled
+ * answer, an abort, or a failure (including `ASK_TIMED_OUT`), never a pending
+ * result, and they stay out of the projection. A future approval surface must
+ * keep asking without `callId` / `askTimed`, or it must gain its own owner-only
+ * gate; making an approval `continued` would make it answerable by a share
+ * viewer.
  * @param agent - Live root agent for the owning Session.
  * @param callId - Continued question identity.
  * @param answer - Complete structured answer batch, one item per question of the call.
@@ -288,13 +297,21 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 @Remote answer(agent: Agent, callId: ToolCallId, answer: AskUserQuestionAnswer): boolean
 
 /**
- * Let one answer UI hold a live timed wait. Closing the stream releases its claim.
+ * Observe and optionally hold a claim on a live Host wait. Closing the stream releases its claim.
  * @param agent - Live root agent owning the question.
- * @param callId - Foreground tool call to attach to.
+ * @param waitId - Opaque wait handle forwarded in `request.wait.id`.
  * @param signal - Remote stream cancellation, including Client disconnect.
- * @returns One Host-computed remaining duration, or no frames once the wait ended.
+ * @returns Remaining duration while counting and `{ held: true }` when permanently held, or no frames once ended.
  */
-@Remote({ mode: 'stream' }) async *attachWait(agent: Agent, callId: ToolCallId, signal: AbortSignal): AsyncIterable<{ remainingMs: number }>
+@Remote({ mode: 'stream' }) async *attachWait(agent: Agent, waitId: QuestionWaitId, signal: AbortSignal): AsyncIterable<QuestionWaitEvent>
+
+/**
+ * Permanently cancel countdown expiry for a pending wait so the Host waits indefinitely for the user's answer.
+ * @param agent - Live root agent owning the question.
+ * @param waitId - Opaque wait handle forwarded in `request.wait.id`.
+ * @returns Whether the wait was still open when held.
+ */
+@Remote holdWait(agent: Agent, waitId: QuestionWaitId): boolean
 
 /**
  * Foreground wait whose first settlement the Client decides: the Client
@@ -308,7 +325,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
  * @throws {UserQuestionError} `BAD_TIMEOUT` for a non-integer, non-positive,
  *   or oversized wait.
  */
-async askTimed( request: AskUserQuestionRequest & { agent: Agent }, callId: ToolCallId, timeoutMs: number, ): Promise<TimedUserQuestionResult>
+async askTimed( request: Omit<AskUserQuestionRequest, 'callId' | 'timeoutMs'> & { agent: Agent }, callId: ToolCallId, timeoutMs: number, ): Promise<TimedUserQuestionResult>
 
 /**
  * Ask the scoped answerer waterfall and wait for the user's answer.
@@ -318,15 +335,16 @@ async askTimed( request: AskUserQuestionRequest & { agent: Agent }, callId: Tool
  * rejects delegated callers; historical ordinary forks may retain parent
  * metadata and still ask normally.
  *
- * @param request Questions, owner agent, and abort signal.
+ * @param request Questions, owner agent, optional durable `callId`, optional blocking `timeoutMs`, and abort signal.
  * @returns The answer chosen or typed by the human.
  * @throws {UserQuestionError} code `ASK_ABORTED` when the supplied signal
- *   is already or becomes aborted, `CALLER_NOT_LIVE` when a supplied agent
- *   is not the registry's exact live instance, `DELEGATED_CALLER` when
- *   that live agent has subagent origin, or `PROVIDER_ERROR`, keeping the
- *   original message, when an answerer fails with a value that is not a
- *   `HarnessError`; a coded `HarnessError` from an answerer keeps its `name`
- *   and `code`.
+ *   is already or becomes aborted, `ASK_TIMED_OUT` when a blocking `timeoutMs`
+ *   expires before a Client holds or answers it, `BAD_TIMEOUT` when `timeoutMs`
+ *   is not a positive platform timer, `CALLER_NOT_LIVE` when a supplied agent
+ *   is not the registry's exact live instance, `DELEGATED_CALLER` when that
+ *   live agent has subagent origin, or `PROVIDER_ERROR`, keeping the original
+ *   message, when an answerer fails with a value that is not a `HarnessError`;
+ *   a coded `HarnessError` from an answerer keeps its `name` and `code`.
  */
 async ask(request: AskUserQuestionRequest): Promise<AskUserQuestionAnswer>
 ```

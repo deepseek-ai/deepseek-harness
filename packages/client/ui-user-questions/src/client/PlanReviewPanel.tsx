@@ -57,7 +57,7 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
   }, [review.plan])
 
   const snapshot = useSyncExternalStore(pending.subscribe, pending.snapshot, pending.snapshot)
-  const hasBlockingCountdown = snapshot.blockingCountdown !== undefined
+  const hasBlockingCountdown = pending.callId === undefined && snapshot.countdown?.running === true
 
   return (
     <div className={css.frame} data-plan-review-key={pending.key}>
@@ -65,7 +65,7 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
         className={css.card}
         aria-label={review.question}
         aria-busy={busy}
-        onMouseMove={hasBlockingCountdown ? pending.clearBlockingTimeout : undefined}
+        onMouseMove={hasBlockingCountdown ? pending.takeTime : undefined}
       >
         <div className={css.strip}>
           <StateDot state={busy ? 'ongoing' : 'warning'} />

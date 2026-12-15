@@ -24,7 +24,7 @@ kind: "package-reference"
 <a id="service-userquestionservice-ctx-key-userquestions"></a>
 ## 提出问题
 
-当工作无法在没有答案的情况下继续时调用 `ask()`。为阻塞式 `ask()` 传入 `timeoutMs` 会启动由 Host 持有的计时器，并在 waterfall 中转发 `blockingTimeout` 句柄，且不会进入 `userQuestions` projection。Owner Client 通过 `observeBlockingTimeout` 观察剩余时长，并在用户关注到请求后调用 `clearBlockingTimeout` 永久清除超时；否则 Host 会中止 waterfall 并以 `ASK_TIMED_OUT` 拒绝 `ask()`（无回答方时仍立即返回 `NO_PROVIDER`）。当 agent 可以在一段前台等待后继续独立工作时调用 `askTimed()`。回答 UI 通过 `attachWait` 接手等待，取得 Host 计算的剩余时长，并用本地时钟倒计时。没有接手方时，包括最后一个 Client 断开之后，服务在原 deadline 放行模型。`userQuestions` projection 从工具调用、其结果和最终回复派生持久问题；Client 接手状态不落盘。
+当工作无法在没有答案的情况下继续时调用 `ask()`。为阻塞式 `ask()` 传入 `timeoutMs` 会启动由 Host 持有的倒计时等待（`wait: { id, timeoutMs, onTimeout: 'reject' }`），且不会进入 `userQuestions` projection。Client 通过 `attachWait` 观察剩余时长与 hold 广播，owner Client 在用户关注到请求后通过 `holdWait` 永久取消 Host 超时；否则 Host 会中止 waterfall 并以 `ASK_TIMED_OUT` 拒绝 `ask()`（无回答方时仍立即返回 `NO_PROVIDER`）。当 agent 可以在一段前台等待后继续独立工作时调用 `askTimed()`（附带 `callId` 与 `wait: { id, timeoutMs, onTimeout: 'continue' }`）。回答 UI 通过 `attachWait` 接手等待，取得 Host 计算的剩余时长，并用本地时钟倒计时。没有接手方时，包括最后一个 Client 断开之后，服务在原 deadline 放行模型。`userQuestions` projection 从工具调用、其结果和最终回复派生持久问题；Client 接手状态不落盘。
 
 对于单选题，`custom` 会覆盖选中的选项，且 `selected` 为空。对于多选题，`custom` 可以补充 `selected` 中的标签。UI 可以把跳过的条目保留为 `{ id, selected: [] }`，既维持现有回答形态，也保留该批次中的其他回答。`ask_user_question` 工具告诉模型，`selected` 为空且没有 `custom` 的条目表示用户跳过，因此回答方不能用这种形式表示其他回答。
 

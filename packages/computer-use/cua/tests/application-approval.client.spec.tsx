@@ -121,10 +121,12 @@ it('forwards blocking countdown updates to the shared card and clears them on in
       detail: 'Scope',
       intent: { kind: 'approval', approve: 'Allow', reject: 'Deny' },
     }])
-    const request = createWaterfallRequest(undefined, undefined, () => {})
-    pending.attachWaterfall(request.channel)
     const clearedOnHost = vi.fn()
-    pending.setBlockingTimeout(Date.now() + 30_000, clearedOnHost)
+    const request = createWaterfallRequest(Date.now() + 30_000, undefined, () => {}, {
+      onTimeout: 'reject',
+      hold: clearedOnHost,
+    })
+    pending.attachWaterfall(request.channel)
 
     const factory = vi.fn((_name: string, _input: ApprovalCardInput) => null)
     render(<ApplicationApproval {...{ matched: selectApplicationApproval(pending)!, renderFactorySlot: factory,

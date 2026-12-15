@@ -143,13 +143,23 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
   }
 }
 
-/** Opaque Host-issued handle for one pending blocking-request timeout. */
-export type BlockingQuestionTimeoutId = Branded<'BlockingQuestionTimeoutId'>
+/** Opaque Host-issued wait handle passed to `attachWait` and `holdWait`. */
+export type QuestionWaitId = Branded<'QuestionWaitId'>
 
-/** Stream event reporting remaining time or permanent clearing of a blocking timeout. */
-export type BlockingQuestionTimeoutEvent =
-  | { readonly cleared: false; readonly remainingMs: number }
-  | { readonly cleared: true }
+/** Stream event yielded by `attachWait`: remaining duration while counting, or permanent hold. */
+export type QuestionWaitEvent =
+  | { readonly held: false; readonly remainingMs: number }
+  | { readonly held: true }
+
+/** Host-owned countdown wait that Clients observe via `attachWait` and permanently clear via `holdWait`. */
+export interface AskUserQuestionWait {
+  /** Opaque Host-issued handle passed to `attachWait` and `holdWait`. */
+  readonly id: QuestionWaitId
+  /** Initial timeout duration configured by the Host, in milliseconds. */
+  readonly timeoutMs: number
+  /** Disposition on expiry: `continue` lets the agent keep working; `reject` fails `ask()` with `ASK_TIMED_OUT`. */
+  readonly onTimeout: 'continue' | 'reject'
+}
 
 /** Client-safe payload declared for the user-question answerer waterfall. */
 export interface AskUserQuestionRequestEvent {
@@ -159,27 +169,10 @@ export interface AskUserQuestionRequestEvent {
   agent?: Agent
   /** Cancellation lifetime of the pending request. */
   signal?: AbortSignal
-  /**
-   * Tool call the Client card is keyed by. Timed answerers attach to the
-   * business wait stream before starting their local countdown.
-   */
-  wait?: {
-    /** Tool call the Client card is keyed by. */
-    callId: ToolCallId
-    /** True for a foreground wait that requires a Client claim; absent for indefinite waits. */
-    timed?: boolean
-  }
-  /**
-   * Optional Host-owned timeout handle for a blocking request. Listeners may
-   * observe remaining duration and permanently clear it through `UserQuestionService`;
-   * unless cleared first, the Host rejects the request with `ASK_TIMED_OUT`.
-   */
-  blockingTimeout?: {
-    /** Opaque Host-issued handle for this pending blocking timeout. */
-    readonly id: BlockingQuestionTimeoutId
-    /** Initial configured duration in milliseconds. */
-    readonly timeoutMs: number
-  }
+  /** Durable tool-call identity when this request belongs to a projection-tracked `ask_user_question` call. */
+  callId?: ToolCallId
+  /** Host-owned countdown wait claimed via `attachWait` and permanently cleared via `holdWait`. */
+  wait?: AskUserQuestionWait
 }
 
 declare module '@deepseek-ai/cordis' {

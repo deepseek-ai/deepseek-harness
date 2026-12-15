@@ -26,7 +26,7 @@ type Feedback = { key: 'error.incomplete' | 'error.unanswered' | 'error.unavaila
 
 /** A removed card can remain mounted until the composer seat updates. */
 const REMOVED_CARD: QuestionCardSnapshot = {
-  state: 'open', waitState: 'counting', countdown: undefined, blockingCountdown: undefined, channel: 'none', closed: true,
+  state: 'open', waitState: 'counting', countdown: undefined, channel: 'none', closed: true,
 }
 
 /** Long copy the user expanded on one question: the question itself or an option description by index. */
@@ -629,12 +629,14 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions, appendTo
     submitDrafts(nextDrafts)
   }, [drafts, engage, index, questions.length, replaceProgress, submitDrafts])
 
+  const blockingCountdownActive = pending.callId === undefined && card.countdown?.running === true
+
   return (
     <div className={css.frame} data-question-key={pending.key}>
       <section
         className={clsx(css.card, minimized && css.cardMinimized)}
         aria-labelledby={`question-${pending.key}-${String(index)}`}
-        onMouseMove={card.blockingCountdown === undefined ? undefined : pending.clearBlockingTimeout}
+        onMouseMove={blockingCountdownActive ? pending.takeTime : undefined}
       >
         <header className={css.header}>
           {(question.header !== undefined || minimized) && (

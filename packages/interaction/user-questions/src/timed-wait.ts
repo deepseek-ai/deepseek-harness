@@ -1,21 +1,28 @@
-/** Foreground question lifetime and Client claims; durable question state stays in the projection. */
+/** Foreground question lifetime, Client claims, and permanent holds; durable question state stays in the projection. */
+import type { QuestionWaitEvent } from './types.ts'
 
-/** One live foreground wait, counted by the Host only while no answer UI holds it. */
+/** One live foreground wait with Client observation (`attach`) and permanent cancellation of expiry (`hold`). */
 export class TimedQuestionWait {
   private readonly controller = new AbortController()
   private readonly completion = Promise.withResolvers<void>()
   private readonly claims = new Set<() => void>()
+  private readonly holdWatchers = new Set<() => void>()
   private timer: ReturnType<typeof setTimeout> | undefined
+  private held = false
+  private expired = false
 
   /**
-   * @param deadline - Host-clock deadline used while no Client holds the wait.
+   * @param deadline - Host-clock deadline in epoch milliseconds.
    * @param parent - Calling Turn's cancellation signal.
-   * @param timeout - Business error used to settle an unattended wait.
+   * @param timeoutError - Business error used to settle an expired wait.
+   * @param pauseOnClaim - When true, pauses the Host timer while any Client holds an `attach` stream (`onTimeout: 'continue'`).
+   *   When false, the Host timer remains active until `hold()` is called (`onTimeout: 'reject'`).
    */
   constructor(
     readonly deadline: number,
     private readonly parent: AbortSignal | undefined,
-    private readonly timeout: Error,
+    readonly timeoutError: Error,
+    private readonly pauseOnClaim = true,
   ) {
     parent?.addEventListener('abort', this.parentAborted, { once: true })
     if (parent?.aborted === true) this.parentAborted()
@@ -28,41 +35,85 @@ export class TimedQuestionWait {
   /** Settles when the wait is cancelled, expires, or is disposed. */
   get done(): Promise<void> { return this.completion.promise }
 
+  /** Whether the Host timer expired before the wait was held, answered, or aborted. */
+  get timedOut(): boolean { return this.expired }
+
+  private isHeld(): boolean { return this.held }
+
+  private isEnded(signal: AbortSignal): boolean { return signal.aborted || this.signal.aborted }
+
   private readonly parentAborted = (): void => { this.close(this.parent?.reason) }
+
+  private expire(): void {
+    this.expired = true
+    this.close(this.timeoutError)
+  }
 
   private schedule(): void {
     clearTimeout(this.timer)
     this.timer = undefined
-    if (this.signal.aborted || this.claims.size > 0) return
-    this.timer = setTimeout(() => { this.close(this.timeout) }, Math.max(0, this.deadline - Date.now()))
+    if (this.signal.aborted || this.held || (this.pauseOnClaim && this.claims.size > 0)) return
+    this.timer = setTimeout(() => { this.expire() }, Math.max(0, this.deadline - Date.now()))
   }
 
   /**
-   * Hold the wait for one answer UI until its stream closes or the question settles.
-   * @param signal - This business stream's cancellation lifetime.
-   * @returns One remaining-duration frame; completion releases the claim.
+   * Permanently cancel countdown expiry while the question stays open, and notify attached Clients.
+   * @returns Whether the wait was still open when held.
    */
-  async *attach(signal: AbortSignal): AsyncIterable<{ remainingMs: number }> {
-    if (signal.aborted || this.signal.aborted) return
-    if (this.claims.size === 0 && Date.now() >= this.deadline) {
-      this.close(this.timeout)
+  hold(): boolean {
+    if (this.signal.aborted) return false
+    if (!this.held) {
+      this.held = true
+      clearTimeout(this.timer)
+      this.timer = undefined
+      for (const wake of [...this.holdWatchers]) wake()
+    }
+    return true
+  }
+
+  /**
+   * Observe and optionally claim the wait for one answer UI until its stream closes or the question settles.
+   * @param signal - This business stream's cancellation lifetime.
+   * @returns Remaining duration while counting, followed by `{ held: true }` if held; completion releases the claim.
+   */
+  async *attach(signal: AbortSignal): AsyncIterable<QuestionWaitEvent> {
+    if (this.isEnded(signal)) return
+    if (this.pauseOnClaim && !this.isHeld() && this.claims.size === 0 && Date.now() >= this.deadline) {
+      this.expire()
       return
     }
     const ended = Promise.withResolvers<void>()
+    let wakeHold: (() => void) | undefined
+    const notifyHold = (): void => { wakeHold?.() }
     const release = (): void => {
       if (!this.claims.delete(release)) return
+      this.holdWatchers.delete(notifyHold)
       signal.removeEventListener('abort', release)
       this.signal.removeEventListener('abort', release)
+      wakeHold?.()
       ended.resolve()
       this.schedule()
     }
     this.claims.add(release)
+    this.holdWatchers.add(notifyHold)
     signal.addEventListener('abort', release, { once: true })
     this.signal.addEventListener('abort', release, { once: true })
     this.schedule()
     try {
-      yield { remainingMs: Math.max(0, this.deadline - Date.now()) }
-      await ended.promise
+      if (this.isHeld()) {
+        yield { held: true }
+        await ended.promise
+        return
+      }
+      yield { held: false, remainingMs: Math.max(0, this.deadline - Date.now()) }
+      if (!this.isHeld() && !this.isEnded(signal)) {
+        await new Promise<void>((resolve) => { wakeHold = resolve })
+        wakeHold = undefined
+      }
+      if (this.isHeld() && !this.isEnded(signal)) {
+        yield { held: true }
+        await ended.promise
+      }
     } finally {
       release()
     }

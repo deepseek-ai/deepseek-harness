@@ -19,7 +19,7 @@ import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { PendingInteractionPublisher } from '@deepseek-ai/dsh-client-ui-session/client'
 import type { TypertClientEventListener } from '@deepseek-ai/dsh-typert-protocol'
-import type { AskUserQuestionItem, BlockingQuestionTimeoutEvent, PendingUserQuestion, UserQuestionProjectionView } from '@deepseek-ai/dsh-user-questions/types'
+import type { AskUserQuestionItem, PendingUserQuestion, UserQuestionProjectionView } from '@deepseek-ai/dsh-user-questions/types'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { UserQuestionPanels, UserQuestionRecord } from '@deepseek-ai/dsh-client-ui-tool/client'
@@ -210,21 +210,6 @@ function isMainViewSession(sessions: ClientContext['sessions'], sessionId: Sessi
   return (row?.retainedBy.mainView ?? 0) > 0
 }
 
-/** Consume Host blocking-timeout updates until cleared, ended, or cancelled. */
-async function consumeBlockingTimeout(
-  observer: AsyncIterable<BlockingQuestionTimeoutEvent>,
-  onRemaining: (remainingMs: number) => void,
-  onCleared: () => void,
-): Promise<void> {
-  for await (const event of observer) {
-    if (event.cleared) {
-      onCleared()
-      return
-    }
-    onRemaining(event.remainingMs)
-  }
-}
-
 /** Present one forwarded request through its card until the waterfall settles. */
 async function answerQuestion(
   ctx: ClientContext,
@@ -235,7 +220,8 @@ async function answerQuestion(
 ): Promise<ClientQuestionAnswer> {
   const sessionId = ctx.sessions.scopeOf(owner)
   if (sessionId === undefined) return next()
-  const callId = request.wait?.callId
+  const callId = request.callId
+  const wait = request.wait
   const card = cards.ensure(sessionId, request.questions, callId)
   const claimLifetime = new AbortController()
   const claimSignal = request.signal === undefined ? claimLifetime.signal
@@ -243,9 +229,9 @@ async function answerQuestion(
   let claim: ReturnType<typeof ctx.remote.userQuestions.attachWait> | undefined
   let claimEnded: Promise<never> | undefined
   let delegateRequest: (() => void) | undefined
-  const releaseClaim = request.wait?.timed === true && callId !== undefined
+  const releaseClaim = wait !== undefined
     ? ctx.effect(() => {
-      claim = ctx.remote.userQuestions.attachWait(sessionId, callId, claimSignal)
+      claim = ctx.remote.userQuestions.attachWait(sessionId, wait.id, claimSignal)
       return async () => {
         delegateRequest?.()
         claimLifetime.abort()
@@ -254,84 +240,77 @@ async function answerQuestion(
       }
     }, 'ui-user-questions: foreground claim')
     : undefined
-  const blockingTimeout = request.blockingTimeout
-  let stopBlockingTimeout: (() => void) | undefined
+  let stopSessionWatch: (() => void) | undefined
   const completed = Promise.withResolvers<void>()
   const finishRequest = card.trackRequest(completed.promise)
   try {
     const iterator = claim?.[Symbol.asyncIterator]()
     const opening = iterator === undefined ? undefined : await iterator.next()
     if (opening?.done === true) return await next()
+    const initiallyHeld = opening?.value.held === true
+    const holdOnHost = wait?.onTimeout === 'reject'
+      ? (): void => {
+        void ctx.remote.userQuestions.holdWait(sessionId, wait.id).catch((_error: unknown) => {
+          // Best-effort clear; if the connection or wait already ended, local hold is sufficient.
+        })
+      }
+      : undefined
+    const deadline = opening === undefined || opening.value.held
+      ? undefined
+      : Date.now() + opening.value.remainingMs
+    let waitOptions: { onTimeout: 'continue' | 'reject'; hold?: () => void } | undefined
+    if (wait !== undefined) {
+      waitOptions = holdOnHost === undefined
+        ? { onTimeout: wait.onTimeout }
+        : { onTimeout: wait.onTimeout, hold: holdOnHost }
+    }
     const waterfall = createWaterfallRequest(
-      opening === undefined ? undefined : Date.now() + opening.value.remainingMs,
+      deadline,
       claimSignal,
       (channel, withdrawn) => { card.pending.detachWaterfall(channel, withdrawn) },
+      waitOptions,
     )
     // Cancellation may win between the first claim frame and this continuation.
     // The request has already settled, so its channel must never reach the card.
     if (claimSignal.aborted) return await waterfall.result
     delegateRequest = () => { waterfall.channel.delegate() }
     card.pending.attachWaterfall(waterfall.channel)
-    if (blockingTimeout !== undefined) {
-      const timeoutLifetime = new AbortController()
-      const timeoutSignal = AbortSignal.any([timeoutLifetime.signal, claimSignal])
-      let cleared = false
-      const clearOnHost = (): void => {
-        if (cleared) return
-        cleared = true
-        card.pending.markBlockingTimeoutCleared()
-        void ctx.remote.userQuestions.clearBlockingTimeout(sessionId, blockingTimeout.id).catch(() => {})
-      }
+    if (wait?.onTimeout === 'reject' && !initiallyHeld) {
       let wasVisible = isMainViewSession(ctx.sessions, sessionId)
-      const stopSessionWatch = ctx.sessions.list.subscribe(() => {
+      stopSessionWatch = ctx.sessions.list.subscribe(() => {
         const visible = isMainViewSession(ctx.sessions, sessionId)
-        if (!wasVisible && visible) clearOnHost()
+        if (!wasVisible && visible) card.pending.takeTime()
         wasVisible = visible
       })
-      const observer = ctx.remote.userQuestions.observeBlockingTimeout(sessionId, blockingTimeout.id, timeoutSignal)
-      void (async () => {
-        try {
-          await consumeBlockingTimeout(
-            observer,
-            (remainingMs) => {
-              if (!cleared) card.pending.setBlockingTimeout(Date.now() + remainingMs, clearOnHost)
-            },
-            () => {
-              cleared = true
-              card.pending.markBlockingTimeoutCleared()
-            },
-          )
-        } catch (_timeoutStreamEnded) {
-          // Stream teardown or disconnect stops timeout observation; the Host still owns expiry.
-        }
-      })()
-      stopBlockingTimeout = () => {
-        stopSessionWatch()
-        timeoutLifetime.abort()
-        observer.dispose()
-      }
     }
     if (iterator !== undefined) {
       claimEnded = (async () => {
-        await iterator.next()
-        // The Host stopped waiting before this Client settled the request.
-        card.pending.detachWaterfall(waterfall.channel, true)
-        throw new Error('the foreground question wait ended')
+        for (;;) {
+          const frame = await iterator.next()
+          if (frame.done) {
+            // The Host stopped waiting before this Client settled the request.
+            card.pending.detachWaterfall(waterfall.channel, true)
+            throw new Error('the foreground question wait ended')
+          }
+          if (frame.value.held) {
+            card.pending.markHeld()
+          }
+        }
       })()
     }
     try {
       return await (claimEnded === undefined ? waterfall.result : Promise.race([waterfall.result, claimEnded]))
     } catch (error) {
       if (waterfall.isDelegation(error)) {
-        stopBlockingTimeout?.()
-        stopBlockingTimeout = undefined
+        stopSessionWatch?.()
+        stopSessionWatch = undefined
         await releaseClaim?.()
         return await next()
       }
       throw error
     }
   } finally {
-    stopBlockingTimeout?.()
+    stopSessionWatch?.()
     if (releaseClaim === undefined) claimLifetime.abort()
     else if (claimEnded === undefined) await releaseClaim()
     else {

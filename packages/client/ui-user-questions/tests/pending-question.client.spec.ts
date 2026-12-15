@@ -199,40 +199,61 @@ describe('PendingQuestion', () => {
     await cancelled
   })
 
-  it('tracks Host-owned blocking countdown ticks and clears permanently on clear or mark', () => {
+  it('tracks Host-owned reject-on-timeout countdown ticks without Client rejection and clears permanently on takeTime or markHeld', () => {
     vi.useFakeTimers()
     try {
       vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
-      const { card } = attached(new PendingQuestion(SID, QUESTIONS))
-      const onClear = vi.fn()
-      card.setBlockingTimeout(Date.now() + 3_000, onClear)
-      expect(card.snapshot().blockingCountdown).toEqual({ remainingMs: 3_000 })
-      expect(card.snapshot().countdown).toBeUndefined()
+      const onHold = vi.fn()
+      const card = new PendingQuestion(SID, QUESTIONS)
+      const req = createWaterfallRequest(Date.now() + 3_000, undefined, (c, w) => { card.detachWaterfall(c, w) }, {
+        onTimeout: 'reject',
+        hold: onHold,
+      })
+      card.attachWaterfall(req.channel)
+      expect(card.snapshot().countdown).toEqual({ remainingMs: 3_000, running: true })
 
       vi.advanceTimersByTime(1_000)
-      expect(card.snapshot().blockingCountdown).toEqual({ remainingMs: 2_000 })
+      expect(card.snapshot().countdown).toEqual({ remainingMs: 2_000, running: true })
 
-      card.clearBlockingTimeout()
-      expect(card.snapshot().blockingCountdown).toBeUndefined()
-      expect(onClear).toHaveBeenCalledTimes(1)
-
-      // Once cleared, the countdown never restarts.
-      card.setBlockingTimeout(Date.now() + 30_000, onClear)
-      expect(card.snapshot().blockingCountdown).toBeUndefined()
-      card.clearBlockingTimeout()
-      expect(onClear).toHaveBeenCalledTimes(1)
+      // At zero, Client does not reject (Host owns expiry) and stops its local interval.
+      vi.advanceTimersByTime(2_000)
+      expect(card.snapshot().countdown).toEqual({ remainingMs: 0, running: true })
+      expect(card.hasWaterfall()).toBe(true)
       expect(vi.getTimerCount()).toBe(0)
 
-      // A Host-side clear notification clears locally without invoking onClear.
-      const second = attached(new PendingQuestion(SID, QUESTIONS))
-      const secondClear = vi.fn()
-      second.card.setBlockingTimeout(Date.now() + 5_000, secondClear)
-      expect(second.card.snapshot().blockingCountdown).toEqual({ remainingMs: 5_000 })
-      second.card.markBlockingTimeoutCleared()
-      expect(second.card.snapshot().blockingCountdown).toBeUndefined()
-      expect(secondClear).not.toHaveBeenCalled()
-      second.card.setBlockingTimeout(Date.now() + 5_000, secondClear)
-      expect(second.card.snapshot().blockingCountdown).toBeUndefined()
+      card.takeTime()
+      expect(card.snapshot().countdown).toEqual({ remainingMs: 0, running: false })
+      expect(card.snapshot().waitState).toBe('waiting')
+      expect(onHold).toHaveBeenCalledTimes(1)
+
+      // Calling takeTime again is a no-op.
+      card.takeTime()
+      expect(onHold).toHaveBeenCalledTimes(1)
+
+      // A Host-side hold notification stops the countdown locally without invoking hold.
+      const secondHold = vi.fn()
+      const secondCard = new PendingQuestion(SID, QUESTIONS)
+      const secondReq = createWaterfallRequest(Date.now() + 5_000, undefined, (c, w) => { secondCard.detachWaterfall(c, w) }, {
+        onTimeout: 'reject',
+        hold: secondHold,
+      })
+      secondCard.attachWaterfall(secondReq.channel)
+      expect(secondCard.snapshot().countdown).toEqual({ remainingMs: 5_000, running: true })
+      secondCard.markHeld()
+      expect(secondCard.snapshot().countdown).toEqual({ remainingMs: 0, running: false })
+      expect(secondHold).not.toHaveBeenCalled()
+      secondCard.markHeld()
+      expect(secondHold).not.toHaveBeenCalled()
+
+      // Attaching a wait that was already held on Host starts in the held state.
+      const preheldCard = new PendingQuestion(SID, QUESTIONS)
+      const preheldReq = createWaterfallRequest(undefined, undefined, (c, w) => { preheldCard.detachWaterfall(c, w) }, {
+        onTimeout: 'reject',
+        hold: vi.fn(),
+      })
+      preheldCard.attachWaterfall(preheldReq.channel)
+      expect(preheldCard.snapshot().waitState).toBe('waiting')
+      expect(preheldCard.snapshot().countdown).toEqual({ remainingMs: 0, running: false })
     } finally {
       vi.useRealTimers()
     }

@@ -9,7 +9,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type {
-  BlockingQuestionTimeoutEvent, BlockingQuestionTimeoutId, PendingUserQuestion, UserQuestionProjectionView,
+  AskUserQuestionWait, PendingUserQuestion, QuestionWaitEvent, QuestionWaitId, UserQuestionProjectionView,
 } from '@deepseek-ai/dsh-user-questions/types'
 import { QuestionComposer } from '../src/client/QuestionComposer.tsx'
 import { PendingQuestion } from '../src/client/contract/slots.ts'
@@ -20,6 +20,7 @@ import { TimedQuestionWait } from '../../../interaction/user-questions/src/timed
 const SESSION_ID = 'session-question' as SessionId
 const SESSION_SCOPE = Symbol('question-session-scope')
 const CALL = brandString<ToolCallId>('call-timed')
+const WAIT_ID = brandString<QuestionWaitId>('wait-timed')
 const QUESTIONS = [{ id: 'mode', question: 'Choose a mode' }] as const
 const ANSWER = { answers: [{ id: 'mode', selected: ['Fast'] }] }
 const PLAN_QUESTIONS: PendingQuestion['questions'] = [{
@@ -43,8 +44,8 @@ const queuedInbox = (callId: ToolCallId): InboxWireState => ({
 type QuestionRequest = {
   questions: PendingQuestion['questions']
   signal?: AbortSignal
-  wait?: { callId: ToolCallId; timed?: boolean }
-  blockingTimeout?: { readonly id: BlockingQuestionTimeoutId; readonly timeoutMs: number }
+  callId?: ToolCallId
+  wait?: AskUserQuestionWait
 }
 type QuestionAnswer = typeof ANSWER
 type QuestionNext = () => Promise<QuestionAnswer>
@@ -123,8 +124,8 @@ async function bench(
     return () => { listener = undefined }
   })
   const remoteQuestions = {
-    attachWait: vi.fn((_sessionId: SessionId, _callId: ToolCallId, signal: AbortSignal) => {
-      const ended = Promise.withResolvers<IteratorResult<{ remainingMs: number }>>()
+    attachWait: vi.fn((_sessionId: SessionId, _waitId: QuestionWaitId, signal: AbortSignal) => {
+      const ended = Promise.withResolvers<IteratorResult<QuestionWaitEvent>>()
       const dispose = (): void => {
         signal.removeEventListener('abort', dispose)
         ended.resolve({ done: true, value: undefined })
@@ -137,37 +138,16 @@ async function bench(
           next: () => {
             if (!first) return ended.promise
             first = false
-            return Promise.resolve({ done: false as const, value: { remainingMs } })
+            return Promise.resolve({ done: false as const, value: { held: false as const, remainingMs } })
           },
         }),
       }
     }),
+    holdWait: vi.fn(async (
+      _sessionId: SessionId, _waitId: QuestionWaitId,
+    ): Promise<RemoteBooleanResult> => ({ ok: true, value: true })),
     answer: vi.fn(async (
       _sessionId: SessionId, _callId: string, _answer: QuestionAnswer,
-    ): Promise<RemoteBooleanResult> => ({ ok: true, value: true })),
-    observeBlockingTimeout: vi.fn((
-      _sessionId: SessionId, _timeoutId: BlockingQuestionTimeoutId, signal?: AbortSignal,
-    ) => {
-      const ended = Promise.withResolvers<IteratorResult<BlockingQuestionTimeoutEvent>>()
-      const dispose = (): void => {
-        signal?.removeEventListener('abort', dispose)
-        ended.resolve({ done: true, value: undefined })
-      }
-      signal?.addEventListener('abort', dispose, { once: true })
-      let first = true
-      return {
-        dispose, send: () => {}, end: () => {},
-        [Symbol.asyncIterator]: () => ({
-          next: () => {
-            if (!first) return ended.promise
-            first = false
-            return Promise.resolve({ done: false as const, value: { cleared: false as const, remainingMs } })
-          },
-        }),
-      }
-    }),
-    clearBlockingTimeout: vi.fn(async (
-      _sessionId: SessionId, _timeoutId: BlockingQuestionTimeoutId,
     ): Promise<RemoteBooleanResult> => ({ ok: true, value: true })),
   }
   ctx.provide('remote.userQuestions', remoteQuestions as never)
@@ -209,9 +189,10 @@ async function bench(
   }
 }
 
-const timed = (): QuestionRequest => ({
+const timed = (callId: ToolCallId = CALL): QuestionRequest => ({
   questions: QUESTIONS,
-  wait: { callId: CALL, timed: true },
+  callId,
+  wait: { id: WAIT_ID, timeoutMs: 60_000, onTimeout: 'continue' },
 })
 
 describe('apply', () => {
@@ -248,7 +229,7 @@ describe('apply', () => {
       [Symbol.asyncIterator]: () => ({
         next: () => {
           controller.abort()
-          return Promise.resolve({ done: false as const, value: { remainingMs: 60_000 } })
+          return Promise.resolve({ done: false as const, value: { held: false as const, remainingMs: 60_000 } })
         },
       }),
     }))
@@ -266,8 +247,8 @@ describe('apply', () => {
 
   it('keeps a timed card during a Session update before the claim first frame', async () => {
     const b = await bench()
-    const opening = Promise.withResolvers<IteratorResult<{ remainingMs: number }>>()
-    const ended = Promise.withResolvers<IteratorResult<{ remainingMs: number }>>()
+    const opening = Promise.withResolvers<IteratorResult<QuestionWaitEvent>>()
+    const ended = Promise.withResolvers<IteratorResult<QuestionWaitEvent>>()
     b.remoteQuestions.attachWait.mockImplementationOnce(() => {
       let reads = 0
       return {
@@ -283,7 +264,7 @@ describe('apply', () => {
       expect(b.pending.getSnapshot()).toContain(card)
       expect(card.snapshot().closed).toBe(false)
 
-      opening.resolve({ done: false, value: { remainingMs: 60_000 } })
+      opening.resolve({ done: false, value: { held: false, remainingMs: 60_000 } })
       await vi.waitFor(() => { expect(card.snapshot().channel).toBe('waterfall') })
       await card.answer(ANSWER)
       await expect(result).resolves.toEqual(ANSWER)
@@ -295,14 +276,14 @@ describe('apply', () => {
 
   it('marks a timed card withdrawn when the Host ends its wait before this Client settles it', async () => {
     const b = await bench()
-    const ended = Promise.withResolvers<IteratorResult<{ remainingMs: number }>>()
+    const ended = Promise.withResolvers<IteratorResult<QuestionWaitEvent>>()
     b.remoteQuestions.attachWait.mockImplementationOnce(() => {
       let reads = 0
       return {
         dispose: () => {}, send: () => {}, end: () => {},
         [Symbol.asyncIterator]: () => ({
           next: () => ++reads === 1
-            ? Promise.resolve({ done: false as const, value: { remainingMs: 60_000 } })
+            ? Promise.resolve({ done: false as const, value: { held: false as const, remainingMs: 60_000 } })
             : ended.promise,
         }),
       }
@@ -583,7 +564,7 @@ describe('apply', () => {
   it('a card-keyed request without a deadline waits with no countdown', async () => {
     const b = await bench()
     // Nothing settles an indefinite wait, so the request stays pending past this test.
-    void b.invoke(b.agent, { questions: QUESTIONS, wait: { callId: CALL } }, async () => ANSWER)
+    void b.invoke(b.agent, { questions: QUESTIONS, callId: CALL }, async () => ANSWER)
     await Promise.resolve()
 
     const pending = b.pending.getSnapshot()[0]!
@@ -719,7 +700,7 @@ describe('apply', () => {
   it('queues an older answer while a later question is waiting', async () => {
     const currentCall = brandString<ToolCallId>('call-current')
     const b = await bench(true, [CONTINUED, { ...CONTINUED, callId: currentCall, state: 'open' }])
-    const current = b.invoke(b.agent, { ...timed(), wait: { callId: currentCall, timed: true } }, async () => ANSWER)
+    const current = b.invoke(b.agent, timed(currentCall), async () => ANSWER)
     await vi.waitFor(() => {
       expect(b.pending.getSnapshot().find(card => card.callId === currentCall)?.snapshot().channel).toBe('waterfall')
     })
@@ -740,7 +721,7 @@ describe('apply', () => {
     const active = [CONTINUED, { ...CONTINUED, callId: currentCall, state: 'open' as const }]
     const b = await bench(true, active)
     try {
-      const current = b.invoke(b.agent, { ...timed(), wait: { callId: currentCall, timed: true } }, async () => ANSWER)
+      const current = b.invoke(b.agent, timed(currentCall), async () => ANSWER)
       await vi.waitFor(() => {
         expect(b.pending.getSnapshot().find(card => card.callId === currentCall)?.snapshot().channel).toBe('waterfall')
       })
@@ -856,29 +837,30 @@ describe('apply', () => {
     expect(b.pending.getSnapshot()).toEqual([])
   })
 
-  it('keeps blocking countdown running in the active session until cleared locally, then notifies Host', async () => {
+  it('keeps blocking countdown running in the active session until held locally, then notifies Host', async () => {
     const b = await bench(true, [], 30_000)
     b.list.set({
       ...b.list.getSnapshot(),
       byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: { mainView: 1 } } },
     })
-    const timeoutId = brandString<BlockingQuestionTimeoutId>('blocking-active')
+    const waitId = brandString<QuestionWaitId>('blocking-active')
     const result = b.invoke(b.agent, {
       questions: QUESTIONS,
-      blockingTimeout: { id: timeoutId, timeoutMs: 30_000 },
+      wait: { id: waitId, timeoutMs: 30_000, onTimeout: 'reject' },
     }, async () => ANSWER)
     await Promise.resolve()
     await Promise.resolve()
 
     const card = b.pending.getSnapshot()[0]!
-    expect(b.remoteQuestions.observeBlockingTimeout).toHaveBeenCalledWith(SESSION_ID, timeoutId, expect.any(AbortSignal))
-    expect(card.snapshot().blockingCountdown?.remainingMs).toBeGreaterThan(0)
-    expect(b.remoteQuestions.clearBlockingTimeout).not.toHaveBeenCalled()
+    expect(b.remoteQuestions.attachWait).toHaveBeenCalledWith(SESSION_ID, waitId, expect.any(AbortSignal))
+    expect(card.snapshot().countdown?.running).toBe(true)
+    expect(card.snapshot().countdown?.remainingMs).toBeGreaterThan(0)
+    expect(b.remoteQuestions.holdWait).not.toHaveBeenCalled()
 
-    card.clearBlockingTimeout()
-    expect(card.snapshot().blockingCountdown).toBeUndefined()
-    expect(b.remoteQuestions.clearBlockingTimeout).toHaveBeenCalledTimes(1)
-    expect(b.remoteQuestions.clearBlockingTimeout).toHaveBeenCalledWith(SESSION_ID, timeoutId)
+    card.takeTime()
+    expect(card.snapshot().countdown?.running).toBe(false)
+    expect(b.remoteQuestions.holdWait).toHaveBeenCalledTimes(1)
+    expect(b.remoteQuestions.holdWait).toHaveBeenCalledWith(SESSION_ID, waitId)
 
     await card.answer(ANSWER)
     await expect(result).resolves.toBe(ANSWER)
@@ -886,28 +868,29 @@ describe('apply', () => {
 
   it('clears a blocking countdown started on another session as soon as the user switches to it', async () => {
     const b = await bench(true, [], 30_000)
-    const timeoutId = brandString<BlockingQuestionTimeoutId>('blocking-inactive')
+    const waitId = brandString<QuestionWaitId>('blocking-inactive')
     const result = b.invoke(b.agent, {
       questions: QUESTIONS,
-      blockingTimeout: { id: timeoutId, timeoutMs: 30_000 },
+      wait: { id: waitId, timeoutMs: 30_000, onTimeout: 'reject' },
     }, async () => ANSWER)
     await Promise.resolve()
     await Promise.resolve()
 
     const card = b.pending.getSnapshot()[0]!
-    expect(card.snapshot().blockingCountdown?.remainingMs).toBeGreaterThan(0)
-    expect(b.remoteQuestions.clearBlockingTimeout).not.toHaveBeenCalled()
+    expect(card.snapshot().countdown?.running).toBe(true)
+    expect(card.snapshot().countdown?.remainingMs).toBeGreaterThan(0)
+    expect(b.remoteQuestions.holdWait).not.toHaveBeenCalled()
 
     // User switches to this session.
     b.list.set({
       ...b.list.getSnapshot(),
       byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: { mainView: 1 } } },
     })
-    expect(card.snapshot().blockingCountdown).toBeUndefined()
-    expect(b.remoteQuestions.clearBlockingTimeout).toHaveBeenCalledTimes(1)
-    expect(b.remoteQuestions.clearBlockingTimeout).toHaveBeenCalledWith(SESSION_ID, timeoutId)
+    expect(card.snapshot().countdown?.running).toBe(false)
+    expect(b.remoteQuestions.holdWait).toHaveBeenCalledTimes(1)
+    expect(b.remoteQuestions.holdWait).toHaveBeenCalledWith(SESSION_ID, waitId)
 
-    // Switching away and back does not restart the countdown or re-send clear.
+    // Switching away and back does not restart the countdown or re-send hold.
     b.list.set({
       ...b.list.getSnapshot(),
       byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: {} } },
@@ -916,29 +899,38 @@ describe('apply', () => {
       ...b.list.getSnapshot(),
       byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: { mainView: 1 } } },
     })
-    expect(card.snapshot().blockingCountdown).toBeUndefined()
-    expect(b.remoteQuestions.clearBlockingTimeout).toHaveBeenCalledTimes(1)
+    expect(card.snapshot().countdown?.running).toBe(false)
+    expect(b.remoteQuestions.holdWait).toHaveBeenCalledTimes(1)
 
     await card.answer(ANSWER)
     await expect(result).resolves.toBe(ANSWER)
   })
 
-  it('clears the local blocking countdown when Host broadcasts cleared from another tab', async () => {
+  it('clears the local blocking countdown when Host broadcasts held from another tab', async () => {
     const b = await bench(true, [], 30_000)
-    const timeoutId = brandString<BlockingQuestionTimeoutId>('blocking-multitab')
-    const nextEvent = Promise.withResolvers<IteratorResult<BlockingQuestionTimeoutEvent>>()
-    b.remoteQuestions.observeBlockingTimeout.mockImplementationOnce((_sessionId, _id, signal) => {
+    const waitId = brandString<QuestionWaitId>('blocking-multitab')
+    const refreshEvent = Promise.withResolvers<IteratorResult<QuestionWaitEvent>>()
+    const nextEvent = Promise.withResolvers<IteratorResult<QuestionWaitEvent>>()
+    const ended = Promise.withResolvers<IteratorResult<QuestionWaitEvent>>()
+    b.remoteQuestions.attachWait.mockImplementationOnce((_sessionId, _id, signal) => {
       let step = 0
+      const close = (): void => {
+        refreshEvent.resolve({ done: true, value: undefined })
+        nextEvent.resolve({ done: true, value: undefined })
+        ended.resolve({ done: true, value: undefined })
+      }
+      signal.addEventListener('abort', close, { once: true })
       return {
-        dispose: () => { nextEvent.resolve({ done: true, value: undefined }) },
+        dispose: close,
         send: () => {}, end: () => {},
         [Symbol.asyncIterator]: () => ({
           next: () => {
-            if (signal?.aborted) return Promise.resolve({ done: true, value: undefined })
+            if (signal.aborted) return Promise.resolve({ done: true, value: undefined })
             step += 1
-            if (step === 1) return Promise.resolve({ done: false as const, value: { cleared: false as const, remainingMs: 20_000 } })
-            if (step === 2) return nextEvent.promise
-            return Promise.resolve({ done: true, value: undefined })
+            if (step === 1) return Promise.resolve({ done: false as const, value: { held: false as const, remainingMs: 20_000 } })
+            if (step === 2) return refreshEvent.promise
+            if (step === 3) return nextEvent.promise
+            return ended.promise
           },
         }),
       }
@@ -946,67 +938,76 @@ describe('apply', () => {
 
     const result = b.invoke(b.agent, {
       questions: QUESTIONS,
-      blockingTimeout: { id: timeoutId, timeoutMs: 30_000 },
+      wait: { id: waitId, timeoutMs: 30_000, onTimeout: 'reject' },
     }, async () => ANSWER)
     await Promise.resolve()
     await Promise.resolve()
 
     const card = b.pending.getSnapshot()[0]!
-    expect(card.snapshot().blockingCountdown?.remainingMs).toBeGreaterThan(0)
+    expect(card.snapshot().countdown?.running).toBe(true)
 
-    nextEvent.resolve({ done: false, value: { cleared: true } })
+    refreshEvent.resolve({ done: false, value: { held: false, remainingMs: 19_000 } })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(card.snapshot().countdown?.running).toBe(true)
+
+    nextEvent.resolve({ done: false, value: { held: true } })
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(card.snapshot().blockingCountdown).toBeUndefined()
-    expect(b.remoteQuestions.clearBlockingTimeout).not.toHaveBeenCalled()
+    expect(card.snapshot().countdown?.running).toBe(false)
+    expect(b.remoteQuestions.holdWait).not.toHaveBeenCalled()
 
     await card.answer(ANSWER)
     await expect(result).resolves.toBe(ANSWER)
   })
 
-  it('ignores late remaining frames after clearing early and absorbs clearBlockingTimeout failures', async () => {
+  it('starts held when reconnecting to an already-held wait and absorbs holdWait transport failures', async () => {
     const b = await bench(true, [], 30_000)
-    const timeoutId = brandString<BlockingQuestionTimeoutId>('blocking-early-clear')
-    const firstFrame = Promise.withResolvers<IteratorResult<BlockingQuestionTimeoutEvent>>()
-    const ended = Promise.withResolvers<IteratorResult<BlockingQuestionTimeoutEvent>>()
-    let yielded = false
-    b.remoteQuestions.observeBlockingTimeout.mockImplementationOnce(() => ({
-      dispose: () => {
-        firstFrame.resolve({ done: true, value: undefined })
-        ended.resolve({ done: true, value: undefined })
-      },
+    const heldId = brandString<QuestionWaitId>('blocking-reconnected-held')
+    const heldEnd = Promise.withResolvers<IteratorResult<QuestionWaitEvent>>()
+    let first = true
+    b.remoteQuestions.attachWait.mockImplementationOnce(() => ({
+      dispose: () => { heldEnd.resolve({ done: true, value: undefined }) },
       send: () => {}, end: () => {},
       [Symbol.asyncIterator]: () => ({
         next: () => {
-          if (!yielded) {
-            yielded = true
-            return firstFrame.promise
+          if (first) {
+            first = false
+            return Promise.resolve({ done: false as const, value: { held: true as const } })
           }
-          return ended.promise
+          return heldEnd.promise
         },
       }),
     }))
-    b.remoteQuestions.clearBlockingTimeout.mockRejectedValueOnce(new Error('transport closed'))
 
-    const result = b.invoke(b.agent, {
+    const reconnected = b.invoke(b.agent, {
       questions: QUESTIONS,
-      blockingTimeout: { id: timeoutId, timeoutMs: 30_000 },
+      wait: { id: heldId, timeoutMs: 30_000, onTimeout: 'reject' },
     }, async () => ANSWER)
     await Promise.resolve()
+    await Promise.resolve()
 
-    const card = b.pending.getSnapshot()[0]!
-    // Switch to the session before the first observe frame lands.
-    b.list.set({
-      ...b.list.getSnapshot(),
-      byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: { mainView: 1 } } },
-    })
-    firstFrame.resolve({ done: false, value: { cleared: false, remainingMs: 25_000 } })
+    const heldCard = b.pending.getSnapshot()[0]!
+    expect(heldCard.snapshot().waitState).toBe('waiting')
+    expect(heldCard.snapshot().countdown?.running).toBe(false)
+    await heldCard.answer(ANSWER)
+    await expect(reconnected).resolves.toBe(ANSWER)
+
+    const failingId = brandString<QuestionWaitId>('blocking-hold-fails')
+    b.remoteQuestions.holdWait.mockRejectedValueOnce(new Error('transport closed'))
+    const failing = b.invoke(b.agent, {
+      questions: QUESTIONS,
+      wait: { id: failingId, timeoutMs: 30_000, onTimeout: 'reject' },
+    }, async () => ANSWER)
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(card.snapshot().blockingCountdown).toBeUndefined()
-    await card.answer(ANSWER)
-    await expect(result).resolves.toBe(ANSWER)
+    const failingCard = b.pending.getSnapshot()[0]!
+    failingCard.takeTime()
+    await Promise.resolve()
+    expect(failingCard.snapshot().countdown?.running).toBe(false)
+    await failingCard.answer(ANSWER)
+    await expect(failing).resolves.toBe(ANSWER)
   })
 })

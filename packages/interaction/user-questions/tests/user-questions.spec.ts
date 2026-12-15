@@ -5,7 +5,8 @@ import UserQuestionService, {
   TIMED_WAIT_PARAMETER,
   UserQuestionError,
   type AskUserQuestionAnswer,
-  type AskUserQuestionRequest,
+  type AskUserQuestionRequestEvent,
+  type QuestionWaitId,
 } from '@deepseek-ai/dsh-user-questions'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -25,15 +26,15 @@ async function memoryFixtureContext(): Promise<Context> {
 }
 
 interface QuestionAnswerer {
-  ask(request: AskUserQuestionRequest): Promise<AskUserQuestionAnswer>
+  ask(request: AskUserQuestionRequestEvent): Promise<AskUserQuestionAnswer>
 }
 
 function registerAnswerer(ctx: Context, answerer: QuestionAnswerer): () => void {
   return ctx.on('user-questions/request', request => answerer.ask(request))
 }
 
-function provider(answer = 'approved'): QuestionAnswerer & { seen: AskUserQuestionRequest[] } {
-  const seen: AskUserQuestionRequest[] = []
+function provider(answer = 'approved'): QuestionAnswerer & { seen: AskUserQuestionRequestEvent[] } {
+  const seen: AskUserQuestionRequestEvent[] = []
   return {
     seen,
     async ask(request) {
@@ -449,14 +450,20 @@ describe('askTimed', () => {
     ctx.agents.enter(agent)
     const service = ctx.userQuestions
     const laterCallId = brandString<ToolCallId>('ask-later')
+    const waitIds = new Map<ToolCallId, QuestionWaitId>()
+    ctx.on('user-questions/request', (request, next) => {
+      if (request.callId !== undefined && request.wait !== undefined) waitIds.set(request.callId, request.wait.id)
+      return next()
+    })
     const first = service.askTimed({ agent, questions: timedQuestions }, timedCallId, 1_000)
     const later = service.askTimed({ agent, questions: timedQuestions }, laterCallId, 2_000)
     const cancelled = expect(later).rejects.toMatchObject({ code: 'ASK_ABORTED' })
 
     await vi.advanceTimersByTimeAsync(1_000)
     await expect(first).resolves.toEqual({ pending: true, callId: timedCallId })
-    const claim = service.attachWait(agent, laterCallId, new AbortController().signal)[Symbol.asyncIterator]()
-    expect(await claim.next()).toEqual({ done: false, value: { remainingMs: 1_000 } })
+    const laterWaitId = waitIds.get(laterCallId)!
+    const claim = service.attachWait(agent, laterWaitId, new AbortController().signal)[Symbol.asyncIterator]()
+    expect(await claim.next()).toEqual({ done: false, value: { held: false, remainingMs: 1_000 } })
     const end = claim.next()
 
     await ctx.fiber.dispose()
@@ -502,12 +509,19 @@ describe('askTimed', () => {
     const agent = await liveAgent('timed-claimed')
     ctx.agents.enter(agent)
     const answer = Promise.withResolvers<AskUserQuestionAnswer>()
-    registerAnswerer(ctx, { ask: () => answer.promise })
+    let waitId: QuestionWaitId | undefined
+    registerAnswerer(ctx, {
+      ask: (request) => {
+        waitId = request.wait?.id
+        return answer.promise
+      },
+    })
     let settled = false
     const result = ctx.userQuestions.askTimed({ agent, questions: timedQuestions }, timedCallId, 5_000)
       .finally(() => { settled = true })
-    const stream = ctx.userQuestions.attachWait(agent, timedCallId, new AbortController().signal)[Symbol.asyncIterator]()
-    expect(await stream.next()).toEqual({ done: false, value: { remainingMs: 5_000 } })
+    expect(waitId).toBeDefined()
+    const stream = ctx.userQuestions.attachWait(agent, waitId!, new AbortController().signal)[Symbol.asyncIterator]()
+    expect(await stream.next()).toEqual({ done: false, value: { held: false, remainingMs: 5_000 } })
     const end = stream.next()
     await vi.advanceTimersByTimeAsync(10_000)
     expect(settled).toBe(false)
@@ -517,7 +531,7 @@ describe('askTimed', () => {
     answer.resolve(batch)
     await expect(result).resolves.toEqual(batch)
     expect(await end).toEqual({ done: true, value: undefined })
-    expect(await ctx.userQuestions.attachWait(agent, timedCallId, new AbortController().signal)
+    expect(await ctx.userQuestions.attachWait(agent, waitId!, new AbortController().signal)
       [Symbol.asyncIterator]().next()).toMatchObject({ done: true })
     expect(vi.getTimerCount()).toBe(0)
   })
@@ -526,15 +540,15 @@ describe('askTimed', () => {
     const ctx = await timedContext()
     const agent = await liveAgent('timed-answered')
     ctx.agents.enter(agent)
-    const seen: AskUserQuestionRequest[] = []
+    const seen: AskUserQuestionRequestEvent[] = []
     registerAnswerer(ctx, {
       ask: async (request) => { seen.push(request); return { answers: [{ id: 'scope', selected: ['Tool only'] }] } },
     })
     const result = await ctx.userQuestions.askTimed({ agent, questions: timedQuestions }, timedCallId, 120_000)
 
     expect(result).toEqual({ answers: [{ id: 'scope', selected: ['Tool only'] }] })
-    expect(seen[0]?.wait?.callId).toBe(timedCallId)
-    expect(seen[0]?.wait?.timed).toBe(true)
+    expect(seen[0]?.callId).toBe(timedCallId)
+    expect(seen[0]?.wait).toEqual({ id: expect.any(String) as string, timeoutMs: 120_000, onTimeout: 'continue' })
     await ctx.fiber.dispose()
   })
 
@@ -550,6 +564,11 @@ describe('askTimed', () => {
     code = 'ASK_CANCELLED'
     await expect(ctx.userQuestions.askTimed({ agent, questions: timedQuestions }, timedCallId, 120_000))
       .rejects.toMatchObject({ name: 'UserQuestionError', code: 'ASK_CANCELLED' })
+    const alreadyAborted = new AbortController()
+    alreadyAborted.abort()
+    await expect(ctx.userQuestions.askTimed(
+      { agent, questions: timedQuestions, signal: alreadyAborted.signal }, timedCallId, 120_000,
+    )).rejects.toMatchObject({ name: 'UserQuestionError', code: 'ASK_ABORTED' })
     await ctx.fiber.dispose()
   })
 
@@ -1003,7 +1022,7 @@ describe('fixed approval presentation', () => {
     ['extra', 'approval question access requires 4 options matching its actions; received 5'],
     ['multiple', 'approval presentation requires one question; received 2'],
     ['multiselect', 'approval question access does not support multiSelect'],
-    ['timed', 'approval question access requires a blocking request without wait'],
+    ['timed', 'approval question access requires a blocking request without callId'],
     ['detail', 'question access declares intent approval without the scope detail it requires'],
   ])('rejects %s approval actions before display', async (kind, message) => {
     const ctx = new Context()
@@ -1019,7 +1038,7 @@ describe('fixed approval presentation', () => {
     const questions = kind === 'multiple' ? [item, { ...item, id: 'other' }]
       : kind === 'detail' ? [withoutDetail] : [{ ...item, multiSelect: kind === 'multiselect' }]
     await expect(ctx.userQuestions.ask({ questions,
-      ...(kind === 'timed' ? { wait: { callId: brandString<ToolCallId>('call') } } : {}),
+      ...(kind === 'timed' ? { callId: brandString<ToolCallId>('call') } : {}),
     })).rejects.toMatchObject({ code: 'BAD_INTENT', message })
     expect(p.seen).toEqual([])
   })
@@ -1034,7 +1053,7 @@ describe('blocking request timeout', () => {
     intent: { kind: 'approval' as const, approve: 'Allow', reject: 'Deny' },
   }]
 
-  it('rejects invalid timeoutMs values and combining timeoutMs with timed wait', async () => {
+  it('rejects invalid timeoutMs values', async () => {
     const ctx = await timedContext()
     onTestFinished(() => ctx.fiber.dispose())
     const agent = await liveAgent('blocking-bad-timeout')
@@ -1045,12 +1064,6 @@ describe('blocking request timeout', () => {
       await expect(ctx.userQuestions.ask({ agent, questions: approvalQuestion, timeoutMs }))
         .rejects.toMatchObject({ name: 'UserQuestionError', code: 'BAD_TIMEOUT' })
     }
-    await expect(ctx.userQuestions.ask({
-      agent,
-      questions: timedQuestions,
-      wait: { callId: timedCallId, timed: true },
-      timeoutMs: 1_000,
-    })).rejects.toMatchObject({ name: 'UserQuestionError', code: 'BAD_TIMEOUT' })
     expect(p.seen).toEqual([])
   })
 
@@ -1077,11 +1090,11 @@ describe('blocking request timeout', () => {
       const agent = await liveAgent('blocking-expires')
       ctx.agents.enter(agent)
       let forwardedSignal: AbortSignal | undefined
-      let blockingId: NonNullable<Parameters<Parameters<typeof ctx.on<'user-questions/request'>>[1]>[0]['blockingTimeout']>['id'] | undefined
+      let waitId: QuestionWaitId | undefined
       ctx.on('user-questions/request', (request) => {
         forwardedSignal = request.signal
-        blockingId = request.blockingTimeout?.id
-        expect(request.blockingTimeout?.timeoutMs).toBe(30_000)
+        waitId = request.wait?.id
+        expect(request.wait).toEqual({ id: expect.any(String) as string, timeoutMs: 30_000, onTimeout: 'reject' })
         return new Promise((_resolve, reject) => {
           request.signal?.addEventListener('abort', () => { reject(new Error('gateway cancelled')) }, { once: true })
         })
@@ -1099,9 +1112,9 @@ describe('blocking request timeout', () => {
       await vi.advanceTimersByTimeAsync(1)
       await rejection
       expect(forwardedSignal?.aborted).toBe(true)
-      expect(blockingId).toBeDefined()
-      expect(ctx.userQuestions.clearBlockingTimeout(agent, blockingId!)).toBe(false)
-      expect(await ctx.userQuestions.observeBlockingTimeout(agent, blockingId!, new AbortController().signal)
+      expect(waitId).toBeDefined()
+      expect(ctx.userQuestions.holdWait(agent, waitId!)).toBe(false)
+      expect(await ctx.userQuestions.attachWait(agent, waitId!, new AbortController().signal)
         [Symbol.asyncIterator]().next()).toEqual({ done: true, value: undefined })
       expect(vi.getTimerCount()).toBe(0)
     } finally {
@@ -1109,7 +1122,7 @@ describe('blocking request timeout', () => {
     }
   })
 
-  it('streams remaining duration, stops expiring permanently once cleared, and notifies observers', async () => {
+  it('streams remaining duration, stops expiring permanently once held, and notifies observers', async () => {
     vi.useFakeTimers()
     try {
       const ctx = await timedContext()
@@ -1117,9 +1130,9 @@ describe('blocking request timeout', () => {
       const agent = await liveAgent('blocking-clear')
       ctx.agents.enter(agent)
       const answer = Promise.withResolvers<{ answers: Array<{ id: string; selected: string[] }> }>()
-      let blockingId: NonNullable<Parameters<Parameters<typeof ctx.on<'user-questions/request'>>[1]>[0]['blockingTimeout']>['id'] | undefined
+      let waitId: QuestionWaitId | undefined
       ctx.on('user-questions/request', (request) => {
-        blockingId = request.blockingTimeout?.id
+        waitId = request.wait?.id
         return answer.promise
       })
 
@@ -1127,21 +1140,20 @@ describe('blocking request timeout', () => {
       const asked = ctx.userQuestions.ask({ agent, questions: approvalQuestion, timeoutMs: 30_000 })
         .finally(() => { settled = true })
       await Promise.resolve()
-      expect(blockingId).toBeDefined()
+      expect(waitId).toBeDefined()
 
       await vi.advanceTimersByTimeAsync(5_000)
-      const observer = ctx.userQuestions.observeBlockingTimeout(agent, blockingId!, new AbortController().signal)[Symbol.asyncIterator]()
-      expect(await observer.next()).toEqual({ done: false, value: { cleared: false, remainingMs: 25_000 } })
+      const observer = ctx.userQuestions.attachWait(agent, waitId!, new AbortController().signal)[Symbol.asyncIterator]()
+      expect(await observer.next()).toEqual({ done: false, value: { held: false, remainingMs: 25_000 } })
 
-      const clearedEvent = observer.next()
-      expect(ctx.userQuestions.clearBlockingTimeout(agent, blockingId!)).toBe(true)
-      expect(await clearedEvent).toEqual({ done: false, value: { cleared: true } })
-      expect(await observer.next()).toEqual({ done: true, value: undefined })
+      const heldEvent = observer.next()
+      expect(ctx.userQuestions.holdWait(agent, waitId!)).toBe(true)
+      expect(await heldEvent).toEqual({ done: false, value: { held: true } })
 
-      // A reconnecting Client after clear immediately sees cleared=true and never starts a countdown.
-      const reconnected = ctx.userQuestions.observeBlockingTimeout(agent, blockingId!, new AbortController().signal)[Symbol.asyncIterator]()
-      expect(await reconnected.next()).toEqual({ done: false, value: { cleared: true } })
-      expect(await reconnected.next()).toEqual({ done: true, value: undefined })
+      // A reconnecting Client after hold immediately sees held=true and never starts a countdown.
+      const reconnected = ctx.userQuestions.attachWait(agent, waitId!, new AbortController().signal)[Symbol.asyncIterator]()
+      expect(await reconnected.next()).toEqual({ done: false, value: { held: true } })
+      const reconnectedEnd = reconnected.next()
 
       // Advancing well past the original 30s deadline keeps the request open until answered.
       await vi.advanceTimersByTimeAsync(60_000)
@@ -1150,6 +1162,8 @@ describe('blocking request timeout', () => {
       const batch = { answers: [{ id: 'cua-app-access', selected: ['Allow'] }] }
       answer.resolve(batch)
       await expect(asked).resolves.toEqual(batch)
+      expect(await observer.next()).toEqual({ done: true, value: undefined })
+      expect(await reconnectedEnd).toEqual({ done: true, value: undefined })
       expect(vi.getTimerCount()).toBe(0)
     } finally {
       vi.useRealTimers()

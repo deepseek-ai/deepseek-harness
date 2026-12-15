@@ -125,8 +125,12 @@ function questionError(code: QuestionRejectionCode): Error {
 
 /** One live Host waterfall attached to a card; it settles once and then detaches. */
 export interface QuestionWaterfallChannel {
-  /** Client-clock deadline in epoch milliseconds; absent for a blocking question. */
+  /** Client-clock deadline in epoch milliseconds; absent for an untimed or already-held question. */
   readonly deadline: number | undefined
+  /** Timeout disposition when a Host wait backs this channel. */
+  readonly onTimeout?: 'continue' | 'reject'
+  /** Notify the Host when `takeTime()` permanently holds the countdown. */
+  readonly hold?: () => void
   /** Resolve the Host waterfall with the whole answer batch. */
   resolve(answer: QuestionAnswer): void
   /** Reject the Host waterfall with a wire-preserved code. */
@@ -167,12 +171,14 @@ export interface QuestionWaterfallRequest {
  * @param deadline - Client-clock deadline in epoch milliseconds derived from the business claim's remaining duration.
  * @param signal - Delivery lifetime of the forwarded request.
  * @param onSettle - Called once with the channel when it settles, and whether the request signal ended it.
+ * @param wait - Optional Host-wait timeout behavior (`onTimeout`) and Host-side hold callback (`hold`).
  * @returns The channel to attach and the promise the listener awaits.
  */
 export function createWaterfallRequest(
   deadline: number | undefined,
   signal: AbortSignal | undefined,
   onSettle: (channel: QuestionWaterfallChannel, withdrawn: boolean) => void,
+  wait?: { readonly onTimeout?: 'continue' | 'reject'; readonly hold?: () => void },
 ): QuestionWaterfallRequest {
   const completion = Promise.withResolvers<QuestionAnswer>()
   const delegated = Symbol('pending question delegated')
@@ -189,6 +195,8 @@ export function createWaterfallRequest(
   }
   const channel: QuestionWaterfallChannel = {
     deadline,
+    ...(wait?.onTimeout === undefined ? {} : { onTimeout: wait.onTimeout }),
+    ...(wait?.hold === undefined ? {} : { hold: wait.hold }),
     resolve: (answer) => { finish(() => { completion.resolve(answer) }) },
     reject: (code) => { finish(() => { completion.reject(questionError(code)) }) },
     delegate: () => { finish(() => { completion.reject(delegated) }) },
@@ -212,11 +220,6 @@ export interface QuestionCardSnapshot {
    * still times out; `running` is false while a hold or an edit froze it.
    */
   readonly countdown: { readonly remainingMs: number; readonly running: boolean } | undefined
-  /**
-   * Remaining duration of a Host-owned blocking-request timeout, absent when the
-   * request carries no blocking timeout or once it has been permanently cleared.
-   */
-  readonly blockingCountdown: { readonly remainingMs: number } | undefined
   /** Channel a submission would use right now. */
   readonly channel: 'waterfall' | 'rpc' | 'none'
   /**
@@ -267,9 +270,6 @@ export class PendingQuestion {
   #timer: ReturnType<typeof setInterval> | undefined
   #deadline: number | undefined
   #remainingMs: number | undefined
-  #blockingDeadline: number | undefined
-  #blockingTimeoutCleared = false
-  #clearBlockingTimeout: (() => void) | undefined
   #focused = false
   #engaged = false
   #held = false
@@ -360,9 +360,6 @@ export class PendingQuestion {
           running: this.#deadline !== undefined,
         }
         : undefined,
-      blockingCountdown: this.#blockingDeadline === undefined
-        ? undefined
-        : { remainingMs: Math.max(0, this.#blockingDeadline - Date.now()) },
       channel,
       closed: this.#closed,
     }
@@ -380,8 +377,9 @@ export class PendingQuestion {
    * the component would leave the tool call waiting past its deadline.
    */
   #reschedule(): void {
-    const blockingActive = this.#blockingDeadline !== undefined && Date.now() < this.#blockingDeadline
-    const wanted = (this.#deadline !== undefined || blockingActive) && !this.#closed
+    const counting = this.#deadline !== undefined
+      && (this.#waterfall?.onTimeout !== 'reject' || Date.now() < this.#deadline)
+    const wanted = counting && !this.#closed
     if (wanted === (this.#timer !== undefined)) return
     if (!wanted) {
       clearInterval(this.#timer)
@@ -393,7 +391,13 @@ export class PendingQuestion {
 
   #tick(): void {
     const deadline = this.#deadline
-    if (deadline !== undefined && Date.now() >= deadline) {
+    /* v8 ignore next -- #reschedule clears the interval in the same publish that drops the deadline. */
+    if (deadline === undefined) return
+    if (Date.now() >= deadline) {
+      if (this.#waterfall?.onTimeout === 'reject') {
+        this.publish()
+        return
+      }
       this.timeout()
       return
     }
@@ -407,10 +411,10 @@ export class PendingQuestion {
   attachWaterfall(channel: QuestionWaterfallChannel): void {
     this.#waterfall = channel
     this.#withdrawn = false
-    this.#timedWait = channel.deadline !== undefined
-    this.#blockingDeadline = undefined
-    this.#blockingTimeoutCleared = false
-    this.#clearBlockingTimeout = undefined
+    this.#timedWait = channel.deadline !== undefined || channel.onTimeout !== undefined
+    if (channel.onTimeout !== undefined && channel.deadline === undefined) {
+      this.#held = true
+    }
     if (!this.#held && !this.#engaged) {
       this.#deadline = channel.deadline
       if (this.#focused && channel.deadline !== undefined) {
@@ -432,40 +436,6 @@ export class PendingQuestion {
     this.#withdrawn = withdrawn
     this.#timedWait = false
     this.#deadline = undefined
-    this.#blockingDeadline = undefined
-    this.#clearBlockingTimeout = undefined
-    this.publish()
-  }
-
-  /**
-   * Display a Host-owned blocking-request countdown until settled, expired, or permanently cleared.
-   * @param deadline - Client-clock deadline in epoch milliseconds derived from Host remaining duration.
-   * @param onClear - Notifies the Host when the user attends to the prompt so expiry stops permanently.
-   */
-  setBlockingTimeout(deadline: number, onClear: () => void): void {
-    if (this.#closed || this.#blockingTimeoutCleared || this.#waterfall === undefined) return
-    this.#blockingDeadline = deadline
-    this.#clearBlockingTimeout = onClear
-    this.publish()
-  }
-
-  /** Permanently clear this card's blocking countdown locally and notify the Host. */
-  readonly clearBlockingTimeout = (): void => {
-    if (this.#blockingTimeoutCleared) return
-    this.#blockingTimeoutCleared = true
-    const clear = this.#clearBlockingTimeout
-    this.#blockingDeadline = undefined
-    this.#clearBlockingTimeout = undefined
-    this.publish()
-    clear?.()
-  }
-
-  /** Permanently clear this card's blocking countdown after a Host or sibling-tab clear notification. */
-  markBlockingTimeoutCleared(): void {
-    if (this.#blockingTimeoutCleared && this.#blockingDeadline === undefined) return
-    this.#blockingTimeoutCleared = true
-    this.#blockingDeadline = undefined
-    this.#clearBlockingTimeout = undefined
     this.publish()
   }
 
@@ -525,8 +495,19 @@ export class PendingQuestion {
     this.publish()
   }
 
-  /** Stop this Client's countdown indefinitely; the waterfall then waits like a blocking question. */
-  takeTime(): void {
+  /** Stop this Client's countdown indefinitely and notify the Host when a live wait backs it. */
+  readonly takeTime = (): void => {
+    if (this.#held) return
+    this.#held = true
+    this.#focused = false
+    this.#remainingMs = undefined
+    this.#deadline = undefined
+    this.publish()
+    this.#waterfall?.hold?.()
+  }
+
+  /** Stop this Client's countdown after the Host broadcasts that another tab held the wait. */
+  markHeld(): void {
     if (this.#held) return
     this.#held = true
     this.#focused = false
@@ -595,8 +576,6 @@ export class PendingQuestion {
   close(): void {
     if (this.#closed) return
     this.#closed = true
-    this.#blockingDeadline = undefined
-    this.#clearBlockingTimeout = undefined
     this.publish()
   }
 

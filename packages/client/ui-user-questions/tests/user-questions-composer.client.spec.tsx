@@ -1328,12 +1328,16 @@ it('retains custom-answer focus across Enter navigation between option questions
 })
 
 it('clears a blocking countdown on mouse movement inside the question card', () => {
-  const { carrier } = wait([{ id: 'one', question: 'Confirm?' }])
+  const carrier = new PendingQuestion(SID, [{ id: 'one', question: 'Confirm?' }])
   const onClear = vi.fn()
-  carrier.setBlockingTimeout(Date.now() + 30_000, onClear)
+  const request = createWaterfallRequest(Date.now() + 30_000, undefined, () => {}, {
+    onTimeout: 'reject',
+    hold: onClear,
+  })
+  carrier.attachWaterfall(request.channel)
   const { container } = render(<QuestionComposer matched={carrier} {...kit} />)
 
   fireEvent.mouseMove(container.querySelector('section')!)
   expect(onClear).toHaveBeenCalledTimes(1)
-  expect(carrier.snapshot().blockingCountdown).toBeUndefined()
+  expect(carrier.snapshot().countdown?.running).toBe(false)
 })
