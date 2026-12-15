@@ -319,7 +319,10 @@ test('when the helper selects an owner a first visit to a menu opens its documen
 function windowTree(f: ReturnType<typeof fixture>): void {
   const ancestors: Record<string, string[]> = { B: ['A'], C: ['A'], D: ['A', 'B'], indicator: ['A'] }
   f.onCommand((command) => {
-    if (command.op !== 'resolveWindow') return f.answer(command)
+    if (command.op !== 'resolveWindow') {
+      f.answer(command)
+      return
+    }
     const id = String(command.windowId)
     f.send({ id: command.id, ok: true, result: { windowId: id === 'indicator' ? null : id, ancestors: ancestors[id] ?? [] } })
   })
@@ -335,7 +338,7 @@ test.each([
   await f.next()
   for (const id of order) await f.access(id)()
   const roster = await f.until(states => states.every(state => state.status !== 'starting'))
-  expect(roster.map(state => state.window?.title)).toEqual([...expected].map(id => `Window ${id}`))
+  expect(roster.map(state => state.window?.title)).toEqual(expected.split('').map(id => `Window ${id}`))
   if (order.startsWith('A')) expect(f.starts().map(start => start.windowId)).toEqual(['A'])
 })
 
