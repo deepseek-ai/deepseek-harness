@@ -8606,7 +8606,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     kind: 'list',
     scope: 'session',
     summary: 'Facts about one call that another feature owns, such as a review verdict.',
-    doc: 'Facts about one call that another feature owns, such as a review\nverdict. The call tree supplies the entries, in registration order, to\nthe accessory seat of the call\'s row: after the summary line and\noutside its disclosure target. A view built on `DisclosureRow` shows\nthem without placing anything; a view with other row markup shows\nnone. A program call\'s row is its header row. Entries render a\ncompact inline element no taller than that line, or nothing.',
+    doc: 'Facts about one call that another feature owns, such as a review\nverdict. The call tree supplies the entries, ordered by `order` and\nthen by registration order, to the accessory seat of the call\'s row:\nafter the summary line and outside its disclosure target. A view built\non `DisclosureRow` shows them without placing anything; a view with\nother row markup shows none. A program call\'s row is its header row.\nEntries render a compact inline element no taller than that line, or\nnothing.',
     registerOptions: [
       {
         name: 'id',
@@ -8664,7 +8664,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'tool.call.annotation\', () => ctx.slots.register(\n      { name: \'tool.call.annotation\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-tool/src/client/contract/slots.ts:49',
+    source: 'packages/client/ui-tool/src/client/contract/slots.ts:50',
   },
   {
     key: 'tool.call.images',

@@ -18,7 +18,8 @@ export interface DisclosureRowProps {
    * Makes the title row the disclosure target; with an accessory, it shrinks to its content width.
    * Under an enclosing `DisclosureAccessoryProvider` it also ends at its content, and a click on the
    * blank part of the header line is part of the title row's pointer target: it toggles the row and
-   * shows the row's hover state, including the hover rules of the row's caller.
+   * shows the row's hover state, including the hover rules of the row's caller. A row that does not
+   * toggle on click shows its hover state only over the title row's content.
    */
   expandOnRowClick?: boolean | undefined
   /** Replaces the collapsed icon with a chevron while the row is hovered. */
