@@ -419,7 +419,7 @@ describe('web e2e: clickable links gallery', () => {
               const rowRect = row.getBoundingClientRect()
               return {
                 neutral: getComputedStyle(description).color === getComputedStyle(row).color,
-                fits: badgeRect.right <= headerRect.right + 1 && badgeRect.bottom <= headerRect.bottom + 1,
+                fits: badgeRect.right <= rowRect.right + 1 && badgeRect.bottom <= rowRect.bottom + 1,
                 inline: Math.abs(badgeRect.top - textRect.top) < 5,
                 truncated: description.scrollWidth > description.clientWidth,
                 ellipsis: getComputedStyle(description).textOverflow === 'ellipsis',
