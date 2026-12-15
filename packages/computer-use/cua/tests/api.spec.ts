@@ -283,9 +283,12 @@ describe('mouseMove across observations', () => {
     f.dispatch.mockClear()
     await expect(win.mouseMove(element('0'), options)).rejects.toThrow('pair')
     await expect(win.mouseMove([1.2, 3], options)).rejects.toThrow()
-    for (const invalid of [{ moveBy: true }, { ...options, useSystemInput: false }, { ...options, normalized: true }]) {
-      await expect(Reflect.apply(win.mouseMove, win, [[1, 2], invalid])).rejects.toThrow()
+    const move = win.mouseMove.bind(win)
+    for (const invalid of [{ moveBy: true }, { moveBy: 0 }, { ...options, useSystemInput: false }, { ...options, normalized: true }]) {
+      await expect(Reflect.apply(move, win, [[1, 2], invalid])).rejects.toThrow()
     }
+    await expect(win.click([1, 2], options)).rejects.toThrow('Only mouseMove')
+    await expect(win.drag([1, 2], [3, 4], options)).rejects.toThrow('Only mouseMove')
     expect(f.dispatch).not.toHaveBeenCalled()
   })
 

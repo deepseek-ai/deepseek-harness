@@ -533,7 +533,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
       parameters: { ...z.record(z.string(), z.json()).parse(z.toJSONSchema(requestSchema)), type: 'object' },
       output: { schema: {}, render: renderResult },
       async execute(args, execution) {
-        const request = parseRequest(requestSchema, args)
+        const request = parseRequest<CuaOperation>(requestSchema, args)
         const agent = executionAgent(execution)
         execution.signal.throwIfAborted()
         lifetime.signal.throwIfAborted()

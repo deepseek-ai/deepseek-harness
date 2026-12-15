@@ -22,8 +22,11 @@ function requestIssueMessage(issues: readonly z.core.$ZodIssue[], parent: readon
   }))].join('; ')
 }
 
-function coordinateOptions(options?: CuaCoordinateOptions) {
+function coordinateOptions(options?: CuaCoordinateOptions, allowMotion = false) {
   if (options && 'relative' in options) throw new Error('Use normalized instead of relative for window coordinates')
+  if (options && 'moveBy' in options && options.moveBy !== undefined) {
+    if (!allowMotion || typeof options.moveBy !== 'boolean') throw new Error('Only mouseMove accepts a boolean moveBy option')
+  }
   return options?.normalized === undefined ? {} : { normalized: options.normalized }
 }
 
@@ -201,8 +204,8 @@ function createCuaObjects(call: ReturnType<typeof validatedCall>): {
       },
       async mouseMove(targetPoint, options) {
         base.systemInputOptions('mouseMove', options?.useSystemInput)
-        const normalized = coordinateOptions(options)
-        if (options?.moveBy !== undefined && options.moveBy !== false) {
+        const normalized = coordinateOptions(options, true)
+        if (options?.moveBy) {
           if (!capabilities.moveBy) throw new Error('mouseMove moveBy is not supported by this provider')
           if (typeof targetPoint === 'string') throw new Error('mouseMove moveBy requires a [dx, dy] pair')
           if (options.useSystemInput !== true) throw new Error('mouseMove moveBy requires useSystemInput: true')

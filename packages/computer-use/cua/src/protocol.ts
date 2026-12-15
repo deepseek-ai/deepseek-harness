@@ -64,7 +64,7 @@ const motion = z.object({
   useSystemInput: z.literal(true),
 }).strict()
 
-function requestSchema<I extends z.ZodRawShape>(input: I, moveBy = false) {
+function requestSchema<I extends z.ZodRawShape, M extends (typeof motion)[]>(input: I, ...motions: M) {
   const targets = MouseMoveTargets.map(target => target.extend(input))
   return z.discriminatedUnion('method', [
     operation('getCapabilities', {}), operation('listApps', {}),
@@ -86,7 +86,7 @@ function requestSchema<I extends z.ZodRawShape>(input: I, moveBy = false) {
     operation('performAction', { ...snapshot, action: z.string().min(1), argument: jsonValue.optional() }),
     operation('invoke', snapshot),
     z.object({ method: z.literal('toggleMouse'), params: toggle.extend(input) }).strict(),
-    z.object({ method: z.literal('mouseMove'), params: z.union([...targets, ...moveBy ? [motion] : []]) }).strict(),
+    z.object({ method: z.literal('mouseMove'), params: z.union([...targets, ...motions]) }).strict(),
     z.object({ method: z.literal('click'), params: z.union([
       z.object({ ...snapshot, ...click, ...input }).strict(),
       z.object({ ...absoluteCoordinate, ...click, ...input }).strict(),
@@ -117,7 +117,7 @@ export const Request = requestSchema({})
 export const SystemInputRequest = requestSchema(systemInputOption)
 
 /** System input including signed mouse motion for providers that accept it. */
-export const MouseMotionRequest = requestSchema(systemInputOption, true)
+export const MouseMotionRequest = requestSchema(systemInputOption, motion)
 
 /** Native resource fields supplied or completed by the Host before dispatch. */
 export const NativeResourceParameters = {
