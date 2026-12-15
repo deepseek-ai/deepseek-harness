@@ -160,8 +160,10 @@ Function InstallerPreflight
     ${EndIf}
     !ifdef APP_ARM64_UNPACKED_SIZE
         IntOp $2 ${APP_ARM64_UNPACKED_SIZE} + 65536
-    !else
+    !else ifdef APP_64_UNPACKED_SIZE
         IntOp $2 ${APP_64_UNPACKED_SIZE} + 65536
+    !else
+        !error "Missing Windows application unpacked size"
     !endif
     System::Int64Op $2 * 1024
     Pop $2

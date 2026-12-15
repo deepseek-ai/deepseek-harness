@@ -3,7 +3,12 @@
 param([string]$OutputDirectory, [switch]$TestProgress, [switch]$CompileProgressOnly)
 $ErrorActionPreference = 'Stop'
 $installerRoot = Join-Path $PSScriptRoot '../installer'
-if (-not $OutputDirectory) { $OutputDirectory = Join-Path $PSScriptRoot '../.desktop-build/targets/win-x64/installer-ui' }
+if (-not $OutputDirectory) {
+    $arch = $env:DSH_DESKTOP_TARGET_ARCH
+    if ($null -eq $arch) { $arch = @{ AMD64 = 'x64'; ARM64 = 'arm64' }[$env:PROCESSOR_ARCHITECTURE] }
+    if ($arch -cnotin 'x64','arm64') { throw 'Installer assets require an x64 or arm64 Windows target.' }
+    $OutputDirectory = Join-Path $PSScriptRoot "../.desktop-build/targets/win-$arch/installer-ui"
+}
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force $output | Out-Null
 $source = Join-Path $installerRoot 'window-frame.cpp'

@@ -1,5 +1,6 @@
 /** Desktop resource preparation publishes versions only for complete resources. */
 
+import { desktopTargetPlatform } from '../scripts/desktop-build-paths.mjs'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -63,8 +64,7 @@ beforeEach(() => {
     mkdirSync(pnpm, { recursive: true })
     writeFileSync(join(pnpm, 'pnpm.mjs'), '')
     writeFileSync(join(root, 'runtime.json'), JSON.stringify({
-      desktopVersion: '1.0.0', platform: { 'win-x64': 'win32', 'win-arm64': 'win32', 'mac-x64': 'darwin', 'mac-arm64': 'darwin', 'linux-x64': 'linux' }[state.target],
-      arch: state.target.endsWith('-arm64') ? 'arm64' : 'x64',
+      desktopVersion: '1.0.0', ...desktopTargetPlatform(state.target),
       python: '3.12.14', node: '24.17.0', pnpm: state.pnpm, pythonPackages: { numpy: '2.3.5' },
     }))
   })
@@ -79,10 +79,11 @@ afterEach(async () => {
 
 it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)('prepares %s with one pnpm distribution and its CLI resources', async (target) => {
   state.target = target
-  const windows = target.startsWith('win-')
+  const { platform, arch } = desktopTargetPlatform(target)
+  const windows = platform === 'win32'
   if (windows) {
     process.argv.push('--defer-primary-runtime-smoke')
-    vi.stubGlobal('process', Object.create(process, { arch: { value: target.slice(4) } }))
+    vi.stubGlobal('process', Object.create(process, { arch: { value: arch } }))
   }
   const runtime = join(state.root, 'runtime')
   mkdirSync(join(runtime, 'pnpm'), { recursive: true })
@@ -98,7 +99,7 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
   })
   expect(state.preparePrimary).toHaveBeenCalledWith({ deferSmoke: windows })
   if (!target.startsWith('mac-')) expect(state.commandLink).not.toHaveBeenCalled()
-  else expect(state.commandLink).toHaveBeenCalledWith(join(runtime, 'cli'), target === 'mac-arm64' ? 'arm64' : 'x64', '12.0')
+  else expect(state.commandLink).toHaveBeenCalledWith(join(runtime, 'cli'), arch, '12.0')
 })
 
 it.each([
@@ -114,11 +115,16 @@ it.each([
   expect(existsSync(join(runtime, 'versions.json'))).toBe(false)
 })
 
+function nativeWindowsTarget() {
+  if (process.arch === 'x64' || process.arch === 'arm64') return `win-${process.arch}` as const
+  throw new Error('Unsupported test architecture')
+}
+
 it.each([
   ['not-a-version', 'primary runtime: invalid metadata'],
   [undefined, 'primary-runtime manifest has no pnpm version'],
 ])('rejects pnpm metadata %s even when Windows smoke is deferred', async (pnpm, error) => {
-  state.target = 'win-x64'
+  state.target = nativeWindowsTarget()
   process.argv.push('--defer-primary-runtime-smoke')
   state.pnpm = pnpm
   await expect(import('../scripts/prepare-runtime.ts')).rejects.toThrow(error)
@@ -126,7 +132,7 @@ it.each([
 })
 
 it.each(['electron', 'primary'] as const)('overlaps Windows payloads and waits for %s to finish last before publishing CLI and versions', async (last) => {
-  state.target = 'win-x64'
+  state.target = nativeWindowsTarget()
   const electron = Promise.withResolvers<undefined>()
   const primary = Promise.withResolvers<undefined>()
   const started = new Set<string>()
@@ -162,7 +168,7 @@ it.each(['electron', 'primary'] as const)('overlaps Windows payloads and waits f
 })
 
 it.each(['electron', 'primary'] as const)('drains the sibling after Windows %s failure without publishing CLI or versions', async (failed) => {
-  state.target = 'win-x64'
+  state.target = nativeWindowsTarget()
   const electron = Promise.withResolvers<undefined>()
   const primary = Promise.withResolvers<undefined>()
   const started = new Set<string>()

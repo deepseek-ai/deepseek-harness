@@ -225,7 +225,7 @@ jobs:
         if: always() && steps.checkout.outcome == 'success'
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: windows-package-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          name: windows-x64-package-logs-${{ github.run_id }}-${{ github.run_attempt }}
           include-hidden-files: true
           path: ${{ github.workspace }}/apps/desktop/.desktop-build/packaging-runs/
           if-no-files-found: warn

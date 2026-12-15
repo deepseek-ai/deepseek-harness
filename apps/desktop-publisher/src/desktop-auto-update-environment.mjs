@@ -43,8 +43,9 @@ const UPDATE_TARGETS = new Set(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 
 export function desktopLatestInstallerFilename(target) {
   if (!UPDATE_TARGETS.has(target)) throw new Error(`desktop upload: unsupported target ${target}`)
   if (target === 'linux-x64') return 'dsh-latest-linux-x64.AppImage'
-  const windows = target.startsWith('win-')
-  return `dsh-latest-${windows ? 'windows' : 'macos'}-${target.endsWith('-arm64') ? 'arm64' : 'x64'}.${windows ? 'exe' : 'dmg'}`
+  const [os, arch] = target.split('-')
+  const windows = os === 'win'
+  return `dsh-latest-${windows ? 'windows' : 'macos'}-${arch}.${windows ? 'exe' : 'dmg'}`
 }
 
 /**

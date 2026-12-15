@@ -209,7 +209,8 @@ export async function preparePrimaryRuntime(options: PreparePrimaryRuntimeOption
     let platform: NodeJS.Platform = 'darwin'
     if (target.startsWith('win-')) platform = 'win32'
     else if (target.startsWith('linux-')) platform = 'linux'
-    const arch = target.endsWith('-arm64') ? 'arm64' : 'x64'
+    const [, arch] = target.split('-')
+    if (arch !== 'x64' && arch !== 'arm64') throw new Error(`primary runtime: unsupported architecture for ${target}`)
     let pnpmVersion: string | undefined
     if (!options.pythonOnly) {
       const node = join(dependencies, 'node')

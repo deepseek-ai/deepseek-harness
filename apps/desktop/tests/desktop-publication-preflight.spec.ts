@@ -1,3 +1,4 @@
+import { desktopTargetPlatform } from '../scripts/desktop-build-paths.mjs'
 import { load } from 'js-yaml'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -9,6 +10,7 @@ import { desktopPublicationSummary } from '../scripts/desktop-publication-summar
 import { executeDesktopChannelPublications, prepareDesktopPublication } from '../scripts/publish-desktop-ci.ts'
 
 it.each(['mac-arm64', 'win-x64', 'win-arm64'] as const)('preflights a complete retained %s build without credentials or source checkout manifests', async (target) => {
+  const { platform, arch } = desktopTargetPlatform(target)
   const root = await mkdtemp(join(tmpdir(), 'desktop-preflight-'))
   try {
     const app = join(root, 'app')
@@ -42,7 +44,7 @@ it.each(['mac-arm64', 'win-x64', 'win-arm64'] as const)('preflights a complete r
       DSH_PACKAGING_CONFIG_DIR: configRoot, DSH_PACKAGING_PRESET: 'test', DSH_DESKTOP_UPDATE_CHANNEL: 'nightly',
       DESKTOP_PUBLISH_NIGHTLY: 'true',
       DESKTOP_PUBLISH_RUNNERS: JSON.stringify({ 'fixture-runner': { label: 'dsh-fixture', target: [target] } }),
-      DSH_DESKTOP_TARGET_PLATFORM: target.startsWith('win-') ? 'win32' : 'darwin', DSH_DESKTOP_TARGET_ARCH: target.endsWith('-x64') ? 'x64' : 'arm64',
+      DSH_DESKTOP_TARGET_PLATFORM: platform, DSH_DESKTOP_TARGET_ARCH: arch,
       PACKAGE_SOURCE_REF: 'master', PACKAGE_SOURCE_SHA: 'b'.repeat(40), PACKAGE_VERSION: '1.0.0', PACKAGE_SIGNING: 'signed', PACKAGE_SKIP_NOTARIZATION: 'false',
       GITHUB_RUN_ID: '10', GITHUB_RUN_ATTEMPT: '2', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: commit, RUNNER_NAME: 'fixture-runner',
       DESKTOP_PUBLISH_ROUTE: JSON.stringify({ sourceRef: 'master', channel: 'nightly', runId: '10', attempt: '2', commit, runnerName: 'fixture-runner', target, preset: 'test', deploymentEnvironment: 'desktop-test' }),

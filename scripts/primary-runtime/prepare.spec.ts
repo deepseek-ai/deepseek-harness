@@ -12,11 +12,19 @@ it('locks every SDK wheel target and the Desktop-only Windows ARM64 runtime', ()
   const platforms = JSON.parse(readFileSync(new URL('../../python/sdk-runtime/platforms.json', import.meta.url), 'utf8')) as Record<string, unknown>
   const sdk = Object.keys(platforms).map(target => target.replace('macos-', 'mac-'))
   expect(Object.keys(lock.targets).sort()).toEqual([...sdk, 'win-arm64'].sort())
-  const arm = lock.targets['win-arm64']
-  expect(arm.nodeArchive).toBe('win-arm64.zip')
-  expect(arm.pythonTarget).toBe('aarch64-pc-windows-msvc')
-  expect(arm.wheels.map(wheel => basename(wheel.url))).toEqual(
-    lock.targets['win-x64'].wheels.map(wheel => basename(wheel.url).replace('win_amd64', 'win_arm64')))
+})
+
+it.each([
+  ['win-x64', 'x86_64-pc-windows-msvc', 'win_amd64'],
+  ['win-arm64', 'aarch64-pc-windows-msvc', 'win_arm64'],
+] as const)('pins matching Node, Python and wheels for %s', (target, pythonTarget, wheelTag) => {
+  const runtime = lock.targets[target]
+  expect(runtime.nodeArchive).toBe(target + '.zip')
+  expect(runtime.pythonTarget).toBe(pythonTarget)
+  const abi = 'cp' + lock.pythonVersion.split('.').slice(0, 2).join('')
+  const expected = (['numpy', 'pandas', 'Pillow', 'lxml'] as const).map(name =>
+    `${name.toLowerCase()}-${lock.pythonPackages[name]}-${abi}-${abi}-${wheelTag}.whl`)
+  expect(runtime.wheels.map(wheel => basename(wheel.url)).sort()).toEqual(expected.sort())
 })
 
 const libraryWheel = Buffer.from('UEsDBAoAAAAAAASeLl0sYMPjDAAAAAwAAAAJAAAAc2FtcGxlLnB5c2FtcGxlID0gNDIKUEsBAh4DCgAAAAAABJ4uXSxgw+MMAAAADAAAAAkAAAAAAAAAAQAAAKSBAAAAAHNhbXBsZS5weVBLBQYAAAAAAQABADcAAAAzAAAAAAA=', 'base64')

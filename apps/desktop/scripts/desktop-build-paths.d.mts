@@ -49,7 +49,7 @@ export function desktopTargetBuildPaths(target: DesktopBuildTarget, environment?
  */
 export function desktopTargetPlatform<T extends DesktopBuildTarget>(target: T): {
   readonly platform: T extends 'linux-x64' ? 'linux' : T extends 'win-x64' | 'win-arm64' ? 'win32' : 'darwin'
-  readonly arch: T extends 'mac-arm64' | 'win-arm64' ? 'arm64' : 'x64'
+  readonly arch: T extends `${string}-${infer Arch}` ? Arch : never
 }
 
 /**

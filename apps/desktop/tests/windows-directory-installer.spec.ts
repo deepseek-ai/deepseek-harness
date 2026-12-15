@@ -14,8 +14,10 @@ it('checks disk space against the unpacked size supplied by each Windows target'
   expect(path.split(/\r?\n/u).map(line => line.trim()).join('\n')).toContain([
     '!ifdef APP_ARM64_UNPACKED_SIZE',
     'IntOp $2 ${APP_ARM64_UNPACKED_SIZE} + 65536',
-    '!else',
+    '!else ifdef APP_64_UNPACKED_SIZE',
     'IntOp $2 ${APP_64_UNPACKED_SIZE} + 65536',
+    '!else',
+    '!error "Missing Windows application unpacked size"',
     '!endif',
   ].join('\n'))
 })

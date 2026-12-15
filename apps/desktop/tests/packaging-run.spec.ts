@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, mkdir } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -19,6 +19,25 @@ describe('packaging run records', () => {
       redactor.end()
       expect(output).toBe('before [REDACTED] after')
     }
+  })
+
+  it.each(['x64', 'arm64'])('prepares an isolated %s update fixture with the correct installer name', async (arch) => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-update-fixture-'))
+    try {
+      const target = 'win-' + arch
+      const run = createPackagingRun(root, { target }, { secrets: ['fixture-only'] })
+      const manifest = join(root, 'fixture.json')
+      await writeFile(manifest, JSON.stringify({ root }))
+      await run.run('package', process.execPath, [resolve(import.meta.dirname, 'fixtures/installed-update-packaging.mjs'), manifest, '1.2.3'], {
+        cwd: root, env: { ...environment, DSH_DESKTOP_TARGET_ARCH: arch, DSH_DESKTOP_WINDOWS_TOKEN_PIN: 'fixture-only' },
+      })
+      run.finish(true)
+      const directory = join(root, '1.2.3', 'installer')
+      const name = `deepseek-harness-1.2.3-${target}.exe`
+      expect(JSON.parse(await readFile(join(directory, 'nightly.yml'), 'utf8'))).toMatchObject({ files: [{ url: name }] })
+      expect(await readFile(join(directory, name), 'utf8')).toContain('inert test bytes')
+      expect(await readFile(join(directory, name + '.blockmap'), 'utf8')).toBe('inert test map')
+    } finally { await rm(root, { recursive: true, force: true }) }
   })
 
   it('retains redacted output and prevents a later stage after a failed child', async () => {

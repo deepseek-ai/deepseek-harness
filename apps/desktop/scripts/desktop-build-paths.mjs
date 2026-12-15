@@ -4,7 +4,13 @@ import { isAbsolute, join, resolve } from 'node:path'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const BUILD_ROOT = join(APP_ROOT, '.desktop-build')
-const SUPPORTED_TARGETS = new Set(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'])
+const TARGETS = /** @type {const} */ ({
+  'linux-x64': { platform: 'linux', arch: 'x64' },
+  'mac-arm64': { platform: 'darwin', arch: 'arm64' },
+  'mac-x64': { platform: 'darwin', arch: 'x64' },
+  'win-arm64': { platform: 'win32', arch: 'arm64' },
+  'win-x64': { platform: 'win32', arch: 'x64' },
+})
 
 /**
  * Resolve the fixed build target selected by a packaging environment.
@@ -22,14 +28,12 @@ export function resolveDesktopBuildTarget(
   const arch = env.DSH_DESKTOP_TARGET_ARCH ?? env.npm_config_arch ?? hostArch
   const os = platform === 'darwin' ? 'mac' : platform === 'win32' || platform === 'win' ? 'win' : platform
   const target = `${os}-${arch}`
-  if (!SUPPORTED_TARGETS.has(target)) {
-    throw new Error(`desktop build paths: unsupported target ${target}`)
-  }
+  assertSupportedTarget(target)
   return /** @type {'mac-arm64' | 'mac-x64' | 'win-x64' | 'win-arm64' | 'linux-x64'} */ (target)
 }
 
 function assertSupportedTarget(target) {
-  if (!SUPPORTED_TARGETS.has(target)) {
+  if (!Object.hasOwn(TARGETS, target)) {
     throw new Error(`desktop build paths: unsupported target ${String(target)}`)
   }
 }
@@ -73,14 +77,7 @@ export function desktopTargetBuildPaths(target, environment = process.env) {
  */
 export function desktopTargetPlatform(target) {
   assertSupportedTarget(target)
-  const targets = /** @type {const} */ ({
-    'linux-x64': { platform: 'linux', arch: 'x64' },
-    'mac-arm64': { platform: 'darwin', arch: 'arm64' },
-    'mac-x64': { platform: 'darwin', arch: 'x64' },
-    'win-arm64': { platform: 'win32', arch: 'arm64' },
-    'win-x64': { platform: 'win32', arch: 'x64' },
-  })
-  return targets[target]
+  return TARGETS[target]
 }
 
 /**
@@ -105,13 +102,16 @@ export function preparedElectronExecutable(directory, platform) {
  */
 export function unpackedDesktopPaths(artifacts, target) {
   assertSupportedTarget(target)
-  if (target.startsWith('win-') || target === 'linux-x64') {
-    const windows = target.startsWith('win-')
-    const directory = windows ? 'win-unpacked' : 'linux-unpacked'
-    const root = join(artifacts, target === 'win-arm64' ? 'win-arm64-unpacked' : directory)
-    return { executable: join(root, windows ? 'DeepSeek Harness.exe' : 'deepseek-harness'), resources: join(root, 'resources') }
+  const directories = {
+    'win-x64': 'win-unpacked', 'win-arm64': 'win-arm64-unpacked', 'linux-x64': 'linux-unpacked',
+    'mac-x64': 'mac', 'mac-arm64': 'mac-arm64',
   }
-  const root = join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app', 'Contents')
+  const directory = join(artifacts, directories[target])
+  if (!target.startsWith('mac-')) {
+    const windows = target.startsWith('win-')
+    return { executable: join(directory, windows ? 'DeepSeek Harness.exe' : 'deepseek-harness'), resources: join(directory, 'resources') }
+  }
+  const root = join(directory, 'DeepSeek Harness.app', 'Contents')
   return { executable: join(root, 'MacOS', 'DeepSeek Harness'), resources: join(root, 'Resources') }
 }
 

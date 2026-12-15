@@ -73,6 +73,11 @@ describe('desktop toolchain preflight', () => {
     expect(failures.find(failure => failure.tool === 'vswhere')?.detail).toContain('ProgramFiles(x86)')
   })
 
+  it.runIf(process.platform === 'win32').each(['arm64', 'x64'])('probes the %s compiler before packaging', async (arch) => {
+    const failures = await probeDesktopToolchain('win32', { DSH_DESKTOP_TARGET_ARCH: arch })
+    expect(failures.find(failure => failure.tool === 'MSVC')?.detail).toContain('win32-' + arch)
+  })
+
   it('reports missing PowerShell before Windows packaging', async () => {
     const empty = await mkdtemp(join(tmpdir(), 'dsh-no-pwsh-'))
     directories.push(empty)
