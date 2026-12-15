@@ -267,12 +267,12 @@ export interface ProgramEntrySpec {
 }
 
 /** Resolve standing authority for a runtime that enforces file policy. */
-function resolveSandboxPolicy(ctx: Context, exec: ToolRunContext): SandboxExecutionPolicy {
+function resolveSandboxPolicy(ctx: Context, exec: ToolRunContext, includeParent: boolean): SandboxExecutionPolicy {
   const policy = ctx.get('sandboxPolicy')
   if (policy === undefined) throw new ToolContextUnavailableError('dsh-tools: confined PTC runtime requires sandboxPolicy')
   return policy.resolve({
     ...exec.agent === undefined ? {} : { session: exec.agent.session },
-    ...exec.parent === undefined ? {} : { parent: exec.parent.token },
+    ...includeParent && exec.parent !== undefined ? { parent: exec.parent.token } : {},
   })
 }
 
@@ -746,22 +746,24 @@ export function createRunCodeTransport(
         // binding names as own properties only.
         const functions: Record<string, PtcBindingFunction> = Object.create(null) as Record<string, PtcBindingFunction>
         // Bindings come from the owning registry, pinned to the call's model step when it has one.
+        const confine = runtime.sandboxMode !== undefined
         const schemas = entry.bindings(exec).map((definition) => {
           const projected = projectToolSchema(definition, true)
-          return { ...projected, parameters: omitSandboxParameters(projected.parameters) }
+          return { ...projected, parameters: confine ? omitSandboxParameters(projected.parameters) : projected.parameters }
         })
         for (const schema of schemas) {
           Object.defineProperty(functions, schema.name, { enumerable: true, value: binding(deepFreeze(schema)) })
         }
 
+        const sessionMode = policy === undefined ? undefined : resolveSandboxPolicy(ctx, exec, false).mode
+        const escalatedMode = policy !== undefined && policy.mode !== sessionMode ? policy.mode : undefined
         let stateOwner: Agent | undefined
-        const releaseExecutionMode = policy !== undefined && policy.mode !== standingPolicy?.mode
-          ? ctx.get('sandboxPolicy')?.registerExecutionMode(exec.token, policy.mode)
-          : undefined
+        const releaseExecutionMode = escalatedMode === undefined
+          ? undefined : ctx.get('sandboxPolicy')?.registerExecutionMode(exec.token, escalatedMode)
         try {
           let result: PtcRunResult
           try {
-            stateOwner = policy?.mode === standingPolicy?.mode ? exec.agent : undefined
+            stateOwner = escalatedMode === undefined ? exec.agent : undefined
             if (stateOwner !== undefined) {
               const agent = stateOwner
               const state = retainedProgram(agent, toolName, false)
@@ -864,7 +866,7 @@ export function createRunCodeTransport(
         }
       }
       const policy = (): SandboxExecutionPolicy | undefined => runtime.sandboxMode === undefined
-        ? undefined : resolveSandboxPolicy(ctx, exec)
+        ? undefined : resolveSandboxPolicy(ctx, exec, true)
       return exec.agent === undefined || (runtime.sandboxMode === undefined && !runtime.retainsState)
         ? run(exec.signal, policy(), exec.signal) : calls.run(exec.agent.session.id, exec.signal, policy, run)
     },

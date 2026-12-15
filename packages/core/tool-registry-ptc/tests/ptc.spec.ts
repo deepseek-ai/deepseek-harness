@@ -3539,18 +3539,32 @@ describe('per-program execution controls', () => {
     }
   })
 
-  it('propagates approved outer run_code escalation into a nested PTC program entry', async () => {
+  it('propagates approved outer run_code escalation into a nested PTC program entry and its inner tools without retaining stateOwner', async () => {
     const { ctx, agent, runtime, execute } = await controlledSetup()
     const nestedRoot = new Context()
     let nestedObservedMode: string | undefined
+    let deepObservedMode: string | undefined
     try {
       await nestedRoot.plugin(ConfinedFakeRuntime)
       const nestedRuntime = nestedRoot.ptcRuntime as ConfinedFakeRuntime
       const nestedCalls = new PtcCalls(ctx)
+      const deepTool = defineTool({
+        name: 'deep_sandboxed',
+        description: 'Deeply nested sandboxed tool',
+        parameters: { ...ESCALATION_SCHEMA_FIELDS.command },
+        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+        execute: async (_args, exec) => {
+          deepObservedMode = ctx.sandboxPolicy.resolve({
+            ...exec.agent === undefined ? {} : { session: exec.agent.session },
+            ...exec.parent === undefined ? {} : { parent: exec.parent.token },
+          }).mode
+          return deepObservedMode
+        },
+      })
       ctx.tools.register(createRunCodeTransport(
         ctx,
         new ToolExecutionPipeline(ctx, {
-          get: () => undefined,
+          get: name => name === 'deep_sandboxed' ? deepTool : undefined,
         }),
         { maxSubCallsPerMinute: 10, maxParallelSubCalls: 2 },
         nestedCalls,
@@ -3559,7 +3573,7 @@ describe('per-program execution controls', () => {
           runtime: () => nestedRuntime,
           sandboxMode: () => nestedRuntime.sandboxMode,
           visible: () => true,
-          bindings: () => [],
+          bindings: () => [deepTool],
         },
       ))
       const sdk = (await assembleStep(ctx, agent)).sections.find(section => section.name === 'tools:sdk')?.text ?? ''
@@ -3573,26 +3587,69 @@ describe('per-program execution controls', () => {
       })
       nestedRuntime.behavior = async (request) => {
         nestedObservedMode = request.sandboxPolicy?.mode
-        return printed(nestedObservedMode ?? 'missing')
+        return printed(await request.bindings[0]!.functions.deep_sandboxed!({}))
       }
       runtime.behavior = async request => printed(
         await request.bindings[0]!.functions.nested_run_code!({
-          code: 'return 1',
+          code: 'return await tools.deep_sandboxed({})',
           description: 'Run nested program',
         }),
       )
 
       const run = await execute({
-        code: 'return await tools.nested_run_code({ code: "return 1", description: "Run nested program" })',
+        code: 'return await tools.nested_run_code({ code: "return await tools.deep_sandboxed({})", description: "Run nested program" })',
         description: 'Escalate outer program and nested program',
         sandbox_permissions: 'danger-full-access',
         justification: 'Need full access in nested PTC program',
       })
       expect(run).toMatchObject({ isError: false })
       expect(nestedObservedMode).toBe('danger-full-access')
+      expect(deepObservedMode).toBe('danger-full-access')
+      expect(nestedRuntime.lastRequest?.stateOwner).toBeUndefined()
       expect(approvalCount).toBe(1)
     } finally {
       await nestedRoot.fiber.dispose()
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('keeps inner sandbox_permissions and justification when the PTC runtime does not confine', async () => {
+    const { ctx, tools, runtime } = await setup()
+    try {
+      let receivedArgs: unknown
+      ctx.tools.register(defineTool({
+        name: 'confined_child',
+        description: 'Confined child tool under unconfined PTC',
+        parameters: { ...ESCALATION_SCHEMA_FIELDS.command },
+        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+        execute: async (args) => {
+          receivedArgs = args
+          return 'ok'
+        },
+      }))
+      const sdk = (await assembleStep(ctx)).sections.find(section => section.name === 'tools:sdk')?.text ?? ''
+      expect(sdk).toContain('confined_child:')
+      expect(sdk).toContain('sandbox_permissions?:')
+      expect(sdk).toContain('justification?:')
+
+      runtime.behavior = async request => printed(
+        await request.bindings[0]!.functions.confined_child!({
+          sandbox_permissions: 'workspace-write',
+          justification: 'Need write',
+        }),
+      )
+      const result = await tools.execute({
+        callId: brandString<ToolCallId>('unconfined-outer'),
+        name: RUN_CODE_NAME,
+        signal: testToolSignal,
+        arguments: { code: 'return 1', description: 'Invoke confined child' },
+      })
+      expect(result.isError).toBe(false)
+      expect(receivedArgs).toEqual({
+        sandbox_permissions: 'workspace-write',
+        justification: 'Need write',
+      })
+    } finally {
       await ctx.fiber.dispose()
     }
   })

@@ -137,7 +137,7 @@ export function sandboxPermissionsDescription(subject: string): string {
 export interface EscalationSchemaFields {
   readonly sandbox_permissions: {
     readonly type: 'string'
-    readonly enum: SandboxMode[]
+    readonly enum: readonly SandboxMode[]
     readonly description: string
   }
   readonly justification: {
@@ -147,10 +147,10 @@ export interface EscalationSchemaFields {
 }
 
 function escalationPair(permissionsDescription: string, justificationDescription: string): EscalationSchemaFields {
-  return {
-    sandbox_permissions: { type: 'string', enum: [...ESCALATION_TARGETS], description: permissionsDescription },
-    justification: { type: 'string', description: justificationDescription },
-  }
+  return Object.freeze({
+    sandbox_permissions: Object.freeze({ type: 'string', enum: Object.freeze([...ESCALATION_TARGETS]), description: permissionsDescription }),
+    justification: Object.freeze({ type: 'string', description: justificationDescription }),
+  })
 }
 
 const retryJustification = (subject: string): string =>
@@ -161,14 +161,14 @@ const retryJustification = (subject: string): string =>
  * Canonical escalation parameter schemas by tool family, shared by confining
  * tools and by PTC registries that omit inherited escalation fields.
  */
-export const ESCALATION_SCHEMA_FIELDS = {
+export const ESCALATION_SCHEMA_FIELDS: Readonly<Record<'command' | 'operation' | 'program', EscalationSchemaFields>> = Object.freeze({
   command: escalationPair(sandboxPermissionsDescription('command'), retryJustification('command')),
   operation: escalationPair(sandboxPermissionsDescription('operation'), retryJustification('file operation')),
   program: escalationPair(
     'Wider sandbox mode for this complete program execution; requires justification and approval.',
     'Reason this complete program needs wider access, shown to the user for approval. Use the language of the user’s current request.',
   ),
-} as const satisfies Record<'command' | 'operation' | 'program', EscalationSchemaFields>
+})
 
 /**
  * The closed outcome vocabulary of one escalation ask — structurally identical

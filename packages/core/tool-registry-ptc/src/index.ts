@@ -138,11 +138,12 @@ export class PtcToolRegistry implements ToolRegistry {
    */
   renderSdk(toolStep: ToolStep): string {
     const runtime = this.options.runtime ?? requirePtcRuntime(this.ctx)
+    const confine = runtime.sandboxMode !== undefined
     return renderToolsSdk(this.bindings(toolStep.agent, toolStep).map((definition) => {
       const schema = projectToolSchema(definition, false)
       return {
         ...schema,
-        parameters: omitSandboxParameters(schema.parameters),
+        parameters: confine ? omitSandboxParameters(schema.parameters) : schema.parameters,
         output: definition.output.schema,
       }
     }), runtime.programFormat)
