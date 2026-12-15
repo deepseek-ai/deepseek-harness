@@ -268,7 +268,8 @@
   transition: none;
 }
 
-/* Fullscreen covers the frame while its underlying columns enter or exit. */
+/* Fullscreen covers the frame while its underlying columns enter or exit; the
+   instant marker installs destination columns without easing. */
 .frame[data-rightbar-fullscreen],
 .frame[data-rightbar-fullscreen] .handle,
 .frame[data-rightbar-instant],
