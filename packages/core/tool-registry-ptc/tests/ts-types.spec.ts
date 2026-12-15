@@ -136,8 +136,8 @@ describe('renderToolsSdk', () => {
     expect(text).toContain('readonly toolName: string;')
     expect(text).toContain('readonly attachmentId: string;')
     expect(text).toContain('type JsonValue = null | boolean | number | string')
-    expect(text).toContain('Available `run_code` tool `bash`:\nRun a shell command.\n```ts\ntools.bash: (args: {')
-    expect(text).toContain('Available `run_code` tool `my-mcp.tool`:\nExotic name.\n```ts\ntools["my-mcp.tool"]: (args: Record<string, JsonValue>) => Promise<string[]>\n```')
+    expect(text).toContain('Available `run_code` tool `bash`:\n\nRun a shell command.\n```ts\ntools.bash: (args: {')
+    expect(text).toContain('Available `run_code` tool `my-mcp.tool`:\n\nExotic name.\n```ts\ntools["my-mcp.tool"]: (args: Record<string, JsonValue>) => Promise<string[]>\n```')
     expect(text.indexOf('Available `run_code` tool `bash`:\n')).toBeLessThan(text.indexOf('Available `run_code` tool `my-mcp.tool`:\n'))
     expect(text).toContain('exitCode: number;')
     // The fixed instruction lines the model relies on.
@@ -257,7 +257,7 @@ describe('renderToolsSdk', () => {
       output: { type: 'string' },
     }
     const text = renderToolsSdk([tricky])
-    expect(text).toContain('Available `run_code` tool `line1 ### injected\\`tick`:\n\\```ts # not a heading\n```ts')
+    expect(text).toContain('Available `run_code` tool `line1 ### injected\\`tick`:\n\n\\```ts # not a heading\n```ts')
     expect(text).not.toContain('\n### injected')
   })
 

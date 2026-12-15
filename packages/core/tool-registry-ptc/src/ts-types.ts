@@ -377,7 +377,7 @@ export function renderToolsSdk(schemas: readonly ToolSdkSchema[], programFormat:
     const heading = `Available \`run_code\` tool \`${collapseProse(schema.name).replaceAll('`', '\\`')}\`:`
     const description = collapseProse(schema.description).replace(/^(?:#|```)/, '\\$&')
     return description.length > 0
-      ? `${heading}\n${description}\n${signature}`
+      ? `${heading}\n\n${description}\n${signature}`
       : `${heading}\n${signature}`
   })
   const instructions = renderSdkInstructions(programFormat)
