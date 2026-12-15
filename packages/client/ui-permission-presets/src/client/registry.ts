@@ -89,7 +89,7 @@ export function createPermissionModeRegistry(): PermissionModeRegistry {
   return {
     register(id: string, resolve: PermissionModeResolver): () => void {
       if (entries.has(id)) {
-        throw new Error(`permissionModes: preset "${id}" is already registered`)
+        throw /* plain-error: duplicate plugin registration invariant; callers do not branch on a code */ new Error(`permissionModes: preset "${id}" is already registered`)
       }
       entries.set(id, resolve)
       publish()

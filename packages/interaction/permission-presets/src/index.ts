@@ -256,7 +256,7 @@ export class PermissionPresetService extends TypertRemoteService {
     const inferredDefault = this.derive(EMPTY_KNOBS)
     const configuredDefault = config.defaultPreset.get()
     if (configuredDefault === CUSTOM_PRESET) {
-      throw new Error(`permission: unknown default preset "${CUSTOM_PRESET}"`)
+      throw /* plain-error: plugin startup configuration invariant; callers do not branch on a code */ new Error(`permission: unknown default preset "${CUSTOM_PRESET}"`)
     }
     if (configuredDefault === undefined && inferredDefault === CUSTOM_PRESET) {
       throw new Error('permission: composed sandbox and approval defaults match no preset; configure defaultPreset explicitly')

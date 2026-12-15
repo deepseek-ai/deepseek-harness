@@ -346,7 +346,7 @@ describe('web e2e: settings modal and General preferences', () => {
     const confirmation = page.getByRole('dialog', { name: '确认启用完全权限？' })
     const enable = confirmation.getByRole('button', { name: '启用完全权限' })
     expect(await enable.isDisabled()).toBe(true)
-    await confirmation.getByRole('checkbox').click()
+    await confirmation.getByRole('checkbox', { name: '我已了解风险，并愿意继续' }).click()
     await enable.click()
     await dialog.getByRole('button', { name: '完全权限' }).waitFor({ timeout: 10_000 })
     const confirmedDocument = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
