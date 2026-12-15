@@ -466,6 +466,22 @@ describe('WorkspaceRegistry.deleteSession', () => {
     expect(workspace.sessionIds).toEqual(['root'])
     expect(result.registry.archivedSessionIds).toEqual([])
     expect(result.warn).toHaveBeenCalledWith(expect.stringContaining('lock release exploded'))
+    // The member that did leave is announced; the survivor is not.
+    expect(result.events.filter(event => event.startsWith('deleted:'))).toEqual(['deleted:kid'])
+  })
+
+  it('announces the members a failed deletion removed, then the survivors on its retry', async () => {
+    const dir = await makeDir('partial-announce')
+    const persistence = new FakePersistence([header('root', dir), header('kid', dir, { parent: 'root', origin: 'side' })])
+    persistence.deleteFailure = id('root')
+    const result = await harness({ persistence })
+
+    await expect(result.registry.deleteSession(id('root'))).rejects.toMatchObject({ remainingSessionIds: ['root'] })
+    expect(result.events.filter(event => event.startsWith('deleted:'))).toEqual(['deleted:kid'])
+
+    persistence.deleteFailure = undefined
+    await expect(result.registry.deleteSession(id('root'))).resolves.toEqual(['root'])
+    expect(result.events.filter(event => event.startsWith('deleted:'))).toEqual(['deleted:kid', 'deleted:root'])
   })
 
   it('reports a member that is still live after removal as remaining', async () => {
@@ -525,6 +541,8 @@ describe('WorkspaceRegistry.deleteSession', () => {
     })
     await expect(result.registry.deleteSession(id('other'))).resolves.toEqual(['other'])
     expect(storedState(result.pool).pendingDeletion).toBeUndefined()
+    // Finalizing the leftover marker announced the member it found gone.
+    expect(result.events.filter(event => event.startsWith('deleted:'))).toEqual(['deleted:root', 'deleted:other'])
   })
 
   it('reports both a removal failure and a finalization failure', async () => {

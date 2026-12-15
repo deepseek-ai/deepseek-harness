@@ -304,10 +304,13 @@ declare module '@deepseek-ai/cordis' {
      */
     'workspace/session-deleting'(request: SessionCleanupRequest): Promise<void> | void
     /**
-     * Announce that every member of a deletion set is gone from session
-     * persistence and from the registry. Not dispatched when any member
-     * survives a failed deletion. The registry does not await listeners
-     * before resolving the deletion; a rejection is logged.
+     * Announce the members of a deletion set that are gone from session
+     * persistence and from the registry. Dispatched once per finalization with
+     * that subset, so a deletion that leaves members behind still announces
+     * the members it did remove; not dispatched when no member is gone. A
+     * deletion that a process restart finalizes announces nothing. The
+     * registry does not await listeners before resolving the deletion; a
+     * rejection is logged.
      * @param request - the deleted Sessions.
      * @mode parallel
      */
@@ -785,8 +788,9 @@ export class WorkspaceRegistry extends Service {
    * and removes the stored history. Finalization always runs afterwards:
    * deleted members leave the header index, their Workspace accounts, and
    * the archive set; surviving members return to their previous archive
-   * state. `workspace/session-deleted` is dispatched only when every member
-   * is gone. The deletion dispatches neither `workspace/session-stop` nor
+   * state. `workspace/session-deleted` announces the members that finalize
+   * as gone, which is a subset of the set when some member survives. The
+   * deletion dispatches neither `workspace/session-stop` nor
    * `workspace/session-archived`, and asks no `workspace/session-activity`
    * provider.
    * @param sessionId - The Session to delete.
@@ -806,7 +810,8 @@ export class WorkspaceRegistry extends Service {
   private async deleteSerialized(rootId: SessionId): Promise<readonly SessionId[]> {
     // A marker left by a failed finalization write must not be overwritten by a new one.
     if (this.requireState().pendingDeletion !== undefined) {
-      await this.enqueueOperation(() => this.finalizeDeletion())
+      const stale = await this.enqueueOperation(() => this.finalizeDeletion())
+      this.announceDeletion(stale.gone)
     }
     const persistence = this.ctx.sessionPersistence
     const root = await this.knownHeader(rootId)
@@ -845,7 +850,9 @@ export class WorkspaceRegistry extends Service {
     }
     let remaining: readonly SessionId[]
     try {
-      remaining = await this.enqueueOperation(() => this.finalizeDeletion())
+      const finalized = await this.enqueueOperation(() => this.finalizeDeletion())
+      remaining = finalized.remaining
+      this.announceDeletion(finalized.gone)
     } catch (error: unknown) {
       throw new WorkspaceSessionDeleteFailedError(rootId, sessionIds, failure === undefined
         ? error
@@ -857,10 +864,15 @@ export class WorkspaceRegistry extends Service {
       throw new WorkspaceSessionDeleteFailedError(rootId, remaining, failure?.cause
         ?? /* plain-error: Cause of the coded deletion failure. */ new Error(`session(s) ${remaining.join(', ')} still exist after deletion`))
     }
-    this.ctx.parallel('workspace/session-deleted', { sessionIds }).catch((error: unknown) => {
-      this.logListenerFailures(error, `announcing the deletion of session(s) ${sessionIds.join(', ')} failed`)
-    })
     return sessionIds
+  }
+
+  /** Dispatch `workspace/session-deleted` for the members a finalization confirmed gone. */
+  private announceDeletion(gone: readonly SessionId[]): void {
+    if (gone.length === 0) return
+    this.ctx.parallel('workspace/session-deleted', { sessionIds: gone }).catch((error: unknown) => {
+      this.logListenerFailures(error, `announcing the deletion of session(s) ${gone.join(', ')} failed`)
+    })
   }
 
   /** Release the live holders, take every write lock, clean owner data, and remove stored history. */
@@ -948,11 +960,14 @@ export class WorkspaceRegistry extends Service {
    * marker. Workspace records are written before the one global write that
    * clears the marker, so repeating an interrupted finalization reaches the
    * same state.
-   * @returns the members that still exist.
+   * @returns the members that no longer exist and the members that still exist.
    */
-  private async finalizeDeletion(): Promise<readonly SessionId[]> {
+  private async finalizeDeletion(): Promise<{
+    readonly gone: readonly SessionId[]
+    readonly remaining: readonly SessionId[]
+  }> {
     const pending = this.requireState().pendingDeletion
-    if (pending === undefined) return []
+    if (pending === undefined) return { gone: [], remaining: [] }
     const remaining: SessionId[] = []
     const gone = new Set<SessionId>()
     for (const id of pending.sessionIds) {
@@ -981,7 +996,7 @@ export class WorkspaceRegistry extends Service {
       pinnedSessionIds: state.pinnedSessionIds.filter(id => !gone.has(id)),
       pendingDeletion: undefined,
     })
-    return remaining
+    return { gone: [...gone], remaining }
   }
 
   /** Log each listener failure that `ctx.parallel` aggregated. */

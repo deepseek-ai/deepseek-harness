@@ -183,9 +183,9 @@ interface SessionActivity {
 2. **Marker.** Inside the registry queue the root is checked again, and one global write stores `pendingDeletion` (`sessionIds` and the `unarchivedSessionIds` among them), adds every member to `archivedSessionIds`, and drops their pins. From here the existing archive gates apply to the members, and clients that read the archive set hide them.
 3. **Release.** `workspace/session-release` (parallel) asks every holder of a live Agent in the set to release it: drain its subagent descendants and dispose it, which stops the turn, cancels owned background work, and closes the write handle. The registry waits up to `deleteReleaseTimeoutMs` (default 10000); a timeout fails the deletion while the release continues in the background.
 4. **Reservation.** The registry takes a [deletion reservation](persistence.md#session-deletion) for every member and holds it until removal ends; a member that is still write-held fails the deletion.
-5. **Owner clean-up.** `workspace/session-deleting` (parallel) lets owners remove their data about the members while the logs are still readable. The registry waits up to `deleteCleanupTimeoutMs` (default 10000); a cleanup that outlives the timeout keeps running while the deletion removes the history, so a late result must stay idempotent against an already-removed Session. Listeners must be idempotent because a failed deletion can be retried.
+5. **Owner clean-up.** `workspace/session-deleting` (parallel) lets owners remove their data about the members while the logs are still readable. The registry waits up to `deleteCleanupTimeoutMs` (default 10000) and then aborts the dispatch's `signal`: a cleanup that outlives the timeout keeps running while the deletion removes the history, so a listener that observes the abort starts no further write, and a late result must stay idempotent against an already-removed Session. Listeners must be idempotent because a failed deletion can be retried.
 6. **Removal.** Each reservation deletes its stored history.
-7. **Finalization.** Inside the registry queue, after success or any failure from step 3 on: members that no longer exist leave the header index, every Workspace account, and the archive set; members that still exist return to their archive state before step 2, without their pins; the marker is cleared in the same global write. When every member is gone, `workspace/session-deleted` (parallel, not awaited) announces the set; otherwise the call rejects with `WorkspaceSessionDeleteFailedError`, whose `remainingSessionIds` lists the surviving members.
+7. **Finalization.** Inside the registry queue, after success or any failure from step 3 on: members that no longer exist leave the header index, every Workspace account, and the archive set; members that still exist return to their archive state before step 2, without their pins; the marker is cleared in the same global write. `workspace/session-deleted` (parallel, not awaited) announces the members the finalization found gone; when some member survives, the call then rejects with `WorkspaceSessionDeleteFailedError`, whose `remainingSessionIds` lists the survivors.
 
 Listener failures of the three events are logged and do not fail the deletion; a holder that did not release makes step 4 fail instead. Deletion dispatches neither `workspace/session-stop` nor `workspace/session-archived`, and asks no `workspace/session-activity` provider: disposal stops the work, and the archive gates block new model steps and scheduled deliveries meanwhile. A marker left by a crash, or by a failed finalization write, is finalized at the next start or before the next deletion; the deletion itself is never replayed. Released Agents, cancelled work, and owner clean-up are not undone when a deletion fails. The [permanent Session deletion Agent Note](../../.agents/notes/proposed/feature/2026-12-03-permanent-session-deletion.md) records the rejected alternatives.
 
@@ -768,8 +768,9 @@ unpinSession(sessionId: SessionId): Promise<void>
  * and removes the stored history. Finalization always runs afterwards:
  * deleted members leave the header index, their Workspace accounts, and
  * the archive set; surviving members return to their previous archive
- * state. `workspace/session-deleted` is dispatched only when every member
- * is gone. The deletion dispatches neither `workspace/session-stop` nor
+ * state. `workspace/session-deleted` announces the members that finalize
+ * as gone, which is a subset of the set when some member survives. The
+ * deletion dispatches neither `workspace/session-stop` nor
  * `workspace/session-archived`, and asks no `workspace/session-activity`
  * provider.
  * @param sessionId - The Session to delete.
@@ -846,14 +847,17 @@ Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/w
 
 #### `workspace/session-deleted` — parallel
 
-Announce that every member of a deletion set is gone from session persistence and from the registry. Not dispatched when any member survives a failed deletion. The registry does not await listeners before resolving the deletion; a rejection is logged.
+Announce the members of a deletion set that are gone from session persistence and from the registry. Dispatched once per finalization with that subset, so a deletion that leaves members behind still announces the members it did remove; not dispatched when no member is gone. A deletion that a process restart finalizes announces nothing. The registry does not await listeners before resolving the deletion; a rejection is logged.
 
 ```ts cordis-catalog
 /**
- * Announce that every member of a deletion set is gone from session
- * persistence and from the registry. Not dispatched when any member
- * survives a failed deletion. The registry does not await listeners
- * before resolving the deletion; a rejection is logged.
+ * Announce the members of a deletion set that are gone from session
+ * persistence and from the registry. Dispatched once per finalization with
+ * that subset, so a deletion that leaves members behind still announces
+ * the members it did remove; not dispatched when no member is gone. A
+ * deletion that a process restart finalizes announces nothing. The
+ * registry does not await listeners before resolving the deletion; a
+ * rejection is logged.
  * @param request - the deleted Sessions.
  * @mode parallel
  */
