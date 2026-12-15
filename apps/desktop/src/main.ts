@@ -8,7 +8,8 @@ import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 import { access, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
+import { installLinuxAppImageEntry } from './linux-appimage-entry.ts'
 import { fileURLToPath } from 'node:url'
 import {
   app,
@@ -70,10 +71,11 @@ import { DesktopBrowserGuests } from './browser-guests.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
+import { hasLinuxTrayHost, hasLinuxTrayItem } from './linux-tray.ts'
 import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 
-let focusPrimaryWindow = (): void => {}
+let focusPrimaryWindow = (_secondLaunch?: boolean): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
 let shuttingDown = false
 /**
@@ -94,6 +96,12 @@ const rendererConsole = new RendererConsoleTail()
 // Platform-conventional logs directory (macOS ~/Library/Logs/<name>, otherwise under userData);
 // set before ready so the first fatal report already resolves under it.
 app.setAppLogsPath()
+
+if (process.platform === 'linux' && app.isPackaged) {
+  app.on('browser-window-created', (_event, window) => {
+    window.setIcon(join(process.resourcesPath, 'icon.png'))
+  })
+}
 
 function currentDesktopLocale(): ReturnType<typeof resolveDesktopLocale> {
   return resolveDesktopLocale(windowsLanguage ?? app.getLocale())
@@ -1286,6 +1294,15 @@ async function main(): Promise<void> {
       { role: 'hideOthers', label: currentDesktopLocale().messages.hideOtherApplications },
       { role: 'unhide', label: currentDesktopLocale().messages.showAllApplications }, { type: 'separator' }]
     : []
+  const quitMenuItem = (): MenuItemConstructorOptions => {
+    const { messages } = currentDesktopLocale()
+    switch (process.platform) {
+      case 'linux': return { role: 'quit', label: messages.quitApplication, accelerator: 'Ctrl+Q' }
+      case 'darwin': return { role: 'quit', label: messages.quitApplication }
+      case 'win32': return { role: 'quit', label: messages.exitApplication }
+      default: return { role: 'quit' }
+    }
+  }
   const applicationItems = (): MenuItemConstructorOptions[] => [
     // Windows has no system About panel; Electron's fallback is a plain
     // message box, so the shell shows its own dimmed dialog instead.
@@ -1312,8 +1329,7 @@ async function main(): Promise<void> {
     { role: 'toggleDevTools', label: currentDesktopLocale().messages.toggleDevToolsMenu },
     { type: 'separator' },
     ...hideCommands,
-    { role: 'quit', ...(darwin ? { label: currentDesktopLocale().messages.quitApplication }
-      : process.platform === 'win32' ? { label: currentDesktopLocale().messages.exitApplication } : {}) },
+    quitMenuItem(),
   ]
   const devToolsF12Shortcut: MenuItemConstructorOptions = { role: 'toggleDevTools', visible: false, accelerator: 'F12' }
   const windowsDevToolsShortcuts: MenuItemConstructorOptions[] = [
@@ -1330,13 +1346,14 @@ async function main(): Promise<void> {
   }
   refreshApplicationMenu()
   const trayIconPath = development ? join(app.getAppPath(), 'resources', 'tray-windows.ico') : join(process.resourcesPath, 'tray.ico')
-  if (process.platform === 'win32') {
+  const createDesktopTray = (): void => {
     // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
     try {
-      tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
+      tray = new DesktopTray({ iconPath: process.platform === 'linux' ? applicationIconPath : trayIconPath, locale: currentDesktopLocale,
         open: () => { focusPrimaryWindow() }, quit: () => { app.quit() } })
     } catch (error) { console.warn('desktop tray: unavailable', error) }
   }
+  if (process.platform === 'win32' || (process.platform === 'linux' && desktopSettings.linuxTrayEnabled && await hasLinuxTrayHost())) createDesktopTray()
   const backgroundNotice = process.platform === 'win32'
     ? new DesktopBackgroundNotice({ markerPath: join(app.getPath('userData'), 'background-close-confirmed'),
       locale: () => locale, show: ordinaryMessageBox, focus: () => { updateDialog.focus() } })
@@ -1408,6 +1425,32 @@ async function main(): Promise<void> {
       window.hide()
     }
   }
+  const pendingLinuxCloses = new WeakMap<BrowserWindow, symbol>()
+  const bindLinuxClose = (window: BrowserWindow, businessClose: () => boolean): void => {
+    const allowClose = (): boolean => quitting || shellInstallerOwnsQuit || sessionEnding || recovery.active || businessClose()
+    window.on('close', (event) => {
+      if (allowClose()) return
+      event.preventDefault()
+      if (updateDialog.isOpen) { updateDialog.focus(); return }
+      if (!desktopSettings.linuxTrayEnabled) { window.minimize(); return }
+      if (pendingLinuxCloses.has(window)) return
+      const request = Symbol()
+      pendingLinuxCloses.set(window, request)
+      void (async () => {
+        if (tray === undefined && await hasLinuxTrayHost()) {
+          if (pendingLinuxCloses.get(window) !== request) return
+          if (!allowClose() && !window.isDestroyed()) createDesktopTray()
+        }
+        const registered = tray !== undefined && await hasLinuxTrayItem()
+        if (pendingLinuxCloses.get(window) !== request) return
+        pendingLinuxCloses.delete(window)
+        if (allowClose() || window.isDestroyed()) return
+        if (updateDialog.isOpen) { updateDialog.focus(); return }
+        if (registered) window.hide()
+        else window.minimize()
+      })()
+    })
+  }
   const createMainWindow = (): BrowserWindow => {
     const window = createWindow(appPreload, false, true)
     mainWindow = window
@@ -1415,7 +1458,8 @@ async function main(): Promise<void> {
     shortcuts.attach(window)
     window.on('focus', automaticCheck)
     // Closing hides: the page and the Host keep running, and the next show resumes the same document.
-    window.on('close', (event) => {
+    if (process.platform === 'linux') bindLinuxClose(window, () => false)
+    else window.on('close', (event) => {
       if (quitting || shellInstallerOwnsQuit || sessionEnding) return
       event.preventDefault()
       if (updateDialog.isOpen) { updateDialog.focus(); return }
@@ -1534,6 +1578,7 @@ async function main(): Promise<void> {
         skip: enterWorkspace,
       })
       const window = welcomeWindow
+      if (process.platform === 'linux') bindLinuxClose(window, () => enteredWorkspace)
       window.once('closed', () => {
         void welcomeBackend?.account.state().then((state) => {
           if (state.attempt !== null && !enteredWorkspace) return welcomeBackend?.account.cancel(state.attempt.id)
@@ -1542,7 +1587,7 @@ async function main(): Promise<void> {
       })
       window.once('closed', () => {
         if (welcomeWindow === window) welcomeWindow = undefined
-        if (enteredWorkspace || recovery.active) return
+        if (enteredWorkspace || recovery.active || (process.platform === 'linux' && (quitting || shellInstallerOwnsQuit || sessionEnding))) return
         // Nothing runs before the workspace opens. macOS keeps the Dock convention and drops the
         // unused main window so the next activation rebuilds the welcome; elsewhere the close quits.
         if (process.platform === 'darwin') mainWindow?.destroy()
@@ -1570,9 +1615,23 @@ async function main(): Promise<void> {
       await enterWorkspace()
     }
   }
-  focusPrimaryWindow = () => {
+  if (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE) {
+    const xdgData = process.env.XDG_DATA_HOME
+    const dataHome = xdgData && isAbsolute(xdgData) ? xdgData : join(app.getPath('home'), '.local', 'share')
+    try {
+      await installLinuxAppImageEntry(dataHome, process.env.APPIMAGE, process.resourcesPath)
+    } catch (error) {
+      console.warn('Could not register the Linux AppImage desktop entry. Check desktop-file-utils (update-desktop-database) and XDG data directory permissions.', error)
+    }
+  } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
+
+  focusPrimaryWindow = (secondLaunch = false) => {
     if (quitting) return
-    if (isMandatory()) { mandatoryUI?.focus(); return }
+    if (isMandatory()) {
+      if (mainWindow) pendingLinuxCloses.delete(mainWindow)
+      mandatoryUI?.focus()
+      return
+    }
     const window = welcomeWindow ?? mainWindow
     if (window === undefined || window.isDestroyed()) {
       try { createMainWindow() } catch (error) { reportFatal(error, 'main'); return }
@@ -1581,12 +1640,18 @@ async function main(): Promise<void> {
     }
     // Startup and sign-out select the visible window before activation may reveal the workspace.
     if (window === mainWindow && !enteredWorkspace) return
+    pendingLinuxCloses.delete(window)
     if (window.isMinimized()) window.restore()
+    else if (secondLaunch && process.platform === 'linux' && app.commandLine.getSwitchValue('ozone-platform') === 'wayland'
+      && window.isVisible() && !window.isFocused()) {
+      // On Ubuntu Wayland, Electron 44.11.5 reports "wayland" here even without an explicit platform flag.
+      // A compositor-minimized Wayland surface can still report isMinimized() === false.
+      window.hide()
+    }
     window.show()
     window.focus()
   }
 
-  if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
   app.on('open-url', (event, url) => {
     event.preventDefault()
     if (url === 'dsh://open' || url === 'dsh://open/') focusPrimaryWindow()
@@ -1705,7 +1770,7 @@ async function main(): Promise<void> {
   publishUpdate(updateState)
 }
 
-const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
+const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow(true) })
 
 if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
   const message = error instanceof Error ? error.message : String(error)
