@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-skill'
 
-const DESCRIPTION = 'Load before reading or operating any desktop app or window, regardless of the access method. Covers user privacy, minimizing disruption, and when to request confirmation. Reload after context summarization.'
+const DESCRIPTION = 'MUST read and follow this entire skill before any cua tool call, including capability queries, accessibility reads, screenshots, app/window operations, and input actions. Defines rules for minimizing disruption, handling failures, obtaining user approval, and protecting privacy. If this skill cannot be read, stop before using cua.'
 
 /**
  * Register the packaged rules as the `computer-use` runtime skill for every Agent. Among same-name skills in one

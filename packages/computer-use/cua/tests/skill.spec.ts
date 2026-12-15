@@ -11,7 +11,7 @@ import * as Cua from '../src/index.ts'
 
 const SUMMARY = {
   name: 'computer-use',
-  description: 'Load before reading or operating any desktop app or window, regardless of the access method. Covers user privacy, minimizing disruption, and when to request confirmation. Reload after context summarization.',
+  description: 'MUST read and follow this entire skill before any cua tool call, including capability queries, accessibility reads, screenshots, app/window operations, and input actions. Defines rules for minimizing disruption, handling failures, obtaining user approval, and protecting privacy. If this skill cannot be read, stop before using cua.',
   invocation: { modelInvocable: true, userInvocable: true },
   provider: 'dsh-cua',
   source: 'runtime',
