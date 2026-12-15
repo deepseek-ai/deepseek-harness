@@ -56,8 +56,9 @@ export function selectDesktopPackage(repository: string, inputsValue: unknown, r
   const runnerName = z.string().parse(packages[0]?.runner_name)
   const routes = desktopPublishRunnersSchema.parse(routesValue)
   const route = routes[runnerName]
-  // The retained manifest binds the exact CPU after routing to the original Windows machine.
-  if (!route || !route.target.some(target => desktopPackageWorkflows[target] === run.path)) throw new Error('desktop publish: original machine has no configured publishing route')
+  const target = (Object.keys(desktopPackageWorkflows) as Array<keyof typeof desktopPackageWorkflows>)
+    .find(name => desktopPackageWorkflows[name] === run.path)
+  if (!route || target === undefined || !route.target.includes(target)) throw new Error('desktop publish: original machine has no configured publishing route')
   if (new Set(Object.values(routes).map(value => value.label)).size !== Object.keys(routes).length) {
     throw new Error('desktop publish: each configured machine needs its own unique runner label')
   }

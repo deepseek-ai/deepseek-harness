@@ -206,7 +206,9 @@ export async function preparePrimaryRuntime(options: PreparePrimaryRuntimeOption
     const output = join(staging, 'payload')
     const dependencies = join(output, 'dependencies')
     mkdirSync(dependencies, { recursive: true })
-    const platform = target.startsWith('win-') ? 'win32' : target.startsWith('linux-') ? 'linux' : 'darwin'
+    let platform: NodeJS.Platform = 'darwin'
+    if (target.startsWith('win-')) platform = 'win32'
+    else if (target.startsWith('linux-')) platform = 'linux'
     const arch = target.endsWith('-arm64') ? 'arm64' : 'x64'
     let pnpmVersion: string | undefined
     if (!options.pythonOnly) {

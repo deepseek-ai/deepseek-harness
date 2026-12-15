@@ -12,15 +12,20 @@ function fixture() {
   return { run, source, jobs, routes }
 }
 
-it('checks the exact Windows architecture against the retained manifest on a shared workflow', () => {
+it.each([
+  ['win-x64', 'windows-package.yml', 'win-arm64'],
+  ['win-arm64', 'windows-arm64-package.yml', 'win-x64'],
+])('binds the %s manifest to its workflow even on a dual-architecture runner', (target, workflow, other) => {
   const { run, source, jobs, routes } = fixture()
-  run.path = '.github/workflows/windows-package.yml'
+  run.path = '.github/workflows/' + workflow
   source.qualification = 'signed'
-  source.target = 'win-arm64'
-  routes.mini.target = 'win-x64'
+  source.target = target
+  routes.mini.target = other
   expect(() => resolveDesktopPublishRoute('owner/repo', run, { source }, jobs, routes)).toThrow(/no configured/u)
   const both = { mini: { ...routes.mini, target: ['win-x64', 'win-arm64'] } }
-  expect(resolveDesktopPublishRoute('owner/repo', run, { source }, jobs, both).target).toBe('win-arm64')
+  expect(resolveDesktopPublishRoute('owner/repo', run, { source }, jobs, both).target).toBe(target)
+  source.target = other
+  expect(() => resolveDesktopPublishRoute('owner/repo', run, { source }, jobs, both)).toThrow(/does not match/u)
 })
 
 it('routes the exact successful attempt to its registered machine', () => {

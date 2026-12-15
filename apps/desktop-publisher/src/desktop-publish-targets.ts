@@ -1,12 +1,12 @@
 /** Approved packaging workflows and machine publication targets. */
 import { z } from 'zod'
 
-/** Windows targets share one workflow with an explicit architecture input. */
+/** Each target is produced by its own manually dispatched workflow. */
 export const desktopPackageWorkflows = {
   'mac-arm64': '.github/workflows/macos-package.yml',
   'mac-x64': '.github/workflows/macos-intel-package.yml',
   'linux-x64': '.github/workflows/linux-package.yml',
-  'win-arm64': '.github/workflows/windows-package.yml',
+  'win-arm64': '.github/workflows/windows-arm64-package.yml',
   'win-x64': '.github/workflows/windows-package.yml',
 } as const
 

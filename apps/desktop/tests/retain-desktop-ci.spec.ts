@@ -28,13 +28,16 @@ async function retainedFixture(target: 'win-x64' | 'win-arm64' | 'mac-x64' | 'ma
   await mkdir(join(config, 'presets'), { recursive: true })
   await writeFile(join(appRoot, 'package.json'), '{"version":"1.0.0"}')
   await writeFile(join(config, 'presets/test.env'), `DSH_DESKTOP_AUTO_UPDATE_ENV=test\nDOWNLOAD_TEST_RELEASE_ID=${'a'.repeat(32)}\n`)
-  const names = debug ? (target.startsWith('win-') ? [`deepseek-harness-1.0.0-${target}-${qualification}.exe`]
-    : [`deepseek-harness-1.0.0-${target}-${qualification}.dmg`, `deepseek-harness-1.0.0-${target}-${qualification}.zip`]) : target.startsWith('win-')
-    ? [`deepseek-harness-1.0.0-${target}.exe`, `deepseek-harness-1.0.0-${target}.exe.blockmap`, `${target}-release.json`, 'stable.yml']
-    : [`deepseek-harness-1.0.0-${target}.dmg`, `deepseek-harness-1.0.0-${target}.zip`, `deepseek-harness-1.0.0-${target}.zip.blockmap`, `${target}-release.json`, 'stable-mac.yml']
+  const windows = target.startsWith('win-')
+  const suffix = debug ? '-' + qualification : ''
+  const base = `deepseek-harness-1.0.0-${target}${suffix}`
+  const names = windows ? [`${base}.exe`] : [`${base}.dmg`, `${base}.zip`]
+  if (!debug) {
+    names.push(windows ? `${base}.exe.blockmap` : `${base}.zip.blockmap`, `${target}-release.json`, windows ? 'stable.yml' : 'stable-mac.yml')
+  }
   await Promise.all(names.map(name => writeFile(join(artifacts, name), `fixture ${name}`)))
   const env = {
-    DSH_DESKTOP_RELEASES_DIR: '', DSH_PACKAGING_CONFIG_DIR: config, DSH_PACKAGING_PRESET: 'test', DSH_DESKTOP_TARGET_PLATFORM: target.startsWith('win-') ? 'win32' : 'darwin',
+    DSH_DESKTOP_RELEASES_DIR: '', DSH_PACKAGING_CONFIG_DIR: config, DSH_PACKAGING_PRESET: 'test', DSH_DESKTOP_TARGET_PLATFORM: windows ? 'win32' : 'darwin',
     DSH_DESKTOP_TARGET_ARCH: target.endsWith('-arm64') ? 'arm64' : 'x64', PACKAGE_SOURCE_REF: 'master', PACKAGE_SOURCE_SHA: 'b'.repeat(40), PACKAGE_VERSION: '1.0.0',
     PACKAGE_SIGNING: qualification === 'unsigned' ? 'unsigned' : 'signed', PACKAGE_SKIP_NOTARIZATION: qualification === 'unnotarized' ? 'true' : 'false', GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '2',
     GITHUB_STEP_SUMMARY: join(root, 'summary.md'),
