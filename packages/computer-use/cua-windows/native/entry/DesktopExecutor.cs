@@ -188,7 +188,8 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
             case "requestPermission" or "openPermissionSettings":
                 throw new NativeFailure("UNSUPPORTED", "Windows desktop access has no macOS permission switches; inspect the Windows session status");
             case "getHeldInputs": return Acting(() => inputs.Get(state.Connection));
-            case "releaseHeldInputs": return Acting(() => inputs.Release(state.Connection, cancellation));
+            case "releaseHeldInputs":
+                return new(async () => await sta.Invoke(_ => inputs.Release(state.Connection, cancellation), cancellation));
             case "sendKeyEvent":
             {
                 var handle = String(parameters, "appHandle");
@@ -196,7 +197,7 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                 if (!Flag(parameters, "useSystemInput"))
                 {
                     var target = Selected(state.App(handle), parameters, context);
-                    var post = await sta.Invoke(_ => Input.ResolveWindowKeyEvent(target, String(parameters, "key"), down, context), cancellation);
+                    var post = await sta.Invoke(_ => Input.ResolveWindowKeyEvent(state.Connection, handle, target, String(parameters, "key"), down, context), cancellation);
                     return new(async () => { await sta.Invoke(post, cancellation); return Completed(target); });
                 }
                 var name = Input.HoldKeyName(String(parameters, "key"));
@@ -238,7 +239,7 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                 {
                     var app = state.App(handle);
                     var window = Selected(app, parameters, context);
-                    var post = await sta.Invoke(_ => Input.ResolveToggleWindowMouse(app, window, name, down, context), cancellation);
+                    var post = await sta.Invoke(_ => Input.ResolveToggleWindowMouse(state.Connection, app, window, name, down, context), cancellation);
                     return new(async () => { await sta.Invoke(post, cancellation); return Completed(window); });
                 }
                 var recipient = state.App(handle);
@@ -440,13 +441,7 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
     internal async Task ReleaseConnection(ClientState state, int graceMs)
     {
         activity.Disconnect(state.Connection);
-        await inputs.ReleaseOnDisconnect(state.Connection, queue, graceMs);
-        var windows = state.Apps.Values.SelectMany(app => app.Windows.Values).ToArray();
-        if (windows.Length != 0)
-        {
-            try { await sta.Invoke(() => Input.ReleaseWindowInputs(windows), CancellationToken.None); }
-            catch (Exception error) { _ = error; /* The disconnected owner cannot retry a background release. */ }
-        }
+        await inputs.ReleaseOnDisconnect(state.Connection, queue, graceMs, sta.Invoke);
         if (state.Notifications is { } notifications)
         {
             var removal = mta.Invoke(() => { notifications.Stop(); return true; }, CancellationToken.None);

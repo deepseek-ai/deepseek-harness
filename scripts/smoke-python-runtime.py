@@ -973,7 +973,7 @@ def smoke_cua_skill(base_url: str, executable: Path | None) -> None:
         patch.write_text(json.dumps([{"insert": [
             {"id": "computer-use", "name": "@deepseek-ai/dsh-computer-use"},
             {"id": "native-cua", "name": f"@deepseek-ai/dsh-cua-{platform}",
-             "config": {"offerSkill": True, "agentPreset": False, "helperPath": str(root / "unused-helper")}},
+             "config": {"agentPreset": False, "helperPath": str(root / "unused-helper")}},
         ]}]))
         first = len(MockModelHandler.requests)
         with DeepSeekHarness(

@@ -14,11 +14,11 @@ import * as WorkingDirectoryContext from '@deepseek-ai/dsh-working-directory-con
 
 const line = (directory: string): string => `Current working directory: ${JSON.stringify(directory)}.`
 
-async function fixture() {
+async function fixture(includeRuntimeContext = false) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-working-directory-context-')))
   const ctx = new Context()
   try {
-    await mountAgentLoopTestDependencies(ctx, { systemPrompt: { includeRuntimeContext: false } })
+    await mountAgentLoopTestDependencies(ctx, { systemPrompt: { includeRuntimeContext } })
     await ctx.plugin(LocalFileSystem, { cwd: root })
     await ctx.plugin(WorkingDirectory, {})
     const contextFiber = ctx.plugin(WorkingDirectoryContext)
@@ -41,6 +41,38 @@ async function fixture() {
 }
 
 describe('working-directory runtime context', () => {
+  it('still recovers a missing directory when the Host marks its context optional', async () => {
+    await using f = await fixture()
+    await f.contextFiber.dispose()
+    await f.ctx.plugin(WorkingDirectoryContext, { required: false })
+    const child = join(f.root, 'missing')
+    await mkdir(child)
+    await f.ctx.workingDirectory.set(f.agent, child)
+    await rm(child, { recursive: true })
+    expect((await f.assemble()).contexts).toEqual([])
+    expect(f.ctx.workingDirectory.get(f.agent.session)).toBe(f.root)
+  })
+
+  it.each([false, true])('validates once with a scoped optional directory and includeRuntimeContext=%s', async (includeRuntimeContext) => {
+    await using f = await fixture(includeRuntimeContext)
+    let validations = 0
+    f.ctx.on('working-directory/access', async (_request, next) => {
+      validations++
+      return next()
+    })
+    const override = f.agent.ctx.plugin(WorkingDirectoryContext, { required: false })
+    await override
+    const assembly = await f.assemble()
+    const refreshed = f.ctx.systemPrompt.refreshContext(assembly, { scope: f.agent, agent: f.agent })
+    for (const view of [assembly, refreshed]) {
+      if (includeRuntimeContext) expect(renderContextSnapshot(view)).toContain(line(f.root))
+      else expect(view.contexts).toEqual([])
+    }
+    expect(validations).toBe(1)
+    await override.dispose()
+    expect(renderContextSnapshot(await f.assemble())).toContain(line(f.root))
+  })
+
   it('provides required user context instead of a system-prompt directory, including recovery during assembly', async () => {
     await using f = await fixture()
     const child = join(f.root, 'temporary')

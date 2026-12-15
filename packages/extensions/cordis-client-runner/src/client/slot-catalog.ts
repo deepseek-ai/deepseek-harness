@@ -84,6 +84,54 @@ export const CLIENT_NOTES: readonly string[] = [
 // detection is told to skip the data rather than the file.
 export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
   {
+    key: 'app-cast.overlay',
+    kind: 'keyed',
+    scope: 'root',
+    summary: 'A provider renders its latest snapshot in the preview, above video and below panel controls.',
+    doc: 'A provider renders its latest snapshot in the preview, above video and below panel controls.',
+    registerOptions: [
+      {
+        name: 'key',
+        requirement: 'required',
+        type: 'string',
+        doc: 'Your cell key: the entry renders where the owner dispatches this exact key. Registering an already-occupied key replaces that occupant.',
+      },
+    ],
+    ownerProps: [
+      '/** Latest overlay data, target size in native window units and configured frames per second. */\nexport interface OverlayOwner {\n  readonly data: AppCastOverlayData[\'data\']\n  readonly width: number\n  readonly height: number\n  readonly frameRate: number\n}',
+    ],
+    ownerPropsReferences: [
+      'AppCastOverlayData',
+    ],
+    standardProps: [
+      'useRemoteAccess: (action: RemoteEndpoint) => boolean',
+      'useResource: UseResource',
+      'useContextMenu: UseContextMenu',
+      'useWorkspaces: SnapshotSelectorHook<WorkspaceSnapshot>',
+      'usePanelInfo: UsePanelInfo',
+      'useDocumentPortal: () => FC<DocumentPortalProps>',
+      'useDocumentViewport: () => DocumentViewport',
+      'useMediaQuery: (query: string) => boolean',
+      'useMobile: () => boolean',
+      'useSessionStatus: UseSessionStatus',
+      'useSessions: UseSessions',
+      'useSessionRetainInfo: UseSessionRetainInfo',
+      'useSessionAccess: (sessionId: SessionId, action: RemoteEndpoint) => boolean',
+      'useTheme: SnapshotSelectorHook<ThemeSnapshot>',
+      'useWorkspaceAccess: (workspaceId: WorkspaceId, action: RemoteEndpoint) => boolean',
+    ],
+    keyDomain: 'open: any string the owner dispatches (no compile-time key set), already taken: cua-pointer',
+    hookContext: '',
+    slotInject: '',
+    declaredBy: 'an entry in \'shell.overlay\' (app-cast), so it exists while that entry is mounted',
+    occupants: [
+      'cua-animations Pointer key \'cua-pointer\'',
+    ],
+    replaceRisk: 'shadows-shipped-ui',
+    example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'app-cast.overlay\', () => ctx.slots.register(\n      { name: \'app-cast.overlay\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+    source: 'packages/computer-use/app-cast/src/client/mount.ts:32',
+  },
+  {
     key: 'connectors.actions',
     kind: 'list',
     scope: 'root',

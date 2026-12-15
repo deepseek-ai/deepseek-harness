@@ -15,12 +15,16 @@
           disabled: !!js process.platform !== 'darwin'
           config:
             agentPreset: ptc
+            # The Client shows this deadline as a countdown and can hold it.
+            approvalTimeoutMs: 30000
         - id: cua-windows
           name: '@deepseek-ai/dsh-cua-windows'
           inject: [cuaEnabled]
           disabled: !!js process.platform !== 'win32'
           config:
             agentPreset: ptc
+            # The Client shows this deadline as a countdown and can hold it.
+            approvalTimeoutMs: 30000
         - id: frame-forwarding
           name: '@deepseek-ai/dsh-frame-forwarding'
           inject: [cuaEnabled]

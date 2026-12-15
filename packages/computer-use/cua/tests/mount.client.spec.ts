@@ -13,6 +13,7 @@ import type { CuaApplicationState, CuaSessionApp, CuaSystemPermissionState } fro
 import { expect, it, vi } from 'vitest'
 import type { PermissionFace } from '../src/client/controller.ts'
 import { mountCuaPermissions, inject } from '../src/client/mount.ts'
+import { PendingQuestion } from '@deepseek-ai/dsh-client-ui-user-questions/src/client/contract/slots.ts'
 import type { ApplicationApprovalProps } from '../src/client/ApplicationApproval.tsx'
 import { appIconAddress } from '../src/client/app-icon-resource.ts'
 import { sessionAppsAddress } from '../src/client/session-apps-resource.ts'
@@ -114,12 +115,26 @@ it('reads the Windows provider from the Host inventory when the helper cannot re
 it('withdraws the permission Remote and all controls with the optional plugin', async () => {
   const f = await fixture()
   try {
+    const sessionId = brandString<PendingQuestion['sessionId']>('cua-approval')
+    const pending = new PendingQuestion(sessionId, [{
+      id: 'cua-app-access', question: 'Allow?', intent: { kind: 'approval', approve: 'Allow', reject: 'Deny' },
+    }])
+    const pendingInteractions = createSnapshotStore(new Map([[sessionId, pending]]))
+    const uiSession: Pick<Context['uiSession'], 'pendingInteractions'> = { pendingInteractions }
+    f.ctx.provide('uiSession', uiSession as Context['uiSession'])
     const fiber = f.ctx.plugin({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
     await fiber
     const approval = f.ctx.slots.entries('conversation.composer')[0]!
     const select = approval.select as (owner: { pendingInteraction: undefined }) => unknown
     expect(select({ pendingInteraction: undefined })).toBeNull()
-    const presentation = approval.inject!() as Pick<ApplicationApprovalProps, 'resolveText'>
+    const injectCard = approval.inject as (id: typeof sessionId) => Pick<ApplicationApprovalProps, 'resolveText'> & {
+      keyedHooks: { questionCard(key: string): PendingQuestion | undefined }
+    }
+    const presentation = injectCard(sessionId)
+    expect(presentation.keyedHooks.questionCard(pending.key)).toBe(pending)
+    expect(presentation.keyedHooks.questionCard('other')).toBeUndefined()
+    pendingInteractions.set(new Map())
+    expect(presentation.keyedHooks.questionCard(pending.key)).toBeUndefined()
     expect(presentation.resolveText({ en: 'Localized', zh: 'Localized' })).toBe('Localized')
     const entry = f.ctx.slots.entries('plugins.item')[0]!
     const actions = entry.inject!()
