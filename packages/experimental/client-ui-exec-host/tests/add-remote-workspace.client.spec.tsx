@@ -109,13 +109,15 @@ function renderAction(script: {
   const addWorkspace = vi.fn(script.addWorkspace ?? (async () => true))
   // The callback the header passes now; `ownedAgain` replaces it, as an owner with an inline callback does on every render.
   let handed: AddRemoteWorkspaceProps['addWorkspace'] = addWorkspace
+  // The connect call the renderer injects now; `connectAgain` replaces it.
+  let injected: Connect = connect
   const seats = {
     t: translator(script.dictionary ?? en),
     useExecHosts: bindSnapshotSelector(hosts),
-    connect, listDirectories, createWorkspace,
+    listDirectories, createWorkspace,
     renderFactorySlot: factories(script.defined ?? true),
   }
-  const props = (busy: boolean) => ({ busy, addWorkspace: handed, ...seats }) as AddRemoteWorkspaceProps
+  const props = (busy: boolean) => ({ busy, addWorkspace: handed, connect: injected, ...seats }) as AddRemoteWorkspaceProps
   const view = render(<AddRemoteWorkspace {...props(script.busy ?? false)} />)
   return {
     hosts, connect, listDirectories, createWorkspace, addWorkspace, view,
@@ -128,6 +130,11 @@ function renderAction(script: {
     /** Render again with a new header callback, which reaches the same spy. */
     ownedAgain(): void {
       handed = async path => await addWorkspace(path)
+      view.rerender(<AddRemoteWorkspace {...props(false)} />)
+    },
+    /** Render again with a new connect call, which reaches the same spy. */
+    connectAgain(): void {
+      injected = async (handle, signal, onProgress) => await connect(handle, signal, onProgress)
       view.rerender(<AddRemoteWorkspace {...props(false)} />)
     },
   }
@@ -794,11 +801,16 @@ it('lets a later choice replace a connection in flight and ignores what the repl
   fireEvent.click(screen.getByRole('button', { name: 'CI host' }))
   expect(attempts.map(attempt => [attempt.handle, attempt.signal.aborted])).toEqual([['build', true], ['ci', false]])
   await screen.findByRole('dialog', { name: opening('CI host') }, { timeout: 5_000 })
+  // The replaced open reports and then succeeds while the second host still connects. The page stays on the second
+  // host's connection, and reads no folder of a host that is not open.
   await act(async () => {
     attempts[0]?.report({ kind: 'log', line: 'late line' })
-    attempts[0]?.finish({ ok: false, error: unreachable() })
+    attempts[0]?.finish(connected)
   })
   expect(screen.getByRole('dialog', { name: opening('CI host') }).querySelector('pre')?.textContent).toBe('')
+  expect(screen.queryByRole('dialog', { name: 'Select a folder on CI host' })).toBeNull()
+  expect(screen.queryByRole('dialog', { name: 'Select a folder on Build host' })).toBeNull()
+  expect(action.listDirectories).not.toHaveBeenCalled()
   // Cancel abandons the open and returns to the list, with the focus on the host that was left.
   fireEvent.click(screen.getByRole('button', { name: en.cancel }))
   expect(attempts[1]?.signal.aborted).toBe(true)
@@ -876,6 +888,47 @@ it('ends a flow that skipped the list when the only host\'s connection dialog is
   await act(async () => { finish(connected) })
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(action.listDirectories).not.toHaveBeenCalled()
+})
+
+it('opens the only host once, also when the page hands over another connect call while its connection dialog shows', async () => {
+  const connect = vi.fn<Connect>(async () => await new Promise(() => {}))
+  const action = renderAction({ hosts: [BUILD], connect })
+  action.press()
+  const dialog = await screen.findByRole('dialog', { name: opening('Build host') }, { timeout: 5_000 })
+  // Another open would abort this one and take its dialog away for the length of the delay.
+  action.connectAgain()
+  expect(connect).toHaveBeenCalledOnce()
+  expect(connect.mock.calls[0]?.[1].aborted).toBe(false)
+  expect(dialog.isConnected).toBe(true)
+  expect(screen.getByRole('dialog', { name: opening('Build host') })).toBe(dialog)
+})
+
+it('keeps the folder that failed when its host cannot be opened and the connection dialog is left', async () => {
+  let reachable = true
+  const action = renderAction({
+    connect: async () => reachable ? connected : { ok: false, error: unreachable() },
+    createWorkspace: async () => ({ ok: false, error: workspaceFailed() }),
+  })
+  action.press()
+  await browse('Build host')
+  fireEvent.click(await screen.findByText('alpha'))
+  await waitFor(() => { expect(action.listDirectories).toHaveBeenCalledWith('build', '/home/build/alpha', expect.any(AbortSignal)) })
+  fireEvent.click(await confirmable())
+  await screen.findByRole('alert')
+
+  // The host cannot be opened now. Cancel in its connection dialog returns to the list.
+  reachable = false
+  fireEvent.click(screen.getByRole('button', { name: 'Build host' }))
+  await screen.findByRole('dialog', { name: notOpened('Build host') })
+  fireEvent.click(screen.getByRole('button', { name: en.cancel }))
+  expect(listed()).toEqual(['Build host', 'CI host'])
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Build host' }))
+
+  // Its folder dialog was not shown, so the folder was not left: once the host opens, the dialog starts on it.
+  reachable = true
+  const reads = action.listDirectories.mock.calls.length
+  await browse('Build host')
+  await waitFor(() => { expect(action.listDirectories.mock.calls[reads]?.slice(0, 2)).toEqual(['build', '/home/build/alpha']) })
 })
 
 it('aborts an opening connection when the action is withdrawn', async () => {

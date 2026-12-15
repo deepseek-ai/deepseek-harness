@@ -16,7 +16,7 @@ The option is removed. A folder on an execution host is added as a workspace, an
 For integrators:
 
 - The `client-ui-exec-host` plugin requires the `workspaces` setting, the directory that holds one empty local folder for each such workspace. The bundle's `cordis.patch.yml` sets it.
-- The Remote `execHostOption` loses `setSelection`, `clearSelection`, the error code `execHostOption/refused`, and the type `ExecHostOptionRefusedReason`. It gains `watchHosts` and `createWorkspace`.
+- The Remote `execHostOption` loses `setSelection`, `clearSelection`, the error code `execHostOption/refused`, and the type `ExecHostOptionRefusedReason`. It gains `watchHosts`, `connect`, and `createWorkspace`.
 - The `conversation.hero.options` entry `remote-exec-host` is removed.
 
 Affected: people who selected a host in the option, profiles that mount the plugin without the bundle's patch, and Client plugins that call the removed methods.

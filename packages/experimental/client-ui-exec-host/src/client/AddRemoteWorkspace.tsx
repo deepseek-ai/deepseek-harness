@@ -159,9 +159,13 @@ function OpenFlow({
   const open = useCallback((): void => { setConnected(true) }, [])
   const connection = useHostConnection(connect, open)
   const { start: openHost } = connection
+  // The flow opens its one host once. A later render may hand over another `connect`, which must not open the host
+  // again and replace the attempt whose dialog shows.
+  const openOnly = useRef(openHost)
+  openOnly.current = openHost
   useEffect(() => {
-    if (only !== undefined) openHost(only)
-  }, [only, openHost])
+    if (only !== undefined) openOnly.current(only)
+  }, [only])
   // Whether the list of hosts has been shown, which leaving a host's dialog then returns to.
   const [listed, setListed] = useState(only === undefined)
   // The host whose folder dialog was left for the list.
@@ -214,11 +218,14 @@ function OpenFlow({
     setFailed(undefined)
     leave()
   }, [leave])
-  /** A person left the chosen host's connection dialog, which abandons the open. */
+  /**
+   * A person left the chosen host's connection dialog, which abandons the open. The folder that failed on that host
+   * is kept: the host could not be opened, so its folder dialog was not shown to be left.
+   */
   const abandon = useCallback((): void => {
     connection.cancel()
-    dismiss()
-  }, [connection, dismiss])
+    leave()
+  }, [connection, leave])
   /** List one level of the chosen execution host for the dialog, whose request without a path asks for its start. */
   const listDirectory = useCallback(async (path?: string, signal?: AbortSignal): Promise<DirectoryBrowserListing> => {
     /* v8 ignore next -- the dialog only renders for a chosen execution host */
