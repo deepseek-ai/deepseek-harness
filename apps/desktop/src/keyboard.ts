@@ -13,11 +13,13 @@ import { DESKTOP_IPC, assertDesktopSender } from './ipc.ts'
  * @param platform - local device platform.
  * @param updateMenu - rebuild the application menu when a menu shortcut accelerator or availability changes.
  * @param overlayInput - Current shell-owned input blocking state for the product window.
+ * @param closeWindow - Window action after the renderer finds no page to close.
  * @returns menu construction, editor key delivery, window attachment, and teardown operations.
  */
 export function installDesktopShortcuts(
   getWindow: () => BrowserWindow | undefined, userData: string, platform: ShortcutPlatform, updateMenu: () => void,
   overlayInput: (window: BrowserWindow) => { readonly revision: number; readonly blocked: boolean },
+  closeWindow: (window: BrowserWindow) => void = (window) => { window.close() },
 ): {
   fileMenu(labels: { fileMenu: string; closePage: string }): MenuItemConstructorOptions
   settingsMenuItem(label: string, available?: boolean, focusWindow?: () => void): MenuItemConstructorOptions
@@ -111,7 +113,7 @@ export function installDesktopShortcuts(
     const window = assertSender(event)
     if (expected !== revision || revision === undefined || recording || !window.isFocused() || !window.isEnabled()
       || overlayInput(window).blocked) return
-    window.close()
+    closeWindow(window)
   })
   function attachInput(window: BrowserWindow, contents: WebContents, guestName?: DesktopBrowserLeaseId): () => void {
     let deadKey = false

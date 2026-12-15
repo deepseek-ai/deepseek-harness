@@ -1911,7 +1911,10 @@ describe('desktop main startup', () => {
     )
   }
 
-  it.each([[true, true], [true, false], [false, false]])('dismisses with Linux tray host=%s and registered item=%s', async (hasHost, registered) => {
+  it.each([
+    ['caption', true, true], ['caption', true, false], ['caption', false, false],
+    ['Ctrl+W', true, true], ['Ctrl+W', false, false],
+  ] as const)('dismisses via %s with Linux tray host=%s and registered item=%s', async (source, hasHost, registered) => {
     vi.stubGlobal('process', { ...process, platform: 'linux' })
     const linuxTray = await import('../src/linux-tray.ts')
     const watcher = vi.spyOn(linuxTray, 'hasLinuxTrayHost').mockResolvedValue(hasHost)
@@ -1920,7 +1923,13 @@ describe('desktop main startup', () => {
       const host = await readyWorkspace()
       const window = harness.windows[0]!
       expect(harness.trays).toHaveLength(hasHost ? 1 : 0)
-      dismissLinuxWorkspace()
+      if (source === 'caption') dismissLinuxWorkspace()
+      else {
+        const snapshot = await Promise.resolve(invoke(DESKTOP_IPC.shortcutsGet, 'app', [
+          { id: 'page.close', defaults: { 'desktop:linux': { code: 'KeyW', modifiers: ['primary'] } } },
+        ])) as { revision: string }
+        await invoke(DESKTOP_IPC.shortcutsCloseWindow, 'app', snapshot.revision)
+      }
       await vi.advanceTimersByTimeAsync(0)
       if (registered) {
         expect(window.hide).toHaveBeenCalled()
