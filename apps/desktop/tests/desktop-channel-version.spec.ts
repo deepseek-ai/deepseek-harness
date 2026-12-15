@@ -65,7 +65,7 @@ it.each([
   }
   for (const [env, expected] of [[environment, arch], [{ ...environment, DSH_DESKTOP_TARGET_ARCH: host }, host]] as const) {
     const config = createElectronBuilderConfig(env, 'win32', host)
-    expect(config).toMatchObject({ electronDist: expect.stringContaining(join('targets', 'win-' + expected, 'electron')) })
+    expect(config).toHaveProperty('electronDist', join(import.meta.dirname, '..', '.desktop-build', 'targets', 'win-' + expected, 'electron'))
     expect(config.files).toContain(`lib/native/win32-${expected}/shared-texture-hop.node`)
     expect(config.asarUnpack).toContain(`**/node_modules/@deepseek-ai/libreoffice-kit-win32-${expected}/**/*`)
   }
