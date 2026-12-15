@@ -359,11 +359,11 @@ export class ScheduleService extends TypertRemoteService {
       const stop = ctx.on('workspace/session-stop', async ({ sessionId }) => {
         await this.stopSessionTasks(sessionId)
       })
-      const deleting = ctx.on('workspace/session-deleting', async ({ sessionIds }) => {
+      const deleted = ctx.on('workspace/session-deleted', async ({ sessionIds }) => {
         await this.forgetDeletedSessions(sessionIds)
       })
       return () => {
-        deleting()
+        deleted()
         stop()
         activity()
       }

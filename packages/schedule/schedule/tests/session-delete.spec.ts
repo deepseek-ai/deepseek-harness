@@ -14,7 +14,7 @@ afterEach(async () => {
 const sid = (value: string): SessionId => brandString<SessionId>(value)
 const rule = (id: string) => createAfterScheduleRecord(brandString<ScheduleId>(id), id, 3_600, Date.now(), id)
 
-describe('workspace/session-deleting', () => {
+describe('workspace/session-deleted', () => {
   it('removes tasks that deliver to a deleted Session and drops deleted reservations without notifying', async () => {
     const gone = sid('gone')
     const kept = sid('kept')
@@ -36,7 +36,7 @@ describe('workspace/session-deleting', () => {
     const changed = vi.fn()
     test.ctx.on('schedule/changed', changed)
 
-    await test.ctx.parallel('workspace/session-deleting', { sessionIds: [gone, sid('unrelated')] })
+    await test.ctx.parallel('workspace/session-deleted', { sessionIds: [gone, sid('unrelated')] })
 
     const table = taskTable(test.ctx)
     expect([...table.keys()].sort()).toEqual(['fresh-elsewhere', 'fresh-idle', 'fresh-reserved', 'other'])
@@ -54,7 +54,7 @@ describe('workspace/session-deleting', () => {
     tests.push(test)
     const changed = vi.fn()
     test.ctx.on('schedule/changed', changed)
-    await test.ctx.parallel('workspace/session-deleting', { sessionIds: [sid('gone')] })
+    await test.ctx.parallel('workspace/session-deleted', { sessionIds: [sid('gone')] })
     expect([...taskTable(test.ctx).keys()]).toEqual(['other'])
     expect(changed).not.toHaveBeenCalled()
   })
@@ -62,7 +62,7 @@ describe('workspace/session-deleting', () => {
   it('withdraws the listener with the plugin', async () => {
     const test = await harness()
     tests.push(test)
-    const listeners = () => test.ctx.events._hooks['workspace/session-deleting']?.length ?? 0
+    const listeners = () => test.ctx.events._hooks['workspace/session-deleted']?.length ?? 0
     const armed = listeners()
     await test.fiber.dispose()
     expect(listeners()).toBe(armed - 1)
