@@ -32,7 +32,7 @@ Status: implemented
 
 `PersistedSessionDataService extends SessionDataService`；它实现 protected `createData(header, options)` 钩子与写入/读取 `open` 重载。
 
-- 基类的 `create(id, meta, options)` 先用 `buildSessionHeader` 构建当前格式头部，`create(header, options)` 接受完整头部；provider 的 protected `createData(header, options)` 用 `checkSessionLog` 校验 id、header 与 seed，该校验已不再重放 surface。对分叉子会话，它先追加继承的种子标记并运行 `validateSessionLog`，因为存储会在创建时收到完整的子日志，绝不能存下无法重放的日志。随后它创建存储句柄；没有挂载后端时则完全留在内存中。
+- 基类的 `create(id, meta, options)` 先用 `buildSessionHeader` 构建当前格式头部，`create(header, options)` 接受完整头部；provider 的 protected `createData(header, options)` 用 `checkSessionLog` 校验 id、header 与 seed，该校验已不再重放 surface。对分叉子会话，它先追加继承的种子标记并运行 `validateSessionLog`，因为存储会在创建时提交完整的子日志，绝不能存下无法重放的日志；它只把父前缀之后的事件交给存储，后端从父会话的已存储日志取得该前缀。随后它创建存储句柄；没有挂载后端时则完全留在内存中。
 - `open(id, { mode: 'write' })` 先取得写句柄，从而排除对同一 id 的并发恢复。它读取已存日志，用 `interruptedTurnClosers` 为被中断的最后一轮合成 closers，校验修补后的日志，并在任何 Session 存在之前把 closers 写盘。
 - `open(id, { mode: 'read' })` 读取完整日志后立即释放句柄，只在内存里关闭被中断的最后一轮，完成校验，并把校验失败映射为带 `SESSION_DATA_CORRUPT` 错误码的 `HarnessError`。它返回记录 `persistedEventCount` 的快照。
 

@@ -223,7 +223,7 @@ interface SessionHeaderMeta {
 }
 ```
 
-直接回放使用 `ctx.agents.create({ sessionId, seed, meta })`。fork 则提供 `parentSource: { sessionId, endSeq, events }`、`inheritedEventCount` 和 `meta.isSeeded: true`：父来源指定父会话、不包含末端位置的前缀长度，以及从该长度继续的子会话事件。工厂在子会话存储之前加载并持久保存父前缀；`SessionPersistence.create()` 存储该前缀和子会话后缀后才返回写句柄。只有经 agent-loop 发布的 Session 才遵循实时持久化路径。将持久化 Session 恢复为实时 Agent 使用 `ctx.agents.resume({ resumeSessionId })`。
+直接回放使用 `ctx.agents.create({ sessionId, seed, meta })`。fork 则提供 `seed`、`parentSource: { sessionId, endSeq }`、`inheritedEventCount` 和 `meta.isSeeded: true`：父来源指定父会话，以及 seed 与它共享的前缀的不包含末端位置的长度。`sessionData` provider 校验完整的子日志，并向 `SessionPersistence.create()` 传入 `{ sessionId, endSeq, continuation }` 形式的 `parentSource`，其中 `continuation` 是子会话从 `endSeq` 起的事件。后端等待打开的父写者存储其已接受的事件，以引用或复制的方式从父会话的已存储日志取得前 `endSeq` 个事件，并在存储该前缀和 continuation 后才返回写句柄。只有经 agent-loop 发布的 Session 才遵循实时持久化路径。将持久化 Session 恢复为实时 Agent 使用 `ctx.agents.resume({ resumeSessionId })`。
 
 ## 构造模式与准备所有权
 
@@ -368,15 +368,19 @@ Freshness: once an `append` or `flush` resolves, reads started afterwards on thi
 ```ts cordis-catalog
 /**
  * Create a new stored session and take its write ownership.
- * With `parentSource`, store the complete fork history before resolving; a
- * backend may share the parent's stored prefix or copy it. A failed creation
- * releases acquired write ownership; already committed history remains stored.
+ * With `parentSource`, store the complete fork history before resolving:
+ * the parent's first `endSeq` stored events, shared or copied, then the
+ * continuation. A failed creation releases acquired write ownership; a
+ * failure before commit stores no child, while already committed history
+ * remains stored.
  * @param header - the immutable header (id, version, cwd, lineage) to store.
  * @param options - cancellation, inherited-prefix count, and optional fork source.
  * @returns a `write` handle owned by the caller; close it to release ownership.
  * @throws {SessionAlreadyExistsError} when the id already exists.
- * @throws {SessionPersistenceNotFoundError} when a sharing backend cannot find the fork parent.
- * @throws {HarnessError} with `SESSION_FORK_PREFIX_NOT_PERSISTED` when a sharing backend finds the parent prefix not durable.
+ * @throws {SessionPersistenceNotFoundError} when the fork parent does not exist.
+ * @throws {HarnessError} with `SESSION_FORK_PREFIX_NOT_PERSISTED` when the parent stores fewer than `endSeq` events.
+ * @throws {HarnessError} with `SESSION_FORK_INHERITED_COUNT_MISMATCH`, before the parent is read, when a seeded
+ *   header's inherited count differs from `endSeq`.
  */
 abstract create(header: SessionHeader, options?: SessionPersistenceCreateOptions): Promise<SessionHandle>
 

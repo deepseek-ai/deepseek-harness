@@ -150,7 +150,7 @@ describe('create', () => {
     expect(handle.close).toHaveBeenCalledOnce()
   })
 
-  it('stores the complete marked fork log at creation and forwards cancellation', async () => {
+  it('validates the complete marked fork log, hands storage the events after the parent prefix, and forwards cancellation', async () => {
     const header = buildSessionHeader(id('fork-create'), { isSeeded: true })
     const handle = stubHandle(header, () => Promise.reject(new Error('unused')))
     const create = vi.fn(() => Promise.resolve(handle))
@@ -162,7 +162,7 @@ describe('create', () => {
     expect(created.snapshotEvents().map(event => event.type)).toEqual(['turn/start', 'turn/end', 'session/end-seed'])
     expect(create).toHaveBeenCalledExactlyOnceWith(created.header, {
       inheritedEventCount: 2,
-      parentSource: { sessionId: 'parent', endSeq: 2, events: created.snapshotEvents() },
+      parentSource: { sessionId: 'parent', endSeq: 2, continuation: created.snapshotEvents().slice(2) },
       signal,
     })
     await created.flush()

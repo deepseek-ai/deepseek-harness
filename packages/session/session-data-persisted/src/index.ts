@@ -41,7 +41,7 @@ export class PersistedSessionDataService extends SessionDataService {
     const log = checkSessionLog(header.id, header, seed, inheritedEventCount, 'snapshot')
     if (parentSource !== undefined) {
       appendInheritedSeedMarker(log)
-      // Storage receives the complete fork log at creation, so it must pass
+      // Storage commits the complete fork log at creation, so it must pass
       // surface replay before any byte is stored.
       validateSessionLog(log.header, log.events, log.inheritedEventCount, 'shared-frozen', this.ctx.get('sessions')?.messageProjections)
     }
@@ -49,7 +49,7 @@ export class PersistedSessionDataService extends SessionDataService {
     if (persistence === undefined) return new PersistedSessionData(log, this)
     const handle = await persistence.create(log.header, {
       inheritedEventCount: log.inheritedEventCount,
-      ...parentSource === undefined ? {} : { parentSource: { ...parentSource, events: log.events } },
+      ...parentSource === undefined ? {} : { parentSource: { ...parentSource, continuation: log.events.slice(parentSource.endSeq) } },
       ...signal === undefined ? {} : { signal },
     })
     return new PersistedSessionData(log, this, { handle, storedCount: parentSource === undefined ? 0 : log.events.length })
