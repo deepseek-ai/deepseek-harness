@@ -6575,6 +6575,12 @@ export interface Config {
    * listeners before it fails. Defaults to 10000.
    */
   readonly deleteReleaseTimeoutMs?: number
+  /**
+   * Milliseconds a Session deletion waits for the `workspace/session-deleting`
+   * listeners before it removes the stored history without them. Defaults to
+   * 10000.
+   */
+  readonly deleteCleanupTimeoutMs?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-workspace -->
