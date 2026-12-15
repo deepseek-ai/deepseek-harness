@@ -208,9 +208,8 @@ function createCuaObjects(call: ReturnType<typeof validatedCall>): {
         if (options?.moveBy) {
           if (!capabilities.moveBy) throw new Error('mouseMove moveBy is not supported by this provider')
           if (typeof targetPoint === 'string') throw new Error('mouseMove moveBy requires a [dx, dy] pair')
-          if (options.useSystemInput !== true) throw new Error('mouseMove moveBy requires useSystemInput: true')
           const [x, y] = targetPoint
-          return HoverResult.parse(await base.call('mouseMove', { x, y, ...normalized, moveBy: options.moveBy, useSystemInput: true }, options))
+          return HoverResult.parse(await base.call('mouseMove', { x, y, ...normalized, moveBy: options.moveBy, useSystemInput: options.useSystemInput }, options))
         }
         if (typeof targetPoint === 'string') {
           return HoverResult.parse(await base.call('mouseMove', { ...base.elementParams(), elementId: targetPoint, ...normalized }, options))
