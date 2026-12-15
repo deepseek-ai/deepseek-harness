@@ -94,7 +94,7 @@ macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认�
 
 平台提供方可以随每次选择报告权限属性。同名属性存在相同值时，选择即匹配已保存的决定，匹配后该选择的属性值会加入这项决定，因此后续选择可以通过中间选择补充的值匹配。不提供属性的提供方（包括 macOS）只按授权 ID 匹配。匹配不会把会话授权变为始终允许。通过共同属性关联的决定在页面中显示为一项，“再次询问”作用于其中全部记录。属性不在界面中展示。
 
-`ui-cua` 保存总开关 `enabled` 和权限页设置 `blockSystemInput`、`blockPreview`、`blockAnimations`。平台驱动管理原生配置。
+`ui-cua` 保存总开关 `enabled`（默认开启）和权限页设置 `blockSystemInput`、`blockPreview`、`blockAnimations`。平台驱动管理原生配置。
 
 <a id="computer-use-skill-switch"></a>
 ### computer-use skill 开关

@@ -612,7 +612,7 @@ export interface Config {
 }
 /** Expose the switches through the standard profile configuration form. */
 export const Config = Schema.object({
-  enabled: Schema.boolean().default(false).volatile(),
+  enabled: Schema.boolean().default(true).volatile(),
   blockSystemInput: Schema.boolean().default(true).volatile(),
   blockPreview: Schema.boolean().default(false).volatile(),
   blockAnimations: Schema.boolean().default(false).volatile(),

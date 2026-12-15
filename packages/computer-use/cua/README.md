@@ -94,7 +94,7 @@ The **Saved application permissions** section lists **Always allow** and **Alway
 
 Platform providers can report permission attributes with each selection. A selection matches a saved decision when an attribute of the same name shares a value; the match adds the selection's values to that decision, so later selections can match through values learned from intermediate ones. Providers without attributes, including macOS, match by authorization ID alone. Matching never turns a session grant into an always-allowed grant. Decisions connected by shared attributes appear as one entry, and **Ask again** applies to all of them. Attributes are not displayed.
 
-The `ui-cua` entry stores the profile switch `enabled` (off by default) and the permission-page settings `blockSystemInput`, `blockPreview`, and `blockAnimations`; platform providers own native configuration.
+The `ui-cua` entry stores the profile switch `enabled` (on by default) and the permission-page settings `blockSystemInput`, `blockPreview`, and `blockAnimations`; platform providers own native configuration.
 
 <a id="computer-use-skill-switch"></a>
 ### Computer-use skill switch

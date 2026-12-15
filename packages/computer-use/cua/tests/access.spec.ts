@@ -606,10 +606,10 @@ it('reports preview and animation preferences as applicable only while a plugin 
   expect([preview.mock.calls.length, animations.mock.calls.length, input.mock.calls.length]).toEqual([1, 1, 1])
 })
 
-it.each([[false, 0], [true, 1]] as const)('with enabled=%s applies %i runtime row that injects cuaEnabled', async (enabled, applied) => {
+it.each([[{}, 1], [{ enabled: false }, 0], [{ enabled: true }, 1]] as const)('with config %j applies %i runtime row that injects cuaEnabled', async (config, applied) => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  const entry = ctx.plugin(Cua, { enabled })
+  const entry = ctx.plugin(Cua, config)
   await entry
   const apply = vi.fn()
   ctx.plugin({ name: 'cua-runtime-row', inject: ['cuaEnabled'], apply })
