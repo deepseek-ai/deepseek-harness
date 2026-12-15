@@ -164,8 +164,13 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
   }, [pick, route])
   const locked = disabled || pending !== undefined
   const activeMenu = locked ? null : menu
+  const effortId = route?.reasoningEffort
+  // A saved effort the listed model no longer offers fails every review that uses it.
+  const effortUnsupported = found !== undefined && effortId !== undefined && !efforts.some(effort => effort.id === effortId)
+  // Effort is chosen for a fixed model whose catalog entry offers efforts; an unsupported saved effort stays resettable.
+  const effortRoute = efforts.length > 0 || effortUnsupported ? route : null
   // A menu that can no longer show must not reopen when its trigger returns.
-  const effortGone = menu === 'effort' && efforts.length === 0
+  const effortGone = menu === 'effort' && effortRoute === null
   useEffect(() => {
     if (locked || effortGone) setMenu(null)
   }, [locked, effortGone])
@@ -184,12 +189,9 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
       <IconChevronDownOutlineRegular className={css.chevron} />
     </button>
   )
-  const effortId = route?.reasoningEffort
   const effortName = effortId === undefined
     ? t('settings.effort.default')
     : (efforts.find(effort => effort.id === effortId)?.name ?? effortId)
-  // Effort is chosen only for a fixed model whose catalog entry offers efforts.
-  const effortRoute = efforts.length > 0 ? route : null
   const effortTrigger = (
     <button
       type="button"
@@ -228,6 +230,7 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
         {route !== null && catalog.status === 'ready' && found === undefined && (
           <p className={css.warn} role="alert">{t('settings.model.unavailable')}</p>
         )}
+        {effortUnsupported && <p className={css.warn} role="alert">{t('settings.effort.unsupported')}</p>}
         {failed && <p className={css.warn} role="alert">{t('settings.saveFailed')}</p>}
       </div>
       <div className={css.controls}>

@@ -54,7 +54,7 @@ export const accessZh = {
   'auto.badge': 'EXP',
   'auto.description': '无沙箱运行，操作执行前由模型自动判断是否危险。',
   'auto.confirm.title': '确认启用自动权限（实验）？',
-  'auto.confirm.description': '自动模式不启用沙箱：Agent 的命令会直接在这台机器上执行，不再逐次向你确认。执行前由另一个模型审查并拦截它判断为危险的操作，但无法拦下所有不安全的操作。',
+  'auto.confirm.description': '自动模式不启用沙箱：Agent 的命令会直接在这台机器上执行，不再逐次向你确认。执行前会有一次单独的模型审查，拦截它判断为危险的操作，但无法拦下所有不安全的操作。被识别为安全的常规调用不经审查直接运行。',
   'auto.confirm.acknowledge': '我已了解这些风险，并愿意继续',
   'auto.confirm.enable': '启用自动模式',
 } satisfies Record<string, string>
@@ -78,7 +78,7 @@ export const accessEn = {
   'auto.badge': 'EXP',
   'auto.description': 'Automatically judge whether the agent’s actions are dangerous before they run, without a sandbox.',
   'auto.confirm.title': 'Enable Auto permission (experimental)?',
-  'auto.confirm.description': 'Auto mode runs without a sandbox: the agent’s commands execute directly on this machine, without asking you for confirmation. Another model reviews them first and blocks the ones it judges dangerous, but it can’t catch every unsafe action.',
+  'auto.confirm.description': 'Auto mode runs without a sandbox: the agent’s commands execute directly on this machine, without asking you for confirmation. A separate model review checks them first and blocks the ones it judges dangerous, but it can’t catch every unsafe action, and routine calls recognized as safe run without review.',
   'auto.confirm.acknowledge': 'I understand these risks and want to continue',
   'auto.confirm.enable': 'Enable Auto',
 } satisfies Record<PermissionAccessKey, string>
@@ -195,7 +195,7 @@ export const accessJa = {
   'auto.badge': 'EXP',
   'auto.description': 'サンドボックスなしで実行し、操作の実行前にモデルが危険かどうかを自動判定します。',
   'auto.confirm.title': '自動モード（実験的）を有効にしますか？',
-  'auto.confirm.description': '自動モードはサンドボックスなしで動作し、エージェントのコマンドはこのマシン上で直接、確認を挟まずに実行されます。実行前に別のモデルが危険と判断した操作をブロックしますが、安全でない操作をすべて防げるわけではありません。',
+  'auto.confirm.description': '自動モードはサンドボックスなしで動作し、エージェントのコマンドはこのマシン上で直接、確認を挟まずに実行されます。実行前に別途のモデル審査が危険と判断した操作をブロックしますが、安全でない操作をすべて防げるわけではなく、安全と認識された定型的な呼び出しは審査なしで実行されます。',
   'auto.confirm.acknowledge': 'これらのリスクを理解したうえで続行します',
   'auto.confirm.enable': '自動モードを有効にする',
 } satisfies Record<keyof typeof accessEn, string>
@@ -216,7 +216,7 @@ export const accessEs = {
   'auto.badge': 'EXP',
   'auto.description': 'Ejecuta sin zona de pruebas y evalúa automáticamente con un modelo si las acciones del agente son peligrosas antes de ejecutarlas.',
   'auto.confirm.title': '¿Habilitar el modo automático (experimental)?',
-  'auto.confirm.description': 'El modo automático funciona sin zona de pruebas: los comandos del agente se ejecutan directamente en este equipo, sin pedirle confirmación. Otro modelo los revisa antes y bloquea los que considera peligrosos, pero no puede detectar todas las acciones inseguras.',
+  'auto.confirm.description': 'El modo automático funciona sin zona de pruebas: los comandos del agente se ejecutan directamente en este equipo, sin pedirle confirmación. Una revisión independiente por un modelo los comprueba antes y bloquea los que considera peligrosos, pero no puede detectar todas las acciones inseguras, y las llamadas rutinarias reconocidas como seguras se ejecutan sin revisión.',
   'auto.confirm.acknowledge': 'Entiendo estos riesgos y quiero continuar',
   'auto.confirm.enable': 'Habilitar el modo automático',
 } satisfies typeof accessEn
@@ -237,7 +237,7 @@ export const accessFr = {
   'auto.badge': 'EXP',
   'auto.description': 'S’exécute sans bac à sable et évalue automatiquement avec un modèle si les actions de l’agent sont dangereuses avant leur exécution.',
   'auto.confirm.title': 'Activer le mode automatique (expérimental) ?',
-  'auto.confirm.description': 'Le mode automatique s’exécute sans bac à sable : les commandes de l’agent s’exécutent directement sur cette machine, sans vous demander de confirmation. Un autre modèle les examine au préalable et bloque celles qu’il juge dangereuses, mais il ne peut pas intercepter toutes les actions dangereuses.',
+  'auto.confirm.description': 'Le mode automatique s’exécute sans bac à sable : les commandes de l’agent s’exécutent directement sur cette machine, sans vous demander de confirmation. Un examen distinct par un modèle les vérifie au préalable et bloque celles qu’il juge dangereuses, mais il ne peut pas intercepter toutes les actions dangereuses, et les appels courants reconnus comme sûrs s’exécutent sans examen.',
   'auto.confirm.acknowledge': 'Je comprends ces risques et je veux continuer',
   'auto.confirm.enable': 'Activer le mode automatique',
 } satisfies typeof accessEn
@@ -258,7 +258,7 @@ export const accessDe = {
   'auto.badge': 'EXP',
   'auto.description': 'Läuft ohne Sandbox und beurteilt vor der Ausführung mithilfe eines Modells automatisch, ob Aktionen des Agenten gefährlich sind.',
   'auto.confirm.title': 'Automatikmodus aktivieren (experimentell)?',
-  'auto.confirm.description': 'Der Automatikmodus läuft ohne Sandbox: Die Befehle des Agenten werden direkt auf diesem Rechner ausgeführt, ohne Sie um Bestätigung zu bitten. Ein weiteres Modell prüft sie vorab und blockiert, was es als gefährlich einstuft, kann aber nicht jede unsichere Aktion abfangen.',
+  'auto.confirm.description': 'Der Automatikmodus läuft ohne Sandbox: Die Befehle des Agenten werden direkt auf diesem Rechner ausgeführt, ohne Sie um Bestätigung zu bitten. Eine separate Modellprüfung kontrolliert sie vorab und blockiert, was sie als gefährlich einstuft, kann aber nicht jede unsichere Aktion abfangen; als sicher erkannte Routineaufrufe laufen ohne Prüfung.',
   'auto.confirm.acknowledge': 'Ich verstehe diese Risiken und möchte fortfahren',
   'auto.confirm.enable': 'Automatikmodus aktivieren',
 } satisfies typeof accessEn
@@ -279,7 +279,7 @@ export const accessRu = {
   'auto.badge': 'EXP',
   'auto.description': 'Работает без песочницы и перед выполнением с помощью модели автоматически определяет, опасны ли действия агента.',
   'auto.confirm.title': 'Включить автоматический режим (экспериментально)?',
-  'auto.confirm.description': 'В автоматическом режиме песочница не используется: команды агента выполняются напрямую на этой машине, без запроса подтверждения. Другая модель проверяет их заранее и блокирует те, что сочтёт опасными, но не может перехватить все небезопасные действия.',
+  'auto.confirm.description': 'В автоматическом режиме песочница не используется: команды агента выполняются напрямую на этой машине, без запроса подтверждения. Отдельная проверка моделью заранее оценивает их и блокирует те, что сочтёт опасными, но не может перехватить все небезопасные действия, а обычные вызовы, распознанные как безопасные, выполняются без проверки.',
   'auto.confirm.acknowledge': 'Я понимаю эти риски и хочу продолжить',
   'auto.confirm.enable': 'Включить автоматический режим',
 } satisfies typeof accessEn
@@ -300,7 +300,7 @@ export const accessPt = {
   'auto.badge': 'EXP',
   'auto.description': 'Executa sem sandbox e avalia automaticamente com um modelo se as ações do agente são perigosas antes da execução.',
   'auto.confirm.title': 'Ativar o modo automático (experimental)?',
-  'auto.confirm.description': 'O modo automático funciona sem sandbox: os comandos do agente são executados diretamente nesta máquina, sem pedir sua confirmação. Outro modelo os revisa antes e bloqueia os que julgar perigosos, mas não consegue barrar todas as ações inseguras.',
+  'auto.confirm.description': 'O modo automático funciona sem sandbox: os comandos do agente são executados diretamente nesta máquina, sem pedir sua confirmação. Uma revisão separada por um modelo os verifica antes e bloqueia os que julgar perigosos, mas não consegue barrar todas as ações inseguras, e chamadas rotineiras reconhecidas como seguras são executadas sem revisão.',
   'auto.confirm.acknowledge': 'Entendo esses riscos e quero continuar',
   'auto.confirm.enable': 'Ativar o modo automático',
 } satisfies typeof accessEn

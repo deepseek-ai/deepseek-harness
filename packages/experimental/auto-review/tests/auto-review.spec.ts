@@ -969,6 +969,22 @@ describe('Auto mode gate', () => {
       expect(reviewRecords(events(agent))).toEqual([expect.objectContaining({ kind: 'reviewed', attempts: 3 })])
     })
 
+    it('fails on a provider-reported context-window overflow in always mode without sending the request again', async () => {
+      const h = await mount({}, {
+        retryPolicy: {
+          mode: 'always',
+          backoff: { initialDelayMs: 1, maxDelayMs: 5, jitterRatio: 0 },
+        },
+      })
+      const agent = await h.agent('overflow-always', { never: true })
+      respond(h, { id: 'c1', name: 'probe', args: {} })
+      h.adapter.reviews.push(failureChunks('CONTEXT_WINDOW_EXCEEDED', 'too long'), verdictChunks({ index: 1, ...ALLOW }))
+      await h.turn(agent, 'Probe.')
+      expect(h.adapter.reviewRequests).toHaveLength(1)
+      expect(h.runs.get('probe')).toBeUndefined()
+      expect(reviewRecords(events(agent)).at(-1)).toMatchObject({ kind: 'failed', failure: { code: 'CONTEXT_WINDOW_EXCEEDED' } })
+    })
+
     it('cancels immediately if the turn aborts while waiting in provider retry backoff', async () => {
       const h = await mount({}, {
         retryPolicy: {

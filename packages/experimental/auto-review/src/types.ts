@@ -60,7 +60,7 @@ export type AutoReviewRecord =
     readonly message: MessageId
     readonly calls: readonly AutoReviewCallVerdict[]
     readonly route: AutoReviewRoute
-    /** Model requests needed for a valid verdict: 1, or 2 after an invalid first answer. */
+    /** Model requests sent for a valid verdict: 1, plus one after an invalid first answer and one per provider retry. */
     readonly attempts: number
   }
   | { readonly kind: 'exempt'; readonly message: MessageId; readonly calls: readonly AutoReviewCallRef[] }
@@ -109,7 +109,10 @@ export interface AutoReviewCompactionRecord {
   readonly prevCompactionId: string | null
   readonly summary: string
   readonly route?: AutoReviewRoute | undefined
-  /** Model requests needed for the summary: 0 when carried forward without a model call, otherwise 1 or 2. */
+  /**
+   * Model requests sent for the summary: 0 when carried forward without a model call,
+   * otherwise 1, plus one after an invalid first answer and one per provider retry.
+   */
   readonly attempts: number
 }
 

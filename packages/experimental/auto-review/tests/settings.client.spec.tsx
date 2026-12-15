@@ -137,6 +137,23 @@ describe('settings section', () => {
     expect(view.queryByRole('button', { name: 'Reasoning effort' })).toBeNull()
   })
 
+  it('warns about a saved effort the model stopped offering and resets it to the model default', async () => {
+    const stale = { provider: 'deepseek', model: 'reasoner', reasoningEffort: 'high' }
+    const { view, catalog, save } = setup({ settings: ready({ ...SETTINGS, model: stale }) })
+    expect(view.queryByText(/no longer offers the saved reasoning effort/u)).toBeNull()
+    // A catalog refresh keeps the model listed but drops its reasoning options.
+    const refreshed: ModelCatalog = {
+      ...CATALOG,
+      groups: CATALOG.groups.map(group => ({ ...group, models: group.models.map(({ id, name }) => ({ id, name })) })),
+    }
+    act(() => { catalog.set({ status: 'ready', value: refreshed, error: null }) })
+    expect(view.getByText(/no longer offers the saved reasoning effort/u)).toBeTruthy()
+    expect(view.getByRole('button', { name: 'Reasoning effort' }).textContent).toBe('high')
+    fireEvent.click(view.getByRole('button', { name: 'Reasoning effort' }))
+    fireEvent.click(view.getByRole('menuitem', { name: 'Model default' }))
+    await waitFor(() => { expect(save).toHaveBeenCalledWith({ field: 'model', value: { provider: 'deepseek', model: 'reasoner' } }) })
+  })
+
   it('closes an open effort menu when its model stops listing efforts, and keeps it closed when they return', () => {
     const reasoner = ready({ ...SETTINGS, model: { provider: 'deepseek', model: 'reasoner' } })
     const { view, settings } = setup({ settings: reasoner })

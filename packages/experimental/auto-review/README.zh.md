@@ -196,6 +196,7 @@ Remove the build output.
 - 模型的判断可能出错。安全调用清单列出的是 DSH 内置工具，需要随它们的变化而更新；Workspace write 允许安全写入到达 `.git`。
 - 在 `run_code` 中，审查器判断的是程序代码；运行时计算出的参数和直接的 Node 效果只能从代码推断。
 - Agent 自身的文本、文件和压缩摘要都是可能误导审查器的不可信内容。压缩之后，它依赖审查模型生成的链式 `user instructions summary`，而不是逐字重复此前所有的用户或父 Agent 消息。
+- 分叉出的 Session 原样保留所继承历史中的 `user instructions summary` 记录，而继承的消息会按分叉自身的父 Agent 重新归属。因此，源 Session 在分叉前已摘要的原父 Agent 任务仍然可信，而仍留在继承消息中的同一任务则算作其他参与者的内容。
 - Mod 可以提交以用户为来源的文本。[Claude Code mods 桥接](../claude-code-mods/README.zh.md#model-experience)会让 `$.prompt.submit` 和 `prompt.submit` 钩子上下文都具有用户权限。
 - 两次压缩之间过长的活跃区间，或上下文窗口小于 Agent 模型的固定审查模型，可能超出审查模型的窗口；审查或压缩请求放不下时，审查直接以 `CONTEXT_WINDOW_EXCEEDED` 失败。
 - 父 Agent 的委派调用获准后，进程外子 Agent 保留各自的权限系统。

@@ -114,8 +114,13 @@ class ProviderFailureError extends HarnessError {
  */
 const ANSWER_FORMAT_FAILURES: ReadonlySet<string> = new Set(['EMPTY_RESPONSE', 'INVALID_TOOL_ARGUMENTS'])
 
-/** Compute the backoff wait in ms for a transient provider failure under `policy`, or undefined when not retried. */
+/**
+ * Compute the backoff wait in ms for a transient provider failure under `policy`, or undefined when not retried.
+ * A provider-reported context-window overflow is never retried, in either retry mode.
+ */
 function providerRetryDelayMs(policy: ResolvedRetryPolicy, failure: LlmFailure, retryNumber: number): number | undefined {
+  // The same request cannot fit on a later attempt, whatever the retry mode.
+  if (failure.code === CONTEXT_WINDOW_EXCEEDED_CODE) return undefined
   if (policy.mode === 'normal') {
     if (!policy.retryableCodes.includes(failure.code)) return undefined
     if (retryNumber > policy.maxRetries) return undefined
