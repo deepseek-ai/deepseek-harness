@@ -20,7 +20,7 @@ kind: "package-library"
 
 首次发布使用 [Publish Desktop](../../.github/workflows/desktop-publish.yml)，已发布版本使用 [Rollout & Website](../../.github/workflows/desktop-rollout.yml)。工作流负责操作输入、运行器路由、凭据和审批步骤。放量仅安装此 workspace 的生产依赖，并禁用生命周期脚本；从此包目录使用 Node 调用入口，避免 pnpm 自动修复依赖。
 
-Linux x64 发布、放量与回滚使用 test 环境的 nightly 频道。首次发布先上传保留的 AppImage，再上传 `nightly-linux.yml`。选择 production、其他频道或官网安装包会拒绝整个 Linux 请求。
+Linux x64 支持 test 和 production 环境下 stable、develop 和 nightly 渠道的发布、放量与回滚。首次发布先上传留存的 AppImage，再上传 `<channel>-linux.yml`。只有 production 的 stable 构建可更新官网安装包 `desktop/dsh-latest-linux-x64.AppImage`。
 
 无依赖预检在安装之前运行，其可执行回归检查为：
 
