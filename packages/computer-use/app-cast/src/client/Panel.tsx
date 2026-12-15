@@ -1,7 +1,7 @@
 /** One capture's floating preview panel: the picture moves it, a corner resizes it, and a round button closes it. */
 import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { IconCloseOutlineRegular, IconLoadingOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { AppCastMedia, AppCastState } from '../types.ts'
+import type { AppCastOverlay, AppCastMedia, AppCastState, AppCastWindow } from '../types.ts'
 import type { AttachDisplay } from './display.ts'
 import type { FloatLayerProps } from './FloatLayer.tsx'
 import type { CastPanel } from './floats.ts'
@@ -18,7 +18,7 @@ export type PanelProps = {
   readonly bounds: FloatBounds
   /** Stacking rank among the shown panels; 1 is the lowest. */
   readonly depth: number
-} & Pick<FloatLayerProps, 't' | 'raise' | 'move' | 'resize' | 'dismiss' | 'retry' | 'openPermissions' | 'attach' | 'reducedMotion'>
+} & Pick<FloatLayerProps, 'renderSlot' | 't' | 'raise' | 'move' | 'resize' | 'dismiss' | 'retry' | 'openPermissions' | 'attach' | 'reducedMotion'>
 
 /** A press being followed: its pointer, the dragged corner (none for a move), and the panel as drawn at the press. */
 interface Gesture {
@@ -56,7 +56,7 @@ function frameOf(gesture: Gesture, x: number, y: number, ratio: number): DragFra
  * @returns The panel.
  */
 export function Panel({
-  state, panel, bounds, depth, t, raise, move, resize, dismiss, retry, openPermissions, attach, reducedMotion,
+  state, panel, bounds, depth, renderSlot, t, raise, move, resize, dismiss, retry, openPermissions, attach, reducedMotion,
 }: PanelProps): ReactNode {
   const gesture = useRef<Gesture | undefined>(undefined)
   const [preview, setPreview] = useState<FloatRect>()
@@ -113,7 +113,10 @@ export function Panel({
       onTransitionEnd={(event) => { if (event.target === event.currentTarget) setReturning(false) }}
     >
       <div className={css.surface} onPointerDown={press(undefined)}>
-        {state.status === 'streaming' && state.media !== undefined && <Screen key={state.media.rx} media={state.media} attach={attach} failure={t('failureDisplay')} />}
+        {state.status === 'streaming' && state.media !== undefined && (
+          <Screen key={state.media.rx} media={state.media} attach={attach} failure={t('failureDisplay')}
+            renderSlot={renderSlot} overlays={state.overlays} source={state.window} />
+        )}
         {state.status === 'starting' && <IconLoadingOutlineRegular className={css.spinner} size={24} />}
         {state.status === 'failed' && state.failure !== undefined && (
           <div className={css.notice} role="alert">
@@ -139,10 +142,12 @@ export function Panel({
 /**
  * The capture's frames. The element attaches the receive channel when it mounts and detaches it when it unmounts, so
  * one instance shows one channel for its whole life.
- * @param props Transport, attach operation and the localized failure prefix.
+ * @param props Document channel and overlays, source dimensions, attach operation and localized failure prefix.
  * @returns The frame element and any failure that ended the display.
  */
-function Screen({ media, attach, failure }: {
+function Screen({ media, attach, failure, overlays, source, renderSlot }: Pick<FloatLayerProps, 'renderSlot'> & {
+  readonly overlays: readonly AppCastOverlay[] | undefined
+  readonly source: AppCastWindow | undefined
   readonly media: AppCastMedia
   readonly attach: AttachDisplay
   readonly failure: string
@@ -151,6 +156,25 @@ function Screen({ media, attach, failure }: {
   const [connect] = useState(() => (element: HTMLDivElement) => attach(element, media, setError))
   return <>
     <div ref={connect} className={css.screen} />
+    {error === undefined && source && overlays?.map(layer => (
+      <Overlay key={layer.key} layer={layer} source={source} renderSlot={renderSlot} />
+    ))}
     {error !== undefined && <p className={css.notice} role="alert">{failure} {error}</p>}
   </>
+}
+
+/** Position the slot relative to the document even when its target is a moving transient. */
+function Overlay({ layer, source, renderSlot }: Pick<FloatLayerProps, 'renderSlot'> & {
+  readonly layer: AppCastOverlay
+  readonly source: AppCastWindow
+}): ReactNode {
+  const { rect, key, data, frameRate } = layer
+  const { width, height } = rect ?? source
+  const placement = rect && {
+    left: `${rect.x / source.width * 100}%`, top: `${rect.y / source.height * 100}%`,
+    width: `${rect.width / source.width * 100}%`, height: `${rect.height / source.height * 100}%`,
+  }
+  return <div className={css.overlay} style={placement} aria-hidden="true">
+    {renderSlot('app-cast.overlay', { data, width, height, frameRate }, { entryKey: key })}
+  </div>
 }

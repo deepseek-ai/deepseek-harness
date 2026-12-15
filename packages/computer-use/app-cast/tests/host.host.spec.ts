@@ -16,7 +16,7 @@ import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FrameChannel, FrameRxId, FrameTx, FrameForwardingService } from '@deepseek-ai/dsh-frame-forwarding'
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import AppCast from '../src/index.ts'
+import AppCast, { type AppCastOverlayData, type AppCastOverlaySource } from '../src/index.ts'
 import { Config } from '../src/config.ts'
 import type { AppCastId, AppCastState } from '../src/types.ts'
 
@@ -193,6 +193,104 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
     delayShutdown: (wait: () => Promise<void>) => { waitForShutdown = wait },
     onCommand: (replace: typeof handler) => { handler = replace } }
 }
+
+function overlaySource(ctx: Context, key = 'pointer') {
+  const stop = vi.fn<() => void>()
+  const watch = vi.fn<AppCastOverlaySource['watch']>(() => stop)
+  const remove = ctx.get('appCastOverlays')!.register({ key, watch })
+  function show(x?: number, rect?: AppCastOverlayData['rect']): void {
+    const notify = watch.mock.calls.at(-1)![1]
+    notify(x === undefined ? undefined : { data: { x }, ...rect && { rect } })
+  }
+  return { watch, stop, remove, show }
+}
+
+test('adding and removing an effect during a preview never opens a second capture', async () => {
+  const f = fixture()
+  await f.next()
+  await f.access('7')()
+  const main = await f.state('streaming')
+  expect(main.overlays).toBeUndefined()
+  const service = overlaySource(f.ctx)
+  expect(service.watch).toHaveBeenCalledWith({ sessionId: session, windowId: '7', documentId: '7' }, expect.any(Function))
+  expect(() => overlaySource(f.ctx)).toThrow('Duplicate overlay key')
+  service.show(100)
+  expect((await f.state('streaming')).overlays).toEqual([{ key: 'pointer', frameRate: 15, data: { x: 100 } }])
+  await f.access('7')()
+  expect(service.watch).toHaveBeenCalledOnce()
+  service.show()
+  expect((await f.state('streaming')).overlays).toBeUndefined()
+  service.show(101)
+  await f.until(states => !!states[0]?.overlays)
+  service.remove()
+  service.remove()
+  const [restored] = await f.until(states => !states[0]?.overlays)
+  expect(restored?.media).toEqual(main.media)
+  expect(service.stop).toHaveBeenCalledOnce()
+  expect(f.starts()).toHaveLength(1)
+  expect(f.frames.close).not.toHaveBeenCalled()
+})
+
+test('movement updates transient placement and switching targets invalidates the previous callback', async () => {
+  const f = fixture()
+  const service = overlaySource(f.ctx)
+  f.onCommand((command) => {
+    if (command.op === 'resolveWindow') f.send({ id: command.id, ok: true, result: { windowId: '7' } })
+    else f.answer(command)
+  })
+  await f.next()
+  await f.access('menu')()
+  const main = await f.state('streaming')
+  expect(service.watch).toHaveBeenCalledWith({ sessionId: session, windowId: 'menu', documentId: '7' }, expect.any(Function))
+  service.show(101, { x: 40, y: -10, width: 140, height: 100 })
+  const moved = { x: 110, y: 20, width: 160, height: 75 }
+  service.show(101, moved)
+  expect((await f.state('streaming')).overlays).toEqual([{ key: 'pointer', frameRate: 15, data: { x: 101 }, rect: moved }])
+  await f.access('7')()
+  service.watch.mock.calls[0]![1]({ data: { x: 99 } })
+  expect((await f.state('streaming')).overlays).toBeUndefined()
+  expect(service.stop).toHaveBeenCalledOnce()
+  service.show(103)
+  await f.until(states => !!states[0]?.overlays)
+  f.sessionEvent('turn/end')
+  expect((await f.state('streaming')).overlays).toBeUndefined()
+  expect(service.stop).toHaveBeenCalledTimes(2)
+  const late = overlaySource(f.ctx, 'late')
+  expect(late.watch).not.toHaveBeenCalled()
+  late.remove()
+  await f.service.dismiss(main.id)
+  expect(f.frames.close).toHaveBeenCalledTimes(1)
+})
+
+test('providers can load, fail and withdraw independently without reviving a stale callback', async () => {
+  const f = fixture()
+  const first = overlaySource(f.ctx)
+  const second = overlaySource(f.ctx, 'highlight')
+  await f.next()
+  await f.access('A')()
+  const main = await f.state('streaming')
+  second.show(202)
+  const [one] = await f.until(states => !!states[0]?.overlays)
+  first.show(101)
+  const [both] = await f.until(states => states[0]?.overlays?.length === 2)
+  expect(both?.overlays).toEqual([
+    { key: 'pointer', frameRate: 15, data: { x: 101 } }, { key: 'highlight', frameRate: 15, data: { x: 202 } },
+  ])
+  const failure = new Error('provider failed')
+  const withdraw = f.ctx.get('appCastOverlays')!.register({ key: 'failed', watch() { throw failure } })
+  expect(f.warn).toHaveBeenCalledWith(failure)
+  withdraw()
+  first.stop.mockImplementationOnce(() => { throw failure })
+  first.remove()
+  first.show(303)
+  const [left] = await f.next()
+  expect(left?.overlays).toEqual(one?.overlays)
+  expect(left?.media).toEqual(main.media)
+  expect(f.warn).toHaveBeenCalledTimes(2)
+  expect(f.starts()).toHaveLength(1)
+  second.remove()
+  expect((await f.state('streaming')).overlays).toBeUndefined()
+})
 
 test('a first visit to a menu opens its document, nested menus reuse it and another document owns its own stream', async () => {
   const f = fixture(2)
