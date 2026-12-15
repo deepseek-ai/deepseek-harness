@@ -48,6 +48,8 @@ For `mouseMove`, `click`, `drag`, `scroll`, `setValue`, `performAction` and `inv
 
 Each Session keeps the border for 60 seconds after a window operation and the pointer for about 30 seconds after a pointer action. The Session releases both when its turn ends or its Agent is disposed. Other Sessions can keep either overlay visible. During a fade, a new operation can restore the border without replaying its entrance or continue from the pointer's current position.
 
+On macOS, the animator asks the system screenshot picker to skip the feedback panel. You can select the window beneath it while the border and pointer remain visible on screen. The window screenshot omits both overlays.
+
 In static mode, the animator acknowledges a pointer action after scheduling the feedback. Input can still wait for that reply, including process startup and IPC. The helper does not wait for the static frames to finish. A new pointer action in the same window replaces them immediately.
 
 ### Configuration
@@ -62,7 +64,7 @@ In animated mode, the animator normally replies on arrival for a move, at contac
 
 If the native helper rejects the action before sending a pointer target, no pointer appears. After waiting for dispatch, the helper checks the target again. A move or resize can cause `WINDOW_CHANGED`, and other checks such as user activity or an obscured target can also prevent input. The border can still light when the operation finishes.
 
-If both overlays disappear, look for `CUA_ANIMATOR_DIAGNOSTIC` in the Host log. The Host reads stderr as the animator runs and logs the first warning of each recognized kind per process. Computer Use continues after a tracking failure and retries tracking on the next window operation.
+For feedback or window screenshot problems, look for `CUA_ANIMATOR_DIAGNOSTIC` in the Host log. The Host reads stderr as the animator runs and logs the first warning of each recognized kind per process. Computer Use continues after a tracking failure and retries tracking on the next window operation.
 
 | Warning in the Host log | What failed | Effect |
 |---|---|---|
@@ -70,6 +72,7 @@ If both overlays disappear, look for `CUA_ANIMATOR_DIAGNOSTIC` in the Host log. 
 | `NATIVE_TRACKING_SUBSCRIBE` | SkyLight rejected an event subscription. The warning includes the event number and status. | The animator closes all overlays. |
 | `NATIVE_TRACKING_SELECT` | SkyLight rejected the set of windows to track. The warning includes the status. | The animator closes all overlays. |
 | `NATIVE_TRACKING_HOOK` | Windows could not install a WinEvent hook for the reported event range. | The animator releases partial registrations and skips drawing for that target. |
+| `NATIVE_FEEDBACK_CAPTURE` (macOS) | SkyLight could not set `IgnoreForScreencaptureWindowSelection` on the panel. | Feedback and Computer Use continue. The system screenshot picker may select the panel and fail to capture the window. |
 
 If GPU lighting is unavailable, the pointer can still appear without a border. The Host also warns on startup failure, instruction refusal or unexpected exit. A refused instruction leaves the animator running. An unexpected nonzero exit or signal produces `CUA_ANIMATOR_EXITED` with up to the last 64 KiB of stderr.
 
