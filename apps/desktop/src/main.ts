@@ -1323,9 +1323,7 @@ async function main(): Promise<void> {
     }
   }
   const applicationItems = (): MenuItemConstructorOptions[] => [
-    // Windows has no system About panel; Electron's fallback is a plain
-    // message box, so the shell shows its own dimmed dialog instead.
-    process.platform === 'win32'
+    process.platform === 'win32' || process.platform === 'linux'
       ? { label: currentDesktopLocale().messages.aboutMenu,
         click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } }
       : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
@@ -1359,6 +1357,7 @@ async function main(): Promise<void> {
   const refreshApplicationMenu = (): void => {
     const items = (): MenuItemConstructorOptions[] => {
       if (process.platform === 'win32') return windowsDevToolsShortcuts
+      // The hidden Quit menu item registers Ctrl+Q for the custom Linux caption.
       if (process.platform === 'linux') return [...windowsDevToolsShortcuts, { ...quitMenuItem(), visible: false }]
       return [{
         label: darwin ? app.name : currentDesktopLocale().messages.application,
@@ -1385,14 +1384,21 @@ async function main(): Promise<void> {
   const quitConfirmation = new DesktopQuitConfirmation({
     locale: () => locale,
     inspect: () => backend.host?.inspectQuit(),
-    // No owner window: a hidden window stays hidden and the native box is its own top-level window.
-    show: options => dialog.showMessageBox(options),
+    show: (options) => {
+      const owner = process.platform === 'linux' ? currentDialogWindow() : undefined
+      if (owner && !owner.isDestroyed() && owner.isVisible() && !owner.isMinimized()) {
+        return dialog.showMessageBox(owner, options)
+      }
+      return dialog.showMessageBox(options)
+    },
     // macOS raises the open alert with the application; Electron exposes no handle to the Windows task
     // dialog, so a repeated request there only joins the open decision.
     focus: () => { if (process.platform === 'darwin') app.focus({ steal: true }) },
     // The task dialog draws its main icon at the system icon size; the multi-size ICO yields that
     // size directly, where the 1024 px PNG would be scaled down by GDI.
     ...(process.platform === 'win32' ? { icon: nativeImage.createFromPath(trayIconPath) } : {}),
+    // Resize before GTK draws its 48 px message icon to avoid bilinear scaling from the full PNG.
+    ...(process.platform === 'linux' ? { icon: nativeImage.createFromPath(applicationIconPath).resize({ width: 48, height: 48 }) } : {}),
   })
 
   if (process.platform === 'win32' || process.platform === 'linux') {
@@ -1417,7 +1423,10 @@ async function main(): Promise<void> {
         editItem(currentDesktopLocale().messages.redo, 'Y', ['control'], 'Ctrl+Y'),
         { type: 'separator' },
         editItem(currentDesktopLocale().messages.cut, 'X', ['control'], 'Ctrl+X'),
-        editItem(currentDesktopLocale().messages.copy, 'C', ['control'], 'Ctrl+C'),
+        // A terminal can interpret a synthetic Ctrl+C as an interrupt.
+        process.platform === 'linux'
+          ? { role: 'copy', label: currentDesktopLocale().messages.copy, accelerator: 'Ctrl+C' }
+          : editItem(currentDesktopLocale().messages.copy, 'C', ['control'], 'Ctrl+C'),
         editItem(currentDesktopLocale().messages.paste, 'V', ['control'], 'Ctrl+V'),
         editItem(currentDesktopLocale().messages.delete, 'Delete', []),
         { type: 'separator' },
@@ -1430,7 +1439,7 @@ async function main(): Promise<void> {
     })
   }
   if (process.platform === 'win32') {
-    ipcMain.on(DESKTOP_IPC.windowsAppearance, (event, _language: unknown, color: unknown, symbolColor: unknown) => {
+    ipcMain.on(DESKTOP_IPC.windowsAppearance, (event, color: unknown, symbolColor: unknown) => {
       if (mainWindow === undefined || event.sender !== mainWindow.webContents
         || event.senderFrame !== mainWindow.webContents.mainFrame) return
       if (!event.senderFrame.url.startsWith(`${SCHEME}://app/`)) return
@@ -1463,7 +1472,6 @@ async function main(): Promise<void> {
     const caption = (event: Electron.IpcMainEvent, action: unknown): void => {
       if (allowClose() || window.isDestroyed() || event.sender !== window.webContents
         || event.senderFrame !== window.webContents.mainFrame) return
-      if (updateDialog.isOpen) { updateDialog.focus(); return }
       if (action === 'maximize' && window === mainWindow) {
         if (window.isMaximized()) window.unmaximize()
         else window.maximize()
@@ -1471,6 +1479,7 @@ async function main(): Promise<void> {
       }
       if (action === 'minimize') { window.minimize(); return }
       if (action !== 'dismiss') return
+      if (updateDialog.isOpen) { updateDialog.focus(); return }
       if (!desktopSettings.linuxTrayEnabled) { window.minimize(); return }
       if (pendingLinuxCloses.has(window)) return
       const request = Symbol()
@@ -1656,9 +1665,22 @@ async function main(): Promise<void> {
       await enterWorkspace()
     }
   }
+  if (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE) {
+    appImageWork = appImageWork.then(async () => {
+      if (process.env.APPIMAGE) await installLinuxAppImageEntry(appImageDataHome(), process.env.APPIMAGE, process.resourcesPath)
+    }).catch((error: unknown) => {
+      console.warn('Could not register the Linux AppImage desktop entry. Check desktop-file-utils (update-desktop-database) and XDG data directory permissions.', error)
+    })
+    await appImageWork
+  } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
+
   focusPrimaryWindow = (secondLaunch = false) => {
     if (quitting) return
-    if (isMandatory()) { mandatoryUI?.focus(); return }
+    if (isMandatory()) {
+      if (mainWindow) pendingLinuxCloses.delete(mainWindow)
+      mandatoryUI?.focus()
+      return
+    }
     const window = welcomeWindow ?? mainWindow
     if (window === undefined || window.isDestroyed()) {
       try { createMainWindow() } catch (error) { reportFatal(error, 'main'); return }
@@ -1679,14 +1701,6 @@ async function main(): Promise<void> {
     window.focus()
   }
 
-  if (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE) {
-    appImageWork = appImageWork.then(async () => {
-      if (process.env.APPIMAGE) await installLinuxAppImageEntry(appImageDataHome(), process.env.APPIMAGE, process.resourcesPath)
-    }).catch((error: unknown) => {
-      console.warn('Could not register the Linux AppImage desktop entry. Check desktop-file-utils (update-desktop-database) and XDG data directory permissions.', error)
-    })
-    await appImageWork
-  } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
   app.on('open-url', (event, url) => {
     event.preventDefault()
     if (url === 'dsh://open' || url === 'dsh://open/') focusPrimaryWindow()
@@ -1741,7 +1755,8 @@ async function main(): Promise<void> {
     void quitConfirmation.confirm().then((approved) => {
       if (quitting || shellInstallerOwnsQuit) return
       if (approved) { finishQuit(); return }
-      // A quit that started from closing the welcome window destroyed it; a cancelled quit needs it back.
+      // Keep a live Linux welcome window hidden or minimized when a tray quit is cancelled.
+      if (process.platform === 'linux' && welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) return
       if (!enteredWorkspace && !recovery.active) void showWelcome().catch((error: unknown) => { reportFatal(error, 'main') })
     }).catch((error: unknown) => { console.error(error); if (!quitting && !shellInstallerOwnsQuit) finishQuit() })
   })

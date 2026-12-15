@@ -66,9 +66,8 @@ kind: "package-reference"
 <a id="further-exploration"></a>
 ## 进一步探索
 
-包级约定不够用时阅读这些页面。它们从决策记录走到本插件读取的服务。
+包级约定不够用时阅读这些页面。它们涵盖本插件读取的服务与同组的上下文包。
 
-- [进程相关值改走运行时上下文](../../../.agents/notes/implemented/bug-fix/2026-10-11-process-specific-prompt-values-in-runtime-context.zh.md)——这些值为什么离开系统提示词，以及早期会话如何保持稳定。
 - [会话投影子系统](../../../docs/subsystems/session-projection.zh.md)——早期格式状态使用的投影约定。
 - [Web app bundle](../../bundle/web-app/README.zh.md)——`webApp` 服务与挂载本插件的行。
 - [Context 组地图](../README.zh.md)——同组的请求上下文包。

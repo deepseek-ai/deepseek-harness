@@ -3,6 +3,15 @@ name: Package CUA helper · Windows · x64
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      cua_windows_run_id:
+        description: '指定原始 Windows 签名产物所属的 Release publish 运行编号，留空自动查找'
+        type: string
+        default: ''
+      sign:
+        description: '在 Windows 发布机上为 npm 包签名'
+        type: boolean
+        default: false
     outputs:
       artifact-id:
         description: '包含 win-x64 helper ZIP 的产物编号'
@@ -16,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
@@ -23,52 +33,111 @@ env:
 
 jobs:
   package:
-    runs-on: windows-latest
+    runs-on: ${{ inputs.sign && 'dsh-win-package-trial' || 'windows-latest' }}
+    concurrency:
+      group: ${{ inputs.sign && 'ci4web-package' || format('cua-windows-{0}-{1}', github.run_id, github.run_attempt) }}
+      queue: max
+      cancel-in-progress: false
     timeout-minutes: 30
     defaults:
       run:
         shell: pwsh
     outputs:
-      artifact-id: ${{ steps.upload.outputs.artifact-id }}
-      run-id: ${{ github.run_id }}
-      build-key: ${{ steps.metadata.outputs.build-key }}
+      artifact-id: ${{ steps.retained.outputs.artifact-id || steps.upload.outputs.artifact-id }}
+      run-id: ${{ steps.retained.outputs.run-id || github.run_id }}
+      build-key: ${{ steps.build-inputs.outputs.build-key }}
     steps:
+      - name: Reset packaging checkout
+        if: inputs.sign
+        working-directory: ${{ runner.temp }}
+        run: |
+          $workspace = [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
+          $parent = [IO.Path]::GetFullPath($env:RUNNER_WORKSPACE)
+          if ([IO.Path]::GetDirectoryName($workspace) -ne $parent) { throw 'Checkout must be a direct child of RUNNER_WORKSPACE' }
+          for ($item = [IO.DirectoryInfo]::new($workspace); $null -ne $item; $item = $item.Parent) {
+            if ($item.Exists -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Checkout ancestors cannot be links' }
+          }
+          node -e "const fs = require('node:fs'); fs.rmSync(process.argv[1], { recursive: true, force: true, maxRetries: 3 }); fs.mkdirSync(process.argv[1])" $workspace
+          if ($LASTEXITCODE -ne 0) { throw 'Checkout cleanup failed' }
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          clean: true
+      - name: Validate Windows signing source
+        id: validate-signing-source
+        if: inputs.sign
+        run: |
+          node -e 'const { GITHUB_EVENT_NAME, GITHUB_REF } = process.env;
+          const version = JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version;
+          if (GITHUB_EVENT_NAME !== "workflow_dispatch" || (GITHUB_REF !== "refs/heads/master" && GITHUB_REF !== "refs/tags/dsh-v" + version))
+            throw Error("Windows npm signing requires a manual release from master or a matching dsh-v* tag");'
+      - name: Configure the signing runner's writable .NET directory
+        if: inputs.sign
+        run: '"DOTNET_INSTALL_DIR=$env:RUNNER_TOOL_CACHE/dotnet" >> $env:GITHUB_ENV'
       - uses: actions/setup-dotnet@v5.4.0
         with:
           dotnet-version: '10.0.x'
-      - name: Restore locked Windows helper and run protocol checks
+      - name: Record Windows CUA helper build inputs
+        id: build-inputs
         run: |
-          dotnet restore packages/experimental/cua-windows/native/cua-windows.slnx --locked-mode
+          $sdk = (& dotnet --version).Trim()
+          if ($LASTEXITCODE -ne 0 -or !$sdk) { throw 'Cannot determine .NET SDK version' }
+          $keyBytes = [Text.Encoding]::UTF8.GetBytes("$env:GITHUB_SHA`n$sdk`nwin-x64")
+          $buildKey = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($keyBytes)).ToLowerInvariant()
+          "build-key=$buildKey" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-node@v7.0.0
+        if: inputs.sign
+        with:
+          node-version: '^24.22.3'
+          package-manager-cache: false
+      - name: Find reusable signed Windows CUA helper
+        id: retained
+        if: inputs.sign
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CUA_WINDOWS_RUN_ID: ${{ inputs.cua_windows_run_id }}
+          CUA_BUILD_KEY: ${{ steps.build-inputs.outputs.build-key }}
+        run: node scripts/cua-helper/select-artifact.ts --windows
+      - uses: pnpm/action-setup@v5.0.0
+        if: inputs.sign && steps.retained.outputs.artifact-id == ''
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-cua-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Install signing dependencies
+        if: inputs.sign && steps.retained.outputs.artifact-id == ''
+        run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
+      - name: Restore locked Windows helper and run protocol checks
+        if: steps.retained.outputs.artifact-id == ''
+        run: |
+          dotnet restore packages/computer-use/cua-windows/native/cua-windows.slnx --locked-mode
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet run --project packages/experimental/cua-windows/native/tests/Protocol.Tests.csproj --configuration Release --no-restore
+          dotnet run --project packages/computer-use/cua-windows/native/tests/Protocol.Tests.csproj --configuration Release --no-restore
       - name: Publish Windows CUA helper
+        if: steps.retained.outputs.artifact-id == ''
         run: >-
-          dotnet publish packages/experimental/cua-windows/native/entry/CuaWindows.csproj
+          dotnet publish packages/computer-use/cua-windows/native/entry/CuaWindows.csproj
           --configuration Release
           --runtime win-x64
           --self-contained true
           --no-restore
           --output dist/cua-helper-win-x64
+      - name: Sign and verify Windows CUA helper
+        if: inputs.sign && steps.retained.outputs.artifact-id == ''
+        id: signing
+        run: node --import tsx/esm scripts/cua-helper/sign-windows.ts
       # Standalone helper zip contract: flat root with cua-helper.json,
       # dsh-cua-windows.exe, and its runtime files. Installed providers place
       # the same payload under native/bin/win-x64.
       - name: Add helper metadata
-        id: metadata
+        if: steps.retained.outputs.artifact-id == ''
         env:
-          GITHUB_SHA: ${{ github.sha }}
+          CUA_BUILD_KEY: ${{ steps.build-inputs.outputs.build-key }}
+          SIGNED: ${{ steps.signing.outcome == 'success' }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $directory = 'dist/cua-helper-win-x64'
+          $directory = (Resolve-Path 'dist/cua-helper-win-x64').Path
           $exe = Join-Path $directory 'dsh-cua-windows.exe'
           if (-not (Test-Path $exe -PathType Leaf)) { throw "helper executable is missing: $exe" }
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $commit = $env:GITHUB_SHA
-          $sdk = (& dotnet --version).Trim()
-          $keyBytes = [Text.Encoding]::UTF8.GetBytes("$commit`n$sdk`nwin-x64")
-          $buildKey = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($keyBytes)).ToLowerInvariant()
           $files = [ordered]@{}
           Get-ChildItem $directory -Recurse -File | Sort-Object FullName | ForEach-Object {
             $relative = [IO.Path]::GetRelativePath($directory, $_.FullName) -replace '\\', '/'
@@ -79,19 +148,19 @@ jobs:
           $metadata = [ordered]@{
             schemaVersion = 1
             platform = 'windows'
-            buildKey = $buildKey
+            buildKey = $env:CUA_BUILD_KEY
             version = $version
-            commit = $commit
+            commit = $env:GITHUB_SHA
             architecture = 'x64'
             executable = 'dsh-cua-windows.exe'
             sha256 = $files['dsh-cua-windows.exe']
-            signing = 'unsigned'
+            signing = if ($env:SIGNED -eq 'true') { 'authenticode' } else { 'unsigned' }
             files = $files
           }
           $json = $metadata | ConvertTo-Json -Depth 5
           Set-Content -Path (Join-Path $directory 'cua-helper.json') -Value "$json`n" -NoNewline -Encoding utf8NoBOM
-          Add-Content -Path $env:GITHUB_OUTPUT -Value "build-key=$buildKey`n" -NoNewline -Encoding utf8
       - name: Archive publish output
+        if: steps.retained.outputs.artifact-id == ''
         run: |
           $zipPath = 'dist/cua-helper-win-x64.zip'
           Compress-Archive -Path dist/cua-helper-win-x64/* -DestinationPath $zipPath
@@ -102,10 +171,21 @@ jobs:
             }
           } finally { $zip.Dispose() }
       - uses: actions/upload-artifact@v7.0.1
+        if: steps.retained.outputs.artifact-id == ''
         id: upload
         with:
-          name: cua-helper-windows-${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.metadata.outputs.build-key }}
+          name: cua-helper-windows-${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.build-inputs.outputs.build-key }}
           path: dist/cua-helper-win-x64.zip
           if-no-files-found: error
           compression-level: 0
+          retention-days: 14
+      - name: Retain packaging diagnostics
+        continue-on-error: true
+        if: always() && inputs.sign && steps.validate-signing-source.outcome == 'success' && steps.retained.outputs.artifact-id == ''
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: cua-windows-signing-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          path: ${{ github.workspace }}/apps/desktop/.desktop-build/packaging-runs/
+          if-no-files-found: warn
           retention-days: 14

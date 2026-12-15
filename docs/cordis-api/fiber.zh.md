@@ -36,7 +36,7 @@ effect(execute: () => Effect, label?: string): AsyncDisposable<Promise<void>>
 
 **返回**一个用于撤销该作用的清理函数，并在清理完成后结算。
 
-[源码](../../vendor/cordis/src/fiber.ts#L443)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### ctx.fiber
 
@@ -47,7 +47,7 @@ fiber: Fiber
 
 拥有此上下文的 fiber（插件运行时实例）。
 
-[源码](../../vendor/cordis/src/fiber.ts#L12)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ## Fiber 类
 
@@ -55,7 +55,7 @@ fiber: Fiber
 
 fiber 会跟踪 `ctx.plugin()` 返回的插件上下文所对应的依赖状态、原始配置与有效配置、生命周期作用和清理操作。
 
-[源码](../../vendor/cordis/src/fiber.ts#L214)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.uid
 
@@ -66,7 +66,7 @@ public uid: number | null
 
 在注册表中的唯一 id；根 fiber 的 id 为 0，dispose 后为 `null`。
 
-[源码](../../vendor/cordis/src/fiber.ts#L216)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.ctx
 
@@ -77,7 +77,7 @@ public readonly ctx: Context
 
 此 fiber 的插件运行所在的上下文（扩展自父上下文）。
 
-[源码](../../vendor/cordis/src/fiber.ts#L218)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.config
 
@@ -88,7 +88,7 @@ public config: any
 
 为下次激活保留的原始插件输入。
 
-[源码](../../vendor/cordis/src/fiber.ts#L220)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.state
 
@@ -99,7 +99,7 @@ public state
 
 当前生命周期状态；状态转换会发出 `internal/status`。
 
-[源码](../../vendor/cordis/src/fiber.ts#L222)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.dispose
 
@@ -110,7 +110,7 @@ public readonly dispose: () => Promise<void>
 
 dispose 此 fiber：卸载插件，并在清理完成后结算。
 
-[源码](../../vendor/cordis/src/fiber.ts#L224)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.committed
 
@@ -121,7 +121,7 @@ public committed: Readonly<Dict<Impl>> | undefined
 
 在依赖方清理完成前保留的所需服务实现。
 
-[源码](../../vendor/cordis/src/fiber.ts#L226)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.provisions
 
@@ -132,7 +132,7 @@ public readonly provisions: Set<Impl>
 
 此 fiber 拥有的服务实现，包括隔离域中的服务。
 
-[源码](../../vendor/cordis/src/fiber.ts#L228)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.inertia
 
@@ -143,7 +143,7 @@ public inertia: Promise<void> | undefined
 
 当前正在进行的加载或卸载转换；如果没有此类转换，则为 undefined。
 
-[源码](../../vendor/cordis/src/fiber.ts#L230)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.name
 
@@ -154,7 +154,7 @@ get name()
 
 插件的显示名称，继承自最近的具名祖先；如果不存在，则为 `'root'`。
 
-[源码](../../vendor/cordis/src/fiber.ts#L364)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.assertActive()
 
@@ -172,7 +172,7 @@ assertActive()
 
 **返回**：fiber 仍处于活动状态时不返回任何内容。
 
-[源码](../../vendor/cordis/src/fiber.ts#L379)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.effect(execute, label?)
 
@@ -203,7 +203,7 @@ effect(execute: () => Effect, label?: string): AsyncDisposable<Promise<void>>
 
 **返回**一个用于撤销该作用的清理函数，并在清理完成后结算。
 
-[源码](../../vendor/cordis/src/fiber.ts#L443)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.getEffects()
 
@@ -220,7 +220,7 @@ getEffects()
 
 **返回**：每个带标签的活动作用对应一棵 `EffectMeta` 树。
 
-[源码](../../vendor/cordis/src/fiber.ts#L596)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.rawConfig
 
@@ -232,7 +232,7 @@ get rawConfig(): unknown
 
 保留供下次激活使用的原始输入，不执行表达式求值或验证。
 
-[源码](../../vendor/cordis/src/fiber.ts#L671)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.effectiveConfig
 
@@ -247,7 +247,7 @@ get effectiveConfig(): unknown
 
 传给插件激活过程或最近一次成功保留实例的更新的对象。候选配置求值不发布结果；volatile 更新保留其中的引用。激活前为 undefined，卸载后仍可读取；需要运行中实例的调用方还应检查 `state`。
 
-[源码](../../vendor/cordis/src/fiber.ts#L686)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.resolveConfig(config)
 
@@ -270,7 +270,7 @@ resolveConfig(config: unknown): unknown
 
 **返回**候选配置的解析结果，保留 schema 返回对象的身份。
 
-[源码](../../vendor/cordis/src/fiber.ts#L698)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.await()
 
@@ -288,7 +288,7 @@ async await()
 
 **返回**：进入稳定状态后的此 fiber。
 
-[源码](../../vendor/cordis/src/fiber.ts#L776)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.restart()
 
@@ -306,7 +306,7 @@ dispose 此插件，并立即使用其当前配置重新加载。
 
 **返回**一个在重新加载完成后兑现的 promise。
 
-[源码](../../vendor/cordis/src/fiber.ts#L790)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.update(config, noSave?)
 
@@ -328,7 +328,7 @@ update(config: any, noSave = false): Awaitable<void>
 
 **返回** 可等待的更新或重启结果；同步监听器处理更新时为 undefined。
 
-[源码](../../vendor/cordis/src/fiber.ts#L805)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ## Effect
 
@@ -349,7 +349,7 @@ type Effect<T = any> =
   | AsyncEffect<T>
 ```
 
-[源码](../../vendor/cordis/src/fiber.ts#L113)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ## Disposable
 
@@ -367,7 +367,7 @@ type Effect<T = any> =
 type Disposable<T = any> = () => T
 ```
 
-[源码](../../vendor/cordis/src/fiber.ts#L104)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ## EffectMeta
 
@@ -383,7 +383,7 @@ interface EffectMeta {
 }
 ```
 
-[源码](../../vendor/cordis/src/fiber.ts#L126)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ## CordisError
 
@@ -409,7 +409,7 @@ namespace CordisError {
 }
 ```
 
-[源码](../../vendor/cordis/src/fiber.ts#L187)
+[源码](../../vendor/cordis/src/fiber.ts)
 
 ## ValidationError
 
@@ -453,4 +453,4 @@ class ValidationError extends TypeError {
 }
 ```
 
-[源码](../../vendor/cordis/src/fiber.ts#L19)
+[源码](../../vendor/cordis/src/fiber.ts)

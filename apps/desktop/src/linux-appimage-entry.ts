@@ -1,4 +1,5 @@
 /** Per-user freedesktop integration for a directly launched AppImage. */
+import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
@@ -18,13 +19,13 @@ const owned = 'X-DeepSeek-Harness-Managed=true'
  */
 export async function installLinuxAppImageEntry(dataHome: string, image: string, resources: string,
   refresh: (directory: string) => Promise<void> = async (directory) => {
-    await promisify(execFile)('update-desktop-database', [directory], { timeout: 10_000 })
+    await promisify(execFile)('update-desktop-database', [directory], { env: scrubbedParentEnv(), timeout: 10_000 })
   },
 ): Promise<void> {
   const launch = await updateLaunch(dataHome, image)
   const entry = join(dataHome, 'applications', 'deepseek-harness.desktop')
-  const info = await lstat(entry).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return undefined
+  const info = await lstat(entry).catch((error: unknown) => {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined
     throw error
   })
   if (info && !info.isFile()) return
@@ -58,7 +59,7 @@ async function updateLaunch(dataHome: string, image: string): Promise<string> {
     await symlink(image, launch)
   } catch (error) {
     if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
-    // readlink rejects regular files.
+    // The app owns this link even after a partial install. readlink rejects regular files.
     if (await readlink(launch) !== image) {
       const temporary = `${launch}.${randomUUID()}`
       await symlink(image, temporary)

@@ -38,7 +38,6 @@ Promotion requires a named product role, documented public behavior and limitati
 |---|---|---|
 | [`office-frame-forwarding-bundle`](office-frame-forwarding-bundle/README.md) | Optional Desktop native read-only Office preview | — |
 | [`client-ui-office-frame-forwarding`](client-ui-office-frame-forwarding/README.md) | Authorized native read-only Office viewing | `ctx.officePreview` |
-| [`frame-forwarding`](frame-forwarding/README.md) | Native frame forwarding for Host plugins through Desktop shared textures | `ctx.frameForwarding` |
 | [`tool-session-query`](tool-session-query/README.md) | Workspace-authorized model session search, trace, and event reads | — |
 | [`session-search`](session-search/README.md) | Optional experimental global session search tools | — |
 | [`session-auto-resume`](session-auto-resume/README.md) | Optional resumption of the Sessions a Host restart interrupted, with a Web recovery card | `ctx.sessionAutoResume` |
@@ -62,6 +61,7 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`cot-translation-bundle`](cot-translation-bundle/README.md) | Default-disabled reasoning translation composition | — |
 | [`speech-to-text`](speech-to-text/README.md) | Named speech recognition providers | `ctx.speechToText` |
 | [`speech-to-text-sensevoice`](speech-to-text-sensevoice/README.md) | Managed local SenseVoice inference | — |
+| [`speech-to-text-deepseek`](speech-to-text-deepseek/README.md) | DeepSeek cloud speech recognition through `/v1/tools/asr` | — |
 | [`api-speech-to-text`](api-speech-to-text/README.md) | Authenticated transient transcription Remote | `ctx.speechController` |
 | [`client-ui-voice-input`](client-ui-voice-input/README.md) | Microphone capture and guarded draft insertion | — |
 | [`client-ui-connectors`](client-ui-connectors/README.md) | Default-disabled Connectors tab of the Plugins page: lists, installs, and opens the official connectors and manages custom MCP servers | — |
@@ -76,17 +76,11 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`read-aloud-bundle`](read-aloud-bundle/README.md) | Default-disabled optional read-aloud composition | — |
 | [`client-ui-stats`](client-ui-stats/README.md) | Per-turn and per-step context, timing, cache, and tool cost for Web | — |
 | [`client-ui-sidechat`](client-ui-sidechat/README.md) | `/side` forks the conversation into a side conversation in the right Sidebar | — |
-| [`client-ui-rewind`](client-ui-rewind/README.md) | Retract a sent message: continue from before it in a new Session that takes the current one's place | `ctx.rewind` |
 | [`auto-review`](auto-review/README.md) | Explicit Web layer for same-model review before each native or PTC inner tool call | — |
 | [`subagent-oar`](subagent-oar/README.md) | Run standalone external coding-agent tasks through OAR | `ctx.subagents` |
 | [`tool-subagent-oar`](tool-subagent-oar/README.md) | Select a configured external agent for each delegated task | `ctx.tools` |
 | [`claude-code-mods`](claude-code-mods/README.md) | Run Claude Code mods as plugins: their hook chains on harness extension points and a band above the prompt | `ctx.claudeCodeMods` |
 | [`client-ui-claude-code-mods`](client-ui-claude-code-mods/README.md) | The Web band that draws a mod's tree above the prompt and sends button clicks back | — |
-| [CUA](cua/README.md) | Application/window objects, authorized execution, and permission controls. | `ctx.cuaAccess` |
-| [macOS CUA](cua-macos/README.md) | Swift native execution and platform preparation. | `ctx.computerUse` |
-| [Windows CUA](cua-windows/README.md) | Native application and window operations through Windows UI Automation. | `ctx.computerUse` |
-| [`cua-bundle`](cua-bundle/README.md) | Optional Computer Use switch for PTC sessions | — |
-| [`cua-mcp`](cua-mcp/README.md) | Computer Use as an MCP stdio server for external agent harnesses, served by the `cua-mcp` profile | — |
 | [`timeline`](timeline/README.md) | Task trees, progress bars, and interval reports for the current session | `ctx.timeline` |
 | [`computer-use-cua-driver-mcp`](computer-use-cua-driver-mcp/README.md) | Use an installed Cua Driver through MCP | `ctx.computerUse` |
 | [`computer-use-cua-driver-native`](computer-use-cua-driver-native/README.md) | Embed the Cua Driver native npm runtime | `ctx.computerUse` |
@@ -115,6 +109,8 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`exec-host-ssh-config`](exec-host-ssh-config/README.md) | Contributes concrete OpenSSH aliases through the SSH provider | registers on `ctx.execHosts` |
 | [`exec-host`](exec-host/README.md) | Runs tool-owned functions in a daemon on another machine, with calls back to host handlers | `ctx.execHosts` |
 | [`exec-host-ssh`](exec-host-ssh/README.md) | Reaches the execution host daemon over OpenSSH with strict host-key checking | registers on `ctx.execHosts` |
+| [`tool-exec-host`](tool-exec-host/README.md) | Lets the model switch the host that tool calls run on among registered execution hosts | `ctx.toolExecHosts` |
+| [`client-ui-exec-host`](client-ui-exec-host/README.md) | Optional bundle adding a New Session option that chooses the execution host and directory for tool calls | `ctx.execHostOption` |
 | [`forge`](forge/README.md) | Code host provider registry with shared change request polling | `ctx.forge` |
 | [`forge-github`](forge-github/README.md) | GitHub provider that reads pull requests through the host GitHub CLI | registers a provider on `ctx.forge` |
 | [`forge-gitlab`](forge-gitlab/README.md) | GitLab provider that reads and writes merge requests through the host GitLab CLI | registers a provider on `ctx.forge` |

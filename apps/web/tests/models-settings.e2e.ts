@@ -341,6 +341,10 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     const reasoning = custom.getByRole('group', { name: '推理等级 1' })
     await reasoning.getByRole('switch', { name: '推理等级 1' }).click()
     await reasoning.getByRole('button', { name: '删除档位 medium', exact: true }).click()
+    // Off carries the value this gateway takes to turn reasoning off.
+    await reasoning.getByRole('button', { name: '添加档位', exact: true }).click()
+    await reasoning.getByRole('combobox', { name: '档位 3' }).selectOption('off')
+    await reasoning.getByLabel('off API 参数值').fill('none')
     await custom.getByRole('button', { name: '创建提供商', exact: true }).click()
 
     const row = dialog.getByText('Acme Gateway', { exact: true }).first()
@@ -348,10 +352,11 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     const document = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
     expect(document).toContain('acme-gateway:')
     expect(document).toContain('reasoningEfforts:')
+    expect(document).toContain('off: none')
     await expect(scaffold.ctx.llm.resolveModelInfo('acme-gateway', 'acme-large')).resolves.toMatchObject({
       context: { contextWindow: 1_000_000 },
       inputModalities: ['text', 'image'],
-      reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] },
+      reasoning: { efforts: [{ id: 'off', name: 'Off' }, { id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] },
     })
 
     // The tag follows the adapter's installed catalog: this route is in no
@@ -383,8 +388,9 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     // The stored levels come back as rows beside the values they send.
     const reasoning = dialog.getByRole('group', { name: '推理等级 1' })
     expect(await reasoning.getByRole('combobox').evaluateAll(selects => selects.map(select => (select as HTMLSelectElement).value)))
-      .toEqual(['low', 'high'])
+      .toEqual(['low', 'high', 'off'])
     expect(await reasoning.getByLabel('high API 参数值').inputValue()).toBe('high')
+    expect(await reasoning.getByLabel('off API 参数值').inputValue()).toBe('none')
     await assertModelInputLayout(page, dialog)
     const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(DECLARED_EDIT_EXPECTED, snapshot, MODE)
@@ -411,7 +417,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     // The level keeps its id and name; only its wire spelling changed.
     await expect(scaffold.ctx.llm.resolveModelInfo('acme-gateway', 'acme-large')).resolves.toMatchObject({
       inputModalities: ['text'],
-      reasoning: { efforts: [{ id: 'low' }, { id: 'high', name: 'High' }] },
+      reasoning: { efforts: [{ id: 'off' }, { id: 'low' }, { id: 'high', name: 'High' }] },
     })
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
@@ -654,7 +660,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       'acme-gateway': { models: [
         { id: 'order-second', name: 'order-second' },
         { id: 'order-third', name: 'order-third' },
-        { id: 'acme-large', input: ['image'], reasoningEfforts: { low: 'low', high: 'deep' } },
+        { id: 'acme-large', input: ['image'], reasoningEfforts: { low: 'low', high: 'deep', off: 'none' } },
       ] },
       'minimax-cn': { apiKeyEnv: 'MINIMAX_CN_API_KEY', baseURL: 'https://gateway.minimax.example/v1' },
     } })

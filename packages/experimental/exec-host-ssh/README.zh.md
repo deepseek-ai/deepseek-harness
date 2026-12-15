@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在本地安装 `ssh` 和 `ssh-keygen`，将本提供方与注册表一起挂载。目标机器需要 SSH 服务端，无需预装 Node。Linux 和 macOS 使用 POSIX shell；原生 Windows 通过 OpenSSH 使用 Windows PowerShell。提供方在首次使用时准备守护进程，默认路径为 SSH 用户主目录下的 `~/.cache/dsh/daemon/daemon-1.js`。可将 `daemonPath` 设为目标系统原生格式的绝对路径来覆盖默认值。
+在本地安装 `ssh` 和 `ssh-keygen`，将本提供方与注册表一起挂载。目标机器需要 SSH 服务端，无需预装 Node：提供方使用目标机器 `PATH` 上已有的兼容 Node 和 `rg`，只安装缺失的部分。Linux 和 macOS 使用 POSIX shell；原生 Windows 通过 OpenSSH 使用 Windows PowerShell。提供方在首次使用时准备守护进程，默认路径为 SSH 用户主目录下的 `~/.cache/dsh/daemon/daemon-1.js`。可将 `daemonPath` 设为目标系统原生格式的绝对路径来覆盖默认值。
 
 ```yaml
 - name: '@deepseek-ai/dsh-exec-host'
@@ -42,7 +42,7 @@ kind: "package-reference"
 | `displayName` | `host` | 面向用户的展示名称，允许重复 |
 | `host` | 必填 | OpenSSH 目标或别名 |
 | `daemonPath` | 远程 `~/.cache/dsh/daemon/daemon-<协议 major>.js` | 可选的绝对目标路径；守护进程缺失或早于所需能力时自动安装 |
-| `node` | 未设置 | 指定目标机器上已安装的 Node 可执行文件，不使用受管理的 Node |
+| `node` | 未设置 | 指定目标机器上已安装的 Node 可执行文件；未设置时，提供方使用目标机器 `PATH` 上兼容的 Node，若没有则使用受管理的 Node |
 | `bootstrap.node.version` | `24.22.3` | 受管理的 Node 的确切版本，也适用于本地提供的可执行文件 |
 | `bootstrap.node.sources` | `https://nodejs.org/dist`, `https://npmmirror.com/mirrors/node` | HTTPS 分发源的基础 URL；第一个源提供非默认版本的校验值 |
 | `bootstrap.node.file` | 未设置 | 适用于目标机器的可信、已解包的 Node 可执行文件的本地路径；不要与 `node` 同时配置 |
@@ -58,9 +58,13 @@ kind: "package-reference"
 | `bootstrap.ripgrep.file` | 未设置 | 已解包的本地 ripgrep 可执行文件路径；文件须匹配目标机器对应的固定构建 |
 | `bootstrap.ripgrep.downloadTimeoutMs` | 10000 | 一次 ripgrep tarball 下载允许的总时长 |
 | `bootstrap.ripgrep.setupTimeoutMs` | 20000 | 整个 ripgrep 准备过程允许的时长，涵盖每次下载尝试、校验、上传和安装；须小于注册表的 `connectTimeoutMs` |
-| `bootstrap.downloadStallTimeoutMs` | 5000 | 探测 Node 分发源或校验文件的时限，以及下载 ripgrep 时连续未收到数据的时限 |
+| `bootstrap.downloadStallTimeoutMs` | 5000 | 探测 Node 分发源或校验文件的时限、目标机器 `PATH` 上的 `rg` 报告版本的时限，以及下载 ripgrep 时连续未收到数据的时限 |
 
 [配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-exec-host-ssh)提供完整字段参考。不同注册项可能冲突时，应设置不同的 handle。展示名称不用于选择执行主机。
+
+### 连接进度
+
+打开连接期间，提供方通过[这次打开的进度报告器](../exec-host/README.zh.md#registry-and-execution)报告自己进入了 `connect`、`platform`、`node`、`daemon` 和 `ripgrep` 阶段，并报告诊断日志行。注册表补充 `start` 阶段。日志会写明解析后的 SSH 目标、平台与版本、所使用的目标机器 `PATH` 上的 Node 和 `rg`、缓存命中或下载与上传路径、安装的路径以及失败原因；日志不包含凭据。取消打开连接的调用后，一旦没有其他调用等待同一次打开，正在运行的 SSH 命令即被中止。非致命的 ripgrep 失败会记录一条警告，而连接仍然成功；同一提供方之后的打开会记录它跳过 ripgrep 准备，并省略该阶段。
 
 ### 主机密钥
 
@@ -77,14 +81,16 @@ kind: "package-reference"
 <a id="binary-bootstrap"></a>
 ### 二进制文件准备
 
+只有目标机器的 `PATH` 上没有可用的可执行文件时，提供方才安装该可执行文件：可用的 `node` 指版本符合守护进程要求的 Node 版本范围的 `node`，可用的 `rg` 指报告 ripgrep 14.0.0 或更高版本的 `rg`。提供方在原位置使用找到的可执行文件，且不应用该可执行文件对应的任何 `bootstrap` 设置，包括 `file`；不在守护进程要求的 Node 版本范围内的 `bootstrap.node.version` 仍会导致连接失败。该 `PATH` 是非交互式 SSH 命令获得的 `PATH`，其中通常没有仅由交互式 shell 的启动文件添加的目录；请用 `node` 指定该 `PATH` 之外的 Node 可执行文件。
+
 在 `bootstrap.node` 和 `bootstrap.ripgrep` 下分别配置受管理的 Node 和 ripgrep。离线安装时，为要提供的每个可执行文件设置 `file`，使用本地绝对路径或以 `~/` 开头的路径。没有匹配的缓存时，提供方直接上传已提供的文件，不访问下载源。如果既没有匹配的缓存，也未提供文件，提供方先尝试在目标机器上下载。若目标机器下载失败且 SSH 连接仍可用，则改由本宿主下载，再通过 SSH 的标准输入上传。上传无需守护进程或 SFTP。
 
 <a id="node-runtime"></a>
 ### Node 运行时
 
-验证 SSH 主机密钥后，提供方检测目标机器的操作系统和架构，并复用 SSH 用户的 `~/.cache/dsh/daemon/node/` 中已校验的可执行文件。如果没有可用的缓存，提供方先在目标机器上探测配置的分发源并下载。若这个过程失败，本宿主会探测分发源并下载同一目标平台的构建，校验其 SHA-256 摘要，再通过 SSH 的标准输入发送文件内容。下载停滞时，只要该阶段还有剩余时间，提供方就会尝试下一个分发源。目标机器通过 curl 的低速检查判断是否停滞，本宿主则根据距上次收到响应体数据的时间判断。持续收到数据的下载可以使用该阶段的全部剩余时间。此过程无需已安装的守护进程或 SFTP。两种方式都在运行前校验下载内容，且只发布完整的可执行文件。
+验证 SSH 主机密钥后，提供方检测目标机器的操作系统和架构，并查询目标机器 `PATH` 上的 `node` 的版本。该版本符合守护进程要求的 Node 版本范围（`^24.22.3 || >=26.13.1`）时，提供方用该可执行文件启动守护进程，既不下载也不安装 Node。否则，提供方复用 SSH 用户的 `~/.cache/dsh/daemon/node/` 中已校验的可执行文件。如果没有可用的缓存，提供方先在目标机器上探测配置的分发源并下载。若这个过程失败，本宿主会探测分发源并下载同一目标平台的构建，校验其 SHA-256 摘要，再通过 SSH 的标准输入发送文件内容。下载停滞时，只要该阶段还有剩余时间，提供方就会尝试下一个分发源。目标机器通过 curl 的低速检查判断是否停滞，本宿主则根据距上次收到响应体数据的时间判断。持续收到数据的下载可以使用该阶段的全部剩余时间。此过程无需已安装的守护进程或 SFTP。两种方式都在运行前校验下载内容，且只发布完整的可执行文件。
 
-提供方为默认 Node 版本的以下构建固定 SHA-256 校验值：macOS x64 和 ARM64、Windows x64 和 ARM64，以及 Linux x64（glibc 或 musl）、ARM64（glibc）、ppc64le 和 s390x。对于非默认版本，请指定与守护进程兼容的确切版本（`^24.22.3 || >=26.13.1`）。提供方信任配置中第一个 HTTPS 分发源提供的 `SHASUMS256.txt`；其他分发源只提供与校验值相符的文件。如果提供方能识别目标平台，但没有发布兼容的归档，请将 `bootstrap.node.file` 设为适用于该平台和所选版本的可信、已解包的本地 Node 可执行文件路径。如果无法识别目标平台，但目标机器能运行 POSIX shell 命令或 Windows PowerShell，请用 `node` 指定目标机器上已安装的 Node 可执行文件。不要同时配置 `bootstrap.node.file` 和 `node`。
+提供方为默认 Node 版本的以下构建固定 SHA-256 校验值：macOS x64 和 ARM64、Windows x64 和 ARM64，以及 Linux x64（glibc 或 musl）、ARM64（glibc）、ppc64le 和 s390x。对于非默认版本，请指定与守护进程兼容的确切版本（`^24.22.3 || >=26.13.1`）。提供方信任配置中第一个 HTTPS 分发源提供的 `SHASUMS256.txt`；其他分发源只提供与校验值相符的文件。如果提供方能识别目标平台，但没有发布兼容的归档，请将 `bootstrap.node.file` 设为适用于该平台和所选版本的可信、已解包的本地 Node 可执行文件路径。如果目标平台（例如其他 Unix）没有受管理的构建，但目标机器能运行 POSIX shell 命令或 Windows PowerShell，则使用目标机器 `PATH` 上兼容的 Node 连接；否则请用 `node` 指定目标机器上已安装的 Node 可执行文件。不要同时配置 `bootstrap.node.file` 和 `node`。
 
 在 macOS 和 Linux 上，远程下载使用 `curl`，安装程序需要 `tar` 解包，并用 `sha256sum` 或 `shasum` 校验。原生 Windows 需要 Windows PowerShell；远程下载还需要 `curl.exe` 8.4 或更高版本，以限制下载大小。注册表的 `connectTimeoutMs` 默认为 60 秒，获取 Node、通过 SSH 上传、安装守护进程以及可选的 ripgrep 安装共用这一时限。网络较慢或调大 `bootstrap.node.downloadTimeoutMs` 时，请延长这一时限。
 
@@ -102,11 +108,11 @@ kind: "package-reference"
 
 ### ripgrep
 
-`glob` 和 `grep` 工具在目标机器上运行 ripgrep。守护进程就绪后，提供方从本地搜索所用的 `@vscode/ripgrep` 发布版本安装 ripgrep，放在守护进程旁的 `rg-<版本>-<平台>-<架构>`，其中平台和架构取自目标机器的 Node，并以指向该文件的 `--ripgrep` 启动守护进程。源码为该发布版本中每个 Linux 与 macOS 包固定版本、tarball 完整性值以及其 `package/bin/rg` 的 SHA-256 摘要。该路径上摘要相符的普通文件会被复用，因此后续连接不再下载；摘要不同的文件会被替换。
+`glob` 和 `grep` 工具在目标机器上运行 ripgrep。提供方在检查守护进程文件的同时，以 `--version` 运行目标机器 `PATH` 中第一个可执行的 `rg`，时限为 `bootstrap.downloadStallTimeoutMs`。它报告 ripgrep 14.0.0 或更高版本时，提供方以指向该可执行文件的 `--ripgrep` 启动守护进程，不安装任何内容；更早的发布版本在使用 `--sort` 时输出的 `--files` 结果未排序，而 `glob` 按 ripgrep 输出的顺序返回路径。否则，守护进程就绪后，提供方从本地搜索所用的 `@vscode/ripgrep` 发布版本安装 ripgrep，放在守护进程旁的 `rg-<版本>-<平台>-<架构>`，其中平台和架构取自目标机器的 Node，并以指向该文件的 `--ripgrep` 启动守护进程。源码为该发布版本中每个 Linux 与 macOS 包固定版本、tarball 完整性值以及其 `package/bin/rg` 的 SHA-256 摘要。该路径上摘要相符的普通文件会被复用，因此后续连接不再下载；摘要不同的文件会被替换。
 
 没有匹配的缓存时，提供方按配置顺序尝试从各 npm 注册表下载，并校验 tarball 的 `sha512` 完整性值和解包后可执行文件的 SHA-256 摘要。每个 tarball 的大小上限为 64 MiB。离线安装时，`bootstrap.ripgrep.file` 指向的可执行文件也必须与固定摘要相符，否则安装失败，且不会尝试联网。远程安装程序在发布前校验摘要，然后将权限为 0755 的私有 `rg-*.upload-*` 文件重命名到目标路径。这样会替换目标路径上的符号链接，而不会跟随链接。如果安装进程在发布前被强制终止，最多只会留下该私有临时文件。
 
-如果未能在 `bootstrap.ripgrep.setupTimeoutMs` 内完成 ripgrep 准备，或安装因其他原因失败，守护进程不带 `--ripgrep` 启动。提供方记录失败原因，`glob` 和 `grep` 在该执行主机上以 `SEARCH_FAILED` 失败。在提供方重新加载之前，后续连接会跳过 ripgrep 安装。
+如果未能在 `bootstrap.ripgrep.setupTimeoutMs` 内完成 ripgrep 准备，或安装因其他原因失败，守护进程不带 `--ripgrep` 启动。提供方记录失败原因，`glob` 和 `grep` 在该执行主机上以 `SEARCH_FAILED` 失败。在提供方重新加载之前，后续连接会跳过 ripgrep 的查找和安装。
 
 ### 独立执行主机
 
@@ -125,11 +131,12 @@ kind: "package-reference"
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 配置、注册表贡献、信任决策和 SSH 连接 |
-| [`src/bootstrap/daemon.ts`](src/bootstrap/daemon.ts) | 远程前置条件、守护进程协议与能力比对，以及守护进程与 ripgrep 的原子安装 |
+| [`src/bootstrap/daemon.ts`](src/bootstrap/daemon.ts) | 远程前置条件、守护进程协议与能力比对、`PATH` 上 `rg` 的查找，以及守护进程与 ripgrep 的原子安装 |
 | [`src/bootstrap/ripgrep.ts`](src/bootstrap/ripgrep.ts) | 目标机器与本宿主共用的 ripgrep tarball 下载、校验与解包 |
 | [`src/openssh.ts`](src/openssh.ts) | 有效设置、主机密钥验证与命令启动 |
-| [`src/bootstrap/node-runtime.ts`](src/bootstrap/node-runtime.ts), [`src/bootstrap/runtime-platform.ts`](src/bootstrap/runtime-platform.ts), [`src/bootstrap/node-installer-posix.ts`](src/bootstrap/node-installer-posix.ts), [`src/bootstrap/node-installer-windows.ts`](src/bootstrap/node-installer-windows.ts) | 选择发布版本和分发源，限制每次镜像尝试的时长，检测目标机器，并将每个操作以参数形式传给静态的 POSIX 或 PowerShell 安装程序 |
+| [`src/bootstrap/node-runtime.ts`](src/bootstrap/node-runtime.ts), [`src/bootstrap/runtime-platform.ts`](src/bootstrap/runtime-platform.ts), [`src/bootstrap/node-installer-posix.ts`](src/bootstrap/node-installer-posix.ts), [`src/bootstrap/node-installer-windows.ts`](src/bootstrap/node-installer-windows.ts) | 选择发布版本和分发源，限制每次镜像尝试的时长，检测目标机器及其 `PATH` 上的 Node，并将每个操作以参数形式传给静态的 POSIX 或 PowerShell 安装程序 |
 | [`src/bootstrap/binary-install.ts`](src/bootstrap/binary-install.ts) | 在目标机器上安装，失败时改由本宿主下载并上传，以及两个安装程序共用的本地文件限量读取 |
+| [`src/progress.ts`](src/progress.ts) | 丢弃进度的报告器；在打开连接的过程之外运行的准备阶段默认使用它，文件复制的准备阶段即是如此 |
 
 </details>
 
@@ -163,6 +170,7 @@ kind: "package-reference"
 - 每次打开连接都会启动一个 SSH 进程和全新的远程守护进程。底层连接共享由 OpenSSH 的 `ControlMaster` 设置决定。关闭 SSH 后，只有当远程守护进程观察到其输入已关闭时，远程函数才会结束；本提供方不提供远程进程监管器。
 - 远程登录向 stdout 输出内容会破坏协议信道。
 - 信任记录通过 `knownHostsFile` 管理，尚无专用的信任设置页面。
+- 目标机器的 `PATH` 上有可用的 Node 或 `rg` 时，没有任何设置能让提供方在该目标机器上安装相应的受管理的 Node 或固定版本的 ripgrep；`node` 指定该目标机器上的其他 Node 可执行文件。
 - 除非 Node 以 `NODE_USE_ENV_PROXY` 启动，否则目标机器下载 ripgrep 时会忽略代理环境变量。只能经代理访问 npm 注册表的目标机器可以改用本宿主下载 ripgrep。
 
 <a id="dev-note"></a>

@@ -85,7 +85,7 @@ export interface ViewerAccessFacts {
    * Read on every binding computation of a share that exposes plugin methods and never captured, so a
    * registration and its withdrawal decide the reader's next call. It answers from memory without reading
    * the disk, because every decision, every `allows()` filter, and every forwarded event computes bindings
-   * ([read path](../../../../../.agents/notes/implemented/architecture/2026-11-28-liveshare-viewer-offer-read-path.md)).
+   * ([design history](../../../../../.agents/notes/archived/architecture/2026-11-28-liveshare-viewer-offer-read-path.md)).
    * This is an offer, not a grant: the share's own selection decides what it exposes.
    * @returns The offered endpoints, empty while no plugin offers any.
    */

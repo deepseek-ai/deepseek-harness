@@ -6,3 +6,4 @@ recording: authored
 header:
   class: linear-plugin
   pin: true
+  toolSchemasSource: mcp-resources

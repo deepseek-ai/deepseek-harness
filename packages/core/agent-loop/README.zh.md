@@ -29,7 +29,7 @@ kind: "package-reference"
 
 `maxParallelToolCalls` 是 volatile 正整数 Config 字段，默认值为 `10`；`1` 表示串行执行。循环在每个批次调用 `execute()` 时传入当前值，其优先级高于根注册表自身的上限。实时修改从下一个批次生效。生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-agent-loop) 列出所有接受的字段。
 
-已移除的 `agents` 配置键会导致配置校验失败；请通过 `ctx.agents` 创建和恢复 Agent。
+循环会忽略旧版 `agents` 设置。省略该字段、传入空数组或传入假值（如 `null`、`false`、`0` 或 `""`）时，循环会静默启动。其他值会在每次加载插件时产生一条警告。请通过 `ctx.agents` 创建和恢复 Agent。
 
 ### 创建或恢复 agent
 
@@ -220,8 +220,6 @@ loop 在发布工厂前等待必需的注册完成。它对模型选择和 inbox
 - **分类是一元的**：安全性取决于比较同级调用或资源的调用必须保持独占（[原理](../../../.agents/notes/implemented/feature/2026-07-10-parallel-tool-call-execution.zh.md)）。
 - **根上下文关停的持久化**：存在活跃 Agent 时，关停根上下文可能使最终的 `turn/end` 仅留在内存中，未写入持久化日志。Agent teardown 完成不保证该事件已保存。
 - **此前已关闭的不一致历史**：失败步骤恢复不会改写已关闭历史轮次中尚无结果的调用。
-- **配置标签默认对应新会话**：省略 `sessionId` 时，每次启动都会创建新的 `${id}-session-<uuid>`；如需确切的恢复或创建行为，必须显式提供稳定的 `sessionId`，而 `resumeSessionId` 要求已有持久化历史。
-- **配置 agent 没有逐 agent persona 字段或 setup 钩子**：它们使用部署 persona；只有编程式 `ctx.agents.create()` / `resume()` 工厂选项支持带作用域的 persona 与工具组合。
 - **没有内置轮次预算**：工具调用或 steering 会让当前轮次继续；限制失控轮次的策略必须从既有生命周期扩展点（如 `agent/turn-stopping`）执行取消。
 
 <a id="dev-note"></a>

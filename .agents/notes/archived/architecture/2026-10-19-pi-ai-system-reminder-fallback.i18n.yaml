@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-10-19-pi-ai-system-reminder-fallback.md
+2026-10-19-pi-ai-system-reminder-fallback.md: b88eff80e6eb95efa7c167d731ea032d8ed2b8cf
+2026-10-19-pi-ai-system-reminder-fallback.zh.md: f99f7471629b15c633694d3da7b0b339460958e6

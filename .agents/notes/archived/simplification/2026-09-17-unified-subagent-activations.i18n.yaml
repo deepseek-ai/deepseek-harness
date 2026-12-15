@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/simplification/2026-09-17-unified-subagent-activations.md
+2026-09-17-unified-subagent-activations.md: 73020e2a7fdbb0e25f77a42073e5e8d7803a646c
+2026-09-17-unified-subagent-activations.zh.md: a653228dbd422089ceafa20eba8c20c086334839

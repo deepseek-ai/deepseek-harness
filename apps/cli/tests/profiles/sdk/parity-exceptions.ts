@@ -88,6 +88,8 @@ export const presetConfigParityExceptions: readonly ParityException[] = [
     'workspace-controller', 'directory-picker', 'plugin-inventory', 'open-in-app', 'shared-texture', 'session-log-download',
     'message-feedback', 'message-quotes', 'session-stats', 'session-turn-outline', 'workspace-changes', 'deepseek-chat-import',
   ]),
+  { kind: 'config', key: 'device-hub', side: 'desktop',
+    reason: 'Device Hub tracks browser logins and presence for the Web client. The SDK has no browser login.' },
   ...desktopOnlyRows(desktopOnly, ['desktop-product-telemetry', 'product-analytics']),
   { kind: 'config', key: 'web-runtime', side: 'desktop', reason: webSurface },
   { kind: 'config', key: 'harness-dev-context', side: 'desktop', reason: harnessSource },
@@ -102,4 +104,8 @@ export const presetConfigParityExceptions: readonly ParityException[] = [
   { kind: 'config', key: 'workspace-dependencies:/config/source', reason: primaryRuntime },
   { kind: 'config', key: 'workspace-dependencies:/config/root', reason: primaryRuntime },
   { kind: 'config', key: 'skill-office:/config/pythonEnvironment', reason: primaryRuntime },
+  ...desktopOnlyRows(
+    'Computer use is a built-in Web and Desktop setting, off by default, whose rows load the native providers and window previews; the SDK reaches Computer use through the cua-mcp profile instead.',
+    ['ui-cua', 'cua-runtime'],
+  ),
 ]

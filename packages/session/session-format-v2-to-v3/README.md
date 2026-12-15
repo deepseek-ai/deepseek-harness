@@ -167,8 +167,8 @@ The [stage](src/migration.ts) owns synchronous per-artifact sequence maps, messa
 ## Further Exploration
 
 - [Released V1 to V2](../session-format-v1-to-v2/README.md) — frozen preceding conversion and source codec.
-- [System-prompt surface decision](../../../.agents/notes/implemented/architecture/2026-09-02-system-prompt-as-surface-node.md) — prompt ownership and protected-head rationale.
-- [Canonical V3 envelope decision](../../../.agents/notes/implemented/architecture/2026-09-06-v3-canonical-session-envelopes.md) — strict acceptance and validation ownership.
+- [System-prompt package](../../core/system-prompt/README.md) — prompt assembly, `system/message` heads, and section updates.
+- [Sessions subsystem](../../../docs/subsystems/session.md) — canonical `request/header` acceptance and surface envelopes.
 
 -----
 

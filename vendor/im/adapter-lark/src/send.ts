@@ -7,17 +7,15 @@
  *
  * ## `sendPayload`: create vs reply vs reply in a thread
  *
- * - Reply (`POST /im/v1/messages/{message_id}/reply`) when the message answers another one: `SendContext.quote` (the
- *   `<quote id>` of the tree, part 0 only), an explicit thread id (`Target.thread: string`, answered against a matching
- *   referrer, the previous part's thread root, or the platform's first message in that thread), or — when the caller
- *   asked for the referrer's thread (`Target.thread === true`) or the referrer itself is threaded — the referrer's
- *   message. A topic-mode group puts every message in a thread, so a message that was created instead of replied would
- *   land outside the topic.
- * - `reply_in_thread` is set in that case: an explicit `Target.thread` requests it and a threaded referrer requires
- *   it, or the reply would leave the thread it answers.
- * - Otherwise create (`POST /im/v1/messages?receive_id_type=…`). `receive_id_type` is read from the chat id
- *   ({@link receiveIdTypeOf}): a Lark `ChatRef.id` is a `chat_id` (`oc_…`) for both group and p2p chats, but a caller
- *   may also address a user directly, so an `ou_…` / `on_…` id is sent as an `open_id` / `union_id`.
+ * - Thread chat (`target.chat.type === 'thread'`): always replies via `POST /im/v1/messages/{message_id}/reply` with
+ *   `reply_in_thread: true`, answering `SendContext.quote` when present (part 0 with `<quote>`) and otherwise
+ *   `target.chat.rootMessageId` (no quote, or part 1+ of a multi-part message). No platform lookup is needed because
+ *   the child thread `ChatRef` already carries its enclosing parent chat and root message anchor.
+ * - Non-thread chat with `SendContext.quote`: replies via `POST /im/v1/messages/{message_id}/reply` without
+ *   `reply_in_thread`.
+ * - Non-thread chat without a quote: creates via `POST /im/v1/messages?receive_id_type=…`. `receive_id_type` is read
+ *   from `parentChatOf(target.chat).id` ({@link receiveIdTypeOf}): a Lark `ChatRef.id` is a `chat_id` (`oc_…`) for
+ *   both group and p2p chats, while a direct user id (`ou_…` / `on_…`) is sent as `open_id` / `union_id`.
  * - `uuid` (deduplicated by the platform for one hour) is `sha256(<idempotencyKey>#<part index>)[0..32]`, via
  *   `idempotencyUuid`. It is per part, because one logical message may be several platform messages and the core
  *   retries `sendPayload` on `retryable`/`rate-limit` failures; without an idempotency key the caller accepted that a
@@ -37,9 +35,10 @@
  */
 
 import {
-  PlatformError, type MessageHandle, type SendContext, type SentPart, type Target,
+  createThreadChat, isThreadChat, parentChatOf, PlatformError, type ChatRef, type MessageHandle, type SendContext,
+  type SentPart, type Target,
 } from '@deepseek-ai/cordis-plugin-im-core'
-import { isDict, type LarkChatKind, type LarkReferrer } from './api/events.ts'
+import { isDict, nonEmpty, type LarkChatKind, type LarkReferrer } from './api/events.ts'
 import type { LarkReceiveIdType } from './api/client.ts'
 import type { LarkBot } from './bot.ts'
 import { idempotencyUuid } from './modes/shared.ts'
@@ -58,79 +57,59 @@ export type LarkPartKind =
 
 /** Whether a message is answered with the reply route, and whether that reply must join a thread. */
 export interface LarkReplyPlan {
-  /** Message the reply answers; absent when no anchor is known yet (create, or resolve `threadId` first). */
+  /** Message the reply answers; absent when creating a top-level message. */
   messageId?: string
-  /** Explicit thread id that still needs platform anchor lookup or quote-thread verification before sending. */
-  threadId?: string
-  /** Set `reply_in_thread`: an explicit thread was requested or the answered message lives in one. */
+  /** Set `reply_in_thread`: true when publishing into a child thread chat. */
   inThread: boolean
 }
 
 /**
  * The `receive_id_type` of a target: a Lark chat id of either chat type is a `chat_id`; a bare user id is sent
- * as the identity it names. A decoded inbound chat carries the `chat_id` of the conversation even when it is a p2p
- * chat, so `chat_id` is the default.
+ * as the identity it names. For a child thread chat, the enclosing parent chat id is inspected.
  *
  * @param target - target chat.
  * @returns `chat_id` (default), `open_id` for an `ou_…` id or `union_id` for an `on_…` id.
  */
 export function receiveIdTypeOf(target: Target): LarkReceiveIdType {
-  const id = target.chat.id
+  const id = parentChatOf(target.chat).id
   if (id.startsWith('ou_')) return 'open_id'
   if (id.startsWith('on_')) return 'union_id'
   return 'chat_id'
 }
 
-/** Whether a decoded referrer already proves membership in the requested thread. */
-function referrerMatchesThread(referrer: LarkReferrer | undefined, threadId: string): referrer is LarkReferrer {
-  return referrer !== undefined
-    && (referrer.threadId === threadId || referrer.rootId === threadId || referrer.messageId === threadId)
-}
-
 /**
  * Decide between creating a message and replying to one, and whether the reply joins a thread.
  *
- * @param bot - the adapter (its `referrerOf` narrowing).
- * @param target - target chat, its `thread` request and its referrer.
+ * @param bot - the adapter (for error diagnostics).
+ * @param target - target chat.
  * @param ctx - send context of this part (`quote` is the `<quote id>`, present on part 0 only).
  * @returns the reply target and the thread verdict.
- * @throws PlatformError `invalid` (`published: 'no'`) when an explicit thread id cannot address a thread of `target.chat`.
+ * @throws PlatformError `invalid` (`published: 'no'`) when a thread chat target is malformed or addresses a non-chat id.
  */
 export function replyPlan(bot: LarkBot, target: Target, ctx: SendContext): LarkReplyPlan {
-  const rawReferrer = bot.referrerOf(target)
-  const referrer = rawReferrer?.chatId === target.chat.id ? rawReferrer : undefined
-  if (typeof target.thread === 'string') {
-    const threadId = target.thread.trim()
-    if (!threadId) {
-      throw new PlatformError('invalid', `${bot.id}: thread id must not be empty`, { published: 'no' })
+  if (target.chat.type === 'thread') {
+    if (!isThreadChat(target.chat) || target.chat.parent.type === 'thread' || !target.chat.parent.id.trim()) {
+      throw new PlatformError(
+        'invalid',
+        `${bot.id}: thread chat "${target.chat.id}" must carry a non-thread parent and rootMessageId`,
+        { published: 'no' },
+      )
     }
-    if (receiveIdTypeOf(target) !== 'chat_id') {
-      throw new PlatformError('invalid', `${bot.id}: cannot publish to thread ${threadId} outside a chat`, { published: 'no' })
+    const rootMessageId = target.chat.rootMessageId.trim()
+    if (!rootMessageId) {
+      throw new PlatformError('invalid', `${bot.id}: thread rootMessageId must not be empty`, { published: 'no' })
     }
-    if (ctx.quote !== undefined) {
-      if (referrer?.messageId === ctx.quote && referrerMatchesThread(referrer, threadId)) {
-        return { messageId: ctx.quote, inThread: true }
-      }
-      return { messageId: ctx.quote, threadId, inThread: true }
+    if (receiveIdTypeOf({ chat: target.chat.parent }) !== 'chat_id') {
+      throw new PlatformError(
+        'invalid',
+        `${bot.id}: cannot publish to thread "${target.chat.id}" outside a chat`,
+        { published: 'no' },
+      )
     }
-    if (referrerMatchesThread(referrer, threadId)) {
-      const anchor = referrer.rootId ?? referrer.messageId
-      if (anchor !== undefined) return { messageId: anchor, inThread: true }
-    }
-    const first = ctx.previous[0]
-    if (first !== undefined) {
-      const raw = isDict(first.raw) ? first.raw : undefined
-      const rootId = typeof raw?.root_id === 'string' && raw.root_id.length > 0 ? raw.root_id : undefined
-      return { messageId: rootId ?? first.id, inThread: true }
-    }
-    return { threadId, inThread: true }
+    return { messageId: ctx.quote ?? rootMessageId, inThread: true }
   }
-  const wantsThread = target.thread === true
-  const threaded = referrer?.threadId !== undefined
-  // Without a quote the message still answers its referrer when it has to stay in that message's thread.
-  const messageId = ctx.quote ?? (wantsThread || threaded ? referrer?.messageId : undefined)
-  if (messageId === undefined) return { inThread: false }
-  return { messageId, inThread: wantsThread || threaded }
+  if (ctx.quote !== undefined) return { messageId: ctx.quote, inThread: false }
+  return { inThread: false }
 }
 
 /**
@@ -190,92 +169,12 @@ function partUuid(ctx: SendContext): string | undefined {
   return key === undefined ? undefined : idempotencyUuid(key, ctx.index)
 }
 
-/** Classify a pre-send read failure as unpublished so anchor resolution never reports an uncertain publication. */
-async function unpublishedRead<T>(bot: LarkBot, operation: () => Promise<T>): Promise<T> {
-  try {
-    return await operation()
-  } catch (error) {
-    const classified = PlatformError.is(error) ? error : bot.classify(error)
-    if (classified.published === 'no') throw classified
-    throw new PlatformError(classified.kind, classified.message, {
-      ...classified.code === undefined ? {} : { code: classified.code },
-      ...classified.retryAfterMs === undefined ? {} : { retryAfterMs: classified.retryAfterMs },
-      published: 'no',
-      cause: classified.cause ?? error,
-    })
-  }
-}
-
-/**
- * Resolve the platform message id a reply answers, looking up or verifying an explicit `Target.thread` when the target
- * carried no matching referrer.
- */
-async function resolveReplyMessageId(
-  bot: LarkBot,
-  target: Target,
-  plan: LarkReplyPlan,
-  signal: AbortSignal | undefined,
-): Promise<string | undefined> {
-  const { threadId } = plan
-  if (threadId === undefined) return plan.messageId
-  if (plan.messageId !== undefined) {
-    const quotedId = plan.messageId
-    const items = await unpublishedRead(bot, () => bot.api.getMessage(quotedId, {}, signal))
-    const item = items.find(entry => entry.message_id === quotedId)
-    if (!item || item.chat_id !== target.chat.id) {
-      throw new PlatformError(
-        'invalid',
-        `${bot.id}: quoted message ${quotedId} is absent from chat ${target.chat.id}`,
-        { published: 'no' },
-      )
-    }
-    if (item.thread_id !== threadId && item.root_id !== threadId && item.message_id !== threadId) {
-      throw new PlatformError(
-        'invalid',
-        `${bot.id}: quoted message ${quotedId} does not belong to thread ${threadId}`,
-        { published: 'no' },
-      )
-    }
-    return quotedId
-  }
-  if (threadId.startsWith('om_')) {
-    const items = await unpublishedRead(bot, () => bot.api.getMessage(threadId, {}, signal))
-    const root = items.find(entry => entry.message_id === threadId)
-    if (!root || root.chat_id !== target.chat.id) {
-      throw new PlatformError(
-        'invalid',
-        `${bot.id}: thread root ${threadId} is absent from chat ${target.chat.id}`,
-        { published: 'no' },
-      )
-    }
-    return threadId
-  }
-  const page = await unpublishedRead(
-    bot,
-    () => bot.api.listMessages({
-      container_id_type: 'thread',
-      container_id: threadId,
-      sort_type: 'ByCreateTimeAsc',
-      page_size: 1,
-    }, signal),
-  )
-  const anchor = page.items?.find(entry => typeof entry.message_id === 'string' && entry.message_id.length > 0)
-  if (!anchor?.message_id || anchor.chat_id !== target.chat.id) {
-    throw new PlatformError(
-      'invalid',
-      `${bot.id}: thread ${threadId} has no anchor message in chat ${target.chat.id}`,
-      { published: 'no' },
-    )
-  }
-  return anchor.message_id
-}
-
 /**
  * Publish one serialized payload: create, reply, or reply inside a thread.
  *
- * @param bot - the adapter (its REST client and referrer contract).
+ * @param bot - the adapter (its REST client).
  * @param payload - the mode's `{ msg_type, content }` body.
- * @param target - target chat, its thread request and its referrer.
+ * @param target - target chat.
  * @param ctx - part index, quote target and send options.
  * @returns the published part: platform message id, the kind it was published as, send time and the raw answer.
  * @throws PlatformError `invalid` when the platform answered without a message id (the message may exist, so
@@ -292,14 +191,13 @@ export async function sendMessagePayload(
   const uuid = partUuid(ctx)
   const plan = replyPlan(bot, target, ctx)
   const signal = ctx.options.signal
-  const replyMessageId = await resolveReplyMessageId(bot, target, plan, signal)
-  const answer = replyMessageId === undefined
+  const answer = plan.messageId === undefined
     ? await bot.api.createMessage(receiveIdTypeOf(target), {
       ...body,
       receive_id: target.chat.id,
       ...uuid === undefined ? {} : { uuid },
     }, signal)
-    : await bot.api.replyMessage(replyMessageId, {
+    : await bot.api.replyMessage(plan.messageId, {
       ...body,
       ...uuid === undefined ? {} : { uuid },
       ...plan.inThread ? { reply_in_thread: true } : {},
@@ -311,20 +209,28 @@ export async function sendMessagePayload(
     })
   }
   const time = Date.now()
-  const chatType: LarkChatKind = target.chat.type
+  const parent = parentChatOf(target.chat)
+  const createdTopicPost = plan.messageId === undefined && nonEmpty(answer.thread_id) !== undefined
+  let chat: ChatRef | undefined
+  let chatType: LarkChatKind
+  if (createdTopicPost) {
+    const topicParent: ChatRef = { id: parent.id, type: 'topic', ...parent.name === undefined ? {} : { name: parent.name } }
+    chat = createThreadChat(topicParent, id)
+    chatType = 'topic'
+  } else {
+    chatType = parent.type === 'thread' ? 'group' : parent.type
+  }
   const referrer: LarkReferrer = {
     receivedAt: time,
     chatType,
-    chatId: target.chat.id,
+    chatId: parent.id,
     messageId: id,
-    ...answer.thread_id ? { threadId: answer.thread_id } : {},
-    ...answer.root_id ? { rootId: answer.root_id } : {},
   }
   return {
     id,
     kind: partKindOf(request),
     time,
-    ...answer.thread_id ? { thread: { id: answer.thread_id, ...answer.root_id ? { root: answer.root_id } : {} } } : {},
+    ...chat === undefined ? {} : { chat },
     referrer,
     raw: answer,
   }

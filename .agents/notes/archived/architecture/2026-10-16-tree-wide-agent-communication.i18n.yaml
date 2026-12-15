@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/archived/architecture/2026-10-16-tree-wide-agent-communication.md
+2026-10-16-tree-wide-agent-communication.md: a79b11a0cd0c010f9482c343bd43ecb78958daf9
+2026-10-16-tree-wide-agent-communication.zh.md: 8b132449123cc5996e57d4be62432cdfb232a625

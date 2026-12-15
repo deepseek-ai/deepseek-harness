@@ -290,7 +290,7 @@ describe('connection node half', () => {
       const connection = ctx.get('connection') as HostConnectionHandle
       const auth = await BrowserAuth.create(ctx[Context.root], ctx.credentials, 30)
       const exchange = fakeResponse()
-      auth.authorizeIndex(fakeRequest({ host: 'localhost' }, auth.authenticatedUrl('http://localhost/')), exchange.response)
+      await auth.authorizeIndex(fakeRequest({ host: 'localhost' }, auth.authenticatedUrl('http://localhost/')), exchange.response)
       const cookie = exchange.state.headers?.['set-cookie']?.split(';', 1)[0]
       if (cookie === undefined) throw new Error('default cookie missing')
       const admitted = connection.admit(fakeRequest({ host: 'localhost', cookie }))
@@ -813,13 +813,15 @@ describe('operator-scoped connect', () => {
     } finally { await host.dispose() }
   })
 
-  it('keeps all browser cookies on the shared operator and creates independent API operators', async () => {
+  it('reuses the Peer for one browser login and gives each new browser login and API connection its own Peer', async () => {
     const host = await mounted()
     try {
       const cookie = await browserCookie(host.ctx, 'localhost')
       const browserPeer = admitted(host.connection, cookie)
       expect(browserPeer).not.toBe(host.connection.browserPeer)
-      expect(admitted(host.connection, await browserCookie(host.ctx, 'localhost'))).toBe(browserPeer)
+      const otherCookie = await browserCookie(host.ctx, 'localhost')
+      expect(admitted(host.connection, otherCookie)).not.toBe(browserPeer)
+      expect(admitted(host.connection, cookie)).toBe(browserPeer)
       const api = await connect(host, '', { cookie })
       expect(admitted(host.connection, api.cookie)).not.toBe(browserPeer)
       const second = await connect(host, '', { cookie: api.cookie })

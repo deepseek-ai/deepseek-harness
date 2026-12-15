@@ -95,22 +95,26 @@
   box-sizing: border-box;
   position: fixed;
   position-anchor: var(--dsh-model-anchor);
-  top: max(12px, var(--dsh-frame-overlay-top, 12px));
-  left: 12px;
-  /* Anchor insets stay linear because scroll compensation runs after layout. */
-  right: anchor(right);
-  bottom: calc(anchor(top) + 8px);
+  /* Insets stay auto and margins hold the 8px gap and the window edges: WebKit
+     keeps a card in a `display: contents` portal on a sticky trigger that moves
+     while the transcript grows only when position-area places it; anchor()
+     insets, with or without fallbacks, leave it behind. */
+  position-area: top span-left;
+  margin: max(12px, var(--dsh-frame-overlay-top, 12px)) 0 8px 12px;
   align-self: safe end;
   justify-self: safe end;
-  margin: 0;
+  position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline, --dsh-model-tall, --dsh-model-viewport;
   z-index: 1100;
   display: flex;
   flex-direction: column;
-  /* Rows size the card up to its visible bounds; longer names ellipsize. */
+  /* Rows size the card up to its visible bounds; longer names ellipsize. The
+     percentage bound keeps a wider row inside the placement area left of the
+     trigger's right edge: a row that overflowed it would select a fallback,
+     and Chromium keeps a selected fallback after the row narrows again. */
   width: fit-content;
   height: fit-content;
   min-width: min(240px, calc(100vw - 24px));
-  max-width: min(420px, calc(100vw - 24px));
+  max-width: min(420px, calc(100vw - 24px), calc(100% - 12px));
   max-height: min(360px, calc(100dvh - 96px));
   overflow: hidden;
   padding: 4px;
@@ -131,6 +135,26 @@
 
 .settingsMenu {
   width: min(240px, calc(100vw - 24px));
+}
+
+/* Fallbacks keep the card inside the window: above or below the trigger on its
+   right or left edge, then over it on its right edge, then anywhere in the
+   window. The last option always fits, so a resize never keeps an earlier
+   choice. Chromium stops trying after five fallbacks once it remembers an
+   earlier choice, so the list holds five. */
+@position-try --dsh-model-tall {
+  position-area: span-all span-left;
+  margin: max(12px, var(--dsh-frame-overlay-top, 12px)) 0 12px 12px;
+  align-self: safe start;
+  max-height: min(360px, calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px))));
+}
+
+@position-try --dsh-model-viewport {
+  position-area: span-all;
+  margin: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 12px;
+  align-self: safe start;
+  justify-self: safe start;
+  max-height: min(360px, calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px))));
 }
 
 .status,

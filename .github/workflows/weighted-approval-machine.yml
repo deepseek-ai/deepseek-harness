@@ -215,6 +215,20 @@ jobs:
           owner: deepseek-harness
           repositories: deepseek-harness
           permission-pull-requests: write
+      # The team read token needs organization members read only. It runs only when
+      # DSH_PRODUCT_APPROVAL_TEAM is set; continue-on-error keeps a failed mint from blocking
+      # retraction of a stale native review, and the publisher fails closed without this token.
+      - name: Create team read token
+        id: team-token
+        if: vars.DSH_PRODUCT_APPROVAL_TEAM != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          client-id: ${{ vars.DSH_APPROVAL_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}
+          owner: deepseek-harness
+          repositories: deepseek-harness
+          permission-members: read
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.10'
@@ -226,10 +240,12 @@ jobs:
       - name: Evaluate weighted approval
         env:
           READ_TOKEN: ${{ steps.read-token.outputs.token }}
+          TEAM_READ_TOKEN: ${{ steps.team-token.outputs.token }}
           APPROVAL_TOKEN: ${{ secrets.DSH_APPROVAL_BOT_TOKEN }}
           COMMENT_TOKEN: ${{ steps.comment-token.outputs.token }}
           COMMENT_APP_SLUG: ${{ steps.comment-token.outputs.app-slug }}
           REVIEW_RESULT_JSON: ${{ needs.review_coverage.outputs.review_result }}
           REVIEW_RESULT_HEAD_SHA: ${{ needs.review_coverage.outputs.head_sha }}
           DSH_APPROVAL_REVIEW_SCOPE: ${{ vars.DSH_APPROVAL_REVIEW_SCOPE }}
+          DSH_PRODUCT_APPROVAL_TEAM: ${{ vars.DSH_PRODUCT_APPROVAL_TEAM }}
         run: node .github/review-ownership/publish-approval.mjs

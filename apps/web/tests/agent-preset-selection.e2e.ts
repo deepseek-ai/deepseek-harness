@@ -8,7 +8,8 @@
 // answers `agent-preset/locked` to anything else. A session that already has
 // turns and records no preset still has the choice, in its composer.
 //
-// Zero model calls: no replay fixture mounts, so a stray stream fails loud.
+// Zero model calls, except the first-prompt scenario and its one scripted reply: no replay fixture mounts
+// elsewhere, so a stray stream fails loud.
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -21,6 +22,7 @@ import {
 } from '@deepseek-ai/dsh-session'
 import { SUBAGENT_DESCRIPTOR_VERSION } from '@deepseek-ai/dsh-subagent'
 import { createSystemMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { ReplayOverrideDoc } from '@deepseek-ai/dsh-llm-replay'
 import {
   captureStableAria, compareOrRefreshGolden, launchWebScaffold, seedSession, watchConsole,
   webSnapshotMode, type WebScaffold,
@@ -583,6 +585,76 @@ it('offers a started Session that records no preset its choice in the composer u
       await browser?.close()
     } finally {
       await scaffold.close()
+    }
+  }
+}, 120_000)
+
+it.skipIf(MODE === 'record')('keeps the composer chip and its notice out while a new Session sends its first prompt', async () => {
+  const replayDir = await mkdtemp(join(tmpdir(), 'dsh-web-e2e-preset-first-prompt-'))
+  const replayOverride = join(replayDir, 'replay.override.json')
+  const doc: ReplayOverrideDoc = [{
+    kind: 'chunks',
+    chunks: [
+      { type: 'block-start', index: 0, blockType: 'text' },
+      { type: 'text-delta', index: 0, text: 'Scripted reply.' },
+      { type: 'block-end', index: 0, block: { type: 'text', text: 'Scripted reply.' } },
+      { type: 'usage', usage: { inputTokens: 16, outputTokens: 4 } },
+      { type: 'finish', reason: { kind: 'stop' } },
+    ],
+  }]
+  await writeFile(replayOverride, JSON.stringify(doc))
+  const scaffold = await launchWebScaffold({
+    agentPresets: { default: 'standard' }, replayFixture: join(replayDir, 'override-only.jsonl'), replayOverride,
+  })
+  let browser: Browser | undefined
+  try {
+    browser = await chromium.launch()
+    const page = await newEnglishPage(browser, undefined, { composerPresetNotice: 'pending' })
+    const tripwire = watchConsole(page)
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-agent-preset-first-prompt'))
+    await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await connectFreshWorkspace(page, scaffold.workspaceCwd, 'agent-preset-first-prompt')
+    const composer = page.locator('[data-composer-input][contenteditable="true"]').last()
+
+    // A new Session records its preset and can change it until its first turn starts, and the page stops
+    // treating the Session as blank once the prompt is accepted. The chip must stay out in between, so every
+    // element added under the composer card is checked, however briefly it is attached.
+    await page.evaluate(() => {
+      const seen: string[] = []
+      const selector = 'button[aria-label^="Agent preset: "], [role="note"]'
+      new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (!(node instanceof Element) || node.closest('[data-composer-card]') === null) continue
+            const found = node.matches(selector) ? [node] : [...node.querySelectorAll(selector)]
+            for (const element of found) seen.push(element.getAttribute('aria-label') ?? element.getAttribute('role') ?? '')
+          }
+        }
+      }).observe(document.body, { subtree: true, childList: true })
+      Object.assign(window, { composerPresetElementsAdded: seen })
+    })
+    const settled = scaffold.whenTurnSettled(30_000)
+    await composer.fill('First prompt of a new Session')
+    await composer.press('Enter')
+    await page.getByText('Scripted reply.', { exact: true }).waitFor({ timeout: 15_000 })
+    await settled
+
+    const added = await page.evaluate(() => (window as Window & { composerPresetElementsAdded?: string[] }).composerPresetElementsAdded)
+    expect(added).toEqual([])
+    // The preset is fixed from that turn on, and only the header names it.
+    await page.locator('[class*="titleRow"]').getByText('Standard mode', { exact: true }).waitFor({ timeout: 15_000 })
+    expect(await page.getByRole('button', { name: /^Agent preset: / }).count()).toBe(0)
+    expect(tripwire.pageErrors).toEqual([])
+    expect(tripwire.warnings).toEqual([])
+  } finally {
+    try {
+      await browser?.close()
+    } finally {
+      try {
+        await scaffold.close()
+      } finally {
+        await rm(replayDir, { recursive: true, force: true })
+      }
     }
   }
 }, 120_000)

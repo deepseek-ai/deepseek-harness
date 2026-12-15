@@ -9,26 +9,26 @@
   en: da5060e577578ea7
   zh: 2e77d570e32d8938
 /deepseek-harness-architecture/profiles-and-bundles:
-  en: ca630c86d77bcf46
-  zh: b4abd5d793077755
+  en: 5015ed02ac269e3c
+  zh: 6329c2d0d4f3aeaf
 /deepseek-harness-architecture/application-launch:
-  en: 439427ea91fc4a60
-  zh: 218b354ffc6b3a31
+  en: 7f3826bb35c6db1f
+  zh: d6f618bef9f21a44
 /deepseek-harness-architecture/desktop-application:
-  en: b9eeb18645121a8b
-  zh: 70d87a12c43e042a
+  en: 509f6420f69e3f35
+  zh: 25299e2af015c3ce
 /deepseek-harness-architecture/core-packages:
   en: 085658309003d2c0
   zh: 75aca89669eb91ed
 /deepseek-harness-architecture/events:
-  en: 8b87255d577187a5
-  zh: 026be77a9f3db68e
+  en: b702e2e34f6b8bb7
+  zh: 5a46375a8461e05d
 /deepseek-harness-architecture/turn-flow:
-  en: e978837ac7b19b2e
-  zh: a07057ae8e73531b
+  en: 91e0e9d42b4a409c
+  zh: 5058086194a6e395
 /deepseek-harness-architecture/session-log:
-  en: c619495ba84f5d9c
-  zh: 1e02f68d91977c1e
+  en: 0b5bbfbc63b42ae7
+  zh: 90b66dbe831bb905
 /deepseek-harness-architecture/capability-seams:
   en: 1d425c445bfcc931
   zh: 834d486f88e68edf

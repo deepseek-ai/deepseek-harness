@@ -79,7 +79,7 @@ export type CustomServersList =
   }
 
 /** A tool whose MCP server configuration the import reads. */
-export type ImportSourceKind = 'codex' | 'claude-code'
+export type ImportSourceKind = 'codex' | 'claude-code' | 'kimi-code' | 'zcode'
 
 /**
  * Why a found server cannot be imported; each kind has an `import.blocked.<kind>` dictionary entry. `detail` is the
@@ -109,12 +109,14 @@ export interface ImportItem {
 
 /**
  * One source file of a scan: absent, unreadable because the file cannot be read (`access`) or does not parse into
- * the expected tables (`syntax`), or read with the servers it holds.
+ * the expected tables (`syntax`), or read with the servers it holds. `servers` leaves out, and `held` counts, each
+ * server that a server row the form can edit already holds: the row has the server's name, or one that differs only
+ * in case, `-`, or `_`, and the URL, or the command, arguments, and working directory, that an import would write.
  */
 export type ImportSource = { readonly kind: ImportSourceKind; readonly path: string } & (
   | { readonly state: 'missing' }
   | { readonly state: 'unreadable'; readonly reason: 'access' | 'syntax' }
-  | { readonly state: 'read'; readonly servers: readonly ImportItem[] })
+  | { readonly state: 'read'; readonly servers: readonly ImportItem[]; readonly held: number })
 
 /** One previewed item to import, with the digest the preview gave it. */
 export interface ImportPick {

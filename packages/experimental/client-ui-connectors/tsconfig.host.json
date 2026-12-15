@@ -10,6 +10,8 @@
     "src/import/claude-code.ts",
     "src/import/codex.ts",
     "src/import/index.ts",
+    "src/import/kimi-code.ts",
+    "src/import/zcode.ts",
     "src/index.ts",
     "src/server-copy.ts",
     "src/server-form.ts",

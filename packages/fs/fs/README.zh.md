@@ -70,14 +70,7 @@ kind: "package-reference"
 
 ### `fs/*` 策略事件
 
-本包声明四个由消费方与观察策略共享的事件。意图 waterfall 由一个决策方负责；观察记录同步执行并携带不透明参与者。调用方在变更前分派对应意图，之后记录已完成的效果。
-
-| 事件 | 用途 |
-|---|---|
-| `fs/write-intent` | 写入与移动目标的防护。 |
-| `fs/edit-intent` | 字面量编辑、补丁与移动源的防护。 |
-| `fs/delete-intent` | 删除源的防护。 |
-| `fs/observed` | 补丁/写入：存在及版本；删除：缺失；移动：目标存在，仅在源已删除时记录源缺失。 |
+本包声明四个由消费方与观察策略共享的事件：意图 waterfall 由一个决策方负责，观察记录同步执行并携带不透明参与者。调用方在变更前分派对应意图，之后记录已完成的效果。事件列表与签名见[文件系统子系统](../../../docs/subsystems/filesystem.zh.md#fs-events)。
 
 ### 不变式
 
@@ -99,7 +92,7 @@ kind: "package-reference"
 - [fs-sandbox](../fs-sandbox/README.zh.md)——实现该约定的沙箱强制后端。
 - [tool-fs](../tool-fs/README.zh.md)——消费 `ctx.fs` 的面向模型工具。
 - [fs-observation-policy](../fs-observation-policy/README.zh.md)——通过 `fs/*` 事件防护变更的策略插件。
-- [能力 seam 笔记](../../../.agents/notes/implemented/architecture/2026-06-13-capability-seams.zh.md)——文件系统栈为何拆分为约定、提供方、策略与工具。
+- [能力 seam](../../../docs/glossary.zh.md#capability-seam)——文件系统栈为何拆分为约定、提供方、策略与工具。
 
 -----
 

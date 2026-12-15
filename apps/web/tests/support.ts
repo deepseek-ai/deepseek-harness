@@ -624,7 +624,7 @@ export async function foldControlLayout(control: Locator, row: Locator, name: st
   expanded: string | null
 }> {
   const rowBox = await row.evaluate((element, selector) => {
-    const mark = element.querySelector('[data-state]')!.getBoundingClientRect()
+    const mark = (element.querySelector('[data-state], [data-activity-icon]') ?? element.querySelector('[data-activity-status-slot]'))!.getBoundingClientRect()
     return {
       height: element.getBoundingClientRect().height,
       markCenter: mark.left + mark.width / 2,

@@ -16,13 +16,13 @@ export async function readDesktopSettings(userData: string): Promise<DesktopSett
   const file = new DesktopSettingsFile(userData)
   const result = await file.initialize()
   const preference = result.kind === 'ready' ? result.fields.allowTestAuthPopupWindow : undefined
-  const tray = result.kind === 'ready' ? result.document.linuxTrayEnabled : undefined
-  if (tray !== undefined && typeof tray !== 'boolean') {
+  const tray = result.kind === 'ready' ? result.fields.linuxTrayEnabled : undefined
+  if (tray?.kind === 'invalid') {
     try { console.warn(`desktop settings: ${file.path}: linuxTrayEnabled must be a boolean`) } catch (_logError) {
       // An unavailable diagnostic stream must not block startup or discard other preferences.
     }
   }
-  const linuxTrayEnabled = tray !== false
+  const linuxTrayEnabled = tray?.kind === 'valid' ? tray.value : true
   if (preference?.kind === 'valid') return { linuxTrayEnabled, updates: { allowTestAuthPopupWindow: preference.value } }
   const error = result.kind === 'error' ? result.error : preference?.kind === 'invalid' ? preference.error : undefined
   if (error) {

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在 IM 聊天中直接执行斜杠命令，而不将命令文本发送给模型。`/stop` 取消当前聊天正在运行的轮次，`/clear` 与 `/new` 将以该聊天为 home 的会话重置为全新上下文，`/status` 报告会话 id、模型、运行状态、排队消息数与最近活动时间，`/help` 列出可用命令，配置在 `passthrough` 中的命令（如 `/compact`）则转发给 `dsh` 命令注册表执行。本插件挂载在 `im/message` 事件链最前端，直接在聊天中回复结果，并将非命令消息继续向后传递。特权命令可配置为仅允许指定管理员执行。
+在 IM 聊天中直接执行斜杠命令，而不将命令文本发送给模型。`/stop` 取消当前聊天及其来源分派会话的运行中轮次，`/clear` 与 `/new` 重置以该聊天为默认目标的 `resettable` 会话，`/status` 报告会话 id、模型、状态、排队数与最近活动时间，`/help` 列出可用命令，`/compact` 等透传命令通过 `ctx.commands` 执行。由于话题线程本身是子聊天，命令会自然作用在当前聊天或线程上。本插件前置挂载于 `im/message`，直接回复结果，并可限制仅管理员执行特权命令。
 
 ## 目录
 
@@ -54,12 +54,12 @@ kind: "package-reference"
 
 | 命令 | 行为 | 默认 `zh` 回复 |
 |---|---|---|
-| `/stop` | 取消绑定到该聊天的所有运行中会话（若消息位于某个被会话绑定的话题线程内，则仅取消绑定到该线程的会话） | `已停止 {count} 个会话。` |
-| `/clear` | 重置该聊天中 `owner` 在 `resettable` 列表内的 `home` 会话 | `已重置 {count} 个会话，下一轮对话将使用新的上下文。` |
+| `/stop` | 取消以当前聊天（或话题线程聊天）为默认 `chat` 的所有运行中会话，以及接纳来源下正在运行的分派会话 | `已停止 {count} 个会话。` |
+| `/clear` | 重置以当前聊天为默认 `chat` 且 `owner` 在 `resettable` 列表内的会话 | `已重置 {count} 个会话，下一轮对话将使用新的上下文。` |
 | `/new` | 与 `/clear` 相同 | `已重置 {count} 个会话，下一轮对话将使用新的上下文。` |
-| `/status` | 报告该聊天 `home` 会话的会话 id、模型、运行状态、收件箱排队消息数以及最近活动距今时间 | 五行 `标签：值` 文本 |
+| `/status` | 报告当前聊天（默认 `chat` 为该聊天）主会话的会话 id、模型、运行状态、收件箱排队消息数以及最近活动距今时间 | 五行 `标签：值` 文本 |
 | `/help` | 列出内置命令以及已在 `ctx.commands` 中注册的 `passthrough` 命令 | `可用命令：` 加每条命令一行 |
-| `<passthrough>` | 针对该聊天的 `home` 会话执行 `ctx.commands` 中注册的同名命令 | 命令自身的返回文本，或 `已完成。` |
+| `<passthrough>` | 针对以当前聊天为默认 `chat` 的主会话执行 `ctx.commands` 中注册的同名命令 | 命令自身的返回文本，或 `已完成。` |
 
 当没有匹配的运行中会话或可操作会话时，插件仍会回复 `没有正在运行的会话。`、`没有可重置的会话。` 或 `当前聊天还没有会话。`。被 `allow: 'admins'` 拒绝的发送者会收到 `你没有权限执行这个命令。`。若带副作用的命令在回执落定前中断，重放重试会回复 `该命令此前已开始执行，但结果未能落盘（结果未知，未重复执行）。`。`/status` 与 `/help` 不会修改会话状态，因此始终对所有发送者开放。
 
@@ -77,7 +77,7 @@ kind: "package-reference"
 
 `SessionCommands` 协调四个服务：`ctx.im`（查询会话、停止与重置）、`ctx.commands`（列出并执行透传命令）、`ctx.agents`（读取活动 agent 的运行状态与收件箱队列）与 `ctx.storageDomain`（`im_session_commands` 存储域）。执行按 `message.key` 串行化。命令回执在 `im_session_commands` 中遵循 `pending` → 执行副作用 → `done` 的两阶段生命周期：在执行带副作用的命令（`/stop`、`/clear`、`/new` 或 `passthrough` 命令）之前，`SessionCommands` 先持久化一条包含目标会话列表的 `pending` 回执，再执行命令（重置调用传入由 `message.key` 派生的 `operationId` 与当前 `expectedGeneration`，使未决的 `/clear` 或 `/new` 重跑时既不会重复推进代次也不会误重置后续代次），随后在调用 `event.reply` 前将回执更新为包含回复文本的 `done` 状态并返回 `{ kind: 'handled', by: 'session-commands', sessions }`。若透传命令的 `execute()` 返回 `undefined`，则回滚该 `pending` 回执以便重试继续透传。若重试或重启再次进入 `im/message`，`done` 回执会直接重放而不会在已变更的会话状态上重新求值，中断遗留的 `pending` 回执则会落定为带 `interrupted` 提示的 `done` 回执而不会重跑副作用；`done` 与 `pending` 回执均在超过 `retentionMs` 后过期清理。
 
-目标会话从 `ctx.im.sessions.forChat(chat)` 中选取：若消息位于某个话题线程内，且存在限定在该线程（`binding.thread === message.thread.id`）的会话，则仅以这些线程会话为目标；否则以绑定到该聊天的所有会话为目标。`/clear` 与 `/new` 会进一步筛选出 `binding.home === true` 且 `record.owner` 在 `resettable` 列表中的会话。
+由于话题线程被建模为独立的子聊天，`ctx.im.sessions.forChat(chat)` 会直接返回默认 `chat` 等于 `message.chat.key` 的会话（无论是顶层聊天还是子话题线程聊天）。`/clear`、`/new`、`/status` 与透传命令均作用于这些会话，其中 `/clear` 与 `/new` 会进一步筛选出 `owner` 位于 `resettable` 列表中的记录。`/stop` 除了作用于这些会话外，还会包含接纳来源下处于活动状态的分派会话（`im:dispatcher:<source id>`），从而让用户在多聊分派会话服务的任意聊天中都可以执行 `/stop`，即使该聊天并非分派会话的默认 `chat`。
 
 ### 源码结构
 
@@ -118,11 +118,11 @@ kind: "package-reference"
 `@deepseek-ai/dsh-im-session-commands` 当前存在以下限制：
 
 - **群聊命令必须 `@` 机器人** — 群聊中未 `@` 机器人的 `/stop` 不会被本插件执行，而是会传递给后续监听器。
-- **`/stop` 会停止目标范围内的全部运行中会话** — 不支持通过参数指定只停止某一个会话或单个后台任务。
+- **`/stop` 会停止目标范围内的全部运行中会话** — 它会停止所有以当前聊天（或话题线程聊天）为默认 `chat` 的运行中会话以及来源下正在运行的分派会话，不支持通过参数指定只停止某一个会话或单个后台任务。
 - **`/clear` 与 `/new` 行为完全相同** — 两者都会立即推进会话代次并切换上下文，不提供历史归档、撤销或导出功能。
-- **仅重置 `resettable` 中列出的 owner** — 默认 `resettable: ['dispatcher']` 下，其他插件创建的会话不会被 `/clear` 或 `/new` 重置。共享分派会话的 home 是它最先收到消息的聊天，因此只有该聊天能重置它。
+- **仅重置 `resettable` 中列出的 owner** — 默认 `resettable: ['dispatcher']` 下，其他插件创建的会话不会被 `/clear` 或 `/new` 重置。共享分派会话的默认 `chat` 是它最先收到消息的聊天，因此只有该聊天能重置它。
 - **重置会话会改变 `sessionId`** — 重置前由旧 `sessionId` 启动的后台任务仍关联在旧 id 上，不会出现在新会话的 `task_list` 中。
-- **`/status` 要求聊天存在 `home` 会话** — 若当前聊天尚无 `home: true` 的会话，`/status` 会回复 `当前聊天还没有会话。`；若会话的 agent 尚未加载到内存，排队消息数显示为 `0`。
+- **`/status` 要求当前聊天存在默认会话** — 若 `ctx.im.sessions.forChat(chat)` 未返回任何以当前聊天为默认 `chat` 的会话，`/status` 会回复 `当前聊天还没有会话。`；若会话的 agent 尚未加载到内存，排队消息数显示为 `0`。
 - **未注册的 `passthrough` 命令会继续向后传递** — 若 `passthrough` 中配置的命令名未在 `ctx.commands` 中注册，该消息会作为普通文本交给后续路由策略。
 - **内置回复仅支持 `zh` 与 `en`** — `locale` 仅可在这两套内置文案表之间切换。
 - **`admins` 仅按用户 id 匹配** — 管理员校验比对的是 `message.sender.id` 或 `${bot}|${message.sender.id}`，不匹配用户显示名称。

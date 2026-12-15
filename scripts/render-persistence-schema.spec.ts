@@ -42,7 +42,7 @@ function fixture(optional = true): PersistenceSchemaInventory {
       { kind: 'primitive', type: 'string' },
     ]
     return eventRoot(event, nodes, types, index => ({
-      names: index === 3 ? ['ErrorInfo'] : [], sources: index === 3 ? ['packages/core/example/src/types.ts:8'] : [],
+      names: index === 3 ? ['ErrorInfo'] : [], sources: index === 3 ? ['packages/core/example/src/types.ts'] : [],
     }))
   })
   return { formatVersion: 1, roots, types: [...types.values()] }
@@ -73,18 +73,16 @@ describe('persistence schema catalog', () => {
 
   it('renders historical source paths and nested headings within their reference section', () => {
     const current = fixture()
-    const inventory = { ...current, types: current.types.map(type => ({ ...type, sources: type.sources.map(source => source.replace(/:\d+$/u, '')) })) }
-    const definitions = renderPersistenceSchemaDefinitions(inventory, 'en', () => undefined, 3)
+    const definitions = renderPersistenceSchemaDefinitions(current, 'en', () => undefined, 3)
     expect(definitions).toContain('Sources: `packages/core/example/src/types.ts`')
-    expect(definitions).not.toContain('types.ts:8')
     expect(definitions).not.toContain('(../packages/')
     expect(definitions).toContain('### Resolved persistence types')
     expect(definitions).toContain('#### `ErrorInfo`')
-    const index = renderPersistenceSchemaIndex(inventory, 'en', ['[Historical schema](v0.schema.json)'], 3)
+    const index = renderPersistenceSchemaIndex(current, 'en', ['[Historical schema](v0.schema.json)'], 3)
     expect(index).toContain('[Historical schema](v0.schema.json)')
     expect(index).toContain('### Persistence type fingerprints')
     expect(index).not.toContain('(persistence-schema.json)')
-    expect(renderPersistenceSchemaDefinitions(current)).toContain('[`packages/core/example/src/types.ts:8`](../packages/core/example/src/types.ts)')
+    expect(renderPersistenceSchemaDefinitions(current)).toContain('[`packages/core/example/src/types.ts`](../packages/core/example/src/types.ts)')
   })
 
   it('refuses a current inventory that omits a referenced definition', () => {

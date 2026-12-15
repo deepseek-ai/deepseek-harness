@@ -524,16 +524,16 @@ async function interactionSessions(bot: QQBot, frame: GatewayDispatch, now: numb
     chatId: chat.id,
   }
   if (messageId) referrer.messageId = messageId
+  const identity = resolveButtonIdentity(nonEmpty(resolved.button_id), nonEmpty(resolved.button_data))
   const button: ButtonEvent = {
     bot,
-    id: buttonIdOf(resolved),
+    id: identity.id,
     user: interactionUser(payload, resolved),
     chat,
     referrer,
     time,
   }
-  const buttonData = nonEmpty(resolved.button_data)
-  if (buttonData) button.data = buttonData
+  if (identity.data !== undefined) button.data = identity.data
   if (messageId) button.message = { id: messageId, chat }
   return [bot.session({ type: 'interaction/button', id, timestamp: time, button })]
 }
@@ -567,22 +567,74 @@ function interactionUser(payload: Dict, resolved: Dict): UserRef {
   return { id }
 }
 
+/** Suffix appended by `layoutKeyboard` when deduplicating wire `button.id` values (`id#2`, `id#3`…). */
+const DEDUPE_SUFFIX = /#\d+$/
+
+/** Whether a wire `button_id` is numeric-only or synthetic (`btn_1`) rather than a semantic callback id. */
+function isSyntheticButtonId(id: string): boolean {
+  return /^\d+$/.test(id) || /^btn_\d+$/.test(id)
+}
+
+/** Canonical callback button identity recovered from `INTERACTION_CREATE` `data.resolved`. */
+export interface ResolvedButtonIdentity {
+  /** Canonical callback button id (`attrs.id`). */
+  id: string
+  /** Optional callback payload (`attrs.data`), omitted when `button_data` only echoed the button id. */
+  data?: string
+}
+
 /**
- * The id of the clicked button.
+ * Resolve canonical `(id, data)` from QQ `INTERACTION_CREATE` `resolved.button_id` and `resolved.button_data`.
  *
- * `resolved.button_id` is what a custom keyboard sets, but the platform omits it for some clients, so the `id` is
- * recovered from `button_data`, where a callback button carries `data = id[:data]`.
+ * `keyboardButton` encodes `<button type="action" id="x" data="y">` as `action.data = "x:y"` (and bare `"x"` when
+ * `data` is absent), while `layoutKeyboard` deduplicates repeated wire ids as `"x#2"`, `"x#3"`, and some clients omit
+ * or replace `button_id` with a numeric index. This recovers the canonical button `id`, strips the `${id}:` prefix
+ * from `data`, never leaks a bare button id into `data`, and keeps independent template-keyboard payloads intact.
  *
- * @param resolved - `data.resolved` of the interaction.
- * @returns the button id, possibly empty when the event carries neither field.
+ * @param rawIdInput - `resolved.button_id` from the interaction payload.
+ * @param rawDataInput - `resolved.button_data` from the interaction payload.
+ * @returns canonical `{ id, data }`.
  */
-function buttonIdOf(resolved: Dict): string {
-  const id = nonEmpty(resolved.button_id)
-  if (id) return id
-  const data = nonEmpty(resolved.button_data)
-  if (!data) return ''
-  const index = data.indexOf(':')
-  return index > 0 ? data.slice(0, index) : ''
+export function resolveButtonIdentity(
+  rawIdInput: string | undefined,
+  rawDataInput: string | undefined,
+): ResolvedButtonIdentity {
+  const rawId = nonEmpty(rawIdInput) ?? ''
+  const rawData = nonEmpty(rawDataInput)
+
+  if (rawData !== undefined) {
+    const colon = rawData.indexOf(':')
+    if (colon > 0) {
+      const prefix = rawData.slice(0, colon)
+      const payload = rawData.slice(colon + 1)
+      const canonicalId = rawId.replace(DEDUPE_SUFFIX, '')
+      const matchesEncodedPrefix = !rawId
+        || rawId === prefix
+        || canonicalId === prefix
+        || isSyntheticButtonId(rawId)
+        || (rawId !== prefix && prefix.includes('.'))
+      if (matchesEncodedPrefix) {
+        return payload ? { id: prefix, data: payload } : { id: prefix }
+      }
+      return { id: rawId, data: rawData }
+    }
+
+    const canonicalId = rawId.replace(DEDUPE_SUFFIX, '')
+    if (rawId && rawData === rawId) return { id: rawId }
+    if (rawId && rawData === canonicalId) return { id: canonicalId }
+    if (isSyntheticButtonId(rawId) || (!rawId && rawData.includes('.'))) {
+      return { id: rawData }
+    }
+    if (rawId && rawData.includes('.') && !rawId.includes('.')) {
+      return { id: rawData }
+    }
+    return { id: rawId, data: rawData }
+  }
+
+  if (rawId) {
+    return { id: rawId.replace(DEDUPE_SUFFIX, '') }
+  }
+  return { id: '' }
 }
 
 /**

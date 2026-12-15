@@ -7,6 +7,7 @@ header:
   class: ptc-persistent-scoped
   pin: true
   systemPromptSource: ptc-persistent
+  toolSchemasSource: ptc-turn-scoped
 replay:
   override: true
 permission: workspace-write

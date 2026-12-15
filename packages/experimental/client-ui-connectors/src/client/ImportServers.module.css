@@ -30,18 +30,21 @@
   gap: 12px;
 }
 
-.tabs {
-  align-self: flex-start;
+/* The source buttons that do not fit one line take the next. */
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-/* The two lists share one cell, so the card keeps the height of the longer list, and the tabs their place, when the
-   shown list changes. */
+/* The lists share one cell, so the card keeps the height of the longest list, and the source buttons their place, when
+   the shown list changes. */
 .panels {
   display: grid;
 }
 
-/* A long list scrolls by itself, below the tabs. The padding, which the margin takes back, is the room a focus ring
-   takes inside the scroller. */
+/* A long list scrolls by itself, below the source buttons. The padding, which the margin takes back, is the room a
+   focus ring takes inside the scroller. */
 .panel {
   display: flex;
   flex-direction: column;
@@ -161,13 +164,27 @@
   text-overflow: ellipsis;
 }
 
-.buttons {
+.buttons,
+.actions {
   display: flex;
-  flex: 1;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   min-width: 0;
+}
+
+.buttons {
+  flex: 1;
+  align-items: center;
+}
+
+/* The number of picks keeps to the footer's start. Where the footer is too narrow for one line, Cancel and Import take
+   the next line together. */
+.picked {
+  margin-inline-end: auto;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .result {

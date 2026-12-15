@@ -5,12 +5,6 @@ export const NS = 'agent-team'
 
 /** Simplified Chinese dictionary and key source. */
 export const zh = {
-  'progress.completed': '{count} 已完成',
-  'progress.active': '{count} 进行中',
-  'progress.pending': '{count} 待处理',
-  'list.more': '显示其余 {count} 个',
-  'list.less': '收起',
-  'list.foldName': '{label}（共享任务）',
   'command.title': '智能体团队协作',
   'command.running': '执行中',
   'command.done': '已完成',
@@ -27,10 +21,7 @@ export const zh = {
   'disable.cancel': '取消',
   'disable.confirm': '确认关闭',
   'disable.close': '关闭',
-  loading: '正在加载任务板…',
-  unavailable: '任务板暂不可用',
   failure: '任务记录无效：{message}',
-  empty: '暂无共享任务，可以通过对话创建',
   tasks: '共享任务',
   owner: '负责人',
   unowned: '未分配',
@@ -46,12 +37,6 @@ export type TeamKey = keyof typeof zh
 
 /** English dictionary checked against the Chinese key set. */
 export const en = {
-  'progress.completed': '{count} completed',
-  'progress.active': '{count} in progress',
-  'progress.pending': '{count} pending',
-  'list.more': 'Show {count} more',
-  'list.less': 'Show less',
-  'list.foldName': '{label} (shared tasks)',
   'command.title': 'Agent teamwork',
   'command.running': 'Running',
   'command.done': 'Completed',
@@ -68,10 +53,7 @@ export const en = {
   'disable.cancel': 'Cancel',
   'disable.confirm': 'Disable',
   'disable.close': 'Close',
-  loading: 'Loading task board…',
-  unavailable: 'Task board is unavailable',
   failure: 'Invalid persisted task record: {message}',
-  empty: 'No shared tasks yet. Create them through the conversation.',
   tasks: 'Shared tasks',
   owner: 'Owner',
   unowned: 'Unowned',
@@ -84,12 +66,6 @@ export const en = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
-  'progress.completed': '{count}件完了',
-  'progress.active': '{count}件進行中',
-  'progress.pending': '{count}件保留中',
-  'list.more': '残り{count}件を表示',
-  'list.less': '折りたたむ',
-  'list.foldName': '{label}（共有タスク）',
   'command.title': 'エージェント連携',
   'command.running': '実行中',
   'command.done': '完了',
@@ -106,10 +82,7 @@ export const ja = {
   'disable.cancel': 'キャンセル',
   'disable.confirm': '無効にする',
   'disable.close': '閉じる',
-  'loading': 'タスクボードを読み込み中…',
-  'unavailable': 'タスクボードは利用できません',
   'failure': '保存されたタスクレコードが無効です: {message}',
-  'empty': '共有タスクはまだありません。会話から作成してください。',
   'tasks': '共有タスク',
   'owner': 'オーナー',
   'unowned': 'オーナーなし',
@@ -122,12 +95,6 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
-  'progress.completed': '{count} completado',
-  'progress.active': '{count} en progreso',
-  'progress.pending': '{count} pendiente',
-  'list.more': 'Mostrar {count} más',
-  'list.less': 'Mostrar menos',
-  'list.foldName': '{label} (tareas compartidas)',
   'command.title': 'Colaboración entre agentes',
   'command.running': 'En ejecución',
   'command.done': 'Completado',
@@ -144,10 +111,7 @@ export const es = {
   'disable.cancel': 'Cancelar',
   'disable.confirm': 'Confirmar desactivación',
   'disable.close': 'Cerrar',
-  loading: 'Cargando tablero de tareas…',
-  unavailable: 'El tablero de tareas no está disponible',
   failure: 'Registro de tarea persistente no válido: {message}',
-  empty: 'Aún no hay tareas compartidas. Créelos a través de la conversación.',
   tasks: 'Tareas compartidas',
   owner: 'propietario',
   unowned: 'Sin dueño',
@@ -160,12 +124,6 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
-  'progress.completed': '{count} terminé',
-  'progress.active': '{count} en cours',
-  'progress.pending': '{count} en attente',
-  'list.more': 'Afficher {count} de plus',
-  'list.less': 'Afficher moins',
-  'list.foldName': '{label} (tâches partagées)',
   'command.title': 'Collaboration entre agents',
   'command.running': 'En cours',
   'command.done': 'Terminé',
@@ -182,10 +140,7 @@ export const fr = {
   'disable.cancel': 'Annuler',
   'disable.confirm': 'Confirmer la désactivation',
   'disable.close': 'Fermer',
-  loading: 'Chargement du tableau des tâches…',
-  unavailable: 'Le tableau des tâches n’est pas disponible',
   failure: 'Enregistrement de tâche persistant non valide : {message}',
-  empty: "Aucune tâche partagée pour l'instant. Créez-les à travers la conversation.",
   tasks: 'Tâches partagées',
   owner: 'Propriétaire',
   unowned: 'Sans propriétaire',
@@ -198,12 +153,6 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
-  'progress.completed': '{count} abgeschlossen',
-  'progress.active': '{count} in Bearbeitung',
-  'progress.pending': '{count} ausstehend',
-  'list.more': '{count} weitere anzeigen',
-  'list.less': 'Weniger anzeigen',
-  'list.foldName': '{label} (geteilte Aufgaben)',
   'command.title': 'Agentenzusammenarbeit',
   'command.running': 'Wird ausgeführt',
   'command.done': 'Abgeschlossen',
@@ -220,10 +169,7 @@ export const de = {
   'disable.cancel': 'Abbrechen',
   'disable.confirm': 'Deaktivierung bestätigen',
   'disable.close': 'Schließen',
-  loading: 'Aufgabenübersicht wird geladen…',
-  unavailable: 'Aufgabenübersicht ist nicht verfügbar',
   failure: 'Ungültiger gespeicherter Aufgabeneintrag: {message}',
-  empty: 'Noch keine geteilten Aufgaben. Erstellen Sie sie durch das Gespräch.',
   tasks: 'Geteilte Aufgaben',
   owner: 'Besitzer',
   unowned: 'Unbesessen',
@@ -236,12 +182,6 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
-  'progress.completed': '{count} завершено',
-  'progress.active': '{count} в процессе',
-  'progress.pending': '{count} в ожидании',
-  'list.more': 'Показать ещё {count}',
-  'list.less': 'Свернуть',
-  'list.foldName': '{label} (общие задачи)',
   'command.title': 'Совместная работа агентов',
   'command.running': 'Выполняется',
   'command.done': 'Завершено',
@@ -258,10 +198,7 @@ export const ru = {
   'disable.cancel': 'Отмена',
   'disable.confirm': 'Подтвердить отключение',
   'disable.close': 'Закрыть',
-  loading: 'Загрузка доски задач…',
-  unavailable: 'Доска задач недоступна',
   failure: 'Недопустимая сохранённая запись задачи: {message}',
-  empty: 'Общие задачи пока отсутствуют. Создайте их посредством разговора.',
   tasks: 'Общие задачи',
   owner: 'Владелец',
   unowned: 'Невладеющий',
@@ -274,12 +211,6 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
-  'progress.completed': '{count} concluído',
-  'progress.active': '{count} em andamento',
-  'progress.pending': '{count} pendente',
-  'list.more': 'Mostrar mais {count}',
-  'list.less': 'Mostrar menos',
-  'list.foldName': '{label} (tarefas compartilhadas)',
   'command.title': 'Colaboração entre agentes',
   'command.running': 'Em execução',
   'command.done': 'Concluído',
@@ -296,10 +227,7 @@ export const pt = {
   'disable.cancel': 'Cancelar',
   'disable.confirm': 'Confirmar desativação',
   'disable.close': 'Fechar',
-  loading: 'Carregando quadro de tarefas…',
-  unavailable: 'O quadro de tarefas não está disponível',
   failure: 'Registro de tarefa persistente inválido: {message}',
-  empty: 'Ainda não há tarefas compartilhadas. Crie-os através da conversa.',
   tasks: 'Tarefas compartilhadas',
   owner: 'Proprietário',
   unowned: 'Sem dono',

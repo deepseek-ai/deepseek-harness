@@ -5,9 +5,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Http from '@deepseek-ai/cordis-plugin-http'
-import { PlatformError, ResourceRef, Satori, type PrepareContext } from '@deepseek-ai/cordis-plugin-im-core'
+import { createThreadChat, PlatformError, ResourceRef, Satori, type PrepareContext } from '@deepseek-ai/cordis-plugin-im-core'
 import QQBot, {
   Config,
+  MEDIA_IMAGES_SCOPE,
+  uploadFileName,
   uploadFileType,
   uploadResource,
   type QQConfig,
@@ -121,6 +123,61 @@ describe('uploadFileType', () => {
   })
 })
 
+describe('uploadFileName', () => {
+  it('prefers the explicit file name for file, audio and video resources', () => {
+    expect(uploadFileName(new ResourceRef('file', 'data:application/octet-stream;base64,AA==', {
+      name: '2026_实验报告.pdf',
+    }))).toBe('2026_实验报告.pdf')
+    expect(uploadFileName(new ResourceRef('audio', 'data:audio/mpeg;base64,AA==', { name: 'dir/voice.mp3' })))
+      .toBe('voice.mp3')
+  })
+
+  it('falls back to Content-Disposition, file: URL basename, then MIME', () => {
+    expect(uploadFileName(new ResourceRef('file', 'satori:lark/app/files/f1'), 'report.docx', 'application/octet-stream'))
+      .toBe('report.docx')
+    expect(uploadFileName(new ResourceRef('file', 'file:///tmp/my%20%E6%8A%A5%E5%91%8A.pdf')))
+      .toBe('my 报告.pdf')
+    expect(uploadFileName(new ResourceRef('file', 'file:///tmp/%ZZ.pdf')))
+      .toBe('%ZZ.pdf')
+    expect(uploadFileName(new ResourceRef('file', 'file:///')))
+      .toBe('file')
+    expect(uploadFileName(new ResourceRef('file', 'https://example.com/files/'), undefined, 'application/pdf'))
+      .toBe('file.pdf')
+    expect(uploadFileName(new ResourceRef('file', 'not-a-url')))
+      .toBe('file')
+    expect(uploadFileName(new ResourceRef('file', 'data:application/pdf;base64,AA=='), undefined, 'application/pdf'))
+      .toBe('file.pdf')
+    expect(uploadFileName(new ResourceRef('file', 'data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,AA==')))
+      .toBe('file')
+  })
+
+  it('sanitizes control characters, path separators and dot segments', () => {
+    expect(uploadFileName(new ResourceRef('file', 'data:application/pdf;base64,AA==', { name: 'a\nb\x7f.pdf' })))
+      .toBe('ab.pdf')
+    expect(uploadFileName(new ResourceRef('file', 'data:application/pdf;base64,AA==', { name: ' \r\n\t ' }), undefined, 'application/pdf'))
+      .toBe('file.pdf')
+    expect(uploadFileName(new ResourceRef('file', 'data:application/pdf;base64,AA==', { name: '..' }), undefined, 'application/pdf'))
+      .toBe('file.pdf')
+    expect(uploadFileName(new ResourceRef('file', 'data:application/pdf;base64,AA==', { name: '///' }), undefined, 'application/pdf'))
+      .toBe('file.pdf')
+  })
+
+  it('ignores prose alt captions on images and prefers file names with extensions', () => {
+    expect(uploadFileName(new ResourceRef('image', 'satori:lark/app/img/1', { name: 'alt' }), 'shot.webp', 'image/webp'))
+      .toBe('shot.webp')
+    expect(uploadFileName(new ResourceRef('image', 'file:///tmp/submit-result.png', { name: '提交结果截图' }), 'shot', 'image/png'))
+      .toBe('submit-result.png')
+    expect(uploadFileName(new ResourceRef('image', 'data:image/png;base64,AA==', { name: '表单截图' }), undefined, 'image/png'))
+      .toBe('image.png')
+    expect(uploadFileName(new ResourceRef('image', 'data:image/jpeg;base64,AA==', { name: 'photo.jpg' }), undefined, 'image/jpeg'))
+      .toBe('photo.jpg')
+    expect(uploadFileName(new ResourceRef('image', 'data:image/png;base64,AA==', { name: '.png' }), undefined, 'image/png'))
+      .toBe('image.png')
+    expect(uploadFileName(new ResourceRef('image', 'base64:AA==')))
+      .toBe('image.png')
+  })
+})
+
 describe('uploadResource', () => {
   it('lets the platform download a remote source and caches the answered key', async () => {
     const { bot, calls } = await mount()
@@ -146,7 +203,7 @@ describe('uploadResource', () => {
     expect(calls[0]!.url).toBe('https://api.sgroup.qq.com/v2/users/DD8246C68EC19CAF8D2AA76941180EA4/files')
   })
 
-  it('fetches any other source and sends it as base64 file_data', async () => {
+  it('fetches any other source and sends it as base64 file_data with file_name', async () => {
     const { bot, calls } = await mount()
     const fetched: string[] = []
     const signal = new AbortController().signal
@@ -157,10 +214,46 @@ describe('uploadResource', () => {
     ctx.signal = signal
     const resolved = await uploadResource(bot, new ResourceRef('image', 'data:image/png;base64,aGk='), GROUP, ctx)
     expect(fetched).toEqual(['data:image/png;base64,aGk='])
-    expect(calls[0]!.data).toEqual({ file_type: 1, file_data: 'aGk=', srv_send_msg: false })
+    expect(calls[0]!.data).toEqual({ file_type: 1, file_data: 'aGk=', file_name: 'image.png', srv_send_msg: false })
     // The upload carries the cancellation of the prepare stage.
     expect(calls[0]!.signal).toBeDefined()
     expect(resolved.key).toBe('FILE_INFO')
+  })
+
+  it('sends file_name on file_data document uploads so QQ does not label them 未命名', async () => {
+    const { bot, calls } = await mount()
+    const ctx = createPrepareContext(async () => ({
+      data: new Uint8Array([104, 105]),
+      mime: 'application/octet-stream',
+    }))
+    await uploadResource(
+      bot,
+      new ResourceRef('file', 'data:application/octet-stream;base64,aGk=', { name: '实验报告.pdf' }),
+      DIRECT,
+      ctx,
+    )
+    expect(calls[0]!.data).toEqual({
+      file_type: 4,
+      file_data: 'aGk=',
+      file_name: '实验报告.pdf',
+      srv_send_msg: false,
+    })
+  })
+
+  it('forwards explicit file_name on remote file URL uploads', async () => {
+    const { bot, calls } = await mount()
+    await uploadResource(
+      bot,
+      new ResourceRef('file', 'https://example.com/download?id=1', { name: 'report.pdf' }),
+      DIRECT,
+      createPrepareContext(),
+    )
+    expect(calls[0]!.data).toEqual({
+      file_type: 4,
+      url: 'https://example.com/download?id=1',
+      file_name: 'report.pdf',
+      srv_send_msg: false,
+    })
   })
 
   it('reports a SILK-less voice upload as a file', async () => {
@@ -181,7 +274,19 @@ describe('uploadResource', () => {
     const error = await uploadResource(bot, new ResourceRef('image', 'https://example.com/a.png'), 'oc_chat', createPrepareContext())
       .catch(error => error)
     expect(error).toBeInstanceOf(PlatformError)
-    expect(error.kind).toBe('invalid')
+    expect(error).toMatchObject({ kind: 'invalid', published: 'no' })
+
+    const threadScope = await uploadResource(bot, new ResourceRef('image', 'https://example.com/a.png'), `${GROUP}#ROBOT1.0_root`, createPrepareContext())
+      .catch(error => error)
+    expect(threadScope).toBeInstanceOf(PlatformError)
+    expect(threadScope).toMatchObject({ kind: 'invalid', published: 'no' })
+
+    const threadCtx = createPrepareContext()
+    threadCtx.target = { chat: createThreadChat({ id: GROUP, type: 'group' }, 'ROBOT1.0_root') }
+    const threadTarget = await uploadResource(bot, new ResourceRef('image', 'https://example.com/a.png'), GROUP, threadCtx)
+      .catch(error => error)
+    expect(threadTarget).toBeInstanceOf(PlatformError)
+    expect(threadTarget).toMatchObject({ kind: 'invalid', published: 'no' })
     expect(calls).toHaveLength(0)
   })
 
@@ -190,5 +295,151 @@ describe('uploadResource', () => {
     const error = await uploadResource(bot, new ResourceRef('image', 'https://example.com/a.png'), GROUP, createPrepareContext())
       .catch(error => error)
     expect(bot.classify(error)).toMatchObject({ kind: 'invalid', code: 40054010, published: 'no' })
+  })
+
+  it('retries an unwhitelisted remote URL (40054010) in /files with base64 file_data and file_name', async () => {
+    let attempts = 0
+    const { bot, calls } = await mount(() => {
+      attempts++
+      return attempts === 1
+        ? { status: 400, body: { code: 40054010, message: 'URL not allowed' } }
+        : { body: { file_info: 'FALLBACK_BASE64', ttl: 600 } }
+    })
+    const resolved = await uploadResource(
+      bot,
+      new ResourceRef('image', 'https://unwhitelisted.example.com/pic.png'),
+      GROUP,
+      createPrepareContext(async () => ({ data: new Uint8Array([104, 105]), mime: 'image/png' })),
+    )
+    expect(calls).toHaveLength(2)
+    expect(calls[0]!.data).toEqual({ file_type: 1, url: 'https://unwhitelisted.example.com/pic.png', srv_send_msg: false })
+    expect(calls[1]!.data).toEqual({ file_type: 1, file_data: 'aGk=', file_name: 'pic.png', srv_send_msg: false })
+    expect(resolved.key).toBe('FALLBACK_BASE64')
+  })
+
+  it('uses fetched Content-Disposition file_name on 40054010 file_data retry', async () => {
+    let attempts = 0
+    const { bot, calls } = await mount(() => {
+      attempts++
+      return attempts === 1
+        ? { status: 400, body: { code: 40054010, message: 'URL not allowed' } }
+        : { body: { file_info: 'FALLBACK_DOC', ttl: 600 } }
+    })
+    const resolved = await uploadResource(
+      bot,
+      new ResourceRef('file', 'https://unwhitelisted.example.com/download?id=42'),
+      DIRECT,
+      createPrepareContext(async () => ({
+        data: new Uint8Array([104, 105]),
+        mime: 'application/pdf',
+        name: 'quarterly.pdf',
+      })),
+    )
+    expect(calls).toHaveLength(2)
+    expect(calls[0]!.data).toEqual({ file_type: 4, url: 'https://unwhitelisted.example.com/download?id=42', srv_send_msg: false })
+    expect(calls[1]!.data).toEqual({ file_type: 4, file_data: 'aGk=', file_name: 'quarterly.pdf', srv_send_msg: false })
+    expect(resolved.key).toBe('FALLBACK_DOC')
+  })
+
+  it('passes through existing qqbot-media:// URIs for inline markdown images without uploading', async () => {
+    const { bot, calls } = await mount()
+    const ref = new ResourceRef('image', 'qqbot-media://image/v1/existing', { inline: true })
+    const resolved = await uploadResource(bot, ref, MEDIA_IMAGES_SCOPE, createPrepareContext())
+    expect(calls).toHaveLength(0)
+    expect(resolved).toEqual({
+      key: 'qqbot-media://image/v1/existing',
+      extra: { fileType: 1, kind: 'image', downgraded: false, markdownImage: true },
+    })
+  })
+
+  it('uploads inline markdown images through /v2/media-images with detected dimensions', async () => {
+    const png = new Uint8Array(24)
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0)
+    png.set([0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52], 8)
+    png[18] = 0x02; png[19] = 0x80 // 640
+    png[22] = 0x01; png[23] = 0xe0 // 480
+
+    const { bot, calls } = await mount((call) => {
+      if (call.url.endsWith('/v2/media-images/prepare')) {
+        return { body: { upload_id: 'up-1', presigned_url: 'https://cos.example.com/put' } }
+      }
+      if (call.url === 'https://cos.example.com/put') {
+        return { status: 200 }
+      }
+      if (call.url.endsWith('/v2/media-images/complete')) {
+        return { body: { image_id: 'img-1', url: 'qqbot-media://image/v1/tok1', ttl: 3600 } }
+      }
+      return { status: 404 }
+    })
+
+    const ref = new ResourceRef('image', 'https://example.com/photo.png', { inline: true })
+    const resolved = await uploadResource(
+      bot,
+      ref,
+      MEDIA_IMAGES_SCOPE,
+      createPrepareContext(async () => ({ data: png, mime: 'image/png' })),
+    )
+    expect(calls.map(c => `${c.method} ${c.url}`)).toEqual([
+      'POST https://api.sgroup.qq.com/v2/media-images/prepare',
+      'PUT https://cos.example.com/put',
+      'POST https://api.sgroup.qq.com/v2/media-images/complete',
+    ])
+    expect(resolved.key).toBe('qqbot-media://image/v1/tok1')
+    expect(resolved.extra).toEqual({
+      fileType: 1,
+      kind: 'image',
+      downgraded: false,
+      markdownImage: true,
+      imageId: 'img-1',
+      width: 640,
+      height: 480,
+    })
+  })
+
+  it('falls back to chat-scoped /files (non-cacheable) when /v2/media-images fails, and never falls back on abort', async () => {
+    const { bot, calls } = await mount((call) => {
+      if (call.url.endsWith('/v2/media-images/prepare')) {
+        return { status: 500, body: { code: 50000, message: 'internal error' } }
+      }
+      if (call.url.endsWith('/files')) {
+        return { body: { file_info: 'CHAT_FALLBACK_INFO', ttl: 300 } }
+      }
+      return { status: 404 }
+    })
+
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const ref = new ResourceRef('image', 'data:image/png;base64,iVBORw0KGgo=', { inline: true })
+    const resolved = await uploadResource(
+      bot,
+      ref,
+      MEDIA_IMAGES_SCOPE,
+      createPrepareContext(async () => ({ data: png, mime: 'image/png' })),
+    )
+    expect(calls.map(c => c.url)).toEqual([
+      'https://api.sgroup.qq.com/v2/media-images/prepare',
+      'https://api.sgroup.qq.com/v2/groups/FBB1D91204242AAB8B61A0179A6245B0/files',
+    ])
+    expect(calls[1]!.data).toMatchObject({ file_type: 1, file_name: 'image.png', srv_send_msg: false })
+    expect(resolved.key).toBe('CHAT_FALLBACK_INFO')
+    expect(resolved.cacheable).toBe(false)
+    expect(resolved.extra).toEqual({
+      fileType: 1,
+      kind: 'image',
+      downgraded: false,
+      markdownImage: false,
+      markdownFallbackFileInfo: true,
+    })
+
+    // Cancellation must propagate immediately instead of triggering a /files fallback upload.
+    const controller = new AbortController()
+    const abortReason = new DOMException('cancelled', 'AbortError')
+    controller.abort(abortReason)
+    const abortedCtx = createPrepareContext(async () => {
+      throw abortReason
+    })
+    abortedCtx.signal = controller.signal
+    const beforeCount = calls.length
+    await expect(uploadResource(bot, ref, MEDIA_IMAGES_SCOPE, abortedCtx)).rejects.toBe(abortReason)
+    expect(calls).toHaveLength(beforeCount)
   })
 })

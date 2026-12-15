@@ -14,7 +14,7 @@ import { DatePicker } from './DatePicker.tsx'
 import { defaultTiming, rruleFromDraft, timingFromDraft, timingFromRecord } from './editor-timing.ts'
 import type { FrequencyPreset, TimingDraft } from './editor-timing.ts'
 import { RuleSelectRow, RuleZoneRow } from './RuleSelectRow.tsx'
-import { formatScheduleFrequency, zoneLabel } from './schedule-format.ts'
+import { clockLabel, formatScheduleFrequency, zoneLabel } from './schedule-format.ts'
 import type { FrequencyZone } from './schedule-format.ts'
 import { RuleStepper, RuleWeekdayRow } from './TaskRuleControls.tsx'
 import { IconCalendarOutlineRegular } from './CalendarIcon.tsx'
@@ -203,7 +203,7 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, held, or
       onChange={changeTitle} /></label>
     <label className={css.editorField}>{t('detail.instruction')}<textarea className={css.instruction} aria-required placeholder={t('detail.instructionPlaceholder')}
       value={draft.prompt} onChange={(event) => { change({ prompt: event.target.value }) }} /></label>
-    <div className={css.ruleRows}>
+    <section className={css.editorField} aria-label={t('host.location')}><h3>{t('host.location')}</h3><div className={css.ruleRows}>
       <RuleSelectRow label={t('host.target')} value={draft.target} current={targetLabel(draft.target)} disabled={disabled}
         listClassName={css.targetMenu} items={[
           ...(currentSessionId === '' ? [] : [{ id: 'session', label: targetLabel('session') }]),
@@ -217,7 +217,7 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, held, or
         current={projects.items.find(choice => choice.value === draft.cwd)?.label ?? (draft.cwd || t('host.ungrouped'))}
         listClassName={css.workspaceMenu} items={workspaceItems.length === 0 ? [{ id: '', label: t('host.ungrouped'), disabled: true }]
           : workspaceItems} onChange={changeCwd} />}
-    </div>
+    </div></section>
     <section className={css.editorField} aria-label={t('rule.title')}><h3>{t('rule.title')}</h3><div className={css.ruleRows}>
       <RuleSelectRow label={t('rule.repeat')} value={frequencyValue} disabled={disabled} items={frequencyItems}
         current={(frequencyItems.find(item => item.id === frequencyValue) as { label: string }).label} onChange={changeFrequency} />
@@ -251,7 +251,7 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, held, or
         <button ref={clockAnchor} style={{ anchorName: clockAnchorName }} id={rowId('time')} type="button" disabled={disabled}
           className={clsx(css.ruleInput, css.ruleControl, css.pickerTrigger)} aria-label={t('timing.time')}
           aria-haspopup="dialog" aria-expanded={clockOpen} onClick={() => { setClockOpen(true) }}>
-          <span>{clock}</span><IconClockOutlineRegular className={css.pickerIcon} />
+          <span>{clockLabel(clock)}</span><IconClockOutlineRegular className={css.pickerIcon} />
         </button>
         <ClockPicker open={clockOpen && !disabled} anchorRef={clockAnchor} anchorName={clockAnchorName} value={clock} seconds={draft.frequency !== 'daily'}
           onPick={pickTime} onClose={closeClockPicker} t={t} />

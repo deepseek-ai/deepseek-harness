@@ -1,7 +1,7 @@
 /**
  * Spoken-length estimate and segmentation of read-aloud text. Each segment is synthesized by one request, so a reading
  * that stops early never submits the segments after it.
- * [Rationale](../../../../.agents/notes/implemented/feature/2026-11-23-read-aloud-segment-pacing.md).
+ * [Historical rationale](../../../../.agents/notes/archived/feature/2026-11-23-read-aloud-segment-pacing.md).
  */
 
 /** Marks that end a sentence; a line break counts as one. */
