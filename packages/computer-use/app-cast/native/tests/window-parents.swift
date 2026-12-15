@@ -23,10 +23,14 @@ enum WindowParents {
         CATransaction.flush()
         let windows = [nested, overlay, document, independent]
         defer { for window in windows { window.orderOut(nil) } }
-        for window in windows {
-            let id = CGWindowID(window.windowNumber)
-            let resolved = try presentationWindow(id, timeoutMs: 5000, axTimeoutMs: 350, minSize: 80)
-            print("\(id) \(resolved ?? 0)")
-        }
+        let ids = windows.map { CGWindowID($0.windowNumber) }
+        let resolved = try ids.map { try presentationWindow($0, timeoutMs: 5000, axTimeoutMs: 350, minSize: 80) ?? 0 }
+
+        // Synthetic AX links can disagree with WindowServer even on a runner without AX permission.
+        let serverRoots: [CGWindowID: CGWindowID] = [1: 1, 2: 1, 3: 3, 4: 4, 5: 4, 6: 6, 7: 7, 8: 8, 9: 9]
+        let groups = PresentationGroups(axOwners: [3: [2], 5: [2], 6: [1, 7], 7: [10], 8: [10], 9: [3]]) { serverRoots[$0] }
+        let mixed = serverRoots.keys.sorted().compactMap { serverRoots[$0].map(groups.document) }
+        let data = try JSONSerialization.data(withJSONObject: ["ids": ids, "resolved": resolved, "mixed": mixed])
+        FileHandle.standardOutput.write(data)
     }
 }

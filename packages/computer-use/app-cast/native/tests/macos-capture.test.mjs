@@ -29,7 +29,7 @@ function launch(executable, onMessage, args = [], onDiagnostic) {
   return { child, async stop() { if (child.exitCode === null) child.kill(); await exited } }
 }
 
-test('attached overlays resolve to their document while an independent window with the same bounds stays separate', {
+test('AX or WindowServer ownership joins previews while independent windows with identical bounds stay separate', {
   skip: process.platform !== 'darwin',
 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-cast-parents-'))
@@ -37,11 +37,12 @@ test('attached overlays resolve to their document while an independent window wi
     const fixture = join(dir, 'parents')
     execFileSync('swiftc', ['-O', path('../macos/PresentationWindow.swift'), path('../macos/Protocol.swift'),
       path('window-parents.swift'), '-o', fixture], { cwd: dir, stdio: 'inherit' })
-    const rows = execFileSync(fixture, { cwd: dir, encoding: 'utf8', timeout: 30000 }).trim().split('\n')
-    const windows = rows.map(line => line.split(' ').map(Number))
-    const [[, nested], [, overlay], [document, root], [independent, other]] = windows
-    assert.notEqual(document, independent)
-    assert.deepEqual([nested, overlay, root, other], [document, document, document, independent])
+    const { ids, resolved, mixed } = JSON.parse(execFileSync(fixture, { cwd: dir, encoding: 'utf8', timeout: 30000 }))
+    const [, , document, independent] = ids
+    assert.equal(new Set(ids).size, 4)
+    assert.deepEqual(resolved, [document, document, document, independent])
+    // AX links 9 to 3 and both 3 and 5 to 2. WindowServer links 2 to 1 and 5 to 4. Windows 6–8 have no unique live owner.
+    assert.deepEqual(mixed, [1, 1, 1, 1, 1, 6, 7, 8, 1])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

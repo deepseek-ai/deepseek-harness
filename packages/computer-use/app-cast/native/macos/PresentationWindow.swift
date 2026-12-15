@@ -39,7 +39,28 @@ private func windowInfo(_ id: CGWindowID) -> [String: Any]? {
     (CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]])?.first
 }
 
-/// Follow WindowServer parents and accessibility relationships within the accessed process. Normal-layer windows can
+/// A unique AX owner joins two WindowServer groups, even if only an attached child reports that owner.
+/// Joining representatives in stable order makes the result independent of which window was accessed first.
+struct PresentationGroups {
+    private var links: [CGWindowID: CGWindowID] = [:]
+
+    init(axOwners: [CGWindowID: Set<CGWindowID>], serverRoot: (CGWindowID) throws -> CGWindowID?) rethrows {
+        for child in axOwners.keys.sorted() {
+            guard let owners = axOwners[child], owners.count == 1, let owner = owners.first,
+                  let source = try serverRoot(child), let target = try serverRoot(owner) else { continue }
+            let from = document(source), to = document(target)
+            if from != to { links[from] = to }
+        }
+    }
+
+    func document(_ serverRoot: CGWindowID) -> CGWindowID {
+        var id = serverRoot
+        while let owner = links[id] { id = owner }
+        return id
+    }
+}
+
+/// Resolve same-process WindowServer and accessibility relationships independently. Normal-layer windows can
 /// still be captured when the application has no AX representation; a detached menu has no document to infer.
 /// The window-sharing indicator that the system adds to the captured application while its window is shared
 /// presents the window it marks, not a document of its own.
@@ -50,7 +71,7 @@ private func windowInfo(_ id: CGWindowID) -> [String: Any]? {
 ///   - minSize: Smallest width and height, in points, of a window that a preview presents.
 /// - Returns: The window whose preview presents the access, or nil when none qualifies.
 func presentationWindow(_ accessed: CGWindowID, timeoutMs: UInt32, axTimeoutMs: UInt32, minSize: Double) throws -> CGWindowID? {
-    guard var info = windowInfo(accessed), let pid = info[kCGWindowOwnerPID as String] as? pid_t else {
+    guard let pid = windowInfo(accessed)?[kCGWindowOwnerPID as String] as? pid_t else {
         throw HelperFailure(code: "window-not-found", message: "The selected window is unavailable.")
     }
     let deadline = ProcessInfo.processInfo.systemUptime + Double(timeoutMs) / 1000
@@ -61,14 +82,19 @@ func presentationWindow(_ accessed: CGWindowID, timeoutMs: UInt32, axTimeoutMs: 
         return remaining
     }
 
-    var id = accessed
-    var visited: Set<CGWindowID> = [id]
-    while let parent = windowParent?(id), parent != 0 {
-        _ = try remainingTime()
-        guard visited.insert(parent).inserted, let owner = windowInfo(parent),
-              owner[kCGWindowOwnerPID as String] as? pid_t == pid else { return nil }
-        id = parent
-        info = owner
+    var serverRoots: [CGWindowID: CGWindowID] = [:]
+    func serverRoot(_ window: CGWindowID) throws -> CGWindowID? {
+        var id = window
+        var visited = Set<CGWindowID>()
+        while serverRoots[id] == nil {
+            _ = try remainingTime()
+            guard visited.insert(id).inserted, windowInfo(id)?[kCGWindowOwnerPID as String] as? pid_t == pid else { return nil }
+            guard let parent = windowParent?(id), parent != 0 else { break }
+            id = parent
+        }
+        let root = serverRoots[id] ?? id
+        for member in visited { serverRoots[member] = root }
+        return root
     }
 
     func prepare(_ element: AXUIElement) throws {
@@ -92,8 +118,8 @@ func presentationWindow(_ accessed: CGWindowID, timeoutMs: UInt32, axTimeoutMs: 
         return value
     }
 
-    func transient(_ element: AXUIElement) throws -> Bool {
-        switch try attribute(element, "AXRole") as? String {
+    func transient(_ role: String?) -> Bool {
+        switch role {
         case "AXSheet", "AXPopover", "AXMenu": return true
         default: return false
         }
@@ -116,75 +142,64 @@ func presentationWindow(_ accessed: CGWindowID, timeoutMs: UInt32, axTimeoutMs: 
         return CGRect(origin: origin, size: extent)
     }
 
-    func containsTransient(_ root: AXUIElement, _ id: CGWindowID) throws -> Bool {
+    var axOwners: [CGWindowID: Set<CGWindowID>] = [:]
+    func collectTransients(_ root: AXUIElement, owner: CGWindowID) throws {
         var parents = [root]
         var seen = Set<AXUIElement>([root])
         while let parent = parents.popLast() {
             let sheets = try attribute(parent, "AXSheets") as? [AXUIElement] ?? []
             let children = try attribute(parent, "AXChildren") as? [AXUIElement] ?? []
             for child in sheets + children where seen.insert(child).inserted {
-                guard try transient(child) else { continue }
-                if try number(child) == id { return true }
+                guard try transient(attribute(child, "AXRole") as? String) else { continue }
+                if let id = try number(child), id != owner { axOwners[id, default: []].insert(owner) }
                 parents.append(child)
             }
         }
-        return false
     }
 
     // A window below minSize presents no preview by any access; the default excludes system accessories.
     func presentable(_ window: CGWindowID) -> CGWindowID? {
-        guard let representation = windowInfo(window)?[kCGWindowBounds as String] as? [String: Any],
+        guard let info = windowInfo(window), info[kCGWindowOwnerPID as String] as? pid_t == pid,
+              let representation = info[kCGWindowBounds as String] as? [String: Any],
               let bounds = CGRect(dictionaryRepresentation: representation as CFDictionary),
               bounds.width >= minSize, bounds.height >= minSize else { return nil }
         return window
     }
 
     let app = AXUIElementCreateApplication(pid)
-    var roots: [(element: AXUIElement, id: CGWindowID)] = []
+    var roots: [(element: AXUIElement, id: CGWindowID, role: String?)] = []
     for root in try attribute(app, "AXWindows") as? [AXUIElement] ?? [] {
-        guard let rootID = try number(root) else { continue }
-        roots.append((root, rootID))
-    }
-    var isTransient = false
-    var independent = false
-    var indicator = false
-    var accessor: AXUIElement?
-    for root in roots where root.id == id {
-        accessor = root.element
-        isTransient = try transient(root.element)
-        independent = try !isTransient && attribute(root.element, "AXRole") as? String == "AXWindow"
-        indicator = try !isTransient && isSharingIndicator(root.element)
-        break
-    }
-    if indicator {
-        // The indicator has no accessibility relationship to what it marks; it sits inside the shared window.
-        guard let accessor, let marked = try frame(accessor) else { return nil }
-        var containers = Set<CGWindowID>()
-        for root in roots where root.id != id {
-            guard let bounds = try frame(root.element), bounds.contains(marked),
-                  windowInfo(root.id)?[kCGWindowOwnerPID as String] as? pid_t == pid else { continue }
-            containers.insert(root.id)
-        }
-        return containers.count == 1 ? containers.first.flatMap(presentable) : nil
-    }
-    var owners = Set<CGWindowID>()
-    for root in roots where root.id != id {
-        guard try attribute(root.element, "AXRole") as? String == "AXWindow", try containsTransient(root.element, id) else { continue }
-        owners.insert(root.id)
-    }
-    if isTransient, let accessor {
+        guard let id = try number(root) else { continue }
+        let role = try attribute(root, "AXRole") as? String
+        roots.append((root, id, role))
+        if role == "AXWindow" { try collectTransients(root, owner: id) }
+        guard transient(role) || role == "AXWindow" else { continue }
         for key in ["AXWindow", "AXParent"] {
-            guard let parent = try attribute(accessor, key), CFGetTypeID(parent) == AXUIElementGetTypeID() else { continue }
+            guard let parent = try attribute(root, key), CFGetTypeID(parent) == AXUIElementGetTypeID() else { continue }
             let element = parent as! AXUIElement
             if try attribute(element, "AXRole") as? String == "AXWindow", let owner = try number(element), owner != id {
-                owners.insert(owner)
+                axOwners[id, default: []].insert(owner)
             }
         }
     }
-    if owners.count == 1, let owner = owners.first, windowInfo(owner)?[kCGWindowOwnerPID as String] as? pid_t == pid {
-        return presentable(owner)
+
+    guard let root = try serverRoot(accessed) else { return nil }
+    let groups = try PresentationGroups(axOwners: axOwners, serverRoot: serverRoot)
+    let id = groups.document(root)
+    let selected = roots.first { $0.id == id }
+    guard !transient(selected?.role) else { return nil }
+    if let selected, try isSharingIndicator(selected.element) {
+        // The sharing indicator has no AX owner. Its containers must agree on one document.
+        guard let marked = try frame(selected.element) else { return nil }
+        var containers = Set<CGWindowID>()
+        for root in roots where root.id != id {
+            guard let bounds = try frame(root.element), bounds.contains(marked),
+                  let container = try serverRoot(root.id) else { continue }
+            let document = groups.document(container)
+            if document != id { containers.insert(document) }
+        }
+        return containers.count == 1 ? containers.first.flatMap(presentable) : nil
     }
-    guard owners.isEmpty && !isTransient else { return nil }
-    guard independent || info[kCGWindowLayer as String] as? Int == 0 else { return nil }
+    guard selected?.role == "AXWindow" || windowInfo(id)?[kCGWindowLayer as String] as? Int == 0 else { return nil }
     return presentable(id)
 }
