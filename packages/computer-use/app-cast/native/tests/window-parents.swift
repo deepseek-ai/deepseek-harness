@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 
 // Exercise the resolver with real WindowServer relationships without capturing pixels.
 @main
@@ -18,6 +19,8 @@ enum WindowParents {
         let document = makeWindow(), overlay = makeWindow(), nested = makeWindow(), independent = makeWindow()
         document.addChildWindow(overlay, ordered: .above)
         overlay.addChildWindow(nested, ordered: .above)
+        // Publish the attachments to WindowServer before querying them outside the event loop.
+        CATransaction.flush()
         let windows = [nested, overlay, document, independent]
         defer { for window in windows { window.orderOut(nil) } }
         for window in windows {

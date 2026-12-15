@@ -38,8 +38,10 @@ test('attached overlays resolve to their document while an independent window wi
     execFileSync('swiftc', ['-O', path('../macos/PresentationWindow.swift'), path('../macos/Protocol.swift'),
       path('window-parents.swift'), '-o', fixture], { cwd: dir, stdio: 'inherit' })
     const rows = execFileSync(fixture, { cwd: dir, encoding: 'utf8', timeout: 30000 }).trim().split('\n')
-    const [nested, overlay, document, independent] = rows.map(line => line.split(' ').map(Number))
-    assert.deepEqual([nested[1], overlay[1], document[1], independent[1]], [document[0], document[0], document[0], independent[0]])
+    const windows = rows.map(line => line.split(' ').map(Number))
+    const [[, nested], [, overlay], [document, root], [independent, other]] = windows
+    assert.notEqual(document, independent)
+    assert.deepEqual([nested, overlay, root, other], [document, document, document, independent])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
