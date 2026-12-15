@@ -779,7 +779,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
       // header stays deletable: removal is the repair path for damaged logs.
       const stored = resolved === undefined ? undefined : await this.readListedHeader(resolved, options?.signal)
       if (stored !== undefined && stored.header.id !== id) {
-        throw new Error(
+        throw /* plain-error: Reserving a log that names another session is a caller defect. */ new Error(
           `session "${id}": deletion refused because the stored log names session "${stored.header.id}"`,
         )
       }
