@@ -116,7 +116,7 @@ After a partial npm publication, rerun only **Publish to npm** with the original
 
 #### What the model sees
 
-The program receives application and window identifiers, observations, and action results. Selection alone does not provide an accessibility tree. After a successful program, a reminder lists any held keys and buttons with their window and desktop input mode. While one connection holds a key or button, another connection can use different keys or buttons. Program failure, cancellation and reset release system input and window messages together in reverse dispatch order. Each window release goes to the original control. If that window or control is gone, the helper drops its window record without sending an up. System releases still go to the desktop. At disconnect, the helper makes a final bounded release attempt. If it fails or times out, the helper silently discards that connection’s records.
+The program receives application and window identifiers, observations, and action results. Selection alone does not provide an accessibility tree. After a successful program, a reminder lists any held keys and buttons with their window and desktop input mode. While one connection holds a key or button, another connection can use different keys or buttons. On program failure, cancellation or reset, the helper attempts to release system and window input in reverse dispatch order. It sends window releases to the original control and drops the record if that control is gone or cleanup fails. System releases still go to the desktop. At disconnect, the helper makes a final bounded release attempt. If it fails or times out, the helper silently discards that connection’s records.
 
 ##### Recent window activity
 

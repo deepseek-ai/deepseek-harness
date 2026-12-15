@@ -7,9 +7,17 @@ namespace DeepSeek.Cua.Windows;
 internal sealed class HeldInputs(Action<Win32.Input> send)
 {
     internal readonly record struct Target(string AppHandle, nint Window);
+    private sealed record WindowHold(Func<bool> Gone, Action Clear, Action? Repeat);
     private sealed record Press(Guid Connection, Target Target, ushort? Control, string Name, bool Keyboard,
-        Action Up, Func<bool>? DiscardIfGone = null, Action? Repeat = null)
+        Action Up, WindowHold? Window = null)
     {
+        internal bool DiscardIfGone()
+        {
+            if (Window is null || !Window.Gone()) return false;
+            Window.Clear();
+            return true;
+        }
+
         internal object Describe() => new
         {
             kind = Keyboard ? "key" : "mouse", key = Keyboard ? Name : null,
@@ -71,18 +79,18 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
 
     // Only system holds reserve a desktop control. Window messages join the same release order after posting.
     internal void RecordWindow(Guid connection, Target target, string name, bool keyboard, Action up,
-        Func<bool> discardIfGone, Action? repeat = null)
+        Func<bool> gone, Action clear, Action? repeat = null)
     {
         lock (gate)
         {
             if (IsHeld(connection, target.AppHandle, target.Window, name, keyboard, system: false)) return;
-            pressed.Add(new(connection, target, null, name, keyboard, up, discardIfGone, repeat));
+            pressed.Add(new(connection, target, null, name, keyboard, up, new WindowHold(gone, clear, repeat)));
         }
     }
 
     internal Action? WindowKeyRepeat(Guid connection, Target target, string name)
     {
-        lock (gate) return pressed.Find(press => Matches(press, connection, target.AppHandle, target.Window, name, true, false))?.Repeat;
+        lock (gate) return pressed.Find(press => Matches(press, connection, target.AppHandle, target.Window, name, true, false))?.Window?.Repeat;
     }
 
     internal bool IsHeld(Guid connection, string app, nint? window, string name, bool keyboard, bool system = true)
@@ -104,7 +112,7 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
     {
         lock (gate)
         {
-            pressed.RemoveAll(press => press.Connection == connection && press.DiscardIfGone?.Invoke() == true);
+            pressed.RemoveAll(press => press.Connection == connection && press.DiscardIfGone());
             return pressed.Where(press => press.Connection == connection).Select(press => press.Describe()).ToArray();
         }
     }
@@ -140,7 +148,7 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
                 var press = pressed[index];
                 if (press.Connection != connection) continue;
                 cancellation.ThrowIfCancellationRequested();
-                try { if (ReleaseAt(index)) released.Add(press.Describe()); }
+                try { if (ReleaseAt(index, cleanup: true)) released.Add(press.Describe()); }
                 catch (NativeFailure error) { failures.Add(error.Message); }
             }
             if (failures.Count != 0) throw new NativeFailure("INPUT_CLEANUP_FAILED", string.Join("; ", failures));
@@ -148,17 +156,17 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
         }
     }
 
-    private bool ReleaseAt(int index)
+    private bool ReleaseAt(int index, bool cleanup = false)
     {
         var press = pressed[index];
         var sent = false;
-        if (press.DiscardIfGone?.Invoke() != true)
+        if (!press.DiscardIfGone())
         {
             try { press.Up(); sent = true; }
-            catch (NativeFailure)
+            catch (NativeFailure) when (press.Window is { } window && (cleanup || window.Gone()))
             {
-                // The recipient can disappear between validation and the post.
-                if (press.DiscardIfGone?.Invoke() != true) throw;
+                // Window cleanup is best effort. A vanished recipient cannot receive an explicit up either.
+                window.Clear();
             }
         }
         pressed.RemoveAt(index);

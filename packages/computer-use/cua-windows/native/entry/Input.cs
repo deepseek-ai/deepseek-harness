@@ -160,17 +160,12 @@ internal static class Input
             throw new NativeFailure("UNSUPPORTED", "This key requires modifiers in the target keyboard layout; send each modifier and the base key separately");
         return () =>
         {
-            var recipient = SendWindowKeyEvents(window, [(key.Key, key.Extended)], context.Cancellation, down);
+            var recipient = SendWindowKeyEvents(window, [(key.Key, key.Extended, down)], context.Cancellation);
             if (!down) return;
             context.HeldInputs.RecordWindow(connection, target, name, true,
-                () => SendWindowKeyEvents(window, [(key.Key, key.Extended)], CancellationToken.None, false, recipient),
-                () =>
-                {
-                    if (!RecipientGone(window, recipient)) return false;
-                    window.PressedKeys.Remove(key.Key);
-                    return true;
-                },
-                () => SendWindowKeyEvents(window, [(key.Key, key.Extended)], CancellationToken.None, true, recipient));
+                () => SendWindowKeyEvents(window, [(key.Key, key.Extended, false)], CancellationToken.None, recipient),
+                () => RecipientGone(window, recipient), () => window.PressedKeys.Remove(key.Key),
+                () => SendWindowKeyEvents(window, [(key.Key, key.Extended, true)], CancellationToken.None, recipient));
         };
     }
 
@@ -191,7 +186,9 @@ internal static class Input
         foreach (var item in keys)
             if (window.PressedKeys.Contains(item.Key))
                 throw new NativeFailure("INPUT_BUSY", "This key or button is already held; release it before a complete action uses it");
-        return () => SendWindowKeyEvents(window, keys, context.Cancellation);
+        var events = keys.Select(item => (item.Key, item.Extended, Down: true))
+            .Concat(keys.Reverse().Select(item => (item.Key, item.Extended, Down: false))).ToArray();
+        return () => SendWindowKeyEvents(window, events, context.Cancellation);
     }
 
     private static T WithWindowInputThread<T>(WindowState window, CancellationToken cancellation, Func<uint, nint, T> action, nint savedRecipient = 0)
@@ -222,9 +219,8 @@ internal static class Input
     private static nint WindowInputRecipient(WindowState window, RequestContext context)
         => WithWindowInputThread(window, context.Cancellation, (_, recipient) => recipient);
 
-    // An explicit direction posts one event. A chord releases only its own successful downs, even on cancellation.
-    private static nint SendWindowKeyEvents(WindowState window, (Forms.Keys Key, bool Extended)[] keys,
-        CancellationToken cancellation, bool? direction = null, nint savedRecipient = 0)
+    private static nint SendWindowKeyEvents(WindowState window, (Forms.Keys Key, bool Extended, bool Down)[] events,
+        CancellationToken cancellation, nint savedRecipient = 0)
     {
         if (savedRecipient != 0 && (!window.IsCurrent || savedRecipient != window.Handle && !Win32.IsChild(window.Handle, savedRecipient)))
             throw new NativeFailure("WINDOW_CHANGED", "The original key recipient is no longer part of the selected window");
@@ -235,57 +231,32 @@ internal static class Input
             if (!Win32.GetKeyboardState(state))
                 throw new NativeFailure("INPUT_UNAVAILABLE", $"Windows could not read the attached keyboard state (Win32 error {Marshal.GetLastWin32Error()})");
             foreach (var pressed in window.PressedKeys) UpdateKeyboardState(state, pressed, down: true);
-            void Post((Forms.Keys Key, bool Extended) key, bool down)
+            foreach (var key in events)
             {
-                var before = (byte[])state.Clone();
-                UpdateKeyboardState(state, key.Key, down);
-                if (!Win32.SetKeyboardState(state))
-                    throw new NativeFailure("INPUT_BLOCKED", "Windows could not set the recipient's keyboard state");
+                // On cancellation, finish only the ups for keys already sent in this chord.
+                if (events.Length == 1) cancellation.ThrowIfCancellationRequested();
+                else if (key.Down && cancellation.IsCancellationRequested) continue;
+                else if (!key.Down && !window.PressedKeys.Contains(key.Key)) continue;
+                UpdateKeyboardState(state, key.Key, key.Down);
+                Win32.SetKeyboardState(state);
                 var scan = Win32.MapVirtualKeyEx(key.Key, 4, layout);
                 var parameter = 1u | ((scan & 0xFF) << 16);
                 if (key.Extended || (scan & 0xFF00) == 0xE000) parameter |= 1u << 24;
-                if (!down) parameter |= (1u << 30) | (1u << 31);
-                var message = down ? 0x0100u : 0x0101u;
+                if (!key.Down) parameter |= (1u << 30) | (1u << 31);
+                var message = key.Down ? 0x0100u : 0x0101u;
 
-                if (!Win32.PostMessage(recipient, message, (nuint)(int)key.Key, unchecked((nint)(int)parameter)))
-                {
-                    if (down && !Win32.SetKeyboardState(before))
-                        throw new NativeFailure("INPUT_CLEANUP_FAILED", "Windows could not restore the keyboard state");
-                    throw new NativeFailure("INPUT_BLOCKED", "Windows could not post the key event to its recipient");
-                }
+                // Don't check the return value of PostMessage. It's the same in callers view whether PostMessage failed or the target program doesn't process it.
+                Win32.PostMessage(recipient, message, (nuint)(int)key.Key, unchecked((nint)(int)parameter));
 
-                // The recipient reads the attached keyboard state while processing the posted message.
+                // Unlike system generated message or SendInput, application posted message doesn't carry a snapshot of keyboard state.
+                // SendMessage invokes target WndProc directly and behaves differently. The best thing we can do is to wait for some time for target window to process the message.
+
+                // TODO: refactor
+                // If we use a persistant thread attached to the input queue, we can return immediately because the keyboard state is held.
                 Thread.Sleep(WindowMessageHoldMs);
 
-                if (down) window.PressedKeys.Add(key.Key);
+                if (key.Down) window.PressedKeys.Add(key.Key);
                 else window.PressedKeys.Remove(key.Key);
-            }
-
-            if (direction is { } single) Post(keys[0], single);
-            else
-            {
-                var sent = 0;
-                try
-                {
-                    foreach (var key in keys)
-                    {
-                        cancellation.ThrowIfCancellationRequested();
-                        Post(key, true);
-                        sent++;
-                    }
-                }
-                finally
-                {
-                    var failures = new List<string>();
-                    while (sent > 0)
-                    {
-                        var key = keys[--sent];
-                        try { Post(key, false); }
-                        catch (NativeFailure error) { failures.Add(error.Message); }
-                        finally { window.PressedKeys.Remove(key.Key); }
-                    }
-                    if (failures.Count != 0) throw new NativeFailure("INPUT_CLEANUP_FAILED", string.Join("; ", failures));
-                }
             }
             return recipient;
         }, savedRecipient);
@@ -454,9 +425,7 @@ internal static class Input
             }
 
             // Only a posted mouse-down can consume a peer's watch.
-            if (!Win32.PostMessage(recipient, message, flags, parameter))
-                throw new NativeFailure("INPUT_BLOCKED", "Windows could not post the mouse event to its recipient");
-            pressedDown?.Invoke();
+            if (Win32.PostMessage(recipient, message, flags, parameter)) pressedDown?.Invoke();
             var settle = attachedThread != 0 ? Math.Max(delayMs, WindowMessageHoldMs) : delayMs;
 
             // Unlike system generated message or SendInput, application posted message doesn't carry a snapshot of keyboard state.
@@ -505,7 +474,7 @@ internal static class Input
             window.LastMouseDown = doubleClick ? null : new WindowMouseDown(recipient, button, screen, time);
             context.HeldInputs.RecordWindow(connection, new(app.Handle, window.Id), button, false,
                 () => ReleaseWindowButton(window, recipient, messages.Mask, messages.Up),
-                () => DiscardWindowButton(window, recipient, messages.Mask));
+                () => RecipientGone(window, recipient), () => ClearWindowButton(window, recipient, messages.Mask));
         };
     }
 
@@ -548,15 +517,13 @@ internal static class Input
         foreach (var key in keys) window.PressedKeys.Remove(key);
     }
 
-    private static bool DiscardWindowButton(WindowState window, nint recipient, uint mask)
+    private static void ClearWindowButton(WindowState window, nint recipient, uint mask)
     {
-        if (!RecipientGone(window, recipient)) return false;
         if (window.MouseCapture is { } capture && capture.Recipient == recipient)
         {
             var remaining = capture.Buttons & ~mask;
             window.MouseCapture = remaining == 0 ? null : new WindowMouseCapture(recipient, remaining);
         }
-        return true;
     }
 
     private static void ReleaseWindowButton(WindowState window, nint recipient, uint mask, uint message)
@@ -566,9 +533,8 @@ internal static class Input
             throw new NativeFailure("WINDOW_CHANGED", "Cannot locate the original mouse recipient for release");
         // PostWindowMouse converts the screen position to the original control's client coordinates.
         var screen = new Win32.Point { X = position.X + geometry.Pixels.Left, Y = position.Y + geometry.Pixels.Top };
-        var remaining = capture.Buttons & ~mask;
-        PostWindowMouse(window, recipient, message, remaining, screen, 0, null);
-        window.MouseCapture = remaining == 0 ? null : new WindowMouseCapture(recipient, remaining);
+        PostWindowMouse(window, recipient, message, capture.Buttons & ~mask, screen, 0, null);
+        ClearWindowButton(window, recipient, mask);
     }
 
     internal static Action ResolveClickWindowMouse(WindowState window, WindowGeometry geometry, double x, double y, string button,

@@ -105,7 +105,7 @@ internal static class HeldInputChecks
         var start = events.Count;
         Key(a, 65, "a");
         events.Add("window:b:down");
-        inputs.RecordWindow(a, target, "b", true, () => events.Add("window:b:up"), () => false, () => events.Add("window:b:repeat"));
+        inputs.RecordWindow(a, target, "b", true, () => events.Add("window:b:up"), () => false, () => { }, () => events.Add("window:b:repeat"));
         Key(a, 67, "c");
         inputs.WindowKeyRepeat(a, target, "b")!();
         described = JsonSerializer.SerializeToElement(inputs.Get(a), WireJson.Options);
@@ -116,8 +116,11 @@ internal static class HeldInputChecks
             "Release interleaved system and window keys in reverse dispatch order");
 
         var gone = false;
-        inputs.RecordWindow(a, target, "left", false, () => throw new Exception("Destroyed recipient"), () => gone);
-        inputs.RecordWindow(a, target, "left", false, () => throw new Exception("Duplicate release"), () => gone);
+        var cleared = 0;
+        void Button() => inputs.RecordWindow(a, target, "left", false, () => throw new Exception("Destroyed recipient"),
+            () => gone, () => cleared++);
+        Button();
+        Button();
         check(inputs.Get(a).Length == 1, "Repeated window downs require only one release");
         inputs.RequireAvailable(1);
         Key(a, 65, "a");
@@ -125,13 +128,11 @@ internal static class HeldInputChecks
         check(!inputs.Up(a, "app", 72, "left", false, system: false) && inputs.Release(a, default).Length == 1
             && events.Last() == "65:up", "A destroyed recipient drops only the window hold without posting an up");
 
-        gone = false;
         Key(a, 65, "a");
-        inputs.RecordWindow(a, target, "left", false, () => throw new NativeFailure("INPUT_BLOCKED", "PostMessage failed"), () => gone);
-        refuses(() => inputs.Release(a, default), "INPUT_CLEANUP_FAILED");
-        check(inputs.Get(a).Length == 1 && events.Last() == "65:up", "A refused up does not skip earlier keys");
-        gone = true;
-        check(inputs.Get(a).Length == 0, "The reminder omits destroyed recipients");
+        inputs.RecordWindow(a, target, "left", false, () => throw new NativeFailure("INPUT_UNAVAILABLE", "Window unavailable"),
+            () => false, () => cleared++);
+        check(inputs.Release(a, default).Length == 1 && cleared == 2 && inputs.Get(a).Length == 0 && events.Last() == "65:up",
+            "Window cleanup failure clears the local button and does not skip earlier keys");
 
         Key(a, 87, "w");
         Key(b, 68, "d");
