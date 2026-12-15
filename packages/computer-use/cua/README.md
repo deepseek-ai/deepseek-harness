@@ -99,12 +99,12 @@ The `ui-cua` entry stores the profile switch `enabled` (off by default) and the 
 <a id="computer-use-skill-switch"></a>
 ### Computer-use skill switch
 
-A native provider registers the `computer-use` skill, described under [Model Experience](#model-experience), only while its `offerSkill` field is `true`. The field is `false` by default; set it on the provider entry (`cua-windows` on Windows) in a Cordis patch file such as `$DSH_HOME/cordis.patch.yml`:
+When a skill registry is mounted, the native provider registers the [`computer-use` skill](#model-experience) by default. To disable it, set `offerSkill` to `false` on the provider entry in `$DSH_HOME/cordis.patch.yml`. On Windows, replace `cua-macos` in this example with `cua-windows`.
 
 ```yaml
 - id: cua-macos
   config:
-    offerSkill: true
+    offerSkill: false
 ```
 
 -----
@@ -195,17 +195,17 @@ Results append to history. Retaining objects does not rewrite previous messages;
 
 #### What the model sees
 
-While a native provider's `offerSkill` is `true` and a skill registry is mounted, [`dsh-tool-skill`](../../skill/tool-skill/README.md) lists the `computer-use` skill in the session skill catalog with the description below. The field is `false` by default, so the model sees no catalog entry for the skill until a Cordis configuration file turns it on. `skill(computer-use)` returns the rules in [assets/computer-use.md](assets/computer-use.md), and a `/computer-use` token in the user’s own message injects them: routes that need no UI, what to do when a cua step fails, working while the user is using the computer, asking the user, actions that only the user does or confirms, text read on screen, privacy and traces, and checking and reporting. The rules refer to the disruption levels that the CUA guidance defines.
+While a native provider's `offerSkill` is `true` and a skill registry is mounted, [`dsh-tool-skill`](../../skill/tool-skill/README.md) lists `computer-use` in the session skill catalog. The description asks the model to read the entire skill before any CUA call, including capability queries, and to stop using CUA if it cannot read the skill. `skill(computer-use)` returns the [packaged rules](assets/computer-use.md). A `/computer-use` token in the user’s own message injects the same rules. They cover background actions, when to change focus or request system input, recovery after failures, confirmation, privacy, and reporting.
 
 ##### Catalog description (verbatim)
 
 ```markdown
-Rules for acting on or reading the user’s apps (mail, calendar, chat, browser, file manager, system settings) and accounts, by cua, shell, scripts or app APIs, and for deleting or replacing files the user already had: not disturbing the user, when to ask, what only the user may do, what needs confirmation, privacy, checking and reporting. Load before the first such step, even a read-only one; not needed for work on a code project. Load again after your context has been summarized.
+MUST read and follow this entire skill before any cua tool call, including capability queries, accessibility reads, screenshots, app/window operations, and input actions. Defines rules for minimizing disruption, handling failures, obtaining user approval, and protecting privacy. If this skill cannot be read, stop before using cua.
 ```
 
 #### Token effect
 
-While the skill is registered, the catalog entry adds the skill name and its 485-character description to the catalog message of every session, about 120 tokens by `ceil(characters / 4)`. Each load adds the 13,066-character rules, about 3,270 tokens by the same estimate, as one tool result or injected message. The catalog wrapper, the `skill` tool declaration, and the loaded-skill wrapper belong to `dsh-tool-skill`, and these estimates are not server usage.
+The catalog description adds 332 characters per entry. Each load appends 18,076 characters as a tool result or injected message. At `ceil(characters / 4)`, that is about 83 tokens for the description and 4,519 for the rules. These estimates exclude the catalog and skill wrappers and the tool declaration from `dsh-tool-skill`. Actual usage depends on the model’s tokenizer.
 
 #### KV Cache effect
 
@@ -218,7 +218,7 @@ The catalog entry is part of the session catalog message; changing `offerSkill`,
 - Changing the system-input setting mid-session can append updated CUA instructions and a replacement notice to the next model request, even before the model queries capabilities or attempts input.
 - Conversation decisions have no automatic retention limit or deletion when a conversation is removed. Revocation removes permission, while its generation remains to reject older handles and pending approvals.
 - Native behavior and desktop validation are platform-owned; consult each provider for supported applications, input restrictions and measured coverage.
-- The `computer-use` skill reaches the model only while a native provider's `offerSkill` is `true` and a skill registry is mounted. No CUA tool requires the load; the model decides from the catalog description. The skill is a runtime registration: among same-name skills in one registry layer, a project skill replaces it and it replaces skills from custom and user directories; a same-name skill registered in an Agent preset’s own layer replaces it for that preset’s Agents.
+- The `computer-use` skill reaches the model only while a native provider's `offerSkill` is `true` and a skill registry is mounted. CUA tools do not check whether the model followed the instruction to load the skill. The skill is a runtime registration: among same-name skills in one registry layer, a project skill replaces it and it replaces skills from custom and user directories; a same-name skill registered in an Agent preset’s own layer replaces it for that preset’s Agents.
 - `agentPreset` selects one preset ID and does not inspect root registries. A custom PTC preset with a different ID receives `tools.cua_run_code` inside its outer `run_code`. The nested program uses the separate CUA environment and `standaloneRunCode` limits; the outer program’s deadline and cancellation still apply. Set `agentPreset` to the custom ID to expose raw `tools.cua` there. Only the matching ID receives the raw form. A Host that mounts the PTC root registry without presets receives the same nested form; set `agentPreset: false` there.
 - `cua_run_code` state is in memory only and is separate from PTC state. Process loss, Agent disposal, or provider unload discards it; application consent remains independently stored.
 - Persistent variables do not reserve an application across a sequence of operations. Other Agents and the user can change its state. Pointer movement and observations do not restore the previous pointer position; continuous interaction uses no cross-call ownership.
