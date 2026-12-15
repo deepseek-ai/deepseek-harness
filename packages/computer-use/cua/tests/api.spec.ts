@@ -300,7 +300,7 @@ describe('mouseMove across observations', () => {
     const win = await (await f.api.getApp('Editor')).getWindow('23')
     f.dispatch.mockClear()
     await expect(win.mouseMove([5, 6], { moveBy: true, useSystemInput: true })).rejects.toMatchObject({
-      code: 'UNSUPPORTED', message: expect.stringContaining('moveBy is not supported'),
+      code: 'UNSUPPORTED', message: 'UNSUPPORTED: mouseMove moveBy is not supported by this provider',
     })
     expect(f.dispatch).not.toHaveBeenCalled()
   })
