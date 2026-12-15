@@ -32,7 +32,7 @@ The context group provides plugins that add model-visible context to each reques
 | [`latest-reminder/`](latest-reminder/README.md) | Date, weekday, platform, and language per turn, in the DeepSeek chat application's reminder format | — |
 | [`tmux-context/`](tmux-context/README.md) | The agent's tmux session, window, and pane location | — |
 | [`harness-dev-context/`](harness-dev-context/README.md) | The harness checkout and Web GUI URL as runtime context, keeping the system prompt stable across processes | — |
-| [`working-directory-context/`](working-directory-context/README.md) | The Session's working directory as required runtime context in every request | — |
+| [`working-directory-context/`](working-directory-context/README.md) | Validate the Session's directory and provide it as runtime context by default | — |
 
 -----
 

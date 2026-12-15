@@ -10,8 +10,8 @@ import type {} from '@deepseek-ai/dsh-subprocess'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { Config } from './config.ts'
 import { DesktopCapture } from './host/desktop-capture.ts'
-import { type AppCastError, failureOf } from './host/failure.ts'
-import type { AppCastId, AppCastState } from './types.ts'
+import { AppCastError, failureOf } from './host/failure.ts'
+import type { AppCastOverlayData, AppCastId, AppCastOverlay, AppCastState } from './types.ts'
 
 export type * from './types.ts'
 export type { Config } from './config.ts'
@@ -21,6 +21,47 @@ interface Access {
   readonly windowId: string
   readonly appName: string
   readonly finished: Promise<unknown>
+}
+/** The CUA target and the document presenting it. They differ for a menu or attached panel. */
+export interface AppCastTarget {
+  readonly sessionId: SessionId
+  readonly windowId: string
+  readonly documentId: string
+}
+
+/** One independent source of overlay data per preview. */
+export interface AppCastOverlaySource {
+  /** Unique entry key registered by the provider at the Client's app-cast.overlay slot. */
+  readonly key: string
+  /**
+   * Report the current overlay and changes, including geometry-only updates.
+   * @param target Session and window pair for this subscription.
+   * @param changed Publish a snapshot or undefined when the overlay disappears.
+   * @returns Stop the subscription.
+   */
+  watch(target: AppCastTarget, changed: (overlay: AppCastOverlayData | undefined) => void): () => void
+}
+
+/** Hosts independent overlay sources in registration order. */
+export interface AppCastOverlays {
+  /**
+   * Subscribe a source to current and future preview targets. Each key has one owner.
+   * @param source Provider of display data for a keyed Client overlay.
+   * @returns Disposer withdrawing only this source and its subscriptions.
+   */
+  register(source: AppCastOverlaySource): () => void
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Available while the application casting plugin is loaded. */
+    appCastOverlays: AppCastOverlays
+  }
+}
+
+interface OverlaySlot {
+  unwatch?: () => void
+  value?: AppCastOverlay
 }
 interface Capture {
   readonly id: AppCastId
@@ -37,6 +78,8 @@ interface Capture {
   idleTimer?: ReturnType<typeof setTimeout>
   closing?: Promise<void>
   work: Promise<void>
+  overlayTarget?: string
+  readonly overlays: Map<AppCastOverlaySource, OverlaySlot>
 }
 interface Viewer {
   readonly sessionId: SessionId
@@ -66,6 +109,7 @@ export default class AppCast extends TypertRemoteService {
   private readonly dismissed = new Map<SessionId, Set<string>>()
   private readonly lifetime = new AbortController()
   private readonly output: DesktopCapture
+  private readonly sources = new Map<string, AppCastOverlaySource>()
   /** The Computer Use preference stops previews; false while no preference is provided. */
   private blocked = false
 
@@ -74,6 +118,7 @@ export default class AppCast extends TypertRemoteService {
     super(ctx, 'appCast')
     this.owner = ctx
     this.output = new DesktopCapture(ctx, config, fileURLToPath(new URL('..', import.meta.url)))
+    ctx.provide('appCastOverlays', { register: source => this.registerOverlay(source) })
     // oxlint-disable-next-line typescript/no-misused-promises -- CUA observes asynchronous listener failures without delaying input.
     ctx.on('cua/operation-submit', async ({ sessionId, target, finished }) => {
       const session = ctx.agents.get(sessionId)?.session
@@ -90,6 +135,7 @@ export default class AppCast extends TypertRemoteService {
         if (viewer.sessionId !== session.id) continue
         for (const capture of viewer.windows) {
           if (capture.state.status === 'failed' || capture.idleUntil === 'on-ready') continue
+          this.setOverlayTarget(capture, undefined)
           this.expireAfter(capture, this.config.turnEndTimeoutMs)
           this.excludeFromLookups(capture)
         }
@@ -153,6 +199,7 @@ export default class AppCast extends TypertRemoteService {
       this.trackActivity(streaming, idleDeadline)
       if (!viewer.pending.size) {
         this.markVisited(streaming, event.appName)
+        this.setOverlayTarget(streaming, event.windowId)
         return Promise.resolve()
       }
     }
@@ -166,7 +213,10 @@ export default class AppCast extends TypertRemoteService {
       try {
         if (!current() || this.isDismissed(viewer.sessionId, event.windowId)) return
         if (streaming && !streaming.lifetime.signal.aborted && streaming.state.status === 'streaming') {
-          if (!viewer.pending.get(event)?.documents.has(streaming.windowId)) this.markVisited(streaming, event.appName)
+          if (!viewer.pending.get(event)?.documents.has(streaming.windowId)) {
+            this.markVisited(streaming, event.appName)
+            this.setOverlayTarget(streaming, event.windowId)
+          }
           return
         }
         const windowId = await this.output.resolveWindow(event.windowId, signal)
@@ -213,7 +263,8 @@ export default class AppCast extends TypertRemoteService {
       }
       const id = brandString<AppCastId>(randomUUID())
       capture = { id, viewer, appName, windowId, visit: ++viewer.sequence, lifetime: new AbortController(), pending: 0,
-        idleUntil: 0, state: { id, active: !!idleDeadline, status: 'starting' }, work: Promise.resolve() }
+        idleUntil: 0, state: { id, active: !!idleDeadline, status: 'starting' }, work: Promise.resolve(),
+        overlays: new Map() }
       viewer.windows.splice(slot, 0, capture)
       this.captures.set(id, capture)
       const owned = capture
@@ -222,6 +273,7 @@ export default class AppCast extends TypertRemoteService {
         this.failure(owned, error)
       })
     } else this.markVisited(capture, appName)
+    if (!failure) this.setOverlayTarget(capture, event.windowId)
     this.trackActivity(capture, idleDeadline)
   }
 
@@ -269,6 +321,60 @@ export default class AppCast extends TypertRemoteService {
     capture.idleTimer = setTimeout(() => { this.retire(capture) }, delay)
   }
 
+  private registerOverlay(source: AppCastOverlaySource): () => void {
+    if (this.sources.has(source.key)) throw new AppCastError('capture-failed', 'Duplicate overlay key: ' + source.key)
+    this.sources.set(source.key, source)
+    for (const capture of this.captures.values()) this.subscribe(capture, source)
+    return () => {
+      if (this.sources.get(source.key) !== source) return
+      this.sources.delete(source.key)
+      for (const capture of this.captures.values()) this.unsubscribe(capture, source)
+    }
+  }
+
+  private setOverlayTarget(capture: Capture, target: string | undefined): void {
+    if (capture.overlayTarget === target) return
+    for (const source of capture.overlays.keys()) this.unsubscribe(capture, source)
+    if (target === undefined) delete capture.overlayTarget
+    else {
+      capture.overlayTarget = target
+      for (const source of this.sources.values()) this.subscribe(capture, source)
+    }
+  }
+
+  private subscribe(capture: Capture, source: AppCastOverlaySource): void {
+    const windowId = capture.overlayTarget
+    if (windowId === undefined) return
+    const slot: OverlaySlot = {}
+    capture.overlays.set(source, slot)
+    const target = { sessionId: capture.viewer.sessionId, windowId, documentId: capture.windowId }
+    try {
+      slot.unwatch = source.watch(target, (overlay) => {
+        if (capture.overlays.get(source) !== slot) return
+        if (overlay) slot.value = { ...overlay, key: source.key, frameRate: this.config.frameRate }
+        else delete slot.value
+        this.changed(capture, capture.state)
+      })
+    } catch (error) {
+      this.owner.logger.warn(error)
+      this.unsubscribe(capture, source)
+    }
+  }
+
+  private unsubscribe(capture: Capture, source: AppCastOverlaySource): void {
+    const slot = capture.overlays.get(source)
+    if (!slot) return
+    capture.overlays.delete(source)
+    if (slot.value) this.changed(capture, capture.state)
+    try { slot.unwatch?.() } catch (error) { this.owner.logger.warn(error) }
+  }
+
+  private snapshot(capture: Capture): AppCastState {
+    const overlays: AppCastOverlay[] = []
+    for (const { value } of capture.overlays.values()) if (value) overlays.push(value)
+    return overlays.length ? { ...capture.state, overlays } : capture.state
+  }
+
   private start(capture: Capture): Promise<void> {
     const signal = capture.lifetime.signal
     return this.output.run(capture.id, capture.windowId, signal, {
@@ -294,6 +400,7 @@ export default class AppCast extends TypertRemoteService {
     this.owner.logger.warn(error)
     if (capture.lifetime.signal.aborted) return
     clearTimeout(capture.idleTimer)
+    this.setOverlayTarget(capture, undefined)
     const { media: _closedChannel, ...state } = capture.state
     this.changed(capture, { ...state, status: 'failed',
       failure: { code: failure.code, detail: failure.message } })
@@ -342,6 +449,7 @@ export default class AppCast extends TypertRemoteService {
   private close(capture: Capture): Promise<void> {
     if (capture.closing) return capture.closing
     clearTimeout(capture.idleTimer)
+    this.setOverlayTarget(capture, undefined)
     capture.closing = capture.work.finally(() => { this.captures.delete(capture.id) })
     capture.lifetime.abort()
     const index = capture.viewer.windows.indexOf(capture)
@@ -369,7 +477,7 @@ export default class AppCast extends TypertRemoteService {
       while (!lifetime.aborted) {
         if (viewer.dirty) {
           viewer.dirty = false
-          yield viewer.windows.map(capture => capture.state)
+          yield viewer.windows.map(capture => this.snapshot(capture))
         } else await new Promise<void>((resolve) => { viewer.wake = resolve })
       }
     } finally {

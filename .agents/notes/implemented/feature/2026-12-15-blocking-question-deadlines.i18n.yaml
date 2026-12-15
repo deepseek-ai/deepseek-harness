@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-15-blocking-question-deadlines.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-15-blocking-question-deadlines.md
+/agent-note-blocking-question-deadlines:
+  en: 770dcfa35f720553
+  zh: bbba7d8f27d3eed6
+/agent-note-blocking-question-deadlines/problem:
+  en: 93420bd14f00997e
+  zh: 319bafc1963dd818
+/agent-note-blocking-question-deadlines/decision:
+  en: f488d60fd1cc2de2
+  zh: c8cfacd345803538
+/agent-note-blocking-question-deadlines/alternatives-considered:
+  en: 9550f110047cd438
+  zh: f15fa3bafe85aa45
+/agent-note-blocking-question-deadlines/consequences:
+  en: 324edfe78378281c
+  zh: e7adc5012c02c128

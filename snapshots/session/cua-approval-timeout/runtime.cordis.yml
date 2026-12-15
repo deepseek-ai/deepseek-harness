@@ -1,0 +1,18 @@
+- id: cua-native
+  config:
+    agentPreset: false
+    blockSystemInput: false
+    approvalTimeoutMs: 50
+    timeoutMs: 10000
+    helperPath: !!js process.cwd() + '/native-helper.mjs'
+    allowedApps:
+      - id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        name: Fixture
+        executablePath: /fixture/app
+
+- id: cua-permission-fixture
+  disabled: true
+
+- insert:
+    - id: cua-unattended
+      name: './unattended.mjs'

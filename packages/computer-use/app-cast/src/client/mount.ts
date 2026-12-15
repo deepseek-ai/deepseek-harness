@@ -10,7 +10,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-frame-forwarding/client'
-import type { AppCastId, AppCastState } from '../types.ts'
+import type { AppCastOverlayData, AppCastId, AppCastState } from '../types.ts'
 import { frameAttacher, type AttachDisplay } from './display.ts'
 import { FloatLayer } from './FloatLayer.tsx'
 import { CastFloats, type CastFloatsState } from './floats.ts'
@@ -18,7 +18,23 @@ import type { FloatBounds, FloatRect } from './float-geometry.ts'
 import { AppCastClient } from './runtime.ts'
 import { zh, en, ja, es, fr, de, ru, pt } from './locales.ts'
 
+/** Latest overlay data, target size in native window units and configured frames per second. */
+export interface OverlayOwner {
+  readonly data: AppCastOverlayData['data']
+  readonly width: number
+  readonly height: number
+  readonly frameRate: number
+}
+
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+  interface SlotMap {
+    /** A provider renders its latest snapshot in the preview, above video and below panel controls. */
+    'app-cast.overlay': {
+      kind: 'keyed'
+      scope: 'root'
+      owner: OverlayOwner
+    }
+  }
   interface LocaleNamespaceMap { appCast: import('./locales.ts').AppCastKey }
 }
 
@@ -94,6 +110,7 @@ function register(ctx: Context, reconnectDelay: () => number): void {
   }
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'app-cast', locale: 'appCast', inject: () => layer,
+    children: { 'app-cast.overlay': { kind: 'keyed', scope: 'root' } },
   }, FloatLayer))
   const { generation } = ctx.get('connection') as ConnectionHandle
   const follow = (): void => {

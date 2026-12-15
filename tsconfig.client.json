@@ -58,6 +58,7 @@
   ],
   "references": [
     { "path": "./packages/computer-use/app-cast/tsconfig.client.json" },
+    { "path": "./packages/computer-use/cua-animations/tsconfig.client.json" },
     { "path": "./packages/client/ui-action-cards" },
     { "path": "./packages/client/ui-creation-recommendations" },
     { "path": "./packages/experimental/client-ui-connectors/tsconfig.client.json" },

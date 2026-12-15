@@ -22,7 +22,11 @@ export const ApplicationAuthorizationResult = z.object({
   attributes: ApplicationAttributes.refine(attributes => !Object.hasOwn(attributes, 'cua.id'), 'cua.id is assigned by the Host').optional(),
 })
 /** Application consent uses one profile store, including conversation-scoped decisions. */
-export interface AccessOptions { store: CuaPermissionStore }
+export interface AccessOptions {
+  store: CuaPermissionStore
+  /** Optional blocking-prompt timeout in milliseconds; absent waits indefinitely. */
+  approvalTimeoutMs?: number | undefined
+}
 interface Selection {
   identity: CuaApplicationGrant
   sessionId: Agent['id']
@@ -294,19 +298,25 @@ export class ApplicationAccess {
         if (offerRemember) options.push({ label: 'Always allow' }, { label: 'Always deny' })
         const display = offerRemember ? applicationAccessDisplay : sessionApplicationAccessDisplay
         let result: AskUserQuestionAnswer
+        const timeoutMs = this.options.approvalTimeoutMs
         try {
-          result = await questions.ask({ agent, signal, questions: [{ id: 'cua-app-access',
-            question: `Allow computer use to launch if needed, read, capture, and control ${identity.name}?`,
-            detail: display.detail.en,
-            options, intent: {
-              kind: 'approval', approve: 'Allow for this session', reject: 'Deny',
-              ...(offerRemember ? { remember: { approve: 'Always allow', reject: 'Always deny' } } : {}),
-              subject: { name: identity.name, ...(icon === undefined ? {} : { icon }) },
-              display,
-            } }] })
+          result = await questions.ask({ agent, signal,
+            ...(timeoutMs === undefined ? {} : { timeoutMs }),
+            questions: [{ id: 'cua-app-access',
+              question: `Allow computer use to launch if needed, read, capture, and control ${identity.name}?`,
+              detail: display.detail.en,
+              options, intent: {
+                kind: 'approval', approve: 'Allow for this session', reject: 'Deny',
+                ...(offerRemember ? { remember: { approve: 'Always allow', reject: 'Always deny' } } : {}),
+                subject: { name: identity.name, ...(icon === undefined ? {} : { icon }) },
+                display,
+              } }] })
         } catch (error) {
           if (error instanceof UserQuestionError && error.code === 'ASK_CANCELLED') {
             throw this.denied(identity)
+          }
+          if (error instanceof UserQuestionError && error.code === 'ASK_TIMED_OUT') {
+            throw this.timedOut(identity, error)
           }
           if (error instanceof UserQuestionError && error.code === 'DELEGATED_CALLER') {
             throw new NativeError('APP_APPROVAL_UNAVAILABLE', `Application approval is unavailable in delegated tasks; use send_message to ask the root agent to approve ${identity.name} for this session, then retry`)
@@ -512,6 +522,13 @@ export class ApplicationAccess {
   }
   private denied(identity: CuaApplicationGrant): NativeError {
     return new NativeError('APP_ACCESS_DENIED', `User denied access to "${identity.name}". Do not use another tool to bypass this decision.`)
+  }
+  private timedOut(identity: CuaApplicationGrant, cause: unknown): NativeError {
+    return new NativeError(
+      'APP_ACCESS_TIMED_OUT',
+      `Approval request for "${identity.name}" timed out without a user response, so access was not granted. Do not retry Computer Use for this application on your own; use an alternative non-Computer-Use approach if appropriate, or inform the user and wait before trying again.`,
+      { cause },
+    )
   }
   private deniedAlways(identity: CuaApplicationGrant): NativeError {
     return new NativeError(

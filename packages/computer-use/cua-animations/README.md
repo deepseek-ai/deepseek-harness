@@ -41,7 +41,7 @@ For `mouseMove`, `click`, `drag`, `scroll`, `setValue`, `performAction` and `inv
 | Feedback | Animations on | Static mode |
 |---|---|---|
 | Border | The outline draws from the side midpoints toward the top and bottom centers, then the glow spreads outward. The entrance takes two seconds. | The finished border appears immediately. |
-| Pointer | The pointer travels to the target and its glow pulses while idle. | The pointer jumps to the target and stays still. |
+| Pointer | The pointer travels to the target. Its idle glow pulses except while the pointer is shared with a preview. | The pointer jumps to the target and stays still. |
 | Click | The pointer presses down and a ripple expands. | The pointer shrinks and brightens with a fixed ripple for 200 ms. |
 | Drag | The pointer slides along the drag path. | The pointer shows the press at the start for 200 ms, then jumps to the end and shows a dashed line for 260 ms. |
 | Last owner releases the overlay | Fade out over one second. | Hide immediately. |
@@ -105,6 +105,10 @@ For each border and pointer, the last owner's deadline determines when it can di
 
 ### Animator protocol
 
+With [Application cast](../app-cast/README.md) loaded, the Host registers the `cua-pointer` source through `ctx.appCastOverlays`. Subscriptions never launch the animator. The Host sends active subscriptions on startup. Swift and C# each plan and play desktop motion locally. The Host forwards snapshots to the TypeScript and CSS renderer in `app-cast.overlay`. TypeScript passes the coordinates and gesture durations to CSS and computes the start and press offsets at mount. CSS sequences the press, slide and release, interpolating motion independently of the video frame rate. Dispatch never waits for the preview.
+
+The animator's `cursor` event carries the subscription ID, action sequence, start time and motion parameters, with a null pointer when hidden. A transient includes a `rect` relative to the document's top left, in macOS points or Windows physical pixels. Moving or resizing either window updates placement only if the relative rectangle changes. The sequence stays the same so the preview does not replay the action.
+
 The animator reads UTF-8 JSON lines from stdin. For each instruction with a numeric `id`, stdout carries one reply, either `{"id":1}` for success or `{"id":1,"error":"…"}` for refusal. Instructions can overlap. Match replies by `id`. An instruction targeting a missing window succeeds without drawing. Closing stdin removes all overlays and ends the process.
 
 | Instruction | Effect | Answered |
@@ -113,6 +117,8 @@ The animator reads UTF-8 JSON lines from stdin. For each instruction with a nume
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | Moves the pointer of `window` to the position in window coordinates and plays `gesture`: `{"kind":"move"}`, `{"kind":"click","count","holdMs"}` or `{"kind":"drag","toX","toY","durationMs"}`. | In static mode, after scheduling the feedback. In animated mode, at the gesture's dispatch point or its time limit. |
 | `{"id","method":"settle","owner","window"}` | Starts the 30-second stay of the owner's pointers and lights the border of `window` for 60 seconds. | At once. |
 | `{"id","method":"clear","owner"}` | Ends the owner's time on every border and pointer. Other owners keep their holds. | At once. |
+| `{"id","method":"watch","watch","owner","window"}` | Watch a Session’s pointer motion. For a transient, also pass its enclosing `document` window ID. | At once. |
+| `{"id","method":"unwatch","watch"}` | Stop the subscription. | At once. |
 
 `window` is the provider-issued window identifier. The protocol is private to this package and its two animators; it carries no version, because the animator ships in the same build as the Host plugin.
 

@@ -6,5 +6,9 @@
     { "appName": "Fixture", "windowId": "7" },
     { "appName": "Fixture", "windowId": "7" },
     { "appName": "Fixture", "windowId": "7" }
+  ],
+  "pointers": [
+    { "windowId": "7", "x": 160, "y": 100, "gesture": "click" },
+    { "windowId": "7", "x": 160, "y": 100, "gesture": "click" }
   ]
 }

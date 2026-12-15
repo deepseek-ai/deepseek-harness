@@ -160,6 +160,9 @@ async function bootWeb(
     // The open-in-app host routes wait for the webserver and connection
     // rows disabled above (connection's trust fence guards every route).
     { id: 'open-in-app', disabled: true },
+    // This file asserts preset tool catalogs, and native computer use is on by
+    // default on macOS and Windows; pin the switch off to keep them equal here.
+    { id: 'ui-cua', config: { enabled: false } },
     // The always-on reload chain waits for the browser roster and bound port
     // disabled above.
     { id: 'client-hmr', disabled: true },

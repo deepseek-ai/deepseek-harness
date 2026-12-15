@@ -110,7 +110,7 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
 const config = {
   permissionPollIntervalMs: 1000, recentActivityWindowMs: 30_000,
   inputGap: NativeProvider.Config({}).inputGap,
-  blockSystemInput: false, requireSystemInputApproval: true,
+  blockSystemInput: false, requireSystemInputApproval: true, approvalTimeoutMs: 30_000,
   agentPreset: false, offerSkill: false,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
   helperPath: resolve('fixture-helper'), sourceSigning: 'ad-hoc', buildTimeoutMs: 300_000, timeoutMs: 10_000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1024, maxResponseBytes: 4096, maxClipboardBytes: 8192, pasteReadTimeoutMs: 1000, maxAppMatches: 20,
@@ -1651,6 +1651,24 @@ async function hoverFixture(requireApproval = true) {
   native.request.mockClear()
   return { ...f, ask, approved, call, select, questions }
 }
+
+it('disables both approval deadlines when approvalTimeoutMs is false', async () => {
+  const f = await setup(undefined, undefined, { approvalTimeoutMs: false })
+  await thinkingTurn(f)
+  await f.ctx.plugin(UserQuestions)
+  const asked: string[] = []
+  f.ctx.on('user-questions/request', async ({ questions, timeout }) => {
+    expect(timeout).toBeUndefined()
+    const id = questions[0]!.id
+    asked.push(id)
+    return { answers: [{ id, selected: ['Allow for this session'] }] }
+  })
+  native.request.mockResolvedValueOnce({ appHandle: 'app-one', name: 'Fixture', running: true,
+    authorization: { id: 'a'.repeat(64), name: 'Fixture' } })
+  expect((await f.execute('getApp', { selector: 'Fixture' })).isError).toBe(false)
+  expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
+  expect(asked).toEqual(['cua-app-access', 'cua-system-input'])
+})
 
 it('requires an explicit system-pointer request on every move and asks only once per session', async () => {
   const f = await hoverFixture()

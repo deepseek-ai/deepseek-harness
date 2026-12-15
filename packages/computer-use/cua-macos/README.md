@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Inspect macOS permissions, select running applications and windows, read accessibility trees, capture screenshots from a selected window, and send input. Standard and other non-PTC presets use retained objects through `cua_run_code`; PTC uses its existing runtime. The Swift helper uses macOS frameworks directly and adapts selected MIT-licensed Cua Driver behavior. The [shared CUA package](../cua/README.md) owns tool registration and the dedicated runtime; this provider owns native operations.
+Inspect macOS permissions, select running applications and windows, read accessibility trees, capture screenshots from a selected window, and send input. By default, Standard, Creator, and Minimal use retained objects through `cua_run_code`. PTC uses its existing runtime. The built-in Chat preset excludes CUA tools. The Swift helper uses macOS frameworks directly and adapts selected MIT-licensed Cua Driver behavior. The [shared CUA package](../cua/README.md) owns tool registration and the dedicated runtime; this provider owns native operations.
 
 ## Table of Contents
 
@@ -59,8 +59,8 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `agentPreset` | `ptc` | Give this preset raw `cua` and every other Agent, with or without a preset, `cua_run_code` while its [program services](../cua/README.md#use-this-package) are available; `false` registers raw `cua` globally. |
-| `offerSkill` | `false` | Register the [`computer-use` skill](../cua/README.md#computer-use-skill-switch) while a skill registry is mounted. |
+| `agentPreset` | `ptc` | Register raw `cua` for this preset and `cua_run_code` for other Agents while its [program services](../cua/README.md#use-this-package) are available. `false` registers raw `cua` globally. The preset’s tool restrictions still apply. |
+| `offerSkill` | `true` | Register the [`computer-use` skill](../cua/README.md#computer-use-skill-switch) while a skill registry is mounted. |
 | `standaloneRunCode.runtime` / `standaloneRunCode.executor` | shared Node / PTC limits | Resource, launch, and nested-call settings for the dedicated CUA runtime; see [CUA](../cua/README.md). |
 | `screenshotTarget` | unset | Fixed `{ longEdge, maxBytes }` request-image target for screenshots. Unset resolves the target from the Agent's model route and refuses capture when that route declares no image input. |
 | `allowedApps` | `[]` | Legacy path/signature grants, imported once for removal; they do not authorize new bundle-ID identities. |
@@ -127,7 +127,7 @@ Native preparation serializes building and signing with a file lock. It retains 
 
 ### Connect an external execution environment
 
-To run through persistent PTC, add `--patch packages/computer-use/cua-macos/examples/persistent-ptc.cordis.yml` after the macOS overlay. This provider keeps variables for the live Agent and applies the selected file sandbox policy. The caller imports the bridge and supplies the current authorized `tools.cua` binding. Persistent PTC receives an installation-owned bridge file URL in its CUA instructions, so the project does not need to install this package. The example below is for an external host that resolves the package from its own installation and supplies `tools`. For other Agents, `cua_run_code` already supplies the global object and retains variables through the [shared CUA package](../cua/README.md):
+To run through persistent PTC, add `--patch packages/computer-use/cua-macos/examples/persistent-ptc.cordis.yml` after the macOS overlay. This provider keeps variables for the live Agent and applies the selected file sandbox policy. The caller imports the bridge and supplies the current authorized `tools.cua` binding. Persistent PTC receives an installation-owned bridge file URL in its CUA instructions, so the project does not need to install this package. The example below is for an external host that resolves the package from its own installation and supplies `tools`. When available, `cua_run_code` already supplies the global object and retains variables through the [shared CUA package](../cua/README.md):
 
 ```javascript
 import { connectCua } from '@deepseek-ai/dsh-cua/bridge'
@@ -211,7 +211,7 @@ Node roles and metadata share one AX batch per observation. Transparent containe
 
 #### What the model sees
 
-The configured PTC preset receives one `cua` operation tool with method-specific parameters through `run_code`. Other Agents receive `cua_run_code`, with the global `cua` object ready to use and only `tools.cua` bound inside the program. The verbatim block below shows the PTC operation guidance, which uses `tools.write`, `tools.grep`, and `tools.read` for large AX trees. The `cua_run_code` variant uses `node:fs/promises` to save a tree and ordinary session tools outside the program to search it; initialization and program instructions are selected by the [shared CUA package](../cua/README.md#model-experience).
+The configured PTC preset receives one `cua` operation tool with method-specific parameters through `run_code`. In presets that expose `cua_run_code`, the global `cua` object is ready to use and the program binds only `tools.cua`. The verbatim block below shows the PTC operation guidance, which uses `tools.write`, `tools.grep`, and `tools.read` for large AX trees. The `cua_run_code` variant uses `node:fs/promises` to save a tree and ordinary session tools outside the program to search it; initialization and program instructions are selected by the [shared CUA package](../cua/README.md#model-experience).
 
 ##### PTC operation guidance (verbatim)
 
@@ -301,7 +301,7 @@ After you read or act on a window, a notice identifies the first subsequent inte
 
 #### Token effect
 
-Enabling the plugin adds a fixed schema and guidance. Native `cua` calls send result text and admitted screenshot images to the model. In TypeScript PTC and `cua_run_code`, programs select text and images with `inspect`. Retaining an app or window object in the program adds no prompt content. A higher default or per-read override can return more AX text when the window has more nodes to visit. Each visible auxiliary window, such as a status item, menu or tooltip, adds one window record to `getWindows()` and raw `getState` output; it does not automatically add a screenshot.
+A visible CUA tool adds a fixed schema and guidance. Native `cua` calls send result text and admitted screenshot images to the model. In TypeScript PTC and `cua_run_code`, programs select text and images with `inspect`. Retaining an app or window object in the program adds no prompt content. A higher default or per-read override can return more AX text when the window has more nodes to visit. Each visible auxiliary window, such as a status item, menu or tooltip, adds one window record to `getWindows()` and raw `getState` output; it does not automatically add a screenshot.
 
 #### KV Cache effect
 
