@@ -33,7 +33,7 @@ kind: "package-reference"
 
 浏览器宽度低于 768px 时，挂载到 body 的面板铺满 CSS 布局视口并覆盖遮罩，不额外留出安全区边距。面板保持固定布局高度，不测量软键盘；获得焦点的控件依赖浏览器原生的视口平移来露出。
 
-任意宽度的 Windows、macOS 桌面窗口及较宽的浏览器窗口中，设置面板使用[框架共享的浮层起点](../ui-layout/README.zh.md#window-chrome-seat)，视口边距至少为 24px。遮罩不绘制 Windows 顶栏区域，覆盖整个视口的模态层仍阻挡背景点击。Linux 窗口沿用浏览器布局。
+任意宽度的 Windows、Linux、macOS 桌面窗口及较宽的浏览器窗口中，设置面板使用[框架共享的浮层起点](../ui-layout/README.zh.md#window-chrome-seat)，视口边距至少为 24px。遮罩不绘制 Windows 和 Linux 顶栏区域，覆盖整个视口的模态层仍阻挡背景点击。
 
 页面重连到运行另一个 release 的 Host 时，会弹出**服务版本变化**对话框，画出两条线：**服务**从 Host 之前的 release（灰色）指向它当前的 release，用细的绿色实线箭头连接，表示 Host 已经切换；**页面**从页面启动时的 release 指向 Host 的 release（灰色），用同样细的灰色虚线箭头连接，表示要刷新后才完成。每行两端版本号不同时显示版本号，否则显示 commit。页面不应用该 release 的任何插件更新。**刷新以加载新版本**加载它；**暂不刷新**、关闭按钮、点击遮罩和 Escape 都让页面保持自己的 release，并不再为该 Host release 提示。Host 回到页面的 release 时，对话框关闭，热更新恢复。
 

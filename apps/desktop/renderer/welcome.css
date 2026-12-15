@@ -341,3 +341,8 @@ body {
 .actions .welcome-loading { color: inherit; }
 
 .auth-waiting .copy-link:disabled { cursor: default; }
+
+/* Linux has no native translucent material beneath the welcome tint. */
+body:has([data-window-controls]) {
+  background-color: light-dark(#fff, #18191c);
+}
