@@ -77,17 +77,22 @@ const figmaLinkRemovals = [
  * @param baseline - Seals at the PR base or local HEAD.
  * @param current - Seals in the proposed manifest.
  * @param artifacts - Files on disk, including unsealed additions.
+ * @param outsideAdditions - New repository files outside the archive, read only for deletions.
  * @returns Missing or changed seals and moves of unchanged files.
  */
 export function validateArchiveManifestExtension(
   baseline: ArchiveManifest,
   current: ArchiveManifest,
   artifacts: ReadonlyMap<string, Buffer>,
+  outsideAdditions: Iterable<Buffer> = [],
 ): string[] {
   const errors: string[] = []
   const addedHashes = new Set<string>()
   for (const [path, content] of artifacts) {
     if (baseline.files[path] === undefined) addedHashes.add(archiveContentHash(content))
+  }
+  if (Object.keys(baseline.files).some(path => current.files[path] === undefined)) {
+    for (const content of outsideAdditions) addedHashes.add(archiveContentHash(content))
   }
   for (const [path, expected] of Object.entries(baseline.files)) {
     const actual = current.files[path]
