@@ -120,7 +120,7 @@ export interface SandboxPolicyRequest {
   session?: Session
   /** Explicit approved mode override, which outranks session policy. */
   mode?: SandboxMode
-  /** Enclosing execution token whose approved escalation widens this nested call. */
+  /** Enclosing execution token whose registered escalation mode applies to this nested call. */
   parent?: symbol
 }
 
