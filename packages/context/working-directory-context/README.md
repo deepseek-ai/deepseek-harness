@@ -1,5 +1,5 @@
 ---
-description: "Required runtime context that names the Session's working directory in every model request, for users and maintainers composing the directory service."
+description: "Validate the Session's working directory and control when the model sees it in runtime context."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-working-directory-context` tells the model which directory it works in. Every request of an Agent carries the required runtime-context line `Current working directory: "<path>".`, which stays when optional runtime context is off and never enters the system prompt. Before each request the plugin validates the Session's directory through [`dsh-working-directory`](../../session/working-directory/README.md), so a directory that disappeared is replaced by the original project first. The `dsh-base` and `dsh-sdk-minimal` bundles mount it beside the directory service.
+`dsh-working-directory-context` tells the model which directory it works in. By default, the directory remains visible even when an Agent suppresses optional runtime context. A preset can omit the line while the Host continues to validate the directory. Before each request the plugin validates the Session's directory through [`dsh-working-directory`](../../session/working-directory/README.md), so a directory that disappeared is replaced by the original project first. The `dsh-base` and `dsh-sdk-minimal` bundles mount it beside the directory service.
 
 ## Table of Contents
 
@@ -25,11 +25,13 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this plugin in a composition with `@deepseek-ai/dsh-working-directory` and `@deepseek-ai/dsh-system-prompt`, the two services it injects. It takes no configuration.
+Mount this plugin in a composition with `@deepseek-ai/dsh-working-directory` and `@deepseek-ai/dsh-system-prompt`, the two services it injects. The [`required` setting](../../../docs/config-catalog.md#deepseek-aidsh-working-directory-context) defaults to `true`.
 
 ```yaml
 - name: '@deepseek-ai/dsh-working-directory-context'
 ```
+
+To omit the line in one preset, keep the Host row and mount this plugin in that preset with `required: false` and the persona’s `includeRuntimeContext: false`. The [Chat preset](../../bundle/web-app/presets/chat.patch.yml) uses both settings. With optional runtime context enabled, the line remains visible. Directory changes and recovery still queue separate notices.
 
 The line names the directory `ctx.workingDirectory.get(session)` reports after validation. With the experimental [`dsh-tool-exec-host`](../../experimental/tool-exec-host/README.md) plugin and `allowHostSwitch: false`, an execution host that the Session selected is the Agent's only machine, and the line names the directory on that host instead.
 
@@ -45,9 +47,11 @@ This section explains the design of the plugin; the observable behavior is cover
 
 ### Design concept
 
-The plugin registers the required `working-directory:current` entry at the `WORKING_DIRECTORY` context order, 100, without variable interpolation, and a `system-prompt/assemble` listener with `prepend: true`, which makes it the outermost listener. For an assembly with an Agent, the listener awaits `ctx.workingDirectory.ensure(agent, signal)`, which may commit a recovery and queue its notice, runs the inner listeners, and then writes the entry with the current text: it adds the entry when an inner listener removed it and overwrites replaced text. Assemblies without an Agent carry no entry. Each assembly reads the optional `ctx.toolExecHosts` service through `ctx.get`, so the plugin has no runtime dependency on tool-exec-host.
+The Host registers the `working-directory:current` entry at the `WORKING_DIRECTORY` context order, 100, without variable interpolation, and a `system-prompt/assemble` listener with `prepend: true`, which makes it the outermost listener. For an assembly with an Agent, the listener awaits `ctx.workingDirectory.ensure(agent, signal)`, which may commit a recovery and queue its notice, runs the inner listeners, and then writes the entry with the current text: it adds the entry when an inner listener removed it and overwrites replaced text. Assemblies without an Agent carry no entry. Each assembly reads the optional `ctx.toolExecHosts` service through `ctx.get`, so the plugin has no runtime dependency on tool-exec-host.
 
-Disposing the plugin removes the entry and the listener. An assembly that is in progress when the plugin is disposed rejects with `WorkingDirectoryError` `WORKING_DIRECTORY_UNAVAILABLE`.
+A scoped row with `required: false` overrides the entry without installing another validation listener. The prompt registry applies the scoped setting after the assembly listeners run and again at request admission. Disposing the override restores the Host entry.
+
+Disposing the Host row removes its entry and listener. An assembly in progress then rejects with `WorkingDirectoryError` `WORKING_DIRECTORY_UNAVAILABLE`.
 
 ### Source map
 
@@ -78,7 +82,7 @@ Read these pages when the package-level contract is not enough.
 
 #### What the model sees
 
-One required runtime-context line for every request of an Agent, also when optional runtime context is off. `<path>` is the Session's directory, or the selected execution host's directory while `ctx.toolExecHosts` reports that the model cannot switch hosts. It is JSON-quoted and never interpolated, so `{{name}}` in a directory name stays literal, and a prompt-assembly transform cannot remove or replace the line.
+When included, the directory appears as one line of user context. `<path>` is the Session's directory, or the selected execution host's directory while `ctx.toolExecHosts` reports that the model cannot switch hosts. It is JSON-quoted and never interpolated, so `{{name}}` in a directory name stays literal, and a prompt-assembly transform cannot remove or replace the line.
 
 ##### Runtime-context line
 
@@ -88,11 +92,11 @@ Current working directory: "<path>".
 
 #### Token effect
 
-One short line in each runtime-context snapshot. A changed directory, a recovery, or a host selection that changes the named directory appends one snapshot; an unchanged directory adds nothing.
+A visible directory adds one line to the runtime-context snapshot. A changed directory, a recovery, or a host selection that changes the named directory appends one snapshot; an unchanged directory adds nothing.
 
 #### KV Cache effect
 
-The line stays out of the system prompt, so the cached prefix is the same in every directory; a changed value appends one runtime-context snapshot after retained history.
+The line stays out of the system prompt, so the cached prefix is the same in every directory; a change to the visible value appends one runtime-context snapshot after retained history.
 
 ## Known Limitations and Deferred Work
 

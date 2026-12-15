@@ -14,6 +14,10 @@
               prefix: 该助手为DeepSeek，由深度求索公司创造。
               complete: true
               includeRuntimeContext: false
+          - id: optional-working-directory-context
+            name: '@deepseek-ai/dsh-working-directory-context'
+            config:
+              required: false
           - id: latest-reminder
             name: '@deepseek-ai/dsh-latest-reminder'
           - id: tool-registry-native

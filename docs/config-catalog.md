@@ -6569,6 +6569,23 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-working-directory -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-working-directory-context -->
+<a id="deepseek-aidsh-working-directory-context"></a>
+
+## `@deepseek-ai/dsh-working-directory-context`
+
+- `inject`: `systemPrompt` · `workingDirectory`
+- `source`: [`packages/context/working-directory-context/src/index.ts`](../packages/context/working-directory-context/src/index.ts)
+
+```ts config-catalog
+/** Visibility of the directory in model requests. */
+export interface Config {
+  /** Keep the directory when optional runtime context is suppressed. Defaults to true. */
+  required?: boolean
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-working-directory-context -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-workspace -->
 <a id="deepseek-aidsh-workspace"></a>
 
@@ -6763,7 +6780,6 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-tools` | `systemPrompt` | [`packages/core/tools/src/index.ts`](../packages/core/tools/src/index.ts) |
 | `@deepseek-ai/dsh-user-questions` | — | [`packages/interaction/user-questions/src/index.ts`](../packages/interaction/user-questions/src/index.ts) |
 | `@deepseek-ai/dsh-webhook` | `agents` · `agentDefaultModel` · `agentPresets` · `permissionPresets` · `sessionTitle` · `workspaceRegistry` | [`packages/experimental/webhook/src/index.ts`](../packages/experimental/webhook/src/index.ts) |
-| `@deepseek-ai/dsh-working-directory-context` | `systemPrompt` · `workingDirectory` | [`packages/context/working-directory-context/src/index.ts`](../packages/context/working-directory-context/src/index.ts) |
 <!-- END GENERATED config-catalog:no-config -->
 
 ## Seam packages (not directly loadable)

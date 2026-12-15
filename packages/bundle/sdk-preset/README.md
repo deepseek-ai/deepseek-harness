@@ -101,7 +101,7 @@ Five checks keep the profile equal to the Web composition. `verify-sdk-preset-pa
 
 #### What the model sees
 
-The system prompt sections, tool names and schemas, runtime context, skill catalog and injected messages of the Desktop Agent of the selected preset, in the same order, with two differences. The Web GUI and Harness checkout context (`app:web-surface`, `harness:source`), which only a graphical Host adds, is absent. The primary runtime follows the SDK application: `workspace-dependencies` loads and the Office skills use its Python only when `DSH_PRIMARY_RUNTIME` names a runtime, where Desktop always selects its own. The comparison runs both sides without a primary runtime. A `plugin_manager` change reports `applied`, and the tools it adds or removes change from the next step. Launch patches change this like any profile patch.
+The system prompt sections, tool names and schemas, runtime context, skill catalog and injected messages of the Desktop Agent of the selected preset, in the same order, with two differences. The Web GUI and Harness checkout context (`app:web-surface`, `harness:source`), which only a graphical Host adds, is absent. The primary runtime follows the SDK application: `workspace-dependencies` loads and the Office skills use its Python only when `DSH_PRIMARY_RUNTIME` names a runtime, where Desktop always selects its own. The comparison runs both sides without a primary runtime. A `plugin_manager` change reports `applied`, and the tools it adds or removes change from the next step. Launch patches change this like any profile patch. The `chat` preset omits the [working directory line](../../context/working-directory-context/README.md#use-this-package) from runtime context. The `minimal` preset keeps it.
 
 #### Token effect
 
