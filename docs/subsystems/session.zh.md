@@ -820,7 +820,7 @@ declare class Session implements SessionInterface {
 
 ## Host fork：`ctx.sessionController.forkSession`
 
-`session.fork` 与 `sidechat.fork` 通过同一个 Host 操作 `ctx.sessionController.forkSession(sessionId, plan)` 创建子会话。它在不恢复来源的情况下观察来源，用该观察调用 `plan`，在来源的已存储事件上解析返回的截点，用 `data.fork` 存储子会话，发布按来源的 Agent preset 组装的 Agent，并把子会话挂接到来源所属的 Workspace。来源始终不被改动。调用方在 `plan` 中抛出 `RemoteError` 来拒绝来源；`plan` 返回之前不存储任何内容。
+`session.fork` 与 `sidechat.fork` 通过同一个 Host 操作 `ctx.sessionController.forkSession(sessionId, plan)` 创建子会话。它在不恢复来源的情况下观察来源，用该观察调用 `plan`，在来源的已存储事件上解析返回的切点，用 `data.fork` 存储子会话，发布按来源的 Agent preset 组装的 Agent，并把子会话挂接到来源所属的 Workspace。来源始终不被改动。调用方在 `plan` 中抛出 `RemoteError` 来拒绝来源；`plan` 返回之前不存储任何内容。
 
 ```ts type-equiv
 /**
@@ -838,9 +838,9 @@ type ForkCut =
   | { readonly kind: 'message-before'; readonly messageId: MessageId }
 ```
 
-每种截点解析为子会话继承到的包含端点事件序号，或者解析不到事件，`forkSession` 把后者报告为 `session/fork-unavailable`：
+每种切点解析为子会话继承到的包含端点事件序号，或者解析不到事件，`forkSession` 把后者报告为 `session/fork-unavailable`：
 
-| 截点 | 解析为 | 解析不到事件的条件 |
+| 切点 | 解析为 | 解析不到事件的条件 |
 |---|---|---|
 | `exact` | `seq` | `seq` 不是已存储事件 |
 | `latest-completed-turn` | 最后一个 `turn/end`，并向后延伸到下一个 `turn/start`、`step/start`、追加型 `user/message` 或 `agent/inbox/spliced` 之前 | 没有已存储的 `turn/end` |
