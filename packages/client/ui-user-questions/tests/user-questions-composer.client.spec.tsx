@@ -1327,9 +1327,9 @@ it('retains custom-answer focus across Enter navigation between option questions
   expect(screen.getByRole('radio', { name: 'Two' }).getAttribute('aria-describedby')).toBeNull()
 })
 
-it('clears a blocking countdown on mouse movement inside the question card', () => {
+it('labels a reject-on-expire blocking countdown as rejection and clears it after Host hold confirms', async () => {
   const carrier = new PendingQuestion(SID, [{ id: 'one', question: 'Confirm?' }])
-  const onClear = vi.fn()
+  const onClear = vi.fn(async () => true)
   const request = createWaterfallRequest(Date.now() + 30_000, undefined, () => {}, {
     onExpire: 'reject',
     hold: onClear,
@@ -1337,7 +1337,8 @@ it('clears a blocking countdown on mouse movement inside the question card', () 
   carrier.attachWaterfall(request.channel)
   const { container } = render(<QuestionComposer matched={carrier} {...kit} />)
 
+  expect(screen.getByText('30 秒后超时拒绝')).toBeTruthy()
   fireEvent.mouseMove(container.querySelector('section')!)
   expect(onClear).toHaveBeenCalledTimes(1)
-  expect(carrier.snapshot().countdown?.running).toBe(false)
+  await vi.waitFor(() => { expect(carrier.snapshot().countdown?.running).toBe(false) })
 })

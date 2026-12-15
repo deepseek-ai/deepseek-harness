@@ -57,7 +57,7 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
   }, [review.plan])
 
   const snapshot = useSyncExternalStore(pending.subscribe, pending.snapshot, pending.snapshot)
-  const hasBlockingCountdown = pending.callId === undefined && snapshot.countdown?.running === true
+  const hasBlockingCountdown = pending.rejectOnExpire() && snapshot.countdown?.running === true
 
   return (
     <div className={css.frame} data-plan-review-key={pending.key}>

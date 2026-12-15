@@ -462,15 +462,24 @@ export class UserQuestionService extends TypertRemoteService {
       'no user-questions answerer accepted the request',
       'NO_PROVIDER',
     ))
+    const waterfallPromise = agent === undefined
+      ? this.ctx.waterfall('user-questions/request', request, noAnswerer)
+      : this.ctx.waterfall(
+        scopeTarget(agent, agent),
+        'user-questions/request',
+        { ...request, agent },
+        noAnswerer,
+      )
+    let race: Promise<AskUserQuestionAnswer> = waterfallPromise
+    if (timeout !== undefined) {
+      const settledByTimeout = timeout.done.then(() => { throw timeout.signal.reason })
+      // Either side may reject after the other wins; absorb late rejections so neither becomes unhandled.
+      void waterfallPromise.catch(() => undefined)
+      void settledByTimeout.catch(() => undefined)
+      race = Promise.race([waterfallPromise, settledByTimeout])
+    }
     try {
-      return await (agent === undefined
-        ? this.ctx.waterfall('user-questions/request', request, noAnswerer)
-        : this.ctx.waterfall(
-          scopeTarget(agent, agent),
-          'user-questions/request',
-          { ...request, agent },
-          noAnswerer,
-        ))
+      return await race
     } catch (error) {
       if (timeout?.timedOut === true) {
         throw timeout.timeoutError

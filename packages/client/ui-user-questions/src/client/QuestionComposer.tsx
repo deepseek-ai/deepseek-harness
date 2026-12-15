@@ -629,7 +629,12 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions, appendTo
     submitDrafts(nextDrafts)
   }, [drafts, engage, index, questions.length, replaceProgress, submitDrafts])
 
-  const blockingCountdownActive = pending.callId === undefined && card.countdown?.running === true
+  const rejectOnExpire = pending.rejectOnExpire()
+  const blockingCountdownActive = rejectOnExpire && card.countdown?.running === true
+  let countdownKey: 'wait.paused' | 'wait.rejectCountdown' | 'wait.countdown' = 'wait.paused'
+  if (countdown?.running === true) {
+    countdownKey = rejectOnExpire ? 'wait.rejectCountdown' : 'wait.countdown'
+  }
 
   return (
     <div className={css.frame} data-question-key={pending.key}>
@@ -652,7 +657,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions, appendTo
           <div className={css.headerActions}>
             {countdown !== undefined && card.waitState !== 'waiting' && card.waitState !== 'editing' && card.waitState !== 'continued' && (
               <span className={css.waitStatus}>
-                {t(countdown.running ? 'wait.countdown' : 'wait.paused', {
+                {t(countdownKey, {
                   seconds: Math.ceil(countdown.remainingMs / 1000),
                 })}
               </span>

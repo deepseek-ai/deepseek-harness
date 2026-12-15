@@ -111,7 +111,7 @@ it('shows the mouse interruption and expiry with only session approval and refus
   expect(card.warning).toBeUndefined()
 })
 
-it('forwards blocking countdown updates to the shared card and clears them on interaction', () => {
+it('forwards blocking countdown updates to the shared card and clears them on interaction', async () => {
   vi.useFakeTimers()
   try {
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
@@ -121,7 +121,7 @@ it('forwards blocking countdown updates to the shared card and clears them on in
       detail: 'Scope',
       intent: { kind: 'approval', approve: 'Allow', reject: 'Deny' },
     }])
-    const clearedOnHost = vi.fn()
+    const clearedOnHost = vi.fn(async () => true)
     const request = createWaterfallRequest(Date.now() + 30_000, undefined, () => {}, {
       onExpire: 'reject',
       hold: clearedOnHost,
@@ -137,7 +137,10 @@ it('forwards blocking countdown updates to the shared card and clears them on in
     act(() => { vi.advanceTimersByTime(1_000) })
     expect(factory.mock.calls.at(-1)?.[1].rejectCountdown?.remainingMs).toBe(29_000)
 
-    act(() => { factory.mock.calls.at(-1)?.[1].rejectCountdown?.onClear() })
+    await act(async () => {
+      factory.mock.calls.at(-1)?.[1].rejectCountdown?.onClear()
+      await Promise.resolve()
+    })
     expect(clearedOnHost).toHaveBeenCalledTimes(1)
     expect(factory.mock.calls.at(-1)?.[1].rejectCountdown).toBeUndefined()
   } finally {

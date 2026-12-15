@@ -837,7 +837,7 @@ describe('apply', () => {
     expect(b.pending.getSnapshot()).toEqual([])
   })
 
-  it('keeps blocking countdown running in the active session until held locally, then notifies Host', async () => {
+  it('keeps blocking countdown running in the active session until held on Host', async () => {
     const b = await bench(true, [], 30_000)
     b.list.set({
       ...b.list.getSnapshot(),
@@ -858,9 +858,9 @@ describe('apply', () => {
     expect(b.remoteQuestions.holdTimeout).not.toHaveBeenCalled()
 
     card.takeTime()
-    expect(card.snapshot().countdown?.running).toBe(false)
     expect(b.remoteQuestions.holdTimeout).toHaveBeenCalledTimes(1)
     expect(b.remoteQuestions.holdTimeout).toHaveBeenCalledWith(SESSION_ID, waitId)
+    await vi.waitFor(() => { expect(card.snapshot().countdown?.running).toBe(false) })
 
     await card.answer(ANSWER)
     await expect(result).resolves.toBe(ANSWER)
@@ -886,9 +886,9 @@ describe('apply', () => {
       ...b.list.getSnapshot(),
       byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: { mainView: 1 } } },
     })
-    expect(card.snapshot().countdown?.running).toBe(false)
     expect(b.remoteQuestions.holdTimeout).toHaveBeenCalledTimes(1)
     expect(b.remoteQuestions.holdTimeout).toHaveBeenCalledWith(SESSION_ID, waitId)
+    await vi.waitFor(() => { expect(card.snapshot().countdown?.running).toBe(false) })
 
     // Switching away and back does not restart the countdown or re-send hold.
     b.list.set({
@@ -901,6 +901,50 @@ describe('apply', () => {
     })
     expect(card.snapshot().countdown?.running).toBe(false)
     expect(b.remoteQuestions.holdTimeout).toHaveBeenCalledTimes(1)
+
+    await card.answer(ANSWER)
+    await expect(result).resolves.toBe(ANSWER)
+  })
+
+  it('holds the timeout when the user switches into the session while attachTimeout is still connecting', async () => {
+    const b = await bench(true, [], 30_000)
+    const waitId = brandString<QuestionTimeoutId>('blocking-early-switch')
+    const opening = Promise.withResolvers<IteratorResult<QuestionTimeoutEvent>>()
+    const ended = Promise.withResolvers<IteratorResult<QuestionTimeoutEvent>>()
+    let first = true
+    b.remoteQuestions.attachTimeout.mockImplementationOnce(() => ({
+      dispose: () => {
+        opening.resolve({ done: true, value: undefined })
+        ended.resolve({ done: true, value: undefined })
+      },
+      send: () => {}, end: () => {},
+      [Symbol.asyncIterator]: () => ({
+        next: () => {
+          if (first) {
+            first = false
+            return opening.promise
+          }
+          return ended.promise
+        },
+      }),
+    }))
+
+    const result = b.invoke(b.agent, {
+      questions: QUESTIONS,
+      timeout: { id: waitId, onExpire: 'reject' },
+    }, async () => ANSWER)
+
+    // User switches to the session before the opening stream frame lands.
+    b.list.set({
+      ...b.list.getSnapshot(),
+      byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: { mainView: 1 } } },
+    })
+    expect(b.remoteQuestions.holdTimeout).not.toHaveBeenCalled()
+
+    opening.resolve({ done: false, value: { held: false, remainingMs: 25_000 } })
+    await vi.waitFor(() => { expect(b.remoteQuestions.holdTimeout).toHaveBeenCalledWith(SESSION_ID, waitId) })
+    const card = b.pending.getSnapshot()[0]!
+    await vi.waitFor(() => { expect(card.snapshot().countdown?.running).toBe(false) })
 
     await card.answer(ANSWER)
     await expect(result).resolves.toBe(ANSWER)
@@ -962,7 +1006,7 @@ describe('apply', () => {
     await expect(result).resolves.toBe(ANSWER)
   })
 
-  it('starts held when reconnecting to an already-held wait and absorbs holdTimeout transport failures', async () => {
+  it('starts held when reconnecting to an already-held timeout and keeps countdown retryable if holdTimeout fails', async () => {
     const b = await bench(true, [], 30_000)
     const heldId = brandString<QuestionTimeoutId>('blocking-reconnected-held')
     const heldEnd = Promise.withResolvers<IteratorResult<QuestionTimeoutEvent>>()
@@ -995,7 +1039,10 @@ describe('apply', () => {
     await expect(reconnected).resolves.toBe(ANSWER)
 
     const failingId = brandString<QuestionTimeoutId>('blocking-hold-fails')
-    b.remoteQuestions.holdTimeout.mockRejectedValueOnce(new Error('transport closed'))
+    b.remoteQuestions.holdTimeout
+      .mockRejectedValueOnce(new Error('transport closed'))
+      .mockResolvedValueOnce({ ok: false, error: { message: 'temporary failure' } })
+      .mockResolvedValueOnce({ ok: true, value: true })
     const failing = b.invoke(b.agent, {
       questions: QUESTIONS,
       timeout: { id: failingId, onExpire: 'reject' },
@@ -1006,7 +1053,17 @@ describe('apply', () => {
     const failingCard = b.pending.getSnapshot()[0]!
     failingCard.takeTime()
     await Promise.resolve()
-    expect(failingCard.snapshot().countdown?.running).toBe(false)
+    await Promise.resolve()
+    expect(failingCard.snapshot().countdown?.running).toBe(true)
+
+    failingCard.takeTime()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(failingCard.snapshot().countdown?.running).toBe(true)
+
+    failingCard.takeTime()
+    await vi.waitFor(() => { expect(failingCard.snapshot().countdown?.running).toBe(false) })
+    expect(b.remoteQuestions.holdTimeout).toHaveBeenCalledTimes(3)
     await failingCard.answer(ANSWER)
     await expect(failing).resolves.toBe(ANSWER)
   })

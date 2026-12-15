@@ -241,6 +241,18 @@ async function answerQuestion(
     }, 'ui-user-questions: foreground claim')
     : undefined
   let stopSessionWatch: (() => void) | undefined
+  const sessionWatch = { attached: false, switchedToVisible: false }
+  if (timeout?.onExpire === 'reject') {
+    let wasVisible = isMainViewSession(ctx.sessions, sessionId)
+    stopSessionWatch = ctx.sessions.list.subscribe(() => {
+      const visible = isMainViewSession(ctx.sessions, sessionId)
+      if (!wasVisible && visible) {
+        if (sessionWatch.attached) card.pending.takeTime()
+        else sessionWatch.switchedToVisible = true
+      }
+      wasVisible = visible
+    })
+  }
   const completed = Promise.withResolvers<void>()
   const finishRequest = card.trackRequest(completed.promise)
   try {
@@ -249,16 +261,15 @@ async function answerQuestion(
     if (opening?.done === true) return await next()
     const initiallyHeld = opening?.value.held === true
     const holdOnHost = timeout?.onExpire === 'reject'
-      ? (): void => {
-        void ctx.remote.userQuestions.holdTimeout(sessionId, timeout.id).catch((_error: unknown) => {
-          // Best-effort clear; if the connection or timeout already ended, local hold is sufficient.
-        })
+      ? async (): Promise<boolean> => {
+        const result = await ctx.remote.userQuestions.holdTimeout(sessionId, timeout.id)
+        return result.ok && result.value
       }
       : undefined
     const deadline = opening === undefined || opening.value.held
       ? undefined
       : Date.now() + opening.value.remainingMs
-    let timeoutOptions: { onExpire: 'continue' | 'reject'; hold?: () => void } | undefined
+    let timeoutOptions: { onExpire: 'continue' | 'reject'; hold?: () => Promise<boolean> } | undefined
     if (timeout !== undefined) {
       timeoutOptions = holdOnHost === undefined
         ? { onExpire: timeout.onExpire }
@@ -275,13 +286,12 @@ async function answerQuestion(
     if (claimSignal.aborted) return await waterfall.result
     delegateRequest = () => { waterfall.channel.delegate() }
     card.pending.attachWaterfall(waterfall.channel)
-    if (timeout?.onExpire === 'reject' && !initiallyHeld) {
-      let wasVisible = isMainViewSession(ctx.sessions, sessionId)
-      stopSessionWatch = ctx.sessions.list.subscribe(() => {
-        const visible = isMainViewSession(ctx.sessions, sessionId)
-        if (!wasVisible && visible) card.pending.takeTime()
-        wasVisible = visible
-      })
+    if (initiallyHeld) {
+      stopSessionWatch?.()
+      stopSessionWatch = undefined
+    } else {
+      sessionWatch.attached = true
+      if (sessionWatch.switchedToVisible) card.pending.takeTime()
     }
     if (iterator !== undefined) {
       claimEnded = (async () => {

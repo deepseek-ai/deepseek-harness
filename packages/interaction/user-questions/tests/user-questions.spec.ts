@@ -1229,4 +1229,43 @@ describe('blocking request timeout', () => {
       vi.useRealTimers()
     }
   })
+
+  it('settles on expiry and discards late responses when a provider ignores request.signal', async () => {
+    vi.useFakeTimers()
+    try {
+      const ctx = await timedContext()
+      onTestFinished(() => ctx.fiber.dispose())
+      const agent = await liveAgent('blocking-silent-provider')
+      ctx.agents.enter(agent)
+
+      const lateResolvers: Array<PromiseWithResolvers<{ answers: Array<{ id: string; selected: string[] }> }>> = []
+      const timeoutIds: Array<QuestionTimeoutId | undefined> = []
+      ctx.on('user-questions/request', (request) => {
+        // Deliberately ignore request.signal to exercise Host-owned expiry enforcement.
+        timeoutIds.push(request.timeout?.id)
+        const deferred = Promise.withResolvers<{ answers: Array<{ id: string; selected: string[] }> }>()
+        lateResolvers.push(deferred)
+        return deferred.promise
+      })
+
+      const first = ctx.userQuestions.ask({ agent, questions: approvalQuestion, timeoutMs: 1_000 })
+      const firstRejected = expect(first).rejects.toMatchObject({ name: 'UserQuestionError', code: 'ASK_TIMED_OUT' })
+      await vi.advanceTimersByTimeAsync(1_000)
+      await firstRejected
+      expect(ctx.userQuestions.holdTimeout(agent, timeoutIds[0]!)).toBe(false)
+      // Late approval after expiry is ignored and cannot grant permission.
+      lateResolvers[0]!.resolve({ answers: [{ id: 'cua-app-access', selected: ['Allow'] }] })
+
+      const second = ctx.userQuestions.ask({ agent, questions: approvalQuestion, timeoutMs: 1_000 })
+      const secondRejected = expect(second).rejects.toMatchObject({ name: 'UserQuestionError', code: 'ASK_TIMED_OUT' })
+      await vi.advanceTimersByTimeAsync(1_000)
+      await secondRejected
+      // Late rejection after expiry is absorbed cleanly without an unhandled rejection.
+      lateResolvers[1]!.reject(new Error('late provider failure'))
+      await Promise.resolve()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

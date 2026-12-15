@@ -129,8 +129,8 @@ export interface QuestionWaterfallChannel {
   readonly deadline: number | undefined
   /** Timeout outcome when a Host timeout backs this channel. */
   readonly onExpire?: 'continue' | 'reject'
-  /** Notify the Host when `takeTime()` permanently holds the countdown. */
-  readonly hold?: () => void
+  /** Notify the Host to permanently hold the timeout; resolves to whether Host confirmed the hold. */
+  readonly hold?: () => Promise<boolean>
   /** Resolve the Host waterfall with the whole answer batch. */
   resolve(answer: QuestionAnswer): void
   /** Reject the Host waterfall with a wire-preserved code. */
@@ -178,7 +178,7 @@ export function createWaterfallRequest(
   deadline: number | undefined,
   signal: AbortSignal | undefined,
   onSettle: (channel: QuestionWaterfallChannel, withdrawn: boolean) => void,
-  timeout?: { readonly onExpire?: 'continue' | 'reject'; readonly hold?: () => void },
+  timeout?: { readonly onExpire?: 'continue' | 'reject'; readonly hold?: () => Promise<boolean> },
 ): QuestionWaterfallRequest {
   const completion = Promise.withResolvers<QuestionAnswer>()
   const delegated = Symbol('pending question delegated')
@@ -273,6 +273,7 @@ export class PendingQuestion {
   #focused = false
   #engaged = false
   #held = false
+  #holding = false
   #closed = false
   #withdrawn = false
   #answersMoved = false
@@ -411,11 +412,22 @@ export class PendingQuestion {
   attachWaterfall(channel: QuestionWaterfallChannel): void {
     this.#waterfall = channel
     this.#withdrawn = false
+    this.#holding = false
     this.#timedWait = channel.deadline !== undefined || channel.onExpire !== undefined
     if (channel.onExpire !== undefined && channel.deadline === undefined) {
       this.#held = true
     }
-    if (!this.#held && !this.#engaged) {
+    let requestHostHold = false
+    if (channel.onExpire === 'reject') {
+      if (!this.#held) {
+        this.#deadline = channel.deadline
+        if (this.#focused || this.#engaged) {
+          this.#focused = false
+          this.#engaged = false
+          requestHostHold = true
+        }
+      }
+    } else if (!this.#held && !this.#engaged) {
       this.#deadline = channel.deadline
       if (this.#focused && channel.deadline !== undefined) {
         this.#remainingMs = Math.max(0, channel.deadline - Date.now())
@@ -423,6 +435,7 @@ export class PendingQuestion {
       }
     }
     this.publish()
+    if (requestHostHold) this.takeTime()
   }
 
   /**
@@ -434,9 +447,18 @@ export class PendingQuestion {
     if (this.#waterfall !== channel) return
     this.#waterfall = undefined
     this.#withdrawn = withdrawn
+    this.#holding = false
     this.#timedWait = false
     this.#deadline = undefined
     this.publish()
+  }
+
+  /**
+   * Whether the attached waterfall's Host timeout rejects on expiry (`onExpire: 'reject'`).
+   * @returns true while a reject-on-expire waterfall is attached.
+   */
+  rejectOnExpire(): boolean {
+    return this.#waterfall?.onExpire === 'reject'
   }
 
   /**
@@ -495,19 +517,40 @@ export class PendingQuestion {
     this.publish()
   }
 
-  /** Stop this Client's countdown indefinitely and notify the Host when a live wait backs it. */
+  /**
+   * Stop this Client's countdown indefinitely. When a Host-backed `hold` callback is attached,
+   * keeps the live countdown visible until Host confirms and allows retry if delivery fails.
+   */
   readonly takeTime = (): void => {
     if (this.#held) return
-    this.#held = true
-    this.#focused = false
-    this.#remainingMs = undefined
-    this.#deadline = undefined
-    this.publish()
-    this.#waterfall?.hold?.()
+    const hold = this.#waterfall?.hold
+    if (hold === undefined) {
+      this.#held = true
+      this.#focused = false
+      this.#remainingMs = undefined
+      this.#deadline = undefined
+      this.publish()
+      return
+    }
+    if (this.#holding) return
+    this.#holding = true
+    const channel = this.#waterfall
+    void hold().then(
+      (confirmed) => {
+        if (this.#waterfall !== channel) return
+        this.#holding = false
+        if (confirmed) this.markHeld()
+      },
+      () => {
+        if (this.#waterfall !== channel) return
+        this.#holding = false
+      },
+    )
   }
 
-  /** Stop this Client's countdown after the Host broadcasts that another tab held the wait. */
+  /** Stop this Client's countdown after the Host confirms or broadcasts that the timeout is held. */
   markHeld(): void {
+    this.#holding = false
     if (this.#held) return
     this.#held = true
     this.#focused = false
@@ -518,9 +561,14 @@ export class PendingQuestion {
 
   /**
    * Record focus even before the request arrives, freezing a pristine countdown once attached.
+   * For a Host-enforced reject timeout, requests a Host hold instead of pausing locally.
    * @param now - current Client epoch time.
    */
   holdFocus(now = Date.now()): void {
+    if (this.rejectOnExpire()) {
+      this.takeTime()
+      return
+    }
     if (this.#held || this.#engaged || this.#focused) return
     this.#remainingMs = this.#deadline === undefined ? undefined : Math.max(0, this.#deadline - now)
     this.#deadline = undefined
@@ -542,9 +590,14 @@ export class PendingQuestion {
 
   /**
    * Keep the first edited draft answerable without a foreground deadline.
+   * For a Host-enforced reject timeout, requests a Host hold instead of clearing locally.
    * @param now - current Client epoch time used to preserve the remaining duration.
    */
   engage(now = Date.now()): void {
+    if (this.rejectOnExpire()) {
+      this.takeTime()
+      return
+    }
     if (this.#held || this.#engaged) return
     if (this.#remainingMs === undefined && this.#deadline !== undefined) {
       this.#remainingMs = Math.max(0, this.#deadline - now)
