@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-exec-host-ssh",
   "description": "OpenSSH transport for the execution host, with strict host-key checking",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.3",
   "publishConfig": {
     "access": "public"
   },
