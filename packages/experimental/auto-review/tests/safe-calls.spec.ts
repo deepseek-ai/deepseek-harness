@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolCallId, type ToolCallBlock } from '@deepseek-ai/dsh-llm'
+import type { ToolDefinition, ToolHostId } from '@deepseek-ai/dsh-tools'
 import { allCallsSafe, READ_ONLY_TOOLS, WRITE_TOOLS } from '../src/safe-calls.ts'
 import { mountHarness, type Harness } from './fixtures/harness.ts'
 
@@ -74,6 +75,39 @@ describe('safe calls', () => {
     expect(await safe(['read', { file_path: 'a.txt' }])).toBe(true)
     mapped.mockRestore()
     expect(await safe(['write', { file_path: 'a.txt', content: 'x' }])).toBe(true)
+  })
+
+  it('reviews writes that resolve to a non-local execution host while keeping remote reads safe', async () => {
+    const { h, safe } = await setup()
+    const writeDef = h.ctx.get('tools')!.get('write')!
+    const readDef = h.ctx.get('tools')!.get('read')!
+    const remoteHost = { id: 'build' as ToolHostId, cwd: '/remote' }
+    const withRemote = (base: ToolDefinition, resolveHost: NonNullable<ToolDefinition['resolveHost']>): ToolDefinition => ({ ...base, resolveHost })
+    const getSpy = vi.spyOn(h.ctx.get('tools')!, 'get')
+
+    // Remote write is reviewed; remote read stays safe without calling resolveHost.
+    getSpy.mockImplementation(name => (
+      name === 'write' ? withRemote(writeDef, () => remoteHost)
+        : name === 'read' ? withRemote(readDef, () => remoteHost)
+          : undefined
+    ))
+    expect(await safe(['write', { file_path: 'a.txt', content: 'x' }])).toBe(false)
+    expect(await safe(['read', { file_path: 'a.txt' }])).toBe(true)
+
+    // Throwing resolveHost fails closed to review.
+    getSpy.mockImplementation(name => (
+      name === 'write' ? withRemote(writeDef, () => { throw new Error('host resolution failed') }) : undefined
+    ))
+    expect(await safe(['write', { file_path: 'a.txt', content: 'x' }])).toBe(false)
+
+    // Local target (resolveHost returns undefined) falls through to workspace-write checks.
+    getSpy.mockImplementation(name => (
+      name === 'write' ? withRemote(writeDef, () => undefined) : undefined
+    ))
+    expect(await safe(['write', { file_path: 'a.txt', content: 'x' }])).toBe(true)
+    expect(await safe(['write', { file_path: join(homedir(), 'outside.txt'), content: 'x' }])).toBe(false)
+
+    getSpy.mockRestore()
   })
 
   it('checks every apply_patch target and reviews deletions', async () => {

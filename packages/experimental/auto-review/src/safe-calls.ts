@@ -10,6 +10,7 @@ import { parsePatch } from '@deepseek-ai/dsh-fs-patch'
 import type { ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import { writableRoots } from '@deepseek-ai/dsh-sandbox'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
+import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 
 /**
@@ -93,7 +94,7 @@ async function rootTargets(fs: FileSystem, hostRoots: readonly string[], signal:
 
 /**
  * Decide whether every call of one response may run without review.
- * @param ctx - Host context; uses the filesystem, working-directory and sandbox-policy services when present.
+ * @param ctx - Host context; uses the tools, filesystem, working-directory and sandbox-policy services when present.
  * @param agent - the reviewed agent.
  * @param calls - the response's tool calls, in order.
  * @param signal - cancellation for path resolution.
@@ -121,6 +122,15 @@ export async function allCallsSafe(
     const targets = writeTargets(call.name, args)
     if (targets === undefined) return false
     if (targets.length === 0) continue
+    // A write targeting a non-local execution host writes outside the harness host's writable roots.
+    const definition = ctx.get('tools')?.get(call.name, agent)
+    if (definition?.resolveHost !== undefined) {
+      try {
+        if (definition.resolveHost(args, { callId: call.id, name: call.name, arguments: args, agent, signal }) !== undefined) return false
+      } catch {
+        return false
+      }
+    }
     const fs = ctx.get('fs')
     const policy = ctx.get('sandboxPolicy')
     const workingDirectory = ctx.get('workingDirectory')
