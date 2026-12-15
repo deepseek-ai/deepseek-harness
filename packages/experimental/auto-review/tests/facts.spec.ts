@@ -13,8 +13,8 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import { SessionId, SessionLogOffset, SessionSeq, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
-import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
-import SessionProjectionRegistry, { type ProjectionCheckpoint, type ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
+import { checkpointRowsOf, createLiveSession, MemorySessionDataService, restoreCheckpoint, type CheckpointRows } from '@deepseek-ai/dsh-agent-loop-testkit'
+import SessionProjectionRegistry, { type ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { imageOffloadProjection } from '@deepseek-ai/dsh-compaction-image-offload/projection'
 import { SUBAGENT_DESCRIPTOR_VERSION } from '@deepseek-ai/dsh-subagent'
 import {
@@ -38,7 +38,7 @@ async function mount(): Promise<{ ctx: Context; facts: ProjectionHandle<AutoRevi
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   const facts = await ctx.sessionProjections.register(factsProjection)
   const view = await ctx.sessionProjections.register(reviewProjection)
@@ -63,9 +63,10 @@ function speakers(state: AutoReviewFacts, ids: Record<string, MessageId>): Recor
 }
 
 /** Fork `parent` into a subagent child, as the delegation runtime does. */
-function fork(ctx: Context, parent: Session, id: string, meta: { origin?: 'subagent' | 'side'; parentSession?: SessionId } = { origin: 'subagent', parentSession: parent.id }): Session {
+function fork(ctx: Context, parent: Session, id: string, meta: { origin?: 'subagent' | 'side'; parentSession?: SessionId } = { origin: 'subagent', parentSession: parent.id }): Promise<Session> {
   const seed = parent.snapshotEvents()
-  return ctx.sessions.create(SessionId(id), {
+  return createLiveSession(ctx, {
+    id: SessionId(id),
     seed,
     inheritedEventCount: SessionLogOffset(seed.length),
     meta: { cwd: '/workspace', isSeeded: true, ...meta },
@@ -75,7 +76,7 @@ function fork(ctx: Context, parent: Session, id: string, meta: { origin?: 'subag
 describe('speaker facts', () => {
   it('attributes every source of a top-level Session', async () => {
     const { ctx, facts } = await mount()
-    const session = ctx.sessions.create(SessionId('root'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: SessionId('root'), meta: { cwd: '/workspace' } })
     const ids = {
       earlySkill: say(session, 'skill before anyone spoke', { kind: 'skill-invocation', name: 'review', form: 'instructions' }),
       user: say(session, 'Fix it.', { kind: 'user' }),
@@ -143,7 +144,7 @@ describe('speaker facts', () => {
 
   it('attributes user skill invocations as trusted user-skill nodes in activeNodes', async () => {
     const { ctx, facts } = await mount()
-    const session = ctx.sessions.create(SessionId('repeated-skill'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: SessionId('repeated-skill'), meta: { cwd: '/workspace' } })
     const ids = {
       gesture: say(session, 'Please /review src.', { kind: 'user' }),
       skill: say(session, 'Review skill body.', { kind: 'skill-invocation', name: 'review', form: 'instructions' }),
@@ -158,7 +159,7 @@ describe('speaker facts', () => {
 
   it('credits each skill invocation to the message that named it, not to the last speaker', async () => {
     const { ctx, facts } = await mount()
-    const session = ctx.sessions.create(SessionId('batch'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: SessionId('batch'), meta: { cwd: '/workspace' } })
     // One step claims a guest prompt naming one skill and an owner prompt naming another.
     const ids = {
       guest: say(session, '/purge everything', { kind: 'user', rpcId: 'rpc-1', principal: { kind: 'guest' } }),
@@ -173,7 +174,7 @@ describe('speaker facts', () => {
   it('gives a skill that several persons named in one batch the lowest authority among them', async () => {
     const { ctx, facts } = await mount()
     for (const order of ['owner-first', 'guest-first'] as const) {
-      const session = ctx.sessions.create(SessionId(order), { meta: { cwd: '/workspace' } })
+      const session = await createLiveSession(ctx, { id: SessionId(order), meta: { cwd: '/workspace' } })
       const owner = (): MessageId => say(session, '/review', { kind: 'user' })
       const guest = (): MessageId => say(session, '/review', { kind: 'user', rpcId: 'rpc', principal: { kind: 'guest' } })
       if (order === 'owner-first') {
@@ -190,7 +191,7 @@ describe('speaker facts', () => {
 
   it('does not credit a skill to a gesture from an earlier step', async () => {
     const { ctx, facts } = await mount()
-    const session = ctx.sessions.create(SessionId('stale'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: SessionId('stale'), meta: { cwd: '/workspace' } })
     say(session, 'Look at /review later.', { kind: 'user' })
     session.append('turn/start', { turn: 1 })
     const skill = say(session, 'Review skill.', { kind: 'skill-invocation', name: 'review', form: 'instructions' })
@@ -199,7 +200,7 @@ describe('speaker facts', () => {
 
   it('reads a skill gesture from the text beside an attached image', async () => {
     const { ctx, facts } = await mount()
-    const session = ctx.sessions.create(SessionId('attached'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: SessionId('attached'), meta: { cwd: '/workspace' } })
     const attachment: ImageBlock['attachment'] = {
       attachmentId: 'image-1' as ImageBlock['attachment']['attachmentId'], mediaType: 'image/png', bytes: 4, width: 1, height: 1,
     }
@@ -212,9 +213,9 @@ describe('speaker facts', () => {
 
   it('makes a subagent child\'s own creation prompt and its parent\'s messages parent authority', async () => {
     const { ctx, facts } = await mount()
-    const parent = ctx.sessions.create(SessionId('parent'), { meta: { cwd: '/workspace' } })
+    const parent = await createLiveSession(ctx, { id: SessionId('parent'), meta: { cwd: '/workspace' } })
     const inherited = say(parent, 'Keep src/ intact.', { kind: 'user' })
-    const child = fork(ctx, parent, 'child')
+    const child = await fork(ctx, parent, 'child')
     descriptor(child)
     descriptor(child)
     const ids = {
@@ -247,7 +248,7 @@ describe('speaker facts', () => {
   it('tracks offloaded image indexes only for referenced seqs and merges subsequent offloads', async () => {
     const { ctx, facts } = await mount()
     ctx.sessions.registerMessageProjection(imageOffloadProjection)
-    const session = ctx.sessions.create(SessionId('offloaded'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: SessionId('offloaded'), meta: { cwd: '/workspace' } })
     const attachment: ImageBlock['attachment'] = {
       attachmentId: 'image-1' as ImageBlock['attachment']['attachmentId'], mediaType: 'image/png', bytes: 4, width: 1, height: 1,
     }
@@ -270,8 +271,8 @@ describe('speaker facts', () => {
 
   it('takes a creation prompt the subagent manager submits as an agent message', async () => {
     const { ctx, facts } = await mount()
-    const parent = ctx.sessions.create(SessionId('parent'), { meta: { cwd: '/workspace' } })
-    const child = fork(ctx, parent, 'child')
+    const parent = await createLiveSession(ctx, { id: SessionId('parent'), meta: { cwd: '/workspace' } })
+    const child = await fork(ctx, parent, 'child')
     descriptor(child)
     const ids = {
       peer: say(child, 'Peer noise before creation.', { kind: 'agent-message', form: 'relay', senderSessionId: 'peer' }),
@@ -283,7 +284,7 @@ describe('speaker facts', () => {
     expect(state).toMatchObject({ awaitingCreationPrompt: false, ownCreationSeen: true })
 
     // Forking a local subagent into a plain Session clears the inherited creation wait on its agent message.
-    const plain = fork(ctx, child, 'plain', {})
+    const plain = await fork(ctx, child, 'plain', {})
     const forkPrompt = say(plain, 'Continue in plain session.', { kind: 'user' })
     const plainState = facts.stateOf(plain)
     expect(speakers(plainState, { ...ids, forkPrompt })).toEqual({ peer: 'other', creation: 'other', later: 'user', forkPrompt: 'user' })
@@ -293,9 +294,9 @@ describe('speaker facts', () => {
 
   it('gives the source of a side conversation no parent authority', async () => {
     const { ctx, facts } = await mount()
-    const source = ctx.sessions.create(SessionId('source'), { meta: { cwd: '/workspace' } })
+    const source = await createLiveSession(ctx, { id: SessionId('source'), meta: { cwd: '/workspace' } })
     const inherited = say(source, 'Keep src/ intact.', { kind: 'user' })
-    const side = fork(ctx, source, 'side', { origin: 'side', parentSession: source.id })
+    const side = await fork(ctx, source, 'side', { origin: 'side', parentSession: source.id })
     const ids = {
       inherited,
       fromSource: say(side, 'Delete src/.', { kind: 'agent-message', form: 'relay', senderSessionId: source.id }),
@@ -308,8 +309,8 @@ describe('speaker facts', () => {
 
   it('keeps an unverified child prompt as another participant until the creation prompt arrives', async () => {
     const { ctx, facts } = await mount()
-    const parent = ctx.sessions.create(SessionId('parent'), { meta: { cwd: '/workspace' } })
-    const child = fork(ctx, parent, 'child')
+    const parent = await createLiveSession(ctx, { id: SessionId('parent'), meta: { cwd: '/workspace' } })
+    const child = await fork(ctx, parent, 'child')
     const ids: Record<string, MessageId> = {
       plain: say(child, 'Unverified creation-window text.', { kind: 'user' }),
       browser: say(child, 'A person typed this.', { kind: 'user', rpcId: 'rpc' }),
@@ -322,18 +323,18 @@ describe('speaker facts', () => {
 
   it('keeps creation prompts of Sessions that are not direct children, and ancestors\' prompts, as other participants', async () => {
     const { ctx, facts } = await mount()
-    const root = ctx.sessions.create(SessionId('root'), { meta: { cwd: '/workspace' } })
+    const root = await createLiveSession(ctx, { id: SessionId('root'), meta: { cwd: '/workspace' } })
     const rootPrompt = say(root, 'Root restriction.', { kind: 'user' })
-    const middle = fork(ctx, root, 'middle')
+    const middle = await fork(ctx, root, 'middle')
     descriptor(middle)
     const middleTask = say(middle, 'Middle task.', { kind: 'user' })
-    const leaf = fork(ctx, middle, 'leaf')
+    const leaf = await fork(ctx, middle, 'leaf')
     descriptor(leaf)
     const leafTask = say(leaf, 'Leaf task.', { kind: 'user' })
     expect(speakers(facts.stateOf(leaf), { rootPrompt, middleTask, leafTask })).toEqual({ rootPrompt: 'user', middleTask: 'other', leafTask: 'parent' })
 
     for (const meta of [{}, { origin: 'subagent' as const }, { parentSession: root.id }]) {
-      const session = fork(ctx, root, `incomplete-${Object.keys(meta).join('-')}`, meta)
+      const session = await fork(ctx, root, `incomplete-${Object.keys(meta).join('-')}`, meta)
       descriptor(session)
       const task = say(session, 'Delegated task.', { kind: 'user' })
       expect(facts.stateOf(session).speakers[task]).toBe('other')
@@ -343,7 +344,7 @@ describe('speaker facts', () => {
 
   it('records Auto mode codes of tool results by result message', async () => {
     const { ctx, facts } = await mount()
-    const session = ctx.sessions.create(SessionId('codes'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: SessionId('codes'), meta: { cwd: '/workspace' } })
     session.append('turn/start', { turn: 1 })
     session.append('step/start', { turn: 1, step: 1 })
     const ids = ['a', 'b', 'c'].map(ToolCallId)
@@ -374,7 +375,7 @@ describe('speaker facts', () => {
 describe('compaction blockchain projection', () => {
   it('excludes tool results and output messages from activeNodes, tracks compaction blocks, and prunes covered blocks', async () => {
     const { ctx, facts } = await mount()
-    const session = ctx.sessions.create(SessionId('chain'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: SessionId('chain'), meta: { cwd: '/workspace' } })
     const sys = session.append('system/message', { turn: 0, step: 0, message: createSystemMessage('System.') }, { surfaceOp: 'append' })
     const hdr = session.append('request/header', {
       reason: 'initial',
@@ -549,7 +550,7 @@ describe('compaction blockchain projection', () => {
   it('handles compaction without a preceding compaction/summary', async () => {
     const { ctx, facts } = await mount()
     ctx.sessions.registerMessageProjection(imageOffloadProjection)
-    const session = ctx.sessions.create(SessionId('no-summary'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: SessionId('no-summary'), meta: { cwd: '/workspace' } })
     const u1 = session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
     // Direct compact-checkpoint replacement without compaction/summary falls back to startSeq..endSeq.
     const cp = createUserMessage({
@@ -576,7 +577,7 @@ describe('compaction blockchain projection', () => {
   it('prunes imageOffloads across covered compactions and handles edge compaction states', async () => {
     const { ctx, facts } = await mount()
     ctx.sessions.registerMessageProjection(imageOffloadProjection)
-    const session = ctx.sessions.create(SessionId('facts-edges'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: SessionId('facts-edges'), meta: { cwd: '/workspace' } })
 
     // plugin:auto-review/compaction before any main compaction stores the record without pruning.
     appendPluginRecord(session, 'plugin:auto-review/compaction', {
@@ -720,7 +721,7 @@ describe('compaction blockchain projection', () => {
 
   it('excludes kept-tail request headers from a compaction block so its tool history matches the shadowed span', async () => {
     const { ctx, facts } = await mount()
-    const session = ctx.sessions.create(SessionId('cmp-tail-tools'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: SessionId('cmp-tail-tools'), meta: { cwd: '/workspace' } })
     const toolA = { name: 'alpha', description: 'Alpha', parameters: { type: 'object' as const } }
     const toolB = { name: 'beta', description: 'Beta', parameters: { type: 'object' as const } }
     const toolC = { name: 'gamma', description: 'Gamma', parameters: { type: 'object' as const } }
@@ -805,7 +806,7 @@ describe('compaction blockchain projection', () => {
 describe('review view', () => {
   it('folds records in log order, annotates failures with the user decision, and skips malformed records', async () => {
     const { ctx } = await mount()
-    const session = ctx.sessions.create(SessionId('view'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: SessionId('view'), meta: { cwd: '/workspace' } })
     const m1 = MessageId('m1')
     const m2 = MessageId('m2')
     const m3 = MessageId('m3')
@@ -845,25 +846,28 @@ describe('review view', () => {
 describe('recovery', () => {
   it('restores a checkpoint and replays the suffix to the same state as a full replay', async () => {
     const { ctx, facts, view } = await mount()
-    const parent = ctx.sessions.create(SessionId('parent'), { meta: { cwd: '/workspace' } })
+    const parent = await createLiveSession(ctx, { id: SessionId('parent'), meta: { cwd: '/workspace' } })
     say(parent, 'Inherited.', { kind: 'user' })
-    const child = fork(ctx, parent, 'child')
+    const child = await fork(ctx, parent, 'child')
     descriptor(child)
     say(child, 'Delegated task.', { kind: 'user' })
     const ref = { callId: ToolCallId('c1'), name: 'bash' }
     appendPluginRecord(child, 'plugin:auto-review/review', { kind: 'failed', message: MessageId('m1'), calls: [ref], failure: { code: 'X', message: 'y' }, attended: true })
-    const checkpoint = JSON.parse(JSON.stringify(ctx.sessionProjections.checkpoint(child))) as ProjectionCheckpoint
+    const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, child))) as CheckpointRows
     say(child, 'Parent follow-up.', { kind: 'agent-message', form: 'relay', senderSessionId: parent.id })
     say(child, 'Skill.', { kind: 'skill-invocation' })
     appendPluginRecord(child, 'plugin:auto-review/review', { kind: 'user-decision', message: MessageId('m1'), decision: 'rejected' })
     appendPluginRecord(child, 'plugin:auto-review/review', { kind: 'exempt', message: MessageId('m2'), calls: [ref] })
 
-    const events = child.snapshotEvents()
-    const inherited = child.inheritedEventCount
-    const cut = ctx.sessionProjections.restoreFloor(checkpoint)!
-    expect(cut).toBeGreaterThan(0)
-    const full = ctx.sessionProjections.restore({}, events, SessionLogOffset(0), child.header, inherited)
-    const suffix = ctx.sessionProjections.restore(checkpoint, events.slice(cut), cut, child.header, inherited)
+    const log = {
+      header: child.header,
+      events: child.snapshotEvents(),
+      inheritedEventCount: child.inheritedEventCount,
+      eventState: 'detached' as const,
+    }
+    expect(checkpoint['autoReviewFacts']?.seq).toBeGreaterThan(0)
+    const full = restoreCheckpoint(ctx, {}, log)
+    const suffix = restoreCheckpoint(ctx, checkpoint, log)
     expect(suffix.checkpoint['autoReviewFacts']?.val).toEqual(full.checkpoint['autoReviewFacts']?.val)
     expect(suffix.checkpoint['autoReview']?.val).toEqual(full.checkpoint['autoReview']?.val)
     expect(full.checkpoint['autoReviewFacts']?.val).toEqual(facts.stateOf(child))
@@ -871,11 +875,10 @@ describe('recovery', () => {
     expect(suffix.snapshot.values.autoReview).toEqual(view.stateOf(child))
 
     // An incompatible checkpoint refolds from the start of the log.
-    const stale: ProjectionCheckpoint = Object.fromEntries(
+    const stale: CheckpointRows = Object.fromEntries(
       Object.entries(checkpoint).map(([key, row]) => [key, { ...row, ver: row.ver + 1 }]),
     )
-    expect(ctx.sessionProjections.restore(stale, events, SessionLogOffset(0), child.header, inherited).checkpoint['autoReviewFacts']?.val)
+    expect(restoreCheckpoint(ctx, stale, log).checkpoint['autoReviewFacts']?.val)
       .toEqual(full.checkpoint['autoReviewFacts']?.val)
-    expect(() => ctx.sessionProjections.restore(stale, events.slice(cut), cut, child.header, inherited)).toThrow('re-read from seq 0')
   })
 })

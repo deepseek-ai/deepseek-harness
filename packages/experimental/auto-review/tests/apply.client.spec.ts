@@ -1,6 +1,6 @@
 /** The browser half registers every contribution on existing extension points and withdraws them with its fiber. */
 import { Context } from '@deepseek-ai/cordis'
-import type { ModelCatalog } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
@@ -21,15 +21,15 @@ async function fixture() {
   const ctx = new Context()
   const handlers = new Map<string, () => void>()
   const modelCatalog = vi.fn(async () => ({ ok: true as const, value: CATALOG }))
-  const session = { modelCatalog }
+  const models = { catalog: modelCatalog }
   ctx.provide('remote', {
-    session,
+    models,
     $on: (name: string, listener: () => void) => {
       handlers.set(name, listener)
       return () => { handlers.delete(name) }
     },
   } as never)
-  ctx.provide('remote.session', session as never)
+  ctx.provide('remote.models', models as never)
   const form = stubConfigForm<AutoReviewSettings>()
   let release: (() => void) | undefined
   ctx.provide('configForms', {

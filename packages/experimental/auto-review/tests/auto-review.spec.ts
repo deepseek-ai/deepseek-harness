@@ -1068,7 +1068,7 @@ describe('Auto mode gate', () => {
       name: 'probe',
       arguments: {},
       agent,
-      parent: Symbol('run_code outer call') as ToolExecutionToken,
+      parent: { token: Symbol('run_code outer call') as ToolExecutionToken, host: undefined },
       signal: new AbortController().signal,
     })
     expect(result.isError).toBe(false)

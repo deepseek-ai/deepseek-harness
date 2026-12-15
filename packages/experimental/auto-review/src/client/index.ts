@@ -37,7 +37,7 @@ const CATALOG_EVENTS = [
 ] as const
 
 /** Browser services the mark and settings need. */
-export const inject = ['slots', 'locale', 'remote', 'remote.session', 'configForms']
+export const inject = ['slots', 'locale', 'remote', 'remote.models', 'configForms']
 
 /**
  * Register the Auto mode browser contributions.
@@ -51,7 +51,7 @@ export function apply(ctx: Context): void {
   }, ReviewBadge))
 
   const form = ctx.configForms.get<AutoReviewSettings>(ROW_ID)
-  const catalog = createCatalogSource(() => ctx.remote.session.modelCatalog())
+  const catalog = createCatalogSource(() => ctx.remote.models.catalog())
   for (const event of CATALOG_EVENTS) {
     ctx.effect(() => ctx.remote.$on(event, () => { catalog.reload() }), `auto-review: model invalidation on ${event}`)
   }

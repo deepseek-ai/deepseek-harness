@@ -12,6 +12,7 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import { SessionId, SessionLogOffset, SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import {
   MISSING_TRANSCRIPT_EVENT,
   neededSeqsOf,
@@ -62,8 +63,9 @@ function emptyFacts(overrides: Partial<AutoReviewFacts> = {}): AutoReviewFacts {
 
 async function createSession(id: string) {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionStore)
-  return { ctx, session: ctx.sessions.create(SessionId(id), { meta: { cwd: '/workspace' } }) }
+  return { ctx, session: await createLiveSession(ctx, { id: SessionId(id), meta: { cwd: '/workspace' } }) }
 }
 
 describe('neededSeqsOf & SessionEventCache', () => {

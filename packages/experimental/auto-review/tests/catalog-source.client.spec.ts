@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { ModelCatalog } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { createCatalogSource, type CatalogResponse } from '../src/client/catalog-source.ts'
 
 const CATALOG: ModelCatalog = { default: { provider: 'p', model: 'm' }, routableProviders: ['p'], groups: [], failures: [] }

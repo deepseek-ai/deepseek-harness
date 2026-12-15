@@ -33,7 +33,7 @@
       "path": "../../client/ui-session"
     },
     {
-      "path": "../../client/ui-tool"
+      "path": "../../client/ui-tool/tsconfig.client.json"
     },
     {
       "path": "../../client/ui-plugin-manager/tsconfig.client.json"
@@ -43,6 +43,9 @@
     },
     {
       "path": "../../api/remotes/tsconfig.client.json"
+    },
+    {
+      "path": "../../api/settings-controller"
     },
     {
       "path": "../../api/session-controller/tsconfig.client.json"
