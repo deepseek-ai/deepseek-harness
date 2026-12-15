@@ -21,7 +21,7 @@ private final class HelperController {
     private let output = JSONOutput()
     private var casts: [String: CastJob] = [:]
     private var operations: [UUID: Task<Void, Never>] = [:]
-    private var lookups: [UUID: Task<CGWindowID?, Error>] = [:]
+    private var lookups: [UUID: Task<PresentationWindow, Error>] = [:]
     private var shuttingDown = false
 
     func ready() { output.send(["event": "ready", "protocol": 1]) }
@@ -58,7 +58,8 @@ private final class HelperController {
                     defer { lookups.removeValue(forKey: operationId) }
                     if shuttingDown { lookup.cancel() }
                     let window = try await lookup.value
-                    output.result(request.id, ["windowId": window.map { String($0) as Any } ?? NSNull()])
+                    output.result(request.id, ["windowId": window.id.map { String($0) as Any } ?? NSNull(),
+                                               "ancestors": window.ancestors.sorted().map { String($0) }])
                 case "stop":
                     guard let cast = request.cast, !cast.isEmpty else {
                         throw HelperFailure(code: "invalid-request", message: "stop requires a nonempty cast id.")

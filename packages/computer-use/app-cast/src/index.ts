@@ -11,6 +11,7 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { Config } from './config.ts'
 import { DesktopCapture } from './host/desktop-capture.ts'
 import { AppCastError, failureOf } from './host/failure.ts'
+import type { Presentation } from './host/protocol.ts'
 import type { AppCastOverlayData, AppCastId, AppCastOverlay, AppCastState } from './types.ts'
 
 export type * from './types.ts'
@@ -73,7 +74,8 @@ interface Capture {
   visit: number
   readonly lifetime: AbortController
   state: AppCastState
-  pending: number
+  readonly ancestors: readonly string[]
+  readonly pending: Set<Promise<number>>
   idleUntil: number | 'on-ready'
   idleTimer?: ReturnType<typeof setTimeout>
   closing?: Promise<void>
@@ -219,15 +221,10 @@ export default class AppCast extends TypertRemoteService {
           }
           return
         }
-        const windowId = await this.output.resolveWindow(event.windowId, signal)
-        if (!current()) return
-        if (windowId !== event.windowId) {
-          const failed = viewer.windows.find(item => item.windowId === event.windowId && item.state.status === 'failed')
-          if (failed) this.retire(failed)
-        }
-        if (windowId !== null) this.visit(viewer, event, windowId, idleDeadline)
+        const target = await this.output.resolveWindow(event.windowId, signal)
+        if (current()) this.visit(viewer, event, target, idleDeadline)
       } catch (error) {
-        if (current()) this.visit(viewer, event, event.windowId, idleDeadline, failureOf(error))
+        if (current()) this.visit(viewer, event, { windowId: event.windowId, ancestors: [] }, idleDeadline, failureOf(error))
       } finally {
         clearTimeout(expiry)
         viewer.pending.delete(event)
@@ -237,15 +234,27 @@ export default class AppCast extends TypertRemoteService {
     return viewer.admission
   }
 
-  private visit(viewer: Viewer, event: Access | Capture, windowId: string,
+  private visit(viewer: Viewer, event: Access | Capture, target: Presentation,
     idleDeadline: Promise<number> | undefined, failure?: AppCastError): void {
     const { appName } = event
+    const excluded = viewer.pending.get(event)?.documents
+    if (target.ancestors.some(id => excluded?.has(id))) return
+    const ancestor = viewer.windows.find(item => item.state.status !== 'failed' && target.ancestors.includes(item.windowId))
+    const windowId = ancestor?.windowId ?? target.windowId
+    if (windowId !== event.windowId) {
+      const failed = viewer.windows.find(item => item.windowId === event.windowId && item.state.status === 'failed')
+      if (failed) this.retire(failed)
+    }
+    if (windowId === null) return
     let capture = viewer.windows.find(item => item.windowId === windowId)
     if (failure?.code === 'window-not-found') {
       if (capture) this.retire(capture)
       return
     }
-    if (viewer.pending.get(event)?.documents.has(windowId) || this.isDismissed(viewer.sessionId, windowId)) return
+    if (excluded?.has(windowId) || this.isDismissed(viewer.sessionId, windowId)) return
+    // Remove only descendants before enforcing capacity. Siblings share no preview until their parent is visited.
+    const covered = failure ? [] : viewer.windows.filter(item => item.ancestors.includes(windowId))
+    for (const child of covered) this.retire(child)
     let slot = viewer.windows.length
     if (capture?.state.status === 'failed') {
       slot = viewer.windows.indexOf(capture)
@@ -255,14 +264,15 @@ export default class AppCast extends TypertRemoteService {
     if (!capture) {
       if (slot >= this.config.maxWindowsPerSession) {
         const evicted = viewer.windows.reduce((oldest, next) => {
-          if (!!oldest.pending !== !!next.pending) return oldest.pending ? next : oldest
+          if (!!oldest.pending.size !== !!next.pending.size) return oldest.pending.size ? next : oldest
           return oldest.visit < next.visit ? oldest : next
         })
         slot = viewer.windows.indexOf(evicted)
         this.retire(evicted)
       }
       const id = brandString<AppCastId>(randomUUID())
-      capture = { id, viewer, appName, windowId, visit: ++viewer.sequence, lifetime: new AbortController(), pending: 0,
+      capture = { id, viewer, appName, windowId, visit: ++viewer.sequence, lifetime: new AbortController(),
+        ancestors: target.ancestors, pending: new Set(),
         idleUntil: 0, state: { id, active: !!idleDeadline, status: 'starting' }, work: Promise.resolve(),
         overlays: new Map() }
       viewer.windows.splice(slot, 0, capture)
@@ -274,6 +284,9 @@ export default class AppCast extends TypertRemoteService {
       })
     } else this.markVisited(capture, appName)
     if (!failure) this.setOverlayTarget(capture, event.windowId)
+    for (const child of covered) {
+      for (const pending of child.pending) this.trackActivity(capture, pending)
+    }
     this.trackActivity(capture, idleDeadline)
   }
 
@@ -292,14 +305,15 @@ export default class AppCast extends TypertRemoteService {
   private trackActivity(capture: Capture, idleDeadline: Promise<number> | undefined): void {
     clearTimeout(capture.idleTimer)
     delete capture.idleTimer
-    if (idleDeadline) capture.pending++
+    if (idleDeadline) capture.pending.add(idleDeadline)
     else capture.idleUntil = 'on-ready'
-    this.changed(capture, { ...capture.state, active: capture.pending > 0 })
+    this.changed(capture, { ...capture.state, active: capture.pending.size > 0 })
     this.scheduleIdle(capture)
     void idleDeadline?.then((deadline) => {
       if (capture.lifetime.signal.aborted) return
       if (capture.idleUntil !== 'on-ready') capture.idleUntil = Math.max(capture.idleUntil, deadline)
-      if (--capture.pending > 0) return
+      capture.pending.delete(idleDeadline)
+      if (capture.pending.size > 0) return
       this.changed(capture, { ...capture.state, active: false })
       this.scheduleIdle(capture)
     })
@@ -311,7 +325,7 @@ export default class AppCast extends TypertRemoteService {
       if (capture.state.status !== 'streaming') return
       capture.idleUntil = performance.now() + this.config.idleTimeoutMs
     }
-    if (!capture.pending) {
+    if (!capture.pending.size) {
       this.expireAfter(capture, Math.ceil(capture.idleUntil - performance.now()))
     }
   }

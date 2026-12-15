@@ -292,7 +292,7 @@ test('providers can load, fail and withdraw independently without reviving a sta
   expect((await f.state('streaming')).overlays).toBeUndefined()
 })
 
-test('a first visit to a menu opens its document, nested menus reuse it and another document owns its own stream', async () => {
+test('when the helper selects an owner a first visit to a menu opens its document, nested menus reuse it and another document owns its own stream', async () => {
   const f = fixture(2)
   f.onCommand((command) => {
     if (command.op !== 'resolveWindow') {
@@ -313,6 +313,84 @@ test('a first visit to a menu opens its document, nested menus reuse it and anot
   expect(f.starts().map(command => command.windowId)).toEqual(['A', 'B'])
   expect(f.frames.channel).toHaveBeenCalledTimes(2)
   expect(f.stops()).toEqual([])
+})
+
+/** A has sibling children B and C. D is a child of B, and the indicator cannot open its own preview. */
+function windowTree(f: ReturnType<typeof fixture>): void {
+  const ancestors: Record<string, string[]> = { B: ['A'], C: ['A'], D: ['A', 'B'], indicator: ['A'] }
+  f.onCommand((command) => {
+    if (command.op !== 'resolveWindow') return f.answer(command)
+    const id = String(command.windowId)
+    f.send({ id: command.id, ok: true, result: { windowId: id === 'indicator' ? null : id, ancestors: ancestors[id] ?? [] } })
+  })
+}
+
+test.each([
+  ['A', 'A'], ['B', 'B'], ['AB', 'A'], ['BA', 'A'], ['BC', 'BC'], ['CB', 'CB'],
+  ['ABC', 'A'], ['ACB', 'A'], ['BAC', 'A'], ['BCA', 'A'], ['CAB', 'A'], ['CBA', 'A'],
+  ['DB', 'B'], ['BD', 'B'], ['DA', 'A'], ['AD', 'A'], ['DC', 'DC'],
+])('visiting %s shows only accessed windows without a live ancestor: %s', async (order, expected) => {
+  const f = fixture()
+  windowTree(f)
+  await f.next()
+  for (const id of order) await f.access(id)()
+  const roster = await f.until(states => states.every(state => state.status !== 'starting'))
+  expect(roster.map(state => state.window?.title)).toEqual([...expected].map(id => `Window ${id}`))
+  if (order.startsWith('A')) expect(f.starts().map(start => start.windowId)).toEqual(['A'])
+})
+
+test('a parent replaces both children before eviction and carries their pending operations', async () => {
+  useClock()
+  const f = fixture(3, { idleTimeoutMs: 100 })
+  windowTree(f)
+  await f.next()
+  await f.access('X')()
+  const unrelated = await f.state('streaming')
+  const finishB = f.access('B')
+  await f.access('C')()
+  const children = await f.until(states => states.length === 3 && states.every(state => state.status === 'streaming'))
+  await f.access('A')()
+  const roster = await f.until(states => states.some(state => state.window?.title === 'Window A'))
+  expect(roster).toEqual([unrelated, expect.objectContaining({ active: true })])
+  expect(f.stops().map(stop => stop.cast)).toEqual(children.slice(1).map(child => child.id))
+  await vi.advanceTimersByTimeAsync(100)
+  expect(await f.next()).toEqual([roster[1]])
+  await finishB()
+  await vi.advanceTimersByTimeAsync(100)
+  expect(await f.next()).toEqual([])
+  await f.access('C')()
+  expect((await f.state('streaming')).window?.title).toBe('Window C')
+})
+
+test('a small accessory can update an existing preview without opening its ancestor', async () => {
+  const f = fixture()
+  windowTree(f)
+  await f.next()
+  await f.access('indicator')()
+  expect(f.starts()).toHaveLength(0)
+  const pointer = overlaySource(f.ctx)
+  await f.access('A')()
+  await f.state('streaming')
+  await f.access('indicator')()
+  expect(pointer.watch).toHaveBeenLastCalledWith({ sessionId: session, windowId: 'indicator', documentId: 'A' }, expect.any(Function))
+  expect(f.starts()).toHaveLength(1)
+})
+
+test('a lookup that spans turn end cannot open a child after the ancestor expires', async () => {
+  useClock()
+  const f = fixture(2, { turnEndTimeoutMs: 10 })
+  await f.next()
+  await f.access('A')()
+  await f.state('streaming')
+  const lookup = holdLookup(f, 'B')
+  const finished = f.access('B')()
+  const command = await lookup
+  f.sessionEvent('turn/end')
+  await vi.advanceTimersByTimeAsync(11)
+  f.send({ id: command.id, ok: true, result: { windowId: 'B', ancestors: ['A'] } })
+  await finished
+  expect(await f.next()).toEqual([])
+  expect(f.starts()).toHaveLength(1)
 })
 
 function useClock(): void {

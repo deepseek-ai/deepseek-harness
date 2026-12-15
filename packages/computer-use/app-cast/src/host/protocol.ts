@@ -12,6 +12,14 @@ export const messageSchema = z.union([
     code: z.enum(['permission-denied', 'window-not-found', 'cancelled', 'busy', 'invalid-request', 'native-error']), message: z.string(),
   }) }),
 ])
+/** Windows resolves its document directly. macOS also reports ancestors that may already have previews. */
+export const presentationSchema = z.object({
+  windowId: z.string().min(1).nullable(),
+  ancestors: z.array(z.string().min(1)).default([]),
+})
+/** A window eligible for its own preview, and the windows that can present it while live. */
+export type Presentation = z.infer<typeof presentationSchema>
+
 /** Display metadata that the helper reads from the operating system after a capture starts. */
 export const startResultSchema = z.object({
   title: z.string(), width: z.number().positive(), height: z.number().positive(),

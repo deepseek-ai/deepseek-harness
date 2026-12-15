@@ -29,7 +29,7 @@ function launch(executable, onMessage, args = [], onDiagnostic) {
   return { child, async stop() { if (child.exitCode === null) child.kill(); await exited } }
 }
 
-test('AX or WindowServer ownership joins previews while independent windows with identical bounds stay separate', {
+test('macOS reports only ancestors and captures an attached window independently', {
   skip: process.platform !== 'darwin',
 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-cast-parents-'))
@@ -37,18 +37,21 @@ test('AX or WindowServer ownership joins previews while independent windows with
     const fixture = join(dir, 'parents')
     execFileSync('swiftc', ['-O', path('../macos/PresentationWindow.swift'), path('../macos/Protocol.swift'),
       path('window-parents.swift'), '-o', fixture], { cwd: dir, stdio: 'inherit' })
-    const { ids, resolved, mixed } = JSON.parse(execFileSync(fixture, { cwd: dir, encoding: 'utf8', timeout: 30000 }))
-    const [, , document, independent] = ids
+    const result = JSON.parse(execFileSync(fixture, { cwd: dir, encoding: 'utf8', timeout: 30000 }))
+    const { ids, resolved, ancestors, mixed, includeChildren } = result
+    const [, overlay, document] = ids
     assert.equal(new Set(ids).size, 4)
-    assert.deepEqual(resolved, [document, document, document, independent])
-    // AX links 9 to 3 and both 3 and 5 to 2. WindowServer links 2 to 1 and 5 to 4. Windows 6–8 have no unique live owner.
-    assert.deepEqual(mixed, [1, 1, 1, 1, 1, 6, 7, 8, 1])
+    assert.deepEqual(resolved, ids)
+    assert.deepEqual(ancestors, [[document, overlay].sort((a, b) => a - b), [document], [], []])
+    assert.deepEqual(includeChildren, [false, false, true, true])
+    // 5 follows both APIs through 3 and 2 to 1, excluding sibling 4. A cycle excludes self and 10 belongs to another process.
+    assert.deepEqual(mixed, [[], [1], [1, 2], [1], [1, 2, 3], [7], [6], []])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
 })
 
-test('the window-sharing indicator presents the window it marks and a window too small for a preview opens none', {
+test('a sharing indicator can reuse its marked window but cannot open a preview of its own', {
   skip: process.platform !== 'darwin',
 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-cast-resolve-'))
@@ -80,13 +83,13 @@ test('the window-sharing indicator presents the window it marks and a window too
       const answer = messages.find(message => message.id === id)
       if (answer.error?.code === 'permission-denied') { skipped = true; return undefined }
       assert.equal(answer.ok, true)
+      if (windowId === indicator) assert.deepEqual(answer.result.ancestors, [identity.windowId])
       return answer.result.windowId
     }
     const merged = await resolve('indicator', indicator, 80)
     if (skipped) { t.skip('screen recording is not permitted for this process'); return }
-    // The system draws the indicator inside the shared window; it presents that window rather than a document of its own.
-    assert.equal(merged, identity.windowId)
-    assert.equal(await resolve('indicator-smallest', indicator, 10), identity.windowId)
+    assert.equal(merged, null)
+    assert.equal(await resolve('indicator-smallest', indicator, 10), null)
     assert.equal(await resolve('tiny', tiny, 80), null)
     // A window passes the same lookup when the bound is below its size, so size alone decides the answer.
     assert.equal(await resolve('tiny-unbounded', tiny, 10), tiny)

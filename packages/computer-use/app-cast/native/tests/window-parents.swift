@@ -24,13 +24,17 @@ enum WindowParents {
         let windows = [nested, overlay, document, independent]
         defer { for window in windows { window.orderOut(nil) } }
         let ids = windows.map { CGWindowID($0.windowNumber) }
-        let resolved = try ids.map { try presentationWindow($0, timeoutMs: 5000, axTimeoutMs: 350, minSize: 80) ?? 0 }
+        let targets = try ids.map { try presentationWindow($0, timeoutMs: 5000, axTimeoutMs: 350, minSize: 80) }
 
-        // Synthetic AX links can disagree with WindowServer even on a runner without AX permission.
-        let serverRoots: [CGWindowID: CGWindowID] = [1: 1, 2: 1, 3: 3, 4: 4, 5: 4, 6: 6, 7: 7, 8: 8, 9: 9]
-        let groups = PresentationGroups(axOwners: [3: [2], 5: [2], 6: [1, 7], 7: [10], 8: [10], 9: [3]]) { serverRoots[$0] }
-        let mixed = serverRoots.keys.sorted().compactMap { serverRoots[$0].map(groups.document) }
-        let data = try JSONSerialization.data(withJSONObject: ["ids": ids, "resolved": resolved, "mixed": mixed])
-        FileHandle.standardOutput.write(data)
+        // AX and WindowServer each supply one part of the ancestry. Unrelated siblings stay outside it.
+        let server: [CGWindowID: CGWindowID] = [2: 1, 4: 1, 5: 3, 6: 7]
+        let owners: [CGWindowID: Set<CGWindowID>] = [3: [2], 4: [1, 2], 7: [6], 8: [10]]
+        let mixed = (1...8).map { index in
+            windowAncestors(CGWindowID(index), axOwners: owners, serverParent: { server[$0] }, sameProcess: { $0 != 10 }).sorted()
+        }
+        let result: [String: Any] = ["ids": ids, "resolved": targets.map { $0.id ?? 0 },
+                                    "ancestors": targets.map { $0.ancestors.sorted() }, "mixed": mixed,
+                                    "includeChildren": ids.map { includeChildWindows(for: $0) }]
+        FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: result))
     }
 }
