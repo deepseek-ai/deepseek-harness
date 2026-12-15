@@ -144,8 +144,8 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
             operation => operation.Perform());
     }
 
-    // Reads resolve their target before sampling it. Releases check ownership and the keyboard route,
-    // but skip foreground and pointer hit tests so a focus change cannot prevent release.
+    // Each case makes every check that can refuse the operation before it acts, and returns the step that acts. A read
+    // resolves its target and reads in that step. A system release is not refused here, so that it reaches its key.
     private async Task<ResolvedOperation> Resolve(NativeRequest request, ClientState state, RequestContext context)
     {
         var config = context.Config;
@@ -166,17 +166,14 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
             }
             return SampleActionResult();
         }
-        ResolvedOperation ReleaseHeld(string handle, string name, bool keyboard)
+        ResolvedOperation? WindowRelease(string handle, string name, bool keyboard)
         {
             var id = WindowId(request.Params);
-            var system = inputs.UsesSystem(state.Connection, handle, id, name, keyboard);
-            if (keyboard && system != Flag(request.Params, "useSystemInput"))
-                throw new NativeFailure("INVALID_ARGUMENT", "Match useSystemInput to the held key");
-            if (system) return Acting(() => ReleaseSystem(handle, name, keyboard));
+            if (id is null || !inputs.IsHeld(state.Connection, handle, id, name, keyboard, system: false)) return null;
             return new(async () =>
             {
-                var sent = await sta.Invoke(_ => inputs.Up(state.Connection, handle, id, name, keyboard), cancellation);
-                return Completed(state.App(handle).Windows.GetValueOrDefault(id!.Value), dispatched: sent);
+                var sent = await sta.Invoke(_ => inputs.Up(state.Connection, handle, id, name, keyboard, system: false), cancellation);
+                return Completed(state.App(handle).Windows.GetValueOrDefault(id.Value), dispatched: sent);
             });
         }
         ActionResult Completed(WindowState? window, nint before = 0, bool dispatched = true)
@@ -206,14 +203,18 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
             case "sendKeyEvent":
             {
                 var handle = String(parameters, "appHandle");
-                var name = Input.HoldKeyName(String(parameters, "key"));
-                if (String(parameters, "direction") == "up") return ReleaseHeld(handle, name, keyboard: true);
+                var down = String(parameters, "direction") == "down";
                 if (!Flag(parameters, "useSystemInput"))
                 {
+                    var key = Input.HoldKeyName(String(parameters, "key"));
+                    if (!down && WindowRelease(handle, key, true) is { } release) return release;
                     var target = Selected(state.App(handle), parameters, context);
-                    var post = await sta.Invoke(_ => Input.ResolveWindowKeyDown(state.Connection, handle, target, name, context), cancellation);
-                    return new(async () => Completed(target, dispatched: await sta.Invoke(_ => post(), cancellation)));
+                    var post = await sta.Invoke(_ => Input.ResolveWindowKeyEvent(state.Connection, handle, target, key, down, context), cancellation);
+                    return new(async () => { await sta.Invoke(post, cancellation); return Completed(target); });
                 }
+                var name = Input.HoldKeyName(String(parameters, "key"));
+                // A release must reach its key, so nothing here refuses it.
+                if (!down) return Acting(() => ReleaseSystem(handle, name, true));
                 var app = state.App(handle);
                 var before = Win32.GetForegroundWindow();
                 var window = Selected(app, parameters, context);
@@ -241,13 +242,18 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
             {
                 var handle = String(parameters, "appHandle");
                 var name = String(parameters, "mouseButton");
-                if (String(parameters, "direction") == "up") return ReleaseHeld(handle, name, keyboard: false);
-                if (!Flag(parameters, "useSystemInput"))
+                var down = String(parameters, "direction") == "down";
+                var useSystemInput = Flag(parameters, "useSystemInput");
+                // A release follows the route of its press, because the Host omits useSystemInput on toggleMouse up.
+                if (!down && (useSystemInput || inputs.IsHeld(state.Connection, handle, WindowId(parameters), name, false)))
+                    return Acting(() => ReleaseSystem(handle, name, false));
+                if (!useSystemInput)
                 {
+                    if (!down && WindowRelease(handle, name, false) is { } release) return release;
                     var app = state.App(handle);
                     var window = Selected(app, parameters, context);
-                    var post = await sta.Invoke(_ => Input.ResolveWindowButtonDown(state.Connection, app, window, name, context), cancellation);
-                    return new(async () => Completed(window, dispatched: await sta.Invoke(_ => post(), cancellation)));
+                    var post = await sta.Invoke(_ => Input.ResolveToggleWindowMouse(state.Connection, app, window, name, down, context), cancellation);
+                    return new(async () => { await sta.Invoke(post, cancellation); return Completed(window); });
                 }
                 var recipient = state.App(handle);
                 var before = Win32.GetForegroundWindow();

@@ -27,17 +27,11 @@ export function createNativeFixture(selectorPid) {
     let lastNumberedCount
     let blocked
     let heldCallId
-    function heldIndex(params, kind, key) {
-      return held.findIndex(press => press.connection === connection && press.kind === kind && press.key === key
-        && press.appHandle === params.appHandle && press.windowId === params.windowId)
-    }
     function dispatch(method, params) {
-      if (method === 'getHeldInputs') return held.filter(press => press.connection === connection).map(press => {
-        const { appHandle, windowId, mode } = press
-        if (press.kind === 'mouse') return { kind: 'mouse', button: press.key, appHandle, windowId, mode }
-        if (windowId === undefined) return { kind: 'key', key: press.key, appHandle, mode: 'application' }
-        return { kind: 'key', key: press.key, appHandle, windowId, mode }
-      })
+      if (method === 'getHeldInputs') return held.filter(press => press.connection === connection).map(press => press.kind === 'key'
+        ? { kind: 'key', key: press.key, appHandle: press.appHandle, ...press.windowId === undefined
+          ? { mode: 'application' } : { windowId: press.windowId, mode: 'system' } }
+        : { kind: 'mouse', button: press.key, appHandle: press.appHandle, windowId: press.windowId, mode: press.mode })
       if (method === 'releaseHeldInputs') {
         const released = dispatch('getHeldInputs', params).reverse()
         for (let index = held.length - 1; index >= 0; index--) {
@@ -64,10 +58,9 @@ export function createNativeFixture(selectorPid) {
       if (!acquired || params.appHandle !== 'fixture-app') throw new Error('Acquire the application before using its handle')
       if (method === 'sendKeyEvent' || method === 'toggleMouse') {
         const key = params.key ?? params.mouseButton
-        const kind = method === 'sendKeyEvent' ? 'key' : 'mouse'
-        const index = heldIndex(params, kind, key)
-        if (params.direction === 'down' && index < 0) held.push({ connection, key, kind, appHandle: params.appHandle,
-          windowId: params.windowId, mode: params.useSystemInput ? 'system' : 'window' })
+        const index = held.findIndex(press => press.connection === connection && press.key === key)
+        if (params.direction === 'down' && index < 0) held.push({ connection, key, appHandle: params.appHandle,
+            kind: method === 'sendKeyEvent' ? 'key' : 'mouse', windowId: params.windowId, mode: params.useSystemInput ? 'system' : 'window' })
         if (params.direction === 'up') {
           if (index < 0) throw new Error('Input was not held by this connection')
           held.splice(index, 1)
@@ -116,10 +109,7 @@ export function createNativeFixture(selectorPid) {
           // A reply can settle immediately before the caller's cancellation reaches the helper.
         } else {
           calls.push({ id, method, params })
-          if (method === 'toggleMouse' && params.direction === 'down' && heldIndex(params, 'mouse', params.mouseButton) >= 0) {
-            stdout.write(JSON.stringify({ id, error: { code: 'INPUT_BUSY',
-              message: 'A mouse button is held; release it before dispatching a conflicting gesture' } }) + '\n')
-          } else if (controlled?.method === method) {
+          if (controlled?.method === method) {
             const control = controlled
             controlled = undefined
             const result = control.afterDispatch ? dispatch(method, params) : undefined

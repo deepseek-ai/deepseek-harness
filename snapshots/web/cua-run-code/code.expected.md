@@ -3,4 +3,4 @@
   - button "Wrap lines" [pressed]
   - button "Original JSON"
   - button "Copy code"
-  - code: "globalThis.visits = 1; var app = await cua.getApp(\"test.fixture\"); await app.sendKeyEvent(\"w\", \"down\"); var win = await app.getWindow('7'); await win.getAccessibilityTree(); await win.toggleMouse('left', 'down'); try { await win.toggleMouse('left', 'down') } catch (error) { inspect(error.message) } await win.toggleMouse('left', 'up'); await win.click(\"0\"); var screenshot = await win.getScreenshot(); inspect(JSON.stringify({ visits, bindings: Object.keys(tools), app: app.appHandle, window: win.windowId })); inspect(screenshot)"
+  - code: "globalThis.visits = 1; var app = await cua.getApp(\"test.fixture\"); await app.sendKeyEvent(\"w\", \"down\"); var win = await app.getWindow('7'); await win.getAccessibilityTree(); await win.click(\"0\"); var screenshot = await win.getScreenshot(); inspect(JSON.stringify({ visits, bindings: Object.keys(tools), app: app.appHandle, window: win.windowId })); inspect(screenshot)"

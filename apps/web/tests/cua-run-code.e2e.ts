@@ -62,10 +62,7 @@ it.skipIf(mode === 'record')('shows standard CUA programs and their recorded sou
   expect(results).toHaveLength(2)
   expect(results.every(event => !event.data.message.isError)).toBe(true)
   const subcalls = events.filter(event => event.type === 'tool/ptc-dispatch')
-  const firstProgram = subcalls.filter(event => event.data.rootCallId === results[0]!.data.message.toolCallId)
-  expect(firstProgram.filter(event => event.data.isError)).toMatchObject([
-    { data: { error: { code: 'INPUT_BUSY' }, arguments: { method: 'toggleMouse' } } },
-  ])
+  expect(subcalls).toHaveLength(13)
   const calls = page.locator('[data-program-call="cua_run_code"]')
   const description = 'Select and capture the fixture window'
   const turnControl = page.locator('[data-turn-process="1"]')
@@ -79,7 +76,7 @@ it.skipIf(mode === 'record')('shows standard CUA programs and their recorded sou
   if (await groupControl.getAttribute('aria-expanded') === 'false') await groupControl.click()
   await expect.poll(() => groupControl.getAttribute('aria-expanded')).toBe('true')
   await expect.poll(() => calls.count()).toBe(2)
-  await calls.first().getByRole('button', { name: `Computer use ×${firstProgram.length} ${description}`, exact: true }).click()
+  await calls.first().getByRole('button', { name: `Computer use ×6 ${description}`, exact: true }).click()
   await calls.first().getByRole('button', { name: 'Source code', exact: true }).click()
   const source = calls.first().locator('pre.shiki')
   await source.waitFor()

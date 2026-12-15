@@ -1634,6 +1634,9 @@
     "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,
     "f5c0f1fb24d4dcb21d82212f8df0345eae49e7a34837f88a3fad71314ca9eb04": 1
   },
+  "packages/computer-use/cua-mcp/tests/composition.spec.ts": {
+    "e98958c0e223621f0260068f23ef33101f349bd8960afc961cb6cbd874a29177": 1
+  },
   "packages/computer-use/cua-windows/tests/native-build.spec.ts": {
     "1b9173cdf5813eaf6ca558eebd09e7748fa5b3ceae7fc275f891379da107ed30": 1
   },
@@ -3254,6 +3257,7 @@
     "af443f9acde31a332d115db2098bfa7541029d97c80be36248f4e33a2e724564": 1
   },
   "snapshots/session/cua-run-code/native-channel.mjs": {
+    "b67c8ccb0898b5beff8f1a3f590dc1ec1fd51b2c392b4261b0ac9fe00b11d4ed": 1,
     "ea7047b3cca15b6f0df9ddcffbc7e3b131c8e036b9b3db6921a47e7b0b7e141c": 1
   },
   "snapshots/session/headless.snapshot.ts": {

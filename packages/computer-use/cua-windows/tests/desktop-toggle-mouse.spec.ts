@@ -180,7 +180,6 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     await expect.poll(mixedEvents).toEqual(['A:down', 'A:up', 'B:down', 'B:up', 'C:down', 'C:up'])
     const prior = await inspect()
     await native.request('toggleMouse', { ...windowTarget, mouseButton: 'left', direction: 'down' }, signal)
-    await expect(toggle('left', 'down')).rejects.toMatchObject({ code: 'INPUT_BUSY' })
     expect(await native.requestCleanup('releaseHeldInputs', {})).toMatchObject([{ mode: 'window', button: 'left' }])
     await observed({ buttons: 'None', ups: { left: prior.ups.left + 1 }, clicks: prior.clicks + 1 })
     expect(await holds()).toEqual([])

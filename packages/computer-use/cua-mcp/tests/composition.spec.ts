@@ -46,7 +46,6 @@ interface ElicitationRequest {
 
 interface SetupOptions {
   consent?: ConsentMode
-  windows?: boolean
   /** Pre-grant the fixture application through the provider's legacy grant list. */
   granted?: boolean
   /** Mount the CUA provider row; false composes a Host without Computer Use. */
@@ -167,22 +166,12 @@ async function setup(options: SetupOptions = {}) {
             ? native.createChannel
             : delayCancellation(native.createChannel, options.cancellationAcknowledgementMs, () => { native.events.push('cancellation-acknowledged') }),
           getGuidance: () => 'Fixture CUA guidance: select test.fixture and operate window 7.',
-          capabilities: {
-            platform: options.windows ? 'windows' : 'macos',
-            methods: ['getCapabilities', 'getApp', 'getState', 'click', 'screenshot', 'sendKeyEvent', 'toggleMouse'],
-            appLevelAccessibility: !options.windows, keyboard: [options.windows ? 'window' : 'app'],
-            systemInput: options.windows === true, browser: false, coordinateSpace: 'screenshot-pixels',
-          },
+          capabilities: { platform: 'macos', methods: ['getCapabilities', 'getApp', 'getState', 'click', 'screenshot', 'sendKeyEvent', 'toggleMouse'],
+            appLevelAccessibility: true, keyboard: ['app'], browser: false, coordinateSpace: 'screenshot-pixels' },
           permissionParameters: (_method, permission, locale) => ({ permission, locale }),
         })
       },
     },
-  }
-  const cuaConfig = {
-    screenshotTarget: { longEdge: 1, maxBytes: 100_000 },
-    blockSystemInput: !options.windows, requireSystemInputApproval: false,
-    allowedApps: options.granted === false ? [] : [{ id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app' }],
-    ...options.stopGraceMs === undefined ? {} : { standaloneRunCode: { runtime: { stopGraceMs: options.stopGraceMs } } },
   }
   // The Host plane owns the native executor, as dsh-base does; the empty preset adds no model-facing rows.
   const entries = Object.keys(modules).filter(name => options.provider !== false || name !== 'cua').map(name => ({
@@ -192,7 +181,11 @@ async function setup(options: SetupOptions = {}) {
     ...name === 'sandboxPolicy' ? { config: { mode: 'danger-full-access', workspaceRoot: directory } } : {},
     ...name === 'sharedRuntime' ? { config: { executionMode: 'per-call' } } : {},
     ...name === 'attachments' ? { config: { dshHome: directory } } : {},
-    ...name === 'cua' ? { config: cuaConfig } : {},
+    ...name === 'cua' ? { config: {
+      screenshotTarget: { longEdge: 1, maxBytes: 100_000 },
+      allowedApps: options.granted === false ? [] : [{ id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app' }],
+      ...options.stopGraceMs === undefined ? {} : { standaloneRunCode: { runtime: { stopGraceMs: options.stopGraceMs } } },
+    } } : {},
   }))
   const configPath = join(directory, 'cordis.yml')
   await writeFile(configPath, JSON.stringify(entries, null, 2) + '\n')
@@ -257,37 +250,6 @@ describe('Computer Use MCP composition', () => {
     expect(failed.isError).toBe(true)
     expect(native.held).toEqual([])
     expect((await run('await win.click("0")')).isError).not.toBe(true)
-  })
-
-  it.each(['failure', 'reset', 'cancel'] as const)('releases system A, window B and system C in reverse order on %s', async (ending) => {
-    const { native, client, run, ctx } = await setup({ windows: true })
-    const result = await run('var win = await (await cua.getApp("test.fixture")).getWindow("7"); '
-      + 'await win.sendKeyEvent("a", "down", { useSystemInput: true }); await win.sendKeyEvent("b", "down"); '
-      + 'await win.sendKeyEvent("c", "down", { useSystemInput: true })')
-    expect(result.isError).not.toBe(true)
-    const lines = texts(result).join('').split('\n').filter(line => line.startsWith('- Key'))
-    expect(lines).toEqual([
-      '- Key "a", appHandle "fixture-app", windowId "7" (system input).',
-      '- Key "b", appHandle "fixture-app", windowId "7" (window input).',
-      '- Key "c", appHandle "fixture-app", windowId "7" (system input).',
-    ])
-    if (ending === 'reset') expect((await client.callTool({ name: 'cua_reset', arguments: {} })).isError).not.toBe(true)
-    else if (ending === 'failure') expect((await run('throw Error("program failed")')).isError).toBe(true)
-    else {
-      const started: PromiseWithResolvers<void> = Promise.withResolvers()
-      ctx.on('tools/execute', (execution, next) => {
-        if (execution.name === 'cua_run_code') started.resolve()
-        return next()
-      })
-      const controller = new AbortController()
-      const finished = expect(run('await new Promise(() => {})', {}, controller.signal)).rejects.toThrow(/abort/i)
-      await started.promise
-      controller.abort()
-      await finished
-      await vi.waitFor(() => { expect(native.held).toEqual([]) })
-    }
-    expect(native.events).toEqual(['a:down', 'b:down', 'c:down', 'c:up', 'b:up', 'a:up'])
-    expect(native.held).toEqual([])
   })
 
   it('waits for cleanup after a failed MCP program and reports native refusal', async () => {

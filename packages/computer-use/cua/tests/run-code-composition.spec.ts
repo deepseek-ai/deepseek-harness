@@ -485,11 +485,11 @@ it('reports native held input after programs, keeps it across turns, and stops r
   expect(reminders(f.agent)).toHaveLength(2)
 })
 
-it('reports a key held through window messages on Windows and supports a later explicit up', async () => {
+it('reports the Windows keyboard window and desktop input mode and supports a later explicit up', async () => {
   const f = await setup([holdWindowProgram], 'windows', undefined, true, true)
   await f.run()
   expect(f.native.events).toEqual(['w:down'])
-  expect(reminders(f.agent)[0]).toContain('Key "w", appHandle "fixture-app", windowId "7" (window input)')
+  expect(reminders(f.agent)[0]).toContain('Key "w", appHandle "fixture-app", windowId "7" (system input)')
   f.model.restart(['await win.sendKeyEvent("w", "up")'])
   await f.run()
   expect(f.native.events).toEqual(['w:down', 'w:up'])
@@ -601,16 +601,6 @@ it('a late policy refusal closes only the owner captured by that execution', asy
   expect(f.native.events).toEqual(['w:down', 'w:up', 'd:down', 'd:up'])
   expect(f.native.state.openedChannels).toBe(openedChannels)
   expect(f.native.calls.filter(call => call.method === 'releaseHeldInputs')).toHaveLength(1)
-})
-
-it('a failure after mouse up sends no duplicate up or release notice', async () => {
-  const f = await setup(['var app = await cua.getApp("test.fixture"); var win = await app.getWindow("7"); '
-    + 'await win.toggleMouse("left", "down"); await win.toggleMouse("left", "up"); throw Error("program failed")'],
-  'windows', undefined, true, true)
-  await f.run()
-  expect(f.native.events).toEqual(['left:down', 'left:up'])
-  expect(f.native.calls.filter(call => call.method === 'releaseHeldInputs')).toHaveLength(1)
-  expect(JSON.stringify(f.agent.session.deriveMessages())).not.toContain('CUA inputs were released')
 })
 
 it('releases keyboard and mouse in mixed reverse order on program failure', async () => {

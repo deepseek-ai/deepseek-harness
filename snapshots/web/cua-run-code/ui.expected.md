@@ -16,21 +16,18 @@
 - button "Context injection runtime-context"
 - button "Context injection skill-catalog"
 - button "Context injection time-context"
-- button "Computer use ×9 Select and capture the fixture window" [expanded]
+- button "Computer use ×6 Select and capture the fixture window" [expanded]
 - button "Source code" [expanded]
 - text: typescript
 - button "Wrap lines" [pressed]
 - button "Copy"
-- code: "globalThis.visits = 1; var app = await cua.getApp(\"test.fixture\"); await app.sendKeyEvent(\"w\", \"down\"); var win = await app.getWindow('7'); await win.getAccessibilityTree(); await win.toggleMouse('left', 'down'); try { await win.toggleMouse('left', 'down') } catch (error) { inspect(error.message) } await win.toggleMouse('left', 'up'); await win.click(\"0\"); var screenshot = await win.getScreenshot(); inspect(JSON.stringify({ visits, bindings: Object.keys(tools), app: app.appHandle, window: win.windowId })); inspect(screenshot)"
-- text: "OUT INPUT_BUSY: A mouse button is held; release it before dispatching a conflicting gesture {\"visits\":1,\"bindings\":[\"cua\"],\"app\":\"fixture-app\",\"window\":\"7\"} sha256:999f1d1527ee7e79266f16add5430fff76b1225d742464a5b1ff1f02971bb8ee (1x1px, 90 bytes)"
+- code: "globalThis.visits = 1; var app = await cua.getApp(\"test.fixture\"); await app.sendKeyEvent(\"w\", \"down\"); var win = await app.getWindow('7'); await win.getAccessibilityTree(); await win.click(\"0\"); var screenshot = await win.getScreenshot(); inspect(JSON.stringify({ visits, bindings: Object.keys(tools), app: app.appHandle, window: win.windowId })); inspect(screenshot)"
+- text: "OUT {\"visits\":1,\"bindings\":[\"cua\"],\"app\":\"fixture-app\",\"window\":\"7\"} sha256:999f1d1527ee7e79266f16add5430fff76b1225d742464a5b1ff1f02971bb8ee (1x1px, 90 bytes)"
 - button "Inspect"
 - button "Check computer access"
 - button "Select app test.fixture"
 - button "Hold key down W"
 - button "Read window content"
-- button "Press mouse button"
-- 'button "Press mouse button Failed: Error: INPUT_BUSY: A mouse button is held; release it before dispatching a conflicting gesture"'
-- button "Release mouse button"
 - button "Click"
 - button "Take screenshot" [expanded]
 - button "Image, click to view original":
