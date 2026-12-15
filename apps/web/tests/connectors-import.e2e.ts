@@ -122,13 +122,14 @@ it('lists the servers of each tool\'s file by name, one tool at a time, imports 
   // A project's server is listed under the project's folder and starts without a pick. With its local command picked,
   // Import asks in a second dialog, which names the command, and the import waits there for the risk acknowledgement.
   const files = list.getByRole('region', { name: '项目 project', exact: true }).getByRole('checkbox', { name: 'files', exact: true })
-  const confirm = (count: number) => dialog.getByRole('button', { name: `导入 ${count} 个`, exact: true })
+  const confirm = dialog.getByRole('button', { name: '导入', exact: true })
   expect(await files.isChecked()).toBe(false)
   await files.check()
-  await confirm(6).click()
+  await dialog.getByText('已选 6 个', { exact: true }).waitFor()
+  await confirm.click()
   const question = page.getByRole('dialog', { name: '运行本地命令？', exact: true })
   await question.getByText('导入后，DSH 会以你的用户权限在本机运行“node server.js”，不经过沙箱。只导入你信任的命令。', { exact: true }).waitFor()
-  const acknowledged = question.getByRole('button', { name: '导入 6 个', exact: true })
+  const acknowledged = question.getByRole('button', { name: '导入', exact: true })
   expect(await acknowledged.isDisabled()).toBe(true)
   await question.getByRole('checkbox', { name: '我了解这个命令会以我的权限运行', exact: true }).check()
   expect(await acknowledged.isDisabled()).toBe(false)
@@ -137,7 +138,8 @@ it('lists the servers of each tool\'s file by name, one tool at a time, imports 
   await files.uncheck()
 
   // The import writes the picks of every list, and the dialog closes once every pick is imported.
-  await confirm(5).click()
+  await dialog.getByText('已选 5 个', { exact: true }).waitFor()
+  await confirm.click()
   await dialog.waitFor({ state: 'detached', timeout: 60_000 })
 
   const item = (name: string, url: string) => ({

@@ -268,13 +268,16 @@ function PreviewLists({ state, view, shown, t, setChoice, onShow, onImport }: {
       <RiskConfirmation open={current.risk !== undefined} title={t(commands.length === 1 ? 'stdio.title' : 'import.riskTitle')}
         description={t('import.risk', { commands: commands.join(t('import.riskSeparator')) })}
         acknowledgeLabel={t(commands.length === 1 ? 'stdio.acknowledge' : 'import.acknowledge')} cancelLabel={t('form.cancel')}
-        closeLabel={t('close')} confirmLabel={t('import.confirm', { count: String(picks.length) })}
+        closeLabel={t('close')} confirmLabel={t('import.confirm')}
         acknowledged={current.risk === true} onAcknowledgedChange={setRisk} onCancel={cancelRisk} onConfirm={confirmRisk} />
     </div>
   )
 }
 
-/** The preview's buttons: Cancel, and Import, which asks about the picked local commands before it imports. */
+/**
+ * The preview's footer: the number of picks in every list, then Cancel and Import. The number describes Import, which
+ * asks about the picked local commands before it imports.
+ */
 function PreviewButtons({ importing, view, t, setChoice, onImport, onClose }: {
   readonly importing: boolean
   readonly view: PreviewView
@@ -284,17 +287,22 @@ function PreviewButtons({ importing, view, t, setChoice, onImport, onClose }: {
   readonly onClose: () => void
 }): ReactNode {
   const { current, picks, commands } = view
+  const picked = useId()
   const start = useCallback((): void => {
     if (commands.length === 0) onImport(picksOf(picks))
     else setChoice({ ...current, risk: false })
   }, [commands, current, onImport, picks, setChoice])
   return (
     <>
-      <Button variant="outline" disabled={importing} onClick={onClose}>{t('form.cancel')}</Button>
-      <Button variant="primary" aria-busy={importing} disabled={importing || picks.length === 0} onClick={start}>
-        {importing ? <StateDot state="ongoing" /> : null}
-        {importing ? t('import.importing') : t('import.confirm', { count: String(picks.length) })}
-      </Button>
+      <span id={picked} className={css.picked}>{t('import.picked', { count: String(picks.length) })}</span>
+      <span className={css.actions}>
+        <Button variant="outline" disabled={importing} onClick={onClose}>{t('form.cancel')}</Button>
+        <Button variant="primary" aria-busy={importing} aria-describedby={picked} disabled={importing || picks.length === 0}
+          onClick={start}>
+          {importing ? <StateDot state="ongoing" /> : null}
+          {importing ? t('import.importing') : t('import.confirm')}
+        </Button>
+      </span>
     </>
   )
 }
@@ -337,8 +345,9 @@ function Results({ id, items, results, t }: {
  * imported. The lists start with the picks of {@link defaultPicks}, and servers of one name take one pick, in
  * whichever list they are. A tag beside a name says that the server cannot be imported, that an existing server has
  * its name, that its source has it switched off, or that another listed server has its name, and explains on hover,
- * on focus, and at a press. Import writes the picks of every list; while a local command is among them, it first asks
- * in a second dialog, which names the commands, for the risk acknowledgement. While an import runs, no pick and no
+ * on focus, and at a press. The footer shows the number of picks in every list, which describes the Import button.
+ * Import writes the picks of every list; while a local command is among them, it first asks in a second dialog, which
+ * names the commands, for the risk acknowledgement. While an import runs, no pick and no
  * list changes. When a change of phase or the closing second dialog leaves focus outside the dialog or on the dialog
  * itself, focus moves to the Done button, which the outcomes describe, or else to the dialog.
  * @param props - the dialog's state, the translator, and the callbacks that scan again, import the picks, and close.

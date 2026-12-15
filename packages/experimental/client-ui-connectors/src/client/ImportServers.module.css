@@ -164,13 +164,27 @@
   text-overflow: ellipsis;
 }
 
-.buttons {
+.buttons,
+.actions {
   display: flex;
-  flex: 1;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   min-width: 0;
+}
+
+.buttons {
+  flex: 1;
+  align-items: center;
+}
+
+/* The number of picks keeps to the footer's start. Where the footer is too narrow for one line, Cancel and Import take
+   the next line together. */
+.picked {
+  margin-inline-end: auto;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .result {

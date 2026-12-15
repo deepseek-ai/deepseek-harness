@@ -65,7 +65,9 @@ const names = (): (string | null)[] => within(panel()).getAllByRole('checkbox').
 const pick = (name: string): HTMLElement => within(panel()).getByRole('checkbox', { name })
 const row = (name: string): HTMLElement => pick(name).closest('li') as HTMLElement
 const button = (name: string): HTMLElement => within(dialog()).getByRole('button', { name })
-const importButton = (count: number): HTMLElement => button(t('import.confirm', { count: String(count) }))
+/** The Import button, which the number of picks in every list describes. */
+const importButton = (count: number): HTMLElement =>
+  within(dialog()).getByRole('button', { name: en['import.confirm'], description: t('import.picked', { count: String(count) }) })
 /** The second dialog, which asks about the picked local commands. */
 const question = (title: 'stdio.title' | 'import.riskTitle'): HTMLElement => screen.getByRole('dialog', { name: en[title] })
 const asked = (title: 'stdio.title' | 'import.riskTitle'): boolean => screen.queryByRole('dialog', { name: en[title] }) !== null
@@ -348,7 +350,7 @@ describe('ImportServersDialog', () => {
     const acknowledgement = within(second).getByRole('checkbox', { name: en['stdio.acknowledge'] })
     expect(acknowledgement).toHaveProperty('checked', false)
     expect(document.activeElement).toBe(acknowledgement)
-    const confirm = within(second).getByRole('button', { name: t('import.confirm', { count: '2' }) })
+    const confirm = within(second).getByRole('button', { name: en['import.confirm'] })
     expect(confirm).toHaveProperty('disabled', true)
     fireEvent.click(confirm)
     expect(onImport).not.toHaveBeenCalled()
