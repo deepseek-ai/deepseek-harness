@@ -1508,7 +1508,12 @@ describe('desktop main startup', () => {
       '撤销', '重做', 'separator', '剪切', '复制', '粘贴', '删除', 'separator', '全选',
     ])
     const commands = harness.menu.buildFromTemplate.mock.lastCall![0].filter(item => item.type !== 'separator')
-    for (const [index, keyCode] of ['Z', 'Y', 'X', 'C', 'V', 'Delete', 'A'].entries()) {
+    const keys = ['Z', 'Y', 'X', 'C', 'V', 'Delete', 'A']
+    if (platform === 'linux') {
+      expect(commands.splice(3, 1)).toEqual([{ role: 'copy', label: '复制', accelerator: 'Ctrl+C' }])
+      keys.splice(3, 1)
+    }
+    for (const [index, keyCode] of keys.entries()) {
       const click = commands[index]!.click as () => void
       click()
       const modifiers = keyCode === 'Delete' ? [] : ['control']

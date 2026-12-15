@@ -1412,7 +1412,10 @@ async function main(): Promise<void> {
         editItem(currentDesktopLocale().messages.redo, 'Y', ['control'], 'Ctrl+Y'),
         { type: 'separator' },
         editItem(currentDesktopLocale().messages.cut, 'X', ['control'], 'Ctrl+X'),
-        editItem(currentDesktopLocale().messages.copy, 'C', ['control'], 'Ctrl+C'),
+        // A terminal can interpret a synthetic Ctrl+C as an interrupt.
+        process.platform === 'linux'
+          ? { role: 'copy', label: currentDesktopLocale().messages.copy, accelerator: 'Ctrl+C' }
+          : editItem(currentDesktopLocale().messages.copy, 'C', ['control'], 'Ctrl+C'),
         editItem(currentDesktopLocale().messages.paste, 'V', ['control'], 'Ctrl+V'),
         editItem(currentDesktopLocale().messages.delete, 'Delete', []),
         { type: 'separator' },
