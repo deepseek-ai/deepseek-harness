@@ -542,7 +542,9 @@ def main():
             helper = NativeHelper(transcript, args.helper)
             call = helper.call
             capabilities = call("getCapabilities", {})
-            assert capabilities["permissions"] == {"accessibility": True, "screenRecording": True}, capabilities
+            assert capabilities["permissions"]["accessibility"], capabilities
+            if not args.motion_only:
+                assert capabilities["permissions"]["screenRecording"], capabilities
             matches = call("findApps", {"query": str(application), "maxAppMatches": 20})
             assert len(matches) == 1 and matches[0]["isRunning"] is False, matches
             pending = call("getApp", {"selector": str(application)})

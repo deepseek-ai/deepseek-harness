@@ -209,6 +209,7 @@ func pointerReleaseUsesSavedRouteAfterWindowAndProcessChanges(_ system: Bool) th
                          down: pointer(.leftMouseDown), up: up, post: output.post)
     try move()
     try move()
+    #expect(up.location == point)
     #expect(try held.pointerUp(owner: owner, window: 7, button: .left))
     try move()
     #expect(events.map(\.type) == [.mouseMoved, .leftMouseDown, .leftMouseDragged, .leftMouseDragged, .leftMouseUp, .mouseMoved])
@@ -218,7 +219,6 @@ func pointerReleaseUsesSavedRouteAfterWindowAndProcessChanges(_ system: Bool) th
         #expect(event.getIntegerValueField(.mouseEventDeltaY) == -70)
         #expect(event.getIntegerValueField(.mouseEventNumber) == (event.type == .leftMouseDragged ? 31 : 0))
     }
-    #expect(up.location == point)
     #expect(try held.held(connection: owner.connection) == .array([]))
 }
 
