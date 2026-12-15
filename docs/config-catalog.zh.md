@@ -5945,6 +5945,23 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-ralph -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-registry-native -->
+<a id="deepseek-aidsh-tool-registry-native"></a>
+
+## `@deepseek-ai/dsh-tool-registry-native`
+
+- `inject`: `tools`
+- `source`: [`packages/core/tool-registry-native/src/index.ts`](../packages/core/tool-registry-native/src/index.ts)
+
+```ts config-catalog
+/** Limits on the tools offered by this root. */
+export interface Config {
+  /** Names this root may declare and execute. Omit to offer all visible tools or pass an empty list to offer none. */
+  allow?: string[] | undefined
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-registry-native -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-registry-ptc -->
 <a id="deepseek-aidsh-tool-registry-ptc"></a>
 
@@ -6554,6 +6571,23 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-working-directory -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-working-directory-context -->
+<a id="deepseek-aidsh-working-directory-context"></a>
+
+## `@deepseek-ai/dsh-working-directory-context`
+
+- `inject`: `systemPrompt` · `workingDirectory`
+- `source`: [`packages/context/working-directory-context/src/index.ts`](../packages/context/working-directory-context/src/index.ts)
+
+```ts config-catalog
+/** Visibility of the directory in model requests. */
+export interface Config {
+  /** Keep the directory when optional runtime context is suppressed. Defaults to true. */
+  required?: boolean
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-working-directory-context -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-workspace -->
 <a id="deepseek-aidsh-workspace"></a>
 
@@ -6742,14 +6776,12 @@ export interface Config {
 | `@deepseek-ai/dsh-terminal` | — | [`packages/terminal/terminal/src/index.ts`](../packages/terminal/terminal/src/index.ts) |
 | `@deepseek-ai/dsh-tool-call-timeout-policy` | `tools` | [`packages/guard/timeout-policy/src/index.ts`](../packages/guard/timeout-policy/src/index.ts) |
 | `@deepseek-ai/dsh-tool-cordis` | `tools` · `cordisInspect` | [`packages/extensions/tool-cordis/src/index.ts`](../packages/extensions/tool-cordis/src/index.ts) |
-| `@deepseek-ai/dsh-tool-registry-native` | `tools` | [`packages/core/tool-registry-native/src/index.ts`](../packages/core/tool-registry-native/src/index.ts) |
 | `@deepseek-ai/dsh-tool-schedule` | `tools` · `systemPrompt` | [`packages/schedule/tool-schedule/src/index.ts`](../packages/schedule/tool-schedule/src/index.ts) |
 | `@deepseek-ai/dsh-tool-session-control` | `tools` · `sessionController` · `workspaceRegistry` | [`packages/session/tool-session-control/src/index.ts`](../packages/session/tool-session-control/src/index.ts) |
 | `@deepseek-ai/dsh-tool-session-list` | `tools` · `sessions` · `sessionQuery` · `workspaceRegistry` · `sessionProjections` | [`packages/session-query/tool-session-list/src/index.ts`](../packages/session-query/tool-session-list/src/index.ts) |
 | `@deepseek-ai/dsh-tools` | `systemPrompt` | [`packages/core/tools/src/index.ts`](../packages/core/tools/src/index.ts) |
 | `@deepseek-ai/dsh-user-questions` | — | [`packages/interaction/user-questions/src/index.ts`](../packages/interaction/user-questions/src/index.ts) |
 | `@deepseek-ai/dsh-webhook` | `agents` · `agentDefaultModel` · `agentPresets` · `permissionPresets` · `sessionTitle` · `workspaceRegistry` | [`packages/experimental/webhook/src/index.ts`](../packages/experimental/webhook/src/index.ts) |
-| `@deepseek-ai/dsh-working-directory-context` | `systemPrompt` · `workingDirectory` | [`packages/context/working-directory-context/src/index.ts`](../packages/context/working-directory-context/src/index.ts) |
 <!-- END GENERATED config-catalog:no-config -->
 
 ## Seam 包（不可直接加载）

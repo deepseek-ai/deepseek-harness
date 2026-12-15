@@ -11,7 +11,7 @@ kind: "package-reference"
 
 ## 概述
 
-通过保留对象检查并操作应用：选择应用、读取辅助功能树、截取显式窗口并派发已授权输入。标准、创造及其他非 PTC preset，以及未组合 preset 的 Agent，使用 `cua_run_code`，其中自动提供 `cua` 对象。持久 PTC 使用显式 bridge 初始化。平台提供方负责原生执行；CUA 负责授权与图像接纳。
+通过保留对象检查并操作应用：选择应用、读取辅助功能树、截取显式窗口并派发已授权输入。默认情况下，标准、创造、极简模式以及未组合预设的 Agent 使用 `cua_run_code`，其中自动提供 `cua` 对象。内置聊天预设不提供 `cua` 和 `cua_run_code`。持久 PTC 使用显式 bridge 初始化。平台提供方负责原生执行；CUA 负责授权与图像接纳。
 
 ## 目录
 
@@ -35,7 +35,7 @@ kind: "package-reference"
 
 通过提供方的 `standaloneRunCode.runtime` 配置运行时资源和启动设置，通过 `standaloneRunCode.executor` 配置程序调用上限。运行时固定使用 `persistent-in-memory`，在其中设置 `executionMode` 或 `scriptPersistence` 会被拒绝；设置 `replScoped: false` 时改用 Node 的 REPL 求值器，不再使用 scoped REPL。这些设置不改变 profile 的共享 PTC 运行时。
 
-原始 `cua` 的注册使用基础 CUA 服务和 preset 选择，不依赖私有 Node 运行时，也不依赖仅供程序工具使用的 `workingDirectory`。其他 Agent 仅在程序工具所需服务可用时获得 `cua_run_code`。只有创建使用程序形态的 Agent 时，才会等待私有运行时启动并报告其失败。修正无效设置后，显式重载已失败的插件；补齐缺失依赖会使等待中的插件继续启动。`agentPreset: false` 全局注册原始 `cua`，不创建私有运行时。
+原始 `cua` 的注册使用基础 CUA 服务和 preset 选择，不依赖私有 Node 运行时，也不依赖仅供程序工具使用的 `workingDirectory`。只有程序工具所需的服务可用时，提供方才会为其他 Agent 注册 `cua_run_code`。[聊天预设](../../bundle/web-app/presets/chat.patch.yml)只允许 `web_search` 和 `web_fetch`，因此模型无法调用 `cua` 或 `cua_run_code`。只有创建使用程序形态的 Agent 时，才会等待私有运行时启动并报告其失败。修正无效设置后，显式重载已失败的插件；补齐缺失依赖会使等待中的插件继续启动。`agentPreset: false` 全局注册原始 `cua`，不创建私有运行时。
 
 `cua` 在创建环境时安装一次。不要覆盖这个全局对象。需要重建损坏的环境时，在 `cua_run_code` 中执行 `process.exit(0)`；该次工具调用会因进程退出而返回失败。下一次调用启动新环境并恢复 `cua`。请重新创建其他变量，并重新选择应用和窗口。
 
@@ -145,7 +145,7 @@ Host 插件可通过 `emit` 事件 `cua/operation-submit` 观察 CUA 的操作�
 
 原生清理期间到达的请求等待清理确认后再发送。等待期间取消的请求不会发给 helper。正常关闭连接会等待已注册的清理结束。原生清理被拒绝或超时会使连接及其句柄失效；连接释放仍会继续，清理失败也会被报告。普通原生请求超时仍然请求取消，并在 `graceMs` 内等待确认。提供方卸载会等待自己持有的 CUA 程序结束；使用原始 `cua` 的 PTC 程序可在释放其持有的输入后继续其他工作。
 
-`agentPreset` 默认为 `ptc`：使用该 preset 的 Agent 获得原始 `cua` 工具和 PTC 指引，其他 Agent 只获得 `cua_run_code` 及其指引，包括标准、创造、极简和自定义 preset、未组合 preset 的 Agent，以及没有 preset 注册表的组合中的全部 Agent，例如 SDK、headless 和 ACP profile。基础注册的所有者使用 `agent/created`、`agent-preset/selected` 事件、可选 preset 注册表的加载与卸载和 Agent 自有作用域，也处理提供方加载前已存在的 Agent。它按身份同步替换每组工具及提示词：注册原始定义，或引入私有程序注册表；程序服务不可用时只撤回程序注册表，保留原始工具的注册。preset 选择或注册表变化后，某个 Agent 的更新失败时只记录警告，不影响其他 Agent 的更新。Agent 销毁会移除其注册并释放保留环境，提供方卸载还会释放专用 CUA 运行时。设置 `agentPreset: false` 可改为全局注册原始 `cua` 工具；没有 preset 的 Host 挂载 PTC 根注册表时，需要这项设置才能提供 `tools.cua`。Host 负责权限、本机连接和取消；preset 定义保持不变。
+`agentPreset` 默认为 `ptc`。提供方为使用匹配预设的 Agent 注册原始 `cua` 和 PTC 指引，为其他 Agent 注册 `cua_run_code` 及其指引，包括 SDK、headless 和 ACP 等没有预设注册表的 profile 中的 Agent。每个 Agent 的根注册表决定模型可以调用哪些工具。基础注册的所有者使用 `agent/created`、`agent-preset/selected` 事件、可选 preset 注册表的加载与卸载和 Agent 自有作用域，也处理提供方加载前已存在的 Agent。它按身份同步替换每组工具及提示词：注册原始定义，或引入私有程序注册表；程序服务不可用时只撤回程序注册表，保留原始工具的注册。preset 选择或注册表变化后，某个 Agent 的更新失败时只记录警告，不影响其他 Agent 的更新。Agent 销毁会移除其注册并释放保留环境，提供方卸载还会释放专用 CUA 运行时。设置 `agentPreset: false` 可改为全局注册原始 `cua` 工具；没有 preset 的 Host 挂载 PTC 根注册表时，需要这项设置才能提供 `tools.cua`。Host 负责权限、本机连接和取消；preset 定义保持不变。
 
 `cua_run_code` 是一个私有 [PTC 工具注册表](../../core/tool-registry-ptc/README.zh.md)的条目，每个程序模式 Agent 的作用域都引入该注册表，注册表使用 CUA 提供方持有的一个隔离 Node 运行时。每个 Agent 通过自己的 `stateOwner` 选择独立的保留进程。CUA 在该运行时注册环境初始化程序，为每个新进程安装一次 `cua`，包括临时提权执行。初始化程序的所属作用域只依赖运行时，程序工具的依赖重载时仍保留这项注册。先销毁程序工具并等待其执行结束，再注销初始化程序并关闭运行时。该注册表唯一的绑定是私有 `cua` 操作工具，并保留嵌套策略检查、guard、日志、取消和截图交付。私有工具不会出现在模型可直接调用的工具列表中。该运行时存在期间，提供方发布 `ctx.cuaPrograms`：`release(agent)` 就是运行时对该 Agent 的 owner release，因此其程序进程退出，仍在运行的程序以中止失败，下一次程序在新进程中由初始化程序重新创建 `cua`，应用授权和本机连接则保留；释放结算之前运行时会拒绝该 Agent 的程序，因此由调用方把它们挡在后面；`screenshotRequestTarget(image)` 返回已配置的 `screenshotTarget` 为某张已存储截图选定的请求图片目标，使在模型请求之外转发截图的宿主交付程序观察到的那一版。
 
@@ -181,7 +181,7 @@ Host 插件可通过 `emit` 事件 `cua/operation-submit` 观察 CUA 的操作�
 
 #### 模型可见内容
 
-默认 preset 配置下，PTC 通过已有 `run_code` 工具获得 `cua`，其他 Agent 无论是否组合 preset 都获得 `cua_run_code`。其描述说明：“The global cua object is ready to use; retain application and window objects across calls.” 模型指引介绍对象 API。Agent 带历史启动时，提醒会点名受影响的程序工具，并要求模型重新创建对象句柄。运行时关闭已有的持久环境后，该 Agent 下次能直接或通过 PTC SDK 调用该程序时会收到同一条提醒。PTC 指引包含桥接初始化模板：持久模式初始化一次，非持久模式在每次程序开始时初始化。程序绑定 `tools.cua` 用于分派；普通工具在 `cua_run_code` 外调用。调用和观察使用同一套应用与窗口接口，进入正常 Session 历史。Web 卡片显示程序、嵌套调用和截图。平台指引见 [macOS 提供方](../cua-macos/README.zh.md#model-experience)。
+默认配置下，PTC 在 `run_code` 内提供 `tools.cua`。聊天模式不提供任何 CUA 工具。标准、创造、极简模式以及未组合预设的 Agent 使用 `cua_run_code`。工具描述包含“The global cua object is ready to use; retain application and window objects across calls.” 模型指引介绍对象 API。Agent 带历史启动时，提醒会点名受影响的程序工具，并要求模型重新创建对象句柄。运行时关闭已有的持久环境后，该 Agent 下次能直接或通过 PTC SDK 调用该程序时会收到同一条提醒。PTC 指引包含桥接初始化模板：持久模式初始化一次，非持久模式在每次程序开始时初始化。程序绑定 `tools.cua` 用于分派；普通工具在 `cua_run_code` 外调用。调用和观察使用同一套应用与窗口接口，进入正常 Session 历史。Web 卡片显示程序、嵌套调用和截图。平台指引见 [macOS 提供方](../cua-macos/README.zh.md#model-experience)。
 
 #### Token 影响
 

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Add the experimental Ralph tool to every Agent as a global tool for human-requested repeated work with fresh child agents. It ships switched off in Web and Desktop and is hidden from the default plugin lists.
+Register the experimental Ralph tool globally to repeat work with fresh child agents at the user’s request. It ships switched off in Web and Desktop and is hidden from the default plugin lists.
 
 ## Table of Contents
 
@@ -27,7 +27,7 @@ Add the experimental Ralph tool to every Agent as a global tool for human-reques
 
 In **Plugins → Add plugin**, enter `@deepseek-ai/dsh-experimental-ralph-bundle`, choose **Install**, then **Enable now**. DSH uses the shipped copy without downloading another one. Alternatively, add the name to `dsh.profile.bundles` in the target [profile](../../boot/app-boot/README.md#profiles)'s `package.json`. HMR applies the selection live when enabled; otherwise restart the application. The enabled bundle appears in Plugins; switching it off removes its profile layer and hides its card again. A separately installed profile dependency remains listed while disabled.
 
-With HMR enabled, enabling or disabling the bundle registers or removes its global tools in the running Host, so every Agent sees the change on its next request, in every preset including minimal.
+With HMR enabled, switching the bundle on or off registers or removes `ralph` in the running Host. The built-in `chat` preset excludes `ralph`. In the other built-in presets, including `minimal`, the change takes effect on the next model request.
 
 -----
 
@@ -57,7 +57,7 @@ Indirectly, through the [capability implementation](../tool-ralph/README.md), wh
 
 #### KV Cache effect
 
-The layer adds no request content directly; the capability implementation owns cache effects from tools, prompts, and results. Toggling the bundle changes the tool list of live Sessions, which invalidates their cached request prefix once.
+The layer adds no request content directly; the capability implementation owns cache effects from tools, prompts, and results. If toggling the bundle changes a live Session’s tool list, it invalidates that Session’s cached request prefix once.
 
 ## Known Limitations and Deferred Work
 

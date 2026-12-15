@@ -101,11 +101,11 @@ bundle 只能列出自己包内的 patch 文件，所以 `presets/` 下的文件
 
 #### 模型看到的内容
 
-与所选 preset 的 Desktop Agent 相同的系统提示词段落、工具名和 schema、运行时上下文、skill 目录和注入消息，顺序也相同，但有两点差异。只有图形化宿主才会添加的 Web GUI 与 Harness checkout 上下文（`app:web-surface`、`harness:source`）不出现。primary runtime 沿用 SDK 应用的规则：只有 `DSH_PRIMARY_RUNTIME` 指定了运行时，`workspace-dependencies` 才加载、Office skill 才使用它的 Python，而 Desktop 总是选用自带的运行时。比较测试在两侧都不带 primary runtime 的条件下运行。`plugin_manager` 的改动返回 `applied`，它增加或移除的工具从下一步起变化。启动 patch 对它的影响与其他 profile patch 相同。
+与所选 preset 的 Desktop Agent 相同的系统提示词段落、工具名和 schema、运行时上下文、skill 目录和注入消息，顺序也相同，但有两点差异。只有图形化宿主才会添加的 Web GUI 与 Harness checkout 上下文（`app:web-surface`、`harness:source`）不出现。primary runtime 沿用 SDK 应用的规则：只有 `DSH_PRIMARY_RUNTIME` 指定了运行时，`workspace-dependencies` 才加载、Office skill 才使用它的 Python，而 Desktop 总是选用自带的运行时。比较测试在两侧都不带 primary runtime 的条件下运行。`plugin_manager` 的改动返回 `applied`，它增加或移除的工具从下一步起变化。启动 patch 对它的影响与其他 profile patch 相同。`chat` 预设在运行时上下文中省略[工作目录这一行](../../context/working-directory-context/README.zh.md#use-this-package)，`minimal` 预设保留这一行。
 
 #### Token 影响
 
-取决于所选 preset：`standard` 和 `cordis` 发送完整的工具列表，`ptc` 发送 `run_code` 和生成的工具 SDK 段落，`chat` 和 `minimal` 发送完整 persona 和各自的少量工具。
+取决于所选 preset：`standard` 和 `cordis` 发送完整的工具列表，`ptc` 发送 `run_code` 和生成的工具 SDK 段落，`chat` 和 `minimal` 发送完整 persona 和各自的少量工具。即便 Host 增加了其他工具，[聊天预设](../web-app/README.zh.md#use-this-package)也将 SDK Agent 可调用的工具限制为相同的网页工具。
 
 #### KV Cache 影响
 
