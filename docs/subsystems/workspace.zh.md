@@ -183,7 +183,7 @@ interface SessionActivity {
 2. **写标记。** 在注册表队列内再次检查 root，一次全局写入保存 `pendingDeletion`（`sessionIds` 及其中的 `unarchivedSessionIds`），把每个成员加入 `archivedSessionIds`，并取消它们的置顶。此后现有的归档闸门对这些成员生效，读取归档集合的客户端会隐藏它们。
 3. **释放。** `workspace/session-release`（parallel）请集合中每个 live Agent 的持有方释放它：先 drain 子代理后代再 dispose，从而停止回合、取消所属后台工作并关闭写句柄。注册表最多等待 `deleteReleaseTimeoutMs`（默认 10000）；超时会使删除失败，释放在后台继续。
 4. **预留。** 注册表为每个成员取得[删除预留](persistence.zh.md#session-deletion)，一直持有到删除结束；仍被持有写锁的成员会使删除失败。
-5. **所有者清理。** `workspace/session-deleting`（parallel）让所有者在日志仍可读时删除自己关于这些成员的数据。删除失败后可能重试，因此监听器必须幂等。
+5. **所有者清理。** `workspace/session-deleting`（parallel）让所有者在日志仍可读时删除自己关于这些成员的数据。注册表最多等待 `deleteCleanupTimeoutMs`（默认 10000）；超时后清理继续运行，而删除会同时移除历史，因此迟到的结果必须对已经移除的会话保持幂等。删除失败后可能重试，因此监听器必须幂等。
 6. **删除。** 每个预留删除对应的已存储历史。
 7. **收尾。** 在注册表队列内执行，不论成功，还是从第 3 步起的任何失败：已不存在的成员从头部索引、所有 Workspace 记账和归档集合中移除；仍然存在的成员恢复第 2 步之前的归档状态，置顶不恢复；同一次全局写入清除标记。所有成员都已删除时，`workspace/session-deleted`（parallel，不等待）宣布这个集合；否则调用以 `WorkspaceSessionDeleteFailedError` 拒绝，其 `remainingSessionIds` 列出仍然存在的成员。
 
