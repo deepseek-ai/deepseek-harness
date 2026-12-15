@@ -1,5 +1,5 @@
 /** One capture's floating preview panel: the picture moves it, a corner resizes it, and a round button closes it. */
-import { useCallback, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { IconCloseOutlineRegular, IconLoadingOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AppCastOverlay, AppCastMedia, AppCastState, AppCastWindow } from '../types.ts'
 import type { AttachDisplay } from './display.ts'
@@ -54,7 +54,7 @@ export function Panel({
   state, panel, bounds, depth, renderSlot, t, raise, move, resize, dismiss, retry, openPermissions, attach, reducedMotion,
 }: PanelProps): ReactNode {
   const tracking = useRef<AbortController | undefined>(undefined)
-  const panelRef = useCallback(() => () => { tracking.current?.abort() }, [])
+  useEffect(() => () => { tracking.current?.abort() }, [])
   const ratio = useRef(panel.ratio)
   ratio.current = panel.ratio
   const [preview, setPreview] = useState<FloatRect>()
@@ -108,7 +108,6 @@ export function Panel({
 
   return (
     <section
-      ref={panelRef}
       className={css.panel}
       aria-label={label}
       aria-busy={state.status === 'starting'}
