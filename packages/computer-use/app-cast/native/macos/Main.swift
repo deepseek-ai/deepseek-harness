@@ -50,7 +50,10 @@ private final class HelperController {
                           let minSize = request.minWindowSize, minSize > 0 else {
                         throw HelperFailure(code: "invalid-request", message: "resolveWindow requires a numeric windowId, positive lookup and AX timeouts, and a positive minimum window size.")
                     }
-                    let lookup = Task.detached { try presentationWindow(id, timeoutMs: timeout, axTimeoutMs: axTimeout, minSize: minSize) }
+                    let lookup = Task.detached {
+                        guard CGPreflightScreenCaptureAccess() else { throw HelperFailure.permission }
+                        return try presentationWindow(id, timeoutMs: timeout, axTimeoutMs: axTimeout, minSize: minSize)
+                    }
                     lookups[operationId] = lookup
                     defer { lookups.removeValue(forKey: operationId) }
                     if shuttingDown { lookup.cancel() }

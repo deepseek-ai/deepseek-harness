@@ -1,4 +1,4 @@
-/** Built macOS helper, SDK receiver and a test-owned window; skipped without screen-recording permission. */
+/** Native window resolution and capture. Only the helper tests require screen-recording permission. */
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -28,6 +28,22 @@ function launch(executable, onMessage, args = [], onDiagnostic) {
   if (onDiagnostic) createInterface({ input: child.stderr }).on('line', onDiagnostic)
   return { child, async stop() { if (child.exitCode === null) child.kill(); await exited } }
 }
+
+test('attached overlays resolve to their document while an independent window with the same bounds stays separate', {
+  skip: process.platform !== 'darwin',
+}, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-cast-parents-'))
+  try {
+    const fixture = join(dir, 'parents')
+    execFileSync('swiftc', ['-O', path('../macos/PresentationWindow.swift'), path('../macos/Protocol.swift'),
+      path('window-parents.swift'), '-o', fixture], { cwd: dir, stdio: 'inherit' })
+    const rows = execFileSync(fixture, { cwd: dir, encoding: 'utf8', timeout: 30000 }).trim().split('\n')
+    const [nested, overlay, document, independent] = rows.map(line => line.split(' ').map(Number))
+    assert.deepEqual([nested[1], overlay[1], document[1], independent[1]], [document[0], document[0], document[0], independent[0]])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
 
 test('the window-sharing indicator presents the window it marks and a window too small for a preview opens none', {
   skip: process.platform !== 'darwin',

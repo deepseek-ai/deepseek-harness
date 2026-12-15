@@ -2,11 +2,34 @@ import ApplicationServices
 import Darwin
 import Foundation
 
+private func symbol<T>(_ name: String, _ type: T.Type) -> T? {
+    guard let address = dlsym(UnsafeMutableRawPointer(bitPattern: -2), name) else { return nil }
+    return unsafeBitCast(address, to: type)
+}
+
 // AX exposes the enclosing window as an element; ScreenCaptureKit selects it by Quartz window number.
 private typealias WindowNumber = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
-private let windowNumber: WindowNumber? = {
-    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow") else { return nil }
-    return unsafeBitCast(symbol, to: WindowNumber.self)
+private let windowNumber = symbol("_AXUIElementGetWindow", WindowNumber.self)
+
+// ScreenCaptureKit composites attached windows even when AX exposes them as independent windows.
+// If WindowServer's private query is unavailable, AX can still identify menus and sheets.
+private let windowParent: ((CGWindowID) -> CGWindowID?)? = {
+    typealias Connection = @convention(c) () -> UInt32
+    typealias Query = @convention(c) (UInt32, CFArray, Int32) -> Unmanaged<CFTypeRef>?
+    typealias Iterator = @convention(c) (CFTypeRef) -> Unmanaged<CFTypeRef>?
+    typealias Advance = @convention(c) (CFTypeRef) -> Bool
+    typealias WindowID = @convention(c) (CFTypeRef) -> CGWindowID
+    guard let connection = symbol("CGSMainConnectionID", Connection.self),
+          let query = symbol("SLSWindowQueryWindows", Query.self),
+          let iterator = symbol("SLSWindowQueryResultCopyWindows", Iterator.self),
+          let advance = symbol("SLSWindowIteratorAdvance", Advance.self),
+          let window = symbol("SLSWindowIteratorGetWindowID", WindowID.self),
+          let parent = symbol("SLSWindowIteratorGetParentID", WindowID.self) else { return nil }
+    return { id in
+        guard let result = query(connection(), [NSNumber(value: id)] as CFArray, 1)?.takeRetainedValue(),
+              let row = iterator(result)?.takeRetainedValue(), advance(row), window(row) == id else { return nil }
+        return parent(row)
+    }
 }()
 
 /// Accessibility title of the single button in the system's window-sharing indicator.
@@ -16,27 +39,40 @@ private func windowInfo(_ id: CGWindowID) -> [String: Any]? {
     (CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]])?.first
 }
 
-/// Resolve only explicit accessibility relationships within the accessed process. Normal-layer windows can
+/// Follow WindowServer parents and accessibility relationships within the accessed process. Normal-layer windows can
 /// still be captured when the application has no AX representation; a detached menu has no document to infer.
 /// The window-sharing indicator that the system adds to the captured application while its window is shared
 /// presents the window it marks, not a document of its own.
 /// - Parameters:
-///   - id: Window that the operation accessed.
+///   - accessed: Window that the operation accessed.
 ///   - timeoutMs: Deadline for the whole lookup.
 ///   - axTimeoutMs: Longest wait for one accessibility message.
 ///   - minSize: Smallest width and height, in points, of a window that a preview presents.
 /// - Returns: The window whose preview presents the access, or nil when none qualifies.
-func presentationWindow(_ id: CGWindowID, timeoutMs: UInt32, axTimeoutMs: UInt32, minSize: Double) throws -> CGWindowID? {
-    guard CGPreflightScreenCaptureAccess() else { throw HelperFailure.permission }
-    guard let info = windowInfo(id), let pid = info[kCGWindowOwnerPID as String] as? pid_t else {
+func presentationWindow(_ accessed: CGWindowID, timeoutMs: UInt32, axTimeoutMs: UInt32, minSize: Double) throws -> CGWindowID? {
+    guard var info = windowInfo(accessed), let pid = info[kCGWindowOwnerPID as String] as? pid_t else {
         throw HelperFailure(code: "window-not-found", message: "The selected window is unavailable.")
     }
     let deadline = ProcessInfo.processInfo.systemUptime + Double(timeoutMs) / 1000
-    func prepare(_ element: AXUIElement) throws {
+    func remainingTime() throws -> TimeInterval {
         try Task.checkCancellation()
         let remaining = deadline - ProcessInfo.processInfo.systemUptime
         guard remaining > 0 else { throw HelperFailure(code: "native-error", message: "Window lookup timed out.") }
-        let timeout = Float(min(Double(axTimeoutMs) / 1000, remaining))
+        return remaining
+    }
+
+    var id = accessed
+    var visited: Set<CGWindowID> = [id]
+    while let parent = windowParent?(id), parent != 0 {
+        _ = try remainingTime()
+        guard visited.insert(parent).inserted, let owner = windowInfo(parent),
+              owner[kCGWindowOwnerPID as String] as? pid_t == pid else { return nil }
+        id = parent
+        info = owner
+    }
+
+    func prepare(_ element: AXUIElement) throws {
+        let timeout = Float(min(Double(axTimeoutMs) / 1000, try remainingTime()))
         guard AXUIElementSetMessagingTimeout(element, timeout) == .success else {
             throw HelperFailure(code: "native-error", message: "Could not set the window lookup deadline.")
         }
