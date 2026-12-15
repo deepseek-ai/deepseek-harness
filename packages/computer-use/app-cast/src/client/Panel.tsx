@@ -1,5 +1,5 @@
 /** One capture's floating preview panel: the picture moves it, a corner resizes it, and a round button closes it. */
-import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { IconCloseOutlineRegular, IconLoadingOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AppCastOverlay, AppCastMedia, AppCastState, AppCastWindow } from '../types.ts'
 import type { AttachDisplay } from './display.ts'
@@ -20,9 +20,8 @@ export type PanelProps = {
   readonly depth: number
 } & Pick<FloatLayerProps, 'renderSlot' | 't' | 'raise' | 'move' | 'resize' | 'dismiss' | 'retry' | 'openPermissions' | 'attach' | 'reducedMotion'>
 
-/** A press being followed: its pointer, the dragged corner (none for a move), and the panel as drawn at the press. */
+/** The dragged corner (none for a move) and the panel as drawn at the press. */
 interface Gesture {
-  readonly pointerId: number
   readonly corner: FloatCorner | undefined
   readonly x: number
   readonly y: number
@@ -32,11 +31,6 @@ interface Gesture {
 }
 
 const CORNERS: readonly FloatCorner[] = ['nw', 'ne', 'sw', 'se']
-
-/** Keep the pointer's events on the pressed element until the gesture ends; jsdom has no pointer capture. */
-function capture(element: HTMLElement, pointerId: number): void {
-  if (typeof element.setPointerCapture === 'function') element.setPointerCapture(pointerId)
-}
 
 /** Where a gesture draws the panel for a pointer position, and what its release keeps. */
 function frameOf(gesture: Gesture, x: number, y: number, ratio: number): DragFrame {
@@ -51,14 +45,18 @@ function frameOf(gesture: Gesture, x: number, y: number, ratio: number): DragFra
  * Show a capture in a panel without a title bar. Pressing the panel raises it; dragging the picture moves it, with
  * resistance past a viewport edge and an eased return on release unless reduced motion is requested; dragging a corner
  * resizes it proportionally around the opposite corner. A press released in place records nothing, and a press during
- * the eased return starts from the position the panel keeps.
+ * the eased return starts from the position the panel keeps. The window follows the pointer through capture loss
+ * until release, cancellation or loss of window focus. The pressed handle covers embedded pages for that lifetime.
  * @param props Capture, panel record, viewport, stacking rank, copy and layer operations.
  * @returns The panel.
  */
 export function Panel({
   state, panel, bounds, depth, renderSlot, t, raise, move, resize, dismiss, retry, openPermissions, attach, reducedMotion,
 }: PanelProps): ReactNode {
-  const gesture = useRef<Gesture | undefined>(undefined)
+  const tracking = useRef<AbortController | undefined>(undefined)
+  useEffect(() => () => { tracking.current?.abort() }, [])
+  const ratio = useRef(panel.ratio)
+  ratio.current = panel.ratio
   const [preview, setPreview] = useState<FloatRect>()
   const [returning, setReturning] = useState(false)
   const rest = drawnRect(panel.rect, panel.ratio, bounds)
@@ -67,35 +65,47 @@ export function Panel({
 
   const press = (corner: FloatCorner | undefined) => (event: PointerEvent<HTMLElement>): void => {
     if (event.button !== 0 || event.target instanceof Element && event.target.closest('button')) return
-    gesture.current = {
-      pointerId: event.pointerId, corner, x: event.clientX, y: event.clientY, start: rest, bounds, resist: !reducedMotion(),
+    const { currentTarget, pointerId } = event
+    const view = currentTarget.ownerDocument.defaultView
+    /* v8 ignore if -- A pointer press on a mounted preview has an owner window. */
+    if (view === null) return
+    const active: Gesture = {
+      corner, x: event.clientX, y: event.clientY, start: rest, bounds, resist: !reducedMotion(),
     }
+    tracking.current?.abort()
+    setPreview(undefined)
     setReturning(false)
-    capture(event.currentTarget, event.pointerId)
-  }
-  /** The gesture `event` belongs to; another pointer's events change nothing. */
-  const ongoing = (event: PointerEvent<HTMLElement>): Gesture | undefined =>
-    gesture.current?.pointerId === event.pointerId ? gesture.current : undefined
-  const follow = (event: PointerEvent<HTMLElement>): void => {
-    const active = ongoing(event)
-    if (active !== undefined) setPreview(frameOf(active, event.clientX, event.clientY, panel.ratio).drawn)
-  }
-  const release = (event: PointerEvent<HTMLElement>): void => {
-    const active = ongoing(event)
-    if (active === undefined) return
-    gesture.current = undefined
-    setPreview(undefined)
-    const { drawn, kept } = frameOf(active, event.clientX, event.clientY, panel.ratio)
-    if (!sameRect(kept, active.start)) {
-      if (active.corner === undefined) move(state.id, kept.x, kept.y)
-      else resize(state.id, kept)
+
+    // Chromium can drop capture before pointerup. The release may then land outside the panel.
+    if (typeof currentTarget.setPointerCapture === 'function') currentTarget.setPointerCapture(pointerId)
+    const controller = new view.AbortController()
+    tracking.current = controller
+    const { signal } = controller
+    currentTarget.setAttribute('data-dragging', '')
+    signal.addEventListener('abort', () => { currentTarget.removeAttribute('data-dragging') }, { once: true })
+    const end = (): void => {
+      controller.abort()
+      tracking.current = undefined
+      setPreview(undefined)
     }
-    setReturning(!sameRect(drawn, kept))
-  }
-  const cancel = (event: PointerEvent<HTMLElement>): void => {
-    if (ongoing(event) === undefined) return
-    gesture.current = undefined
-    setPreview(undefined)
+    view.addEventListener('pointermove', (moved) => {
+      if (moved.pointerId !== pointerId) return
+      setPreview(frameOf(active, moved.clientX, moved.clientY, ratio.current).drawn)
+    }, { signal, capture: true })
+    view.addEventListener('pointerup', (released) => {
+      if (released.pointerId !== pointerId) return
+      end()
+      const { drawn, kept } = frameOf(active, released.clientX, released.clientY, ratio.current)
+      if (!sameRect(kept, active.start)) {
+        if (corner === undefined) move(state.id, kept.x, kept.y)
+        else resize(state.id, kept)
+      }
+      setReturning(!sameRect(drawn, kept))
+    }, { signal, capture: true })
+    view.addEventListener('pointercancel', (cancelled) => {
+      if (cancelled.pointerId === pointerId) end()
+    }, { signal, capture: true })
+    view.addEventListener('blur', end, { signal })
   }
 
   return (
@@ -106,10 +116,6 @@ export function Panel({
       data-returning={returning || undefined}
       style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height, zIndex: depth }}
       onPointerDown={() => { raise(state.id) }}
-      onPointerMove={follow}
-      onPointerUp={release}
-      onPointerCancel={cancel}
-      onLostPointerCapture={cancel}
       onTransitionEnd={(event) => { if (event.target === event.currentTarget) setReturning(false) }}
     >
       <div className={css.surface} onPointerDown={press(undefined)}>
