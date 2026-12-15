@@ -6,6 +6,7 @@
  * @module @deepseek-ai/dsh-tools/src/ts-types
  */
 
+import { isDeepStrictEqual } from 'node:util'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 import type { PtcProgramFormat } from '@deepseek-ai/dsh-ptc-runtime'
 import { assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
@@ -294,30 +295,6 @@ function renderBashExample(schemas: ToolSdkSchema[]): string {
   return ` When no separate \`bash\` schema is supplied, invoke a declared \`bash\` binding inside \`run_code\`:\n\n\`run_code({ code: "${program}", description: "Show current directory" })\``
 }
 
-/** Property names stripped from inner PTC tool schemas because nested calls inherit `run_code`'s sandbox policy. */
-const OMITTED_SANDBOX_PARAMETERS = new Set(['sandbox_permissions', 'justification'])
-
-function isSameStringField(
-  actual: unknown,
-  expected: { readonly type: 'string'; readonly description: string; readonly enum?: readonly string[] },
-): boolean {
-  if (typeof actual !== 'object' || actual === null) return false
-  const node = actual as { type?: unknown; description?: unknown; enum?: unknown }
-  if (node.type !== expected.type || node.description !== expected.description) return false
-  if (expected.enum === undefined) return node.enum === undefined
-  const actualEnum: unknown = node.enum
-  return Array.isArray(actualEnum)
-    && actualEnum.length === expected.enum.length
-    && expected.enum.every((value, index) => actualEnum[index] === value)
-}
-
-function hasCanonicalEscalationFields(properties: Record<string, unknown>): boolean {
-  return Object.values(ESCALATION_SCHEMA_FIELDS).some(expected =>
-    isSameStringField(properties.sandbox_permissions, expected.sandbox_permissions)
-    && isSameStringField(properties.justification, expected.justification),
-  )
-}
-
 /**
  * Strip per-call sandbox escalation parameters from an inner PTC tool's object schema
  * when both `sandbox_permissions` and `justification` match the canonical
@@ -327,12 +304,18 @@ function hasCanonicalEscalationFields(properties: Record<string, unknown>): bool
  */
 export function omitSandboxParameters<T extends Record<string, unknown>>(parameters: T): T {
   const properties = parameters.properties as Record<string, unknown> | undefined
-  if (parameters.type !== 'object' || properties === undefined || !hasCanonicalEscalationFields(properties)) return parameters
-  const required = Array.isArray(parameters.required) ? parameters.required as string[] : undefined
-  const nextProperties = Object.fromEntries(
-    Object.entries(properties).filter(([name]) => !OMITTED_SANDBOX_PARAMETERS.has(name)),
+  if (parameters.type !== 'object' || properties === undefined) return parameters
+  const matches = Object.values(ESCALATION_SCHEMA_FIELDS).some(expected =>
+    isDeepStrictEqual(properties.sandbox_permissions, expected.sandbox_permissions)
+    && isDeepStrictEqual(properties.justification, expected.justification),
   )
-  const nextRequired = required?.filter(name => !OMITTED_SANDBOX_PARAMETERS.has(name))
+  if (!matches) return parameters
+  const nextProperties = { ...properties }
+  delete nextProperties.sandbox_permissions
+  delete nextProperties.justification
+  const nextRequired = Array.isArray(parameters.required)
+    ? (parameters.required as string[]).filter(name => name !== 'sandbox_permissions' && name !== 'justification')
+    : undefined
   const next: Record<string, unknown> = { ...parameters, properties: nextProperties }
   if (nextRequired !== undefined && nextRequired.length > 0) next.required = nextRequired
   else delete next.required
