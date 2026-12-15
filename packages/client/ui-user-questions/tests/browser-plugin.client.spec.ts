@@ -899,7 +899,7 @@ describe('blocking deadline', () => {
     }
   })
 
-  it('drops a disconnected countdown, then reconnects to an already held request', async () => {
+  it('keeps counting after its stream fails until a hold RPC succeeds', async () => {
     const b = await bench()
     onTestFinished(() => b.fiber.dispose())
     const warn = vi.spyOn(b.ctx.logger, 'warn').mockImplementation(() => {})
@@ -909,10 +909,33 @@ describe('blocking deadline', () => {
     await vi.waitFor(() => { expect(card.snapshot().autoReject).toBeDefined() })
     const error = new Error('stream interrupted')
     b.held.reject(error)
+    await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.any(String), error) })
+    b.remoteQuestions.holdTimeout.mockResolvedValueOnce({ ok: true, value: false })
+    card.snapshot().autoReject!.hold()
+    await vi.waitFor(() => { expect(b.remoteQuestions.holdTimeout.mock.settledResults).toHaveLength(1) })
+    expect(card.snapshot().autoReject).toBeDefined()
+    card.snapshot().autoReject!.hold()
     await vi.waitFor(() => { expect(card.snapshot().autoReject).toBeUndefined() })
-    expect(warn).toHaveBeenCalledWith(expect.any(String), error)
+    expect(b.remoteQuestions.holdTimeout).toHaveBeenCalledTimes(2)
+    await card.answer(ANSWER)
+    await expect(result).resolves.toBe(ANSWER)
+  })
+
+  it('drops a failed countdown with its request, then reconnects to an already held request', async () => {
+    const b = await bench()
+    onTestFinished(() => b.fiber.dispose())
+    const warn = vi.spyOn(b.ctx.logger, 'warn').mockImplementation(() => {})
+    onTestFinished(() => { warn.mockRestore() })
+    const result = b.invoke(b.agent, request, async () => ANSWER)
+    const card = b.pending.getSnapshot()[0]!
+    await vi.waitFor(() => { expect(card.snapshot().autoReject).toBeDefined() })
+    const error = new Error('stream interrupted')
+    b.held.reject(error)
+    await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.any(String), error) })
+    expect(card.snapshot().autoReject).toBeDefined()
     await b.releasePending()
     await expect(result).resolves.toBe(ANSWER)
+    expect(card.snapshot().autoReject).toBeUndefined()
     expect(b.remoteQuestions.watchTimeout.mock.calls[0]![2].aborted).toBe(true)
 
     b.remoteQuestions.watchTimeout.mockImplementationOnce(async function* () { yield { held: true as const } })

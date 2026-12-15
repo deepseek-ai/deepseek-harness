@@ -209,11 +209,16 @@ async function watchTimeout(ctx: ClientContext, pending: PendingQuestion, id: Qu
   const { sessionId } = pending
   let holding = false
   const release = (): void => { holding = false }
+  // Set once the stream has failed and can no longer broadcast a hold.
+  let confirmHold: (() => void) | undefined
   const hold = (): void => {
     if (holding || signal.aborted) return
     holding = true
-    // Only the stream confirms a hold. A failed RPC leaves the next gesture free to retry.
-    void ctx.remote.userQuestions.holdTimeout(sessionId, id).then(release, release)
+    // The stream confirms a hold while it lives. A failed RPC leaves the next gesture free to retry.
+    void ctx.remote.userQuestions.holdTimeout(sessionId, id).then((result) => {
+      release()
+      if (result.ok && result.value) confirmHold?.()
+    }, release)
   }
 
   const visible = (): boolean => (ctx.sessions.list.getSnapshot().byId[sessionId]?.retainedBy.mainView ?? 0) > 0
@@ -239,7 +244,13 @@ async function watchTimeout(ctx: ClientContext, pending: PendingQuestion, id: Qu
       tick()
     }
   } catch (error) {
-    if (!signal.aborted) ctx.logger.warn('question countdown unavailable: %s', error)
+    if (signal.aborted) return
+    ctx.logger.warn('question countdown stream failed: %s', error)
+    // An observed deadline never moves, so the countdown and its hold stay valid without the stream.
+    const ended = Promise.withResolvers<void>()
+    confirmHold = ended.resolve
+    signal.addEventListener('abort', () => { ended.resolve() }, { once: true })
+    await ended.promise
   } finally {
     clearInterval(timer)
     unsubscribe()
