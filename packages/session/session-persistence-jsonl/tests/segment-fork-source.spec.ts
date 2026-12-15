@@ -212,6 +212,44 @@ it('propagates a non-close flush failure when settling an unmaterialized JSONL p
   expect(await storage.stat(childId)).toBeUndefined()
 })
 
+it('does not materialize a pending JSONL fork child during a service-wide flush before the parent prefix is verified', async () => {
+  const f = await closingParent()
+  const creation = f.storage.create(header(childId, true), {
+    inheritedEventCount: SessionLogOffset(3),
+    parentSource: { sessionId: f.id, endSeq: SessionLogOffset(3), continuation: [{ ...marker, seq: SessionSeq(3) }] },
+  })
+  const outcome = creation.then(() => undefined, (error: unknown) => error)
+  try {
+    await f.waiting.promise
+    expect((await f.storage.stat(childId))?.eventCount ?? 0).toBe(0)
+    const flushing = f.storage.flush()
+    f.release.resolve(undefined)
+    await Promise.all([flushing, f.closing])
+    expect(await outcome).toMatchObject({ name: 'HarnessError', code: 'SESSION_FORK_PREFIX_NOT_PERSISTED' })
+    expect(await f.storage.stat(childId)).toBeUndefined()
+    const valid = await f.storage.create(header(childId, true), f.options)
+    await valid.close()
+    expect(await stored(f.storage, childId)).toEqual([...f.events, { ...marker, seq: SessionSeq(2) }])
+  } finally {
+    f.release.resolve(undefined)
+    await outcome
+  }
+})
+
+it.each(['sqlite', 'jsonl'] as const)('refuses a self-referential fork when the Session does not exist yet (%s)', async (backend) => {
+  const { storage } = await fixture(backend)
+  await expect(storage.create(header(childId), {
+    inheritedEventCount: SessionLogOffset(0),
+    parentSource: { sessionId: childId, endSeq: SessionLogOffset(0), continuation: [] },
+  })).rejects.toThrow(/not found|does not exist/i)
+  expect(await storage.stat(childId)).toBeUndefined()
+  await expect(storage.create(header(childId, true), {
+    inheritedEventCount: SessionLogOffset(1),
+    parentSource: { sessionId: childId, endSeq: SessionLogOffset(1), continuation: [marker] },
+  })).rejects.toThrow(/not found|does not exist/i)
+  expect(await storage.stat(childId)).toBeUndefined()
+})
+
 it('leaves no JSONL child when creation is cancelled before its first write', async () => {
   const { storage } = await fixture('jsonl')
   const abort = new AbortController()

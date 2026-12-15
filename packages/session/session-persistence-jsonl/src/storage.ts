@@ -436,11 +436,12 @@ export class JsonlBackendTracker {
   }
 
   /**
-   * Roll a failed write open back.
+   * Roll a failed write open or unmaterialized creation claim back.
    * @param id - the session whose claim is dropped.
    */
   releaseClaim(id: SessionId): void {
     this.writers.delete(id)
+    this.pending.delete(id)
   }
 
   /**

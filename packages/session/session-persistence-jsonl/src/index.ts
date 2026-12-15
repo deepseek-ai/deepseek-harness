@@ -490,10 +490,20 @@ export class JsonlSessionPersistence extends SessionPersistence {
     // before its first log bytes publish (ensureLease); an unmaterialized
     // session leaves no filesystem footprint at all.
     this.tracker.registerCreated(snapshot, inheritedEventCount)
-    const handle = this.tracker.adopt(new JsonlSessionHandle(this, snapshot.id, snapshot, 'write', { cursor: 0, materialized: false, inheritedEventCount }))
-    if (source === undefined) return handle
+    if (options?.parentSource === undefined) {
+      return this.tracker.adopt(new JsonlSessionHandle(this, snapshot.id, snapshot, 'write', { cursor: 0, materialized: false, inheritedEventCount }))
+    }
+    const forkSource = options.parentSource
+    let prefix: readonly SessionEvent[]
     try {
-      const history = [...await this.forkPrefix(source.sessionId, source.endSeq, options?.signal), ...source.continuation]
+      prefix = await this.forkPrefix(forkSource.sessionId, forkSource.endSeq, options.signal)
+    } catch (error: unknown) {
+      this.tracker.releaseClaim(snapshot.id)
+      throw error
+    }
+    const handle = this.tracker.adopt(new JsonlSessionHandle(this, snapshot.id, snapshot, 'write', { cursor: 0, materialized: false, inheritedEventCount }))
+    try {
+      const history = [...prefix, ...forkSource.continuation]
       if (history.length === 0) await handle.flush(options)
       else await handle.append(history, options)
       return handle
