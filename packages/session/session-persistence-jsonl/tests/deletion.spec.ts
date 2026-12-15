@@ -9,7 +9,7 @@
  */
 
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -354,6 +354,24 @@ describe('JSONL session deletion', () => {
     await expect(persistence.open(id('busy'), 'write')).rejects.toBeInstanceOf(SessionAlreadyOwnedError)
     await reservation.release()
     expect(await readEvents(persistence, 'busy')).toEqual(EVENTS)
+  })
+
+  it('refuses a reservation whose stored log names another session', async () => {
+    const root = await freshRoot()
+    const { persistence } = await mount(root)
+    await stored(persistence, 'Case-Mismatch')
+    const aliasDir = sessionDir(root, '/work', id('case-mismatch'))
+    // A case-insensitive filesystem resolves the alias to the same directory;
+    // the header is the only record of which session this log holds.
+    await rename(sessionDir(root, '/work', id('Case-Mismatch')), aliasDir)
+
+    await expect(persistence.reserveDeletion(id('case-mismatch'))).rejects.toThrow(
+      'deletion refused because the stored log names session "Case-Mismatch"',
+    )
+    // The refusal released the claim and the lock, and the stored log survives.
+    expect(await persistence.isWriteHeldElsewhere(id('case-mismatch'))).toBe(false)
+    await expect(persistence.reserveDeletion(id('case-mismatch'))).rejects.toThrow('deletion refused')
+    expect(existsSync(aliasDir)).toBe(true)
   })
 
   it('keeps the lock until a deletion already in flight finishes', async () => {

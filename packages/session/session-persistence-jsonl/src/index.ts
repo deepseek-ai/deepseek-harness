@@ -761,6 +761,8 @@ export class JsonlSessionPersistence extends SessionPersistence {
    * @returns the held reservation.
    * @throws {SessionAlreadyOwnedError} when a writer or another reservation
    *   holds the session in this process, or another process holds its lock.
+   * @throws {Error} when the selected log names a different session, which a
+   *   case-insensitive filesystem produces for an id the caller mistyped.
    */
   async reserveDeletion(id: SessionId, options?: SessionPersistenceReserveDeletionOptions): Promise<SessionDeletionReservation> {
     options?.signal?.throwIfAborted()
@@ -772,6 +774,15 @@ export class JsonlSessionPersistence extends SessionPersistence {
       const resolved = await this.findLog(id, options?.signal)
       const dir = resolved === undefined ? undefined : dirname(resolved.currentPath)
       if (dir !== undefined) lease = await this.acquireLease(id, undefined, dir)
+      // Directory lookup matches case-insensitively on some filesystems, so the
+      // header decides which session this reservation may remove. An unreadable
+      // header stays deletable: removal is the repair path for damaged logs.
+      const stored = resolved === undefined ? undefined : await this.readListedHeader(resolved, options?.signal)
+      if (stored !== undefined && stored.header.id !== id) {
+        throw new Error(
+          `session "${id}": deletion refused because the stored log names session "${stored.header.id}"`,
+        )
+      }
       options?.signal?.throwIfAborted()
       const reservation = new JsonlSessionDeletionReservation(this.deletionOwner, id, dir, lease)
       this.tracker.adoptDeletion(reservation, id)
