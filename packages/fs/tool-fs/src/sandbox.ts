@@ -15,8 +15,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import type { EscalationSchemaFields, SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
-import { ESCALATION_SCHEMA_FIELDS, ESCALATION_TARGETS, approveEscalation, escalationHintMarker, sandboxDenialMarker, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
+import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
+import { ESCALATION_TARGETS, approveEscalation, escalationHintMarker, sandboxDenialMarker, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
 import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import type { CallFileSelection } from './exec-host.ts'
@@ -26,8 +26,6 @@ export interface FsEscalationArgs {
   sandbox_permissions?: string
   justification?: string
 }
-
-export type { EscalationSchemaFields }
 
 /**
  * The filesystem escalation API: advertisement gating, per-call policy
@@ -47,17 +45,6 @@ export class FsSandboxController {
     if (defaultMode !== undefined && this.policy === undefined) {
       throw new Error('tool-fs: the mounted filesystem confines but ctx.sandboxPolicy is missing')
     }
-  }
-
-  /**
-   * The escalation schema fields for a mutating tool's `parameters`. Call it
-   * only under a confining backend (guard on {@link escalationModes}); the
-   * enum pins the closed target vocabulary, the strict-wider check happens per
-   * call at execution.
-   * @returns the two escalation parameter specs.
-   */
-  schemaFields(): EscalationSchemaFields {
-    return ESCALATION_SCHEMA_FIELDS.operation
   }
 
   /**
