@@ -12,7 +12,7 @@ export function installLinuxCaption(welcomeLocale?: string): void {
   const mount = (): void => {
     const root = document.documentElement
     const host = document.createElement('div')
-    host.dataset.linuxCaption = ''
+    host.dataset.windowControls = ''
     const shadow = host.attachShadow({ mode: 'open' })
     const sheet = new CSSStyleSheet()
     sheet.replaceSync(`
@@ -35,6 +35,7 @@ export function installLinuxCaption(welcomeLocale?: string): void {
       const control = document.createElement('button')
       control.type = 'button'
       control.textContent = glyph
+      control.onmousedown = (event) => { event.preventDefault() }
       control.onclick = click
       shadow.append(control)
       return control

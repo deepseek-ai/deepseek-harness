@@ -20,8 +20,13 @@ afterEach(() => {
 })
 
 function caption() {
-  const host = document.querySelector('[data-linux-caption]')!
+  const host = document.querySelector('[data-window-controls]')!
   const buttons = [...host.shadowRoot!.querySelectorAll('button')]
+  for (const button of buttons) {
+    const down = new MouseEvent('mousedown', { cancelable: true })
+    button.dispatchEvent(down)
+    expect(down.defaultPrevented).toBe(true)
+  }
   const labels = () => buttons.map(button => [button.title, button.getAttribute('aria-label')])
   return { host, buttons, labels }
 }
