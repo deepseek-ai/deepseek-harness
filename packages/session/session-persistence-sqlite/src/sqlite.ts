@@ -1012,7 +1012,7 @@ export class SqliteStore {
     const started = this.probeWriteHeld(header)
     this.writeProbes.set(header.id, started)
     void started.finally(() => {
-      if (this.writeProbes.get(header.id) === started) this.writeProbes.delete(header.id)
+      this.writeProbes.delete(header.id)
     }).catch(() => {
       // The waiting callers observe the probe's rejection.
     })
