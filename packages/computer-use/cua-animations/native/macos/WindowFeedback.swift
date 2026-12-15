@@ -80,6 +80,9 @@ import QuartzCore
             let pid = rows.first?[kCGWindowOwnerPID as String] as? Int32
         else { return nil }
         let new = Entry(pid: pid)
+        if let warning = server.excludeFromScreenshotSelection(new.panel.windowNumber) {
+            fputs("NATIVE_FEEDBACK_CAPTURE: \(warning)\n", stderr)
+        }
         entries[window] = new
         guard updateTracking() else { return nil }
         if dragMonitor == nil {
@@ -397,6 +400,25 @@ private func feedbackNotification(
     Task { @MainActor in WindowFeedback.shared.changed(window: kind == 1401 ? 0 : window, destroyed: kind == 804) }
 }
 
+/// The picker can select a click-through panel even when sharing is disabled. Ask it to skip the panel
+/// before its first order-in. Unsupported systems can still draw feedback and track the target.
+struct ScreenshotSelectionExclusion {
+    typealias SetProperty = @convention(c) (Int32, UInt32, CFString, CFTypeRef) -> Int32
+    let setProperty: SetProperty?
+
+    func apply(to panel: Int, connection: Int32?) -> String? {
+        guard let window = UInt32(exactly: panel), window != 0 else {
+            return "Cannot exclude an unnumbered panel from screenshot selection."
+        }
+        guard let connection, let setProperty else {
+            return "SkyLight screenshot selection exclusion unavailable."
+        }
+        let status = setProperty(connection, window, "IgnoreForScreencaptureWindowSelection" as CFString, kCFBooleanTrue)
+        guard status == 0 else { return "SkyLight screenshot selection exclusion failed status=\(status)" }
+        return nil
+    }
+}
+
 private final class FeedbackWindowServer {
     typealias SelectWindows = @convention(c) (Int32, UnsafePointer<UInt32>?, Int32) -> Int32
     typealias Subscribe = @convention(c) (FeedbackNotify, UInt32, UnsafeMutableRawPointer?) -> Int32
@@ -449,6 +471,13 @@ private final class FeedbackWindowServer {
         library.flatMap { dlsym($0, name) }.map { unsafeBitCast($0, to: T.self) }
     }
     private lazy var connection = symbol("SLSMainConnectionID", Connection.self)
+    private lazy var screenshotExclusion = ScreenshotSelectionExclusion(
+        setProperty: symbol("SLSSetWindowProperty", ScreenshotSelectionExclusion.SetProperty.self))
+
+    func excludeFromScreenshotSelection(_ panel: Int) -> String? {
+        screenshotExclusion.apply(to: panel, connection: connection?())
+    }
+
     private lazy var query = symbol("SLSWindowQueryWindows", Query.self)
     private lazy var iterator = symbol("SLSWindowQueryResultCopyWindows", CopyObject.self)
     private lazy var advance = symbol("SLSWindowIteratorAdvance", Advance.self)

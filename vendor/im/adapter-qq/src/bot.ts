@@ -14,7 +14,7 @@
  * @module @deepseek-ai/cordis-plugin-im-adapter-qq/bot
  */
 
-import { Adapter, Inject, type MessageHandle, type Mode, type PlatformError, type PrepareContext, type ResolvedResource, type ResourceKind, type ResourceRef, type SendContext, type SentPart, type Session, type StreamDriver, type Target } from '@deepseek-ai/cordis-plugin-im-core'
+import { Adapter, Inject, type MessageHandle, type Mode, PlatformError, type PrepareContext, type ResolvedResource, type ResourceKind, type ResourceRef, type SendContext, type SentPart, type Session, type StreamDriver, type Target } from '@deepseek-ai/cordis-plugin-im-core'
 import { type Context } from '@deepseek-ai/cordis'
 import { type Http } from '@deepseek-ai/cordis-plugin-http'
 import { type QqAddress, QqApi, parseChatId } from './api.ts'
@@ -269,12 +269,16 @@ export class QQBot extends Adapter<QQConfig, QQModes> {
  // Helpers
 
   /**
- * Parsed address of a target.
- *
- * @param target - target chat.
- * @returns `group:<id>` / `user:<id>` parsed into kind and openid.
- */
+   * Parsed address of a target.
+   *
+   * @param target - target chat.
+   * @returns `group:<id>` / `user:<id>` parsed into kind and openid.
+   * @throws PlatformError `invalid` (`published: 'no'`) for unsupported thread chats or malformed chat ids.
+   */
   address(target: Target): QqAddress {
+    if (target.chat.type === 'thread') {
+      throw new PlatformError('invalid', `${this.id}: QQ official bot does not support thread chats`, { published: 'no' })
+    }
     return parseChatId(target.chat.id)
   }
 

@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Http from '@deepseek-ai/cordis-plugin-http'
-import { ResourceRef, Satori, Status, type Target } from '@deepseek-ai/cordis-plugin-im-core'
+import { createThreadChat, PlatformError, ResourceRef, Satori, Status, type Target } from '@deepseek-ai/cordis-plugin-im-core'
 import QQBot, { Config, MEDIA_IMAGES_SCOPE, QqApiError, resolveBaseUrl, WsClient, type QQConfig } from '@deepseek-ai/cordis-plugin-im-adapter-qq'
 
 const contexts: Context[] = []
@@ -125,5 +125,28 @@ describe('QQBot shell', () => {
     const streaming = await mount({ transport: 'none', stream: true })
     expect(streaming.bot.streamDriver('text', direct)?.strategy).toBe('append')
     expect(streaming.bot.streamDriver('text', group)).toBeUndefined()
+  })
+
+  it('does not implement threadChat and rejects thread targets cleanly', async () => {
+    const { bot } = await mount({ transport: 'none', stream: true })
+    expect(bot.threadChat).toBeUndefined()
+
+    const derivedThread: Target = { chat: createThreadChat(group.chat, 'ROBOT1.0_root') }
+    const syntheticThread: Target = {
+      chat: { id: group.chat.id, type: 'thread', parent: group.chat, rootMessageId: 'ROBOT1.0_root' },
+    }
+    expect(bot.streamDriver('text', derivedThread)).toBeUndefined()
+    expect(bot.streamDriver('text', syntheticThread)).toBeUndefined()
+
+    for (const target of [derivedThread, syntheticThread]) {
+      let thrown: unknown
+      try {
+        bot.address(target)
+      } catch (error) {
+        thrown = error
+      }
+      expect(thrown).toBeInstanceOf(PlatformError)
+      expect(thrown).toMatchObject({ kind: 'invalid', published: 'no' })
+    }
   })
 })

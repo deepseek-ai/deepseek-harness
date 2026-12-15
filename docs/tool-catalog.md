@@ -69,7 +69,7 @@ Read a bounded page of one IM chat you may read. Page older messages with before
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "before": {
       "type": "integer",
@@ -99,7 +99,7 @@ List the people a chat you may read has as members, each with the markdown that 
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "query": {
       "type": "string",
@@ -125,7 +125,7 @@ Read one message of an IM chat you may read: its sender, time, text, quote and m
     },
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     }
   },
   "required": [
@@ -146,7 +146,7 @@ Save the file of one media label such as [文件 #12.2 report.pdf] into your wor
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "id": {
       "type": "string",
@@ -171,7 +171,7 @@ Read the image of one media label such as [图片 #12.1] and see it.
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "id": {
       "type": "string",
@@ -188,7 +188,7 @@ Source: [`packages/experimental/im/src/tools.ts`](../packages/experimental/im/sr
 
 ### `im_reply`
 
-Publish one markdown reply to a message of an IM chat you may write; a reply to a message inside a thread or topic stays there.
+Publish one markdown reply quoting a message of an IM chat you may write.
 
 ```json
 {
@@ -196,7 +196,7 @@ Publish one markdown reply to a message of an IM chat you may write; a reply to 
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "message": {
       "type": "string",
@@ -205,10 +205,6 @@ Publish one markdown reply to a message of an IM chat you may write; a reply to 
     "text": {
       "type": "string",
       "description": "Complete markdown reply."
-    },
-    "thread": {
-      "type": "boolean",
-      "description": "Also answer inside that message thread."
     }
   },
   "required": [
@@ -230,15 +226,11 @@ Publish one markdown message into an IM chat you may write. Returns the delivery
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "text": {
       "type": "string",
       "description": "Complete markdown to publish as one message."
-    },
-    "thread": {
-      "type": "string",
-      "description": "Thread id to publish into; omit to answer in the thread this session answered last, or the chat itself when none."
     }
   },
   "required": [
@@ -259,7 +251,7 @@ Publish one local file into an IM chat you may write as an image, video, audio o
   "properties": {
     "chat": {
       "type": "string",
-      "description": "Chat key (bot|chatId) or bare chat id; omit to use your home chat."
+      "description": "Chat key (bot|chatId) or bare chat id; omit to use your default chat."
     },
     "path": {
       "type": "string",
@@ -267,7 +259,7 @@ Publish one local file into an IM chat you may write as an image, video, audio o
     },
     "quote": {
       "type": "string",
-      "description": "Message to answer, by key or seq; omit to publish in the thread this session answered last, or the chat itself when none."
+      "description": "Message to answer, by key or seq; omit to publish without quoting."
     }
   },
   "required": [

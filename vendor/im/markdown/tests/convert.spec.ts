@@ -4,7 +4,7 @@ import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
 import { normalize, tags } from '@deepseek-ai/satori-element'
-import { fromMarkdown as convert, settledMarkdown } from '@deepseek-ai/cordis-plugin-im-markdown'
+import { fromMarkdown as convert, fromMarkdownWithMeta, settledMarkdown } from '@deepseek-ai/cordis-plugin-im-markdown'
 
 /** `<message>` of one markdown document, as the XML-ish form (`toString()` is the tree's canonical shape). */
 const xml = (source: string) => normalize(convert(source)).toString()
@@ -510,5 +510,26 @@ describe('settledMarkdown', () => {
       expect(blocks.slice(0, previous.length)).toEqual(previous)
       previous = blocks
     }
+  })
+})
+
+describe('fromMarkdownWithMeta', () => {
+  it('detects trailing unclosed fenced code blocks accurately per CommonMark §4.5', () => {
+    const open = fromMarkdownWithMeta('Intro\n\n```satori-tsx\nexport default () => <Box')
+    expect(open.trailingUnclosedFence).toBe(true)
+    expect(open.elements.at(-1)?.type).toBe('pre')
+    expect(open.elements.at(-1)?.attrs).toMatchObject({ lang: 'satori-tsx' })
+
+    expect(fromMarkdownWithMeta('```satori-tsx').trailingUnclosedFence).toBe(true)
+    expect(fromMarkdownWithMeta('````satori-tsx\n```\ninner\n```').trailingUnclosedFence).toBe(true)
+    expect(fromMarkdownWithMeta('~~~ts\ncode\n~~~ extra').trailingUnclosedFence).toBe(true)
+
+    expect(fromMarkdownWithMeta('```satori-tsx\ncode\n```').trailingUnclosedFence).toBe(false)
+    expect(fromMarkdownWithMeta('```satori-tsx\ncode\n```   \n').trailingUnclosedFence).toBe(false)
+    expect(fromMarkdownWithMeta('````satori-tsx\n```\ninner\n````').trailingUnclosedFence).toBe(false)
+    expect(fromMarkdownWithMeta('~~~ts\ncode\n~~~').trailingUnclosedFence).toBe(false)
+    expect(fromMarkdownWithMeta('    indented code block').trailingUnclosedFence).toBe(false)
+    expect(fromMarkdownWithMeta('```ts\na\n```\n\nAfter').trailingUnclosedFence).toBe(false)
+    expect(fromMarkdownWithMeta('').trailingUnclosedFence).toBe(false)
   })
 })

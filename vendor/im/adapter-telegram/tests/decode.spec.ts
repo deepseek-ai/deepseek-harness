@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { InboundMessage, Session } from '@deepseek-ai/cordis-plugin-im-core'
 import { entitiesToElements } from '@deepseek-ai/cordis-plugin-im-adapter-telegram'
 import { h } from '@deepseek-ai/satori-element'
 import { Long } from '@mtcute/core'
@@ -93,17 +94,59 @@ describe('decode', () => {
     expect(seen).toHaveLength(1)
   })
 
-  it('carries the reply and the forum topic', async () => {
+  it('decodes a forum topic message into a child thread chat without thread on message or referrer', async () => {
     const { ctx, bot } = await mountTelegram()
-    const seen: { quote?: unknown; thread?: unknown; referrer: unknown }[] = []
-    ctx.on('message', session => void seen.push(session.message as never))
+    const sessions: Session[] = []
+    ctx.on('message', session => void sessions.push(session))
     bot.fake.onNewMessage.emit(message({ id: 8, text: 'in topic', chat: groupChat, topic: true, reply: { id: 4, threadId: 4 } }))
-    await until(() => seen.length === 1)
-    expect(seen[0]!.quote).toEqual({ id: '4' })
-    expect(seen[0]!.thread).toEqual({ id: '4' })
-    expect(seen[0]!.referrer).toEqual({ chat: '-5308013400', message: 8, thread: 4 })
-    // A reply into the topic follows it.
-    await bot.send({ chat: { id: '-5308013400', type: 'group' }, thread: true, referrer: seen[0]!.referrer }, [h('p', 'ok')])
+    await until(() => sessions.length === 1)
+    const session = sessions[0]!
+    const inbound = session.message!
+    expect(session.event.id).toBe('-5308013400:8')
+    expect(inbound.chat).toEqual({
+      id: '-5308013400#4',
+      type: 'thread',
+      parent: { id: '-5308013400', type: 'group', name: 'test group' },
+      rootMessageId: '4',
+    })
+    expect('thread' in inbound).toBe(false)
+    expect(inbound.quote).toEqual({ id: '4' })
+    expect(inbound.referrer).toEqual({ chat: '-5308013400', message: 8 })
+    expect('thread' in (inbound.referrer as Record<string, unknown>)).toBe(false)
+    expect(inbound.raw).toEqual({ ids: [8], chat: '-5308013400' })
+    // A reply to the decoded thread chat targets the parent peer and topic id.
+    await bot.send({ chat: inbound.chat, referrer: inbound.referrer }, [h('p', 'ok')])
+    expect(bot.fake.of('sendText')[0]!.args[0]).toBe(-5308013400)
     expect(bot.fake.of('sendText')[0]!.args[2]).toMatchObject({ threadId: 4 })
+  })
+
+  it('keeps the base group chat when a topic message carries no valid threadId', async () => {
+    const { ctx, bot } = await mountTelegram()
+    const seen: InboundMessage[] = []
+    ctx.on('message', session => void seen.push(session.message!))
+    bot.fake.onNewMessage.emit(message({ id: 9, text: 'missing thread id', chat: groupChat, topic: true, reply: { id: 4 } }))
+    bot.fake.onNewMessage.emit(message({ id: 10, text: 'zero thread id', chat: groupChat, topic: true, reply: { id: 4, threadId: 0 } }))
+    await until(() => seen.length === 2)
+    expect(seen[0]!.chat).toEqual({ id: '-5308013400', type: 'group', name: 'test group' })
+    expect(seen[1]!.chat).toEqual({ id: '-5308013400', type: 'group', name: 'test group' })
+  })
+
+  it('decodes a forum topic album with parent peer id in media URLs and raw metadata', async () => {
+    const { ctx, bot } = await mountTelegram()
+    const seen: InboundMessage[] = []
+    ctx.on('message', session => void seen.push(session.message!))
+    bot.fake.onMessageGroup.emit([
+      message({ id: 20, chat: groupChat, topic: true, reply: { id: 4, threadId: 4 }, media: { type: 'photo', fileId: 'P1', width: 1, height: 1 } }),
+      message({ id: 21, chat: groupChat, topic: true, reply: { id: 4, threadId: 4 }, text: 'album in topic', media: { type: 'photo', fileId: 'P2', width: 2, height: 2 } }),
+    ])
+    await until(() => seen.length === 1)
+    expect(seen[0]!.chat).toEqual({
+      id: '-5308013400#4',
+      type: 'thread',
+      parent: { id: '-5308013400', type: 'group', name: 'test group' },
+      rootMessageId: '4',
+    })
+    expect(seen[0]!.raw).toEqual({ ids: [20, 21], chat: '-5308013400' })
+    expect(seen[0]!.content.toString()).toContain('chat=-5308013400&amp;message=20')
   })
 })

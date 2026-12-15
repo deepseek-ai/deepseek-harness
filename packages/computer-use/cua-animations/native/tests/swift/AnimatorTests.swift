@@ -3,6 +3,28 @@ import Foundation
 import Testing
 @testable import CuaAnimator
 
+@Test func screenshotSelectionSkipsTheFeedbackPanel() {
+    let exclusion = ScreenshotSelectionExclusion { connection, window, key, value in
+        #expect(connection == 17)
+        #expect(window == 42)
+        #expect(key as String == "IgnoreForScreencaptureWindowSelection")
+        #expect(value === kCFBooleanTrue)
+        return 0
+    }
+    #expect(exclusion.apply(to: 42, connection: 17) == nil)
+}
+
+@Test func screenshotSelectionReportsUnavailableOrRejectedProperties() {
+    let unavailable = ScreenshotSelectionExclusion(setProperty: nil)
+    #expect(unavailable.apply(to: 42, connection: 17)?.contains("unavailable") == true)
+    let rejected = ScreenshotSelectionExclusion { _, _, _, _ in -50 }
+    #expect(rejected.apply(to: 42, connection: nil)?.contains("unavailable") == true)
+    #expect(rejected.apply(to: 42, connection: 17)?.contains("status=-50") == true)
+    for panel in [-1, 0, Int.max] {
+        #expect(rejected.apply(to: panel, connection: 17)?.contains("unnumbered") == true)
+    }
+}
+
 @Test func feedbackRequiresBothWindowDimensionsToReachEightyPoints() {
     #expect(!WindowFeedback.canDraw(in: CGSize(width: 66, height: 20)))
     #expect(!WindowFeedback.canDraw(in: CGSize(width: 79, height: 120)))

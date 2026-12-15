@@ -802,7 +802,7 @@ describe('Task manager catalog', () => {
     fireEvent.click(dailyRow)
     const detail = screen.getByRole('complementary', { name: dictionary['detail.label'] })
     expect(within(detail).getByRole('button', { name: `${dictionary['rule.repeat']} ${dictionary['rule.daily']}` })).toBeDefined()
-    expect(within(detail).getByRole('button', { name: dictionary['timing.time'] }).textContent).toBe('23:00:00')
+    expect(within(detail).getByRole('button', { name: dictionary['timing.time'] }).textContent).toBe('23:00')
     expect(within(detail).queryByText(dictionary['frequency.once'], { exact: true })).toBeNull()
   })
 
@@ -1591,6 +1591,7 @@ describe('Task manager details', () => {
     expect(detail.querySelector(`.${css.detailScroll}`)?.contains(footer)).toBe(false)
     // The overflow menu and the close control sit in the top strip, not in the heading row.
     const strip = detail.querySelector(`.${css.detailTabsBar}`)!
+    expect(strip.matches(`.${css.createBar}`)).toBe(false)
     expect(strip.contains(within(detail).getByRole('button', { name: dictionary['detail.more'] }))).toBe(true)
     expect(strip.contains(within(detail).getByRole('button', { name: dictionary['detail.close'] }))).toBe(true)
     expect(detail.querySelector('header')?.contains(strip)).toBe(false)
@@ -1869,6 +1870,29 @@ describe('Task detail metrics', () => {
     expect(stylesheet).toMatch(/\.instruction:hover\s*\{[^}]*border-color:\s*var\(--dsw-alias-border-l2\);/)
     expect(stylesheet).toMatch(/\.instruction:focus\s*\{[^}]*border-color:\s*var\(--dsw-alias-state-business-primary\);/)
     expect(stylesheet).toMatch(/\.ruleRows\s*\{[^}]*border-radius:\s*var\(--dsw-radius-lg\);/)
+  })
+
+  it('makes the creation bar a title row on the page heading inset', () => {
+    const stylesheet = readFileSync(resolve(import.meta.dirname, '../src/client/TaskManagerPage.module.css'), 'utf8')
+    const bar = /^\.createBar\s*\{([^}]*)\}/m.exec(stylesheet)?.[1] ?? ''
+    const heading = /^\.pageHeading\s*\{([^}]*)\}/m.exec(stylesheet)?.[1] ?? ''
+    const darwin = (name: string): string =>
+      new RegExp(`^:global\\(\\[data-platform='darwin'\\]\\) \\.${name}\\s*\\{([^}]*)\\}`, 'm').exec(stylesheet)?.[1] ?? ''
+    // The bar takes the page heading's own top inset, macOS clearance included,
+    // so the panel title shares the page title's row; no rule runs under it.
+    const inset = /padding-top:\s*([^;]+);/
+    expect(inset.exec(bar)?.[1]).toBe('28px')
+    expect(inset.exec(heading)?.[1]).toBe('28px')
+    expect(darwin('createBar')).toMatch(/padding-top:\s*calc\(28px \+ var\(--dsh-frame-top-clearance, 0px\)\);/)
+    expect(darwin('createBar')).toBe(darwin('pageHeading'))
+    // The bar ends at the title, so the scrolling region's lead-in starts the
+    // form on the page heading's own 24px step below that row.
+    expect(bar).toMatch(/(?<!-)height:\s*auto;/)
+    expect(bar).toMatch(/min-height:\s*0;/)
+    expect(bar).toMatch(/border-bottom:\s*0;/)
+    // A wrapped translated title keeps the close control on its first 32px line.
+    expect(bar).toMatch(/align-items:\s*flex-start;/)
+    expect(stylesheet).toMatch(/^\.createBar \.detailActions\s*\{[^}]*min-height:\s*32px;/m)
   })
 })
 
@@ -2373,7 +2397,7 @@ describe('timing pickers', () => {
     expect(clockColumn('timing.hour')).toBeDefined()
     expect(screen.queryByRole('listbox', { name: en['timing.second'] })).toBeNull()
     fireEvent.click(within(clockColumn('timing.minute')).getByRole('option', { name: '05' }))
-    expect(timeButton().textContent).toBe('23:05:00')
+    expect(timeButton().textContent).toBe('23:05')
     clickSave()
     expect(h.props.hostActions.edit).toHaveBeenCalledExactlyOnceWith({
       id: daily.id, action: 'update', expectedUpdatedAt: daily.updatedAt,
@@ -2394,7 +2418,7 @@ describe('timing pickers', () => {
     const walked = within(hour).getByRole('option', { name: '22' })
     expect(document.activeElement).toBe(walked)
     fireEvent.keyDown(walked, { key: 'Enter' })
-    expect(timeButton().textContent).toBe('22:00:00')
+    expect(timeButton().textContent).toBe('22:00')
     expect(document.activeElement).toBe(within(hour).getByRole('option', { name: '22' }))
   })
 

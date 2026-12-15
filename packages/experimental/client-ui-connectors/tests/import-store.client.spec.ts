@@ -1,6 +1,6 @@
 /**
- * The import controller scans the Codex and Claude Code configuration files when the dialog opens, imports the picked
- * servers as one call, closes the dialog when the Host imported every pick, and scans again when it skipped every pick.
+ * The import controller scans other tools' configuration files when the dialog opens, imports the picked servers as
+ * one call, closes the dialog when the Host imported every pick, and scans again when it skipped every pick.
  */
 import { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'

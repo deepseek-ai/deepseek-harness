@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The import dialog lists the servers found in the Codex and Claude Code configuration files by name, one tool at a
- * time, takes the picks, asks about the local commands among them in a second dialog, and shows the outcomes of an
- * import that did not write every pick; the import action opens it.
+ * The import dialog lists the servers found in other tools' configuration files by name, one tool at a time, takes
+ * the picks, asks about the local commands among them in a second dialog, and shows the outcomes of an import that
+ * did not write every pick; the import action opens it.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -51,16 +51,23 @@ const BLOCKED = en['import.tag.blocked']
 const project = (folder: string): string => t('import.project', { project: folder })
 
 const dialog = (): HTMLElement => screen.getByRole('dialog', { name: en['import.action'] })
-const tab = (tool: string): HTMLElement => within(dialog()).getByRole('tab', { name: tool })
+/** The row of buttons that choose the list that shows. */
+const toolButtons = (): HTMLElement => within(dialog()).getByRole('group', { name: en['import.sources'] })
+const toolButton = (tool: string): HTMLElement => within(toolButtons()).getByRole('button', { name: tool })
 /** The tool whose list shows. */
-const shown = (): string | null => within(dialog()).getByRole('tab', { selected: true }).textContent
-const panel = (): HTMLElement => within(dialog()).getByRole('tabpanel')
+const shown = (): string => within(toolButtons()).getByRole('button', { pressed: true }).textContent
+/** The list that shows, which its tool's button names. */
+const panel = (): HTMLElement => within(dialog()).getByRole('group', { name: shown() })
+/** Every list of the dialog, in the scan's order, with those that do not show. */
+const panels = (): HTMLElement[] => within(dialog()).getAllByRole('group', { hidden: true }).filter(group => group !== toolButtons())
 /** The names in the list that shows, in its order. */
 const names = (): (string | null)[] => within(panel()).getAllByRole('checkbox').map(box => box.closest('label')?.textContent ?? null)
 const pick = (name: string): HTMLElement => within(panel()).getByRole('checkbox', { name })
 const row = (name: string): HTMLElement => pick(name).closest('li') as HTMLElement
 const button = (name: string): HTMLElement => within(dialog()).getByRole('button', { name })
-const importButton = (count: number): HTMLElement => button(t('import.confirm', { count: String(count) }))
+/** The Import button, which the number of picks in every list describes. */
+const importButton = (count: number): HTMLElement =>
+  within(dialog()).getByRole('button', { name: en['import.confirm'], description: t('import.picked', { count: String(count) }) })
 /** The second dialog, which asks about the picked local commands. */
 const question = (title: 'stdio.title' | 'import.riskTitle'): HTMLElement => screen.getByRole('dialog', { name: en[title] })
 const asked = (title: 'stdio.title' | 'import.riskTitle'): boolean => screen.queryByRole('dialog', { name: en[title] }) !== null
@@ -87,7 +94,7 @@ describe('ImportServersDialog', () => {
     expect(status.textContent).toBe(en['import.scanning'])
     expect(status.querySelector('[data-state="ongoing"]')).not.toBeNull()
     expect(within(dialog()).queryByRole('checkbox')).toBeNull()
-    expect(within(dialog()).queryByRole('tab')).toBeNull()
+    expect(within(dialog()).queryByRole('group', { name: en['import.sources'] })).toBeNull()
     expect(within(dialog()).queryByText(en['import.intro'])).toBeNull()
     fireEvent.click(button(en['form.cancel']))
     expect(onClose).toHaveBeenCalledOnce()
@@ -113,24 +120,22 @@ describe('ImportServersDialog', () => {
       ),
     ]))
     expect(within(dialog()).getByText(en['import.intro'])).toBeTruthy()
-    const tablist = within(dialog()).getByRole('tablist', { name: en['import.sources'] })
-    expect(within(tablist).getAllByRole('tab').map(item => item.textContent)).toEqual([CODEX, CLAUDE])
+    expect(within(toolButtons()).getAllByRole('button').map(item => item.textContent)).toEqual([CODEX, CLAUDE])
     expect(shown()).toBe(CODEX)
-    expect(panel().getAttribute('aria-labelledby')).toBe(tab(CODEX).id)
-    expect(tab(CODEX).getAttribute('aria-controls')).toBe(panel().id)
+    expect(toolButton(CODEX).getAttribute('aria-controls')).toBe(panel().id)
     // Neither a URL nor a command shows.
     expect(panel().textContent).toBe('docsfiles')
     expect(within(panel()).queryByRole('heading')).toBeNull()
     // The list that does not show stays mounted, hidden and inert, so the dialog keeps one height.
-    const [first, second] = within(dialog()).getAllByRole('tabpanel', { hidden: true })
+    const [first, second] = panels()
     expect(first).toBe(panel())
     expect([second?.getAttribute('aria-hidden'), second?.hasAttribute('inert')]).toEqual(['true', true])
     expect([first?.getAttribute('aria-hidden'), first?.hasAttribute('inert')]).toEqual([null, false])
 
-    fireEvent.click(tab(CLAUDE))
+    fireEvent.click(toolButton(CLAUDE))
     expect(shown()).toBe(CLAUDE)
     expect(panel()).toBe(second)
-    expect(panel().getAttribute('aria-labelledby')).toBe(tab(CLAUDE).id)
+    expect(toolButton(CLAUDE).getAttribute('aria-controls')).toBe(panel().id)
     expect(names()).toEqual(['wiki', 'site', 'build', 'api', 'root'])
     expect(within(panel()).getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual([
       project('site'), project('api'), project('/'),
@@ -140,13 +145,30 @@ describe('ImportServersDialog', () => {
     expect(panel().textContent).toBe(`wiki${project('site')}sitebuild${project('api')}api${project('/')}root`)
   })
 
+  it('shows a button for every file of the scan, in the scan\'s order, with its tool\'s name', () => {
+    renderDialog(preview([
+      codex(), claude(),
+      { kind: 'kimi-code', path: '/home/u/.kimi-code/mcp.json', state: 'read', servers: [local('notes')], held: 0 },
+      { kind: 'zcode', path: '/home/u/.zcode/cli/config.json', state: 'read', servers: [remote('maps')], held: 0 },
+    ]))
+    const kimi = en['import.source.kimi-code']
+    const zcode = en['import.source.zcode']
+    expect(within(toolButtons()).getAllByRole('button').map(item => item.textContent)).toEqual([CODEX, CLAUDE, kimi, zcode])
+    // The dialog opens on the first file that holds a server.
+    expect(shown()).toBe(kimi)
+    expect(names()).toEqual(['notes'])
+    fireEvent.click(toolButton(zcode))
+    expect(names()).toEqual(['maps'])
+    expect(panels()).toHaveLength(4)
+  })
+
   it('opens on the first file that holds a server, and says in a list\'s place why its file lists none', () => {
     const unread = (state: object): ImportSource => ({ kind: 'codex', path: CODEX_PATH, ...state } as ImportSource)
     const { show } = renderDialog(preview([unread({ state: 'missing' }), claude(remote('wiki'))]))
     expect(shown()).toBe(CLAUDE)
     expect(names()).toEqual(['wiki'])
 
-    fireEvent.click(tab(CODEX))
+    fireEvent.click(toolButton(CODEX))
     expect(panel().textContent).toBe(t('import.file.missing', { path: CODEX_PATH }))
     // The chosen tool stays through a list that is read again.
     show(preview([unread({ state: 'unreadable', reason: 'access' }), claude(remote('wiki'))], { scan: 2 }))
@@ -163,7 +185,7 @@ describe('ImportServersDialog', () => {
     const { onImport, onClose } = renderDialog(preview([codex(), { kind: 'claude-code', path: CLAUDE_PATH, state: 'missing' }]))
     expect(shown()).toBe(CODEX)
     expect(panel().textContent).toBe(en['import.file.empty'])
-    fireEvent.click(tab(CLAUDE))
+    fireEvent.click(toolButton(CLAUDE))
     expect(panel().textContent).toBe(t('import.file.missing', { path: CLAUDE_PATH }))
     expect(within(dialog()).queryByText(en['import.intro'])).toBeNull()
     expect(within(dialog()).queryByRole('button', { name: en['form.cancel'] })).toBeNull()
@@ -176,12 +198,12 @@ describe('ImportServersDialog', () => {
   it('opens past a file whose servers the tab all holds, says so in its list\'s place, and only closes while no list holds a server', () => {
     const { show, onImport } = renderDialog(preview([heldIn('codex', 2), claude(remote('wiki'))]))
     expect(shown()).toBe(CLAUDE)
-    fireEvent.click(tab(CODEX))
+    fireEvent.click(toolButton(CODEX))
     expect(panel().textContent).toBe(en['import.file.held'])
     expect(importButton(1)).toHaveProperty('disabled', false)
 
     show(preview([heldIn('codex', 2), heldIn('claude-code', 1)], { scan: 2 }))
-    fireEvent.click(tab(CLAUDE))
+    fireEvent.click(toolButton(CLAUDE))
     expect(panel().textContent).toBe(en['import.file.held'])
     expect(within(dialog()).queryByText(en['import.intro'])).toBeNull()
     expect(within(dialog()).queryByRole('button', { name: en['form.cancel'] })).toBeNull()
@@ -189,10 +211,9 @@ describe('ImportServersDialog', () => {
     expect(onImport).not.toHaveBeenCalled()
   })
 
-  it('shows one tab for each file of the scan, in the scan\'s order', () => {
+  it('shows one button for each file of the scan, in the scan\'s order', () => {
     renderDialog(preview([claude(), codex(remote('docs'))]))
-    const tablist = within(dialog()).getByRole('tablist', { name: en['import.sources'] })
-    expect(within(tablist).getAllByRole('tab').map(item => item.textContent)).toEqual([CLAUDE, CODEX])
+    expect(within(toolButtons()).getAllByRole('button').map(item => item.textContent)).toEqual([CLAUDE, CODEX])
     expect(shown()).toBe(CODEX)
     expect(names()).toEqual(['docs'])
   })
@@ -200,7 +221,7 @@ describe('ImportServersDialog', () => {
   it('says that there is no server while the scan names no file, and only closes', () => {
     const { onClose } = renderDialog(preview([]))
     expect(within(dialog()).getByText(en['import.file.empty'])).toBeTruthy()
-    expect(within(dialog()).queryByRole('tab')).toBeNull()
+    expect(within(dialog()).queryByRole('group', { name: en['import.sources'] })).toBeNull()
     expect(within(dialog()).queryByText(en['import.intro'])).toBeNull()
     expect(within(dialog()).queryByRole('button', { name: en['form.cancel'] })).toBeNull()
     fireEvent.click(within(dialog()).getAllByRole('button', { name: en.close }).at(-1) as HTMLElement)
@@ -216,7 +237,7 @@ describe('ImportServersDialog', () => {
       .toEqual([['docs', true], ['off', false], ['node_repl', false]])
     expect(pick('node_repl')).toHaveProperty('disabled', true)
     expect(pick('off')).toHaveProperty('disabled', false)
-    fireEvent.click(tab(CLAUDE))
+    fireEvent.click(toolButton(CLAUDE))
     expect(pick('Docs')).toHaveProperty('checked', false)
     expect(pick('wiki')).toHaveProperty('checked', true)
     expect(pick('site')).toHaveProperty('checked', false)
@@ -230,10 +251,10 @@ describe('ImportServersDialog', () => {
       codex(remote('docs'), remote('search')),
       claude(remote('Docs', { id: 'id:claude-docs', digest: 'digest:claude-docs' }), remote('wiki')),
     ]))
-    fireEvent.click(tab(CLAUDE))
+    fireEvent.click(toolButton(CLAUDE))
     fireEvent.click(pick('Docs'))
     expect(pick('Docs')).toHaveProperty('checked', true)
-    fireEvent.click(tab(CODEX))
+    fireEvent.click(toolButton(CODEX))
     expect(pick('docs')).toHaveProperty('checked', false)
     expect(pick('search')).toHaveProperty('checked', true)
     fireEvent.click(pick('search'))
@@ -241,7 +262,7 @@ describe('ImportServersDialog', () => {
     expect(onImport).toHaveBeenCalledExactlyOnceWith([{ id: 'id:claude-docs', digest: 'digest:claude-docs' }, pickOf('wiki')])
 
     fireEvent.click(pick('docs'))
-    fireEvent.click(tab(CLAUDE))
+    fireEvent.click(toolButton(CLAUDE))
     expect(pick('Docs')).toHaveProperty('checked', false)
   })
 
@@ -329,7 +350,7 @@ describe('ImportServersDialog', () => {
     const acknowledgement = within(second).getByRole('checkbox', { name: en['stdio.acknowledge'] })
     expect(acknowledgement).toHaveProperty('checked', false)
     expect(document.activeElement).toBe(acknowledgement)
-    const confirm = within(second).getByRole('button', { name: t('import.confirm', { count: '2' }) })
+    const confirm = within(second).getByRole('button', { name: en['import.confirm'] })
     expect(confirm).toHaveProperty('disabled', true)
     fireEvent.click(confirm)
     expect(onImport).not.toHaveBeenCalled()
@@ -369,7 +390,7 @@ describe('ImportServersDialog', () => {
     expect(pick('files')).toHaveProperty('checked', true)
 
     // One command is left, and the question names it alone.
-    fireEvent.click(tab(CLAUDE))
+    fireEvent.click(toolButton(CLAUDE))
     fireEvent.click(pick('tools'))
     fireEvent.click(importButton(2))
     expect(within(question('stdio.title')).getByText(t('import.risk', { commands: 'npx files' }))).toBeTruthy()
@@ -389,7 +410,7 @@ describe('ImportServersDialog', () => {
     show(preview(sources, { importing: true }))
     expect(pick('search')).toHaveProperty('checked', false)
     for (const box of within(dialog()).getAllByRole('checkbox')) expect(box).toHaveProperty('disabled', true)
-    for (const item of within(dialog()).getAllByRole('tab')) expect(item).toHaveProperty('disabled', true)
+    for (const item of within(toolButtons()).getAllByRole('button')) expect(item).toHaveProperty('disabled', true)
     expect(shown()).toBe(CODEX)
     expect(button(en['form.cancel'])).toHaveProperty('disabled', true)
     const running = button(en['import.importing'])
@@ -399,7 +420,7 @@ describe('ImportServersDialog', () => {
 
     show(preview(sources, { failure: 'The configuration file changed.' }))
     expect(pick('search')).toHaveProperty('checked', false)
-    expect(tab(CLAUDE)).toHaveProperty('disabled', false)
+    expect(toolButton(CLAUDE)).toHaveProperty('disabled', false)
     expect(importButton(3).getAttribute('aria-busy')).toBe('false')
     expect(importButton(3)).toHaveProperty('disabled', false)
 
@@ -419,7 +440,7 @@ describe('ImportServersDialog', () => {
     ]
     const { onClose } = renderDialog({ phase: 'done', sources, results })
     expect(within(dialog()).queryByRole('checkbox')).toBeNull()
-    expect(within(dialog()).queryByRole('tab')).toBeNull()
+    expect(within(dialog()).queryByRole('group', { name: en['import.sources'] })).toBeNull()
     expect(within(dialog()).queryByText(en['import.intro'])).toBeNull()
     expect(within(dialog()).getAllByRole('listitem').map(line => [line.querySelector('[data-state]')?.getAttribute('data-state'), line.textContent])).toEqual([
       ['done', `docs${en['import.outcome.imported']}`],

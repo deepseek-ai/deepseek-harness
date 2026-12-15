@@ -15,8 +15,8 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import type { ToolExecHostService } from '@deepseek-ai/dsh-tool-exec-host'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {
-  ExecHostOptionDirectory, ExecHostOptionHost, ExecHostOptionListing, ExecHostOptionRefusedReason,
-  ExecHostOptionSelection, ExecHostOptionState, ExecHostOptionUnavailableReason,
+  ExecHostOptionConnectProgress, ExecHostOptionDirectory, ExecHostOptionHost, ExecHostOptionListing,
+  ExecHostOptionRefusedReason, ExecHostOptionSelection, ExecHostOptionState, ExecHostOptionUnavailableReason,
 } from './types.ts'
 
 export type * from './types.ts'
@@ -165,6 +165,49 @@ export class ExecHostOptionService extends TypertRemoteService {
   }
 
   /**
+   * Open or reuse one execution host's connection, so the directory browser that follows it reads an already
+   * connected host. The stream ends once the connection is open, at once when it already is, and carries what the open
+   * reports from the moment this call joins it.
+   * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.
+   * @param signal - abort while connecting.
+   * @returns the stages the open enters and the lines of its diagnostic log, in order.
+   * @throws RemoteError `execHostOption/unknown-host` when no execution host has the handle, or
+   *   `execHostOption/unavailable` when the host cannot be reached or the Host runs no execution-host registry.
+   */
+  @Remote({ mode: 'stream' })
+  async* connect(handle: string, signal: AbortSignal): AsyncIterable<ExecHostOptionConnectProgress> {
+    signal.throwIfAborted()
+    const { execHosts, execHostHandle } = this.registered(handle)
+    const reported: ExecHostOptionConnectProgress[] = []
+    const open = { settled: false }
+    let wake = (): void => {}
+    const report = (progress: ExecHostOptionConnectProgress): void => {
+      reported.push(progress)
+      wake()
+    }
+    const failure = execHosts.capabilities(execHostHandle, {
+      signal,
+      progress: {
+        stage: (stage) => { report({ kind: 'stage', stage }) },
+        log: (level, message) => { report({ kind: 'log', line: level === 'info' ? message : `${level}: ${message}` }) },
+      },
+    }).then(() => undefined, (error: unknown) => ({ error })).finally(() => {
+      open.settled = true
+      wake()
+    })
+    for (;;) {
+      const next = reported.shift()
+      if (next !== undefined) yield next
+      else if (open.settled) break
+      else await new Promise<void>((resolve) => { wake = resolve })
+    }
+    const failed = await failure
+    if (failed === undefined) return
+    if (signal.aborted) throw signal.reason
+    throw unavailableFailure(handle, failed.error)
+  }
+
+  /**
    * List one directory of an execution host, as the browser dialog lists it. Omitting `path` lists the execution host's
    * home directory.
    * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.
@@ -178,14 +221,7 @@ export class ExecHostOptionService extends TypertRemoteService {
    */
   @Remote
   async listDirectories(handle: string, path: string | undefined, signal: AbortSignal): Promise<ExecHostOptionListing> {
-    const execHosts = this.host.get('execHosts')
-    if (execHosts === undefined) {
-      throw new RemoteError('execHostOption/unavailable', 'this Host runs no execution-host registry', { host: handle })
-    }
-    if (!execHosts.list().some(info => info.handle === handle)) {
-      throw new RemoteError('execHostOption/unknown-host', `unknown host ${JSON.stringify(handle)}`, { handle })
-    }
-    const execHostHandle = execHosts.handle(handle)
+    const { execHosts, execHostHandle } = this.registered(handle)
     const files = this.filesOf(execHosts).files(execHostHandle)
     let requested = path
     try {
@@ -263,6 +299,18 @@ export class ExecHostOptionService extends TypertRemoteService {
   /** The execution hosts a Session's tool calls can run on, without the local machine. */
   private listedHosts(service: ToolExecHostService): ExecHostOptionHost[] {
     return service.hosts().flatMap(host => host.local ? [] : [{ handle: host.handle, displayName: host.displayName }])
+  }
+
+  /** The execution-host registry and the handle it brands for one listed execution host. */
+  private registered(handle: string): { execHosts: ExecHostRegistry; execHostHandle: ReturnType<ExecHostRegistry['handle']> } {
+    const execHosts = this.host.get('execHosts')
+    if (execHosts === undefined) {
+      throw new RemoteError('execHostOption/unavailable', 'this Host runs no execution-host registry', { host: handle })
+    }
+    if (!execHosts.list().some(info => info.handle === handle)) {
+      throw new RemoteError('execHostOption/unknown-host', `unknown host ${JSON.stringify(handle)}`, { handle })
+    }
+    return { execHosts, execHostHandle: execHosts.handle(handle) }
   }
 
   /** The tool-exec-host service, or the failure that the Host runs none. */

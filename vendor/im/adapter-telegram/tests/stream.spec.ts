@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { createThreadChat, PlatformError } from '@deepseek-ai/cordis-plugin-im-core'
 import { h } from '@deepseek-ai/satori-element'
 import { markdown } from '@deepseek-ai/cordis-plugin-im-markdown'
 import { tl } from '@mtcute/core'
@@ -141,5 +142,61 @@ describe('stream drivers', () => {
     await until(() => bot.fake.of('editMessage').length === 1, 1000)
     expect(Date.now() - sent).toBeGreaterThanOrEqual(100)
     await stream.close([h('p', 'ab')])
+  })
+
+  it('streams by editing into a forum topic thread chat and preserves topic on recall-and-resend', async () => {
+    const { bot } = await mountTelegram({ stream: fast, richMessages: 'off' })
+    const topic = { chat: createThreadChat(group.chat, '7') }
+    const stream = bot.stream(topic, { intervalMs: 1, firstDelayMs: 0 })
+    stream.update([h('p', 'a')])
+    await until(() => bot.fake.of('sendText').length === 1)
+    expect(bot.fake.of('createStreamingDraft')).toEqual([])
+    expect(bot.fake.of('sendText')[0]!.args[0]).toBe(-5308013400)
+    expect(bot.fake.of('sendText')[0]!.args[2]).toMatchObject({ threadId: 7 })
+    stream.update([h('p', 'ab')])
+    await until(() => bot.fake.of('editMessage').length === 1)
+    expect(bot.fake.of('editMessage')[0]!.args[0]).toMatchObject({ chatId: -5308013400, message: 100 })
+    // Kind change triggers recall on parent peer and resend into the same topic.
+    const result = await stream.close([h('p', 'with photo'), h('img', { src: image })])
+    expect(bot.fake.of('deleteMessagesById')[0]!.args).toEqual([-5308013400, [100], { revoke: true }])
+    expect(bot.fake.of('sendMedia')[0]!.args[0]).toBe(-5308013400)
+    expect(bot.fake.of('sendMedia')[0]!.args[2]).toMatchObject({ threadId: 7 })
+    expect(result.handle.parts[0]!.kind).toBe('media')
+  })
+
+  it('streams a draft into a direct thread chat with parent peer and topic id', async () => {
+    const { bot } = await mountTelegram({ stream: fast, richMessages: 'off' })
+    const directTopic = { chat: createThreadChat(direct.chat, '9') }
+    const stream = bot.stream(directTopic, { intervalMs: 1, firstDelayMs: 0 })
+    stream.update([h('p', 'hel')])
+    await until(() => bot.fake.drafts[0]?.states.length === 1)
+    expect(bot.fake.of('createStreamingDraft')[0]!.args).toEqual([5192080494, { threadId: 9, mode: 'replace' }])
+    await stream.close([h('p', 'hello')])
+    expect(bot.fake.of('sendText')[0]!.args[0]).toBe(5192080494)
+    expect(bot.fake.of('sendText')[0]!.args[2]).toMatchObject({ threadId: 9 })
+  })
+
+  it('rejects streaming into an invalid thread chat before sending anything', async () => {
+    const { bot } = await mountTelegram({ stream: fast, richMessages: 'off' })
+    const malformed = bot.stream({ chat: { id: '-5308013400#7', type: 'thread' } }, { intervalMs: 1, firstDelayMs: 0 })
+    await expect(malformed.close([h('p', 'hi')])).rejects.toSatisfy((error: unknown) =>
+      PlatformError.is(error) && error.kind === 'invalid' && error.published === 'no')
+
+    const nonNumericGroup = bot.stream({
+      chat: { id: '-5308013400#abc', type: 'thread', parent: group.chat, rootMessageId: 'abc' },
+    }, { intervalMs: 1, firstDelayMs: 0 })
+    nonNumericGroup.update([h('p', 'a')])
+    await expect(nonNumericGroup.close([h('p', 'hi')])).rejects.toSatisfy((error: unknown) =>
+      PlatformError.is(error) && error.kind === 'invalid' && error.published === 'no')
+
+    const nonNumericDirect = bot.stream({
+      chat: { id: '5192080494#abc', type: 'thread', parent: direct.chat, rootMessageId: 'abc' },
+    }, { intervalMs: 1, firstDelayMs: 0 })
+    nonNumericDirect.update([h('p', 'a')])
+    await expect(nonNumericDirect.close([h('p', 'hi')])).rejects.toSatisfy((error: unknown) =>
+      PlatformError.is(error) && error.kind === 'invalid' && error.published === 'no')
+
+    expect(bot.fake.of('sendText')).toEqual([])
+    expect(bot.fake.of('createStreamingDraft')).toEqual([])
   })
 })

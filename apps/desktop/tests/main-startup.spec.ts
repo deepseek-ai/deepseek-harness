@@ -129,6 +129,7 @@ const harness = await vi.hoisted(async () => {
     fullscreen = false
     isFullScreen() { return this.fullscreen }
     readonly setFullScreen = vi.fn((flag: boolean) => { this.fullscreen = flag; this.emit(flag ? 'enter-full-screen' : 'leave-full-screen') })
+    minimize = vi.fn(() => { this.minimized = true })
     minimized = false
     isMinimized() { return this.minimized }
     visible = true
@@ -199,6 +200,7 @@ const harness = await vi.hoisted(async () => {
     setAboutPanelOptions: vi.fn<(options: Electron.AboutPanelOptionsOptions) => void>(),
     requestSingleInstanceLock: () => true,
     setAsDefaultProtocolClient: vi.fn(),
+    commandLine: { getSwitchValue: vi.fn((_name: string) => '') },
     exit: vi.fn(),
     relaunch: vi.fn(),
     focus: vi.fn(),
@@ -934,8 +936,7 @@ describe('desktop main startup', () => {
     harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.localeChanged)![1](
       { sender, senderFrame: sender.mainFrame }, nextLocale,
     )
-    const refreshed = platform === 'win32' ? applicationMenuItems()
-      : harness.menu.mock.lastCall![0][0]!.submenu as MenuItemConstructorOptions[]
+    const refreshed = applicationMenuItems()
     expect(refreshed.filter(item => item.role === 'toggleDevTools' && item.visible !== false)).toEqual([
       { role: 'toggleDevTools', label: nextLocale === 'en' ? en.toggleDevToolsMenu : zh.toggleDevToolsMenu },
     ])
@@ -1831,6 +1832,22 @@ describe('desktop main startup', () => {
     return host
   }
 
+  it('remaps an unfocused Wayland window on a second launch when Electron reports it visible', async () => {
+    await readyWorkspace()
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
+    harness.app.commandLine.getSwitchValue.mockReturnValueOnce('wayland')
+    const window = harness.windows[0]!
+    window.focused = false
+    window.hide.mockClear()
+    window.show.mockClear()
+    window.focus.mockClear()
+    harness.app.emit('second-instance')
+    expect(window.hide).toHaveBeenCalledOnce()
+    expect(window.show).toHaveBeenCalledOnce()
+    expect(window.focus).toHaveBeenCalledOnce()
+    expect(harness.windows[0]).toBe(window)
+  })
+
   it('hides the workspace before intentional Host shutdown can look like reconnection', async () => {
     const host = await readyWorkspace()
     const window = harness.windows[0]!
@@ -1849,6 +1866,54 @@ describe('desktop main startup', () => {
     host.exited.resolve()
     await harness.quitCompleted.promise
     expect(harness.trays[0]!.destroy).toHaveBeenCalledOnce()
+  })
+
+  it.each([[true, true], [true, false], [false, false]])('closes with Linux tray host=%s and registered item=%s', async (hasHost, registered) => {
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
+    const linuxTray = await import('../src/linux-tray.ts')
+    const watcher = vi.spyOn(linuxTray, 'hasLinuxTrayHost').mockResolvedValue(hasHost)
+    const probe = vi.spyOn(linuxTray, 'hasLinuxTrayItem').mockResolvedValue(registered)
+    try {
+      const host = await readyWorkspace()
+      const window = harness.windows[0]!
+      expect(harness.trays).toHaveLength(hasHost ? 1 : 0)
+      window.close()
+      await vi.advanceTimersByTimeAsync(0)
+      if (registered) {
+        expect(window.hide).toHaveBeenCalled()
+        expect(host.inspectQuit).not.toHaveBeenCalled()
+        harness.trays[0]!.emit('click')
+        expect(window.focus).toHaveBeenCalled()
+      } else {
+        expect(window.hide).not.toHaveBeenCalled()
+        expect(window.minimize).toHaveBeenCalledOnce()
+        expect(host.inspectQuit).not.toHaveBeenCalled()
+      }
+    } finally { probe.mockRestore(); watcher.mockRestore() }
+  })
+
+  it.each([true, false])('cancels a Linux close on activation and honors a later close (registered=%s)', async (registered) => {
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
+    const linuxTray = await import('../src/linux-tray.ts')
+    const first = Promise.withResolvers<boolean>()
+    const second = Promise.withResolvers<boolean>()
+    const watcher = vi.spyOn(linuxTray, 'hasLinuxTrayHost').mockResolvedValue(true)
+    const probe = vi.spyOn(linuxTray, 'hasLinuxTrayItem').mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    try {
+      await readyWorkspace()
+      const window = harness.windows[0]!
+      window.close()
+      harness.trays[0]!.emit('click')
+      window.close()
+      first.resolve(registered)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(window.hide).not.toHaveBeenCalled()
+      expect(window.minimize).not.toHaveBeenCalled()
+      second.resolve(registered)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(window.hide).toHaveBeenCalledTimes(registered ? 1 : 0)
+      expect(window.minimize).toHaveBeenCalledTimes(registered ? 0 : 1)
+    } finally { probe.mockRestore(); watcher.mockRestore() }
   })
 
   it('routes closing through the tray confirmation and keeps the Host running', async () => {
@@ -1873,6 +1938,31 @@ describe('desktop main startup', () => {
     const relabels = harness.trays[0]!.setContextMenu.mock.calls.length
     harness.ipcOn.mock.calls.find(call => call[0] === DESKTOP_IPC.localeChanged)![1]({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, 'zh')
     expect(harness.trays[0]!.setContextMenu.mock.calls.length).toBe(relabels + 1)
+  })
+
+  it('cancels a pending Linux close when a second launch activates the mandatory update', async () => {
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
+    harness.embeddedPolicy = { origin: 'https://policy.example.com', allowedPageOrigins: ['https://downloads.example.com'] }
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ code: 40005, data: {
+      show_content: { title: 'Update required', detail: 'Please update' }, desktop_app_link: 'https://downloads.example.com/',
+    } })))
+    const linuxTray = await import('../src/linux-tray.ts')
+    const item = Promise.withResolvers<boolean>()
+    const watcher = vi.spyOn(linuxTray, 'hasLinuxTrayHost').mockResolvedValue(true)
+    const probe = vi.spyOn(linuxTray, 'hasLinuxTrayItem').mockReturnValue(item.promise)
+    try {
+      await readyWorkspace()
+      await harness.policyBlocked.promise
+      const window = harness.windows[0]!
+      const hides = window.hide.mock.calls.length
+      window.close()
+      expect(probe).toHaveBeenCalledOnce()
+      harness.app.emit('second-instance')
+      item.resolve(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(window.hide).toHaveBeenCalledTimes(hides)
+      expect(window.minimize).not.toHaveBeenCalled()
+    } finally { probe.mockRestore(); watcher.mockRestore() }
   })
 
   it('hides a macOS owner with a mandatory view without quitting or stopping the Host', async () => {

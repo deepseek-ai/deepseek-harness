@@ -62,6 +62,10 @@ kind: "package-reference"
 
 [配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-exec-host-ssh)提供完整字段参考。不同注册项可能冲突时，应设置不同的 handle。展示名称不用于选择执行主机。
 
+### 连接进度
+
+打开连接期间，提供方通过[这次打开的进度报告器](../exec-host/README.zh.md#registry-and-execution)报告自己进入了 `connect`、`platform`、`node`、`daemon` 和 `ripgrep` 阶段，并报告诊断日志行。注册表补充 `start` 阶段。日志会写明解析后的 SSH 目标、平台与版本、所使用的目标机器 `PATH` 上的 Node 和 `rg`、缓存命中或下载与上传路径、安装的路径以及失败原因；日志不包含凭据。取消打开连接的调用后，一旦没有其他调用等待同一次打开，正在运行的 SSH 命令即被中止。非致命的 ripgrep 失败会记录一条警告，而连接仍然成功；同一提供方之后的打开会记录它跳过 ripgrep 准备，并省略该阶段。
+
 ### 主机密钥
 
 每次打开连接时，都通过 `ssh -G` 读取目标的有效设置。配置的 known-hosts 文件中已有的密钥通过 `StrictHostKeyChecking=yes` 检查。变化的密钥不会被自动重新信任。
@@ -132,6 +136,7 @@ kind: "package-reference"
 | [`src/openssh.ts`](src/openssh.ts) | 有效设置、主机密钥验证与命令启动 |
 | [`src/bootstrap/node-runtime.ts`](src/bootstrap/node-runtime.ts), [`src/bootstrap/runtime-platform.ts`](src/bootstrap/runtime-platform.ts), [`src/bootstrap/node-installer-posix.ts`](src/bootstrap/node-installer-posix.ts), [`src/bootstrap/node-installer-windows.ts`](src/bootstrap/node-installer-windows.ts) | 选择发布版本和分发源，限制每次镜像尝试的时长，检测目标机器及其 `PATH` 上的 Node，并将每个操作以参数形式传给静态的 POSIX 或 PowerShell 安装程序 |
 | [`src/bootstrap/binary-install.ts`](src/bootstrap/binary-install.ts) | 在目标机器上安装，失败时改由本宿主下载并上传，以及两个安装程序共用的本地文件限量读取 |
+| [`src/progress.ts`](src/progress.ts) | 丢弃进度的报告器；在打开连接的过程之外运行的准备阶段默认使用它，文件复制的准备阶段即是如此 |
 
 </details>
 

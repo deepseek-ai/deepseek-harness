@@ -2,8 +2,10 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { ExecHostOptionListing, ExecHostOptionSelection, ExecHostOptionState } from '../types.ts'
+import { RemoteError, remoteErrorOf, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+import type {
+  ExecHostOptionConnectProgress, ExecHostOptionListing, ExecHostOptionSelection, ExecHostOptionState,
+} from '../types.ts'
 
 /** What the option shows for one Session. */
 export type ExecHostSnapshot =
@@ -19,6 +21,16 @@ export interface ExecHostFace {
   readonly hooks: { readonly execHost: SnapshotStore<ExecHostSnapshot> }
   /** Read the state unless a read already started. */
   readonly ensure: () => void
+  /**
+   * Open or reuse one execution host's connection.
+   * @param handle - execution host handle from the state.
+   * @param signal - aborts connecting.
+   * @param onProgress - receives each stage the open enters and each line of its diagnostic log, in order.
+   * @returns success, or the failure the connection dialog reports.
+   */
+  readonly connect: (
+    handle: string, signal: AbortSignal, onProgress: (progress: ExecHostOptionConnectProgress) => void,
+  ) => Promise<RemoteResult<void>>
   /**
    * List one directory of an execution host.
    * @param handle - execution host handle from the state.
@@ -74,6 +86,15 @@ export class ExecHostController {
         if (this.started) return
         this.started = true
         void this.load()
+      },
+      connect: async (handle, signal, onProgress) => {
+        try {
+          for await (const progress of this.ctx.remote.execHostOption.connect(handle, signal)) onProgress(progress)
+          return { ok: true, value: undefined }
+        } catch (error) {
+          // A stream reports its failure by throwing; one the Host did not code, such as a lost carrier, becomes internal.
+          return { ok: false, error: remoteErrorOf(error) ?? new RemoteError('gateway/internal', String(error), {}) }
+        }
       },
       listDirectories: async (handle, path, signal) => await this.ctx.remote.execHostOption.listDirectories(handle, path, signal),
       select: async (handle, cwd) => {
