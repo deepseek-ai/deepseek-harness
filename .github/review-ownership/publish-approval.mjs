@@ -285,7 +285,7 @@ function statusCommentBody(result, reviewResult) {
   const remaining = remainingPoints(result.points, result.requiredPoints)
   if (remaining > 0) lines.push('', `${remaining} more approval ${remaining === 1 ? 'point is' : 'points are'} required.`)
   if (result.blockers.length > 0) {
-    lines.push('', 'Blocking change requests:')
+    lines.push('', '## Blocking change requests', '')
     for (const login of result.blockers) lines.push(`- @${login}`)
   }
   const waiting = result.delegations.filter(({ approved }) => !approved)
@@ -299,16 +299,16 @@ function statusCommentBody(result, reviewResult) {
   if (result.productApproval !== null && result.productApproval.required && !result.productApproval.satisfied) {
     const count = result.productApproval.files.length
     const noun = count === 1 ? 'non-comment product file' : 'non-comment product files'
-    lines.push('', `Product approval is required from a member of the \`${result.productApproval.team}\` team (${count} ${noun} changed):`)
+    lines.push('', '## Product approval required', '', `Product approval is required from a member of the \`${result.productApproval.team}\` team (${count} ${noun} changed):`)
     for (const file of result.productApproval.files.slice(0, MAX_DISPLAYED_PRODUCT_FILES)) {
       lines.push(`- \`${sanitizeDisplayPath(file)}\``)
     }
     const overflow = count - MAX_DISPLAYED_PRODUCT_FILES
     if (overflow > 0) lines.push(`- …and ${overflow} more ${overflow === 1 ? 'file' : 'files'}`)
   }
-  lines.push('', reviewResult === null
-    ? '### Review coverage\n\nUnavailable: this evaluation did not produce a review result.'
-    : reviewResult.markdown.replace(/@/gu, '').trim())
+  lines.push('', '## (Optional) Review coverage', '', reviewResult === null
+    ? 'Unavailable: this evaluation did not produce a review result.'
+    : reviewResult.markdown.replace(/@/gu, '').trim().replace(/^### Review coverage(?:\r?\n|$)/u, '').trimStart())
   lines.push('', 'The review coverage is advisory; it does not block the weighted approval.')
   if (result.state === 'success') {
     lines.push('', 'The weighted approval policy is satisfied. This comment is updated on each evaluation and removed when the review coverage is complete or unavailable.')
