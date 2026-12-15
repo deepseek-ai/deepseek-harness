@@ -4,7 +4,7 @@ English | [中文](computer-use.zh.md)
 
 Computer use lets the agent follow your instructions to complete tasks in desktop apps on macOS and Windows. Based on what is visible in the app window, the model decides where to click, what to type, or when to scroll; DeepSeek Harness (DSH) runs each action on your computer and returns the results so the model can choose the next step.
 
-DSH includes built-in support for computer use, disabled by default. To expose computer use to external apps such as Claude Code, Cursor, or VS Code instead, see [Computer use MCP](./computer-use-mcp.md).
+DSH enables computer use by default. To expose computer use to external apps such as Claude Code, Cursor, or VS Code instead, see [Computer use MCP](./computer-use-mcp.md).
 
 ## Table of Contents
 
@@ -18,7 +18,7 @@ DSH includes built-in support for computer use, disabled by default. To expose c
 <a id="enable-computer-use"></a>
 ## Enable computer use
 
-Open **Plugins** in the sidebar. Under **Built-in plugin settings**, turn on **Computer use**.
+If you previously turned off **Computer use**, open **Plugins** in the sidebar and turn it back on under **Built-in plugin settings**.
 
 ![The Computer use switch under Built-in plugin settings](computer-use-enable.png)
 
