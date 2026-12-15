@@ -59,7 +59,7 @@ kind: "package-reference"
 
 创建和打开得到的数据，无论可写还是只读，都在整个生命周期内绑定创建或打开它的那个 `sessionData` 服务实例，之后挂载的服务永远不会接管这份数据。`fork` 经该绑定服务的 `create` 进入，子数据绑定同一个实例。实例随其插件卸载或 restart 而过期：此后 `create` 与 `open` 在触及存储之前就以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝，因此绑定过期实例的数据的 fork 会被拒绝且不写入任何存储，正如该 Session 的持久化已损坏时那样；要再次 fork 旧 Session，通过当前服务重新打开它即可。检查先于存储，因此已写入存储的内容永远不会缺少它的数据。状态读取经基类服务持有的 State Map：对本服务的任意数据调用 `getState(key)` 读取已注册 key 的 cell，读打开可能已从投影缓存播种了它。
 
-`fork(childId, { at, meta })` 通过绑定的 `sessionData` 服务的 `create` 创建可写的子数据，以本 Session 为父来源，以事件 `[0..at]` 为继承前缀。对只读数据，当 `persistedEventCount` 小于 `at + 1` 时，共享的父前缀止于 `persistedEventCount`，因此内存中的结束事件不会被共享。`at` 不是该数据的事件时，fork 以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝；绑定的服务已过期时，在触及存储之前以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝。
+`fork(childId, { at, meta })` 通过绑定的 `sessionData` 服务的 `create` 创建可写的子数据，以本 Session 为父来源，以事件 `[0..at]` 为继承前缀。共享的父前缀止于 `at + 1`，即子数据的 `inheritedEventCount`。`at` 不是该数据的已存储事件时，fork 以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝，这包括位于或超过 `persistedEventCount` 的切点：为读取而打开的数据在那里持有存储中没有的中断轮次结束事件；绑定的服务已过期时，在触及存储之前以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝。
 
 -----
 

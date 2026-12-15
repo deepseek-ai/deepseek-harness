@@ -810,7 +810,7 @@ Everything else (`turn/*`, `step/*`, `assistant/attempt`, plugin-owned `llm/retr
 
 ## Fork through Session data
 
-`data.fork(childId, { at, meta? })` creates writable child data through the `sessionData` service of the data's context. `at` is a required inclusive source event seq: the child inherits `[0..at]`, receives the tagged inherited marker, and closes an open tail with forked tool results and step/turn closers. The child header inherits the source `cwd` unless `meta.cwd` overrides it; other header fields come only from `meta`. Read-only data bounds the copied prefix by `persistedEventCount` when it is smaller. `buildForkCreation` computes the child header, seed, inherited cut, and `parentSource` bounds used by the provider.
+`data.fork(childId, { at, meta? })` creates writable child data through the `sessionData` service of the data's context. `at` is a required inclusive source event seq: the child inherits `[0..at]`, receives the tagged inherited marker, and closes an open tail with forked tool results and step/turn closers. The child header inherits the source `cwd` unless `meta.cwd` overrides it; other header fields come only from `meta`. A cut at or beyond `persistedEventCount` is not stored and is rejected, so the inherited cut and the prefix shared with the source are both `at + 1`. `buildForkCreation` computes the child header, seed, inherited cut, and `parentSource` bounds used by the provider.
 
 Publish the child through `ctx.agents.createFromData`, or run the low-level lifecycle with `ctx.sessions.prepare`, `await childData.flush()`, `enter`, and `announce`. A boundary outside the log throws `SessionForkError` with code `INVALID_BOUNDARY`; array data, which does not implement fork, rejects with `SESSION_DATA_SERVICE_UNAVAILABLE`.
 
@@ -899,13 +899,15 @@ interface ReadonlySessionData {
    * `sessionData` service bound at its construction, with this Session as the
    * parent source, so storage receives the complete child log at creation; the
    * child binds that same service. The shared parent prefix ends at `at + 1`,
-   * or at {@link ReadonlySessionData.persistedEventCount} when that is smaller.
-   * The child inherits the source header's `cwd` unless `options.meta.cwd`
-   * overrides it; other header fields come only from `options.meta`.
+   * which is also the child's `inheritedEventCount`. The child inherits the
+   * source header's `cwd` unless `options.meta.cwd` overrides it; other header
+   * fields come only from `options.meta`.
    * @param childId - identity of the new child Session.
    * @param options - fork point and child header fields.
    * @returns writable child data owned by the caller until handed to `agents.createFromData`.
-   * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not an event of this data.
+   * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not a stored event of this data:
+   *   it lies beyond the log, or at or beyond {@link ReadonlySessionData.persistedEventCount}, where data
+   *   opened for reading holds interrupted-turn closers that storage does not.
    * @throws `HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} from array data, which does not implement
    *   fork, and when the bound service has expired; nothing is stored then.
    */
@@ -951,7 +953,7 @@ interface SessionDataCreateOptions {
   readonly parentSource?: {
     /** Parent Session identity. */
     readonly sessionId: SessionId
-    /** Exclusive parent prefix length within `seed`, excluding read-time repairs. */
+    /** Exclusive parent prefix length within `seed`. */
     readonly endSeq: SessionLogOffset
   }
   /** Cancellation forwarded to storage. */
@@ -988,7 +990,7 @@ interface SessionStateDefinition<K extends string, S> {
 }
 ```
 
-`fork(childId, { at, meta })` creates writable child data through the `sessionData` service that created the data, with this data as the parent source and events `[0..at]` as the inherited prefix. For read-only data the shared parent prefix ends at `persistedEventCount` when that is smaller than `at + 1`, so in-memory closers are never shared. The fork rejects with `SessionForkError` code `INVALID_BOUNDARY` when `at` is not an event of the data, and with `SESSION_DATA_SERVICE_UNAVAILABLE` from array data, which does not implement fork, or when the bound service has expired with its plugin, before anything is stored. `ctx.agents.createFromData(data, { mode })` builds an agent on the child data.
+`fork(childId, { at, meta })` creates writable child data through the `sessionData` service that created the data, with this data as the parent source and events `[0..at]` as the inherited prefix. The shared parent prefix ends at `at + 1`, the child's `inheritedEventCount`. The fork rejects with `SessionForkError` code `INVALID_BOUNDARY` when `at` is not a stored event of the data, which includes a cut at or beyond `persistedEventCount`, where data opened for reading holds interrupted-turn closers that storage does not, and with `SESSION_DATA_SERVICE_UNAVAILABLE` from array data, which does not implement fork, or when the bound service has expired with its plugin, before anything is stored. `ctx.agents.createFromData(data, { mode })` builds an agent on the child data.
 
 <a id="why-a-turn-ended-turnendreasonmap"></a>
 

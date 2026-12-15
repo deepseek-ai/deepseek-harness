@@ -810,7 +810,7 @@ declare class Session implements SessionInterface {
 
 ## 通过 Session 数据 fork
 
-`data.fork(childId, { at, meta? })` 通过数据所在上下文的 `sessionData` 服务创建可写子数据。`at` 是必填的包含端点源事件序号：子数据继承 `[0..at]`，获得带标记的继承事件，并以 fork 工具结果及 step/turn 结束事件关闭开放尾部。子 header 默认继承源 `cwd`，由 `meta.cwd` 覆盖；其他 header 字段只来自 `meta`。对只读数据，当 `persistedEventCount` 更小时，复制的父前缀以它为界。`buildForkCreation` 计算 provider 使用的子头部、seed、继承切点与 `parentSource` 边界。
+`data.fork(childId, { at, meta? })` 通过数据所在上下文的 `sessionData` 服务创建可写子数据。`at` 是必填的包含端点源事件序号：子数据继承 `[0..at]`，获得带标记的继承事件，并以 fork 工具结果及 step/turn 结束事件关闭开放尾部。子 header 默认继承源 `cwd`，由 `meta.cwd` 覆盖；其他 header 字段只来自 `meta`。位于或超过 `persistedEventCount` 的切点未被存储并被拒绝，因此继承切点与同来源共享的前缀都是 `at + 1`。`buildForkCreation` 计算 provider 使用的子头部、seed、继承切点与 `parentSource` 边界。
 
 把子数据交给 `ctx.agents.createFromData`，或按低层生命周期依次调用 `ctx.sessions.prepare`、`await childData.flush()`、`enter` 与 `announce`。日志之外的边界会抛出错误码 `INVALID_BOUNDARY` 的 `SessionForkError`；未实现 fork 的数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝。
 
@@ -899,13 +899,15 @@ interface ReadonlySessionData {
    * `sessionData` service bound at its construction, with this Session as the
    * parent source, so storage receives the complete child log at creation; the
    * child binds that same service. The shared parent prefix ends at `at + 1`,
-   * or at {@link ReadonlySessionData.persistedEventCount} when that is smaller.
-   * The child inherits the source header's `cwd` unless `options.meta.cwd`
-   * overrides it; other header fields come only from `options.meta`.
+   * which is also the child's `inheritedEventCount`. The child inherits the
+   * source header's `cwd` unless `options.meta.cwd` overrides it; other header
+   * fields come only from `options.meta`.
    * @param childId - identity of the new child Session.
    * @param options - fork point and child header fields.
    * @returns writable child data owned by the caller until handed to `agents.createFromData`.
-   * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not an event of this data.
+   * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not a stored event of this data:
+   *   it lies beyond the log, or at or beyond {@link ReadonlySessionData.persistedEventCount}, where data
+   *   opened for reading holds interrupted-turn closers that storage does not.
    * @throws `HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} from array data, which does not implement
    *   fork, and when the bound service has expired; nothing is stored then.
    */
@@ -951,7 +953,7 @@ interface SessionDataCreateOptions {
   readonly parentSource?: {
     /** Parent Session identity. */
     readonly sessionId: SessionId
-    /** Exclusive parent prefix length within `seed`, excluding read-time repairs. */
+    /** Exclusive parent prefix length within `seed`. */
     readonly endSeq: SessionLogOffset
   }
   /** Cancellation forwarded to storage. */
@@ -988,7 +990,7 @@ interface SessionStateDefinition<K extends string, S> {
 }
 ```
 
-`fork(childId, { at, meta })` 通过创建该数据的 `sessionData` 服务创建可写子数据，以本数据为父来源，以事件 `[0..at]` 为继承前缀。对只读数据，当 `persistedEventCount` 小于 `at + 1` 时，共享的父前缀止于 `persistedEventCount`，因此内存中的结束事件不会被共享。`at` 不是该数据的事件时，fork 以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝；核心数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝它未实现的 fork，服务支撑的数据在绑定的服务已随其插件过期时以同一错误码拒绝，且不写入存储。`ctx.agents.createFromData(data, { mode })` 在子数据上构建 agent。
+`fork(childId, { at, meta })` 通过创建该数据的 `sessionData` 服务创建可写子数据，以本数据为父来源，以事件 `[0..at]` 为继承前缀。共享的父前缀止于 `at + 1`，即子数据的 `inheritedEventCount`。`at` 不是该数据的已存储事件时，fork 以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝，这包括位于或超过 `persistedEventCount` 的切点：为读取而打开的数据在那里持有存储中没有的中断轮次结束事件；核心数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝它未实现的 fork，服务支撑的数据在绑定的服务已随其插件过期时以同一错误码拒绝，且不写入存储。`ctx.agents.createFromData(data, { mode })` 在子数据上构建 agent。
 
 <a id="why-a-turn-ended-turnendreasonmap"></a>
 
