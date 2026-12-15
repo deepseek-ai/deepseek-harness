@@ -41,7 +41,7 @@ Desktop 在打包时构建 animator。在源码检出中，如果 macOS 缺少 S
 | 反馈 | 动画模式 | 静态模式 |
 |---|---|---|
 | 边框 | 轮廓从两侧中点向上下边中心延伸，光晕再向外扩散，入场持续 2 秒。 | 直接显示完整边框。 |
-| 指针 | 移向目标，停留时光晕呈呼吸效果。 | 直接定位到目标，保持静止。 |
+| 指针 | 移向目标。停留时光晕呈呼吸效果，投屏期间暂停呼吸。 | 直接定位到目标，保持静止。 |
 | 点击 | 指针按下，波纹扩散。 | 指针缩小、变亮，显示固定波纹，持续 200 毫秒。 |
 | 拖拽 | 指针沿拖拽路径移动。 | 在起点显示 200 毫秒的按压效果，然后跳到终点，显示 260 毫秒的虚线。 |
 | 最后一个持有者释放覆盖层 | 用 1 秒淡出。 | 立即隐藏。 |
@@ -105,6 +105,10 @@ macOS 通过 SkyLight 通知、Windows 通过 WinEvent 钩子跟踪窗口变化�
 
 ### animator 协议
 
+加载[应用投屏](../app-cast/README.zh.md)时，Host 通过 `ctx.appCastOverlays` 注册 `cua-pointer` 数据源。订阅不会启动 animator。进程启动时，Host 重新发送已有订阅。Swift 和 C# 各自计算并播放桌面动画。Host 转发动作快照，客户端在 `app-cast.overlay` 插槽内用 TypeScript 和 CSS 独立绘制预览。TypeScript 将快照中的坐标和手势时长传给 CSS，并计算挂载时相对动作起点和按压起点的时间偏移。CSS 编排按压、拖动和松开，负责曲线插值和播放，不受视频帧率限制。输入派发不等待预览绘制。
+
+animator 通过 `cursor` 事件报告订阅编号、动作序号、开始时间和动作参数，隐藏时指针数据为 null。附属面板另带相对文档左上角的 `rect`。macOS 使用点，Windows 使用物理像素。移动或缩放窗口时，只有相对矩形改变才更新位置。动作序号不变，预览不会重新播放动画。
+
 animator 从标准输入读取 UTF-8 JSON 行。对于每条带数字 `id` 的指令，animator 向标准输出写一行应答，成功时写 `{"id":1}`，拒绝时写 `{"id":1,"error":"…"}`。多条指令可以同时执行，通过 `id` 匹配应答。目标窗口不存在时，指令成功但不绘制任何内容。标准输入关闭后，animator 移除所有覆盖层并退出。
 
 | 指令 | 效果 | 应答时机 |
@@ -113,6 +117,8 @@ animator 从标准输入读取 UTF-8 JSON 行。对于每条带数字 `id` 的�
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | 把 `window` 的指针移到窗口坐标中的该位置并演示 `gesture`：`{"kind":"move"}`、`{"kind":"click","count","holdMs"}` 或 `{"kind":"drag","toX","toY","durationMs"}`。 | 静态模式在安排反馈后应答，动画模式在手势应派发时或达到时限时应答。 |
 | `{"id","method":"settle","owner","window"}` | 开始该 owner 各指针的 30 秒停留，并把 `window` 的边框点亮 60 秒。 | 立即。 |
 | `{"id","method":"clear","owner"}` | 结束该 owner 在所有边框和指针上的计时。其他 owner 的计时不受影响。 | 立即。 |
+| `{"id","method":"watch","watch","owner","window"}` | 按会话和窗口订阅指针动作，附属面板另传所属窗口 `document`。 | 立即。 |
+| `{"id","method":"unwatch","watch"}` | 取消订阅。 | 立即。 |
 
 `window` 是 provider 签发的窗口标识。该协议为本包及其两个 animator 私有；animator 与 Host 插件在同一次构建中发布，因此协议不带版本。
 

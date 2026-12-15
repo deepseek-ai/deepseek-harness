@@ -41,6 +41,7 @@ function setup(initial: readonly AppCastState[], reduce = false) {
   floats.sync(initial)
   windows.subscribe(() => { floats.sync(windows.getSnapshot()) })
   const detach = vi.fn()
+  const renderSlot = vi.fn((_name: string, _owner: object, options: { entryKey: string }) => <i data-effect={options.entryKey} />)
   const actions = {
     raise: vi.fn((id: AppCastId) => { floats.raise(id) }),
     move: vi.fn((id: AppCastId, x: number, y: number) => { floats.move(id, x, y) }),
@@ -52,7 +53,7 @@ function setup(initial: readonly AppCastState[], reduce = false) {
     reducedMotion: () => reduce,
   }
   const props = {
-    useWindows: bind(windows), useFloats: bind(floats.state), useDocumentPortal: () => Portal, t: translate, ...actions,
+    renderSlot, useWindows: bind(windows), useFloats: bind(floats.state), useDocumentPortal: () => Portal, t: translate, ...actions,
   } as Partial<FloatLayerProps> as FloatLayerProps
   const view = render(<FloatLayer {...props} />)
   const picture = (call = 0): HTMLElement => {
@@ -61,7 +62,7 @@ function setup(initial: readonly AppCastState[], reduce = false) {
     return element
   }
   const show = (next: readonly AppCastState[]): void => { act(() => { windows.set(next) }) }
-  return { ...view, ...actions, windows, floats, detach, picture, show }
+  return { ...view, ...actions, renderSlot, windows, floats, detach, picture, show }
 }
 
 const panel = (name: string): HTMLElement => screen.getByRole('region', { name })
@@ -232,4 +233,26 @@ it('renders nothing without a displayed capture, including a record whose captur
   expect(f.container.innerHTML).toBe('')
   act(() => { f.floats.sync([streaming('a')]) })
   expect(f.container.innerHTML).toBe('')
+})
+
+it('positions independent keyed overlays without remounting the document or replaying a moved layer', () => {
+  const window = streaming('a')
+  const cursor = { key: 'pointer', frameRate: 15, data: { x: 56 } }
+  const highlight = { key: 'highlight', frameRate: 15, data: { active: true } }
+  const f = setup([{ ...window, overlays: [highlight, cursor] }])
+  const effect = () => panel('App · a').querySelector('[data-effect="pointer"]')!
+  const first = effect()
+  expect(f.renderSlot).toHaveBeenCalledWith('app-cast.overlay',
+    { data: cursor.data, frameRate: 15, width: 1600, height: 900 }, { entryKey: 'pointer' })
+  expect(first.parentElement!.getAttribute('aria-hidden')).toBe('true')
+  const moved = { ...cursor, rect: { x: 400, y: 90, width: 320, height: 450 } }
+  f.show([{ ...window, overlays: [moved] }])
+  expect(effect()).toBe(first)
+  expect(placement(first.parentElement!)).toEqual(['25%', '10%', '20%', '50%'])
+  expect(f.renderSlot).toHaveBeenLastCalledWith('app-cast.overlay',
+    { data: cursor.data, frameRate: 15, width: 320, height: 450 }, { entryKey: 'pointer' })
+  f.show([window])
+  expect(effect()).toBeNull()
+  expect(f.attach).toHaveBeenCalledOnce()
+  expect(f.detach).not.toHaveBeenCalled()
 })

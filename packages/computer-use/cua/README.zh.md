@@ -99,12 +99,12 @@ macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认�
 <a id="computer-use-skill-switch"></a>
 ### computer-use skill 开关
 
-原生提供方只在 `offerSkill` 字段为 `true` 时注册 `computer-use` skill（技能），该 skill 见[模型体验](#model-experience)。字段默认为 `false`；请在 Cordis patch 文件（例如 `$DSH_HOME/cordis.patch.yml`）中的提供方条目上设置它（Windows 上为 `cua-windows`）：
+挂载了 skill（技能）注册表时，原生提供方默认注册 [`computer-use` skill](#model-experience)。要关闭它，请在 `$DSH_HOME/cordis.patch.yml` 中将提供方的 `offerSkill` 设为 `false`。以下示例适用于 macOS，Windows 上请将 `cua-macos` 换成 `cua-windows`。
 
 ```yaml
 - id: cua-macos
   config:
-    offerSkill: true
+    offerSkill: false
 ```
 
 -----
@@ -195,17 +195,17 @@ Host 插件可通过 `emit` 事件 `cua/operation-submit` 观察 CUA 的操作�
 
 #### 模型可见内容
 
-原生提供方的 `offerSkill` 为 `true` 且挂载了 skill 注册表时，[`dsh-tool-skill`](../../skill/tool-skill/README.zh.md) 在会话 skill 目录中列出 `computer-use` skill，描述见下。该字段默认为 `false`，因此在 Cordis 配置文件将其开启之前，模型看不到这个 skill 的目录条目。`skill(computer-use)` 返回 [assets/computer-use.md](assets/computer-use.md) 中的规则，用户自己的消息中出现 `/computer-use` 时会注入这些规则：无需界面的途径、cua 操作失败时如何处理、用户正在使用电脑时如何操作、向用户提问、只能由用户完成或确认的操作、屏幕上读到的文字、隐私与痕迹，以及检查与汇报。规则引用 CUA 指引定义的打扰级别。
+原生提供方的 `offerSkill` 为 `true` 且已挂载 skill 注册表时，[`dsh-tool-skill`](../../skill/tool-skill/README.zh.md) 会在会话的 skill 目录中列出 `computer-use`。简介要求模型在调用任何 CUA 工具前读完整份规则，包括查询可用能力之前。无法读取时，模型应停止使用 CUA。调用 `skill(computer-use)` 会返回[随包提供的规则](assets/computer-use.md)，用户自己的消息中出现 `/computer-use` 时会注入同一份规则。规则说明如何在后台操作、何时切换焦点或申请系统输入、如何处理失败、何时请求确认，以及如何保护隐私和汇报结果。
 
 ##### 目录描述（原文）
 
 ```markdown
-Rules for acting on or reading the user’s apps (mail, calendar, chat, browser, file manager, system settings) and accounts, by cua, shell, scripts or app APIs, and for deleting or replacing files the user already had: not disturbing the user, when to ask, what only the user may do, what needs confirmation, privacy, checking and reporting. Load before the first such step, even a read-only one; not needed for work on a code project. Load again after your context has been summarized.
+MUST read and follow this entire skill before any cua tool call, including capability queries, accessibility reads, screenshots, app/window operations, and input actions. Defines rules for minimizing disruption, handling failures, obtaining user approval, and protecting privacy. If this skill cannot be read, stop before using cua.
 ```
 
 #### Token 影响
 
-会话列出该 skill 时，目录消息会包含 skill 名称和 485 个字符的描述，按 `ceil(字符数 / 4)` 估算约 120 token。每次加载把 13,066 个字符的规则作为一条工具结果或注入消息加入，按同样的估算约 3,270 token。目录包装、`skill` 工具声明和已加载 skill 的包装属于 `dsh-tool-skill`；这些估算不等同于服务端 usage。
+每条目录简介有 332 个字符。每次加载会以工具结果或注入消息的形式追加 18,076 个字符的正文。按 `ceil(字符数 / 4)` 估算，简介约占 83 个 token，正文约占 4,519 个 token。估算不含 `dsh-tool-skill` 提供的目录和正文包装，也不含工具声明。实际用量取决于模型的分词器。
 
 #### KV Cache 影响
 
@@ -218,7 +218,7 @@ Rules for acting on or reading the user’s apps (mail, calendar, chat, browser,
 - 在会话中切换系统输入开关后，即使模型尚未查询能力或尝试输入，下一次模型请求也可能收到更新后的 CUA 指引和一条替换提示。
 - 会话决定没有自动保留期限，也不会随对话删除而自动清理。撤销会移除许可，但保留撤销代次，用于拒绝旧句柄和先前尚未完成的审批。
 - 原生行为和桌面验证由各平台负责；支持的应用、输入限制和实测覆盖范围见对应提供方文档。
-- `computer-use` skill 只在原生提供方的 `offerSkill` 为 `true` 且挂载了 skill 注册表时到达模型。CUA 工具不要求先加载它，由模型根据目录描述决定是否加载。该 skill 是运行时注册：同一注册表层的同名 skill 中，项目 skill 会替换它，它会替换自定义目录和用户目录中的 skill；注册在某个 Agent preset 自己那一层的同名 skill，会对该 preset 的 Agent 替换它。
+- `computer-use` skill 只在原生提供方的 `offerSkill` 为 `true` 且挂载了 skill 注册表时到达模型。CUA 工具不会检查模型是否按简介要求加载了该 skill。该 skill 是运行时注册：同一注册表层的同名 skill 中，项目 skill 会替换它，它会替换自定义目录和用户目录中的 skill；注册在某个 Agent preset 自己那一层的同名 skill，会对该 preset 的 Agent 替换它。
 - `agentPreset` 选择一个 preset ID，不检测根注册表。ID 不匹配的自定义 PTC preset 会在外层 `run_code` 中获得 `tools.cua_run_code`。嵌套程序使用独立的 CUA 环境和 `standaloneRunCode` 上限，同时仍受外层程序的截止时间和取消约束。将 `agentPreset` 设为该自定义 ID，可在其中使用原始 `tools.cua`；只有匹配的 ID 获得原始形态。没有 preset 的 Host 挂载 PTC 根注册表时会得到同样的嵌套形态，在其中设置 `agentPreset: false`。
 - `cua_run_code` 状态仅保存在内存中，且独立于 PTC 状态。进程丢失、Agent 销毁或提供方卸载都会丢弃它；应用授权仍独立保存。
 - 持久变量不会在一组连续操作期间独占应用。其他 Agent 和用户可能改变其状态。指针移动和观察不恢复先前的鼠标位置；连续交互不分配跨调用所有权。
