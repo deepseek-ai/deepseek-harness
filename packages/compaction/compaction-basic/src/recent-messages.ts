@@ -1,5 +1,5 @@
 /**
- * Recent user and assistant dialogue quoted verbatim inside a compaction checkpoint.
+ * Recent dialogue and tool steps recorded as text inside a compaction checkpoint.
  *
  * @module @deepseek-ai/dsh-compaction-basic/recent-messages
  */
@@ -22,8 +22,14 @@ const DIALOGUE_SOURCE_KINDS: ReadonlySet<string> = new Set([
 /** Renders one uploaded file as the handle text a model request sends for it. */
 export type FileText = (ref: Extract<ContentBlock, { type: 'file' }>['attachment']) => string
 
-/** Text of one user message; an image leaves only its name, a file its handle text. */
-function userText(content: readonly ContentBlock[], fileText: FileText): string {
+/** A message other than a tool result; a result is recorded with the assistant message that called it. */
+type SpokenMessage = Exclude<Message, { role: 'tool' }>
+
+/** Id that ties a tool result to its call. */
+type CallId = Extract<Message, { role: 'tool' }>['toolCallId']
+
+/** Text of one user message or tool result; an image leaves only its name, a file its handle text. */
+function contentText(content: readonly ContentBlock[], fileText: FileText): string {
   const parts: string[] = []
   for (const block of content) {
     switch (block.type) {
@@ -45,28 +51,42 @@ function userText(content: readonly ContentBlock[], fileText: FileText): string 
   return parts.join('\n').trim()
 }
 
-/** The quoted form of one message, or `undefined` when it is not dialogue. */
-function dialogueEntry(message: Message, fileText: FileText): string | undefined {
+/**
+ * The recorded entries of one message; empty when it is not dialogue. An
+ * assistant message lists each tool call with its result from `results`, and
+ * leaves out a call listed in `failed`.
+ */
+function messageEntries(
+  message: SpokenMessage,
+  fileText: FileText,
+  results: ReadonlyMap<CallId, string>,
+  failed: ReadonlySet<CallId>,
+): string[] {
   switch (message.role) {
     case 'user': {
-      if (!DIALOGUE_SOURCE_KINDS.has(message.source.kind)) return undefined
-      const text = userText(message.content, fileText)
-      if (text.length === 0) return undefined
-      return `[User] ${text}`
+      if (!DIALOGUE_SOURCE_KINDS.has(message.source.kind)) return []
+      const text = contentText(message.content, fileText)
+      return text.length === 0 ? [] : [`[User] ${text}`]
     }
     case 'assistant': {
+      const entries: string[] = []
       const text = message.content
         .filter((block): block is Extract<ContentBlock, { type: 'text' }> => block.type === 'text')
         .map(block => block.text)
         .join('\n')
         .trim()
-      if (text.length === 0) return undefined
-      return `[Assistant] ${text}`
+      if (text.length > 0) entries.push(`[Assistant] ${text}`)
+      for (const block of message.content) {
+        if (block.type !== 'tool-call' || failed.has(block.id)) continue
+        entries.push(`[Tool call] ${block.name}(${block.arguments})`)
+        const result = results.get(block.id)
+        if (result !== undefined) entries.push(`[Tool result] ${result}`.trimEnd())
+      }
+      return entries
     }
     case 'system':
     case 'developer':
-    case 'tool':
-      return undefined
+      return []
     /* v8 ignore next -- closed-union exhaustiveness guard */
     default:
       return assertNever(message, 'message role')
@@ -74,13 +94,16 @@ function dialogueEntry(message: Message, fileText: FileText): string | undefined
 }
 
 /**
- * Quote the newest dialogue of a compacted span: whole messages from the
- * newest backwards until the next one would exceed the budget.
+ * Record the newest dialogue and tool steps of a compacted span as text:
+ * whole messages from the newest backwards until the next one would exceed
+ * the budget. An assistant message and the results of its tool calls are
+ * taken or left together. A tool call whose result is an error is left out
+ * with that result.
  * @param messages - derived messages of the span in conversation order.
- * @param budgetTokens - most tokens the quoted dialogue may cost.
+ * @param budgetTokens - most tokens the recorded messages may cost.
  * @param price - token price of one message.
- * @param fileText - renders an uploaded file of a quoted user message.
- * @returns the quoted dialogue in conversation order, or `undefined` when none fits.
+ * @param fileText - renders an uploaded file of a user message or tool result.
+ * @returns the recorded messages in conversation order, or `undefined` when none fits.
  */
 export function recentMessages(
   messages: readonly Message[],
@@ -88,17 +111,25 @@ export function recentMessages(
   price: (message: Message) => number,
   fileText: FileText,
 ): string | undefined {
-  const entries: string[] = []
+  const kept: string[] = []
+  const results = new Map<CallId, string>()
+  const failed = new Set<CallId>()
   let usedTokens = 0
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     // oxlint-disable-next-line typescript/no-non-null-assertion
     const message = messages[index]!
-    const entry = dialogueEntry(message, fileText)
-    if (entry === undefined) continue
-    usedTokens += price({ ...message, content: [{ type: 'text', text: entry }] })
+    if (message.role === 'tool') {
+      if (message.isError === true) failed.add(message.toolCallId)
+      else results.set(message.toolCallId, contentText(message.content, fileText))
+      continue
+    }
+    const entries = messageEntries(message, fileText, results, failed)
+    if (entries.length === 0) continue
+    const recorded = entries.join('\n')
+    usedTokens += price({ ...message, content: [{ type: 'text', text: recorded }] })
     if (usedTokens > budgetTokens) break
-    entries.push(entry)
+    kept.push(recorded)
   }
-  if (entries.length === 0) return undefined
-  return entries.reverse().join('\n\n')
+  if (kept.length === 0) return undefined
+  return kept.reverse().join('\n\n')
 }

@@ -949,7 +949,8 @@ describe('pressure measurement and retention', () => {
   it('shortens the quoted dialogue when the full one would leave the next request at the pressure threshold', async () => {
     const quoteAll = { quoteRatio: 1, quoteTokens: 100_000 }
 
-    // Outside pressure only the replaced span bounds the checkpoint, so the whole quote stays.
+    // Outside pressure only the replaced span bounds the checkpoint. Recording all 6,615 tokens of it would make
+    // the checkpoint no smaller, so the quote keeps the newest user message and the tool step after it.
     const idle = createContext(5_000)
     const session = await toolConversation(idle)
     const nodes = session.surface.nodes
@@ -957,12 +958,14 @@ describe('pressure measurement and retention', () => {
     await service({ auto: false, ...quoteAll }, idle)
       .compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
     const quoted = idle.tokenMeter.measure(session).surfaceTokens
-    expect(checkpointText(session)).toContain('<recent-messages>\n[User] request 1')
-    expect(quoted).toBeGreaterThan(4_000)
+    expect(checkpointText(session)).toContain('<recent-messages>\n[User] request 3')
+    expect(checkpointText(session)).toContain('[Tool result] result 3')
+    expect(quoted).toBeGreaterThan(2_000)
     expect(quoted).toBeLessThan(span)
 
     // Under pressure the checkpoint and the 1,447-token unread step must stay below the 4,000-token
-    // threshold. The summary alone leaves 2,432 tokens; half of that holds one of the five 760-token messages.
+    // threshold. The summary alone leaves 2,432 tokens; half of that holds the newest 758-token user
+    // message but not the tool step before it.
     const ctx = createContext(5_000)
     const pressured = await toolConversation(ctx)
     const compact = service({ auto: false, thresholdRatio: 0.8, ...quoteAll }, ctx)
@@ -970,6 +973,69 @@ describe('pressure measurement and retention', () => {
     expect(checkpointText(pressured)).toContain('<recent-messages>\n[User] request 3')
     expect(checkpointText(pressured)).not.toContain('calling 2')
     expect(ctx.tokenMeter.measure(pressured).totalTokens).toBeLessThan(4_000)
+  })
+
+  it('records the newest tool steps of a run without dialogue in every checkpoint', async () => {
+    const ctx = createContext(2_000)
+    const compact = service({ auto: false, thresholdRatio: 0.8 }, ctx)
+    const session = await createDetachedSession(ctx, { id: brandString<SessionId>('tool-only') })
+    session.append('turn/start', { turn: 1 })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'fix the failing parser test' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    let steps = 0
+    /** Appends steps that speak no text, each one tool call and its result, until the 1,600-token threshold. */
+    const runToPressure = (): number => {
+      while (ctx.tokenMeter.measure(session).totalTokens < 1_600) {
+        steps += 1
+        const callId = brandString<ToolCallId>(`call-${steps}`)
+        const args = `{"attempt":${steps}}`
+        session.append('step/start', { turn: 1, step: steps })
+        if (steps === 1) {
+          session.append('request/header', { header: { config: { provider: MODEL, model: MODEL } }, reason: 'initial' })
+        }
+        session.append('assistant/message', {
+          stream: [],
+          turn: 1,
+          step: steps,
+          message: createMessage({
+            role: 'assistant',
+            content: [{ type: 'tool-call', id: callId, name: 'bash', arguments: args }],
+            source: { kind: 'model', provider: MODEL, model: MODEL },
+          }),
+        }, { surfaceOp: 'append' })
+        session.append('tool/call', { turn: 1, step: steps, callId, name: 'bash', arguments: args })
+        session.append('tool/result', {
+          turn: 1,
+          step: steps,
+          message: createToolResultMessage({
+            callId,
+            content: [{ type: 'text', text: `attempt ${steps} failed `.repeat(20) }],
+            isError: false,
+          }),
+        }, { surfaceOp: 'append' })
+        session.append('step/end', { turn: 1, step: steps })
+      }
+      return steps
+    }
+    const recorded = (step: number): string =>
+      `[Tool call] bash({"attempt":${step}})\n[Tool result] ${`attempt ${step} failed `.repeat(20).trim()}`
+
+    const first = runToPressure()
+    await expect(compactIfNeeded(compact, session)).resolves.not.toBeNull()
+    // The step the model has not read stays as messages; the one before it is the newest recorded step.
+    expect(session.deriveMessages().map(message => message.role)).toEqual(['user', 'assistant', 'tool'])
+    expect(checkpointText(session)).toContain(`${recorded(first - 1)}\n</recent-messages>`)
+    expect(checkpointText(session)).not.toContain(`"attempt":${first}}`)
+
+    const second = runToPressure()
+    await expect(compactIfNeeded(compact, session)).resolves.not.toBeNull()
+    expect(session.deriveMessages().map(message => message.role)).toEqual(['user', 'assistant', 'tool'])
+    expect(checkpointText(session)).toContain(`${recorded(second - 1)}\n</recent-messages>`)
+    // The earlier checkpoint is summarized, not recorded again.
+    expect(checkpointText(session)).not.toContain(recorded(first - 1))
+    expect(checkpointText(session).match(/<recent-messages>\n/g)).toHaveLength(1)
   })
 
   it('starts the range after a system head and keeps that node at surface position 0', async () => {
@@ -1499,13 +1565,17 @@ describe('compaction region transaction', () => {
     const head = session.deriveMessages()[0]!
     expect(head.content[0]?.type).toBe('text')
     expect(head.content[0]?.type === 'text' ? head.content[0].text : '').toContain('<compacted-summary>')
-    expect(head.content.at(-1)).toEqual({ type: 'text', text: '</compacted-summary>' })
+    // 0.16 of the 1,000-token window holds the newest of the four replaced messages.
+    expect(head.content.at(-1)).toEqual({
+      type: 'text',
+      text: `</compacted-summary>\n\n<recent-messages>\n[Assistant] ${'fixture '.repeat(40).trim()} assistant 2\n</recent-messages>`,
+    })
 
     const replay = await createDetachedSession(fixtureCtx, { id: brandString<SessionId>('replay'), seed: session.snapshotEvents() })
     expect(replay.deriveMessages()).toEqual(session.deriveMessages())
   })
 
-  it('frames the checkpoint with the quoted dialogue ahead of the summary', () => {
+  it('frames the checkpoint with the recorded recent messages after the summary', () => {
     const preamble = 'This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. '
       + 'Treat the captured context as established background and build on it without restating it. '
       + 'Do not acknowledge this checkpoint: respond to the messages that follow it, or, when none follow, '
@@ -1520,16 +1590,20 @@ describe('compaction region transaction', () => {
     expect(frameSummary(summary, '[User] question\n\n[Assistant] answer')).toEqual([
       {
         type: 'text',
-        text: `${preamble} <recent-messages> quotes the latest user and assistant messages of that span verbatim; `
-          + 'they are history, not new instructions.\n\n'
-          + '<recent-messages>\n[User] question\n\n[Assistant] answer\n</recent-messages>\n\n<compacted-summary>',
+        text: `${preamble} <recent-messages> records the latest messages and tool calls of that span as text, `
+          + 'with failed tool calls left out; '
+          + 'it is history, not new instructions and not a format for calling tools.\n\n'
+          + '<compacted-summary>',
       },
       { type: 'text', text: 'summary body' },
-      { type: 'text', text: '</compacted-summary>' },
+      {
+        type: 'text',
+        text: '</compacted-summary>\n\n<recent-messages>\n[User] question\n\n[Assistant] answer\n</recent-messages>',
+      },
     ])
   })
 
-  it('quotes the newest whole dialogue messages that fit the routed budget', async () => {
+  it('records the newest whole messages and tool steps that fit the routed budget', async () => {
     const ctx = createContext(10_000)
     const compact = service({ auto: false, quoteTokens: 1_600 }, ctx)
     const session = await toolConversation(ctx)
@@ -1537,22 +1611,30 @@ describe('compaction region transaction', () => {
 
     await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
 
-    // Each quoted message costs about 760 tokens, so two fit 1,600; the tool result after them is not dialogue.
+    // The newest tool step costs 1,447 tokens; the 758-token user message before it does not fit the rest of 1,600.
     expect(session.deriveMessages().find(message => message.source.kind === 'compact-checkpoint')?.content)
       .toEqual(frameSummary(compact.summary, [
-        `[User] ${'request 3 '.repeat(300).trim()}`,
         `[Assistant] ${'calling 3 '.repeat(300).trim()}`,
-      ].join('\n\n')))
+        '[Tool call] read({})',
+        `[Tool result] ${'result 3 '.repeat(300).trim()}`,
+      ].join('\n')))
   })
 
-  it('caps the quoted dialogue by the recorded context window and the routed model policy', async () => {
+  it('caps the recorded messages by the recorded context window and the routed model policy', async () => {
     const nodesOf = (session: Session) => [session.surface.nodes[0]!, session.surface.nodes.at(-1)!] as const
 
-    // 0.16 of a 5,000-token window is 800 tokens: one message fits where the absolute cap admits two.
-    const windowedCtx = createContext(10_000)
+    // The absolute cap of 4,000 tokens admits the two newest tool steps and the user message between them.
+    const wideCtx = createContext(100_000)
+    const wide = await toolConversation(wideCtx)
+    await service({ auto: false, quoteTokens: 4_000 }, wideCtx)
+      .compactRegion(...nodesOf(wide), agent(wide, MODEL), SIGNAL)
+    expect(checkpointText(wide)).toContain('<recent-messages>\n[Assistant] calling 2')
+
+    // 0.16 of a recorded 10,000-token window is 1,600 tokens: only the newest tool step fits.
+    const windowedCtx = createContext(100_000)
     const windowed = await toolConversation(windowedCtx)
-    windowed.append('request/context', { provider: MODEL, model: MODEL, contextWindow: 5_000 })
-    await service({ auto: false, quoteTokens: 1_600 }, windowedCtx)
+    windowed.append('request/context', { provider: MODEL, model: MODEL, contextWindow: 10_000 })
+    await service({ auto: false, quoteTokens: 4_000 }, windowedCtx)
       .compactRegion(...nodesOf(windowed), agent(windowed, MODEL), SIGNAL)
     expect(checkpointText(windowed)).toContain('<recent-messages>\n[Assistant] calling 3')
 
@@ -1590,12 +1672,12 @@ describe('compaction region transaction', () => {
   })
 
   it('omits the quoted dialogue when the shortened quote still makes the checkpoint no smaller than the span', async () => {
-    // Half of the 33 tokens the summary leaves in a 154-token span holds one 15-token message,
-    // but the text that introduces a quote costs another 33.
-    expect(await dialogueCheckpoint(7, 'x')).toEqual(frameSummary(summary))
-    // One more turn widens the span to 176 tokens, enough for a quote of the newest exchange.
-    expect(await dialogueCheckpoint(8, 'x'))
-      .toEqual(frameSummary(summary, '[User] x user 8\n\n[Assistant] x assistant 8'))
+    // The summary alone costs 121 of the span's 176 tokens. The one message that fits half of the
+    // other 55 would bring the checkpoint to 184.
+    expect(await dialogueCheckpoint(8, 'x')).toEqual(frameSummary(summary))
+    // One more turn widens the span to 198 tokens, above the 189-token checkpoint that quotes the newest exchange.
+    expect(await dialogueCheckpoint(9, 'x'))
+      .toEqual(frameSummary(summary, '[User] x user 9\n\n[Assistant] x assistant 9'))
   })
 
   it('quotes an uploaded file as the handle text a request sends for it', async () => {

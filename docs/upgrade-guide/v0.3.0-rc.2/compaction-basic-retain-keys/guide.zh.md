@@ -11,7 +11,7 @@ description: "@deepseek-ai/dsh-compaction-basic 拒绝 compactionRetries；默�
 
 `@deepseek-ai/dsh-compaction-basic` 原先把最新的消息作为原始消息保留在检查点之后。这段尾部的大小由 `retainRatio`（上下文窗口减去输出预留后的比例）或 `retainTokens` 决定；两者同时设置，或尾部不小于压力阈值，都会报错。压力仍高于阈值时，压缩最多再执行 `compactionRetries` 次。
 
-现在，压缩把截至最后一条助手消息及其工具结果的全部历史替换为一个检查点。还没有助手消息跟在后面的工具结果，连同发起这些调用的助手消息，留在检查点之后；溢出恢复会把它们一并替换。检查点在 `<compacted-summary>` 之前的 `<recent-messages>` 块中，以文本形式引用最新的用户消息与助手消息；工具调用、工具结果和推理不会被引用。新增的 `quoteRatio`（整个上下文窗口的比例，默认 `0.16`）与 `quoteTokens`（默认 `32768`）同时限制引用的大小，较小的一个生效。
+现在，压缩把截至最后一条助手消息及其工具结果的全部历史替换为一个检查点。还没有助手消息跟在后面的工具结果，连同发起这些调用的助手消息，留在检查点之后；溢出恢复会把它们一并替换。`</compacted-summary>` 之后的 `<recent-messages>` 块以文本形式引用最新的消息与工具步骤；结果为错误的工具调用和推理不会被引用。新增的 `quoteRatio`（整个上下文窗口的比例，默认 `0.16`）与 `quoteTokens`（默认 `32768`）同时限制引用的大小，较小的一个生效。
 
 新增的 `retainAs` 键默认选择这种 `quote` 形式。`retainAs: tail` 改为把最新的消息保留在检查点之后，大小仍由 `retainRatio` 或 `retainTokens` 决定，并且不引用对话；这两个键在 `quote` 形式下不起作用。`tail` 形式下，保留的消息从最旧一个保留步骤开头的输入开始（只保留未读工具结果那一步时除外），溢出恢复与 `/compact` 不保留尾部。每次压力检查和模型切换只生成一次摘要；`compactionRetries` 成为未知键，会让插件加载失败。
 
@@ -32,6 +32,6 @@ description: "@deepseek-ai/dsh-compaction-basic 拒绝 compactionRetries；默�
 
    要改用引用，删除 `retainRatio` 与 `retainTokens`，用 `quoteRatio` 与 `quoteTokens` 设置引用的大小。`quoteTokens: 0` 表示不引用对话。
 
-3. 更新解析 `source.kind` 为 `compact-checkpoint` 的 `user/message` 的代码：它的第一个文本块使用新的前导，并且在 `<compacted-summary>` 之前可能有一个 `<recent-messages>` 块。
+3. 更新解析 `source.kind` 为 `compact-checkpoint` 的 `user/message` 的代码：它的第一个文本块使用新的前导，最后一个文本块在 `</compacted-summary>` 之后可能有一个 `<recent-messages>` 块。
 
-4. 启动一个会话，在得到第一次回答后运行 `/compact`，然后在会话日志中读取检查点消息：其中有 `<compacted-summary>`；`quote` 形式下引用的对话放得下时，它前面还有 `<recent-messages>`。
+4. 启动一个会话，在得到第一次回答后运行 `/compact`，然后在会话日志中读取检查点消息：其中有 `<compacted-summary>`；`quote` 形式下引用的对话放得下时，它后面还有 `<recent-messages>`。

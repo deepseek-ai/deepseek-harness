@@ -11,7 +11,7 @@ English | [中文](guide.zh.md)
 
 `@deepseek-ai/dsh-compaction-basic` kept the newest messages after the checkpoint as original messages. `retainRatio`, a fraction of the context window minus reserved output, or `retainTokens` sized that tail; setting both, or a tail at or above the pressure threshold, was an error. While pressure stayed above the threshold, compaction ran again up to `compactionRetries` more times.
 
-Compaction now replaces all history through the last assistant message and its tool results with one checkpoint. Tool results that no assistant message has followed yet stay after it, with the assistant message that called them; overflow recovery replaces them too. The checkpoint quotes the newest user and assistant messages as text in a `<recent-messages>` block ahead of `<compacted-summary>`; tool calls, tool results, and reasoning are not quoted. The new `quoteRatio`, a fraction of the whole context window with default `0.16`, and `quoteTokens`, default `32768`, both cap the quote, and the smaller applies.
+Compaction now replaces all history through the last assistant message and its tool results with one checkpoint. Tool results that no assistant message has followed yet stay after it, with the assistant message that called them; overflow recovery replaces them too. After `</compacted-summary>`, a `<recent-messages>` block quotes the newest messages and tool steps as text; tool calls whose result is an error, and reasoning, are left out. The new `quoteRatio`, a fraction of the whole context window with default `0.16`, and `quoteTokens`, default `32768`, both cap the quote, and the smaller applies.
 
 The new `retainAs` key selects this form, `quote`, by default. `retainAs: tail` keeps the newest messages after the checkpoint instead, sized by `retainRatio` or `retainTokens` as before and without a quote; the two keys have no effect under `quote`. Under `tail` the kept messages start with the input that opens their oldest step, unless they hold only the unread tool results, and overflow recovery and `/compact` keep no tail. Each pressure check and model switch summarizes once, and `compactionRetries` is an unknown key that fails plugin load.
 
@@ -32,6 +32,6 @@ This affects deployments whose `cordis.yml`, patch, or overlay sets `compactionR
 
    To quote instead, remove `retainRatio` and `retainTokens` and size the quote with `quoteRatio` and `quoteTokens`. `quoteTokens: 0` omits the quoted dialogue.
 
-3. Update code that parses a `user/message` whose `source.kind` is `compact-checkpoint`: its first text block has a new preamble and can hold a `<recent-messages>` block before `<compacted-summary>`.
+3. Update code that parses a `user/message` whose `source.kind` is `compact-checkpoint`: its first text block has a new preamble, and its last can hold a `<recent-messages>` block after `</compacted-summary>`.
 
-4. Start a session, run `/compact` after the first answer, and read the checkpoint message in the session log: it holds `<compacted-summary>`, preceded under `quote` by `<recent-messages>` when the quoted dialogue fits.
+4. Start a session, run `/compact` after the first answer, and read the checkpoint message in the session log: it holds `<compacted-summary>`, followed under `quote` by `<recent-messages>` when the quoted dialogue fits.

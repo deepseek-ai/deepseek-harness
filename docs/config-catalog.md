@@ -1017,7 +1017,10 @@ export interface CompactionPolicyConfig {
   thresholdRatio?: number
   /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`. */
   headroomTokens?: number
-  /** `quote` writes recent dialogue into the checkpoint; `tail` keeps the newest messages after it. Defaults to `quote`. */
+  /**
+   * `quote` records the newest messages and tool calls in the checkpoint as text; `tail` keeps the newest messages
+   * after it. Defaults to `quote`.
+   */
   retainAs?: 'quote' | 'tail'
   /** Under `tail`: recent context retained as a fraction of context window minus reserved output tokens. Defaults to `0.16`. */
   retainRatio?: number
