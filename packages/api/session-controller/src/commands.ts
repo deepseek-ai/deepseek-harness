@@ -231,8 +231,7 @@ export class SessionCommandController {
    * `atSeq` is the inclusive cut; an omitted value selects the latest
    * completed-turn prefix. The cut is a stored event: the interrupted-turn
    * closers a cold read appends in memory are neither selected nor inherited.
-   * An open cut receives synthetic fork closers. The child records no source;
-   * a request that names an `origin` is refused.
+   * An open cut receives synthetic fork closers. The child records no source.
    * @param request - source Session and optional exact event boundary.
    * @returns the new Session identity.
    */
@@ -242,11 +241,6 @@ export class SessionCommandController {
       cut = request.atSeq === undefined ? { kind: 'latest-completed-turn' } : { kind: 'exact', seq: SessionSeq(request.atSeq) }
     } catch {
       throw new RemoteError('gateway/bad-request', 'atSeq must be a non-negative safe integer', {})
-    }
-    // The Remote request is untrusted wire input: a caller written against the removed field must not
-    // receive an ordinary Session in place of the side conversation it asked for.
-    if ('origin' in request) {
-      throw new RemoteError('gateway/bad-request', 'session.fork takes no origin; create a side conversation with sidechat.fork', {})
     }
     if (request.allowMigration === false && this.ctx.sessions.get(request.sessionId) === undefined) {
       const stored = await this.ctx.get('sessionPersistence')?.stat(request.sessionId)

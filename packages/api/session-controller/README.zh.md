@@ -68,7 +68,7 @@ Session 对象还承载本地提交回显：`session.beginSubmission` 在调用�
 
 面向用户调用的 `skills/list` 元数据包含胜出提供方可选的指令文件 `path`。输入框可据此预览文件，无需加载每个 skill 的正文或激活冷态 Agent。
 
-Fork 将 `atSeq` 选定的含边界事件前缀（包括开放轮次内的截点）复制到不记录来源的独立 Session。请求不接受 `origin`：带有该字段的请求以 `gateway/bad-request` 拒绝，侧边对话通过 `sidechat.fork` 创建，其子会话把来源记录为 `parentSession`。列表缩进仅适用于 subagent 来源的行，side 子会话和保留父 ID 的历史普通 fork 都不缩进。工作区绑定及可选标题递增使用本次操作选定的源会话；递增时会跳过其他由 Host 列出的标题已使用的编号。子会话在合成的 fork 结果和结束事件之前记录继承标记。省略 `atSeq` 时选择最近已存储的已结束轮次及其独立尾部，在下一轮次或排队输入之前停止；不存在或未存储的事件以 `session/fork-unavailable` 拒绝。因此，最后一轮因崩溃中断、此后未以写入方式打开过的已存储 Session，默认在前一轮处 fork；该轮是唯一一轮时请求被拒绝。聊天操作选择已结束轮次。
+Fork 将 `atSeq` 选定的含边界事件前缀（包括开放轮次内的截点）复制到不记录来源的独立 Session。请求不接受 `origin`；侧边对话通过 `sidechat.fork` 创建，其子会话把来源记录为 `parentSession`。列表缩进仅适用于 subagent 来源的行，side 子会话和保留父 ID 的历史普通 fork 都不缩进。工作区绑定及可选标题递增使用本次操作选定的源会话；递增时会跳过其他由 Host 列出的标题已使用的编号。子会话在合成的 fork 结果和结束事件之前记录继承标记。省略 `atSeq` 时选择最近已存储的已结束轮次及其独立尾部，在下一轮次或排队输入之前停止；不存在或未存储的事件以 `session/fork-unavailable` 拒绝。因此，最后一轮因崩溃中断、此后未以写入方式打开过的已存储 Session，默认在前一轮处 fork；该轮是唯一一轮时请求被拒绝。聊天操作选择已结束轮次。
 
 恢复会话时若已有写句柄占用，返回 `session/writer-held`，并携带会话 id；其他恢复失败仍返回 `gateway/internal`。
 

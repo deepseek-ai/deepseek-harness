@@ -13,7 +13,7 @@ description: "`session.fork` 不再接受 `origin`；侧边对话通过 `sidecha
 
 下一个版本移除该字段：
 
-- `SessionForkRequest` 没有 `origin` 成员，`session.fork` 以 `gateway/bad-request` 拒绝带有该字段的请求。它不会创建一个普通 Session 来代替所请求的侧边对话。
+- `SessionForkRequest` 没有 `origin` 成员；Gateway 会剥离未声明的 wire 字段，因此 `session.fork` 忽略 wire 上额外的 `origin` 字段并创建普通 Session。
 - Client 的 `ctx.sessions.fork(opts)` 没有 `origin` 选项。
 - `session.fork` 创建的每个子会话都是普通 Session：其 header 既没有 `origin` 也没有 `parentSession`。
 - `sidechat.fork` 是唯一创建侧边对话的方法。它的请求与结果不变。
@@ -28,4 +28,4 @@ description: "`session.fork` 不再接受 `origin`；侧边对话通过 `sidecha
 2. 要创建侧边对话，安装 `@deepseek-ai/dsh-client-ui-sidechat` 并调用 `sidechat.fork({ sessionId })`。它切在来源最近的已存储事件处，因此去掉 `atSeq`；用 `titlePrefix` 设置初始标题。
 3. 要创建普通 fork，删除 `origin` 字段，保留请求的其余部分。
 4. 在需要侧边对话但不使用该插件 Client 部分的 Host 插件中，调用 `ctx.sessionController.forkSession` 并传入 `meta: { origin: 'side', parentSession: sessionId }`，在 plan 的 setup 钩子里清除你的功能不应继续的继承状态。
-5. 确认结果：带 `origin` 的 `session.fork` 返回 `gateway/bad-request`，通过 `sidechat.fork` 创建的子会话的 header 带有 `origin: 'side'` 并以来源作为 `parentSession`。
+5. 确认结果：`session.fork` 创建的普通 Session 的 header 不带 `origin` 与 `parentSession`，通过 `sidechat.fork` 创建的子会话的 header 带有 `origin: 'side'` 并以来源作为 `parentSession`。

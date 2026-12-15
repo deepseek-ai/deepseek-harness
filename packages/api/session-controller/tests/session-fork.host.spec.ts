@@ -422,24 +422,6 @@ describe('sessions.fork', () => {
     await ctx.fiber.dispose()
   })
 
-  it('refuses a request that names an origin before reading the source or creating a child', async () => {
-    const ctx = await composed()
-    const source = await liveAgent(ctx, 'session-source', 2)
-    const before = ctx.sessions.list().length
-    const observe = vi.spyOn(ctx.sessionQuery, 'observeSession')
-    for (const origin of ['side', 'subagent']) {
-      // A caller written against the removed request field still sends it on the wire.
-      const response = await (await remote(ctx)).fork(request({ sessionId: source.id, atSeq: 2, origin }))
-      expect(response).toMatchObject({
-        ok: false,
-        error: { code: 'gateway/bad-request', message: 'session.fork takes no origin; create a side conversation with sidechat.fork' },
-      })
-    }
-    expect(observe).not.toHaveBeenCalled()
-    expect(ctx.sessions.list()).toHaveLength(before)
-    await ctx.fiber.dispose()
-  })
-
   /** A Workspace stub that records attachments; `accounted` lists the Sessions it already owns. */
   function attachingWorkspace(accounted: SessionId[]) {
     const attachSession = vi.fn<(sessionId: SessionId) => Promise<void>>().mockResolvedValue(undefined)
@@ -645,9 +627,6 @@ describe('sessions.fork', () => {
     try {
       const stat = vi.fn(() => Promise.reject(new Error('unexpected metadata read')))
       ctx.provide('sessionPersistence', testSessionPersistence(ctx, { stat }) as never)
-      // A caller written against the removed request field still sends it on the wire.
-      await expect((await remote(ctx)).fork(request({ sessionId: sid('cold'), allowMigration: false, origin: 'side' })))
-        .resolves.toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
       await expect((await remote(ctx)).fork(request({ sessionId: sid('cold'), allowMigration: false, atSeq: -1 })))
         .resolves.toMatchObject({ ok: false, error: { code: 'gateway/bad-request' } })
       expect(stat).not.toHaveBeenCalled()
