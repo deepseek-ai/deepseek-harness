@@ -210,6 +210,18 @@ export interface SessionDeletionRequest {
   readonly sessionIds: readonly SessionId[]
 }
 
+/** One `workspace/session-deleting` dispatch. */
+export interface SessionCleanupRequest extends SessionDeletionRequest {
+  /**
+   * Aborted when the registry stops waiting for this dispatch, which is the
+   * deletion's cleanup timeout. A listener that observes the abort must not
+   * start new writes: the deletion goes on to remove the stored history, and
+   * a member that survives a later failure must not lose owner data written
+   * after the registry stopped waiting.
+   */
+  readonly signal: AbortSignal
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     workspaceRegistry: WorkspaceRegistry
@@ -280,15 +292,17 @@ declare module '@deepseek-ai/cordis' {
      * scheduled tasks or cached projections. Dispatched while the registry
      * holds every member's write lock and before stored history is removed,
      * so listeners can still read the Session logs. The registry waits up to
-     * `deleteCleanupTimeoutMs`; a cleanup that outlives the timeout keeps
-     * running while the deletion removes the stored history, so a later
-     * result must stay idempotent against an already-removed Session. A
-     * deletion that fails later may be retried, so listeners must be
-     * idempotent. A rejection is logged and does not fail the deletion.
-     * @param request - the deletion set.
+     * `deleteCleanupTimeoutMs` and then aborts `request.signal`; a cleanup
+     * that outlives the timeout keeps running while the deletion removes the
+     * stored history, so a listener that observes the abort must not start
+     * new writes and a later result must stay idempotent against an
+     * already-removed Session. A deletion that fails later may be retried,
+     * so listeners must be idempotent. A rejection is logged and does not
+     * fail the deletion.
+     * @param request - the deletion set and its cancellation signal.
      * @mode parallel
      */
-    'workspace/session-deleting'(request: SessionDeletionRequest): Promise<void> | void
+    'workspace/session-deleting'(request: SessionCleanupRequest): Promise<void> | void
     /**
      * Announce that every member of a deletion set is gone from session
      * persistence and from the registry. Not dispatched when any member
@@ -857,7 +871,7 @@ export class WorkspaceRegistry extends Service {
     const reservations: SessionDeletionReservation[] = []
     try {
       for (const id of sessionIds) reservations.push(await persistence.reserveDeletion(id))
-      await this.cleanDeletionSet(request)
+      await this.cleanDeletionSet(sessionIds)
       // Descendants go first: a failed child leaves the root as the retry entry.
       for (const reservation of [...reservations].reverse()) await reservation.delete()
     } finally {
@@ -874,12 +888,15 @@ export class WorkspaceRegistry extends Service {
   /**
    * Dispatch `workspace/session-deleting` and wait for it up to the configured
    * timeout. Listener failures are logged, and a cleanup that outlives the
-   * timeout keeps running: the deletion removes the stored history anyway, so
-   * a later result must stay idempotent against an already-removed Session.
+   * timeout keeps running with its signal aborted: the deletion removes the
+   * stored history anyway, so a later result must stay idempotent against an
+   * already-removed Session and must not write on behalf of one that survives.
    */
-  private async cleanDeletionSet(request: SessionDeletionRequest): Promise<void> {
+  private async cleanDeletionSet(sessionIds: readonly SessionId[]): Promise<void> {
+    const abort = new AbortController()
+    const request: SessionCleanupRequest = { sessionIds, signal: abort.signal }
     const cleaned = this.ctx.parallel('workspace/session-deleting', request).then(() => true, (error: unknown) => {
-      this.logListenerFailures(error, `cleaning owner data of deleted session(s) ${request.sessionIds.join(', ')} failed`)
+      this.logListenerFailures(error, `cleaning owner data of deleted session(s) ${sessionIds.join(', ')} failed`)
       return true
     })
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -888,8 +905,9 @@ export class WorkspaceRegistry extends Service {
     })
     try {
       if (!(await Promise.race([cleaned, timedOut]))) {
+        abort.abort()
         this.ctx.logger.warn(
-          `workspace: cleaning owner data of deleted session(s) ${request.sessionIds.join(', ')} `
+          `workspace: cleaning owner data of deleted session(s) ${sessionIds.join(', ')} `
           + `did not finish within ${String(this.deleteCleanupTimeoutMs)} ms; the deletion continues without it`,
         )
       }
