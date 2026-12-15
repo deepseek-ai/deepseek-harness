@@ -6,9 +6,10 @@ namespace DeepSeek.Cua.Windows;
 
 internal sealed class HeldInputs(Action<Win32.Input> send)
 {
-    internal readonly record struct Target(string AppHandle, nint Window);
-    private sealed record Press(Guid Connection, Target Target, ushort Control, string Name, bool Keyboard, bool System, Action Up)
+    internal readonly record struct Target(string AppHandle, nint Window, nint Recipient = 0);
+    private sealed record Press(Guid Connection, Target Target, ushort Control, string Name, bool Keyboard, Func<bool> Up)
     {
+        internal bool System => Target.Recipient == 0;
         internal object Describe() => new
         {
             kind = Keyboard ? "key" : "mouse", key = Keyboard ? Name : null,
@@ -51,7 +52,7 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
             cancellation.ThrowIfCancellationRequested();
             if (Holds(connection, target, control, name)) return false;
 
-            var press = new Press(connection, target, control, name, up.Type == 1, true, () => send(up));
+            var press = new Press(connection, target, control, name, up.Type == 1, () => { send(up); return true; });
             pressed.Add(press);
             try { send(down); }
             catch (NativeFailure error) when (error.Code == "INPUT_BLOCKED")
@@ -65,13 +66,14 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
     }
 
     // Window messages participate in cleanup order without reserving a system control.
-    internal void RecordWindowEvent(Guid connection, Target target, ushort control, string name, bool keyboard, bool down, Action up)
+    internal void RecordWindowEvent(Guid connection, Target target, ushort control, string name, bool keyboard, bool down, Func<bool> up)
     {
+        if (target.Recipient == 0) return;
         lock (gate)
         {
-            var index = pressed.FindIndex(press => !press.System && press.Connection == connection
+            var index = pressed.FindIndex(press => press.Connection == connection
                 && press.Target == target && press.Keyboard == keyboard && press.Control == control);
-            if (down && index < 0) pressed.Add(new(connection, target, control, name, keyboard, false, up));
+            if (down && index < 0) pressed.Add(new(connection, target, control, name, keyboard, up));
             if (!down && index >= 0) pressed.RemoveAt(index);
         }
     }
@@ -132,7 +134,7 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
                 var press = pressed[index];
                 if (press.Connection != connection) continue;
                 cancellation.ThrowIfCancellationRequested();
-                try { ReleaseAt(index); released.Add(press.Describe()); }
+                try { if (ReleaseAt(index)) released.Add(press.Describe()); }
                 catch (NativeFailure) when (!press.System) { pressed.RemoveAt(index); }
                 catch (NativeFailure error) { failures.Add(error.Message); }
             }
@@ -141,9 +143,10 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
         }
     }
 
-    private void ReleaseAt(int index)
+    private bool ReleaseAt(int index)
     {
-        pressed[index].Up();
+        var sent = pressed[index].Up();
         pressed.RemoveAt(index);
+        return sent;
     }
 }
