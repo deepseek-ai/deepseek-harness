@@ -16,7 +16,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { EscalationSchemaFields, SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
-import { ESCALATION_TARGETS, approveEscalation, escalationHintMarker, escalationSchemaFields, sandboxDenialMarker, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
+import { ESCALATION_SCHEMA_FIELDS, ESCALATION_TARGETS, approveEscalation, escalationHintMarker, sandboxDenialMarker, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
 import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import type { CallFileSelection } from './exec-host.ts'
@@ -57,7 +57,7 @@ export class FsSandboxController {
    * @returns the two escalation parameter specs.
    */
   schemaFields(): EscalationSchemaFields {
-    return escalationSchemaFields('operation', this.escalationModes)
+    return ESCALATION_SCHEMA_FIELDS.operation
   }
 
   /**
