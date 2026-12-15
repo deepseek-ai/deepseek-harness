@@ -14,6 +14,7 @@
     "src/assistant-stream.ts",
     "src/catalog.ts",
     "src/commands.ts",
+    "src/fork-cut.ts",
     "src/control.ts",
     "src/history.ts",
     "src/history/controller.ts",
@@ -52,6 +53,9 @@
     },
     {
       "path": "../../core/session"
+    },
+    {
+      "path": "../../core/session-data"
     },
     {
       "path": "../../core/session-store"

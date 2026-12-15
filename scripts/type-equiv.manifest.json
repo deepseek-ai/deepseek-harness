@@ -3070,6 +3070,26 @@
       "source": "packages/core/session/src/types.ts"
     },
     {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "ForkCut",
+      "source": "packages/api/session-controller/src/fork-cut.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "ForkSetupHook",
+      "source": "packages/api/session-controller/src/commands.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "ForkPlan",
+      "source": "packages/api/session-controller/src/commands.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "ForkPlanner",
+      "source": "packages/api/session-controller/src/commands.ts"
+    },
+    {
       "doc": "docs/subsystems/forge.md",
       "symbol": "ForgeCheckId",
       "source": "packages/experimental/forge/src/types.ts"
