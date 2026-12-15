@@ -483,7 +483,17 @@ export class JsonlBackendTracker {
     const closing = writer.closeCompletion
     if (closing !== undefined) return closing
     await writer.drainLive()
-    await writer.flush()
+    try {
+      await writer.flush()
+    } catch (error: unknown) {
+      // A close that started during drainLive() or while flush() waited on the
+      // chain refuses flush(), while close itself finishes the durable drain.
+      if (error instanceof SessionHandleClosedError) {
+        await writer.closeCompletion
+        return
+      }
+      throw error
+    }
   }
 
   /**

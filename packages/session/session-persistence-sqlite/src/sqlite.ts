@@ -868,6 +868,20 @@ export class SqliteStore {
 
     const meta = materializeHeader(header, options?.inheritedEventCount)
     const inheritedCount = options?.inheritedEventCount ?? 0
+    const forkSource = options?.parentSource === undefined
+      ? undefined
+      : {
+        source: options.parentSource,
+        events: materializeAppendBatch(options.parentSource.continuation),
+        signal: options.signal,
+      }
+    if (forkSource !== undefined) {
+      const mismatch = checkForkSource(meta.id, meta, inheritedCount, {
+        endSeq: forkSource.source.endSeq,
+        continuation: forkSource.events,
+      })
+      if (mismatch !== undefined) throw new HarnessError(mismatch, SESSION_FORK_INHERITED_COUNT_MISMATCH)
+    }
     if (this.creating.has(meta.id) || this.pendingCreates.has(meta.id) || this.writers.has(meta.id)) {
       throw new SessionAlreadyExistsError(meta.id)
     }
@@ -877,8 +891,8 @@ export class SqliteStore {
       await this.assertRoutingDatabase()
       this.check()
       options?.signal?.throwIfAborted()
-      if (options?.parentSource !== undefined) {
-        return await this.createFork(meta, inheritedCount, options.parentSource, options.signal)
+      if (forkSource !== undefined) {
+        return await this.createFork(meta, inheritedCount, forkSource.source, forkSource.events, forkSource.signal)
       }
       this.pendingCreates.set(meta.id, {
         header: meta,
@@ -896,14 +910,12 @@ export class SqliteStore {
 
   /** Share the parent's persisted prefix and commit the child's remaining events under one creation lease. */
   private async createFork(header: SessionHeader, inheritedCount: number,
-    source: NonNullable<SessionPersistenceCreateOptions['parentSource']>, signal?: AbortSignal): Promise<SqliteSessionHandle> {
+    source: NonNullable<SessionPersistenceCreateOptions['parentSource']>, events: readonly SessionEvent[],
+    signal?: AbortSignal): Promise<SqliteSessionHandle> {
     // A live parent writer drains its admitted events first so the shared prefix is durable.
     const writer = this.writers.get(source.sessionId)
     if (writer !== undefined) await (writer.closeCompletion ?? writer.flush())
     signal?.throwIfAborted()
-    const events = materializeAppendBatch(source.continuation)
-    const mismatch = checkForkSource(header.id, header, inheritedCount, { endSeq: source.endSeq, continuation: events })
-    if (mismatch !== undefined) throw new HarnessError(mismatch, SESSION_FORK_INHERITED_COUNT_MISMATCH)
     const encoded = await this.encodeBatch(events)
     const db = await this.database()
     const handle = await this.admit(header, 'write', inheritedCount, false,

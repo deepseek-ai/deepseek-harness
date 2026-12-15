@@ -213,6 +213,19 @@ it('refuses a fork whose inherited count exceeds the prefix it shares with its p
     expect(child.inheritedEventCount).toBe(1)
     expect((await child.read()).events).toEqual([first, { ...marker, seq: SessionSeq(1) }])
   } finally { await child.close() }
+  const openParent = await logs.create(header('open-parent'))
+  const flush = vi.spyOn(openParent, 'flush')
+  try {
+    await expect(logs.create(header('bad-child', true), {
+      inheritedEventCount: SessionLogOffset(2), parentSource: {
+        sessionId: openParent.id, endSeq: SessionLogOffset(1), continuation: [interrupted, marker],
+      },
+    })).rejects.toMatchObject({
+      name: 'HarnessError', code: 'SESSION_FORK_INHERITED_COUNT_MISMATCH',
+    })
+    expect(flush).not.toHaveBeenCalled()
+    expect(await logs.stat(SessionId('bad-child'))).toBeUndefined()
+  } finally { await openParent.close() }
 })
 
 it('refuses a continuation that does not start at the shared prefix end', async () => {

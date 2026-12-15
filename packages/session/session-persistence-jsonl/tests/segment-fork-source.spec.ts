@@ -157,6 +157,61 @@ it('stores the routed live events of an open JSONL parent before copying its pre
   } finally { await writer.close() }
 })
 
+it('joins a JSONL parent close that begins while settleWriter is draining its live buffer', async () => {
+  const { storage } = await fixture('jsonl')
+  const id = SessionId('concurrent-close-parent')
+  const writer = await storage.create(header(id)) as JsonlSessionHandle
+  const backend = storage as typeof storage & JsonlHandleStorage
+  const persist = backend.persistBatch.bind(backend)
+  const release = Promise.withResolvers<undefined>()
+  let closing: Promise<void> | undefined
+  const storing = vi.spyOn(backend, 'persistBatch').mockImplementation(async (...args) => {
+    if (args[0].id === id && closing === undefined) {
+      closing = writer.close()
+      await release.promise
+    }
+    await persist(...args)
+  })
+  onTestFinished(async () => {
+    release.resolve(undefined)
+    await closing?.catch(() => {})
+    storing.mockRestore()
+    await writer.close()
+  })
+  const completed: SessionEvent<'turn/end'> = {
+    type: 'turn/end', seq: SessionSeq(1), time: 0, data: { turn: 1, reason: { kind: 'completed' } },
+  }
+  writer.enqueueLive(first, () => {})
+  writer.enqueueLive(completed, () => {})
+  const creation = storage.create(header(childId, true), {
+    inheritedEventCount: SessionLogOffset(2),
+    parentSource: { sessionId: id, endSeq: SessionLogOffset(2), continuation: [{ ...marker, seq: SessionSeq(2) }] },
+  })
+  release.resolve(undefined)
+  const child = await creation
+  await closing
+  await child.close()
+  expect(await stored(storage, childId)).toEqual([first, completed, { ...marker, seq: SessionSeq(2) }])
+})
+
+it('propagates a non-close flush failure when settling an unmaterialized JSONL parent', async () => {
+  const { storage } = await fixture('jsonl')
+  const id = SessionId('unmaterialized-parent')
+  const writer = await storage.create(header(id)) as JsonlSessionHandle
+  const backend = storage as typeof storage & JsonlHandleStorage
+  const failure = new Error('parent header flush failed')
+  const persistHeader = vi.spyOn(backend, 'persistHeader').mockRejectedValueOnce(failure)
+  onTestFinished(async () => {
+    persistHeader.mockRestore()
+    await writer.close()
+  })
+  await expect(storage.create(header(childId, true), {
+    inheritedEventCount: SessionLogOffset(0),
+    parentSource: { sessionId: id, endSeq: SessionLogOffset(0), continuation: [{ ...marker, seq: SessionSeq(0) }] },
+  })).rejects.toBe(failure)
+  expect(await storage.stat(childId)).toBeUndefined()
+})
+
 it('leaves no JSONL child when creation is cancelled before its first write', async () => {
   const { storage } = await fixture('jsonl')
   const abort = new AbortController()
