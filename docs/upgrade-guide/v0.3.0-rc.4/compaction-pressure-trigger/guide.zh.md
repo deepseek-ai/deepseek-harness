@@ -16,7 +16,7 @@ description: "@deepseek-ai/dsh-compaction-basic 的压力触发阈值不再扣�
 三条规则随公式一起变化：
 
 - 摘要输出上限 `maxTokens` 跟随已配置的 `headroomTokens`，否则默认为 `65536`。
-- 没有设置 `summarizationProvider` 与 `summarizationModel` 时，触发阈值必须给摘要请求留出 `minSummaryTokens` 的输出：`min(maxTokens, room − margin)` 必须达到这个值，其中 `room = W − trigger`，`margin = min(32768, room ÷ 4)`。否则该模型上的第一个步骤会记录一次 `step compaction failed: compaction-basic: <provider>/<model> compacts at … tokens …`，并跳过它的自动压缩；切换到该模型会以 `MODEL_SWITCH_COMPACTION_FAILED` 失败。由低于 `21846` 的 `headroomTokens` 决定触发阈值时，除非 `maxTokens` 或 `minSummaryTokens` 不超过它的四分之三，否则这项检查不通过。
+- 没有设置 `summarizationProvider` 与 `summarizationModel` 时，触发阈值必须给摘要请求留出 `minSummaryTokens` 的输出：`min(maxTokens, room − margin)` 必须达到这个值，其中 `room = W − trigger`，`margin = min(32768, room ÷ 4)`。否则该模型上第一次请求之后的步骤会记录一次 `step compaction failed: compaction-basic: <provider>/<model> compacts at … tokens …`，并跳过它的自动压缩；切换到该模型会以 `MODEL_SWITCH_COMPACTION_FAILED` 失败。由低于 `21846` 的 `headroomTokens` 决定触发阈值时，除非 `maxTokens` 或 `minSummaryTokens` 不超过它的四分之三，否则这项检查不通过。
 - 窗口不大于 `O` 只在 `retainTail: true` 且使用 `retainRatio` 时是错误。
 
 ## 迁移
@@ -42,7 +42,7 @@ description: "@deepseek-ai/dsh-compaction-basic 的压力触发阈值不再扣�
          - provider: local
            model: small-context
            headroomTokens: 4096
-           maxTokens: 3072
+           maxTokens: 2048
    ```
 
-3. 在每个已配置的模型上运行一个会话。日志中没有 `step compaction failed: compaction-basic:` 警告，增长到触发阈值以上的会话记录了 `compaction/start`。
+3. 在每个已配置的模型上运行一个至少有两次模型请求的会话，因为这项检查在第一次请求之后才进行。日志中没有 `step compaction failed: compaction-basic:` 警告，增长到触发阈值以上的会话记录了 `compaction/start`。

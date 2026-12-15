@@ -16,7 +16,7 @@ It now starts at `floor(min(W × thresholdRatio, W − headroomTokens))`, with d
 Three rules changed with the formula:
 
 - `maxTokens`, the summary output cap, follows a configured `headroomTokens` and otherwise defaults to `65536`.
-- Unless `summarizationProvider` and `summarizationModel` are set, the trigger must leave a summary request `minSummaryTokens` of output: `min(maxTokens, room − margin)`, with `room = W − trigger` and `margin = min(32768, room ÷ 4)`, must reach it. Otherwise the first step on that model logs `step compaction failed: compaction-basic: <provider>/<model> compacts at … tokens …` once and automatic compaction is skipped for it; a model switch to it fails with `MODEL_SWITCH_COMPACTION_FAILED`. A `headroomTokens` below `21846` that decides the trigger fails this check unless `maxTokens` or `minSummaryTokens` is at most three quarters of it.
+- Unless `summarizationProvider` and `summarizationModel` are set, the trigger must leave a summary request `minSummaryTokens` of output: `min(maxTokens, room − margin)`, with `room = W − trigger` and `margin = min(32768, room ÷ 4)`, must reach it. Otherwise the step after the first request on that model logs `step compaction failed: compaction-basic: <provider>/<model> compacts at … tokens …` once and automatic compaction is skipped for it; a model switch to it fails with `MODEL_SWITCH_COMPACTION_FAILED`. A `headroomTokens` below `21846` that decides the trigger fails this check unless `maxTokens` or `minSummaryTokens` is at most three quarters of it.
 - A window no larger than `O` is an error only under `retainTail: true` with `retainRatio`.
 
 ## Migration
@@ -42,7 +42,7 @@ Three rules changed with the formula:
          - provider: local
            model: small-context
            headroomTokens: 4096
-           maxTokens: 3072
+           maxTokens: 2048
    ```
 
-3. Run a session on each configured model. The log has no `step compaction failed: compaction-basic:` warning, and a session that grows past the trigger records `compaction/start`.
+3. Run a session of at least two model requests on each configured model, because the check runs after the first request. The log has no `step compaction failed: compaction-basic:` warning, and a session that grows past the trigger records `compaction/start`.

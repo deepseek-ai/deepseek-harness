@@ -1077,7 +1077,8 @@ export interface CompactionPolicyConfig {
    * Smallest output cap a summary request is sent with; an input that leaves less in the summary model's context
    * window is made smaller first. Defaults to `16384`, or `maxTokens` when lower; an explicit value must be positive
    * and at most `maxTokens`. Unless a summarization model is configured, a routed model whose pressure trigger
-   * leaves less is rejected when first used.
+   * leaves less is a configuration error: steps after its first request warn once and skip automatic compaction,
+   * and a model switch to it is rejected.
    */
   minSummaryTokens?: number
   /** Most times one compaction drops its oldest messages from a summary request that did not fit; `0` never drops. Defaults to `3`. */
