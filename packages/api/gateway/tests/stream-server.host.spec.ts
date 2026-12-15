@@ -99,19 +99,37 @@ describe('Remote stream mux server carrier lifecycle', () => {
     await vi.waitFor(() => { expect(terminated).toHaveBeenCalledOnce() })
   })
 
-  it('does not count a downlink write that completed at once as liveness', async () => {
+  it('does not count a downlink write that completed at once as liveness', async ({ onTestFinished }) => {
     const stop = Promise.withResolvers<undefined>()
-    const entry = await startMux(async () => steadyItems(stop.promise), 20)
+    const heartbeatMs = 20
+    const entry = await startMux(async () => steadyItems(stop.promise), heartbeatMs)
+    // The client must receive an item between probes even if loopback delivery stalls.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    onTestFinished(() => { vi.useRealTimers() })
     const client = await connect(entry.url, false)
-    const terminated = vi.spyOn(acceptedSocket(entry.mux), 'terminate')
-    const items = vi.fn()
-    client.on('message', items)
-    client.send(openFrame('flowing'))
+    const serverSocket = acceptedSocket(entry.mux)
+    const probe = vi.spyOn(serverSocket, 'ping')
+    const terminated = vi.spyOn(serverSocket, 'terminate')
+    Object.defineProperty(serverSocket, 'bufferedAmount', { configurable: true, value: 0 })
     try {
-      await vi.waitFor(() => { expect(terminated).toHaveBeenCalledOnce() })
-      expect(items).toHaveBeenCalled()
+      const first = once(client, 'message')
+      client.send(openFrame('flowing'))
+      await first
+      for (let missed = 0; missed < 2; missed++) {
+        const ping = once(client, 'ping')
+        vi.advanceTimersByTime(heartbeatMs)
+        await ping
+        await once(client, 'message')
+      }
+      expect(terminated).not.toHaveBeenCalled()
+      const closed = once(client, 'close')
+      vi.advanceTimersByTime(heartbeatMs)
+      expect(probe).toHaveBeenCalledTimes(2)
+      await closed
+      expect(terminated).toHaveBeenCalledOnce()
     } finally {
       stop.resolve(undefined)
+      Reflect.deleteProperty(serverSocket, 'bufferedAmount')
     }
   })
 
