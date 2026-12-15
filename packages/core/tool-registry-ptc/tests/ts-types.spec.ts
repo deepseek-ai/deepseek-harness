@@ -290,6 +290,17 @@ describe('omitSandboxParameters', () => {
       properties: {},
     })
 
+    const optionalOnly = {
+      type: 'object',
+      properties: {
+        ...ESCALATION_SCHEMA_FIELDS.command,
+      },
+    }
+    expect(omitSandboxParameters(optionalOnly)).toEqual({
+      type: 'object',
+      properties: {},
+    })
+
     const externalSameName = {
       type: 'object',
       properties: {
@@ -306,5 +317,8 @@ describe('omitSandboxParameters', () => {
       required: ['command'],
     }
     expect(omitSandboxParameters(untouched)).toBe(untouched)
+
+    const nonObject = { type: 'string' }
+    expect(omitSandboxParameters(nonObject)).toBe(nonObject)
   })
 })

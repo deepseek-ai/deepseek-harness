@@ -3511,7 +3511,7 @@ describe('per-program execution controls', () => {
           justification: { type: 'string', required: true },
         },
         output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
-        execute: async args => String((args as { justification: string }).justification),
+        execute: async args => args.justification,
       }))
       const sdk = (await assembleStep(ctx, agent)).sections.find(section => section.name === 'tools:sdk')?.text ?? ''
       expect(sdk).toContain('nested_sandboxed:')
