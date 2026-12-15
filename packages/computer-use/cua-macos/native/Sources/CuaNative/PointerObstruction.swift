@@ -13,7 +13,7 @@ struct PointerObstruction: Equatable {
         case unknown(windowID: Int)
     }
 
-    /// Inclusive window ranges in integer thousandths of the window width and height, the `relative: true` coordinate space.
+    /// Inclusive window ranges in integer thousandths of the window width and height, the `normalized: true` coordinate space.
     struct RelativeArea: Equatable {
         let x: ClosedRange<Int>
         let y: ClosedRange<Int>
@@ -98,7 +98,7 @@ struct PointerObstruction: Equatable {
     }
 
     var failure: NativeFailure {
-        let area = covered.map { " It covers the window at relative x \($0.x.lowerBound)-\($0.x.upperBound), y \($0.y.lowerBound)-\($0.y.upperBound)." } ?? ""
+        let area = covered.map { " It covers the window at normalized x \($0.x.lowerBound)-\($0.x.upperBound), y \($0.y.lowerBound)-\($0.y.upperBound)." } ?? ""
         let alternatives: String
         let visiblePoint: String
         switch gesture {

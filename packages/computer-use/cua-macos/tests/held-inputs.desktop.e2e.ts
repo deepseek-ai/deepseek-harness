@@ -65,7 +65,7 @@ it.skipIf(process.platform !== 'darwin' || helperPath === undefined).each(['comp
       const initial = await observe()
       const pad = initial.pad
       const programs = [
-        `var app = await cua.getApp(${JSON.stringify(String(initial.pid))}); await app.activate(); var win = await app.getWindow(${JSON.stringify(initial.windowId)}); await win.getAccessibilityTree(); var bounds = (await app.getWindows()).find(w => w.windowId === win.windowId).bounds; await win.mouseMove([Math.round(${pad[0] + 80} / bounds.width * 999), Math.round(${pad[1] + 70} / bounds.height * 999)], { relative: true, useSystemInput: true }); await app.sendKeyEvent('a', 'down')`,
+        `var app = await cua.getApp(${JSON.stringify(String(initial.pid))}); await app.activate(); var win = await app.getWindow(${JSON.stringify(initial.windowId)}); await win.getAccessibilityTree(); var bounds = (await app.getWindows()).find(w => w.windowId === win.windowId).bounds; await win.mouseMove([Math.round(${pad[0] + 80} / bounds.width * 999), Math.round(${pad[1] + 70} / bounds.height * 999)], { normalized: true, useSystemInput: true }); await app.sendKeyEvent('a', 'down')`,
         `await win.toggleMouse('left', 'down', { useSystemInput: true }); await app.sendKeyEvent('w', 'down'); ${ending === 'tool-stop' ? 'await new Promise(() => {})' : ''}`,
       ]
       const thinking: PromiseWithResolvers<void> = Promise.withResolvers()

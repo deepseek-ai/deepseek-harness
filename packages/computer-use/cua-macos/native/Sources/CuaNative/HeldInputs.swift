@@ -34,10 +34,11 @@ final class HeldInputs: @unchecked Sendable {
     private let lock = NSLock()
     private var pressed: [Press] = []
 
-    let systemEvents = SystemInputEvents()
+    let systemEvents: SystemInputEvents
     private let systemFlags: () -> CGEventFlags
 
-    init(systemFlags: @escaping () -> CGEventFlags = { CGEventSource.flagsState(.combinedSessionState) }) {
+    init(systemEvents: SystemInputEvents = SystemInputEvents(), systemFlags: @escaping () -> CGEventFlags = { CGEventSource.flagsState(.combinedSessionState) }) {
+        self.systemEvents = systemEvents
         self.systemFlags = systemFlags
     }
 
@@ -229,18 +230,23 @@ final class HeldInputs: @unchecked Sendable {
     }
 
     /// Create and post movement under the same lock as ownership and the saved release point.
-    func moveSystem(owner: Owner, route: WindowRoute, screen: CGPoint, checkCancellation: () throws -> Void) throws {
+    func moveSystem(owner: Owner, route: WindowRoute, screen: CGPoint, delta: MouseDelta?, checkCancellation: () throws -> Void) throws {
         try lock.withLock {
             let dragging = try systemPress(for: owner, route: route)
             let event: CGEvent
             if let (press, button) = dragging {
                 event = try SystemPointerInput.event(WindowPointerInput.dragged(button), source: nil, at: screen,
                     button: button, group: press.up.getIntegerValueField(.mouseEventNumber))
-                let previous = CGEvent(source: nil)?.location ?? press.up.location
-                event.setIntegerValueField(.mouseEventDeltaX, value: Int64(screen.x.rounded() - previous.x.rounded()))
-                event.setIntegerValueField(.mouseEventDeltaY, value: Int64(screen.y.rounded() - previous.y.rounded()))
             } else {
                 event = try SystemPointerInput.event(.mouseMoved, source: nil, at: screen, button: .left, group: 0)
+            }
+            if let delta {
+                event.setIntegerValueField(.mouseEventDeltaX, value: delta.x)
+                event.setIntegerValueField(.mouseEventDeltaY, value: delta.y)
+            } else if let dragging {
+                let previous = CGEvent(source: nil)?.location ?? dragging.press.up.location
+                event.setIntegerValueField(.mouseEventDeltaX, value: Int64(screen.x.rounded() - previous.x.rounded()))
+                event.setIntegerValueField(.mouseEventDeltaY, value: Int64(screen.y.rounded() - previous.y.rounded()))
             }
             try checkCancellation()
             systemEvents.post(event)

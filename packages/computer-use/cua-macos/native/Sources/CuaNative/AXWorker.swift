@@ -81,7 +81,7 @@ struct KeyboardActivity: Sendable {
     let report: @Sendable (ActivityTarget, String?, TextWindowUse?) -> Void
 }
 
-enum DriverOutcome: Sendable { case result(JSONValue), capture(CaptureTarget), foreground(ForegroundPlan), launch(ApplicationLaunch), paste(PastePlan), mouseMove(WindowRoute, WindowPoint), systemButtonDown(WindowRoute, CGMouseButton) }
+enum DriverOutcome: Sendable { case result(JSONValue), capture(CaptureTarget), foreground(ForegroundPlan), launch(ApplicationLaunch), paste(PastePlan), mouseMove(WindowRoute, SystemPointerMove), systemButtonDown(WindowRoute, CGMouseButton) }
 
 actor AXWorker {
     nonisolated let executor = NativeSerialExecutor()
@@ -649,6 +649,14 @@ actor AXWorker {
             return ResolvedOperation(pointer: .element(selected, identity, .click(count: 1, holdMs: 0)),
                                      perform: changing(.perform(selected, action: action)))
         case "click", "mouseMove":
+            if let delta = try params.mouseDelta() {
+                let id = try params.windowID()
+                let window = try ax().coordinateWindow(identity, id, budget: &recovery).window
+                let route = WindowRoute(owner: identity, windowID: id, bounds: window.bounds)
+                try await SystemPointerInput.validateMove(held: heldInputs, owner: .init(connection: connectionID, app: handle),
+                                                          in: route, movement: .by(delta))
+                return ResolvedOperation { .mouseMove(route, .by(delta)) }
+            }
             let useSystemInput = try params.optionalBoolean("useSystemInput") ?? false
             let holdMs = params.contains("holdMs") ? try params.integer("holdMs", in: 0...maxClickHoldMs) : nil
             let button = try params.optionalString("mouseButton") ?? "left"
@@ -695,8 +703,8 @@ actor AXWorker {
                                              perform: try resolveHover(hit, windowID: window.windowID, handle: handle))
                 }
                 try await SystemPointerInput.validateMove(held: heldInputs, owner: .init(connection: connectionID, app: handle),
-                                                          in: route, at: point)
-                return ResolvedOperation(pointer: .point(route, point, .move)) { .mouseMove(route, point) }
+                                                          in: route, movement: .to(point))
+                return ResolvedOperation(pointer: .point(route, point, .move)) { .mouseMove(route, .to(point)) }
             }
             var clickRoute = route
             if let node = elementWindow,

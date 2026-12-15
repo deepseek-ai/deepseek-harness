@@ -18,7 +18,7 @@ enum NativeProtocol {
         "listActions": ["appHandle", "elementId", "snapshotId", "windowId"],
         "listApps": [],
         "listWindows": ["appHandle"],
-        "mouseMove": ["appHandle", "elementId", "snapshotId", "useSystemInput", "windowId", "x", "y"],
+        "mouseMove": ["appHandle", "elementId", "moveBy", "snapshotId", "useSystemInput", "windowId", "x", "y"],
         "openPermissionSettings": ["permission", "settingsMessage"],
         "paste": ["appHandle", "format", "maxClipboardBytes", "maxDepth", "maxElements", "pasteReadTimeoutMs", "text", "windowId"],
         "performAction": ["action", "appHandle", "argument", "elementId", "snapshotId", "windowId"],

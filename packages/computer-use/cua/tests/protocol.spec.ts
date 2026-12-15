@@ -1,7 +1,7 @@
 /** Model-authored operation JSON cannot supply host configuration or bypass retained identities. */
 import { expect, it } from 'vitest'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { CapabilitiesResult, NativeScreenshotResult, Request, ScreenshotResult, ShowResult, StateResult, SystemInputRequest, WindowsResult } from '../src/protocol.ts'
+import { CapabilitiesResult, NativeScreenshotResult, MouseMotionRequest, Request, ScreenshotResult, ShowResult, StateResult, SystemInputRequest, WindowsResult } from '../src/protocol.ts'
 
 it('preserves opaque window IDs in requests and results', () => {
   const windowId = 'window-main'
@@ -107,7 +107,7 @@ it.each([
   { mouseButton: undefined }, { mouseButton: 'back' },
   { direction: undefined }, { direction: 'press' },
   { appHandle: undefined }, { windowId: undefined },
-  { x: 1 }, { y: 2 }, { relative: true }, { elementId: '0' }, { snapshotId: 'snapshot' },
+  { x: 1 }, { y: 2 }, { normalized: true }, { elementId: '0' }, { snapshotId: 'snapshot' },
   { modifiers: [] }, { useSystemInput: 'yes' },
 ])('rejects invalid mouse-button event parameters %j', (invalid) => {
   const params = { appHandle: 'app', windowId: '23', mouseButton: 'left', direction: 'down', ...invalid }
@@ -119,7 +119,7 @@ it.each([
 it.each([
   { appHandle: 'app', snapshotId: 'snapshot', elementId: '0' },
   { appHandle: 'app', windowId: '23', x: 1, y: 2 },
-  { appHandle: 'app', windowId: '23', x: 1, y: 2, relative: true },
+  { appHandle: 'app', windowId: '23', x: 1, y: 2, normalized: true },
 ])('validates optional per-press hold duration for %j', (params) => {
   for (const holdMs of [0, 1, 800, 5000, 7000]) {
     const request = { method: 'click', params: { ...params, holdMs } }
@@ -255,8 +255,19 @@ it('requires a setValue value and rejects unknown parameters', () => {
   ]) expect(Request.safeParse({ method: 'setValue', params: invalid }).success).toBe(false)
 })
 
+it('admits signed motion only with its explicit route and provider capability', () => {
+  const params = { appHandle: 'a', windowId: '1', moveBy: true, useSystemInput: true, x: -2147483648, y: 2147483647 }
+  const request = { method: 'mouseMove', params }
+  expect(MouseMotionRequest.parse(request)).toEqual(request)
+  for (const schema of [Request, SystemInputRequest]) expect(schema.safeParse(request).success).toBe(false)
+  for (const extra of [{ normalized: true }, { relative: true }, { elementId: '0' }, { snapshotId: 's' },
+    { useSystemInput: false }, { useSystemInput: undefined }, { moveBy: 'yes' }, { x: -2147483649 }, { y: 2147483648 }, { x: 0.5 }]) {
+    expect(MouseMotionRequest.safeParse({ ...request, params: { ...params, ...extra } }).success).toBe(false)
+  }
+})
+
 it.each(['click', 'mouseMove', 'scroll', 'drag'])('validates 0–999 integer coordinates for %s', (method) => {
-  const params = { appHandle: 'app', windowId: '7', relative: true,
+  const params = { appHandle: 'app', windowId: '7', normalized: true,
     ...method === 'drag' ? { fromX: 0, fromY: 0, toX: 999, toY: 999 } : { x: 0, y: 999 },
     ...method === 'scroll' ? { deltaLinesX: 0, deltaLinesY: -1 } : {},
   }
@@ -265,7 +276,7 @@ it.each(['click', 'mouseMove', 'scroll', 'drag'])('validates 0–999 integer coo
     for (const value of [-1, 1000, 0.5]) {
       expect(Request.safeParse({ method, params: { ...params, [field]: value } }).success).toBe(false)
     }
-    expect(Request.safeParse({ method, params: { ...params, relative: false, [field]: 1000 } }).success).toBe(true)
+    expect(Request.safeParse({ method, params: { ...params, normalized: false, [field]: 1000 } }).success).toBe(true)
   }
 })
 
@@ -274,7 +285,7 @@ it.each([true, false])('requires the reported application-level accessibility ca
     platform: 'macos', permissions: { accessibility: true, screenRecording: false }, appLevelAccessibility,
     keyboard: ['app'], sessionLocked: false, methods: [], coordinateSpace: 'screenshot-pixels', browser: false,
   }
-  expect(CapabilitiesResult.parse(capabilities)).toEqual({ ...capabilities, systemInput: false })
+  expect(CapabilitiesResult.parse(capabilities)).toEqual({ ...capabilities, systemInput: false, moveBy: false })
   const { appLevelAccessibility: _omitted, ...missing } = capabilities
   expect(CapabilitiesResult.safeParse(missing).success).toBe(false)
 })
@@ -290,7 +301,7 @@ it.each([
     platform: 'windows', permissions: { accessibility: true, screenRecording: true }, appLevelAccessibility: false,
     keyboard, sessionLocked: false, methods: [], coordinateSpace: 'screenshot-pixels', browser: false,
   }
-  expect(CapabilitiesResult.parse(capabilities)).toEqual({ ...capabilities, systemInput: false })
+  expect(CapabilitiesResult.parse(capabilities)).toEqual({ ...capabilities, systemInput: false, moveBy: false })
 })
 
 it.each([
@@ -316,7 +327,7 @@ it('requires keyboard scopes', () => {
 it.each<[string, Record<string, number | boolean>]>([
   ['mouseMove', { x: 0, y: 0 }],
   ['drag', { fromX: 1, fromY: 2, toX: 3, toY: 4 }],
-  ['drag', { relative: true, fromX: 1, fromY: 2, toX: 3, toY: 4 }],
+  ['drag', { normalized: true, fromX: 1, fromY: 2, toX: 3, toY: 4 }],
 ])('admits %s system-pointer control only for supporting providers', (method, points) => {
   const target = { appHandle: 'app', windowId: '1', ...points }
   const request = { method, params: { ...target, useSystemInput: true } }

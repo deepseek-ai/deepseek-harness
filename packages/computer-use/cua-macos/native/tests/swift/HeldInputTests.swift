@@ -192,6 +192,36 @@ func pointerReleaseUsesSavedRouteAfterWindowAndProcessChanges(_ system: Bool) th
     #expect(events == [.leftMouseDown, .rightMouseDown, .leftMouseUp, .rightMouseUp])
 }
 
+@Test func signedMotionFollowsLeftButtonStateAtAFixedPointer() throws {
+    var events: [CGEvent] = []
+    let output = SystemInputEvents(deliver: { events.append($0) })
+    let held = HeldInputs(systemEvents: output)
+    let owner = HeldInputs.Owner(connection: UUID(), app: "editor")
+    let route = WindowRoute(owner: try NativePlatform.identity(getpid()), windowID: 7, bounds: .init(x: 0, y: 0, width: 100, height: 100))
+    let point = CGPoint(x: 40, y: 50)
+    func move() throws {
+        try held.moveSystem(owner: owner, route: route, screen: point, delta: .init(x: 125, y: -70), checkCancellation: {})
+    }
+    try move()
+    let up = try pointer(.leftMouseUp)
+    up.setIntegerValueField(.mouseEventNumber, value: 31)
+    try held.pointerDown(owner: owner, route: route, button: .left, system: true,
+                         down: pointer(.leftMouseDown), up: up, post: output.post)
+    try move()
+    try move()
+    #expect(try held.pointerUp(owner: owner, window: 7, button: .left))
+    try move()
+    #expect(events.map(\.type) == [.mouseMoved, .leftMouseDown, .leftMouseDragged, .leftMouseDragged, .leftMouseUp, .mouseMoved])
+    for event in events where event.type == .mouseMoved || event.type == .leftMouseDragged {
+        #expect(event.location == point)
+        #expect(event.getIntegerValueField(.mouseEventDeltaX) == 125)
+        #expect(event.getIntegerValueField(.mouseEventDeltaY) == -70)
+        #expect(event.getIntegerValueField(.mouseEventNumber) == (event.type == .leftMouseDragged ? 31 : 0))
+    }
+    #expect(up.location == point)
+    #expect(try held.held(connection: owner.connection) == .array([]))
+}
+
 private enum KeyTransition: CaseIterable, Sendable {
     case down, repeatDown, up
 }

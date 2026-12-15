@@ -7,7 +7,7 @@ import type { CuaAppHandle, CuaSnapshotId } from './types.ts'
 const windowId = z.string().min(1)
 const pixelDimension = z.number().int().positive().max(2 ** 32 - 1)
 const point = z.number().nonnegative()
-const relativePoint = z.number().int().min(0).max(999)
+const normalizedPoint = z.number().int().min(0).max(999)
 const traversalLimit = z.number().min(1).multipleOf(1)
 const nativeTraversalLimits = z.object({
   maxElements: z.number().int().min(1).max(10000),
@@ -26,8 +26,8 @@ export const elementId = z.string().min(1)
   .describe('Opaque string defined by the platform provider, valid for at least the lifetime of one snapshot.')
 const snapshot = { ...app, windowId: windowId.optional(), snapshotId: z.string().min(1), elementId }
 const coordinate = { ...window, snapshotId: z.string().min(1).optional(), x: point, y: point }
-const absoluteCoordinate = { ...coordinate, relative: z.literal(false).optional().describe('Omitted or false uses pixels in the latest screenshot returned by this tool.') }
-const relativeCoordinate = { ...coordinate, relative: z.literal(true).describe('Use integer thousandths of the window width and height, from 0 to 999.'), x: relativePoint, y: relativePoint }
+const absoluteCoordinate = { ...coordinate, normalized: z.literal(false).optional().describe('Omitted or false uses pixels in the latest screenshot returned by this tool.') }
+const normalizedCoordinate = { ...coordinate, normalized: z.literal(true).describe('Use integer thousandths of the window width and height, from 0 to 999.'), x: normalizedPoint, y: normalizedPoint }
 const bounds = z.object({
   x: z.number(), y: z.number(), width: z.number().nonnegative(), height: z.number().nonnegative(),
 })
@@ -42,14 +42,14 @@ const imageBase64 = z.string().min(1).refine(value => Buffer.from(value, 'base64
 
 /** Shared hover target variants. Providers may add options without replacing a target or its coordinate mode. */
 export const MouseMoveTargets = [
-  z.object(snapshot).strict(), z.object(absoluteCoordinate).strict(), z.object(relativeCoordinate).strict(),
+  z.object(snapshot).strict(), z.object(absoluteCoordinate).strict(), z.object(normalizedCoordinate).strict(),
 ] as const
 
 const dragTargets = [
-  z.object({ ...window, ...pointer, snapshotId: z.string().min(1).optional(), relative: z.literal(false).optional(),
+  z.object({ ...window, ...pointer, snapshotId: z.string().min(1).optional(), normalized: z.literal(false).optional(),
     fromX: point, fromY: point, toX: point, toY: point }).strict(),
-  z.object({ ...window, ...pointer, snapshotId: z.string().min(1).optional(), relative: relativeCoordinate.relative,
-    fromX: relativePoint, fromY: relativePoint, toX: relativePoint, toY: relativePoint }).strict(),
+  z.object({ ...window, ...pointer, snapshotId: z.string().min(1).optional(), normalized: normalizedCoordinate.normalized,
+    fromX: normalizedPoint, fromY: normalizedPoint, toX: normalizedPoint, toY: normalizedPoint }).strict(),
 ] as const
 
 const systemInputOption = {
@@ -58,7 +58,14 @@ const systemInputOption = {
 
 const toggle = z.object({ ...window, mouseButton: pointer.mouseButton.unwrap(), direction: z.enum(['down', 'up']) }).strict()
 
-function requestSchema<I extends z.ZodRawShape>(input: I) {
+const motion = z.object({
+  ...window, x: z.int32(), y: z.int32(),
+  moveBy: z.literal(true).describe('Send signed mouse movement at the current pointer. Positive x moves right and positive y moves down.'),
+  useSystemInput: z.literal(true),
+}).strict()
+
+function requestSchema<I extends z.ZodRawShape>(input: I, moveBy = false) {
+  const targets = MouseMoveTargets.map(target => target.extend(input))
   return z.discriminatedUnion('method', [
     operation('getCapabilities', {}), operation('listApps', {}),
     operation('findApps', { query: z.string().nullable() }),
@@ -79,11 +86,11 @@ function requestSchema<I extends z.ZodRawShape>(input: I) {
     operation('performAction', { ...snapshot, action: z.string().min(1), argument: jsonValue.optional() }),
     operation('invoke', snapshot),
     z.object({ method: z.literal('toggleMouse'), params: toggle.extend(input) }).strict(),
-    z.object({ method: z.literal('mouseMove'), params: z.union(MouseMoveTargets.map(target => target.extend(input))) }).strict(),
+    z.object({ method: z.literal('mouseMove'), params: z.union([...targets, ...moveBy ? [motion] : []]) }).strict(),
     z.object({ method: z.literal('click'), params: z.union([
       z.object({ ...snapshot, ...click, ...input }).strict(),
       z.object({ ...absoluteCoordinate, ...click, ...input }).strict(),
-      z.object({ ...relativeCoordinate, ...click, ...input }).strict(),
+      z.object({ ...normalizedCoordinate, ...click, ...input }).strict(),
     ]) }).strict(),
     operation('setValue', { ...snapshot, value: jsonValue }),
     operation('selectText', { ...snapshot, text: z.string().min(1), prefix: z.string().optional(), suffix: z.string().optional(),
@@ -95,7 +102,7 @@ function requestSchema<I extends z.ZodRawShape>(input: I) {
     z.object({ method: z.literal('scroll'), params: z.union([
       z.object({ ...absoluteCoordinate,
         deltaLinesX: z.number().int().min(-10).max(10), deltaLinesY: z.number().int().min(-10).max(10) }).strict(),
-      z.object({ ...relativeCoordinate,
+      z.object({ ...normalizedCoordinate,
         deltaLinesX: z.number().int().min(-10).max(10), deltaLinesY: z.number().int().min(-10).max(10) }).strict(),
     ]) }).strict(),
     z.object({ method: z.literal('drag'), params: z.union(dragTargets.map(target => target.extend(input))) }).strict(),
@@ -108,6 +115,9 @@ export const Request = requestSchema({})
 
 /** Operations for providers supporting explicit system mouse input and keyboard modifiers. */
 export const SystemInputRequest = requestSchema(systemInputOption)
+
+/** System input including signed mouse motion for providers that accept it. */
+export const MouseMotionRequest = requestSchema(systemInputOption, true)
 
 /** Native resource fields supplied or completed by the Host before dispatch. */
 export const NativeResourceParameters = {
@@ -188,6 +198,8 @@ export const CapabilitiesResult = z.object({
   appLevelAccessibility: z.boolean(),
   /** Whether mouseMove, toggleMouse, click, drag, pressKey, and sendKeyEvent accept explicit system input. */
   systemInput: z.boolean().default(false),
+  /** True when mouseMove accepts signed motion with explicit system input. */
+  moveBy: z.boolean().default(false),
   /** Scopes that support keyboard input. */
   keyboard: z.array(z.enum(['app', 'window'])),
   sessionLocked: z.boolean().nullable(),

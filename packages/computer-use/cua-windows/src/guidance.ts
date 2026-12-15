@@ -7,6 +7,7 @@ import type { Config } from './index.ts'
 export const PLATFORM_GUIDANCE = 'Windows: accessibility tree operations are available only at window level. Simulated mouse and keyboard input are available at window level. Supported modifiers: ctrl, alt, shift, win. control is an alias for ctrl.'
 
 const methodDetails = new Map<string, string>([
+  ['mouseMove', 'Windows does not support moveBy. Use a target position or element id.'],
   ['cua.listApps', 'Windows aggregates applications from eligible visible top-level windows in the current Windows session.'],
   ['cua.getApp', 'Pass an exact id from listApps or findApps, or an existing absolute .exe path. After consent, applications with isRunning: false are launched. Application windows may take a few seconds to appear after launch and may belong to a different application ID. Refresh getWindows after a short wait; use listApps or findApps to locate and select the owning application when needed, then choose its window.'],
   ['cua.findApps', 'Windows searches installed applications listed in StartApps. This list may be incomplete; if an application is not found, ask the user for its location. An absolute .exe path can also be queried directly.'],

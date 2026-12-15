@@ -26,7 +26,7 @@ function operationGuidance(treeAdvice: string, systemInput: boolean): string {
   ])
   const systemDetails = systemInput ? new Map([
     ['sendKeyEvent', 'System down requires the selected foreground app; use the same useSystemInput value for explicit key up.'],
-    ['mouseMove', 'Physical movement requires an unobscured foreground target. Explain any necessary activation and observe the target again.'],
+    ['mouseMove', 'Physical movement requires an unobscured foreground target. Explain any necessary activation and observe the target again. For signed motion, call win.mouseMove([dx, dy], { moveBy: true, useSystemInput: true }) with the pointer over the foreground window. Use signed 32-bit integers, positive right and down. This sends movement at the current pointer without repositioning it or requiring a screenshot. Omit normalized. A held system button turns the motion into a drag.'],
     ['toggleMouse', 'Pass useSystemInput: true on each down to hold multiple system buttons in the same window. Up uses the route and window saved for that button. Physical moves can then drag, including your own mouse movements.'],
     ['pressKey', 'System input requires the selected foreground application and sends modifiers and the main key through the system keyboard queue, then releases them in reverse order.'],
     ['drag', 'Omitting useSystemInput or passing false directs the drag to the window without asking for mouse control. System input requires an unobscured foreground target, presses the requested keyboard modifiers, and releases the mouse button before those modifiers, including on cancellation.'],
@@ -36,7 +36,9 @@ function operationGuidance(treeAdvice: string, systemInput: boolean): string {
 
 ${catalog.replace(/^- ([\w.]+)\(.*$/gm, (entry, method: string) => {
   const detail = methodDetails.get(method)
-  return [entry, detail, systemDetails?.get(method)].filter(Boolean).join(' ')
+  const signature = method === 'mouseMove' && systemInput
+    ? entry.replace('normalized?: boolean', 'normalized?: boolean, moveBy?: boolean') : entry
+  return [signature, detail, systemDetails?.get(method)].filter(Boolean).join(' ')
 })}`
 }
 

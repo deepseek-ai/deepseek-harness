@@ -13,7 +13,7 @@ const IMAGE = Object.freeze({ attachmentId: 'sha256:screenshot', path: '/images/
 const bounds = { x: -640, y: 100, width: 640, height: 480 }
 const selected = { appHandle: 'app-17', pid: 17, name: 'Editor', bundleId: 'test.editor', isRunning: true, running: true }
 const delivered = { dispatched: true }
-const capabilities: CuaCapabilities = { platform: 'macos', systemInput: true, sessionLocked: false, permissions: { accessibility: true, screenRecording: false }, appLevelAccessibility: true, keyboard: ['app'], methods: ['getState', 'click'], coordinateSpace: 'screenshot-pixels', browser: false }
+const capabilities: CuaCapabilities = { platform: 'macos', systemInput: true, moveBy: true, sessionLocked: false, permissions: { accessibility: true, screenRecording: false }, appLevelAccessibility: true, keyboard: ['app'], methods: ['getState', 'click'], coordinateSpace: 'screenshot-pixels', browser: false }
 
 function windowInfo(windowId: string) {
   return { windowId, appName: 'Editor', title: `Document ${windowId}`, bounds, isOnScreen: true, onCurrentSpace: null }
@@ -269,6 +269,47 @@ describe('background window restoration', () => {
 })
 
 describe('mouseMove across observations', () => {
+  it('dispatches signed movement independently of window snapshots', async () => {
+    const f = fixture()
+    const win = await (await f.api.getApp('Editor')).getWindow('23')
+    const options = { moveBy: true, useSystemInput: true } as const
+    for (const observed of [false, true]) {
+      if (observed) await win.getAccessibilityTree()
+      await win.mouseMove([-32, 4], options)
+      expect(f.dispatch).toHaveBeenLastCalledWith({ method: 'mouseMove', params: {
+        appHandle: 'app-17', windowId: '23', x: -32, y: 4, moveBy: true, useSystemInput: true,
+      } })
+    }
+    f.dispatch.mockClear()
+    await expect(win.mouseMove(element('0'), options)).rejects.toThrow('pair')
+    await expect(win.mouseMove([1.2, 3], options)).rejects.toThrow()
+    for (const invalid of [{ moveBy: true }, { ...options, useSystemInput: false }, { ...options, normalized: true }]) {
+      await expect(Reflect.apply(win.mouseMove, win, [[1, 2], invalid])).rejects.toThrow()
+    }
+    expect(f.dispatch).not.toHaveBeenCalled()
+  })
+
+  it('reports unsupported movement on Windows without issuing a pointer request', async () => {
+    const f = fixture()
+    f.setCapabilities({ ...capabilities, platform: 'windows', moveBy: false })
+    const win = await (await f.api.getApp('Editor')).getWindow('23')
+    f.dispatch.mockClear()
+    await expect(win.mouseMove([5, 6], { moveBy: true, useSystemInput: true })).rejects.toThrow('moveBy is not supported')
+    expect(f.dispatch).not.toHaveBeenCalled()
+  })
+
+  it('rejects old program options before treating a window ratio as pixels', async () => {
+    const f = fixture()
+    const win = await (await f.api.getApp('Editor')).getWindow('23')
+    const options = { normalized: false, relative: true }
+    f.dispatch.mockClear()
+    await expect(win.mouseMove([1, 2], options)).rejects.toThrow('normalized')
+    await expect(win.click([1, 2], options)).rejects.toThrow('normalized')
+    await expect(win.drag([1, 2], [3, 4], options)).rejects.toThrow('normalized')
+    await expect(win.scroll({ ...options, x: 1, y: 2, deltaLinesX: 0, deltaLinesY: 1 })).rejects.toThrow('normalized')
+    expect(f.dispatch).not.toHaveBeenCalled()
+  })
+
   it('moves to an AX element then into a popup without inserting clicks or restoring a point', async () => {
     const f = fixture()
     f.setWindows(['23', '24'])
@@ -872,24 +913,24 @@ describe('screenshots', () => {
 })
 
 describe('input actions', () => {
-  it('passes explicit relative mode to every coordinate gesture and rejects it on element ids', async () => {
+  it('passes explicit normalized mode to every coordinate gesture and rejects it on element ids', async () => {
     const f = fixture()
     const app = await f.api.getApp('Editor')
     await app.getAccessibilityTree()
     const window = await app.getWindow('23')
     await window.getAccessibilityTree()
-    await window.click([500, 250], { relative: true })
-    await window.mouseMove([500, 250], { relative: true })
-    await window.drag([0, 0], [999, 999], { relative: true })
-    await window.scroll({ x: 500, y: 250, relative: true, deltaLinesX: 0, deltaLinesY: -1 })
+    await window.click([500, 250], { normalized: true })
+    await window.mouseMove([500, 250], { normalized: true })
+    await window.drag([0, 0], [999, 999], { normalized: true })
+    await window.scroll({ x: 500, y: 250, normalized: true, deltaLinesX: 0, deltaLinesY: -1 })
     expect(f.dispatch.mock.calls.slice(-4).map(([request]) => request.params)).toEqual([
-      expect.objectContaining({ x: 500, y: 250, relative: true }),
-      expect.objectContaining({ x: 500, y: 250, relative: true }),
-      expect.objectContaining({ fromX: 0, toX: 999, relative: true }),
-      expect.objectContaining({ x: 500, y: 250, relative: true }),
+      expect.objectContaining({ x: 500, y: 250, normalized: true }),
+      expect.objectContaining({ x: 500, y: 250, normalized: true }),
+      expect.objectContaining({ fromX: 0, toX: 999, normalized: true }),
+      expect.objectContaining({ x: 500, y: 250, normalized: true }),
     ])
-    await expect(window.click(element('1'), { relative: true })).rejects.toThrow()
-    await expect(window.mouseMove(element('1'), { relative: true })).rejects.toThrow()
+    await expect(window.click(element('1'), { normalized: true })).rejects.toThrow()
+    await expect(window.mouseMove(element('1'), { normalized: true })).rejects.toThrow()
   })
 
   it('keeps the selected window when scroll options include another target identity', async () => {
@@ -948,8 +989,8 @@ describe('input actions', () => {
   it.each<[string, (surfaces: Surfaces) => Promise<unknown>]>([
     ['selectText text: Too small: expected string to have >=1 characters', ({ app }) => app.selectText(element('0'), '')],
     ['mouseMove x: Invalid input: expected number, received NaN', ({ window }) => window.mouseMove([NaN, 0])],
-    ['mouseMove x: Too big: expected number to be <=999', ({ window }) => window.mouseMove([1000, 0], { relative: true })],
-    ['click relative: not accepted for these arguments', ({ window }) => window.click(element('650'), { relative: true })],
+    ['mouseMove x: Too big: expected number to be <=999', ({ window }) => window.mouseMove([1000, 0], { normalized: true })],
+    ['click normalized: not accepted for these arguments', ({ window }) => window.click(element('650'), { normalized: true })],
   ])('reports a readable validation failure: %s', async (message, run) => {
     const f = fixture()
     const app = await f.api.getApp('Editor')
@@ -1211,15 +1252,15 @@ it('forwards provider options while retaining the selected target and coordinate
     appHandle: 'app-17', windowId: '23', snapshotId: 'snapshot-1', elementId: '0', trackingMode: 'precise',
   } })
   await win.getScreenshot()
-  const pixelOptions = { relative: false, useSystemInput: true, trackingMode: 'precise', x: 222 }
+  const pixelOptions = { normalized: false, useSystemInput: true, trackingMode: 'precise', x: 222 }
   await win.mouseMove([30, 40], pixelOptions)
   expect(f.dispatch).toHaveBeenLastCalledWith({ method: 'mouseMove', params: {
-    appHandle: 'app-17', snapshotId: 'snapshot-1', windowId: '23', x: 30, y: 40, relative: false, useSystemInput: true, trackingMode: 'precise',
+    appHandle: 'app-17', snapshotId: 'snapshot-1', windowId: '23', x: 30, y: 40, normalized: false, useSystemInput: true, trackingMode: 'precise',
   } })
-  const relativeOptions = { relative: true, trackingMode: 'coarse' }
-  await win.mouseMove([250, 750], relativeOptions)
+  const normalizedOptions = { normalized: true, trackingMode: 'coarse' }
+  await win.mouseMove([250, 750], normalizedOptions)
   expect(f.dispatch).toHaveBeenLastCalledWith({ method: 'mouseMove', params: {
-    appHandle: 'app-17', snapshotId: 'snapshot-1', windowId: '23', x: 250, y: 750, relative: true, trackingMode: 'coarse',
+    appHandle: 'app-17', snapshotId: 'snapshot-1', windowId: '23', x: 250, y: 750, normalized: true, trackingMode: 'coarse',
   } })
 })
 
