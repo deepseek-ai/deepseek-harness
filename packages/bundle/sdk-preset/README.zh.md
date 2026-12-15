@@ -105,7 +105,7 @@ bundle 只能列出自己包内的 patch 文件，所以 `presets/` 下的文件
 
 #### Token 影响
 
-取决于所选 preset：`standard` 和 `cordis` 发送完整的工具列表，`ptc` 发送 `run_code` 和生成的工具 SDK 段落，`chat` 和 `minimal` 发送完整 persona 和各自的少量工具。
+取决于所选 preset：`standard` 和 `cordis` 发送完整的工具列表，`ptc` 发送 `run_code` 和生成的工具 SDK 段落，`chat` 和 `minimal` 发送完整 persona 和各自的少量工具。即便 Host 增加了其他工具，[聊天预设](../web-app/README.zh.md#use-this-package)也将 SDK Agent 可调用的工具限制为相同的网页工具。
 
 #### KV Cache 影响
 

@@ -105,7 +105,7 @@ The system prompt sections, tool names and schemas, runtime context, skill catal
 
 #### Token effect
 
-That of the selected preset: `standard` and `cordis` send the full tool roster, `ptc` sends `run_code` with the generated tool SDK section, and `chat` and `minimal` send a complete persona and their few tools.
+That of the selected preset: `standard` and `cordis` send the full tool roster, `ptc` sends `run_code` with the generated tool SDK section, and `chat` and `minimal` send a complete persona and their few tools. The [Chat preset](../web-app/README.md#use-this-package) limits the SDK Agent to the same Web tools even when the Host adds other tools.
 
 #### KV Cache effect
 
