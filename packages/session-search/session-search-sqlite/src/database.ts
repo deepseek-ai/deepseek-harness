@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-session-search-sqlite/database
  */
 
-import type { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite'
 import { mkdir, open, stat } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -147,7 +147,7 @@ export async function openSearchDatabase(
     db.exec(`PRAGMA journal_mode = ${journalMode.toUpperCase()}; PRAGMA synchronous = NORMAL;`)
 
     if (resolvedSource !== undefined) {
-      db.prepare('ATTACH DATABASE ? AS persist').run(`${pathToFileURL(resolvedSource).href}?mode=ro`)
+      runStatement(db.prepare('ATTACH DATABASE ? AS persist'), `${pathToFileURL(resolvedSource).href}?mode=ro`)
       verifyAttachedPersistence(db, resolvedSource)
     }
     return db
@@ -160,6 +160,21 @@ export async function openSearchDatabase(
       { cause: error },
     )
   }
+}
+
+/**
+ * Execute a write statement without converting SQLite's `last_insert_rowid()` to `number`: FTS5 tombstone
+ * writes leave internal segment block ids above `Number.MAX_SAFE_INTEGER` on the connection.
+ * @param statement - prepared SQLite statement.
+ * @param params - bound input values.
+ * @returns big-integer write counts and `lastInsertRowid`.
+ */
+export function runStatement(
+  statement: StatementSync,
+  ...params: SQLInputValue[]
+): { changes: number | bigint; lastInsertRowid: number | bigint } {
+  statement.setReadBigInts(true)
+  return statement.run(...params)
 }
 
 /**

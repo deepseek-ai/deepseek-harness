@@ -4,6 +4,7 @@
  */
 
 import type { DatabaseSync } from 'node:sqlite'
+import { runStatement } from './database.ts'
 import { readOne, readRow } from './rows.ts'
 
 /** What an update of the index left outstanding. */
@@ -80,5 +81,5 @@ export function readCursor(db: DatabaseSync, name: string): number {
  * @param value - new value.
  */
 export function writeCursor(db: DatabaseSync, name: string, value: number): void {
-  db.prepare('UPDATE search_meta SET cursors = json_set(cursors, ?, ?) WHERE singleton = 1').run(`$.${name}`, value)
+  runStatement(db.prepare('UPDATE search_meta SET cursors = json_set(cursors, ?, ?) WHERE singleton = 1'), `$.${name}`, value)
 }

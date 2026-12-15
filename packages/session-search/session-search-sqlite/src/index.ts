@@ -26,7 +26,7 @@ import SessionSearchService, {
   type SessionSearchWithinQuery,
   type SessionSearchWithinResult,
 } from '@deepseek-ai/dsh-session-search'
-import { openSearchDatabase, rebuildDerivedTables, transaction, type SearchJournalMode } from './database.ts'
+import { openSearchDatabase, rebuildDerivedTables, runStatement, transaction, type SearchJournalMode } from './database.ts'
 import type { ExtractionConfig } from './extract.ts'
 import { defaultIndexPath } from './index-path.ts'
 import { compileQuery } from './match.ts'
@@ -417,7 +417,7 @@ export class SqliteSessionSearch extends SessionSearchService {
     index.stopped = true
     while (index.writes.size > 0) await Promise.allSettled([...index.writes])
     if (index.source instanceof PersistenceSource) await index.source.settled()
-    index.db.prepare('DELETE FROM writers WHERE instance = ?').run(index.instance)
+    runStatement(index.db.prepare('DELETE FROM writers WHERE instance = ?'), index.instance)
     index.source.close()
     index.db.close()
     this.index = undefined
@@ -449,9 +449,9 @@ export class SqliteSessionSearch extends SessionSearchService {
         const meta = readMeta(db)
         if (meta === undefined || meta.sourceTag !== tag || meta.optionsKey !== optionsKey || source.outdated(meta.event)) {
           rebuildDerivedTables(db, this.sql)
-          db.prepare("INSERT INTO search_meta (singleton, source_tag, options_key, cursors) VALUES (1, ?, ?, '{}')").run(tag, optionsKey)
+          runStatement(db.prepare("INSERT INTO search_meta (singleton, source_tag, options_key, cursors) VALUES (1, ?, ?, '{}')"), tag, optionsKey)
         }
-        db.prepare('INSERT INTO writers (instance, pid) VALUES (?, ?)').run(instance, process.pid)
+        runStatement(db.prepare('INSERT INTO writers (instance, pid) VALUES (?, ?)'), instance, process.pid)
         binding?.source.attach(db, writer)
       })
       return { db, searcher, source, instance, current, writes: new Set(), stopped: false }

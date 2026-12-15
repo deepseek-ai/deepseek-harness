@@ -8,7 +8,7 @@
 
 import type { DatabaseSync } from 'node:sqlite'
 import { setImmediate as yieldToLoop } from 'node:timers/promises'
-import { transaction } from './database.ts'
+import { runStatement, transaction } from './database.ts'
 import { decodeStoredEventData, extractEventFields, indexedEventTypes, type ExtractionConfig } from './extract.ts'
 import { EVENT_ROW, readOne, readRow, readRows, type RowOf } from './rows.ts'
 import { readCursor, writeCursor, type IndexProgress, type IndexSource } from './source.ts'
@@ -57,7 +57,10 @@ export class AttachedStoreSource implements IndexSource {
       }
       if (this.restoredBatch()) continue
       // Archived Segments are read once restored; until then the index lacks part of the stored history.
-      if (!this.forwardBatch()) return { idle: true, complete: !this.waitsForRestore() }
+      if (!this.forwardBatch()) {
+        this.forgetAbsent()
+        return { idle: true, complete: !this.waitsForRestore() }
+      }
       await yieldToLoop()
     }
     return { idle: false, complete: false }
@@ -68,7 +71,11 @@ export class AttachedStoreSource implements IndexSource {
       this.start()
       const head = readRow(this.db.prepare(`SELECT session_key, session_id, cwd, created_at, origin, parent_session, head_segment_id
         FROM persist.sessions WHERE session_id = ?`).get(sessionId), SESSION_HEAD_ROW)
-      if (head === undefined || head.created_at === null) return true
+      if (head === undefined || head.created_at === null) {
+        const indexed = readRow(this.db.prepare('SELECT session_key FROM sessions WHERE session_id = ?').get(sessionId), { session_key: 'int' })
+        if (indexed !== undefined) this.evictSessions([indexed.session_key])
+        return true
+      }
       const key = this.addSession(head)
       // The build already read every event from the frontier through the forward cursor.
       const rows = this.db.prepare(this.sql.text('session-events')).all(sessionId, this.frontier(), readCursor(this.db, 'event'), this.eventTypes)
@@ -90,7 +97,35 @@ export class AttachedStoreSource implements IndexSource {
 
   /** Report whether some Segment archived before indexing still waits to be restored. */
   private waitsForRestore(): boolean {
-    return this.db.prepare('SELECT 1 AS present FROM pending_cold LIMIT 1').get() !== undefined
+    return this.db.prepare('SELECT 1 AS present FROM pending_cold AS c JOIN paths AS p ON p.owner = c.segment_id WHERE c.first_seq < p.end_seq LIMIT 1').get() !== undefined
+  }
+
+  /** Forget indexed Sessions the store no longer holds, while keeping Segments other Sessions still share. */
+  private forgetAbsent(): void {
+    transaction(this.db, () => {
+      const absent = readRows(this.db.prepare(`SELECT m.session_key FROM sessions AS m
+        LEFT JOIN persist.sessions AS p ON p.session_key = m.session_key AND p.session_id = m.session_id
+        WHERE p.session_key IS NULL OR p.created_at IS NULL`).all(), { session_key: 'int' })
+      if (absent.length > 0) this.evictSessions(absent.map(row => row.session_key))
+    })
+  }
+
+  private evictSessions(sessionKeys: readonly number[]): void {
+    const owners = new Set<number>()
+    for (const sessionKey of sessionKeys) {
+      for (const path of this.writer.paths(sessionKey)) owners.add(path.owner)
+      for (const table of ['paths', 'titles', 'sessions']) {
+        runStatement(this.db.prepare(`DELETE FROM ${table} WHERE session_key = ?`), sessionKey)
+      }
+    }
+    for (const owner of owners) {
+      if (this.db.prepare('SELECT 1 AS present FROM paths WHERE owner = ? LIMIT 1').get(owner) !== undefined) continue
+      if (this.db.prepare(`SELECT 1 AS present FROM persist.sessions AS s
+        JOIN persist.segment_paths AS sp ON sp.segment_id = s.head_segment_id
+        WHERE s.created_at IS NOT NULL AND sp.member_id = ? LIMIT 1`).get(owner) !== undefined) continue
+      this.writer.removeDocs(owner, 0)
+      runStatement(this.db.prepare('DELETE FROM pending_cold WHERE segment_id = ?'), owner)
+    }
   }
 
   /** Point the descending frontier above the newest stored event, and the forward cursor at it; later calls keep it. */
@@ -127,8 +162,8 @@ export class AttachedStoreSource implements IndexSource {
     // A single-Session query may have indexed the event before the build reached it.
     if (this.writer.hasEvent(row.segment_id, row.seq)) return
     if (row.codec === ARCHIVED_CODEC) {
-      this.db.prepare(`INSERT INTO pending_cold (segment_id, first_seq) VALUES (?, ?)
-        ON CONFLICT (segment_id) DO UPDATE SET first_seq = min(first_seq, excluded.first_seq)`).run(row.segment_id, row.seq)
+      runStatement(this.db.prepare(`INSERT INTO pending_cold (segment_id, first_seq) VALUES (?, ?)
+        ON CONFLICT (segment_id) DO UPDATE SET first_seq = min(first_seq, excluded.first_seq)`), row.segment_id, row.seq)
       return
     }
     this.indexEvent(row)
@@ -178,7 +213,7 @@ export class AttachedStoreSource implements IndexSource {
       const rows = readRows(this.db.prepare(this.sql.text('restored-events')).all(segment, this.eventTypes), EVENT_ROW)
       this.writer.removeDocs(segment, 0)
       for (const row of rows) this.indexEvent(row)
-      this.db.prepare('DELETE FROM pending_cold WHERE segment_id = ?').run(segment)
+      runStatement(this.db.prepare('DELETE FROM pending_cold WHERE segment_id = ?'), segment)
       return true
     })
   }

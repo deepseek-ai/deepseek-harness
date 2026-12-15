@@ -373,4 +373,42 @@ describe('configuration and request validation', () => {
       .rejects.toMatchObject({ code: 'SESSION_SEARCH_SOURCE_UNAVAILABLE' })
     await rm(partial)
   })
+
+  it('evicts deleted Sessions from attached stores while preserving Segments that forks or unindexed Sessions still share', async () => {
+    const store = await sessionStore()
+    store.session({ id: 'parent', createdAt: 1000 })
+    store.events('parent', [
+      { seq: 0, type: 'assistant/message', data: assistant('inherited ember') },
+      { seq: 1, type: 'assistant/message', data: assistant('parent tail') },
+    ])
+    store.session({ id: 'fork', createdAt: 2000, forkOf: { session: 'parent', baseSeq: 1 } })
+    store.events('fork', [{ seq: 1, type: 'assistant/message', data: assistant('fork leaf') }])
+    store.session({ id: 'cold-only', createdAt: 3000 })
+    store.events('cold-only', [{ seq: 0, type: 'assistant/message', data: assistant('glacier') }])
+    store.evict('cold-only')
+    const search = await store.mount({ queryWaitMs: 0 })
+    await vi.waitFor(async () => {
+      expect((await search.search({ query: 'ember' })).items.map(hit => hit.sessionId).sort()).toEqual(['fork', 'parent'])
+    })
+    expect((await search.search({ query: 'ember' })).complete).toBe(false)
+
+    // Single-Session lookup evicts a deleted Session immediately while keeping fork Segment docs.
+    store.session({ id: 'late-fork', createdAt: 4000, forkOf: { session: 'parent', baseSeq: 1 } })
+    const release = holdSlice()
+    store.db.prepare('DELETE FROM sessions WHERE session_id IN (?, ?)').run('parent', 'fork')
+    await expect(search.searchSession({ sessionId: SessionId('parent'), query: 'ember' }))
+      .rejects.toMatchObject({ code: 'SESSION_SEARCH_SESSION_NOT_FOUND' })
+    await expect(search.searchSession({ sessionId: SessionId('fork'), query: 'ember' }))
+      .rejects.toMatchObject({ code: 'SESSION_SEARCH_SESSION_NOT_FOUND' })
+    release.release()
+    await release.outcome
+    expect((await search.searchSession({ sessionId: SessionId('late-fork'), query: 'ember' })).items.map(item => item.seq)).toEqual([0])
+
+    // Cross-Session update evicts remaining deleted Sessions and clears orphaned cold-Segment bookkeeping.
+    store.db.prepare('DELETE FROM sessions WHERE session_id IN (?, ?)').run('late-fork', 'cold-only')
+    await vi.waitFor(async () => {
+      expect(await search.search({ query: 'ember' })).toEqual({ items: [], hasMore: false, complete: true })
+    })
+    expect(await ids(search, { query: 'parent tail' })).toEqual([])
+  })
 })

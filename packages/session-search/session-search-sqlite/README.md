@@ -94,7 +94,7 @@ Disk indexes stay on the local machine. Changing a default cache key does not er
 
 Live events in this process are buffered until a query. A gap or a buffer of more than 10,000 searchable events falls back to persistence. Disposing a Session drops its buffer. When instances share an index, the instance and process id identify live events that another process has not persisted yet.
 
-**Attached SQLite source.** The provider attaches the source with `mode=ro` and follows its append-only Session and event cursors in transactions of `indexBatchEvents`. It indexes missing archived events after restoration and retains already indexed text through archival. Replacing the source file invalidates the old index, even when the replacement is a backup with identical cursors. In-flight readers of the replaced index fail with `SESSION_SEARCH_INDEX_FAILED`.
+**Attached SQLite source.** The provider attaches the source with `mode=ro` and follows its append-only Session and event cursors in transactions of `indexBatchEvents`. Sessions removed from the store are evicted while Segments that forks still reference remain searchable. It indexes missing archived events after restoration and retains already indexed text through archival. Replacing the source file invalidates the old index, even when the replacement is a backup with identical cursors. In-flight readers of the replaced index fail with `SESSION_SEARCH_INDEX_FAILED`.
 
 | Source file | Role |
 |---|---|

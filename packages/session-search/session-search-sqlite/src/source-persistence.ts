@@ -15,7 +15,7 @@ import { errorMessage } from '@deepseek-ai/dsh-error'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import { SessionSearchError } from '@deepseek-ai/dsh-session-search'
-import { processRuns, transaction } from './database.ts'
+import { processRuns, runStatement, transaction } from './database.ts'
 import { extractEventFields, indexedEventTypes, type ExtractionConfig } from './extract.ts'
 import { readRow, readRows, type RowOf } from './rows.ts'
 import type { IndexProgress, IndexSource } from './source.ts'
@@ -293,8 +293,8 @@ export class PersistenceSource implements IndexSource {
         if (event.seq < state.indexed_count) continue
         writer.addEvent(state.session_key, event.seq, event.time, extractEventFields(event.type, event.data, this.extraction))
       }
-      db.prepare('UPDATE stored_sessions SET indexed_count = max(indexed_count, ?), live_writer = ? WHERE session_key = ?')
-        .run(buffer.through + 1, this.instance, state.session_key)
+      runStatement(db.prepare('UPDATE stored_sessions SET indexed_count = max(indexed_count, ?), live_writer = ? WHERE session_key = ?'),
+        buffer.through + 1, this.instance, state.session_key)
     })
     buffer.first = undefined
     buffer.events = []
@@ -449,10 +449,10 @@ export class PersistenceSource implements IndexSource {
         writer.addEvent(key, seq, event.time, extractEventFields(event.type, event.data, this.extraction))
       }
       const digest = this.hashEvents(events, hashed, events.length, hash).digest('hex')
-      db.prepare(`INSERT INTO stored_sessions (session_key, revision, stored_count, prefix_hash, header_hash, indexed_count, inherited, live_writer)
+      runStatement(db.prepare(`INSERT INTO stored_sessions (session_key, revision, stored_count, prefix_hash, header_hash, indexed_count, inherited, live_writer)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (session_key) DO UPDATE SET revision = excluded.revision,
-        stored_count = excluded.stored_count, prefix_hash = excluded.prefix_hash, indexed_count = excluded.indexed_count, live_writer = excluded.live_writer`)
-        .run(key, revision, events.length, digest, headerHash, live?.indexed_count ?? events.length, start, live?.live_writer ?? null)
+        stored_count = excluded.stored_count, prefix_hash = excluded.prefix_hash, indexed_count = excluded.indexed_count, live_writer = excluded.live_writer`),
+      key, revision, events.length, digest, headerHash, live?.indexed_count ?? events.length, start, live?.live_writer ?? null)
     })
     this.failed.delete(header.id)
   }

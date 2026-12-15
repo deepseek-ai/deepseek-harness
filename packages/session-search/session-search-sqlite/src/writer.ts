@@ -8,6 +8,7 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
 import type { SessionSearchField } from '@deepseek-ai/dsh-session-search'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { runStatement } from './database.ts'
 import type { ExtractedEventFields } from './extract.ts'
 import { readRow, readRows } from './rows.ts'
 import { cjkGrams, decodeStoredText, encodeStoredText, type TextFolder } from './text.ts'
@@ -71,9 +72,8 @@ export class IndexWriter {
    * @returns the Session's key.
    */
   addSession(header: IndexedSessionHeader, key?: number): number {
-    this.db.prepare(`INSERT INTO sessions (session_key, session_id, cwd, created_at, origin, parent_session) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT (session_id) DO NOTHING`)
-      .run(key ?? null, header.sessionId, header.cwd, header.createdAt, header.origin, header.parentSession)
+    runStatement(this.db.prepare(`INSERT INTO sessions (session_key, session_id, cwd, created_at, origin, parent_session) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (session_id) DO NOTHING`), key ?? null, header.sessionId, header.cwd, header.createdAt, header.origin, header.parentSession)
     return (readRow(this.db.prepare('SELECT session_key FROM sessions WHERE session_id = ?').get(header.sessionId),
       { session_key: 'int' }) as { session_key: number }).session_key
   }
@@ -85,7 +85,7 @@ export class IndexWriter {
    */
   setPaths(sessionKey: number, paths: readonly IndexPath[]): void {
     const insert = this.db.prepare('INSERT OR REPLACE INTO paths (owner, session_key, end_seq) VALUES (?, ?, ?)')
-    for (const path of paths) insert.run(path.owner, sessionKey, path.endSeq)
+    for (const path of paths) runStatement(insert, path.owner, sessionKey, path.endSeq)
     this.refreshTitle(sessionKey)
   }
 
@@ -124,12 +124,12 @@ export class IndexWriter {
       // Titles stay plain text: they are short, and Session rows read them directly.
       const docId = this.insertDoc(owner, seq, time, fieldCode(field), field === 'title' ? text : encodeStoredText(text), text)
       if (field === 'title') {
-        this.db.prepare(`INSERT INTO titles (session_key, doc_id)
+        runStatement(this.db.prepare(`INSERT INTO titles (session_key, doc_id)
           SELECT p.session_key, ? FROM paths AS p
           LEFT JOIN titles AS t ON t.session_key = p.session_key
           LEFT JOIN docs AS current ON current.doc_id = t.doc_id
           WHERE p.owner = ? AND ? < p.end_seq AND (current.seq IS NULL OR current.seq < ?)
-          ON CONFLICT (session_key) DO UPDATE SET doc_id = excluded.doc_id`).run(docId, owner, seq, seq)
+          ON CONFLICT (session_key) DO UPDATE SET doc_id = excluded.doc_id`), docId, owner, seq, seq)
       }
     }
     return fields.length > 0
@@ -148,10 +148,10 @@ export class IndexWriter {
     const deleteGrams = this.db.prepare('DELETE FROM cjk_fts WHERE rowid = ?')
     for (const row of removed) {
       if (row.field === 0) continue
-      deletePosting.run(row.doc_id)
-      deleteGrams.run(row.doc_id)
+      runStatement(deletePosting, row.doc_id)
+      runStatement(deleteGrams, row.doc_id)
     }
-    this.db.prepare('DELETE FROM docs WHERE owner = ? AND seq >= ? AND seq < ?').run(owner, fromSeq, endSeq)
+    runStatement(this.db.prepare('DELETE FROM docs WHERE owner = ? AND seq >= ? AND seq < ?'), owner, fromSeq, endSeq)
     const affected = readRows(this.db.prepare('SELECT session_key FROM paths WHERE owner = ?').all(owner), { session_key: 'int' })
     for (const { session_key: sessionKey } of affected) this.refreshTitle(sessionKey)
   }
@@ -166,10 +166,10 @@ export class IndexWriter {
     const sharing = readRows(this.db.prepare('SELECT session_key, end_seq FROM paths WHERE owner = ? AND session_key <> ? ORDER BY session_key')
       .all(sessionKey, sessionKey), { session_key: 'int', end_seq: 'int' })
     for (const path of sharing) this.copyDocs(sessionKey, path.session_key, path.end_seq)
-    this.db.prepare('DELETE FROM paths WHERE owner = ?').run(sessionKey)
+    runStatement(this.db.prepare('DELETE FROM paths WHERE owner = ?'), sessionKey)
     this.removeDocs(sessionKey, 0)
     for (const table of ['paths', 'titles', 'stored_sessions', 'sessions']) {
-      this.db.prepare(`DELETE FROM ${table} WHERE session_key = ?`).run(sessionKey)
+      runStatement(this.db.prepare(`DELETE FROM ${table} WHERE session_key = ?`), sessionKey)
     }
     for (const path of sharing) this.refreshTitle(path.session_key)
   }
@@ -183,10 +183,10 @@ export class IndexWriter {
       JOIN docs AS d ON d.owner = p.owner AND d.seq < p.end_seq AND d.field = 0
       WHERE p.session_key = ? ORDER BY d.seq DESC LIMIT 1`).get(sessionKey), { doc_id: 'int' })
     if (latest === undefined) {
-      this.db.prepare('DELETE FROM titles WHERE session_key = ?').run(sessionKey)
+      runStatement(this.db.prepare('DELETE FROM titles WHERE session_key = ?'), sessionKey)
     } else {
-      this.db.prepare('INSERT INTO titles (session_key, doc_id) VALUES (?, ?) ON CONFLICT (session_key) DO UPDATE SET doc_id = excluded.doc_id')
-        .run(sessionKey, latest.doc_id)
+      runStatement(this.db.prepare('INSERT INTO titles (session_key, doc_id) VALUES (?, ?) ON CONFLICT (session_key) DO UPDATE SET doc_id = excluded.doc_id'),
+        sessionKey, latest.doc_id)
     }
   }
 
@@ -208,13 +208,13 @@ export class IndexWriter {
    * @returns the doc's id.
    */
   private insertDoc(owner: number, seq: number, time: number, field: number, stored: string | Uint8Array, text: string): number {
-    const docId = Number(this.db.prepare('INSERT INTO docs (owner, seq, time, field, text) VALUES (?, ?, ?, ?, ?)')
-      .run(owner, seq, time, field, stored).lastInsertRowid)
+    const docId = Number(runStatement(this.db.prepare('INSERT INTO docs (owner, seq, time, field, text) VALUES (?, ?, ?, ?, ?)'),
+      owner, seq, time, field, stored).lastInsertRowid)
     if (field !== fieldCode('title')) {
       const folded = this.folder.foldText(text)
-      this.db.prepare('INSERT INTO docs_fts (rowid, text) VALUES (?, ?)').run(docId, folded)
+      runStatement(this.db.prepare('INSERT INTO docs_fts (rowid, text) VALUES (?, ?)'), docId, folded)
       const grams = cjkGrams(folded)
-      if (grams !== '') this.db.prepare('INSERT INTO cjk_fts (rowid, grams) VALUES (?, ?)').run(docId, grams)
+      if (grams !== '') runStatement(this.db.prepare('INSERT INTO cjk_fts (rowid, grams) VALUES (?, ?)'), docId, grams)
     }
     return docId
   }
