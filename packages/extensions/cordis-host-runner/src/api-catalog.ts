@@ -6069,16 +6069,16 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{UserQuestionError} `BAD_ANSWER` when the batch does not name each question of the call exactly once, or `REPLY_QUEUED` when a reply is already waiting for admission.'],
       },
       {
-        signature: '@Remote({ mode: \'stream\' }) async *attachWait(agent: Agent, waitId: QuestionWaitId, signal: AbortSignal): AsyncIterable<QuestionWaitEvent>',
-        description: 'Observe and optionally hold a claim on a live Host wait. Closing the stream releases its claim.',
-        parameters: [{ name: 'agent', description: 'Live root agent owning the question.' }, { name: 'waitId', description: 'Opaque wait handle forwarded in `request.wait.id`.' }, { name: 'signal', description: 'Remote stream cancellation, including Client disconnect.' }],
+        signature: '@Remote({ mode: \'stream\' }) async *attachTimeout(agent: Agent, timeoutId: QuestionTimeoutId, signal: AbortSignal): AsyncIterable<QuestionTimeoutEvent>',
+        description: 'Observe and optionally hold a claim on a live Host question timeout. Closing the stream releases its claim.',
+        parameters: [{ name: 'agent', description: 'Live root agent owning the question.' }, { name: 'timeoutId', description: 'Opaque timeout handle forwarded in `request.timeout.id`.' }, { name: 'signal', description: 'Remote stream cancellation, including Client disconnect.' }],
         returns: 'Remaining duration while counting and `{ held: true }` when permanently held, or no frames once ended.',
       },
       {
-        signature: '@Remote holdWait(agent: Agent, waitId: QuestionWaitId): boolean',
-        description: 'Permanently cancel countdown expiry for a pending wait so the Host waits indefinitely for the user\'s answer.',
-        parameters: [{ name: 'agent', description: 'Live root agent owning the question.' }, { name: 'waitId', description: 'Opaque wait handle forwarded in `request.wait.id`.' }],
-        returns: 'Whether the wait was still open when held.',
+        signature: '@Remote holdTimeout(agent: Agent, timeoutId: QuestionTimeoutId): boolean',
+        description: 'Permanently cancel expiry for a pending question timeout so the Host waits indefinitely for the user\'s answer.',
+        parameters: [{ name: 'agent', description: 'Live root agent owning the question.' }, { name: 'timeoutId', description: 'Opaque timeout handle forwarded in `request.timeout.id`.' }],
+        returns: 'Whether the timeout was still open when held.',
       },
       {
         signature: 'async askTimed( request: Omit<AskUserQuestionRequest, \'callId\' | \'timeoutMs\'> & { agent: Agent }, callId: ToolCallId, timeoutMs: number, ): Promise<TimedUserQuestionResult>',
@@ -7750,15 +7750,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AskUserQuestionRequest',
-    declaration: 'export interface AskUserQuestionRequest extends Omit<AskUserQuestionRequestEvent, \'wait\'> {\n    timeoutMs?: number;\n}',
+    declaration: 'export interface AskUserQuestionRequest extends Omit<AskUserQuestionRequestEvent, \'timeout\'> {\n    timeoutMs?: number;\n}',
   },
   {
     name: 'AskUserQuestionRequestEvent',
-    declaration: 'export interface AskUserQuestionRequestEvent {\n    questions: AskUserQuestionItem[];\n    agent?: Agent;\n    signal?: AbortSignal;\n    callId?: ToolCallId;\n    wait?: AskUserQuestionWait;\n}',
+    declaration: 'export interface AskUserQuestionRequestEvent {\n    questions: AskUserQuestionItem[];\n    agent?: Agent;\n    signal?: AbortSignal;\n    callId?: ToolCallId;\n    timeout?: AskUserQuestionTimeout;\n}',
   },
   {
-    name: 'AskUserQuestionWait',
-    declaration: 'export interface AskUserQuestionWait {\n    readonly id: QuestionWaitId;\n    readonly timeoutMs: number;\n    readonly onTimeout: \'continue\' | \'reject\';\n}',
+    name: 'AskUserQuestionTimeout',
+    declaration: 'export interface AskUserQuestionTimeout {\n    readonly id: QuestionTimeoutId;\n    readonly onExpire: \'continue\' | \'reject\';\n}',
   },
   {
     name: 'AssembleContext',
@@ -11381,12 +11381,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export abstract class PtcRuntime extends Service {\n    abstract readonly language: string;\n    abstract readonly isolation: string;\n    get programFormat(): PtcProgramFormat;\n    get retainsState(): boolean;\n    release(owner: object): Promise<void>;\n    registerEnvironmentInitializer(program: string): () => Promise<void>;\n    get executionInstructions(): string;\n    get sandboxMode(): SandboxMode | undefined;\n    get timeout(): {\n        defaultMs: number;\n        maxMs: number;\n    } | undefined;\n    constructor(ctx: Context);\n    abstract resolve(request: PtcRunRequest): PtcRunSpec;\n    abstract run(spec: PtcRunSpec): Promise<PtcRunResult>;\n}',
   },
   {
-    name: 'QuestionWaitEvent',
-    declaration: 'export type QuestionWaitEvent = {\n    readonly held: false;\n    readonly remainingMs: number;\n} | {\n    readonly held: true;\n};',
+    name: 'QuestionTimeoutEvent',
+    declaration: 'export type QuestionTimeoutEvent = {\n    readonly held: false;\n    readonly remainingMs: number;\n} | {\n    readonly held: true;\n};',
   },
   {
-    name: 'QuestionWaitId',
-    declaration: 'export type QuestionWaitId = Branded<\'QuestionWaitId\'>;',
+    name: 'QuestionTimeoutId',
+    declaration: 'export type QuestionTimeoutId = Branded<\'QuestionTimeoutId\'>;',
   },
   {
     name: 'QueueAction',

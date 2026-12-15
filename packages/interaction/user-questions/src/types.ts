@@ -143,22 +143,20 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
   }
 }
 
-/** Opaque Host-issued wait handle passed to `attachWait` and `holdWait`. */
-export type QuestionWaitId = Branded<'QuestionWaitId'>
+/** Opaque Host-issued timeout handle passed to `attachTimeout` and `holdTimeout`. */
+export type QuestionTimeoutId = Branded<'QuestionTimeoutId'>
 
-/** Stream event yielded by `attachWait`: remaining duration while counting, or permanent hold. */
-export type QuestionWaitEvent =
+/** Stream event yielded by `attachTimeout`: remaining duration while counting, or permanent hold. */
+export type QuestionTimeoutEvent =
   | { readonly held: false; readonly remainingMs: number }
   | { readonly held: true }
 
-/** Host-owned countdown wait that Clients observe via `attachWait` and permanently clear via `holdWait`. */
-export interface AskUserQuestionWait {
-  /** Opaque Host-issued handle passed to `attachWait` and `holdWait`. */
-  readonly id: QuestionWaitId
-  /** Initial timeout duration configured by the Host, in milliseconds. */
-  readonly timeoutMs: number
-  /** Disposition on expiry: `continue` lets the agent keep working; `reject` fails `ask()` with `ASK_TIMED_OUT`. */
-  readonly onTimeout: 'continue' | 'reject'
+/** Host-owned timeout handle that Clients observe via `attachTimeout` and permanently hold via `holdTimeout`. */
+export interface AskUserQuestionTimeout {
+  /** Opaque Host-issued handle passed to `attachTimeout` and `holdTimeout`. */
+  readonly id: QuestionTimeoutId
+  /** Outcome when the timeout expires: `continue` lets the agent keep working; `reject` fails `ask()` with `ASK_TIMED_OUT`. */
+  readonly onExpire: 'continue' | 'reject'
 }
 
 /** Client-safe payload declared for the user-question answerer waterfall. */
@@ -171,8 +169,8 @@ export interface AskUserQuestionRequestEvent {
   signal?: AbortSignal
   /** Durable tool-call identity when this request belongs to a projection-tracked `ask_user_question` call. */
   callId?: ToolCallId
-  /** Host-owned countdown wait claimed via `attachWait` and permanently cleared via `holdWait`. */
-  wait?: AskUserQuestionWait
+  /** Host-owned timeout observed via `attachTimeout` and permanently held via `holdTimeout`. */
+  timeout?: AskUserQuestionTimeout
 }
 
 declare module '@deepseek-ai/cordis' {

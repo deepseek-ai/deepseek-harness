@@ -55,7 +55,7 @@ const SESSION_READS = [
   'session/attachment', 'session/control',
   'session/events', 'session/follow', 'session/list', 'session/observeEvent', 'session/observeProjections',
   'session/observeState', 'session/page', 'session/projections', 'session/state', 'session/wait',
-  'sessionReferenceResolver/candidates', 'userQuestions/answer', 'userQuestions/attachWait',
+  'sessionReferenceResolver/candidates', 'userQuestions/answer', 'userQuestions/attachTimeout',
   'skills/list', 'toolResults/watch',
   'workspace/follow',
 ] as const

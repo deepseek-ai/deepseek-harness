@@ -221,17 +221,17 @@ async function answerQuestion(
   const sessionId = ctx.sessions.scopeOf(owner)
   if (sessionId === undefined) return next()
   const callId = request.callId
-  const wait = request.wait
+  const timeout = request.timeout
   const card = cards.ensure(sessionId, request.questions, callId)
   const claimLifetime = new AbortController()
   const claimSignal = request.signal === undefined ? claimLifetime.signal
     : AbortSignal.any([claimLifetime.signal, request.signal])
-  let claim: ReturnType<typeof ctx.remote.userQuestions.attachWait> | undefined
+  let claim: ReturnType<typeof ctx.remote.userQuestions.attachTimeout> | undefined
   let claimEnded: Promise<never> | undefined
   let delegateRequest: (() => void) | undefined
-  const releaseClaim = wait !== undefined
+  const releaseClaim = timeout !== undefined
     ? ctx.effect(() => {
-      claim = ctx.remote.userQuestions.attachWait(sessionId, wait.id, claimSignal)
+      claim = ctx.remote.userQuestions.attachTimeout(sessionId, timeout.id, claimSignal)
       return async () => {
         delegateRequest?.()
         claimLifetime.abort()
@@ -248,34 +248,34 @@ async function answerQuestion(
     const opening = iterator === undefined ? undefined : await iterator.next()
     if (opening?.done === true) return await next()
     const initiallyHeld = opening?.value.held === true
-    const holdOnHost = wait?.onTimeout === 'reject'
+    const holdOnHost = timeout?.onExpire === 'reject'
       ? (): void => {
-        void ctx.remote.userQuestions.holdWait(sessionId, wait.id).catch((_error: unknown) => {
-          // Best-effort clear; if the connection or wait already ended, local hold is sufficient.
+        void ctx.remote.userQuestions.holdTimeout(sessionId, timeout.id).catch((_error: unknown) => {
+          // Best-effort clear; if the connection or timeout already ended, local hold is sufficient.
         })
       }
       : undefined
     const deadline = opening === undefined || opening.value.held
       ? undefined
       : Date.now() + opening.value.remainingMs
-    let waitOptions: { onTimeout: 'continue' | 'reject'; hold?: () => void } | undefined
-    if (wait !== undefined) {
-      waitOptions = holdOnHost === undefined
-        ? { onTimeout: wait.onTimeout }
-        : { onTimeout: wait.onTimeout, hold: holdOnHost }
+    let timeoutOptions: { onExpire: 'continue' | 'reject'; hold?: () => void } | undefined
+    if (timeout !== undefined) {
+      timeoutOptions = holdOnHost === undefined
+        ? { onExpire: timeout.onExpire }
+        : { onExpire: timeout.onExpire, hold: holdOnHost }
     }
     const waterfall = createWaterfallRequest(
       deadline,
       claimSignal,
       (channel, withdrawn) => { card.pending.detachWaterfall(channel, withdrawn) },
-      waitOptions,
+      timeoutOptions,
     )
     // Cancellation may win between the first claim frame and this continuation.
     // The request has already settled, so its channel must never reach the card.
     if (claimSignal.aborted) return await waterfall.result
     delegateRequest = () => { waterfall.channel.delegate() }
     card.pending.attachWaterfall(waterfall.channel)
-    if (wait?.onTimeout === 'reject' && !initiallyHeld) {
+    if (timeout?.onExpire === 'reject' && !initiallyHeld) {
       let wasVisible = isMainViewSession(ctx.sessions, sessionId)
       stopSessionWatch = ctx.sessions.list.subscribe(() => {
         const visible = isMainViewSession(ctx.sessions, sessionId)

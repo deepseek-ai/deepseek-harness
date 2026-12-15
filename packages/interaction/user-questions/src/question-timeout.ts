@@ -1,8 +1,8 @@
-/** Foreground question lifetime, Client claims, and permanent holds; durable question state stays in the projection. */
-import type { QuestionWaitEvent } from './types.ts'
+/** Host-owned question timeout lifetime, Client claims, and permanent holds; durable question state stays in the projection. */
+import type { QuestionTimeoutEvent } from './types.ts'
 
-/** One live foreground wait with Client observation (`attach`) and permanent cancellation of expiry (`hold`). */
-export class TimedQuestionWait {
+/** One live Host question timeout with Client observation (`attach`) and permanent cancellation of expiry (`hold`). */
+export class QuestionTimeout {
   private readonly controller = new AbortController()
   private readonly completion = Promise.withResolvers<void>()
   private readonly claims = new Set<() => void>()
@@ -14,9 +14,9 @@ export class TimedQuestionWait {
   /**
    * @param deadline - Host-clock deadline in epoch milliseconds.
    * @param parent - Calling Turn's cancellation signal.
-   * @param timeoutError - Business error used to settle an expired wait.
-   * @param pauseOnClaim - When true, pauses the Host timer while any Client holds an `attach` stream (`onTimeout: 'continue'`).
-   *   When false, the Host timer remains active until `hold()` is called (`onTimeout: 'reject'`).
+   * @param timeoutError - Business error used to settle an expired timeout.
+   * @param pauseOnClaim - When true, pauses the Host timer while any Client holds an `attach` stream (`onExpire: 'continue'`).
+   *   When false, the Host timer remains active until `hold()` is called (`onExpire: 'reject'`).
    */
   constructor(
     readonly deadline: number,
@@ -32,10 +32,10 @@ export class TimedQuestionWait {
   /** Cancellation shared with the foreground waterfall, not with the calling Turn. */
   get signal(): AbortSignal { return this.controller.signal }
 
-  /** Settles when the wait is cancelled, expires, or is disposed. */
+  /** Settles when the timeout is cancelled, expires, or is disposed. */
   get done(): Promise<void> { return this.completion.promise }
 
-  /** Whether the Host timer expired before the wait was held, answered, or aborted. */
+  /** Whether the Host timer expired before the timeout was held, answered, or aborted. */
   get timedOut(): boolean { return this.expired }
 
   private isHeld(): boolean { return this.held }
@@ -57,8 +57,8 @@ export class TimedQuestionWait {
   }
 
   /**
-   * Permanently cancel countdown expiry while the question stays open, and notify attached Clients.
-   * @returns Whether the wait was still open when held.
+   * Permanently cancel expiry while the question stays open, and notify attached Clients.
+   * @returns Whether the timeout was still open when held.
    */
   hold(): boolean {
     if (this.signal.aborted) return false
@@ -72,11 +72,11 @@ export class TimedQuestionWait {
   }
 
   /**
-   * Observe and optionally claim the wait for one answer UI until its stream closes or the question settles.
+   * Observe and optionally claim the timeout for one answer UI until its stream closes or the question settles.
    * @param signal - This business stream's cancellation lifetime.
    * @returns Remaining duration while counting, followed by `{ held: true }` if held; completion releases the claim.
    */
-  async *attach(signal: AbortSignal): AsyncIterable<QuestionWaitEvent> {
+  async *attach(signal: AbortSignal): AsyncIterable<QuestionTimeoutEvent> {
     if (this.isEnded(signal)) return
     if (this.pauseOnClaim && !this.isHeld() && this.claims.size === 0 && Date.now() >= this.deadline) {
       this.expire()

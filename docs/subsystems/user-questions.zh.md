@@ -93,11 +93,11 @@ interface AskUserQuestionItem {
 
 ```ts type-equiv
 /** Request for a human answer. */
-interface AskUserQuestionRequest extends Omit<AskUserQuestionRequestEvent, 'wait'> {
+interface AskUserQuestionRequest extends Omit<AskUserQuestionRequestEvent, 'timeout'> {
   /**
    * Optional Host-enforced timeout in milliseconds for a blocking request.
-   * When set, the Host attaches a `wait` with `onTimeout: 'reject'`; unless a
-   * Client holds the wait before expiry, `ask()` rejects with
+   * When set, the Host attaches a `timeout` with `onExpire: 'reject'`; unless a
+   * Client holds the timeout before expiry, `ask()` rejects with
    * `UserQuestionError(..., 'ASK_TIMED_OUT')`.
    */
   timeoutMs?: number
@@ -128,29 +128,27 @@ interface AskUserQuestionAnswer {
 }
 ```
 
-计时回答器收到 `callId`（用于持久化卡片标识）和 `wait: { id, timeoutMs, onTimeout: 'continue' }`。带 `timeoutMs` 的阻塞请求收到 `wait: { id, timeoutMs, onTimeout: 'reject' }` 且不带 `callId`。两种情况下，Client 都打开 `attachWait(agent, wait.id, signal)` 获取 Host 计算的剩余时长（或 `{ held: true }`）；传输层转发原事件，不检查或改写这些字段。只有 `callId` 而没有 `wait` 表示无限期等待的具名卡片请求；两者均缺省则表示不带卡片 key 的无限期阻塞请求。
+计时回答器收到 `callId`（用于持久化卡片标识）和 `timeout: { id, onExpire: 'continue' }`。带 `timeoutMs` 的阻塞请求收到 `timeout: { id, onExpire: 'reject' }` 且不带 `callId`。两种情况下，Client 都打开 `attachTimeout(agent, timeout.id, signal)` 获取 Host 计算的剩余时长（或 `{ held: true }`）；传输层转发原事件，不检查或改写这些字段。只有 `callId` 而没有 `timeout` 表示无限期等待的具名卡片请求；两者均缺省则表示不带卡片 key 的无限期阻塞请求。
 
 ```ts type-equiv
-/** Opaque Host-issued wait handle passed to `attachWait` and `holdWait`. */
-type QuestionWaitId = Branded<'QuestionWaitId'>
+/** Opaque Host-issued timeout handle passed to `attachTimeout` and `holdTimeout`. */
+type QuestionTimeoutId = Branded<'QuestionTimeoutId'>
 ```
 
 ```ts type-equiv
-/** Stream event yielded by `attachWait`: remaining duration while counting, or permanent hold. */
-type QuestionWaitEvent =
+/** Stream event yielded by `attachTimeout`: remaining duration while counting, or permanent hold. */
+type QuestionTimeoutEvent =
   | { readonly held: false; readonly remainingMs: number }
   | { readonly held: true }
 ```
 
 ```ts type-equiv
-/** Host-owned countdown wait that Clients observe via `attachWait` and permanently clear via `holdWait`. */
-interface AskUserQuestionWait {
-  /** Opaque Host-issued handle passed to `attachWait` and `holdWait`. */
-  readonly id: QuestionWaitId
-  /** Initial timeout duration configured by the Host, in milliseconds. */
-  readonly timeoutMs: number
-  /** Disposition on expiry: `continue` lets the agent keep working; `reject` fails `ask()` with `ASK_TIMED_OUT`. */
-  readonly onTimeout: 'continue' | 'reject'
+/** Host-owned timeout handle that Clients observe via `attachTimeout` and permanently hold via `holdTimeout`. */
+interface AskUserQuestionTimeout {
+  /** Opaque Host-issued handle passed to `attachTimeout` and `holdTimeout`. */
+  readonly id: QuestionTimeoutId
+  /** Outcome when the timeout expires: `continue` lets the agent keep working; `reject` fails `ask()` with `ASK_TIMED_OUT`. */
+  readonly onExpire: 'continue' | 'reject'
 }
 ```
 
@@ -165,8 +163,8 @@ interface AskUserQuestionRequestEvent {
   signal?: AbortSignal
   /** Durable tool-call identity when this request belongs to a projection-tracked `ask_user_question` call. */
   callId?: ToolCallId
-  /** Host-owned countdown wait claimed via `attachWait` and permanently cleared via `holdWait`. */
-  wait?: AskUserQuestionWait
+  /** Host-owned timeout observed via `attachTimeout` and permanently held via `holdTimeout`. */
+  timeout?: AskUserQuestionTimeout
 }
 ```
 
@@ -179,7 +177,7 @@ interface AskUserQuestionRequestEvent {
 type TimedUserQuestionResult = AskUserQuestionAnswer | { pending: true; callId: ToolCallId }
 ```
 
-Client 等待流通过业务 Remote stream 表达，不等同于 Gateway 投递。`TimedQuestionWait` 保存原 Host deadline。对于 `onTimeout: 'continue'`（`askTimed`），计时器仅在没有接手记录时运行：`attachWait` 发出 `{ held: false, remainingMs }`，Client 用本地时钟倒计时，聚焦、编辑和「慢慢回答」状态仍归本地所有，stream 取消释放相应接手记录并在最后一个接手方离开后由 Host 恢复原 deadline。对于 `onTimeout: 'reject'`（带 `timeoutMs` 的阻塞式 `ask`），Host 计时器在被观察期间继续运行，直到 owner Client 调用 `holdWait` 永久取消超时并向所有已连接的 Client 广播 `{ held: true }`；否则 Host 中止 waterfall 专属的 signal 并以 `ASK_TIMED_OUT` 拒绝 `ask()`，不取消 Turn。Gateway 与 `api-remotes` 不包含问答专属计时策略。
+Client 超时流通过业务 Remote stream 表达，不等同于 Gateway 投递。`QuestionTimeout` 保存原 Host deadline。对于 `onExpire: 'continue'`（`askTimed`），计时器仅在没有接手记录时运行：`attachTimeout` 发出 `{ held: false, remainingMs }`，Client 用本地时钟倒计时，聚焦、编辑和「慢慢回答」状态仍归本地所有，stream 取消释放相应接手记录并在最后一个接手方离开后由 Host 恢复原 deadline。对于 `onExpire: 'reject'`（带 `timeoutMs` 的阻塞式 `ask`），Host 计时器在被观察期间继续运行，直到 owner Client 调用 `holdTimeout` 永久取消超时并向所有已连接的 Client 广播 `{ held: true }`；否则 Host 中止 waterfall 专属的 signal 并以 `ASK_TIMED_OUT` 拒绝 `ask()`，不取消 Turn。Gateway 与 `api-remotes` 不包含问答专属计时策略。
 
 `userQuestions` Session 投影把现有事件折叠成可回答的问题集合与已结算的集合；不记录任何等待状态、聚焦状态或 deadline。每个 `request/header` 都记录了模型看到的确切工具 schema。只有请求头声明了带 `timeout` 参数的 timed `ask_user_question` schema，投影才跟踪原生调用；阻塞式 legacy 工具从不声明它。原生 `tool/call` 打开一个问题。`tool/result` 只在两种情况下把它标为 `continued`：带 pending 载荷，或是 Session resume 修复补写的 `TOOL_OUTCOME_UNKNOWN` 合成结果；回答批次把它连同该批次移入 `settled`，其他结果或失败都丢弃它。`run_code` 的 PTC 子调用若在 `tool/ptc-dispatch` 结果中返回 pending，也会进入投影，尽管请求头只列出 `run_code`。迟到回复在消息获准成为 `user/message` 时，才把已继续的问题连同消息中的回答批次移入 `settled`：计时调用自己的结果记录的是超时，transcript 行无处可读用户最终的选择。排队的回复可在准入前取消，此时问题仍可回答。回复正文不含可读批次时，该调用以零答案结算；回复指向的调用已不在可回答集合中时不改变任何内容。
 
@@ -297,21 +295,21 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 @Remote answer(agent: Agent, callId: ToolCallId, answer: AskUserQuestionAnswer): boolean
 
 /**
- * Observe and optionally hold a claim on a live Host wait. Closing the stream releases its claim.
+ * Observe and optionally hold a claim on a live Host question timeout. Closing the stream releases its claim.
  * @param agent - Live root agent owning the question.
- * @param waitId - Opaque wait handle forwarded in `request.wait.id`.
+ * @param timeoutId - Opaque timeout handle forwarded in `request.timeout.id`.
  * @param signal - Remote stream cancellation, including Client disconnect.
  * @returns Remaining duration while counting and `{ held: true }` when permanently held, or no frames once ended.
  */
-@Remote({ mode: 'stream' }) async *attachWait(agent: Agent, waitId: QuestionWaitId, signal: AbortSignal): AsyncIterable<QuestionWaitEvent>
+@Remote({ mode: 'stream' }) async *attachTimeout(agent: Agent, timeoutId: QuestionTimeoutId, signal: AbortSignal): AsyncIterable<QuestionTimeoutEvent>
 
 /**
- * Permanently cancel countdown expiry for a pending wait so the Host waits indefinitely for the user's answer.
+ * Permanently cancel expiry for a pending question timeout so the Host waits indefinitely for the user's answer.
  * @param agent - Live root agent owning the question.
- * @param waitId - Opaque wait handle forwarded in `request.wait.id`.
- * @returns Whether the wait was still open when held.
+ * @param timeoutId - Opaque timeout handle forwarded in `request.timeout.id`.
+ * @returns Whether the timeout was still open when held.
  */
-@Remote holdWait(agent: Agent, waitId: QuestionWaitId): boolean
+@Remote holdTimeout(agent: Agent, timeoutId: QuestionTimeoutId): boolean
 
 /**
  * Foreground wait whose first settlement the Client decides: the Client

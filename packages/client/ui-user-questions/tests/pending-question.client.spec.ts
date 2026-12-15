@@ -206,7 +206,7 @@ describe('PendingQuestion', () => {
       const onHold = vi.fn()
       const card = new PendingQuestion(SID, QUESTIONS)
       const req = createWaterfallRequest(Date.now() + 3_000, undefined, (c, w) => { card.detachWaterfall(c, w) }, {
-        onTimeout: 'reject',
+        onExpire: 'reject',
         hold: onHold,
       })
       card.attachWaterfall(req.channel)
@@ -234,7 +234,7 @@ describe('PendingQuestion', () => {
       const secondHold = vi.fn()
       const secondCard = new PendingQuestion(SID, QUESTIONS)
       const secondReq = createWaterfallRequest(Date.now() + 5_000, undefined, (c, w) => { secondCard.detachWaterfall(c, w) }, {
-        onTimeout: 'reject',
+        onExpire: 'reject',
         hold: secondHold,
       })
       secondCard.attachWaterfall(secondReq.channel)
@@ -248,7 +248,7 @@ describe('PendingQuestion', () => {
       // Attaching a wait that was already held on Host starts in the held state.
       const preheldCard = new PendingQuestion(SID, QUESTIONS)
       const preheldReq = createWaterfallRequest(undefined, undefined, (c, w) => { preheldCard.detachWaterfall(c, w) }, {
-        onTimeout: 'reject',
+        onExpire: 'reject',
         hold: vi.fn(),
       })
       preheldCard.attachWaterfall(preheldReq.channel)

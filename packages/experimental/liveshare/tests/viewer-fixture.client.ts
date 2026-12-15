@@ -433,7 +433,7 @@ const FIXTURE_SESSION_READS = [
   'goals/clear', 'goals/complete', 'goals/create', 'goals/pause', 'goals/resume', 'job/list', 'job/follow',
   'session/attachment', 'session/control', 'session/follow', 'session/list',
   'session/page', 'session/projections', 'sessionReferenceResolver/candidates', 'skills/list',
-  'userQuestions/answer', 'userQuestions/attachWait', 'workspace/follow',
+  'userQuestions/answer', 'userQuestions/attachTimeout', 'workspace/follow',
 ] as const
 
 /** Endpoint actions the owner's share policy allows a reader on the global resource. */

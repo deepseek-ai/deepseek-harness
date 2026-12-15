@@ -268,7 +268,7 @@ describe('ask_user_question tool', () => {
     })
     // The legacy request stays unkeyed: its Client card has no tool call row to
     // reopen from, so closing that card still cancels the whole request.
-    expect(seen[0]?.wait).toBeUndefined()
+    expect(seen[0]?.timeout).toBeUndefined()
     expect(seen[0]?.agent).toBeUndefined()
     expect(seen[0]?.questions).toEqual([{ id: 'continue', question: 'Continue?' }])
 
@@ -341,7 +341,7 @@ describe('ask_user_question tool', () => {
       // the tool call row, and the wait itself stays indefinite.
       callId: 'ask-1',
     }])
-    expect(seen[0]?.wait).toBeUndefined()
+    expect(seen[0]?.timeout).toBeUndefined()
   })
 
   it('passes recommended option labels through without adding schema fields', async () => {
@@ -502,7 +502,7 @@ describe('ask_user_question tool', () => {
     })
 
     expect(seen[0]?.callId).toBe('ask-timeout')
-    expect(seen[0]?.wait).toEqual({ id: expect.any(String) as string, timeoutMs: 1_000, onTimeout: 'continue' })
+    expect(seen[0]?.timeout).toEqual({ id: expect.any(String) as string, onExpire: 'continue' })
     expect(settled).toMatchObject({
       isError: false,
       value: { pending: true, callId: 'ask-timeout' },

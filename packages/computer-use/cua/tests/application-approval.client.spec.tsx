@@ -123,7 +123,7 @@ it('forwards blocking countdown updates to the shared card and clears them on in
     }])
     const clearedOnHost = vi.fn()
     const request = createWaterfallRequest(Date.now() + 30_000, undefined, () => {}, {
-      onTimeout: 'reject',
+      onExpire: 'reject',
       hold: clearedOnHost,
     })
     pending.attachWaterfall(request.channel)

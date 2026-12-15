@@ -69,7 +69,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'job/follow': 'reader-session-read', // the page follows one background job of a visible Session
   'sessionReferenceResolver/candidates': 'reader-session-read', // the page lists sessions for an @ reference
   'userQuestions/answer': 'reader-session-read', // the page answers a pending question of a visible Session
-  'userQuestions/attachWait': 'reader-session-read', // the page joins a pending question of a visible Session
+  'userQuestions/attachTimeout': 'reader-session-read', // the page joins a pending question timeout of a visible Session
   'session/attachment': 'reader-session-read', // the page reads an attachment of a visible Session
   'session/follow': 'reader-session-read', // the page follows a visible Session
   'session/page': 'reader-session-read', // the page reads a visible Session page
@@ -115,7 +115,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'account/startSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/watch': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/watchExpiry': 'owner-only', // owner account and sign-in; the served page never reads it
-  'userQuestions/holdWait': 'owner-only', // owner permanently holds a pending question or approval countdown
+  'userQuestions/holdTimeout': 'owner-only', // owner permanently holds a pending question or approval timeout
   'commands/execute': 'owner-only', // owner executes a slash command
   'job/kill': 'owner-only', // owner background jobs
   'session/create': 'owner-only', // owner creates a Session

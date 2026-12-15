@@ -24,7 +24,7 @@ kind: "package-reference"
 <a id="service-userquestionservice-ctx-key-userquestions"></a>
 ## 提出问题
 
-当工作无法在没有答案的情况下继续时调用 `ask()`。为阻塞式 `ask()` 传入 `timeoutMs` 会启动由 Host 持有的倒计时等待（`wait: { id, timeoutMs, onTimeout: 'reject' }`），且不会进入 `userQuestions` projection。Client 通过 `attachWait` 观察剩余时长与 hold 广播，owner Client 在用户关注到请求后通过 `holdWait` 永久取消 Host 超时；否则 Host 会中止 waterfall 并以 `ASK_TIMED_OUT` 拒绝 `ask()`（无回答方时仍立即返回 `NO_PROVIDER`）。当 agent 可以在一段前台等待后继续独立工作时调用 `askTimed()`（附带 `callId` 与 `wait: { id, timeoutMs, onTimeout: 'continue' }`）。回答 UI 通过 `attachWait` 接手等待，取得 Host 计算的剩余时长，并用本地时钟倒计时。没有接手方时，包括最后一个 Client 断开之后，服务在原 deadline 放行模型。`userQuestions` projection 从工具调用、其结果和最终回复派生持久问题；Client 接手状态不落盘。
+当工作无法在没有答案的情况下继续时调用 `ask()`。为阻塞式 `ask()` 传入 `timeoutMs` 会启动由 Host 持有的超时（`timeout: { id, onExpire: 'reject' }`），且不会进入 `userQuestions` projection。Client 通过 `attachTimeout` 观察剩余时长与 hold 广播，owner Client 在用户关注到请求后通过 `holdTimeout` 永久取消 Host 超时；否则 Host 会中止 waterfall 并以 `ASK_TIMED_OUT` 拒绝 `ask()`（无回答方时仍立即返回 `NO_PROVIDER`）。当 agent 可以在一段前台等待后继续独立工作时调用 `askTimed()`（附带 `callId` 与 `timeout: { id, onExpire: 'continue' }`）。回答 UI 通过 `attachTimeout` 接手超时，取得 Host 计算的剩余时长，并用本地时钟倒计时。没有接手方时，包括最后一个 Client 断开之后，服务在原 deadline 放行模型。`userQuestions` projection 从工具调用、其结果和最终回复派生持久问题；Client 接手状态不落盘。
 
 对于单选题，`custom` 会覆盖选中的选项，且 `selected` 为空。对于多选题，`custom` 可以补充 `selected` 中的标签。UI 可以把跳过的条目保留为 `{ id, selected: [] }`，既维持现有回答形态，也保留该批次中的其他回答。`ask_user_question` 工具告诉模型，`selected` 为空且没有 `custom` 的条目表示用户跳过，因此回答方不能用这种形式表示其他回答。
 
@@ -37,7 +37,7 @@ kind: "package-reference"
 <a id="role"></a>
 ## 职责
 
-`UserQuestionService` 拥有每个 `TimedQuestionWait`、可取消的 Client 接手记录和无人接手计时器。有人接手时，倒计时与聚焦／编辑决策归 Client 所有。无人接手时超时只中止前台请求的 signal 并返回 pending，不中止 Turn。`userQuestions` projection 从现有 Session 事件记录开放、已继续和已结算的计时调用：原生调用按记录的工具 schema 识别，PTC 子调用在结果为 pending 时进入投影。`answer` RPC 验证每个问题恰有一条回答，且每个已继续的调用只接收一条排队中的回复；第二条回复以 `REPLY_QUEUED` 失败。回复被丢弃后，问题仍可回答。迟到批次保留在投影中，因为原工具结果包含的是超时而不是该回答。
+`UserQuestionService` 拥有每个 `QuestionTimeout`、可取消的 Client 接手记录和无人接手计时器。有人接手时，倒计时与聚焦／编辑决策归 Client 所有。无人接手时超时只中止前台请求的 signal 并返回 pending，不中止 Turn。`userQuestions` projection 从现有 Session 事件记录开放、已继续和已结算的计时调用：原生调用按记录的工具 schema 识别，PTC 子调用在结果为 pending 时进入投影。`answer` RPC 验证每个问题恰有一条回答，且每个已继续的调用只接收一条排队中的回复；第二条回复以 `REPLY_QUEUED` 失败。回复被丢弃后，问题仍可回答。迟到批次保留在投影中，因为原工具结果包含的是超时而不是该回答。
 
 <a id="model-experience"></a>
 ## 模型体验

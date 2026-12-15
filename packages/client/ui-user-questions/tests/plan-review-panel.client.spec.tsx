@@ -401,7 +401,7 @@ describe('PlanReviewPanel', () => {
     const carrier = new PendingQuestion(SID, questions())
     const onClear = vi.fn()
     const request = createWaterfallRequest(Date.now() + 30_000, undefined, () => {}, {
-      onTimeout: 'reject',
+      onExpire: 'reject',
       hold: onClear,
     })
     carrier.attachWaterfall(request.channel)

@@ -127,8 +127,8 @@ function questionError(code: QuestionRejectionCode): Error {
 export interface QuestionWaterfallChannel {
   /** Client-clock deadline in epoch milliseconds; absent for an untimed or already-held question. */
   readonly deadline: number | undefined
-  /** Timeout disposition when a Host wait backs this channel. */
-  readonly onTimeout?: 'continue' | 'reject'
+  /** Timeout outcome when a Host timeout backs this channel. */
+  readonly onExpire?: 'continue' | 'reject'
   /** Notify the Host when `takeTime()` permanently holds the countdown. */
   readonly hold?: () => void
   /** Resolve the Host waterfall with the whole answer batch. */
@@ -171,14 +171,14 @@ export interface QuestionWaterfallRequest {
  * @param deadline - Client-clock deadline in epoch milliseconds derived from the business claim's remaining duration.
  * @param signal - Delivery lifetime of the forwarded request.
  * @param onSettle - Called once with the channel when it settles, and whether the request signal ended it.
- * @param wait - Optional Host-wait timeout behavior (`onTimeout`) and Host-side hold callback (`hold`).
+ * @param timeout - Optional Host timeout outcome (`onExpire`) and Host-side hold callback (`hold`).
  * @returns The channel to attach and the promise the listener awaits.
  */
 export function createWaterfallRequest(
   deadline: number | undefined,
   signal: AbortSignal | undefined,
   onSettle: (channel: QuestionWaterfallChannel, withdrawn: boolean) => void,
-  wait?: { readonly onTimeout?: 'continue' | 'reject'; readonly hold?: () => void },
+  timeout?: { readonly onExpire?: 'continue' | 'reject'; readonly hold?: () => void },
 ): QuestionWaterfallRequest {
   const completion = Promise.withResolvers<QuestionAnswer>()
   const delegated = Symbol('pending question delegated')
@@ -195,8 +195,8 @@ export function createWaterfallRequest(
   }
   const channel: QuestionWaterfallChannel = {
     deadline,
-    ...(wait?.onTimeout === undefined ? {} : { onTimeout: wait.onTimeout }),
-    ...(wait?.hold === undefined ? {} : { hold: wait.hold }),
+    ...(timeout?.onExpire === undefined ? {} : { onExpire: timeout.onExpire }),
+    ...(timeout?.hold === undefined ? {} : { hold: timeout.hold }),
     resolve: (answer) => { finish(() => { completion.resolve(answer) }) },
     reject: (code) => { finish(() => { completion.reject(questionError(code)) }) },
     delegate: () => { finish(() => { completion.reject(delegated) }) },
@@ -378,7 +378,7 @@ export class PendingQuestion {
    */
   #reschedule(): void {
     const counting = this.#deadline !== undefined
-      && (this.#waterfall?.onTimeout !== 'reject' || Date.now() < this.#deadline)
+      && (this.#waterfall?.onExpire !== 'reject' || Date.now() < this.#deadline)
     const wanted = counting && !this.#closed
     if (wanted === (this.#timer !== undefined)) return
     if (!wanted) {
@@ -394,7 +394,7 @@ export class PendingQuestion {
     /* v8 ignore next -- #reschedule clears the interval in the same publish that drops the deadline. */
     if (deadline === undefined) return
     if (Date.now() >= deadline) {
-      if (this.#waterfall?.onTimeout === 'reject') {
+      if (this.#waterfall?.onExpire === 'reject') {
         this.publish()
         return
       }
@@ -411,8 +411,8 @@ export class PendingQuestion {
   attachWaterfall(channel: QuestionWaterfallChannel): void {
     this.#waterfall = channel
     this.#withdrawn = false
-    this.#timedWait = channel.deadline !== undefined || channel.onTimeout !== undefined
-    if (channel.onTimeout !== undefined && channel.deadline === undefined) {
+    this.#timedWait = channel.deadline !== undefined || channel.onExpire !== undefined
+    if (channel.onExpire !== undefined && channel.deadline === undefined) {
       this.#held = true
     }
     if (!this.#held && !this.#engaged) {

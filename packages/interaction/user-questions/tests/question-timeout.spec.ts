@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { TimedQuestionWait } from '../src/timed-wait.ts'
+import { QuestionTimeout } from '../src/question-timeout.ts'
 
-const waits: TimedQuestionWait[] = []
+const waits: QuestionTimeout[] = []
 afterEach(() => {
   for (const wait of waits.splice(0)) wait.close(new Error('test ended'))
   vi.useRealTimers()
@@ -10,7 +10,7 @@ afterEach(() => {
 function start(parent?: AbortSignal, pauseOnClaim = true) {
   vi.useFakeTimers()
   const timeout = new Error('question timed out')
-  const wait = new TimedQuestionWait(Date.now() + 5_000, parent, timeout, pauseOnClaim)
+  const wait = new QuestionTimeout(Date.now() + 5_000, parent, timeout, pauseOnClaim)
   waits.push(wait)
   return { wait, timeout }
 }
