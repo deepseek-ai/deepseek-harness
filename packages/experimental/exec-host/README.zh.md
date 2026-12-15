@@ -51,11 +51,14 @@ kind: "package-reference"
 
 两个字节上限均不得小于 1024，且 `maxFrameBytes` 不得大于 `maxMessageBytes`。完整字段参考见生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-exec-host)。
 
+<a id="registry-and-execution"></a>
 ### 注册表与执行
 
 提供方通过 `ctx.effect(() => ctx.execHosts.register(info, transport))` 将 `{ handle, displayName }` 与 `ExecHostTransport` 一同注册。`ctx.execHosts.handle(value)` 接受非空标识符，不解析其格式。句柄重复会失败；显示名称无需唯一。`list()` 返回公开元数据的快照，`get(handle)` 返回当前注册项的元数据。连接细节由提供方保管。
 
 不带载荷的 `exec-hosts/change` 事件在每次注册和每次实际生效的注销时各触发一次，触发时 `list()` 和 `get(handle)` 已反映该变化。展示执行主机的消费方（例如主机选择器）在该事件触发时重新读取 `list()`。监听器同步运行，可以注册或运行执行主机；监听器失败会被记录日志，且不会撤销该变化。
+
+等待连接的调用可以观察这次打开过程：`capabilities(handle, { signal, progress })` 接受一个带 `stage(stage)` 和 `log(level, message)` 的报告器。注册表以 `ExecHostOpenContext.progress` 的形式把同一类报告器交给每个传输实现，并把每条报告送达等待这次打开的各个调用；在打开进行中加入的调用首先收到这次打开当前所处的阶段，加入时连接已经打开的调用收不到任何报告。阶段是 `connect`、`platform`、`node`、`daemon`、`ripgrep` 或 `start` 之一，在打开过程进入该阶段时报告：传输实现报告自身的阶段，可以省略某个阶段，注册表在认证守护进程之前报告 `start`。日志行的级别为 `info`、`warn` 或 `error`，会截断到 2000 个 UTF-16 码元，且不会拆开代理对；打开失败时，其错误消息作为最后一行报告。守护进程在握手之前挂断后重新连接的调用，也会报告第二次打开。抛出异常的报告器会被记录日志，且不影响这次打开。
 
 `ctx.execHosts.define(fn, options)` 绑定函数、其结果校验和发起端处理函数，并返回 `ExecHostRunner`。发起端方法名称是定义时 `options.handlers` 的自有属性名；之后添加到该对象上的名称不会成为发起端方法，对这些名称的调用也不会得到处理，而每次发起端调用都在到达时从该对象上查找其处理函数。使用执行主机句柄、参数和 `{ signal }` 调用该运行器时，函数在该执行主机上最多运行一次。定义时不与任何执行主机通信，也不要求执行主机已注册，因此插件加载时创建的定义可用于之后在任意执行主机上的每次调用。注册表为每个注册项复用一个连接，并独立连接不同执行主机。注销提供方会移除其元数据并关闭连接。同一定义之后以同一句柄进行的调用会解析到该句柄的新注册项；已在进行的运行不会切换到替代注册项。
 

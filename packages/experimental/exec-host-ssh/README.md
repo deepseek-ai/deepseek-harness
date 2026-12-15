@@ -62,6 +62,10 @@ Install `ssh` and `ssh-keygen` locally and mount this provider beside the regist
 
 The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-exec-host-ssh) owns the exhaustive field reference. Set a distinct handle when separate registrations would otherwise collide. Display names never select an execution host.
 
+### Connection progress
+
+While a connection opens, the provider reports that it entered the `connect`, `platform`, `node`, `daemon` and `ripgrep` stages, and diagnostic log lines, through the [open's progress reporter](../exec-host/README.md#registry-and-execution). The registry adds the `start` stage. Logs name the resolved SSH destination, the platform and version, the Node and `rg` used from the destination's `PATH`, the cache hit or the download and upload path, the installed paths, and the failure cause; they contain no credentials. Cancelling the opening call aborts the running SSH commands once no other call waits for the same open. A nonfatal ripgrep failure logs a warning while the connection still succeeds, and a later open on the same provider logs that it skips ripgrep setup and omits the stage.
+
 ### Host keys
 
 Each open reads effective destination settings with `ssh -G`. Existing keys in the configured known-hosts files are checked with `StrictHostKeyChecking=yes`. A changed key is never re-trusted automatically.
@@ -132,6 +136,7 @@ The provider contributes metadata and a transport; it implements no function-exe
 | [`src/openssh.ts`](src/openssh.ts) | Effective settings, host-key verification and command launch |
 | [`src/bootstrap/node-runtime.ts`](src/bootstrap/node-runtime.ts), [`src/bootstrap/runtime-platform.ts`](src/bootstrap/runtime-platform.ts), [`src/bootstrap/node-installer-posix.ts`](src/bootstrap/node-installer-posix.ts), [`src/bootstrap/node-installer-windows.ts`](src/bootstrap/node-installer-windows.ts) | Select releases and sources, bound each mirror attempt, detect the destination and the Node on its `PATH`, and pass each operation as arguments to a static POSIX or PowerShell installer |
 | [`src/bootstrap/binary-install.ts`](src/bootstrap/binary-install.ts) | Installation from the destination with a host download and upload fallback, and bounded local file reads shared by both installers |
+| [`src/progress.ts`](src/progress.ts) | The reporter that discards progress, the default of a setup phase that runs outside an opening connection, as a file copy's does |
 
 </details>
 

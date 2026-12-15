@@ -1585,6 +1585,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the execution hosts and the selection.',
       },
       {
+        signature: '@Remote({ mode: \'stream\' }) async* connect(handle: string, signal: AbortSignal): AsyncIterable<ExecHostOptionConnectProgress>',
+        description: 'Open or reuse one execution host\'s connection, so the directory browser that follows it reads an already connected host. The stream ends once the connection is open, at once when it already is, and carries what the open reports from the moment this call joins it.',
+        parameters: [{ name: 'handle', description: 'execution host handle from {@link ExecHostOptionState.hosts}.' }, { name: 'signal', description: 'abort while connecting.' }],
+        returns: 'the stages the open enters and the lines of its diagnostic log, in order.',
+        throws: ['RemoteError `execHostOption/unknown-host` when no execution host has the handle, or `execHostOption/unavailable` when the host cannot be reached or the Host runs no execution-host registry.'],
+      },
+      {
         signature: '@Remote async listDirectories(handle: string, path: string | undefined, signal: AbortSignal): Promise<ExecHostOptionListing>',
         description: 'List one directory of an execution host, as the browser dialog lists it. Omitting `path` lists the execution host\'s home directory.',
         parameters: [{ name: 'handle', description: 'execution host handle from {@link ExecHostOptionState.hosts}.' }, { name: 'path', description: 'absolute directory to list, or undefined for the execution host\'s home directory.' }, { name: 'signal', description: 'aborts the read.' }],
@@ -1647,9 +1654,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the file\'s absolute path on the execution host, once the copy succeeds.',
       },
       {
-        signature: 'async capabilities(handle: ExecHostHandle, options: { readonly signal: AbortSignal }): Promise<ExecHostCapabilities>',
+        signature: 'async capabilities( handle: ExecHostHandle, options: { readonly signal: AbortSignal; readonly progress?: ExecHostOpenProgressReporter }, ): Promise<ExecHostCapabilities>',
         description: 'Read what one execution host\'s daemon reports about itself: its platform, its working directory, its canonical home directory, and its sandbox capability. Opens or reuses the execution host\'s connection, so the facts are those of the daemon serving this registration; a daemon that goes idle and restarts reports the facts of its replacement.',
-        parameters: [{ name: 'handle', description: 'provider-owned execution host identifier.' }, { name: 'options', description: 'cancellation while the connection opens.' }],
+        parameters: [{ name: 'handle', description: 'provider-owned execution host identifier.' }, { name: 'options', description: 'cancellation while the connection opens, and an optional reporter that receives the open\'s progress while this call waits for it: first the stage an open already in flight is in, then every stage and diagnostic line. A call that reconnects after the daemon hung up reports the second open as well, and a reporter that throws is logged without affecting the open.' }],
         returns: 'the daemon\'s platform, working directory, canonical home directory, and sandbox capability.',
         throws: ['{ExecHostError} `EXEC_HOST_UNREACHABLE` when the daemon cannot be reached, `EXEC_HOST_DISPOSED` after disposal, and a transport\'s own `HarnessError`.'],
       },
@@ -3887,7 +3894,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote enabled(): boolean',
         description: 'Read the collection policy.',
         parameters: [],
-        returns: 'whether this Host currently accepts Desktop analytics.',
+        returns: 'whether this Host currently accepts analytics for its profile.',
       },
       {
         signature: '@Remote({ mode: \'stream\' }) async *watchPolicy(signal: AbortSignal): AsyncIterable<boolean>',
@@ -3897,7 +3904,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async report(event: ProductEvent): Promise<void>',
-        description: 'Submit selected Desktop fields with cached static environment and fresh identity. The first intake waits for bounded environment queries; concurrent intakes share them. Missing identity is omitted; failed environment fields carry fixed reasons.',
+        description: 'Add the Host environment and available account identity to accepted events. The first intake waits for bounded environment queries; concurrent intakes share them. Missing identity is omitted; failed environment fields carry fixed reasons.',
         parameters: [{ name: 'event', description: 'typed product event without message contents or credentials.' }],
         returns: 'after local submission; no delivery or warehouse acknowledgement.',
       },
@@ -3921,6 +3928,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Current profile facts; scheduling and mutation belong to their callers.',
     methods: [
       {
+        signature: 'readonly runtimeVersion?: string',
+        description: 'Running dsh release when provided by the launcher.',
+        parameters: [],
+      },
+      {
         signature: 'readonly packageManager?: ProfilePnpmInvocation',
         description: 'Packaged applications supply their bundled runtime instead of a PATH executable.',
         parameters: [],
@@ -3938,6 +3950,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'readonly telemetryDisabledEnv: string | undefined',
         description: 'Launch-time DSH_TELEMETRY_DISABLED value; any non-empty value opts out.',
+        parameters: [],
+      },
+      {
+        signature: 'readonly telemetryModeEnv?: string | undefined',
+        description: 'Explicit DSH_TELEMETRY_MODE at launch, before Session defaults apply.',
         parameters: [],
       },
     ],
@@ -9004,7 +9021,27 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ExecHostOpenContext',
-    declaration: 'export interface ExecHostOpenContext {\n    readonly signal: AbortSignal;\n    readonly killGraceMs: number;\n    readonly confirm?: (question: ExecHostConfirmation) => Promise<boolean>;\n}',
+    declaration: 'export interface ExecHostOpenContext {\n    readonly signal: AbortSignal;\n    readonly killGraceMs: number;\n    readonly progress: ExecHostOpenProgressReporter;\n    readonly confirm?: (question: ExecHostConfirmation) => Promise<boolean>;\n}',
+  },
+  {
+    name: 'ExecHostOpenLogLevel',
+    declaration: 'export type ExecHostOpenLogLevel = \'info\' | \'warn\' | \'error\';',
+  },
+  {
+    name: 'ExecHostOpenProgressReporter',
+    declaration: 'export interface ExecHostOpenProgressReporter {\n    stage(stage: ExecHostOpenStage): void;\n    log(level: ExecHostOpenLogLevel, message: string): void;\n}',
+  },
+  {
+    name: 'ExecHostOpenStage',
+    declaration: 'export type ExecHostOpenStage = \'connect\' | \'platform\' | \'node\' | \'daemon\' | \'ripgrep\' | \'start\';',
+  },
+  {
+    name: 'ExecHostOptionConnectProgress',
+    declaration: 'export type ExecHostOptionConnectProgress = {\n    readonly kind: \'stage\';\n    readonly stage: ExecHostOptionConnectStage;\n} | {\n    readonly kind: \'log\';\n    readonly line: string;\n};',
+  },
+  {
+    name: 'ExecHostOptionConnectStage',
+    declaration: 'export type ExecHostOptionConnectStage = \'connect\' | \'platform\' | \'node\' | \'daemon\' | \'ripgrep\' | \'start\';',
   },
   {
     name: 'ExecHostOptionDirectory',

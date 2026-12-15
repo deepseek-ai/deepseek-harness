@@ -25,6 +25,7 @@ import { provisionNode } from './bootstrap/node-runtime.ts'
 import { probeRuntimeTarget, type RuntimeCommandRunner } from './bootstrap/runtime-platform.ts'
 import { EXEC_HOST_DAEMON_UPGRADE_REQUIRED } from '@deepseek-ai/dsh-exec-host'
 import { BOOTSTRAP_RELEASES } from '@deepseek-ai/dsh-exec-host/bootstrap-releases'
+import { SILENT_PROGRESS } from './progress.ts'
 
 export { SshExecHostError } from './errors.ts'
 
@@ -241,10 +242,14 @@ export function apply(ctx: Context, config: Config): void {
   const knownHostsFile = resolved.knownHostsFile ?? dshPath('state', 'exec-host-ssh', 'known_hosts')
   const cwd = dirname(knownHostsFile)
   const run = commandRunner(ctx.subprocess, cwd, resolved.killGraceMs, resolved.maxOutputBytes)
-  const prepareConnection = async (context: Pick<ExecHostOpenContext, 'signal' | 'confirm'>): Promise<readonly string[]> => {
+  const prepareConnection = async (
+    context: Pick<ExecHostOpenContext, 'signal' | 'confirm'>, progress = SILENT_PROGRESS,
+  ): Promise<readonly string[]> => {
     await mkdir(cwd, { recursive: true, mode: 0o700 })
     const destination = await resolveDestination(run, ssh, resolved.host, context.signal)
+    progress.log('info', `SSH destination ${resolved.host} -> ${destination.hostname}:${destination.port}`)
     await trust(run, resolved, knownHostsFile, destination, context)
+    progress.log('info', 'SSH host key is trusted')
     return sshConnectionOptions([knownHostsFile, ...destination.userKnownHostsFiles])
   }
   // A daemon this provider cannot reconcile is reported once: later opens fail with that report instead of repeating
@@ -256,24 +261,31 @@ export function apply(ctx: Context, config: Config): void {
   const transport: ExecHostTransport = {
     async open(context) {
       if (refused !== undefined) throw refused
-      const connection = await prepareConnection(context)
+      const { progress } = context
+      progress.stage('connect')
+      const connection = await prepareConnection(context, progress)
       const remoteRun: RuntimeCommandRunner = (command, input, signal) => run(ssh, [
         '-T', ...connection, '--', resolved.host, command,
       ], { signal, ...input === undefined ? {} : { input } })
       const bundle = await loadDaemon()
+      progress.stage('platform')
       const target = await probeRuntimeTarget(remoteRun, context.signal, resolved.node !== undefined)
+      progress.log('info', `Detected ${[[target.platform, target.arch].filter(Boolean).join('/'), target.distribution].filter(Boolean).join(' ')}`)
       const shell = target.platform === 'win32' ? 'windows' : 'posix'
       if (resolved.daemonPath !== undefined && !(shell === 'windows'
         ? /^(?:[a-zA-Z]:[\\/]|\\\\)/.test(resolved.daemonPath) : posix.isAbsolute(resolved.daemonPath))) {
         throw new SshExecHostError('EXEC_HOST_SSH_BOOTSTRAP_FAILED', `daemonPath must be an absolute path on ${resolved.host}.`)
       }
-      const node = resolved.node ?? await provisionNode(remoteRun, target, bootstrap.node, bundle.node, context.signal)
+      progress.stage('node')
+      if (resolved.node !== undefined) progress.log('info', `Use the configured Node.js executable ${resolved.node}`)
+      const node = resolved.node ?? await provisionNode(remoteRun, target, bootstrap.node, bundle.node, context.signal, progress)
       let installed: Installation
       try {
         const release = ripgrepFailure === undefined ? ripgrepRelease : undefined
+        if (ripgrepFailure !== undefined) progress.log('info', `Skip the ripgrep lookup and installation on ${resolved.host}, which failed earlier; reload the provider to retry`)
         installed = await bootstrapDaemon(remoteRun, {
           host: resolved.host, daemonPath: resolved.daemonPath, node, shell, ...bootstrap.ripgrep,
-        }, bundle, release, context.signal)
+        }, bundle, release, context.signal, progress)
       } catch (error) {
         if (error instanceof SshExecHostError && error.code === EXEC_HOST_DAEMON_UPGRADE_REQUIRED) refused = error
         throw error

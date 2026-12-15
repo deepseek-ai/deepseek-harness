@@ -8,6 +8,8 @@
 
 `ExecHostInfo` 包含由提供方管理的 `ExecHostHandle` 和面向用户的 `displayName`。句柄是非空的不透明字符串，在同一注册表中必须唯一；显示名称可以重复。提供方将元数据与 `ExecHostTransport` 一同注册，连接配置保留在提供方内部。`list()` 返回元数据快照；`get(handle)` 读取当前注册项。不带载荷的 `exec-hosts/change` 事件在每次注册和每次实际生效的注销之后触发，消费方据此重新读取 `list()`。移除提供方会撤销其执行宿主并关闭相应连接。
 
+等待连接的调用可以向 `capabilities()` 传入进度报告器。注册表把打开过程报告的内容送达等待这次打开的每个调用：打开过程进入 `connect`、`platform`、`node`、`daemon`、`ripgrep` 或 `start` 时的阶段，以及诊断日志行；每行截断到 2000 个 UTF-16 码元，打开失败时最后一行说明失败原因。传输实现通过 `ExecHostOpenContext.progress` 报告其阶段和日志行，注册表报告 `start`。[执行宿主选项](../../packages/experimental/client-ui-exec-host/README.zh.md)以流的方式把这些报告传给其连接对话框。
+
 [单目标 SSH](../../packages/experimental/exec-host-ssh/README.zh.md)、[SSH 配置](../../packages/experimental/exec-host-ssh-config/README.zh.md)和[本地](../../packages/experimental/exec-host-local/README.zh.md)提供方使用同一套函数执行协议。SSH 配置发现针对具体别名组合使用单目标 SSH 提供方，并在加载期间跟随配置文件的变化。SSH 和本地传输均为每个新连接启动全新的 `daemon.js serve --stdio` 进程；复用活跃通道时保留该进程。
 
 ## 定义与运行
@@ -92,12 +94,15 @@ async copy(handle: ExecHostHandle, request: ExecHostCopyRequest, options: ExecHo
  * directory, and its sandbox capability. Opens or reuses the execution host's connection, so the facts are those of
  * the daemon serving this registration; a daemon that goes idle and restarts reports the facts of its replacement.
  * @param handle - provider-owned execution host identifier.
- * @param options - cancellation while the connection opens.
+ * @param options - cancellation while the connection opens, and an optional reporter that receives the open's
+ * progress while this call waits for it: first the stage an open already in flight is in, then every stage and
+ * diagnostic line. A call that reconnects after the daemon hung up reports the second open as well, and a reporter
+ * that throws is logged without affecting the open.
  * @returns the daemon's platform, working directory, canonical home directory, and sandbox capability.
  * @throws {ExecHostError} `EXEC_HOST_UNREACHABLE` when the daemon cannot be reached, `EXEC_HOST_DISPOSED`
  * after disposal, and a transport's own `HarnessError`.
  */
-async capabilities(handle: ExecHostHandle, options: { readonly signal: AbortSignal }): Promise<ExecHostCapabilities>
+async capabilities( handle: ExecHostHandle, options: { readonly signal: AbortSignal; readonly progress?: ExecHostOpenProgressReporter }, ): Promise<ExecHostCapabilities>
 
 /**
  * Define `fn` for execution processes; each run names its execution host. Only its source text and the names of its origin

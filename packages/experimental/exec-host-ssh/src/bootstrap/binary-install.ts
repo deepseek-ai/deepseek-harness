@@ -20,10 +20,13 @@ interface BinaryInstaller<T> {
  * SSH installer. A destination-side installation transfers no executable bytes over SSH.
  * @param installer - release-specific download, verification and installation operations.
  * @param signal - caller cancellation; a phase's own timeout can still permit fallback.
+ * @param onFallback - receives the destination's failure before the host download and upload begin.
  * @returns the installed value or the causes of both failed paths.
  * @throws the cancellation reason or a remote failure that does not permit fallback.
  */
-export async function installBinaryWithFallback<T>(installer: BinaryInstaller<T>, signal: AbortSignal): Promise<BinaryInstallResult<T>> {
+export async function installBinaryWithFallback<T>(
+  installer: BinaryInstaller<T>, signal: AbortSignal, onFallback: (remoteError: unknown) => void,
+): Promise<BinaryInstallResult<T>> {
   signal.throwIfAborted()
   try {
     const value = await installer.remote()
@@ -32,6 +35,7 @@ export async function installBinaryWithFallback<T>(installer: BinaryInstaller<T>
   } catch (remoteError) {
     signal.throwIfAborted()
     if (installer.cannotFallback?.(remoteError) === true) throw remoteError
+    onFallback(remoteError)
     try {
       const bytes = await installer.download()
       signal.throwIfAborted()

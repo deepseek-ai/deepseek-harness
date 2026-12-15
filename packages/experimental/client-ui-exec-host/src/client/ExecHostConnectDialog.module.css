@@ -1,0 +1,80 @@
+/* Doubled classes beat the Modal's own rules regardless of stylesheet order. The card takes the directory browser's
+   box, so the browser that follows a connection replaces it in place and a growing log moves neither the title nor
+   the actions. The log scrolls on this elevated surface, so its scrollbar takes the elevation pair. */
+.dialog.dialog {
+  width: min(680px, 100%);
+  height: min(500px, 100%);
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+/* The header keeps its height and the body takes the rest, where the log is the part that scrolls. */
+.content.content {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+/* The hint or the failure reason, in the type of a Modal description. */
+.lead {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+/* The warning title draws the body 8px closer than a plain one; the reason keeps the hint's place. */
+.lead[role='alert'] {
+  margin-top: 8px;
+}
+
+.stage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.bar {
+  flex: none;
+  width: 100%;
+  height: 6px;
+  margin-top: 8px;
+  accent-color: var(--dsw-alias-state-business-primary);
+}
+
+/* The reversed column keeps the newest line in view while lines arrive, without script. The surface repeats the
+   card's fill and radius, and the scrollbar keeps clear of the rounded corners and holds its gutter. */
+.log {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  margin-top: 16px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-markdown-code-block);
+  --dsh-scrollbar-track-margin: 12px;
+}
+
+.log:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+/* The card fills the region, so a short log starts at the top and its lines reach the card's bottom edge. */
+.logCard {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.logCard pre {
+  flex: 1 0 auto;
+}
