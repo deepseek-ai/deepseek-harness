@@ -9,7 +9,7 @@
  */
 
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -360,10 +360,13 @@ describe('JSONL session deletion', () => {
     const root = await freshRoot()
     const { persistence } = await mount(root)
     await stored(persistence, 'Case-Mismatch')
+    const storedDir = sessionDir(root, '/work', id('Case-Mismatch'))
     const aliasDir = sessionDir(root, '/work', id('case-mismatch'))
-    // A case-insensitive filesystem resolves the alias to the same directory;
-    // the header is the only record of which session this log holds.
-    await rename(sessionDir(root, '/work', id('Case-Mismatch')), aliasDir)
+    // A case-insensitive filesystem resolves the alias to the same directory; a
+    // case-sensitive one needs a link to give the same log that second spelling.
+    // The header is the only record of which session this log holds.
+    if (existsSync(aliasDir)) await rename(storedDir, aliasDir)
+    else await symlink(storedDir, aliasDir)
 
     await expect(persistence.reserveDeletion(id('case-mismatch'))).rejects.toThrow(
       'deletion refused because the stored log names session "Case-Mismatch"',
