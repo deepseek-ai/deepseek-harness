@@ -12,7 +12,7 @@ import Testing
         ]))
         return try RequestParameters(NativeRequest(data: data)).mouseDelta()
     }
-    let delta = try #require(decode(args))
+    let delta = try #require(try decode(args))
     #expect(delta.x == -20 && delta.y == 15)
     #expect(try decode(args.filter { $0.key != "moveBy" }) == nil)
     for field in ["useSystemInput", "x", "y"] {
