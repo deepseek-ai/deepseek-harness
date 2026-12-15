@@ -99,11 +99,13 @@ The `ui-cua` entry stores the profile switch `enabled` (on by default) and the p
 <a id="computer-use-skill-switch"></a>
 ### Computer-use skill switch
 
-When a skill registry is mounted, the native provider registers the [`computer-use` skill](#model-experience) by default. To disable it, set `offerSkill` to `false` on the provider entry in `$DSH_HOME/cordis.patch.yml`. On Windows, replace `cua-macos` in this example with `cua-windows`.
+When a skill registry is mounted, the native provider registers the [`computer-use` skill](#model-experience) by default. To disable it, set `offerSkill` to `false` on the provider entry in `$DSH_HOME/cordis.patch.yml`. On Windows, replace `cua-macos` in this example with `cua-windows`. A patch replaces the entire entry configuration, so the example repeats the settings the Web and Desktop profiles ship; keep any others the entry already has.
 
 ```yaml
 - id: cua-macos
   config:
+    agentPreset: ptc
+    approvalTimeoutMs: 30000
     offerSkill: false
 ```
 

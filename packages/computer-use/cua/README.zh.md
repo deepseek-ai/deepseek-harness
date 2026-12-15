@@ -99,11 +99,13 @@ macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认�
 <a id="computer-use-skill-switch"></a>
 ### computer-use skill 开关
 
-挂载了 skill（技能）注册表时，原生提供方默认注册 [`computer-use` skill](#model-experience)。要关闭它，请在 `$DSH_HOME/cordis.patch.yml` 中将提供方的 `offerSkill` 设为 `false`。以下示例适用于 macOS，Windows 上请将 `cua-macos` 换成 `cua-windows`。
+挂载了 skill（技能）注册表时，原生提供方默认注册 [`computer-use` skill](#model-experience)。要关闭它，请在 `$DSH_HOME/cordis.patch.yml` 中将提供方的 `offerSkill` 设为 `false`。以下示例适用于 macOS，Windows 上请将 `cua-macos` 换成 `cua-windows`。补丁会替换整个条目的配置，因此示例重复了 Web 和 Desktop 配置自带的设置；条目中已有的其他设置也请保留。
 
 ```yaml
 - id: cua-macos
   config:
+    agentPreset: ptc
+    approvalTimeoutMs: 30000
     offerSkill: false
 ```
 
