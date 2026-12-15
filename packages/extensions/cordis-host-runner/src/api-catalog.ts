@@ -7456,10 +7456,10 @@ export const EVENT_API: readonly EventApiEntry[] = [
   {
     name: 'workspace/session-deleting',
     mode: 'parallel',
-    signature: '\'workspace/session-deleting\'(request: SessionDeletionRequest): Promise<void> | void',
+    signature: '\'workspace/session-deleting\'(request: SessionCleanupRequest): Promise<void> | void',
     summary: 'Remove owner data that refers to the Sessions being deleted, such as scheduled tasks or cached projections.',
-    description: 'Remove owner data that refers to the Sessions being deleted, such as scheduled tasks or cached projections. Dispatched while the registry holds every member\'s write lock and before stored history is removed, so listeners can still read the Session logs. A deletion that fails later may be retried, so listeners must be idempotent. A rejection is logged and does not fail the deletion.',
-    parameters: [{ name: 'request', description: 'the deletion set.' }],
+    description: 'Remove owner data that refers to the Sessions being deleted, such as scheduled tasks or cached projections. Dispatched while the registry holds every member\'s write lock and before stored history is removed, so listeners can still read the Session logs. The registry waits up to `deleteCleanupTimeoutMs` and then aborts `request.signal`; a cleanup that outlives the timeout keeps running while the deletion removes the stored history, so a listener that observes the abort must not start new writes and a later result must stay idempotent against an already-removed Session. A deletion that fails later may be retried, so listeners must be idempotent. A rejection is logged and does not fail the deletion.',
+    parameters: [{ name: 'request', description: 'the deletion set and its cancellation signal.' }],
   },
   {
     name: 'workspace/session-release',
@@ -12000,6 +12000,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionChangeRequestsListener',
     declaration: 'export type SessionChangeRequestsListener = (changeRequests: readonly SessionChangeRequest[]) => void;',
+  },
+  {
+    name: 'SessionCleanupRequest',
+    declaration: 'export interface SessionCleanupRequest extends SessionDeletionRequest {\n    readonly signal: AbortSignal;\n}',
   },
   {
     name: 'SessionConstructionOptions',

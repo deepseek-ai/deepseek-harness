@@ -866,20 +866,25 @@ Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/w
 
 #### `workspace/session-deleting` — parallel
 
-Remove owner data that refers to the Sessions being deleted, such as scheduled tasks or cached projections. Dispatched while the registry holds every member's write lock and before stored history is removed, so listeners can still read the Session logs. A deletion that fails later may be retried, so listeners must be idempotent. A rejection is logged and does not fail the deletion.
+Remove owner data that refers to the Sessions being deleted, such as scheduled tasks or cached projections. Dispatched while the registry holds every member's write lock and before stored history is removed, so listeners can still read the Session logs. The registry waits up to `deleteCleanupTimeoutMs` and then aborts `request.signal`; a cleanup that outlives the timeout keeps running while the deletion removes the stored history, so a listener that observes the abort must not start new writes and a later result must stay idempotent against an already-removed Session. A deletion that fails later may be retried, so listeners must be idempotent. A rejection is logged and does not fail the deletion.
 
 ```ts cordis-catalog
 /**
  * Remove owner data that refers to the Sessions being deleted, such as
  * scheduled tasks or cached projections. Dispatched while the registry
  * holds every member's write lock and before stored history is removed,
- * so listeners can still read the Session logs. A deletion that fails
- * later may be retried, so listeners must be idempotent. A rejection is
- * logged and does not fail the deletion.
- * @param request - the deletion set.
+ * so listeners can still read the Session logs. The registry waits up to
+ * `deleteCleanupTimeoutMs` and then aborts `request.signal`; a cleanup
+ * that outlives the timeout keeps running while the deletion removes the
+ * stored history, so a listener that observes the abort must not start
+ * new writes and a later result must stay idempotent against an
+ * already-removed Session. A deletion that fails later may be retried,
+ * so listeners must be idempotent. A rejection is logged and does not
+ * fail the deletion.
+ * @param request - the deletion set and its cancellation signal.
  * @mode parallel
  */
-'workspace/session-deleting'(request: SessionDeletionRequest): Promise<void> | void
+'workspace/session-deleting'(request: SessionCleanupRequest): Promise<void> | void
 ```
 
 Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
