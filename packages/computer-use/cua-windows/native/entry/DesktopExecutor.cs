@@ -166,16 +166,6 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
             }
             return SampleActionResult();
         }
-        ResolvedOperation? WindowRelease(string handle, string name, bool keyboard)
-        {
-            var id = WindowId(request.Params);
-            if (id is null || !inputs.IsHeld(state.Connection, handle, id, name, keyboard, system: false)) return null;
-            return new(async () =>
-            {
-                var sent = await sta.Invoke(_ => inputs.Up(state.Connection, handle, id, name, keyboard, system: false), cancellation);
-                return Completed(state.App(handle).Windows.GetValueOrDefault(id.Value), dispatched: sent);
-            });
-        }
         ActionResult Completed(WindowState? window, nint before = 0, bool dispatched = true)
         {
             if (dispatched) Record(window);
@@ -206,10 +196,8 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                 var down = String(parameters, "direction") == "down";
                 if (!Flag(parameters, "useSystemInput"))
                 {
-                    var key = Input.HoldKeyName(String(parameters, "key"));
-                    if (!down && WindowRelease(handle, key, true) is { } release) return release;
                     var target = Selected(state.App(handle), parameters, context);
-                    var post = await sta.Invoke(_ => Input.ResolveWindowKeyEvent(state.Connection, handle, target, key, down, context), cancellation);
+                    var post = await sta.Invoke(_ => Input.ResolveWindowKeyEvent(state.Connection, handle, target, String(parameters, "key"), down, context), cancellation);
                     return new(async () => { await sta.Invoke(post, cancellation); return Completed(target); });
                 }
                 var name = Input.HoldKeyName(String(parameters, "key"));
@@ -249,7 +237,6 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                     return Acting(() => ReleaseSystem(handle, name, false));
                 if (!useSystemInput)
                 {
-                    if (!down && WindowRelease(handle, name, false) is { } release) return release;
                     var app = state.App(handle);
                     var window = Selected(app, parameters, context);
                     var post = await sta.Invoke(_ => Input.ResolveToggleWindowMouse(state.Connection, app, window, name, down, context), cancellation);

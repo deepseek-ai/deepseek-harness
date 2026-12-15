@@ -153,19 +153,17 @@ internal static class Input
 
     internal static Action ResolveWindowKeyEvent(Guid connection, string handle, WindowState window, string name, bool down, RequestContext context)
     {
-        var target = new HeldInputs.Target(handle, window.Id);
-        if (down && context.HeldInputs.WindowKeyRepeat(connection, target, name) is { } repeat) return repeat;
         var key = ResolveKey(name, KeyboardLayout(window.Handle), includeModifiers: true);
         if (key.Modifiers.Length != 0)
             throw new NativeFailure("UNSUPPORTED", "This key requires modifiers in the target keyboard layout; send each modifier and the base key separately");
         return () =>
         {
             var recipient = SendWindowKeyEvents(window, [(key.Key, key.Extended, down)], context.Cancellation);
-            if (!down) return;
-            context.HeldInputs.RecordWindow(connection, target, name, true,
-                () => SendWindowKeyEvents(window, [(key.Key, key.Extended, false)], CancellationToken.None, recipient),
-                () => RecipientGone(window, recipient), () => window.PressedKeys.Remove(key.Key),
-                () => SendWindowKeyEvents(window, [(key.Key, key.Extended, true)], CancellationToken.None, recipient));
+            context.HeldInputs.RecordWindowEvent(connection, new(handle, window.Id), (ushort)key.Key, HoldKeyName(name), true, down, () =>
+            {
+                try { SendWindowKeyEvents(window, [(key.Key, key.Extended, false)], CancellationToken.None, recipient); }
+                finally { window.PressedKeys.Remove(key.Key); }
+            });
         };
     }
 
@@ -266,8 +264,6 @@ internal static class Input
     internal static Func<bool> ResolveKeyDown(Guid connection, AppState app, WindowState window, string name, RequestContext context)
     {
         Windows.RequireForeground(app, window, context);
-        // Changing layouts must not add another system hold for the same release name.
-        if (context.HeldInputs.IsHeld(connection, app.Handle, window.Id, name, true)) return () => false;
         var key = ResolveKey(name, KeyboardLayout(Win32.GetForegroundWindow()), includeModifiers: true);
         if (key.Modifiers.Length != 0)
             throw new NativeFailure("UNSUPPORTED", "This key requires modifiers in the target keyboard layout; send each modifier and the base key separately");
@@ -377,10 +373,6 @@ internal static class Input
 
     private const int WindowMessageHoldMs = 50;
 
-    private static bool RecipientGone(WindowState window, nint recipient) =>
-        !Win32.IsWindow(window.Handle) || !Win32.IsWindow(recipient)
-        || (Win32.GetWindowThreadProcessId(window.Handle, out var pid) != 0 && pid != window.ProcessId);
-
     // The position that a mouse message posted to the recipient carries for a screen point.
     private static Win32.Point WindowMousePoint(WindowState window, nint recipient, Win32.Point screen)
     {
@@ -470,11 +462,9 @@ internal static class Input
                 buttons, screen, 0, context);
             window.MousePosition = position;
             window.MouseCapture = buttons == 0 ? null : new WindowMouseCapture(recipient, buttons);
-            if (!down) return;
-            window.LastMouseDown = doubleClick ? null : new WindowMouseDown(recipient, button, screen, time);
-            context.HeldInputs.RecordWindow(connection, new(app.Handle, window.Id), button, false,
-                () => ReleaseWindowButton(window, recipient, messages.Mask, messages.Up),
-                () => RecipientGone(window, recipient), () => ClearWindowButton(window, recipient, messages.Mask));
+            if (down) window.LastMouseDown = doubleClick ? null : new WindowMouseDown(recipient, button, screen, time);
+            context.HeldInputs.RecordWindowEvent(connection, new(app.Handle, window.Id), Button(button).Control, button, false, down,
+                () => ReleaseWindowButton(window, recipient, messages.Mask, messages.Up));
         };
     }
 
@@ -517,24 +507,20 @@ internal static class Input
         foreach (var key in keys) window.PressedKeys.Remove(key);
     }
 
-    private static void ClearWindowButton(WindowState window, nint recipient, uint mask)
-    {
-        if (window.MouseCapture is { } capture && capture.Recipient == recipient)
-        {
-            var remaining = capture.Buttons & ~mask;
-            window.MouseCapture = remaining == 0 ? null : new WindowMouseCapture(recipient, remaining);
-        }
-    }
-
     private static void ReleaseWindowButton(WindowState window, nint recipient, uint mask, uint message)
     {
-        if (!window.IsCurrent || !window.TryGeometry(out var geometry) || window.MousePosition is not { } position
-            || window.MouseCapture is not { } capture || capture.Recipient != recipient)
-            throw new NativeFailure("WINDOW_CHANGED", "Cannot locate the original mouse recipient for release");
-        // PostWindowMouse converts the screen position to the original control's client coordinates.
-        var screen = new Win32.Point { X = position.X + geometry.Pixels.Left, Y = position.Y + geometry.Pixels.Top };
-        PostWindowMouse(window, recipient, message, capture.Buttons & ~mask, screen, 0, null);
-        ClearWindowButton(window, recipient, mask);
+        if (window.MouseCapture is not { } capture || capture.Recipient != recipient)
+            throw new NativeFailure("WINDOW_CHANGED", "The original mouse recipient is no longer available");
+        var remaining = capture.Buttons & ~mask;
+        try
+        {
+            if (!window.IsCurrent || !window.TryGeometry(out var geometry) || window.MousePosition is not { } position)
+                throw new NativeFailure("WINDOW_CHANGED", "The original mouse position is no longer available");
+            // PostWindowMouse converts the screen position to the original control's client coordinates.
+            var screen = new Win32.Point { X = position.X + geometry.Pixels.Left, Y = position.Y + geometry.Pixels.Top };
+            PostWindowMouse(window, recipient, message, remaining, screen, 0, null);
+        }
+        finally { window.MouseCapture = remaining == 0 ? null : new WindowMouseCapture(recipient, remaining); }
     }
 
     internal static Action ResolveClickWindowMouse(WindowState window, WindowGeometry geometry, double x, double y, string button,

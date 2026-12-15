@@ -102,37 +102,27 @@ internal static class HeldInputChecks
         check(inputs.Release(a, default).Length == 3
             && events.TakeLast(3).SequenceEqual(["16:up", "87:up", "1:up"]), "Release in mixed reverse order, including repress");
         check(inputs.Release(a, default).Length == 0, "Duplicate connection cleanup sends no up");
-        var start = events.Count;
+
         Key(a, 65, "a");
-        events.Add("window:b:down");
-        inputs.RecordWindow(a, target, "b", true, () => events.Add("window:b:up"), () => false, () => { }, () => events.Add("window:b:repeat"));
+        inputs.RecordWindowEvent(a, target, 66, "b", keyboard: true, down: true, () => events.Add("window:b:up"));
         Key(a, 67, "c");
-        inputs.WindowKeyRepeat(a, target, "b")!();
         described = JsonSerializer.SerializeToElement(inputs.Get(a), WireJson.Options);
         check(described.GetArrayLength() == 3 && described[1].GetProperty("mode").GetString() == "window"
-            && described[1].GetProperty("key").GetString() == "b", "Window keys appear in dispatch order");
-        check(inputs.Release(a, default).Length == 3 && events.Skip(start).SequenceEqual([
-            "65:down", "window:b:down", "67:down", "window:b:repeat", "67:up", "window:b:up", "65:up"]),
-            "Release interleaved system and window keys in reverse dispatch order");
+            && described[1].GetProperty("key").GetString() == "b", "The reminder includes the window key between A and C");
+        var start = events.Count;
+        inputs.Release(a, default);
+        check(events.Skip(start).SequenceEqual(["67:up", "window:b:up", "65:up"]) && inputs.Get(a).Length == 0,
+            "Dispatch the releases in reverse order across system and window input");
 
-        var gone = false;
-        var cleared = 0;
-        void Button() => inputs.RecordWindow(a, target, "left", false, () => throw new Exception("Destroyed recipient"),
-            () => gone, () => cleared++);
-        Button();
-        Button();
-        check(inputs.Get(a).Length == 1, "Repeated window downs require only one release");
-        inputs.RequireAvailable(1);
+        inputs.RecordWindowEvent(a, target, 1, "left", keyboard: false, down: true, () => throw new Exception("Duplicate mouse up"));
+        inputs.RecordWindowEvent(a, target, 1, "left", keyboard: false, down: false, () => { });
         Key(a, 65, "a");
-        gone = true;
-        check(!inputs.Up(a, "app", 72, "left", false, system: false) && inputs.Release(a, default).Length == 1
-            && events.Last() == "65:up", "A destroyed recipient drops only the window hold without posting an up");
-
-        Key(a, 65, "a");
-        inputs.RecordWindow(a, target, "left", false, () => throw new NativeFailure("INPUT_UNAVAILABLE", "Window unavailable"),
-            () => false, () => cleared++);
-        check(inputs.Release(a, default).Length == 1 && cleared == 2 && inputs.Get(a).Length == 0 && events.Last() == "65:up",
-            "Window cleanup failure clears the local button and does not skip earlier keys");
+        inputs.RecordWindowEvent(a, target, 2, "right", keyboard: false, down: true, () => events.Add("window:right:up"));
+        inputs.RecordWindowEvent(a, target, 66, "b", keyboard: true, down: true, () => throw new NativeFailure("WINDOW_CHANGED", "Window closed"));
+        start = events.Count;
+        inputs.Release(a, default);
+        check(inputs.Get(a).Length == 0 && events.Skip(start).SequenceEqual(["window:right:up", "65:up"]),
+            "A lost key recipient does not block cleanup or repeat an explicit mouse up");
 
         Key(a, 87, "w");
         Key(b, 68, "d");

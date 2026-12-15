@@ -7,22 +7,13 @@ namespace DeepSeek.Cua.Windows;
 internal sealed class HeldInputs(Action<Win32.Input> send)
 {
     internal readonly record struct Target(string AppHandle, nint Window);
-    private sealed record WindowHold(Func<bool> Gone, Action Clear, Action? Repeat);
-    private sealed record Press(Guid Connection, Target Target, ushort? Control, string Name, bool Keyboard,
-        Action Up, WindowHold? Window = null)
+    private sealed record Press(Guid Connection, Target Target, ushort Control, string Name, bool Keyboard, bool System, Action Up)
     {
-        internal bool DiscardIfGone()
-        {
-            if (Window is null || !Window.Gone()) return false;
-            Window.Clear();
-            return true;
-        }
-
         internal object Describe() => new
         {
             kind = Keyboard ? "key" : "mouse", key = Keyboard ? Name : null,
             button = Keyboard ? null : Name, appHandle = Target.AppHandle,
-            windowId = Target.Window.ToString(CultureInfo.InvariantCulture), mode = Control.HasValue ? "system" : "window",
+            windowId = Target.Window.ToString(CultureInfo.InvariantCulture), mode = System ? "system" : "window",
         };
     }
 
@@ -32,7 +23,7 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
     internal void RequireAvailable(ushort control)
     {
         lock (gate)
-            if (pressed.Any(press => press.Control == control))
+            if (pressed.Any(press => press.System && press.Control == control))
                 throw new NativeFailure("INPUT_BUSY", "This key or button is already held; release it before a complete action uses it");
     }
 
@@ -46,7 +37,7 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
     // Whether this target already holds the control under this name; any other holder refuses the down.
     private bool Holds(Guid connection, Target target, ushort control, string name)
     {
-        var existing = pressed.Find(press => press.Control == control);
+        var existing = pressed.Find(press => press.System && press.Control == control);
         if (existing is null) return false;
         if (existing.Connection == connection && existing.Target == target && existing.Name == name) return true;
         throw new NativeFailure("INPUT_BUSY", "This key or button is already held by another input target");
@@ -60,7 +51,7 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
             cancellation.ThrowIfCancellationRequested();
             if (Holds(connection, target, control, name)) return false;
 
-            var press = new Press(connection, target, control, name, up.Type == 1, () => send(up));
+            var press = new Press(connection, target, control, name, up.Type == 1, true, () => send(up));
             pressed.Add(press);
             try { send(down); }
             catch (NativeFailure error) when (error.Code == "INPUT_BLOCKED")
@@ -73,48 +64,41 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
         }
     }
 
-    private static bool Matches(Press press, Guid connection, string app, nint? window, string name, bool keyboard, bool system) =>
-        press.Connection == connection && press.Target.AppHandle == app
-        && press.Target.Window == window && press.Name == name && press.Keyboard == keyboard && press.Control.HasValue == system;
-
-    // Only system holds reserve a desktop control. Window messages join the same release order after posting.
-    internal void RecordWindow(Guid connection, Target target, string name, bool keyboard, Action up,
-        Func<bool> gone, Action clear, Action? repeat = null)
+    // Window messages participate in cleanup order without reserving a system control.
+    internal void RecordWindowEvent(Guid connection, Target target, ushort control, string name, bool keyboard, bool down, Action up)
     {
         lock (gate)
         {
-            if (IsHeld(connection, target.AppHandle, target.Window, name, keyboard, system: false)) return;
-            pressed.Add(new(connection, target, null, name, keyboard, up, new WindowHold(gone, clear, repeat)));
+            var index = pressed.FindIndex(press => !press.System && press.Connection == connection
+                && press.Target == target && press.Keyboard == keyboard && press.Control == control);
+            if (down && index < 0) pressed.Add(new(connection, target, control, name, keyboard, false, up));
+            if (!down && index >= 0) pressed.RemoveAt(index);
         }
     }
 
-    internal Action? WindowKeyRepeat(Guid connection, Target target, string name)
+    private static bool Matches(Press press, Guid connection, string app, nint? window, string name, bool keyboard) =>
+        press.System && press.Connection == connection && press.Target.AppHandle == app
+        && press.Target.Window == window && press.Name == name && press.Keyboard == keyboard;
+
+    internal bool IsHeld(Guid connection, string app, nint? window, string name, bool keyboard)
     {
-        lock (gate) return pressed.Find(press => Matches(press, connection, target.AppHandle, target.Window, name, true, false))?.Window?.Repeat;
+        lock (gate) return pressed.Exists(press => Matches(press, connection, app, window, name, keyboard));
     }
 
-    internal bool IsHeld(Guid connection, string app, nint? window, string name, bool keyboard, bool system = true)
-    {
-        lock (gate) return pressed.Exists(press => Matches(press, connection, app, window, name, keyboard, system));
-    }
-
-    internal bool Up(Guid connection, string app, nint? window, string name, bool keyboard, bool system = true)
+    internal void Up(Guid connection, string app, nint? window, string name, bool keyboard)
     {
         lock (gate)
         {
-            var index = pressed.FindIndex(press => Matches(press, connection, app, window, name, keyboard, system));
+            var index = pressed.FindIndex(press => Matches(press, connection, app, window, name, keyboard));
             if (index < 0) throw new NativeFailure("INPUT_NOT_HELD", "This connection did not hold that input on the selected window");
-            return ReleaseAt(index);
+            ReleaseAt(index);
         }
     }
 
     internal object[] Get(Guid connection)
     {
         lock (gate)
-        {
-            pressed.RemoveAll(press => press.Connection == connection && press.DiscardIfGone());
             return pressed.Where(press => press.Connection == connection).Select(press => press.Describe()).ToArray();
-        }
     }
 
     internal async Task ReleaseOnDisconnect(Guid connection, SemaphoreSlim desktopQueue, int graceMs,
@@ -148,7 +132,8 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
                 var press = pressed[index];
                 if (press.Connection != connection) continue;
                 cancellation.ThrowIfCancellationRequested();
-                try { if (ReleaseAt(index, cleanup: true)) released.Add(press.Describe()); }
+                try { ReleaseAt(index); released.Add(press.Describe()); }
+                catch (NativeFailure) when (!press.System) { pressed.RemoveAt(index); }
                 catch (NativeFailure error) { failures.Add(error.Message); }
             }
             if (failures.Count != 0) throw new NativeFailure("INPUT_CLEANUP_FAILED", string.Join("; ", failures));
@@ -156,20 +141,9 @@ internal sealed class HeldInputs(Action<Win32.Input> send)
         }
     }
 
-    private bool ReleaseAt(int index, bool cleanup = false)
+    private void ReleaseAt(int index)
     {
-        var press = pressed[index];
-        var sent = false;
-        if (!press.DiscardIfGone())
-        {
-            try { press.Up(); sent = true; }
-            catch (NativeFailure) when (press.Window is { } window && (cleanup || window.Gone()))
-            {
-                // Window cleanup is best effort. A vanished recipient cannot receive an explicit up either.
-                window.Clear();
-            }
-        }
+        pressed[index].Up();
         pressed.RemoveAt(index);
-        return sent;
     }
 }
