@@ -1268,4 +1268,37 @@ describe('blocking request timeout', () => {
       vi.useRealTimers()
     }
   })
+
+  it('rejects with ASK_TIMED_OUT even if a provider resolves inside its abort callback, and wraps synchronous throws', async () => {
+    vi.useFakeTimers()
+    try {
+      const ctx = await timedContext()
+      onTestFinished(() => ctx.fiber.dispose())
+      const agent = await liveAgent('blocking-abort-resolve')
+      ctx.agents.enter(agent)
+
+      const unregisterResolveOnAbort = ctx.on('user-questions/request', (request) => {
+        const deferred = Promise.withResolvers<{ answers: Array<{ id: string; selected: string[] }> }>()
+        request.signal?.addEventListener('abort', () => {
+          deferred.resolve({ answers: [{ id: 'cua-app-access', selected: ['Allow'] }] })
+        }, { once: true })
+        return deferred.promise
+      })
+
+      const asked = ctx.userQuestions.ask({ agent, questions: approvalQuestion, timeoutMs: 1_000 })
+      const rejected = expect(asked).rejects.toMatchObject({ name: 'UserQuestionError', code: 'ASK_TIMED_OUT' })
+      await vi.advanceTimersByTimeAsync(1_000)
+      await rejected
+      unregisterResolveOnAbort()
+
+      ctx.on('user-questions/request', () => {
+        throw new Error('sync listener crash')
+      })
+      await expect(ctx.userQuestions.ask({ agent, questions: approvalQuestion }))
+        .rejects.toMatchObject({ name: 'UserQuestionError', code: 'PROVIDER_ERROR', message: 'sync listener crash' })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
