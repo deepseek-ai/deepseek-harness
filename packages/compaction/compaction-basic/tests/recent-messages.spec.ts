@@ -162,6 +162,22 @@ describe('recent messages recorded in a checkpoint', () => {
     expect(record(messages)).toBe('[Assistant] editing\n[Tool call] read({})\n[Tool result] file body')
   })
 
+  it('records a successful call whose id a later step reuses for a failed call', () => {
+    const messages: Message[] = [
+      assistant(call('call_0', 'read')),
+      result('call_0', 'file body'),
+      assistant(call('call_0', 'edit')),
+      result('call_0', 'old_string not found', true),
+      assistant(call('call_0', 'grep')),
+      result('call_0', 'grep output'),
+    ]
+
+    expect(record(messages)).toBe([
+      '[Tool call] read({})\n[Tool result] file body',
+      '[Tool call] grep({})\n[Tool result] grep output',
+    ].join('\n\n'))
+  })
+
   it('records a successful result that reports a failing command', () => {
     const messages: Message[] = [
       assistant(call('test', 'bash', '{"command":"pnpm test"}')),

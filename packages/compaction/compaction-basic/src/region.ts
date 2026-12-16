@@ -121,12 +121,21 @@ function surfaceEvent(session: Session, seq: SessionSeq): SessionEvent {
 }
 
 /**
+ * Whether the event is an assistant message the model request carries. A step
+ * that stops at its output cap before any content leaves one the request omits;
+ * that message answers no input and reads no tool result.
+ */
+function isAssistantReply(session: Session, event: SessionEvent): boolean {
+  return event.type === 'assistant/message' && session.deriveEventMessage(event) !== null
+}
+
+/**
  * Index of the assistant message whose tool results no later assistant message
  * has read, or `undefined` when the surface does not end in such a step. A step
  * with a tool call still lacking its result does not count.
  */
 function unreadStepIndex(session: Session, surfaceNodes: readonly SessionSeq[]): number | undefined {
-  const assistantIdx = surfaceNodes.findLastIndex(seq => surfaceEvent(session, seq).type === 'assistant/message')
+  const assistantIdx = surfaceNodes.findLastIndex(seq => isAssistantReply(session, surfaceEvent(session, seq)))
   const resultIdx = surfaceNodes.findLastIndex(seq => surfaceEvent(session, seq).type === 'tool/result')
   if (assistantIdx < 0 || resultIdx < assistantIdx) return undefined
   // oxlint-disable-next-line typescript/no-non-null-assertion
@@ -137,7 +146,8 @@ function unreadStepIndex(session: Session, surfaceNodes: readonly SessionSeq[]):
  * Resolve the answered history: the range from the first non-system surface
  * node through the last assistant message and its tool results, never
  * splitting an assistant tool-call/result pair. Later nodes are input no
- * response has answered yet and stay behind the checkpoint. With `keepUnread`,
+ * response has answered yet and stay behind the checkpoint; an assistant
+ * message the model request omits is no response. With `keepUnread`,
  * tool results that no assistant message has followed stay behind it too,
  * together with the assistant message that called them: the range ends at the
  * node before that message, or, when that node is a compaction checkpoint, at
@@ -185,7 +195,7 @@ export function selectCompactableRange(
     const event = surfaceEvent(session, seq)
     // The unread step's assistant message has answered the node before it, whatever its
     // type. A checkpoint there holds nothing a new summary could add to.
-    const answered = event.type === 'assistant/message' || event.type === 'tool/result'
+    const answered = isAssistantReply(session, event) || event.type === 'tool/result'
       || (keepFromIdx === unreadIdx && !(event.type === 'user/message' && isCompactCheckpointSource(event.data.source)))
     if (answered && toolPairingBalancedAfter(session, seq)) break
     keepFromIdx -= 1

@@ -717,17 +717,6 @@ describe('compactNow transaction and failure classification', () => {
       .toBe('compaction/summary')
     expect(compactEvents(session).filter(event => event.type === 'compaction/start')).toHaveLength(1)
 
-    // A later answer gives the next request a range, so it reaches the orphaned lock.
-    session.append('step/start', { turn: 3, step: 1 })
-    session.append('assistant/message', {
-      stream: [],
-      turn: 3,
-      step: 1,
-      message: createAssistantMessage({
-        content: [{ type: 'text', text: 'later answer' }],
-        source: { provider: MODEL, model: MODEL },
-      }),
-    }, { surfaceOp: 'append' })
     const calls = compact.calls.length
     expect((await rejection(compact.compactNow(agent, SIGNAL))).code).toBe('busy')
     expect(compact.calls).toHaveLength(calls)

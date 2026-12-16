@@ -480,7 +480,10 @@ export class BasicCompactionEngine extends CompactionEngine {
             0,
             true,
           )
-          if (range === null) return null
+          if (range === null) {
+            assertNoActiveCompaction(agent.session, 'manual compaction')
+            return null
+          }
           return await compactSurfaceRegion(
             this.regionDependencies(),
             agent.session,

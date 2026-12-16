@@ -124,6 +124,11 @@ export function recentMessages(
       continue
     }
     const entries = messageEntries(message, fileText, results, failed)
+    if (message.role === 'assistant') {
+      // A provider may issue the same call id again in another step.
+      results.clear()
+      failed.clear()
+    }
     if (entries.length === 0) continue
     const recorded = entries.join('\n')
     usedTokens += price({ ...message, content: [{ type: 'text', text: recorded }] })

@@ -1196,6 +1196,42 @@ describe('pressure measurement and retention', () => {
     expect(selectCompactableRange(session, ctx.tokenMeter.measure(session), 0, true)?.end).toBe(session.surface.nodes.at(-1))
   })
 
+  it('treats an assistant message without content as neither an answer nor a reader of tool results', async () => {
+    const ctx = createContext(1_000_000)
+    /** The message a step leaves when it stops at its output cap before any content. */
+    const appendEmptyReply = (session: Session, turn: number): void => {
+      session.append('step/start', { turn, step: 1 })
+      session.append('assistant/message', {
+        stream: [],
+        turn,
+        step: 1,
+        message: createMessage({
+          role: 'assistant',
+          content: [],
+          source: {
+            kind: 'model',
+            ...{ provider: MODEL, model: MODEL },
+          },
+        }),
+      }, { surfaceOp: 'append' })
+    }
+
+    const unread = await toolConversation(ctx)
+    const seqs = unread.surface.nodes
+    appendEmptyReply(unread, 4)
+    expect(selectCompactableRange(unread, ctx.tokenMeter.measure(unread), 0, true)?.end).toBe(seqs[6])
+    expect(selectCompactableRange(unread, ctx.tokenMeter.measure(unread), 0, false)?.end).toBe(seqs[8])
+
+    const asked = await conversation(ctx, 2)
+    const answered = asked.surface.nodes.at(-1)
+    asked.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'request the reply was cut off on' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    appendEmptyReply(asked, 3)
+    expect(selectCompactableRange(asked, ctx.tokenMeter.measure(asked), 0, true)?.end).toBe(answered)
+  })
+
   it('selects only the prompt before a single unread step, and nothing when no node precedes the step', async () => {
     const ctx = createContext(1_000_000)
     const prompted = await oversizedToolResult(ctx, 3_000, true)
