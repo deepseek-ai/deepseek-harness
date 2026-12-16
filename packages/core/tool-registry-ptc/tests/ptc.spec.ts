@@ -20,16 +20,17 @@ import type { Scope } from '@deepseek-ai/dsh-scope'
 import SystemPrompt, { renderPrompt, type PromptAssembly } from '@deepseek-ai/dsh-system-prompt'
 import { PtcImage, PtcRuntime, PtcRuntimeError, PtcInspectableValue } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcRunFailure, PtcRunRequest, PtcRunResult } from '@deepseek-ai/dsh-ptc-runtime'
-import ToolRuntime, { RUN_CODE_NAME, TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, defineTool, projectToolSchema } from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { RUN_CODE_NAME, TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, defineTool, projectToolSchema, type ToolHostId, type ToolHostTarget } from '@deepseek-ai/dsh-tools'
+import ExecHostRegistry from '@deepseek-ai/dsh-exec-host'
 import { AgentToolRegistry, ToolStep, ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
-import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { defineContentToolFixture, executeDefinitionFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { JsonSchemaNode, PostToolDecision, ToolDefinition, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import type { Agent, AgentCancelCause } from '@deepseek-ai/dsh-agent'
 import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import ApprovalService, { type ApprovalOutcome, type ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
-import type { SessionEventMap } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionEventMap } from '@deepseek-ai/dsh-session'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
 
@@ -3340,10 +3341,16 @@ describe('per-program execution controls', () => {
     const session = await createLiveSession(state.ctx, { id: brandString<SessionId>('program-controls') })
     session.append('turn/start', { turn: 1 })
     const agent = { ctx: state.ctx, session } as Agent
-    const execute = (args: Record<string, unknown>, signal = testToolSignal) => state.tools.execute({
-      callId: brandString<ToolCallId>('program-controls'), name: RUN_CODE_NAME,
-      arguments: { code: 'program', description: 'Test execution controls', ...args }, agent, signal,
-    })
+    const execute = (args: Record<string, unknown>, signal = testToolSignal, host?: ToolHostTarget) => {
+      const input: ToolExecutionInput = {
+        callId: brandString<ToolCallId>('program-controls'), name: RUN_CODE_NAME,
+        arguments: { code: 'program', description: 'Test execution controls', ...args }, agent, signal,
+      }
+      if (host === undefined) return state.tools.execute(input)
+      return executeDefinitionFixture(state.ctx, {
+        ...state.tools.get(RUN_CODE_NAME)!, host: 'bound', resolveHost: () => host,
+      }, input)
+    }
     return { ...state, agent, session, execute }
   }
 
@@ -3809,6 +3816,103 @@ describe('per-program execution controls', () => {
       expect(runtime.lastRequest?.stateOwner).toBeUndefined()
       expect(ctx.sandboxPolicy.resolve({ session: agent.session }).mode).toBe('read-only')
     } finally { answer.resolve('cancelled'); await result; await ctx.fiber.dispose() }
+  })
+
+  it('names the remote exec host and directory in outer escalation approvals and audits while forwarding escalated mode', async () => {
+    const { ctx, runtime, session, execute } = await controlledSetup()
+    try {
+      await ctx.plugin(ExecHostRegistry)
+      const execHosts = ctx.get('execHosts')!
+      const hostId = brandString<ToolHostId>('gpu-box')
+      execHosts.register({ handle: execHosts.handle(hostId), displayName: 'Remote GPU' }, {
+        open: () => Promise.reject(new Error('transport unused in test')),
+      })
+      const capabilitiesSpy = vi.spyOn(execHosts, 'capabilities').mockResolvedValue({
+        platform: 'linux',
+        cwd: '/srv/remote-default',
+        home: '/home/remote',
+        sandbox: { runners: [], enforcement: 'none' },
+      })
+
+      let observedMode: string | undefined
+      let observedParentHost: ToolHostTarget | undefined
+      ctx.tools.register(defineTool({
+        name: 'nested_remote',
+        host: 'bound',
+        description: 'Remote-aware nested tool',
+        parameters: { ...ESCALATION_SCHEMA_FIELDS.command },
+        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+        execute: async (_args, exec) => {
+          observedParentHost = exec.parent?.host
+          observedMode = ctx.sandboxPolicy.resolve({
+            ...exec.agent === undefined ? {} : { session: exec.agent.session },
+            ...exec.parent === undefined ? {} : { parent: exec.parent.token },
+          }).mode
+          return observedMode
+        },
+      }))
+
+      const requests: ApprovalRequest[] = []
+      ctx.on('approval/request', (req) => {
+        requests.push(req)
+        return Promise.resolve<ApprovalOutcome>('allowed-once')
+      })
+      runtime.behavior = async request => printed(await request.bindings[0]!.functions.nested_remote!({}))
+
+      const fallbackDirRun = await execute({
+        code: 'return await tools.nested_remote({})',
+        description: 'Escalate on remote host using capabilities cwd',
+        sandbox_permissions: 'workspace-write',
+        justification: 'Write build artifact on remote',
+      }, testToolSignal, { id: hostId })
+      expect(fallbackDirRun).toMatchObject({ isError: false, value: { logs: ['workspace-write'] } })
+      expect(capabilitiesSpy).toHaveBeenCalledTimes(1)
+      expect(observedParentHost).toEqual({ id: hostId })
+      expect(observedMode).toBe('workspace-write')
+      expect(requests[0]?.reason).toBe('escalate sandbox to workspace-write on Remote GPU in /srv/remote-default: Write build artifact on remote')
+      expect(requests[0]?.displayReason?.en).toContain('Remote GPU')
+      expect(requests[0]?.displayReason?.en).toContain('/srv/remote-default')
+
+      const explicitDirRun = await execute({
+        code: 'return await tools.nested_remote({})',
+        description: 'Escalate on remote host using explicit target cwd',
+        sandbox_permissions: 'danger-full-access',
+        justification: 'Override target cwd',
+      }, testToolSignal, { id: hostId, cwd: '/srv/custom-dir' })
+      expect(explicitDirRun).toMatchObject({ isError: false, value: { logs: ['danger-full-access'] } })
+      expect(capabilitiesSpy).toHaveBeenCalledTimes(1)
+      expect(observedMode).toBe('danger-full-access')
+      expect(requests[1]?.reason).toBe('escalate sandbox to danger-full-access on Remote GPU in /srv/custom-dir: Override target cwd')
+
+      const askedEvents = session.snapshotEvents().filter(
+        (event): event is SessionEvent<'approval/asked'> => event.type === 'approval/asked',
+      )
+      expect(askedEvents.map(event => event.data.reason)).toEqual([
+        'escalate sandbox to workspace-write on Remote GPU in /srv/remote-default: Write build artifact on remote',
+        'escalate sandbox to danger-full-access on Remote GPU in /srv/custom-dir: Override target cwd',
+      ])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('fails closed when outer escalation targets an exec host without an execHosts service', async () => {
+    const { ctx, runtime, execute } = await controlledSetup()
+    try {
+      const onApproval = vi.fn(() => Promise.resolve<ApprovalOutcome>('allowed-once'))
+      ctx.on('approval/request', onApproval)
+
+      const run = await execute({
+        sandbox_permissions: 'workspace-write',
+        justification: 'Need remote write',
+      }, testToolSignal, { id: brandString<ToolHostId>('missing-host') })
+      expect(run.isError).toBe(true)
+      expect(run.isError ? run.error?.info?.code : undefined).toBe('HOST_UNAVAILABLE')
+      expect(onApproval).not.toHaveBeenCalled()
+      expect(runtime.lastRequest).toBeUndefined()
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 })
 

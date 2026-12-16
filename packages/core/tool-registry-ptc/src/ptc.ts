@@ -20,15 +20,16 @@ import type { ContentBlock, MessageId, ToolCallId, ToolSchema } from '@deepseek-
 import { PtcImage, PtcInspectableValue } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcJsonValue, PtcOutput } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcBindingFunction, PtcRunResult, PtcRunSandbox, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
+import type {} from '@deepseek-ai/dsh-exec-host'
 import { approveEscalation, ESCALATION_SCHEMA_FIELDS, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
-import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import type { EscalationHost, SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import { deepFreeze, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
-  defineTool, parameterSchemaSpecToJsonSchema, projectToolSchema, RUN_CODE_NAME, TOOL_ABORTED, ToolArgsError,
-  ToolContextUnavailableError,
+  defineTool, HostUnavailableError, parameterSchemaSpecToJsonSchema, projectToolSchema, RUN_CODE_NAME,
+  TOOL_ABORTED, ToolArgsError, ToolContextUnavailableError, type ToolHostTarget,
 } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
@@ -399,11 +400,13 @@ export function createRunCodeTransport(
         let policy = standingPolicy
         if (args.sandbox_permissions !== undefined && args.justification !== undefined) {
           const confined = standingPolicy as SandboxExecutionPolicy
+          const host = exec.host === undefined ? undefined : await resolveEscalationHost(ctx, exec.host, callSignal)
           const approvedMode = await approveEscalation({
             requestedMode: args.sandbox_permissions,
             justification: args.justification,
             effectiveMode: confined.mode,
             subject: 'program',
+            ...host === undefined ? {} : { host },
           }, {
             approver: ctx.get('approval'), agent: exec.agent, callId: exec.callId,
             toolName, signal: callSignal,
@@ -920,4 +923,23 @@ export function createRunCodeTransport(
     },
   })
   return definition
+}
+
+/**
+ * Resolve the bound exec host's display name and effective directory for the outer
+ * escalation prompt and audit record, failing closed when `execHosts` is absent.
+ * @param ctx - plugin context supplying the optional `execHosts` registry.
+ * @param target - the exec host target bound to the current tool execution.
+ * @param signal - aborts the host capability lookup when the call cancels.
+ * @returns the host name and directory shown in the approval prompt.
+ * @throws HostUnavailableError when no `execHosts` service is loaded.
+ */
+async function resolveEscalationHost(
+  ctx: Context, target: ToolHostTarget, signal: AbortSignal,
+): Promise<EscalationHost> {
+  const execHosts = ctx.get('execHosts')
+  if (execHosts === undefined) throw new HostUnavailableError(target.id)
+  const handle = execHosts.handle(target.id)
+  const directory = target.cwd ?? (await execHosts.capabilities(handle, { signal })).cwd
+  return { name: execHosts.get(handle).displayName, directory }
 }
