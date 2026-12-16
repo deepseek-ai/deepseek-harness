@@ -18,6 +18,7 @@ import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subpr
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import AppCast, { type AppCastOverlayData, type AppCastOverlaySource } from '../src/index.ts'
 import { Config } from '../src/config.ts'
+import { DesktopCapture } from '../src/host/desktop-capture.ts'
 import type { AppCastId, AppCastState } from '../src/types.ts'
 
 vi.mock('node:fs', async original => ({ ...await original<typeof import('node:fs')>(), existsSync: vi.fn() }))
@@ -354,6 +355,7 @@ test('siblings keep their channels while a later parent covers them and reappear
 
 test('a child keeps its own operation and outlives the parent idle deadline', async () => {
   useClock()
+  const run = vi.spyOn(DesktopCapture.prototype, 'run')
   const f = macViewer()
   const pointer = overlaySource(f.ctx)
   await f.next()
@@ -365,6 +367,8 @@ test('a child keeps its own operation and outlives the parent idle deadline', as
   expect(pointer.watch).toHaveBeenLastCalledWith({ sessionId: session, windowId: 'B', documentId: 'A' }, expect.any(Function))
   await vi.advanceTimersByTimeAsync(60000)
   expect((await f.next()).map(item => item.window?.title)).toEqual(['Window B'])
+  // A leaves the roster before its stop reply arrives over the socket. Advancing the clock would also time out that request.
+  await expect(run.mock.results[0]?.value).resolves.toBeUndefined()
   await finish()
   await vi.advanceTimersByTimeAsync(60000)
   expect(await f.next()).toEqual([])
