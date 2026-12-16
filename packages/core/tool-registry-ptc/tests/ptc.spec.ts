@@ -3494,7 +3494,15 @@ describe('per-program execution controls', () => {
     const { ctx, agent, runtime, execute } = await controlledSetup()
     try {
       let observedParentMode: string | undefined
+      let observedParentToken: import('@deepseek-ai/dsh-tools').ToolExecutionToken | undefined
       let approvalCount = 0
+      const observedSchemas: Record<string, unknown> = {}
+      ctx.on('tools/pre-execute', (exec, next) => {
+        if (exec.name === 'nested_sandboxed' || exec.name === 'external_justified') {
+          observedSchemas[exec.name] = exec.schema?.parameters
+        }
+        return next()
+      })
       ctx.tools.register(defineTool({
         name: 'nested_sandboxed',
         description: 'Tool with sandbox parameters',
@@ -3504,6 +3512,7 @@ describe('per-program execution controls', () => {
         },
         output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
         execute: async (_args, exec) => {
+          observedParentToken = exec.parent?.token
           observedParentMode = ctx.sandboxPolicy.resolve({
             ...exec.agent === undefined ? {} : { session: exec.agent.session },
             ...exec.parent === undefined ? {} : { parent: exec.parent.token },
@@ -3530,7 +3539,10 @@ describe('per-program execution controls', () => {
         approvalCount += 1
         return Promise.resolve<ApprovalOutcome>('allowed-once')
       })
-      runtime.behavior = async request => printed(await request.bindings[0]!.functions.nested_sandboxed!({ cmd: 'echo' }))
+      runtime.behavior = async (request) => {
+        await request.bindings[0]!.functions.external_justified!({ justification: 'business' })
+        return printed(await request.bindings[0]!.functions.nested_sandboxed!({ cmd: 'echo' }))
+      }
 
       const run = await execute({
         code: 'return await tools.nested_sandboxed({ cmd: "echo" })',
@@ -3541,6 +3553,30 @@ describe('per-program execution controls', () => {
       expect(run).toMatchObject({ isError: false, value: { logs: ['danger-full-access'] } })
       expect(observedParentMode).toBe('danger-full-access')
       expect(approvalCount).toBe(1)
+      expect(observedSchemas.nested_sandboxed).toEqual({
+        type: 'object',
+        properties: { cmd: { type: 'string' } },
+        required: ['cmd'],
+      })
+      expect(observedSchemas.external_justified).toEqual({
+        type: 'object',
+        properties: { justification: { type: 'string' } },
+        required: ['justification'],
+      })
+      expect(ctx.sandboxPolicy.resolve({ session: agent.session, parent: observedParentToken! }).mode).toBe('read-only')
+
+      runtime.behavior = async (request) => {
+        await request.bindings[0]!.functions.nested_sandboxed!({ cmd: 'echo' })
+        throw new Error('runtime failed after nested dispatch')
+      }
+      const failedRun = await execute({
+        code: 'throw new Error("boom")',
+        description: 'Ensure execution mode releases after runtime failure',
+        sandbox_permissions: 'workspace-write',
+        justification: 'Temporary write before failure',
+      })
+      expect(failedRun.isError).toBe(true)
+      expect(ctx.sandboxPolicy.resolve({ session: agent.session, parent: observedParentToken! }).mode).toBe('read-only')
     } finally {
       await ctx.fiber.dispose()
     }
@@ -3970,7 +4006,7 @@ describe('per-program execution controls', () => {
       expect(run.isError).toBe(false)
       expect(runtime.lastRequest?.sandboxPolicy?.mode).toBe('read-only')
       expect(nestedRuntime.lastRequest?.sandboxPolicy?.mode).toBe('read-only')
-      expect(nestedRuntime.lastRequest?.stateOwner).toBeUndefined()
+      expect(nestedRuntime.lastRequest?.stateOwner).toBeDefined()
       expect(deepObservedHost).toEqual({ id: hostId })
       expect(deepObservedMode).toBe('workspace-write')
     } finally {
@@ -3990,9 +4026,119 @@ describe('per-program execution controls', () => {
         justification: 'Need remote write',
       }, testToolSignal, { id: brandString<ToolHostId>('missing-host') })
       expect(run.isError).toBe(true)
-      expect(run.isError ? run.error?.info?.code : undefined).toBe('HOST_UNAVAILABLE')
+      expect(run.isError ? run.error?.info : undefined).toEqual({ name: 'HostUnavailableError', code: 'HOST_UNAVAILABLE' })
       expect(onApproval).not.toHaveBeenCalled()
       expect(runtime.lastRequest).toBeUndefined()
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('skips remote host resolution for no-op escalation requests', async () => {
+    const { ctx, runtime, session, execute } = await controlledSetup()
+    try {
+      setSandboxMode(session, 'workspace-write')
+      const onApproval = vi.fn(() => Promise.resolve<ApprovalOutcome>('allowed-once'))
+      ctx.on('approval/request', onApproval)
+      runtime.behavior = async () => printed('ok')
+
+      const runWithoutService = await execute({
+        sandbox_permissions: 'workspace-write',
+        justification: 'Same as current session mode',
+      }, testToolSignal, { id: brandString<ToolHostId>('gpu-box') })
+      expect(runWithoutService).toMatchObject({ isError: false, value: { logs: ['ok'] } })
+      expect(onApproval).not.toHaveBeenCalled()
+
+      await ctx.plugin(ExecHostRegistry)
+      const execHosts = ctx.get('execHosts')!
+      const hostId = brandString<ToolHostId>('gpu-box')
+      execHosts.register({ handle: execHosts.handle(hostId), displayName: 'Remote GPU' }, {
+        open: () => Promise.reject(new Error('transport unused in test')),
+      })
+      const capabilitiesSpy = vi.spyOn(execHosts, 'capabilities')
+
+      const runWithService = await execute({
+        sandbox_permissions: 'workspace-write',
+        justification: 'Same as current session mode',
+      }, testToolSignal, { id: hostId })
+      expect(runWithService).toMatchObject({ isError: false, value: { logs: ['ok'] } })
+      expect(capabilitiesSpy).not.toHaveBeenCalled()
+      expect(onApproval).not.toHaveBeenCalled()
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('fails without asking approval when remote host capabilities reject or abort', async () => {
+    const { ctx, runtime, execute } = await controlledSetup()
+    try {
+      await ctx.plugin(ExecHostRegistry)
+      const execHosts = ctx.get('execHosts')!
+      const hostId = brandString<ToolHostId>('gpu-box')
+      execHosts.register({ handle: execHosts.handle(hostId), displayName: 'Remote GPU' }, {
+        open: () => Promise.reject(new Error('transport unused in test')),
+      })
+      const onApproval = vi.fn(() => Promise.resolve<ApprovalOutcome>('allowed-once'))
+      ctx.on('approval/request', onApproval)
+
+      vi.spyOn(execHosts, 'capabilities').mockRejectedValueOnce(new Error('ssh handshake failed'))
+      const rejectedRun = await execute({
+        sandbox_permissions: 'workspace-write',
+        justification: 'Need remote write',
+      }, testToolSignal, { id: hostId })
+      expect(rejectedRun.isError).toBe(true)
+      expect(rejectedRun.isError ? rejectedRun.error?.message : '').toContain('ssh handshake failed')
+      expect(onApproval).not.toHaveBeenCalled()
+      expect(runtime.lastRequest).toBeUndefined()
+
+      const controller = new AbortController()
+      vi.spyOn(execHosts, 'capabilities').mockImplementationOnce((_handle, { signal }) => new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          reject(signal.reason instanceof Error ? signal.reason : new Error('aborted'))
+        }, { once: true })
+      }))
+      const pending = execute({
+        sandbox_permissions: 'workspace-write',
+        justification: 'Need remote write',
+      }, controller.signal, { id: hostId })
+      controller.abort(new Error('caller cancelled'))
+      const abortedRun = await pending
+      expect(abortedRun.isError).toBe(true)
+      expect(onApproval).not.toHaveBeenCalled()
+      expect(runtime.lastRequest).toBeUndefined()
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('omits local escalation retry guidance when a remote-host program hits local sandbox denial', async () => {
+    const { ctx, runtime, execute } = await controlledSetup()
+    try {
+      await ctx.plugin(ExecHostRegistry)
+      const execHosts = ctx.get('execHosts')!
+      const hostId = brandString<ToolHostId>('gpu-box')
+      execHosts.register({ handle: execHosts.handle(hostId), displayName: 'Remote GPU' }, {
+        open: () => Promise.reject(new Error('transport unused in test')),
+      })
+      vi.spyOn(execHosts, 'capabilities').mockResolvedValue({
+        platform: 'linux',
+        cwd: '/srv/remote-default',
+        home: '/home/remote',
+        sandbox: { runners: [], enforcement: 'none' },
+      })
+      ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
+      runtime.behavior = async () => ({
+        output: [{ type: 'text', text: 'EACCES local write denied' }],
+        sandbox: { mode: 'read-only', denied: true, enforcement: 'full' },
+        error: { kind: 'exception', message: 'EACCES' },
+      })
+
+      const run = await execute({
+        sandbox_permissions: 'workspace-write',
+        justification: 'Write on remote host',
+      }, testToolSignal, { id: hostId })
+      expect(run.isError).toBe(true)
+      expect(run.isError ? run.error?.message : '').not.toContain('Request wider access')
     } finally {
       await ctx.fiber.dispose()
     }

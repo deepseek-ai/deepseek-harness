@@ -21,15 +21,15 @@ import { PtcImage, PtcInspectableValue } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcJsonValue, PtcOutput } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcBindingFunction, PtcRunResult, PtcRunSandbox, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import type {} from '@deepseek-ai/dsh-exec-host'
-import { approveEscalation, ESCALATION_SCHEMA_FIELDS, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
-import type { EscalationHost, SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import { approveEscalation, ESCALATION_SCHEMA_FIELDS, validateEscalationArgs, WIDER_MODES } from '@deepseek-ai/dsh-sandbox'
+import type { EscalationHost, EscalationRequest, SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import { deepFreeze, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
-  defineTool, HostUnavailableError, parameterSchemaSpecToJsonSchema, projectToolSchema, RUN_CODE_NAME,
-  TOOL_ABORTED, ToolArgsError, ToolContextUnavailableError, type ToolHostTarget,
+  defineTool, HostUnavailableError, parameterSchemaSpecToJsonSchema, RUN_CODE_NAME,
+  TOOL_ABORTED, ToolArgsError, ToolContextUnavailableError, type ToolExecutionToken, type ToolHostTarget,
 } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
@@ -37,7 +37,7 @@ import { WorkspaceRootChanged, type PtcCalls } from './ptc-calls.ts'
 import { CodeRunFailedError, ToolCallLimitExceededError } from './errors.ts'
 import { substituteProgramImages } from './program-images.ts'
 import type { Config } from './config.ts'
-import { omitSandboxParameters } from './ts-types.ts'
+import { projectBindingSchema } from './ts-types.ts'
 import type {
   ToolDefinition, ToolHostMode, ToolExecution, ToolExecutionFailure, ToolExecutionResult, ToolRunContext,
 } from '@deepseek-ai/dsh-tools'
@@ -271,10 +271,10 @@ export interface ProgramEntrySpec {
 function resolveSandboxPolicy(ctx: Context, exec: ToolRunContext, includeParent: boolean): SandboxExecutionPolicy {
   const policy = ctx.get('sandboxPolicy')
   if (policy === undefined) throw new ToolContextUnavailableError('dsh-tools: confined PTC runtime requires sandboxPolicy')
-  return policy.resolve({
-    ...exec.agent === undefined ? {} : { session: exec.agent.session },
-    ...includeParent && exec.parent !== undefined ? { parent: exec.parent.token } : {},
-  })
+  const request: { session?: Agent['session']; parent?: ToolExecutionToken } = {}
+  if (exec.agent !== undefined) request.session = exec.agent.session
+  if (includeParent && exec.parent !== undefined) request.parent = exec.parent.token
+  return policy.resolve(request)
 }
 
 /**
@@ -400,14 +400,17 @@ export function createRunCodeTransport(
         let callPolicy = initialPolicy
         if (args.sandbox_permissions !== undefined && args.justification !== undefined) {
           const confined = initialPolicy as SandboxExecutionPolicy
-          const host = exec.host === undefined ? undefined : await resolveEscalationHost(ctx, exec.host, callSignal)
-          const approvedMode = await approveEscalation({
+          const request: EscalationRequest = {
             requestedMode: args.sandbox_permissions,
             justification: args.justification,
             effectiveMode: confined.mode,
             subject: 'program',
-            ...host === undefined ? {} : { host },
-          }, {
+          }
+          const needsApproval = WIDER_MODES[confined.mode]?.includes(args.sandbox_permissions) === true
+          if (exec.host !== undefined && needsApproval) {
+            request.host = await resolveEscalationHost(ctx, exec.host, callSignal)
+          }
+          const approvedMode = await approveEscalation(request, {
             approver: ctx.get('approval'), agent: exec.agent, callId: exec.callId,
             toolName, signal: callSignal,
           })
@@ -579,7 +582,8 @@ export function createRunCodeTransport(
             arguments: normalized.dispatched,
             ...exec.agent ? { agent: exec.agent } : {},
             ...exec.toolStep !== undefined ? { toolStep: exec.toolStep } : {},
-            // The token keeps correlation; the target travels with it so the child inherits the parent's host and directory.
+            // The token correlates nested calls and carries any approved execution-scoped sandbox escalation;
+            // the target travels with it so the child inherits the parent's host and directory.
             parent: { token: exec.token, host: exec.host },
             signal: AbortSignal.any([toolSignal, controller.signal]),
           }
@@ -750,25 +754,24 @@ export function createRunCodeTransport(
         const functions: Record<string, PtcBindingFunction> = Object.create(null) as Record<string, PtcBindingFunction>
         // Bindings come from the owning registry, pinned to the call's model step when it has one.
         const confine = runtime.sandboxMode !== undefined
-        const schemas = entry.bindings(exec).map((definition) => {
-          const projected = projectToolSchema(definition, true)
-          return { ...projected, parameters: confine ? omitSandboxParameters(projected.parameters) : projected.parameters }
-        })
+        const schemas = entry.bindings(exec).map(definition => projectBindingSchema(definition, true, confine))
         for (const schema of schemas) {
           Object.defineProperty(functions, schema.name, { enumerable: true, value: binding(deepFreeze(schema)) })
         }
 
         // Remote escalation approves only the bound host; the local PTC runtime must keep the session's own policy.
-        const sessionPolicy = callPolicy === undefined ? undefined : resolveSandboxPolicy(ctx, exec, false)
+        let sessionPolicy: SandboxExecutionPolicy | undefined
+        if (callPolicy !== undefined) sessionPolicy = resolveSandboxPolicy(ctx, exec, false)
         const escalatedMode = callPolicy !== undefined && callPolicy.mode !== sessionPolicy?.mode ? callPolicy.mode : undefined
         const runtimePolicy = exec.host === undefined ? callPolicy : sessionPolicy
+        const runtimeEscalated = runtimePolicy !== undefined && runtimePolicy.mode !== sessionPolicy?.mode
         let stateOwner: Agent | undefined
         const releaseExecutionMode = escalatedMode === undefined
           ? undefined : ctx.get('sandboxPolicy')?.registerExecutionMode(exec.token, escalatedMode)
         try {
           let result: PtcRunResult
           try {
-            stateOwner = escalatedMode === undefined ? exec.agent : undefined
+            stateOwner = runtimeEscalated ? undefined : exec.agent
             if (stateOwner !== undefined) {
               const agent = stateOwner
               const state = retainedProgram(agent, toolName, false)
@@ -848,7 +851,8 @@ export function createRunCodeTransport(
                 ? callSignal.reason.message : result.error.message
               const failureText = limitError === undefined || limitError.message === detail ? detail : `${limitError.message}\n${detail}`
               const truncation = result.outputTruncated ? '\nOutput was truncated.' : ''
-              failure = new CodeRunFailedError(`code run failed (${result.error.kind}): ${failureText}${logsText}${sandboxText}${result.sandbox?.denied ? escalationGuidance(runtime.sandboxMode) : ''}${truncation}`)
+              const denialGuidance = result.sandbox?.denied && exec.host === undefined ? escalationGuidance(runtime.sandboxMode) : ''
+              failure = new CodeRunFailedError(`code run failed (${result.error.kind}): ${failureText}${logsText}${sandboxText}${denialGuidance}${truncation}`)
             }
             if (hasImages) inspections.set(exec, {
               failure: {
@@ -884,8 +888,8 @@ export function createRunCodeTransport(
         return [...result.content, ...renderRunOutput({ logs: [] }, '', selected.output, toolName)]
       }
       if (selected.value === undefined || !isDeepStrictEqual(selected.value, result.value)) return undefined
-      return renderRunOutput(selected.value,
-        escalationGuidance(entry.sandboxMode()), selected.output, toolName)
+      const denialGuidance = exec.host === undefined ? escalationGuidance(entry.sandboxMode()) : ''
+      return renderRunOutput(selected.value, denialGuidance, selected.output, toolName)
     },
     // The model-authored description is the call's always-visible UI label
     // (the bash `description` precedent); the program itself rides rawInput.
@@ -930,6 +934,7 @@ export function createRunCodeTransport(
 /**
  * Resolve the bound exec host's display name and effective directory for the outer
  * escalation prompt and audit record, failing closed when `execHosts` is absent.
+ * Deliberate local copy matching `tool-fs` and `tool-bash` to avoid cross-package churn in `@deepseek-ai/dsh-sandbox`.
  * @param ctx - plugin context supplying the optional `execHosts` registry.
  * @param target - the exec host target bound to the current tool execution.
  * @param signal - aborts the host capability lookup when the call cancels.

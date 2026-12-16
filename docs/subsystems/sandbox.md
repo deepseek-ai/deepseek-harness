@@ -72,7 +72,7 @@ interface SandboxExecutionPolicy {
 }
 ```
 
-`ctx.sandboxPolicy.resolve()` accepts the active session and, for an approved retry, an explicit mode. The service owns precedence and root fallback so bash and fs do not repeat it.
+`ctx.sandboxPolicy.resolve()` accepts the active session, an enclosing execution `parent` token for inherited program escalation, and, for an approved retry, an explicit mode. The service owns precedence and root fallback so bash and fs do not repeat it.
 
 ```ts type-equiv
 /** Inputs that select the sandbox policy for one capability call. */
@@ -230,7 +230,7 @@ Source: [`packages/sandbox/sandbox/src/index.ts`](../../packages/sandbox/sandbox
 
 ### `ctx.sandboxPolicy` — `SandboxPolicyService`
 
-The sandbox-policy service (`ctx.sandboxPolicy`). Owns the deployment default mode, fallback workspace root, session-scoped directory grants, and request-time policy section. Tool layers call resolve for each execution so a session's mode and current workspace root travel together to every enforcing capability.
+The sandbox-policy service (`ctx.sandboxPolicy`). Owns the deployment default mode, fallback workspace root, session-scoped directory grants, transient execution-scoped escalation overrides (`registerExecutionMode`), and request-time policy section. Tool layers call resolve for each execution so a session's mode, any active parent execution escalation, and current workspace root travel together to every enforcing capability.
 
 ```ts cordis-catalog
 /**

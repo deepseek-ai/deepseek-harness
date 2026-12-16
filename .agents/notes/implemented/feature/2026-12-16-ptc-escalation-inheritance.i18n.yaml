@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-16-ptc-escalation-inheritance.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-16-ptc-escalation-inheritance.md
+/agent-note-ptc-escalation-inheritance-and-inner-schema-omission:
+  en: 6b3180525f8e1e56
+  zh: 5cc16cd7698a5339
+/agent-note-ptc-escalation-inheritance-and-inner-schema-omission/problem:
+  en: 2eee43874000e387
+  zh: 69cb71f5f5d753c8
+/agent-note-ptc-escalation-inheritance-and-inner-schema-omission/decision:
+  en: 447d5e380469b4fb
+  zh: 3320e85c2cb49809
+/agent-note-ptc-escalation-inheritance-and-inner-schema-omission/alternatives-considered:
+  en: 09fdf2d78885f84c
+  zh: 38f0eac85ffbce96
+/agent-note-ptc-escalation-inheritance-and-inner-schema-omission/consequences:
+  en: 980be810101fc9cb
+  zh: aa5303f6c91af84d

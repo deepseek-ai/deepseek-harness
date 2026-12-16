@@ -64,7 +64,7 @@ A session's mode can be switched at runtime through a UI policy control or an ex
 
 ### Failures and recovery
 
-An invalid configured mode is rejected when the plugin loads, so a typo fails loud instead of silently changing policy. A session without a cwd, and agentless calls, fall back to the configured workspace root; a call with an approved explicit mode uses that mode for exactly that call.
+An invalid configured mode is rejected when the plugin loads, so a typo fails loud instead of silently changing policy. A session without a cwd, and agentless calls, fall back to the configured workspace root; a call with an approved explicit mode uses that mode for that call, and `registerExecutionMode(token, mode)` propagates an execution-scoped mode through `exec.parent` to inheriting nested calls until its disposer runs.
 
 -----
 

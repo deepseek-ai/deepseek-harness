@@ -365,7 +365,10 @@ interface ToolBatchResult {
 `ctx.tools.execute()` and the PTC registry's program calls pass parsed `ToolExecutionInput` values to the shared `ToolExecutionPipeline`. The pipeline owns argument snapshots, execution identities, policy waterfalls, dispatch, and final-result notification, returning one `ToolExecutionResult` per invocation. The public `ToolRegistry` has no batch execution: `ctx.tools.execute()` runs model-direct batches through the entries of the selected root, and a PTC registry runs its programs' calls through its own pipeline.
 
 ```ts type-equiv
-/** Opaque call identity that permits correlation without exposing mutable execution state. */
+/**
+ * Opaque call identity that correlates an execution tree and carries transient
+ * execution-scoped grants such as parent sandbox escalation.
+ */
 type ToolExecutionToken = symbol & { readonly [toolExecutionTokenBrand]: true }
 ```
 
@@ -378,7 +381,10 @@ type ToolExecutionToken = symbol & { readonly [toolExecutionTokenBrand]: true }
  * machine, so the nested call stays here.
  */
 interface ToolCallParent {
-  /** Opaque identity of the enclosing execution, for correlation only. */
+  /**
+   * Opaque identity of the enclosing execution; correlates nested calls and
+   * forwards registered parent sandbox escalation within the same execution tree.
+   */
   readonly token: ToolExecutionToken
   /** Target the enclosing execution was prepared with; undefined for the local host. */
   readonly host: ToolHostTarget | undefined
@@ -507,7 +513,7 @@ interface PtcDispatchLog {
 interface ToolExecution extends ToolExecutionInput {
   /** Root model-requested call, resolved for every root and nested execution. */
   readonly rootCallId: ToolCallId
-  /** Executor-assigned identity shared with nested calls only as their opaque `parent` token. */
+  /** Executor-assigned identity shared with nested calls as their opaque `parent` token within the same execution tree. */
   readonly token: ToolExecutionToken
   /**
    * The definition the registry resolved for this call, captured before policy
@@ -538,7 +544,7 @@ interface ToolDispatchExecution extends Omit<ToolExecution, 'signal'> {
 }
 ```
 
-`ToolExecutionToken` is an opaque runtime `Symbol` used only for identity comparison. Before policy, `execute()` materializes and freezes arguments, rejects non-JSON input, and assigns the token. Identity fields, the required caller signal, and the optional parent link remain readonly. A `ToolDispatchExecution` wrapper may replace but not remove the signal; the registry re-fuses the caller signal before invoking the body. Final observers receive the frozen execution identity.
+`ToolExecutionToken` is an opaque runtime `Symbol` that correlates an execution tree and carries transient execution-scoped grants (such as parent sandbox escalation) registered for that token. Before policy, `execute()` materializes and freezes arguments, rejects non-JSON input, and assigns the token. Identity fields, the required caller signal, and the optional parent link remain readonly. A `ToolDispatchExecution` wrapper may replace but not remove the signal; the registry re-fuses the caller signal before invoking the body. Final observers receive the frozen execution identity.
 
 A `ToolGuard` is scope-aware final pre-dispatch policy. Its return type deliberately has no allow result: `undefined` preserves the waterfall decision, while a returned reason or `ToolGuardDenial` can only reduce permission, so a later listener cannot undo it. A denial's optional `info` becomes the failed result's structured error identity.
 

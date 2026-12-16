@@ -265,12 +265,13 @@ export function apply(ctx: Context, config: Config = {}): void {
     throw new Error('tool-pwsh: the mounted bash executor confines but ctx.sandboxPolicy is missing')
   }
   /* jscpd:ignore-end */
-  /** Resolve the complete standing policy for this call when a confining executor is mounted. */
-  const resolveSandboxPolicy = (exec: ToolExecution): SandboxExecutionPolicy | undefined =>
-    sandboxPolicy?.resolve({
-      ...exec.agent === undefined ? {} : { session: exec.agent.session },
-      ...exec.parent === undefined ? {} : { parent: exec.parent.token },
-    })
+  /** Resolve the effective policy for this call (parent-inherited escalation or standing mode) when confined. */
+  const resolveSandboxPolicy = (exec: ToolExecution): SandboxExecutionPolicy | undefined => {
+    const request: Parameters<SandboxPolicyService['resolve']>[0] = {}
+    if (exec.agent !== undefined) request.session = exec.agent.session
+    if (exec.parent !== undefined) request.parent = exec.parent.token
+    return sandboxPolicy?.resolve(request)
+  }
 
   /* jscpd:ignore-start -- deliberate mirror of dsh-tool-bash's escalation resolver (pwsh-tool-and-executor Agent Note). */
   /**

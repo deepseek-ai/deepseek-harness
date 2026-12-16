@@ -443,4 +443,20 @@ describe('execution-scoped sandbox mode inheritance', () => {
     release()
     expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken }).mode).toBe('read-only')
   })
+
+  it('prefers parent execution mode over a non-default session override and restores session mode on release', async ({ onTestFinished }) => {
+    const ctx = await mounted({ mode: 'read-only' })
+    onTestFinished(() => ctx.fiber.dispose())
+    const active = await session(fixtureCtx, 'exec-session-override')
+    setSandboxMode(active, 'workspace-write')
+    const parentToken = Symbol('run_code')
+
+    expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken }).mode).toBe('workspace-write')
+
+    const release = ctx.sandboxPolicy.registerExecutionMode(parentToken, 'danger-full-access')
+    expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken }).mode).toBe('danger-full-access')
+
+    release()
+    expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken }).mode).toBe('workspace-write')
+  })
 })

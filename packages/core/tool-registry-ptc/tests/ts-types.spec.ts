@@ -320,5 +320,11 @@ describe('omitSandboxParameters', () => {
 
     const nonObject = { type: 'string' }
     expect(omitSandboxParameters(nonObject)).toBe(nonObject)
+
+    const nullProperties = { type: 'object', properties: null }
+    expect(omitSandboxParameters(nullProperties)).toBe(nullProperties)
+
+    const arrayProperties = { type: 'object', properties: [] }
+    expect(omitSandboxParameters(arrayProperties)).toBe(arrayProperties)
   })
 })

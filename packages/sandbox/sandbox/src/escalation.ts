@@ -249,7 +249,9 @@ export interface EscalationRequest {
  * Resolve a sandbox permission request before execution. The sandbox never
  * narrows a call: a target that is the call's effective mode or weaker is a
  * no-op that returns the effective mode without approval. A strictly wider
- * mode requires approval and applies only to this call. Unknown modes,
+ * mode requires approval and applies to the requesting call (and any nested
+ * calls to which that call propagates its execution token via
+ * `SandboxPolicyService.registerExecutionMode`). Unknown modes,
  * missing approval services or agents for widening, and non-grant outcomes
  * throw {@link SandboxEscalationError} before execution; a `cancelled`
  * outcome while `approval.signal` is aborted rethrows the signal's reason.

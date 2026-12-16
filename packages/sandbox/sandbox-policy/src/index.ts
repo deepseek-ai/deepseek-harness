@@ -133,9 +133,10 @@ const sandboxModeStateSchema = zod.union([
 
 /**
  * The sandbox-policy service (`ctx.sandboxPolicy`). Owns the deployment
- * default mode, fallback workspace root, session-scoped directory grants, and
+ * default mode, fallback workspace root, session-scoped directory grants,
+ * transient execution-scoped escalation overrides (`registerExecutionMode`), and
  * request-time policy section. Tool layers call {@link resolve} for each execution so a session's
- * mode and current workspace root travel together to every enforcing capability.
+ * mode, any active parent execution escalation, and current workspace root travel together to every enforcing capability.
  */
 export class SandboxPolicyService extends Service {
   // Inline schema call: the config catalog walks `static Config` statically.
@@ -157,6 +158,7 @@ export class SandboxPolicyService extends Service {
   readonly additionalWritableRoots: readonly string[] | undefined
   /** Independently owned grants for each live Session; never restored from its log. */
   private readonly writableRootRegistrations = new WeakMap<Session, Map<symbol, string>>()
+  /** Transient, non-persisted execution-token escalation overrides; cleared when the owning execution finishes. */
   private readonly executionModeOverrides = new Map<symbol, SandboxMode>()
   private sandboxModeProjectionHandle!: ProjectionHandle<SandboxMode | null>
 

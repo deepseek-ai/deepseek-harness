@@ -9,8 +9,8 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 import type { PtcProgramFormat } from '@deepseek-ai/dsh-ptc-runtime'
-import { assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
-import type { JsonSchemaNode, JsonSchemaScalar } from '@deepseek-ai/dsh-tools'
+import { assertSupportedJsonSchema, projectToolSchema } from '@deepseek-ai/dsh-tools'
+import type { JsonSchemaNode, JsonSchemaScalar, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { ESCALATION_SCHEMA_FIELDS } from '@deepseek-ai/dsh-sandbox'
 /** Internal PTC mode projection: the model-facing schema plus the canonical output schema. */
 export interface ToolSdkSchema extends Readonly<ToolSchema> {
@@ -302,15 +302,18 @@ function renderBashExample(schemas: ToolSdkSchema[]): string {
  * @param parameters - Projected tool parameter schema.
  * @returns Schema copy without the canonical `sandbox_permissions` and `justification` properties.
  */
-export function omitSandboxParameters<T extends Record<string, unknown>>(parameters: T): T {
-  const properties = parameters.properties as Record<string, unknown> | undefined
-  if (parameters.type !== 'object' || properties === undefined) return parameters
+export function omitSandboxParameters(parameters: Record<string, unknown>): Record<string, unknown> {
+  const properties = parameters.properties
+  if (parameters.type !== 'object' || typeof properties !== 'object' || properties === null || Array.isArray(properties)) {
+    return parameters
+  }
+  const propRecord = properties as Record<string, unknown>
   const matches = Object.values(ESCALATION_SCHEMA_FIELDS).some(expected =>
-    isDeepStrictEqual(properties.sandbox_permissions, expected.sandbox_permissions)
-    && isDeepStrictEqual(properties.justification, expected.justification),
+    isDeepStrictEqual(propRecord.sandbox_permissions, expected.sandbox_permissions)
+    && isDeepStrictEqual(propRecord.justification, expected.justification),
   )
   if (!matches) return parameters
-  const nextProperties = { ...properties }
+  const nextProperties = { ...propRecord }
   delete nextProperties.sandbox_permissions
   delete nextProperties.justification
   const nextRequired = Array.isArray(parameters.required)
@@ -319,7 +322,21 @@ export function omitSandboxParameters<T extends Record<string, unknown>>(paramet
   const next: Record<string, unknown> = { ...parameters, properties: nextProperties }
   if (nextRequired !== undefined && nextRequired.length > 0) next.required = nextRequired
   else delete next.required
-  return next as T
+  return next
+}
+
+/**
+ * Project one tool definition for PTC SDK rendering or runtime binding dispatch,
+ * omitting canonical per-call escalation parameters when the PTC runtime confines execution.
+ * @param definition - Registered tool definition.
+ * @param detach - Whether to deep-clone projected parameter schemas for runtime dispatch.
+ * @param confine - Whether the active PTC runtime supports sandbox confinement.
+ * @returns Projected schema with canonical escalation fields removed when confined.
+ */
+export function projectBindingSchema(definition: ToolDefinition, detach: boolean, confine: boolean): ToolSchema {
+  const schema = projectToolSchema(definition, detach)
+  if (!confine) return schema
+  return { ...schema, parameters: omitSandboxParameters(schema.parameters) }
 }
 
 /**
