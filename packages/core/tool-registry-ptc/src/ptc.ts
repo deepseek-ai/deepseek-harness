@@ -384,7 +384,7 @@ export function createRunCodeTransport(
       }
       const runtime = getRuntime()
       const run = async (
-        callSignal: AbortSignal, standingPolicy: SandboxExecutionPolicy | undefined, toolSignal: AbortSignal,
+        callSignal: AbortSignal, initialPolicy: SandboxExecutionPolicy | undefined, toolSignal: AbortSignal,
       ): Promise<RunCodeOutput> => {
         // The schema omits both fields without runtime confinement; reject them before pairing checks.
         if (runtime.sandboxMode === undefined && (args.sandbox_permissions !== undefined || args.justification !== undefined)) {
@@ -397,9 +397,9 @@ export function createRunCodeTransport(
         if (args.timeoutMs !== undefined && (!Number.isFinite(args.timeoutMs) || args.timeoutMs <= 0)) {
           throw new ToolArgsError(['invalid timeoutMs: expected a positive finite number'])
         }
-        let policy = standingPolicy
+        let callPolicy = initialPolicy
         if (args.sandbox_permissions !== undefined && args.justification !== undefined) {
-          const confined = standingPolicy as SandboxExecutionPolicy
+          const confined = initialPolicy as SandboxExecutionPolicy
           const host = exec.host === undefined ? undefined : await resolveEscalationHost(ctx, exec.host, callSignal)
           const approvedMode = await approveEscalation({
             requestedMode: args.sandbox_permissions,
@@ -411,7 +411,7 @@ export function createRunCodeTransport(
             approver: ctx.get('approval'), agent: exec.agent, callId: exec.callId,
             toolName, signal: callSignal,
           })
-          policy = { ...confined, mode: approvedMode }
+          callPolicy = { ...confined, mode: approvedMode }
         }
         const cwd = await resolveWorkingDirectory(ctx, { ...exec, signal: callSignal })
         callSignal.throwIfAborted()
@@ -758,8 +758,10 @@ export function createRunCodeTransport(
           Object.defineProperty(functions, schema.name, { enumerable: true, value: binding(deepFreeze(schema)) })
         }
 
-        const sessionMode = policy === undefined ? undefined : resolveSandboxPolicy(ctx, exec, false).mode
-        const escalatedMode = policy !== undefined && policy.mode !== sessionMode ? policy.mode : undefined
+        // Remote escalation approves only the bound host; the local PTC runtime must keep the session's own policy.
+        const sessionPolicy = callPolicy === undefined ? undefined : resolveSandboxPolicy(ctx, exec, false)
+        const escalatedMode = callPolicy !== undefined && callPolicy.mode !== sessionPolicy?.mode ? callPolicy.mode : undefined
+        const runtimePolicy = exec.host === undefined ? callPolicy : sessionPolicy
         let stateOwner: Agent | undefined
         const releaseExecutionMode = escalatedMode === undefined
           ? undefined : ctx.get('sandboxPolicy')?.registerExecutionMode(exec.token, escalatedMode)
@@ -789,7 +791,6 @@ export function createRunCodeTransport(
                 state.runtimes.add(provider)
               }
             }
-            const runtimePolicy = exec.host === undefined ? policy : standingPolicy
             const spec = runtime.resolve({
               program: args.code,
               discardCompletion: true,

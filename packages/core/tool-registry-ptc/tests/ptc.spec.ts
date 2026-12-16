@@ -3898,6 +3898,87 @@ describe('per-program execution controls', () => {
     }
   })
 
+  it('keeps nested PTC local runtimes at session policy when outer escalation targets a remote exec host', async () => {
+    const { ctx, runtime, execute } = await controlledSetup()
+    const nestedRoot = new Context()
+    try {
+      await ctx.plugin(ExecHostRegistry)
+      const execHosts = ctx.get('execHosts')!
+      const hostId = brandString<ToolHostId>('gpu-box')
+      execHosts.register({ handle: execHosts.handle(hostId), displayName: 'Remote GPU' }, {
+        open: () => Promise.reject(new Error('transport unused in test')),
+      })
+      vi.spyOn(execHosts, 'capabilities').mockResolvedValue({
+        platform: 'linux',
+        cwd: '/srv/remote-default',
+        home: '/home/remote',
+        sandbox: { runners: [], enforcement: 'none' },
+      })
+
+      await nestedRoot.plugin(ConfinedFakeRuntime)
+      const nestedRuntime = nestedRoot.ptcRuntime as ConfinedFakeRuntime
+      const nestedCalls = new PtcCalls(ctx)
+      let deepObservedMode: string | undefined
+      let deepObservedHost: ToolHostTarget | undefined
+      const deepTool = defineTool({
+        name: 'deep_remote',
+        host: 'bound',
+        description: 'Deeply nested remote tool',
+        parameters: { ...ESCALATION_SCHEMA_FIELDS.command },
+        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+        execute: async (_args, exec) => {
+          deepObservedHost = exec.parent?.host
+          deepObservedMode = ctx.sandboxPolicy.resolve({
+            ...exec.agent === undefined ? {} : { session: exec.agent.session },
+            ...exec.parent === undefined ? {} : { parent: exec.parent.token },
+          }).mode
+          return deepObservedMode
+        },
+      })
+      ctx.tools.register(deepTool)
+      const nestedEntry = createRunCodeTransport(
+        ctx,
+        new ToolExecutionPipeline(ctx, {
+          get: name => name === 'deep_remote' ? deepTool : undefined,
+        }),
+        { maxSubCallsPerMinute: 10, maxParallelSubCalls: 2 },
+        nestedCalls,
+        {
+          name: 'nested_remote_run_code',
+          host: 'bound',
+          runtime: () => nestedRuntime,
+          sandboxMode: () => nestedRuntime.sandboxMode,
+          visible: () => true,
+          bindings: () => [deepTool],
+        },
+      )
+      ctx.tools.register(nestedEntry)
+      ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
+
+      nestedRuntime.behavior = async req => printed(await req.bindings[0]!.functions.deep_remote!({}))
+      runtime.behavior = async req => printed(await req.bindings[0]!.functions.nested_remote_run_code!({
+        code: 'return await tools.deep_remote({})',
+        description: 'Run nested program under remote escalation',
+      }))
+
+      const run = await execute({
+        code: 'return await tools.nested_remote_run_code({ code: "...", description: "..." })',
+        description: 'Escalate outer program on remote host',
+        sandbox_permissions: 'workspace-write',
+        justification: 'Write build artifact on remote',
+      }, testToolSignal, { id: hostId })
+      expect(run.isError).toBe(false)
+      expect(runtime.lastRequest?.sandboxPolicy?.mode).toBe('read-only')
+      expect(nestedRuntime.lastRequest?.sandboxPolicy?.mode).toBe('read-only')
+      expect(nestedRuntime.lastRequest?.stateOwner).toBeUndefined()
+      expect(deepObservedHost).toEqual({ id: hostId })
+      expect(deepObservedMode).toBe('workspace-write')
+    } finally {
+      await nestedRoot.fiber.dispose()
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('fails closed when outer escalation targets an exec host without an execHosts service', async () => {
     const { ctx, runtime, execute } = await controlledSetup()
     try {
