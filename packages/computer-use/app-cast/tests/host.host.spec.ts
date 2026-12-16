@@ -370,21 +370,37 @@ test('a child keeps its own operation and outlives the parent idle deadline', as
   expect(await f.next()).toEqual([])
 })
 
-test('a failed recheck keeps the live preview and does not restart it', async () => {
+test.each(['failed', 'missing'])('a %s presentation recheck keeps the live preview', async (reason) => {
   const f = macViewer()
   await f.next()
   await f.access('A')()
   const a = await f.state('streaming')
   f.onCommand((cmd) => {
     if (cmd.op === 'resolveWindow' && cmd.windowId === 'A') {
-      f.send({ id: cmd.id, ok: false, error: { code: 'native-error', message: 'Lookup failed' } })
+      if (reason === 'missing') f.send({ id: cmd.id, ok: true, result: { windowId: null } })
+      else f.send({ id: cmd.id, ok: false, error: { code: 'native-error', message: 'Lookup failed' } })
     } else f.answer(cmd)
   })
   await f.access('X')()
   const shown = await f.until(states => states.length === 2)
   expect(shown[0]).toEqual(a)
-  expect(f.warn).toHaveBeenCalledWith(expect.objectContaining({ message: 'Lookup failed' }))
+  expect(f.warn).toHaveBeenCalledTimes(reason === 'failed' ? 1 : 0)
   expect(f.starts()).toHaveLength(2)
+})
+
+test('closing a parent during a recheck cancels the old selection and shows the child', async () => {
+  const f = macViewer()
+  await f.next()
+  await f.access('A')()
+  const a = await f.state('streaming')
+  const held = holdLookup(f, 'A')
+  await f.access('B')()
+  const visible = f.until(states => states[0]?.window?.title === 'Window B')
+  const command = await held
+  await f.service.dismiss(a.id)
+  expect(await visible).toHaveLength(1)
+  f.send({ id: command.id, ok: true, result: { windowId: 'A' } })
+  expect(f.warn).not.toHaveBeenCalled()
 })
 
 function useClock(): void {

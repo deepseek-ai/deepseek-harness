@@ -515,8 +515,9 @@ export default class AppCast extends TypertRemoteService {
           const live = viewer.windows.filter(item => item.state.status === 'streaming')
           if (targets.size !== live.length || live.some(item => !targets.has(item))) {
             targets = await this.presentations(viewer, viewer.companion, live)
-            if (lifetime.aborted || live.some(item => item.lifetime.signal.aborted)) continue
-            if (viewer.windows.some(item => item.state.status === 'streaming' && !targets.has(item))) continue
+            // Re-read membership after the asynchronous lookups, including any intervening additions or removals.
+            viewer.dirty = true
+            continue
           }
           const shown = viewer.windows.filter(item => item.state.status === 'failed' || targets.get(item) === item
             || (item.state.status === 'starting' && viewer.windows.length === 1))
