@@ -4139,6 +4139,98 @@ describe('per-program execution controls', () => {
       }, testToolSignal, { id: hostId })
       expect(run.isError).toBe(true)
       expect(run.isError ? run.error?.message : '').not.toContain('Request wider access')
+
+      runtime.behavior = async () => ({
+        output: [{ type: 'text', text: 'partial read' }],
+        sandbox: { mode: 'read-only', denied: true, enforcement: 'full' },
+      })
+      const plainTextDenied = await execute({
+        sandbox_permissions: 'workspace-write',
+        justification: 'Write on remote host',
+      }, testToolSignal, { id: hostId })
+      expect(plainTextDenied.isError).toBe(false)
+      expect(plainTextDenied.content.map(block => block.type === 'text' ? block.text : '').join('\n')).not.toContain('Request wider access')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('uses a temporary local process when a nested PTC entry shares an active persistent runtime under remote escalation', async () => {
+    const { ctx, runtime, execute } = await controlledSetup()
+    try {
+      await ctx.plugin(ExecHostRegistry)
+      const execHosts = ctx.get('execHosts')!
+      const hostId = brandString<ToolHostId>('gpu-box')
+      execHosts.register({ handle: execHosts.handle(hostId), displayName: 'Remote GPU' }, {
+        open: () => Promise.reject(new Error('transport unused in test')),
+      })
+      vi.spyOn(execHosts, 'capabilities').mockResolvedValue({
+        platform: 'linux',
+        cwd: '/srv/remote-default',
+        home: '/home/remote',
+        sandbox: { runners: [], enforcement: 'none' },
+      })
+
+      let deepObservedMode: string | undefined
+      const deepTool = defineTool({
+        name: 'deep_shared_remote',
+        host: 'bound',
+        description: 'Remote tool inside nested shared-runtime program',
+        parameters: { ...ESCALATION_SCHEMA_FIELDS.command },
+        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+        execute: async (_args, exec) => {
+          deepObservedMode = ctx.sandboxPolicy.resolve({
+            ...exec.agent === undefined ? {} : { session: exec.agent.session },
+            ...exec.parent === undefined ? {} : { parent: exec.parent.token },
+          }).mode
+          return deepObservedMode
+        },
+      })
+      ctx.tools.register(deepTool)
+      const nestedCalls = new PtcCalls(ctx)
+      const nestedEntry = createRunCodeTransport(
+        ctx,
+        new ToolExecutionPipeline(ctx, {
+          get: name => name === 'deep_shared_remote' ? deepTool : undefined,
+        }),
+        { maxSubCallsPerMinute: 10, maxParallelSubCalls: 2 },
+        nestedCalls,
+        {
+          name: 'nested_shared_run_code',
+          host: 'bound',
+          runtime: () => runtime,
+          sandboxMode: () => runtime.sandboxMode,
+          visible: () => true,
+          bindings: () => [deepTool],
+        },
+      )
+      ctx.tools.register(nestedEntry)
+      ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
+
+      const observedStateOwners: Array<object | undefined> = []
+      let step = 0
+      runtime.behavior = async (request) => {
+        observedStateOwners.push(request.stateOwner)
+        if (step === 0) {
+          step = 1
+          return printed(await request.bindings[0]!.functions.nested_shared_run_code!({
+            code: 'return await tools.deep_shared_remote({})',
+            description: 'Nested call sharing outer persistent runtime',
+          }))
+        }
+        return printed(await request.bindings[0]!.functions.deep_shared_remote!({}))
+      }
+
+      const run = await execute({
+        code: 'return await tools.nested_shared_run_code({ code: "...", description: "..." })',
+        description: 'Outer call on remote host with shared runtime child',
+        sandbox_permissions: 'workspace-write',
+        justification: 'Write on remote host',
+      }, testToolSignal, { id: hostId })
+      expect(run.isError).toBe(false)
+      expect(observedStateOwners[0]).toBeDefined()
+      expect(observedStateOwners[1]).toBeUndefined()
+      expect(deepObservedMode).toBe('workspace-write')
     } finally {
       await ctx.fiber.dispose()
     }

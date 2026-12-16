@@ -277,6 +277,9 @@ function resolveSandboxPolicy(ctx: Context, exec: ToolRunContext, includeParent:
   return policy.resolve(request)
 }
 
+/** Active `(agent, originalRuntime)` pairs currently executing with a retained `stateOwner`. */
+const activeStateOwners = new WeakMap<Agent, Set<PtcRuntime>>()
+
 /**
  * Build a program transport using the shared nested-call scheduler.
  * @param ctx - registry context owning policy listeners and active program cleanup.
@@ -771,17 +774,19 @@ export function createRunCodeTransport(
         try {
           let result: PtcRunResult
           try {
-            stateOwner = runtimeEscalated ? undefined : exec.agent
+            // Cordis can wrap service returns repeatedly; cleanup and active-owner tracking belong to the original provider.
+            let provider: PtcRuntime = runtime
+            for (;;) {
+              const original = (provider as PtcRuntime & { [symbols.original]?: PtcRuntime })[symbols.original]
+              if (original === undefined) break
+              provider = original
+            }
+            const activeProviders = exec.agent === undefined ? undefined : activeStateOwners.get(exec.agent)
+            const ownerBusy = activeProviders?.has(provider) === true
+            stateOwner = runtimeEscalated || ownerBusy ? undefined : exec.agent
             if (stateOwner !== undefined) {
               const agent = stateOwner
               const state = retainedProgram(agent, toolName, false)
-              // Cordis can wrap service returns repeatedly; cleanup belongs to the original provider.
-              let provider: PtcRuntime = runtime
-              for (;;) {
-                const original = (provider as PtcRuntime & { [symbols.original]?: PtcRuntime })[symbols.original]
-                if (original === undefined) break
-                provider = original
-              }
               if (!state.runtimes.has(provider)) {
                 agent.ctx.effect(() => () => runtime.release(agent), 'PTC retained environment')
                 agent.ctx.on('session/event', (session, event) => {
@@ -810,7 +815,21 @@ export function createRunCodeTransport(
             })
             maxSubCalls = spec.timeoutMs === null ? Infinity
               : Math.floor(spec.timeoutMs / 60_000 * maxSubCallsPerMinute)
-            result = await runtime.run(spec)
+            if (stateOwner === undefined) {
+              result = await runtime.run(spec)
+            } else {
+              let providers = activeStateOwners.get(stateOwner)
+              if (providers === undefined) {
+                providers = new Set()
+                activeStateOwners.set(stateOwner, providers)
+              }
+              providers.add(provider)
+              try {
+                result = await runtime.run(spec)
+              } finally {
+                providers.delete(provider)
+              }
+            }
           } catch (error) {
             // Runtimes reject only contract misuse; a rejection without its own code becomes CODE_RUN_FAILED.
             // The cancellation itself passes through for the registry to classify as ABORTED.
@@ -868,7 +887,9 @@ export function createRunCodeTransport(
             ...result.outputTruncated ? { outputTruncated: true } : {},
             ...result.sandbox === undefined ? {} : { sandbox: result.sandbox },
           }
-          if (hasImages) inspections.set(exec, { value, output: result.output })
+          if (hasImages || (exec.host !== undefined && result.sandbox?.denied)) {
+            inspections.set(exec, { value, output: result.output })
+          }
           return value
         } finally {
           callSignal.removeEventListener('abort', onOuterAbort)
