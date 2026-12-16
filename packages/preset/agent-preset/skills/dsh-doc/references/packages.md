@@ -245,7 +245,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-client-ui-slot-inspector` | no | Experimental Slot and Factory tree inspector tab in the Developer tools bottom panel |
 | `@deepseek-ai/dsh-exec-host` | yes | Runs tool-owned functions in provider-managed execution processes, with calls back to host handlers |
 | `@deepseek-ai/dsh-exec-host-local` | yes | Local execution host provider using a managed Node process |
-| `@deepseek-ai/dsh-exec-host-policy` | yes | Lets the model switch the host that tool calls run on among registered execution hosts |
+| `@deepseek-ai/dsh-exec-host-policy` | yes | Limits the tool calls of a Session to the execution hosts added for it and lets the model switch among them |
 | `@deepseek-ai/dsh-exec-host-ssh` | yes | OpenSSH transport for the execution host, with strict host-key checking |
 | `@deepseek-ai/dsh-exec-host-ssh-config` | yes | Execution hosts contributed from OpenSSH configuration aliases |
 | `@deepseek-ai/dsh-experimental-api-speech-to-text` | yes | Authenticated experimental speech transcription for browser clients |

@@ -56,7 +56,7 @@ kind: "package-bundle"
 
 会话面板的**环境**分栏写出当前打开的会话的工具调用现在在哪里运行：在工作目录下方的一行中显示执行主机及其目录，或显示**本机**。这一行跟随会话日志，所以由这个选项或模型的 `change_host` 做出的选择一经提交就显示在那里；对于 Host 已不再列出的执行主机，这一行仍显示它的句柄。与选项相同，没有注册任何执行主机且没有已选的选择时，这一行不显示任何内容。
 
-这个 bundle 让 `exec-host-policy` 行的 `allowHostSwitch` 保持默认值 `false`，因此模型没有 `change_host` 工具，由人在这个选项中选择执行主机。还想让模型切换主机的部署，在自己的 profile patch 中为该行设置 `allowHostSwitch: true`；此后 `change_host` 提交的是同一份已记录的选择。
+这个选项给会话一台机器，因此其模型没有 `change_host` 工具，由人在这个选项中选择执行主机。还想让模型切换主机的 Host 插件，用 `ctx.execHostPolicy.setAllowedHosts()` 记录多台机器；此后 `change_host` 提交的是同一份已记录的选择。
 
 <a id="understand-the-implementation"></a>
 ## 了解实现
@@ -88,7 +88,7 @@ Host 侧注册一个名为 `execHostOption` 的 Typert Remote 服务，共五个
 <a id="model-experience"></a>
 ## 模型体验
 
-间接通过 [`exec-host-policy` 插件](../exec-host-policy/README.zh.md#model-experience)影响模型。该插件在所选主机上运行支持执行主机的工具调用；按本 bundle 的默认设置，它使该主机成为模型唯一的机器：模型的工作目录就是所选目录，其上下文不标明主机，资源位于本机上的 skill（技能）由该主机自己的 skill 取代。
+间接通过 [`exec-host-policy` 插件](../exec-host-policy/README.zh.md#model-experience)影响模型。该插件在所选主机上运行支持执行主机的工具调用；由于这个选项给会话的就是这一台机器，它使该主机成为模型唯一的机器：模型的工作目录就是所选目录，其上下文不标明主机，资源位于本机上的 skill（技能）由该主机自己的 skill 取代。
 
 #### KV Cache 影响
 

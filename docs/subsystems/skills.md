@@ -191,7 +191,7 @@ type SkillRegistration = Omit<SkillDefinition, 'invocation' | 'provider'> & {
 
 ## Lookup and configuration
 
-Skill lookup is cwd-sensitive because providers may expose workspace-local skills; `host` names the non-local execution host whose filesystem holds `cwd`, so a provider reads project skills there and keeps host-installed skills on the local host, except that the filesystem provider reads that host's home skill roots instead while `ctx.execHostPolicy` reports that the model cannot switch hosts, and the registry neither serves nor stores such a lookup from its catalog cache because no provider watches another machine's files. Its optional signal cancels provider work for the caller. Registry reads additionally take the viewing scope — consumers pass the calling agent, which is its own scope key — through `SkillViewOptions`; the registry consumes `scope` for layer selection, and providers read only their `SkillLookupOptions` contract from the same borrowed options object. Cancellation is checked before and after catalog selection, including cache hits, and races both discovery and full-definition loading. If no git root is found, the local provider treats the supplied cwd itself as the project root.
+Skill lookup is cwd-sensitive because providers may expose workspace-local skills; `host` names the non-local execution host whose filesystem holds `cwd`, so a provider reads project skills there and keeps host-installed skills on the local host, except that the filesystem provider reads that host's home skill roots instead when the lookup sets `hostIsOnlyMachine`, which the skill tool does while `ctx.execHostPolicy` reports that the model cannot switch hosts, and the registry neither serves nor stores such a lookup from its catalog cache because no provider watches another machine's files. Its optional signal cancels provider work for the caller. Registry reads additionally take the viewing scope — consumers pass the calling agent, which is its own scope key — through `SkillViewOptions`; the registry consumes `scope` for layer selection, and providers read only their `SkillLookupOptions` contract from the same borrowed options object. Cancellation is checked before and after catalog selection, including cache hits, and races both discovery and full-definition loading. If no git root is found, the local provider treats the supplied cwd itself as the project root.
 
 Full definitions are not cached by the registry. Each `get()` calls the winning provider with the selected candidate, so the local provider rereads the current body. A definition whose name no longer matches that candidate is rejected and invalidates the exact provider for rediscovery.
 
@@ -203,9 +203,14 @@ interface SkillLookupOptions {
   /**
    * Handle of the non-local execution host whose filesystem holds `cwd`; undefined for the local host's own files.
    * Providers read workspace-sensitive skills there; a provider decides where it reads host-installed skills, such as
-   * the filesystem provider, which reads them on the local host unless that execution host is the Agent's only machine.
+   * the filesystem provider, which reads them on the local host unless `hostIsOnlyMachine` is set.
    */
   readonly host?: string | undefined
+  /**
+   * Whether `host` is the Agent's only machine, so providers read host-installed skills there and none on the
+   * local host. Ignored without `host`.
+   */
+  readonly hostIsOnlyMachine?: boolean | undefined
   /** Abort discovery or loading work for the current caller. */
   readonly signal?: AbortSignal | undefined
 }

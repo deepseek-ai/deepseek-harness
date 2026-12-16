@@ -33,7 +33,7 @@ Mount this plugin in a composition with `@deepseek-ai/dsh-working-directory` and
 
 To omit the line in one preset, keep the Host row and mount this plugin in that preset with `required: false` and the persona’s `includeRuntimeContext: false`. The [Chat preset](../../bundle/web-app/presets/chat.patch.yml) uses both settings. With optional runtime context enabled, the line remains visible. Directory changes and recovery still queue separate notices.
 
-The line names the directory `ctx.workingDirectory.get(session)` reports after validation. With the experimental [`dsh-exec-host-policy`](../../experimental/exec-host-policy/README.md) plugin and `allowHostSwitch: false`, an execution host that the Session selected is the Agent's only machine, and the line names the directory on that host instead.
+The line names the directory `ctx.workingDirectory.get(session)` reports after validation. With the experimental [`dsh-exec-host-policy`](../../experimental/exec-host-policy/README.md) plugin, while `ctx.execHostPolicy.canSwitchHosts(session)` is false because the Session may use one machine, an execution host that the Session selected is the Agent's only machine, and the line names the directory on that host instead.
 
 -----
 
@@ -70,7 +70,7 @@ Read these pages when the package-level contract is not enough.
 
 - [Working directories](../../../docs/subsystems/working-directory.md) — directory selection, recovery, and model context.
 - [`dsh-working-directory`](../../session/working-directory/README.md) — the directory service this plugin validates through and reads.
-- [`dsh-exec-host-policy`](../../experimental/exec-host-policy/README.md) — execution-host selection and `allowHostSwitch`.
+- [`dsh-exec-host-policy`](../../experimental/exec-host-policy/README.md) — execution-host selection and `canSwitchHosts`.
 - [Context group map](../README.md) — sibling request-context packages.
 
 -----

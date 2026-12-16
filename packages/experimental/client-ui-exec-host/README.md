@@ -56,7 +56,7 @@ Tool calls then execute on the chosen execution host. Files, shell commands, and
 
 The **Environment** section of the Session panel names where the open Session's tool calls run now: the execution host and its directory, or **Local machine**, in a row under the working folder. It follows the Session's log, so a selection made by the option or by the model's `change_host` shows there as it commits, and a host the Host no longer lists keeps its handle. Like the option, the row shows nothing while no execution host is registered and nothing is selected.
 
-The bundle leaves `allowHostSwitch` of the `exec-host-policy` row at its default, `false`, so the model has no `change_host` tool and a person chooses the execution host in this option. A deployment that also lets the model switch hosts sets `allowHostSwitch: true` on that row in its profile patch; `change_host` then commits the same recorded selection.
+The option gives a Session one machine, so its model has no `change_host` tool and a person chooses the execution host in this option. A Host plugin that also lets the model switch hosts records several machines with `ctx.execHostPolicy.setAllowedHosts()`; `change_host` then commits the same recorded selection.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -88,7 +88,7 @@ The browser half contributes one entry to `conversation.hero.options` with the i
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the [`exec-host-policy` plugin](../exec-host-policy/README.md#model-experience), which runs supported tool calls on the chosen execution host and, under this bundle's default settings, makes that host the model's only machine: the model's working directory is the chosen directory, its context names no host, and the skills whose resources are on this machine give way to the host's own.
+Indirectly, through the [`exec-host-policy` plugin](../exec-host-policy/README.md#model-experience), which runs supported tool calls on the chosen execution host and, because the option gives the Session that one machine, makes that host the model's only machine: the model's working directory is the chosen directory, its context names no host, and the skills whose resources are on this machine give way to the host's own.
 
 #### KV Cache effect
 

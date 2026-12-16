@@ -107,7 +107,7 @@ kind: "package-group"
 | [`exec-host-ssh-config`](exec-host-ssh-config/README.zh.md) | 根据 OpenSSH Host 别名提供执行宿主 | 注册到 `ctx.execHosts` |
 | [`exec-host`](exec-host/README.zh.md) | 在另一台机器上的守护进程中运行工具自有的函数，并支持回调 host 端处理函数 | `ctx.execHosts` |
 | [`exec-host-ssh`](exec-host-ssh/README.zh.md) | 通过 OpenSSH 到达执行宿主守护进程，并严格检查主机密钥 | 注册到 `ctx.execHosts` |
-| [`exec-host-policy`](exec-host-policy/README.zh.md) | 让模型在已注册的执行主机之间切换其工具调用所在的主机 | `ctx.execHostPolicy` |
+| [`exec-host-policy`](exec-host-policy/README.zh.md) | 把 Session 的工具调用限制在为它添加的执行主机上，并让模型在这些主机之间切换 | `ctx.execHostPolicy` |
 | [`client-ui-exec-host`](client-ui-exec-host/README.zh.md) | 在新建会话栏添加选项的可选组合包，用于选择工具调用的执行主机与目录 | `ctx.execHostOption` |
 | [`forge`](forge/README.zh.md) | 代码托管提供方注册表，共享变更请求轮询 | `ctx.forge` |
 | [`forge-github`](forge-github/README.zh.md) | 通过宿主 GitHub CLI 读取 pull request 的 GitHub 提供方 | 在 `ctx.forge` 上注册提供方 |
