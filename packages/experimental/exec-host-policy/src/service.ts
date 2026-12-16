@@ -134,7 +134,7 @@ export class ExecHostPolicyService extends Service {
       throw new ExecHostSelectionError(`tool calls of this Session cannot run on ${nameOf(host)}; allowed hosts: ${allowed.map(nameOf).join(', ')}`)
     }
     let target: WorkingDirectoryHost | null = null
-    if (host.kind === 'exec-host') target = { id: host.id, cwd: host.cwd }
+    if (host.kind !== 'local') target = { id: host.id, cwd: host.cwd }
     await this.workingDirectory.setHost(agent, target, signal)
   }
 }

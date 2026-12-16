@@ -277,6 +277,16 @@ describe('execHostPolicy service', () => {
     expect(lists(owner)).toEqual([[LOCAL_HOST, build(directory!)]])
   })
 
+  it('rejects with the reason of a signal that aborted before the selection, recording nothing', async () => {
+    const ctx = await boot()
+    const owner = await agent(ctx)
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [LOCAL_HOST, build(directory!)])
+    const reason = new Error('the caller stopped')
+    await expect(ctx.execHostPolicy.setCurrentHost(owner, build(directory!), AbortSignal.abort(reason))).rejects.toBe(reason)
+    expect(ctx.execHostPolicy.currentHost(owner.session)).toEqual(LOCAL_HOST)
+    expect(selections(owner)).toEqual([])
+  })
+
   it('keeps the earlier list when a record carries a payload it cannot read', async () => {
     const ctx = await boot()
     const owner = await agent(ctx)

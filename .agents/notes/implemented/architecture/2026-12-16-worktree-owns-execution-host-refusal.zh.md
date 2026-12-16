@@ -39,7 +39,7 @@ Status: implemented
 
 ## 影响
 
-Session 的目录位于其日志记录的 worktree 之内期间，`change_host`、`setCurrentHost`、`setHost` 以及指明执行主机且指向已记录 worktree 内某个目录的 `set` 都以 `WORKTREE_HOST_UNSUPPORTED` 失败，并且不记录任何内容；同一个 Session 在离开该 worktree 之后可以选择执行主机。[worktree 的测试](../../../../packages/experimental/worktree/tests/worktree.spec.ts)使用真实的工作目录服务，固定 `setHost` 和 `set` 在创建之后、进入之后以及继承了该记录的 fork 中的行为，以及路径经由符号链接或 `..` 路径段到达 worktree 时的行为，同时固定错误的文本，以及插件卸载时这项拒绝被撤销。[exec-host-policy 的测试](../../../../packages/experimental/exec-host-policy/tests/plugin.spec.ts)组合了 worktree 插件，固定 `change_host` 报告给模型和 `run_code` 程序的错误，以及 `setCurrentHost` 拒绝时带的错误。录制场景 [`worktree-change-host`](../../../../snapshots/session/worktree-change-host/session.v4.jsonl) 回放模型读到的拒绝，以及 Session 离开 worktree 之后的选择。
+Session 的目录位于其日志记录的 worktree 之内期间，通过 `change_host`、`setCurrentHost` 或 `setHost` 选择执行主机会以 `WORKTREE_HOST_UNSUPPORTED` 失败，并且不记录任何内容；同一个 Session 在离开该 worktree 之后可以选择执行主机。无论 Session 当前位于哪个目录，指明执行主机且指向已记录 worktree 内某个目录的 `set` 都以同样的方式失败。[worktree 的测试](../../../../packages/experimental/worktree/tests/worktree.spec.ts)使用真实的工作目录服务，固定 `setHost` 和 `set` 在创建之后、进入之后以及继承了该记录的 fork 中的行为，以及路径经由符号链接或 `..` 路径段到达 worktree 时的行为，同时固定错误的文本，以及插件卸载时这项拒绝被撤销。[exec-host-policy 的测试](../../../../packages/experimental/exec-host-policy/tests/plugin.spec.ts)组合了 worktree 插件，固定 `change_host` 报告给模型和 `run_code` 程序的错误，以及 `setCurrentHost` 拒绝时带的错误。录制场景 [`worktree-change-host`](../../../../snapshots/session/worktree-change-host/session.v4.jsonl) 回放模型读到的拒绝，以及 Session 离开 worktree 之后的选择。
 
 exec-host-policy 的源码和测试不引用任何 worktree 记录，它的源码也不 import worktree 插件。它的测试还固定了这一点：`setCurrentHost` 和 `change_host` 以任意 `working-directory/access` 监听器抛出的错误失败，并且不记录任何内容。`execHostPolicy` 投影的状态版本为 3，因此早期版本存储的行会重新从日志折叠。
 
