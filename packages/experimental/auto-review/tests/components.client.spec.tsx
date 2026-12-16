@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { AutoReviewView } from '../src/types.ts'
 import { en, zh } from '../src/client/locales.ts'
-import { ReviewBadge, hoverText, markText, markTone, reviewFailed, type ReviewBadgeProps } from '../src/client/ReviewBadge.tsx'
+import {
+  ReviewBadge, hasCapsule, hoverText, markText, markTone, reviewFailed,
+  type ReviewBadgeProps,
+} from '../src/client/ReviewBadge.tsx'
 import { createReviewedCallLookup } from '../src/client/review-model.ts'
 import { CALL_IDS, VIEW } from './review-fixtures.client.ts'
 
@@ -73,8 +78,20 @@ describe('Tool-card badge', () => {
   }
 
   it('renders the shield alone, on a capsule only when reviewed, for a call that ran', () => {
+    expect(rows.map(hasCapsule)).toEqual([true, true, true, false, false, true, false, true, false, true])
     expect(markOf('c3')).toEqual({ tone: 'neutral', slashed: false, word: undefined, spoken: 'Allowed: medium risk' })
     expect(markOf('c5')).toEqual({ tone: undefined, slashed: true, word: undefined, spoken: 'Allowed by user' })
+
+    const badgeCss = readFileSync(resolve(import.meta.dirname, '../src/client/ReviewBadge.module.css'), 'utf8')
+    const neutralPillBackground = new RegExp(
+      String.raw`\.mark \.shieldOnly\[data-tone='neutral'\]\s*\{[^}]*background:\s*light-dark\(`
+      + String.raw`\s*var\(--dsw-alias-bg-module-platform\),\s*`
+      + String.raw`color-mix\(in srgb,\s*var\(--dsw-alias-label-tertiary\)\s*10%,\s*transparent\)\s*\)`,
+      'u',
+    )
+    expect(badgeCss).toMatch(/\.mark \.shieldOnly\[data-tone='neutral'\]\s*\{[^}]*color:\s*var\(--dsw-alias-label-tertiary\)/u)
+    expect(badgeCss).toMatch(neutralPillBackground)
+    expect(badgeCss).toMatch(/\.bare\s*\{[^}]*color:\s*var\(--dsw-alias-label-tertiary\)/u)
   })
 
   it('renders the read-only check shield without a capsule for a safe call', () => {

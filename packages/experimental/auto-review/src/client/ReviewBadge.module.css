@@ -11,12 +11,23 @@
   padding: 3.5px;
 }
 
+/* Neutral reviewed allows keep the capsule fill while matching the idle
+   Tool-row text color. In dark mode, use a 10% tint of that ink so the
+   neutral capsule stays lighter than platform surfaces. */
+.mark .shieldOnly[data-tone='neutral'] {
+  color: var(--dsw-alias-label-tertiary);
+  background: light-dark(
+    var(--dsw-alias-bg-module-platform),
+    color-mix(in srgb, var(--dsw-alias-label-tertiary) 10%, transparent)
+  );
+}
+
 /* A shield without a capsule: the same insets keep the capsule's 19px box,
-   and the ink matches the neutral capsule. */
+   and the ink matches the idle Tool-row text color. */
 .bare {
   display: inline-flex;
   padding: 3.5px;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .icon {
