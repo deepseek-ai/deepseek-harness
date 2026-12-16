@@ -2275,7 +2275,7 @@ export interface Config {
 - `source`: [`packages/context/file-reference-local/src/index.ts`](../packages/context/file-reference-local/src/index.ts)
 
 ```ts config-catalog
-/** Local file-reference discovery configuration. */
+/** File-reference discovery configuration. */
 export interface Config {
   /** Maximum ranked candidates returned for one query. */
   maxResults?: number

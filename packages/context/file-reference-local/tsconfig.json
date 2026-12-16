@@ -25,6 +25,12 @@
     },
     {
       "path": "../../session/working-directory"
+    },
+    {
+      "path": "../../util/error"
+    },
+    {
+      "path": "../../experimental/exec-host"
     }
   ]
 }
