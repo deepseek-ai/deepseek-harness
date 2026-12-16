@@ -89,7 +89,7 @@ it.each([0, 1, 2, 4])('flushes the selected prefix with initial durable count %s
   const seed = buildForkSeed(prefix, SessionSeq(1))
   const create = ctx.sessionPersistence.create.bind(ctx.sessionPersistence)
   const creating = vi.spyOn(ctx.sessionPersistence, 'create').mockImplementation(async (header, options) => {
-    expect(options?.parentSource).toMatchObject({ sessionId: parent.id, endSeq: prefix.length, events: seed })
+    expect(options?.parentSource).toEqual({ sessionId: parent.id, endSeq: prefix.length, continuation: seed.slice(prefix.length) })
     expect((await ctx.sessionPersistence.stat(parent.id))?.eventCount ?? 0).toBe(persistedCount)
     const childWriter = await create(header, options)
     // The sharing backend drained the parent writer before referencing its prefix.

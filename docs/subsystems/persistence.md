@@ -223,7 +223,7 @@ interface SessionHeaderMeta {
 }
 ```
 
-Direct replay uses `ctx.agents.create({ sessionId, seed, meta })`. A fork instead supplies `parentSource: { sessionId, endSeq, events }`, `inheritedEventCount`, and `meta.isSeeded: true`: the parent source names a parent, an exclusive prefix length, and child events continuing at that length. The factory loads and persists the parent prefix before child storage; `SessionPersistence.create()` stores that prefix and the child suffix before returning its writer. Only agent-loop-published Sessions follow the live persistence path. Resuming a persisted Session into a live Agent uses `ctx.agents.resume({ resumeSessionId })`.
+Direct replay uses `ctx.agents.create({ sessionId, seed, meta })`. A fork instead supplies `seed`, `parentSource: { sessionId, endSeq }`, `inheritedEventCount`, and `meta.isSeeded: true`: the parent source names a parent and the exclusive length of the prefix the seed shares with it. The `sessionData` provider validates the complete child log and passes `SessionPersistence.create()` a `parentSource` of `{ sessionId, endSeq, continuation }`, where `continuation` holds the child's events from `endSeq`. The backend waits for an open parent writer to store its accepted events, takes the first `endSeq` events from the parent's stored log by reference or copy, and stores that prefix and the continuation before returning its writer. Only agent-loop-published Sessions follow the live persistence path. Resuming a persisted Session into a live Agent uses `ctx.agents.resume({ resumeSessionId })`.
 
 ## Construction modes and preparation ownership
 
@@ -368,15 +368,19 @@ Freshness: once an `append` or `flush` resolves, reads started afterwards on thi
 ```ts cordis-catalog
 /**
  * Create a new stored session and take its write ownership.
- * With `parentSource`, store the complete fork history before resolving; a
- * backend may share the parent's stored prefix or copy it. A failed creation
- * releases acquired write ownership; already committed history remains stored.
+ * With `parentSource`, store the complete fork history before resolving:
+ * the parent's first `endSeq` stored events, shared or copied, then the
+ * continuation. A failed creation releases acquired write ownership; a
+ * failure before commit stores no child, while already committed history
+ * remains stored.
  * @param header - the immutable header (id, version, cwd, lineage) to store.
  * @param options - cancellation, inherited-prefix count, and optional fork source.
  * @returns a `write` handle owned by the caller; close it to release ownership.
  * @throws {SessionAlreadyExistsError} when the id already exists.
- * @throws {SessionPersistenceNotFoundError} when a sharing backend cannot find the fork parent.
- * @throws {HarnessError} with `SESSION_FORK_PREFIX_NOT_PERSISTED` when a sharing backend finds the parent prefix not durable.
+ * @throws {SessionPersistenceNotFoundError} when the fork parent does not exist.
+ * @throws {HarnessError} with `SESSION_FORK_PREFIX_NOT_PERSISTED` when the parent stores fewer than `endSeq` events.
+ * @throws {HarnessError} with `SESSION_FORK_INHERITED_COUNT_MISMATCH`, before the parent is read, when a seeded
+ *   header's inherited count differs from `endSeq`.
  */
 abstract create(header: SessionHeader, options?: SessionPersistenceCreateOptions): Promise<SessionHandle>
 

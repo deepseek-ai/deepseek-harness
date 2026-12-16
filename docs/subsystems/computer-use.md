@@ -4,7 +4,7 @@ English | [中文](computer-use.zh.md)
 
 Computer use lets a model observe and operate the local desktop through a configured provider. The shared DSH capability is called **computer use**; **Cua Driver** names the upstream implementation.
 
-[Computer Use](../../packages/computer-use/cua/README.md) is available on macOS and Windows. Enable it in **Plugins → Built-in plugin settings**.
+[Computer Use](../../packages/computer-use/cua/README.md) is available on macOS and Windows and on by default. Turn it on or off with the **Computer use** switch under **Plugins → Built-in plugin settings**.
 
 Both native providers use the [shared CUA library](../../packages/computer-use/cua/README.md#use-this-package) to check configured and saved application grants. When a decision is needed, the library asks the user through User Questions.
 
@@ -56,6 +56,23 @@ Tools use the normal execution pipeline and Session log. Image-capable model rou
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxappcastoverlays--appcastoverlays"></a>
+
+### `ctx.appCastOverlays` — `AppCastOverlays`
+
+Hosts independent overlay sources in registration order.
+
+```ts cordis-catalog
+/**
+ * Subscribe a source to current and future preview targets. Each key has one owner.
+ * @param source Provider of display data for a keyed Client overlay.
+ * @returns Disposer withdrawing only this source and its subscriptions.
+ */
+register(source: AppCastOverlaySource): () => void
+```
+
+Source: [`packages/computer-use/app-cast/src/index.ts`](../../packages/computer-use/app-cast/src/index.ts)
 
 <a id="ctxcomputeruse--computeruseregistry"></a>
 
@@ -156,12 +173,10 @@ Browser controls for provider-owned native permission and application decisions.
 @Remote revoke(id: CuaApplicationId): Promise<void>
 
 /**
- * Load the icon of one application a Session (or a subagent that operated it and rolled up into it) holds a
- * decision for. The saved decision names the native lookup target, so a caller cannot name a path.
- * @param sessionId - Session whose decision, or rolled-up subagent operators' decisions, names the application.
+ * Load the icon of an application in this Session's panel. Without a live row, use the Session's saved decision.
+ * @param sessionId - Session whose application icon to read.
  * @param id - Application whose icon to load.
- * @returns native PNG data URL; null without a decision, when it recorded no target, or when the target no
- *   longer exists.
+ * @returns Native PNG data URL, or null when the application has no target or the target has no icon.
  */
 @Remote async sessionAppIcon(sessionId: SessionId, id: CuaApplicationId): Promise<string | null>
 

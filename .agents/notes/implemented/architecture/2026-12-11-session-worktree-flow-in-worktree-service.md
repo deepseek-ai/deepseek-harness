@@ -48,7 +48,7 @@ New requests are `plugin:worktree/request` records, because a plugin record is n
 
 ## Consequences
 
-The forge panel validates no branch names, lists no worktree bases, records no worktree requests, and has no prefix setting: the service's `namePrefix` names generated branches for the option and for the model tool. The [upgrade guide](../../../../docs/upgrade-guide/v0.3.0-rc.2/forge-worktree-split/guide.md) lists the moved Remote methods and the configuration change.
+The forge panel validates no branch names, lists no worktree bases, records no worktree requests, and has no prefix setting: the service's `namePrefix` names generated branches for the option and for the model tool. The [upgrade guide](../../../../docs/upgrade-guide/v0.3.0-rc.3/forge-worktree-split/guide.md) lists the moved Remote methods and the configuration change.
 
 A Session written by this release holds `plugin:worktree/request` records, which an earlier release does not read; such a Session opened there shows no worktree request.
 

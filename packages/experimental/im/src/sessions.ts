@@ -1,6 +1,6 @@
 /**
  * `ctx.im.sessions`: session records keyed by owner-defined keys (storage domain `im_sessions`), durable delivery
- * intents with inbox dedupe and restart recovery, bindings, reset, stop, parent-chain lookup, and ephemeral disposal.
+ * intents with inbox dedupe and restart recovery, default chats, reset, stop, parent-chain lookup, and ephemeral disposal.
  *
  * Delivery protocol: the intent is recorded (`admitted: false`) before anything touches an agent; admission opens
  * the agent, checks the durable session log for an inbox insertion with the delivery's message id (only for intents
@@ -17,7 +17,7 @@ import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import { defineDomain, domainTable, type Domain } from '@deepseek-ai/dsh-storage-domain'
 import type {
-  ImBinding, ImChatKey, ImConfig, ImDelivery, ImMessage, ImResetOptions, ImSessionFilter, ImSessionRecord, ImSessions,
+  ImChatKey, ImConfig, ImDelivery, ImMessage, ImResetOptions, ImSessionFilter, ImSessionRecord, ImSessions,
   ImSessionSpec,
 } from './api.ts'
 import { ImError } from './error.ts'
@@ -58,12 +58,6 @@ export interface StoredReset {
   createdAt: number
 }
 
-/** One stored binding: the chat, its write grant and the two placement flags. */
-const bindingSchema = z.object({
-  chat: storedChatKey, writable: z.boolean(),
-  home: z.exactOptional(z.boolean()), thread: z.exactOptional(z.string()),
-})
-
 /** Stored composition: the agent preset a session runs, plus its optional tool restriction. */
 const compositionSchema = z.object({
   agentPreset: z.string(), cwd: z.string(), provider: z.string(), model: z.string(),
@@ -86,15 +80,17 @@ function isStoredDelivery(value: unknown): value is ImDelivery {
     && (value.header === undefined || typeof value.header === 'string')
 }
 
-const sessionSchema = z.looseObject({
+const sessionSchema = z.object({
   key: z.string(), owner: z.string(), sessionId: storedSessionId, generation: z.number().int().nonnegative(),
-  composition: compositionSchema, bindings: z.array(bindingSchema),
+  composition: compositionSchema,
+  chat: z.exactOptional(storedChatKey),
   output: z.exactOptional(z.string()), parent: z.exactOptional(storedSessionId),
   ephemeral: z.exactOptional(z.boolean()), meta: z.exactOptional(z.record(z.string(), z.unknown())),
   createdAt: z.number(), lastActiveAt: z.number(),
 })
 const deliverySchema = z.object({
-  session: storedSessionId, delivery: z.custom<ImDelivery>(isStoredDelivery, {
+  session: storedSessionId,
+  delivery: z.custom<ImDelivery>(isStoredDelivery, {
     message: 'stored delivery intent is malformed',
   }),
   createdAt: z.number(), admitted: z.boolean(),
@@ -107,7 +103,8 @@ const resetSchema = z.object({
 
 /** The `im_sessions` storage domain: records by key, delivery intents, and idempotent reset receipts. */
 export const imSessionsDomain = defineDomain({
-  name: 'im_sessions', version: 1,
+  name: 'im_sessions',
+  version: 2,
   tables: {
     sessions: domainTable<string, ImSessionRecord>(sessionSchema),
     deliveries: domainTable<string, StoredDelivery>(deliverySchema),
@@ -133,8 +130,8 @@ function isMessages(content: ImDelivery['content']): content is readonly ImMessa
 }
 
 /**
- * `ctx.im.sessions`: session records keyed by owner-defined keys, their bindings and durable delivery intents, plus
- * the reset/stop lifecycle and the parent-chain lookup tools and renderers use.
+ * `ctx.im.sessions`: session records keyed by owner-defined keys, their default chats and durable delivery intents,
+ * plus the reset/stop lifecycle and the parent-chain lookup tools and renderers use.
  */
 export class ImSessionHost implements ImSessions {
   private domain: ImSessionsDomain | undefined
@@ -241,23 +238,24 @@ export class ImSessionHost implements ImSessions {
 
   async ensure(spec: ImSessionSpec): Promise<ImSessionRecord> {
     if (!spec.key.trim() || !spec.owner.trim()) throw new ImError('configuration', 'IM sessions require a nonempty key and owner.')
+    const clean = cleanSpec(spec)
     const { record, created } = await this.write(async () => {
-      const known = this.records.get(spec.key)
+      const known = this.records.get(clean.key)
       if (known) {
-        if (known.owner !== spec.owner) {
-          throw new ImError('ownership', `IM session ${spec.key} belongs to ${known.owner}, not ${spec.owner}.`)
+        if (known.owner !== clean.owner) {
+          throw new ImError('ownership', `IM session ${clean.key} belongs to ${known.owner}, not ${clean.owner}.`)
         }
         const updated: ImSessionRecord = {
-          ...spec, sessionId: known.sessionId, generation: known.generation, createdAt: known.createdAt,
+          ...clean, sessionId: known.sessionId, generation: known.generation, createdAt: known.createdAt,
           lastActiveAt: known.lastActiveAt,
         }
         await this.save(updated)
         return { record: updated, created: false }
       }
-      const sessionId = sessionIdOf(spec.key, 0)
+      const sessionId = sessionIdOf(clean.key, 0)
       await this.reserve(sessionId)
       const now = Date.now()
-      const fresh: ImSessionRecord = { ...spec, sessionId, generation: 0, createdAt: now, lastActiveAt: now }
+      const fresh: ImSessionRecord = { ...clean, sessionId, generation: 0, createdAt: now, lastActiveAt: now }
       await this.save(fresh)
       return { record: fresh, created: true }
     })
@@ -273,7 +271,7 @@ export class ImSessionHost implements ImSessions {
   list(filter: ImSessionFilter = {}): ImSessionRecord[] {
     return [...this.records.values()].filter(record => (filter.owner === undefined || record.owner === filter.owner)
       && (filter.parent === undefined || record.parent === filter.parent)
-      && (filter.chat === undefined || record.bindings.some(binding => binding.chat === filter.chat)))
+      && (filter.chat === undefined || record.chat === filter.chat))
   }
 
   forChat(chat: ImChatKey): ImSessionRecord[] {
@@ -356,8 +354,8 @@ export class ImSessionHost implements ImSessions {
       this.deps.agents.live(current.sessionId)?.cancel({ kind: 'user' })
       await this.deps.agents.dispose(current.sessionId)
       return await this.write(async () => {
-        // Re-read inside the write: disposing the agent awaited, and an ensure()/bind() may have committed a newer
-        // record (another chat's binding) meanwhile. Advancing the generation from the stale copy would drop it.
+        // Re-read inside the write: disposing the agent awaited, and an ensure()/setChat() may have committed a newer
+        // record meanwhile. Advancing the generation from the stale copy would drop it.
         const latest = this.resolve(key)
         const now = Date.now()
         // Persist the reset receipt with `fromGeneration` BEFORE advancing `sessions`: if `save(next)` fails or the
@@ -384,11 +382,14 @@ export class ImSessionHost implements ImSessions {
     return outcome.replaced
   }
 
-  async bind(target: SessionId | string, bindings: ImBinding[]): Promise<void> {
-    await this.write(async () => {
+  async setChat(target: SessionId | string, chat: ImChatKey | undefined): Promise<ImSessionRecord> {
+    return await this.write(async () => {
       // Resolved inside the write: a concurrent reset replaces the record under the same key.
       const current = this.resolve(target)
-      await this.save({ ...current, bindings })
+      const { chat: _previous, ...rest } = current
+      const next: ImSessionRecord = { ...rest, ...chat === undefined ? {} : { chat } }
+      await this.save(next)
+      return next
     })
   }
 
@@ -559,8 +560,8 @@ export class ImSessionHost implements ImSessions {
       })
       const admitted: StoredDelivery = { ...stored, admitted: true }
       await this.write(async () => {
-        // Re-read inside the write: admission awaited the agent, and a concurrent ensure()/bind() may have committed a
-        // newer record (another chat's binding) meanwhile; reset() waits on this.serial(sessionId).
+        // Re-read inside the write: admission awaited the agent, and a concurrent ensure()/setChat() may have committed
+        // a newer record meanwhile; reset() waits on this.serial(sessionId).
         const current = this.resolve(sessionId)
         await this.domainOf().table('deliveries').put(id, admitted)
         this.deliveries.set(id, admitted)
@@ -645,5 +646,18 @@ export class ImSessionHost implements ImSessions {
   private domainOf(): ImSessionsDomain {
     if (!this.domain) throw new ImError('unavailable', 'The IM session store is not open.')
     return this.domain
+  }
+}
+
+/** Drop explicit `undefined` optional properties from a session spec so persisted records stay exact-optional clean. */
+function cleanSpec(spec: ImSessionSpec): ImSessionSpec {
+  const { chat, output, parent, ephemeral, meta, ...required } = spec
+  return {
+    ...required,
+    ...chat === undefined ? {} : { chat },
+    ...output === undefined ? {} : { output },
+    ...parent === undefined ? {} : { parent },
+    ...ephemeral === undefined ? {} : { ephemeral },
+    ...meta === undefined ? {} : { meta },
   }
 }

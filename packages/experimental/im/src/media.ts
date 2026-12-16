@@ -17,7 +17,7 @@ import type { FileBlock, ImageBlock } from '@deepseek-ai/dsh-llm'
 import { z } from 'zod'
 import { splitKey, type ImApi, type ImChatKey, type ImConfig, type ImMessage, type ImMessageKey } from './api.ts'
 import { ImError } from './error.ts'
-import { hasUnreadForward } from './intake.ts'
+import { hasUnreadForward, isQuotedInChat } from './intake.ts'
 import { admitMediaSource, systemHostResolver, type HostResolver } from './media-source.ts'
 
 /** Kind of a downloadable media element: the image kind is normalized, every other kind is kept verbatim. */
@@ -151,12 +151,15 @@ function cleanName(name: string | undefined): string | undefined {
 }
 
 /**
- * Stable model-facing label: `[图片 #12.1]`, `[文件 #12.2 report.pdf]` …
+ * Stable model-facing label: `[图片 #12.1]`, `[文件 #12.2 report.pdf]`, or qualified `[图片 #lark:bot|om_root.1]` when
+ * a message is viewed from another chat (such as a thread chat reading its parent chat's root message) so the id never
+ * collides with the viewer chat's own `#seq.n` numbers — even on platforms whose message ids are numeric.
  * @param ref - the media reference to label.
+ * @param qualify - use the full `bot|id` message key instead of per-chat seq (defaults to `false`).
  * @returns the label the transcript shows and the model later quotes back to read the element.
  */
-export function mediaLabel(ref: ImMediaRef): string {
-  const id = `#${ref.seq}.${ref.index}`
+export function mediaLabel(ref: ImMediaRef, qualify = false): string {
+  const id = `#${qualify ? ref.message : ref.seq}.${ref.index}`
   const name = cleanName(ref.name)
   return `[${KIND_LABELS[ref.kind]} ${id}${name ? ` ${name}` : ''}]`
 }
@@ -174,6 +177,27 @@ export function parseMediaId(id: string): { seq: number; index: number } | undef
   if (!match) return undefined
   const index = match[2] === undefined ? 1 : Number(match[2])
   return index >= 1 ? { seq: Number(match[1]), index } : undefined
+}
+
+/**
+ * Parse a qualified media id (`#om_root.1`, `om_root.1`, `bot|om_root.1`, or bare `#om_root` / `bot|om_root`) used
+ * when a thread chat addresses media on its parent chat's root message.
+ */
+function parseQualifiedMediaId(id: string): { message: string; index: number } | undefined {
+  const trimmed = id.trim()
+  const body = trimmed.startsWith('#') ? trimmed.slice(1) : trimmed
+  if (!body) return undefined
+  const dot = body.lastIndexOf('.')
+  if (dot > 0 && /^\d+$/.test(body.slice(dot + 1))) {
+    const index = Number(body.slice(dot + 1))
+    return index >= 1 ? { message: body.slice(0, dot), index } : undefined
+  }
+  return { message: body, index: 1 }
+}
+
+/** Whether a qualified message reference (`bot|id` or bare platform `id`) matches `rootMessage`. */
+function matchesRootMessage(reference: string, rootMessage: ImMessageKey): boolean {
+  return reference.includes('|') ? reference === rootMessage : reference === splitKey(rootMessage).id
 }
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
@@ -256,18 +280,12 @@ export class ImMediaStore {
   /**
    * Resolve one stable id within a chat as an image (`im_read_image`).
    * @param chat - the chat the id was shown in.
-   * @param id - `#12.1`, `12.1` or `12` (the first media element of message 12).
+   * @param id - `#12.1`, `12.1`, `12`, or a qualified parent-root id such as `#om_root.1` in a thread chat.
    * @param signal - cancellation of the calling turn.
-   * @param allow - optional predicate checking whether the owning message is readable by the caller.
    * @returns the admission outcome of exactly that media element, as an image.
    */
-  async read(
-    chat: ImChatKey,
-    id: string,
-    signal?: AbortSignal,
-    allow?: (message: ImMessage) => boolean,
-  ): Promise<ImMediaItem> {
-    const ref = await this.elementAt(chat, id, allow, signal)
+  async read(chat: ImChatKey, id: string, signal?: AbortSignal): Promise<ImMediaItem> {
+    const ref = await this.elementAt(chat, id, signal)
     if (ref.kind !== 'image') return { ref, skipped: 'unsupported' }
     if (!this.config.media.download) return { ref, skipped: 'disabled' }
     return this.admitAs(ref, signal, 'image')
@@ -277,18 +295,12 @@ export class ImMediaStore {
    * Resolve one stable id within a chat as a stored file (`im_read_file`): every kind is kept verbatim, so an image
    * label resolves to its original bytes as well as a `[文件 #12.1]` label does.
    * @param chat - the chat the id was shown in.
-   * @param id - `#12.1`, `12.1` or `12` (the first media element of message 12).
+   * @param id - `#12.1`, `12.1`, `12`, or a qualified parent-root id such as `#om_root.1` in a thread chat.
    * @param signal - cancellation of the calling turn.
-   * @param allow - optional predicate checking whether the owning message is readable by the caller.
    * @returns the admission outcome of exactly that media element, with the exact bytes a caller stages for the model.
    */
-  async readFile(
-    chat: ImChatKey,
-    id: string,
-    signal?: AbortSignal,
-    allow?: (message: ImMessage) => boolean,
-  ): Promise<ImMediaFileItem> {
-    const ref = await this.elementAt(chat, id, allow, signal)
+  async readFile(chat: ImChatKey, id: string, signal?: AbortSignal): Promise<ImMediaFileItem> {
+    const ref = await this.elementAt(chat, id, signal)
     if (!this.config.media.download) return { ref, skipped: 'disabled' }
     return await this.admitAs(ref, signal, 'file')
   }
@@ -296,28 +308,50 @@ export class ImMediaStore {
   /**
    * The media element one stable id names within a chat (both read tools resolve their id here).
    * @param chat - the chat the id was shown in.
-   * @param id - `#12.1`, `12.1` or `12` (the first media element of message 12).
-   * @param allow - optional predicate checking whether the owning message is readable by the caller.
+   * @param id - `#12.1`, `12.1`, `12`, or a qualified parent-root id such as `#om_root.1` in a thread chat.
    * @param signal - cancellation of the calling turn, forwarded to any platform forward expansion.
    * @returns that element's reference.
    */
-  private async elementAt(
-    chat: ImChatKey,
-    id: string,
-    allow?: (message: ImMessage) => boolean,
-    signal?: AbortSignal,
-  ): Promise<ImMediaRef> {
-    const parsed = parseMediaId(id)
-    if (!parsed) throw new ImError('access', `"${id}" is not a media id such as 12.1.`)
-    const stored = this.messageAt(chat, parsed.seq)
-    if (!stored) throw new ImError('access', `Chat ${chat} has no stored message #${parsed.seq}.`)
-    if (allow !== undefined && !allow(stored)) {
-      throw new ImError('access', `Message #${parsed.seq} is outside the threads granted to this session.`)
-    }
-    const message = await this.expanded(chat, stored, signal)
-    const ref = mediaRefs(message).find(ref => ref.index === parsed.index)
-    if (!ref) throw new ImError('access', `Message #${parsed.seq} has no media element #${parsed.index}.`)
+  private async elementAt(chat: ImChatKey, id: string, signal?: AbortSignal): Promise<ImMediaRef> {
+    const im = this.imOf()
+    const { stored, index, label } = this.resolveMediaMessage(im, chat, id)
+    const message = await this.expanded(stored.chat.key, stored, signal)
+    const ref = mediaRefs(message).find(candidate => candidate.index === index)
+    if (ref === undefined) throw new ImError('access', `Message ${label} has no media element #${index}.`)
     return ref
+  }
+
+  /**
+   * Resolve a media id to its owning stored message (same chat by `#seq`, falling back to a thread chat's parent root
+   * message when absent from the thread chat, or explicitly addressing that parent root message via `#bot|msgId.n`).
+   */
+  private resolveMediaMessage(im: ImApi, chat: ImChatKey, id: string): { stored: ImMessage; index: number; label: string } {
+    const numeric = parseMediaId(id)
+    if (numeric !== undefined) {
+      let stored = this.messageAt(chat, numeric.seq)
+      if (stored === undefined) {
+        const record = im.chat(chat)
+        const root = record?.ref.type === 'thread' && record.rootMessage !== undefined
+          ? im.history.get(record.rootMessage)
+          : undefined
+        if (record !== undefined && root !== undefined && isQuotedInChat(record, root) && root.seq === numeric.seq) {
+          stored = root
+        }
+      }
+      if (stored === undefined) throw new ImError('access', `Chat ${chat} has no stored message #${numeric.seq}.`)
+      return { stored, index: numeric.index, label: `#${numeric.seq}` }
+    }
+    const qualified = parseQualifiedMediaId(id)
+    const record = qualified === undefined ? undefined : im.chat(chat)
+    const rootKey = record?.ref.type === 'thread' ? record.rootMessage : undefined
+    if (qualified === undefined || record === undefined || rootKey === undefined || !matchesRootMessage(qualified.message, rootKey)) {
+      throw new ImError('access', `"${id}" is not a media id such as 12.1.`)
+    }
+    const root = im.history.get(rootKey)
+    if (root === undefined || !isQuotedInChat(record, root)) {
+      throw new ImError('access', `Chat ${chat} has no stored root message ${rootKey}.`)
+    }
+    return { stored: root, index: qualified.index, label: `#${qualified.message}` }
   }
 
   /**

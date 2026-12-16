@@ -1,11 +1,11 @@
 /**
- * The import dialog: the servers found in the Codex and Claude Code configuration files, one tool's list at a time,
+ * The import dialog: the servers found in other tools' configuration files, one tool's list at a time,
  * with the picks to import, the confirmation of the local commands among the picks, and the outcome of each picked
  * server when one of them was not imported.
  */
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  Button, Checkbox, Modal, RiskConfirmation, SegmentedControl, StateDot, Tag, Tooltip, focusWithoutRing, type StateDotState,
+  Button, Checkbox, Modal, Pill, RiskConfirmation, StateDot, Tag, Tooltip, focusWithoutRing, type StateDotState,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -18,8 +18,8 @@ import css from './ImportServers.module.css'
 
 type T = Translate<ConnectorsLocaleKey>
 
-/** Seeds the ids of the tabs and of the panel each controls. */
-const TABS = 'connectors-import-source'
+/** Seeds the ids of the source buttons and of the list each shows. */
+const SOURCES = 'connectors-import-source'
 
 /** The picks of one scan's lists; the lists of a later scan start from their own. */
 interface Choice {
@@ -120,7 +120,10 @@ function reasonOf(block: ImportBlock, t: T): string {
 
 /** Why a server takes no pick, or why its pick does not start as the others do. */
 function tagsOf(item: ImportItem, clash: boolean, t: T): readonly RowTag[] {
-  if (item.blocked !== undefined) return [{ key: 'blocked', text: t('import.tag.blocked'), hint: reasonOf(item.blocked, t) }]
+  if (item.blocked !== undefined) {
+    const text = t(item.blocked.kind === 'name-taken' ? 'import.tag.nameTaken' : 'import.tag.blocked')
+    return [{ key: 'blocked', text, hint: reasonOf(item.blocked, t) }]
+  }
   return [
     ...item.disabled ? [{ key: 'disabled', text: t('import.tag.disabled'), hint: t('import.disabled') }] : [],
     ...clash ? [{ key: 'same-name', text: t('import.tag.sameName'), hint: t('import.sameName') }] : [],
@@ -181,7 +184,7 @@ function SourceList({ source, picked, clashes, importing, t, onToggle }: {
   if (source.state !== 'read') {
     return <p className={css.empty}>{t(source.state === 'missing' ? 'import.file.missing' : `import.file.${source.reason}`, { path: source.path })}</p>
   }
-  if (source.servers.length === 0) return <p className={css.empty}>{t('import.file.empty')}</p>
+  if (source.servers.length === 0) return <p className={css.empty}>{t(source.held > 0 ? 'import.file.held' : 'import.file.empty')}</p>
   return groupsOf(source.servers).map(([project, items]) => {
     const rows = items.map(item => (
       <Row key={item.id} item={item} checked={picked.has(item.id)} clash={clashes.has(nameKey(item))} importing={importing} t={t}
@@ -198,15 +201,35 @@ function SourceList({ source, picked, clashes, importing, t, onToggle }: {
   })
 }
 
-/** The preview's content: the notices, the tabs with their lists, and the confirmation of the picked local commands. */
-function PreviewLists({ state, view, shown, t, setChoice, setTab, onImport }: {
+/** The button that shows one file's list; it is pressed while that list shows. */
+function SourceButton({ kind, pressed, disabled, t, onShow }: {
+  readonly kind: ImportSourceKind
+  readonly pressed: boolean
+  readonly disabled: boolean
+  readonly t: T
+  readonly onShow: (kind: ImportSourceKind) => void
+}): ReactNode {
+  const show = useCallback((): void => { onShow(kind) }, [kind, onShow])
+  return (
+    <Pill id={`${SOURCES}-${kind}`} active={pressed} aria-pressed={pressed} aria-controls={`${SOURCES}-${kind}-panel`}
+      disabled={disabled} onClick={show}>
+      {t(`import.source.${kind}`)}
+    </Pill>
+  )
+}
+
+/**
+ * The preview's content: the notices, the source buttons with their lists, and the confirmation of the picked local
+ * commands.
+ */
+function PreviewLists({ state, view, shown, t, setChoice, onShow, onImport }: {
   readonly state: ImportPreview
   readonly view: PreviewView
   /** The file whose list shows. */
   readonly shown: ImportSourceKind
   readonly t: T
   readonly setChoice: (choice: Choice) => void
-  readonly setTab: (tab: ImportSourceKind) => void
+  readonly onShow: (kind: ImportSourceKind) => void
   readonly onImport: (picks: readonly ImportPick[]) => void
 }): ReactNode {
   const { importable, clashes, current, picks, commands } = view
@@ -225,14 +248,16 @@ function PreviewLists({ state, view, shown, t, setChoice, setTab, onImport }: {
       {state.failure === undefined
         ? null
         : <p className={shared.notice} role="alert">{t('import.refused', { message: state.failure })}</p>}
-      <SegmentedControl<ImportSourceKind> id={TABS} className={css.tabs} label={t('import.sources')} value={shown}
-        options={state.sources.map(({ kind }) => ({ value: kind, label: t(`import.source.${kind}`) }))}
-        disabled={state.importing} onChange={setTab} />
+      <div className={css.sources} role="group" aria-label={t('import.sources')}>
+        {state.sources.map(({ kind }) => (
+          <SourceButton key={kind} kind={kind} pressed={kind === shown} disabled={state.importing} t={t} onShow={onShow} />
+        ))}
+      </div>
       <div className={css.panels}>
         {state.sources.map((source) => {
           const hidden = source.kind !== shown
           return (
-            <div key={source.kind} id={`${TABS}-${source.kind}-panel`} role="tabpanel" aria-labelledby={`${TABS}-${source.kind}`}
+            <div key={source.kind} id={`${SOURCES}-${source.kind}-panel`} role="group" aria-labelledby={`${SOURCES}-${source.kind}`}
               className={css.panel} aria-hidden={hidden ? true : undefined} inert={hidden}>
               <SourceList source={source} picked={current.picked} clashes={clashes} importing={state.importing} t={t}
                 onToggle={togglePick} />
@@ -243,13 +268,16 @@ function PreviewLists({ state, view, shown, t, setChoice, setTab, onImport }: {
       <RiskConfirmation open={current.risk !== undefined} title={t(commands.length === 1 ? 'stdio.title' : 'import.riskTitle')}
         description={t('import.risk', { commands: commands.join(t('import.riskSeparator')) })}
         acknowledgeLabel={t(commands.length === 1 ? 'stdio.acknowledge' : 'import.acknowledge')} cancelLabel={t('form.cancel')}
-        closeLabel={t('close')} confirmLabel={t('import.confirm', { count: String(picks.length) })}
+        closeLabel={t('close')} confirmLabel={t('import.confirm')}
         acknowledged={current.risk === true} onAcknowledgedChange={setRisk} onCancel={cancelRisk} onConfirm={confirmRisk} />
     </div>
   )
 }
 
-/** The preview's buttons: Cancel, and Import, which asks about the picked local commands before it imports. */
+/**
+ * The preview's footer: the number of picks in every list, then Cancel and Import. The number describes Import, which
+ * asks about the picked local commands before it imports.
+ */
 function PreviewButtons({ importing, view, t, setChoice, onImport, onClose }: {
   readonly importing: boolean
   readonly view: PreviewView
@@ -259,17 +287,22 @@ function PreviewButtons({ importing, view, t, setChoice, onImport, onClose }: {
   readonly onClose: () => void
 }): ReactNode {
   const { current, picks, commands } = view
+  const picked = useId()
   const start = useCallback((): void => {
     if (commands.length === 0) onImport(picksOf(picks))
     else setChoice({ ...current, risk: false })
   }, [commands, current, onImport, picks, setChoice])
   return (
     <>
-      <Button variant="outline" disabled={importing} onClick={onClose}>{t('form.cancel')}</Button>
-      <Button variant="primary" aria-busy={importing} disabled={importing || picks.length === 0} onClick={start}>
-        {importing ? <StateDot state="ongoing" /> : null}
-        {importing ? t('import.importing') : t('import.confirm', { count: String(picks.length) })}
-      </Button>
+      <span id={picked} className={css.picked}>{t('import.picked', { count: String(picks.length) })}</span>
+      <span className={css.actions}>
+        <Button variant="outline" disabled={importing} onClick={onClose}>{t('form.cancel')}</Button>
+        <Button variant="primary" aria-busy={importing} aria-describedby={picked} disabled={importing || picks.length === 0}
+          onClick={start}>
+          {importing ? <StateDot state="ongoing" /> : null}
+          {importing ? t('import.importing') : t('import.confirm')}
+        </Button>
+      </span>
     </>
   )
 }
@@ -305,15 +338,18 @@ function Results({ id, items, results, t }: {
 /**
  * Show the import in one modal through its phases: the scan, a failed scan with a retry, the found servers with the
  * picks, and the outcomes of an import that did not write every pick. The servers are listed by name, one file of the
- * scan at a time behind a tab for each file, and the dialog opens on the first file that holds a server, or else on the
- * first file. Both lists stay mounted, the one that does not show hidden and inert, so the dialog keeps one height. A
- * scan that names no file shows that there is no server. The lists start with the picks of {@link defaultPicks}, and
- * servers of one name take one pick, in whichever list they are. A tag beside a name says that the server cannot be
- * imported, that its source has it switched off, or that another server has its name, and explains on hover, on focus,
- * and at a press. Import writes the picks of every list; while a local command is among them, it first asks in a second
- * dialog, which names the commands, for the risk acknowledgement. While an import runs, no pick and no list changes.
- * When a change of phase or the closing second dialog leaves focus outside the dialog or on the dialog itself, focus
- * moves to the Done button, which the outcomes describe, or else to the dialog.
+ * scan at a time. A row of buttons, one for each file, chooses the list that shows, and takes another line where the
+ * dialog is too narrow for the row. The dialog opens on the first file whose list holds a server, or else on the first
+ * file. Every list stays mounted, those that do not show hidden and inert, so the dialog keeps one height. A scan that
+ * names no file shows that there is no server, and a file whose servers the tab all holds already shows that they are
+ * imported. The lists start with the picks of {@link defaultPicks}, and servers of one name take one pick, in
+ * whichever list they are. A tag beside a name says that the server cannot be imported, that an existing server has
+ * its name, that its source has it switched off, or that another listed server has its name, and explains on hover,
+ * on focus, and at a press. The footer shows the number of picks in every list, which describes the Import button.
+ * Import writes the picks of every list; while a local command is among them, it first asks in a second dialog, which
+ * names the commands, for the risk acknowledgement. While an import runs, no pick and no
+ * list changes. When a change of phase or the closing second dialog leaves focus outside the dialog or on the dialog
+ * itself, focus moves to the Done button, which the outcomes describe, or else to the dialog.
  * @param props - the dialog's state, the translator, and the callbacks that scan again, import the picks, and close.
  * @returns the modal.
  */
@@ -325,7 +361,7 @@ export function ImportServersDialog({ state, t, onRetry, onImport, onClose }: {
   readonly onClose: () => void
 }): ReactNode {
   const [choice, setChoice] = useState<Choice | undefined>(undefined)
-  const [tab, setTab] = useState<ImportSourceKind | undefined>(undefined)
+  const [chosen, setChosen] = useState<ImportSourceKind | undefined>(undefined)
   const buttonRow = useRef<HTMLDivElement>(null)
   const done = useRef<HTMLButtonElement>(null)
   const outcomes = useId()
@@ -363,11 +399,11 @@ export function ImportServersDialog({ state, t, onRetry, onImport, onClose }: {
     case 'preview': {
       const view = viewOf(state, choice)
       const holder = state.sources.find(source => source.state === 'read' && source.servers.length > 0)
-      const shown = tab ?? (holder ?? state.sources[0])?.kind
+      const shown = chosen ?? (holder ?? state.sources[0])?.kind
       if (shown === undefined) return frame(<p className={css.empty}>{t('import.file.empty')}</p>, close)
       const offered = view.importable.length > 0
       return frame(
-        <PreviewLists state={state} view={view} shown={shown} t={t} setChoice={setChoice} setTab={setTab} onImport={onImport} />,
+        <PreviewLists state={state} view={view} shown={shown} t={t} setChoice={setChoice} onShow={setChosen} onImport={onImport} />,
         offered
           ? <PreviewButtons importing={state.importing} view={view} t={t} setChoice={setChoice} onImport={onImport} onClose={onClose} />
           : close,

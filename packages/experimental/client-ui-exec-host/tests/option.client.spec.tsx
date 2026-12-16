@@ -78,10 +78,14 @@ const refused = (host: string | null, reason: 'sessionLocked' | 'invalidSelectio
 const unclassified = (): RemoteFailure =>
   new RemoteError('execHostOption/unknown-host', 'unknown host "build"', { handle: 'build' })
 
+/** A connection Remote result the option accepts without opening a host. */
+const connected = { ok: true as const, value: undefined }
+
 /** Render the option over a scripted face; a listing the script does not name fails with `missing`. */
 function renderOption(state: ExecHostSnapshot = { status: 'ready', state: STATE }, script: {
   readonly dictionary?: Record<ExecHostLocaleKey, string>
   readonly listings?: Readonly<Record<string, ExecHostOptionListing>>
+  readonly connect?: ExecHostFace['connect']
   readonly listDirectories?: ExecHostFace['listDirectories']
   readonly select?: ExecHostFace['select']
   readonly clear?: ExecHostFace['clear']
@@ -93,18 +97,20 @@ function renderOption(state: ExecHostSnapshot = { status: 'ready', state: STATE 
     const listed = listings[resolved]
     return listed === undefined ? { ok: false, error: missing(resolved, '/home') } : { ok: true, value: listed }
   }
+  const defaultConnect: ExecHostFace['connect'] = async () => connected
   const defaultSelect: ExecHostFace['select'] = async (handle, cwd) => ({ ok: true, value: { host: handle, cwd } })
   const defaultClear: ExecHostFace['clear'] = async () => ({ ok: true, value: undefined })
+  const connect = vi.fn(script.connect ?? defaultConnect)
   const listDirectories = vi.fn(script.listDirectories ?? defaultList)
   const select = vi.fn(script.select ?? defaultSelect)
   const clear = vi.fn(script.clear ?? defaultClear)
   const ensure = vi.fn()
   const props: ExecHostOptionProps = {
     t: translator(script.dictionary ?? en), useExecHost: bindSnapshotSelector(store),
-    ensure, listDirectories, select, clear, renderFactorySlot,
+    ensure, connect, listDirectories, select, clear, renderFactorySlot,
   }
   render(<ExecHostOption {...props} />)
-  return { store, ensure, listDirectories, select, clear }
+  return { store, ensure, connect, listDirectories, select, clear }
 }
 
 /** The option's button. */
@@ -119,10 +125,15 @@ function item(name: string | RegExp): HTMLElement {
   return screen.getByRole('menuitem', { name })
 }
 
-/** Choose a host from the menu, which opens the browser on its home directory. */
-async function browse(name: string): Promise<void> {
+/** Open the menu and choose one host row. */
+function chooseHost(name: string): void {
   fireEvent.click(trigger())
   fireEvent.click(item(name))
+}
+
+/** Choose a host from the menu, which opens the browser on its home directory. */
+async function browse(name: string): Promise<void> {
+  chooseHost(name)
   await screen.findByRole('dialog', { name: copy('browser.title') })
 }
 
@@ -168,8 +179,9 @@ it('closes the menu from its own button', () => {
 })
 
 it('opens the shared browser on the chosen host, starting at its home directory', async () => {
-  const { listDirectories } = renderOption()
+  const { connect, listDirectories } = renderOption()
   await browse('Build host')
+  expect(connect).toHaveBeenCalledWith('build', expect.any(AbortSignal), expect.any(Function))
   expect(listDirectories).toHaveBeenCalledWith('build', undefined, expect.anything())
   // The menu is gone, and the browser shows the level's child directory.
   expect(screen.queryByRole('menuitem')).toBeNull()
@@ -209,6 +221,7 @@ it.each([
 ] as const)('pins the reason a %s refusal stays where it was', async (reason, message) => {
   const { select } = renderOption(undefined, { select: async () => ({ ok: false, error: refused('build', reason) }) })
   await browse('Build host')
+  await screen.findByText('alpha')
   fireEvent.click(dialogButton(copy('browser.open')))
   expect(await screen.findByRole('status')).toBeTruthy()
   expect(screen.getByRole('status').textContent).toBe(fill(message, { host: 'Build host' }))
@@ -223,6 +236,7 @@ it.each([
 ])('pins the localized notice for a failed remote selection (%s)', async (failure, message) => {
   renderOption(undefined, { select: async () => ({ ok: false, error: failure }) })
   await browse('Build host')
+  await screen.findByText('alpha')
   fireEvent.click(dialogButton(copy('browser.open')))
   expect((await screen.findByRole('status')).textContent).toBe(fill(message, { host: 'Build host' }))
 })
@@ -258,8 +272,8 @@ it.each([
   'sshDependencyMissing', 'sshHostKeyUntrusted', 'daemonIncompatible', 'bootstrapFailed',
 ] as const satisfies readonly ExecHostOptionUnavailableReason[])('shows the %s recovery notice', async (reason) => {
   const failure = new RemoteError('execHostOption/unavailable', 'Host diagnostic', { host: 'build', reason })
-  renderOption(undefined, { listDirectories: async () => ({ ok: false, error: failure }) })
-  await browse('Build host')
+  renderOption(undefined, { connect: async () => ({ ok: false, error: failure }) })
+  chooseHost('Build host')
   expect((await screen.findByRole('alert')).textContent).toBe(fill(en[reason], { host: 'Build host' }))
 })
 
@@ -279,12 +293,19 @@ it('shows the browser failure when the host cannot list the directory it asked f
   expect((await screen.findByRole('alert')).textContent).toBe(fill(en.missingDirectory, { path: '/home/build' }))
 })
 
-it('shows the missing Node.js recovery instructions in Chinese when opening a remote directory', async () => {
+it('shows an unavailable reason from a directory read', async () => {
+  const failure = new RemoteError('execHostOption/unavailable', 'daemon gone', { host: 'build', reason: 'daemonIncompatible' })
+  renderOption(undefined, { listDirectories: async () => ({ ok: false, error: failure }) })
+  await browse('Build host')
+  expect((await screen.findByRole('alert')).textContent).toBe(fill(en.daemonIncompatible, { host: 'Build host' }))
+})
+
+it('shows the missing Node.js recovery instructions in Chinese when connecting', async () => {
   const failure = new RemoteError('execHostOption/unavailable', 'Node executable node was not found', {
     host: 'build', reason: 'nodeNotFound',
   })
-  renderOption(undefined, { dictionary: zh, listDirectories: async () => ({ ok: false, error: failure }) })
-  await browse('Build host')
+  renderOption(undefined, { dictionary: zh, connect: async () => ({ ok: false, error: failure }) })
+  chooseHost('Build host')
   expect((await screen.findByRole('alert')).textContent).toBe(fill(zh.nodeNotFound, { host: 'Build host' }))
 })
 
@@ -322,4 +343,139 @@ it('disables the rows while the Host records a selection', async () => {
   await waitFor(() => { expect(trigger().disabled).toBe(true) })
   await act(async () => { settle?.() })
   await waitFor(() => { expect(trigger().disabled).toBe(false) })
+})
+
+
+it('uses a localized fallback for a connection failure with no known cause', async () => {
+  renderOption(undefined, {
+    connect: async () => ({ ok: false, error: new RemoteError('gateway/internal', 'no connection', {}) }),
+  })
+  chooseHost('Build host')
+  const dialog = await screen.findByRole('dialog', { name: fill(en.connectFailedTitle, { host: 'Build host' }) })
+  expect(dialog.querySelector('[role="alert"]')?.textContent).toBe(en.connectFailedBody)
+})
+
+it('reveals progress only for a connection that does not settle promptly, then opens the browser', async () => {
+  let finish: (value: { ok: true; value: undefined }) => void = () => {}
+  let report: Parameters<ExecHostFace['connect']>[2] = () => {}
+  const connect = vi.fn<ExecHostFace['connect']>(async (_handle, _signal, onProgress) => {
+    report = onProgress
+    return await new Promise((resolve) => { finish = resolve })
+  })
+  renderOption(undefined, { connect })
+  chooseHost('Build host')
+  expect(screen.queryByRole('dialog', { name: fill(en.connectTitle, { host: 'Build host' }) })).toBeNull()
+  const dialog = await screen.findByRole('dialog', { name: fill(en.connectTitle, { host: 'Build host' }) }, { timeout: 5_000 })
+  expect(dialog.textContent).toContain(en.connectWaiting)
+  await act(async () => {
+    report({ kind: 'stage', stage: 'node' })
+    report({ kind: 'log', line: 'first line' })
+    report({ kind: 'log', line: 'warn: slow mirror' })
+  })
+  expect(screen.getByRole('status').textContent).toBe(en['stage.node'])
+  expect(dialog.querySelector('pre')?.textContent).toBe('first line\nwarn: slow mirror')
+  expect(() => { report({ kind: 'unexpected' } as never) }).toThrow('unreachable variant')
+  await act(async () => { finish(connected) })
+  await screen.findByRole('dialog', { name: copy('browser.title') })
+  expect(screen.queryByRole('dialog', { name: fill(en.connectTitle, { host: 'Build host' }) })).toBeNull()
+  fireEvent.click(dialogButton(copy('browser.cancel')))
+  await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+  expect(document.activeElement).toBe(trigger())
+})
+
+it('keeps the log of a failed connection and only its newest 200 lines', async () => {
+  const connect = vi.fn<ExecHostFace['connect']>(async (_handle, _signal, onProgress) => {
+    for (let index = 0; index < 205; index++) onProgress({ kind: 'log', line: `line ${String(index)}` })
+    return { ok: false, error: unreachable('Build host') }
+  })
+  renderOption(undefined, { connect })
+  chooseHost('Build host')
+  const dialog = await screen.findByRole('dialog', { name: fill(en.connectFailedTitle, { host: 'Build host' }) })
+  const lines = dialog.querySelector('pre')?.textContent.split('\n') ?? []
+  expect(lines).toHaveLength(200)
+  expect([lines[0], lines.at(-1)]).toEqual(['line 5', 'line 204'])
+})
+
+it('lets a later choice replace a connection in flight and ignores what the replaced one reports', async () => {
+  const attempts: { readonly handle: string; readonly signal: AbortSignal; readonly report: Parameters<ExecHostFace['connect']>[2]; readonly finish: (value: Awaited<ReturnType<ExecHostFace['connect']>>) => void }[] = []
+  const connect = vi.fn<ExecHostFace['connect']>(async (handle, signal, report) =>
+    await new Promise((finish) => { attempts.push({ handle, signal, report, finish }) }))
+  const { clear } = renderOption(undefined, { connect })
+  chooseHost('Build host')
+  // Still inside the delay: no dialog covers the option, so another host can be chosen.
+  chooseHost('CI host')
+  expect(attempts.map(attempt => [attempt.handle, attempt.signal.aborted])).toEqual([['build', true], ['ci', false]])
+  await screen.findByRole('dialog', { name: fill(en.connectTitle, { host: 'CI host' }) }, { timeout: 5_000 })
+  await act(async () => {
+    attempts[0]?.report({ kind: 'log', line: 'late line' })
+    attempts[0]?.finish({ ok: false, error: unreachable('Build host') })
+  })
+  expect(screen.getByRole('dialog', { name: fill(en.connectTitle, { host: 'CI host' }) }).querySelector('pre')?.textContent).toBe('')
+  fireEvent.click(screen.getByRole('button', { name: en.cancel }))
+  expect(attempts[1]?.signal.aborted).toBe(true)
+
+  // Returning to the local machine inside the delay abandons the attempt as well.
+  chooseHost('Build host')
+  fireEvent.click(trigger())
+  fireEvent.click(screen.getByRole('menuitem', { name: en.label }))
+  expect(attempts[2]?.signal.aborted).toBe(true)
+  await waitFor(() => { expect(clear).toHaveBeenCalledOnce() })
+  await act(async () => { attempts[2]?.finish(connected) })
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('retries a failed connection from its dialog, starting from an empty stage and log', async () => {
+  let finish: (value: { ok: true; value: undefined }) => void = () => {}
+  let calls = 0
+  const connect = vi.fn<ExecHostFace['connect']>(async (_handle, _signal, onProgress) => {
+    calls++
+    if (calls > 1) return await new Promise((resolve) => { finish = resolve })
+    onProgress({ kind: 'stage', stage: 'node' })
+    onProgress({ kind: 'log', line: 'error: first attempt' })
+    return { ok: false, error: unreachable('Build host') }
+  })
+  renderOption(undefined, { connect })
+  chooseHost('Build host')
+  const failed = await screen.findByRole('dialog', { name: fill(en.connectFailedTitle, { host: 'Build host' }) })
+  expect(failed.querySelector('[role="alert"]')?.textContent).toBe(fill(en.unreachable, { host: 'Build host' }))
+  expect(failed.querySelector('pre')?.textContent).toBe('error: first attempt')
+  fireEvent.click(screen.getByRole('button', { name: en.connectRetry }))
+  // The retry shows at once, without the delay of a first attempt.
+  const retried = screen.getByRole('dialog', { name: fill(en.connectTitle, { host: 'Build host' }) })
+  expect(screen.getByRole('status').textContent).toBe(en.connectWaiting)
+  expect(retried.querySelector('pre')?.textContent).toBe('')
+  await act(async () => { finish(connected) })
+  await screen.findByRole('dialog', { name: copy('browser.title') })
+  expect(connect).toHaveBeenCalledTimes(2)
+})
+
+it('cancels a slow connection and ignores its late success', async () => {
+  let finish: (value: { ok: true; value: undefined }) => void = () => {}
+  let signal: AbortSignal | undefined
+  const connect = vi.fn<ExecHostFace['connect']>(async (_handle, attempt) => {
+    signal = attempt
+    return await new Promise((resolve) => { finish = resolve })
+  })
+  renderOption(undefined, { connect })
+  chooseHost('Build host')
+  await screen.findByRole('dialog', { name: fill(en.connectTitle, { host: 'Build host' }) }, { timeout: 5_000 })
+  fireEvent.click(screen.getByRole('button', { name: en.close }))
+  await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+  expect(signal?.aborted).toBe(true)
+  expect(document.activeElement).toBe(trigger())
+  await act(async () => { finish(connected) })
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('aborts an opening connection when the option unmounts', async () => {
+  let signal: AbortSignal | undefined
+  const connect = vi.fn<ExecHostFace['connect']>(async (_handle, attempt) => {
+    signal = attempt
+    return await new Promise(() => {})
+  })
+  renderOption(undefined, { connect })
+  chooseHost('Build host')
+  await waitFor(() => { expect(connect).toHaveBeenCalledOnce() })
+  cleanup()
+  expect(signal?.aborted).toBe(true)
 })

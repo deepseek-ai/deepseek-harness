@@ -26,7 +26,7 @@ import { packageVersion } from './version.ts'
 import type {
   ExecHostAuthMechanism, ExecHostCapabilities, ExecHostChannel, ExecHostChannelSecurity, ExecHostConfirmation,
   ExecHostCopyOptions, ExecHostCopyRequest, ExecHostCopyResult, ExecHostFunction, ExecHostHandler, ExecHostHandlers,
-  ExecHostInfo, ExecHostLimits, ExecHostTransport, ExecHostValue,
+  ExecHostInfo, ExecHostLimits, ExecHostOpenProgressReporter, ExecHostOpenStage, ExecHostTransport, ExecHostValue,
 } from './types.ts'
 
 export { ExecHostError, SANDBOX_DENIED, SANDBOX_UNAVAILABLE, type ExecHostErrorCode } from './errors.ts'
@@ -37,6 +37,7 @@ export type {
   ExecHostConfirmation, ExecHostContext, ExecHostContextFiles, ExecHostCopyOptions, ExecHostCopyRequest, ExecHostCopyResult,
   ExecHostExecResult, ExecHostExecSandbox, ExecHostFunction,
   ExecHostHandler, ExecHostHandlers, ExecHostInfo, ExecHostKey, ExecHostLimits, ExecHostOpenContext,
+  ExecHostOpenLogLevel, ExecHostOpenProgressReporter, ExecHostOpenStage,
   ExecHostRemoteFailure, ExecHostSandbox, ExecHostSandboxCapability, ExecHostSandboxEnforcement,
   ExecHostSandboxRunner, ExecHostTransport, ExecHostValue,
 } from './types.ts'
@@ -166,6 +167,8 @@ interface Connection {
 interface Waiter {
   readonly confirm: CallOptions['confirm']
   readonly signal: AbortSignal
+  /** Receives the stages and diagnostic lines of the open while this run waits for it. */
+  readonly progress: ExecHostOpenProgressReporter | undefined
 }
 
 /** An execution host's connection, open or opening, with the runs waiting for it. */
@@ -177,6 +180,8 @@ interface Entry {
   readonly waiters: Set<Waiter>
   /** Whether the open has settled; only an unsettled open is aborted when its last waiter leaves. */
   settled: boolean
+  /** Stage the open entered last, which a run that joins the open receives first. */
+  stage: ExecHostOpenStage | undefined
   /** Remove this entry from the service if it is still the execution host's current one. */
   readonly release: () => void
 }
@@ -384,18 +389,23 @@ export class ExecHostRegistry extends Service {
    * directory, and its sandbox capability. Opens or reuses the execution host's connection, so the facts are those of
    * the daemon serving this registration; a daemon that goes idle and restarts reports the facts of its replacement.
    * @param handle - provider-owned execution host identifier.
-   * @param options - cancellation while the connection opens.
+   * @param options - cancellation while the connection opens, and an optional reporter that receives the open's
+   * progress while this call waits for it: first the stage an open already in flight is in, then every stage and
+   * diagnostic line. A call that reconnects after the daemon hung up reports the second open as well, and a reporter
+   * that throws is logged without affecting the open.
    * @returns the daemon's platform, working directory, canonical home directory, and sandbox capability.
    * @throws {ExecHostError} `EXEC_HOST_UNREACHABLE` when the daemon cannot be reached, `EXEC_HOST_DISPOSED`
    * after disposal, and a transport's own `HarnessError`.
    */
-  async capabilities(handle: ExecHostHandle, options: { readonly signal: AbortSignal }): Promise<ExecHostCapabilities> {
+  async capabilities(
+    handle: ExecHostHandle, options: { readonly signal: AbortSignal; readonly progress?: ExecHostOpenProgressReporter },
+  ): Promise<ExecHostCapabilities> {
     options.signal.throwIfAborted()
     if (this.disposal !== undefined) throw this.disposal
     // Opening the connection resolves the registration, which refuses a handle nobody registered; one reconnect covers a
     // daemon that hung up before it answered the handshake.
     for (let attempt = 0; ; attempt++) {
-      const connection = await this.connected(handle, { signal: options.signal }, attempt === 0)
+      const connection = await this.connected(handle, { signal: options.signal }, attempt === 0, this.connections, options.progress)
       if (connection !== undefined) return connection.capabilities
     }
   }
@@ -462,8 +472,9 @@ export class ExecHostRegistry extends Service {
    */
   private async connected(
     id: ExecHostHandle, options: CallOptions, retry: boolean, connections = this.connections,
+    progress?: ExecHostOpenProgressReporter,
   ): Promise<Connection | undefined> {
-    const waiter: Waiter = { confirm: options.confirm, signal: options.signal }
+    const waiter: Waiter = { confirm: options.confirm, signal: options.signal, progress }
     const entry = this.connect(connections, id, waiter)
     let connection: Connection
     try {
@@ -549,6 +560,8 @@ export class ExecHostRegistry extends Service {
     const existing = connections.get(id)
     if (existing !== undefined) {
       existing.waiters.add(waiter)
+      const { stage } = existing
+      if (!existing.settled && stage !== undefined) this.report(waiter, (progress) => { progress.stage(stage) })
       return existing
     }
     const controller = new AbortController()
@@ -556,12 +569,12 @@ export class ExecHostRegistry extends Service {
     const pending = Promise.withResolvers<Connection>()
     const connection = pending.promise
     const release = (): void => { if (connections.get(id) === entry) connections.delete(id) }
-    const entry: Entry = { connection, controller, waiters, settled: false, release }
+    const entry: Entry = { connection, controller, waiters, settled: false, stage: undefined, release }
     const settle = (): void => { entry.settled = true }
     void connection.then(settle, settle)
     connection.then(({ peer }) => peer.closed).then(release, release)
     connections.set(id, entry)
-    void this.open(id, controller.signal, waiters).then(pending.resolve, pending.reject)
+    void this.open(id, controller.signal, entry).then(pending.resolve, pending.reject)
     return entry
   }
 
@@ -573,9 +586,31 @@ export class ExecHostRegistry extends Service {
     entry.controller.abort(new Error('Every run waiting for the execution host connection was cancelled'))
   }
 
-  private async open(id: ExecHostHandle, signal: AbortSignal, waiters: ReadonlySet<Waiter>): Promise<Connection> {
+  /** Deliver one progress report to a waiting run; a reporter that throws is logged and the open continues. */
+  private report(waiter: Waiter, deliver: (progress: ExecHostOpenProgressReporter) => void): void {
+    if (waiter.progress === undefined) return
+    try {
+      deliver(waiter.progress)
+    } catch (error) {
+      this.ctx.logger.warn(`An execution-host progress reporter failed: ${asError(error).message}`)
+    }
+  }
+
+  private async open(id: ExecHostHandle, signal: AbortSignal, entry: Pick<Entry, 'waiters' | 'stage'>): Promise<Connection> {
     const { transport } = this.registration(id)
     const { maxFrameBytes, maxMessageBytes, maxPending, cancelGraceMs, killGraceMs, connectTimeoutMs } = this.config
+    const { waiters } = entry
+    // Every run waiting for this open receives its progress, including one that joined after it started.
+    const progress: ExecHostOpenProgressReporter = {
+      stage: (stage) => {
+        entry.stage = stage
+        for (const waiter of waiters) this.report(waiter, (to) => { to.stage(stage) })
+      },
+      log: (level, message) => {
+        const line = progressText(message)
+        for (const waiter of waiters) this.report(waiter, (to) => { to.log(level, line) })
+      },
+    }
     // The deadline pauses while a person is asked to confirm trust.
     const deadline = new Deadline(connectTimeoutMs, () => new Error(`Execution host "${id}" did not connect within ${connectTimeoutMs} ms`))
     const aborted = AbortSignal.any([this.lifetime.signal, signal, deadline.signal])
@@ -590,7 +625,7 @@ export class ExecHostRegistry extends Service {
       }
     }
     try {
-      const opening = transport.open({ signal: aborted, killGraceMs, confirm })
+      const opening = transport.open({ signal: aborted, killGraceMs, confirm, progress })
       const channel = await abortable(opening, aborted).catch((error: unknown) => {
         // A transport that finishes opening after the abort still hands over a channel, which is closed here.
         void opening.then((late) => { late.close() }, () => {
@@ -604,6 +639,7 @@ export class ExecHostRegistry extends Service {
       const peer = new RpcPeer(channel.input, channel.output, { maxFrameBytes, maxMessageBytes, maxPending, cancelGraceMs }, serve)
       void channel.ended.then((error) => { peer.close(error) })
       void peer.closed.then(() => { channel.close() })
+      progress.stage('start')
       let connection: Connection
       try {
         const reply = authResponseSchema.parse(await peer.request('auth', {
@@ -624,6 +660,7 @@ export class ExecHostRegistry extends Service {
           sandbox: reply.sandbox,
         }
         connection = { peer, channel, capabilities, definitions: new Set() }
+        progress.log('info', `Execution daemon ${reply.daemon.version} started on ${reply.platform}`)
       } catch (error) {
         if (peer.failed) {
           // The channel ended during the handshake; this is retryable because nothing was sent.
@@ -635,6 +672,9 @@ export class ExecHostRegistry extends Service {
         throw unsupportedHandshake(error) ?? error
       }
       return connection
+    } catch (error) {
+      progress.log('error', asError(error).message)
+      throw error
     } finally {
       deadline.clear()
     }
@@ -708,6 +748,17 @@ function unsupportedHandshake(error: unknown): ExecHostError | undefined {
 
 function unreachable(error: unknown): ExecHostError {
   return new ExecHostError(asError(error).message, 'EXEC_HOST_UNREACHABLE', { cause: error })
+}
+
+/**
+ * Bound one progress log line before it reaches the waiting runs, without splitting a surrogate pair.
+ * @param text - Host-produced diagnostic.
+ * @returns the original text, or at most 2000 UTF-16 code units.
+ */
+function progressText(text: string): string {
+  const clipped = text.slice(0, 2000)
+  const last = clipped.charCodeAt(1999)
+  return last >= 0xd800 && last <= 0xdbff ? clipped.slice(0, 1999) : clipped
 }
 
 /**

@@ -48,7 +48,7 @@ forge 面板是该服务的消费方。它从 `ctx.worktrees.sessionState` 读�
 
 ## Consequences
 
-forge 面板不校验分支名、不列出 worktree 基准、不记录 worktree 请求，也没有前缀设置：服务的 `namePrefix` 同时决定选项与模型工具自动生成的分支名。[升级指南](../../../../docs/upgrade-guide/v0.3.0-rc.2/forge-worktree-split/guide.zh.md)列出了移动的 Remote 方法与配置变更。
+forge 面板不校验分支名、不列出 worktree 基准、不记录 worktree 请求，也没有前缀设置：服务的 `namePrefix` 同时决定选项与模型工具自动生成的分支名。[升级指南](../../../../docs/upgrade-guide/v0.3.0-rc.3/forge-worktree-split/guide.zh.md)列出了移动的 Remote 方法与配置变更。
 
 本版本写入的 Session 含有 `plugin:worktree/request` 记录，此前的版本不读取它；这样的 Session 在旧版本中打开时不显示 worktree 请求。
 

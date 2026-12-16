@@ -7,6 +7,7 @@ import { BOOTSTRAP_RELEASES } from '@deepseek-ai/dsh-exec-host/bootstrap-release
 import { bootstrapBytes, installBinaryWithFallback, readBootstrapFile, tryBinarySources } from './binary-install.ts'
 import { SshExecHostError } from '../errors.ts'
 import { runtimeCommand, type RuntimeCommandRunner, type RuntimeOperation, type RuntimeTarget } from './runtime-platform.ts'
+import { SILENT_PROGRESS } from '../progress.ts'
 
 const maxBytes = 128 * 1024 * 1024
 const maxManifestBytes = 64 * 1024
@@ -109,21 +110,37 @@ async function prefer(
 }
 
 /**
- * Reuse a managed executable or provision it through an authenticated pre-daemon SSH command. A configured local file
- * is an explicit trusted executable and takes no network download path. Cancellation never selects another source.
+ * Use the Node on the destination's `PATH` when its version satisfies `engine`, which transfers and installs nothing.
+ * Otherwise reuse a managed executable or provision it through an authenticated pre-daemon SSH command; a target
+ * without a managed Node build fails instead. A configured local file is an explicit trusted executable and takes no
+ * network download path. Cancellation never selects another source.
  * @param run - SSH command runner retaining the provider's host-key checks.
- * @param target - OS, Node architecture and release target reported by the SSH machine.
+ * @param target - OS, Node architecture, release target and `PATH` Node reported by the SSH machine.
  * @param config - exact release, sources, optional predownloaded executable and operation limits.
  * @param engine - Node semver range in the bundled daemon's metadata.
  * @param signal - lifetime of this host connection.
+ * @param progress - receives diagnostic lines.
  * @returns absolute executable path on the destination.
+ * @throws SshExecHostError when the configured release cannot run the daemon, the target has neither a compatible
+ * Node nor a managed build, or acquisition fails; the reason of `signal` when it aborts.
  */
 export async function provisionNode(
   run: RuntimeCommandRunner, target: RuntimeTarget, config: NodeRuntimeOptions, engine: string, signal: AbortSignal,
+  progress = SILENT_PROGRESS,
 ): Promise<string> {
   const { host, version, sources, file, downloadTimeoutMs } = config
   if (!satisfies(version, engine)) {
     throw failure(`Node ${version} cannot run the execution host daemon on ${host}; select a bootstrap.node.version matching ${engine}.`)
+  }
+  if (target.node !== undefined) {
+    if (satisfies(target.node.version, engine)) {
+      progress.log('info', `Use Node.js ${target.node.version} at ${target.node.path} on ${host}`)
+      return target.node.path
+    }
+    if (target.distribution === '') {
+      throw new SshExecHostError('EXEC_HOST_SSH_NODE_UNSUPPORTED', `Node ${target.node.version} at ${target.node.path} on ${host} does not satisfy ${engine}, and ${host} has no managed Node target. Install a compatible Node there or configure a supported Node executable.`)
+    }
+    progress.log('info', `Node.js ${target.node.version} at ${target.node.path} on ${host} does not satisfy ${engine}`)
   }
   const probeMs = Math.min(config.downloadStallTimeoutMs, downloadTimeoutMs)
   // Cap HEAD request timers separately from the overall download phase.
@@ -145,7 +162,10 @@ export async function provisionNode(
   }
   try {
     let input: Buffer | undefined
-    if (file !== undefined) input = await readBootstrapFile(file, { label: 'Node', maxBytes, code: nodeBootstrapFailed }, signal)
+    if (file !== undefined) {
+      progress.log('info', `Read local Node.js executable ${file}`)
+      input = await readBootstrapFile(file, { label: 'Node', maxBytes, code: nodeBootstrapFailed }, signal)
+    }
     const [pinned] = BOOTSTRAP_RELEASES
     const pinnedBuild = version === pinned.version ? pinned.builds.find(build => build.target === target.distribution) : undefined
     const pinnedArtifact = pinnedBuild?.artifact
@@ -164,11 +184,20 @@ export async function provisionNode(
     const key = `${version}-${target.distribution}-${sha256(JSON.stringify(cacheIdentity))}`
     const executableDigest = localDigest ?? (layout.format === 'executable' ? pinnedRelease : undefined)
     const cached = await remote({ kind: 'cached', key, ...(executableDigest === undefined ? {} : { digest: executableDigest }) }, signal)
-    if (cached !== '') return checkedPath(cached)
+    if (cached !== '') {
+      const executable = checkedPath(cached)
+      progress.log('info', `Reuse cached Node.js at ${executable}`)
+      return executable
+    }
+    progress.log('info', `No cached Node.js ${version} (${target.distribution})`)
     const common = { kind: 'install', key, version, maxBytes, ...(archiveMember === undefined ? {} : { archiveMember }) } as const
     const upload = async (bytes: Uint8Array, digest: string): Promise<string> =>
       checkedPath(await remote({ ...common, digest, acquisition: { kind: 'upload' } }, signal, bytes))
-    if (input !== undefined && localDigest !== undefined) return await upload(input, localDigest)
+    if (input !== undefined && localDigest !== undefined) {
+      const installed = await upload(input, localDigest)
+      progress.log('info', `Node.js installed at ${installed}`)
+      return installed
+    }
 
     const url = (source: string, asset: string): string => `${source.replace(/\/+$/, '')}/v${version}/${asset}`
     // The first configured origin supplies checksums for alternate versions, regardless of mirror latency.
@@ -176,6 +205,7 @@ export async function provisionNode(
     const budget = (ms = downloadTimeoutMs): AbortSignal => AbortSignal.any([signal, AbortSignal.timeout(ms)])
     let expected = pinnedRelease
     if (expected === undefined) {
+      progress.log('info', `Read Node.js checksums from ${sources[0]}`)
       // Reachability of the checksum authority may differ from that of the mirrors serving the binary.
       try {
         const manifest = await remote({ kind: 'manifest', url: authority, timeoutSeconds: Math.ceil(probeMs / 1000) }, budget(probeMs))
@@ -188,6 +218,7 @@ export async function provisionNode(
     }
     const digest = expected
     const newPhase = (): DownloadPhase => ({ deadline: performance.now() + downloadTimeoutMs, signal: budget() })
+    progress.log('info', `Download Node.js ${version} on ${host}`)
     const acquired = await installBinaryWithFallback({
       async remote() {
         const phase = newPhase()
@@ -219,8 +250,14 @@ export async function provisionNode(
       },
       upload: bytes => upload(bytes, digest),
       cannotFallback: transportFailure,
-    }, signal)
-    if (acquired.ok) return acquired.value
+    }, signal, (remoteError) => {
+      progress.log('warn', `Downloading Node.js on ${host} failed: ${String(remoteError)}`)
+      progress.log('info', `Download Node.js on this host and upload it to ${host}`)
+    })
+    if (acquired.ok) {
+      progress.log('info', `Node.js installed at ${acquired.value}`)
+      return acquired.value
+    }
     const { remoteError, hostError } = acquired
     throw failure(`Node runtime acquisition failed for ${host} (${target.distribution}): remote download: ${String(remoteError)}; local download and upload: ${String(hostError)}. Check bootstrap.node.sources or configure bootstrap.node.file.`,
       [remoteError, hostError])

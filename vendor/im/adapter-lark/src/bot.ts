@@ -28,13 +28,13 @@
 import { type Context } from '@deepseek-ai/cordis'
 import { type Http } from '@deepseek-ai/cordis-plugin-http'
 import {
-  Adapter, type ChatRef, createEditDriver, type InboundMessage, Inject, type MembersPage, type MessageHandle,
-  type MessageRef, type Mode, type PlatformError, type PrepareContext, type ResolvedResource, type ResourceKind,
-  type ResourceRef, type SendContext, type SentPart, type Session, type StreamDriver, type Target, type User,
-  type UserRef,
+  Adapter, type ChatRef, createEditDriver, createThreadChat, type InboundMessage, Inject, type MembersPage,
+  type MessageHandle, type MessageRef, type Mode, parentChatOf, type PlatformError, type PrepareContext,
+  type ResolvedResource, type ResourceKind, type ResourceRef, type SendContext, type SentPart, type Session,
+  type StreamDriver, type Target, type User, type UserRef,
 } from '@deepseek-ai/cordis-plugin-im-core'
 import { type LarkHttp, type LarkMessageListQuery, LarkApi } from './api/client.ts'
-import { type LarkChatKind, type LarkRawEvent, readLarkReferrer } from './api/events.ts'
+import { type LarkChatKind, type LarkRawEvent, nonEmpty, readLarkReferrer } from './api/events.ts'
 import { AccessToken, type TenantAccessTokenResult } from './api/token.ts'
 import { Config, type LarkConfig, resolveBaseUrl } from './config.ts'
 import { decodeEvent as decodeLarkEvent, decodeMessage as decodeLarkMessage } from './decode.ts'
@@ -43,7 +43,7 @@ import { Internal } from './internal.ts'
 import { createCardMode } from './modes/card.ts'
 import { createPostMode } from './modes/post.ts'
 import { uploadResource } from './prepare.ts'
-import { deleteSentPart, editMessagePayload, sendMessagePayload } from './send.ts'
+import { deleteSentPart, editMessagePayload, receiveIdTypeOf, sendMessagePayload } from './send.ts'
 import type { Im, Message } from './types/index.ts'
 import { WsClient } from './ws.ts'
 
@@ -178,8 +178,8 @@ export class LarkBot extends Adapter<LarkConfig, LarkModes> {
   }
 
   /**
-   * Publish one serialized payload of a mode: reply when `ctx.quote` is set (or when the referrer is threaded),
-   * else create; `uuid` derived from `options.idempotencyKey` and `ctx.index`. See `send.ts`.
+   * Publish one serialized payload of a mode: reply in thread for a thread chat, reply for `ctx.quote`, else create;
+   * `uuid` derived from `options.idempotencyKey` and `ctx.index`. See `send.ts`.
    *
    * @param payload - mode payload (`msg_type` + `content` as an object).
    * @param target - target chat.
@@ -346,14 +346,33 @@ export class LarkBot extends Adapter<LarkConfig, LarkModes> {
   }
 
   /**
-   * The referrer of a target, narrowed. `send.ts` reads it to decide between create and reply and to inherit the
-   * thread; a target without one simply creates a message.
+   * The referrer of a target, narrowed.
    *
    * @param target - target whose `referrer` may be a `LarkReferrer`.
    * @returns the referrer, or `undefined`.
    */
   referrerOf(target: Target) {
     return readLarkReferrer(target.referrer)
+  }
+
+  /**
+   * Derive a child thread `ChatRef` from a parent group or topic chat and a root message id.
+   *
+   * Only `group` and `topic` chats addressed by `chat_id` (not `ou_`/`on_`) with a non-empty root message id
+   * support threads; anything else returns `undefined`.
+   *
+   * @param parent - parent chat.
+   * @param rootMessageId - platform id of the root message anchoring the thread.
+   * @param name - optional display name for the thread.
+   * @returns a child `ThreadChatRef`, or `undefined` when unsupported.
+   */
+  override threadChat(parent: ChatRef, rootMessageId: string, name?: string): ChatRef | undefined {
+    if (parent.type !== 'group' && parent.type !== 'topic') return undefined
+    if (!parent.id.trim()) return undefined
+    if (receiveIdTypeOf({ chat: parent }) !== 'chat_id') return undefined
+    const root = rootMessageId.trim()
+    if (!root) return undefined
+    return createThreadChat(parent, root, name)
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -408,7 +427,7 @@ export class LarkBot extends Adapter<LarkConfig, LarkModes> {
   override async getMessage(chat: ChatRef, id: string): Promise<InboundMessage> {
     const items = await this.api.getMessage(id, { card_msg_content_type: 'user_card_content' })
     const message = items.find(item => item.message_id === id)
-    if (!message || message.chat_id !== chat.id) {
+    if (!message || message.chat_id !== parentChatOf(chat).id) {
       throw new Error(`Lark message ${id} is absent or belongs to another chat`)
     }
     return await this.decodeMessage(message, chat, items)
@@ -417,15 +436,31 @@ export class LarkBot extends Adapter<LarkConfig, LarkModes> {
   /**
    * Read one page of a chat's messages, oldest first.
    *
+   * When reading a child thread chat, the platform `thread_id` is resolved from the thread's root message and queried
+   * through `container_id_type: 'thread'`, keeping only messages whose decoded chat matches `chat.id`.
+   *
    * @param chat - chat the caller is allowed to read.
    * @param cursor - `page_token` of the previous page.
    * @param limit - page size, 1–50 (default 20).
    * @returns the decoded messages and the cursor of the next page, when there is one.
    */
   override async getMessageList(chat: ChatRef, cursor?: string, limit = 20): Promise<{ data: InboundMessage[]; next?: string }> {
+    const parent = parentChatOf(chat)
+    let containerIdType: 'chat' | 'thread' = 'chat'
+    let containerId = parent.id
+    if (chat.type === 'thread') {
+      const rootMessageId = chat.rootMessageId
+      if (!rootMessageId) return { data: [] }
+      const items = await this.api.getMessage(rootMessageId, { card_msg_content_type: 'user_card_content' })
+      const root = items.find(item => item.message_id === rootMessageId && item.chat_id === parent.id)
+      const threadId = nonEmpty(root?.thread_id)
+      if (!threadId) return { data: [] }
+      containerIdType = 'thread'
+      containerId = threadId
+    }
     const query: LarkMessageListQuery = {
-      container_id_type: 'chat',
-      container_id: chat.id,
+      container_id_type: containerIdType,
+      container_id: containerId,
       sort_type: 'ByCreateTimeAsc',
       page_size: Math.min(Math.max(limit, 1), 50),
       card_msg_content_type: 'user_card_content',
@@ -433,7 +468,10 @@ export class LarkBot extends Adapter<LarkConfig, LarkModes> {
     if (cursor !== undefined) query.page_token = cursor
     const page = await this.api.listMessages(query)
     const data: InboundMessage[] = []
-    for (const message of page.items ?? []) data.push(await this.decodeMessage(message, chat))
+    for (const message of page.items ?? []) {
+      const decoded = await this.decodeMessage(message, chat)
+      if (chat.type !== 'thread' || decoded.chat.id === chat.id) data.push(decoded)
+    }
     const result: { data: InboundMessage[]; next?: string } = { data }
     if (page.has_more && page.page_token) result.next = page.page_token
     return result
@@ -456,7 +494,7 @@ export class LarkBot extends Adapter<LarkConfig, LarkModes> {
       page_size: Math.min(Math.max(limit, 1), 100),
     }
     if (cursor !== undefined) query.page_token = cursor
-    const page = await this.api.getChatMembers(chat.id, query)
+    const page = await this.api.getChatMembers(parentChatOf(chat).id, query)
     const data: UserRef[] = []
     for (const member of page.items ?? []) {
       if (!member.member_id) continue

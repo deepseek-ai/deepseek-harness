@@ -25,7 +25,7 @@ Run execution-host functions and copy files to or from a machine reachable throu
 <a id="use-this-package"></a>
 ## Use this package
 
-Install `ssh` and `ssh-keygen` locally and mount this provider beside the registry. The destination needs an SSH server, not a preinstalled Node. Linux and macOS use a POSIX shell; native Windows uses Windows PowerShell through OpenSSH. The provider prepares the daemon on first use and defaults to `~/.cache/dsh/daemon/daemon-1.js` in the SSH user's home. Set `daemonPath` to a destination-native absolute path to override it.
+Install `ssh` and `ssh-keygen` locally and mount this provider beside the registry. The destination needs an SSH server, not a preinstalled Node: the provider uses a compatible Node and `rg` already on the destination's `PATH`, and installs only what is missing. Linux and macOS use a POSIX shell; native Windows uses Windows PowerShell through OpenSSH. The provider prepares the daemon on first use and defaults to `~/.cache/dsh/daemon/daemon-1.js` in the SSH user's home. Set `daemonPath` to a destination-native absolute path to override it.
 
 ```yaml
 - name: '@deepseek-ai/dsh-exec-host'
@@ -42,7 +42,7 @@ Install `ssh` and `ssh-keygen` locally and mount this provider beside the regist
 | `displayName` | `host` | User-facing label; it may repeat |
 | `host` | required | OpenSSH destination or alias |
 | `daemonPath` | Remote `~/.cache/dsh/daemon/daemon-<protocol major>.js` | Optional absolute destination path; a missing daemon, and one that predates a required capability, is installed automatically |
-| `node` | Omitted | Use this already installed destination executable instead of managed Node |
+| `node` | Omitted | Use this already installed destination executable; when omitted, the provider uses a compatible Node on the destination's `PATH`, else managed Node |
 | `bootstrap.node.version` | `24.22.3` | Exact version of managed Node, including a local override |
 | `bootstrap.node.sources` | `https://nodejs.org/dist`, `https://npmmirror.com/mirrors/node` | HTTPS distribution bases; the first supplies checksums for non-default releases |
 | `bootstrap.node.file` | Omitted | Local path to a trusted, unpacked Node executable for the destination; do not combine with `node` |
@@ -58,9 +58,13 @@ Install `ssh` and `ssh-keygen` locally and mount this provider beside the regist
 | `bootstrap.ripgrep.file` | Omitted | Local path to the unpacked ripgrep executable that matches the pinned build for the destination |
 | `bootstrap.ripgrep.downloadTimeoutMs` | 10000 | Time one ripgrep tarball download may take |
 | `bootstrap.ripgrep.setupTimeoutMs` | 20000 | Time the whole ripgrep setup may take, covering every download attempt, verification, upload and installation; keep it below the registry's `connectTimeoutMs` |
-| `bootstrap.downloadStallTimeoutMs` | 5000 | Bound on a Node source or checksum probe, and on time without data during a ripgrep download |
+| `bootstrap.downloadStallTimeoutMs` | 5000 | Bound on a Node source or checksum probe, on the version report of the `rg` on the destination's `PATH`, and on time without data during a ripgrep download |
 
 The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-exec-host-ssh) owns the exhaustive field reference. Set a distinct handle when separate registrations would otherwise collide. Display names never select an execution host.
+
+### Connection progress
+
+While a connection opens, the provider reports that it entered the `connect`, `platform`, `node`, `daemon` and `ripgrep` stages, and diagnostic log lines, through the [open's progress reporter](../exec-host/README.md#registry-and-execution). The registry adds the `start` stage. Logs name the resolved SSH destination, the platform and version, the Node and `rg` used from the destination's `PATH`, the cache hit or the download and upload path, the installed paths, and the failure cause; they contain no credentials. Cancelling the opening call aborts the running SSH commands once no other call waits for the same open. A nonfatal ripgrep failure logs a warning while the connection still succeeds, and a later open on the same provider logs that it skips ripgrep setup and omits the stage.
 
 ### Host keys
 
@@ -77,14 +81,16 @@ With `scp` set, the copy still goes through the daemon when the `scp` executable
 <a id="binary-bootstrap"></a>
 ### Binary bootstrap
 
+The provider installs an executable only when the destination's `PATH` supplies no usable one: a `node` whose version satisfies the daemon's engine range, and an `rg` that reports ripgrep 14.0.0 or later. It uses a found executable where it is and applies none of that executable's `bootstrap` settings, including `file`; a `bootstrap.node.version` outside the daemon's engine range still fails the connection. The `PATH` is the one a non-interactive SSH command receives, which usually lacks directories that only an interactive shell's startup files add; set `node` to name a Node executable outside it.
+
 Configure managed Node and ripgrep under `bootstrap.node` and `bootstrap.ripgrep`. For an offline installation, set `file` for each executable you want to supply. Use a local absolute path or a path starting with `~/`. If there is no matching cache entry, a supplied file is uploaded without contacting download sources. On a cache miss without a supplied file, the provider tries downloading on the destination first. If that fails and SSH still works, it downloads on this host and uploads over SSH stdin. No daemon or SFTP is required to upload.
 
 <a id="node-runtime"></a>
 ### Node runtime
 
-After SSH host verification, the provider detects the destination OS and architecture. It reuses a verified executable in the SSH user's `~/.cache/dsh/daemon/node/`. On a cache miss it probes the configured sources from the destination and downloads there first. If that fails, the host probes and downloads the same target build, checks its SHA-256, and sends the bytes over SSH stdin. A stalled source gives way to the next one while time remains in the phase. The destination uses curl's low-speed check; the host measures time since the last payload bytes. A progressing download can use the remaining phase budget. This works without an installed daemon or SFTP. Both paths verify the payload before running it and publish only a complete executable.
+After SSH host verification, the provider detects the destination OS and architecture and asks the `node` on the destination's `PATH` for its version. When that version satisfies the daemon's engine range (`^24.22.3 || >=26.13.1`), the provider starts the daemon with that executable and neither downloads nor installs Node. Otherwise it reuses a verified executable in the SSH user's `~/.cache/dsh/daemon/node/`. On a cache miss it probes the configured sources from the destination and downloads there first. If that fails, the host probes and downloads the same target build, checks its SHA-256, and sends the bytes over SSH stdin. A stalled source gives way to the next one while time remains in the phase. The destination uses curl's low-speed check; the host measures time since the last payload bytes. A progressing download can use the remaining phase budget. This works without an installed daemon or SFTP. Both paths verify the payload before running it and publish only a complete executable.
 
-The default release uses pinned Node SHA-256 checksums for macOS x64/ARM64, Windows x64/ARM64, and Linux x64 (glibc or musl), ARM64 (glibc), ppc64le, and s390x. For another release, use an exact version compatible with the daemon (`^24.22.3 || >=26.13.1`). The first configured HTTPS source is trusted to supply its `SHASUMS256.txt`; other sources supply only the matching bytes. If the provider recognizes the target but there is no compatible archive, set `bootstrap.node.file` to a trusted unpacked Node executable for that target and version. For an unidentified target that can run POSIX shell commands or Windows PowerShell, set `node` to an already installed remote executable. Do not combine `bootstrap.node.file` with `node`.
+The default release uses pinned Node SHA-256 checksums for macOS x64/ARM64, Windows x64/ARM64, and Linux x64 (glibc or musl), ARM64 (glibc), ppc64le, and s390x. For another release, use an exact version compatible with the daemon (`^24.22.3 || >=26.13.1`). The first configured HTTPS source is trusted to supply its `SHASUMS256.txt`; other sources supply only the matching bytes. If the provider recognizes the target but there is no compatible archive, set `bootstrap.node.file` to a trusted unpacked Node executable for that target and version. A target without a managed build that can run POSIX shell commands or Windows PowerShell, such as another Unix, connects with a compatible Node on its `PATH`; otherwise set `node` to an already installed remote executable. Do not combine `bootstrap.node.file` with `node`.
 
 On macOS and Linux, the remote download uses `curl`, and the installer needs `tar` for archives and `sha256sum` or `shasum` for checksums. Native Windows needs Windows PowerShell; remote downloading also needs `curl.exe` 8.4 or newer to enforce the download size limit. The registry's `connectTimeoutMs` defaults to 60 seconds and covers Node acquisition, SSH upload, daemon installation, and optional ripgrep installation together. Increase it for slower links or a larger `bootstrap.node.downloadTimeoutMs`.
 
@@ -102,11 +108,11 @@ The provider never replaces a daemon of another protocol major, nor a newer daem
 
 ### ripgrep
 
-The `glob` and `grep` tools run ripgrep on the destination. Once the daemon is in place, the provider installs ripgrep from the `@vscode/ripgrep` release that local search runs, beside the daemon at `rg-<version>-<platform>-<arch>`, where the platform and architecture are those of the destination's Node, and starts the daemon with `--ripgrep` naming that file. The source pins, for every Linux and macOS package of that release, the version, the tarball integrity and the SHA-256 digest of its `package/bin/rg`. A regular file at that path whose digest matches is reused, so later connections download nothing; a file with another digest is replaced.
+The `glob` and `grep` tools run ripgrep on the destination. While it inspects the daemon file, the provider runs the first executable `rg` in the destination's `PATH` with `--version`, for at most `bootstrap.downloadStallTimeoutMs`. When it reports ripgrep 14.0.0 or later, the provider starts the daemon with `--ripgrep` naming that executable and installs nothing; earlier releases print `--files` results unsorted under `--sort`, and `glob` returns paths in the order ripgrep prints them. Otherwise, once the daemon is in place, the provider installs ripgrep from the `@vscode/ripgrep` release that local search runs, beside the daemon at `rg-<version>-<platform>-<arch>`, where the platform and architecture are those of the destination's Node, and starts the daemon with `--ripgrep` naming that file. The source pins, for every Linux and macOS package of that release, the version, the tarball integrity and the SHA-256 digest of its `package/bin/rg`. A regular file at that path whose digest matches is reused, so later connections download nothing; a file with another digest is replaced.
 
 On a cache miss, downloads try the configured npm registries in order and verify the tarball's `sha512` integrity and the extracted executable's SHA-256. Each tarball is limited to 64 MiB. An offline `bootstrap.ripgrep.file` must match the same pinned executable digest or installation fails without trying the network. The remote installer checks the digest before publishing, then renames a private `rg-*.upload-*` file into place with mode 0755. This replaces a symlink at the destination, never follows it, and can leave only the private temporary file if the installer is killed before publication.
 
-If ripgrep cannot be set up within `bootstrap.ripgrep.setupTimeoutMs`, or installation fails for another reason, the daemon starts without `--ripgrep`. The provider logs the cause, and `glob` and `grep` fail there with `SEARCH_FAILED`. Later connections skip ripgrep installation until the provider reloads.
+If ripgrep cannot be set up within `bootstrap.ripgrep.setupTimeoutMs`, or installation fails for another reason, the daemon starts without `--ripgrep`. The provider logs the cause, and `glob` and `grep` fail there with `SEARCH_FAILED`. Later connections skip the ripgrep lookup and installation until the provider reloads.
 
 ### Independent execution hosts
 
@@ -125,11 +131,12 @@ The provider contributes metadata and a transport; it implements no function-exe
 | File | Owns |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Configuration, registry contribution, trust decisions and SSH connection |
-| [`src/bootstrap/daemon.ts`](src/bootstrap/daemon.ts) | Remote prerequisites, daemon protocol and capability reconciliation, and atomic installation of the daemon and ripgrep |
+| [`src/bootstrap/daemon.ts`](src/bootstrap/daemon.ts) | Remote prerequisites, daemon protocol and capability reconciliation, the lookup of `rg` on `PATH`, and atomic installation of the daemon and ripgrep |
 | [`src/bootstrap/ripgrep.ts`](src/bootstrap/ripgrep.ts) | The ripgrep tarball download, verification and extraction the destination and this host share |
 | [`src/openssh.ts`](src/openssh.ts) | Effective settings, host-key verification and command launch |
-| [`src/bootstrap/node-runtime.ts`](src/bootstrap/node-runtime.ts), [`src/bootstrap/runtime-platform.ts`](src/bootstrap/runtime-platform.ts), [`src/bootstrap/node-installer-posix.ts`](src/bootstrap/node-installer-posix.ts), [`src/bootstrap/node-installer-windows.ts`](src/bootstrap/node-installer-windows.ts) | Select releases and sources, bound each mirror attempt, detect the destination, and pass each operation as arguments to a static POSIX or PowerShell installer |
+| [`src/bootstrap/node-runtime.ts`](src/bootstrap/node-runtime.ts), [`src/bootstrap/runtime-platform.ts`](src/bootstrap/runtime-platform.ts), [`src/bootstrap/node-installer-posix.ts`](src/bootstrap/node-installer-posix.ts), [`src/bootstrap/node-installer-windows.ts`](src/bootstrap/node-installer-windows.ts) | Select releases and sources, bound each mirror attempt, detect the destination and the Node on its `PATH`, and pass each operation as arguments to a static POSIX or PowerShell installer |
 | [`src/bootstrap/binary-install.ts`](src/bootstrap/binary-install.ts) | Installation from the destination with a host download and upload fallback, and bounded local file reads shared by both installers |
+| [`src/progress.ts`](src/progress.ts) | The reporter that discards progress, the default of a setup phase that runs outside an opening connection, as a file copy's does |
 
 </details>
 
@@ -163,6 +170,7 @@ None; this package neither assembles nor sends model requests.
 - Each open starts an SSH process and a fresh remote daemon. OpenSSH `ControlMaster` settings govern underlying connection sharing. Closing SSH ends remote functions only once the remote daemon observes its closed input; this provider supplies no remote process supervisor.
 - Remote login output on stdout corrupts the protocol channel.
 - Trust records are managed through `knownHostsFile`; there is no dedicated trust-settings page.
+- No setting makes the provider install managed Node or the pinned ripgrep on a destination whose `PATH` supplies a usable one; `node` selects another Node executable there.
 - The destination's ripgrep download ignores proxy environment variables unless Node starts with `NODE_USE_ENV_PROXY`. A destination that reaches the npm registry only through a proxy can use the host-side ripgrep download.
 
 <a id="dev-note"></a>

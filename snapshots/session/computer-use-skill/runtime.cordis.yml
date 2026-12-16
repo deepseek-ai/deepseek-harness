@@ -1,4 +1,3 @@
-# The cua-run-code composition, whose provider runs the real CUA registration, with the provider's skill switched on.
 - id: llm-replay
   config:
     providers:
@@ -28,7 +27,6 @@
     - id: cua-run-code-fixture
       name: '../cua-run-code/provider.mjs'
       config:
-        offerSkill: true
         standaloneRunCode:
           runtime:
             replScoped: false

@@ -15,6 +15,8 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { ExecHostOptionHost, ExecHostOptionListing, ExecHostOptionRefusedReason, ExecHostOptionState } from '../types.ts'
 import type { ExecHostFace } from './controller.ts'
+import { ExecHostConnectDialog } from './ExecHostConnectDialog.tsx'
+import { useHostConnection } from './host-connection.ts'
 import type { ExecHostLocaleKey, NS } from './locales.ts'
 import css from './ExecHostOption.module.css'
 
@@ -117,7 +119,7 @@ function listingFailureText(failure: RemoteFailure, path: string | undefined, ho
 }
 
 /** Props of the option once the Host has described the Session and there is something to choose. */
-type ReadyOptionProps = Pick<ExecHostOptionProps, 'listDirectories' | 'select' | 'clear' | 't' | 'renderFactorySlot'> & {
+type ReadyOptionProps = Pick<ExecHostOptionProps, 'connect' | 'listDirectories' | 'select' | 'clear' | 't' | 'renderFactorySlot'> & {
   /** The Host's execution hosts and the Session's selection. */
   readonly state: ExecHostOptionState
 }
@@ -125,7 +127,8 @@ type ReadyOptionProps = Pick<ExecHostOptionProps, 'listDirectories' | 'select' |
 /**
  * Render the New Session option: where the Session's tool calls run, over the generated `execHostOption` Remote.
  * The menu states where calls run now and lists the local machine and the registered execution hosts; choosing
- * one closes it and opens the directory browser Factory on that host, starting at that host's home directory.
+ * one closes it, opens that host's connection, with a progress dialog when the open is slow or fails, and then opens
+ * the directory browser Factory on that host, starting at that host's home directory.
  * Confirming a directory records the selection, cancelling keeps the previous one, and a refused selection stays pinned
  * under the chip with its reason. The option shows nothing until the Host describes the Session — nor once it has no
  * execution host to offer and none selected to return from.
@@ -133,7 +136,7 @@ type ReadyOptionProps = Pick<ExecHostOptionProps, 'listDirectories' | 'select' |
  * @returns the option, or nothing when it has nothing to offer.
  */
 export function ExecHostOption({
-  useExecHost, ensure, listDirectories, select, clear, t, renderFactorySlot,
+  useExecHost, ensure, connect, listDirectories, select, clear, t, renderFactorySlot,
 }: ExecHostOptionProps): ReactNode {
   const snapshot = useExecHost(value => value)
   ensure()
@@ -143,6 +146,7 @@ export function ExecHostOption({
   return (
     <ReadyOption
       state={snapshot.state}
+      connect={connect}
       listDirectories={listDirectories}
       select={select}
       clear={clear}
@@ -157,13 +161,14 @@ export function ExecHostOption({
  * @param props - the Session's execution-host state, the Remote calls, and copy.
  * @returns the option.
  */
-function ReadyOption({ state, listDirectories, select, clear, t, renderFactorySlot }: ReadyOptionProps): ReactNode {
+function ReadyOption({ state, connect, listDirectories, select, clear, t, renderFactorySlot }: ReadyOptionProps): ReactNode {
   const { hosts, selection } = state
   const [open, setOpen] = useState(false)
   const [browsing, setBrowsing] = useState<ExecHostOptionHost | undefined>(undefined)
   const [refusal, setRefusal] = useState<Refusal | undefined>(undefined)
   const [working, setWorking] = useState(false)
   const reading = useRef<AbortController | undefined>(undefined)
+  const { opening, start, retry, cancel } = useHostConnection(connect, setBrowsing)
 
   /** Withdraw the menu, abandon any read it started, and forget the last refusal. */
   const close = useCallback((): void => {
@@ -197,9 +202,10 @@ function ReadyOption({ state, listDirectories, select, clear, t, renderFactorySl
       setRefusal(refused(answer.error))
     })
   }, [close])
-  /** Return to the local machine, or open the browser on the chosen execution host. */
+  /** Return to the local machine, or open the chosen execution host and then its directory browser. */
   const choose = useCallback((id: string): void => {
     if (id === LOCAL) {
+      cancel()
       settle(clear(), failure => ({ kind: 'local', failure }))
       return
     }
@@ -208,8 +214,8 @@ function ReadyOption({ state, listDirectories, select, clear, t, renderFactorySl
     if (host === undefined) return
     setRefusal(undefined)
     setOpen(false)
-    setBrowsing(host)
-  }, [clear, hosts, settle])
+    start(host)
+  }, [cancel, clear, hosts, settle, start])
   /** Record the directory the browser opened on the browsed execution host. */
   const openDirectory = useCallback((path: string): void => {
     /* v8 ignore next -- the dialog only renders for a chosen execution host */
@@ -270,6 +276,7 @@ function ReadyOption({ state, listDirectories, select, clear, t, renderFactorySl
         selectedId={selection === null ? LOCAL : `${HOST}${selection.host}`}
       />
       {refusing}
+      {opening === undefined ? null : <ExecHostConnectDialog opening={opening} onRetry={retry} onCancel={cancel} t={t} />}
       {browsing === undefined ? null : renderFactorySlot('directory.browser.dialog', {
         open: true,
         busy: working,

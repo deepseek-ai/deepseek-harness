@@ -3,11 +3,12 @@ import { createHash } from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import type { Server } from 'node:http'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bootstrapDaemon, loadDaemon, type DaemonBundle } from '../src/bootstrap/daemon.ts'
 import { SshExecHostError } from '../src/errors.ts'
 import { remoteCommand, shellQuote, type SshCommandResult } from '../src/openssh.ts'
+import { destinationPath } from './fixtures/destination-path.ts'
 import { gzipTar, integrityOf, ripgrepRelease, serve, type Answer } from './fixtures/tarball.ts'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -45,9 +46,14 @@ const settings = {
   downloadStallTimeoutMs: 10_000, ripgrepSetupTimeoutMs: 10_000,
 }
 
+/** Working directory and `PATH` of the destination's shell, which each test replaces. */
+let destination: { cwd: string; path: string }
+
 async function execute(command: string, input?: string | Uint8Array): Promise<SshCommandResult> {
   return await new Promise((resolve, reject) => {
-    const child = spawn('/bin/sh', ['-c', command], { stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn('/bin/sh', ['-c', command], {
+      stdio: ['pipe', 'pipe', 'pipe'], cwd: destination.cwd, env: { ...process.env, PATH: destination.path },
+    })
     let stdout = ''
     let stderr = ''
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk })
@@ -87,6 +93,7 @@ describe('SSH daemon bootstrap', () => {
 
   beforeEach(async () => {
     root = await fs.mkdtemp(join(tmpdir(), 'dsh-bootstrap-'))
+    destination = { cwd: root, path: destinationPath(join(root, 'bin')) }
     // The host test runner may use an older engine; only remote version fixtures change.
     const preload = join(root, 'supported.cjs')
     await fs.writeFile(preload, "Object.defineProperty(process.versions, 'node', { value: '24.22.3' })\n")
@@ -499,7 +506,7 @@ fs.openSync = function(file, ...args) {
       { exitCode: 0, stdout: '{"status":"error","nodeVersion":"24.22.3","daemonPath":"/test/daemon.js","code":"FOREIGN","message":"bad"}', stderr: '' },
     ]) await expect(bootstrapDaemon(async () => result, config, bundle, release, active())).rejects.toBeInstanceOf(SshExecHostError)
     // Every phase answers as a probe would, so the upload is refused for its answer.
-    const probed = { status: 'missing', nodeVersion: '24.22.3', platform: 'linux', arch: 'x64', daemonPath: '/test/daemon.js', ripgrep: { path: '/test/rg', digest: null, writable: true } }
+    const probed = { status: 'missing', nodeVersion: '24.22.3', platform: 'linux', arch: 'x64', daemonPath: '/test/daemon.js', ripgrep: { path: '/test/rg', digest: null, writable: true, onPath: null } }
     await expect(bootstrapDaemon(async () => ({ exitCode: 0, stdout: JSON.stringify(probed), stderr: '' }), config, bundle, release, active())).rejects.toMatchObject({
       code: 'EXEC_HOST_SSH_BOOTSTRAP_FAILED', message: expect.stringContaining('a upload phase answered missing') as string,
     })
@@ -539,6 +546,64 @@ fs.openSync = function(file, ...args) {
       .toEqual({ daemonPath: config.daemonPath, digest: bundle.digest, ripgrep: { path: ripgrepPath() } })
     expect(calls).toHaveLength(4)
     expect(requested).toHaveLength(1)
+  })
+
+  /** Write an executable `rg` that prints `output` for any arguments, and return its path. */
+  const writeRipgrep = async (directory: string, output: string): Promise<string> => {
+    await fs.mkdir(directory, { recursive: true })
+    const file = join(directory, 'rg')
+    await fs.writeFile(file, `#!/bin/sh\necho ${shellQuote(output)}\n`, { mode: 0o700 })
+    return file
+  }
+
+  it('uses the rg on the destination PATH from ripgrep 14.0.0 on, downloading and installing nothing', async () => {
+    const { url, requested } = await registry(served)
+    const onPath = await writeRipgrep(join(root, 'bin'), 'ripgrep 14.0.0 (rev 1234)')
+    const settings = { ...config, ripgrepSources: [url] as const, ripgrepFile: join(root, 'absent offline rg') }
+    await expect(bootstrapDaemon(run, settings, bundle, pinnedRipgrep, active())).resolves
+      .toEqual({ daemonPath: config.daemonPath, digest: bundle.digest, ripgrep: { path: onPath } })
+    // A release with no build for this target needs none either.
+    await expect(bootstrapDaemon(run, settings, bundle, ripgrepRelease('9.9.9-test', { 'aix-ppc64': build }), active())).resolves
+      .toMatchObject({ ripgrep: { path: onPath } })
+    expect(requested).toEqual([])
+    expect(calls.map(call => call.input)).toEqual([undefined, bundle.source, undefined])
+    await expect(fs.lstat(ripgrepPath())).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('passes over PATH entries that are relative or hold no executable rg file', async () => {
+    await writeRipgrep(join(root, 'relative'), 'ripgrep 1.0.0')
+    await fs.mkdir(join(root, 'holds a directory', 'rg'), { recursive: true })
+    await fs.chmod(await writeRipgrep(join(root, 'holds a document'), 'ripgrep 2.0.0'), 0o600)
+    const onPath = await writeRipgrep(join(root, 'later'), 'ripgrep 16.0.0')
+    destination.path = ['relative', '', join(root, 'absent'), join(root, 'holds a directory'), join(root, 'holds a document'), join(root, 'later'), destination.path].join(delimiter)
+    await expect(bootstrapDaemon(run, config, bundle, pinnedRipgrep, active())).resolves.toMatchObject({ ripgrep: { path: onPath } })
+  })
+
+  it.each([
+    { label: 'reports a release before 14.0.0', script: 'echo "ripgrep 13.0.0"' },
+    { label: 'reports another program', script: 'echo "rg 14.1.0, a different tool"' },
+    { label: 'does not run', script: 'exit 1' },
+    { label: 'does not answer in time', script: 'exec sleep 30' },
+  ])('installs the pinned ripgrep when the rg on PATH $label', async ({ script }) => {
+    const { url, requested } = await registry(served)
+    // Only the first rg on PATH is asked: a later one that would do is not used.
+    destination.path = [destination.path, join(root, 'later')].join(delimiter)
+    await writeRipgrep(join(root, 'later'), 'ripgrep 14.1.0')
+    await fs.writeFile(join(root, 'bin', 'rg'), `#!/bin/sh\n${script}\n`, { mode: 0o700 })
+    const started = Date.now()
+    const settings = { ...config, ripgrepSources: [url] as const, downloadStallTimeoutMs: 1000 }
+    await expect(bootstrapDaemon(run, settings, bundle, pinnedRipgrep, active())).resolves
+      .toEqual({ daemonPath: config.daemonPath, digest: bundle.digest, ripgrep: { path: ripgrepPath() } })
+    expect(Date.now() - started).toBeLessThan(20_000)
+    expect(requested).toEqual([tarballPath])
+  })
+
+  it('does not start the rg on PATH when it is given no release', async () => {
+    const started = join(root, 'started')
+    await fs.writeFile(join(root, 'bin', 'rg'), `#!/bin/sh\ntouch ${shellQuote(started)}\necho 'ripgrep 14.1.0'\n`, { mode: 0o700 })
+    await expect(bootstrapDaemon(run, config, bundle, undefined, active())).resolves
+      .toEqual({ daemonPath: config.daemonPath, digest: bundle.digest, ripgrep: undefined })
+    await expect(fs.lstat(started)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('downloads on this host and uploads ripgrep over standard input when the destination cannot download it', async () => {

@@ -973,7 +973,7 @@ def smoke_cua_skill(base_url: str, executable: Path | None) -> None:
         patch.write_text(json.dumps([{"insert": [
             {"id": "computer-use", "name": "@deepseek-ai/dsh-computer-use"},
             {"id": "native-cua", "name": f"@deepseek-ai/dsh-cua-{platform}",
-             "config": {"offerSkill": True, "agentPreset": False, "helperPath": str(root / "unused-helper")}},
+             "config": {"agentPreset": False, "helperPath": str(root / "unused-helper")}},
         ]}]))
         first = len(MockModelHandler.requests)
         with DeepSeekHarness(
@@ -1833,6 +1833,7 @@ def smoke_sdk_snapshot_mode(
             ).as_uri()},
         ]}])
         creation_patch = write_profile_patch(root, "creation.patch.yml", sessions, [
+            {"id": "agent-loop", "config": {"agents": []}},
             {"insert": [{
                 "id": "serial-created-fixture",
                 "name": str(Path(__file__).resolve().parents[1] / "packages/core/agent-loop/tests/fixtures/serial-created.mjs"),

@@ -29,7 +29,7 @@ kind: "package-reference"
 
 `maxParallelToolCalls` 是 volatile 正整数 Config 字段，默认值为 `10`；`1` 表示串行执行。循环在每个批次调用 `execute()` 时传入当前值，其优先级高于根注册表自身的上限。实时修改从下一个批次生效。生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-agent-loop) 列出所有接受的字段。
 
-已移除的 `agents` 配置键会导致配置校验失败；请通过 `ctx.agents` 创建和恢复 Agent。
+循环会忽略旧版 `agents` 设置。省略该字段、传入空数组或传入假值（如 `null`、`false`、`0` 或 `""`）时，循环会静默启动。其他值会在每次加载插件时产生一条警告。请通过 `ctx.agents` 创建和恢复 Agent。
 
 ### 创建或恢复 agent
 
@@ -84,7 +84,7 @@ const handle = await ctx.agents.create({
 
 ### 创建与拆除
 
-fork 创建按与直接回放完全相同的方式准备调用方的 `seed`，不打开也不 flush 父会话；`parentSource` 只指定父会话和截点。共享已存储前缀的后端在引用前自行排空父写者。
+fork 创建按与直接回放完全相同的方式准备调用方的 `seed`，不打开也不 flush 父会话；`parentSource` 只指定父会话和截点。持久化后端在读取或引用已存储前缀前自行排空打开的父写者。
 
 新建和恢复共用一个受回滚保护的初始化流程：围绕已取得的 Session 构造具象 agent 与带作用域上下文；存储构造历史、进入 SessionStore 并完成 `session/created`；等待可选 setup 及其 commit；进入 AgentRegistry；等待串行 `agent/created` 监听器；随后释放已排队输入。调用方 Context 拥有事务和存活句柄；委派服务在 setup 期间绑定自己的运行时关系。Setup、commit、监听器失败或所有者 dispose 都会回滚已准备的资源。setup 期间 Session 可写；每次移除都会发出 `session/disposed`，包括 Agent 创建宣告前的 setup 失败。初始化失败保留恢复出的收件箱输入及已存储事件，并在释放自身作用域、关闭已取得的 Session 数据后才拒绝。`ctx.sessionData` 仍在创建数据时发生取消，可以更早拒绝；该数据在创建完成后关闭。已送达的宣告仍可被观察，并有配对的销毁通知。Teardown 停止并排空驱动器、撤销作用域、关闭会话写路径、detach agent，再 detach 会话。每次 detach 都绑定到确切进入的对象，因此陈旧 disposer 无法移除之后出现的同 id 替代项。
 
@@ -92,7 +92,7 @@ loop 在发布工厂前等待必需的注册完成。它对模型选择和 inbox
 
 ### 持久化集成
 
-循环通过 `ctx.sessionData` 取得可写 Session 数据，并据此构造每个 Session；有后端时，数据拥有该 Session 的写句柄。全新创建向 `sessionData.create()` 传入 id、metadata、seed 与 fork 的 `parentSource`，由服务内部构建 header；persisted 提供方向 `persistence.create()` 传入 fork 构造完成的完整 log，该方法存储这些历史后才返回。SQLite 负责前缀共享、父写者排空与 Segment 创建；JSONL 复制整个 log。其他构造历史在发布前紧邻的时刻通过数据存储，setup 通过实时事件流追加。恢复调用 `sessionData.open(id, { mode: 'write' })`，它先取得写句柄再读取历史，并在返回数据前将中断尾部的修复作为普通事件存储；`SessionPersistenceNotFoundError` 让配置了确切 `sessionId` 的 agent 回退到首次创建。后端将已发布 Session 的事件、flush 屏障和退役路由到活跃句柄。驱动器提交收尾事件后，teardown 关闭数据；close 排空已路由的缓冲并释放所有权。没有后端时，Session 只存在于内存中。
+循环通过 `ctx.sessionData` 取得可写 Session 数据，并据此构造每个 Session；有后端时，数据拥有该 Session 的写句柄。全新创建向 `sessionData.create()` 传入 id、metadata、seed 与 fork 的 `parentSource`，由服务内部构建 header；persisted 提供方校验 fork 构造完成的完整 log，并把携带 `endSeq` 之后子会话 continuation 的 `parentSource` 传给 `persistence.create()`，该方法排空打开的父写者并存储完整的 fork 历史后才返回：SQLite 跨 Segment 共享父前缀，JSONL 从父会话已存储日志复制前 `endSeq` 个事件再写入 continuation。其他构造历史在发布前紧邻的时刻通过数据存储，setup 通过实时事件流追加。恢复调用 `sessionData.open(id, { mode: 'write' })`，它先取得写句柄再读取历史，并在返回数据前将中断尾部的修复作为普通事件存储；`SessionPersistenceNotFoundError` 让配置了确切 `sessionId` 的 agent 回退到首次创建。后端将已发布 Session 的事件、flush 屏障和退役路由到活跃句柄。驱动器提交收尾事件后，teardown 关闭数据；close 排空已路由的缓冲并释放所有权。没有后端时，Session 只存在于内存中。
 
 普通恢复先构造 Session 并 flush 恢复标记，再检查所有者与工厂是否存活。`ctx.agents.createFromData(data, { mode: 'restore' })` 同样先构造 Session，但调用方信号已中止时跳过该 flush：标记留在内存中，交接不改变存储，初始化在关闭数据后以取消错误拒绝。构造或标记写入失败时会关闭已取得的数据，并保留原始错误。
 
@@ -144,7 +144,7 @@ loop 在发布工厂前等待必需的注册完成。它对模型选择和 inbox
 
 #### 模型看到什么
 
-模型收到派生消息（含初始系统指令和追加段更新）及可见工具 schema。循环提供 `provider` 和 `model` 变量；working-directory-context 提供必需的用户上下文。请求头记录活跃工具，名称变化独立于模型能力发出 `developer/message`。请求携带 `Session.toolHistory()`，用于适配器拥有的声明。
+模型收到派生消息（含初始系统指令和追加段更新）及可见工具 schema。循环提供 `provider` 和 `model` 变量；working-directory-context 默认提供工作目录的用户上下文。请求头记录活跃工具，名称变化独立于模型能力发出 `developer/message`。请求携带 `Session.toolHistory()`，用于适配器拥有的声明。
 
 #### Token 影响
 
@@ -220,8 +220,6 @@ loop 在发布工厂前等待必需的注册完成。它对模型选择和 inbox
 - **分类是一元的**：安全性取决于比较同级调用或资源的调用必须保持独占（[原理](../../../.agents/notes/implemented/feature/2026-07-10-parallel-tool-call-execution.zh.md)）。
 - **根上下文关停的持久化**：存在活跃 Agent 时，关停根上下文可能使最终的 `turn/end` 仅留在内存中，未写入持久化日志。Agent teardown 完成不保证该事件已保存。
 - **此前已关闭的不一致历史**：失败步骤恢复不会改写已关闭历史轮次中尚无结果的调用。
-- **配置标签默认对应新会话**：省略 `sessionId` 时，每次启动都会创建新的 `${id}-session-<uuid>`；如需确切的恢复或创建行为，必须显式提供稳定的 `sessionId`，而 `resumeSessionId` 要求已有持久化历史。
-- **配置 agent 没有逐 agent persona 字段或 setup 钩子**：它们使用部署 persona；只有编程式 `ctx.agents.create()` / `resume()` 工厂选项支持带作用域的 persona 与工具组合。
 - **没有内置轮次预算**：工具调用或 steering 会让当前轮次继续；限制失控轮次的策略必须从既有生命周期扩展点（如 `agent/turn-stopping`）执行取消。
 
 <a id="dev-note"></a>

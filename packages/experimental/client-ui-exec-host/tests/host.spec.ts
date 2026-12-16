@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { ExecHostHandle } from '@deepseek-ai/dsh-exec-host'
+import type { ExecHostHandle, ExecHostOpenProgressReporter } from '@deepseek-ai/dsh-exec-host'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -21,7 +21,7 @@ import * as ToolExecHostPlugin from '@deepseek-ai/dsh-tool-exec-host'
 import type { ToolExecHost, ToolExecHostSelection } from '@deepseek-ai/dsh-tool-exec-host'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
-import { ExecHostOptionService } from '../src/index.ts'
+import { ExecHostOptionService, type ExecHostOptionConnectProgress } from '../src/index.ts'
 import { inProcessRegistry, runFailure } from './fixtures/in-process-registry.ts'
 
 const contexts: Context[] = []
@@ -141,6 +141,94 @@ describe('state', () => {
     const controller = new AbortController()
     controller.abort(new Error('cancelled'))
     await expect(remote.state(await newSession(), controller.signal)).rejects.toThrow('cancelled')
+  })
+})
+
+describe('connect', () => {
+  /** Read one connect stream to its end. */
+  const collect = async (stream: AsyncIterable<ExecHostOptionConnectProgress>): Promise<ExecHostOptionConnectProgress[]> => {
+    const items: ExecHostOptionConnectProgress[] = []
+    for await (const item of stream) items.push(item)
+    return items
+  }
+
+  /** A registry double whose one host opens as `capabilities` scripts it. */
+  const registryWith = (
+    capabilities: (handle: string, options: { readonly progress?: ExecHostOpenProgressReporter }) => Promise<unknown>,
+  ) => ({
+    limits: { maxMessageBytes: 1024 },
+    list: () => [execHostInfo('build')],
+    handle: (value: string) => value,
+    capabilities,
+    define: () => async () => { throw new HarnessError('unused', 'EXEC_HOST_RUN_FAILED') },
+  })
+
+  it('streams the stages and log lines the open reports and ends once the connection is open', async () => {
+    const remote = await boot({
+      execHosts: registryWith(async (_handle, { progress }) => {
+        progress?.stage('connect')
+        progress?.log('info', 'resolved build.example')
+        // The stream has delivered the reports above and waits for the next one.
+        await new Promise(resolve => setTimeout(resolve, 0))
+        progress?.stage('node')
+        progress?.log('warn', 'slow mirror')
+      }),
+    })
+    await expect(collect(remote.connect('build', AbortSignal.timeout(5_000)))).resolves.toEqual([
+      { kind: 'stage', stage: 'connect' },
+      { kind: 'log', line: 'resolved build.example' },
+      { kind: 'stage', stage: 'node' },
+      { kind: 'log', line: 'warn: slow mirror' },
+    ])
+  })
+
+  it('ends at once for a connection that is already open', async () => {
+    const remote = await boot({ execHosts: inProcessRegistry([execHostInfo('build', 'Build host')]) })
+    await expect(collect(remote.connect('build', AbortSignal.timeout(5_000)))).resolves.toEqual([])
+  })
+
+  it('reports a missing registry, unknown host, and unavailable host with the option error codes', async () => {
+    const withoutRegistry = await boot({})
+    await expect(collect(withoutRegistry.connect('build', AbortSignal.timeout(5_000)))).rejects.toMatchObject({
+      code: 'execHostOption/unavailable',
+      details: { host: 'build' },
+    })
+    const unknown = await boot({ execHosts: inProcessRegistry([execHostInfo('build')]) })
+    await expect(collect(unknown.connect('other', AbortSignal.timeout(5_000)))).rejects.toMatchObject({
+      code: 'execHostOption/unknown-host',
+      details: { handle: 'other' },
+    })
+    const unavailable = await boot({
+      execHosts: registryWith(async (_handle, { progress }) => {
+        progress?.log('error', 'the daemon is gone')
+        throw new HarnessError('the daemon is gone', 'EXEC_HOST_SSH_NODE_BOOTSTRAP_FAILED')
+      }),
+    })
+    const stream = unavailable.connect('build', AbortSignal.timeout(5_000))[Symbol.asyncIterator]()
+    // The failure follows the lines the open reported before it.
+    await expect(stream.next()).resolves.toEqual({ done: false, value: { kind: 'log', line: 'error: the daemon is gone' } })
+    await expect(stream.next()).rejects.toMatchObject({
+      code: 'execHostOption/unavailable',
+      message: 'the daemon is gone',
+      details: { host: 'build', reason: 'nodeBootstrapFailed' },
+    })
+  })
+
+  it('stops a cancelled connection, including one cancelled while opening', async () => {
+    const remote = await boot({ execHosts: inProcessRegistry([execHostInfo('build')]) })
+    const preCancelled = new AbortController()
+    preCancelled.abort(new Error('cancelled before'))
+    await expect(collect(remote.connect('build', preCancelled.signal))).rejects.toThrow('cancelled before')
+
+    const controller = new AbortController()
+    const reason = new Error('cancelled while connecting')
+    const checking = await boot({
+      execHosts: registryWith(async () => {
+        controller.abort(reason)
+        throw new HarnessError('the daemon closed', 'EXEC_HOST_UNREACHABLE')
+      }),
+    })
+    await expect(collect(checking.connect('build', controller.signal))).rejects.toBe(reason)
   })
 })
 

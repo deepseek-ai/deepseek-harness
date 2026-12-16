@@ -7,30 +7,35 @@
  */
 import { Service, type Context } from '@deepseek-ai/cordis'
 import { PlatformError, toText } from '@deepseek-ai/cordis-plugin-im-core'
-import type { Bot, Fragment, MembersPage, MessageStream, SendResult, StreamOptions } from '@deepseek-ai/cordis-plugin-im-core'
+import type {
+  Bot, ChatRef, Fragment, MembersPage, SendResult, StreamOptions,
+} from '@deepseek-ai/cordis-plugin-im-core'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import type {
-  ImApi, ImChat, ImChatKey, ImConfig, ImFormatOptions, ImHistory, ImMessage, ImMessageEvent, ImSendOptions,
-  ImSendResult, ImSourceConfig, ImStatus,
+  ImApi, ImChat, ImChatKey, ImConfig, ImFormatOptions, ImHistory, ImMarkdownApi, ImMessage, ImMessageEvent,
+  ImMessageStream, ImResolveChatRequest, ImSendOptions, ImSendResult, ImSessionRecord, ImSourceConfig, ImStatus,
 } from './api.ts'
-import { ImMessageKey, splitKey } from './api.ts'
+import { ImChatKey as makeChatKey, ImMessageKey, ImSourceId, splitKey } from './api.ts'
 import { Config, DISPATCHER_PROMPT_SECTION } from './config.ts'
 import { ImError } from './error.ts'
 import { ImActivityTracker } from './activity.ts'
 import { ImFormatter } from './format.ts'
 import { ImAgentHost } from './hosting.ts'
-import { ImDispatchers } from './dispatcher.ts'
-import { ImIntake, admit, draftOf, hasUnreadForward, readWithin } from './intake.ts'
+import { DISPATCHER_OWNER, dispatcherSourceId, ImDispatchers } from './dispatcher.ts'
+import {
+  ImIntake, admit, admitsChat, admittingSource, draftOf, ensureParentChat, hasUnreadForward, isQuotedInChat, readWithin,
+} from './intake.ts'
+import { markdownApi } from './markdown.ts'
 import { ImMediaStore } from './media.ts'
 import { ImOutputRegistry } from './outputs.ts'
 import { ImSender } from './send.ts'
 import { ImSessionHost } from './sessions.ts'
 import { ImSourceRegistry } from './sources.ts'
-import { ImStore, inputBytes } from './store.ts'
+import { findKnownChat, ImStore, inputBytes } from './store.ts'
 import { applyTools } from './tools.ts'
 
 export type * from './api.ts'
@@ -74,7 +79,7 @@ export class ImService extends Service implements ImApi {
   readonly formatter: ImFormatter
   /** Live agents of hosted sessions, created/resumed from their stored composition. */
   readonly agentHost: ImAgentHost
-  /** `ctx.im.sessions` records, bindings and durable deliveries. */
+  /** `ctx.im.sessions` records, default chats and durable deliveries. */
   readonly sessions: ImSessionHost
   /** `ctx.im.send`/`stream` outbound sender with durable receipts and own-message attribution. */
   readonly sender: ImSender
@@ -88,6 +93,8 @@ export class ImService extends Service implements ImApi {
   readonly activity: ImActivityTracker
   readonly outputs: ImOutputRegistry
   readonly history: ImHistory
+  /** `ctx.im.markdown`: GFM markdown parsing and zero-`<markdown>` element-tree expansion helpers. */
+  readonly markdown: ImMarkdownApi = markdownApi
   /**
    * The service's own context. Service methods run with `this.ctx` bound to the caller, so modules and agents
    * are owned by this one (a session opened from a tool call must not belong to the calling agent's scope).
@@ -109,13 +116,12 @@ export class ImService extends Service implements ImApi {
     // publication completes, long after both exist.
     this.sender = new ImSender(ctx, config, {
       store: this.store,
-      sessions: this.sessions,
       // `this.sources` is created right after; the lookup only runs once a publication is targeted.
-      source: id => this.sources.get(id),
+      admittingSource: (bot, ref) => this.admittingSource(bot, ref),
       announced: key => this.intake.announced(key),
       onResult: (bot, result) => { if (this.closing) this.recordOutbound(bot, result) },
     })
-    const dispatchers = new ImDispatchers(this.sessions)
+    const dispatchers = new ImDispatchers(this.sessions, this.store)
     this.dispatchers = dispatchers
     this.sources = new ImSourceRegistry(config, {
       validate: (source) => { dispatchers.build(source) },
@@ -284,10 +290,20 @@ export class ImService extends Service implements ImApi {
   }
 
   /**
+   * First active admission rule matching `(bot, ref)`. Parent chat admission automatically admits child thread chats.
+   * @param bot - bot id owning the chat.
+   * @param ref - chat reference (may be a child thread chat).
+   * @returns the first matching active source config, or `undefined` if unadmitted.
+   */
+  private admittingSource(bot: string, ref: ChatRef): ImSourceConfig | undefined {
+    return admittingSource(this.sources.list(), bot, ref)
+  }
+
+  /**
    * Publish content into one admitted chat, recording a durable receipt when `operationId` is provided.
    * @param chat - the target chat key.
-   * @param content - the message content, normalized by the adapter's mode.
-   * @param options - quote, thread, operation id and delivery overrides.
+   * @param content - the message content, expanded to zero `<markdown>` nodes before `im/publish`.
+   * @param options - quote, operation id, `fitLimit` and delivery overrides.
    * @returns the published handle and the render report of every part.
    */
   send(chat: ImChatKey, content: Fragment, options?: ImSendOptions): Promise<ImSendResult> {
@@ -295,12 +311,24 @@ export class ImService extends Service implements ImApi {
   }
 
   /**
+   * Publish GFM markdown into one admitted chat through the `im/send-markdown` pre-parse waterfall, markdown parsing,
+   * and the `im/publish` element-tree waterfall.
+   * @param chat - the target chat key.
+   * @param text - the GFM markdown text.
+   * @param options - quote, operation id, `fitLimit` and delivery overrides.
+   * @returns the durable outcome, published handle, render report, and stored own message.
+   */
+  sendMarkdown(chat: ImChatKey, text: string, options?: ImSendOptions): Promise<ImSendResult> {
+    return this.sender.sendMarkdown(chat, text, options)
+  }
+
+  /**
    * Open a streaming publication into one admitted chat.
    * @param chat - the target chat key.
-   * @param options - quote, thread and the stream strategy options.
+   * @param options - quote, `fitLimit` and the stream strategy options.
    * @returns the message stream the caller drives with updates.
    */
-  stream(chat: ImChatKey, options?: ImSendOptions & StreamOptions): Promise<MessageStream> {
+  stream(chat: ImChatKey, options?: ImSendOptions & StreamOptions): Promise<ImMessageStream> {
     return this.sender.stream(chat, options)
   }
 
@@ -336,6 +364,119 @@ export class ImService extends Service implements ImApi {
   }
 
   /**
+   * Derive and persist a child thread chat anchored on `rootMessage` inside `parent`, when the owning bot supports
+   * threads for `parent`.
+   * @param parent - admitted non-thread parent chat key.
+   * @param rootMessage - full `ImMessageKey` or bare platform message id anchoring the thread.
+   * @returns the persisted child thread `ImChat`, or `undefined` when threads are unsupported for `parent`.
+   */
+  async threadChat(parent: ImChatKey, rootMessage: ImMessageKey | string): Promise<ImChat | undefined> {
+    const parentChat = this.store.chat(parent)
+    if (parentChat === undefined) {
+      throw new ImError('access', `Chat ${parent} is not admitted to IM.`)
+    }
+    if (parentChat.ref.type === 'thread') {
+      throw new ImError('access', `Cannot create a child thread chat under thread chat ${parent}.`)
+    }
+    const source = this.admittingSource(parentChat.bot, parentChat.ref)
+    if (source === undefined) {
+      throw new ImError('access', `Chat ${parent} is no longer admitted to IM.`)
+    }
+    const rawRoot = String(rootMessage).trim()
+    if (!rawRoot) {
+      throw new ImError('access', 'Thread root message id must not be empty.')
+    }
+    let rootId: string
+    if (rawRoot.includes('|')) {
+      const parsed = splitKey(rawRoot as ImMessageKey)
+      if (parsed.bot !== parentChat.bot || !parsed.id.trim()) {
+        throw new ImError('access', `Root message ${rootMessage} belongs to another bot and cannot anchor a thread in ${parent}.`)
+      }
+      rootId = parsed.id.trim()
+    } else {
+      rootId = rawRoot
+    }
+    const stored = this.store.get(ImMessageKey(parentChat.bot, rootId))
+    if (stored !== undefined) {
+      if (stored.chat.key !== parentChat.key) {
+        throw new ImError('access', `Root message ${rootMessage} belongs to chat ${stored.chat.key}, not ${parentChat.key}.`)
+      }
+      rootId = splitKey(stored.key).id
+    }
+    const bot = this.bot(parent)
+    if (bot.threadChat === undefined) return undefined
+    const childRef = bot.threadChat(parentChat.ref, rootId)
+    if (childRef === undefined) return undefined
+    const child: ImChat = {
+      key: makeChatKey(parentChat.bot, childRef.id),
+      bot: parentChat.bot,
+      ref: childRef,
+      parent: parentChat.key,
+      rootMessage: ImMessageKey(parentChat.bot, rootId),
+      source: ImSourceId(source.id),
+    }
+    await this.store.touchChat(child)
+    return child
+  }
+
+  /**
+   * Resolve and authorize the target chat for a session's tool call or turn output via the `im/resolve-chat`
+   * waterfall, followed by active source admission and write-permission enforcement.
+   * @param request - session, access kind/purpose, optional requested chat id, and optional trigger message.
+   * @returns the authorized `ImChat`.
+   */
+  async resolveChat(request: ImResolveChatRequest): Promise<ImChat> {
+    const resolved = await this.home.waterfall('im/resolve-chat', request, () =>
+      this.dispatchers.resolveChat(request, () => this.defaultResolveChat(request)))
+    const source = this.effectiveSource(request.session, resolved)
+    if (source === undefined) {
+      throw new ImError('access', `Chat ${resolved.key} is not admitted to IM.`)
+    }
+    if ((request.kind === 'write' || request.kind === 'output') && !source.writable) {
+      throw new ImError('access', `Chat ${resolved.key} is read-only.`)
+    }
+    return resolved
+  }
+
+  /**
+   * Active admission rule governing one resolved chat: a dispatcher session is bound strictly to its own active source
+   * rule so it can neither borrow write permission from an earlier rule nor be blocked by a read-only sibling rule.
+   */
+  private effectiveSource(session: ImSessionRecord, resolved: ImChat): ImSourceConfig | undefined {
+    const dispatcherId = session.owner === DISPATCHER_OWNER ? dispatcherSourceId(session.key) : undefined
+    if (dispatcherId !== undefined) {
+      const owned = this.dispatchers.sourceFor(dispatcherId)
+      return owned !== undefined && admitsChat(owned, resolved.bot, resolved.ref) ? owned : undefined
+    }
+    return this.admittingSource(resolved.bot, resolved.ref)
+  }
+
+  /** Innermost default boundary of {@link resolveChat}. */
+  private defaultResolveChat(request: ImResolveChatRequest): Promise<ImChat> {
+    if (request.requested === undefined) {
+      if (request.session.chat === undefined) {
+        return Promise.reject(new ImError('access', 'This session has no default chat.'))
+      }
+      const chat = this.store.chat(request.session.chat)
+      if (chat === undefined) {
+        return Promise.reject(new ImError('access', `Chat ${request.session.chat} is not admitted to IM.`))
+      }
+      return Promise.resolve(chat)
+    }
+    const preferredBot = request.session.chat === undefined ? undefined : splitKey(request.session.chat).bot
+    const candidate = findKnownChat(this.store, request.requested, preferredBot)
+    if (candidate === undefined) {
+      return Promise.reject(new ImError('access', `Unknown chat ${request.requested}.`))
+    }
+    const allowed = candidate.key === request.session.chat
+      || (candidate.parent !== undefined && candidate.parent === request.session.chat)
+    if (!allowed) {
+      return Promise.reject(new ImError('access', `This session may not access chat ${candidate.key}.`))
+    }
+    return Promise.resolve(candidate)
+  }
+
+  /**
    * One message of one chat: the stored message when this deployment received it, and a platform read otherwise, so a
    * reference to a message that never reached this deployment still resolves. A platform read is admitted and stored
    * like any other message, which gives it a sequence number and keeps later reads of it local.
@@ -347,21 +488,27 @@ export class ImService extends Service implements ImApi {
   async readMessage(chat: ImChatKey, id: string, signal?: AbortSignal): Promise<ImMessage> {
     const bot = this.bot(chat)
     const known = this.store.get(ImMessageKey(bot.id, id))
+    const record = this.chat(chat)
     if (known !== undefined) {
       // A message key is per bot, not per chat, and one bot serves every chat it was added to: a stored message must
-      // belong to the chat the tool asked about, or a session bound to one chat could read another chat's message.
-      if (known.chat.key !== chat) {
+      // belong to the chat the tool asked about (or be the parent root message of a thread chat).
+      const allowed = known.chat.key === chat || (record !== undefined && isQuotedInChat(record, known))
+      if (!allowed) {
         throw new ImError('access', `Message ${id} belongs to chat ${known.chat.key}, not ${chat}.`)
       }
       return await this.expanded(bot, known, signal)
     }
-    const record = this.chat(chat)
     if (record === undefined) throw new ImError('access', `Chat ${chat} was never admitted, so message ${id} cannot be read.`)
     if (bot.getMessage === undefined) throw new ImError('unavailable', `Bot ${bot.id} cannot read one message by id.`)
     const message = await readPlatform(bot, bot.getMessage(record.ref, id), this.config.platformTimeoutMs, signal)
     // The stored branch checks the chat because a message key is per bot; a platform read needs the same check, since
     // `getMessage` is handed the chat as a routing hint and one bot serves every chat it was added to.
-    if (message.chat.id !== record.ref.id) {
+    const samePlatformChat = message.chat.id === record.ref.id
+    const isParentRoot = record.ref.type === 'thread'
+      && record.ref.parent !== undefined
+      && message.chat.id === record.ref.parent.id
+      && message.id === record.ref.rootMessageId
+    if (!samePlatformChat && !isParentRoot) {
       throw new ImError('access', `Message ${id} belongs to chat ${message.chat.id}, not ${record.ref.id}.`)
     }
     const source = admit(this.sources.list(), bot.id, message)
@@ -370,6 +517,7 @@ export class ImService extends Service implements ImApi {
     if (inputBytes(draft) > this.config.maxInputBytes) {
       throw new ImError('capacity', `Message ${id} exceeds the configured byte limit (${this.config.maxInputBytes} bytes).`)
     }
+    await ensureParentChat(this.store, draft.chat)
     return await this.store.put(draft, 'none')
   }
 
@@ -445,7 +593,6 @@ export class ImService extends Service implements ImApi {
       message, source, bot,
       reply: (content, options) => this.send(chat, content, {
         ...this.store.get(message.key) === undefined ? {} : { quote: message.key },
-        ...message.thread && { thread: message.thread.id },
         ...options,
       }),
       send: (content, options) => this.send(chat, content, options),

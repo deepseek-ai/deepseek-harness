@@ -20,6 +20,7 @@ import {
 import type { MessageId, MessageSource } from '@deepseek-ai/dsh-llm'
 import { SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
+import type { SessionForkMeta } from '@deepseek-ai/dsh-session-data'
 import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-session-query'
 import { SessionTitleInvalidError } from '@deepseek-ai/dsh-session-title'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -34,6 +35,7 @@ import {
   hasApiSessionSubagentOwner,
   type ApiSessionCreated,
 } from './agent.ts'
+import { forkUnavailableMessage, resolveForkBoundary, type ForkCut } from './fork-cut.ts'
 import type {
   SessionAttachmentRequest,
   SessionAttachmentValue,
@@ -67,21 +69,26 @@ export function hasPromptContent(content: readonly PromptContentCandidate[]): bo
   return content.some(part => part.type !== 'text' || part.text.trim().length > 0)
 }
 
-/**
- * Resolve the omitted-`atSeq` default to the latest completed-turn prefix,
- * including standalone events before the next turn begins.
- */
-function latestCompletedPrefixBoundary(events: readonly SessionEvent[]): SessionSeq | undefined {
-  const lastTurnEnd = events.findLast(event => event.type === 'turn/end')
-  if (lastTurnEnd === undefined) return undefined
-  let boundary = lastTurnEnd.seq
-  for (const next of events.slice(boundary + 1)) {
-    if (next.type === 'turn/start' || (next.type === 'user/message' && next.surfaceOp === 'append')
-      || next.type === 'agent/inbox/spliced') break
-    boundary = next.seq
-  }
-  return boundary
+/** Work one fork caller runs on the unpublished child Agent during its setup. */
+export type ForkSetupHook = (agentCtx: Context, agent: Agent) => void | Promise<void>
+
+/** What one fork caller chooses for the source it inspected. */
+export interface ForkPlan {
+  /** The cut, resolved over the source's stored events. */
+  readonly cut: ForkCut
+  /** Child header fields that classify the child and name its source; omitted for an ordinary fork. */
+  readonly meta?: Pick<SessionForkMeta, 'origin' | 'parentSession'>
+  /** Runs first in the child's setup, before model selection is installed and the Agent preset mounts. */
+  readonly beforePresetMount?: ForkSetupHook
+  /** Runs last in the child's setup, after the Agent preset mounts. */
+  readonly afterPresetMount?: ForkSetupHook
 }
+
+/**
+ * Inspect the observed source and choose its fork. A refusal is thrown as the
+ * `RemoteError` the caller reports; nothing is stored before the plan returns.
+ */
+export type ForkPlanner = (source: SessionObservation) => ForkPlan | Promise<ForkPlan>
 
 /** Implements Session business commands delegated by the Session Controller Remote service. */
 export class SessionCommandController {
@@ -222,22 +229,18 @@ export class SessionCommandController {
   /**
    * Create a new ordinary Session from an exact event prefix. An explicit
    * `atSeq` is the inclusive cut; an omitted value selects the latest
-   * completed-turn prefix. An open cut receives synthetic fork closers. A
-   * `side` child records the source Session as its `parentSession`.
-   * @param request - source Session, optional exact event boundary, and optional child origin.
+   * completed-turn prefix. The cut is a stored event: the interrupted-turn
+   * closers a cold read appends in memory are neither selected nor inherited.
+   * An open cut receives synthetic fork closers. The child records no source.
+   * @param request - source Session and optional exact event boundary.
    * @returns the new Session identity.
    */
   async fork(request: SessionForkRequest): Promise<SessionForkValue> {
-    let atSeq: ReturnType<typeof SessionSeq> | undefined
+    let cut: ForkCut
     try {
-      atSeq = request.atSeq === undefined ? undefined : SessionSeq(request.atSeq)
+      cut = request.atSeq === undefined ? { kind: 'latest-completed-turn' } : { kind: 'exact', seq: SessionSeq(request.atSeq) }
     } catch {
       throw new RemoteError('gateway/bad-request', 'atSeq must be a non-negative safe integer', {})
-    }
-    // The Remote request is untrusted wire input, so a value outside the declared type is rejected here.
-    const origin: string | undefined = request.origin
-    if (origin !== undefined && origin !== 'side') {
-      throw new RemoteError('gateway/bad-request', 'origin must be "side"', {})
     }
     if (request.allowMigration === false && this.ctx.sessions.get(request.sessionId) === undefined) {
       const stored = await this.ctx.get('sessionPersistence')?.stat(request.sessionId)
@@ -247,80 +250,76 @@ export class SessionCommandController {
         })
       }
     }
+    return this.forkSession(request.sessionId, () => ({ cut }))
+  }
+
+  /**
+   * Fork one Session into a live child: observe the source without resuming
+   * it, let `plan` inspect it and choose the cut, resolve that cut over the
+   * source's stored events, store the child through `ReadonlySessionData.fork`,
+   * publish its Agent composed from the source's Agent preset, and attach it to
+   * the Workspace the source belongs to. The source is never changed.
+   * @param sessionId - source Session.
+   * @param plan - inspects the observed source and returns the cut, child header fields, and setup hooks.
+   * @returns the new Session identity.
+   * @throws {RemoteError} `session/not-found`; whatever `plan` throws; `session/fork-unavailable` when no stored
+   *   event satisfies the cut; the `agent-preset/*` refusal of the source's Agent preset, before any child is
+   *   stored; `gateway/internal` when the source cannot be read, its Workspace cannot be resolved, or the child
+   *   cannot be stored or published, in which case a stored child stays a complete stored Session; or
+   *   `session/workspace-attach-failed`, carrying the child id, once the child is published.
+   */
+  async forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue> {
     let observed: SessionObservation
     try {
-      observed = await this.ctx.sessionQuery.observeSession(request.sessionId)
+      observed = await this.ctx.sessionQuery.observeSession(sessionId)
     } catch (error) {
       if (error instanceof SessionQueryError
         && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND') {
-        throw new RemoteError('session/not-found', `session "${request.sessionId}" not found`, {
-          sessionId: request.sessionId,
-        })
+        throw new RemoteError('session/not-found', `session "${sessionId}" not found`, { sessionId })
       }
-      throw new RemoteError(
-        'gateway/internal',
-        `fork source unavailable for session "${request.sessionId}": ${String(error)}`,
-        {},
-      )
+      throw new RemoteError('gateway/internal', `fork source unavailable for session "${sessionId}": ${String(error)}`, {})
     }
     using source = observed
-    // A side child of a subagent would inherit the delegated approval policy and preset without the delegation.
-    if (request.origin === 'side' && source.header.origin === 'subagent') {
-      throw new RemoteError('gateway/bad-request', 'a subagent Session cannot be the source of a side conversation', {})
+    const chosen = await plan(source)
+    let stored: readonly SessionEvent[]
+    try {
+      // A cold observation also holds the closers its read appended in memory; only stored events are fork points.
+      stored = await source.data.readEvents(SessionLogOffset(0), source.persistedEventCount ?? SessionLogOffset(source.cursor + 1))
+    } catch (error) {
+      throw new RemoteError('gateway/internal', `fork source unavailable for session "${sessionId}": ${String(error)}`, {})
     }
-    // Side conversations do not nest: every side conversation's source is the main conversation that lists it.
-    if (request.origin === 'side' && source.header.origin === 'side') {
-      throw new RemoteError('gateway/bad-request', 'a side conversation cannot be the source of another side conversation', {})
-    }
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    const boundary = atSeq ?? latestCompletedPrefixBoundary(source.events)
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    if (boundary === undefined || source.events[boundary]?.seq !== boundary) {
-      throw new RemoteError(
-        'session/fork-unavailable',
-        request.atSeq === undefined
-          ? `session "${request.sessionId}" has no completed turn to fork from`
-          // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-          : `event ${String(request.atSeq)} does not exist in session "${request.sessionId}" (last seq: ${String(source.events.at(-1)?.seq ?? 'none')})`,
-        { sessionId: request.sessionId },
-      )
+    const boundary = resolveForkBoundary(stored, chosen.cut)
+    if (boundary === undefined) {
+      throw new RemoteError('session/fork-unavailable', forkUnavailableMessage(sessionId, stored, chosen.cut), { sessionId })
     }
     let workspace: Workspace | undefined
     try {
       workspace = await this.forkWorkspace(source.header)
     } catch (error) {
-      throw new RemoteError(
-        'gateway/internal',
-        `failed to resolve fork workspace for session "${request.sessionId}": ${String(error)}`,
-        {},
-      )
+      throw new RemoteError('gateway/internal', `failed to resolve fork workspace for session "${sessionId}": ${String(error)}`, {})
     }
     const childId = brandString<SessionId>(`session-${randomUUID()}`)
     const composition = await this.agents.composeAgent(this.agents.presetForObservation(source))
     try {
-      const { provider, model } = this.ctx.agentDefaultModel.currentSelection()
-      const agents = this.ctx.agents
       const child = await source.data.fork(childId, {
         at: boundary,
         meta: {
-          // A side conversation records its source so the source can list its side conversations.
-          ...(request.origin === 'side' ? { origin: request.origin, parentSession: request.sessionId } : {}),
-          ...(composition.agentPreset === undefined
-            ? {}
-            : { agentPreset: composition.agentPreset }),
+          ...chosen.meta,
+          ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),
         },
       })
-      await agents.createFromData(child, {
+      await this.ctx.agents.createFromData(child, {
         mode: 'create',
-        agentOptions: { provider, model },
-        setup: composition.setup,
+        agentOptions: this.agents.agentOptions(),
+        setup: async (agentCtx, agent) => {
+          await chosen.beforePresetMount?.(agentCtx, agent)
+          await composition.setup(agentCtx, agent)
+          await chosen.afterPresetMount?.(agentCtx, agent)
+        },
       })
     } catch (error) {
-      throw new RemoteError(
-        'gateway/internal',
-        `failed to fork session "${request.sessionId}": ${String(error)}`,
-        {},
-      )
+      // TODO: once Sessions can be deleted, delete `childId` here when `createFromData` failed after `data.fork` stored it.
+      throw new RemoteError('gateway/internal', `failed to fork session "${sessionId}": ${String(error)}`, {})
     }
     if (workspace !== undefined) {
       try {

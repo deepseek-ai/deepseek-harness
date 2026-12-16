@@ -1,10 +1,10 @@
 /**
- * The `connectors` service lists the MCP servers that the Codex and Claude Code configuration files hold, and imports
- * picked ones as server rows that carry a name and a URL, or a name and a command.
+ * The `connectors` service lists the MCP servers that other tools' configuration files hold, and imports picked ones
+ * as server rows that carry a name and a URL, or a name and a command.
  */
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import {
   createLaunchEnvironmentSnapshot, DSH_LAUNCH_ENVIRONMENT_KEY, type LaunchEnvironmentLayerInput,
@@ -41,8 +41,8 @@ interface Setup {
   /** The service the profile lacks. */
   readonly without?: 'configEditor' | 'pluginManager' | 'credentials' | 'mcpManager'
   /**
-   * What names the two tools' directories: the values the process inherited, as the launch environment holds them;
-   * the home directory, since the process inherited neither variable and only a `.env` file names them; or the
+   * What names the tools' directories: the values the process inherited, as the launch environment holds them; the
+   * home directory, since the process inherited none of the variables and only a `.env` file names them; or the
    * process environment, in a composition without a launch environment.
    */
   readonly locate?: 'launch' | 'home' | 'process'
@@ -72,6 +72,11 @@ function claudeId(name: string, project: string | null = null): string {
   return JSON.stringify(['claude-code', project, name])
 }
 
+/** The id of an item a Kimi Code or ZCode file holds. */
+function toolId(kind: 'kimi-code' | 'zcode', name: string): string {
+  return JSON.stringify([kind, null, name])
+}
+
 /** The pick of one previewed item, with the digest its preview gave it. */
 function pickOf(items: Readonly<Record<string, ImportItem>>, name: string): ImportPick {
   const item = items[name]
@@ -85,26 +90,31 @@ async function bench(setup: Setup = {}) {
   home.path = join(root, 'home')
   onTestFinished(() => { home.path = NO_HOME })
   const locate = setup.locate ?? 'launch'
+  // ZCode has no variable for its directory: `HOME` names the home directory it lies under.
   const directories = locate === 'home'
-    ? { codex: join(home.path, '.codex'), claude: home.path }
-    : { codex: join(root, 'codex'), claude: join(root, 'claude') }
-  const paths = { codex: join(directories.codex, 'config.toml'), claude: join(directories.claude, '.claude.json') }
-  await mkdir(directories.codex, { recursive: true })
-  await mkdir(directories.claude, { recursive: true })
+    ? { codex: join(home.path, '.codex'), claude: home.path, kimi: join(home.path, '.kimi-code'), zcodeHome: home.path }
+    : { codex: join(root, 'codex'), claude: join(root, 'claude'), kimi: join(root, 'kimi'), zcodeHome: join(root, 'zcode') }
+  const paths = {
+    codex: join(directories.codex, 'config.toml'), claude: join(directories.claude, '.claude.json'),
+    kimi: join(directories.kimi, 'mcp.json'), zcode: join(directories.zcodeHome, '.zcode', 'cli', 'config.json'),
+  }
+  for (const path of Object.values(paths)) await mkdir(dirname(path), { recursive: true })
+  const named = {
+    CODEX_HOME: directories.codex, CLAUDE_CONFIG_DIR: directories.claude, KIMI_CODE_HOME: directories.kimi, HOME: directories.zcodeHome,
+  }
 
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   if (locate === 'process') {
-    vi.stubEnv('CODEX_HOME', directories.codex)
-    vi.stubEnv('CLAUDE_CONFIG_DIR', directories.claude)
     onTestFinished(() => { vi.unstubAllEnvs() })
+    for (const [name, value] of Object.entries(named)) vi.stubEnv(name, value)
   } else {
     const elsewhere = join(root, 'elsewhere')
     const layers: LaunchEnvironmentLayerInput[] = locate === 'launch'
-      ? [{ source: 'process', values: { CODEX_HOME: directories.codex, CLAUDE_CONFIG_DIR: directories.claude } }]
+      ? [{ source: 'process', values: named }]
       : [
         { source: 'process', values: {} },
-        { source: 'user-env', path: join(root, '.env'), values: { CODEX_HOME: elsewhere, CLAUDE_CONFIG_DIR: elsewhere } },
+        { source: 'user-env', path: join(root, '.env'), values: Object.fromEntries(Object.keys(named).map(name => [name, elsewhere])) },
       ]
     ctx.provide(DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot(layers))
   }
@@ -149,6 +159,10 @@ async function bench(setup: Setup = {}) {
     codex: (text: string) => writeFile(paths.codex, text),
     /** Write the Claude Code file. */
     claude: (document: unknown) => writeFile(paths.claude, JSON.stringify(document)),
+    /** Write the Kimi Code file. */
+    kimi: (document: unknown) => writeFile(paths.kimi, JSON.stringify(document)),
+    /** Write the ZCode file. */
+    zcode: (document: unknown) => writeFile(paths.zcode, JSON.stringify(document)),
     /** The row's config as the composition holds it. */
     config(name: string): unknown { return rows.get(`mcp-server-${name}`)?.options.config },
     /** Scan, then import the named servers in that order, each with the digest the scan gave it. */
@@ -159,11 +173,13 @@ async function bench(setup: Setup = {}) {
   }
 }
 
-it('lists both files as missing when neither exists', async () => {
+it('lists every file as missing when none exists', async () => {
   const b = await bench()
   expect(await b.service.scanImports()).toEqual([
     { kind: 'codex', path: b.paths.codex, state: 'missing' },
     { kind: 'claude-code', path: b.paths.claude, state: 'missing' },
+    { kind: 'kimi-code', path: b.paths.kimi, state: 'missing' },
+    { kind: 'zcode', path: b.paths.zcode, state: 'missing' },
   ])
   expect(warnings(b.ctx)).toEqual([])
 })
@@ -175,6 +191,8 @@ it('lists a file it cannot read or parse as unreadable, and logs why without the
   expect(await b.service.scanImports()).toEqual([
     { kind: 'codex', path: b.paths.codex, state: 'unreadable', reason: 'access' },
     { kind: 'claude-code', path: b.paths.claude, state: 'unreadable', reason: 'syntax' },
+    { kind: 'kimi-code', path: b.paths.kimi, state: 'missing' },
+    { kind: 'zcode', path: b.paths.zcode, state: 'missing' },
   ])
   expect(warnings(b.ctx)).toEqual([
     ['connectors: the import did not read %s: %s', b.paths.codex, expect.stringContaining('EISDIR')],
@@ -199,6 +217,14 @@ it('lists the servers each file holds by name, with the command line of a local 
     },
     projects: { [project]: { mcpServers: { tools: { command: 'node', args: ['server.js'] } } } },
   })
+  await b.kimi({ mcpServers: {
+    notes: { url: 'https://notes.example/mcp', headers: { Authorization: 'Bearer n-live-secret' }, enabled: false },
+    box: { command: 'node', args: ['box.js'], environment_id: 'devbox' },
+  } })
+  await b.zcode({ mcp: { servers: {
+    maps: { type: 'remote', url: 'https://maps.example/mcp?key=m-live-secret' },
+    shell: { command: 'uvx', args: ['shell-mcp'], env: { TOKEN: 'z-live-secret' } },
+  } } })
   const sources = await b.service.scanImports()
   expect(sources).toEqual([
     {
@@ -209,6 +235,7 @@ it('lists the servers each file holds by name, with the command line of a local 
         },
         { id: '["codex",null,"docs"]', digest: expect.stringMatching(DIGEST) as string, name: 'docs', disabled: true },
       ],
+      held: 0,
     },
     {
       kind: 'claude-code', path: b.paths.claude, state: 'read', servers: [
@@ -222,9 +249,30 @@ it('lists the servers each file holds by name, with the command line of a local 
           disabled: false,
         },
       ],
+      held: 0,
+    },
+    {
+      kind: 'kimi-code', path: b.paths.kimi, state: 'read', servers: [
+        { id: toolId('kimi-code', 'notes'), digest: expect.stringMatching(DIGEST) as string, name: 'notes', disabled: true },
+        {
+          id: toolId('kimi-code', 'box'), digest: expect.stringMatching(DIGEST) as string, name: 'box', disabled: false,
+          blocked: { kind: 'environment', detail: 'devbox' },
+        },
+      ],
+      held: 0,
+    },
+    {
+      kind: 'zcode', path: b.paths.zcode, state: 'read', servers: [
+        { id: toolId('zcode', 'maps'), digest: expect.stringMatching(DIGEST) as string, name: 'maps', disabled: false },
+        {
+          id: toolId('zcode', 'shell'), digest: expect.stringMatching(DIGEST) as string, name: 'shell', command: 'uvx shell-mcp',
+          disabled: false,
+        },
+      ],
+      held: 0,
     },
   ])
-  expect(JSON.stringify(sources)).not.toMatch(/live-secret|wiki\.example|docs\.example/)
+  expect(JSON.stringify(sources)).not.toMatch(/live-secret|(wiki|docs|notes|maps)\.example/)
   expect(b.calls).toEqual([])
   expect(warnings(b.ctx)).toEqual([])
 })
@@ -247,6 +295,74 @@ it('blocks a server whose name, or a name with the same reference prefix, a serv
   expect(items['mcp-server-odd']?.blocked).toEqual({ kind: 'name-taken', detail: 'mcp-server-odd' })
   // The manager lists a server it holds no entry for, which takes no name.
   expect(items.wiki?.blocked).toBeUndefined()
+})
+
+it('leaves out and counts the servers that rows of their names already hold, whatever else the rows carry', async () => {
+  const b = await bench({ rows: {
+    'docs': {
+      serverName: 'docs', transport: 'streamable-http', url: DOCS_URL, toolCallTimeoutMs: 5000,
+      headers: { Authorization: 'Bearer ${credential:MCP_DOCS_TOKEN}' },
+    },
+    // The name differs in case, and the row states neither arguments nor an environment.
+    'Files': { serverName: 'Files', transport: 'stdio', command: 'npx' },
+  } })
+  await b.codex([
+    '[mcp_servers.docs]', `url = "${DOCS_URL}"`,
+    '[mcp_servers.files]', 'command = "npx"',
+    '[mcp_servers.wiki]', `url = "${WIKI_URL}"`,
+  ].join('\n'))
+  await b.claude({ mcpServers: { docs: { type: 'http', url: DOCS_URL } } })
+  expect(await b.service.scanImports()).toMatchObject([
+    { kind: 'codex', state: 'read', servers: [{ name: 'wiki' }], held: 2 },
+    { kind: 'claude-code', state: 'read', servers: [], held: 1 },
+    { kind: 'kimi-code', state: 'missing' },
+    { kind: 'zcode', state: 'missing' },
+  ])
+  expect(b.calls).toEqual([])
+})
+
+it('blocks a server whose name a row holds with another URL, argument list, or working directory, or in a config the form cannot edit', async () => {
+  const b = await bench({ rows: {
+    docs: { serverName: 'docs', transport: 'streamable-http', url: WIKI_URL },
+    files: { serverName: 'files', transport: 'stdio', command: 'npx', args: ['-y', '@example/other'] },
+    tools: { serverName: 'tools', transport: 'stdio', command: 'node', cwd: '/srv/tools' },
+    feed: { serverName: 'feed', transport: 'streamable-http', url: { __jsExpr: `'${DOCS_URL}'` } },
+  } })
+  await b.codex([
+    '[mcp_servers.docs]', `url = "${DOCS_URL}"`,
+    '[mcp_servers.files]', 'command = "npx"', 'args = ["-y", "@example/files"]',
+    '[mcp_servers.tools]', 'command = "node"',
+    '[mcp_servers.feed]', `url = "${DOCS_URL}"`,
+  ].join('\n'))
+  expect(await b.service.scanImports()).toMatchObject([
+    {
+      kind: 'codex', state: 'read', held: 0,
+      servers: ['docs', 'files', 'tools', 'feed'].map(name => ({ name, blocked: { kind: 'name-taken', detail: name } })),
+    },
+    { kind: 'claude-code', state: 'missing' },
+    { kind: 'kimi-code', state: 'missing' },
+    { kind: 'zcode', state: 'missing' },
+  ])
+})
+
+it('lists no server of an import again, and skips a pick whose server an import wrote after its preview', async () => {
+  const b = await bench()
+  const project = join(b.root, 'project')
+  await mkdir(project)
+  await b.codex(`[mcp_servers.docs]\nurl = "${DOCS_URL}"\n`)
+  await b.claude({ projects: { [project]: { mcpServers: { tools: { command: 'node', args: ['server.js'] } } } } })
+  const previewed = await b.items()
+  expect(await b.import('docs', 'tools')).toEqual([
+    { id: codexId('docs'), status: 'imported' }, { id: claudeId('tools', project), status: 'imported' },
+  ])
+  expect(await b.service.scanImports()).toEqual([
+    { kind: 'codex', path: b.paths.codex, state: 'read', servers: [], held: 1 },
+    { kind: 'claude-code', path: b.paths.claude, state: 'read', servers: [], held: 1 },
+    { kind: 'kimi-code', path: b.paths.kimi, state: 'missing' },
+    { kind: 'zcode', path: b.paths.zcode, state: 'missing' },
+  ])
+  expect(await b.service.importServers([pickOf(previewed, 'docs')])).toEqual([{ id: codexId('docs'), status: 'skipped' }])
+  expect(b.calls).toEqual(['insert mcp-server-docs', 'insert mcp-server-tools'])
 })
 
 it('blocks a local-scope command whose project directory is gone, and no remote server for its directory', async () => {
@@ -288,26 +404,34 @@ it('refuses a scan and an import when the server rows cannot be read', async () 
   expect(b.calls).toEqual([])
 })
 
-it('finds the files under the home directory when the process inherited neither variable, whatever a .env file names', async () => {
+it('finds the files under the home directory when the process inherited none of the variables, whatever a .env file names', async () => {
   const b = await bench({ locate: 'home' })
   const elsewhere = join(b.root, 'elsewhere')
-  await mkdir(elsewhere)
+  const decoy = JSON.stringify({ mcpServers: { decoy: { command: 'npx' } }, mcp: { servers: { decoy: { command: 'npx' } } } })
+  await mkdir(join(elsewhere, '.zcode', 'cli'), { recursive: true })
   await writeFile(join(elsewhere, 'config.toml'), '[mcp_servers.decoy]\ncommand = "npx"\n')
-  await writeFile(join(elsewhere, '.claude.json'), JSON.stringify({ mcpServers: { decoy: { command: 'npx' } } }))
+  for (const file of ['.claude.json', 'mcp.json', join('.zcode', 'cli', 'config.json')]) await writeFile(join(elsewhere, file), decoy)
   await b.codex('[mcp_servers.files]\ncommand = "npx"\n')
   await b.claude({ mcpServers: { tools: { command: 'node' } } })
+  await b.kimi({ mcpServers: { notes: { command: 'node' } } })
+  await b.zcode({ mcp: { servers: { maps: { command: 'node' } } } })
   expect(await b.service.scanImports()).toMatchObject([
     { kind: 'codex', path: join(b.root, 'home', '.codex', 'config.toml'), state: 'read', servers: [{ name: 'files' }] },
     { kind: 'claude-code', path: join(b.root, 'home', '.claude.json'), state: 'read', servers: [{ name: 'tools' }] },
+    { kind: 'kimi-code', path: join(b.root, 'home', '.kimi-code', 'mcp.json'), state: 'read', servers: [{ name: 'notes' }] },
+    { kind: 'zcode', path: join(b.root, 'home', '.zcode', 'cli', 'config.json'), state: 'read', servers: [{ name: 'maps' }] },
   ])
 })
 
-it('reads the two variables from the process environment in a composition without a launch environment', async () => {
+it('reads the variables from the process environment in a composition without a launch environment', async () => {
   const b = await bench({ locate: 'process' })
   await b.codex('[mcp_servers.files]\ncommand = "npx"\n')
+  await b.zcode({ mcp: { servers: { maps: { command: 'node' } } } })
   expect(await b.service.scanImports()).toMatchObject([
     { kind: 'codex', path: b.paths.codex, state: 'read', servers: [{ name: 'files' }] },
     { kind: 'claude-code', path: b.paths.claude, state: 'missing' },
+    { kind: 'kimi-code', path: b.paths.kimi, state: 'missing' },
+    { kind: 'zcode', path: b.paths.zcode, state: 'read', servers: [{ name: 'maps' }] },
   ])
 })
 
@@ -342,6 +466,18 @@ it('writes a picked command with its arguments and project directory, and withou
   expect(b.config('files')).toEqual({ serverName: 'files', transport: 'stdio', command: 'npx', args: ['-y', '@example/files'], env: {} })
   expect(b.config('tools')).toEqual({ serverName: 'tools', transport: 'stdio', command: 'node', args: ['server.js'], env: {}, cwd: project })
   expect(b.calls).toEqual(['insert mcp-server-files', 'insert mcp-server-tools'])
+})
+
+it('writes a picked Kimi Code command and a picked ZCode remote server as the rows of any other tool\'s servers', async () => {
+  const b = await bench()
+  await b.kimi({ mcpServers: { notes: { command: 'node', args: ['notes.js'], cwd: b.root, env: { API_TOKEN: 'n-live-secret' }, enabled: false } } })
+  await b.zcode({ mcp: { servers: { maps: { type: 'streamableHttp', url: WIKI_URL, headers: { 'X-Key': 'm-live-secret' } } } } })
+  expect(await b.import('notes', 'maps')).toEqual([
+    { id: toolId('kimi-code', 'notes'), status: 'imported' }, { id: toolId('zcode', 'maps'), status: 'imported' },
+  ])
+  expect(b.config('notes')).toEqual({ serverName: 'notes', transport: 'stdio', command: 'node', args: ['notes.js'], env: {}, cwd: b.root })
+  expect(b.config('maps')).toEqual({ serverName: 'maps', transport: 'streamable-http', url: WIKI_URL, headers: {} })
+  expect(b.calls).toEqual(['insert mcp-server-notes', 'insert mcp-server-maps'])
 })
 
 it('skips a pick whose item is gone, cannot be imported, or changed after its preview', async () => {

@@ -77,6 +77,58 @@ function parse(source: string) {
   })
 }
 
+/** Result of {@link fromMarkdownWithMeta}: block elements plus streaming fence metadata. */
+export interface ParsedMarkdownResult {
+  readonly elements: Element[]
+  /** True when the document ended inside an unclosed CommonMark fenced code block. */
+  readonly trailingUnclosedFence: boolean
+}
+
+/**
+ * Whether the final top-level mdast node is a fenced code block that reached EOF without a valid CommonMark §4.5
+ * closing fence. Indented code blocks return false.
+ */
+function isTrailingUnclosedFence(normalized: string, last: RootContent | undefined): boolean {
+  if (last?.type !== 'code') return false
+  const start = last.position?.start.offset
+  const end = last.position?.end.offset
+  if (start === undefined || end === undefined) return false
+  const slice = normalized.slice(start, end)
+  const firstNl = slice.indexOf('\n')
+  const openingLine = firstNl === -1 ? slice : slice.slice(0, firstNl)
+  const openMatch = /^ {0,3}(`{3,}|~{3,})/.exec(openingLine)
+  if (!openMatch) return false
+  if (firstNl === -1) return true
+  const fence = openMatch[1]!
+  const ch = fence[0]!
+  const minLen = fence.length
+  const body = slice.endsWith('\n') ? slice.slice(0, -1) : slice
+  const lastNl = body.lastIndexOf('\n')
+  if (lastNl < firstNl) return true
+  const closingLine = body.slice(lastNl + 1)
+  const closeRe = ch === '`' ? /^ {0,3}(`{3,})[ \t]*$/ : /^ {0,3}(~{3,})[ \t]*$/
+  const closeMatch = closeRe.exec(closingLine)
+  return !closeMatch || closeMatch[1]!.length < minLen
+}
+
+/**
+ * Convert markdown source into block-level elements along with streaming fence metadata (never a `<message>`).
+ *
+ * @param source - GFM markdown, raw HTML included.
+ * @returns the converted blocks and whether the trailing block is an unclosed fenced code block.
+ */
+export function fromMarkdownWithMeta(source: string): ParsedMarkdownResult {
+  const normalized = normalizeNewlines(String(source ?? ''))
+  const tree = parse(normalized)
+  const trailingUnclosedFence = isTrailingUnclosedFence(normalized, tree.children.at(-1))
+  // `raw` is typed over every hast node; a root goes in and a root comes out.
+  const hast = raw(toHast({ ...tree, children: prepare(tree.children) }, { allowDangerousHtml: true })) as HastRoot
+  return {
+    elements: convert(hast.children, undefined),
+    trailingUnclosedFence,
+  }
+}
+
 /**
  * Convert markdown source into block-level elements (never a `<message>`).
  *
@@ -84,10 +136,7 @@ function parse(source: string) {
  * @returns the blocks of the document.
  */
 export function fromMarkdown(source: string): Element[] {
-  const tree = parse(String(source ?? ''))
-  // `raw` is typed over every hast node; a root goes in and a root comes out.
-  const hast = raw(toHast({ ...tree, children: prepare(tree.children) }, { allowDangerousHtml: true })) as HastRoot
-  return convert(hast.children, undefined)
+  return fromMarkdownWithMeta(source).elements
 }
 
 /**

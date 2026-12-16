@@ -318,7 +318,7 @@ export interface RemoteDaemon {
   readonly digest: string
   /** Detected login shell family; Windows launches Node through Windows PowerShell. */
   readonly shell: 'posix' | 'windows'
-  /** Absolute path of the installed ripgrep executable; undefined when none is installed. */
+  /** Absolute path of the destination's ripgrep executable; undefined when it has none. */
   readonly ripgrep: string | undefined
 }
 

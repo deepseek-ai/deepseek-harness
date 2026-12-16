@@ -176,9 +176,16 @@ describe('normalize: rejections', () => {
     const ok = h('button', {
       type: 'action', id: 'b', size: 'small', width: 96, icon: 'done_outlined', tip: 't', disabledTip: 'd',
       confirm: { title: 'T', text: 'X' }, variant: 'primary_filled',
+      visitedLabel: 'Done', permission: { type: 0, specifyUserIds: ['u1', 'u2'] },
     }, 'go')
-    expect(normalize(ok).children[0]!.attrs).toMatchObject({ width: 96, variant: 'primary_filled' })
-    expect(normalize(h('button', { type: 'link', href: 'https://e.x', width: 'fill' }, 'go'))).toBeDefined()
+    expect(normalize(ok).children[0]!.attrs).toMatchObject({
+      width: 96,
+      variant: 'primary_filled',
+      visitedLabel: 'Done',
+      permission: { type: 0, specifyUserIds: ['u1', 'u2'] },
+    })
+    expect(normalize(h('button', { type: 'link', href: 'https://e.x', width: 'fill', permission: { type: 1 } }, 'go'))).toBeDefined()
+    expect(normalize(h('button', { type: 'input', text: '/hi', permission: { type: 2 } }, 'go'))).toBeDefined()
     const bad = (attrs: Record<string, unknown>) =>
       errorOf(() => normalize(h('button', { type: 'action', id: 'b', ...attrs } as never, 'go'))).message
     expect(bad({ size: 'huge' })).toMatch(/size must be tiny/)
@@ -186,7 +193,15 @@ describe('normalize: rejections', () => {
     expect(bad({ width: 'wide' })).toMatch(/width must be default/)
     expect(bad({ variant: 'ghost' })).toMatch(/variant must be/)
     expect(bad({ icon: '' })).toMatch(/icon must be a non-empty string/)
+    expect(bad({ visitedLabel: '' })).toMatch(/visitedLabel must be a non-empty string/)
     expect(bad({ confirm: { title: 'T' } })).toMatch(/confirm requires/)
+    expect(bad({ permission: 'everyone' })).toMatch(/permission\.type must be 0 \| 1 \| 2/)
+    expect(errorOf(() => normalize({ type: 'button', attrs: { type: 'action', id: 'b', permission: null }, children: [] } as never)).message)
+      .toMatch(/permission\.type must be 0 \| 1 \| 2/)
+    expect(bad({ permission: { type: 3 } })).toMatch(/permission\.type must be 0 \| 1 \| 2/)
+    expect(bad({ permission: { type: 0 } })).toMatch(/specifyUserIds/)
+    expect(bad({ permission: { type: 0, specifyUserIds: [] } })).toMatch(/specifyUserIds/)
+    expect(bad({ permission: { type: 0, specifyUserIds: ['u1', ''] } })).toMatch(/specifyUserIds/)
     expect(errorOf(() => normalize(h('button-group', { width: 'half' } as never))).message).toMatch(/width must be auto/)
     expect(errorOf(() => normalize(h('button-group', { align: 'top' } as never))).message).toMatch(/align must be left/)
   })

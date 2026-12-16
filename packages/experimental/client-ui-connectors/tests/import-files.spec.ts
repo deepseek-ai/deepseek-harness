@@ -4,7 +4,7 @@
  */
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import type { FoundServer } from '../src/import/adapter.ts'
 import { candidateOf, directoriesAmong, readSources, type ImportReading } from '../src/import/index.ts'
@@ -13,6 +13,8 @@ import type { ImportBlock } from '../src/types.ts'
 
 const HOME = resolve('/home/user')
 const DOCS_URL = 'https://docs.example/mcp'
+// The ZCode file below the home directory.
+const ZCODE_FILE = join('.zcode', 'cli', 'config.json')
 
 /** A directory of the running test's own, removed when the test ends. */
 async function scratch(): Promise<string> {
@@ -21,12 +23,12 @@ async function scratch(): Promise<string> {
   return root
 }
 
-/** Where a scan looks for the two files when the process inherited the given variables. */
+/** Where a scan looks for each tool's file when the process inherited the given variables. */
 async function located(inherited: Readonly<Record<string, string | undefined>>) {
   return (await readSources(name => inherited[name], HOME)).map(({ file }) => file)
 }
 
-/** What a scan yields for the file `name` of `root`, the directory every variable names. */
+/** What a scan yields for the file `name` below `root`, the directory every variable names. */
 async function readingIn(root: string, name: string): Promise<ImportReading | undefined> {
   const readings = await readSources(() => root, HOME)
   return readings.find(({ file }) => file.path === join(root, name))?.reading
@@ -37,37 +39,56 @@ it.each([
   ['empty', ''],
   ['blank', ' \t'],
 ])('locates each tool\'s file under the home directory when its variable is %s', async (_case, value) => {
-  expect(await located({ CODEX_HOME: value, CLAUDE_CONFIG_DIR: value })).toEqual([
+  expect(await located({ CODEX_HOME: value, CLAUDE_CONFIG_DIR: value, KIMI_CODE_HOME: value, HOME: value, USERPROFILE: value })).toEqual([
     { kind: 'codex', path: join(HOME, '.codex', 'config.toml') },
     { kind: 'claude-code', path: join(HOME, '.claude.json') },
+    { kind: 'kimi-code', path: join(HOME, '.kimi-code', 'mcp.json') },
+    { kind: 'zcode', path: join(HOME, ZCODE_FILE) },
   ])
 })
 
-it('locates each tool\'s file in the directory its variable names, as the variable holds it', async () => {
+it('locates each tool\'s file by the directory its variable names, as the variable holds it', async () => {
   const codex = resolve('/data/codex home ')
   const claude = resolve('/data/claude')
-  expect(await located({ CODEX_HOME: codex, CLAUDE_CONFIG_DIR: claude })).toEqual([
+  const kimi = resolve('/data/kimi')
+  const home = resolve('/data/home')
+  expect(await located({ CODEX_HOME: codex, CLAUDE_CONFIG_DIR: claude, KIMI_CODE_HOME: kimi, HOME: home })).toEqual([
     { kind: 'codex', path: join(codex, 'config.toml') },
     { kind: 'claude-code', path: join(claude, '.claude.json') },
+    { kind: 'kimi-code', path: join(kimi, 'mcp.json') },
+    { kind: 'zcode', path: join(home, ZCODE_FILE) },
   ])
 })
 
 it('resolves a relative directory against the working directory', async () => {
-  expect(await located({ CODEX_HOME: 'tools/codex', CLAUDE_CONFIG_DIR: 'tools/claude' })).toEqual([
+  expect(await located({
+    CODEX_HOME: 'tools/codex', CLAUDE_CONFIG_DIR: 'tools/claude', KIMI_CODE_HOME: 'tools/kimi', HOME: 'tools/home',
+  })).toEqual([
     { kind: 'codex', path: resolve('tools/codex', 'config.toml') },
     { kind: 'claude-code', path: resolve('tools/claude', '.claude.json') },
+    { kind: 'kimi-code', path: resolve('tools/kimi', 'mcp.json') },
+    { kind: 'zcode', path: resolve('tools/home', ZCODE_FILE) },
   ])
 })
 
-it('reads the servers a Codex file and a Claude Code file hold, each through its tool\'s adapter', async () => {
+it('reads the servers each tool\'s file holds through the tool\'s adapter', async () => {
   const root = await scratch()
   await writeFile(join(root, 'config.toml'), '[mcp_servers.files]\ncommand = "npx"\n')
   await writeFile(join(root, '.claude.json'), JSON.stringify({ mcpServers: { docs: { type: 'http', url: DOCS_URL } } }))
+  await writeFile(join(root, 'mcp.json'), JSON.stringify({ mcpServers: { wiki: { transport: 'http', url: DOCS_URL } } }))
+  await mkdir(dirname(join(root, ZCODE_FILE)), { recursive: true })
+  await writeFile(join(root, ZCODE_FILE), JSON.stringify({ mcp: { servers: { tools: { type: 'stdio', command: 'node' } } } }))
   expect(await readingIn(root, 'config.toml')).toMatchObject({
     state: 'read', servers: [{ name: 'files', draft: { transport: 'stdio', command: 'npx' } }],
   })
   expect(await readingIn(root, '.claude.json')).toMatchObject({
     state: 'read', servers: [{ name: 'docs', draft: { transport: 'streamable-http', url: DOCS_URL } }],
+  })
+  expect(await readingIn(root, 'mcp.json')).toMatchObject({
+    state: 'read', servers: [{ name: 'wiki', draft: { transport: 'streamable-http', url: DOCS_URL } }],
+  })
+  expect(await readingIn(root, ZCODE_FILE)).toMatchObject({
+    state: 'read', servers: [{ name: 'tools', draft: { transport: 'stdio', command: 'node' } }],
   })
 })
 
@@ -107,8 +128,11 @@ it.each([
   ['a Codex file whose servers are not a table', 'config.toml', 'mcp_servers = "sk-live-secret"'],
   ['a Claude Code file that is not JSON', '.claude.json', '{"mcpServers":{"files":{"env":{"API_KEY":"sk-live-secret"'],
   ['a Claude Code file whose servers are not an object', '.claude.json', '{"mcpServers":["sk-live-secret"]}'],
+  ['a Kimi Code file that is not JSON', 'mcp.json', '{"mcpServers":{"files":{"env":{"API_KEY":"sk-live-secret"'],
+  ['a ZCode file whose servers are not an object', ZCODE_FILE, '{"mcp":{"servers":["sk-live-secret"]}}'],
 ])('reports %s as unreadable, without the parser\'s message', async (_case, name, text) => {
   const root = await scratch()
+  await mkdir(dirname(join(root, name)), { recursive: true })
   await writeFile(join(root, name), text)
   expect(await readingIn(root, name)).toStrictEqual({ state: 'unreadable', reason: 'syntax' })
 })
