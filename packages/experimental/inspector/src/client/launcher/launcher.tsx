@@ -1,4 +1,4 @@
-/** Floating, draggable launcher that lists retained Host CPU captures and counts the unviewed ones. */
+/** Floating launcher at the window's right edge that lists retained Host CPU captures and counts the unviewed ones. */
 import type { Context } from '@deepseek-ai/cordis'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent, PointerEvent, ReactNode } from 'react'
@@ -25,28 +25,23 @@ const VIEWED_STORAGE_KEY = 'dsh.experimental-inspector.viewed-captures.v0'
 
 /** The dragged launcher position survives reloads and is shared by the tabs of one browser profile. */
 const POSITION_STORAGE_KEY = 'dsh.experimental-inspector.launcher-position.v0'
-/** Pointer travel along either axis, in CSS pixels, that turns a press into a drag. */
+/** Vertical pointer travel, in CSS pixels, that turns a press into a drag. */
 const DRAG_THRESHOLD = 4
 /** The same travel for a finger, which moves during a tap; browsers still click after a touch that travelled this far. */
 const TOUCH_DRAG_THRESHOLD = 10
-
-/** Launcher distance from the viewport's right and bottom edges, in CSS pixels. */
-interface LauncherPosition {
-  readonly right: number
-  readonly bottom: number
-}
+/** A window resize counts as finished once no resize event arrives for this long. */
+const RESIZE_SETTLE_MS = 150
 
 /** One followed press on the launcher. */
 interface Gesture {
   readonly pointerId: number
-  /** Pointer position at the press, in viewport pixels. */
-  readonly x: number
+  /** Pointer y at the press, in viewport pixels. */
   readonly y: number
-  /** Launcher position at the press. */
-  readonly start: LauncherPosition
-  /** Largest offsets that keep the whole launcher inside the viewport. */
-  readonly limit: LauncherPosition
-  /** Travel along either axis that turns this press into a drag. */
+  /** Distance of the launcher's top edge from the top of its track at the press. */
+  readonly top: number
+  /** Largest distance of the launcher's top edge from the top of its track. */
+  readonly travel: number
+  /** Vertical travel that turns this press into a drag. */
   readonly threshold: number
   /** Set once the pointer travels `threshold`; the press stays a drag until its release. */
   dragging: boolean
@@ -98,13 +93,13 @@ function writeViewed(viewed: ReadonlySet<string>): void {
   writeStored(() => sessionStorage, VIEWED_STORAGE_KEY, [...viewed])
 }
 
-/** Read the dragged launcher position; undefined, for unavailable or malformed storage, keeps the stylesheet's corner. */
-function readPosition(): LauncherPosition | undefined {
+/**
+ * Read the dragged launcher position: its distance from the top of the track as a proportion of the travel, from 0 at
+ * the top to 1 at the bottom. Undefined, for unavailable or malformed storage, keeps the stylesheet's bottom position.
+ */
+function readPosition(): number | undefined {
   const value = readStored(() => localStorage, POSITION_STORAGE_KEY)
-  if (typeof value !== 'object' || value === null || !('right' in value) || !('bottom' in value)) return undefined
-  const { right, bottom } = value
-  return typeof right === 'number' && typeof bottom === 'number' && Number.isFinite(right) && Number.isFinite(bottom)
-    ? { right, bottom } : undefined
+  return typeof value === 'number' && value >= 0 && value <= 1 ? value : undefined
 }
 
 /** Capture list load state; `ready` carries the newest-first profiles. */
@@ -121,7 +116,11 @@ interface InspectorLauncherInjected {
   readonly markViewed: (profiles: readonly StallProfileSummary[]) => void
   /** @param capture - retained capture to load into the bottom panel's Performance view; undefined shows the panel only. */
   readonly openPanel: (capture?: StallProfileSummary) => void
-  readonly hooks: { readonly unread: HostObservable<number> }
+  readonly hooks: {
+    readonly unread: HostObservable<number>
+    /** True from a window resize event until `RESIZE_SETTLE_MS` pass without another. */
+    readonly resizing: HostObservable<boolean>
+  }
 }
 
 /** Two-digit local calendar or clock field. */
@@ -146,43 +145,49 @@ function captureTime(capturedAt: number, t: PropsLocale<typeof NS>['t'], now = D
 }
 
 /**
- * Drag behavior of the launcher button. A press that travels `DRAG_THRESHOLD`, or `TOUCH_DRAG_THRESHOLD` for a finger,
- * moves the button within the viewport and its release stores the position; a cancelled drag returns the button to
- * where the press found it.
+ * Drag behavior of the launcher button. A press that travels `DRAG_THRESHOLD` vertically, or `TOUCH_DRAG_THRESHOLD`
+ * for a finger, moves the button along its track and its release stores the position; a cancelled drag returns the
+ * button to where the press found it. The stylesheet owns the track, so the button keeps its proportion when the
+ * window's height changes.
+ * @param onStart - called once when a press becomes a drag.
  * @returns `position`, undefined until a drag is stored; `dragging`; the button's pointer `handlers`; and
  * `endsDrag`, which reports for each click whether the release of a drag produced it.
  */
-function useLauncherDrag() {
+function useLauncherDrag(onStart: () => void) {
   const [position, setPosition] = useState(readPosition)
   /** Where an ongoing drag draws the launcher. */
-  const [preview, setPreview] = useState<LauncherPosition>()
+  const [preview, setPreview] = useState<number>()
   const gesture = useRef<Gesture>(undefined)
   /** Set by the release of a drag for the click that the same release produces. */
   const dragged = useRef(false)
   const press = (event: PointerEvent<HTMLButtonElement>): void => {
     dragged.current = false
+    const track = event.currentTarget.parentElement
+    /* v8 ignore next -- the launcher renders inside its track. */
+    if (track === null) return
     if (event.button !== 0 || gesture.current !== undefined) return
-    event.currentTarget.setPointerCapture(event.pointerId)
+    const bounds = track.getBoundingClientRect()
     const rect = event.currentTarget.getBoundingClientRect()
-    const limit = { right: window.innerWidth - rect.width, bottom: window.innerHeight - rect.height }
+    const travel = bounds.height - rect.height
+    // A track no taller than the button leaves nowhere to drag to.
+    if (travel <= 0) return
+    event.currentTarget.setPointerCapture(event.pointerId)
     gesture.current = {
-      pointerId: event.pointerId, x: event.clientX, y: event.clientY,
-      start: { right: limit.right - rect.left, bottom: limit.bottom - rect.top }, limit,
+      pointerId: event.pointerId, y: event.clientY, top: rect.top - bounds.top, travel,
       threshold: event.pointerType === 'touch' ? TOUCH_DRAG_THRESHOLD : DRAG_THRESHOLD, dragging: false,
     }
   }
   /** Where `event` drags the launcher; undefined for another pointer and for a press still short of its threshold. */
-  const dragTo = (event: PointerEvent<HTMLButtonElement>): LauncherPosition | undefined => {
+  const dragTo = (event: PointerEvent<HTMLButtonElement>): number | undefined => {
     const active = gesture.current
     if (active?.pointerId !== event.pointerId) return undefined
-    const dx = event.clientX - active.x
     const dy = event.clientY - active.y
-    active.dragging ||= Math.abs(dx) >= active.threshold || Math.abs(dy) >= active.threshold
-    if (!active.dragging) return undefined
-    return {
-      right: Math.min(Math.max(active.start.right - dx, 0), active.limit.right),
-      bottom: Math.min(Math.max(active.start.bottom - dy, 0), active.limit.bottom),
+    if (!active.dragging) {
+      if (Math.abs(dy) < active.threshold) return undefined
+      active.dragging = true
+      onStart()
     }
+    return Math.min(Math.max((active.top + dy) / active.travel, 0), 1)
   }
   const follow = (event: PointerEvent<HTMLButtonElement>): void => {
     const target = dragTo(event)
@@ -216,18 +221,22 @@ function useLauncherDrag() {
 }
 
 /**
- * Load retained captures while the list is open and count them as viewed. The release of a drag does not toggle the list.
+ * Load retained captures while the list is open and count them as viewed. A drag closes the list, and its release does
+ * not toggle it.
  * @param props - overlay runtime seat, launcher copy, and the Inspector capture reader.
  * @returns the launcher button and its capture menu.
  */
-function InspectorLauncher({ t, listCaptures, markViewed, openPanel, useUnread }:
+function InspectorLauncher({ t, listCaptures, markViewed, openPanel, useUnread, useResizing }:
   PropsRuntime<'shell.overlay'> & PropsLocale<typeof NS> & InjectFace<InspectorLauncherInjected>): ReactNode {
   const unread = useUnread(value => value)
+  const resizing = useResizing(value => value)
   const [open, setOpen] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<CaptureState>({ phase: 'loading' })
   const trigger = useRef<HTMLButtonElement>(null)
-  const drag = useLauncherDrag()
+  const close = useCallback((): void => { setOpen(false) }, [])
+  // The list picks its side of the button when it opens and would keep that side while the button moves.
+  const drag = useLauncherDrag(close)
   useEffect(() => {
     if (!open) return
     let current = true
@@ -265,7 +274,6 @@ function InspectorLauncher({ t, listCaptures, markViewed, openPanel, useUnread }
     openPanel(state.phase === 'ready' ? state.profiles.find(profile => profile.id === id) : undefined)
     setOpen(false)
   }, [openPanel, state])
-  const close = useCallback((): void => { setOpen(false) }, [])
   return <Menu
     open={open} portal autoFocus side="top" align="end"
     listClassName={css.menu}
@@ -277,18 +285,18 @@ function InspectorLauncher({ t, listCaptures, markViewed, openPanel, useUnread }
     ]}
     onSelect={select}
     onClose={close}
-    anchor={<Tooltip label={label} side="top" align="end" portal disabled={drag.dragging}>
-      <button ref={trigger} type="button" className={css.launcher} aria-label={label}
-        aria-haspopup="menu" aria-expanded={open} data-dragging={drag.dragging || undefined}
-        style={drag.position && {
-          '--inspector-launcher-right': `${drag.position.right}px`, '--inspector-launcher-bottom': `${drag.position.bottom}px`,
-        } as CSSProperties}
-        {...drag.handlers}
-        onClick={(event) => { if (!drag.endsDrag(event)) setOpen(value => !value) }}>
-        <IconGaugeOutlineRegular size={16} />
-        {unread > 0 && <span className={css.badge} aria-hidden="true">{unread > BADGE_CAP ? `${BADGE_CAP}+` : String(unread)}</span>}
-      </button>
-    </Tooltip>}
+    anchor={<span className={css.track}>
+      <Tooltip label={label} side="top" align="end" portal disabled={drag.dragging}>
+        <button ref={trigger} type="button" className={css.launcher} aria-label={label}
+          aria-haspopup="menu" aria-expanded={open} data-dragging={drag.dragging || undefined} data-resizing={resizing || undefined}
+          style={drag.position === undefined ? undefined : { '--inspector-launcher-position': drag.position } as CSSProperties}
+          {...drag.handlers}
+          onClick={(event) => { if (!drag.endsDrag(event)) setOpen(value => !value) }}>
+          <IconGaugeOutlineRegular size={16} />
+          {unread > 0 && <span className={css.badge} aria-hidden="true">{unread > BADGE_CAP ? `${BADGE_CAP}+` : String(unread)}</span>}
+        </button>
+      </Tooltip>
+    </span>}
   />
 }
 
@@ -328,15 +336,28 @@ export function registerInspectorLauncher(ctx: Context, openPanel: (capture?: St
       received = received || profiles.length > 0
       publish()
     })
+    const resizing = createSnapshotStore(false)
+    let settled: ReturnType<typeof setTimeout> | undefined
+    const resized = (): void => {
+      resizing.set(true)
+      clearTimeout(settled)
+      settled = setTimeout(() => { resizing.set(false) }, RESIZE_SETTLE_MS)
+    }
+    window.addEventListener('resize', resized)
     const unregister = ctx.slots.register({
       name: 'shell.overlay', id: ENTRY_ID, locale: NS,
       inject: (): InspectorLauncherInjected => ({
         listCaptures: () => ctx.inspector.stalls.list(),
         markViewed,
         openPanel,
-        hooks: { unread },
+        hooks: { unread, resizing },
       }),
     }, InspectorLauncher)
-    return () => { unregister(); stopStalls() }
+    return () => {
+      unregister()
+      stopStalls()
+      window.removeEventListener('resize', resized)
+      clearTimeout(settled)
+    }
   })
 }

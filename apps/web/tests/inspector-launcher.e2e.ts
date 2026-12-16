@@ -1,6 +1,6 @@
 /** The Inspector's floating launcher, dragged in the shipped Web composition with the optional Inspector bundle. */
 import { fileURLToPath } from 'node:url'
-import { chromium, type Browser, type Locator } from 'playwright'
+import { chromium, type Browser, type Locator, type Page } from 'playwright'
 import { afterAll, beforeAll, expect, it, onTestFailed, onTestFinished } from 'vitest'
 import { isDraggableAt } from '@deepseek-ai/dsh-client-web/src/window-drag/regions.ts'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
@@ -27,13 +27,25 @@ afterAll(async () => {
   try { await browser?.close() } finally { await scaffold?.close() }
 })
 
-/** The top left corner of an element in the viewport. */
+/** The top left corner of an element in the viewport, to the nearest pixel. */
 async function cornerOf(element: Locator): Promise<[number, number]> {
   const box = (await element.boundingBox())!
-  return [box.x, box.y]
+  return [Math.round(box.x), Math.round(box.y)]
 }
 
-it('drags the launcher, keeps its place across a reload, and holds it inside a smaller window', async () => {
+/** Press the centre of the 34px launcher with the mouse and release it at a viewport point. */
+async function dragWithMouse(page: Page, launcher: Locator, x: number, y: number): Promise<void> {
+  const [left, top] = await cornerOf(launcher)
+  await page.mouse.move(left + 17, top + 17)
+  await page.mouse.down()
+  await page.mouse.move(x, y, { steps: 5 })
+  await page.mouse.up()
+}
+
+// The launcher's track starts 92px below the viewport's top, which is a 76px Session header and a 16px margin, and
+// ends 16px above the viewport's bottom. The launcher is 34px wide and 16px from the viewport's right edge.
+
+it('drags the launcher along the right edge and keeps its proportion across a reload and a window resize', async () => {
   const page = await browser!.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 } })
   onTestFinished(() => page.close())
   const tripwire = watchConsole(page)
@@ -43,97 +55,133 @@ it('drags the launcher, keeps its place across a reload, and holds it inside a s
   const menu = page.getByRole('menu')
   await launcher.waitFor()
   const corner = (): Promise<[number, number]> => cornerOf(launcher)
-  /** Press the launcher's centre and release the pointer at a viewport point. */
-  const drag = async (x: number, y: number): Promise<void> => {
-    const box = (await launcher.boundingBox())!
-    await page.mouse.move(box.x + 17, box.y + 17)
-    await page.mouse.down()
-    await page.mouse.move(x, y, { steps: 5 })
-    await page.mouse.up()
-  }
+  const drag = (x: number, y: number): Promise<void> => dragWithMouse(page, launcher, x, y)
   expect(await corner()).toEqual([1390, 850])
+  // A press in the launcher's column, away from the launcher, reaches the page.
+  expect(await launcher.evaluate(node => node.parentElement?.contains(document.elementFromPoint(1407, 300)))).toBe(false)
 
-  // The tooltip leaves when the drag starts, and the release does not open the list.
+  // The launcher follows the pointer vertically only. The tooltip leaves when the drag starts, and the release does
+  // not open the list.
   await page.mouse.move(1407, 867)
   await page.getByRole('tooltip').waitFor()
   await page.mouse.down()
   await page.mouse.move(1007, 567, { steps: 5 })
-  await expect.poll(corner).toEqual([990, 550])
+  await expect.poll(corner).toEqual([1390, 550])
   expect(await page.getByRole('tooltip').count()).toBe(0)
   await page.mouse.up()
-  expect(await corner()).toEqual([990, 550])
+  expect(await corner()).toEqual([1390, 550])
   expect(await launcher.getAttribute('aria-expanded')).toBe('false')
   expect(await page.evaluate(() => getSelection()?.toString())).toBe('')
 
-  // A press released in place opens the list beside the moved launcher; the open list follows a drag.
-  /** The right and bottom edges of the open list. */
-  const listEdges = async (): Promise<[number, number]> => {
-    const box = (await menu.boundingBox())!
-    return [Math.round(box.x + box.width), Math.round(box.y + box.height)]
-  }
+  // A press released in place opens the list above the launcher, ending at its right edge; a drag closes it.
   await launcher.click()
   await menu.waitFor()
-  expect(await listEdges()).toEqual([1024, 546])
-  await drag(1107, 667)
-  await expect.poll(corner).toEqual([1090, 650])
-  await expect.poll(listEdges).toEqual([1124, 646])
-  await page.keyboard.press('Escape')
+  const above = (await menu.boundingBox())!
+  expect([Math.round(above.x + above.width), Math.round(above.y + above.height)]).toEqual([1424, 546])
+  await drag(1407, 667)
   await menu.waitFor({ state: 'detached' })
+  await expect.poll(corner).toEqual([1390, 650])
+  expect(await launcher.getAttribute('aria-expanded')).toBe('false')
 
-  // Past the top left corner the launcher stops at the viewport margin, where the list opens below it.
-  await drag(2, 2)
-  await expect.poll(corner).toEqual([16, 16])
+  // Past the top of the viewport the launcher stops below the Session header, where the list opens below it.
+  await drag(1407, 2)
+  await expect.poll(corner).toEqual([1390, 92])
   await launcher.click()
   await menu.waitFor()
   const below = (await menu.boundingBox())!
-  expect(below.x).toBeGreaterThanOrEqual(12)
-  expect(below.y).toBeGreaterThanOrEqual(50)
+  expect(below.y).toBeGreaterThanOrEqual(126)
+  expect(Math.round(below.x + below.width)).toBe(1424)
   await page.keyboard.press('Escape')
   await menu.waitFor({ state: 'detached' })
+  // Past the bottom of the viewport it stops at the bottom margin.
+  await drag(1407, 2000)
+  await expect.poll(corner).toEqual([1390, 850])
 
+  // Halfway along the track, the launcher stays halfway after a reload and in windows of other sizes.
+  await drag(1407, 488)
+  await expect.poll(corner).toEqual([1390, 471])
   await page.reload({ waitUntil: 'load' })
   await launcher.waitFor()
-  expect(await corner()).toEqual([16, 16])
-  // The stored distance from the right and bottom edges exceeds a smaller window, which keeps the margin.
+  expect(await corner()).toEqual([1390, 471])
   await page.setViewportSize({ width: 900, height: 600 })
-  await expect.poll(corner).toEqual([16, 16])
-  await drag(600, 300)
-  await expect.poll(corner).toEqual([583, 283])
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await expect.poll(corner).toEqual([1123, 583])
+  await expect.poll(corner).toEqual([850, 321])
   await page.setViewportSize({ width: 300, height: 200 })
-  await expect.poll(corner).toEqual([16, 16])
-
-  // Windows desktop: the launcher stays below the caption row.
+  await expect.poll(corner).toEqual([250, 121])
+  // A window too short for the track keeps the launcher 16px above the bottom edge.
+  await page.setViewportSize({ width: 300, height: 120 })
+  await expect.poll(corner).toEqual([250, 70])
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.evaluate(() => {
-    document.documentElement.setAttribute('data-windows-titlebar', '')
-    document.documentElement.style.setProperty('--dsh-windows-titlebar-height', '40px')
-  })
-  await drag(700, 2)
-  await expect.poll(corner).toEqual([683, 56])
-  await page.evaluate(() => {
-    document.documentElement.removeAttribute('data-windows-titlebar')
-    document.documentElement.style.removeProperty('--dsh-windows-titlebar-height')
-  })
-  await expect.poll(corner).toEqual([683, 16])
+  await expect.poll(corner).toEqual([1390, 471])
+  expect(tripwire.pageErrors).toEqual([])
+})
 
-  // macOS desktop: parked on a window drag row, the launcher takes the press and the row beside it drags the window.
-  await page.evaluate(() => { document.documentElement.setAttribute('data-platform', 'darwin') })
-  const row = (await page.locator('header[data-window-drag]').boundingBox())!
-  await drag(row.x + row.width / 2, row.y + row.height / 2)
-  const [left, top] = await corner()
-  /** Whether a press at `x`, 4px below the launcher's top edge, would drag the window. */
-  const dragsWindow = async (x: number): Promise<boolean> => isDraggableAt((await collectWindowSurface(page)).regions, x, top + 4)
-  expect(top + 4).toBeLessThan(row.y + row.height)
-  expect(await dragsWindow(left + 17)).toBe(false)
-  expect(await dragsWindow(left + 80)).toBe(true)
-  // Electron collects the boxes again only when a computed region changes: a press withdraws the launcher's box.
-  await page.mouse.move(left + 17, top + 17)
+it('stays below the Windows caption row and takes the press over a macOS window drag row', async () => {
+  const page = await browser!.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 } })
+  onTestFinished(() => page.close())
+  const tripwire = watchConsole(page)
+  onTestFailed(() => saveFailureShot(page, 'web-e2e-inspector-launcher-desktop'))
+  await page.goto(scaffold!.authenticatedUrl, { waitUntil: 'load' })
+  const launcher = page.getByRole('button', { name: LAUNCHER, exact: true })
+  await launcher.waitFor()
+  const corner = (): Promise<[number, number]> => cornerOf(launcher)
+  const drag = (x: number, y: number): Promise<void> => dragWithMouse(page, launcher, x, y)
+  /** Set or remove an attribute of the root element, as the Desktop shell does. */
+  const mark = (name: string, value: string | null): Promise<void> => page.evaluate(([attribute, next]) => {
+    if (next === null) document.documentElement.removeAttribute(attribute)
+    else document.documentElement.setAttribute(attribute, next)
+  }, [name, value] as const)
+
+  // Windows: the frame, and with it the Session header, starts below the 40px caption row, also in fullscreen.
+  await mark('data-windows-titlebar', '')
+  await page.evaluate(() => { document.documentElement.style.setProperty('--dsh-windows-titlebar-height', '40px') })
+  await drag(1407, 2)
+  await expect.poll(corner).toEqual([1390, 132])
+  await mark('data-fullscreen', '')
+  expect(await corner()).toEqual([1390, 132])
+  await mark('data-fullscreen', null)
+  await mark('data-windows-titlebar', null)
+  await page.evaluate(() => { document.documentElement.style.removeProperty('--dsh-windows-titlebar-height') })
+  await expect.poll(corner).toEqual([1390, 92])
+
+  // macOS: in a 900px window the head of the Plugins page, a window drag row 128px tall, reaches under the launcher's
+  // left edge at the top of the track.
+  await mark('data-platform', 'darwin')
+  await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
+  await page.locator('[data-plugin-panel]').waitFor()
+  // Electron collects the window drag boxes again only when a computed region changes. The launcher withdraws its
+  // box for the time of a window resize and declares it again where the resize left it.
+  await launcher.evaluate((node) => {
+    const regions: string[] = []
+    Reflect.set(window, '__launcherRegions', regions)
+    new MutationObserver(() => { regions.push(getComputedStyle(node).getPropertyValue('-webkit-app-region')) })
+      .observe(node, { attributes: true, attributeFilter: ['data-resizing'] })
+  })
+  /** Resize the viewport and wait until the launcher has withdrawn and declared its box again. */
+  const resize = async (width: number, height: number): Promise<void> => {
+    await page.evaluate(() => { (Reflect.get(window, '__launcherRegions') as string[]).length = 0 })
+    await page.setViewportSize({ width, height })
+    await expect.poll(() => page.evaluate((): unknown => Reflect.get(window, '__launcherRegions'))).toEqual(['none', 'no-drag'])
+  }
+  await resize(900, 900)
+  expect(await corner()).toEqual([850, 92])
+  await drag(867, 117)
+  await expect.poll(corner).toEqual([850, 100])
+  /** Whether a press at a viewport point, 110px below the viewport's top, would drag the window. */
+  const dragsWindow = async (x: number): Promise<boolean> => isDraggableAt((await collectWindowSurface(page)).regions, x, 110)
+  expect(await dragsWindow(840)).toBe(true)
+  expect(await dragsWindow(855)).toBe(false)
+  // A press withdraws the launcher's box as well, and the release declares it again.
+  await page.mouse.move(855, 110)
   await page.mouse.down()
-  expect(await dragsWindow(left + 17)).toBe(true)
+  expect(await dragsWindow(855)).toBe(true)
   await page.mouse.up()
-  expect(await dragsWindow(left + 17)).toBe(false)
+  expect(await dragsWindow(855)).toBe(false)
+  await page.keyboard.press('Escape')
+  await page.getByRole('menu').waitFor({ state: 'detached' })
+  // A resize that changes only the height moves the launcher and no drag row.
+  await resize(900, 520)
+  expect(await corner()).toEqual([850, 96])
+  expect(await dragsWindow(855)).toBe(false)
   expect(tripwire.pageErrors).toEqual([])
 })
 
@@ -154,8 +202,8 @@ it('drags the launcher by touch in a phone viewport, where a tap still opens the
   }
   /** Put one finger on the launcher's centre, move it to a viewport point, rest it there, and lift it. */
   const swipe = async (x: number, y: number): Promise<void> => {
-    const box = (await launcher.boundingBox())!
-    const from = { x: box.x + 17, y: box.y + 17 }
+    const [left, top] = await corner()
+    const from = { x: left + 17, y: top + 17 }
     await touch('touchStart', from)
     for (let step = 1; step <= 5; step += 1) {
       await touch('touchMove', { x: from.x + (x - from.x) * step / 5, y: from.y + (y - from.y) * step / 5 })
@@ -172,19 +220,19 @@ it('drags the launcher by touch in a phone viewport, where a tap still opens the
     await menu.waitFor()
     const list = (await menu.boundingBox())!
     expect(list.x).toBeGreaterThanOrEqual(12)
-    expect(list.x + list.width).toBeLessThanOrEqual(378)
-    expect(list.y + list.height).toBeCloseTo(790, 0)
+    expect(Math.round(list.x + list.width)).toBe(374)
+    expect(Math.round(list.y + list.height)).toBe(790)
     expect(await page.getByRole('tooltip').count()).toBe(0)
     // A finger that slides 6px during a tap still taps: the list closes and the launcher stays.
     await touch('touchStart', { x: 357, y: 811 })
-    await touch('touchMove', { x: 351, y: 811 })
+    await touch('touchMove', { x: 357, y: 805 })
     await touch('touchEnd')
     await menu.waitFor({ state: 'detached' })
     expect(await corner()).toEqual([340, 794])
 
     // Lifting the finger after a drag opens no list; the next tap does.
     await swipe(197, 431)
-    await expect.poll(corner).toEqual([180, 414])
+    await expect.poll(corner).toEqual([340, 414])
     expect(await launcher.getAttribute('aria-expanded')).toBe('false')
     await launcher.tap()
     await menu.waitFor()
@@ -193,9 +241,9 @@ it('drags the launcher by touch in a phone viewport, where a tap still opens the
 
     await page.reload({ waitUntil: 'load' })
     await launcher.waitFor()
-    expect(await corner()).toEqual([180, 414])
-    // A finger lifted at the viewport's corner leaves the launcher at the margin.
-    await swipe(389, 843)
+    expect(await corner()).toEqual([340, 414])
+    // A finger lifted below the viewport's bottom margin leaves the launcher at the margin.
+    await swipe(357, 843)
     await expect.poll(corner).toEqual([340, 794])
     expect(tripwire.pageErrors).toEqual([])
   } catch (error) {
