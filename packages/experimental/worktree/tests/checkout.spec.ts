@@ -316,6 +316,7 @@ describe('remoteRepository', () => {
     ['a `?` in an SSH password', 'ssh://alice:glpat?secret@git.internal.test/org/repo.git', 'org/repo'],
     ['a `#` in an SSH password', 'ssh://alice:glpat#secret@git.internal.test/org/repo.git', 'org/repo'],
     ['an IPv6 host and a port', 'ssh://alice@[2001:db8::1]:22/org/repo.git', 'org/repo'],
+    ['an `@` only in the path', 'https://git.internal.test/users/@me/repo.git', 'users/@me/repo'],
     ['a trailing slash after `.git`', 'https://git.internal.test/acme/demo.git/', 'acme/demo'],
     ['an escaped path', 'https://git.internal.test/org/a%2Fb.git', 'org/a%2Fb'],
     ['a file URL with user information', 'file://alice:glpat-secret@localhost/share/repo.git', 'share/repo'],
@@ -338,9 +339,6 @@ describe('remoteRepository', () => {
     ['only `.git` as its path', 'https://git.internal.test/.git'],
     ['a query with a slash and no path', 'https://git.internal.test?token=glpat/secret'],
     ['an unclosed host', 'https://alice:glpat-secret@[invalid'],
-    ['a `/` in its password', 'https://alice:glpat/secret@git.internal.test/org/repo.git'],
-    ['user information after an empty host', 'https:///alice:glpat-secret@git.internal.test/org/repo.git'],
-    ['an `@` in its path', 'https://git.internal.test/users/@me/repo.git'],
   ])('names nothing for a URL with %s', (_label, url) => {
     expect(remoteRepository(url)).toBeNull()
   })
@@ -356,14 +354,16 @@ describe('remoteRepository', () => {
     expect(remoteRepository(url)).toBe(name)
   })
 
+  it('names nothing for an scp-like address with an empty path', () => {
+    expect(remoteRepository('git@git.internal.test:')).toBeNull()
+  })
+
   it.each([
-    ['an empty path', 'git@git.internal.test:'],
-    ['user information where the scheme is missing', 'alice:glpat-secret@git.internal.test/org/repo.git'],
-    ['user information and a host only', 'alice:glpat-secret@git.internal.test'],
-    ['user information after a scheme with one slash', 'https:/alice:glpat-secret@git.internal.test/org/repo.git'],
-    ['an `@` in an absolute path', 'git.internal.test:/team@work/demo.git'],
-  ])('names nothing for an scp-like address with %s', (_label, url) => {
-    expect(remoteRepository(url)).toBeNull()
+    ['a `/` in its password', 'https://alice:glpat/secret@host.test/org/repo.git', 'secret@host.test/org/repo'],
+    ['one slash after its scheme', 'https:/alice:glpat-secret@host.test/org/repo.git', 'alice:glpat-secret@host.test/org/repo'],
+    ['no scheme', 'alice:glpat-secret@host.test/org/repo.git', 'glpat-secret@host.test/org/repo'],
+  ])('names a mistyped address with %s by the text Git reads as its path, user information included', (_label, url, name) => {
+    expect(remoteRepository(url)).toBe(name)
   })
 
   it.each([

@@ -50,14 +50,10 @@ const HTTP_QUERY = /[?#].*$/
 /** The scp-like `[user@]host:path`, whose host can be a bracketed IPv6 address; a Windows drive path is none. */
 const SCP_PATH = /^(?![A-Za-z]:[\\/])(?:[^/:]*@)?(?:\[[^\]/]*\]|[^/:[\]]+):(?<path>.*)$/
 
-/**
- * The name a network address's path gives a repository: without leading slashes and a trailing `.git`. Null when
- * nothing is left and when the path contains `@`: user information ends in `@`, and a mistyped address, such as one
- * with a `/` in its password or without its scheme, puts it in what Git reads as the path.
- */
+/** The name a network address's path gives a repository: without leading slashes and a trailing `.git`, or null when nothing is left. */
 function pathName(path: string): string | null {
   const name = path.replace(/^\/+/, '').replace(/\.git\/?$/, '')
-  return name === '' || name.includes('@') ? null : name
+  return name === '' ? null : name
 }
 
 /**
@@ -70,7 +66,9 @@ function pathName(path: string): string | null {
  * - an scp-like `[user@]host:path` names its path;
  * - anything else is a local path, named as Git configures it.
  *
- * A URL and an scp-like address name nothing when the path is empty or contains `@`.
+ * A URL and an scp-like address name nothing when the path is empty. A mistyped address, such as a URL with a `/`
+ * in its password or without its scheme, is named by the text Git reads as its path, which then holds user
+ * information.
  * @param url - the remote's URL, or undefined for a remote without one.
  * @returns the name, or null for a remote without a URL and for an address that names nothing.
  */

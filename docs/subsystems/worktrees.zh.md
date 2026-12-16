@@ -133,7 +133,7 @@ interface WorktreeCleanup {
 
 服务在两个时机之一创建所请求的工作树。让消息等待的消费方在自己的 `agent/inbox/inserted` 监听器中调用 `ctx.worktrees.holdTurn`，[工作树界面](#worktree-surfaces)就是这样做的：Agent 空闲时，服务在这次投递唤醒 [Agent](../../packages/core/agent/README.zh.md) 之前启动它的维护任务，暂留这条消息的这一轮并创建工作树；尝试失败或被停止后，等待 `retry` 或请求被撤回。对在所创建工作树中工作的 Session，这次暂留会检查该工作树；目录已不存在时，等待 `restoreMissing` 重新检出它，或 `continueInProject` 把 Session 移到源检出目录。没有这类消费方的组合中，消息不会等待。对于没有被暂留的消息，由第一个步骤提议创建工作树。第一个轮次已开始或工作树已创建之后，`request` 与 `cancel` 会拒绝。暂留之外的 `restoreMissing` 与 `continueInProject` 以 Session 的 Agent 的维护任务运行，因此其他客户端发来的消息会等它们完成。
 
-`sessionState` 报告未完成的请求、已创建的工作树、正在进行的创建或恢复、最近一次失败的尝试、已不存在的工作树，以及消息在等待什么；每次变化由 `worktree/session-changed` 通知。`inspectSource` 读取新工作树将从中开始的检出目录，以及 Session 的沙箱是否允许在那里创建工作树；`checkMissing` 记录 Session 所在的工作树是否已不存在；`baseBranches` 列出工作树可以作为起点的分支，并用获取地址的路径命名各远程的仓库，路径为空或含有 `@` 时不命名，因此列表中没有远程 URL。每个查询都在 Session 的沙箱策略下运行 Git，并受 `queryTimeoutMs` 限制。
+`sessionState` 报告未完成的请求、已创建的工作树、正在进行的创建或恢复、最近一次失败的尝试、已不存在的工作树，以及消息在等待什么；每次变化由 `worktree/session-changed` 通知。`inspectSource` 读取新工作树将从中开始的检出目录，以及 Session 的沙箱是否允许在那里创建工作树；`checkMissing` 记录 Session 所在的工作树是否已不存在；`baseBranches` 列出工作树可以作为起点的分支，并用获取地址的路径命名各远程的仓库，地址没有路径时不命名，因此列表中没有远程 URL。每个查询都在 Session 的沙箱策略下运行 Git，并受 `queryTimeoutMs` 限制。
 
 ```ts type-equiv
 /** The worktree a Session requested before its first step, created, and entered. */
@@ -326,8 +326,8 @@ interface WorktreeRemoteBranches {
   /**
    * The repository the remote's fetch address names, as a path and never as a URL: the path of a `scheme://` URL or
    * of an scp-like address without user, host, an http query, and a trailing `.git`, such as `owner/name`; a local
-   * path as Git configures it; or null for a remote without a URL, an address whose path is empty or contains `@`,
-   * and a remote helper address that wraps anything but a `scheme://` URL.
+   * path as Git configures it; or null for a remote without a URL, an address without a path, and a remote helper
+   * address that wraps anything but a `scheme://` URL.
    */
   readonly repository: string | null
   /** Branches named `<remote>/<branch>`, most recently committed first, at most `maxBaseBranches`. */

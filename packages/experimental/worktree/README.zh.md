@@ -62,7 +62,7 @@ Git 与目录分配通过挂载的子进程及沙箱提供方执行，沿用调�
 
 恢复在修改前记录 `restoring`，仅在成功后记录 `restored`，投影在重载后保留未完成的恢复。目录存在本身不能放行等待中的消息：检出根目录与共享 Git 目录必须与记录的工作树一致。服务释放时先取消并等待所有创建、恢复与等待任务结束，再释放投影。
 
-`checkMissing` 在以下情况判定工作树缺失：Session 的目录位于所创建的工作树内，并且 `ctx.fs.lstat` 在那里找不到目录，或该目录不是所记录仓库的检出；再由源仓库中的 `show-ref` 判断分支是否还在。源仓库中的命令在 Session 的策略下运行，边界是该仓库，因为 Session 自身的根就是那个缺失的目录。`baseBranches` 在 `maxBaseListBytes` 以内对 `refs/heads/` 与 `refs/remotes/` 运行 `for-each-ref --sort=-committerdate`，从 `refs/remotes/<remote>/HEAD` 取每个远程的默认分支，略过其他符号引用与未配置远程的分支，按当前分支跟踪的远程、`origin`、其余远程的顺序排列，并用获取地址的路径命名各远程的仓库，不含用户、主机与 http 查询串，因此列表中只有路径，没有远程 URL：本地路径按 Git 的配置给出，路径为空或含有 `@` 的地址，以及包裹的不是 `scheme://` URL 的远程助手地址，不给出仓库名；带名称的 `request` 按 Git 的分支名规则检查名称，并在检出中运行 `show-ref`。这些查询各自在 `queryTimeoutMs` 后结束。
+`checkMissing` 在以下情况判定工作树缺失：Session 的目录位于所创建的工作树内，并且 `ctx.fs.lstat` 在那里找不到目录，或该目录不是所记录仓库的检出；再由源仓库中的 `show-ref` 判断分支是否还在。源仓库中的命令在 Session 的策略下运行，边界是该仓库，因为 Session 自身的根就是那个缺失的目录。`baseBranches` 在 `maxBaseListBytes` 以内对 `refs/heads/` 与 `refs/remotes/` 运行 `for-each-ref --sort=-committerdate`，从 `refs/remotes/<remote>/HEAD` 取每个远程的默认分支，略过其他符号引用与未配置远程的分支，按当前分支跟踪的远程、`origin`、其余远程的顺序排列，并用获取地址的路径命名各远程的仓库，不含用户、主机与 http 查询串，因此列表中只有路径，没有远程 URL：本地路径按 Git 的配置给出，没有路径的地址，以及包裹的不是 `scheme://` URL 的远程助手地址，不给出仓库名；带名称的 `request` 按 Git 的分支名规则检查名称，并在检出中运行 `show-ref`。这些查询各自在 `queryTimeoutMs` 后结束。
 
 | 源码 | 职责 |
 |---|---|

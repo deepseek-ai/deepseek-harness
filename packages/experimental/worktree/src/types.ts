@@ -256,8 +256,8 @@ export interface WorktreeRemoteBranches {
   /**
    * The repository the remote's fetch address names, as a path and never as a URL: the path of a `scheme://` URL or
    * of an scp-like address without user, host, an http query, and a trailing `.git`, such as `owner/name`; a local
-   * path as Git configures it; or null for a remote without a URL, an address whose path is empty or contains `@`,
-   * and a remote helper address that wraps anything but a `scheme://` URL.
+   * path as Git configures it; or null for a remote without a URL, an address without a path, and a remote helper
+   * address that wraps anything but a `scheme://` URL.
    */
   readonly repository: string | null
   /** Branches named `<remote>/<branch>`, most recently committed first, at most `maxBaseBranches`. */
