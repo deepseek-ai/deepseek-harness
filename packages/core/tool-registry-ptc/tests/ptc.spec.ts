@@ -3869,6 +3869,7 @@ describe('per-program execution controls', () => {
       expect(capabilitiesSpy).toHaveBeenCalledTimes(1)
       expect(observedParentHost).toEqual({ id: hostId })
       expect(observedMode).toBe('workspace-write')
+      expect(runtime.lastRequest?.sandboxPolicy?.mode).toBe('read-only')
       expect(requests[0]?.reason).toBe('escalate sandbox to workspace-write on Remote GPU in /srv/remote-default: Write build artifact on remote')
       expect(requests[0]?.displayReason?.en).toContain('Remote GPU')
       expect(requests[0]?.displayReason?.en).toContain('/srv/remote-default')
@@ -3882,6 +3883,7 @@ describe('per-program execution controls', () => {
       expect(explicitDirRun).toMatchObject({ isError: false, value: { logs: ['danger-full-access'] } })
       expect(capabilitiesSpy).toHaveBeenCalledTimes(1)
       expect(observedMode).toBe('danger-full-access')
+      expect(runtime.lastRequest?.sandboxPolicy?.mode).toBe('read-only')
       expect(requests[1]?.reason).toBe('escalate sandbox to danger-full-access on Remote GPU in /srv/custom-dir: Override target cwd')
 
       const askedEvents = session.snapshotEvents().filter(

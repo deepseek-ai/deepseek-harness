@@ -789,6 +789,7 @@ export function createRunCodeTransport(
                 state.runtimes.add(provider)
               }
             }
+            const runtimePolicy = exec.host === undefined ? policy : standingPolicy
             const spec = runtime.resolve({
               program: args.code,
               discardCompletion: true,
@@ -800,7 +801,7 @@ export function createRunCodeTransport(
               }],
               signal: runController.signal,
               ...cwd !== undefined ? { cwd } : {},
-              ...policy !== undefined ? { sandboxPolicy: policy } : {},
+              ...runtimePolicy !== undefined ? { sandboxPolicy: runtimePolicy } : {},
               ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {},
             })
             maxSubCalls = spec.timeoutMs === null ? Infinity
