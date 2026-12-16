@@ -11,7 +11,7 @@ import { en } from '../src/client/locales.ts'
 import type { AutoReviewSettings } from '../src/client/ReviewSettings.tsx'
 
 const t = makeTranslate(en) as AutoConfirmationProps['t']
-const COST = 'Using the same model as the conversation adds 40–80% in token costs'
+const COST = 'Using the same model as the conversation adds 30–40% in token costs'
 const FLASH = { provider: 'p', model: 'flash' }
 const CATALOG: ModelCatalog = {
   default: { provider: 'p', model: 'm' },
