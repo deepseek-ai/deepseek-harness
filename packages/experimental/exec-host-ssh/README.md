@@ -48,6 +48,7 @@ Install `ssh` and `ssh-keygen` locally and mount this provider beside the regist
 | `bootstrap.node.file` | Omitted | Local path to a trusted, unpacked Node executable for the destination; do not combine with `node` |
 | `bootstrap.node.downloadTimeoutMs` | 12000 | Separate download budget for the destination and the host |
 | `configFile` | OpenSSH search | Configuration passed with `-F` to every SSH operation |
+| `connectTimeoutMs` | 10000 | Time in milliseconds for each OpenSSH connection attempt, passed as OpenSSH's `ConnectTimeout`; rounded up to whole seconds |
 | `hostKeys` | `[]` | Verified `SHA256:` fingerprints accepted for unknown hosts |
 | `knownHostsFile` | `$DSH_HOME/state/exec-host-ssh/known_hosts` | File receiving explicitly trusted keys |
 | `ssh`, `sshKeygen` | `ssh`, `ssh-keygen` | Executable argv prefixes without options |
@@ -65,6 +66,8 @@ The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-exec-
 ### Connection progress
 
 While a connection opens, the provider reports that it entered the `connect`, `platform`, `node`, `daemon` and `ripgrep` stages, and diagnostic log lines, through the [open's progress reporter](../exec-host/README.md#registry-and-execution). The registry adds the `start` stage. Logs name the resolved SSH destination, the platform and version, the Node and `rg` used from the destination's `PATH`, the cache hit or the download and upload path, the installed paths, and the failure cause; they contain no credentials. Cancelling the opening call aborts the running SSH commands once no other call waits for the same open. A nonfatal ripgrep failure logs a warning while the connection still succeeds, and a later open on the same provider logs that it skips ripgrep setup and omits the stage.
+
+Each SSH connection attempt, including the host-key fetch of an unknown host and an SCP copy, is limited by `connectTimeoutMs`, 10 seconds by default. The provider passes the value to OpenSSH as `ConnectTimeout`, which OpenSSH documents to cover connecting and the initial protocol handshake and key exchange, and rounds a partial second up. The provider's option takes precedence over `ConnectTimeout` in the SSH configuration file. This limit applies to connecting: the registry's `connectTimeoutMs` separately bounds the whole open, including bootstrap transfers, and neither deadline includes waiting for a person to confirm an unknown host key. Commands on an open connection have no such limit.
 
 ### Host keys
 
@@ -92,7 +95,7 @@ After SSH host verification, the provider detects the destination OS and archite
 
 The default release uses pinned Node SHA-256 checksums for macOS x64/ARM64, Windows x64/ARM64, and Linux x64 (glibc or musl), ARM64 (glibc), ppc64le, and s390x. For another release, use an exact version compatible with the daemon (`^24.22.3 || >=26.13.1`). The first configured HTTPS source is trusted to supply its `SHASUMS256.txt`; other sources supply only the matching bytes. If the provider recognizes the target but there is no compatible archive, set `bootstrap.node.file` to a trusted unpacked Node executable for that target and version. A target without a managed build that can run POSIX shell commands or Windows PowerShell, such as another Unix, connects with a compatible Node on its `PATH`; otherwise set `node` to an already installed remote executable. Do not combine `bootstrap.node.file` with `node`.
 
-On macOS and Linux, the remote download uses `curl`, and the installer needs `tar` for archives and `sha256sum` or `shasum` for checksums. Native Windows needs Windows PowerShell; remote downloading also needs `curl.exe` 8.4 or newer to enforce the download size limit. The registry's `connectTimeoutMs` defaults to 60 seconds and covers Node acquisition, SSH upload, daemon installation, and optional ripgrep installation together. Increase it for slower links or a larger `bootstrap.node.downloadTimeoutMs`.
+On macOS and Linux, the remote download uses `curl`, and the installer needs `tar` for archives and `sha256sum` or `shasum` for checksums. Native Windows needs Windows PowerShell; remote downloading also needs `curl.exe` 8.4 or newer to enforce the download size limit. The registry's `connectTimeoutMs` defaults to 60 seconds and covers Node acquisition, SSH upload, daemon installation, and optional ripgrep installation together. Increase it for slower transfers or a larger `bootstrap.node.downloadTimeoutMs`; connection setup uses the provider's `connectTimeoutMs` instead.
 
 ### Daemon bootstrap
 

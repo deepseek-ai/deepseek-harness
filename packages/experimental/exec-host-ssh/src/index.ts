@@ -16,7 +16,8 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import {
-  commandRunner, describeEnd, fetchHostKeys, isKnownHost, remoteCommand, resolveDestination, sshOptionQuote,
+  commandRunner, connectTimeoutOption, describeEnd, fetchHostKeys, isKnownHost, remoteCommand, resolveDestination,
+  sshOptionQuote,
   type CommandRunner, type RemoteDaemon, type ScannedKey, type SshDestination,
 } from './openssh.ts'
 import { bootstrapDaemon, loadDaemon, type Installation } from './bootstrap/daemon.ts'
@@ -92,10 +93,19 @@ export interface Config {
   hostKeys: string[]
   /** Absolute known_hosts file where trusted keys are recorded; read before the user's own files. Omission uses the DSH state directory. */
   knownHostsFile?: string
-  /** `ssh` argv prefix; it cannot contain options, so the transport's host-key options always apply. Use ssh_config for options. */
+  /**
+   * `ssh` argv prefix; it cannot contain options, so the transport's host-key and connection-timeout options always
+   * apply. Use ssh_config for other options.
+   */
   ssh: string[]
   /** `ssh-keygen` argv prefix. */
   sshKeygen: string[]
+  /**
+   * Time in milliseconds for each OpenSSH connection to the destination, passed to OpenSSH as `ConnectTimeout` and
+   * rounded up to whole seconds. OpenSSH documents that option to cover connecting and the initial protocol handshake
+   * and key exchange. This limit does not include waiting for host-key confirmation, bootstrap transfers or commands.
+   */
+  connectTimeoutMs: number
   /**
    * `scp` argv prefix without options, such as `['scp']`, which copies files with OpenSSH `scp`. The default, an empty
    * prefix, copies through the daemon, as a missing executable does.
@@ -164,6 +174,7 @@ export const Config: schema<Partial<Config>, Config> = schema.object({
   knownHostsFile: schema.string().pattern(process.platform === 'win32' ? /^(?:[a-zA-Z]:[\\/]|\\\\|\/)/ : /^\//),
   ssh: schema.array(schema.string().min(1).pattern(/^[^-]/)).min(1).default(['ssh']),
   sshKeygen: schema.array(schema.string().min(1).pattern(/^[^-]/)).min(1).default(['ssh-keygen']),
+  connectTimeoutMs: schema.natural().min(1).max(2_147_483_647).default(10_000),
   scp: schema.array(schema.string().min(1).pattern(/^[^-]/)).default([]),
   killGraceMs: schema.natural().min(1).max(2_147_483_647).default(2000),
   maxOutputBytes: schema.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(64 * 1024),
@@ -197,7 +208,7 @@ const configSchema = z.object({
   }).prefault({}),
   hostKeys: z.array(z.string().startsWith('SHA256:')),
   knownHostsFile: z.string().refine(isAbsolute, 'knownHostsFile must be an absolute path').optional(),
-  ssh: argv, sshKeygen: argv, scp: z.union([z.tuple([]), argv]).default([]),
+  ssh: argv, sshKeygen: argv, connectTimeoutMs: timeoutMs.default(10_000), scp: z.union([z.tuple([]), argv]).default([]),
   killGraceMs: z.number().int().positive().max(2_147_483_647), maxOutputBytes: z.number().int().positive(),
 }).strict().superRefine((value, context) => {
   if (value.node !== undefined && value.bootstrap.node.file !== undefined) {
@@ -250,7 +261,7 @@ export function apply(ctx: Context, config: Config): void {
     progress.log('info', `SSH destination ${resolved.host} -> ${destination.hostname}:${destination.port}`)
     await trust(run, resolved, knownHostsFile, destination, context)
     progress.log('info', 'SSH host key is trusted')
-    return sshConnectionOptions([knownHostsFile, ...destination.userKnownHostsFiles])
+    return sshConnectionOptions([knownHostsFile, ...destination.userKnownHostsFiles], resolved.connectTimeoutMs)
   }
   // A daemon this provider cannot reconcile is reported once: later opens fail with that report instead of repeating
   // the SSH round trips, and only a provider reload clears it, including after the file is replaced.
@@ -382,9 +393,10 @@ async function record(file: string, keys: readonly ScannedKey[]): Promise<void> 
   await appendFile(file, keys.map(key => `${key.line}\n`).join(''), { mode: 0o600 })
 }
 
-function sshConnectionOptions(knownHostsFiles: readonly string[]): string[] {
+function sshConnectionOptions(knownHostsFiles: readonly string[], connectTimeoutMs: number): string[] {
   return ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-    '-o', `UserKnownHostsFile=${knownHostsFiles.map(sshOptionQuote).join(' ')}`]
+    '-o', `UserKnownHostsFile=${knownHostsFiles.map(sshOptionQuote).join(' ')}`,
+    '-o', connectTimeoutOption(connectTimeoutMs)]
 }
 
 function scpOperands(host: string, { localPath, remotePath, direction }: ExecHostCopyRequest): readonly [string, string] | undefined {
