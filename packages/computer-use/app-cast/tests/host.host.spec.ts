@@ -353,6 +353,38 @@ test('siblings keep their channels while a later parent covers them and reappear
   expect(limited.map(item => item.window?.title)).toEqual(['Window C', 'Window X'])
 })
 
+test.each(['closes', 'expires'])('the parent overlay follows alternating visits and returns when the child %s', async (end) => {
+  if (end === 'expires') useClock()
+  const f = macViewer()
+  const pointer = overlaySource(f.ctx)
+  const targets = () => pointer.watch.mock.calls.filter(([target]) => target.documentId === 'A').map(([target]) => target.windowId)
+  await f.next()
+  await f.access('A')()
+  const parent = await f.state('streaming')
+  const finishChild = f.access('B')
+  await f.until(states => states.some(item => item.active))
+  await finishChild()
+  const finishParent = f.access('A')
+  await f.next()
+  expect(targets()).toEqual(['A', 'B', 'A'])
+  await f.access('B')()
+  await f.next()
+  expect(targets()).toEqual(['A', 'B', 'A', 'B'])
+  const stale = pointer.watch.mock.calls.at(-1)![1]
+  pointer.show(10)
+  expect((await f.next())[0]?.overlays?.[0]?.data).toEqual({ x: 10 })
+
+  if (end === 'expires') await vi.advanceTimersByTimeAsync(60000)
+  else f.send({ event: 'ended', cast: f.starts().find(cmd => cmd.windowId === 'B')!.cast, reason: 'window-closed' })
+  const restored = await f.until(() => f.frames.close.mock.calls.length === 1)
+  expect(restored).toEqual([{ ...parent, active: true }])
+  expect(targets()).toEqual(['A', 'B', 'A', 'B', 'A'])
+  pointer.show(20)
+  stale({ data: { x: 99 } })
+  expect((await f.next())[0]?.overlays?.[0]?.data).toEqual({ x: 20 })
+  await finishParent()
+})
+
 test('a child keeps its own operation and outlives the parent idle deadline', async () => {
   useClock()
   const run = vi.spyOn(DesktopCapture.prototype, 'run')

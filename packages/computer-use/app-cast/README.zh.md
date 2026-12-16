@@ -59,7 +59,7 @@ node packages/computer-use/app-cast/native/build.mjs
 
 直接访问正在投屏的文档会立即更新其活动状态，即使其他窗口仍在查找。Host 按访问顺序决定淘汰哪个预览。查找超过总时限至多让对应的预览失败。helper 继续服务其他预览，Host 丢弃迟到的应答。helper 退出或错过其他时限，会让它服务的预览全部失败。此后的重试或下一次窗口访问会启动新的 helper。
 
-Host 插件通过 `ctx.appCastOverlays.register({ key, watch })` 为预览提供数据。在 `ctx.inject(['appCastOverlays'], …)` 内通过 `scope.effect` 注册。每个键只能注册一次。`watch(target, changed)` 接收会话、目标窗口和所属文档，返回取消订阅的函数。调用 `changed({ data, rect })` 发布最新快照，传入 `undefined` 隐藏。数据字段可用字符串、数值和布尔值。可选的 `rect` 相对文档左上角定位，省略时覆盖整个文档。原生窗口标识留在 Host。
+Host 插件通过 `ctx.appCastOverlays.register({ key, watch })` 为预览提供数据。在 `ctx.inject(['appCastOverlays'], …)` 内通过 `scope.effect` 注册。每个键只能注册一次。`watch(target, changed)` 接收会话、目标窗口和所属文档，返回取消订阅的函数。调用 `changed({ data, rect })` 发布最新快照，传入 `undefined` 隐藏。数据字段可用字符串、数值和布尔值。可选的 `rect` 相对文档左上角定位，省略时覆盖整个文档。多个窗口共用预览时，叠加层跟随最近访问的窗口。该窗口关闭或到期后，叠加层改为跟随剩余窗口中最近访问的一个。原生窗口标识留在 Host。
 
 客户端为每个快照调用 `app-cast.overlay` 插槽中同键的绘制组件。组件通过父级参数接收 `data`、目标区域的 `width`、`height` 和预览帧率 `frameRate`，负责校验数据和绘制。各层按注册顺序叠在视频上，随预览缩放，不接收鼠标输入。组件卸载或数据源退出时，窗口视频和其他图层继续工作。
 

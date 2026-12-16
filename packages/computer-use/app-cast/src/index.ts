@@ -78,7 +78,9 @@ interface Capture {
   idleTimer?: ReturnType<typeof setTimeout>
   closing?: Promise<void>
   work: Promise<void>
+  /** Last CUA target of this capture, preserved while its preview follows a child. */
   overlayTarget?: string
+  subscribedTarget?: string
   readonly overlays: Map<AppCastOverlaySource, OverlaySlot>
 }
 interface Viewer {
@@ -340,17 +342,23 @@ export default class AppCast extends TypertRemoteService {
   }
 
   private setOverlayTarget(capture: Capture, target: string | undefined): void {
-    if (capture.overlayTarget === target) return
-    for (const source of capture.overlays.keys()) this.unsubscribe(capture, source)
     if (target === undefined) delete capture.overlayTarget
+    else capture.overlayTarget = target
+    this.followOverlay(capture, target)
+  }
+
+  private followOverlay(capture: Capture, target: string | undefined): void {
+    if (capture.subscribedTarget === target) return
+    for (const source of capture.overlays.keys()) this.unsubscribe(capture, source)
+    if (target === undefined) delete capture.subscribedTarget
     else {
-      capture.overlayTarget = target
+      capture.subscribedTarget = target
       for (const source of this.sources.values()) this.subscribe(capture, source)
     }
   }
 
   private subscribe(capture: Capture, source: AppCastOverlaySource): void {
-    const windowId = capture.overlayTarget
+    const windowId = capture.subscribedTarget
     if (windowId === undefined) return
     const slot: OverlaySlot = {}
     capture.overlays.set(source, slot)
@@ -529,7 +537,7 @@ export default class AppCast extends TypertRemoteService {
           yield shown.map((item) => {
             const group = live.filter(other => targets.get(other) === item)
             const latest = group.reduce((last, next) => last.visit > next.visit ? last : next, item)
-            if (latest !== item) this.setOverlayTarget(item, latest.overlayTarget)
+            this.followOverlay(item, latest.overlayTarget)
             return { ...this.snapshot(item), active: item.state.active || group.some(other => other.state.active) }
           })
         } else await new Promise<void>((resolve) => { viewer.wake = resolve })
