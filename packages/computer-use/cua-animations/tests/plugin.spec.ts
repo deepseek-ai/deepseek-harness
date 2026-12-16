@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
+import type { AppCastOverlaySource } from '@deepseek-ai/dsh-app-cast'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CuaOperationPrepareEvent, CuaOperationSubmitEvent } from '@deepseek-ai/dsh-cua'
@@ -66,6 +67,7 @@ test('the prepared operation waits for the animator to answer its pointer instru
   expect(prepared).toBe(false)
   animator.answer(1)
   await preparing
+  expect(animator.received.map(message => message.method)).toEqual(['point'])
   // The animator is the executable that this package's native build leaves for the Host's platform.
   const executable = animatorExecutable(fileURLToPath(new URL('..', import.meta.url)), process.platform, process.arch)
   expect(p.specs).toEqual([expect.objectContaining({ argv: [executable], graceMs: 2500 })])
@@ -297,4 +299,68 @@ test('the animation preference declares availability and switches the animator t
   restarted.answer(7)
   await plugin.dispose()
   expect(ctx.events.dispatch('parallel', ['cua/operation-prepare'])).toHaveLength(0)
+})
+
+test('cursor watches do not launch the animator, follow replacements and end independently', async () => {
+  const { ctx, p, warn } = await fixture()
+  const unregister = vi.fn(() => {})
+  const register = vi.fn<Context['appCastOverlays']['register']>(() => unregister)
+  const withdraw = ctx.provide('appCastOverlays', { register })
+  await vi.waitFor(() => { expect(register).toHaveBeenCalledOnce() })
+  const service: AppCastOverlaySource = register.mock.calls[0]![0]
+  const target = { sessionId: session, windowId: '42', documentId: '21' }
+  const changed = vi.fn()
+  const stop = service.watch(target, changed)
+  expect(p.spawn).not.toHaveBeenCalled()
+  const pending = ctx.parallel('cua/operation-prepare', input)
+  const animator = await p.animator(0)
+  expect(await animator.at(0)).toEqual({ id: 2, method: 'watch', watch: 1, owner: session, window: '42', document: '21' })
+  animator.answer(2)
+  const rect = { x: 40, y: 10, width: 90, height: 100 }
+  expect(service.key).toBe('cua-pointer')
+  const motion = (sequence: number) => ({
+    sequence, startedAt: 1000, reducedMotion: false, fromX: 0, fromY: 1, x: 40, y: 30, toX: 40, toY: 30,
+    travelMs: 100, dragMs: 0, clicks: 1, holdMs: 0,
+  })
+  const announce = (watch: number, sequence: number | null) => {
+    const cursor = sequence === null ? null : motion(sequence)
+    animator.stdout.write(JSON.stringify({ event: 'cursor', watch, cursor, rect: watch === 1 ? rect : null }) + '\n')
+  }
+  announce(1, 301)
+  expect(changed).toHaveBeenCalledWith({ data: motion(301), rect })
+  animator.answer(3)
+  await pending
+  expect(animator.received.map(message => message.method)).toEqual(['watch', 'point'])
+  const failing = new Error('viewer failed')
+  const other = service.watch({ ...target, sessionId: child, documentId: '42' }, () => { throw failing })
+  animator.answer((await animator.at(2)).id)
+  announce(4, 302)
+  expect(warn).toHaveBeenCalledWith(failing)
+  other()
+  expect(await animator.at(3)).toEqual({ id: 6, method: 'unwatch', watch: 4 })
+  animator.answer(6)
+  announce(4, 303)
+  expect(warn).toHaveBeenCalledTimes(1)
+  announce(1, null)
+  expect(changed).toHaveBeenLastCalledWith(undefined)
+  announce(1, 304)
+  animator.exit.resolve({ exitCode: 0, signal: null })
+  await vi.waitFor(() => { expect(changed).toHaveBeenLastCalledWith(undefined) })
+  const next = ctx.parallel('cua/operation-prepare', input)
+  const restarted = await p.animator(1)
+  expect(await restarted.at(0)).toMatchObject({ method: 'watch', watch: 1 })
+  restarted.answer(7)
+  restarted.answer(8)
+  await next
+  stop()
+  stop()
+  restarted.answer((await restarted.at(2)).id)
+  expect(restarted.received).toHaveLength(3)
+  const leave = service.watch(target, changed)
+  restarted.answer((await restarted.at(3)).id)
+  restarted.exit.resolve({ exitCode: 0, signal: null })
+  await vi.waitFor(() => { expect(changed).toHaveBeenCalledTimes(5) })
+  leave()
+  withdraw()
+  await vi.waitFor(() => { expect(unregister).toHaveBeenCalledOnce() })
 })

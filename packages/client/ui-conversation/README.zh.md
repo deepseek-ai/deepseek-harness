@@ -78,6 +78,8 @@ root 作用域的 hoc Slot `conversation.hero.frame` 在所有阶段都包裹滚
 
 root 作用域的 hoc Slot `conversation.hero.headline` 包裹独立 Conversation 空白首页的默认标题文字。省略 `children` 的层会替换这段文字；它渲染的内容成为标题组的子项，继承标题的字体样式，其后仍是预览版徽标。所有者提供的 `headline` 和嵌入式实例在该 Slot 之外渲染。没有层时，标题保持原样。
 
+输入框上方的新会话行包含工作区控件、模式控件和 `conversation.hero.options` 列表。Session 作用域的 `conversation.hero.workspace.mark` 列表渲染在工作区控件内部、其文件夹图标之前：标记把插件对这个 Session 所知的信息加到工作区的名称上，例如其工具调用所在的机器。只有在注册了条目、控件显示的是这个 Session 的工作区、并且没有已选中的工作区在等待其 Session 时，控件才渲染该列表；没有条目时，控件的 DOM 结构和无障碍名称与没有该列表时相同。这个列表让实验包能够标出关于 Session 的某项信息，而本包无需了解那是什么；它不构成随附某个标记的承诺，也没有任何正式包注册条目。控件仍然是一个按钮，因此标记只包含短语内容（phrasing content），不包含自己的控件，各标记的文字位于按钮无障碍名称的开头。标记的根元素是控件的一个 flex 子项：它应当带有较大的 `flex-shrink`，并为要保留的内容设置 `min-width`，这样它先于标题让出空间。没有标记的控件最宽 360px。显示标记的控件可以更宽：它的标题保留没有标记时最宽控件中的 308px，标记再加上自身的宽度，因此只要该行有空间，标记就不会挤短标题。在空间不足的行中，显示标记的控件先于模式控件和各选项让出空间：先是标记，然后是标题。不显示标记的控件按没有该列表时的方式布局：它保持标题的宽度，最宽 360px，不足的空间由模式控件承担。标记不是第二个控件：它不包含可聚焦或可点击的元素，停在它上面的指针、对它的按下以及键盘焦点都属于控件。
+
 宽度小于 768px 时，Web 的 View 标签与页头的 20px 左内边距对齐。桌面客户端和较宽的 Web 窗口保留标签额外的 8px 左内边距。
 
 共享图片插槽属性将展示选择与持久化引用分开：`thumbnail` 请求完整缩放的附件列表缩略图，`compact` 请求裁剪的图片方块。每张图片可通过可选的 `label` 提供无障碍展示名称；加载和缓存标识仍使用原始附件引用。`MessageImagesContentInput` 为 root 作用域的 `conversation.images.content` Factory 增加可选的完整 `MessageImageLabels`。消息、工具及 Factory 输入显式携带视图提供的授权 `loadImage` 回调；读取和 URL 缓存仍由资源所有者负责。[ui-attachment](../ui-attachment/README.zh.md) 提供该 Factory，负责渲染与灯箱。

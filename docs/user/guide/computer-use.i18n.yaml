@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/user/guide/computer-use.md
 /computer-use:
-  en: 34ee171b49e445a8
-  zh: 5184144ef57edaaa
+  en: 0d1a66214bc299f8
+  zh: 73ba9ba63939e298
 /computer-use/table-of-contents:
-  en: a68cbd206f18ce40
-  zh: 269aad3801d98d7d
-/computer-use/enable-computer-use:
-  en: a86311a092e38740
-  zh: 6128ff333d6e7acf
+  en: 17ccdedd7e96c52e
+  zh: 3f6de61a617b0bed
+/computer-use/turn-computer-use-on-or-off:
+  en: a73f16956d6f2be5
+  zh: bee973ab4b9b997d
 /computer-use/give-the-agent-a-task:
   en: df40af8c8c93826c
   zh: e2898381871f7451

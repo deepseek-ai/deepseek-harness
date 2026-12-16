@@ -41,6 +41,7 @@ function setup(initial: readonly AppCastState[], reduce = false) {
   floats.sync(initial)
   windows.subscribe(() => { floats.sync(windows.getSnapshot()) })
   const detach = vi.fn()
+  const renderSlot = vi.fn((_name: string, _owner: object, options: { entryKey: string }) => <i data-effect={options.entryKey} />)
   const actions = {
     raise: vi.fn((id: AppCastId) => { floats.raise(id) }),
     move: vi.fn((id: AppCastId, x: number, y: number) => { floats.move(id, x, y) }),
@@ -52,7 +53,7 @@ function setup(initial: readonly AppCastState[], reduce = false) {
     reducedMotion: () => reduce,
   }
   const props = {
-    useWindows: bind(windows), useFloats: bind(floats.state), useDocumentPortal: () => Portal, t: translate, ...actions,
+    renderSlot, useWindows: bind(windows), useFloats: bind(floats.state), useDocumentPortal: () => Portal, t: translate, ...actions,
   } as Partial<FloatLayerProps> as FloatLayerProps
   const view = render(<FloatLayer {...props} />)
   const picture = (call = 0): HTMLElement => {
@@ -61,7 +62,7 @@ function setup(initial: readonly AppCastState[], reduce = false) {
     return element
   }
   const show = (next: readonly AppCastState[]): void => { act(() => { windows.set(next) }) }
-  return { ...view, ...actions, windows, floats, detach, picture, show }
+  return { ...view, ...actions, renderSlot, windows, floats, detach, picture, show }
 }
 
 const panel = (name: string): HTMLElement => screen.getByRole('region', { name })
@@ -135,6 +136,69 @@ it('moves a panel with its picture and records where the release leaves it', () 
   expect(target.hasAttribute('data-returning')).toBe(false)
 })
 
+it('keeps the drop when capture ends just before pointerup on the picture', () => {
+  const f = setup([streaming('a')])
+  const target = panel('App · a')
+  drag(f.picture(), [200, 200], [300, 250], false)
+  fireEvent.lostPointerCapture(f.picture(), { pointerId: 1, buttons: 0 })
+  expect(placement(target).slice(0, 2)).toEqual(['260px', '170px'])
+  expect(f.move).not.toHaveBeenCalled()
+  fireEvent.pointerUp(f.picture(), { pointerId: 1, clientX: 320, clientY: 270 })
+  expect(f.move).toHaveBeenCalledExactlyOnceWith('a', 280, 190)
+  expect(placement(target).slice(0, 2)).toEqual(['280px', '190px'])
+})
+
+it('follows the same pointer outside the panel after capture loss until release', () => {
+  const f = setup([streaming('a')])
+  const target = panel('App · a')
+  drag(f.picture(), [200, 200], [300, 250], false)
+  fireEvent.lostPointerCapture(f.picture(), { pointerId: 1, buttons: 1 })
+  expect(f.picture().closest('[data-dragging]')).not.toBeNull()
+  fireEvent.pointerMove(document.body, { pointerId: 1, clientX: 800, clientY: 500, buttons: 1 })
+  expect(placement(target).slice(0, 2)).toEqual(['760px', '420px'])
+  fireEvent.pointerUp(window, { pointerId: 2, clientX: 950, clientY: 550 })
+  expect(f.picture().closest('[data-dragging]')).not.toBeNull()
+  expect(f.move).not.toHaveBeenCalled()
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: 810, clientY: 510 })
+  expect(target.querySelector('[data-dragging]')).toBeNull()
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: 10, clientY: 10 })
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: 10, clientY: 10 })
+  expect(f.move).toHaveBeenCalledExactlyOnceWith('a', 770, 430)
+  expect(placement(target).slice(0, 2)).toEqual(['770px', '430px'])
+})
+
+it('keeps only the current handle shielding the page and clears it on cancellation', () => {
+  const f = setup([streaming('a')])
+  const target = panel('App · a')
+  const corner = target.querySelector('[data-corner="nw"]')!
+  drag(f.picture(), [200, 200], [300, 250], false)
+  const surface = f.picture().closest('[data-dragging]')!
+  expect(surface).not.toBeNull()
+  fireEvent.pointerDown(corner, { pointerId: 2, button: 0, clientX: 160, clientY: 120 })
+  fireEvent.lostPointerCapture(corner, { pointerId: 2, buttons: 0 })
+  expect(surface.hasAttribute('data-dragging')).toBe(false)
+  expect(corner.hasAttribute('data-dragging')).toBe(true)
+  fireEvent.pointerCancel(window, { pointerId: 2 })
+  expect(corner.hasAttribute('data-dragging')).toBe(false)
+  expect(f.resize).not.toHaveBeenCalled()
+})
+
+it('discards the drag on window blur or when the preview disappears', () => {
+  const f = setup([streaming('a')])
+  drag(f.picture(), [200, 200], [300, 250], false)
+  const surface = f.picture().closest('[data-dragging]')!
+  fireEvent.blur(window)
+  expect(surface.hasAttribute('data-dragging')).toBe(false)
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: 300, clientY: 250 })
+  expect(placement(panel('App · a')).slice(0, 2)).toEqual(['160px', '120px'])
+  drag(f.picture(), [200, 200], [300, 250], false)
+  expect(surface.hasAttribute('data-dragging')).toBe(true)
+  f.show([])
+  expect(surface.hasAttribute('data-dragging')).toBe(false)
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: 300, clientY: 250 })
+  expect(f.move).not.toHaveBeenCalled()
+})
+
 it('resists a drag past the viewport edge and eases back to the kept position', () => {
   const f = setup([streaming('a')])
   const target = panel('App · a')
@@ -173,7 +237,10 @@ it('resizes proportionally from a corner, capturing the pointer where the platfo
   if (!(corner instanceof HTMLElement)) throw new Error('missing corner')
   const capture = vi.fn()
   corner.setPointerCapture = capture
-  drag(corner, [520, 322], [620, 322])
+  drag(corner, [520, 322], [570, 322], false)
+  fireEvent.lostPointerCapture(corner, { pointerId: 1 })
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: 620, clientY: 322 })
+  expect(corner.hasAttribute('data-dragging')).toBe(false)
   expect(capture).toHaveBeenCalledWith(1)
   const [id, rect] = f.resize.mock.calls[0] ?? []
   expect(id).toBe('a')
@@ -196,10 +263,8 @@ it('records nothing for a press released in place, another pointer, a secondary 
   fireEvent.pointerMove(f.picture(), { pointerId: 3, clientX: 400, clientY: 400 })
   expect(target.style.left).toBe('160px')
   drag(f.picture(), [200, 200], [300, 300], false)
-  fireEvent.pointerCancel(f.picture(), { pointerId: 1 })
-  expect(target.style.left).toBe('160px')
-  drag(f.picture(), [200, 200], [300, 300], false)
   fireEvent.lostPointerCapture(f.picture(), { pointerId: 1 })
+  fireEvent.pointerCancel(window, { pointerId: 1 })
   fireEvent.pointerUp(f.picture(), { pointerId: 1, clientX: 300, clientY: 300 })
   expect(target.style.left).toBe('160px')
   expect(f.move).not.toHaveBeenCalled()
@@ -232,4 +297,26 @@ it('renders nothing without a displayed capture, including a record whose captur
   expect(f.container.innerHTML).toBe('')
   act(() => { f.floats.sync([streaming('a')]) })
   expect(f.container.innerHTML).toBe('')
+})
+
+it('positions independent keyed overlays without remounting the document or replaying a moved layer', () => {
+  const window = streaming('a')
+  const cursor = { key: 'pointer', frameRate: 15, data: { x: 56 } }
+  const highlight = { key: 'highlight', frameRate: 15, data: { active: true } }
+  const f = setup([{ ...window, overlays: [highlight, cursor] }])
+  const effect = () => panel('App · a').querySelector('[data-effect="pointer"]')!
+  const first = effect()
+  expect(f.renderSlot).toHaveBeenCalledWith('app-cast.overlay',
+    { data: cursor.data, frameRate: 15, width: 1600, height: 900 }, { entryKey: 'pointer' })
+  expect(first.parentElement!.getAttribute('aria-hidden')).toBe('true')
+  const moved = { ...cursor, rect: { x: 400, y: 90, width: 320, height: 450 } }
+  f.show([{ ...window, overlays: [moved] }])
+  expect(effect()).toBe(first)
+  expect(placement(first.parentElement!)).toEqual(['25%', '10%', '20%', '50%'])
+  expect(f.renderSlot).toHaveBeenLastCalledWith('app-cast.overlay',
+    { data: cursor.data, frameRate: 15, width: 320, height: 450 }, { entryKey: 'pointer' })
+  f.show([window])
+  expect(effect()).toBeNull()
+  expect(f.attach).toHaveBeenCalledOnce()
+  expect(f.detach).not.toHaveBeenCalled()
 })

@@ -172,7 +172,7 @@ describe('derived rows', () => {
     await parent.append([...prefix, assistant(4)])
     const marker: SessionEvent<'session/end-seed'> = { type: 'session/end-seed', seq: SessionSeq(4), time: 0, data: { inherited: true } }
     const fork = await logs.create({ ...header(child), isSeeded: true }, { inheritedEventCount: SessionLogOffset(4),
-      parentSource: { sessionId: id, endSeq: SessionLogOffset(4), events: [...prefix, marker, result(5, 3), assistant(6), call(7, 'write_file')] } })
+      parentSource: { sessionId: id, endSeq: SessionLogOffset(4), continuation: [marker, result(5, 3), assistant(6), call(7, 'write_file')] } })
     await fork.close()
     await parent.append([result(5, 3, 'ETIMEDOUT'), call(6, 'list_dir')]); await parent.close()
     const calls = (session: SessionId) => rows(`SELECT seq FROM session_llm_calls WHERE session_id = '${session}' ORDER BY seq`).map(row => row.seq)

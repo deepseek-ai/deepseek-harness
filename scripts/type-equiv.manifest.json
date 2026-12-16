@@ -998,6 +998,16 @@
     },
     {
       "doc": "docs/subsystems/user-questions.md",
+      "symbol": "QuestionTimeoutId",
+      "source": "packages/interaction/user-questions/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/user-questions.md",
+      "symbol": "QuestionTimeoutEvent",
+      "source": "packages/interaction/user-questions/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/user-questions.md",
       "symbol": "AskUserQuestionRequestEvent",
       "source": "packages/interaction/user-questions/src/types.ts"
     },
@@ -3058,6 +3068,26 @@
       "doc": "docs/subsystems/session.md",
       "symbol": "SessionEventInput",
       "source": "packages/core/session/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "ForkCut",
+      "source": "packages/api/session-controller/src/fork-cut.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "ForkSetupHook",
+      "source": "packages/api/session-controller/src/commands.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "ForkPlan",
+      "source": "packages/api/session-controller/src/commands.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "ForkPlanner",
+      "source": "packages/api/session-controller/src/commands.ts"
     },
     {
       "doc": "docs/subsystems/forge.md",

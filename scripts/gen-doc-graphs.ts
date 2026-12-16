@@ -389,6 +389,11 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'The macOS helper application starts its bundled app-cast companion so previews use its Screen Recording grant.',
   },
   {
+    key: 'appCastOverlays', pkg: 'app-cast', title: 'Application preview overlays',
+    mode: 'seam', implementations: ['cua-animations'], consumers: ['app-cast'],
+    note: 'Plugins publish independent snapshots for keyed Client overlays. The animator supplies pointer motion.',
+  },
+  {
     key: 'sharedTexture',
     pkg: 'shared-texture',
     title: 'Shared-texture presentation',

@@ -7,12 +7,15 @@ import type {} from '@deepseek-ai/dsh-subagent'
 import { UserQuestionError, type AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions'
 import { z } from 'zod'
 import { applicationAccessDisplay, sessionApplicationAccessDisplay } from './locales.ts'
+import { CUA_FIRST_USE_MACOS_DETAIL, CUA_FIRST_USE_QUESTION } from './first-use.ts'
 import { NativeError, type NativeClient } from './native-client.ts'
 import type { CuaAppHandle } from './types.ts'
 import type { CuaApplicationGrant, CuaApplicationId } from './application-types.ts'
 import type { CuaApplicationState } from './access-types.ts'
 import { CuaPermissionStore, type ApplicationPermission, type PermissionTransaction } from './permission-store.ts'
 import { ApplicationAttributes, applicationAttributes, matchingApplications, type ApplicationIdentity } from './application-identity.ts'
+
+const FIRST_USE_DISMISSED = Symbol('cua-first-use-dismissed')
 
 /** Native identity admission occurs before any application observation or input. */
 export const ApplicationAuthorizationResult = z.object({
@@ -22,7 +25,13 @@ export const ApplicationAuthorizationResult = z.object({
   attributes: ApplicationAttributes.refine(attributes => !Object.hasOwn(attributes, 'cua.id'), 'cua.id is assigned by the Host').optional(),
 })
 /** Application consent uses one profile store, including conversation-scoped decisions. */
-export interface AccessOptions { store: CuaPermissionStore }
+export interface AccessOptions {
+  store: CuaPermissionStore
+  /** Optional blocking-prompt timeout in milliseconds; absent waits indefinitely. */
+  approvalTimeoutMs?: number | undefined
+  /** The native provider runs on macOS, so the first-use notice points to its system permissions. */
+  macos?: boolean | undefined
+}
 interface Selection {
   identity: CuaApplicationGrant
   sessionId: Agent['id']
@@ -54,6 +63,8 @@ export class ApplicationAccess {
   private readonly selections = new Map<Agent['id'], Map<CuaApplicationId, PendingSelection>>()
   private readonly lifetime = new AbortController()
   private readonly handleListeners = new Set<() => void>()
+  /** Aborted once the first-use notice is dismissed in any Session; closes every other open notice. */
+  private readonly firstUseGate = new AbortController()
   private disposal: Promise<void> | undefined
 
   /** @param ctx Host context owning this provider. @param options Live saved grants and profile persistence. */
@@ -200,6 +211,77 @@ export class ApplicationAccess {
   }
 
   /**
+   * Show a one-time notice before the first `getApp` call for Web/Desktop profiles without stored applications.
+   * Skips compositions without `ui-cua`, delegated subagents, and hosts without an active user-questions answerer
+   * without saving. A dismissal in any Session closes the notices open in other Sessions and is saved without
+   * blocking the call; a failed save is logged and the notice returns after a restart. A notice that reaches
+   * `approvalTimeoutMs` unanswered closes without saving, so the next call shows it again.
+   * @param agent Live agent requesting its first application.
+   * @param signal Calling tool lifetime.
+   * @returns True when the user dismissed the notice during this call; false when it was skipped, timed out,
+   * closed from another Session, or already completed.
+   */
+  async confirmFirstUse(agent: Agent, signal: AbortSignal): Promise<boolean> {
+    signal.throwIfAborted()
+    this.lifetime.signal.throwIfAborted()
+    if (agent.session.header.origin === 'subagent' || this.firstUseDismissed()) return false
+    const questions = this.ctx.get('userQuestions')
+    if (questions === undefined || this.ctx.get('cuaInputPreference') === undefined) return false
+    const completed = await this.options.store.withState(AbortSignal.any([signal, this.lifetime.signal]), ({ state }) =>
+      state.firstUseDismissed === true || Object.keys(state.applications).length > 0)
+    if (completed) {
+      this.firstUseGate.abort(FIRST_USE_DISMISSED)
+      return false
+    }
+    const timeoutMs = this.options.approvalTimeoutMs
+    try {
+      await questions.ask({
+        agent,
+        signal: AbortSignal.any([signal, this.lifetime.signal, this.firstUseGate.signal]),
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+        questions: [{
+          id: CUA_FIRST_USE_QUESTION.id,
+          question: CUA_FIRST_USE_QUESTION.question,
+          detail: this.options.macos === true ? CUA_FIRST_USE_MACOS_DETAIL : CUA_FIRST_USE_QUESTION.detail,
+          options: CUA_FIRST_USE_QUESTION.options.map(option => ({ ...option })),
+        }],
+      })
+    } catch (error) {
+      // Another Session dismissed the notice while this one was open.
+      if (this.firstUseDismissed() && !signal.aborted && !this.lifetime.signal.aborted) return false
+      if (!(error instanceof UserQuestionError)) throw error
+      switch (error.code) {
+        // Nobody read the notice, so it stays due.
+        case 'NO_PROVIDER':
+        case 'DELEGATED_CALLER':
+        case 'ASK_TIMED_OUT':
+          return false
+        case 'ASK_CANCELLED':
+          this.dismissFirstUse()
+          return true
+        default:
+          throw error
+      }
+    }
+    signal.throwIfAborted()
+    this.dismissFirstUse()
+    return true
+  }
+
+  private firstUseDismissed(): boolean {
+    return this.firstUseGate.signal.aborted
+  }
+
+  private dismissFirstUse(): void {
+    this.firstUseGate.abort(FIRST_USE_DISMISSED)
+    void this.options.store.withState(this.lifetime.signal, transaction =>
+      transaction.save({ ...transaction.state, firstUseDismissed: true }),
+    ).catch((error: unknown) => {
+      this.ctx.logger.warn('cua first-use dismissal was not saved: %s', error)
+    })
+  }
+
+  /**
    * Obtain consent for a freshly selected native handle. Free text never grants access.
    * @param agent Live agent requesting the application; a delegated agent shares its root Session's decision.
    * @param client Helper that issued the handle.
@@ -208,12 +290,13 @@ export class ApplicationAccess {
    * @param signal Calling tool lifetime.
    * @param icon Native application icon for the permission card; never saved as an identity.
    * @param legacyPersistable Older helpers return false to exclude saved grants for this selection.
+   * @param attended The user dismissed the first-use notice in this call, so the approval has no timeout.
    * @returns Completion after consent. Concurrent selections under a saved grant reuse one session revision.
    * Refusals reject before launch, AX, screenshots, or input.
    */
   async select(agent: Agent, client: NativeClient, handle: CuaAppHandle,
     identity: z.infer<typeof ApplicationAuthorizationResult>, signal: AbortSignal, icon?: string,
-    legacyPersistable?: boolean): Promise<void> {
+    legacyPersistable?: boolean, attended = false): Promise<void> {
     const allowSavedGrants = legacyPersistable !== false
     const observation = identity
     const sessionId = this.consentSession(agent)
@@ -294,19 +377,25 @@ export class ApplicationAccess {
         if (offerRemember) options.push({ label: 'Always allow' }, { label: 'Always deny' })
         const display = offerRemember ? applicationAccessDisplay : sessionApplicationAccessDisplay
         let result: AskUserQuestionAnswer
+        const timeoutMs = attended ? undefined : this.options.approvalTimeoutMs
         try {
-          result = await questions.ask({ agent, signal, questions: [{ id: 'cua-app-access',
-            question: `Allow computer use to launch if needed, read, capture, and control ${identity.name}?`,
-            detail: display.detail.en,
-            options, intent: {
-              kind: 'approval', approve: 'Allow for this session', reject: 'Deny',
-              ...(offerRemember ? { remember: { approve: 'Always allow', reject: 'Always deny' } } : {}),
-              subject: { name: identity.name, ...(icon === undefined ? {} : { icon }) },
-              display,
-            } }] })
+          result = await questions.ask({ agent, signal,
+            ...(timeoutMs === undefined ? {} : { timeoutMs }),
+            questions: [{ id: 'cua-app-access',
+              question: `Allow computer use to launch if needed, read, capture, and control ${identity.name}?`,
+              detail: display.detail.en,
+              options, intent: {
+                kind: 'approval', approve: 'Allow for this session', reject: 'Deny',
+                ...(offerRemember ? { remember: { approve: 'Always allow', reject: 'Always deny' } } : {}),
+                subject: { name: identity.name, ...(icon === undefined ? {} : { icon }) },
+                display,
+              } }] })
         } catch (error) {
           if (error instanceof UserQuestionError && error.code === 'ASK_CANCELLED') {
             throw this.denied(identity)
+          }
+          if (error instanceof UserQuestionError && error.code === 'ASK_TIMED_OUT') {
+            throw this.timedOut(identity, error)
           }
           if (error instanceof UserQuestionError && error.code === 'DELEGATED_CALLER') {
             throw new NativeError('APP_APPROVAL_UNAVAILABLE', `Application approval is unavailable in delegated tasks; use send_message to ask the root agent to approve ${identity.name} for this session, then retry`)
@@ -512,6 +601,13 @@ export class ApplicationAccess {
   }
   private denied(identity: CuaApplicationGrant): NativeError {
     return new NativeError('APP_ACCESS_DENIED', `User denied access to "${identity.name}". Do not use another tool to bypass this decision.`)
+  }
+  private timedOut(identity: CuaApplicationGrant, cause: unknown): NativeError {
+    return new NativeError(
+      'APP_ACCESS_TIMED_OUT',
+      `Approval request for "${identity.name}" timed out without a user response, so access was not granted. Do not retry Computer Use for this application on your own; use an alternative non-Computer-Use approach if appropriate, or inform the user and wait before trying again.`,
+      { cause },
+    )
   }
   private deniedAlways(identity: CuaApplicationGrant): NativeError {
     return new NativeError(

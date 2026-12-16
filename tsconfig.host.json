@@ -141,7 +141,7 @@
     { "path": "./packages/experimental/computer-use-cua-driver-native" },
     { "path": "./packages/computer-use/cua/tsconfig.host.json" },
     { "path": "./packages/experimental/timeline/tsconfig.host.json" },
-    { "path": "./packages/computer-use/cua-animations" },
+    { "path": "./packages/computer-use/cua-animations/tsconfig.host.json" },
     { "path": "./packages/computer-use/cua-macos" },
     { "path": "./packages/computer-use/cua-mcp" },
     { "path": "./packages/computer-use/cua-windows" },

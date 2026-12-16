@@ -884,7 +884,8 @@ async function main(): Promise<void> {
   installDesktopDirectoryPicker(() => mainWindow)
   installMicrophonePermissions(session.defaultSession, () => mainWindow?.webContents)
   const shortcuts = installDesktopShortcuts(() => mainWindow, app.getPath('userData'),
-    process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux', () => { refreshApplicationMenu() }, window => updateOverlays.input(window))
+    process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux', () => { refreshApplicationMenu() }, window => updateOverlays.input(window),
+    process.platform === 'linux' ? (window) => { dismissLinuxWindow(window, () => false) } : undefined)
   app.on('will-quit', () => { shortcuts.dispose() })
 
   ipcMain.handle(DESKTOP_IPC.boot, async (event) => {
@@ -1406,7 +1407,7 @@ async function main(): Promise<void> {
       assertDesktopSender(event, ['app'])
       if (mainWindow === undefined || event.sender !== mainWindow.webContents
         || event.senderFrame !== mainWindow.webContents.mainFrame) throw new Error('desktop menu: rejected sender')
-      if ((name !== 'application' && name !== 'edit')
+      if ((name !== 'application' && name !== 'edit' && !(name === 'terminal' && process.platform === 'linux'))
         || typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)
         || x < 0 || y < 0 || x > 100_000 || y > 100_000) throw new Error('desktop menu: invalid popup request')
       const window = mainWindow
@@ -1418,19 +1419,28 @@ async function main(): Promise<void> {
           shortcuts.sendEditingKey(keyCode, modifiers)
         },
       })
-      const items: MenuItemConstructorOptions[] = name === 'application' ? applicationItems() : [
-        editItem(currentDesktopLocale().messages.undo, 'Z', ['control'], 'Ctrl+Z'),
-        editItem(currentDesktopLocale().messages.redo, 'Y', ['control'], 'Ctrl+Y'),
+      const { messages } = currentDesktopLocale()
+      let items: MenuItemConstructorOptions[]
+      if (name === 'application') items = applicationItems()
+      else if (name === 'terminal') {
+        // Synthetic editing keys can send control characters to the foreground process.
+        items = [
+          { role: 'copy', label: messages.copy },
+          { role: 'paste', label: messages.paste },
+          { label: messages.selectAll, click: () => { window.webContents.send(DESKTOP_IPC.terminalSelectAll) } },
+        ]
+      } else items = [
+        editItem(messages.undo, 'Z', ['control'], 'Ctrl+Z'),
+        editItem(messages.redo, 'Y', ['control'], 'Ctrl+Y'),
         { type: 'separator' },
-        editItem(currentDesktopLocale().messages.cut, 'X', ['control'], 'Ctrl+X'),
-        // A terminal can interpret a synthetic Ctrl+C as an interrupt.
+        editItem(messages.cut, 'X', ['control'], 'Ctrl+X'),
         process.platform === 'linux'
-          ? { role: 'copy', label: currentDesktopLocale().messages.copy, accelerator: 'Ctrl+C' }
-          : editItem(currentDesktopLocale().messages.copy, 'C', ['control'], 'Ctrl+C'),
-        editItem(currentDesktopLocale().messages.paste, 'V', ['control'], 'Ctrl+V'),
-        editItem(currentDesktopLocale().messages.delete, 'Delete', []),
+          ? { role: 'copy', label: messages.copy, accelerator: 'Ctrl+C' }
+          : editItem(messages.copy, 'C', ['control'], 'Ctrl+C'),
+        editItem(messages.paste, 'V', ['control'], 'Ctrl+V'),
+        editItem(messages.delete, 'Delete', []),
         { type: 'separator' },
-        editItem(currentDesktopLocale().messages.selectAll, 'A', ['control'], 'Ctrl+A'),
+        editItem(messages.selectAll, 'A', ['control'], 'Ctrl+A'),
       ]
       const zoom = mainWindow.webContents.getZoomFactor()
       return new Promise<void>((resolve) => {
@@ -1461,16 +1471,38 @@ async function main(): Promise<void> {
     }
   }
   const pendingLinuxCloses = new WeakMap<BrowserWindow, symbol>()
+  const linuxCloseAllowed = (businessClose: () => boolean): boolean =>
+    quitting || shellInstallerOwnsQuit || sessionEnding || recovery.active || businessClose()
+  const dismissLinuxWindow = (window: BrowserWindow, businessClose: () => boolean): void => {
+    if (linuxCloseAllowed(businessClose) || window.isDestroyed()) return
+    if (updateDialog.isOpen) { updateDialog.focus(); return }
+    if (!desktopSettings.linuxTrayEnabled) { window.minimize(); return }
+    if (pendingLinuxCloses.has(window)) return
+    const request = Symbol()
+    pendingLinuxCloses.set(window, request)
+    void (async () => {
+      if (tray === undefined && await hasLinuxTrayHost()) {
+        if (pendingLinuxCloses.get(window) !== request) return
+        if (!linuxCloseAllowed(businessClose) && !window.isDestroyed()) createDesktopTray()
+      }
+      const registered = tray !== undefined && await hasLinuxTrayItem()
+      if (pendingLinuxCloses.get(window) !== request) return
+      pendingLinuxCloses.delete(window)
+      if (linuxCloseAllowed(businessClose) || window.isDestroyed()) return
+      if (updateDialog.isOpen) { updateDialog.focus(); return }
+      if (registered) window.hide()
+      else window.minimize()
+    })()
+  }
   const bindLinuxClose = (window: BrowserWindow, businessClose: () => boolean): void => {
-    const allowClose = (): boolean => quitting || shellInstallerOwnsQuit || sessionEnding || recovery.active || businessClose()
     window.on('close', (event) => {
-      if (allowClose()) return
+      if (linuxCloseAllowed(businessClose)) return
       event.preventDefault()
       if (updateDialog.isOpen) { updateDialog.focus(); return }
       app.quit()
     })
     const caption = (event: Electron.IpcMainEvent, action: unknown): void => {
-      if (allowClose() || window.isDestroyed() || event.sender !== window.webContents
+      if (linuxCloseAllowed(businessClose) || window.isDestroyed() || event.sender !== window.webContents
         || event.senderFrame !== window.webContents.mainFrame) return
       if (action === 'maximize' && window === mainWindow) {
         if (window.isMaximized()) window.unmaximize()
@@ -1478,25 +1510,7 @@ async function main(): Promise<void> {
         return
       }
       if (action === 'minimize') { window.minimize(); return }
-      if (action !== 'dismiss') return
-      if (updateDialog.isOpen) { updateDialog.focus(); return }
-      if (!desktopSettings.linuxTrayEnabled) { window.minimize(); return }
-      if (pendingLinuxCloses.has(window)) return
-      const request = Symbol()
-      pendingLinuxCloses.set(window, request)
-      void (async () => {
-        if (tray === undefined && await hasLinuxTrayHost()) {
-          if (pendingLinuxCloses.get(window) !== request) return
-          if (!allowClose() && !window.isDestroyed()) createDesktopTray()
-        }
-        const registered = tray !== undefined && await hasLinuxTrayItem()
-        if (pendingLinuxCloses.get(window) !== request) return
-        pendingLinuxCloses.delete(window)
-        if (allowClose() || window.isDestroyed()) return
-        if (updateDialog.isOpen) { updateDialog.focus(); return }
-        if (registered) window.hide()
-        else window.minimize()
-      })()
+      if (action === 'dismiss') dismissLinuxWindow(window, businessClose)
     }
     ipcMain.on(DESKTOP_IPC.linuxCaption, caption)
     window.once('closed', () => { ipcMain.removeListener(DESKTOP_IPC.linuxCaption, caption) })

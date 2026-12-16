@@ -24,7 +24,8 @@ import {
   SessionPersistence, SessionFormatUnsupportedError,
   SessionPersistenceCorruptionError,
   SessionAlreadyExistsError, SessionPersistenceNotFoundError,
-  assertStoredId, materializeCreateHeader, sessionFormatVersionRefusal, validateStoredEvents,
+  SESSION_FORK_INHERITED_COUNT_MISMATCH, assertStoredId, checkForkSource, materializeCreateHeader, sessionFormatVersionRefusal,
+  validateStoredEvents,
   type SessionAccess, type SessionHandle,
   type SessionHandleReadResult,
   type SessionLocation, type SessionPersistenceCreateOptions,
@@ -35,6 +36,7 @@ import {
 import { JsonlBackendTracker, JsonlSessionHandle, type StorageHandleState } from './storage.ts'
 import { SessionWriteLease } from './lease.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionId, SessionHeader, SessionOrigin, SessionLogOffset as SessionLogOffsetType } from '@deepseek-ai/dsh-session'
 import {
@@ -452,20 +454,30 @@ export class JsonlSessionPersistence extends SessionPersistence {
   /**
    * Create a new stored session and take its write ownership. The session is
    * visible to this process immediately; the physical artifact appears on the
-   * first append or flush. A fork source copies its complete history into
-   * the child artifact before creation resolves.
+   * first append or flush. With a fork source, the backend waits for an open
+   * writer of the parent to store its accepted events, reads the parent's
+   * first `endSeq` stored events, and writes them followed by the continuation
+   * into the child artifact before creation resolves.
    * @param header - the immutable header to store; must be losslessly
    *   JSON-serializable with a non-negative safe-integer `createdAt`.
    * @param options - optional cancellation, inherited prefix length, and fork source.
    * @returns the owned write handle.
+   * @throws {SessionPersistenceNotFoundError} when the fork parent does not exist.
+   * @throws {HarnessError} with `SESSION_FORK_PREFIX_NOT_PERSISTED` when the parent stores fewer than `endSeq` events,
+   *   and with `SESSION_FORK_INHERITED_COUNT_MISMATCH`, before the parent is read, when a seeded header's
+   *   inherited count differs from `endSeq`.
    */
   async create(header: SessionHeader, options?: SessionPersistenceCreateOptions): Promise<SessionHandle> {
     options?.signal?.throwIfAborted()
     const snapshot = materializeCreateHeader(header)
-    const seed = options?.parentSource?.events
+    const source = options?.parentSource
     // Fail fast on a seeded/cut mismatch with the exact refusal the header
     // line encoder enforces at materialization.
     toHeaderLine(snapshot, options?.inheritedEventCount)
+    if (source !== undefined) {
+      const mismatch = checkForkSource(snapshot.id, snapshot, options?.inheritedEventCount, source)
+      if (mismatch !== undefined) throw new HarnessError(mismatch, SESSION_FORK_INHERITED_COUNT_MISMATCH)
+    }
     const inheritedEventCount = SessionLogOffset(options?.inheritedEventCount ?? 0)
     await this.ensureRootEncoding()
     options?.signal?.throwIfAborted()
@@ -478,17 +490,44 @@ export class JsonlSessionPersistence extends SessionPersistence {
     // before its first log bytes publish (ensureLease); an unmaterialized
     // session leaves no filesystem footprint at all.
     this.tracker.registerCreated(snapshot, inheritedEventCount)
-    const handle = this.tracker.adopt(new JsonlSessionHandle(this, snapshot.id, snapshot, 'write', { cursor: 0, materialized: false, inheritedEventCount }))
-    if (seed === undefined) return handle
+    if (options?.parentSource === undefined) {
+      return this.tracker.adopt(new JsonlSessionHandle(this, snapshot.id, snapshot, 'write', { cursor: 0, materialized: false, inheritedEventCount }))
+    }
+    const forkSource = options.parentSource
+    let prefix: readonly SessionEvent[]
     try {
-      if (seed.length === 0) await handle.flush(options)
-      else await handle.append(seed, options)
+      prefix = await this.forkPrefix(forkSource.sessionId, forkSource.endSeq, options.signal)
+    } catch (error: unknown) {
+      this.tracker.releaseClaim(snapshot.id)
+      throw error
+    }
+    const handle = this.tracker.adopt(new JsonlSessionHandle(this, snapshot.id, snapshot, 'write', { cursor: 0, materialized: false, inheritedEventCount }))
+    try {
+      const history = [...prefix, ...forkSource.continuation]
+      if (history.length === 0) await handle.flush(options)
+      else await handle.append(history, options)
       return handle
     } catch (error: unknown) {
       try { await handle.close() }
       catch (closeError: unknown) { throw new AggregateError([error, closeError], 'Fork creation and handle cleanup failed') }
       throw error
     }
+  }
+
+  /**
+   * Read the stored prefix a fork child inherits, after an open writer of the
+   * parent has stored its accepted events. Settling that writer materializes a
+   * parent created in this process, so the parent's stored log exists whenever
+   * the parent does.
+   */
+  private async forkPrefix(parentId: SessionId, endSeq: SessionLogOffsetType, signal?: AbortSignal): Promise<readonly SessionEvent[]> {
+    await this.tracker.settleWriter(parentId)
+    signal?.throwIfAborted()
+    const stored = (await this.requireStoredLog(parentId, signal)).events
+    if (endSeq > stored.length) {
+      throw new HarnessError(`Parent Session "${parentId}" is not persisted through ${endSeq} events`, 'SESSION_FORK_PREFIX_NOT_PERSISTED')
+    }
+    return stored.slice(0, endSeq)
   }
 
   /**

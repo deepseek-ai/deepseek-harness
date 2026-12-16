@@ -10,7 +10,11 @@ import { systemInputControlPrompt } from './system-input-locales.ts'
 export class SystemInputControl {
   private readonly decisions = new WeakMap<Agent, boolean | 'asking'>()
 
-  constructor(private readonly ctx: Context, private readonly requireApproval: boolean) {}
+  constructor(
+    private readonly ctx: Context,
+    private readonly requireApproval: boolean,
+    private readonly approvalTimeoutMs?: number,
+  ) {}
 
   /**
    * Select the per-call route and any approval required before dispatch.
@@ -39,12 +43,15 @@ export class SystemInputControl {
       const display = { ...systemInputControlPrompt, approve: sessionApplicationAccessDisplay.approve }
       const approve = display.approve.en
       const reject = 'Deny'
+      const timeoutMs = this.approvalTimeoutMs
       this.decisions.set(agent, 'asking')
       try {
-        const result = await questions.ask({ agent, signal, questions: [{
-          id, question: display.question.en, detail: display.detail.en, options: [{ label: approve }, { label: reject }],
-          intent: { kind: 'approval', approve, reject, display },
-        }] })
+        const result = await questions.ask({ agent, signal,
+          ...(timeoutMs === undefined ? {} : { timeoutMs }),
+          questions: [{
+            id, question: display.question.en, detail: display.detail.en, options: [{ label: approve }, { label: reject }],
+            intent: { kind: 'approval', approve, reject, display },
+          }] })
         signal.throwIfAborted()
         const [answer] = result.answers
         granted = result.answers.length === 1 && answer?.id === id && !answer.custom?.trim()
@@ -54,6 +61,9 @@ export class SystemInputControl {
         this.decisions.delete(agent)
         if (error instanceof UserQuestionError && error.code === 'ASK_CANCELLED') {
           throw new NativeError('SYSTEM_INPUT_APPROVAL_CANCELLED', 'The system input request was dismissed. Continue without system input unless the user asks to reconsider', { cause: error })
+        }
+        if (error instanceof UserQuestionError && error.code === 'ASK_TIMED_OUT') {
+          throw new NativeError('SYSTEM_INPUT_APPROVAL_TIMED_OUT', 'The system input approval request timed out without a user response. No input was sent. Continue with non-system actions or an alternative approach, and do not re-request system input unless the user asks.', { cause: error })
         }
         throw error
       }

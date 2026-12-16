@@ -4,7 +4,7 @@ import { DESKTOP_IPC } from '../src/ipc.ts'
 import { installWorkspaceCaption } from '../src/preload-caption.ts'
 
 const send = vi.hoisted(() => vi.fn())
-vi.mock('electron', () => ({ ipcRenderer: { send } }))
+vi.mock('electron', () => ({ ipcRenderer: { send, on: vi.fn(), off: vi.fn() } }))
 const linuxControls = vi.hoisted(() => vi.fn())
 vi.mock('../src/linux-caption.ts', () => ({ installLinuxCaption: linuxControls }))
 

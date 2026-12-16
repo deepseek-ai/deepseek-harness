@@ -1531,6 +1531,21 @@ describe('desktop main startup', () => {
     }
     harness.popup.mock.lastCall![0].callback!()
     await edit
+    if (platform === 'win32') {
+      expect(() => handler(event, 'terminal', 104, 34)).toThrow('invalid popup request')
+      return
+    }
+    window.webContents.sendInputEvent.mockClear()
+    const terminal = handler(event, 'terminal', 104, 34)
+    const items = harness.menu.buildFromTemplate.mock.lastCall![0]
+    expect(items).toMatchObject([
+      { role: 'copy', label: '复制' }, { role: 'paste', label: '粘贴' }, { label: '全选' },
+    ])
+    ;(items[2]!.click as () => void)()
+    expect(window.webContents.send).toHaveBeenCalledWith(DESKTOP_IPC.terminalSelectAll)
+    expect(window.webContents.sendInputEvent).not.toHaveBeenCalled()
+    harness.popup.mock.lastCall![0].callback!()
+    await terminal
   })
 
   it('declares the macOS application, File, Edit and Window menus', async () => {
@@ -1920,7 +1935,10 @@ describe('desktop main startup', () => {
     )
   }
 
-  it.each([[true, true], [true, false], [false, false]])('dismisses with Linux tray host=%s and registered item=%s', async (hasHost, registered) => {
+  it.each([
+    ['caption', true, true], ['caption', true, false], ['caption', false, false],
+    ['Ctrl+W', true, true], ['Ctrl+W', false, false],
+  ] as const)('dismisses via %s with Linux tray host=%s and registered item=%s', async (source, hasHost, registered) => {
     vi.stubGlobal('process', { ...process, platform: 'linux' })
     const linuxTray = await import('../src/linux-tray.ts')
     const watcher = vi.spyOn(linuxTray, 'hasLinuxTrayHost').mockResolvedValue(hasHost)
@@ -1929,7 +1947,13 @@ describe('desktop main startup', () => {
       const host = await readyWorkspace()
       const window = harness.windows[0]!
       expect(harness.trays).toHaveLength(hasHost ? 1 : 0)
-      dismissLinuxWorkspace()
+      if (source === 'caption') dismissLinuxWorkspace()
+      else {
+        const snapshot = await Promise.resolve(invoke(DESKTOP_IPC.shortcutsGet, 'app', [
+          { id: 'page.close', defaults: { 'desktop:linux': { code: 'KeyW', modifiers: ['primary'] } } },
+        ])) as { revision: string }
+        await invoke(DESKTOP_IPC.shortcutsCloseWindow, 'app', snapshot.revision)
+      }
       await vi.advanceTimersByTimeAsync(0)
       if (registered) {
         expect(window.hide).toHaveBeenCalled()
@@ -2158,7 +2182,7 @@ describe('desktop main startup', () => {
     harness.dialog.showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
     harness.app.quit()
     await vi.advanceTimersByTimeAsync(0)
-    const prompt = expect.objectContaining({
+    const prompt: unknown = expect.objectContaining({
       type: 'none', title: '', message: en.quitTitle, cancelId: 1,
       icon: { path: join('desktop-test-resources', 'icon.png'), width: 48, height: 48 },
     })

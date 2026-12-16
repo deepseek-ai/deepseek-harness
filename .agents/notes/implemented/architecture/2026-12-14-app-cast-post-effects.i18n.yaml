@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-14-app-cast-post-effects.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-14-app-cast-post-effects.md
+/agent-note-render-preview-effects-in-their-owning-client-plugins:
+  en: 7009926cf852bbc0
+  zh: 449931b3abc932fe
+/agent-note-render-preview-effects-in-their-owning-client-plugins/problem:
+  en: a3d8872b27a61aed
+  zh: 8675198eb2ef4253
+/agent-note-render-preview-effects-in-their-owning-client-plugins/decision:
+  en: 48fb47d08cacd131
+  zh: 4e9738a1f6fb1489
+/agent-note-render-preview-effects-in-their-owning-client-plugins/alternatives-considered:
+  en: cbdf9b260409807c
+  zh: 08fb96c93b3e8e8a
+/agent-note-render-preview-effects-in-their-owning-client-plugins/consequences:
+  en: 0a5e97329a9505ee
+  zh: 3a9cca243f115ef5
