@@ -1,4 +1,4 @@
-/** Built macOS helper, SDK receiver and a test-owned window; skipped without screen-recording permission. */
+/** Only the built-helper checks require screen-recording permission. */
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -28,6 +28,28 @@ function launch(executable, onMessage, args = [], onDiagnostic) {
   if (onDiagnostic) createInterface({ input: child.stderr }).on('line', onDiagnostic)
   return { child, async stop() { if (child.exitCode === null) child.kill(); await exited } }
 }
+
+test('a live ancestor in either hierarchy hides a window even if that ancestor is itself hidden', {
+  skip: process.platform !== 'darwin',
+}, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-cast-parents-'))
+  try {
+    const fixture = join(dir, 'parents')
+    execFileSync('swiftc', ['-O', path('../macos/PresentationWindow.swift'), path('../macos/Protocol.swift'),
+      path('window-parents.swift'), '-o', fixture], { cwd: dir, stdio: 'inherit' })
+    const result = JSON.parse(execFileSync(fixture, { cwd: dir, encoding: 'utf8', timeout: 30000 }))
+    assert.deepEqual(result.selections, [[0], [1], [0], [1, 2], [0], [0], [1], [0, 4]])
+    assert.deepEqual(result.serverThenAX, [0, 0, 0])
+    assert.deepEqual(result.axThenServer, [4, 4, 4])
+    assert.deepEqual(result.opposite, [])
+    assert.deepEqual(result.independent, [4])
+    assert.deepEqual(result.afterRemoval, [0])
+    assert.deepEqual(result.axOnly, [1])
+    assert.deepEqual(result.includeChildren, [true, false, false, false, true])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
 
 test('the window-sharing indicator presents the window it marks and a window too small for a preview opens none', {
   skip: process.platform !== 'darwin',
