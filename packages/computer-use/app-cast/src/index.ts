@@ -470,7 +470,8 @@ export default class AppCast extends TypertRemoteService {
   private async presentations(viewer: Viewer, output: DesktopCapture, live: Capture[]): Promise<Map<Capture, Capture>> {
     if (live.length < 2) return new Map(live.map(item => [item, item]))
     // A stop must reach the companion before a surviving child asks for its presentation again.
-    await Promise.all([...this.captures.values()].filter(item => item.viewer === viewer).map(item => item.closing))
+    const closing = [...this.captures.values()].filter(item => item.viewer === viewer).map(item => item.closing)
+    await Promise.all(closing.filter(task => task !== undefined))
     const signal = AbortSignal.any([viewer.signal, ...live.map(item => item.lifetime.signal)])
     const targets = new Map<Capture, Capture>()
     await Promise.all(live.map(async (item) => {
