@@ -20,7 +20,8 @@ import ToolRegistry from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { FILE_REFERENCE_PROMPT } from '@deepseek-ai/dsh-file-reference'
 import LocalFileReferenceService from '../src/index.ts'
-import { WorkspaceFileSearch } from '../src/search.ts'
+import { WorkspaceFileSearch, readLocalWorkspace } from '../src/search.ts'
+import type { WorkspaceReadRequest } from '../src/list-workspace-entries.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createLiveSession, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
@@ -534,6 +535,144 @@ describe('LocalFileReferenceService on an execution host', () => {
       controller.abort(reason)
       await expect(pending).rejects.toBe(reason)
     } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('re-checks the selected execution host after workingDirectory.ensure so a concurrent remote lookup is not disposed', async () => {
+    const ctx = await harness()
+    const statStarted = Promise.withResolvers<undefined>()
+    const statRelease = Promise.withResolvers<undefined>()
+    const firstRemoteStarted = Promise.withResolvers<undefined>()
+    const secondRemoteStarted = Promise.withResolvers<undefined>()
+    const remoteRelease = Promise.withResolvers<undefined>()
+    try {
+      const remoteSignals: AbortSignal[] = []
+      const remoteRoots: string[] = []
+      ctx.provide('execHosts', {
+        define: () => (_handle: string, request: WorkspaceReadRequest, options: { signal: AbortSignal }) => {
+          remoteSignals.push(options.signal)
+          remoteRoots.push(request.root)
+          if (remoteSignals.length === 1) firstRemoteStarted.resolve(undefined)
+          if (remoteSignals.length === 2) secondRemoteStarted.resolve(undefined)
+          return remoteRelease.promise.then(() => {
+            options.signal.throwIfAborted()
+            return readLocalWorkspace(request, options.signal)
+          })
+        },
+        handle: (value: string) => value,
+      } as never)
+
+      const { agent } = await stubAgent(ctx)
+      const local = agent.session.header.cwd!
+      const remote = await checkout('remote')
+      await ctx.plugin(LocalFileReferenceService)
+
+      // Pause the first local ensure() inside fs.stat so a host switch and remote lookup overtake it.
+      const realStat = ctx.fs.stat.bind(ctx.fs)
+      vi.spyOn(ctx.fs, 'stat').mockImplementationOnce(async (target, statSignal) => {
+        statStarted.resolve(undefined)
+        await statRelease.promise
+        return realStat(target, statSignal)
+      })
+
+      const queryA = ctx.fileReferences.list(agent, '', new AbortController().signal)
+      await statStarted.promise
+
+      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
+      const queryB = ctx.fileReferences.list(agent, 'remote', new AbortController().signal)
+      await firstRemoteStarted.promise
+
+      // Resuming query A after ensure() must see the remote host and reuse query B's remote searcher.
+      // Race against unexpected early settlement of query A so a regression fails immediately instead of timing out.
+      statRelease.resolve(undefined)
+      const outcome = await Promise.race([
+        secondRemoteStarted.promise.then(() => 'second-remote' as const),
+        queryA.then(
+          entries => ({ kind: 'queryA-resolved' as const, entries }),
+          (error: unknown) => ({ kind: 'queryA-rejected' as const, error }),
+        ),
+      ])
+      expect(outcome).toBe('second-remote')
+      expect(remoteSignals[0]!.aborted).toBe(false)
+      expect(remoteRoots).toEqual([remote, remote])
+
+      remoteRelease.resolve(undefined)
+      await expect(queryB).resolves.toEqual([
+        { path: 'remote.md', kind: 'file' },
+        { path: 'src/remote-view.ts', kind: 'file' },
+      ])
+      await expect(queryA).resolves.toEqual([
+        { path: 'src', kind: 'directory' },
+        { path: 'remote.md', kind: 'file' },
+      ])
+      // The cached searcher remains bound to the remote host rather than reverting to local.
+      await expect(ctx.fileReferences.list(agent, 'README', new AbortController().signal)).resolves.toEqual([])
+    } finally {
+      statRelease.resolve(undefined)
+      remoteRelease.resolve(undefined)
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('does not dispose a cached searcher when an already-aborted lookup resumes from workingDirectory.ensure', async () => {
+    const ctx = await harness()
+    const ensureGate = Promise.withResolvers<string>()
+    try {
+      await mountExecHosts(ctx, { build: inProcess })
+      const { agent } = await stubAgent(ctx)
+      const local = agent.session.header.cwd!
+      const remote = await checkout('remote')
+      await ctx.plugin(LocalFileReferenceService)
+
+      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
+      await expect(ctx.fileReferences.list(agent, 'remote', new AbortController().signal)).resolves.toEqual([
+        { path: 'remote.md', kind: 'file' },
+        { path: 'src/remote-view.ts', kind: 'file' },
+      ])
+      const disposeSpy = vi.spyOn(WorkspaceFileSearch.prototype, 'dispose')
+
+      agent.session.append('workspace-root/change', { cwd: local })
+      vi.spyOn(WorkingDirectory.prototype, 'ensure').mockReturnValueOnce(ensureGate.promise)
+      const controller = new AbortController()
+      const abortedLookup = ctx.fileReferences.list(agent, '', controller.signal)
+      const reason = new Error('cancelled during ensure')
+      controller.abort(reason)
+      ensureGate.resolve(local)
+      await expect(abortedLookup).rejects.toBe(reason)
+      expect(disposeSpy).not.toHaveBeenCalled()
+    } finally {
+      ensureGate.resolve('')
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('reads the current local directory when a direct workspace-root/change moves it during workingDirectory.ensure', async () => {
+    const ctx = await harness()
+    const statStarted = Promise.withResolvers<undefined>()
+    const statRelease = Promise.withResolvers<undefined>()
+    try {
+      const { agent } = await stubAgent(ctx)
+      const nextRoot = await mkdtemp(join(tmpdir(), 'dsh-file-reference-concurrent-local-'))
+      roots.push(nextRoot)
+      await writeFile(join(nextRoot, 'MOVED.md'), 'moved')
+      await ctx.plugin(LocalFileReferenceService)
+
+      const realStat = ctx.fs.stat.bind(ctx.fs)
+      vi.spyOn(ctx.fs, 'stat').mockImplementationOnce(async (target, statSignal) => {
+        statStarted.resolve(undefined)
+        await statRelease.promise
+        return realStat(target, statSignal)
+      })
+
+      const pending = ctx.fileReferences.list(agent, '', new AbortController().signal)
+      await statStarted.promise
+      agent.session.append('workspace-root/change', { cwd: nextRoot })
+      statRelease.resolve(undefined)
+
+      await expect(pending).resolves.toEqual([{ path: 'MOVED.md', kind: 'file' }])
+    } finally {
+      statRelease.resolve(undefined)
       await ctx.fiber.dispose()
     }
   })

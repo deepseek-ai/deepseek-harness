@@ -159,15 +159,17 @@ export class LocalFileReferenceService extends FileReferenceService {
     query: string,
     signal: AbortSignal,
   ): Promise<FileReferenceCandidate[]> {
-    const host = this.ctx.workingDirectory.host(agent.session)
-    let cwd: string
+    let host = this.ctx.workingDirectory.host(agent.session)
     if (host === undefined) {
-      cwd = await this.ctx.workingDirectory.ensure(agent, signal)
-    } else {
-      cwd = host.cwd
+      await this.ctx.workingDirectory.ensure(agent, signal)
+      // The plugin can unload while the directory resolves; check before touching ctx or starting a read.
+      if (this.unloaded) return []
+      // Re-read the selected execution host and directory after awaiting: a concurrent workspace-root/change
+      // may have moved the Session while local directory verification was pending.
+      host = this.ctx.workingDirectory.host(agent.session)
     }
-    // The plugin can unload while the directory resolves; a read started afterwards would outlive its disposal.
-    if (this.unloaded) return []
+    signal.throwIfAborted()
+    const cwd = host === undefined ? this.ctx.workingDirectory.get(agent.session) : host.cwd
     let cached = this.searches.get(agent)
     if (cached?.cwd !== cwd || cached.host !== host?.id) {
       cached?.search.dispose()
