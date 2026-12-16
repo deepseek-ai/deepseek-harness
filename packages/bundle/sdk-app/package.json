@@ -45,6 +45,7 @@
     "@deepseek-ai/dsh-creation-recommendations": "workspace:*",
     "@deepseek-ai/dsh-office-kit": "workspace:*",
     "@deepseek-ai/dsh-plugin-recommendations": "workspace:*",
+    "@deepseek-ai/dsh-progress-updates": "workspace:*",
     "@deepseek-ai/dsh-sdk-jsonrpc-server": "workspace:*",
     "@deepseek-ai/dsh-tool-document": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",

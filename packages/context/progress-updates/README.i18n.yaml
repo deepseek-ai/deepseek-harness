@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/context/progress-updates/README.md
+/:
+  en: ffda4db973f1a2ae
+  zh: 1f5819646d688b55
+/deepseek-ai-dsh-progress-updates:
+  en: 4d5cd261db277e85
+  zh: 3658505e9ff6ebfe
+/deepseek-ai-dsh-progress-updates/summary:
+  en: 9ee87c3edbbdaeeb
+  zh: 0d94edce0a509860
+/deepseek-ai-dsh-progress-updates/table-of-contents:
+  en: 23386452a66b2fbd
+  zh: dc8dd4f5941b9f74
+/deepseek-ai-dsh-progress-updates/use-this-package:
+  en: b9c1772bee57e747
+  zh: 0930435467979bce
+/deepseek-ai-dsh-progress-updates/understand-the-implementation:
+  en: 73fe36c413e85621
+  zh: bd052237eef6b13d
+/deepseek-ai-dsh-progress-updates/further-exploration:
+  en: 95dd7ec7ea3e2706
+  zh: bbfccf6f7fd9d942
+/deepseek-ai-dsh-progress-updates/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-progress-updates/model-experience/progress-updates:
+  en: 2050199593c4e015
+  zh: a63caa8519b37f11
+/deepseek-ai-dsh-progress-updates/model-experience/progress-updates/what-the-model-sees:
+  en: eb424977e4579c65
+  zh: 6cb80abc80bc86bb
+/deepseek-ai-dsh-progress-updates/model-experience/progress-updates/what-the-model-sees/progress-update-instructions:
+  en: c9140dc82d58ee06
+  zh: 071dff32e430fe3f
+/deepseek-ai-dsh-progress-updates/model-experience/progress-updates/token-effect:
+  en: b9387de6c2a29462
+  zh: 2080aa5a56158940
+/deepseek-ai-dsh-progress-updates/model-experience/progress-updates/kv-cache-effect:
+  en: c8b35dac74f7f14f
+  zh: 86e17818514adbf4
+/deepseek-ai-dsh-progress-updates/known-limitations-and-deferred-work:
+  en: aa4e0a27c9ad8e0e
+  zh: 84a54da1205b1c04
+/deepseek-ai-dsh-progress-updates/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 8ec3e73528ddb1a6
