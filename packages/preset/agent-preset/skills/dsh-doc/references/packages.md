@@ -191,10 +191,11 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-file-reference-local` | yes | Local-filesystem ctx.fileReferences provider with bounded fuzzy indexes |
 | `@deepseek-ai/dsh-harness-dev-context` | no | Model context naming the DeepSeek Harness checkout and Web GUI URL without letting either change the system prompt |
 | `@deepseek-ai/dsh-latest-reminder` | yes | Durable per-turn user metadata in the DeepSeek chat application's reminder format |
+| `@deepseek-ai/dsh-progress-updates` | no | Prompt the agent to report progress at natural checkpoints. |
 | `@deepseek-ai/dsh-session-reference` | yes | Cross-session snapshot references and durable untrusted model context (ctx.sessionReferenceResolver) |
 | `@deepseek-ai/dsh-time-context` | yes | Durable per-step context with the current time and elapsed time |
 | `@deepseek-ai/dsh-tmux-context` | yes | Opt-in durable per-step context with this agent's tmux pane and window location |
-| `@deepseek-ai/dsh-working-directory-context` | no | Required runtime context naming the Session's current working directory |
+| `@deepseek-ai/dsh-working-directory-context` | yes | Session working directory validation and runtime context |
 
 ## core
 
@@ -206,7 +207,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-agent-tool-presentation` | yes | Deprecated tool presentation selector; use dsh-tool-registry-native or dsh-tool-registry-ptc directly |
 | `@deepseek-ai/dsh-session-store` | no | Event-sourced session store for the DeepSeek Harness: the plugin that provides ctx.sessions |
 | `@deepseek-ai/dsh-system-prompt` | yes | System prompt assembly registry for the DeepSeek Harness |
-| `@deepseek-ai/dsh-tool-registry-native` | no | Native tool registry plugin |
+| `@deepseek-ai/dsh-tool-registry-native` | yes | Native tool registry plugin |
 | `@deepseek-ai/dsh-tool-registry-ptc` | yes | PTC program execution, tool bindings, and generated SDK prompts |
 | `@deepseek-ai/dsh-tools` | no | Tool registry and execution pipeline for the DeepSeek Harness |
 

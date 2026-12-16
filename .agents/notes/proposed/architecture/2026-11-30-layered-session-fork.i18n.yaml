@@ -1,0 +1,58 @@
+# Bilingual-pair consistency record for 2026-11-30-layered-session-fork.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/proposed/architecture/2026-11-30-layered-session-fork.md
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation:
+  en: 9747b3974e832d53
+  zh: eda86257e6e8e48e
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/problem:
+  en: 8a2a426b01acb091
+  zh: f791735468bef761
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal:
+  en: a4507a26aa9c4453
+  zh: 01b46ae44e19cc08
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/terms:
+  en: ea31940fe82783b4
+  zh: 3e25b3429b4826ab
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/steps-of-a-host-fork:
+  en: 20cb8908b0acb5af
+  zh: 44e29183f9c4e63e
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/responsibilities:
+  en: 77e802450cb06c9e
+  zh: 65453e8341fa3dfe
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/responsibilities/sessionpersistence:
+  en: fde2940475520be3
+  zh: 95aa687e908533d1
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/responsibilities/sessiondata:
+  en: c9e8001e70ed9da0
+  zh: 203bd95f2c62e273
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/responsibilities/session-controller:
+  en: f68dfdac7a867791
+  zh: 65eb29b84157add1
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/responsibilities/feature-callers:
+  en: b3ebae918c9baf3e
+  zh: 80b60a7749e96072
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/a-cut-before-a-named-message:
+  en: dc35640d5fccb2bc
+  zh: 9cf107392b19f3e2
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/inherited-state:
+  en: c6ff118385a5dfee
+  zh: d268983e6675bfad
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/order-and-failures:
+  en: 28540ab1d79ef079
+  zh: 2a5dc25ebb017b80
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/relation-to-other-records:
+  en: 657e70f24969de79
+  zh: b86517c7b909991d
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/proposal/pull-request-sequence:
+  en: d48467390a398411
+  zh: f25efaccf27ebeaa
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/alternatives-considered:
+  en: 35bab77079800df2
+  zh: 32e8bdf278aa140e
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/acceptance-criteria:
+  en: 9a99d19f7f6de928
+  zh: 10eb75e8bdef791e
+/agent-note-layered-session-fork-for-conversation-branch-and-side-conversation/risks:
+  en: 3509aa60c9c9fbee
+  zh: 6b023ddd94d5c237

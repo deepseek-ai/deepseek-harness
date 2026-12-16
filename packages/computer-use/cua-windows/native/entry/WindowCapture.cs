@@ -19,8 +19,7 @@ internal sealed class WindowCapture
     {
         var geometry = window.Geometry(app, context);
         using var bitmap = await CaptureBitmap(window.Handle, context);
-        if (bitmap.PixelWidth != geometry.Pixels.Width || bitmap.PixelHeight != geometry.Pixels.Height)
-            throw new NativeFailure("WINDOW_CHANGED", "The captured size does not match the window bounds; capture the window again");
+        // Capture pixels can differ from the visible window bounds; the Host maps screenshot pixels to those bounds.
 
         using var stream = new InMemoryRandomAccessStream();
         var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);

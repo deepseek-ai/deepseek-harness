@@ -109,9 +109,7 @@
   },
   "apps/desktop/src/command-management.ts": {
     "16be4a6299c2a252db9a9db5a31a23f9f2c6720ad2daf0f925cc71c206cc9bc6": 1,
-    "399c7aa5f6fa7393e10a3b41315a66852c061f277fe1a5fcb365eb8d71b3beeb": 1,
     "8c75996fc469ce5efdb40371f168aa643ccba4ab13e80d7832c3fe65479b3c88": 1,
-    "cb8de7505b6e92da2ad4a73133b354852827a2edea64fb7ebd0966e98d401dad": 1,
     "f5bfc0eadd16dcfa5c3074015f34d60a28e9ad5fdecd914735605c2057c5a1ab": 1
   },
   "apps/desktop/src/command-manager-entry.ts": {
@@ -121,7 +119,6 @@
     "b7761b1a70ad472ee7b2d613567b60c24627271a2249172bfd77d90a5095f6f0": 1
   },
   "apps/desktop/src/main.ts": {
-    "050d8622ab5c6f9f7aeba7fb83144ee88057ce86fe5127f5c3cf1b1aab965b9b": 1,
     "5160b8a05a3b1e59059103c7ce432d733c8c347dcd05fd45582151454531d2d7": 1,
     "612978ac93dc4c79cde3450d4f67749fcd6d13124fdc0a0d8d35c22182b81898": 1,
     "fde3406fa879b7b4e476354a3cb6e9b9382854736042794fae9145dc86ad36ff": 1

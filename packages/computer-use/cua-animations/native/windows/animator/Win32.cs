@@ -38,6 +38,14 @@ internal sealed record TargetWindow(nint Handle, uint ProcessId)
     internal static TargetWindow? Find(nint handle) =>
         Win32.GetWindowThreadProcessId(handle, out var processId) != 0 ? new(handle, processId) : null;
 
+    /// The visible window bounds in physical pixels while the handle still belongs to this process.
+    internal bool TryBounds(out Win32.Rect bounds)
+    {
+        bounds = default;
+        return IsCurrent && IsOnScreen(Handle) &&
+            (Win32.DwmGetWindowAttribute(Handle, 9, out bounds, 16) == 0 || Win32.GetWindowRect(Handle, out bounds));
+    }
+
     /// False once the window is destroyed or another process's window has taken its handle.
     internal bool IsCurrent => Win32.GetWindowThreadProcessId(Handle, out var processId) != 0 && processId == ProcessId;
 

@@ -4,7 +4,7 @@
 
 计算机操作让模型通过配置的提供方观察并操作本地桌面。DSH 的共享能力称为 **computer use（计算机操作）**；**Cua Driver** 是上游实现的名称。
 
-[Computer Use](../../packages/computer-use/cua/README.zh.md) 支持 macOS 和 Windows。在“插件”的“内置插件配置”中开启。
+[Computer Use](../../packages/computer-use/cua/README.zh.md) 支持 macOS 和 Windows，默认开启。可在“插件”的“内置插件配置”下用**自动电脑操作**开关开启或关闭。
 
 两个原生提供方都通过[共享 CUA 库](../../packages/computer-use/cua/README.zh.md#use-this-package)检查配置中指定或已保存的应用授权。需要用户决定时，共享库通过 User Questions 询问用户。
 
@@ -56,6 +56,23 @@ Host 插件通过 [`cua/*` 事件](#cua-events)观察 CUA 的操作。`cua/opera
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxappcastoverlays--appcastoverlays"></a>
+
+### `ctx.appCastOverlays` — `AppCastOverlays`
+
+Hosts independent overlay sources in registration order.
+
+```ts cordis-catalog
+/**
+ * Subscribe a source to current and future preview targets. Each key has one owner.
+ * @param source Provider of display data for a keyed Client overlay.
+ * @returns Disposer withdrawing only this source and its subscriptions.
+ */
+register(source: AppCastOverlaySource): () => void
+```
+
+Source: [`packages/computer-use/app-cast/src/index.ts`](../../packages/computer-use/app-cast/src/index.ts)
 
 <a id="ctxcomputeruse--computeruseregistry"></a>
 

@@ -57,6 +57,13 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
         description: 'Request application access' }) }] })
   // Application consent remains independent of the session's tool-approval policy.
   let grant = requestApp('cua-app-approval-deny-once')
+  const firstUse = page.locator('[data-cua-first-use]')
+  await Promise.race([firstUse.waitFor(), grant.then((result) => {
+    throw new Error(`Application selection completed before first-use notice: ${JSON.stringify(result)}`)
+  })])
+  await expect.poll(() => firstUse.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(36)
+  // The Web bundle gives the notice a deadline, so the button may already show its countdown.
+  await firstUse.getByRole('button', { name: /^Got it(?: \(\d+s\))?$/ }).click()
   const approval = page.locator('[data-approval-key]')
   await Promise.race([approval.waitFor(), grant.then((result) => {
     throw new Error(`Application selection completed before consent: ${JSON.stringify(result)}`)

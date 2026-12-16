@@ -546,6 +546,7 @@
       "@deepseek-ai/dsh-ptc-runtime-node/configuration": ["./packages/ptc-runtime/ptc-runtime-node/src/configuration.ts"],
       "@deepseek-ai/dsh-message-feedback/types": ["./packages/feedback/message-feedback/src/types.ts"],
       "@deepseek-ai/dsh-webhook/types": ["./packages/experimental/webhook/src/types.ts"],
+      "@deepseek-ai/dsh-cua-animations/client": ["./packages/computer-use/cua-animations/src/client/index.ts"],
       "@deepseek-ai/dsh-app-cast/client": ["./packages/computer-use/app-cast/src/client/index.ts"],
       // BEGIN generated package aliases — pnpm run gen-tsconfig-paths
       "@deepseek-ai/dsh-acp": ["./packages/acp/acp/src"],
@@ -654,6 +655,7 @@
       "@deepseek-ai/dsh-plugin-market": ["./packages/boot/plugin-market/src"],
       "@deepseek-ai/dsh-plugin-market-index": ["./packages/util/plugin-market-index/src"],
       "@deepseek-ai/dsh-plugin-package-inventory-deepseek": ["./packages/llm/plugin-package-inventory-deepseek/src"],
+      "@deepseek-ai/dsh-progress-updates": ["./packages/context/progress-updates/src"],
       "@deepseek-ai/dsh-ptc-runtime": ["./packages/ptc-runtime/ptc-runtime/src"],
       "@deepseek-ai/dsh-ptc-runtime-node": ["./packages/ptc-runtime/ptc-runtime-node/src"],
       "@deepseek-ai/dsh-pwsh-sandbox": ["./packages/shell/pwsh-sandbox/src"],

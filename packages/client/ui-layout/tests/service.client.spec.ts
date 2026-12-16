@@ -21,15 +21,15 @@ describe('LayoutController', () => {
     const panels = fakePanels()
     const service = new LayoutController(panels, () => true, createSnapshotStore({ activePanelId: null }))
 
-    service.openRightbar(true, false)
-    service.openRightbar(true, true)
-    service.openRightbar(false, true)
-    service.closeRightbar()
+    service.openRightbar(true, false, false)
+    service.openRightbar(true, true, false)
+    service.openRightbar(false, true, true)
+    service.closeRightbar(true)
 
-    expect(panels.openRightbar).toHaveBeenNthCalledWith(1, true, false)
-    expect(panels.openRightbar).toHaveBeenNthCalledWith(2, true, true)
-    expect(panels.openRightbar).toHaveBeenNthCalledWith(3, false, true)
-    expect(panels.closeRightbar).toHaveBeenCalledTimes(1)
+    expect(panels.openRightbar).toHaveBeenNthCalledWith(1, true, false, false)
+    expect(panels.openRightbar).toHaveBeenNthCalledWith(2, true, true, false)
+    expect(panels.openRightbar).toHaveBeenNthCalledWith(3, false, true, true)
+    expect(panels.closeRightbar).toHaveBeenCalledExactlyOnceWith(true)
     // The drag width stays the frame's own business, never the caller's.
     expect(panels.setRightbar).not.toHaveBeenCalled()
   })

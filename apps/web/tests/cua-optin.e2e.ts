@@ -158,7 +158,7 @@ it.skipIf(process.platform !== 'darwin').each([
     const detail = plugins.locator('[data-detail-document]')
     await detail.getByRole('img', { name: '允许智能体直接操作电脑上的应用程序。' }).waitFor()
     const guidance = plugins.locator('[data-cua-guidance]')
-    await guidance.getByText(/请谨慎在重要或生产环境中使用/).waitFor()
+    await guidance.getByText(/请确保目标应用允许自动化操作，并注意操作风险/).waitFor()
     expect(await guidance.textContent()).not.toContain('helperPath')
     expect(await detail.textContent()).not.toContain('PTC')
     toggle = page.locator('[data-plugin-panel]').getByRole('switch', { name: '启用自动电脑操作', exact: true })

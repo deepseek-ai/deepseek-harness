@@ -8,7 +8,7 @@ Session 的当前目录由 [`dsh-working-directory`](../../packages/session/work
 
 `ctx.workingDirectory.get(session)` 读取日志中的值。`ensure(agent)` 验证它，并在目录消失时恢复原始项目。`set(agent, path)` 验证并记录由 Host 操作选定的移动，例如创建工作树、forge 面板或 SDK 请求；模型没有可以移动目录的工具。header 没有目录的 Session 使用配置的运行时回退目录；回退目录不可用时返回错误。
 
-`get` 是读取 Session 目录的唯一接口：相对路径从它解析，跟随 Session 检出的一切也以它为工作区根。服务记录的每次变更都是 `workspace-root/change`。写于模型还能移动目录时期的日志含有 `working-directory/change` 事件，现在没有写入方。服务忽略它们：这样的 Session 在原始项目中恢复，或在最近一条 `workspace-root/change` 的目录中恢复，下一次请求的上下文会报告该目录。
+`get` 是读取 Session 目录的唯一接口：相对路径从它解析，跟随 Session 检出的一切也以它为工作区根。服务记录的每次变更都是 `workspace-root/change`。写于模型还能移动目录时期的日志含有 `working-directory/change` 事件，现在没有写入方。服务忽略它们：这样的 Session 在原始项目中恢复，或在最近一条 `workspace-root/change` 的目录中恢复。
 
 `host(session)` 读取最近一条 `workspace-root/change` 选定的执行宿主，调用在本地宿主上运行时为空；该记录选择的是检出目录，而不是目录。需要与 Agent 的工具调用触及同一批文件的插件（例如项目指令与 skill 发现）由它取得该检出目录。宿主级文件（如用户全局指令链与已安装 skill）留在本地宿主上，但在 `ctx.toolExecHosts` 报告模型无法切换宿主期间，所选宿主家目录中的文件会加入或取代它们。
 
@@ -16,7 +16,7 @@ Session 的当前目录由 [`dsh-working-directory`](../../packages/session/work
 
 ## 模型上下文
 
-[`dsh-working-directory-context`](../../packages/context/working-directory-context/README.zh.md) 把初始值与后续当前值作为必需的用户上下文快照交给模型，即使可选运行时上下文被禁用也不例外，并在每次组装提示词之前通过 `ensure` 验证该目录。当 `ctx.toolExecHosts` 报告模型无法切换宿主且 Session 已选定执行宿主时，快照改为给出该宿主的目录。每次已提交变更都会尝试通过普通 Agent 收件箱排入通知；取消或销毁可能丢弃尚未进入请求的通知。目录事件仍然保留，下一次获准进入的请求会收到当前值。目录上下文不进入系统提示词。
+[`dsh-working-directory-context`](../../packages/context/working-directory-context/README.zh.md) 在每次组装提示词之前通过 `ensure` 验证目录。默认情况下，即使关闭可选运行时上下文，模型仍会在用户上下文快照中看到目录。预设可以将目录标记为可选，让它随可选运行时上下文一起省略。当 `ctx.toolExecHosts` 报告模型无法切换宿主且 Session 已选定执行宿主时，快照改为给出该宿主的目录。每次已提交变更都会尝试通过普通 Agent 收件箱排入通知；取消或销毁可能丢弃尚未进入请求的通知。即使快照省略了目录，目录事件也会保留。目录上下文不进入系统提示词。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -72,8 +72,7 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
  * @param path - absolute path or a path relative to its current directory.
  * @param signal - cancellation before the durable change.
  * @returns the canonical absolute directory, committed before fulfillment.
- * A notice failure is warned and leaves the committed directory, which `dsh-working-directory-context` names in
- * the next request.
+ * A notice failure logs a warning and leaves the committed directory available to subsequent requests.
  * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and
  *   `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a
  *   `working-directory/access` listener.

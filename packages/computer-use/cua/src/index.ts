@@ -44,13 +44,19 @@ export interface CuaConfig {
   /** Ask once per live Session before explicitly requested system keyboard or mouse input. */
   requireSystemInputApproval: boolean
   /**
+   * Timeout in milliseconds for application and system-input approval prompts and the first-use notice;
+   * `false` disables expiry and waits indefinitely. Only profiles that mount `ui-cua` apply it;
+   * other compositions wait indefinitely.
+   */
+  approvalTimeoutMs: number | false
+  /**
    * Preset receiving raw cua; every other Agent, with or without a preset, receives cua_run_code while its
    * program services are available. False registers raw cua globally.
    */
   agentPreset: string | false
   /**
-   * While this provider runs and a skill registry is mounted, register the `computer-use` skill. Off by default. No
-   * settings form shows the field; a Cordis configuration file sets it, and a change reloads the provider.
+   * Register the `computer-use` skill by default while this provider runs and a skill registry is mounted.
+   * Set this field in Cordis configuration files. It is absent from settings forms and changes reload the provider.
    */
   offerSkill: boolean
   /** Dedicated persistent program limits, independent of the profile's PTC runtime. */
@@ -239,6 +245,12 @@ export interface CuaBackend {
   permissionParameters: (method: 'requestPermission' | 'openPermissionSettings', permission: CuaSystemPermission, locale: string) => Record<string, JsonValue>
 }
 
+function resolveApprovalTimeoutMs(ctx: Context, approvalTimeoutMs: number | false): number | undefined {
+  // Only the `ui-cua` Client shows the countdown and can hold it; elsewhere an approval would expire unseen.
+  if (approvalTimeoutMs === false || ctx.get('cuaInputPreference') === undefined) return undefined
+  return approvalTimeoutMs
+}
+
 /**
  * Install authorized CUA calls and Agent-owned native connections, and the `computer-use` skill while `offerSkill` is on.
  * @param ctx - Provider context with computer-use, subprocess, tools, prompt, and Agent services.
@@ -250,6 +262,7 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
   const { helperPath } = backend
   const preference = ctx.get('cuaInputPreference')
   const blocked = () => config.blockSystemInput ?? preference?.blocked.get() ?? true
+  const approvalTimeoutMs = resolveApprovalTimeoutMs(ctx, config.approvalTimeoutMs)
   const native: NativeClientConfig = {
     helperPath, cwd: process.cwd(), timeoutMs: config.timeoutMs, axTimeoutMs: config.axTimeoutMs,
     connectTimeoutMs: config.connectTimeoutMs, screenshotTimeoutMs: config.screenshotTimeoutMs,
@@ -262,6 +275,8 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
       : preference ? undefined : ctx.fiber.entry,
     native, createChannel: backend.createChannel,
     permissionParameters: backend.permissionParameters,
+    approvalTimeoutMs,
+    macos: backend.capabilities.platform === 'macos',
     store: new CuaPermissionStore(ctx, config.allowedApps.map(grant => ({ ...grant, id: grant.id as CuaApplicationId })), config.timeoutMs),
   })
   ctx.effect(function* () {
@@ -290,7 +305,9 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
 function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend, native: NativeClientConfig,
   access: ReturnType<typeof installCuaAccess>, systemInput: boolean): () => void | Promise<void> {
   const heldInputs = backend.heldInputState ? new CuaHeldInputs(ctx) : undefined
-  const systemInputControl = systemInput ? new SystemInputControl(ctx, config.requireSystemInputApproval) : undefined
+  const systemInputControl = systemInput
+    ? new SystemInputControl(ctx, config.requireSystemInputApproval, resolveApprovalTimeoutMs(ctx, config.approvalTimeoutMs))
+    : undefined
   const requestSchema = systemInput ? SystemInputRequest : Request
   const formatGuidance = (text: string): string => {
     const inputGuidance = heldInputs ? withHeldInputGuidance(text) : text
@@ -451,6 +468,11 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
         return { ...screenshot, mimeType: image.mediaType, data: Buffer.from(image.data).toString('base64'),
           pixelWidth: image.width, pixelHeight: image.height, coordinateSpace: 'screenshot-pixels', attachment }
       }
+      let attended = false
+      if (method === 'getApp') {
+        attended = await access.confirmFirstUse(agent, signal)
+        signal.throwIfAborted()
+      }
       const result = method === 'paste'
         ? await withFileLock(join(tmpdir(), 'dsh-cua-system-clipboard'), requestNative, { waitMs: config.timeoutMs, signal })
         : await requestNative()
@@ -461,7 +483,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
           authorization: ApplicationAuthorizationResult.extend({ persistable: z.boolean().optional() }),
           applicationIcon: ApplicationIcon.optional(),
         }).parse(result)
-        await access.select(agent, client, prepared.appHandle, identity, signal, applicationIcon, legacyPersistable)
+        await access.select(agent, client, prepared.appHandle, identity, signal, applicationIcon, legacyPersistable, attended)
         signal.throwIfAborted()
         const selected = prepared.running
           ? prepared
@@ -612,7 +634,7 @@ export interface Config {
 }
 /** Expose the switches through the standard profile configuration form. */
 export const Config = Schema.object({
-  enabled: Schema.boolean().default(false).volatile(),
+  enabled: Schema.boolean().default(true).volatile(),
   blockSystemInput: Schema.boolean().default(true).volatile(),
   blockPreview: Schema.boolean().default(false).volatile(),
   blockAnimations: Schema.boolean().default(false).volatile(),

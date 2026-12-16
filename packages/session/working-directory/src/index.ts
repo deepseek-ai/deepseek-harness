@@ -215,8 +215,7 @@ export class WorkingDirectoryService extends Service {
    * @param path - absolute path or a path relative to its current directory.
    * @param signal - cancellation before the durable change.
    * @returns the canonical absolute directory, committed before fulfillment.
-   * A notice failure is warned and leaves the committed directory, which `dsh-working-directory-context` names in
-   * the next request.
+   * A notice failure logs a warning and leaves the committed directory available to subsequent requests.
    * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and
    *   `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a
    *   `working-directory/access` listener.
