@@ -23,7 +23,7 @@ async function fixture() {
   return { home, data, link, image, options, install }
 }
 
-it.skipIf(process.platform === 'win32')('preserves the previous command through repair and removal even after the AppImage disappears', async () => {
+it.runIf(process.platform === 'linux')('preserves the previous command through repair and removal even after the AppImage disappears', async () => {
   const { home, link, image, data, options, install } = await fixture()
   await mkdir(join(home, '.local', 'bin'), { recursive: true })
   await writeFile(options.destination, 'previous')
@@ -38,7 +38,7 @@ it.skipIf(process.platform === 'win32')('preserves the previous command through 
   expect(await readFile(options.destination, 'utf8')).toBe('previous')
 })
 
-it.skipIf(process.platform === 'win32')('rejects a stale desktop target and preserves user edits to the command', async () => {
+it.runIf(process.platform === 'linux')('rejects a stale desktop target and preserves user edits to the command', async () => {
   const { home, data, options, install } = await fixture()
   await expect(linuxCommandOptions(home, '/other.AppImage', data, 'install')).rejects.toMatchObject({ code: 'ESTALE' })
   const installed = await install()
@@ -60,7 +60,7 @@ it.runIf(process.platform === 'linux')('forwards arguments and exit status throu
   await expect(run()).rejects.toMatchObject({ code: 127, stdout: '', stderr: 'dsh: AppImage unavailable. Launch DeepSeek Harness from its new location or repair the command.\n' })
 })
 
-it.skipIf(process.platform === 'win32').each(['direct', 'alias'])('protects the AppImage at the command path (%s) before and after confirmation', async (mode) => {
+it.runIf(process.platform === 'linux').each(['direct', 'alias'])('protects the AppImage at the command path (%s) before and after confirmation', async (mode) => {
   const { home, link, options } = await fixture()
   const bin = join(home, '.local', 'bin')
   await mkdir(bin, { recursive: true })
@@ -75,7 +75,7 @@ it.skipIf(process.platform === 'win32').each(['direct', 'alias'])('protects the 
   expect(await readFile(link, 'utf8')).toBe('AppImage')
 })
 
-it.skipIf(process.platform === 'win32')('detects a missing launch link before confirmation and still allows removal', async () => {
+it.runIf(process.platform === 'linux')('detects a missing launch link before confirmation and still allows removal', async () => {
   const { home, image, data, link, install } = await fixture()
   const installed = await install()
   await unlink(link)
@@ -87,7 +87,7 @@ it.skipIf(process.platform === 'win32')('detects a missing launch link before co
   expect((await removeFileCommand(remove, installed.fingerprint)).managed).toBe(false)
 })
 
-it.skipIf(process.platform === 'win32').each(['file', 'broken link'])('installs dsh alongside a user desktop %s', async (kind) => {
+it.runIf(process.platform === 'linux').each(['file', 'broken link'])('installs dsh alongside a user desktop %s', async (kind) => {
   const { home, image, data, link } = await fixture()
   await unlink(link)
   const entry = join(data, 'applications/deepseek-harness.desktop')

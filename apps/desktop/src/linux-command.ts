@@ -15,8 +15,8 @@ export async function linuxCommandOptions(home: string, image: string | undefine
   operation: string): Promise<FileCommandInstallation & { registrationMissing: boolean }> {
   const data = dataHome && isAbsolute(dataHome) ? dataHome : join(home, '.local', 'share')
   const launcher = join(data, 'deepseek-harness', 'launch')
-  const target = operation === 'remove' ? image : await readlink(launcher).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT' || error.code === 'EINVAL') return undefined
+  const target = operation === 'remove' ? image : await readlink(launcher).catch((error: unknown) => {
+    if (error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'EINVAL')) return undefined
     throw error
   })
   const registrationMissing = operation !== 'remove' && target === undefined

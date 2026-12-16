@@ -198,18 +198,25 @@ export class DesktopCommandManager {
     }
     try {
       const state = await this.inspect()
-      const choice = await this.options.show(state.registrationMissing ? {
-        type: 'warning', title: messages.cliCommandTitle, message: messages.cliCommandRegistration,
-        detail: messages.cliCommandRestoreEntry,
-        buttons: state.managed ? [messages.cliCommandClose, messages.cliCommandRemove] : [messages.cliCommandClose],
-        defaultId: 0, cancelId: 0,
-      } : presentCommandManagement({
-        ...state, ...process.platform === 'linux' && process.env.APPIMAGE ? { appImage: process.env.APPIMAGE } : {},
-      }, messages, process.platform))
+      let operation: 'install' | 'remove' | undefined
+      if (state.registrationMissing) {
+        const choice = await this.options.show({
+          type: 'warning', title: messages.cliCommandTitle, message: messages.cliCommandRegistration,
+          detail: messages.cliCommandRestoreEntry,
+          buttons: state.managed ? [messages.cliCommandClose, messages.cliCommandRemove] : [messages.cliCommandClose],
+          defaultId: 0, cancelId: 0,
+        })
+        if (state.managed && choice.response === 1) operation = 'remove'
+      } else {
+        const choice = await this.options.show(presentCommandManagement({
+          ...state, ...process.platform === 'linux' && process.env.APPIMAGE ? { appImage: process.env.APPIMAGE } : {},
+        }, messages, process.platform))
+        if (state.managed) {
+          if (choice.response === 1) operation = 'install'
+          if (choice.response === 2) operation = 'remove'
+        } else if (choice.response === 0) operation = 'install'
+      }
       if (this.options.isQuitting()) return
-      const operation = state.registrationMissing ? (state.managed && choice.response === 1 ? 'remove' : undefined)
-        : state.managed ? (choice.response === 1 ? 'install' : choice.response === 2 ? 'remove' : undefined)
-          : choice.response === 0 ? 'install' : undefined
       if (operation === undefined) return
       const ownsSelection = state.managed
         && (state.activeCommand === undefined || sameCommand(state.activeCommand, state.destination, process.platform))

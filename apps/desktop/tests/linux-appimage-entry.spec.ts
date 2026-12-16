@@ -7,7 +7,7 @@ import { adoptMovedAppImage, installLinuxAppImageEntry } from '../src/linux-appi
 const fixtures: string[] = []
 afterEach(async () => { await Promise.all(fixtures.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })
 
-it('registers the outer AppImage, refreshes a moved image, and preserves an externally managed entry', async () => {
+it.runIf(process.platform === 'linux')('registers the outer AppImage, refreshes a moved image, and preserves an externally managed entry', async () => {
   const root = await mkdtemp(join(tmpdir(), 'appimage-entry-'))
   fixtures.push(root)
   const original = join(root, 'downloads/My 100%.AppImage')
@@ -46,18 +46,16 @@ it('registers the outer AppImage, refreshes a moved image, and preserves an exte
   expect(await readlink(launch)).toBe('/another/AppImage')
   expect(await readFile(entry, 'utf8')).toBe('[Desktop Entry]\nExec=user-launcher %u\n')
   await unlink(entry)
-  if (process.platform !== 'win32') {
-    const custom = join(root, 'custom.desktop')
-    await symlink(custom, entry)
-    await installLinuxAppImageEntry(data, original, resources, refresh)
-    expect(await readlink(entry)).toBe(custom)
-    expect(await readlink(launch)).toBe(original)
-    await writeFile(custom, previous)
-    await installLinuxAppImageEntry(data, moved, resources, refresh)
-    expect(await readlink(entry)).toBe(custom)
-    expect(refresh).toHaveBeenCalledTimes(3)
-    await unlink(entry)
-  }
+  const custom = join(root, 'custom.desktop')
+  await symlink(custom, entry)
+  await installLinuxAppImageEntry(data, original, resources, refresh)
+  expect(await readlink(entry)).toBe(custom)
+  expect(await readlink(launch)).toBe(original)
+  await writeFile(custom, previous)
+  await installLinuxAppImageEntry(data, moved, resources, refresh)
+  expect(await readlink(entry)).toBe(custom)
+  expect(refresh).toHaveBeenCalledTimes(3)
+  await unlink(entry)
   refresh.mockRejectedValueOnce(Object.assign(new Error('missing utility'), { code: 'ENOENT' }))
   await expect(installLinuxAppImageEntry(data, updated, resources, refresh)).rejects.toMatchObject({ code: 'ENOENT' })
   expect(await readlink(launch)).toBe(updated)
@@ -72,7 +70,7 @@ it('registers the outer AppImage, refreshes a moved image, and preserves an exte
   expect(await readFile(launch, 'utf8')).toBe('user file')
 })
 
-it.skipIf(process.platform === 'win32')('adopts only an executable same-build move and updates the install path after download', async () => {
+it.runIf(process.platform === 'linux')('adopts only an executable same-build move and updates the install path after download', async () => {
   const root = await mkdtemp(join(tmpdir(), 'appimage-move-'))
   fixtures.push(root)
   const old = join(root, 'old')
