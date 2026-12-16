@@ -66,7 +66,6 @@ export const SERVICE_PAGE: Record<string, string> = {
   connectors: 'boot.md',
   pluginRegistryProbe: 'boot.md',
   configEditor: 'boot.md',
-  desktopWindow: 'boot.md',
   profileContext: 'boot.md',
   hmr: 'boot.md',
   mcpResources: 'mcp.md',

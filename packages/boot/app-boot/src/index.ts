@@ -41,30 +41,12 @@ export {
   type ProfilePluginLocation, type ProfilePluginDependency, type ProfilePluginInventory, type ProfilePluginReconciliation,
 } from './profile-plugins.ts'
 
-/** Control of the Desktop application window presenting this Host; absent outside Desktop. */
-export interface DesktopWindow {
-  /**
-   * Report whether any window of the Desktop application currently holds focus.
-   * @param signal - Optional cancellation while awaiting the Desktop main process reply.
-   * @returns True when a Desktop window is focused, false otherwise.
-   */
-  isFocused(signal?: AbortSignal): Promise<boolean>
-  /**
-   * Bring the primary Desktop window to the foreground, restoring it if minimized.
-   * @param signal - Optional cancellation while awaiting the Desktop main process reply.
-   * @returns Completion once the Desktop main process has processed the focus request.
-   */
-  focus(signal?: AbortSignal): Promise<void>
-}
-
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Harness-home path resolver available to Loader `!!js` config expressions. */
     dshHomePath?: typeof dshHomePath
     /** Harness-home category path resolver available to Loader `!!js` config expressions. */
     dshPath?: typeof dshPath
-    /** Primary Desktop window control; present only under Desktop Host, so read via `ctx.get('desktopWindow')`. */
-    desktopWindow: DesktopWindow
   }
 
   interface Events {

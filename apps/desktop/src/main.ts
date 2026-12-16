@@ -31,7 +31,6 @@ import {
 import { resolveDesktopPaths } from './paths.ts'
 import { DesktopProjectManager } from './project-manager.ts'
 import { createDesktopSharedTextures } from './shared-texture/main.ts'
-import { createDesktopWindowChannel } from './desktop-window.ts'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
 import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-view.ts'
 import { installDesktopFileDrag } from './file-drag.ts'
@@ -84,7 +83,7 @@ function appImageDataHome(): string {
   return data && isAbsolute(data) ? data : join(app.getPath('home'), '.local', 'share')
 }
 
-let focusPrimaryWindow = (_secondLaunch?: boolean): boolean => false
+let focusPrimaryWindow = (_secondLaunch?: boolean): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
 let shuttingDown = false
 /**
@@ -580,13 +579,7 @@ async function main(): Promise<void> {
       primaryRuntime,
       packageManager: resources,
       frameReceiverPath: resources.frameReceiverPath,
-      channels: [
-        textures.channel,
-        createDesktopWindowChannel({
-          isFocused: () => BrowserWindow.getFocusedWindow() !== null,
-          focus: () => { if (focusPrimaryWindow() && process.platform === 'darwin') app.focus({ steal: true }) },
-        }),
-      ],
+      channels: [textures.channel],
       onFailure(error) {
         void textures.dispose().catch((closeError: unknown) => { console.error('Shared texture cleanup failed', closeError) })
         onFailure(error)
@@ -1699,22 +1692,21 @@ async function main(): Promise<void> {
     await appImageWork
   } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
 
-  focusPrimaryWindow = (secondLaunch = false): boolean => {
-    if (quitting) return false
+  focusPrimaryWindow = (secondLaunch = false) => {
+    if (quitting) return
     if (isMandatory()) {
       if (mainWindow) pendingLinuxCloses.delete(mainWindow)
-      if (mandatoryUI === undefined) return false
-      mandatoryUI.focus()
-      return true
+      mandatoryUI?.focus()
+      return
     }
     const window = welcomeWindow ?? mainWindow
     if (window === undefined || window.isDestroyed()) {
-      try { createMainWindow() } catch (error) { reportFatal(error, 'main'); return false }
+      try { createMainWindow() } catch (error) { reportFatal(error, 'main'); return }
       void (backend.state.phase === 'ready' ? openInitialWindow() : navigateMain(applicationUrl)).catch((error: unknown) => { reportFatal(error, 'main') })
-      return false
+      return
     }
     // Startup and sign-out select the visible window before activation may reveal the workspace.
-    if (window === mainWindow && !enteredWorkspace) return false
+    if (window === mainWindow && !enteredWorkspace) return
     pendingLinuxCloses.delete(window)
     if (window.isMinimized()) window.restore()
     else if (secondLaunch && process.platform === 'linux' && app.commandLine.getSwitchValue('ozone-platform') === 'wayland'
@@ -1725,7 +1717,6 @@ async function main(): Promise<void> {
     }
     window.show()
     window.focus()
-    return true
   }
 
   app.on('open-url', (event, url) => {

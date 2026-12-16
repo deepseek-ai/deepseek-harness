@@ -1426,25 +1426,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
-    key: 'desktopWindow',
-    summary: 'Control of the Desktop application window presenting this Host; absent outside Desktop.',
-    description: 'Control of the Desktop application window presenting this Host; absent outside Desktop.',
-    methods: [
-      {
-        signature: 'isFocused(signal?: AbortSignal): Promise<boolean>',
-        description: 'Report whether any window of the Desktop application currently holds focus.',
-        parameters: [{ name: 'signal', description: 'Optional cancellation while awaiting the Desktop main process reply.' }],
-        returns: 'True when a Desktop window is focused, false otherwise.',
-      },
-      {
-        signature: 'focus(signal?: AbortSignal): Promise<void>',
-        description: 'Bring the primary Desktop window to the foreground, restoring it if minimized.',
-        parameters: [{ name: 'signal', description: 'Optional cancellation while awaiting the Desktop main process reply.' }],
-        returns: 'Completion once the Desktop main process has processed the focus request.',
-      },
-    ],
-  },
-  {
     key: 'deviceHub',
     summary: 'Registers provider-attested devices and reports the presence of their authenticated streams.',
     description: 'Registers provider-attested devices and reports the presence of their authenticated streams.',
@@ -6888,7 +6869,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     mode: 'emit',
     signature: '\'cua/operation-submit\'(event: CuaOperationSubmitEvent): void',
     summary: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn; the native helper then validates it and resolves its target.',
-    description: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn; the native helper then validates it and resolves its target. Emitted once for each Agent-submitted native operation, after application consent admits an operation that names an application handle. Internal preparation requests, including `waitInputGap` and the implicit `activate` that restores target focus after system-input approval, do not emit this event; if implicit activation fails, observers see neither the activation attempt nor the subsequent input.',
+    description: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn; the native helper then validates it and resolves its target. Emitted once for each Agent-submitted native operation, after application consent admits an operation that names an application handle. Internal preparation requests, including the implicit `activateOwner` that brings the Desktop application forward and the implicit `activate` that restores target focus after system-input approval, do not emit this event; if implicit activation fails, observers see neither the activation attempt nor the subsequent input.',
     parameters: [{ name: 'event', description: 'Session, operation, target, input route and request completion.' }],
   },
   {

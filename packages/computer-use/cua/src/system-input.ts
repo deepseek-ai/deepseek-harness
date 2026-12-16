@@ -1,13 +1,22 @@
 /** Session approval for explicit system input, shared by capable CUA providers. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type {} from '@deepseek-ai/dsh-app-boot'
 import { UserQuestionError } from '@deepseek-ai/dsh-user-questions'
 import { NativeError, type NativeClient } from './native-client.ts'
 import { sessionApplicationAccessDisplay } from './locales.ts'
 import { systemInputControlPrompt } from './system-input-locales.ts'
 
-const skippedInputGapCodes = new Set(['USER_ACTIVE', 'INPUT_GAP_TIMEOUT', 'DESKTOP_QUEUE_TIMEOUT', 'UNSUPPORTED'])
+/** Helper outcomes that skip Desktop activation instead of failing the approval. */
+const skippedActivationCodes = new Set(['USER_ACTIVE', 'INPUT_GAP_TIMEOUT', 'DESKTOP_QUEUE_TIMEOUT', 'UNSUPPORTED'])
+
+/**
+ * Resolve the Electron application presenting this harness, when the Host runs inside one. Electron Node mode
+ * identifies the Desktop shell's Host; its parent process is that application's main process.
+ * @returns The parent application's process identifier, or undefined for CLI, Web, and WSL Hosts.
+ */
+function harnessApplicationPid(): number | undefined {
+  return process.versions.electron === undefined ? undefined : process.ppid
+}
 
 /** Access is scoped to the live Session and never grants application access. */
 export class SystemInputControl {
@@ -23,13 +32,13 @@ export class SystemInputControl {
    * Select the per-call route and any approval required before dispatch.
    * @param agent Agent owning the live Session.
    * @param requested Whether the caller explicitly requested system input.
-   * @param nativeClient Native connection used to wait for an activation input gap before focusing Desktop.
+   * @param nativeClient Native connection that activates the Desktop application before approval.
    * @returns Native pointer mode and an optional preparation that must succeed before input.
    */
   resolve(
     agent: Agent,
     requested: boolean,
-    nativeClient: NativeClient,
+    nativeClient: Pick<NativeClient, 'request'>,
   ): { useSystemInput: boolean; prepare?: (signal: AbortSignal) => Promise<void> } {
     if (!requested) return { useSystemInput: false }
     if (agent.session.header.origin === 'subagent') {
@@ -39,35 +48,23 @@ export class SystemInputControl {
     return { useSystemInput: true, prepare: signal => this.approve(agent, nativeClient, signal) }
   }
 
-  private async focusHarness(nativeClient: NativeClient, signal: AbortSignal): Promise<void> {
-    const desktopWindow = this.ctx.get('desktopWindow')
-    if (desktopWindow === undefined) return
-    let alreadyFocused = false
+  /**
+   * Bring the Desktop application that presents this harness to the front so the approval question is visible.
+   * The native helper skips activation while the user is active; other failures stop the approval.
+   */
+  private async activateHarness(nativeClient: Pick<NativeClient, 'request'>, signal: AbortSignal): Promise<void> {
+    const appPid = harnessApplicationPid()
+    if (appPid === undefined) return
     try {
-      alreadyFocused = await desktopWindow.isFocused(signal)
+      await nativeClient.request('activateOwner', { pid: appPid }, signal)
     } catch (error) {
       if (signal.aborted) throw error
-      this.ctx.logger.warn('Desktop window focus check failed before system input approval: %s', error)
-      return
-    }
-    if (alreadyFocused) return
-    try {
-      await nativeClient.request('waitInputGap', {}, signal)
-    } catch (error) {
-      if (signal.aborted) throw error
-      if (error instanceof NativeError && skippedInputGapCodes.has(error.code)) return
+      if (error instanceof NativeError && skippedActivationCodes.has(error.code)) return
       throw error
-    }
-    signal.throwIfAborted()
-    try {
-      await desktopWindow.focus(signal)
-    } catch (error) {
-      if (signal.aborted) throw error
-      this.ctx.logger.warn('Desktop window focus failed before system input approval: %s', error)
     }
   }
 
-  private async approve(agent: Agent, nativeClient: NativeClient, signal: AbortSignal): Promise<void> {
+  private async approve(agent: Agent, nativeClient: Pick<NativeClient, 'request'>, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
     const decision = this.decisions.get(agent)
     if (decision === 'asking') throw new NativeError('SYSTEM_INPUT_PENDING', 'Wait for the outstanding system input request')
@@ -82,7 +79,7 @@ export class SystemInputControl {
       const timeoutMs = this.approvalTimeoutMs
       this.decisions.set(agent, 'asking')
       try {
-        await this.focusHarness(nativeClient, signal)
+        await this.activateHarness(nativeClient, signal)
         signal.throwIfAborted()
         const result = await questions.ask({ agent, signal,
           ...(timeoutMs === undefined ? {} : { timeoutMs }),

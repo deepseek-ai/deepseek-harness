@@ -1709,11 +1709,20 @@
         },
         "method": {
           "type": "string",
-          "const": "waitInputGap"
+          "const": "activateOwner"
         },
         "params": {
           "type": "object",
-          "properties": {},
+          "properties": {
+            "pid": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          "required": [
+            "pid"
+          ],
           "additionalProperties": false
         },
         "prepare": {

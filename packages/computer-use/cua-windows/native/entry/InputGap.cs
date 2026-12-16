@@ -37,7 +37,7 @@ internal sealed record InputGapConfig(InputGapPolicy? Show, InputGapPolicy Activ
 
     internal InputGapPolicy? For(string method, JsonElement parameters)
     {
-        if (method is "activate" or "launchApp" or "waitInputGap") return Activate;
+        if (method is "activate" or "launchApp" or "activateOwner") return Activate;
         if (method == "show") return Show;
         if (method is "sendKeyEvent" or "toggleMouse" && parameters.GetProperty("direction").GetString() == "up") return null;
         // Windows always sends system input for these methods, even without an explicit route option.

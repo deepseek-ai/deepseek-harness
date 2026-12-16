@@ -256,8 +256,8 @@ struct AXReadDelivery {
         if request.method == "releaseHeldInputs" {
             return .array(try scheduler.heldInputs.release(connection: connectionID))
         }
-        if request.method == "waitInputGap" {
-            return .object(["ready": .bool(true)])
+        if request.method == "activateOwner" {
+            return try await worker.activateOwner(Int32(try params.integer("pid", in: 1...Int(Int32.max))))
         }
         if request.method == "screenshot" { try capture.requireAvailable() }
         // A dispatched action can invalidate the snapshot that identifies its window.

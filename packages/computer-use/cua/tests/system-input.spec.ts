@@ -31,7 +31,8 @@ it('asks again after a system input approval times out without caching a denial'
     .mockResolvedValueOnce({ answers: [{ id: 'cua-system-input', selected: ['Allow for this session'] }] })
   ctx.on('user-questions/request', answer)
   const control = new SystemInputControl(ctx, true, 30_000)
-  const prepare = () => control.resolve(agent, true).prepare!(new AbortController().signal)
+  const nativeClient = { request: vi.fn() }
+  const prepare = () => control.resolve(agent, true, nativeClient).prepare!(new AbortController().signal)
   vi.useFakeTimers()
   try {
     const rejection = expect(prepare()).rejects.toMatchObject({
@@ -45,5 +46,5 @@ it('asks again after a system input approval times out without caching a denial'
   }
   await expect(prepare()).resolves.toBeUndefined()
   expect(answer).toHaveBeenCalledTimes(2)
-  expect(control.resolve(agent, true).prepare).toBeUndefined()
+  expect(control.resolve(agent, true, nativeClient).prepare).toBeUndefined()
 })

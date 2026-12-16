@@ -83,7 +83,7 @@ final class SystemInputEvents: @unchecked Sendable {
     typealias Submit = (_ queueDeadline: ContinuousClock.Instant?, _ check: @escaping @MainActor () throws -> Void) async throws -> JSONValue
 
     static func protection(_ method: String, params: RequestParameters) -> Protection {
-        if method == "activate" || method == "show" || method == "waitInputGap" { return .window }
+        if method == "activate" || method == "show" || method == "activateOwner" { return .window }
         if ["sendKeyEvent", "toggleMouse"].contains(method), params.values["direction"] == .string("up") { return .background }
         return params.values["useSystemInput"] == .bool(true) ? .system : .background
     }
