@@ -15,7 +15,7 @@ description: "@deepseek-ai/dsh-compaction-basic 拒绝 compactionRetries；默�
 
 新增的 `retainAs` 键默认选择这种 `quote` 形式。`retainAs: tail` 改为把最新的消息保留在检查点之后，大小仍由 `retainRatio` 或 `retainTokens` 决定，并且不引用对话；这两个键在 `quote` 形式下不起作用。`tail` 形式下，保留的消息从最旧一个保留步骤开头的输入开始（只保留未读工具结果那一步时除外），溢出恢复与 `/compact` 不保留尾部。每次压力检查和模型切换只生成一次摘要；`compactionRetries` 成为未知键，会让插件加载失败。
 
-受影响的是在 `cordis.yml`、patch 或 overlay 中设置了 `compactionRetries`、`retainRatio` 或 `retainTokens` 的部署，以及读取检查点文本、或预期检查点之后仍有原始消息的代码。
+受影响的是在 `cordis.yml`、patch 或 overlay 中设置了 `compactionRetries`、`retainRatio` 或 `retainTokens` 的部署，以及读取检查点文本、或预期检查点之后仍有原始消息的代码。对 TypeScript 代码而言，包根不再导出 `ResolvedRetention`；`ResolvedConfig`、`ResolvedTargetPolicy` 与 `ResolvedCompactSpec` 不再有 `compactionRetries`，并新增与新键对应的字段。
 
 ## 迁移
 
@@ -34,4 +34,6 @@ description: "@deepseek-ai/dsh-compaction-basic 拒绝 compactionRetries；默�
 
 3. 更新解析 `source.kind` 为 `compact-checkpoint` 的 `user/message` 的代码：它的第一个文本块使用新的前导，最后一个文本块在 `</compacted-summary>` 之后可能有一个 `<recent-messages>` 块。
 
-4. 启动一个会话，在得到第一次回答后运行 `/compact`，然后在会话日志中读取检查点消息：其中有 `<compacted-summary>`；`quote` 形式下引用的对话放得下时，它后面还有 `<recent-messages>`。
+4. 在 TypeScript 代码中，删除对 `ResolvedRetention` 的导入和对 `compactionRetries` 的读取；在构造这些类型的地方补上新增字段。
+
+5. 启动一个会话，在得到第一次回答后运行 `/compact`，然后在会话日志中读取检查点消息：其中有 `<compacted-summary>`；`quote` 形式下引用的对话放得下时，它后面还有 `<recent-messages>`。

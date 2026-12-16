@@ -133,7 +133,7 @@ kind: "package-reference"
 
 ### 摘要机制
 
-直接 `ctx.llm.stream()` 调用使用已配置的提供方／模型对与上限，回退到产生最新助手消息的模型，再回退到最新已记录请求目标，最后回退到 `AgentOptions` 对，而不运行仅用于 agent loop 的 `agent/request` 扩展点。该调用将 surface 节点 0 处派生的 `system/message` 作为 `messages` 的首项回放，后接已遮蔽区域消息（包括位于其 surface 位置的被遮蔽历史内 `system/message`），并提供最新请求 header 的有效工具供路由特定投影使用；摘要发给与该 header 不同的模型时也是如此。所选适配器必须解析回放消息中的图片引用或明确拒绝它们。调用将压缩指令作为最后一条 user 消息追加，在投影允许时保留提供方的热前缀 cache。空内容系统头节点不贡献消息，但仍处于压缩范围之外。最终指令是冻结的 `RequestUserInput`，不含持久身份或来源；回放历史和持久化检查点仍然使用持久消息。调用将 `GenerateOptions.purpose` 设为 `compaction`；只有返回文本进入检查点，推理与工具调用都会被排除。图片输出会以 `UNSUPPORTED_CONTENT` 失败，而不是消失。替换 user 消息用 `<compacted-summary>` 标签框定摘要；保留引用的对话时，用 `<recent-messages>` 标签把它框定在摘要之后；原始摘要保留在 `compaction/summary` 事件上。 调用还携带 `Session.toolHistory()`，供运行时投影延迟和保留定义；若前缀缺少更新消息，则使用有效声明且不发送 developer 更新。
+直接 `ctx.llm.stream()` 调用使用已配置的提供方／模型对与上限，回退到产生最新助手消息的模型，再回退到最新已记录请求目标，最后回退到 `AgentOptions` 对，而不运行仅用于 agent loop 的 `agent/request` 扩展点。该调用将 surface 节点 0 处派生的 `system/message` 作为 `messages` 的首项回放，后接已遮蔽区域消息（包括位于其 surface 位置的被遮蔽历史内 `system/message`），并提供最新请求 header 的有效工具供路由特定投影使用；摘要发给与该 header 不同的模型时也是如此。所选适配器必须解析回放消息中的图片引用或明确拒绝它们。调用将压缩指令作为最后一条 user 消息追加，在投影允许时保留提供方的热前缀 cache。空内容系统头节点不贡献消息，但仍处于压缩范围之外。最终指令是冻结的 `RequestUserInput`，不含持久身份或来源；回放历史和持久化检查点仍然使用持久消息。调用将 `GenerateOptions.purpose` 设为 `compaction`；只有返回文本进入检查点，推理与工具调用都会被排除。图片输出会以 `UNSUPPORTED_CONTENT` 失败，而不是消失。替换 user 消息用 `<compacted-summary>` 标签框定摘要；保留引用的对话时，用 `<recent-messages>` 标签把它框定在摘要之后（设置 `quotePosition: beforeSummary` 后在摘要之前）；原始摘要保留在 `compaction/summary` 事件上。 调用还携带 `Session.toolHistory()`，供运行时投影延迟和保留定义；若前缀缺少更新消息，则使用有效声明且不发送 developer 更新。
 
 ### 区域事务
 
@@ -141,7 +141,7 @@ kind: "package-reference"
 
 事务验证选区和持久锁后追加 `compaction/start`。摘要模型按表层中的内容接收初始系统消息和所选对话。压缩不会求值当前系统来源。系统提示词服务会在下一次对话模型请求尝试前根据当前来源重建指令，包括溢出恢复后的重试。
 
-事务检查整个表层（自动调用）或所选范围（手动调用）仍然稳定，并确认检查点小于所选范围；如果是引用的对话让它过大，会先去掉引用的对话。随后追加相邻的 `compaction/summary` 与替换用的 `user/message` 事件。初始系统消息和所选范围之外的消息保持不变。之后恰好尝试一次 `compaction/end`。较新的 `session/end-seed` 之前未匹配的 start 已过期，该边界之后的未匹配 start 报告 `busy`。清理与持久化结束后，取消仍具有最终决定权。
+事务检查整个表层（自动调用）或所选范围（手动调用）仍然稳定，并确认检查点小于所选范围；如果是引用的对话让它过大，会先改用更短的引用，仍然过大时再去掉引用的对话。随后追加相邻的 `compaction/summary` 与替换用的 `user/message` 事件。初始系统消息和所选范围之外的消息保持不变。之后恰好尝试一次 `compaction/end`。较新的 `session/end-seed` 之前未匹配的 start 已过期，该边界之后的未匹配 start 报告 `busy`。清理与持久化结束后，取消仍具有最终决定权。
 
 ### 配置解析
 

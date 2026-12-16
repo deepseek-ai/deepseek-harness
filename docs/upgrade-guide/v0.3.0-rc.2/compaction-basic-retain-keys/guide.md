@@ -15,7 +15,7 @@ Compaction now replaces all history through the last assistant message and its t
 
 The new `retainAs` key selects this form, `quote`, by default. `retainAs: tail` keeps the newest messages after the checkpoint instead, sized by `retainRatio` or `retainTokens` as before and without a quote; the two keys have no effect under `quote`. Under `tail` the kept messages start with the input that opens their oldest step, unless they hold only the unread tool results, and overflow recovery and `/compact` keep no tail. Each pressure check and model switch summarizes once, and `compactionRetries` is an unknown key that fails plugin load.
 
-This affects deployments whose `cordis.yml`, patch, or overlay sets `compactionRetries`, `retainRatio`, or `retainTokens`, and code that reads the checkpoint text or expects original messages after the checkpoint.
+This affects deployments whose `cordis.yml`, patch, or overlay sets `compactionRetries`, `retainRatio`, or `retainTokens`, and code that reads the checkpoint text or expects original messages after the checkpoint. For TypeScript code, the package root no longer exports `ResolvedRetention`; `ResolvedConfig`, `ResolvedTargetPolicy`, and `ResolvedCompactSpec` drop `compactionRetries` and gain fields for new keys.
 
 ## Migration
 
@@ -34,4 +34,6 @@ This affects deployments whose `cordis.yml`, patch, or overlay sets `compactionR
 
 3. Update code that parses a `user/message` whose `source.kind` is `compact-checkpoint`: its first text block has a new preamble, and its last can hold a `<recent-messages>` block after `</compacted-summary>`.
 
-4. Start a session, run `/compact` after the first answer, and read the checkpoint message in the session log: it holds `<compacted-summary>`, followed under `quote` by `<recent-messages>` when the quoted dialogue fits.
+4. In TypeScript, remove `ResolvedRetention` imports and `compactionRetries` reads, and set the new fields where code builds those types.
+
+5. Start a session, run `/compact` after the first answer, and read the checkpoint message in the session log: it holds `<compacted-summary>`, followed under `quote` by `<recent-messages>` when the quoted dialogue fits.
