@@ -74,7 +74,7 @@ export const WIDER_MODES: Record<string, readonly SandboxMode[]> = {
  * mode sits below it (a `danger-full-access` default would advertise nothing
  * while a narrower-switched session stays confined with no lever).
  */
-export const ESCALATION_TARGETS: readonly SandboxMode[] = ['workspace-write', 'danger-full-access']
+export const ESCALATION_TARGETS: readonly Exclude<SandboxMode, 'read-only'>[] = ['workspace-write', 'danger-full-access']
 
 /**
  * Validate the escalation argument pairing a tool schema cannot express:
@@ -137,7 +137,7 @@ export function sandboxPermissionsDescription(subject: string): string {
 export interface EscalationSchemaFields {
   readonly sandbox_permissions: {
     readonly type: 'string'
-    readonly enum: readonly SandboxMode[]
+    readonly enum: readonly Exclude<SandboxMode, 'read-only'>[]
     readonly description: string
   }
   readonly justification: {
@@ -234,7 +234,10 @@ export interface EscalationRequest {
   requestedMode: string
   /** The model's one-sentence reason, shown verbatim to the user inside the audit reason. */
   justification: string
-  /** The call's effective mode (session override ?? composition default); requesting it or a weaker mode needs no approval. */
+  /**
+   * The call's effective mode (parent-inherited escalation, session override, or composition default);
+   * requesting it or a weaker mode needs no approval.
+   */
   effectiveMode: SandboxMode
   /** The family's noun for the escalated action in user-facing texts (`command` for bash, `operation` for fs). */
   subject: string
@@ -257,7 +260,7 @@ export interface EscalationRequest {
  * outcome while `approval.signal` is aborted rethrows the signal's reason.
  * @param request - the escalation to judge (see {@link EscalationRequest}).
  * @param approval - the approval ingredients the tool holds (see {@link EscalationApproval}).
- * @returns the granted mode, consumed by the one call that asked.
+ * @returns the granted mode, applied to the requesting call and any nested calls inheriting its execution token.
  */
 export async function approveEscalation<A, C>(request: EscalationRequest, approval: EscalationApproval<A, C>): Promise<SandboxMode> {
   const { requestedMode: mode, effectiveMode, justification, subject, host } = request

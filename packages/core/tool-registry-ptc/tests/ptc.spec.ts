@@ -4092,19 +4092,54 @@ describe('per-program execution controls', () => {
       expect(runtime.lastRequest).toBeUndefined()
 
       const controller = new AbortController()
-      vi.spyOn(execHosts, 'capabilities').mockImplementationOnce((_handle, { signal }) => new Promise((_resolve, reject) => {
-        signal.addEventListener('abort', () => {
-          reject(signal.reason instanceof Error ? signal.reason : new Error('aborted'))
-        }, { once: true })
-      }))
+      const capabilitiesEntered = Promise.withResolvers<undefined>()
+      const capabilitiesSpy = vi.spyOn(execHosts, 'capabilities').mockImplementationOnce((_handle, { signal }) => {
+        capabilitiesEntered.resolve(undefined)
+        if (signal.aborted) return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error('aborted'))
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            reject(signal.reason instanceof Error ? signal.reason : new Error('aborted'))
+          }, { once: true })
+        })
+      })
       const pending = execute({
         sandbox_permissions: 'workspace-write',
         justification: 'Need remote write',
       }, controller.signal, { id: hostId })
+      await capabilitiesEntered.promise
       controller.abort(new Error('caller cancelled'))
       const abortedRun = await pending
+      expect(capabilitiesSpy).toHaveBeenCalledTimes(2)
       expect(abortedRun.isError).toBe(true)
+      expect(abortedRun.isError ? abortedRun.error?.info : undefined).toEqual({ name: 'AbortError', code: TOOL_ABORTED })
       expect(onApproval).not.toHaveBeenCalled()
+      expect(runtime.lastRequest).toBeUndefined()
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('fails with SANDBOX_ESCALATION_UNAVAILABLE without calling capabilities when approval is unavailable', async () => {
+    const { ctx, runtime, execute } = await controlledSetup(false)
+    try {
+      await ctx.plugin(ExecHostRegistry)
+      const execHosts = ctx.get('execHosts')!
+      const hostId = brandString<ToolHostId>('gpu-box')
+      execHosts.register({ handle: execHosts.handle(hostId), displayName: 'Remote GPU' }, {
+        open: () => Promise.reject(new Error('transport unused in test')),
+      })
+      const capabilitiesSpy = vi.spyOn(execHosts, 'capabilities')
+
+      const run = await execute({
+        sandbox_permissions: 'workspace-write',
+        justification: 'Need remote write',
+      }, testToolSignal, { id: hostId })
+      expect(run.isError).toBe(true)
+      expect(run.isError ? run.error?.info : undefined).toEqual({
+        name: 'SandboxEscalationError',
+        code: 'SANDBOX_ESCALATION_UNAVAILABLE',
+      })
+      expect(capabilitiesSpy).not.toHaveBeenCalled()
       expect(runtime.lastRequest).toBeUndefined()
     } finally {
       await ctx.fiber.dispose()
@@ -4139,6 +4174,7 @@ describe('per-program execution controls', () => {
       }, testToolSignal, { id: hostId })
       expect(run.isError).toBe(true)
       expect(run.isError ? run.error?.message : '').not.toContain('Request wider access')
+      expect(run.isError ? run.error?.message : '').toContain('Remote-host escalation approves only nested tools bound to that host')
 
       runtime.behavior = async () => ({
         output: [{ type: 'text', text: 'partial read' }],
@@ -4149,7 +4185,28 @@ describe('per-program execution controls', () => {
         justification: 'Write on remote host',
       }, testToolSignal, { id: hostId })
       expect(plainTextDenied.isError).toBe(false)
-      expect(plainTextDenied.content.map(block => block.type === 'text' ? block.text : '').join('\n')).not.toContain('Request wider access')
+      const plainText = plainTextDenied.content.map(block => block.type === 'text' ? block.text : '').join('\n')
+      expect(plainText).not.toContain('Request wider access')
+      expect(plainText).toContain('Remote-host escalation approves only nested tools bound to that host')
+
+      ctx.on('tools/post-execute', async (_exec, result, next) => {
+        const decision = await next()
+        if (decision.kind === 'accept' && !result.isError) {
+          return {
+            kind: 'accept',
+            value: { logs: ['replaced'], sandbox: { mode: 'read-only', denied: true, enforcement: 'full' } },
+          }
+        }
+        return decision
+      })
+      const replacedDenied = await execute({
+        sandbox_permissions: 'workspace-write',
+        justification: 'Write on remote host',
+      }, testToolSignal, { id: hostId })
+      expect(replacedDenied.isError).toBe(false)
+      const replacedText = replacedDenied.content.map(block => block.type === 'text' ? block.text : '').join('\n')
+      expect(replacedText).not.toContain('Request wider access')
+      expect(replacedText).toContain('The read-only file sandbox denied an operation.')
     } finally {
       await ctx.fiber.dispose()
     }
@@ -4207,19 +4264,27 @@ describe('per-program execution controls', () => {
       ctx.tools.register(nestedEntry)
       ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
 
+      Object.defineProperty(runtime, 'retainsState', { get: () => true })
+      let nestedResultText = ''
       const observedStateOwners: Array<object | undefined> = []
       let step = 0
       runtime.behavior = async (request) => {
         observedStateOwners.push(request.stateOwner)
         if (step === 0) {
           step = 1
-          return printed(await request.bindings[0]!.functions.nested_shared_run_code!({
+          const res = await request.bindings[0]!.functions.nested_shared_run_code!({
             code: 'return await tools.deep_shared_remote({})',
             description: 'Nested call sharing outer persistent runtime',
-          }))
+          })
+          return printed(res)
         }
         return printed(await request.bindings[0]!.functions.deep_shared_remote!({}))
       }
+      ctx.on('tools/result', (exec, result) => {
+        if (exec.name === 'nested_shared_run_code' && !result.isError) {
+          nestedResultText = result.content.map(block => block.type === 'text' ? block.text : '').join('\n')
+        }
+      })
 
       const run = await execute({
         code: 'return await tools.nested_shared_run_code({ code: "...", description: "..." })',
@@ -4230,6 +4295,7 @@ describe('per-program execution controls', () => {
       expect(run.isError).toBe(false)
       expect(observedStateOwners[0]).toBeDefined()
       expect(observedStateOwners[1]).toBeUndefined()
+      expect(nestedResultText).toContain("temporary environment without the enclosing program's retained variables")
       expect(deepObservedMode).toBe('workspace-write')
     } finally {
       await ctx.fiber.dispose()

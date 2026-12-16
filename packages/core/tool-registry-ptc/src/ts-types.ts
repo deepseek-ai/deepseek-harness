@@ -303,6 +303,8 @@ function renderBashExample(schemas: ToolSdkSchema[]): string {
  * @returns Schema copy without the canonical `sandbox_permissions` and `justification` properties.
  */
 export function omitSandboxParameters(parameters: Record<string, unknown>): Record<string, unknown> {
+  const raw: unknown = parameters
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return parameters
   const properties = parameters.properties
   if (parameters.type !== 'object' || typeof properties !== 'object' || properties === null || Array.isArray(properties)) {
     return parameters

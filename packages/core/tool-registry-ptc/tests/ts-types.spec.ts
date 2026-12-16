@@ -326,5 +326,7 @@ describe('omitSandboxParameters', () => {
 
     const arrayProperties = { type: 'object', properties: [] }
     expect(omitSandboxParameters(arrayProperties)).toBe(arrayProperties)
+
+    expect(omitSandboxParameters(null as never)).toBeNull()
   })
 })

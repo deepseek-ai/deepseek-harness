@@ -130,6 +130,16 @@ function escalationGuidance(mode: PtcRuntime['sandboxMode']): string {
     : ' A sandbox escalation approves this complete program and its nested tool calls for one execution only. Request wider access only after evidence of a denial. Earlier effects may already have completed: inspect them before explicitly retrying. Programs are never replayed automatically.'
 }
 
+function remoteDenialGuidance(mode: PtcRuntime['sandboxMode']): string {
+  return mode === undefined ? ''
+    : ' Remote-host escalation approves only nested tools bound to that host; this program runtime stays at the Session policy, so re-escalating run_code will not widen local access. Use bound remote tools or adjust the Session policy instead.'
+}
+
+function denialGuidanceFor(host: ToolHostTarget | undefined, mode: PtcRuntime['sandboxMode']): string {
+  if (host === undefined) return escalationGuidance(mode)
+  return remoteDenialGuidance(mode)
+}
+
 /** Match schema text to the runtime program syntax. */
 function resolveFlavor(runtime: PtcRuntime): RunCodeFlavor {
   return runtime.programFormat === 'function-body' ? TYPESCRIPT_FUNCTION_FLAVOR : TYPESCRIPT_FLAVOR
@@ -167,12 +177,18 @@ function isCancellation(error: unknown, signal: AbortSignal): boolean {
 /** Canonical value returned by the outer PTC mode transport. */
 type RunCodeOutput = { logs: string[]; outputTruncated?: boolean; sandbox?: PtcRunSandbox }
 
+function isRunCodeOutput(value: unknown): value is RunCodeOutput {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  return Array.isArray((value as { logs?: unknown }).logs)
+}
+
 /** Render captured text, selected images, and the applied file policy in emission order. */
 function renderRunOutput(
   value: RunCodeOutput,
   guidance: string,
   output: PtcOutput[] = value.logs.map(text => ({ type: 'text', text })),
   toolName: string,
+  ephemeralNotice?: string,
 ): ContentBlock[] {
   const content: ContentBlock[] = []
   const appendText = (text: string): void => { if (text.length > 0) content.push({ type: 'text', text }) }
@@ -187,6 +203,7 @@ function renderRunOutput(
   }
   appendText(remaining.join(''))
   const details: string[] = []
+  if (ephemeralNotice !== undefined) details.push(ephemeralNotice)
   if (value.outputTruncated) details.push('Program completed. Output was truncated; read current state for missing information without repeating completed actions.')
   if (value.sandbox?.enforcement === 'partial') details.push('File sandbox enforcement is partial on this host.')
   if (value.sandbox?.denied) details.push(`The ${value.sandbox.mode} file sandbox denied an operation.${guidance}`)
@@ -211,7 +228,11 @@ interface RetainedProgram {
 
 // A program can be unregistered and replaced while its Agent is still alive.
 const retainedPrograms = Symbol('PTC retained programs')
-type ProgramOwner = Agent & { [retainedPrograms]?: Map<string, RetainedProgram> }
+const activePtcRuntimes = Symbol('PTC active retained runtimes')
+type ProgramOwner = Agent & {
+  [retainedPrograms]?: Map<string, RetainedProgram>
+  [activePtcRuntimes]?: Set<PtcRuntime>
+}
 
 function retainedProgram(agent: ProgramOwner, name: string, initiallyPending: boolean): RetainedProgram {
   let programs = agent[retainedPrograms]
@@ -267,7 +288,14 @@ export interface ProgramEntrySpec {
   readonly bindings: (exec: ToolRunContext) => readonly ToolDefinition[]
 }
 
-/** Resolve standing authority for a runtime that enforces file policy. */
+/**
+ * Resolve the sandbox policy for a runtime or nested-call token check.
+ * @param ctx - registry context supplying `sandboxPolicy`.
+ * @param exec - current tool execution context.
+ * @param includeParent - when `true`, forwards `exec.parent.token` so nested entries inherit enclosing escalations;
+ * when `false`, resolves the Session's standing policy.
+ * @returns resolved sandbox execution policy.
+ */
 function resolveSandboxPolicy(ctx: Context, exec: ToolRunContext, includeParent: boolean): SandboxExecutionPolicy {
   const policy = ctx.get('sandboxPolicy')
   if (policy === undefined) throw new ToolContextUnavailableError('dsh-tools: confined PTC runtime requires sandboxPolicy')
@@ -276,9 +304,6 @@ function resolveSandboxPolicy(ctx: Context, exec: ToolRunContext, includeParent:
   if (includeParent && exec.parent !== undefined) request.parent = exec.parent.token
   return policy.resolve(request)
 }
-
-/** Active `(agent, originalRuntime)` pairs currently executing with a retained `stateOwner`. */
-const activeStateOwners = new WeakMap<Agent, Set<PtcRuntime>>()
 
 /**
  * Build a program transport using the shared nested-call scheduler.
@@ -322,6 +347,7 @@ export function createRunCodeTransport(
     value?: RunCodeOutput
     failure?: Pick<ToolExecutionFailure, 'error' | 'content'>
     output: PtcOutput[]
+    ephemeralNotice?: string
   }>()
   const readableImage = (ref: ImageRef): PtcImage | undefined => {
     const attachments = ctx.get('attachments')
@@ -378,8 +404,7 @@ export function createRunCodeTransport(
           },
         },
       },
-      render: (_args, value) => renderRunOutput(value,
-        escalationGuidance(entry.sandboxMode()), undefined, toolName),
+      render: (_args, value) => renderRunOutput(value, '', undefined, toolName),
     },
     async execute(args, exec): Promise<RunCodeOutput> {
       if (args.description.trim().length === 0) {
@@ -410,7 +435,8 @@ export function createRunCodeTransport(
             subject: 'program',
           }
           const needsApproval = WIDER_MODES[confined.mode]?.includes(args.sandbox_permissions) === true
-          if (exec.host !== undefined && needsApproval) {
+          const canRequestApproval = ctx.get('approval') !== undefined && exec.agent !== undefined
+          if (exec.host !== undefined && needsApproval && canRequestApproval) {
             request.host = await resolveEscalationHost(ctx, exec.host, callSignal)
           }
           const approvedMode = await approveEscalation(request, {
@@ -771,8 +797,9 @@ export function createRunCodeTransport(
         let stateOwner: Agent | undefined
         const releaseExecutionMode = escalatedMode === undefined
           ? undefined : ctx.get('sandboxPolicy')?.registerExecutionMode(exec.token, escalatedMode)
+        let result: PtcRunResult
+        let ephemeralNotice: string | undefined
         try {
-          let result: PtcRunResult
           try {
             // Cordis can wrap service returns repeatedly; cleanup and active-owner tracking belong to the original provider.
             let provider: PtcRuntime = runtime
@@ -781,8 +808,14 @@ export function createRunCodeTransport(
               if (original === undefined) break
               provider = original
             }
-            const activeProviders = exec.agent === undefined ? undefined : activeStateOwners.get(exec.agent)
-            const ownerBusy = activeProviders?.has(provider) === true
+            let ownerBusy = false
+            if (exec.parent !== undefined && exec.agent !== undefined) {
+              const activeProviders = (exec.agent as ProgramOwner)[activePtcRuntimes]
+              ownerBusy = activeProviders?.has(provider) === true
+            }
+            if (ownerBusy && runtime.retainsState) {
+              ephemeralNotice = "Note: this nested program ran in a temporary environment without the enclosing program's retained variables."
+            }
             stateOwner = runtimeEscalated || ownerBusy ? undefined : exec.agent
             if (stateOwner !== undefined) {
               const agent = stateOwner
@@ -818,10 +851,11 @@ export function createRunCodeTransport(
             if (stateOwner === undefined) {
               result = await runtime.run(spec)
             } else {
-              let providers = activeStateOwners.get(stateOwner)
+              const owner = stateOwner as ProgramOwner
+              let providers = owner[activePtcRuntimes]
               if (providers === undefined) {
                 providers = new Set()
-                activeStateOwners.set(stateOwner, providers)
+                owner[activePtcRuntimes] = providers
               }
               providers.add(provider)
               try {
@@ -870,8 +904,10 @@ export function createRunCodeTransport(
                 ? callSignal.reason.message : result.error.message
               const failureText = limitError === undefined || limitError.message === detail ? detail : `${limitError.message}\n${detail}`
               const truncation = result.outputTruncated ? '\nOutput was truncated.' : ''
-              const denialGuidance = result.sandbox?.denied && exec.host === undefined ? escalationGuidance(runtime.sandboxMode) : ''
-              failure = new CodeRunFailedError(`code run failed (${result.error.kind}): ${failureText}${logsText}${sandboxText}${denialGuidance}${truncation}`)
+              let denialGuidance = ''
+              if (result.sandbox?.denied) denialGuidance = denialGuidanceFor(exec.host, runtime.sandboxMode)
+              const ephemeralText = ephemeralNotice === undefined ? '' : `\n${ephemeralNotice}`
+              failure = new CodeRunFailedError(`code run failed (${result.error.kind}): ${failureText}${logsText}${sandboxText}${denialGuidance}${ephemeralText}${truncation}`)
             }
             if (hasImages) inspections.set(exec, {
               failure: {
@@ -887,8 +923,12 @@ export function createRunCodeTransport(
             ...result.outputTruncated ? { outputTruncated: true } : {},
             ...result.sandbox === undefined ? {} : { sandbox: result.sandbox },
           }
-          if (hasImages || (exec.host !== undefined && result.sandbox?.denied)) {
-            inspections.set(exec, { value, output: result.output })
+          if (hasImages || result.sandbox?.denied || ephemeralNotice !== undefined) {
+            inspections.set(exec, {
+              value,
+              output: result.output,
+              ...ephemeralNotice === undefined ? {} : { ephemeralNotice },
+            })
           }
           return value
         } finally {
@@ -908,9 +948,20 @@ export function createRunCodeTransport(
         if (!isDeepStrictEqual(selected.failure, { error: result.error, content: result.content })) return undefined
         return [...result.content, ...renderRunOutput({ logs: [] }, '', selected.output, toolName)]
       }
-      if (selected.value === undefined || !isDeepStrictEqual(selected.value, result.value)) return undefined
-      const denialGuidance = exec.host === undefined ? escalationGuidance(entry.sandboxMode()) : ''
-      return renderRunOutput(selected.value, denialGuidance, selected.output, toolName)
+      if (selected.value === undefined) return undefined
+      const sameValue = isDeepStrictEqual(selected.value, result.value)
+      let renderedValue = selected.value
+      let output: PtcOutput[] | undefined = selected.output
+      if (!sameValue) {
+        if (!isRunCodeOutput(result.value)) return undefined
+        renderedValue = result.value
+        output = undefined
+      }
+      let denialGuidance = ''
+      if (renderedValue.sandbox?.denied) {
+        denialGuidance = denialGuidanceFor(exec.host, entry.sandboxMode())
+      }
+      return renderRunOutput(renderedValue, denialGuidance, output, toolName, selected.ephemeralNotice)
     },
     // The model-authored description is the call's always-visible UI label
     // (the bash `description` precedent); the program itself rides rawInput.
