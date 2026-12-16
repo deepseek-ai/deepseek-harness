@@ -9,11 +9,10 @@
 
 import { posix, resolve, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import type { SessionStartSource } from '@deepseek-ai/dsh-agent'
+import type { Agent, SessionStartSource } from '@deepseek-ai/dsh-agent'
 import type { ExecHostRegistry } from '@deepseek-ai/dsh-exec-host'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host'
-import type { Session } from '@deepseek-ai/dsh-session'
 import type { AllowedHost } from '@deepseek-ai/dsh-exec-host-policy'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import z from '@deepseek-ai/schemastery'
@@ -167,8 +166,8 @@ export class ExecHostOptionService extends TypertRemoteService {
     ctx.on('exec-hosts/change', wake)
     // The list also depends on which of the two services the Host runs, and either can load after a stream opened.
     ctx.on('internal/service', (name) => { if (name === 'execHostPolicy' || name === 'execHosts') wake() })
-    ctx.on('agent/created', async ({ agent, source }) => {
-      await this.place(agent.session, source)
+    ctx.on('agent/created', async ({ agent, source, signal }) => {
+      await this.place(agent, source, signal)
       return undefined
     })
   }
@@ -324,10 +323,15 @@ export class ExecHostOptionService extends TypertRemoteService {
    * execution host is left alone while the Host runs the exec-host-policy service. A resumed Session whose log
    * selects none is placed, or refused, like one that starts: a start that this method refused leaves such a log.
    * A child Session and a fork are left alone, because their logs already hold their hosts.
+   * @param agent - Agent whose Session is placed.
+   * @param source - how the Session's lifecycle began.
+   * @param signal - cancellation of the Agent's creation, which the selection of the host observes.
    * @throws ExecHostWorkspaceError when the Session's directory is inside the remote workspace store without being a
-   *   remote workspace, or when the Host runs no exec-host-policy service.
+   *   remote workspace, or when the Host runs no exec-host-policy service; or the rejection of `setCurrentHost`,
+   *   after the list was recorded.
    */
-  private async place(session: Session, source: SessionStartSource): Promise<void> {
+  private async place(agent: Agent, source: SessionStartSource, signal: AbortSignal | undefined): Promise<void> {
+    const { session } = agent
     const { cwd, parentSession, isSeeded } = session.header
     if (parentSession !== undefined || isSeeded || cwd === undefined) return
     const service = this.host.get('execHostPolicy')
@@ -343,7 +347,7 @@ export class ExecHostOptionService extends TypertRemoteService {
     }
     const host: AllowedHost = { kind: 'exec-host', id: workspace.host, cwd: workspace.cwd }
     service.setAllowedHosts(session, [host])
-    service.setCurrentHost(session, host)
+    await service.setCurrentHost(agent, host, signal)
   }
 
   /**

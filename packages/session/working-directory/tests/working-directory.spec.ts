@@ -136,6 +136,89 @@ describe('Session working directories', () => {
     expect(f.ctx.workingDirectory.get(restored)).toBe(child)
   })
 
+  it('selects an execution host without moving, re-selects in another directory, and selects the local host again', async () => {
+    await using f = await fixture()
+    const { session } = f.agent
+    const changes = () => session.snapshotEvents().flatMap(event => event.type === 'workspace-root/change' ? [event.data] : [])
+    // The local host is selected before any change, so selecting it records nothing.
+    await f.ctx.workingDirectory.setHost(f.agent, null)
+    expect(changes()).toEqual([])
+    await expect(f.ctx.workingDirectory.setHost(f.agent, { id: 'build', cwd: '/srv/app' })).resolves.toBeUndefined()
+    expect(changes()).toEqual([{ cwd: f.root, host: { id: 'build', cwd: '/srv/app' } }])
+    expect(f.ctx.workingDirectory.get(session)).toBe(f.root)
+    expect(f.ctx.workingDirectory.host(session)).toEqual({ id: 'build', cwd: '/srv/app' })
+    // A selection queues no notice; only a directory move does.
+    expect(f.harness.claim(f.agent, 'next-step', 1)).toEqual([])
+    await f.ctx.workingDirectory.setHost(f.agent, { id: 'build', cwd: '/srv/other' })
+    expect(changes().at(-1)).toEqual({ cwd: f.root, host: { id: 'build', cwd: '/srv/other' } })
+    // The recorded selection is unchanged, so nothing is recorded.
+    await f.ctx.workingDirectory.setHost(f.agent, { id: 'build', cwd: '/srv/other' })
+    expect(changes()).toHaveLength(2)
+    await f.ctx.workingDirectory.setHost(f.agent, null)
+    expect(changes().at(-1)).toEqual({ cwd: f.root })
+    expect(f.ctx.workingDirectory.host(session)).toBeUndefined()
+    expect(f.harness.claim(f.agent, 'next-step', 1)).toEqual([])
+  })
+
+  it('selects an execution host while the Session\'s directory is missing, and records the directory as the log holds it', async () => {
+    await using f = await fixture()
+    const child = join(f.root, 'child')
+    await mkdir(child)
+    await f.ctx.workingDirectory.set(f.agent, child)
+    await rm(child, { recursive: true })
+    const build = { id: 'build', cwd: '/srv/app' }
+    // A selection reads no file, so it neither fails on the missing directory nor restores another one.
+    await f.ctx.workingDirectory.setHost(f.agent, build)
+    expect(f.agent.session.snapshotEvents().flatMap(event => event.type === 'workspace-root/change' ? [event.data] : []))
+      .toEqual([{ cwd: child }, { cwd: child, host: build }])
+    expect(f.ctx.workingDirectory.get(f.agent.session)).toBe(child)
+  })
+
+  it('orders a selection with a concurrent directory move by call order', async () => {
+    await using f = await fixture()
+    const child = join(f.root, 'child')
+    await mkdir(child)
+    const changes = () => f.agent.session.snapshotEvents().flatMap(event => event.type === 'workspace-root/change' ? [event.data] : [])
+    await expect(Promise.all([
+      f.ctx.workingDirectory.set(f.agent, child),
+      f.ctx.workingDirectory.setHost(f.agent, { id: 'build', cwd: '/srv/app' }),
+    ])).resolves.toEqual([child, undefined])
+    expect(changes()).toEqual([
+      { cwd: child },
+      { cwd: child, host: { id: 'build', cwd: '/srv/app' } },
+    ])
+  })
+
+  it('passes a selection through the access request with the machine it selects and no path', async () => {
+    await using f = await fixture()
+    const build = { id: 'build', cwd: '/srv/app' }
+    const requests: unknown[] = []
+    f.ctx.on('working-directory/access', (request, next) => {
+      requests.push({ path: request.path, host: request.host })
+      return next()
+    })
+    await f.ctx.workingDirectory.setHost(f.agent, build)
+    await f.ctx.workingDirectory.setHost(f.agent, null)
+    expect(requests).toEqual([{ path: null, host: build }, { path: null, host: null }])
+  })
+
+  it('records nothing when an access listener rejects a selection, or when the selection is cancelled', async () => {
+    await using f = await fixture()
+    const build = { id: 'build', cwd: '/srv/app' }
+    const refusal = new Error('no execution host here')
+    const dispose = f.ctx.on('working-directory/access', (request, next) => {
+      if (request.host === undefined) return next()
+      throw refusal
+    })
+    await expect(f.ctx.workingDirectory.setHost(f.agent, build)).rejects.toBe(refusal)
+    await expect(f.ctx.workingDirectory.set(f.agent, f.root, undefined, build)).rejects.toBe(refusal)
+    dispose()
+    const cancelled = AbortSignal.abort(new Error('cancelled selection'))
+    await expect(f.ctx.workingDirectory.setHost(f.agent, build, cancelled)).rejects.toThrow('cancelled selection')
+    expect(f.ctx.workingDirectory.host(f.agent.session)).toBeUndefined()
+    expect(f.agent.session.snapshotEvents().filter(event => event.type === 'workspace-root/change')).toEqual([])
+  })
+
   it('exposes the current directory in wire observations after replay without an Agent', async () => {
     await using f = await fixture()
     const directory = join(f.root, 'moved')

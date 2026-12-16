@@ -303,7 +303,7 @@ describe('tool execution hosts through real Loader composition', () => {
     expect(policed).toEqual([])
     expect(await exists(join(local, 'note.txt'))).toBe(false)
 
-    ctx.execHostPolicy.setCurrentHost(owner.session, build)
+    await ctx.execHostPolicy.setCurrentHost(owner, build)
     expect((await run(ctx, owner, 'write', { file_path: 'note.txt', content: 'remote\n' })).result.isError).toBe(false)
     expect(policed).toEqual(['write'])
     expect(await readFile(join(remote, 'note.txt'), 'utf8')).toBe('remote\n')

@@ -46,16 +46,18 @@ export async function resolveDirectory(
 
 /**
  * Create the `change_host` tool, which selects the execution host of the calling Agent's following tool calls
- * among the machines its Session may use.
+ * among the machines its Session may use. The tool records the selection through `workingDirectory.setHost()` after
+ * it checked the requested directory on the host, so the rejection of a `working-directory/access` listener fails
+ * the call at that point.
  * @param execHosts - registry that runs the directory check on the selected execution host.
  * @param aliases - names of the selectable execution hosts.
- * @param selection - per-Session allowed hosts and the selection the tool records.
- * @param workingDirectory - the Session's local directory, which each selection keeps.
+ * @param selection - per-Session allowed hosts and the last directory of each execution host.
+ * @param workingDirectory - the service that records each selection and keeps the Session's local directory.
  * @returns the definition; it declares `host: 'explicit'` and no concurrency safety, so it orders the calls around it.
  */
 export function changeHostTool(
   execHosts: ExecHostRegistry, aliases: ExecHostAliases, selection: ExecHostSelection,
-  workingDirectory: Pick<WorkingDirectoryService, 'get'>,
+  workingDirectory: Pick<WorkingDirectoryService, 'setHost'>,
 ): ToolDefinition {
   const resolve = execHosts.define(resolveDirectory, { result: directorySchema })
 
@@ -99,15 +101,12 @@ export function changeHostTool(
       const agent = exec.agent
       if (agent === undefined) throw new ToolContextUnavailableError('change_host requires an owning agent session')
       const { session } = agent
-      // Checkout records describe local directories, so such a Session stays on this machine: refused here, before any
-      // host is contacted, and again by `select()` for every writer of the event.
-      selection.assertSelectable(session)
       const target = aliases.resolve(args.host, selection.allowed(session))
       // A program's calls keep the host of their run_code call; the selection binds later root calls.
       const deferred = exec.parent !== undefined
       if (target.host === undefined) {
         if (args.cwd !== undefined) throw new ToolArgsError(['cwd is not accepted for the local host; it keeps the working directory'])
-        selection.select(session, workingDirectory.get(session), undefined)
+        await workingDirectory.setHost(agent, null, exec.signal)
         return { host: target.alias, displayName: target.displayName, cwd: null, deferred }
       }
       const handle = execHosts.handle(target.host)
@@ -118,7 +117,7 @@ export function changeHostTool(
         throw new ToolArgsError([`${JSON.stringify(directory.path)} ${directory.kind === 'missing' ? 'does not exist' : 'is not a directory'} on host ${JSON.stringify(target.alias)}`])
       }
       exec.signal.throwIfAborted()
-      selection.select(session, workingDirectory.get(session), { host: handle, cwd: directory.path })
+      await workingDirectory.setHost(agent, { id: handle, cwd: directory.path }, exec.signal)
       return { host: target.alias, displayName: target.displayName, cwd: directory.path, deferred }
     },
     presentCall: args => ({ card: 'generic', title: `Change host to ${args.host}`, kind: 'other', rawInput: args }),

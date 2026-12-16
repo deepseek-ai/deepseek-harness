@@ -214,10 +214,10 @@ async function boot(): Promise<Booted> {
 }
 
 /** Make the build host the only machine the Session may use and run its calls there, as a workspace of a folder on a host does. */
-function selectBuildHost(ctx: Context, agent: Agent, cwd: string): void {
+async function selectBuildHost(ctx: Context, agent: Agent, cwd: string): Promise<void> {
   const host = { kind: 'exec-host', id: 'build', cwd } as const
   ctx.execHostPolicy.setAllowedHosts(agent.session, [host])
-  ctx.execHostPolicy.setCurrentHost(agent.session, host)
+  await ctx.execHostPolicy.setCurrentHost(agent, host)
 }
 
 async function createAgent(ctx: Context, cwd: string): Promise<Agent> {
@@ -261,7 +261,7 @@ describe('checkout instructions and skills through real Loader composition', () 
     const { ctx, adapter, local, remote, remoteHome } = await boot()
     const agent = await createAgent(ctx, local)
     const label = checkout === 'remote' ? 'Remote' : 'Local'
-    if (checkout === 'remote') selectBuildHost(ctx, agent, remote)
+    if (checkout === 'remote') await selectBuildHost(ctx, agent, remote)
     adapter.plan(toolCall('read-checkout', 'read', { file_path: 'AGENTS.md' }), textResponse('Read the checkout.'))
 
     await turn(ctx, agent, 'Read the checkout instructions.')
@@ -299,7 +299,7 @@ describe('checkout instructions and skills through real Loader composition', () 
     adapter.plan(textResponse('Started here.'), toolCall('load-remote', 'skill', { name: 'shared-skill' }), textResponse('Remote skill read.'))
 
     await turn(ctx, agent, 'Start on this machine.')
-    selectBuildHost(ctx, agent, remote)
+    await selectBuildHost(ctx, agent, remote)
     await turn(ctx, agent, 'Load the project skill.')
     const [, switched, loaded] = adapter.requests
     // The request that follows the selection adds the host's home file and the checkout's file, which differs from this

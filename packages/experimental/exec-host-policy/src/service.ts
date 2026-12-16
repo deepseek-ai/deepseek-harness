@@ -8,9 +8,10 @@
  */
 
 import { Service, type Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
-import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
+import type { WorkingDirectoryHost, WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
 import type { ExecHostAliases } from './aliases.ts'
 import { sameMachine, type AllowedHost, type ExecHostSelection } from './selection.ts'
 
@@ -38,13 +39,13 @@ export class ExecHostPolicyService extends Service {
    * @param ctx - context owning the service registration.
    * @param aliases - name of the local host.
    * @param store - the per-Session list and the selection every switch-style call reads.
-   * @param workingDirectory - the Session's local directory, which a selection keeps.
+   * @param workingDirectory - the service that records a selection and keeps the Session's local directory.
    */
   constructor(
     ctx: Context,
     private readonly aliases: Pick<ExecHostAliases, 'localAlias'>,
     private readonly store: ExecHostSelection,
-    private readonly workingDirectory: Pick<WorkingDirectoryService, 'get'>,
+    private readonly workingDirectory: Pick<WorkingDirectoryService, 'setHost'>,
   ) {
     super(ctx, 'execHostPolicy')
   }
@@ -114,25 +115,27 @@ export class ExecHostPolicyService extends Service {
 
   /**
    * Run one Session's following tool calls on one of the machines it may use. The call contacts no host and checks
-   * no directory; the Session's local working directory is kept. A Session whose calls already run on that listed
-   * machine, in that directory for an execution host, records nothing, also when it has used the worktree plugin.
-   * The machine must be in the Session's allowed hosts: the call changes the selection and never the list.
-   * @param session - Session whose selection changes.
+   * no directory. It records the selection through `ctx.workingDirectory.setHost()`, which keeps the Session's local
+   * working directory and orders the call with the Session's directory moves. A Session whose calls already run on
+   * that listed machine, in that directory for an execution host, records nothing. The machine must be in the
+   * Session's allowed hosts: the call changes the selection and never the list.
+   * @param agent - Agent of the Session whose selection changes.
    * @param host - the local machine, or an execution host the Session's allowed hosts hold, with the absolute
    *   directory relative paths resolve against there. The directory is recorded as given and may differ from the
    *   one the list names.
+   * @param signal - cancellation before the selection is recorded.
    * @throws ExecHostSelectionError when the Session's allowed hosts do not hold the machine; nothing is recorded.
-   * @throws WorktreeSessionError when the Session has used the worktree plugin, whose checkouts are local
-   *   directories; nothing is recorded.
+   * @throws the rejection of a `working-directory/access` listener, for example the worktree plugin's
+   *   `WORKTREE_HOST_UNSUPPORTED` while the Session's directory is in a worktree; nothing is recorded.
    */
-  setCurrentHost(session: Session, host: AllowedHost): void {
-    const allowed = this.store.allowed(session)
+  async setCurrentHost(agent: Agent, host: AllowedHost, signal?: AbortSignal): Promise<void> {
+    const allowed = this.store.allowed(agent.session)
     if (!allowed.some(entry => sameMachine(entry, host))) {
       throw new ExecHostSelectionError(`tool calls of this Session cannot run on ${nameOf(host)}; allowed hosts: ${allowed.map(nameOf).join(', ')}`)
     }
-    let target: { readonly host: string; readonly cwd: string } | undefined
-    if (host.kind === 'exec-host') target = { host: host.id, cwd: host.cwd }
-    this.store.select(session, this.workingDirectory.get(session), target)
+    let target: WorkingDirectoryHost | null = null
+    if (host.kind === 'exec-host') target = { id: host.id, cwd: host.cwd }
+    await this.workingDirectory.setHost(agent, target, signal)
   }
 }
 
