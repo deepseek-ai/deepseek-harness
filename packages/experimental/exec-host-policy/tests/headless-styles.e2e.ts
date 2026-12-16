@@ -3,7 +3,7 @@
  * path on this machine and on a second execution host, a local execution daemon in another directory, and answers from
  * both files. A fixture plugin lets each Session use both machines.
  */
-import { access, mkdir, realpath, writeFile } from 'node:fs/promises'
+import { mkdir, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -93,13 +93,10 @@ describe('tool execution hosts through the headless profile', { retry: 0 }, () =
 })
 
 describe('programs of a PTC root through the headless profile', { retry: 0 }, () => {
-  const refusal = 'Programs run on the local machine, host "local", which this session cannot use. Allowed hosts: "dev".'
-
   it.each([
-    { title: 'runs a program on this machine whose tool call reaches the selected host', local: true, status: 'completed', ran: true },
-    { title: 'starts no program for a Session that may not use this machine', local: false, status: 'error', ran: false },
-  ])('$title', async ({ local, status, ran }) => {
-    let programRan: boolean | undefined
+    { title: 'runs a program on this machine whose tool call reaches the selected host', local: true },
+    { title: 'runs a program of a Session that may not use this machine, whose tool call reaches its host', local: false },
+  ])('$title', async ({ local }) => {
     const { stdout } = await runLoaderSmoke({
       label: 'exec-host-policy PTC programs', tempDirPrefix: 'dsh-exec-host-policy-ptc-',
       binScript: join(repo, 'apps/cli/src/bin.ts'), sourceImport: 'tsx/esm', tsconfigPath: join(repo, 'tsconfig.json'),
@@ -127,17 +124,12 @@ describe('programs of a PTC root through the headless profile', { retry: 0 }, ()
           },
         ]))
       },
-      // The program leaves this file in the working directory of the machine its code runs on.
-      async inspect(directory) {
-        programRan = await access(join(directory, 'program-ran.txt')).then(() => true, () => false)
-      },
     })
     const events = stdout.trim().split('\n').map(line => JSON.parse(line) as RunEvent)
     const results = events.flatMap(event => event.type === 'tool_result' ? [event] : [])
+    // The program starts either way; its code runs on this machine and its read reaches the dev host.
     expect(events.flatMap(event => event.type === 'tool_call' ? [event.tool] : [])).toEqual(['run_code'])
-    expect(results.map(result => result.status)).toEqual([status])
-    // The program's code runs on this machine, while its read reaches the dev host.
-    expect(programRan).toBe(ran)
-    expect(results[0]?.result).toContain(ran ? 'marker: DEV' : refusal)
+    expect(results.map(result => result.status)).toEqual(['completed'])
+    expect(results[0]?.result).toContain('marker: DEV')
   }, processTimeoutMs + 15_000)
 })

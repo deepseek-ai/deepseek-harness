@@ -817,7 +817,9 @@ Reads and records the hosts a Session's tool calls may run on and the one they r
  * Read whether the model of one Session can run tool calls on more than one machine: with `change_host` in the
  * switch style, the host argument in the parameter style, or prefixed tools in the prefix style. Plugins that
  * build model context read it: when the model can, they name the host of each path; when it cannot, a selected
- * execution host is the Agent's only machine.
+ * execution host is the Agent's only machine. The answer is the length of the Session's allowed hosts alone, not
+ * the machine its calls run on: with one listed machine and a selection outside the list, the model cannot switch
+ * hosts, and the calls are refused until `setCurrentHost` or `change_host` selects a listed machine.
  * @param session - Session whose allowed hosts decide.
  * @returns whether the Session's allowed hosts hold more than one machine.
  */

@@ -1,6 +1,6 @@
 /** Execution-host styles and the host registry that offers the selected root's entries through one. @module */
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
-import { RUN_CODE_NAME, type ToolDefinition, type ToolExecutionInput, type ToolHostId, type ToolHostTarget, type ToolRegistry } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition, ToolExecutionInput, ToolHostId, ToolHostTarget, ToolRegistry } from '@deepseek-ai/dsh-tools'
 import type { ExecHostAliases } from './aliases.ts'
 import { HostNotAllowedError, type AllowedHost } from './selection.ts'
 
@@ -82,37 +82,18 @@ export type AllowedOf = (exec: Readonly<ToolExecutionInput>) => readonly Allowed
  * @param aliases - names of the machines.
  * @param allowed - the machines the Session may use.
  * @param host - the refused execution host, or undefined for the local machine.
- * @param next - what the model does instead, as one sentence, or an empty string.
+ * @param next - what the model does instead, as one sentence, or an empty string. It is left out when none of the
+ *   allowed machines is registered, since no name the model could pass would reach one.
  * @returns the refusal, naming the refused machine and the allowed ones.
  */
 export function hostNotAllowed(
   aliases: ExecHostAliases, allowed: readonly AllowedHost[], host: ToolHostId | undefined, next: string,
 ): HostNotAllowedError {
   const where = host === undefined ? `the local machine, host ${JSON.stringify(aliases.localAlias)}` : `host ${JSON.stringify(host)}`
+  if (aliases.list(allowed).length === 0) {
+    return new HostNotAllowedError(`Tool calls of this session cannot run on ${where}. None of the machines it may use is registered.`)
+  }
   return new HostNotAllowedError(`Tool calls of this session cannot run on ${where}. Allowed hosts: ${aliases.names(allowed)}.${next === '' ? '' : ` ${next}`}`)
-}
-
-/**
- * Whether an entry is a PTC program entry, whose programs run in a runtime on the local machine whichever host its
- * call targets. The name is reserved for that entry: no registry accepts another tool under it.
- * @param definition - the root entry.
- * @returns whether calls of the entry start a program.
- */
-export function isProgramEntry(definition: ToolDefinition): boolean {
-  return definition.name === RUN_CODE_NAME
-}
-
-/**
- * Refuse a program for a Session that may not use the local machine. A program's code runs in a runtime on the
- * local machine, with that machine's files and processes in reach, and only its tool calls go to the target host.
- * @param aliases - names of the machines.
- * @param allowed - the machines the calling Session may use.
- * @param definition - the entry the call names.
- * @throws HostNotAllowedError when the entry starts a program and the list lacks the local machine.
- */
-export function assertProgramAllowed(aliases: ExecHostAliases, allowed: readonly AllowedHost[], definition: ToolDefinition): void {
-  if (!isProgramEntry(definition) || allowed.some(entry => entry.kind === 'local')) return
-  throw new HostNotAllowedError(`Programs run on the local machine, host ${JSON.stringify(aliases.localAlias)}, which this session cannot use. Allowed hosts: ${aliases.names(allowed)}.`)
 }
 
 /**
@@ -124,14 +105,7 @@ export abstract class EntryStyle implements ExecHostStyle {
   private readonly offered = new WeakMap<ToolDefinition, ToolDefinition>()
 
   /**
-   * @param aliases - names of the machines.
-   * @param allowed - the machines a call may run on.
-   */
-  constructor(protected readonly aliases: ExecHostAliases, protected readonly allowed: AllowedOf) {}
-
-  /**
-   * Copy one root entry as the entry the model calls. A call of a program entry is refused for a Session that may
-   * not use the local machine before `resolve` chooses its target, whichever host the call names.
+   * Copy one root entry as the entry the model calls, whose target `resolve` chooses.
    * @param definition - the inner entry.
    * @param resolve - the target of one root call of the copy; undefined for the local machine.
    * @param overrides - other properties of the copy.
@@ -142,10 +116,7 @@ export abstract class EntryStyle implements ExecHostStyle {
   ): ToolDefinition {
     return copyDefinition(definition, {
       ...overrides,
-      resolveHost: (args, exec) => {
-        assertProgramAllowed(this.aliases, this.allowed(exec), definition)
-        return resolve(args, exec)
-      },
+      resolveHost: (args, exec) => resolve(args, exec),
     })
   }
 

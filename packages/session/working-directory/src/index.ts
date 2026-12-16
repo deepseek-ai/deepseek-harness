@@ -25,13 +25,24 @@ declare module '@deepseek-ai/cordis' {
      * on the directory, such as a checkout being removed. A listener that must
      * wait awaits that operation, then calls `next()`; every other listener
      * calls `next()` at once. A rejection fails this access and leaves the
-     * recorded directory unchanged; it is not a fallback.
-     * @param request - owner, requested path (null validates the current directory), and the access's cancellation.
+     * recorded directory and the selected execution host unchanged; it is not
+     * a fallback.
+     * @param request - owner, requested path (null validates the current directory), the access's cancellation, and
+     *   the execution host the access would select.
      * @param next - perform validation and commit.
      * @mode waterfall
      */
     'working-directory/access'(
-      request: { agent: Agent; path: string | null; signal: AbortSignal },
+      request: {
+        agent: Agent
+        path: string | null
+        signal: AbortSignal
+        /**
+         * Execution host the access would select for the Session's following tool calls: `null` for the local
+         * machine, and absent when the access names none.
+         */
+        host?: WorkingDirectoryHost | null
+      },
       next: () => Promise<string>,
     ): Promise<string>
   }
@@ -203,7 +214,9 @@ export class WorkingDirectoryService extends Service {
         `working-directory: directory does not exist: ${JSON.stringify(original)}; the current working directory ${JSON.stringify(current)} is also unavailable`,
         'WORKING_DIRECTORY_UNAVAILABLE',
       ))
-      this.commit(agent, restored, true, control)
+      // The recovery keeps the selected execution host: its calls stay on a machine the Session may use, and a
+      // Session that may not use the local machine is not returned to it.
+      this.commit(agent, restored, true, control, this.host(agent.session) ?? null)
       return restored
     }))
   }
@@ -229,10 +242,16 @@ export class WorkingDirectoryService extends Service {
    *   `working-directory/access` listener.
    */
   set(agent: Agent, path: string, signal?: AbortSignal, host?: WorkingDirectoryHost | null): Promise<string> {
-    return this.serialize(agent, signal, control => this.ctx.waterfall('working-directory/access', { agent, path, signal: control }, async () => {
+    return this.serialize(agent, signal, control => this.ctx.waterfall('working-directory/access', {
+      agent, path, signal: control, ...host === undefined ? {} : { host },
+    }, async () => {
       if (path.length === 0) throw new WorkingDirectoryError('working-directory: path must not be empty', 'WORKING_DIRECTORY_INVALID')
-      const directory = await this.directory(path, this.get(agent.session), control)
-      this.commit(agent, directory, false, control, host)
+      const previous = this.get(agent.session)
+      const directory = await this.directory(path, previous, control)
+      // A path that names the directory the Session is in moves nothing, also when the recorded directory is
+      // spelled differently. A recorded directory that cannot be resolved is another one: the request moves.
+      const move = await this.namesAnother(previous, directory, control)
+      this.commit(agent, directory, false, control, host, move)
       return directory
     }))
   }
@@ -259,11 +278,11 @@ export class WorkingDirectoryService extends Service {
     recovered: boolean,
     signal: AbortSignal,
     host?: WorkingDirectoryHost | null,
+    move = true,
   ): void {
     signal.throwIfAborted()
     agent.ctx.fiber.assertActive()
     const previous = this.get(agent.session)
-    const move = previous !== directory
     if (!move && (host === undefined || sameHost(this.host(agent.session), host))) return
     agent.session.append('workspace-root/change', host === undefined || host === null
       ? { cwd: directory }
@@ -283,6 +302,28 @@ export class WorkingDirectoryService extends Service {
     } catch (error) {
       this.ctx.logger.warn(`working-directory: committed ${JSON.stringify(directory)}, but could not queue its notice: ${String(error)}`)
     }
+  }
+
+  /**
+   * Whether a requested directory names another directory than the recorded one, comparing canonical forms.
+   *
+   * The recorded directory may be a spelling of the directory the request names, such as a symbolic link, a
+   * trailing separator, or a `..` segment, which moves nothing.
+   * @param previous - the recorded directory, as it was spelled when it was recorded.
+   * @param directory - the canonical directory the request resolves to.
+   * @param signal - cancellation of the comparison's filesystem inspection.
+   * @returns whether the request moves the Session; a recorded directory that cannot be resolved counts as another.
+   */
+  private async namesAnother(previous: string, directory: string, signal: AbortSignal): Promise<boolean> {
+    if (previous === directory) return false
+    let canonical: string
+    try {
+      canonical = this.ctx.fs.processPath(await this.ctx.fs.resolve(previous, { signal }))
+    } catch {
+      // The recorded directory names no directory the request could match; the access moves it.
+      return true
+    }
+    return canonical !== directory
   }
 
   private serialize<T>(agent: Agent, signal: AbortSignal | undefined, action: (signal: AbortSignal) => Promise<T>): Promise<T> {

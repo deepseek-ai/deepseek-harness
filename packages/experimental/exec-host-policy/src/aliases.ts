@@ -3,7 +3,7 @@ import type { ExecHostRegistry } from '@deepseek-ai/dsh-exec-host'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { ToolArgsError, type ToolHostId } from '@deepseek-ai/dsh-tools'
-import type { AllowedHost } from './selection.ts'
+import { holdsMachine, type AllowedHost } from './selection.ts'
 
 /** One execution host as the model names it. */
 export interface ExecHostAlias {
@@ -36,6 +36,17 @@ export class ExecHostAliases {
   constructor(private readonly execHosts: Pick<ExecHostRegistry, 'list'>, readonly localAlias: string) {}
 
   /**
+   * List the registered execution hosts. One whose handle equals the local alias is left out; {@link resolve}
+   * reports the conflict.
+   * @returns the execution hosts in registration order.
+   */
+  registered(): readonly (ExecHostAlias & { readonly host: ToolHostId })[] {
+    return this.execHosts.list().flatMap(({ handle, displayName }) => handle === this.localAlias
+      ? []
+      : [{ alias: handle, host: brandString<ToolHostId>(handle), displayName }])
+  }
+
+  /**
    * List the machines one Session may use: the local machine and the registered execution hosts its allowed hosts
    * hold. A registered execution host whose handle equals the local alias is left out; {@link resolve} reports the
    * conflict.
@@ -43,11 +54,8 @@ export class ExecHostAliases {
    * @returns the local host, then the registered execution hosts in registration order, each only when allowed.
    */
   list(allowed: readonly AllowedHost[]): readonly ExecHostAlias[] {
-    const registered = this.execHosts.list().flatMap(({ handle, displayName }) => handle === this.localAlias
-      ? []
-      : [{ alias: handle, host: brandString<ToolHostId>(handle), displayName }])
-    const all = [{ alias: this.localAlias, host: undefined, displayName: LOCAL_DISPLAY_NAME }, ...registered]
-    return all.filter(({ host }) => allowed.some(entry => host === undefined ? entry.kind === 'local' : entry.kind === 'exec-host' && entry.id === host))
+    const local: ExecHostAlias = { alias: this.localAlias, host: undefined, displayName: LOCAL_DISPLAY_NAME }
+    return [local, ...this.registered()].filter(({ host }) => holdsMachine(allowed, host))
   }
 
   /**

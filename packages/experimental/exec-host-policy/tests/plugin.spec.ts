@@ -3,7 +3,7 @@
  * records, the prompt context while a non-local host is selected,
  * the files provider, and the roots it adds to.
  */
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -32,7 +32,7 @@ import type { AllowedHost } from '../src/index.ts'
 import { registerInProcessExecHost } from './fixtures/in-process-exec-host.ts'
 import { registerScopedAgent } from './fixtures/scoped-agent.ts'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
-import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
+import WorkingDirectory, { type WorkingDirectoryHost } from '@deepseek-ai/dsh-working-directory'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
@@ -658,6 +658,71 @@ describe('a Session\'s allowed hosts', () => {
     return owner
   }
 
+  it('restores a directory that disappeared in one event, which keeps the Session\'s host', async () => {
+    const ctx = await boot()
+    const build = await buildHost()
+    const owner = await remoteOnly(ctx)
+    // The Session works in a directory that disappears: a Host operation moved it there while the Session could
+    // still use the local machine, and a person then limited it to its host.
+    const moved = join(directory!, 'moved')
+    await mkdir(moved)
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [LOCAL_HOST])
+    await ctx.workingDirectory.set(owner, moved)
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [build])
+    ctx.execHostPolicy.setCurrentHost(owner.session, build)
+    await rm(moved, { recursive: true })
+    expect(ctx.workingDirectory.host(owner.session)).toEqual({ id: 'build', cwd: build.kind === 'exec-host' ? build.cwd : '' })
+    await expect(ctx.workingDirectory.ensure(owner)).resolves.toBe(directory)
+    // The recovery commit names the directory it restores and the host the Session keeps; nothing appends a second one.
+    const recovered = selections(owner).at(-1)
+    expect(recovered).toEqual({ host: 'build', cwd: build.kind === 'exec-host' ? build.cwd : '' })
+    const changes = owner.session.snapshotEvents().filter(event => event.type === 'workspace-root/change').map(event => event.data)
+    // The recovery commits one event, which names the directory it restores and the host the Session keeps, so no
+    // second event returns the Session to the local machine.
+    expect(changes.at(-1)).toEqual({ cwd: directory, host: { id: 'build', cwd: build.kind === 'exec-host' ? build.cwd : '' } })
+    expect(ctx.execHostPolicy.currentHost(owner.session)).toEqual(build)
+  })
+
+  it('accepts an access that names an allowed host and refuses one that names a machine the Session may not use', async () => {
+    const ctx = await boot()
+    const build = await buildHost()
+    registerInProcessExecHost(ctx, 'gpu', 'GPU')
+    const owner = await agent(ctx, undefined, null)
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [build])
+    const selected: WorkingDirectoryHost = { id: 'build', cwd: build.kind === 'exec-host' ? build.cwd : '' }
+    const listed: WorkingDirectoryHost = { id: 'gpu', cwd: '/srv/gpu' }
+    const requests: ({ readonly host?: WorkingDirectoryHost | null })[] = []
+    // A listener sees the access the call under test makes, after the ones that placed the Agent.
+    ctx.on('working-directory/access', (request, next) => {
+      requests.push({ ...request })
+      return next()
+    })
+    requests.length = 0
+
+    // A listed host keeps the calls there, and the access records it in the same event as the directory.
+    expect(await ctx.workingDirectory.set(owner, directory!, undefined, selected)).toBe(directory)
+    expect(selections(owner)).toEqual([{ host: 'build', cwd: selected.cwd }])
+    // A host outside the list fails, and the recorded directory and selection stay as they were.
+    await expect(ctx.workingDirectory.set(owner, directory!, undefined, listed)).rejects.toMatchObject({
+      name: 'HostNotAllowedError', code: 'HOST_NOT_ALLOWED',
+      message: 'Tool calls of this session cannot run on host "gpu". Allowed hosts: "build".',
+    })
+    // The local machine is outside the list as well.
+    await expect(ctx.workingDirectory.set(owner, directory!, undefined, null)).rejects.toMatchObject({
+      code: 'HOST_NOT_ALLOWED',
+      message: 'Tool calls of this session cannot run on the local machine, host "local". Allowed hosts: "build".',
+    })
+    expect(ctx.workingDirectory.get(owner.session)).toBe(directory)
+    expect(ctx.workingDirectory.host(owner.session)).toEqual({ id: 'build', cwd: build.kind === 'exec-host' ? build.cwd : '' })
+    // The access request carries the host it would select. A refused access never reaches a listener, so no listener
+    // decides that the host is refused twice.
+    expect(requests.map(request => request.host)).toEqual([selected])
+    // An access that names no host carries none.
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [LOCAL_HOST])
+    await ctx.workingDirectory.set(owner, directory!)
+    expect(requests.at(-1)?.host).toBeUndefined()
+  })
+
   it('offers list_host, change_host and the host context only while the Session may use more than one machine', async () => {
     const ctx = await boot()
     const build = await buildHost()
@@ -754,7 +819,7 @@ describe('a Session\'s allowed hosts', () => {
     // A Session whose only allowed host is not registered has no machine to run a call on.
     const stranded = await agent(ctx, undefined, [{ kind: 'exec-host', id: 'gone', cwd: '/' }])
     const nowhere = await call(ctx, 'bound_probe', {}, stranded)
-    expect(nowhere.isError && nowhere.error.message).toBe('Tool calls of this session cannot run on the local machine, host "local". Allowed hosts: none.')
+    expect(nowhere.isError && nowhere.error.message).toBe('Tool calls of this session cannot run on the local machine, host "local". None of the machines it may use is registered.')
     expect(bound).toEqual([])
   })
 
@@ -768,7 +833,7 @@ describe('a Session\'s allowed hosts', () => {
     return results[0]!.result
   }
 
-  it.each(['switch', 'parameter'] as const)('starts no program for a Session that may not use the local machine in the %s style', async (style) => {
+  it.each(['switch', 'parameter'] as const)('runs a program of a Session that may not use the local machine, whose calls reach its host, in the %s style', async (style) => {
     const ctx = await boot({ style }, 'ptc')
     const runtime = ctx.get('ptcRuntime') as FakeRuntime
     const hosts: (ToolHostTarget | undefined)[] = []
@@ -779,20 +844,29 @@ describe('a Session\'s allowed hosts', () => {
       return { output: [] }
     }
     const remote = await remoteOnly(ctx)
-    // A program's code runs on this machine whichever host its call names, so naming the allowed host changes nothing.
-    const named = style === 'parameter' ? { host: 'build' } : {}
-    for (const args of [{}, named]) {
-      const refused = await runProgram(ctx, remote, RUN_CODE_NAME, args)
-      expect(refused.isError && refused.error.info).toEqual({ name: 'HostNotAllowedError', code: 'HOST_NOT_ALLOWED' })
-      expect(refused.isError && refused.error.message).toBe('Programs run on the local machine, host "local", which this session cannot use. Allowed hosts: "build".')
+    // A program's code runs in this process; its tool calls inherit the target of the run_code call, here the host.
+    // In the parameter style an omitted host names the local machine, which the Session may not use, so each call
+    // names the listed host; a name outside the list still fails before a program starts.
+    const attempts = style === 'parameter' ? [{ host: 'build' }, { host: 'nowhere' }] : [{}, {}]
+    const errors: (string | false)[] = []
+    for (const args of attempts) {
+      const ran = await runProgram(ctx, remote, RUN_CODE_NAME, args)
+      errors.push(ran.isError ? text(ran) : false)
     }
-    expect(hosts).toEqual([])
+    expect(errors).toEqual(style === 'parameter'
+      ? [false, 'Error: invalid arguments: unknown host "nowhere"; available hosts: "build"']
+      : [false, false])
+    // A call refused before the program starts records no host.
+    expect(hosts).toEqual(style === 'parameter'
+      ? [{ id: 'build', cwd: await realpath(process.cwd()) }]
+      : [{ id: 'build', cwd: await realpath(process.cwd()) }, { id: 'build', cwd: await realpath(process.cwd()) }])
 
     // A Session that may also use the local machine runs the program, whose call reaches the host its call targets.
     const both = await agent(ctx)
     ctx.execHostPolicy.setCurrentHost(both.session, await buildHost())
+    const named = style === 'parameter' ? { host: 'build' } : {}
     expect((await runProgram(ctx, both, RUN_CODE_NAME, named)).isError).toBe(false)
-    expect(hosts).toEqual([{ id: 'build', cwd: await realpath(process.cwd()) }])
+    expect(hosts.at(-1)).toEqual({ id: 'build', cwd: await realpath(process.cwd()) })
   })
 
   it('starts no program of a nested registry, whose entry runs on the local machine alone', async () => {
@@ -856,43 +930,49 @@ describe('a Session\'s allowed hosts', () => {
     await expect(ctx.workingDirectory.set(placed, moved)).resolves.toBe(moved)
     ctx.execHostPolicy.setCurrentHost(owner.session, build)
 
-    // The working-directory service restores a directory that disappeared, which selects the local machine.
+    // A recorded directory that cannot be resolved counts as another directory, so the request moves the Session.
     await rm(moved, { recursive: true })
-    await expect(ctx.workingDirectory.ensure(owner)).resolves.toBe(directory)
-    expect(ctx.workingDirectory.get(owner.session)).toBe(directory)
-    expect(selections(owner).map(selection => selection.host)).toEqual([null, 'build', null, null, 'build', null, 'build'])
+    expect(ctx.workingDirectory.get(owner.session)).toBe(moved)
+    const moved2 = join(directory!, 'moved2')
+    await mkdir(moved2)
+    // The list holds the local machine, so the move is accepted and kept.
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [LOCAL_HOST, build])
+    await expect(ctx.workingDirectory.set(owner, moved2)).resolves.toBe(moved2)
+    expect(ctx.workingDirectory.host(owner.session)).toBeUndefined()
+    const changes = owner.session.snapshotEvents().filter(event => event.type === 'workspace-root/change').map(event => event.data)
+    expect(changes.at(-1)).toEqual({ cwd: moved2 })
   })
 
-  it('keeps the selection of a writer that replaced the list and the host while a local directory was checked', async () => {
+  it('keeps the host when a restore of a disappeared directory meets a recorded directory that no longer resolves', async () => {
     const ctx = await boot()
     const build = await buildHost()
     const owner = await remoteOnly(ctx)
-    const writers: (() => void)[] = []
-    // An inner listener runs inside the check, where the service resolves the directory.
-    ctx.on('working-directory/access', async (_request, next) => {
-      writers.shift()?.()
-      return await next()
-    })
+    // The Session's directory and its recorded spelling both disappear, and its list holds only the host.
+    await rm(directory!, { recursive: true })
+    await expect(ctx.workingDirectory.ensure(owner)).rejects.toMatchObject({ code: 'WORKING_DIRECTORY_UNAVAILABLE' })
+    expect(ctx.workingDirectory.host(owner.session)).toEqual({ id: 'build', cwd: build.kind === 'exec-host' ? build.cwd : '' })
+  })
 
-    // The list now holds the local machine, which the writer selected: nothing returns the Session to its host.
-    writers.push(() => {
-      ctx.execHostPolicy.setAllowedHosts(owner.session, [LOCAL_HOST])
-      ctx.execHostPolicy.setCurrentHost(owner.session, LOCAL_HOST)
+  it('names no host and refuses a move of a Session whose only allowed machines are unregistered', async () => {
+    const ctx = await boot()
+    // The list names an execution host that is not registered, so the refusal has no name to quote.
+    const owner = await agent(ctx, undefined, [{ kind: 'exec-host', id: 'gone', cwd: '/' }])
+    const moved = join(directory!, 'moved')
+    await mkdir(moved)
+    await expect(ctx.workingDirectory.set(owner, moved)).rejects.toMatchObject({
+      name: 'HostNotAllowedError', code: 'HOST_NOT_ALLOWED',
+      message: 'The local directory of this session cannot change: its tool calls cannot run on the local machine. Allowed hosts: none.',
     })
-    await ctx.workingDirectory.ensure(owner)
-    expect(ctx.execHostPolicy.allowedHosts(owner.session)).toEqual([LOCAL_HOST])
-    expect(ctx.execHostPolicy.currentHost(owner.session)).toEqual(LOCAL_HOST)
-
-    // The list no longer holds the earlier host: a restore that selects the local machine is not answered with it.
-    ctx.execHostPolicy.setAllowedHosts(owner.session, [build])
-    ctx.execHostPolicy.setCurrentHost(owner.session, build)
-    writers.push(() => {
-      ctx.execHostPolicy.setAllowedHosts(owner.session, [{ kind: 'exec-host', id: 'ci', cwd: '/srv' }])
-      owner.session.append('workspace-root/change', { cwd: LOCAL })
-    })
-    await ctx.workingDirectory.ensure(owner)
-    expect(ctx.execHostPolicy.currentHost(owner.session)).toEqual(LOCAL_HOST)
-    expect(selections(owner).map(selection => selection.host)).toEqual(['build', null, 'build', null])
+    // A recorded directory the filesystem cannot resolve counts as another directory, so the request is a move: it
+    // is refused while the list lacks the local machine and recorded once the list holds it.
+    const invalid = `bad${String.fromCharCode(0)}path`
+    owner.session.append('workspace-root/change', { cwd: invalid })
+    await expect(ctx.workingDirectory.set(owner, moved)).rejects.toMatchObject({ code: 'HOST_NOT_ALLOWED' })
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [LOCAL_HOST])
+    await expect(ctx.workingDirectory.set(owner, moved)).resolves.toBe(moved)
+    expect(owner.session.snapshotEvents().filter(event => event.type === 'workspace-root/change').map(event => event.data)).toEqual([
+      { cwd: invalid }, { cwd: moved },
+    ])
   })
 
   it('runs without an Agent registry, where no Agent can be restricted', async () => {
@@ -912,5 +992,28 @@ describe('a Session\'s allowed hosts', () => {
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('no-agent-registry') })
     ctx.execHostPolicy.setAllowedHosts(session, [LOCAL_HOST, await buildHost()])
     expect(ctx.execHostPolicy.canSwitchHosts(session)).toBe(true)
+  })
+
+  it('offers the local machine alone to a prefix query whose scope the Agent registry cannot resolve', async () => {
+    directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-exec-host-policy-')))
+    const ctx = new Context()
+    context = ctx
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt, { personaPrefix: '' })
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(ExecHostRegistry)
+    await ctx.plugin(LocalFileSystem, { cwd: directory })
+    await ctx.plugin(WorkingDirectory, { defaultDirectory: directory })
+    await ctx.plugin(NativeRoot)
+    await ctx.plugin(ExecHostPolicy, ExecHostPolicy.Config({ style: 'prefix' }))
+    registerInProcessExecHost(ctx, 'build', 'Build box')
+    probe(ctx, 'bound_probe', 'bound')
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('no-agent-prefix') })
+    ctx.execHostPolicy.setAllowedHosts(session, [LOCAL_HOST, await buildHost()])
+    // The scope is a Session that no Agent registry holds, so the query has no Agent whose list it could read and
+    // returns no prefixed copy.
+    expect(ctx.tools.getAll(session).map(entry => entry.name)).toEqual(['bound_probe'])
   })
 })

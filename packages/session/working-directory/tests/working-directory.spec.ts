@@ -1,6 +1,6 @@
-import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
@@ -203,6 +203,77 @@ describe('Session working directories', () => {
     await expect(f.ctx.workingDirectory.set(f.agent, f.root, controller.signal)).rejects.toThrow('cancelled directory change')
     expect(f.ctx.workingDirectory.get(f.agent.session)).toBe(f.root)
     expect(f.agent.session.snapshotEvents().filter(event => event.type === 'workspace-root/change')).toEqual([])
+  })
+
+  it('carries the host an access would select in the access request', async () => {
+    await using f = await fixture()
+    const child = join(f.root, 'child')
+    await mkdir(child)
+    const requests: ({ readonly host?: { readonly id: string; readonly cwd: string } | null })[] = []
+    f.ctx.on('working-directory/access', (request, next) => {
+      requests.push({ ...request })
+      return next()
+    })
+    const selected = { id: 'build', cwd: '/srv/app' }
+    await f.ctx.workingDirectory.set(f.agent, child, undefined, selected)
+    // A request for the current directory names no host, and neither does the validation before a request.
+    await f.ctx.workingDirectory.set(f.agent, child)
+    await f.ctx.workingDirectory.ensure(f.agent)
+    await f.ctx.workingDirectory.set(f.agent, child, undefined, null)
+    expect(requests.map(request => request.host)).toEqual([selected, undefined, undefined, null])
+  })
+
+  it('keeps the selected execution host when it restores a directory that disappeared', async () => {
+    await using f = await fixture()
+    const child = join(f.root, 'child')
+    await mkdir(child)
+    const { session } = f.agent
+    const selected = { id: 'build', cwd: '/srv/app' }
+    await f.ctx.workingDirectory.set(f.agent, f.root, undefined, selected)
+    // The Session works in the child directory, which its log records with the host its calls run on.
+    session.append('workspace-root/change', { cwd: child, host: selected })
+    await rm(child, { recursive: true })
+    expect(f.ctx.workingDirectory.host(session)).toEqual(selected)
+    await expect(f.ctx.workingDirectory.ensure(f.agent)).resolves.toBe(f.root)
+    // One change restores the directory and keeps the host, and one notice reports the restore.
+    expect(session.snapshotEvents().filter(event => event.type === 'workspace-root/change').map(event => event.data)).toEqual([
+      { cwd: f.root, host: selected },
+      { cwd: child, host: selected },
+      { cwd: f.root, host: selected },
+    ])
+    expect(f.ctx.workingDirectory.host(session)).toEqual(selected)
+    expect(f.harness.claim(f.agent, 'next-step', 1)).toEqual([expect.objectContaining({
+      content: [{ type: 'text', text: `The working directory ${JSON.stringify(child)} is unavailable. The working directory is now ${JSON.stringify(f.root)}.` }],
+    })])
+  })
+
+  it('records nothing when a request names the directory the Session is in under a spelling the recorded one lacks', async () => {
+    await using f = await fixture()
+    const child = join(f.root, 'child')
+    await mkdir(child)
+    const alias = join(f.root, 'alias')
+    await symlink(f.root, alias, 'dir')
+    // The log records the directory with a trailing separator, as a Session header or a Host operation may spell it.
+    const session = await createLiveSession(f.ctx, {
+      id: brandString<SessionId>('spelled-record'), seed: [], meta: { cwd: `${f.root}${sep}` },
+    })
+    const spelled = { ...f.agent, session, id: session.id }
+    expect(f.ctx.workingDirectory.get(session)).toBe(`${f.root}${sep}`)
+    await f.ctx.workingDirectory.ensure(spelled)
+    for (const path of ['.', f.root, alias, join('..', f.root.split(sep).at(-1) ?? '')]) {
+      await f.ctx.workingDirectory.set(spelled, path)
+    }
+    expect(session.snapshotEvents().filter(event => event.type === 'workspace-root/change')).toEqual([])
+    // A directory the recorded spelling does not resolve to is a move.
+    await f.ctx.workingDirectory.set(spelled, child)
+    expect(session.snapshotEvents().filter(event => event.type === 'workspace-root/change')).toHaveLength(1)
+    // A recorded directory that cannot be resolved counts as another one, so the request moves the Session.
+    await f.ctx.workingDirectory.set(f.agent, child, undefined, undefined)
+    await rm(child, { recursive: true })
+    await mkdir(join(f.root, 'other'))
+    await f.ctx.workingDirectory.set(f.agent, join(f.root, 'other'))
+    expect(f.ctx.workingDirectory.get(f.agent.session)).toBe(join(f.root, 'other'))
+    expect(f.agent.session.snapshotEvents().filter(event => event.type === 'workspace-root/change').at(-1)?.data).toEqual({ cwd: join(f.root, 'other') })
   })
 
   it('keeps unchanged reads and changes free of transition notices', async () => {

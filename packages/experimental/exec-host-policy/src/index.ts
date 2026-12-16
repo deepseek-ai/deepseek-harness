@@ -81,8 +81,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     /* v8 ignore next -- only a call of an Agent names an execution host */
     if (exec.agent === undefined) return { id }
     const cwd = selection.cwd(exec.agent.session, id)
-    /* v8 ignore next -- the Session's allowed hosts give each host they name a directory */
-    return cwd === undefined ? { id } : { id, cwd }
+    /* v8 ignore next -- every caller resolves the host among the Session's allowed hosts, which give it a directory */
+    if (!selection.allows(exec.agent.session, id) || cwd === undefined) throw hostNotAllowed(aliases, selection.allowed(exec.agent.session), id, '')
+    return { id, cwd }
   }
   new ExecHostPolicyService(ctx, aliases, selection, ctx.workingDirectory)
   keepSessionsOnAllowedHosts(ctx, aliases, selection)
@@ -90,7 +91,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   switch (config.style) {
     case 'switch':
       // A program call inherits the target of its run_code call, so a selection inside the program applies later.
-      style = new SwitchStyle(aliases, allowed, (exec) => {
+      style = new SwitchStyle((exec) => {
         if (exec.agent === undefined) return undefined
         const { session } = exec.agent
         const selected = selection.selected(session)

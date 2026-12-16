@@ -103,6 +103,27 @@ export function sameMachine(left: AllowedHost, right: AllowedHost): boolean {
   return right.kind === 'exec-host' && left.id === right.id
 }
 
+/**
+ * Whether one entry names a machine, whatever the directory of an execution host.
+ * @param entry - one entry of a list.
+ * @param host - execution host handle, or undefined for the local machine.
+ * @returns whether the entry names that machine.
+ */
+function namesMachine(entry: AllowedHost, host: string | undefined): boolean {
+  if (host === undefined) return entry.kind === 'local'
+  return entry.kind === 'exec-host' && entry.id === host
+}
+
+/**
+ * Whether a list holds one machine.
+ * @param allowed - the machines of a Session or of a call.
+ * @param host - execution host handle, or undefined for the local machine.
+ * @returns whether the list holds the machine.
+ */
+export function holdsMachine(allowed: readonly AllowedHost[], host: string | undefined): boolean {
+  return allowed.some(entry => namesMachine(entry, host))
+}
+
 /** One entry with its declared fields alone, so a wider object a caller passes is recorded as the reader accepts it. */
 function entryOf(host: AllowedHost): AllowedHost {
   if (host.kind === 'local') return { kind: 'local' }
@@ -201,7 +222,7 @@ export class ExecHostSelection {
     const { cwds } = this.handle.stateOf(session)
     if (Object.hasOwn(cwds, host)) return cwds[host]
     for (const entry of this.allowed(session)) {
-      if (entry.kind === 'exec-host' && entry.id === host) return entry.cwd
+      if (entry.kind === 'exec-host' && namesMachine(entry, host)) return entry.cwd
     }
     return undefined
   }
@@ -213,7 +234,7 @@ export class ExecHostSelection {
    * @returns whether the Session's allowed hosts hold the machine.
    */
   allows(session: Session, host: string | undefined): boolean {
-    return this.allowed(session).some(entry => host === undefined ? entry.kind === 'local' : entry.kind === 'exec-host' && entry.id === host)
+    return holdsMachine(this.allowed(session), host)
   }
 
   /**

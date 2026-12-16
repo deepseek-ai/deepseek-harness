@@ -10,7 +10,7 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
 import type { ExecHostAliases } from './aliases.ts'
-import { sameMachine, type AllowedHost, type ExecHostSelection } from './selection.ts'
+import { holdsMachine, sameMachine, type AllowedHost, type ExecHostSelection } from './selection.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -56,7 +56,9 @@ export class ExecHostPolicyService extends Service {
    * Read whether the model of one Session can run tool calls on more than one machine: with `change_host` in the
    * switch style, the host argument in the parameter style, or prefixed tools in the prefix style. Plugins that
    * build model context read it: when the model can, they name the host of each path; when it cannot, a selected
-   * execution host is the Agent's only machine.
+   * execution host is the Agent's only machine. The answer is the length of the Session's allowed hosts alone, not
+   * the machine its calls run on: with one listed machine and a selection outside the list, the model cannot switch
+   * hosts, and the calls are refused until `setCurrentHost` or `change_host` selects a listed machine.
    * @param session - Session whose allowed hosts decide.
    * @returns whether the Session's allowed hosts hold more than one machine.
    */
@@ -121,7 +123,7 @@ export class ExecHostPolicyService extends Service {
    */
   setCurrentHost(session: Session, host: AllowedHost): void {
     const allowed = this.store.allowed(session)
-    if (!allowed.some(entry => sameMachine(entry, host))) {
+    if (!holdsMachine(allowed, host.kind === 'local' ? undefined : host.id)) {
       throw new ExecHostSelectionError(`tool calls of this Session cannot run on ${nameOf(host)}; allowed hosts: ${allowed.map(nameOf).join(', ')}`)
     }
     let target: { readonly host: string; readonly cwd: string } | undefined

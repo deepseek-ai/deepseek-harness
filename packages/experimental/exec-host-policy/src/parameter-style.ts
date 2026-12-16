@@ -1,6 +1,7 @@
 /** Parameter style: each call names its execution host in an optional argument. @module */
 import { ToolArgsError, ToolCompositionError, type ToolDefinition, type ToolExecutionInput, type ToolHostTarget } from '@deepseek-ai/dsh-tools'
 import type { ExecHostAliases } from './aliases.ts'
+import { holdsMachine } from './selection.ts'
 import { EntryStyle, hostNotAllowed, type AllowedOf, type TargetIn } from './style.ts'
 
 /** Options of the parameter style. */
@@ -27,10 +28,10 @@ export class ParameterStyle extends EntryStyle {
    * @param allowed - the machines a call may run on.
    */
   constructor(
-    aliases: ExecHostAliases, private readonly options: ParameterStyleOptions,
-    private readonly target: TargetIn, allowed: AllowedOf,
+    private readonly aliases: ExecHostAliases, private readonly options: ParameterStyleOptions,
+    private readonly target: TargetIn, private readonly allowed: AllowedOf,
   ) {
-    super(aliases, allowed)
+    super()
   }
 
   /**
@@ -85,7 +86,7 @@ export class ParameterStyle extends EntryStyle {
    */
   private assertLocalAllowed(exec: Readonly<ToolExecutionInput>, next: string): void {
     const allowed = this.allowed(exec)
-    if (!allowed.some(entry => entry.kind === 'local')) throw hostNotAllowed(this.aliases, allowed, undefined, next)
+    if (!holdsMachine(allowed, undefined)) throw hostNotAllowed(this.aliases, allowed, undefined, next)
   }
 }
 

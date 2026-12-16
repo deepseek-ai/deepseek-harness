@@ -99,7 +99,7 @@ Source: [`packages/session/working-directory/src/index.ts`](../../packages/sessi
 
 #### `working-directory/access` — waterfall
 
-Coordinate directory validation and publication with a resource operation on the directory, such as a checkout being removed. A listener that must wait awaits that operation, then calls `next()`; every other listener calls `next()` at once. A rejection fails this access and leaves the recorded directory unchanged; it is not a fallback.
+Coordinate directory validation and publication with a resource operation on the directory, such as a checkout being removed. A listener that must wait awaits that operation, then calls `next()`; every other listener calls `next()` at once. A rejection fails this access and leaves the recorded directory and the selected execution host unchanged; it is not a fallback.
 
 ```ts cordis-catalog
 /**
@@ -107,15 +107,17 @@ Coordinate directory validation and publication with a resource operation on the
  * on the directory, such as a checkout being removed. A listener that must
  * wait awaits that operation, then calls `next()`; every other listener
  * calls `next()` at once. A rejection fails this access and leaves the
- * recorded directory unchanged; it is not a fallback.
- * @param request - owner, requested path (null validates the current directory), and the access's cancellation.
+ * recorded directory and the selected execution host unchanged; it is not
+ * a fallback.
+ * @param request - owner, requested path (null validates the current directory), the access's cancellation, and
+ *   the execution host the access would select.
  * @param next - perform validation and commit.
  * @mode waterfall
  */
-'working-directory/access'( request: { agent: Agent; path: string | null; signal: AbortSignal }, next: () => Promise<string>, ): Promise<string>
+'working-directory/access'( request: { agent: Agent path: string | null signal: AbortSignal /** * Execution host the access would select for the Session's following tool calls: `null` for the local * machine, and absent when the access names none. */ host?: WorkingDirectoryHost | null }, next: () => Promise<string>, ): Promise<string>
 ```
 
-Types: [Agent](core.md)
+Types: [Agent](core.md) · [Session](session.md)
 
 Source: [`packages/session/working-directory/src/index.ts`](../../packages/session/working-directory/src/index.ts)
 <!-- END GENERATED cordis-surface -->
