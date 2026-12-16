@@ -133,6 +133,22 @@ function failingStatRegistry(): object {
   }
 }
 
+/** A registry over this machine's files that calls `after` once a metadata read succeeded, before its answer returns. */
+function afterStatRegistry(after: () => void): object {
+  const registry = inProcessRegistry([execHostInfo('build', 'Build host')])
+  return {
+    ...registry,
+    define: (fn: ExecHostFunction<ExecHostValue>, options: ExecHostDefineOptions<unknown>) => {
+      const run = registry.define(fn, options)
+      return async (handle: ExecHostHandle, args: Parameters<typeof run>[1], env: Parameters<typeof run>[2]) => {
+        const answer = await run(handle, args, env)
+        if ((args as { op?: string }).op === 'stat') after()
+        return answer
+      }
+    },
+  }
+}
+
 /** A registry whose every run reports a missing path, so a read fails without touching a filesystem. */
 function missingRegistry(): object {
   return {
@@ -651,6 +667,29 @@ describe('setSelection', () => {
       },
     })
     await expect(remote.setSelection(await newSession(), 'build', '/srv/app', controller.signal)).rejects.toThrow('cancelled')
+    expect(calls).toEqual([])
+  })
+
+  it('reports the cancellation that arrived while the directory check succeeded, writing nothing', async () => {
+    const controller = new AbortController()
+    const { service, calls } = hostService()
+    const { remote, root } = await bench({
+      execHostPolicy: service, execHosts: afterStatRegistry(() => { controller.abort(new Error('cancelled')) }),
+    })
+    await expect(remote.setSelection(await newSession(), 'build', root, controller.signal)).rejects.toThrow('cancelled')
+    expect(calls).toEqual([])
+  })
+
+  it('records nothing through an exec-host-policy service that unloaded while the Host checked the directory', async () => {
+    const { service, calls } = hostService()
+    let unload = (): void => {}
+    const { remote, root } = await bench({ execHosts: afterStatRegistry(() => { unload() }) })
+    unload = contexts.at(-1)!.provide('execHostPolicy', service)
+    await expect(remote.setSelection(await newSession(), 'build', root, AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'execHostOption/unavailable',
+      message: 'this Host runs no exec-host-policy service',
+      details: { host: 'build' },
+    })
     expect(calls).toEqual([])
   })
 

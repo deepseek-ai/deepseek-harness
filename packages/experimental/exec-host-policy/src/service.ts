@@ -10,7 +10,7 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
 import type { ExecHostAliases } from './aliases.ts'
-import type { AllowedHost, ExecHostSelection } from './selection.ts'
+import { sameMachine, type AllowedHost, type ExecHostSelection } from './selection.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -114,7 +114,6 @@ export class ExecHostPolicyService extends Service {
    */
   setCurrentHost(session: Session, host: AllowedHost): void {
     if (host.kind === 'exec-host' && host.id === '') throw new ExecHostSelectionError('an execution host needs an id')
-    if (keyOf(host) === keyOf(this.currentHost(session))) return
     let target: { readonly host: string; readonly cwd: string } | undefined
     if (host.kind === 'exec-host') target = { host: host.id, cwd: host.cwd }
     this.store.select(session, this.workingDirectory.get(session), target)
@@ -125,12 +124,6 @@ export class ExecHostPolicyService extends Service {
 function nameOf(host: AllowedHost): string {
   if (host.kind === 'local') return 'the local machine'
   return `host ${JSON.stringify(host.id)}`
-}
-
-/** Whether two entries name one machine, whatever the directory of an execution host. */
-function sameMachine(left: AllowedHost, right: AllowedHost): boolean {
-  if (left.kind === 'local') return right.kind === 'local'
-  return right.kind === 'exec-host' && left.id === right.id
 }
 
 /** Identity of one entry: its machine and, for an execution host, its directory. */

@@ -73,7 +73,7 @@ Host 侧注册一个名为 `execHostOption` 的 Typert Remote 服务，共五个
 
 本包既不自己写入允许的主机，也不自己写入 `workspace-root/change`：二者都归 exec-host-policy 服务所有，所以模型的 `change_host` 和这个选项提交的是同一份选择，会话的 `workingDirectory.host(session)` 投影对两者给出同一个答案。
 
-失败通过带错误码的 Remote 错误报告，包括 `execHostOption/unknown-host`、`execHostOption/not-a-directory`（主机没有该目录）、`execHostOption/unavailable`（执行主机或所需的 Host 服务不可用），以及 `execHostOption/refused`（exec-host-policy 服务拒绝该选择）。每个 `refused` 错误都携带拒绝类型，例如会话已用过 worktree 插件；`unavailable` 只有在识别出配置或启动故障时才携带原因，例如远端缺少 Node。选项及其目录浏览器把每种原因显示为本地化的恢复指引；原始 Host 诊断保留在 Remote 错误中，不在这个界面中显示。
+失败通过带错误码的 Remote 错误报告，包括 `execHostOption/unknown-host`、`execHostOption/not-a-directory`（主机没有该目录）、`execHostOption/unavailable`（执行主机或所需的 Host 服务不可用），以及 `execHostOption/refused`（exec-host-policy 服务拒绝该选择）。每个 `refused` 错误都携带拒绝类型，例如会话已用过 worktree 插件；`unavailable` 只有在识别出配置或启动故障时才携带原因，例如远端缺少 Node。选项及其目录浏览器把每种原因显示为本地化的恢复指引；连接对话框还会在日志中显示原始诊断，并保留失败尝试的日志，直到重试或取消。
 
 浏览器侧向 `conversation.hero.options` 提供一个 id 为 `remote-exec-host` 的条目，并向 `conversation.session.panel.environment.row` 提供一个 id 为 `exec-host.execution`、order 为 10 的行，位于工作目录行与检出行之间。它为选项和这一行所显示的每个会话保留一个控制器，由二者共用，并在 Host 描述该会话之前、以及没有注册任何执行主机且没有已选的选择时隐藏选项。选项同一时间只保留一次连接尝试，并把它作为自身的状态：`connect` 流最后报告的阶段，以及最多 200 行日志。连接对话框在短暂延迟后渲染该次尝试，因此已经打开的连接不会闪现模态框；失败时报告本地化的原因，取消、在菜单中另选一项或卸载都会中止 Remote 调用。插件卡片的文案在 `locale/*.json`，选项自身的文案在类型化字典里。目录对话框不是本包内置的：选项通过 slot 渲染器渲染 [`ui-directory-picker-browse`](../../client/ui-directory-picker-browse/README.zh.md) 的可复用 `directory.browser.dialog` Factory，并提供自己的主机列目录调用，因此对话框的 label 来自该包的 locale 命名空间，无论 Host 挂载哪种目录选择器，选项都能加载。
 
@@ -102,10 +102,8 @@ Host 侧注册一个名为 `execHostOption` 的 Typert Remote 服务，共五个
 - **用过 worktree 后无法再选** —— 对已用过 worktree 插件的会话，exec-host-policy 服务会拒绝切换执行主机。选项把这个原因固定在行下方；要选择执行主机，需要新建会话。
 - **不能在执行主机上创建文件夹** —— 浏览器的**新建文件夹**操作需要执行主机能够创建目录，本版本不提供这一能力，因此不显示该操作。
 - **读取失败时隐藏选项** —— Host 无法描述会话时，选项不显示任何内容。由人发起的操作会在菜单里报告失败；最初那次读取没有可以报告的位置。
-- **不确认主机密钥** —— 这个组合中没有任何环节请人信任未知的主机密钥，所以读取一台密钥既不在 `known_hosts` 中、也不在 `ssh.hostKeys` 中的主机的目录时，会失败并显示主机密钥不受信任的本地化提示。先用 `ssh` 连接一次即可记录该密钥。
-- **shell 命令需要主机上的沙箱运行器** —— 在**工作区内修改**或**仅可查看**模式下，执行主机上没有可用沙箱运行器（例如 Linux 上的 `bwrap`）时，`bash` 命令会失败，而不是在无约束的情况下运行；**完全权限**下它会运行。文件工具在执行主机自身的文件防护下运行。[exec-host-policy 的限制](../exec-host-policy/README.zh.md#known-limitations-and-deferred-work)说明了这条规则。
-- **列出每个具体别名** —— 发现过程会为 `~/.ssh/config` 中每个具体 `Host` 别名注册执行主机，包括无法运行守护进程的主机；这类主机在选项读取其目录时失败。`exec-host-ssh-config` 行的 `hosts` 允许列表可以缩小这个列表。
 - **不确认主机密钥** —— 这个组合中没有任何环节请人信任未知的主机密钥，所以连接一台密钥既不在 `known_hosts` 中、也不在 `ssh.hostKeys` 中的主机时，会失败并显示主机密钥不受信任的本地化提示。先用 `ssh` 连接一次即可记录该密钥。
+- **shell 命令需要主机上的沙箱运行器** —— 在**工作区内修改**或**仅可查看**模式下，执行主机上没有可用沙箱运行器（例如 Linux 上的 `bwrap`）时，`bash` 命令会失败，而不是在无约束的情况下运行；**完全权限**下它会运行。文件工具在执行主机自身的文件防护下运行。[exec-host-policy 的限制](../exec-host-policy/README.zh.md#known-limitations-and-deferred-work)说明了这条规则。
 - **列出每个具体别名** —— 发现过程会为 `~/.ssh/config` 中每个具体 `Host` 别名注册执行主机，包括无法运行守护进程的主机；这类主机在选项连接它时失败。`exec-host-ssh-config` 行的 `hosts` 允许列表可以缩小这个列表。
 - **进度条只反映阶段** —— 阶段内部的工作没有字节级进度，因此进度条在连接进入下一个阶段时前进。长时间下载期间进度条停在原处，日志则报告该阶段正在做什么。
 

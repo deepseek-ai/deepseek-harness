@@ -119,9 +119,10 @@ function readFailure(host: string, path: string, error: unknown): RemoteError {
  * @returns the coded failure to report.
  */
 function selectionFailure(host: string | null, error: unknown): RemoteError {
-  return error instanceof HarnessError && error.code === 'HOST_SWITCH_AFTER_WORKTREE'
-    ? new RemoteError('execHostOption/refused', messageOf(error), { host, reason: 'sessionLocked' }, { cause: error })
-    : unavailableFailure(host, error)
+  if (error instanceof HarnessError && error.code === 'HOST_SWITCH_AFTER_WORKTREE') {
+    return new RemoteError('execHostOption/refused', messageOf(error), { host, reason: 'sessionLocked' }, { cause: error })
+  }
+  return unavailableFailure(host, error)
 }
 
 /**
@@ -271,7 +272,9 @@ export class ExecHostOptionService extends TypertRemoteService {
       throw new RemoteError('execHostOption/unknown-host', `unknown host ${JSON.stringify(handle)}`, { handle })
     }
     const directory = await this.locate(execHosts, handle, cwd, signal)
-    this.select(session, service, { kind: 'exec-host', id: handle, cwd: directory }, handle)
+    signal.throwIfAborted()
+    // The service is read again: one unloaded during the check would record a selection that no tool call follows.
+    this.select(session, this.service(handle), { kind: 'exec-host', id: handle, cwd: directory }, handle)
     return { host: handle, cwd: directory }
   }
 

@@ -106,7 +106,7 @@ export function changeHostTool(
       const deferred = exec.parent !== undefined
       if (target.host === undefined) {
         if (args.cwd !== undefined) throw new ToolArgsError(['cwd is not accepted for the local host; it keeps the working directory'])
-        if (selection.current(session) !== undefined) selection.select(session, workingDirectory.get(session), undefined)
+        selection.select(session, workingDirectory.get(session), undefined)
         return { host: target.alias, displayName: target.displayName, cwd: null, deferred }
       }
       const handle = execHosts.handle(target.host)
@@ -116,9 +116,7 @@ export function changeHostTool(
         throw new ToolArgsError([`${JSON.stringify(directory.path)} ${directory.kind === 'missing' ? 'does not exist' : 'is not a directory'} on host ${JSON.stringify(target.alias)}`])
       }
       exec.signal.throwIfAborted()
-      if (selection.current(session) !== target.host || selection.cwd(session, handle) !== directory.path) {
-        selection.select(session, workingDirectory.get(session), { host: handle, cwd: directory.path })
-      }
+      selection.select(session, workingDirectory.get(session), { host: handle, cwd: directory.path })
       return { host: target.alias, displayName: target.displayName, cwd: directory.path, deferred }
     },
     presentCall: args => ({ card: 'generic', title: `Change host to ${args.host}`, kind: 'other', rawInput: args }),

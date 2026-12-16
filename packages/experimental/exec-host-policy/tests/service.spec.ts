@@ -253,6 +253,16 @@ describe('execHostPolicy service', () => {
     expect(ctx.execHostPolicy.allowedHosts(owner.session)).toEqual(unchecked)
   })
 
+  it('records each entry with its declared fields alone, so a wider object reads back as the list it names', async () => {
+    const ctx = await boot()
+    const owner = await agent(ctx)
+    const wideBuild = { ...build(directory!), displayName: 'Build box' }
+    const wideLocal = { ...LOCAL_HOST, note: 'this machine' }
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [wideBuild, wideLocal])
+    expect(lists(owner)).toEqual([[build(directory!), LOCAL_HOST]])
+    expect(ctx.execHostPolicy.allowedHosts(owner.session)).toEqual([build(directory!), LOCAL_HOST])
+  })
+
   it('refuses to move a Session that used the worktree plugin, whose list it still records', async () => {
     const ctx = await boot()
     const owner = await agent(ctx)
@@ -273,6 +283,9 @@ describe('execHostPolicy service', () => {
       { hosts: [] },
       // A written handle of at least one character is what the reader requires.
       { hosts: [{ kind: 'exec-host', id: '', cwd: directory! }] },
+      // A machine listed twice is a list no writer records.
+      { hosts: [LOCAL_HOST, LOCAL_HOST] },
+      { hosts: [build(directory!), LOCAL_HOST, build('/srv')] },
     ]
     for (const data of records) {
       appendPluginRecord(owner.session, 'plugin:exec-host-policy/allowed-hosts', data as AllowedHostsRecord)

@@ -117,6 +117,8 @@ Skill contents and proposal metadata append to the transcript; loading the skill
 - Intent recognition depends on model semantics. Guidance does not enforce tool choice or factual grounding: the Agent can still inspect files unnecessarily or infer capabilities absent from the catalog. Generated code runs with the existing Creator permissions; package validation is not a code sandbox.
 - Source directories and profile copies remain after success, failure, cancellation and Undo. Undo removes the installed plugin and its UI, not these files. The card identifies `.dsh-created-plugins/` in the original workspace as the source location. Historical receipts do not continuously track manual plugin changes.
 
+- Creation fails in a Session whose tool calls run on an execution host. The Creator starts in a source directory on this machine, and a child that starts on its parent's execution host starts only in its parent's directory; the card shows the creation as failed.
+
 - There is no automatic creation timeout. Closing the Session or disabling this plugin stops owned generation; Plugin Manager retains ownership of an accepted installation.
 
 <a id="dev-note"></a>

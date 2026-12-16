@@ -217,7 +217,9 @@ export class WorkingDirectoryService extends Service {
    * @param signal - cancellation before the durable change.
    * @param host - execution host the Session's following tool calls target, recorded as given in the
    *   same `workspace-root/change` as the directory; `null` selects the local host. When omitted, a move
-   *   selects the local host and a request for the current directory keeps the selection.
+   *   selects the local host and a request for the current directory keeps the selection. The service
+   *   checks neither that the host is registered nor that the Session may use it; the caller decides
+   *   both. The value applies when the call commits and replaces a selection recorded while it was pending.
    * @returns the canonical absolute directory, committed before fulfillment. A request that changes
    * neither the directory nor the selection records nothing, and one that changes only the selection
    * queues no notice.
@@ -302,9 +304,8 @@ export class WorkingDirectoryService extends Service {
 
 /** Whether a recorded host selection names the host and directory of one target; `null` selects the local host. */
 function sameHost(recorded: WorkingDirectoryHost | undefined, target: WorkingDirectoryHost | null): boolean {
-  return target === null
-    ? recorded === undefined
-    : recorded !== undefined && recorded.id === target.id && recorded.cwd === target.cwd
+  if (target === null) return recorded === undefined
+  return recorded !== undefined && recorded.id === target.id && recorded.cwd === target.cwd
 }
 
 export default WorkingDirectoryService

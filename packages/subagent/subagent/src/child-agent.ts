@@ -281,6 +281,23 @@ export function captureDelegatedPolicyOverrides(parent: Agent): DelegatedPolicyO
 }
 
 /**
+ * Refuse a delegation whose captured hosts name an execution host when the child's context has no
+ * exec-host-policy service, because the child's calls would run on the local machine instead. A caller checks
+ * before the child's first append, so a refused child leaves no event of its own.
+ * @param childCtx - the child's context, whose realm supplies the exec-host-policy service.
+ * @param overrides - the policy captured at delegation.
+ * @throws SubagentError `EXEC_HOSTS_UNAVAILABLE` when the captured list or current host names an execution
+ *   host and the service is absent.
+ */
+export function assertExecHostsInheritable(childCtx: Context, overrides: DelegatedPolicyOverrides): void {
+  const { execHosts } = overrides
+  if (execHosts === undefined || childCtx.get('execHostPolicy') !== undefined) return
+  // Without the service every call runs on the local machine, which is what a local-only delegation asks for.
+  if (execHosts.host === null && execHosts.hosts.every(host => host.kind === 'local')) return
+  throw new SubagentError('the child cannot inherit its parent\'s execution hosts: its tool calls can run only on the local machine', 'EXEC_HOSTS_UNAVAILABLE')
+}
+
+/**
  * Append the captured delegation policy onto the child's own log as
  * `source: 'delegation'` events after Session announcement and before Agent registration, so the
  * child's effective policy is reconstructable from its log alone. Appends land
@@ -293,15 +310,15 @@ export function captureDelegatedPolicyOverrides(parent: Agent): DelegatedPolicyO
  * @param childCtx - the child's context, whose realm supplies the exec-host-policy service.
  * @param childSession - the child's announced, writable Session.
  * @param overrides - the policy captured at delegation.
- * @throws SubagentError `EXEC_HOSTS_UNAVAILABLE` when the captured hosts name an execution host but the
- *   child's context has no exec-host-policy service, because the child's calls would run on the local machine
- *   instead.
+ * @throws SubagentError `EXEC_HOSTS_UNAVAILABLE`, before anything is appended, as
+ *   {@link assertExecHostsInheritable} refuses the delegation.
  */
 export function appendDelegatedPolicyOverrides(
   childCtx: Context,
   childSession: Session,
   overrides: DelegatedPolicyOverrides,
 ): void {
+  assertExecHostsInheritable(childCtx, overrides)
   if (overrides.sandboxMode !== undefined) {
     childSession.append('sandbox/mode', { mode: overrides.sandboxMode, source: 'delegation' })
   }
@@ -311,13 +328,5 @@ export function appendDelegatedPolicyOverrides(
   if (overrides.permissionPreset !== undefined) {
     childSession.append('permission/preset', { preset: overrides.permissionPreset })
   }
-  const { execHosts } = overrides
-  if (execHosts === undefined) return
-  const execHostPolicy = childCtx.get('execHostPolicy')
-  if (execHostPolicy === undefined) {
-    // Without the service every call runs on the local machine, which is what a local-only delegation asks for.
-    if (execHosts.host === null && execHosts.hosts.every(host => host.kind === 'local')) return
-    throw new SubagentError('the child cannot inherit its parent\'s execution hosts: the exec-host-policy service is absent from the child\'s composition', 'EXEC_HOSTS_UNAVAILABLE')
-  }
-  execHostPolicy.setAllowedHosts(childSession, execHosts.hosts)
+  if (overrides.execHosts !== undefined) childCtx.get('execHostPolicy')?.setAllowedHosts(childSession, overrides.execHosts.hosts)
 }

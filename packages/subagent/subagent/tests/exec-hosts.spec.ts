@@ -5,7 +5,7 @@
  */
 import { mkdtemp, mkdir, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -103,6 +103,9 @@ const start = (ctx: Context, provider: string, parent: Agent, cwd?: string) => s
   parent, prompt: [{ type: 'text', text: 'child' }], ...cwd === undefined ? {} : { cwd },
 })
 
+/** Wait until a child released its Activation, which a cold resume and a read of its stored log need. */
+const settled = (ctx: Context, id: SessionId) => vi.waitFor(() => { expect(ctx.agents.get(id)).toBeUndefined() }, { timeout: 5_000 })
+
 describe('subagent execution hosts', () => {
   it.each(['spawn', 'fork'])('%s runs its tool calls on its parent\'s host with its parent\'s allowed hosts, and keeps them when the parent changes', async (provider) => {
     const { ctx, parent, bound } = await fixture(
@@ -152,15 +155,46 @@ describe('subagent execution hosts', () => {
     await run.dispose()
   })
 
-  it.each(['spawn', 'fork'])('%s keeps its parent\'s host when it starts in another local directory', async (provider) => {
-    const { ctx, parent, other } = await fixture([textResponse('child')], [BUILD_HOST, LOCAL_HOST])
+  it.each(['spawn', 'fork'])('%s starts in another local directory while its parent\'s calls run on the local machine', async (provider) => {
+    const { ctx, parent, other } = await fixture([textResponse('child')], [LOCAL_HOST, BUILD_HOST])
     const run = await start(ctx, provider, parent, other)
     await run.result
     const child = run.localAgent
     expect(ctx.workingDirectory.get(child.session)).toBe(other)
-    // The child's directory change carries the host its delegation captured.
-    expect(ownRecords(child.session).selections).toEqual(['build'])
-    expect(ctx.workingDirectory.host(child.session)).toEqual({ id: 'build', cwd: '/srv/app' })
+    expect(ctx.execHostPolicy.allowedHosts(child.session)).toEqual([LOCAL_HOST, BUILD_HOST])
+    expect(ctx.workingDirectory.host(child.session)).toBeUndefined()
+    await run.dispose()
+  })
+
+  it.each(['spawn', 'fork'])('%s starts in no other directory than its parent\'s while the parent\'s calls run on an execution host', async (provider) => {
+    const { ctx, parent, origin, other, adapter } = await fixture([textResponse('child')], [BUILD_HOST, LOCAL_HOST])
+    const requests = adapter.requests.length
+    await expect(start(ctx, provider, parent, other)).rejects.toMatchObject({
+      name: 'SubagentError',
+      code: 'EXEC_HOST_CWD_UNSUPPORTED',
+      message: `the child cannot start in ${JSON.stringify(other)}: a child that starts on its parent's execution host starts only in its parent's directory ${JSON.stringify(origin)}`,
+    })
+    expect(ctx.agents.list().map(agent => agent.id)).toEqual([parent.id])
+    expect(adapter.requests).toHaveLength(requests)
+    // A path that normalizes to the parent's own directory does not name another one.
+    const run = await start(ctx, provider, parent, `${origin}${sep}.`)
+    await run.result
+    expect(ctx.workingDirectory.get(run.localAgent.session)).toBe(origin)
+    expect(ctx.workingDirectory.host(run.localAgent.session)).toEqual({ id: 'build', cwd: '/srv/app' })
+    await run.dispose()
+  })
+
+  it('starts a child that names no directory from a parent whose recorded directory is not a normalized path', async () => {
+    const { ctx, origin } = await fixture([textResponse('child')])
+    const { agent: parent } = await ctx.agents.create({
+      sessionId: brandString<SessionId>('exec-hosts-spelled-parent'),
+      meta: { cwd: `${origin}${sep}` },
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })
+    useHosts(ctx, parent.session, [BUILD_HOST, LOCAL_HOST], BUILD_HOST)
+    const run = await start(ctx, 'spawn', parent)
+    await run.result
+    expect(ctx.workingDirectory.host(run.localAgent.session)).toEqual({ id: 'build', cwd: '/srv/app' })
     await run.dispose()
   })
 
@@ -182,16 +216,16 @@ describe('subagent execution hosts', () => {
     const started = await ctx.subagents.startActivation({
       delivery: 'caller', provider: 'spawn', label: 'continuable child', parent, prompt: [{ type: 'text', text: 'child' }], signal,
     })
-    await vi.waitFor(() => { expect(ctx.agents.get(started.childId)).toBeUndefined() })
+    await settled(ctx, started.childId)
     useHosts(ctx, parent.session, [LOCAL_HOST], LOCAL_HOST)
     await ctx.subagents.sendMessage(parent, started.childId, [{ type: 'text', text: 'continue' }], { signal })
-    await vi.waitFor(() => { expect(ctx.agents.get(started.childId)).toBeUndefined() })
+    await settled(ctx, started.childId)
     using observed = await ctx.sessionQuery.observeSession(started.childId)
     expect(recorded(observed.events)).toEqual({ lists: [[BUILD_HOST, LOCAL_HOST]], selections: ['build'] })
   })
 
   /** Start a child whose setup context has no exec-host-policy service. */
-  const startWithoutService = (ctx: Context, parent: Agent, childId: SessionId) => {
+  const startWithoutService = (ctx: Context, parent: Agent, childId: SessionId, provider = 'spawn') => {
     const create = ctx.agents.create.bind(ctx.agents)
     const creation = vi.spyOn(ctx.agents, 'create').mockImplementation(options => create({
       ...options,
@@ -199,30 +233,46 @@ describe('subagent execution hosts', () => {
     }))
     onTestFinished(() => { creation.mockRestore() })
     return ctx.subagents.startActivation({
-      delivery: 'caller', provider: 'spawn', label: 'no exec hosts service', childId,
+      delivery: 'caller', provider, label: 'no exec hosts service', childId,
       parent, prompt: [{ type: 'text', text: 'child' }], signal: new AbortController().signal,
     })
   }
 
-  it('rolls back a local child whose setup realm has no exec-host-policy service while its parent uses an execution host', async () => {
-    const { ctx, parent, adapter } = await fixture([], [BUILD_HOST, LOCAL_HOST])
+  it.each([
+    ['runs its calls on an execution host', [BUILD_HOST, LOCAL_HOST]],
+    ['may use an execution host', [LOCAL_HOST, BUILD_HOST]],
+  ] as const)('rolls back a local child whose setup realm has no exec-host-policy service while its parent %s, before the child records an event', async (_case, hosts) => {
+    const { ctx, parent, adapter } = await fixture([], hosts)
     const beforeSessions = ctx.sessions.list().length
     const requests = adapter.requests.length
-    await expect(startWithoutService(ctx, parent, brandString<SessionId>('missing-exec-hosts-service'))).rejects.toMatchObject({
+    const childId = brandString<SessionId>('missing-exec-hosts-service')
+    await expect(startWithoutService(ctx, parent, childId)).rejects.toMatchObject({
       name: 'SubagentError',
       code: 'EXEC_HOSTS_UNAVAILABLE',
-      message: expect.stringMatching(/cannot inherit its parent's execution hosts/) as string,
+      message: 'the child cannot inherit its parent\'s execution hosts: its tool calls can run only on the local machine',
     })
     expect(ctx.agents.list().map(agent => agent.id)).toEqual([parent.id])
     expect(ctx.sessions.list()).toHaveLength(beforeSessions)
     expect(adapter.requests).toHaveLength(requests)
+    // The refusal precedes the child's first append, so no stored Session keeps the id.
+    expect(await ctx.sessionPersistence.stat(childId)).toBeUndefined()
+  })
+
+  it('leaves a refused fork child the history it inherited, and no event of its own', async () => {
+    const { ctx, parent } = await fixture([], [BUILD_HOST, LOCAL_HOST])
+    const childId = brandString<SessionId>('missing-exec-hosts-service-fork')
+    await expect(startWithoutService(ctx, parent, childId, 'fork')).rejects.toMatchObject({ code: 'EXEC_HOSTS_UNAVAILABLE' })
+    // A fork child's Session is stored with its inherited history when it is created, before its setup runs.
+    using observed = await ctx.sessionQuery.observeSession(childId)
+    expect(observed.events.length).toBeGreaterThan(0)
+    expect(observed.events.map(event => event.type)).not.toContain('subagent/descriptor')
   })
 
   it('starts a local child without the exec-host-policy service when its parent only uses the local machine', async () => {
     const { ctx, parent } = await fixture([textResponse('child')])
     const childId = brandString<SessionId>('local-only-without-service')
     await startWithoutService(ctx, parent, childId)
-    await vi.waitFor(() => { expect(ctx.agents.get(childId)).toBeUndefined() })
+    await settled(ctx, childId)
     using observed = await ctx.sessionQuery.observeSession(childId)
     expect(recorded(observed.events).lists).toEqual([])
   })

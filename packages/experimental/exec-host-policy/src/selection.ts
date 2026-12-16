@@ -66,18 +66,39 @@ const allowedHostSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('exec-host'), id: z.string().min(1), cwd: z.string() }).strict(),
 ])
 
-const recordSchema = z.object({ hosts: z.array(allowedHostSchema).min(1) }).strict()
+/** A list as `setAllowedHosts` accepts it: at least one machine, each listed once. */
+const allowedHostsSchema = z.array(allowedHostSchema).min(1)
+  .refine(hosts => hosts.every((host, index) => hosts.findIndex(other => sameMachine(other, host)) === index))
+
+const recordSchema = z.object({ hosts: allowedHostsSchema }).strict()
 
 const stateSchema = z.object({
   cwds: z.record(z.string(), z.string()),
   worktreeUsed: z.boolean(),
-  allowed: z.array(allowedHostSchema).readonly().nullable(),
+  allowed: allowedHostsSchema.readonly().nullable(),
 })
 
 const INITIAL: SelectionState = { cwds: {}, worktreeUsed: false, allowed: null }
 
 /** The allowed hosts of a Session whose log holds no allowed-hosts record. */
 const LOCAL_ONLY: readonly AllowedHost[] = Object.freeze([Object.freeze({ kind: 'local' })])
+
+/**
+ * Whether two entries name one machine, whatever the directory of an execution host.
+ * @param left - one entry.
+ * @param right - the entry compared with it.
+ * @returns whether both are the local machine or execution hosts with one `id`.
+ */
+export function sameMachine(left: AllowedHost, right: AllowedHost): boolean {
+  if (left.kind === 'local') return right.kind === 'local'
+  return right.kind === 'exec-host' && left.id === right.id
+}
+
+/** One entry with its declared fields alone, so a wider object a caller passes is recorded as the reader accepts it. */
+function entryOf(host: AllowedHost): AllowedHost {
+  if (host.kind === 'local') return { kind: 'local' }
+  return { kind: 'exec-host', id: host.id, cwd: host.cwd }
+}
 
 /**
  * The hosts each Session may use, the directory it last used on each host, whether it used the worktree plugin,
@@ -131,19 +152,10 @@ export class ExecHostSelection {
   /**
    * Record the machines a Session's tool calls may run on, replacing its earlier list.
    * @param session - Session whose list changes.
-   * @param hosts - the complete list; at least one entry.
+   * @param hosts - the complete list; at least one machine, each listed once.
    */
   allow(session: Session, hosts: readonly AllowedHost[]): void {
-    appendPluginRecord(session, ALLOWED_HOSTS_RECORD, { hosts: [...hosts] })
-  }
-
-  /**
-   * Read the execution host a Session selected.
-   * @param session - Session whose selection is read.
-   * @returns the selected execution host, or undefined for the local machine.
-   */
-  current(session: Session): ToolHostId | undefined {
-    return this.selected(session)?.id
+    appendPluginRecord(session, ALLOWED_HOSTS_RECORD, { hosts: hosts.map(entryOf) })
   }
 
   /**
@@ -193,15 +205,19 @@ export class ExecHostSelection {
 
   /**
    * Record a selection in a `workspace-root/change` that keeps the Session's local directory; calls prepared
-   * afterwards use it. The working-directory service records a selection only in its asynchronous `set`, which
-   * needs the Session's Agent. Read `localCwd` from the service in the same synchronous step as this call, so a
-   * directory move it commits meanwhile is never undone.
+   * afterwards use it. A Session whose calls already run on that machine, in that directory for an execution
+   * host, records nothing, also when it has used the worktree plugin. The working-directory service records a
+   * selection only in its asynchronous `set`, which needs the Session's Agent. Read `localCwd` from the service
+   * in the same synchronous step as this call, so a directory move it commits meanwhile is never undone.
    * @param session - Session whose selection changes.
    * @param localCwd - the Session's current local directory, which the event keeps.
    * @param target - execution host handle and absolute directory on it, or undefined for the local machine.
-   * @throws WorktreeSessionError when the Session's log records worktree use.
+   * @throws WorktreeSessionError when the selection would change and the Session's log records worktree use.
    */
   select(session: Session, localCwd: string, target: { readonly host: string; readonly cwd: string } | undefined): void {
+    const selected = this.selected(session)
+    if (target === undefined && selected === undefined) return
+    if (target !== undefined && selected?.id === target.host && selected.cwd === target.cwd) return
     this.assertSelectable(session)
     session.append('workspace-root/change', target === undefined
       ? { cwd: localCwd }
