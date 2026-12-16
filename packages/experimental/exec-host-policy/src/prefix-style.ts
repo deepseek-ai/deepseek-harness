@@ -32,18 +32,12 @@ export type AllowedIn = (scope: ScopeKey | undefined) => readonly AllowedHost[]
  * refusal points to a prefixed name only for an entry that has prefixed copies.
  */
 class LocalEntries extends EntryStyle {
-  constructor(private readonly aliases: ExecHostAliases, private readonly allowed: AllowedOf) {
-    super()
-  }
-
   protected derive(definition: ToolDefinition): ToolDefinition {
     const advice = definition.host === 'bound' ? 'Call the tool under the name that starts with an allowed host.' : ''
-    return copyDefinition(definition, {
-      resolveHost: (_args, exec) => {
-        const allowed = this.allowed(exec)
-        if (allowed.some(entry => entry.kind === 'local')) return undefined
-        throw hostNotAllowed(this.aliases, allowed, undefined, advice)
-      },
+    return this.bound(definition, (_args, exec) => {
+      const allowed = this.allowed(exec)
+      if (allowed.some(entry => entry.kind === 'local')) return undefined
+      throw hostNotAllowed(this.aliases, allowed, undefined, advice)
     })
   }
 }

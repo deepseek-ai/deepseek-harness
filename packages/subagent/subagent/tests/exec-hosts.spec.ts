@@ -212,6 +212,18 @@ describe('subagent execution hosts', () => {
     await run.dispose()
   })
 
+  it('starts a fork child that copies the list alone on the local machine when it starts in another directory', async () => {
+    const { ctx, parent, other } = await fixture([textResponse('child')], [BUILD_HOST, LOCAL_HOST])
+    ctx.execHostPolicy.setAllowedHosts(parent.session, [LOCAL_HOST, CI_HOST])
+    const run = await start(ctx, 'fork', parent, other)
+    await run.result
+    const child = run.localAgent
+    // The move names no host, so it selects the local machine over the selection the prefix inherited.
+    expect(ownRecords(child.session)).toEqual({ lists: [[LOCAL_HOST, CI_HOST]], selections: [null] })
+    expect(ctx.workingDirectory.host(child.session)).toBeUndefined()
+    await run.dispose()
+  })
+
   it('records the hosts once: a cold resume keeps the child\'s own hosts and copies nothing from its parent', async () => {
     const { ctx, parent } = await fixture([textResponse('child'), textResponse('continued')], [BUILD_HOST, LOCAL_HOST])
     const signal = new AbortController().signal

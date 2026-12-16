@@ -27,6 +27,8 @@ const input = (agent?: Agent): ToolExecutionInput => ({
 })
 /** Allows the local machine and the `build` execution host to every call and view. */
 const everyHost = (): readonly AllowedHost[] => [{ kind: 'local' }, { kind: 'exec-host', id: 'build', cwd: '/srv' }]
+/** Names of the machines of a composition without execution hosts. */
+const localAliases = new ExecHostAliases({ list: () => [] }, 'local')
 /** The least an Agent must expose for a declaration to resolve its target: the Session it runs in. */
 const agentOf = (sole: Agent['session']): Agent => ({ session: sole }) as Agent
 
@@ -40,7 +42,8 @@ describe('exec host styles', () => {
     // Keyed by the Session interface, which is what an Agent carries; the store's class only creates them.
     const selected = new Map<Agent['session'], typeof target>([[session, target]])
     const inner = new NativeToolRegistry()
-    const root = new SwitchStyle(exec => exec.agent === undefined ? undefined : selected.get(exec.agent.session)).rewrite(inner)
+    const bind = (exec: Readonly<ToolExecutionInput>) => exec.agent === undefined ? undefined : selected.get(exec.agent.session)
+    const root = new SwitchStyle(localAliases, everyHost, bind).rewrite(inner)
     const bound = tool('bound', 'bound')
     const explicit = tool('explicit', 'explicit')
     const independent = tool('independent', 'independent')
@@ -64,7 +67,7 @@ describe('exec host styles', () => {
 
   it('names the inner definition of each derived entry as its origin', () => {
     const aliases = new ExecHostAliases({ list: () => [{ handle: brandString<ExecHostHandle>('build'), displayName: 'Build' }] }, 'local')
-    const styles = [new SwitchStyle(() => undefined), new ParameterStyle(aliases, { parameter: 'host' }, (_exec, id) => ({ id }), everyHost), new PrefixStyle(aliases, { separator: '_' }, (_exec, id) => ({ id }), everyHost, everyHost)]
+    const styles = [new SwitchStyle(aliases, everyHost, () => undefined), new ParameterStyle(aliases, { parameter: 'host' }, (_exec, id) => ({ id }), everyHost), new PrefixStyle(aliases, { separator: '_' }, (_exec, id) => ({ id }), everyHost, everyHost)]
     for (const style of styles) {
       const inner = new NativeToolRegistry()
       const definition = tool('write', 'bound')
@@ -86,11 +89,41 @@ describe('exec host styles', () => {
     expect(() => view.get('build_run_code')).toThrow(message)
   })
 
+  it('refuses a program entry for a Session that may not use the local machine, whichever host the call targets', () => {
+    const aliases = new ExecHostAliases({ list: () => [{ handle: brandString<ExecHostHandle>('build'), displayName: 'Build' }] }, 'local')
+    const build = { id: brandString<ToolHostId>('build'), cwd: '/srv' }
+    let hosts: readonly AllowedHost[] = [{ kind: 'exec-host', id: 'build', cwd: '/srv' }]
+    const allowed = (): readonly AllowedHost[] => hosts
+    // A PTC root offers its program entry; registries reserve the name otherwise.
+    const program = tool('run_code', 'bound')
+    const write = tool('write', 'bound')
+    const ptcRoot = { get: (name: string) => [program, write].find(entry => entry.name === name), getAll: () => [program, write] }
+    const refusal = 'Programs run on the local machine, host "local", which this session cannot use. Allowed hosts: "build".'
+    const styles = [
+      new SwitchStyle(aliases, allowed, () => build),
+      new ParameterStyle(aliases, { parameter: 'host' }, (_exec, id) => ({ id }), allowed),
+    ]
+    for (const style of styles) {
+      const view = style.rewrite(ptcRoot)
+      hosts = [{ kind: 'exec-host', id: 'build', cwd: '/srv' }]
+      // The call names an allowed host and omits it: the program would run on the local machine either way.
+      for (const args of [{ host: 'build' }, {}]) {
+        expect(() => view.get('run_code')!.resolveHost!(args, input())).toThrow(expect.objectContaining({
+          name: 'HostNotAllowedError', code: 'HOST_NOT_ALLOWED', message: refusal,
+        }))
+      }
+      // Another bound tool of the same root reaches the host.
+      expect(view.get('write')!.resolveHost!({ host: 'build' }, input())).toMatchObject({ id: 'build' })
+      hosts = [{ kind: 'local' }, { kind: 'exec-host', id: 'build', cwd: '/srv' }]
+      expect(view.get('run_code')!.resolveHost!({ host: 'build' }, input())).toMatchObject({ id: 'build' })
+    }
+  })
+
   it('offers the entries of the roots view it includes, rewritten by its style, and no tools of its own', () => {
     const inner = new NativeToolRegistry()
     const definition = tool('write', 'bound')
     inner.register(definition)
-    const registry = new ExecHostToolRegistry(new SwitchStyle(() => undefined))
+    const registry = new ExecHostToolRegistry(new SwitchStyle(localAliases, everyHost, () => undefined))
     expect(registry.getAll()).toEqual([])
     expect(registry.get('write')).toBeUndefined()
     expect(() => registry.register()).toThrow('an execution-host registry has no tools of its own')

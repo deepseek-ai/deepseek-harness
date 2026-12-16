@@ -34,8 +34,11 @@ export { ExecHostSelectionError, ExecHostPolicyService } from './service.ts'
 
 /** Cordis plugin name. */
 export const name = 'exec-host-policy'
-/** Tool registration, execution hosts, the selection projection, the prompt context, and the local directory each selection keeps. */
-export const inject = ['tools', 'execHosts', 'sessionProjections', 'systemPrompt', 'workingDirectory']
+/**
+ * Tool registration, execution hosts, the selection projection, the prompt context, the local directory each
+ * selection keeps, and the filesystem that resolves a requested local directory.
+ */
+export const inject = ['tools', 'execHosts', 'sessionProjections', 'systemPrompt', 'workingDirectory', 'fs']
 
 /** Execution-host style and host names. */
 export interface Config {
@@ -87,7 +90,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   switch (config.style) {
     case 'switch':
       // A program call inherits the target of its run_code call, so a selection inside the program applies later.
-      style = new SwitchStyle((exec) => {
+      style = new SwitchStyle(aliases, allowed, (exec) => {
         if (exec.agent === undefined) return undefined
         const { session } = exec.agent
         const selected = selection.selected(session)

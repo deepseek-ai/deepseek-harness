@@ -1,7 +1,7 @@
 /** Parameter style: each call names its execution host in an optional argument. @module */
 import { ToolArgsError, ToolCompositionError, type ToolDefinition, type ToolExecutionInput, type ToolHostTarget } from '@deepseek-ai/dsh-tools'
 import type { ExecHostAliases } from './aliases.ts'
-import { copyDefinition, EntryStyle, hostNotAllowed, type AllowedOf, type TargetIn } from './style.ts'
+import { EntryStyle, hostNotAllowed, type AllowedOf, type TargetIn } from './style.ts'
 
 /** Options of the parameter style. */
 export interface ParameterStyleOptions {
@@ -27,10 +27,10 @@ export class ParameterStyle extends EntryStyle {
    * @param allowed - the machines a call may run on.
    */
   constructor(
-    private readonly aliases: ExecHostAliases, private readonly options: ParameterStyleOptions,
-    private readonly target: TargetIn, private readonly allowed: AllowedOf,
+    aliases: ExecHostAliases, private readonly options: ParameterStyleOptions,
+    private readonly target: TargetIn, allowed: AllowedOf,
   ) {
-    super()
+    super(aliases, allowed)
   }
 
   /**
@@ -42,11 +42,9 @@ export class ParameterStyle extends EntryStyle {
     const declared = Object.hasOwn(properties, parameter)
     // A parameter of that name on a tool without host support is the tool's own: the call runs on the local machine.
     if (declared && definition.host !== 'bound') {
-      return copyDefinition(definition, {
-        resolveHost: (_args, exec) => {
-          this.assertLocalAllowed(exec, '')
-          return undefined
-        },
+      return this.bound(definition, (_args, exec) => {
+        this.assertLocalAllowed(exec, '')
+        return undefined
       })
     }
     if (declared) {
@@ -58,10 +56,9 @@ export class ParameterStyle extends EntryStyle {
       : {}
     // Only an entry that received the argument can follow the advice to name a host in it.
     const advice = definition.host === 'bound' ? `Name one in the ${JSON.stringify(parameter)} parameter.` : ''
-    return copyDefinition(definition, {
+    return this.bound(definition, (args, exec) => this.bind(args, exec, advice), {
       ...schema,
       ...wrapCallbacks(definition, args => strip(args, parameter)),
-      resolveHost: (args, exec) => this.bind(args, exec, advice),
     })
   }
 

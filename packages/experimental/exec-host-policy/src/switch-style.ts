@@ -1,6 +1,7 @@
 /** Switch style: every call runs on the execution host its Agent's Session selected. @module */
 import type { ToolDefinition, ToolExecutionInput, ToolHostTarget } from '@deepseek-ai/dsh-tools'
-import { copyDefinition, EntryStyle } from './style.ts'
+import type { ExecHostAliases } from './aliases.ts'
+import { EntryStyle, type AllowedOf } from './style.ts'
 
 /**
  * Keeps entry names and parameters, and binds each call of an entry that is neither `'explicit'` nor
@@ -9,13 +10,20 @@ import { copyDefinition, EntryStyle } from './style.ts'
  * after it.
  */
 export class SwitchStyle extends EntryStyle {
-  /** @param bind - the target its Session selected for one root call; undefined for the local machine. */
-  constructor(private readonly bind: (exec: Readonly<ToolExecutionInput>) => ToolHostTarget | undefined) {
-    super()
+  /**
+   * @param aliases - names of the machines.
+   * @param allowed - the machines a call may run on.
+   * @param bind - the target its Session selected for one root call; undefined for the local machine.
+   */
+  constructor(
+    aliases: ExecHostAliases, allowed: AllowedOf,
+    private readonly bind: (exec: Readonly<ToolExecutionInput>) => ToolHostTarget | undefined,
+  ) {
+    super(aliases, allowed)
   }
 
   protected derive(definition: ToolDefinition): ToolDefinition {
     const bind = this.bind
-    return copyDefinition(definition, { resolveHost: (_args, exec) => bind(exec) })
+    return this.bound(definition, (_args, exec) => bind(exec))
   }
 }

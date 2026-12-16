@@ -260,8 +260,8 @@ export interface DelegatedPolicyOverrides {
  * policy is pinned to `'never'` regardless of the parent's own policy. The parent's
  * allowed execution hosts and current host are captured as they are at this call. A parent whose
  * calls run on a machine its own list does not hold gives the child the list alone: the child's
- * calls then run where its log has them, the local machine unless a fork inherited a selection, and
- * are refused there when the list lacks that machine, as the parent's are.
+ * calls then run on the local machine, or on the host a fork inherited when it starts in its parent's
+ * directory, and are refused there when the list lacks that machine, as the parent's are.
  * @param parent - the delegating parent agent.
  * @returns the sandbox override (or `undefined` without one), the approval pin, and the execution hosts.
  */

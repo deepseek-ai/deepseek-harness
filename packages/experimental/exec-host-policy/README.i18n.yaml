@@ -9,17 +9,17 @@
   en: 00bbae3c1b25afb3
   zh: ac592967eb8ec0c3
 /deepseek-ai-dsh-exec-host-policy/summary:
-  en: 716e99ac9f7332c1
-  zh: 1735a34193ee82e8
+  en: 86ace66325acb0d0
+  zh: c38b85f8dafcf402
 /deepseek-ai-dsh-exec-host-policy/table-of-contents:
   en: d152484eb41ac6b4
   zh: 48ba698e3bec8c5a
 /deepseek-ai-dsh-exec-host-policy/use-this-package:
-  en: 9b27279d68a18f2d
-  zh: 43ac464ba37beaba
+  en: 2f912a9fcc7a7de6
+  zh: 44f09919f7462cd2
 /deepseek-ai-dsh-exec-host-policy/understand-the-implementation:
-  en: 6ed6fc713401b9aa
-  zh: 7f3aebc8ef53b19b
+  en: 2abddb265e77fce0
+  zh: b33ef52e4b801d9e
 /deepseek-ai-dsh-exec-host-policy/further-exploration:
   en: f5119860f94bc54e
   zh: e5f59036ac7380a3
@@ -87,8 +87,8 @@
   en: 25c6d98be85191fd
   zh: f84616ef2d905c05
 /deepseek-ai-dsh-exec-host-policy/model-experience/tool-calls-on-another-host/what-the-model-sees:
-  en: e2f39703ba74158c
-  zh: cad8ecf75e340de9
+  en: a7dc0c2ee02ab855
+  zh: dc9493ef472edb28
 /deepseek-ai-dsh-exec-host-policy/model-experience/tool-calls-on-another-host/what-the-model-sees/verbatim-text-for-a-selected-execution-host-outside-the-list-in-the-switch-style:
   en: 6ff49e24a96e47ce
   zh: 278af95a8c5294f3
@@ -101,6 +101,9 @@
 /deepseek-ai-dsh-exec-host-policy/model-experience/tool-calls-on-another-host/what-the-model-sees/verbatim-text-for-a-host-name-outside-the-list:
   en: be2e061b18a8aec8
   zh: 78807bb4d6fb941d
+/deepseek-ai-dsh-exec-host-policy/model-experience/tool-calls-on-another-host/what-the-model-sees/verbatim-text-for-a-program-of-a-session-that-may-not-use-the-local-machine:
+  en: 2ae0be1326049c47
+  zh: b006f948b3bdb724
 /deepseek-ai-dsh-exec-host-policy/model-experience/tool-calls-on-another-host/token-effect:
   en: 168caf6c6d76e903
   zh: 88c9427dcdd08532
@@ -108,8 +111,8 @@
   en: 7e9c8aaf0ac258c0
   zh: f8e65dfcd7601b78
 /deepseek-ai-dsh-exec-host-policy/known-limitations-and-deferred-work:
-  en: b76a4cf994047f17
-  zh: f747b2a3de651408
+  en: 3fd64cd20fcfa9df
+  zh: 6a7ce89485d6f68f
 /deepseek-ai-dsh-exec-host-policy/known-limitations-and-deferred-work/dev-note:
   en: 720048427671343a
   zh: 8cee4aadd5b21401

@@ -490,7 +490,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
       change_host: 'packages/experimental/exec-host-policy/src/change-host.ts',
       list_host: 'packages/experimental/exec-host-policy/src/list-host.ts',
     },
-    requires: ['ctx.tools', 'ctx.execHosts', 'ctx.sessionProjections', 'ctx.systemPrompt', 'ctx.workingDirectory', 'a calling Agent (change_host)'],
+    requires: ['ctx.tools', 'ctx.execHosts', 'ctx.sessionProjections', 'ctx.systemPrompt', 'ctx.workingDirectory', 'ctx.fs', 'a calling Agent (change_host)'],
     writes: ['tool/call', 'workspace-root/change', 'tool/result'],
     async mount(ctx) {
       await ctx.plugin(ExecHostRegistry)

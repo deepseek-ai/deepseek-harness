@@ -3,7 +3,7 @@
  * path on this machine and on a second execution host, a local execution daemon in another directory, and answers from
  * both files. A fixture plugin lets each Session use both machines.
  */
-import { mkdir, realpath, writeFile } from 'node:fs/promises'
+import { access, mkdir, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -89,5 +89,55 @@ describe('tool execution hosts through the headless profile', { retry: 0 }, () =
     expect(made).toEqual(calls(dev).map(call => ({ ...call, status: 'completed' })))
     expect(events.at(-1)).toMatchObject({ type: 'final', reason: { kind: 'completed' }, text: 'DEV + LOCAL = 42' })
     expect(stderr).toBe('')
+  }, processTimeoutMs + 15_000)
+})
+
+describe('programs of a PTC root through the headless profile', { retry: 0 }, () => {
+  const refusal = 'Programs run on the local machine, host "local", which this session cannot use. Allowed hosts: "dev".'
+
+  it.each([
+    { title: 'runs a program on this machine whose tool call reaches the selected host', local: true, status: 'completed', ran: true },
+    { title: 'starts no program for a Session that may not use this machine', local: false, status: 'error', ran: false },
+  ])('$title', async ({ local, status, ran }) => {
+    let programRan: boolean | undefined
+    const { stdout } = await runLoaderSmoke({
+      label: 'exec-host-policy PTC programs', tempDirPrefix: 'dsh-exec-host-policy-ptc-',
+      binScript: join(repo, 'apps/cli/src/bin.ts'), sourceImport: 'tsx/esm', tsconfigPath: join(repo, 'tsconfig.json'),
+      configPath: '', processTimeoutMs,
+      binArgs: ['headless', '--patch', overlay, '--patch', './style.patch.json', '--json', task],
+      env: { DSH_TELEMETRY_DISABLED: '1' },
+      async prepare(directory) {
+        const cwd = await realpath(directory)
+        const dev = join(cwd, 'dev')
+        const host = { kind: 'exec-host', id: 'dev', cwd: dev }
+        await mkdir(dev)
+        await writeFile(join(cwd, 'answer-source.txt'), 'marker: LOCAL\nvalue: 17\n')
+        await writeFile(join(dev, 'answer-source.txt'), 'marker: DEV\nvalue: 25\n')
+        await writeFile(join(cwd, 'style.patch.json'), JSON.stringify([
+          // The shipped PTC root with its Node runtime replaces the native root.
+          { id: 'tool-registry-native', disabled: true },
+          { id: 'tool-registry-ptc', disabled: false },
+          { id: 'exec-host-local', config: { handle: 'dev', displayName: 'Dev machine', cwd: dev, ...daemon } },
+          {
+            insert: [
+              { id: 'exec-host-policy', name: '@deepseek-ai/dsh-exec-host-policy', config: { style: 'switch' } },
+              // The Session's tool calls run on the dev host, with or without this machine in its list.
+              { id: 'allow-hosts', name: allowHosts, config: { hosts: [...local ? [{ kind: 'local' }] : [], host], current: host } },
+            ],
+          },
+        ]))
+      },
+      // The program leaves this file in the working directory of the machine its code runs on.
+      async inspect(directory) {
+        programRan = await access(join(directory, 'program-ran.txt')).then(() => true, () => false)
+      },
+    })
+    const events = stdout.trim().split('\n').map(line => JSON.parse(line) as RunEvent)
+    const results = events.flatMap(event => event.type === 'tool_result' ? [event] : [])
+    expect(events.flatMap(event => event.type === 'tool_call' ? [event.tool] : [])).toEqual(['run_code'])
+    expect(results.map(result => result.status)).toEqual([status])
+    // The program's code runs on this machine, while its read reaches the dev host.
+    expect(programRan).toBe(ran)
+    expect(results[0]?.result).toContain(ran ? 'marker: DEV' : refusal)
   }, processTimeoutMs + 15_000)
 })

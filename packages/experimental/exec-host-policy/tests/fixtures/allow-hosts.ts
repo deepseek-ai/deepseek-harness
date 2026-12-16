@@ -12,24 +12,29 @@ export const name = 'allow-hosts'
 /** The service that records the hosts. */
 export const inject = ['execHostPolicy']
 
-/** The machines every new Session may use. */
+/** The machines every new Session may use, and the one its tool calls start on. */
 export interface Config {
   hosts: AllowedHost[]
+  /** The machine each new Session's tool calls run on; omitted keeps the local machine. */
+  current?: AllowedHost
 }
 
 /** Loader configuration; the entries are passed to the service as written. */
 export const Config: z<Config> = z.object({
   hosts: z.array(z.any()).required(),
+  current: z.any(),
 })
 
 /**
- * Record the configured hosts on each Session when its Agent is created.
+ * Record the configured hosts on each Session when its Agent is created, and select the configured machine.
  * @param ctx - context with `execHostPolicy`.
- * @param config - the machines every new Session may use.
+ * @param config - the machines every new Session may use, and the one its calls start on.
  */
 export function apply(ctx: Context, config: Config): void {
   ctx.on('agent/created', ({ agent, source }) => {
-    if (source === 'startup') ctx.execHostPolicy.setAllowedHosts(agent.session, config.hosts)
+    if (source !== 'startup') return undefined
+    ctx.execHostPolicy.setAllowedHosts(agent.session, config.hosts)
+    if (config.current !== undefined) ctx.execHostPolicy.setCurrentHost(agent.session, config.current)
     return undefined
   })
 }

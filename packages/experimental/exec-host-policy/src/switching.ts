@@ -7,6 +7,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-exec-host'
+import type {} from '@deepseek-ai/dsh-fs'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-working-directory'
@@ -85,25 +87,42 @@ export function offerHostSwitching(ctx: Context, aliases: ExecHostAliases, selec
 }
 
 /**
- * Keep each Session on a machine it may use when its local directory moves: a move of the local directory selects
+ * Keep each Session on a machine it may use when its local directory moves: a move that names no host selects
  * the local machine, so a Session that may not use it refuses a move a caller requests, and returns to its host
- * after the working-directory service restored a directory that disappeared. An Agent that is not registered yet
- * is exempt: its creator places it and then selects its host, as the subagent runtime does for a child.
+ * after the working-directory service restored a directory that disappeared. The request does not carry the host
+ * of a move, so a move that names one is refused as well. A request that names the directory the Session is in,
+ * under any spelling the filesystem resolves to it, moves nothing and is not refused. An Agent that is not
+ * registered yet is exempt: its creator places it, as the subagent runtime does for a child.
  * @param ctx - context owning the listener.
  * @param aliases - names of the machines, for the refusal.
  * @param selection - the allowed hosts and the selection of each Session.
  */
 export function keepSessionsOnAllowedHosts(ctx: Context, aliases: ExecHostAliases, selection: ExecHostSelection): void {
-  ctx.on('working-directory/access', async ({ agent, path }, next) => {
+  /** Whether a requested path names another directory than the one the Session is in, as the service resolves it. */
+  const moves = async (session: Session, path: string, signal: AbortSignal): Promise<boolean> => {
+    const current = ctx.workingDirectory.get(session)
+    let requested: string
+    try {
+      requested = ctx.fs.processPath(await ctx.fs.resolve(path, { cwd: current, signal }))
+    } catch {
+      // The working-directory service resolves the path again and reports why it cannot.
+      return false
+    }
+    return requested !== current
+  }
+  ctx.on('working-directory/access', async ({ agent, path, signal }, next) => {
     const { session } = agent
     if (selection.allows(session, undefined) || ctx.get('agents')?.get(session.id) !== agent) return await next()
-    // A request for the directory the Session is in moves nothing.
-    if (path !== null && path !== ctx.workingDirectory.get(session)) {
+    if (path !== null && await moves(session, path, signal)) {
       throw new HostNotAllowedError(`The local directory of this session cannot change: its tool calls cannot run on the local machine. Allowed hosts: ${aliases.names(selection.allowed(session))}.`)
     }
     const selected = selection.selected(session)
     const directory = await next()
-    if (selected !== undefined && selection.selected(session) === undefined) {
+    // While the list still lacks the local machine and holds the earlier host, an access that selected the local
+    // machine, as the restore of a directory that disappeared does, returns the Session to that host. A writer that
+    // replaced the list or the host meanwhile keeps its choice.
+    if (selected !== undefined && selection.selected(session) === undefined
+      && !selection.allows(session, undefined) && selection.allows(session, selected.id)) {
       selection.select(session, ctx.workingDirectory.get(session), { host: selected.id, cwd: selected.cwd })
     }
     return directory

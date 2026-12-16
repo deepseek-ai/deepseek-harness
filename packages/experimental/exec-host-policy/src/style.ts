@@ -1,6 +1,6 @@
 /** Execution-host styles and the host registry that offers the selected root's entries through one. @module */
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
-import type { ToolDefinition, ToolExecutionInput, ToolHostId, ToolHostTarget, ToolRegistry } from '@deepseek-ai/dsh-tools'
+import { RUN_CODE_NAME, type ToolDefinition, type ToolExecutionInput, type ToolHostId, type ToolHostTarget, type ToolRegistry } from '@deepseek-ai/dsh-tools'
 import type { ExecHostAliases } from './aliases.ts'
 import { HostNotAllowedError, type AllowedHost } from './selection.ts'
 
@@ -93,12 +93,61 @@ export function hostNotAllowed(
 }
 
 /**
+ * Whether an entry is a PTC program entry, whose programs run in a runtime on the local machine whichever host its
+ * call targets. The name is reserved for that entry: no registry accepts another tool under it.
+ * @param definition - the root entry.
+ * @returns whether calls of the entry start a program.
+ */
+export function isProgramEntry(definition: ToolDefinition): boolean {
+  return definition.name === RUN_CODE_NAME
+}
+
+/**
+ * Refuse a program for a Session that may not use the local machine. A program's code runs in a runtime on the
+ * local machine, with that machine's files and processes in reach, and only its tool calls go to the target host.
+ * @param aliases - names of the machines.
+ * @param allowed - the machines the calling Session may use.
+ * @param definition - the entry the call names.
+ * @throws HostNotAllowedError when the entry starts a program and the list lacks the local machine.
+ */
+export function assertProgramAllowed(aliases: ExecHostAliases, allowed: readonly AllowedHost[], definition: ToolDefinition): void {
+  if (!isProgramEntry(definition) || allowed.some(entry => entry.kind === 'local')) return
+  throw new HostNotAllowedError(`Programs run on the local machine, host ${JSON.stringify(aliases.localAlias)}, which this session cannot use. Allowed hosts: ${aliases.names(allowed)}.`)
+}
+
+/**
  * A style that offers each root entry at most once, rewritten by `derive()`. `'explicit'` and `'independent'`
  * entries stay unchanged, and each derived copy is created once per root definition.
  */
 export abstract class EntryStyle implements ExecHostStyle {
   /** The entry offered for each inner definition. */
   private readonly offered = new WeakMap<ToolDefinition, ToolDefinition>()
+
+  /**
+   * @param aliases - names of the machines.
+   * @param allowed - the machines a call may run on.
+   */
+  constructor(protected readonly aliases: ExecHostAliases, protected readonly allowed: AllowedOf) {}
+
+  /**
+   * Copy one root entry as the entry the model calls. A call of a program entry is refused for a Session that may
+   * not use the local machine before `resolve` chooses its target, whichever host the call names.
+   * @param definition - the inner entry.
+   * @param resolve - the target of one root call of the copy; undefined for the local machine.
+   * @param overrides - other properties of the copy.
+   * @returns the copy, whose `origin` is `definition`.
+   */
+  protected bound(
+    definition: ToolDefinition, resolve: NonNullable<ToolDefinition['resolveHost']>, overrides: Partial<ToolDefinition> = {},
+  ): ToolDefinition {
+    return copyDefinition(definition, {
+      ...overrides,
+      resolveHost: (args, exec) => {
+        assertProgramAllowed(this.aliases, this.allowed(exec), definition)
+        return resolve(args, exec)
+      },
+    })
+  }
 
   rewrite(root: ToolView): ToolView {
     return {

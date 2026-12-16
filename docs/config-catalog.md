@@ -1451,7 +1451,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-exec-host-policy`
 
-- `inject`: `tools` · `execHosts` · `sessionProjections` · `systemPrompt` · `workingDirectory`
+- `inject`: `tools` · `execHosts` · `sessionProjections` · `systemPrompt` · `workingDirectory` · `fs`
 - `source`: [`packages/experimental/exec-host-policy/src/index.ts`](../packages/experimental/exec-host-policy/src/index.ts)
 
 ```ts config-catalog
