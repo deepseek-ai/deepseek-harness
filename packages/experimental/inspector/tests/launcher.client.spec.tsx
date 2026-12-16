@@ -491,6 +491,28 @@ it('follows only the primary button of the pointer that pressed first', async ()
   expect(position(button)).toBe('0.5')
 })
 
+it('keeps the launcher under the pointer when the window height changes during a drag', async () => {
+  const { body } = await setup()
+  const button = launcher(body)
+  const pointer = pointers(button)
+  pointer('pointerdown', 735)
+  pointer('pointermove', 422)
+  expect(position(button)).toBe('0.5')
+  // The track shrinks from 626px of travel to 313px while the pointer stays down.
+  pointers(button, 347)
+  pointer('pointermove', 422)
+  expect(position(button)).toBe('1')
+  pointer('pointermove', 265.5)
+  expect(position(button)).toBe('0.5')
+  // A track left without travel has one position.
+  pointers(button, 34)
+  pointer('pointermove', 109)
+  expect(position(button)).toBe('0')
+  pointers(button, 347)
+  pointer('pointerup', 265.5)
+  expect(localStorage.getItem(POSITION_STORAGE_KEY)).toBe('0.5')
+})
+
 it('stays a click where the track leaves no room to move', async () => {
   const { body } = await setup()
   const button = launcher(body)

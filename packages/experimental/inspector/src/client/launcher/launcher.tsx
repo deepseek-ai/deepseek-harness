@@ -37,10 +37,8 @@ interface Gesture {
   readonly pointerId: number
   /** Pointer y at the press, in viewport pixels. */
   readonly y: number
-  /** Distance of the launcher's top edge from the top of its track at the press. */
-  readonly top: number
-  /** Largest distance of the launcher's top edge from the top of its track. */
-  readonly travel: number
+  /** Distance from the launcher's top edge down to the pointer at the press. */
+  readonly grab: number
   /** Vertical travel that turns this press into a drag. */
   readonly threshold: number
   /** Set once the pointer travels `threshold`; the press stays a drag until its release. */
@@ -145,10 +143,24 @@ function captureTime(capturedAt: number, t: PropsLocale<typeof NS>['t'], now = D
 }
 
 /**
+ * Measure the track, which is the launcher's parent.
+ * @param button - the launcher.
+ * @returns `top`, the track's top edge in viewport pixels, and `travel`, how far below it the launcher's top edge can
+ * move; `travel` is 0 or less for a track no taller than the launcher.
+ */
+function measureTrack(button: HTMLElement): { readonly top: number; readonly travel: number } {
+  const track = button.parentElement
+  /* v8 ignore next -- the launcher renders inside its track. */
+  if (track === null) return { top: 0, travel: 0 }
+  const bounds = track.getBoundingClientRect()
+  return { top: bounds.top, travel: bounds.height - button.getBoundingClientRect().height }
+}
+
+/**
  * Drag behavior of the launcher button. A press that travels `DRAG_THRESHOLD` vertically, or `TOUCH_DRAG_THRESHOLD`
  * for a finger, moves the button along its track and its release stores the position; a cancelled drag returns the
  * button to where the press found it. The stylesheet owns the track, so the button keeps its proportion when the
- * window's height changes.
+ * window's height changes; during a drag it stays under the pointer instead.
  * @param onStart - called once when a press becomes a drag.
  * @returns `position`, undefined until a drag is stored; `dragging`; the button's pointer `handlers`; and
  * `endsDrag`, which reports for each click whether the release of a drag produced it.
@@ -162,18 +174,12 @@ function useLauncherDrag(onStart: () => void) {
   const dragged = useRef(false)
   const press = (event: PointerEvent<HTMLButtonElement>): void => {
     dragged.current = false
-    const track = event.currentTarget.parentElement
-    /* v8 ignore next -- the launcher renders inside its track. */
-    if (track === null) return
     if (event.button !== 0 || gesture.current !== undefined) return
-    const bounds = track.getBoundingClientRect()
-    const rect = event.currentTarget.getBoundingClientRect()
-    const travel = bounds.height - rect.height
     // A track no taller than the button leaves nowhere to drag to.
-    if (travel <= 0) return
+    if (measureTrack(event.currentTarget).travel <= 0) return
     event.currentTarget.setPointerCapture(event.pointerId)
     gesture.current = {
-      pointerId: event.pointerId, y: event.clientY, top: rect.top - bounds.top, travel,
+      pointerId: event.pointerId, y: event.clientY, grab: event.clientY - event.currentTarget.getBoundingClientRect().top,
       threshold: event.pointerType === 'touch' ? TOUCH_DRAG_THRESHOLD : DRAG_THRESHOLD, dragging: false,
     }
   }
@@ -181,13 +187,15 @@ function useLauncherDrag(onStart: () => void) {
   const dragTo = (event: PointerEvent<HTMLButtonElement>): number | undefined => {
     const active = gesture.current
     if (active?.pointerId !== event.pointerId) return undefined
-    const dy = event.clientY - active.y
     if (!active.dragging) {
-      if (Math.abs(dy) < active.threshold) return undefined
+      if (Math.abs(event.clientY - active.y) < active.threshold) return undefined
       active.dragging = true
       onStart()
     }
-    return Math.min(Math.max((active.top + dy) / active.travel, 0), 1)
+    // The track is measured for each event, because the window's height can change while the press lasts. Dividing
+    // by at least 1px keeps the position finite for a track that such a change left without travel.
+    const { top, travel } = measureTrack(event.currentTarget)
+    return Math.min(Math.max((event.clientY - active.grab - top) / Math.max(travel, 1), 0), 1)
   }
   const follow = (event: PointerEvent<HTMLButtonElement>): void => {
     const target = dragTo(event)

@@ -112,6 +112,15 @@ it('drags the launcher along the right edge and keeps its proportion across a re
   await expect.poll(corner).toEqual([250, 70])
   await page.setViewportSize({ width: 1440, height: 900 })
   await expect.poll(corner).toEqual([1390, 471])
+  // A window that gets shorter during a drag leaves the launcher under the pointer.
+  await page.mouse.move(1407, 488)
+  await page.mouse.down()
+  await page.mouse.move(1407, 300, { steps: 5 })
+  await page.setViewportSize({ width: 1440, height: 600 })
+  await expect.poll(() => page.evaluate(() => innerHeight)).toBe(600)
+  await page.mouse.move(1407, 350, { steps: 2 })
+  await page.mouse.up()
+  await expect.poll(corner).toEqual([1390, 333])
   expect(tripwire.pageErrors).toEqual([])
 })
 
