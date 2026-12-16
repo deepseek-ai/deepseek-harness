@@ -304,25 +304,6 @@ describe('branch annotations', () => {
       .toEqual(listAnswer({ not: 'a row' }))
   })
 
-  it('adds branch facts to a page block and leaves other answers alone', () => {
-    const h = harness({ child })
-    const lineage = h.fork.lineageFor('share-1', 'child-1', viewer)
-    const page: ViewerAnswer = {
-      status: 200, body: { result: { ok: true, value: { projections: { kind: 'cached' } } } },
-    }
-    expect(h.fork.withLineageAnswer(page, lineage!)).toMatchObject({
-      // oxlint-disable-next-line typescript/no-unsafe-assignment -- typed test doubles and mock calls.
-      body: { result: { value: { projections: { kind: 'cached', values: { forkLineage: expect.anything() } } } } },
-    })
-    expect(h.fork.withLineageAnswer({ status: 500, body: {} }, lineage!)).toEqual({ status: 500, body: {} })
-    expect(h.fork.withLineageAnswer({ status: 200, body: { result: { ok: false } } }, lineage!))
-      .toEqual({ status: 200, body: { result: { ok: false } } })
-    expect(h.fork.withLineageAnswer({
-      status: 200, body: { result: { ok: true, value: { projections: 'primitive' } } },
-    // oxlint-disable-next-line typescript/no-unsafe-assignment -- typed test doubles and mock calls.
-    }, lineage!)).toMatchObject({ body: { result: { value: { projections: { values: { forkLineage: expect.anything() } } } } } })
-  })
-
   it('resolves lineage only for the share and viewer that created the child', () => {
     const h = harness({ child })
     expect(h.fork.lineageFor('share-1', 'child-1', viewer)).toBeDefined()
@@ -343,14 +324,16 @@ describe('branch annotations', () => {
     const frames = async function* (): AsyncGenerator {
       yield 'primitive'
       yield { type: 'delta' }
-      yield { type: 'snapshot', projections: { kind: 'sequenced' } }
+      yield { type: 'snapshot', projections: { asOfSeq: 5, values: { title: 'Child' } } }
+      yield { type: 'snapshot' }
     }
     const followed = await collect(h.fork.withLineageFrames(frames(), 'session/follow', 'child-1',
       id => h.fork.lineageFor('share-1', id, viewer)))
     expect(followed[0]).toBe('primitive')
     expect(followed[1]).toEqual({ type: 'delta' })
     // oxlint-disable-next-line typescript/no-unsafe-assignment -- typed test doubles and mock calls.
-    expect(followed[2]).toMatchObject({ projections: { values: { forkLineage: expect.anything() } } })
+    expect(followed[2]).toMatchObject({ projections: { asOfSeq: 5, values: { title: 'Child', forkLineage: expect.anything() } } })
+    expect(followed[3]).toMatchObject({ projections: { asOfSeq: 0, values: { forkLineage: h.fork.lineageFor('share-1', 'child-1', viewer) } } })
     // A follow for another Session, or without one, keeps the owner's frames.
     const plain = await collect(h.fork.withLineageFrames((async function* () {
       yield { type: 'snapshot', projections: {} }

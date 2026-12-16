@@ -2,7 +2,7 @@
  * The Remote side of one Session under test: default answers for every
  * `session/*` and `subagents/*` endpoint a `Session` or its manager calls, builders for
  * the two history-shaped answers, the `session/follow` opening snapshot and
- * the `session/page` page, both derived from event lists the way the Host
+ * the `session/events` page, both derived from event lists the way the Host
  * derives them from its log, and builders for the attachment references
  * the Host's log carries.
  */
@@ -22,7 +22,7 @@ export { followSnapshot } from './history.client.ts'
 
 /** Endpoints a Session opens and calls for its history. */
 export const FOLLOW = 'session/follow'
-export const PAGE = 'session/page'
+export const PAGE = 'session/events'
 
 /** A history answer as the Host returns it, possibly still pending. */
 export type HistoryAnswer = RemoteResult<SessionEventsPage> | Promise<RemoteResult<SessionEventsPage>>
@@ -97,7 +97,7 @@ export function followScript(
 }
 
 /**
- * `session/page` rule: the history answer cut at the request's `throughSeq`.
+ * `session/events` rule: the history answer cut at the request's `throughSeq`.
  * @param history - history answer or a function of the page request.
  * @returns the rule.
  */
@@ -145,7 +145,7 @@ export const sessionWorld: RemoteTable = {
       attachment: { attachmentId: 'a', mediaType: 'image/png', bytes: 1, width: 1, height: 1 },
       data: 'AA==',
     }),
-    'session/page': pageRule(ok({ cursor: -1, records: [], hasMore: false })),
+    'session/events': pageRule(ok({ cursor: -1, records: [], hasMore: false })),
     'session/projections': ok({ kind: 'sequenced', asOfSeq: -1, values: { subagentCatalog: [] } }),
     'subagents/prompt': ok({ messageId: 'fake-message' }),
     'subagents/interruptByUser': ok({ accepted: true }),
