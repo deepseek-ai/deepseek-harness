@@ -1991,20 +1991,7 @@ it.each(['FOREGROUND_DENIED', 'USER_ACTIVE', 'WINDOW_NOT_FOUND'] as const)(
   },
 )
 
-it('falls back to SYSTEM_INPUT_APPROVED when post-approval dispatch still reports FOREGROUND_REQUIRED', async () => {
-  const f = await hoverFixture()
-  native.request
-    .mockResolvedValueOnce({ dispatched: true, foregroundChanged: false })
-    .mockRejectedValueOnce(new NativeError('FOREGROUND_REQUIRED', 'target is still behind Desktop'))
-  const first = await f.execute('mouseMove', physicalHover)
-  expect(first.isError).toBe(true)
-  expect(JSON.stringify(first.content)).toContain('SYSTEM_INPUT_APPROVED')
-  expect(native.request.mock.calls.map(([method]) => method)).toEqual(['activate', 'mouseMove'])
-  expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
-  expect(f.ask).toHaveBeenCalledTimes(1)
-})
-
-it('propagates fatal, locked, aborted, and non-foreground errors after post-approval activation', async () => {
+it('propagates fatal, locked, aborted activation errors and all post-activation dispatch errors unchanged', async () => {
   for (const code of ['SESSION_LOCKED', 'NATIVE_CLOSED'] as const) {
     const f = await hoverFixture()
     native.request.mockRejectedValueOnce(new NativeError(code, 'fatal'))
@@ -2024,14 +2011,16 @@ it('propagates fatal, locked, aborted, and non-foreground errors after post-appr
   expect(aborted.isError).toBe(true)
   expect(JSON.stringify(aborted.content)).not.toContain('SYSTEM_INPUT_APPROVED')
 
-  const obscuredFixture = await hoverFixture()
-  native.request
-    .mockResolvedValueOnce({ dispatched: true })
-    .mockRejectedValueOnce(new NativeError('WINDOW_OBSCURED', 'covered by another window'))
-  const obscured = await obscuredFixture.execute('mouseMove', physicalHover)
-  expect(obscured.isError).toBe(true)
-  expect(JSON.stringify(obscured.content)).toContain('WINDOW_OBSCURED')
-  expect(JSON.stringify(obscured.content)).not.toContain('SYSTEM_INPUT_APPROVED')
+  for (const code of ['FOREGROUND_REQUIRED', 'WINDOW_OBSCURED'] as const) {
+    const dispatchFixture = await hoverFixture()
+    native.request
+      .mockResolvedValueOnce({ dispatched: true })
+      .mockRejectedValueOnce(new NativeError(code, 'dispatch refused'))
+    const result = await dispatchFixture.execute('mouseMove', physicalHover)
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result.content)).toContain(code)
+    expect(JSON.stringify(result.content)).not.toContain('SYSTEM_INPUT_APPROVED')
+  }
 })
 
 it('allows only the explicitly requested physical move when approval is disabled', async () => {

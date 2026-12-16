@@ -587,14 +587,6 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
                   throw error
                 }
                 authorized.throwIfAborted()
-                try {
-                  return await dispatch(authorized)
-                } catch (error) {
-                  if (!authorized.aborted && error instanceof NativeError && error.code === 'FOREGROUND_REQUIRED') {
-                    throw systemInputApprovedFallback(error)
-                  }
-                  throw error
-                }
               }
               return dispatch(authorized)
             }, route?.prepare)
