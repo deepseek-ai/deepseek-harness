@@ -346,6 +346,38 @@ describe('dsh-tool-skill', () => {
     expect(JSON.stringify(only.value)).not.toContain('"host"')
   })
 
+  it('decides the host switch once, so a list recorded during a lookup changes neither the filter nor the name', async () => {
+    const home = await tempDir('exec-host-policy-snapshot')
+    const selected = new Set<Agent['session']>()
+    const hostSwitch = hostSwitching(true)
+    const ctx = await setup(home, {}, session => selected.has(session) ? { id: 'build', cwd: '/srv/app' } : undefined, hostSwitch)
+    // The skill's directory is on this machine, which the selected host's Session reads only while it can switch.
+    const found = {
+      name: 'snapshot-skill', description: 'Snapshot skill', invocation: { modelInvocable: true, userInvocable: true },
+      source: 'project-agents', provider: 'snapshot-probe', rank: 10, locator: null,
+      resourceBase: { kind: 'directory' as const, path: '/skills/base' },
+    }
+    ctx.skills.registerProvider(() => ({
+      name: 'snapshot-probe',
+      async list() {
+        // The list shrinks to the selected host alone while the registry awaits this provider.
+        hostSwitch.canSwitch = false
+        return [found]
+      },
+      async get() {
+        return { ...found, content: 'Base body.' }
+      },
+    }))
+    const agent = await agentForCwd(ctx, '/workspace/local')
+    selected.add(agent.session)
+    // The lookup started while the model could switch hosts: the skill of this machine stays usable, and its
+    // directory names this machine. A filter or a name that read the shorter list would drop or unname it.
+    const result = await executeToolFixture(ctx, {
+      signal: testToolSignal, callId: brandString<ToolCallId>('snapshot-load'), name: 'skill', arguments: { name: 'snapshot-skill' }, agent,
+    })
+    expect(result.content.map(block => block.type === 'text' ? block.text : '').join('')).toContain('Base directory for this skill: /skills/base on host "local"')
+  })
+
   it('leaves out the skills of this machine while a selected execution host is the agent\'s only machine', async () => {
     const home = await tempDir('exec-host-policy-only-machine')
     const selected = new Set<Agent['session']>()

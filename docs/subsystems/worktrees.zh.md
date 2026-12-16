@@ -156,8 +156,8 @@ Creates retained Git worktrees under the mounted filesystem and sandbox provider
  * @throws {WorktreeError} for an invalid request, a fetch request whose `from` is not a remote-tracking branch of a
  *   configured remote, an existing branch or path, or a failed, oversized, or timed-out command, including the
  *   fetch; a failure after allocation keeps its `name` and `code` and adds retained-artifact context.
- * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` before any command or directory allocation when the Session's
- *   tool calls run on an execution host.
+ * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` before request validation, any command, or any
+ *   directory allocation when the Session's tool calls run on an execution host.
  */
 async create( agent: Agent, request: CreateWorktreeRequest = {}, signal?: AbortSignal, onPhase?: (phase: CreateWorktreePhase) => void, ): Promise<CreatedWorktree>
 
@@ -192,8 +192,8 @@ async restore( agent: Agent, request: RestoreWorktreeRequest, signal?: AbortSign
  *   `WORKTREE_NOT_FOUND` when the pool holds no registered worktree of that name, a command failure, and
  *   `WORKTREE_UNAVAILABLE` after service disposal; or the working-directory service's error when the
  *   registered directory no longer exists.
- * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` before any command when the Session's tool calls run on an
- *   execution host.
+ * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` before request validation or any command when the Session's
+ *   tool calls run on an execution host.
  */
 async enter(agent: Agent, request: EnterWorktreeRequest, signal?: AbortSignal): Promise<EnteredWorktree>
 

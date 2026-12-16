@@ -1,7 +1,8 @@
 /**
  * Tool execution hosts: selects an execution-host registry that offers the entries of the root a scope selects, native
  * tools or the PTC program entry, on the execution hosts of `ctx.execHosts`. A call runs only on a machine its
- * Session may use, which a Host plugin records through `ctx.execHostPolicy`. In the switch style, the Session's
+ * Session may use, which a Host plugin records through `ctx.execHostPolicy`; a PTC program's own code is not a call
+ * and runs in the runtime on the local machine. In the switch style, the Session's
  * recorded selection names the host and directory of its following calls, and `change_host` is offered to the model
  * of a Session that may use more than one machine; in the parameter style, each call names its host in an optional
  * argument; in the prefix style, each allowed host receives prefixed copies of the tools. Tools declaring
@@ -19,7 +20,7 @@ import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import z from '@deepseek-ai/schemastery'
 import { ExecHostAliases } from './aliases.ts'
 import { ExecHostToolRegistry, hostNotAllowed, type AllowedOf, type ExecHostStyle, type TargetIn } from './style.ts'
-import { ALLOWED_HOSTS_RECORD, ExecHostSelection, LOCAL_ONLY, type AllowedHost } from './selection.ts'
+import { ALLOWED_HOSTS_RECORD, ExecHostSelection, holdsMachine, LOCAL_ONLY, type AllowedHost } from './selection.ts'
 import { ExecHostPolicyService } from './service.ts'
 import { ParameterStyle } from './parameter-style.ts'
 import { PrefixStyle } from './prefix-style.ts'
@@ -78,11 +79,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const selection = await ExecHostSelection.register(ctx)
   const allowed: AllowedOf = exec => exec.agent === undefined ? LOCAL_ONLY : selection.allowed(exec.agent.session)
   const target: TargetIn = (exec, id) => {
-    /* v8 ignore next -- only a call of an Agent names an execution host */
-    if (exec.agent === undefined) return { id }
-    const cwd = selection.cwd(exec.agent.session, id)
-    /* v8 ignore next -- every caller resolves the host among the Session's allowed hosts, which give it a directory */
-    if (!selection.allows(exec.agent.session, id) || cwd === undefined) throw hostNotAllowed(aliases, selection.allowed(exec.agent.session), id, '')
+    const hosts = allowed(exec)
+    const cwd = exec.agent === undefined ? undefined : selection.cwd(exec.agent.session, id)
+    if (!holdsMachine(hosts, id) || cwd === undefined) throw hostNotAllowed(aliases, hosts, id, '')
     return { id, cwd }
   }
   new ExecHostPolicyService(ctx, aliases, selection, ctx.workingDirectory)
@@ -96,8 +95,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         const { session } = exec.agent
         const selected = selection.selected(session)
         if (selection.allows(session, selected?.id)) return selected
-        const hosts = selection.allowed(session)
-        throw hostNotAllowed(aliases, hosts, selected?.id, hosts.length > 1 ? 'Select one with change_host.' : '')
+        const next = selection.severalMachines(session) ? 'Select one with change_host.' : ''
+        throw hostNotAllowed(aliases, selection.allowed(session), selected?.id, next)
       })
       offerHostSwitching(ctx, aliases, selection, allowed)
       break

@@ -99,7 +99,8 @@ describe('Session working directories', () => {
     const changes = () => session.snapshotEvents().flatMap(event => event.type === 'workspace-root/change' ? [event.data] : [])
     await f.ctx.workingDirectory.set(f.agent, child, undefined, { id: 'build', cwd: '/srv/app' })
     expect(changes()).toEqual([{ cwd: child, host: { id: 'build', cwd: '/srv/app' } }])
-    expect(f.harness.claim(f.agent, 'next-step', 1)).toHaveLength(1)
+    // The Session's tool calls use the host's directory from now on, so the local move queues no notice.
+    expect(f.harness.claim(f.agent, 'next-step', 0)).toEqual([])
     // A host and directory the Session already has record nothing.
     await f.ctx.workingDirectory.set(f.agent, child, undefined, { id: 'build', cwd: '/srv/app' })
     expect(changes()).toHaveLength(1)
@@ -223,7 +224,7 @@ describe('Session working directories', () => {
     expect(requests.map(request => request.host)).toEqual([selected, undefined, undefined, null])
   })
 
-  it('keeps the selected execution host when it restores a directory that disappeared', async () => {
+  it('keeps the selected execution host when it restores a directory that disappeared, without a notice', async () => {
     await using f = await fixture()
     const child = join(f.root, 'child')
     await mkdir(child)
@@ -235,16 +236,51 @@ describe('Session working directories', () => {
     await rm(child, { recursive: true })
     expect(f.ctx.workingDirectory.host(session)).toEqual(selected)
     await expect(f.ctx.workingDirectory.ensure(f.agent)).resolves.toBe(f.root)
-    // One change restores the directory and keeps the host, and one notice reports the restore.
+    // One change restores the directory and keeps the host. Its tool calls use the host's own directory, so the
+    // restore reports no local directory and queues no notice.
     expect(session.snapshotEvents().filter(event => event.type === 'workspace-root/change').map(event => event.data)).toEqual([
       { cwd: f.root, host: selected },
       { cwd: child, host: selected },
       { cwd: f.root, host: selected },
     ])
     expect(f.ctx.workingDirectory.host(session)).toEqual(selected)
+    expect(f.harness.claim(f.agent, 'next-step', 0)).toEqual([])
+  })
+
+  it('moves the local directory of a Session on an execution host without a notice, and reports a local move', async () => {
+    await using f = await fixture()
+    const child = join(f.root, 'child')
+    const other = join(f.root, 'other')
+    await mkdir(child)
+    await mkdir(other)
+    const { session } = f.agent
+    const selected = { id: 'build', cwd: '/srv/app' }
+    // Selecting an execution host moves nothing, so its own change queues no notice either.
+    await f.ctx.workingDirectory.set(f.agent, f.root, undefined, selected)
+    await f.ctx.workingDirectory.set(f.agent, other, undefined, selected)
+    expect(f.ctx.workingDirectory.get(session)).toBe(other)
+    expect(f.harness.claim(f.agent, 'next-step', 0)).toEqual([])
+    // A move that selects the local machine reports the directory its tool calls use from then on.
+    await f.ctx.workingDirectory.set(f.agent, child, undefined, null)
     expect(f.harness.claim(f.agent, 'next-step', 1)).toEqual([expect.objectContaining({
-      content: [{ type: 'text', text: `The working directory ${JSON.stringify(child)} is unavailable. The working directory is now ${JSON.stringify(f.root)}.` }],
+      content: [{ type: 'text', text: `The working directory changed from ${JSON.stringify(other)} to ${JSON.stringify(child)}.` }],
     })])
+  })
+
+  it('keeps the recorded spelling in a commit that moves no directory', async () => {
+    await using f = await fixture()
+    // The log records the directory with a trailing separator, as a Session header or a Host operation may spell it.
+    const session = await createLiveSession(f.ctx, {
+      id: brandString<SessionId>('spelled-commit'), seed: [], meta: { cwd: `${f.root}${sep}` },
+    })
+    const spelled = { ...f.agent, session, id: session.id }
+    // A selection-only commit keeps the recorded spelling, which another reader may compare as a string.
+    const selected = { id: 'build', cwd: '/srv/app' }
+    await f.ctx.workingDirectory.set(spelled, f.root, undefined, selected)
+    // A selection back to this machine records the directory alone, with the same spelling.
+    await f.ctx.workingDirectory.set(spelled, f.root, undefined, null)
+    expect(session.snapshotEvents().filter(event => event.type === 'workspace-root/change').map(event => event.data))
+      .toEqual([{ cwd: `${f.root}${sep}`, host: selected }, { cwd: `${f.root}${sep}` }])
   })
 
   it('records nothing when a request names the directory the Session is in under a spelling the recorded one lacks', async () => {
@@ -259,7 +295,6 @@ describe('Session working directories', () => {
     })
     const spelled = { ...f.agent, session, id: session.id }
     expect(f.ctx.workingDirectory.get(session)).toBe(`${f.root}${sep}`)
-    await f.ctx.workingDirectory.ensure(spelled)
     for (const path of ['.', f.root, alias, join('..', f.root.split(sep).at(-1) ?? '')]) {
       await f.ctx.workingDirectory.set(spelled, path)
     }

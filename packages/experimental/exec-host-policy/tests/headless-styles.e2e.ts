@@ -3,7 +3,7 @@
  * path on this machine and on a second execution host, a local execution daemon in another directory, and answers from
  * both files. A fixture plugin lets each Session use both machines.
  */
-import { mkdir, realpath, writeFile } from 'node:fs/promises'
+import { access, mkdir, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -97,6 +97,7 @@ describe('programs of a PTC root through the headless profile', { retry: 0 }, ()
     { title: 'runs a program on this machine whose tool call reaches the selected host', local: true },
     { title: 'runs a program of a Session that may not use this machine, whose tool call reaches its host', local: false },
   ])('$title', async ({ local }) => {
+    let programRan: boolean | undefined
     const { stdout } = await runLoaderSmoke({
       label: 'exec-host-policy PTC programs', tempDirPrefix: 'dsh-exec-host-policy-ptc-',
       binScript: join(repo, 'apps/cli/src/bin.ts'), sourceImport: 'tsx/esm', tsconfigPath: join(repo, 'tsconfig.json'),
@@ -124,12 +125,19 @@ describe('programs of a PTC root through the headless profile', { retry: 0 }, ()
           },
         ]))
       },
+      // The program writes a relative path, so the file is in the working directory of the machine its code ran on:
+      // this one, not the dev host's directory.
+      async inspect(directory) {
+        const present = (path: string): Promise<boolean> => access(path).then(() => true, () => false)
+        programRan = await present(join(directory, 'program-ran.txt')) && !(await present(join(directory, 'dev', 'program-ran.txt')))
+      },
     })
     const events = stdout.trim().split('\n').map(line => JSON.parse(line) as RunEvent)
     const results = events.flatMap(event => event.type === 'tool_result' ? [event] : [])
     // The program starts either way; its code runs on this machine and its read reaches the dev host.
     expect(events.flatMap(event => event.type === 'tool_call' ? [event.tool] : [])).toEqual(['run_code'])
     expect(results.map(result => result.status)).toEqual(['completed'])
+    expect(programRan).toBe(true)
     expect(results[0]?.result).toContain('marker: DEV')
   }, processTimeoutMs + 15_000)
 })

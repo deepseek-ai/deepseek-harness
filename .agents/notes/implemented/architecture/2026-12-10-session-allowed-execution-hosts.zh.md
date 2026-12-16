@@ -17,15 +17,15 @@ Session 携带一份列表，列出其工具调用可以在哪些机器上运行
 - **Host 插件代人写入列表。** `ctx.execHostPolicy.setAllowedHosts(session, hosts)` 只记录列表，不做其他任何事。它不联系任何主机，既不检查主机是否已注册，也不检查目录是否存在；它只拒绝空列表、重复列出的机器和 `id` 为空的执行主机。没有任何模型工具写入该列表。
 - **从进程外部接受路径的调用方先检查该路径。** 新建会话选项的 Remote 从浏览器收到主机和目录，因此它在记录列表之前先在该主机上读取这个目录。
 - **当前主机仍记录在原处。** `workspace-root/change` 记录调用当前在哪台机器上运行，记录列表不会改变它。`ctx.execHostPolicy.setCurrentHost(session, host)` 为 Host 插件选择列表中的一台机器，同样不联系任何主机。列表记录人允许了什么；模型的 `change_host` 只改变当前主机。
-- **调用只在列表中的机器上运行。** 检查位于调用解析其主机之处，在审批和策略之前：switch 风格拒绝列表不包含的所选机器；parameter 风格在列表范围内解析主机名，并在列表不包含本机时拒绝省略的参数；prefix 风格为列表中的主机提供副本，并在同样的情况下拒绝不带前缀的名称。`change_host` 和 `list_host` 只给出列表中的机器。在列表不包含的机器上发起的调用以 `HOST_NOT_ALLOWED` 失败，列表之外的主机名则属于未知主机。
-- **列表的长度决定模型能否切换。** 没有配置标志来决定这一点。switch 风格向 Session 可以使用多于一台机器的 Agent 提供 `list_host`、`change_host` 和选中主机的上下文，`canSwitchHosts(session)` 则告诉构建模型上下文的插件，选中的主机是否是该 Agent 唯一的机器。
-- **不得使用本机的 Session 保留其本地目录。** 本地目录移动会选择本机，因此插件拒绝这种移动，进入 worktree 也因此被拒绝。
-- **本地子级复制父级。** subagent 运行时在委派开始时捕获父级的列表和当前主机；`setAllowedHosts` 把列表记录到子级，列表包含当前主机时，子级的起始目录变更指明当前主机。在父级的执行主机上启动的子级从父级的目录启动：指向另一个本地目录的 `cwd` 会使启动失败。
-- **注册表及其提供方保持不变。** 注册一台主机说明的是如何连接某台机器，而不是谁可以使用它。
+- **调用只在列表中的机器上运行。** 检查位于调用解析其主机之处，在审批和策略之前：switch 风格拒绝列表不包含的所选机器；parameter 风格在列表范围内解析主机名，并在列表不包含本机时拒绝省略的参数；prefix 风格为列表中的主机提供副本，并在同样的情况下拒绝不带前缀的名称。`change_host` 和 `list_host` 只给出列表中的机器。在列表不包含的机器上发起的调用以 `HOST_NOT_ALLOWED` 失败，列表之外的主机名则属于未知主机。程序入口与其他任何已绑定条目一样解析，因此只要 Session 的列表包含 `run_code` 所针对的机器，它就会为该 Session 启动程序，而运行程序代码的运行时仍在本机上；列表限制的是程序发起的工具调用，而不是程序自身的代码。
+- **列表的长度决定模型能否切换。** 没有配置标志来决定这一点。switch 风格向 Session 可以使用多于一台机器的 Agent 提供 `list_host`、`change_host` 和选中主机的上下文，`canSwitchHosts(session)` 则回答 Session 的列表是否包含多于一台机器。它只读取列表的长度，不读取调用所在的机器：列表中只有一台机器而选择在列表之外时，模型两个工具都没有，只有 Host 操作（例如 `setCurrentHost`）或新的 Session 才能改变选择。构建模型上下文的插件读取同一个答案，因此包含多台机器却不包含本机的列表仍会让这些插件给出本机的目录和文件。
+- **不得使用本机的 Session 保留其本地目录。** 不指明主机的本地目录移动会选择本机，因此插件拒绝这种移动。Session 的调用在执行主机上运行期间，worktree 插件在分配任何内容之前就拒绝创建或进入 worktree。访问请求携带这次访问将选择的执行主机，选择本机时为 `null`，因此指明列表中某台执行主机的移动可以通过，并让 Session 的调用留在那台主机上。请求和已记录的目录都通过 `ctx.fs` 解析，因此指向当前目录的任何写法都不会移动任何内容。工作目录服务用一条保留所选执行主机的 `workspace-root/change` 恢复已消失的目录，并且 Session 的调用在主机上运行期间不排入通知。
+- **本地子级复制父级。** subagent 运行时在委派开始时捕获父级的列表和当前主机；`setAllowedHosts` 把列表记录到子级，子级的起始目录变更指明当前主机。在父级的执行主机上启动的子级从父级的目录启动：指向另一个本地目录的 `cwd` 会使启动失败。
+- **注册表不负责准入。** 注册一台主机说明的是如何连接某台机器，而不是谁可以使用它，因此执行主机注册表不携带准入状态。它针对未注册句柄的错误不列出已注册的主机。
 
 ## 延后事项
 
-列表只限制工具调用。Host 插件通过 `ctx.execHosts` 到达每一台已注册的主机，读取项目指令和 skill（技能）的插件跟随 Session 日志所选的主机，不查阅列表。没有随附的入口会为一个 Session 记录多于一台机器。
+列表限制的是工具调用，而不是 Host 插件。Host 插件通过 `ctx.execHosts` 到达每一台已注册的主机，读取项目指令和 skill（技能）的插件跟随 Session 日志所选的主机，不查阅列表。但列表的长度确实决定模型上下文：构建模型上下文的插件读取 `canSwitchHosts`，以确定所选的执行主机是否是该 Agent 唯一的机器。没有随附的入口会为一个 Session 记录多于一台机器。
 
 工具调用在执行主机上运行的 Session 不支持[创建建议](../../../../packages/extensions/creation-recommendations/README.zh.md)。创建建议的 Creator 在本机上的源目录中工作，而在父级的执行主机上启动的子级只能从父级的目录启动，因此 Creator 在那里启动失败。
 
@@ -57,4 +57,4 @@ Session 携带一份列表，列出其工具调用可以在哪些机器上运行
 
 该列表是实验包的插件记录，格式迁移以尽力而为的方式保留这类记录，而 `workspace-root/change` 是已发布的事件（[保留的可忽略事件](2026-08-30-retain-ignorable-external-session-events.zh.md)）。没有列表记录的日志读出的列表只有本机，仍然可以把某台执行主机指明为当前主机，并把这份列表传给它的子级。
 
-`ctx.workingDirectory.set()` 按原样记录主机，因此 exec-host-policy 对使用过 worktree 插件的 Session 的拒绝不会作用到它。已有提案建议[把这项拒绝移到 worktree 插件](../../proposed/architecture/2026-12-16-worktree-owns-execution-host-refusal.zh.md)。
+`ctx.workingDirectory.set()` 按原样记录主机，因此 exec-host-policy 对使用过 worktree 插件的 Session 的拒绝不会作用到它，而允许主机的规则读取的是访问请求携带的主机。已有提案建议[把 worktree 拒绝移到 worktree 插件](../../proposed/architecture/2026-12-16-worktree-owns-execution-host-refusal.zh.md)。

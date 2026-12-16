@@ -54,7 +54,8 @@ declare module '@deepseek-ai/cordis' {
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     /**
-     * Committed working-directory transition notices.
+     * A committed change of the directory the Session's tool calls use, which on an execution host is the host's own
+     * directory; a change that leaves them there queues none.
      * @persistenceAttribution
      */
     'working-directory': { kind: 'working-directory' }
@@ -191,8 +192,10 @@ export class WorkingDirectoryService extends Service {
    * Validate the current directory and restore the original project when it disappeared.
    * @param agent - live or unpublished Agent owning the Session.
    * @param signal - cancellation for filesystem inspection.
-   * @returns the existing directory; recovery is committed before fulfillment. A notice failure is
-   * warned without reverting the committed state.
+   * @returns the existing directory; a recovery is committed before fulfillment in one event, which keeps the
+   *   execution host the Session selected. A recovery on an execution host queues no notice, because the notice
+   *   would report local directories the Session's tool calls do not use. A notice failure is warned without
+   *   reverting the committed state.
    * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_UNAVAILABLE` when the original project is also
    *   unavailable or the service is disposed, or the rejection of a `working-directory/access` listener.
    */
@@ -214,8 +217,8 @@ export class WorkingDirectoryService extends Service {
         `working-directory: directory does not exist: ${JSON.stringify(original)}; the current working directory ${JSON.stringify(current)} is also unavailable`,
         'WORKING_DIRECTORY_UNAVAILABLE',
       ))
-      // The recovery keeps the selected execution host: its calls stay on a machine the Session may use, and a
-      // Session that may not use the local machine is not returned to it.
+      // The recovery keeps the selected execution host, so a Session whose calls run on a host is not returned to
+      // this machine by a directory that disappeared.
       this.commit(agent, restored, true, control, this.host(agent.session) ?? null)
       return restored
     }))
@@ -234,8 +237,8 @@ export class WorkingDirectoryService extends Service {
    *   checks neither that the host is registered nor that the Session may use it; the caller decides
    *   both. The value applies when the call commits and replaces a selection recorded while it was pending.
    * @returns the canonical absolute directory, committed before fulfillment. A request that changes
-   * neither the directory nor the selection records nothing, and one that changes only the selection
-   * queues no notice.
+   * neither the directory nor the selection records nothing. One that changes only the selection queues no
+   * notice, and neither does a move whose commit leaves the Session's tool calls on an execution host.
    * A notice failure logs a warning and leaves the committed directory available to subsequent requests.
    * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and
    *   `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a
@@ -284,10 +287,15 @@ export class WorkingDirectoryService extends Service {
     agent.ctx.fiber.assertActive()
     const previous = this.get(agent.session)
     if (!move && (host === undefined || sameHost(this.host(agent.session), host))) return
+    // A commit that moves no directory keeps the recorded spelling; a move records the canonical directory.
+    const cwd = move ? directory : previous
     agent.session.append('workspace-root/change', host === undefined || host === null
-      ? { cwd: directory }
-      : { cwd: directory, host: { id: host.id, cwd: host.cwd } })
+      ? { cwd }
+      : { cwd, host: { id: host.id, cwd: host.cwd } })
     if (!move) return
+    // A notice reports a change of the directory the Session's tool calls use, which on an execution host is the
+    // host's own directory.
+    if (host !== undefined && host !== null) return
     const notice = createUserMessage({
       content: [{
         type: 'text',

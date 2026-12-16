@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService, registerScopedAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import ExecHostRegistry from '@deepseek-ai/dsh-exec-host'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -25,7 +25,6 @@ import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import * as ExecHostPolicy from '../src/index.ts'
 import type { AllowedHost, AllowedHostsRecord } from '../src/index.ts'
 import { registerInProcessExecHost } from './fixtures/in-process-exec-host.ts'
-import { registerScopedAgent } from './fixtures/scoped-agent.ts'
 
 let context: Context | undefined
 let directory: string | undefined

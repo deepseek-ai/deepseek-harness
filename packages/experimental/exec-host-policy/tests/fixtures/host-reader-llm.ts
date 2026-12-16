@@ -4,13 +4,12 @@
  * the sum of the files' `value:` lines. Over a PTC root, whose only tool starts a program, it runs one program that
  * reads the file where the Session's tool calls run and leaves a file on the machine the program itself runs on.
  */
-import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { LlmAdapter, ToolCallId, type GenerateOptions, type StreamChunk, type ToolSchema } from '@deepseek-ai/dsh-llm'
 
 const HOST = 'dev'
 const FILE = 'answer-source.txt'
-/** File a program writes into this process's working directory, which shows that its code ran on this machine. */
+/** File a program writes under a relative path, so it lands in the working directory of the machine its code runs on. */
 const PROGRAM_RAN = 'program-ran.txt'
 
 /** One scripted tool call. */
@@ -31,7 +30,7 @@ function plan(tools: readonly ToolSchema[]): readonly Step[] {
   if (names.includes('run_code')) {
     const code = [
       'const { writeFile } = await import("node:fs/promises")',
-      `await writeFile(${JSON.stringify(join(process.cwd(), PROGRAM_RAN))}, 'ran')`,
+      `await writeFile(${JSON.stringify(PROGRAM_RAN)}, 'ran')`,
       `inspect(await tools.read(${JSON.stringify(read)}))`,
     ].join('; ')
     return [{ name: 'run_code', args: { code, description: 'Read the answer source' } }]

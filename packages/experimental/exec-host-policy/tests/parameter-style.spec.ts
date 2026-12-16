@@ -37,7 +37,10 @@ afterEach(async () => {
 
 const aliases = new ExecHostAliases({ list: () => [{ handle: 'build' as ExecHostHandle, displayName: 'Build box' }] }, 'local')
 const build = brandString<ToolHostId>('build')
-const hostProperty = { type: 'string', description: 'Host to run this call on. Omit it, or pass "local", to run on the local machine.' }
+const hostProperty = {
+  type: 'string',
+  description: 'Host to run this call on. Omit it, or pass "local", to run on the local machine when this session may use it.',
+}
 
 async function mount(parameter = 'host'): Promise<Context> {
   const ctx = new Context()

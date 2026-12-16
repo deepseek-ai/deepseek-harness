@@ -818,8 +818,9 @@ Reads and records the hosts a Session's tool calls may run on and the one they r
  * switch style, the host argument in the parameter style, or prefixed tools in the prefix style. Plugins that
  * build model context read it: when the model can, they name the host of each path; when it cannot, a selected
  * execution host is the Agent's only machine. The answer is the length of the Session's allowed hosts alone, not
- * the machine its calls run on: with one listed machine and a selection outside the list, the model cannot switch
- * hosts, and the calls are refused until `setCurrentHost` or `change_host` selects a listed machine.
+ * the machine its calls run on. With one listed machine the switch style offers neither host tool, so while the
+ * selection is outside the list, the calls that follow it are refused until a Host operation selects the listed
+ * machine; the parameter and prefix styles decide each call by its host argument or prefixed name.
  * @param session - Session whose allowed hosts decide.
  * @returns whether the Session's allowed hosts hold more than one machine.
  */
@@ -859,6 +860,7 @@ currentHost(session: Session): AllowedHost
  * Run one Session's following tool calls on one of the machines it may use. The call contacts no host and checks
  * no directory; the Session's local working directory is kept. A Session whose calls already run on that listed
  * machine, in that directory for an execution host, records nothing, also when it has used the worktree plugin.
+ * The machine must be in the Session's allowed hosts: the call changes the selection and never the list.
  * @param session - Session whose selection changes.
  * @param host - the local machine, or an execution host the Session's allowed hosts hold, with the absolute
  *   directory relative paths resolve against there. The directory is recorded as given and may differ from the

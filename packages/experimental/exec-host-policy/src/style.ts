@@ -67,6 +67,8 @@ export class ExecHostToolRegistry implements ToolRegistry {
  * @param exec - the call.
  * @param host - the execution host the call names.
  * @returns the target, with the directory the Session last used on the host, at first the one its allowed hosts name.
+ * @throws HostNotAllowedError when the call's Session may not use the host, as when another Session's view prepared
+ *   the entry, and for a call without an Agent.
  */
 export type TargetIn = (exec: Readonly<ToolExecutionInput>, host: ToolHostId) => ToolHostTarget
 
@@ -91,7 +93,7 @@ export function hostNotAllowed(
 ): HostNotAllowedError {
   const where = host === undefined ? `the local machine, host ${JSON.stringify(aliases.localAlias)}` : `host ${JSON.stringify(host)}`
   if (aliases.list(allowed).length === 0) {
-    return new HostNotAllowedError(`Tool calls of this session cannot run on ${where}. None of the machines it may use is registered.`)
+    return new HostNotAllowedError(`Tool calls of this session cannot run on ${where}. None of its allowed hosts is available.`)
   }
   return new HostNotAllowedError(`Tool calls of this session cannot run on ${where}. Allowed hosts: ${aliases.names(allowed)}.${next === '' ? '' : ` ${next}`}`)
 }
@@ -114,10 +116,7 @@ export abstract class EntryStyle implements ExecHostStyle {
   protected bound(
     definition: ToolDefinition, resolve: NonNullable<ToolDefinition['resolveHost']>, overrides: Partial<ToolDefinition> = {},
   ): ToolDefinition {
-    return copyDefinition(definition, {
-      ...overrides,
-      resolveHost: (args, exec) => resolve(args, exec),
-    })
+    return copyDefinition(definition, { ...overrides, resolveHost: resolve })
   }
 
   rewrite(root: ToolView): ToolView {

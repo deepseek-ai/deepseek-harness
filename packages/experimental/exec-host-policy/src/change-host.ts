@@ -64,8 +64,8 @@ export function changeHostTool(
     host: 'explicit',
     description: [
       'Select the host that your following tool calls run on; tool names and parameters stay the same.',
-      'Tools that do not support the selected host fail; select the local host to use them again.',
-      `Called from a ${RUN_CODE_NAME} program, the selection applies from the next ${RUN_CODE_NAME} call, and the program keeps running on its current host.`,
+      'Tools that do not support the selected host fail; select a host that supports them.',
+      `Called from a ${RUN_CODE_NAME} program, the selection applies from the next ${RUN_CODE_NAME} call, and the program's tool calls stay on its current host.`,
     ].join(' '),
     parameters: {
       host: { type: 'string', required: true, description: 'Host to run the following tool calls on. Use list_host to find host names.' },

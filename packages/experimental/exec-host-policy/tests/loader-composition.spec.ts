@@ -11,7 +11,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession, registerScopedAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import ExecHostRegistry from '@deepseek-ai/dsh-exec-host'
 import * as LocalExecHost from '@deepseek-ai/dsh-exec-host-local'
@@ -37,7 +37,6 @@ import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import * as ExecHostPolicy from '../src/index.ts'
 import type { AllowedHost } from '../src/index.ts'
-import { registerScopedAgent } from './fixtures/scoped-agent.ts'
 
 const daemon = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-exec-host/src/daemon-entry.ts'))
 
@@ -115,13 +114,21 @@ interface Booted {
   readonly remote: string
 }
 
-async function boot(): Promise<Booted> {
+/**
+ * Boot this plugin's row through the Loader over a local native root.
+ * @param options - style of the plugin row, and execution hosts to register beside `build`.
+ * @returns the context and the two directories the composition uses.
+ */
+async function boot(options: { style?: 'switch' | 'parameter' | 'prefix'; extraHosts?: readonly string[] } = {}): Promise<Booted> {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-exec-host-policy-loader-')))
   const local = join(root, 'local')
   const remote = join(root, 'remote')
   const { mkdir } = await import('node:fs/promises')
   await mkdir(local)
   await mkdir(remote)
+  const extra = (options.extraHosts ?? []).flatMap(handle => [
+    '- name: cordis:exec-host-local', '  config:', `    ${JSON.stringify({ handle, displayName: handle, cwd: remote, daemon })}`,
+  ])
   const modules = {
     'session-data': PersistedSessionDataService, 'session-projection': SessionProjectionRegistry, 'system-prompt': SystemPrompt,
     tools: ToolRuntime, agent: AgentRegistry,
@@ -149,9 +156,10 @@ async function boot(): Promise<Booted> {
     '- name: cordis:sandbox-policy', '  config:', '    mode: danger-full-access',
     '- name: cordis:exec-host',
     '- name: cordis:exec-host-local', '  config:', `    ${JSON.stringify({ handle: 'build', displayName: 'Build box', cwd: remote, daemon })}`,
+    ...extra,
     '- name: cordis:tool-registry-native',
     // The style applies to the root the row above selects, including after it reloads.
-    '- name: cordis:exec-host-policy',
+    '- name: cordis:exec-host-policy', ...options.style === undefined ? [] : ['  config:', `    style: ${options.style}`],
     '- name: cordis:local-only',
     '- name: cordis:independent',
     '- name: cordis:tool-fs-search', '  config:', '    sampleOverCapGlobResults: false',
@@ -408,4 +416,12 @@ describe('tool execution hosts through real Loader composition', () => {
     expect((await run(ctx, owner, 'local_only', {})).result.isError).toBe(false)
     expect(await snapshot(local)).toEqual(before)
   }, 60_000)
+
+  it('refuses a load whose prefixed names collide for execution hosts that no Session may use', async () => {
+    // The two handles normalize to one prefix. No Session lists either host, so the collision is visible only if the
+    // load validates every registered host rather than the local machine alone. Rows load concurrently, so the
+    // message names them in either order.
+    const named = /^execution hosts "(a\.b|a_b)" and "(a\.b|a_b)" both name their tools "a_b_<tool>"; change one execution host's handle$/
+    await expect(boot({ style: 'prefix', extraHosts: ['a.b', 'a_b'] })).rejects.toThrow(named)
+  })
 })

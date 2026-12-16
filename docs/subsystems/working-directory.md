@@ -16,7 +16,7 @@ Changes are local to one Session. Relative filesystem operations, newly started 
 
 ## Model context
 
-[`dsh-working-directory-context`](../../packages/context/working-directory-context/README.md) validates the directory through `ensure` before each prompt assembly. By default, the model sees the directory in user-context snapshots even when optional runtime context is disabled. A preset can mark the directory optional to omit it when that context is disabled. While `ctx.execHostPolicy` reports that the model cannot switch hosts and the Session selected an execution host, the snapshot names that host's directory instead. Each committed change attempts to queue a notice through the ordinary Agent inbox; cancellation or disposal can discard notices before request admission. The directory event survives even when the snapshot omits the directory. Directory context never enters the system prompt.
+[`dsh-working-directory-context`](../../packages/context/working-directory-context/README.md) validates the directory through `ensure` before each prompt assembly. By default, the model sees the directory in user-context snapshots even when optional runtime context is disabled. A preset can mark the directory optional to omit it when that context is disabled. While `ctx.execHostPolicy` reports that the model cannot switch hosts and the Session selected an execution host, the snapshot names that host's directory instead. A committed change of the directory attempts to queue a notice through the ordinary Agent inbox unless it leaves the Session's tool calls on an execution host, and a change of the selection alone queues none; cancellation or disposal can discard notices before request admission. The directory event survives even when the snapshot omits the directory. Directory context never enters the system prompt.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -57,8 +57,10 @@ host(session: Session): { readonly id: string; readonly cwd: string } | undefine
  * Validate the current directory and restore the original project when it disappeared.
  * @param agent - live or unpublished Agent owning the Session.
  * @param signal - cancellation for filesystem inspection.
- * @returns the existing directory; recovery is committed before fulfillment. A notice failure is
- * warned without reverting the committed state.
+ * @returns the existing directory; a recovery is committed before fulfillment in one event, which keeps the
+ *   execution host the Session selected. A recovery on an execution host queues no notice, because the notice
+ *   would report local directories the Session's tool calls do not use. A notice failure is warned without
+ *   reverting the committed state.
  * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_UNAVAILABLE` when the original project is also
  *   unavailable or the service is disposed, or the rejection of a `working-directory/access` listener.
  */
@@ -77,8 +79,8 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
  *   checks neither that the host is registered nor that the Session may use it; the caller decides
  *   both. The value applies when the call commits and replaces a selection recorded while it was pending.
  * @returns the canonical absolute directory, committed before fulfillment. A request that changes
- * neither the directory nor the selection records nothing, and one that changes only the selection
- * queues no notice.
+ * neither the directory nor the selection records nothing. One that changes only the selection queues no
+ * notice, and neither does a move whose commit leaves the Session's tool calls on an execution host.
  * A notice failure logs a warning and leaves the committed directory available to subsequent requests.
  * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and
  *   `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a

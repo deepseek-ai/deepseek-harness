@@ -1,7 +1,9 @@
 /**
  * The hosts a Session's tool calls may run on and the one they run on, exposed to other Host plugins. A Host plugin
- * records both on behalf of a person. Calls run on no other machine: the switch style runs them on the current
- * host until the model or a Host plugin selects another, and the other styles let each call name its host.
+ * records both on behalf of a person. Tool calls run on no other machine: the switch style runs them on the current
+ * host until the model or a Host plugin selects another, and the other styles let each call name its host. The tool
+ * calls of a PTC program run on the machine of its `run_code` call; the program's own code runs in the PTC runtime
+ * on the local machine, which the list does not limit.
  * @module
  */
 
@@ -10,7 +12,7 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
 import type { ExecHostAliases } from './aliases.ts'
-import { holdsMachine, sameMachine, type AllowedHost, type ExecHostSelection } from './selection.ts'
+import { sameMachine, type AllowedHost, type ExecHostSelection } from './selection.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -57,13 +59,14 @@ export class ExecHostPolicyService extends Service {
    * switch style, the host argument in the parameter style, or prefixed tools in the prefix style. Plugins that
    * build model context read it: when the model can, they name the host of each path; when it cannot, a selected
    * execution host is the Agent's only machine. The answer is the length of the Session's allowed hosts alone, not
-   * the machine its calls run on: with one listed machine and a selection outside the list, the model cannot switch
-   * hosts, and the calls are refused until `setCurrentHost` or `change_host` selects a listed machine.
+   * the machine its calls run on. With one listed machine the switch style offers neither host tool, so while the
+   * selection is outside the list, the calls that follow it are refused until a Host operation selects the listed
+   * machine; the parameter and prefix styles decide each call by its host argument or prefixed name.
    * @param session - Session whose allowed hosts decide.
    * @returns whether the Session's allowed hosts hold more than one machine.
    */
   canSwitchHosts(session: Session): boolean {
-    return this.store.allowed(session).length > 1
+    return this.store.severalMachines(session)
   }
 
   /**
@@ -113,6 +116,7 @@ export class ExecHostPolicyService extends Service {
    * Run one Session's following tool calls on one of the machines it may use. The call contacts no host and checks
    * no directory; the Session's local working directory is kept. A Session whose calls already run on that listed
    * machine, in that directory for an execution host, records nothing, also when it has used the worktree plugin.
+   * The machine must be in the Session's allowed hosts: the call changes the selection and never the list.
    * @param session - Session whose selection changes.
    * @param host - the local machine, or an execution host the Session's allowed hosts hold, with the absolute
    *   directory relative paths resolve against there. The directory is recorded as given and may differ from the
@@ -123,7 +127,7 @@ export class ExecHostPolicyService extends Service {
    */
   setCurrentHost(session: Session, host: AllowedHost): void {
     const allowed = this.store.allowed(session)
-    if (!holdsMachine(allowed, host.kind === 'local' ? undefined : host.id)) {
+    if (!allowed.some(entry => sameMachine(entry, host))) {
       throw new ExecHostSelectionError(`tool calls of this Session cannot run on ${nameOf(host)}; allowed hosts: ${allowed.map(nameOf).join(', ')}`)
     }
     let target: { readonly host: string; readonly cwd: string } | undefined

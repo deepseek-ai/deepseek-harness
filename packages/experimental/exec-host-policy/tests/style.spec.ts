@@ -99,7 +99,7 @@ describe('exec host styles', () => {
     // The program starts: its call reaches the Session's host like any other bound entry.
     const switched = new SwitchStyle(() => build).rewrite(ptcRoot)
     expect(switched.get('run_code')!.resolveHost!({}, input())).toEqual(build)
-    // A named machine outside the list is still refused, before a program starts.
+    // A named machine outside the list is refused, before a program starts.
     const named = new ParameterStyle(aliases, { parameter: 'host' }, (_exec, id) => ({ id, cwd: '/srv' }), allowed).rewrite(ptcRoot)
     expect(named.get('run_code')!.resolveHost!({ host: 'build' }, input())).toEqual(build)
     expect(() => named.get('run_code')!.resolveHost!({ host: 'gpu' }, input())).toThrow(expect.objectContaining({

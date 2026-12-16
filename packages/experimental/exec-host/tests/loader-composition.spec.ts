@@ -722,7 +722,7 @@ describe('execution host through real Loader composition', () => {
     expect(carried()).toEqual([[true, false, false, true, true, false], [true], [true, false]])
   })
 
-  it('names the registered execution hosts when the configured one is missing, and refuses duplicates', async () => {
+  it('refuses a call on an execution host that is not registered, without naming other registered hosts, and refuses duplicates', async () => {
     const ctx = await boot(serve, { execHost: 'elsewhere' })
     // Defining requires no registration; each call resolves the handle.
     const missing = ctx.execHosts.define(() => null, { result: z.null() })

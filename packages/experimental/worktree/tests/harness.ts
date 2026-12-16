@@ -6,16 +6,15 @@ import { promisify } from 'node:util'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createLiveSession, unsupportedModel, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession, unsupportedModel, unsupportedInbox, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import SandboxProvider from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, SandboxMode, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionHeader, type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import SessionStore from '@deepseek-ai/dsh-session-store'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
@@ -40,21 +39,17 @@ export class UnusedSandbox extends SandboxProvider {
   }
 }
 
-/** An Agent around a Session, whose context carries its own scope. */
-function agentFor(ctx: Context, session: Agent['session']): Agent {
+async function stubAgent(ctx: Context, cwd: string, name: string): Promise<Agent> {
   const scope = ctx.plugin(() => {})
+  const id = brandString<SessionId>(name)
+  const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd }
+  const session = await createDetachedSession(ctx, { id, seed: [], header })
   return {
-    id: session.id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(),
+    id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(),
     inbox: unsupportedInbox(),
     send() {}, followup() {}, steer() {}, inject() {}, cancel() {},
     whenIdle: async () => {}, runMaintenance: task => task(new AbortController().signal),
   }
-}
-
-async function stubAgent(ctx: Context, cwd: string, name: string): Promise<Agent> {
-  const id = brandString<SessionId>(name)
-  const session = await createLiveSession(ctx, { id, meta: { cwd } })
-  return agentFor(ctx, session)
 }
 
 /**
@@ -76,17 +71,15 @@ export async function announcedAgent(ctx: Context, cwd: string, name = 'worktree
 
 /**
  * An Agent whose Session's tool calls run on `host`, as a selection records them.
- * @param ctx - context with the Session store and its projections.
+ * @param ctx - context with the session projections.
  * @param cwd - the Session's local directory.
  * @param host - execution host the tool calls run on.
  * @param name - Session and Agent identity.
  * @returns the announced Agent, once its selection is recorded.
  */
 export async function hostedAgent(ctx: Context, cwd: string, host: { readonly id: string; readonly cwd: string }, name = 'worktree-test'): Promise<Agent> {
-  const id = brandString<SessionId>(name)
-  const session = await createLiveSession(ctx, { id, meta: { cwd } })
-  session.append('workspace-root/change', { cwd, host })
-  const agent = agentFor(ctx, session)
+  const agent = await stubAgent(ctx, cwd, name)
+  agent.session.append('workspace-root/change', { cwd, host })
   await registerTestAgent(ctx, agent)
   return agent
 }
@@ -117,7 +110,6 @@ export async function harness(root: string, config: HarnessConfig = {}, mode: Sa
   try {
     await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SessionStore)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(LocalFileSystem, { cwd: root })

@@ -53,6 +53,14 @@ declare module '@deepseek-ai/dsh-llm' {
   }
 }
 
+/**
+ * One lookup's options, with the host-switch decision its filter and rendering both use.
+ * @property switchable - whether the agent's model can run tool calls on more than one machine.
+ */
+interface SkillLookup extends SkillViewOptions {
+  readonly switchable: boolean
+}
+
 /** Durable entry list mirroring the rendered catalog lines, for non-model consumers. */
 function catalogSourceEntries(
   skills: SkillSummary[],
@@ -94,13 +102,17 @@ export function apply(ctx: Context, config: Config = {}): void {
   }
 
   // Project skills come from the checkout the agent's tool calls target. The agent is its own scope
-  // key, so the lookup resolves the layered registry exactly as this agent's composition sees it.
-  const lookupFor = async (agent: Agent, signal: AbortSignal): Promise<SkillViewOptions> => {
+  // key, so the lookup resolves the layered registry exactly as this agent's composition sees it. The
+  // host-switch decision is taken once, so a list recorded while the lookup awaits changes neither the filter
+  // nor the rendered directory of its results.
+  const lookupFor = async (agent: Agent, signal: AbortSignal): Promise<SkillLookup> => {
+    const canSwitch = ctx.get('execHostPolicy')?.canSwitchHosts(agent.session)
+    // Without the service nothing reports a switch, so no host is treated as the agent's only machine.
+    const switchable = canSwitch === true
+    const hostIsOnlyMachine = canSwitch === false
     const host = ctx.workingDirectory.host(agent.session)
-    if (host === undefined) return { cwd: await ctx.workingDirectory.ensure(agent, signal), signal, scope: agent }
-    // While the model cannot switch hosts, the selected execution host is the agent's only machine.
-    const hostIsOnlyMachine = ctx.get('execHostPolicy')?.canSwitchHosts(agent.session) === false
-    return { cwd: host.cwd, host: host.id, hostIsOnlyMachine, signal, scope: agent }
+    if (host === undefined) return { cwd: await ctx.workingDirectory.ensure(agent, signal), switchable, signal, scope: agent }
+    return { cwd: host.cwd, host: host.id, hostIsOnlyMachine, switchable, signal, scope: agent }
   }
 
   // On an agent's only machine, a skill qualifies when its resources are in a directory on that host or at a URL,
@@ -112,13 +124,11 @@ export function apply(ctx: Context, config: Config = {}): void {
   }
 
   // A base directory names its host only while the agent's model can switch hosts; one without a host is on this machine.
-  const located = (base: SkillResourceBase | undefined, agent: Agent | undefined): { resourceBase?: SkillResourceBase } => {
+  const located = (base: SkillResourceBase | undefined, lookup: SkillLookup): { resourceBase?: SkillResourceBase } => {
     if (base === undefined) return {}
     if (base.kind !== 'directory') return { resourceBase: { ...base } }
     const execHostPolicy = ctx.get('execHostPolicy')
-    if (agent === undefined || execHostPolicy === undefined || !execHostPolicy.canSwitchHosts(agent.session)) {
-      return { resourceBase: { kind: 'directory', path: base.path } }
-    }
+    if (!lookup.switchable || execHostPolicy === undefined) return { resourceBase: { kind: 'directory', path: base.path } }
     return { resourceBase: { kind: 'directory', path: base.path, host: base.host ?? execHostPolicy.localAlias } }
   }
 
@@ -174,7 +184,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (!isSkillName(args.name)) {
         throw new ToolArgsError([`invalid skill name "${args.name}"`])
       }
-      const lookup = exec.agent === undefined ? { signal: exec.signal } : await lookupFor(exec.agent, exec.signal)
+      const lookup = exec.agent === undefined ? { signal: exec.signal, switchable: false } : await lookupFor(exec.agent, exec.signal)
       const summary = (await ctx.skills.list(lookup)).find(skill => skill.name === args.name && usable(lookup, skill))
       if (!summary || excludedSkills.has(args.name)) {
         throw new SkillError(`skill "${args.name}" is unknown or no longer available`, 'SKILL_NOT_FOUND')
@@ -192,7 +202,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       return {
         name: skill.name,
         provider: skill.provider,
-        ...located(skill.resourceBase, exec.agent),
+        ...located(skill.resourceBase, lookup),
         content: skill.content,
       }
     },
@@ -237,7 +247,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (skill === undefined || !isUserInvocable(skill) || !usable(lookup, skill)) continue
       const source: SkillInvocationSource = { kind: 'skill-invocation', name, form: 'instructions' }
       injections.push(createUserMessage({
-        content: [{ type: 'text', text: renderSkillContent({ ...skill, ...located(skill.resourceBase, agent) }) }],
+        content: [{ type: 'text', text: renderSkillContent({ ...skill, ...located(skill.resourceBase, lookup) }) }],
         source,
       }))
     }

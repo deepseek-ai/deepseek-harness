@@ -151,9 +151,11 @@ describe('prefix style', () => {
     expect(read).toEqual([{ id: brandString<ToolHostId>('build') }])
   })
 
-  it('fails loud when two execution hosts receive the same name', async () => {
+  it('fails loud when two execution hosts receive the same name, also for a Session that may use neither', async () => {
     await expect(mount(['gpu.box', 'gpu:box'])).rejects.toThrow('both name their tools')
+    // The Session may use this machine alone, so neither execution host is in its list.
     const ctx = await mount([])
+    allowedHosts = [LOCAL_HOST]
     probe(ctx, 'read', 'bound')
     execHosts = [info('gpu.box'), info('gpu:box')]
     const message = 'execution hosts "gpu.box" and "gpu:box" both name their tools "gpu_box_<tool>"; change one execution host\'s handle'
@@ -161,8 +163,10 @@ describe('prefix style', () => {
     expect(() => ctx.tools.get('read')).toThrow(message)
   })
 
-  it('fails loud when a prefixed name equals another tool\'s name', async () => {
+  it('fails loud when a prefixed name equals another tool\'s name, also in a query for another machine', async () => {
     const ctx = await mount(['build'])
+    // The Session may use this machine alone, so the query offers no prefixed copy and the collision is still found.
+    allowedHosts = [LOCAL_HOST]
     probe(ctx, 'read', 'bound')
     probe(ctx, 'build_read')
     const message = 'tool name "build_read" names more than one tool once execution host names prefix tool names; change an execution host\'s handle or the exec-host-policy separator'
@@ -170,18 +174,32 @@ describe('prefix style', () => {
     expect(() => ctx.tools.get('build_read')).toThrow(message)
   })
 
-  it('fails loud when two prefixed names are equal', async () => {
+  it('fails loud when two prefixed names are equal, also for a Session that may use neither host', async () => {
     const ctx = await mount(['a', 'a_b'])
+    allowedHosts = [LOCAL_HOST]
     probe(ctx, 'b_read', 'bound')
     probe(ctx, 'read', 'bound')
     expect(() => ctx.tools.getAll()).toThrow('tool name "a_b_read" names more than one tool')
     expect(() => ctx.tools.get('a_b_read')).toThrow('tool name "a_b_read" names more than one tool')
   })
 
-  it('fails loud when a prefixed name exceeds 64 characters', async () => {
+  it('fails loud when a prefixed name exceeds 64 characters, also for a Session that may not use the host', async () => {
     const handle = 'h'.repeat(60)
     const ctx = await mount([handle])
+    allowedHosts = [LOCAL_HOST]
     probe(ctx, 'read', 'bound')
     expect(() => ctx.tools.getAll()).toThrow(`tool name "${handle}_read" for execution host "${handle}" exceeds 64 characters; shorten the execution host's handle or the exec-host-policy separator`)
+    expect(() => ctx.tools.get(`${handle}_read`)).toThrow(`tool name "${handle}_read" for execution host "${handle}" exceeds 64 characters; shorten the execution host's handle or the exec-host-policy separator`)
+  })
+
+  it('throws for a name that is a root tool and a prefixed copy, also when the Session may not use the copy\'s host', async () => {
+    const ctx = await mount(['build', 'gpu'])
+    // The Session may use build alone; gpu offers a copy of the same name that no query may return.
+    allowedHosts = [LOCAL_HOST, remote('build')]
+    probe(ctx, 'read', 'bound')
+    probe(ctx, 'gpu_read')
+    const message = 'tool name "gpu_read" names more than one tool once execution host names prefix tool names; change an execution host\'s handle or the exec-host-policy separator'
+    expect(() => ctx.tools.getAll()).toThrow(message)
+    expect(() => ctx.tools.get('gpu_read')).toThrow(message)
   })
 })

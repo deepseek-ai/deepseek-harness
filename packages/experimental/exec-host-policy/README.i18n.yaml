@@ -15,11 +15,11 @@
   en: d152484eb41ac6b4
   zh: 48ba698e3bec8c5a
 /deepseek-ai-dsh-exec-host-policy/use-this-package:
-  en: 2f912a9fcc7a7de6
-  zh: 44f09919f7462cd2
+  en: ab7baf0c66d0b6d5
+  zh: a907f292c917f4a8
 /deepseek-ai-dsh-exec-host-policy/understand-the-implementation:
-  en: 2abddb265e77fce0
-  zh: b33ef52e4b801d9e
+  en: e129b435114e0b0b
+  zh: ef9efa659a112dd2
 /deepseek-ai-dsh-exec-host-policy/further-exploration:
   en: f5119860f94bc54e
   zh: e5f59036ac7380a3
@@ -45,8 +45,8 @@
   en: c501d5b9e381c1f9
   zh: 7aea7b32b2ec6373
 /deepseek-ai-dsh-exec-host-policy/model-experience/selected-host-context/what-the-model-sees:
-  en: f70f3c575b0e3682
-  zh: 35bd37cf7d15d594
+  en: 06fbff9b85a78143
+  zh: 80f0199861a885f7
 /deepseek-ai-dsh-exec-host-policy/model-experience/selected-host-context/what-the-model-sees/verbatim-text-while-the-local-host-is-selected:
   en: 082e669fcc124bb6
   zh: d9088d4b2b75ddcc
@@ -63,8 +63,8 @@
   en: 14094a8846d5b02b
   zh: 48096e4305c4766d
 /deepseek-ai-dsh-exec-host-policy/model-experience/host-parameter-in-the-parameter-style/what-the-model-sees:
-  en: c746ee126c32077f
-  zh: e6a1eda9c8df6a2b
+  en: 81d6dedab0b0a459
+  zh: 6672ea7f6b243b07
 /deepseek-ai-dsh-exec-host-policy/model-experience/host-parameter-in-the-parameter-style/token-effect:
   en: 2a15b20282a294b2
   zh: 371eefa8c7019501
@@ -75,8 +75,8 @@
   en: 9bc94e5492fa2b15
   zh: 5ba13642ce1905c1
 /deepseek-ai-dsh-exec-host-policy/model-experience/prefixed-tools-in-the-prefix-style/what-the-model-sees:
-  en: 5a4e143970b46693
-  zh: 11a017acf094d05a
+  en: ce2f47ace3e9d11d
+  zh: 8f98e515ca6c15d9
 /deepseek-ai-dsh-exec-host-policy/model-experience/prefixed-tools-in-the-prefix-style/token-effect:
   en: 7359fdbf61fa5764
   zh: d7a4b1e02839fece
@@ -87,8 +87,8 @@
   en: 25c6d98be85191fd
   zh: f84616ef2d905c05
 /deepseek-ai-dsh-exec-host-policy/model-experience/tool-calls-on-another-host/what-the-model-sees:
-  en: a7dc0c2ee02ab855
-  zh: dc9493ef472edb28
+  en: cb7e1ec810e50ab5
+  zh: 2fffe33e9670cce3
 /deepseek-ai-dsh-exec-host-policy/model-experience/tool-calls-on-another-host/what-the-model-sees/verbatim-text-for-a-selected-execution-host-outside-the-list-in-the-switch-style:
   en: 6ff49e24a96e47ce
   zh: 278af95a8c5294f3
@@ -101,9 +101,6 @@
 /deepseek-ai-dsh-exec-host-policy/model-experience/tool-calls-on-another-host/what-the-model-sees/verbatim-text-for-a-host-name-outside-the-list:
   en: be2e061b18a8aec8
   zh: 78807bb4d6fb941d
-/deepseek-ai-dsh-exec-host-policy/model-experience/tool-calls-on-another-host/what-the-model-sees/verbatim-text-for-a-program-of-a-session-that-may-not-use-the-local-machine:
-  en: 2ae0be1326049c47
-  zh: b006f948b3bdb724
 /deepseek-ai-dsh-exec-host-policy/model-experience/tool-calls-on-another-host/token-effect:
   en: 168caf6c6d76e903
   zh: 88c9427dcdd08532
@@ -111,8 +108,8 @@
   en: 7e9c8aaf0ac258c0
   zh: f8e65dfcd7601b78
 /deepseek-ai-dsh-exec-host-policy/known-limitations-and-deferred-work:
-  en: 3fd64cd20fcfa9df
-  zh: 6a7ce89485d6f68f
+  en: 2f084c88abaf0cf9
+  zh: 10df88f434897c0e
 /deepseek-ai-dsh-exec-host-policy/known-limitations-and-deferred-work/dev-note:
   en: 720048427671343a
   zh: 8cee4aadd5b21401

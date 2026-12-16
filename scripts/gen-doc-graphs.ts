@@ -333,7 +333,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Tool call host selection',
     mode: 'service',
     implementations: ['exec-host-policy'],
-    consumers: ['tool-fs', 'tool-bash', 'tool-fs-search', 'agent-instructions', 'tool-skill', 'skill-filesystem', 'sandbox-policy', 'harness-dev-context', 'cli-account', 'working-directory-context', 'client-ui-exec-host', 'subagent'],
+    consumers: ['tool-fs', 'tool-bash', 'tool-fs-search', 'agent-instructions', 'tool-skill', 'sandbox-policy', 'harness-dev-context', 'cli-account', 'working-directory-context', 'client-ui-exec-host', 'subagent'],
     note: 'A Host plugin reads and records the machines a Session may use and the one its calls run on; the same selection decides which entries the execution-host registry offers and where a bound call runs, and a local child copies its parent\'s list through `setAllowedHosts` and starts on its parent\'s current host, which its starting directory change names. Plugins that build model context read from it whether the model can switch hosts.',
   },
   {

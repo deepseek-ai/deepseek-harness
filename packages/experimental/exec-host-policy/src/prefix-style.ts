@@ -102,21 +102,25 @@ export class PrefixStyle implements ExecHostStyle {
     const allowed = this.allowedIn(scope)
     return [
       ...entries.map(definition => this.local.offer(definition)),
-      ...offered.flatMap(({ target, definition }) => holdsMachine(allowed, target.host) ? [definition] : []),
+      ...offered.filter(({ target }) => holdsMachine(allowed, target.host)).map(({ definition }) => definition),
     ]
   }
 
   private get(root: ToolView, name: string, scope: ScopeKey | undefined): ToolDefinition | undefined {
-    const allowed = this.allowedIn(scope)
+    // Every registered host contributes candidates, so a name that two of them would offer fails here too, also when
+    // the viewing Session may use neither host.
     const matches = this.hosts().flatMap((target) => {
-      if (!holdsMachine(allowed, target.host)) return []
       if (!name.startsWith(target.prefix)) return []
       const definition = root.get(name.slice(target.prefix.length), scope)
-      return definition?.host === 'bound' ? [this.offer(definition, target)] : []
+      return definition?.host === 'bound' ? [{ host: target.host, definition: this.offer(definition, target) }] : []
     })
     const unprefixed = root.get(name, scope)
     if (matches.length + (unprefixed === undefined ? 0 : 1) > 1) throw collision(name)
-    return unprefixed === undefined ? matches[0] : this.local.offer(unprefixed)
+    if (unprefixed !== undefined) return this.local.offer(unprefixed)
+    const [only] = matches
+    // A prefixed name of a machine the Session may not use names no tool.
+    if (only === undefined || !holdsMachine(this.allowedIn(scope), only.host)) return undefined
+    return only.definition
   }
 
   /**

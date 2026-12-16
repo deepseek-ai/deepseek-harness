@@ -104,24 +104,16 @@ export function sameMachine(left: AllowedHost, right: AllowedHost): boolean {
 }
 
 /**
- * Whether one entry names a machine, whatever the directory of an execution host.
- * @param entry - one entry of a list.
- * @param host - execution host handle, or undefined for the local machine.
- * @returns whether the entry names that machine.
- */
-function namesMachine(entry: AllowedHost, host: string | undefined): boolean {
-  if (host === undefined) return entry.kind === 'local'
-  return entry.kind === 'exec-host' && entry.id === host
-}
-
-/**
- * Whether a list holds one machine.
+ * Whether a list holds one machine, whatever the directory of an execution host.
  * @param allowed - the machines of a Session or of a call.
  * @param host - execution host handle, or undefined for the local machine.
  * @returns whether the list holds the machine.
  */
 export function holdsMachine(allowed: readonly AllowedHost[], host: string | undefined): boolean {
-  return allowed.some(entry => namesMachine(entry, host))
+  return allowed.some((entry) => {
+    if (host === undefined) return entry.kind === 'local'
+    return entry.kind === 'exec-host' && entry.id === host
+  })
 }
 
 /** One entry with its declared fields alone, so a wider object a caller passes is recorded as the reader accepts it. */
@@ -222,9 +214,18 @@ export class ExecHostSelection {
     const { cwds } = this.handle.stateOf(session)
     if (Object.hasOwn(cwds, host)) return cwds[host]
     for (const entry of this.allowed(session)) {
-      if (entry.kind === 'exec-host' && namesMachine(entry, host)) return entry.cwd
+      if (entry.kind === 'exec-host' && entry.id === host) return entry.cwd
     }
     return undefined
+  }
+
+  /**
+   * Read whether a Session may use more than one machine, which decides whether its model can switch hosts.
+   * @param session - Session whose list is read.
+   * @returns whether the Session's allowed hosts hold more than one machine.
+   */
+  severalMachines(session: Session): boolean {
+    return this.allowed(session).length > 1
   }
 
   /**
