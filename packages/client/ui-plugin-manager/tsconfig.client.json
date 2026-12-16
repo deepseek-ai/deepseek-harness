@@ -58,6 +58,9 @@
       "path": "../ui-slots"
     },
     {
+      "path": "../ui-theme/tsconfig.client.json"
+    },
+    {
       "path": "../../util/crypto"
     },
     {

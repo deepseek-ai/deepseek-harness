@@ -52,7 +52,6 @@ import type { LocaleSnapshot } from '@deepseek-ai/dsh-client-locale/client'
 export function bundleBusy(state: PluginManagerState, packageName: string): boolean {
   return state.busy.includes(packageName) || state.update?.packageName === packageName
     || (state.install.subject?.name === packageName && (isInstallPending(state.install.phase) || state.install.phase === 'checking'))
-
 }
 
 /** The action a failed notice names. */
@@ -848,7 +847,7 @@ export class PluginManagerController {
       setEnabled: (packageName, enabled) => {
         const pkg = this.getSnapshot().packages.find(pkg => pkg.name === packageName)
         if (enabled && pkg?.availability === 'missing' && pkg.installTarget !== undefined) {
-          this.openCatalogInstall(pkg, pkg.installTarget, true)
+          this.openCatalogInstall(pkg, pkg.installTarget, true, resolveText)
           return
         }
         void this.run(packageName, { packageName, action: enabled ? 'enable' : 'disable' }, async () => {
@@ -862,7 +861,7 @@ export class PluginManagerController {
         const target = pkg?.installTarget
         if (pkg === undefined || target === undefined || pkg.availability === 'installation') return
         if (!pkg.installed) {
-          this.openCatalogInstall(pkg, target, pkg.enabled)
+          this.openCatalogInstall(pkg, target, pkg.enabled, resolveText)
           return
         }
         // An installed package is removed before another version is installed. Without HMR a running bundle stays
@@ -870,12 +869,12 @@ export class PluginManagerController {
         void this.run(packageName, { packageName, action: 'uninstall' }, async () => {
           const removed = await this.ctx.remote.pluginManager.removeBundle(packageName)
           if (removed.ok && removed.value.error?.code === 'stop-profile') {
-            this.openCatalogInstall(pkg, target, pkg.enabled)
+            this.openCatalogInstall(pkg, target, pkg.enabled, resolveText)
             return
           }
           // A failed removal throws; without HMR a removal waits for the restart, and the installation follows it.
           this.applied(removed, packageName)
-          this.openCatalogInstall(pkg, target, pkg.enabled)
+          this.openCatalogInstall(pkg, target, pkg.enabled, resolveText)
         })
       },
       uninstall: (packageName) => {
@@ -900,21 +899,24 @@ export class PluginManagerController {
         if (this.getSnapshot().versions[packageName] === undefined) void this.checkVersions(packageName)
       },
       openUpdate: (packageName, version) => {
-        const check = this.getSnapshot().versions[packageName]
-        if (this.getSnapshot().update?.phase === 'running' || check?.phase !== 'done' || check.list.status !== 'listed') return
+        const state = this.getSnapshot()
+        const check = state.versions[packageName]
+        if (state.update?.phase === 'running'
+          || check?.phase !== 'done' || check.list.status !== 'listed') return
         this.openUpdateDialog(packageName, check.list.installed, version, { kind: 'registry', registry: check.list.registry })
       },
       openGitUpdate: ({ packageName, version, spec }) => {
         const { packages, update } = this.getSnapshot()
         const pkg = packages.find(item => item.name === packageName)
-        if (update?.phase === 'running' || pkg?.update !== 'git' || pkg.version === undefined) return
+        if (update?.phase === 'running'
+          || pkg?.update !== 'git' || pkg.version === undefined) return
         this.openUpdateDialog(packageName, pkg.version, version, { kind: 'git', spec })
       },
       runUpdate: () => { void this.runUpdate() },
       approveUpdateBuildsAndRetry: () => {
         const update = this.getSnapshot().update
         const pending = update === null ? [] : pendingUpdateBuilds(update)
-        if (pending.length > 0) void this.runUpdate(pending)
+        if (pending.length > 0) void this.runUpdate(pending, 'done')
       },
       closeUpdate: () => { if (this.getSnapshot().update?.phase !== 'running') this.patch({ update: null }) },
       toggleUpdateOutput: () => {
@@ -995,11 +997,12 @@ export class PluginManagerController {
   /**
    * Hand the confirmed update, or a failed one retried with build approval, to the Host, keep its outcome, then read the
    * package and a registry package's versions again.
-   * @param approvedBuilds - the pending build scripts the person allowed on the failed outcome.
+   * @param approvedBuilds - the pending build scripts allowed on retry.
+   * @param expectedPhase - phase required before starting (default `'confirm'`).
    */
-  private async runUpdate(approvedBuilds?: readonly string[]): Promise<void> {
+  private async runUpdate(approvedBuilds?: readonly string[], expectedPhase: 'confirm' | 'done' = 'confirm'): Promise<void> {
     const update = this.getSnapshot().update
-    if (this.disposed || update === null || update.phase !== (approvedBuilds === undefined ? 'confirm' : 'done')) return
+    if (this.disposed || update === null || update.phase !== expectedPhase) return
     const requestId = randomUUID() as PluginInstallRequestId
     const running: UpdateState = { ...update, phase: 'running', steps: [], requestId, result: null, outputOpen: false }
     this.patch({ update: running })
@@ -1060,20 +1063,25 @@ export class PluginManagerController {
     return !this.disposed && this.registryRead === read
   }
 
+  /** Whether the install dialog has not yet dispatched a Host install request and may still adopt a Host registry choice. */
+  private canSelectRegistry(phase: InstallState['phase']): boolean {
+    return phase === 'idle' || phase === 'checking' || (phase === 'starting' && this.request === undefined)
+  }
+
   /** Read the registries the Host offers, for the dialog just opened; a refused read leaves pnpm's own and a typed one. */
   private async readRegistries(read: RegistryRead): Promise<void> {
     const answer = await this.ctx.remote.pluginManager.registries()
     const install = this.getSnapshot().install
     if (!this.currentRegistryRead(read) || !install.open || !answer.ok) return
     const remembered = this.registryMemory.getSnapshot()
-    const untouched = install.registry === read.choice && (install.phase === 'idle' || install.phase === 'checking')
+    const untouched = install.registry === read.choice && this.canSelectRegistry(install.phase)
     if (untouched) read.choice = reconciled(remembered, answer.value)
     this.patchInstall({ registries: answer.value, ...untouched ? { registry: read.choice } : {} })
     const mirror = eligibleMirror(answer.value)
     if (!untouched || remembered !== null || mirror === undefined) return
     const fastest = await this.ctx.remote.pluginRegistryProbe.fastest()
     const current = this.getSnapshot().install
-    if (!this.currentRegistryRead(read) || !current.open || (current.phase !== 'idle' && current.phase !== 'checking')
+    if (!this.currentRegistryRead(read) || !current.open || !this.canSelectRegistry(current.phase)
       || current.registry !== read.choice || !fastest.ok || fastest.value !== mirror) return
     read.choice = { kind: 'offered', registry: mirror }
     this.patchInstall({ registry: read.choice })
@@ -1218,7 +1226,9 @@ export class PluginManagerController {
   }
 
   /** Reuse the install dialog with an exact catalog target and an explicit selection outcome. */
-  private openCatalogInstall(pkg: PackageView, target: NonNullable<BundleInfo['installTarget']>, enabled: boolean): void {
+  private openCatalogInstall(
+    pkg: PackageView, target: NonNullable<BundleInfo['installTarget']>, enabled: boolean, resolveText: PluginManagerFace['resolveText'],
+  ): void {
     if (this.disposed) return
     const { phase } = this.getSnapshot().install
     if (phase === 'checking' || isInstallPending(phase)) {
@@ -1228,12 +1238,14 @@ export class PluginManagerController {
     this.abortInspect()
     const registry = this.registryMemory.getSnapshot() ?? OFFICIAL_REGISTRY
     const local = target.spec.startsWith('link:')
+    const title = (pkg.meta?.title === undefined ? '' : resolveText(pkg.meta.title).trim()) || pkg.name
+    const confirmed = { title, version: target.version }
     const subject: InstallSubject = {
       status: 'accepted', kind: local ? 'path' : 'registry', name: pkg.name, version: target.version, bundle: true,
       spec: target.spec, registry: registry.kind === 'custom' ? registry.url : registry.registry,
       selection: enabled, ...local ? {} : { saveExact: true },
     }
-    this.patch({ install: { ...IDLE_INSTALL, open: true, spec: subject.spec, registry, subject } })
+    this.patch({ install: { ...IDLE_INSTALL, open: true, spec: subject.spec, confirmed, registry, subject } })
     const read: RegistryRead = { choice: registry }
     this.registryRead = read
     read.done = this.readRegistries(read).finally(() => { delete read.done })
@@ -1293,7 +1305,8 @@ export class PluginManagerController {
     const controller = new AbortController()
     this.inspectAbort = controller
     this.patchInstall({
-      phase: 'checking', inputError: null, subject: catalogSubject ?? null, runs: [], detailsOpen: false, attempts: null, registryOpen: false,
+      phase: catalogSubject === undefined ? 'checking' : 'starting',
+      inputError: null, subject: catalogSubject ?? null, runs: [], detailsOpen: false, attempts: null, registryOpen: false,
       installed: null, installedVersion: null, restartRequired: false, failure: null, approvedBuilds: [], logPath: null,
     })
     const read = this.registryRead
@@ -1450,13 +1463,14 @@ export class PluginManagerController {
    */
   private async cancelInstall(): Promise<void> {
     const install = this.getSnapshot().install
-    if (install.phase === 'checking' || install.phase === 'failed' || install.phase === 'unknown') {
-      if (install.phase === 'checking') this.finishAnalytics('cancelled')
+    const request = this.request
+    if (install.phase === 'checking' || install.phase === 'failed' || install.phase === 'unknown'
+      || (install.phase === 'starting' && request === undefined)) {
+      if (install.phase === 'checking' || install.phase === 'starting') this.finishAnalytics('cancelled')
       this.abortInspect()
       this.offerSpecAgain()
       return
     }
-    const request = this.request
     if ((install.phase !== 'starting' && install.phase !== 'running' && install.phase !== 'unconfirmed') || request === undefined) return
     if (request.cancellation !== undefined && !request.cancellation.waitingForStart) return
     const cancellation = { waitingForStart: false }

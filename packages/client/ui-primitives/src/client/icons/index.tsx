@@ -78,6 +78,12 @@ export const IconEllipsisOutlineRegular = productIcon('ellipsis-outline', 'regul
 /** Medium IconEllipsisOutline artwork; it matches Regular because the geometry is fill-only. */
 export const IconEllipsisOutlineMedium = productIcon('ellipsis-outline', 'medium')
 
+/** Package with an add mark, using the regular product stroke. */
+export const IconPackageAddOutlineRegular = productIcon('package-add-outline', 'regular')
+
+/** Package with an add mark, using the medium product stroke. */
+export const IconPackageAddOutlineMedium = productIcon('package-add-outline', 'medium')
+
 /** Regular one-pixel IconPlusOutline artwork. */
 export const IconPlusOutlineRegular = productIcon('plus-outline', 'regular')
 
@@ -329,6 +335,24 @@ export const IconUploadOutlineRegular = productIcon('upload-outline', 'regular')
 
 /** Medium IconUploadOutline artwork with a 1.3px stroke. */
 export const IconUploadOutlineMedium = productIcon('upload-outline', 'medium')
+
+/** Regular one-pixel IconArrowBigUpOutline artwork. */
+export const IconArrowBigUpOutlineRegular = productIcon('arrow-big-up-outline', 'regular')
+
+/** Medium IconArrowBigUpOutline artwork with a 1.3px stroke. */
+export const IconArrowBigUpOutlineMedium = productIcon('arrow-big-up-outline', 'medium')
+
+/** Regular IconEnableFill artwork; its filled spring contours have a weight-independent 0.8-unit rim. */
+export const IconEnableFillRegular = productIcon('enable-fill', 'regular')
+
+/** Medium IconEnableFill artwork; it shares Regular's filled contours and rim. */
+export const IconEnableFillMedium = productIcon('enable-fill', 'medium')
+
+/** Regular one-pixel IconDisableOutline artwork. */
+export const IconDisableOutlineRegular = productIcon('disable-outline', 'regular')
+
+/** Medium IconDisableOutline artwork with a 1.3px stroke. */
+export const IconDisableOutlineMedium = productIcon('disable-outline', 'medium')
 
 /** Regular one-pixel IconPlayOutline artwork. */
 export const IconPlayOutlineRegular = productIcon('play-outline', 'regular')

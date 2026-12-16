@@ -72,6 +72,8 @@ async function bench(allows: ((action: string) => boolean) | 'switchable' = () =
   if (allows !== 'switchable') new StaticRemoteAccess(ctx, allows)
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
+  ctx.provide('theme', {})
+  ctx.provide('uiResponsive', {})
   class LocaleHolder extends Service {
     constructor(serviceCtx: Context) {
       super(serviceCtx, 'localeHolder')
@@ -120,22 +122,22 @@ describe('ui-plugin-manager browser plugin', () => {
     const entry = b.slots.entries('main')[0]!
     assert(entry.store && 'create' in entry.store)
     const navigation = entry.store.create()
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' }, detailTabs: {} })
     b.ctx.pluginNavigation.openBundle('dsh-navigation-test')
     expect(b.panelInfo.getSnapshot().activePanelId).toBe(PANEL_ID)
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'package', name: 'dsh-navigation-test' } })
+    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'package', name: 'dsh-navigation-test' }, detailTabs: { 'dsh-navigation-test': 'settings' } })
     b.selectPanel(null)
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' }, detailTabs: { 'dsh-navigation-test': 'settings' } })
     b.selectPanel(PANEL_ID)
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' }, detailTabs: { 'dsh-navigation-test': 'settings' } })
     assert(navigation.actions.setView)
-    navigation.actions.setView({ kind: 'more' })
+    navigation.actions.setView({ kind: 'item', id: 'shell' })
     b.selectPanel(null)
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' }, detailTabs: { 'dsh-navigation-test': 'settings' } })
     b.ctx.pluginNavigation.openBundle('dsh-navigation-test')
     removeRoot()
     b.selectPanel(null)
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'package', name: 'dsh-navigation-test' } })
+    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'package', name: 'dsh-navigation-test' }, detailTabs: { 'dsh-navigation-test': 'settings' } })
   })
 
   it('opens the Plugins list from another panel and resets bundle details without opening installation', async () => {
@@ -151,19 +153,27 @@ describe('ui-plugin-manager browser plugin', () => {
 
     b.ctx.pluginNavigation.openList()
     expect(b.panelInfo.getSnapshot().activePanelId).toBe(PANEL_ID)
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' }, detailTabs: {} })
     expect(face.hooks.pluginManager.getSnapshot().install.open).toBe(false)
 
     b.ctx.pluginNavigation.openBundle('dsh-navigation-test')
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'package', name: 'dsh-navigation-test' } })
+    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'package', name: 'dsh-navigation-test' }, detailTabs: { 'dsh-navigation-test': 'settings' } })
     navigation.actions.setTab('fixture-discover')
     b.ctx.pluginNavigation.openItem('ui-cua')
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'item', id: 'ui-cua' } })
+    expect(navigation.getSnapshot()).toEqual({
+      tab: 'installed',
+      view: { kind: 'item', id: 'ui-cua' },
+      detailTabs: { 'dsh-navigation-test': 'settings' },
+    })
     b.ctx.pluginNavigation.openList()
     expect(b.panelInfo.getSnapshot().activePanelId).toBe(PANEL_ID)
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' }, detailTabs: { 'dsh-navigation-test': 'settings' } })
     expect(face.hooks.pluginManager.getSnapshot().install.open).toBe(false)
     expect(b.listBundles).not.toHaveBeenCalled()
+    b.ctx.pluginNavigation.openSection('connectors', 'server:mcp-server-docs')
+    expect(navigation.getSnapshot().view).toEqual({ kind: 'section', sectionId: 'connectors', entryId: 'server:mcp-server-docs' })
+    expect(navigation.getSnapshot().tab).toBe('installed')
+    expect(face.hooks.pluginManager.getSnapshot().install.open).toBe(false)
   })
 
   it('uses the module system for client synchronization and retries', async () => {
@@ -219,7 +229,7 @@ describe('ui-plugin-manager browser plugin', () => {
   })
 
   it('declares only the services the page and its Remote methods use', () => {
-    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.pluginManager', 'remote.pluginInventory', 'remote.pluginRegistryProbe', 'configForms', 'layout', 'remoteAccess', 'modules'])
+    expect(inject).toEqual(['slots', 'locale', 'theme', 'remote', 'remote.pluginManager', 'remote.pluginInventory', 'remote.pluginRegistryProbe', 'configForms', 'layout', 'remoteAccess', 'modules', 'uiResponsive'])
   })
 
   it('reads the Host again on a later grant after showing the page, and not while access is withdrawn', async () => {
@@ -266,7 +276,11 @@ describe('ui-plugin-manager browser plugin', () => {
     expect(b.selectPanel).toHaveBeenCalledWith(PANEL_ID)
     const entry = b.slots.entries('main')[0]!
     assert(entry.store && 'create' in entry.store)
-    expect(entry.store.create().getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'package', name: 'dsh-navigation-test' } })
+    expect(entry.store.create().getSnapshot()).toEqual({
+      tab: 'installed',
+      view: { kind: 'package', name: 'dsh-navigation-test' },
+      detailTabs: { 'dsh-navigation-test': 'settings' },
+    })
     expect(entry.component).toBe(PluginManagerPage)
     expect(entry.options).toMatchObject({ key: PANEL_ID })
     expect(entry.locale).toBe(NS)
@@ -307,7 +321,9 @@ describe('ui-plugin-manager browser plugin', () => {
     b.locale.setLocale('en')
     expect(face.resolveText(text)).toBe('Local tools')
     b.locale.setLocale('zh')
-    expect(face.hooks.configLedger.getSnapshot()).toEqual({ items: [], bundles: new Set(), rows: new Set(), sections: [] })
+    expect(face.hooks.configLedger.getSnapshot()).toEqual({
+      items: [], itemControls: new Set(), bundles: new Set(), rows: new Set(), sections: [],
+    })
     // A Host change before the first render is not a reason to read.
     b.remote.emit('plugin-manager/changed', [{ reason: 'install' }])
     b.ctx.emit('connection/reset')

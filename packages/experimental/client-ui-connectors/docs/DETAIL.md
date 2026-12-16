@@ -1,1 +1,1 @@
-![The Connectors tab in Plugins: official connectors with an Install button or a switch, and a custom MCP server](preview.svg)
+![The Connectors group and plugin description in Plugins, alongside a custom MCP server](preview.svg)

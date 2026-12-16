@@ -631,7 +631,7 @@ async function requestLazyChunk(page: Page, site: Site, manifest: ImageManifest)
 async function toggleOptionalBundles(page: Page): Promise<void> {
   await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
   const panel = page.locator('[data-plugin-panel]')
-  const cards = panel.locator('[data-plugin-group="extensions"] [data-plugin-package]')
+  const cards = panel.locator('[data-mine-group="experimental"] [data-plugin-package]')
   await cards.first().waitFor({ timeout: 30_000 })
   const listed = await cards.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-plugin-package')))
   expect(listed.filter(name => name !== null && OPTIONAL_BUNDLES.includes(name)).length).toBeGreaterThan(0)

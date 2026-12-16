@@ -186,8 +186,8 @@ describe('the shipped dsh-doc skill', () => {
     const svg = document.documentElement
     expect(svg.localName).toBe('svg')
     expect(svg.getAttribute('width')).toBe('640')
-    expect(svg.getAttribute('height')).toBe('300')
-    expect(svg.getAttribute('viewBox')).toBe('0 0 640 300')
+    expect(svg.getAttribute('height')).toBe('360')
+    expect(svg.getAttribute('viewBox')).toBe('0 0 640 360')
     expect(svg.querySelector('script, style, text, foreignObject, image, animate, animateTransform')).toBeNull()
     for (const node of [svg, ...svg.querySelectorAll('*')]) {
       expect([...node.attributes].some(attribute => /^on|href$/iu.test(attribute.name))).toBe(false)

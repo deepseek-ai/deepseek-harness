@@ -8,6 +8,10 @@
 
 .page {
   --plugin-page-inset: clamp(24px, 4vw, 48px);
+  --plugin-page-content-max: 960px;
+  --plugin-market-inset: 20px;
+  --plugin-mine-row-inset: var(--dsh-sidebar-row-padding, 6px);
+  container: plugin-page / inline-size;
   /* Every head row's top inset; the collapsed page bar narrows it. */
   --plugin-page-top-inset: 28px;
   --bundle-progress-size: 14px;
@@ -23,7 +27,7 @@
   box-sizing: border-box;
   height: 100%;
   /* Inline inset only: the 28px top inset belongs to the head row
-     (`.pageHead`, `.detailTop`, `.moreHead`). macOS window dragging is owned by a row's own box,
+     (`.pageHead`, `.detailTop`). macOS window dragging is owned by a row's own box,
      so an inset above that box leaves a top strip no drag region covers. */
   padding: 0 var(--plugin-page-inset);
   color: var(--dsw-alias-label-primary);
@@ -38,7 +42,7 @@
 .page > * {
   flex: none;
   width: 100%;
-  max-width: 960px;
+  max-width: var(--plugin-page-content-max);
 }
 
 .pageBody > .pageBar {
@@ -57,7 +61,7 @@
 .pageBar > .pageHead {
   align-self: center;
   width: 100%;
-  max-width: 960px;
+  max-width: var(--plugin-page-content-max);
 }
 
 /* Spans the page's full width, so its scrollbar sits at the page edge, and re-centres the column inside. */
@@ -70,13 +74,12 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 32px;
+  gap: 24px;
   box-sizing: border-box;
   padding: 0 var(--plugin-page-inset) 48px;
   overflow-x: hidden;
   overflow-y: auto;
   position: relative;
-  scroll-padding-top: var(--plugin-header-scroll-padding, 0px);
 }
 
 /* The initial list inset scrolls away; the scroll viewport meets the fixed bar directly. */
@@ -87,76 +90,193 @@
 .pageBody > * {
   flex: none;
   width: 100%;
-  max-width: 960px;
+  max-width: var(--plugin-page-content-max);
 }
 
-/* Endpoint copies never enter the scroll layout or the accessibility tree. */
-.pageBody > .pageBar[data-measuring] {
-  position: absolute;
-  top: 0;
-  left: 0;
-  margin: 0;
-  visibility: hidden;
-  pointer-events: none;
+.page > .pageBody:has(> .myWorkspace, > .tabPanel, > .tabPage) {
+  --plugin-header-compact-height: 52px;
+  align-items: flex-start;
+  gap: 0;
+  padding: 0;
 }
 
-.pageBody > .pageBar[data-natural] {
+/* Single-row sticky workspace header: 1 tab shows the Plugins title, 2+ tabs show the tab list, both at identical 52px height. */
+.pageBody > .pageBar.pageBarWorkspace {
+  --plugin-header-action-gap: 12px;
+  --plugin-tabs-search-gap: 40px;
+  --plugin-tab-inline-padding: 6px;
   position: sticky;
   top: 0;
-  height: var(--plugin-header-rest-height);
-  z-index: 2;
-  pointer-events: none;
-}
-
-/* The bar preserves scroll flow; the header owns only its painted native drag box.
-   Chromium collects that box without applying clip-path. */
-.pageBar[data-natural] .pageHead {
-  position: relative;
-  height: var(--plugin-header-paint-height);
-  padding-top: 0;
-  clip-path: inset(0);
-  pointer-events: auto;
-}
-
-.pageBar[data-natural] .pageHeading {
-  display: contents;
-}
-
-.pageBar[data-natural] [data-plugin-header-part] {
-  position: absolute;
-  left: var(--plugin-part-x);
-  top: var(--plugin-part-y);
-  width: var(--plugin-part-width);
-  margin: 0;
-  pointer-events: auto;
-}
-
-.pageBar[data-natural] .pageTabs {
-  z-index: 2;
-  pointer-events: none;
-}
-
-.pageBar[data-natural] .pageTabList {
-  pointer-events: auto;
-}
-
-.pageBar[data-natural]::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: var(--plugin-header-paint-height, var(--plugin-header-rest-height));
+  z-index: 5;
+  width: calc(100cqw + 2 * var(--plugin-page-inset));
+  margin-inline: 0;
+  padding-inline: var(--plugin-market-inset) 16px;
   background: var(--dsw-alias-bg-base);
-  pointer-events: none;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
 }
 
-.pageBar[data-natural][data-compact]::after {
+.pageBody > .pageBar.pageBarWorkspace:not(.pageBarWithTabs) {
+  padding-inline-start: 16px;
+}
+
+.pageBarWorkspace > .pageHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--plugin-header-action-gap);
+  max-width: none;
+  min-height: 52px;
+  padding-block: 8px;
+}
+
+/* macOS desktop: the workspace header shares the window's chrome row with the traffic lights and
+   the frame's leading controls instead of reserving the titlebar clearance above it. Equal 8px
+   insets center the title, tabs, and actions in the 52px row, level with the native window buttons. */
+:global([data-platform='darwin']) .pageBody > .pageBar.pageBarWorkspace > .pageHead {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+/* A collapsed sidebar moves those controls over the page; the header clears them inline and keeps
+   8px of air before the first tab. */
+:global([data-platform='darwin']) :global([data-sidebar-collapsed]) .pageBody > .pageBar.pageBarWorkspace {
+  padding-inline-start: calc(var(--dsh-frame-leading-clearance, 0px) + 8px);
+}
+
+.pageBarWorkspace .pageHeading {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.pageBarWorkspace .pageTitle {
+  min-height: 36px;
+  height: 36px;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.pageBarWorkspace.pageBarWithTabs .pageHeading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.pageBarWorkspace .pageTabs {
+  grid-column: 1;
+  grid-row: 1;
+  order: 1;
+  flex: 0 1 auto;
+  width: auto;
+  margin: 0;
+  min-width: 0;
+}
+
+.pageBarWorkspace .toolbar {
+  grid-column: 2;
+  grid-row: 1;
+  order: 3;
+  gap: var(--plugin-header-action-gap);
+}
+
+.pageBarWorkspace .pageTabList {
+  display: flex;
+  justify-content: flex-start;
+  width: max-content;
+  max-width: none;
+  min-width: 0;
+  background: transparent;
+  border-radius: 0;
+  gap: 22px;
+  padding: 0;
+  margin-inline: calc(-1 * var(--plugin-tab-inline-padding)) 0;
+  height: 36px;
+}
+
+.pageBarWorkspace .pageTabList button[role='tab'] {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  flex: none;
+  width: auto;
+  min-width: 44px;
+  white-space: nowrap;
+  padding: 0 var(--plugin-tab-inline-padding);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.pageBarWorkspace .pageTabList button[role='tab']:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.pageBarWorkspace .pageTabList button[role='tab'][aria-selected='true'] {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.pageBarWorkspace .pageTabList button[role='tab'][aria-selected='true']::after {
   content: '';
   position: absolute;
-  inset-inline: 0;
-  top: 0;
-  height: var(--plugin-header-compact-height);
+  inset: auto 0 -8px;
+  height: 2px;
+  background: var(--dsw-alias-label-primary);
+}
+
+@media (max-width: 767px) {
+  .pageBarWorkspace > .pageHead {
+    gap: 12px;
+  }
+
+  .pageBarWorkspace .pageTabList {
+    gap: 18px;
+  }
+}
+
+.pageBody > .myWorkspace {
+  width: calc(100cqw + 2 * var(--plugin-page-inset));
+  max-width: none;
+}
+
+.pageBody > .tabPanel,
+.pageBody > .tabPage {
+  width: 100%;
+  max-width: calc(var(--plugin-page-content-max) + 2 * var(--plugin-market-inset));
+  margin-inline: auto;
   box-sizing: border-box;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+  padding: 20px var(--plugin-market-inset) 48px;
+}
+
+.pageBody > .tabPage {
+  padding-top: 0;
+}
+
+.clientSyncFailure[data-full-width='true'] {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+  padding: 12px var(--plugin-market-inset);
+}
+
+.workspaceError {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+  padding: 16px var(--plugin-market-inset) 0;
+}
+
+.pageBody > [hidden] {
+  display: none;
 }
 
 .pageHead {
@@ -187,27 +307,12 @@
 
 .pageTitle {
   margin: 0;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
   font-size: 20px;
   font-weight: 500;
   line-height: 28px;
-}
-
-.pageIntro {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: 4px 0 0;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.infoButton {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  color: var(--dsw-alias-label-caption);
 }
 
 .toolbar {
@@ -382,17 +487,6 @@
   .groupMore:hover {
     color: var(--dsw-alias-label-secondary);
   }
-}
-
-.moreHead {
-  align-items: center;
-  gap: 8px;
-}
-
-.moreBack {
-  width: 28px;
-  padding: 0;
-  color: var(--dsw-alias-label-secondary);
 }
 
 /* Center the status label geometrically: beside larger titles the capsule's line-box offset shows. */
@@ -621,15 +715,27 @@
 }
 
 .bundleToggle {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: var(--bundle-toggle-gap);
 }
 
 .toggleProgress {
+  position: absolute;
+  z-index: 1;
+  top: 4px;
+  left: 4px;
   display: inline-flex;
-  width: var(--bundle-progress-size);
-  height: var(--bundle-progress-size);
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+}
+
+.toggleProgress[data-checked] {
+  left: auto;
+  right: 4px;
 }
 
 .progressAnnouncement {
@@ -1500,20 +1606,17 @@ label.registryOption {
    same drag ownership: it marks itself `data-window-drag`, so this row's own box
    is the window's draggable geometry. The detail container below stays
    content: marking it would drag the window over its text and form labels. */
-.detailTop,
-.moreHead {
-  display: flex;
-  /* The same top inset `.pageHead` carries, so the row starts at the window's
-     top edge and the strip above the detail content drags the window. */
-  padding-top: var(--plugin-page-top-inset);
-}
-
 .detailTop {
+  display: flex;
   flex-direction: column;
 }
 
-:global([data-platform='darwin']) .detailTop,
-:global([data-platform='darwin']) .moreHead {
+/* Top-level subpage headers start at the window's top edge and keep `.pageHead`'s clearance. */
+.detailTop[data-window-drag] {
+  padding-top: var(--plugin-page-top-inset);
+}
+
+:global([data-platform='darwin']) .detailTop[data-window-drag] {
   padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));
 }
 
@@ -1633,44 +1736,56 @@ label.registryOption {
   color: var(--dsw-alias-label-secondary);
 }
 
-/* A bundle's source facts: label at the start, value at the end, one ruled line each. */
+.versionInformation {
+  gap: 20px;
+}
+
+.versionOverview {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 12px;
+}
+
+/* Package source facts stack each label above its value. */
 .facts {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
   margin: 0;
 }
 
 .facts div {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 44px;
-  padding: 8px 2px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
 }
 
 .facts dt {
-  flex: none;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 20px;
   color: var(--dsw-alias-label-secondary);
 }
 
 .facts dd {
   min-width: 0;
+  max-width: 100%;
   margin: 0;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 20px;
-  text-align: end;
+  color: var(--dsw-alias-label-primary);
+  text-align: start;
   overflow-wrap: anywhere;
 }
 
 .facts code {
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--dsw-alias-bg-module-platform);
-  box-decoration-break: clone;
+  padding: 0;
+  border-radius: 0;
+  background: none;
   font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 12px;
+  font-size: inherit;
 }
 
 /* The way into a package's page. */
@@ -1824,11 +1939,10 @@ label.registryOption {
   padding-top: var(--plugin-page-top-inset);
 }
 
-/* Collapsing the sidebar moves those controls above the page; the compact bar then clears them. */
+/* Collapsing the sidebar moves those controls over the page; the compact bar keeps its 8px inset
+   and clears them through the inline padding above. */
 :global([data-platform='darwin']) :global([data-sidebar-collapsed]) .pageBar[data-compact]:not([data-natural]) .pageHead {
   --plugin-page-top-inset: 8px;
-
-  padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));
 }
 
 /* The collapsed bar's divider spans the page like the scrolled list and its scrollbar. */
@@ -1843,10 +1957,6 @@ label.registryOption {
 
 .pageBar[data-compact]:not([data-natural]) .pageHead {
   align-items: center;
-}
-
-.pageBar[data-compact]:not([data-natural]) .pageIntro {
-  display: none;
 }
 
 /* Visually hidden rather than removed, so the page keeps its only heading for assistive technology. */
@@ -1865,8 +1975,74 @@ label.registryOption {
 }
 
 .pageTabList {
+  display: flex;
   width: fit-content;
-  min-width: 240px;
+  max-width: 100%;
+  height: 34px;
+  gap: 24px;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.pageTabList > span[aria-hidden='true'] {
+  display: none;
+}
+
+.pageTabList button[role='tab'] {
+  flex: none;
+  align-self: stretch;
+  height: 100%;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 0 0 8px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition: color 180ms ease, border-bottom-color 180ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pageTabList button[role='tab'] {
+    transition: none;
+  }
+}
+
+/* Reserve the selected weight's inline width so toggling font-weight never shifts adjacent tabs. */
+.tabLabel {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.tabLabel::after {
+  content: attr(data-text);
+  font-weight: 500;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  user-select: none;
+  pointer-events: none;
+}
+
+.pageTabList button[role='tab']:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.pageTabList button[role='tab'][aria-selected='true'] {
+  border-bottom-color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+@media (hover: hover) {
+  .pageTabList button[role='tab']:hover {
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 @container plugin-page-bar (width < 600px) {
@@ -1898,24 +2074,10 @@ label.registryOption {
     padding-inline: 0;
   }
 
-  /* The icon actions keep their width; a wrapped update note stays within the head. */
+  /* The icon actions keep their width within the head. */
   .toolbar {
     flex-shrink: 0;
     max-width: 100%;
-  }
-
-  .updatesNote {
-    order: 3;
-    flex-basis: 100%;
-    min-width: 0;
-    white-space: normal;
-  }
-}
-
-/* Keep the usual tab width until the icon actions and their gaps need its space. */
-@container plugin-page-bar (width < 372px) {
-  .pageTabList {
-    min-width: 0;
   }
 }
 
@@ -1939,29 +2101,15 @@ label.registryOption {
   gap: 32px;
 }
 
-/* The list toolbar's sentence about a manual refresh or the last update check; its count keeps a fixed digit width. */
-.updatesNote {
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
-}
-
 /* The Refresh button's check count keeps its width while the digits change. */
 .refreshCount {
   font-variant-numeric: tabular-nums;
 }
 
-.updatesNote[data-tone='info'] {
-  color: var(--dsw-alias-state-business-primary);
-}
-
-.updatesNote[data-tone='error'] {
-  color: var(--dsw-alias-state-error-primary);
-}
-
 /* A bundle's Versions section: one summary row that unfolds into the newer versions or the registries asked. */
 .versionPanel {
   container-type: inline-size;
+  container-name: plugin-version-panel;
   overflow: hidden;
   border: 0.5px solid var(--dsw-alias-settings-card-stroke);
   border-radius: var(--dsw-radius-xl);
@@ -2049,13 +2197,13 @@ button.versionSummary:focus-visible {
 }
 
 .versionSummaryTitle {
-  font-size: 14px;
+  font-size: 13px;
   line-height: 20px;
   font-weight: 500;
 }
 
 .versionSummarySub {
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
   overflow-wrap: anywhere;
@@ -2066,9 +2214,41 @@ button.versionSummary:focus-visible {
   flex: none;
   align-items: center;
   gap: 8px;
-  font-size: 12.5px;
-  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
   white-space: nowrap;
+}
+
+@container plugin-version-panel (max-width: 320px) {
+  .versionSummary {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr);
+    column-gap: 10px;
+    row-gap: 12px;
+  }
+
+  .versionSummary > .versionGlyph {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
+  }
+
+  .versionSummary > .versionSummaryText {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .versionSummary > .versionSummaryEnd {
+    grid-column: 2;
+    grid-row: 2;
+    gap: 6px;
+    justify-self: start;
+    justify-content: flex-start;
+    max-width: 100%;
+    flex-wrap: wrap;
+    white-space: normal;
+  }
 }
 
 .versionBody {

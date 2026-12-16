@@ -9,7 +9,10 @@ import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PluginTab } from '../src/client/tab-ledger.ts'
 import type { ConfigLedger } from '../src/client/config-ledger.ts'
-import { installable, offeredRegistries, packageView, PluginManagerController, rowKey, sortPackages, updateCandidate } from '../src/client/manager-store.ts'
+import {
+  installable, offeredRegistries, packageView, PluginManagerController,
+  rowKey, sortPackages, updateCandidate,
+} from '../src/client/manager-store.ts'
 
 const INCOMPATIBLE = { name: 'dsh-late', version: '2.0.0', runtimeVersion: '0.1.0', requirements: { '@deepseek-ai/dsh': '^0.2.0' } }
 const ROW_ENTRY = 'include:sidebar' as PluginEntryId
@@ -73,7 +76,7 @@ function deferred<T>() {
 
 /** A configuration ledger with nothing registered, as the page binds it beside the store. */
 const NO_CONFIG: HostObservable<ConfigLedger> = {
-  getSnapshot: () => ({ items: [], bundles: new Set(), rows: new Set(), sections: [] }),
+  getSnapshot: () => ({ items: [], itemControls: new Set(), bundles: new Set(), rows: new Set(), sections: [] }),
   subscribe: () => () => {},
 }
 
@@ -109,7 +112,10 @@ function bench(overrides: Partial<Record<string, ReturnType<typeof vi.fn>>> = {}
   const state = () => controller.getSnapshot()
   /** The request id of the run the dialog just handed to the Host. */
   const started = async (): Promise<PluginInstallRequestId> => {
-    await vi.waitFor(() => { expect(state().install.phase).toBe('starting') })
+    await vi.waitFor(() => {
+      expect(state().install.phase).toBe('starting')
+      expect(state().install.requestId).toBeDefined()
+    })
     return state().install.requestId as PluginInstallRequestId
   }
   return { plugins, inventory, probe, controller, face, state, started, track }
@@ -2032,12 +2038,63 @@ it('installs an absent Official entry directly at the host target and enables it
   const { controller, plugins, face, state } = bench({ listBundles: vi.fn().mockResolvedValue(ok([CATALOG])) })
   await controller.load()
   face.setEnabled(CATALOG.name, true)
+  expect(state().install.confirmed).toEqual({ title: CATALOG.name, version: '2.0.0' })
   await vi.waitFor(() => { expect(plugins.installBundle).toHaveBeenCalledOnce() })
   expect(plugins.inspect).not.toHaveBeenCalled()
   expect(plugins.installBundle).toHaveBeenCalledWith(CATALOG.installTarget!.spec, {
     enabled: true, saveExact: true, requestId: state().install.requestId, registry: null,
   })
   expect(state().install.subject).toMatchObject({ selection: true, saveExact: true, version: '2.0.0' })
+})
+
+it('uses the localized bundle title as the confirmed install label when catalog metadata provides one', async () => {
+  const titled: BundleInfo = { ...CATALOG, meta: { title: { en: 'Codex Subagent', zh: 'Codex 子智能体' } } }
+  const { controller, plugins, face, state } = bench({ listBundles: vi.fn().mockResolvedValue(ok([titled])) })
+  await controller.load()
+  face.update(titled.name)
+  expect(state().install.phase).toBe('starting')
+  expect(state().install.confirmed).toEqual({ title: 'Codex Subagent', version: '2.0.0' })
+  await vi.waitFor(() => { expect(plugins.installBundle).toHaveBeenCalledOnce() })
+})
+
+it('cancels a catalog install cleanly while still waiting for registries before the Host request starts', async () => {
+  const registries = deferred<ReturnType<typeof ok<typeof REGISTRIES>>>()
+  const { controller, plugins, face, state, track } = bench({
+    listBundles: vi.fn().mockResolvedValue(ok([CATALOG])),
+    registries: vi.fn(() => registries.promise),
+  })
+  onTestFinished(() => { registries.resolve(ok(REGISTRIES)) })
+  await controller.load()
+  face.update(CATALOG.name)
+  expect(state().install.phase).toBe('starting')
+  expect(state().install.requestId).toBeUndefined()
+  face.cancelInstall()
+  expect(state().install.phase).toBe('idle')
+  expect(plugins.cancelInstall).not.toHaveBeenCalled()
+  registries.resolve(ok(REGISTRIES))
+  await new Promise((resolve) => { setImmediate(resolve) })
+  expect(plugins.installBundle).not.toHaveBeenCalled()
+  expect(track).toHaveBeenCalledWith('install_plugin_result', expect.objectContaining({ is_success: false, error_reason: 'user_cancelled' }))
+})
+
+it('retains Host registry and fastest-mirror selection during catalog install pre-request starting phase', async () => {
+  const mirror = 'https://registry.npmmirror.com/'
+  const { controller, plugins, face } = bench({
+    listBundles: vi.fn().mockResolvedValue(ok([CATALOG])),
+    registries: vi.fn().mockResolvedValue(ok({
+      registry: null,
+      fallbackRegistries: [mirror],
+      resolved: 'https://registry.npmjs.org/',
+    })),
+    fastest: vi.fn().mockResolvedValue(ok(mirror)),
+  })
+  await controller.load()
+  face.update(CATALOG.name)
+  await vi.waitFor(() => { expect(plugins.installBundle).toHaveBeenCalledOnce() })
+  expect(plugins.installBundle).toHaveBeenCalledWith(CATALOG.installTarget!.spec, expect.objectContaining({
+    registry: mirror,
+    saveExact: true,
+  }))
 })
 
 it.each(['before', 'after'] as const)('reports one Official toggle when inventory refresh finishes %s installation', async (order) => {
@@ -2176,11 +2233,11 @@ it('reopens one Official operation through registry preparation and installation
   })
   await controller.load()
   face.setEnabled(CATALOG.name, true)
-  expect(state().install.phase).toBe('checking')
+  expect(state().install.phase).toBe('starting')
   face.setEnabled(CATALOG.name, true)
   expect(plugins.registries).toHaveBeenCalledOnce()
   registries.resolve(ok(REGISTRIES))
-  await vi.waitFor(() => { expect(state().install.phase).toBe('starting') })
+  await vi.waitFor(() => { expect(state().install.requestId).toBeDefined() })
   face.update(CATALOG.name)
   expect(plugins.installBundle).toHaveBeenCalledOnce()
   installing.resolve(ok({ ...APPLIED, bundle: CATALOG.name }))
@@ -2484,6 +2541,7 @@ describe('version checks and updates', () => {
     await new Promise((resolve) => { setTimeout(resolve, 0) })
     expect(listVersions).not.toHaveBeenCalled()
   })
+
 })
 
 
