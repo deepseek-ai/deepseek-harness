@@ -109,9 +109,7 @@
   },
   "apps/desktop/src/command-management.ts": {
     "16be4a6299c2a252db9a9db5a31a23f9f2c6720ad2daf0f925cc71c206cc9bc6": 1,
-    "399c7aa5f6fa7393e10a3b41315a66852c061f277fe1a5fcb365eb8d71b3beeb": 1,
     "8c75996fc469ce5efdb40371f168aa643ccba4ab13e80d7832c3fe65479b3c88": 1,
-    "cb8de7505b6e92da2ad4a73133b354852827a2edea64fb7ebd0966e98d401dad": 1,
     "f5bfc0eadd16dcfa5c3074015f34d60a28e9ad5fdecd914735605c2057c5a1ab": 1
   },
   "apps/desktop/src/command-manager-entry.ts": {

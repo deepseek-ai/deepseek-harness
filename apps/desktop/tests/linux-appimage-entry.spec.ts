@@ -2,12 +2,12 @@ import { mkdir, mkdtemp, readFile, readlink, rm, symlink, unlink, writeFile } fr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { installLinuxAppImageEntry } from '../src/linux-appimage-entry.ts'
+import { adoptMovedAppImage, installLinuxAppImageEntry } from '../src/linux-appimage-entry.ts'
 
 const fixtures: string[] = []
 afterEach(async () => { await Promise.all(fixtures.splice(0).map(dir => rm(dir, { recursive: true, force: true }))) })
 
-it('registers the outer AppImage, refreshes a moved image, and preserves an externally managed entry', async () => {
+it.runIf(process.platform === 'linux')('registers the outer AppImage, refreshes a moved image, and preserves an externally managed entry', async () => {
   const root = await mkdtemp(join(tmpdir(), 'appimage-entry-'))
   fixtures.push(root)
   const original = join(root, 'downloads/My 100%.AppImage')
@@ -35,18 +35,31 @@ it('registers the outer AppImage, refreshes a moved image, and preserves an exte
   await symlink(missing, entry)
   await installLinuxAppImageEntry(data, moved, resources, refresh)
   expect(await readlink(entry)).toBe(missing)
-  expect(await readlink(launch)).toBe(original)
+  expect(await readlink(launch)).toBe(moved)
   await unlink(entry)
   await installLinuxAppImageEntry(data, moved, resources, refresh)
   expect(await readFile(entry, 'utf8')).toBe(previous)
   expect(await readlink(launch)).toBe(moved)
   await writeFile(entry, '[Desktop Entry]\nExec=user-launcher %u\n')
   await installLinuxAppImageEntry(data, '/another/AppImage', resources, refresh)
-  refresh.mockRejectedValueOnce(Object.assign(new Error('update-desktop-database missing'), { code: 'ENOENT' }))
-  await expect(installLinuxAppImageEntry(data, '/another/AppImage', resources, refresh)).rejects.toMatchObject({ code: 'ENOENT' })
-  expect(await readlink(launch)).toBe(moved)
+  expect(refresh).toHaveBeenCalledTimes(3)
+  expect(await readlink(launch)).toBe('/another/AppImage')
   expect(await readFile(entry, 'utf8')).toBe('[Desktop Entry]\nExec=user-launcher %u\n')
-  await unlink(launch)
+  await unlink(entry)
+  const custom = join(root, 'custom.desktop')
+  await symlink(custom, entry)
+  await installLinuxAppImageEntry(data, original, resources, refresh)
+  expect(await readlink(entry)).toBe(custom)
+  expect(await readlink(launch)).toBe(original)
+  await writeFile(custom, previous)
+  await installLinuxAppImageEntry(data, moved, resources, refresh)
+  expect(await readlink(entry)).toBe(custom)
+  expect(refresh).toHaveBeenCalledTimes(3)
+  await unlink(entry)
+  refresh.mockRejectedValueOnce(Object.assign(new Error('missing utility'), { code: 'ENOENT' }))
+  await expect(installLinuxAppImageEntry(data, updated, resources, refresh)).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(await readlink(launch)).toBe(updated)
+  expect(await readFile(entry, 'utf8')).toBe(previous)
   await writeFile(entry, '[Desktop Entry]\nExec=/old.AppImage %u\nX-DeepSeek-Harness-Managed=true\n')
   await installLinuxAppImageEntry(data, updated, resources, refresh)
   expect(await readFile(entry, 'utf8')).toBe(previous)
@@ -55,4 +68,40 @@ it('registers the outer AppImage, refreshes a moved image, and preserves an exte
   await writeFile(launch, 'user file')
   await expect(installLinuxAppImageEntry(data, '/another.AppImage', resources, refresh)).rejects.toThrow()
   expect(await readFile(launch, 'utf8')).toBe('user file')
+})
+
+it.runIf(process.platform === 'linux')('adopts only an executable same-build move and updates the install path after download', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'appimage-move-'))
+  fixtures.push(root)
+  const old = join(root, 'old')
+  const image = join(root, 'new image')
+  const launch = join(root, 'deepseek-harness/launch')
+  await mkdir(join(root, 'deepseek-harness'))
+  await symlink(old, launch)
+  await writeFile(old, 'first', { mode: 0o755 })
+  await writeFile(image, 'second', { mode: 0o755 })
+  const environment = { APPIMAGE: old }
+  const data = { appImagePath: image, appVersion: '1.0.1' }
+  const adopt = (payload: unknown) => adoptMovedAppImage(root, '1.0.1', payload, environment)
+  await adopt(data)
+  expect(await readlink(launch)).toBe(old)
+  await unlink(old)
+  for (const payload of [null, {}, { ...data, appVersion: '1.0.2' }, { ...data, appImagePath: 'relative' },
+    { ...data, appImagePath: root }, { ...data, appImagePath: 12 }]) await adopt(payload)
+  await expect(adopt({ ...data, appImagePath: join(root, 'missing') })).rejects.toMatchObject({ code: 'ENOENT' })
+  const plain = join(root, 'plain')
+  await writeFile(plain, 'not executable', { mode: 0o600 })
+  await expect(adopt({ ...data, appImagePath: plain })).rejects.toMatchObject({ code: 'EACCES' })
+  expect(environment.APPIMAGE).toBe(old)
+  expect(await readlink(launch)).toBe(old)
+  await adopt(data)
+  expect(await readlink(launch)).toBe(image)
+  expect(environment.APPIMAGE).toBe(image)
+  await unlink(launch)
+  await writeFile(launch, 'occupied')
+  await unlink(image)
+  await writeFile(old, 'again', { mode: 0o755 })
+  await expect(adopt({ ...data, appImagePath: old })).rejects.toThrow()
+  expect(environment.APPIMAGE).toBe(image)
+  expect(await readFile(launch, 'utf8')).toBe('occupied')
 })
