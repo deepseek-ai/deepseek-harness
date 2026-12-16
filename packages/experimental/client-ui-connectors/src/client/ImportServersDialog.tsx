@@ -3,7 +3,9 @@
  * with the picks to import, the confirmation of the local commands among the picks, and the outcome of each picked
  * server when one of them was not imported.
  */
-import { useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import {
+  useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode,
+} from 'react'
 import {
   Button, Checkbox, Modal, RiskConfirmation, StateDot, Tag, Tooltip, focusWithoutRing, type StateDotState,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -226,10 +228,23 @@ interface ThumbPlace {
   readonly slides: boolean
 }
 
+/** The button of a track that shows keyboard focus. A pointer focuses the button it presses without showing it. */
+function keyed(root: HTMLElement): HTMLElement | undefined {
+  const focused = root.querySelector<HTMLElement>(':focus')
+  return focused?.matches(':focus-visible') === true ? focused : undefined
+}
+
+/** Scrolls a track so that one of its buttons lies at its middle, as far as the track's ends allow. */
+function center(root: HTMLElement, button: HTMLElement, behavior: ScrollBehavior): void {
+  root.scrollTo({ left: button.offsetLeft + (button.offsetWidth - root.clientWidth) / 2, behavior })
+}
+
 /**
  * The switch that chooses the file whose list shows: one button per file on a track, and a thumb that slides under
  * the pressed button. A track too narrow for its buttons keeps them on one line and scrolls sideways: it fades at an
- * edge past which a button lies, and a press or a change of width brings the pressed button to its middle.
+ * edge past which a button lies, and a press or a change of width brings the pressed button to its middle. A button
+ * that shows keyboard focus is brought there instead, when it takes the focus and when a width changes; scrolling at
+ * a pointer's focus could move the button from under the pointer before its click.
  */
 function SourceSwitch({ kinds, shown, disabled, t, onShow }: {
   readonly kinds: readonly ImportSourceKind[]
@@ -260,9 +275,14 @@ function SourceSwitch({ kinds, shown, disabled, t, onShow }: {
     if (root == null || pressed == null) return
     const { offsetLeft: left, offsetWidth: width } = pressed
     setThumb(placed => ({ left, width, slides: press && placed !== undefined }))
-    root.scrollLeft = left + (width - root.clientWidth) / 2
+    center(root, keyed(root) ?? pressed, 'auto')
     fade()
   }, [fade])
+  const follow = useCallback((event: FocusEvent<HTMLDivElement>): void => {
+    const button = keyed(event.currentTarget)
+    // At once: Chromium can stop a smooth scroll short of its end when the next one follows it closely, as while Tab is held.
+    if (button !== undefined) center(event.currentTarget, button, 'instant')
+  }, [])
   useLayoutEffect(() => { place(true) }, [place, shown])
   useLayoutEffect(() => {
     const root = track.current
@@ -279,7 +299,7 @@ function SourceSwitch({ kinds, shown, disabled, t, onShow }: {
     : { '--dsh-thumb-left': `${String(thumb.left)}px`, '--dsh-thumb-width': `${String(thumb.width)}px` } as CSSProperties
   return (
     <div className={css.sources} role="group" aria-label={t('import.sources')}>
-      <div ref={track} className={classes} onScroll={fade}>
+      <div ref={track} className={classes} onScroll={fade} onFocus={follow}>
         <span aria-hidden="true" className={thumb?.slides === true ? `${css.thumb} ${css.slides}` : css.thumb} style={placed} />
         {kinds.map(kind => (
           <SourceButton key={kind} kind={kind} pressed={kind === shown} disabled={disabled} t={t} onShow={onShow} />

@@ -18,6 +18,16 @@ import type { ImportBlock, ImportItem, ImportResult, ImportSource } from '../src
 
 afterEach(cleanup)
 
+/** The behavior of the last scroll that `scrollTo` made. */
+let scrolledAs: ScrollBehavior | undefined
+// jsdom has no `scrollTo` on an element; this one moves `scrollLeft`, which `layOut` measures.
+Object.defineProperty(Element.prototype, 'scrollTo', {
+  value(this: Element, to: ScrollToOptions): void {
+    scrolledAs = to.behavior
+    this.scrollLeft = to.left as number
+  },
+})
+
 const t = ((key: ConnectorsLocaleKey, params?: Record<string, string>): string =>
   Object.entries(params ?? {}).reduce<string>((text, [name, value]) => text.replaceAll(`{${name}}`, value), en[key])) as ImportServersOverlayProps['t']
 
@@ -89,6 +99,29 @@ function layOut(width: number): { width: number } {
   })
   onTestFinished(() => { vi.restoreAllMocks() })
   return room
+}
+
+/**
+ * Stand in for the browser's `ResizeObserver`, which jsdom lacks.
+ * @returns the observers that the renders create, each with what it observes and the call that reports a changed width.
+ */
+function watchWidths(): { resized: () => void; observed: Element[] }[] {
+  const observers: { resized: () => void; observed: Element[] }[] = []
+  vi.stubGlobal('ResizeObserver', class {
+    private readonly observed: Element[] = []
+    constructor(callback: () => void) { observers.push({ resized: callback, observed: this.observed }) }
+    observe(element: Element): void { this.observed.push(element) }
+    disconnect(): void { this.observed.length = 0 }
+  })
+  onTestFinished(() => { vi.unstubAllGlobals() })
+  return observers
+}
+
+/** Move focus to a button as the Tab key does. jsdom matches `:focus-visible` on no element, so the button answers. */
+function tabTo(button: HTMLElement): void {
+  const matches = button.matches.bind(button)
+  vi.spyOn(button, 'matches').mockImplementation(selector => selector === ':focus-visible' || matches(selector))
+  act(() => { button.focus() })
 }
 const BLOCKED = en['import.tag.blocked']
 const project = (folder: string): string => t('import.project', { project: folder })
@@ -249,14 +282,7 @@ describe('ImportServersDialog', () => {
   })
 
   it('moves the thumb without a slide, and brings the pressed button back to the middle, when a width changes', () => {
-    const observers: { resized: () => void; observed: Element[] }[] = []
-    vi.stubGlobal('ResizeObserver', class {
-      private readonly observed: Element[] = []
-      constructor(callback: () => void) { observers.push({ resized: callback, observed: this.observed }) }
-      observe(element: Element): void { this.observed.push(element) }
-      disconnect(): void { this.observed.length = 0 }
-    })
-    onTestFinished(() => { vi.unstubAllGlobals() })
+    const observers = watchWidths()
     const room = layOut(500)
     const { onClose } = renderDialog(preview(fiveSources()))
     const [observer] = observers.filter(({ observed }) => observed.includes(track()))
@@ -271,6 +297,32 @@ describe('ImportServersDialog', () => {
     cleanup()
     expect(observer?.observed).toEqual([])
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('brings a button to the middle of a narrow track at once when it takes keyboard focus, and leaves the thumb with the pressed button', () => {
+    layOut(294)
+    renderDialog(preview(fiveSources()))
+    // A pointer focuses the button it presses before the click: the track stays until the press.
+    act(() => { toolButton(ANTIGRAVITY).focus() })
+    expect([track().scrollLeft, scrolledAs]).toEqual([0, 'auto'])
+    tabTo(toolButton(KIMI))
+    expect([shown(), thumb(), track().scrollLeft, scrolledAs]).toEqual([CODEX, { left: '4px', width: '65px', slides: false }, 75, 'instant'])
+    // A press scrolls as the stylesheet says, which is a smooth scroll where motion is not reduced.
+    fireEvent.click(toolButton(KIMI))
+    expect([shown(), track().scrollLeft, scrolledAs]).toEqual([KIMI, 75, 'auto'])
+  })
+
+  it('keeps the button that shows keyboard focus in the middle, and the thumb with the pressed button, when a width changes', () => {
+    const observers = watchWidths()
+    const room = layOut(500)
+    renderDialog(preview(fiveSources()))
+    const [observer] = observers.filter(({ observed }) => observed.includes(track()))
+    tabTo(toolButton(ANTIGRAVITY))
+    expect(track().scrollLeft).toBe(0)
+
+    room.width = 294
+    act(() => { observer?.resized() })
+    expect([shown(), thumb(), track().scrollLeft]).toEqual([CODEX, { left: '4px', width: '65px', slides: false }, 139])
   })
 
   it('opens on the first file that holds a server, and says in a list\'s place why its file lists none', () => {
