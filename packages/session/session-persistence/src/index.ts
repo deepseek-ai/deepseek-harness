@@ -10,11 +10,12 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import type { SessionEvent, SessionHeader, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionHandle, SessionAccess } from './handle.ts'
 import type { SessionLocation } from './errors.ts'
-import type { SessionPersistenceRevision } from './revision.ts'
+import type { SessionPersistenceId, SessionPersistenceRevision } from './revision.ts'
 
 // Re-export the metadata vocabulary so Consumers import it from the Service Definition.
 export type { SessionHeader } from '@deepseek-ai/dsh-session'
 export { SessionPersistenceRevision } from './revision.ts'
+export type { SessionPersistenceId } from './revision.ts'
 export type {
   SessionAccess,
   SessionHandle,
@@ -180,7 +181,26 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     sessionPersistence: SessionPersistence
   }
+
+  interface Events {
+    /**
+     * Coalesced notification that one or more Sessions' durable representations changed
+     * in the mounted persistence backend (materialization, batch append, format or store
+     * migration, cold-archive restoration, or deletion). Emissions are batched over a
+     * coalescing window (at most 5 Hz) and drained immediately on `drainFlushed()`,
+     * service-wide `flush()`, or service teardown. Derived indexes reconcile the
+     * reported Sessions by point `stat` without full-store listings.
+     * @param sessionIds - deduplicated stored Session identities flushed in the window.
+     * @mode emit
+     */
+    'session-persistence/flush'(sessionIds: readonly SessionId[]): void
+  }
 }
+
+type FlushListener = (sessionIds: readonly SessionId[]) => unknown
+
+/** Coalescing window (200 ms = 5 Hz max) for `session-persistence/flush` emissions. */
+const SESSION_PERSISTENCE_FLUSH_INTERVAL_MS = 200
 
 /**
  * Durable append-only session storage addressed through per-session handles.
@@ -205,9 +225,63 @@ declare module '@deepseek-ai/cordis' {
 export abstract class SessionPersistence extends Service {
   /** Process-local instance identity, stable through Context proxies and distinct after service replacement. */
   readonly identity: symbol = Symbol('sessionPersistence')
+  /** Stable, provider-qualified identity of the logical store when known; equal values allow sharing derived caches. */
+  readonly persistenceId: SessionPersistenceId | undefined
+  private readonly flushedIds = new Set<SessionId>()
+  private flushTimer: ReturnType<typeof setTimeout> | undefined
 
-  constructor(ctx: Context) {
+  /**
+   * @param ctx - plugin context.
+   * @param location - backend location (`{ kind, path }`) of the logical store, when known.
+   */
+  constructor(ctx: Context, location?: SessionLocation) {
     super(ctx, 'sessionPersistence')
+    // Backends pass an absolute root, so equal stores yield equal identities.
+    this.persistenceId = location === undefined ? undefined : JSON.stringify([location.kind, location.path]) as SessionPersistenceId
+    ctx.effect(() => () => { this.drainFlushed() }, 'sessionPersistence.flushNotifications')
+  }
+
+  /**
+   * Record that a Session's durable representation changed in this backend,
+   * coalescing emissions across the `SESSION_PERSISTENCE_FLUSH_INTERVAL_MS` window.
+   * Does nothing while no `session-persistence/flush` listener is registered.
+   * @param sessionId - stored Session identity.
+   */
+  protected notifyFlushed(sessionId: SessionId): void {
+    // Without a listener, nothing is recorded and no window opens, so an idle backend keeps no timer; a later
+    // listener reconciles from its own scan.
+    if (!this.ctx.events._hooks['session-persistence/flush']?.length) return
+    this.flushedIds.add(sessionId)
+    if (this.flushTimer !== undefined) return
+    const timer = setTimeout(() => {
+      this.flushTimer = undefined
+      this.drainFlushed()
+    }, SESSION_PERSISTENCE_FLUSH_INTERVAL_MS)
+    timer.unref()
+    this.flushTimer = timer
+  }
+
+  /**
+   * Immediately emit any coalesced `session-persistence/flush` notifications
+   * with per-listener containment and clear the pending window timer. A derived
+   * index calls it before it trusts its view of the store.
+   */
+  drainFlushed(): void {
+    if (this.flushTimer !== undefined) {
+      clearTimeout(this.flushTimer)
+      this.flushTimer = undefined
+    }
+    if (this.flushedIds.size === 0) return
+    const batch = [...this.flushedIds]
+    this.flushedIds.clear()
+    const callbacks = [...this.ctx.events.dispatch('emit', ['session-persistence/flush', batch])] as FlushListener[]
+    for (const callback of callbacks) {
+      try {
+        callback(batch)
+      } catch (error: unknown) {
+        this.ctx.logger.warn(`session-persistence/flush listener threw: ${String(error)}`)
+      }
+    }
   }
 
   /**

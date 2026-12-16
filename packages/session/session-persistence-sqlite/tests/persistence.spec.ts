@@ -12,11 +12,12 @@ runPersistenceContract('sqlite', async () => {
   const fixture = await persistenceFixture()
   const backend = await fixture.mount('sqlite')
   return {
+    context: backend.context,
     persistence: backend.persistence,
-    dispose: () => backend.context.fiber.dispose(),
+    dispose: () => backend.provider.dispose(),
     reopen: async () => {
       const reopened = await fixture.mount('sqlite')
-      return { persistence: reopened.persistence, dispose: () => reopened.context.fiber.dispose() }
+      return { persistence: reopened.persistence, dispose: () => reopened.provider.dispose() }
     },
   }
 })

@@ -308,6 +308,7 @@ export const EVENT_SCOPE_PAGE: Record<string, string> = {
   'permission-presets': 'permission-presets.md',
   'ptc-runtime': 'ptc-runtime.md',
   'session': 'session.md',
+  'session-persistence': 'persistence.md',
   'timeline': 'session.md',
   'settings': 'settings.md',
   'skills': 'skills.md',

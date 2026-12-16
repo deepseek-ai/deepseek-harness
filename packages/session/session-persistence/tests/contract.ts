@@ -11,6 +11,7 @@
  * @module @deepseek-ai/dsh-session-persistence/tests/contract
  */
 
+import type { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it } from 'vitest'
 import { SessionSeq, SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
@@ -34,6 +35,8 @@ interface ContractBackendInstance {
 
 /** A backend under test: the primary instance plus optional storage-level capabilities. */
 export interface ContractBackend extends ContractBackendInstance {
+  /** Context that owns the mounted persistence provider. */
+  readonly context: Context
   /**
    * Open a FRESH backend instance over the SAME storage, as another process
    * would after this one exits. Enables the cross-instance visibility and
@@ -579,7 +582,9 @@ export function runPersistenceContract(name: string, make: () => Promise<Contrac
     })
 
     it('stat and list agree on stable revisions that change after an append', async () => {
-      const { persistence, dispose } = await make()
+      const { context, persistence, dispose } = await make()
+      const batches: (readonly SessionId[])[] = []
+      const off = context.on('session-persistence/flush', (ids) => { batches.push(ids) })
       try {
         const m = meta('revisions', '/work')
         const writer = await persistence.create(m)
@@ -607,8 +612,24 @@ export function runPersistenceContract(name: string, make: () => Promise<Contrac
         await writer.close()
 
         expect(await persistence.stat(brandString<SessionId>('absent-stat'))).toBeUndefined()
+
+        // Direct handle writes coalesce into `session-persistence/flush` on the provider's Context.
+        const direct = await persistence.create(meta('direct-stored', '/work'))
+        await direct.flush()
+        await direct.append(oneTurnLog())
+        await direct.close()
+        await persistence.flush()
+        expect(batches.flat()).toContain(brandString<SessionId>('direct-stored'))
+        // An unclosed write handle with buffered events drains and flushes its notification during provider dispose().
+        const unclosed = await persistence.create(meta('dispose-drained', '/work'))
+        await unclosed.append(oneTurnLog())
       } finally {
-        await dispose()
+        try {
+          await dispose()
+          expect(batches.flat()).toContain(brandString<SessionId>('dispose-drained'))
+        } finally {
+          off()
+        }
       }
     })
   })
