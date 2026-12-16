@@ -94,13 +94,11 @@ export function registerTestAgent(ctx: Context, agent: Agent): ReturnType<Contex
  * @returns the registered Agent, announced with `agent/created`.
  */
 export async function registerScopedAgent(ctx: Context, session: Session, options: Agent['options'] = {}): Promise<Agent> {
-  let scoped: Context | undefined
+  // Minted below, before the Agent leaves this function.
+  let scoped!: Context
   const value: Agent = {
     id: session.id, options, session, model: unsupportedModel(), inbox: unsupportedInbox(), status: 'idle',
-    get ctx(): Context {
-      if (scoped === undefined) throw new Error('the Agent scope is not minted yet')
-      return scoped
-    },
+    get ctx(): Context { return scoped },
     followup: () => {}, steer: () => {}, inject: () => {}, send: () => {}, cancel() {},
     runMaintenance: task => task(new AbortController().signal),
     whenIdle: () => Promise.resolve(),
