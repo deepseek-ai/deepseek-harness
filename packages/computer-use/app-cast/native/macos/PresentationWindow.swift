@@ -44,31 +44,39 @@ private func windowInfo(_ id: CGWindowID) -> [String: Any]? {
     (CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]])?.first
 }
 
-/// Each pass keeps windows without another candidate on the path to the root. Only the first pass's
-/// survivors can cover another window in the second pass.
+/// Both hierarchies see the full live set. A window presents itself only if neither hides it.
 func presentationTargets(_ live: Set<CGWindowID>, axOwners: [CGWindowID: Set<CGWindowID>],
                          sameProcess: (CGWindowID) throws -> Bool) throws -> [CGWindowID: CGWindowID] {
-    func filter(_ candidates: Set<CGWindowID>, parent: (CGWindowID) -> CGWindowID?) throws -> [CGWindowID: CGWindowID] {
-        var targets: [CGWindowID: CGWindowID] = [:]
-        for window in candidates {
-            var current = window, target = window
+    func hiddenBy(_ parent: (CGWindowID) -> CGWindowID?) throws -> [CGWindowID: CGWindowID] {
+        var hidden: [CGWindowID: CGWindowID] = [:]
+        for window in live {
+            var current = window
             var seen: Set<CGWindowID> = [window]
             while let next = parent(current), next != 0, try sameProcess(next) {
-                guard seen.insert(next).inserted else { target = window; break }
-                if candidates.contains(next) { target = next }
+                guard seen.insert(next).inserted else { hidden[window] = nil; break }
+                if live.contains(next) { hidden[window] = next }
                 current = next
             }
-            targets[window] = target
         }
-        return targets
+        return hidden
     }
 
-    let server = try filter(live) { windowParent?($0) }
-    let ax = try filter(Set(server.values)) { id in
+    let server = try hiddenBy { windowParent?($0) }
+    let ax = try hiddenBy { id in
         guard let owners = axOwners[id], owners.count == 1 else { return nil }
         return owners.first
     }
-    return server.mapValues { ax[$0] ?? $0 }
+    // Either hierarchy can hide a window. A tie uses the WindowServer ancestor for the overlay.
+    let hidden = server.merging(ax) { serverOwner, _ in serverOwner }
+    var targets = hidden
+    for window in live {
+        var current = window
+        var seen = Set<CGWindowID>()
+        while let next = hidden[current], seen.insert(current).inserted { current = next }
+        // A cycle across the two hierarchies has no visible target. Keep every member hidden.
+        if hidden[current] == nil { targets[window] = current }
+    }
+    return targets
 }
 
 /// A new window keeps its own capture. Rechecking a live capture selects its current preview.

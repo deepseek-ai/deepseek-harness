@@ -29,7 +29,7 @@ function launch(executable, onMessage, args = [], onDiagnostic) {
   return { child, async stop() { if (child.exitCode === null) child.kill(); await exited } }
 }
 
-test('WindowServer filters first and only its survivors can hide another window through AX', {
+test('a live ancestor in either hierarchy hides a window even if that ancestor is itself hidden', {
   skip: process.platform !== 'darwin',
 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-cast-parents-'))
@@ -39,7 +39,11 @@ test('WindowServer filters first and only its survivors can hide another window 
       path('window-parents.swift'), '-o', fixture], { cwd: dir, stdio: 'inherit' })
     const result = JSON.parse(execFileSync(fixture, { cwd: dir, encoding: 'utf8', timeout: 30000 }))
     assert.deepEqual(result.selections, [[0], [1], [0], [1, 2], [0], [0], [1], [0, 4]])
-    assert.deepEqual(result.ordered, [0, 4])
+    assert.deepEqual(result.serverThenAX, [0, 0, 0])
+    assert.deepEqual(result.axThenServer, [4, 4, 4])
+    assert.deepEqual(result.opposite, [])
+    assert.deepEqual(result.independent, [4])
+    assert.deepEqual(result.afterRemoval, [0])
     assert.deepEqual(result.axOnly, [1])
     assert.deepEqual(result.includeChildren, [true, false, false, false, true])
   } finally {
