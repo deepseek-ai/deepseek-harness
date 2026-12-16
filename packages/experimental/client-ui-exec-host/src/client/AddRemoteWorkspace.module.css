@@ -1,0 +1,84 @@
+/* The dialog never grows past the viewport's padding box: on a short viewport its list of hosts takes what the title
+   and the description leave, and scrolls. For that, each flex item between the dialog and the list must be allowed
+   to shrink: the content column, and the Modal's body, which wraps the list as the column's last element. */
+.dialog {
+  max-height: 100%;
+}
+
+.content {
+  min-height: 0;
+}
+
+.content > :last-child {
+  min-height: 0;
+}
+
+/* The rows bleed by their own inset, so each name starts on the dialog's text axis. A long list of hosts scrolls
+   under the title: eight rows and half of the ninth show, and the cut row says that more follow. */
+.places {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  max-height: calc(8.5 * 34px);
+  margin: 0 -8px;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.places > li {
+  flex: none;
+}
+
+/* One host: the directory dialog's row treatment at the dialog's 13px row size. A name wraps rather than hiding its
+   end, which is often the part that tells two hosts apart. */
+.place {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.place:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .place:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+/* The handle that tells apart two hosts with one display name. */
+.handle {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* Why the last choice led nowhere, above the hosts to choose again. */
+.notice {
+  flex: none;
+  margin: 0 0 12px;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.missing {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  line-height: 22px;
+}

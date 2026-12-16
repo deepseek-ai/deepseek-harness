@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-插入执行主机注册表、至少一个执行主机提供方和本插件。[执行主机 bundle](../client-ui-exec-host/README.zh.md) 会插入这三者：它为用户 SSH 配置中的每个具体 `Host` 别名提供一个执行主机，并提供一个新建会话选项，该选项把其中一台交给 Session。插件用 `ctx.tools.setHosts()` 选择其作用域的执行主机注册表，该注册表提供该作用域或其子作用域（例如 preset）所选的任何根的条目；它的行可以位于作用域中的任意位置。根插件可以稍后加载或独立重新加载：没有加载根时，作用域的工具调用以 `TOOL_REGISTRY_UNAVAILABLE` 失败；根加载后，其工具在所选主机上运行。已注册的主机不为任何 Session 服务，直到 Host 插件把它列入该 Session 允许的主机。下面的 overlay 通过 `--patch` 传入，为基础 bundle 添加一台 SSH 主机：
+插入执行主机注册表、至少一个执行主机提供方和本插件。[执行主机 bundle](../client-ui-exec-host/README.zh.md) 会插入这三者：它为用户 SSH 配置中的每个具体 `Host` 别名提供一个执行主机，并提供工作区，这些工作区的 Session 在其中一台执行主机上运行。插件用 `ctx.tools.setHosts()` 选择其作用域的执行主机注册表，该注册表提供该作用域或其子作用域（例如 preset）所选的任何根的条目；它的行可以位于作用域中的任意位置。根插件可以稍后加载或独立重新加载：没有加载根时，作用域的工具调用以 `TOOL_REGISTRY_UNAVAILABLE` 失败；根加载后，其工具在所选主机上运行。已注册的主机不为任何 Session 服务，直到 Host 插件把它列入该 Session 允许的主机。下面的 overlay 通过 `--patch` 传入，为基础 bundle 添加一台 SSH 主机：
 
 ```yaml
 - insert:
@@ -70,7 +70,7 @@ Session 允许的主机决定其模型能做什么。没有记录列表的 Sessi
 
 `ExecHostToolRegistry` 是执行主机注册表：它本身没有工具，`ctx.tools` 在其中包含每个查看作用域所选根的视图，并在每次查询时解析。它按 `ExecHostStyle` 的改写结果提供该视图。`SwitchStyle` 复制每个既未声明 `host: 'explicit'` 也未声明 `'independent'` 的条目，保留其原型和属性描述符，并添加 `resolveHost`，它返回调用方 Agent 的 Session 所选的目标，即主机及其目录，或在该 Session 不得使用这台机器时抛出错误。每个副本在 `origin` 中指明来源，PTC 根的提示 section 沿该链查找。风格为每个根定义只保留一份副本，因为模型步骤只接受它声明过的条目对象。工具管线在准备根调用时调用一次 `resolveHost`，在策略之前拒绝不支持的组合，并让程序调用使用其 `run_code` 调用的目标。程序入口与其他任何条目一样被绑定，因此它的调用按 Session 的列表检查，其程序发起的调用继承这次调用的目标，而运行程序代码的运行时位于本机。
 
-`ctx.execHostPolicy` 是各种风格共用的 Host 服务。它的操作都是同步的，不联系任何主机。`setAllowedHosts(session, hosts)` 替换该 Session 的工具调用可以在其上运行的机器，不改变其他任何内容：调用仍留在当前运行的机器上，一旦列表不包含这台机器，调用就会在那里被拒绝。条目可以是本机 `{ kind: 'local' }`，也可以是以句柄指定的执行主机及其上解析相对路径的目录 `{ kind: 'exec-host', id, cwd }`。这次调用拒绝空列表、`id` 为空的执行主机和重复列出的机器；它不检查主机是否已注册，也不检查目录是否存在，因此从进程外部取得其中任一项的调用方（例如[新建会话选项](../client-ui-exec-host/README.zh.md)的 Remote）要先在该主机上检查。`allowedHosts(session)` 读取该列表；在记录列表之前，列表只有本机。`currentHost(session)` 读取 Session 的调用所在的机器；`setCurrentHost(session, host)` 让后续调用在列表包含的一台机器上运行，对执行主机则在给定的目录中运行；它拒绝列表之外的机器，也拒绝移动使用过 worktree 插件的 Session。`id` 至少要有一个字符，因为 `workspace-root/change` 会记录它，而工作目录的读取方会拒绝空的 `id`。[subagent 运行时](../../subagent/subagent/README.zh.md)在本地子级启动时通过 `setAllowedHosts` 把父级的列表复制到该子级，并把父级的当前主机记录在该子级的起始目录变更中。`canSwitchHosts(session)` 报告列表是否包含多于一台机器，`localAlias` 报告本机的名称；二者决定模型上下文如何描述主机。
+`ctx.execHostPolicy` 是各种风格共用的 Host 服务。它的操作都是同步的，不联系任何主机。`setAllowedHosts(session, hosts)` 替换该 Session 的工具调用可以在其上运行的机器，不改变其他任何内容：调用仍留在当前运行的机器上，一旦列表不包含这台机器，调用就会在那里被拒绝。条目可以是本机 `{ kind: 'local' }`，也可以是以句柄指定的执行主机及其上解析相对路径的目录 `{ kind: 'exec-host', id, cwd }`。这次调用拒绝空列表、`id` 为空的执行主机和重复列出的机器；它不检查主机是否已注册，也不检查目录是否存在，因此从进程外部取得其中任一项的调用方（例如创建[执行主机上的工作区](../client-ui-exec-host/README.zh.md)的 Remote）要先在该主机上检查。`allowedHosts(session)` 读取该列表；在记录列表之前，列表只有本机。`currentHost(session)` 读取 Session 的调用所在的机器；`setCurrentHost(session, host)` 让后续调用在列表包含的一台机器上运行，对执行主机则在给定的目录中运行；它拒绝列表之外的机器，也拒绝移动使用过 worktree 插件的 Session。`id` 至少要有一个字符，因为 `workspace-root/change` 会记录它，而工作目录的读取方会拒绝空的 `id`。[subagent 运行时](../../subagent/subagent/README.zh.md)在本地子级启动时通过 `setAllowedHosts` 把父级的列表复制到该子级，并把父级的当前主机记录在该子级的起始目录变更中。`canSwitchHosts(session)` 报告列表是否包含多于一台机器，`localAlias` 报告本机的名称；二者决定模型上下文如何描述主机。
 
 switch 风格只注册一次 `list_host` 和 `change_host`，并按 Agent 隐藏它们：对 Session 只能使用一台机器的每个 Agent，它持有一个 `ctx.tools.restrict({ deny })`，该限制在 Agent 创建时设置，并在 Session 记录列表时更新。被隐藏的工具不出现在该 Agent 的 schema 中，对它的调用会作为未知工具被拒绝。prefix 风格读取查看方 Agent 的 Session 来选择带前缀的副本，并在 Session 记录列表时发出 `tools/change`。
 
@@ -224,7 +224,7 @@ unknown host "<name>"; available hosts: <quoted names>
 
 - **只有支持执行主机的工具能在其他主机上运行**——选中其他主机时，普通工具以 `HOST_UNSUPPORTED` 失败；`'explicit'` 工具 `change_host`，以及 `list_host`、`web_fetch` 和 `todo_write` 这类 `'independent'` 工具，无论在哪个 Session 中都在各自原本的运行位置运行。该错误会给出所选主机，并建议切换回本地主机，模型无法切换主机时也是如此。
 - **`list_host` 和 `change_host` 只对已注册的 Agent 隐藏**——这两个工具为整个作用域注册，对 Session 只能使用一台机器的每个 Agent，由一项限制把它们隐藏。不带 Agent 的工具视图会列出二者；此时 `change_host` 因缺少 Agent 而失败，`list_host` 只给出本机。
-- **随附的入口都不会给 Session 多台机器**——执行主机 bundle 的新建会话选项通过 `ctx.execHostPolicy` 记录一台机器，因此其模型永远看不到 `change_host`；需要由模型切换的 Host 插件记录更长的列表。
+- **随附的入口都不会给 Session 多台机器**——执行主机 bundle 通过 `ctx.execHostPolicy` 为一个工作区的 Session 记录唯一的一台主机，因此它们的模型永远看不到 `change_host`；需要由模型切换的 Host 插件记录更长的列表。
 - **列表限制的是工具调用，而不是 Host 插件**——Host 进程中的插件通过 `ctx.execHosts` 到达每一台已注册的执行主机，并从 Session 日志所选的主机读取项目指令和 skill。如上文所述，列表的长度会改变模型上下文，但构建上下文的插件不必查阅列表。
 - **没有列表记录的日志只允许本机**——列表是实验包的 `plugin:` 记录，格式迁移以尽力而为的方式保留这类记录，读取方也可能跳过它。这样的 Session（包括原先被限制在某台执行主机上的 Session）可以使用本机，而不能使用任何执行主机，直到 Host 插件再次记录它的列表。
 - **列表不经检查就被记录**——它可以指向未注册的主机或不存在的目录，在那里的调用会在运行时失败。执行主机的 `id` 为空时会被拒绝，因为 `workspace-root/change` 携带它。列表去掉 Session 的调用所在的机器时，选择仍留在那台机器上，调用会被拒绝，直到 `setCurrentHost` 或 `change_host` 选择列表中的一台机器。

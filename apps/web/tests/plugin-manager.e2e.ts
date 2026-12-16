@@ -1383,7 +1383,7 @@ describe('web e2e: plugin manager', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
-  it('lists no row for the exec-host option, disabled or enabled', async () => {
+  it('lists no row for the Execution Host bundle, disabled or enabled', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-exec-host-hidden'))
     const name = '@deepseek-ai/dsh-client-ui-exec-host'
     const enabled = async (): Promise<boolean | undefined> =>
@@ -1397,6 +1397,8 @@ describe('web e2e: plugin manager', () => {
       // A deployment enables it in its configuration; the Plugins list still shows no row for it.
       await scaffold.ctx.pluginManager.setBundleEnabled(name, true)
       expect(await enabled()).toBe(true)
+      // The bundle's own row loads: its store directory resolves in this Harness home.
+      await expect.poll(() => scaffold.ctx.get('execHostOption') !== undefined, { timeout: 15_000 }).toBe(true)
       panel = await openPluginsPanel()
       const experimental = panel.locator('[data-mine-group="experimental"]')
       await experimental.locator('[data-plugin-package]').first().waitFor()

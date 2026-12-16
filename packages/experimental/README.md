@@ -108,7 +108,7 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`exec-host`](exec-host/README.md) | Runs tool-owned functions in a daemon on another machine, with calls back to host handlers | `ctx.execHosts` |
 | [`exec-host-ssh`](exec-host-ssh/README.md) | Reaches the execution host daemon over OpenSSH with strict host-key checking | registers on `ctx.execHosts` |
 | [`exec-host-policy`](exec-host-policy/README.md) | Limits the tool calls of a Session to the execution hosts added for it and lets the model switch among them | `ctx.execHostPolicy` |
-| [`client-ui-exec-host`](client-ui-exec-host/README.md) | Optional bundle adding a New Session option that chooses the execution host and directory for tool calls | `ctx.execHostOption` |
+| [`client-ui-exec-host`](client-ui-exec-host/README.md) | Optional bundle adding folders on execution hosts as workspaces whose Sessions run their tool calls there | `ctx.execHostOption` |
 | [`forge`](forge/README.md) | Code host provider registry with shared change request polling | `ctx.forge` |
 | [`forge-github`](forge-github/README.md) | GitHub provider that reads pull requests through the host GitHub CLI | registers a provider on `ctx.forge` |
 | [`forge-gitlab`](forge-gitlab/README.md) | GitLab provider that reads and writes merge requests through the host GitLab CLI | registers a provider on `ctx.forge` |

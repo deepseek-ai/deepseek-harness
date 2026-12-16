@@ -89,6 +89,8 @@ async function boot(): Promise<{ ctx: Context; profile: string; local: string }>
     id: 'exec-host-ssh-config',
     config: { file: sshConfig, ssh: { ssh: ['/nonexistent/configured-ssh'] } },
   }
+  // The bundle's own value is a Loader expression over the Harness home, which this Host does not provide.
+  const store: PatchOptions = { id: 'client-ui-exec-host', config: { workspaces: join(directory, 'workspaces') } }
   const ctx = new Context()
   context = ctx
   ctx.baseUrl = pathToFileURL(directory).href + '/'
@@ -102,7 +104,7 @@ async function boot(): Promise<{ ctx: Context; profile: string; local: string }>
   })
   for (const [name, plugin] of Object.entries(PLUGINS)) ctx.loader.builtins[name] = plugin
   const profile = await ctx.loader.create({
-    name: 'cordis:include', config: { path: pathToFileURL(file).href, patches: [...layer, operator] },
+    name: 'cordis:include', config: { path: pathToFileURL(file).href, patches: [...layer, operator, store] },
   })
   await ctx.loader.await()
   for (const entry of ctx.loader.entries()) await entry.fiber?.await()
@@ -110,7 +112,7 @@ async function boot(): Promise<{ ctx: Context; profile: string; local: string }>
 }
 
 describe('Execution Host bundle', () => {
-  it('inserts the registry, SSH discovery, tool routing and the option, each a runtime dependency, with no configuration', () => {
+  it('inserts the registry, SSH discovery, tool routing and this package, each a runtime dependency', () => {
     expect(patches.map(patch => Object.keys(patch))).toEqual([['insert']])
     expect(rows.map(row => [row.id, row.name])).toEqual([
       ['exec-host', '@deepseek-ai/dsh-exec-host'],
@@ -119,7 +121,10 @@ describe('Execution Host bundle', () => {
       ['client-ui-exec-host', '@deepseek-ai/dsh-client-ui-exec-host'],
     ])
     // exec-host-policy runs in its default switch style, and discovery reads the user's own SSH configuration.
-    expect(rows.filter(row => row.config !== undefined || row.disabled !== undefined)).toEqual([])
+    // This package's row names the directory of its remote workspaces, which the Loader resolves in the Harness home.
+    const configured = rows.filter(row => row.config !== undefined || row.disabled !== undefined)
+    expect(configured.map(row => row.id)).toEqual(['client-ui-exec-host'])
+    expect(configured[0]?.config).toHaveProperty('workspaces')
     for (const row of rows) {
       if (row.name !== manifest.name) expect(manifest.dependencies).toHaveProperty(row.name)
     }
@@ -128,19 +133,19 @@ describe('Execution Host bundle', () => {
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-exec-host-ssh')
   })
 
-  it('offers each concrete SSH Host alias in the option, no change_host to an Agent with one machine, and unloads with the profile', async () => {
+  it('lists each concrete SSH Host alias for a workspace, offers no change_host to an Agent with one machine, and unloads with the profile', async () => {
     const { ctx, profile } = await boot()
     expect(ctx.execHosts.list()).toEqual([{ handle: 'ssh-dev', displayName: 'dev' }])
 
     const session = await createDetachedSession(ctx, { id: brandString<SessionId>('exec-host-bundle') })
-    // The option gives a Session one machine, so its Agent's model has no host to switch to.
+    // A Session may use one machine, here the local one, so its Agent's model has no host to switch to.
     const agent = await registerScopedAgent(ctx, session)
     expect(ctx.execHostPolicy.canSwitchHosts(session)).toBe(false)
     expect(ctx.tools.getAll(agent).map(tool => tool.name)).not.toContain('change_host')
     await expect(ctx.execHostOption.state(session, AbortSignal.timeout(5_000))).resolves.toEqual({
       hosts: [{ handle: 'ssh-dev', displayName: 'dev' }], selection: null,
     })
-    // The option reaches the alias through the registry and the SSH provider, which starts the configured ssh.
+    // Browsing the alias goes through the registry and the SSH provider, which starts the configured ssh.
     const listing = ctx.execHostOption.listDirectories('ssh-dev', undefined, AbortSignal.timeout(20_000))
     await expect(listing).rejects.toThrow('/nonexistent/configured-ssh')
     await expect(listing).rejects.toMatchObject({

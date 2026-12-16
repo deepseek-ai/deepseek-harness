@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** The Session panel row: where the Session's tool calls run now. */
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
@@ -20,7 +20,7 @@ const STATE: ExecHostOptionState = {
   selection: null,
 }
 
-/** Render the row over a Session projection value and the option's snapshot. */
+/** Render the row over a Session projection value and the row's snapshot. */
 function renderRow(
   selection: { readonly id: string; readonly cwd: string } | null | undefined,
   snapshot: ExecHostSnapshot = { status: 'ready', state: STATE },
@@ -51,9 +51,20 @@ it('names the selected execution host and its directory', () => {
   expect(ensure).toHaveBeenCalled()
 })
 
-it('names the local machine while the Session runs here and the Host lists an execution host', () => {
+it('names this machine while the Session runs here and the Host lists an execution host', () => {
   const { view } = renderRow(null)
   expect(placeOf(view.container)).toEqual({ name: en.label, directory: null })
+})
+
+it('explains where the Session runs when the row is tapped, as touch has no hover', () => {
+  const { view } = renderRow({ id: 'build', cwd: '/srv/app' })
+  const place = view.container.querySelector<HTMLElement>('[data-session-panel-exec-host] [tabindex="0"]')
+  if (place === null) throw new Error('the row is not rendered')
+  expect(screen.queryByRole('tooltip')).toBeNull()
+  fireEvent.click(place)
+  expect(screen.getByRole('tooltip').textContent).toBe(
+    'Tool calls run on Build box in /srv/app. The file tree, terminals, and diffs of this window show an empty folder on this machine.',
+  )
 })
 
 it('keeps the handle of an execution host the Host no longer lists', () => {

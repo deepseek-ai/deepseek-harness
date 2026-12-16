@@ -2712,9 +2712,6 @@
     "3c869cd9c2e593ec026aa05b7586373622044054455a066ba8aa47f3741b2c12": 1,
     "647d3427aa2ac060a1462dedf9b6820b23a4a45ee5165cb9799f339e3d75c80e": 1
   },
-  "packages/experimental/client-ui-exec-host/src/client/ExecHostOption.tsx": {
-    "3dee2d2134f9671e0112195f81a274ec91e46e19274fa83a6e4df499eed1ffa2": 1
-  },
   "packages/experimental/client-ui-forge/src/client/changes-service.ts": {
     "2e264fdcadeb8f6e92ad31cd96708fe309a4e2dae63d307307a9ccc1d1f6dd7e": 1,
     "bd13d84f224018d5e62f052a2847f0620c02080ef0abca4b5f32e56ba53b664c": 1

@@ -9,21 +9,18 @@ import type { ExecHostFace } from './controller.ts'
 import type { NS } from './locales.ts'
 import css from './ExecHostRow.module.css'
 
-/** Business face of the row: the option's state, which names the execution hosts the Host lists. */
-export type ExecHostRowInjected = Pick<ExecHostFace, 'hooks' | 'ensure'>
-
 /** Full props of the row. */
 export type ExecHostRowProps =
   PropsRuntime<'conversation.session.panel.environment.row'>
-  & InjectFace<ExecHostRowInjected>
+  & InjectFace<ExecHostFace>
   & PropsLocale<typeof NS>
 
 /**
- * Render where the Session's tool calls run now: the selected execution host's name and its directory, or the local
- * machine. The selection follows the Session's log, so a change made by the model or by the New Session option shows
- * here as it commits; the host's name comes from the Host's list, and one the Host no longer lists keeps its
- * handle. Like the option, the row shows nothing while the Host lists no execution host and none is selected.
- * @param props - the Session's execution-host projection, the option's state, and copy.
+ * Render where the Session's tool calls run now: the selected execution host's name and its directory, or this
+ * machine. Hovering, focusing, or tapping the row explains it. The selection follows the Session's log, so a change
+ * shows here as it commits; the host's name comes from the Host's list, and one the Host no longer lists keeps its
+ * handle. The row shows nothing while the Host lists no execution host and none is selected.
+ * @param props - the Session's execution-host projection, the row's state, and copy.
  * @returns the row, or null when there is nothing to choose between.
  */
 export function ExecHostRow({ useProjection, useExecHost, ensure, t }: ExecHostRowProps): ReactNode {
@@ -49,7 +46,7 @@ export function ExecHostRow({ useProjection, useExecHost, ensure, t }: ExecHostR
       <span data-row-part="body">
         <span data-row-part="icon" aria-hidden="true"><IconHubOutlineRegular size={16} /></span>
         <span data-row-part="content">
-          <Tooltip label={tip} side="left" delayMs={500}>
+          <Tooltip label={tip} side="left" delayMs={500} openOnClick>
             <span className={css.place} tabIndex={0}>
               <span className={css.name}>{name}</span>
               {directory !== undefined && <span className={css.directory}>{directory}</span>}
