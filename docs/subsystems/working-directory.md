@@ -6,7 +6,7 @@ A Session's active directory is owned by [`dsh-working-directory`](../../package
 
 ## Directory selection
 
-`ctx.workingDirectory.get(session)` reads the logged value. `ensure(agent)` validates it and restores the original project when the directory disappeared. `set(agent, path)` validates and records a move that a Host operation chose, such as worktree creation, the forge panel, or an SDK request; the model has no tool that moves the directory. Sessions without a header directory use the configured runtime fallback; an unavailable fallback produces an error.
+`ctx.workingDirectory.get(session)` reads the logged value. `ensure(agent)` validates it and restores the original project when the directory disappeared. `set(agent, path, signal?, host?)` validates and records a move that a Host operation chose, such as worktree creation, the forge panel, or an SDK request, and the execution host selection that operation made; the model has no tool that moves the directory. Sessions without a header directory use the configured runtime fallback; an unavailable fallback produces an error.
 
 `get` is the one read of a Session's directory: relative paths resolve from it, and it is the workspace root for everything that follows the Session's checkout. Every change the service records is a `workspace-root/change`. A log written while the model could move the directory holds `working-directory/change` events, which have no writer now. The service ignores them: such a Session resumes in its original project, or in the directory of its last `workspace-root/change`.
 
@@ -71,13 +71,18 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
  * @param agent - live or unpublished Agent owning the Session.
  * @param path - absolute path or a path relative to its current directory.
  * @param signal - cancellation before the durable change.
- * @returns the canonical absolute directory, committed before fulfillment.
+ * @param host - execution host the Session's following tool calls target, recorded as given in the
+ *   same `workspace-root/change` as the directory; `null` selects the local host. When omitted, a move
+ *   selects the local host and a request for the current directory keeps the selection.
+ * @returns the canonical absolute directory, committed before fulfillment. A request that changes
+ * neither the directory nor the selection records nothing, and one that changes only the selection
+ * queues no notice.
  * A notice failure logs a warning and leaves the committed directory available to subsequent requests.
  * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and
  *   `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a
  *   `working-directory/access` listener.
  */
-set(agent: Agent, path: string, signal?: AbortSignal): Promise<string>
+set(agent: Agent, path: string, signal?: AbortSignal, host?: WorkingDirectoryHost | null): Promise<string>
 ```
 
 Types: [Agent](core.md) · [Session](session.md)

@@ -91,6 +91,36 @@ describe('Session working directories', () => {
     expect(f.ctx.sessionProjections.getProjections(session).values.workingDirectoryHost).toBeNull()
   })
 
+  it('records a directory move and an execution host in one change, and a selection alone when the directory stays', async () => {
+    await using f = await fixture()
+    const child = join(f.root, 'child')
+    await mkdir(child)
+    const { session } = f.agent
+    const changes = () => session.snapshotEvents().flatMap(event => event.type === 'workspace-root/change' ? [event.data] : [])
+    await f.ctx.workingDirectory.set(f.agent, child, undefined, { id: 'build', cwd: '/srv/app' })
+    expect(changes()).toEqual([{ cwd: child, host: { id: 'build', cwd: '/srv/app' } }])
+    expect(f.harness.claim(f.agent, 'next-step', 1)).toHaveLength(1)
+    // A host and directory the Session already has record nothing.
+    await f.ctx.workingDirectory.set(f.agent, child, undefined, { id: 'build', cwd: '/srv/app' })
+    expect(changes()).toHaveLength(1)
+    // Another directory on the same host records the selection alone, without a directory notice.
+    await f.ctx.workingDirectory.set(f.agent, child, undefined, { id: 'build', cwd: '/srv/other' })
+    expect(changes()).toEqual([
+      { cwd: child, host: { id: 'build', cwd: '/srv/app' } },
+      { cwd: child, host: { id: 'build', cwd: '/srv/other' } },
+    ])
+    // The same directory on another host is a change too.
+    await f.ctx.workingDirectory.set(f.agent, child, undefined, { id: 'ci', cwd: '/srv/other' })
+    expect(changes().at(-1)).toEqual({ cwd: child, host: { id: 'ci', cwd: '/srv/other' } })
+    expect(f.harness.claim(f.agent, 'next-step', 2)).toEqual([])
+    await f.ctx.workingDirectory.set(f.agent, child, undefined, null)
+    expect(f.ctx.workingDirectory.host(session)).toBeUndefined()
+    // The local host alone records the selection that a directory move would also record.
+    expect(changes().at(-1)).toEqual({ cwd: child })
+    await f.ctx.workingDirectory.set(f.agent, child, undefined, null)
+    expect(changes()).toHaveLength(4)
+  })
+
   it('keeps the local directory of a change that selects an execution host', async () => {
     await using f = await fixture()
     const child = join(f.root, 'child')

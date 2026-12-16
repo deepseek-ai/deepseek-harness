@@ -139,14 +139,27 @@ describe('subagent execution hosts', () => {
     await run.dispose()
   })
 
+  it('gives a fork child the local host its parent uses now over the host its prefix inherited', async () => {
+    const { ctx, parent } = await fixture([textResponse('child')], [BUILD_HOST, LOCAL_HOST])
+    useHosts(ctx, parent.session, [LOCAL_HOST], LOCAL_HOST)
+    const run = await start(ctx, 'fork', parent)
+    await run.result
+    const child = run.localAgent
+    expect(child.session.header.isSeeded).toBe(true)
+    expect(recorded(child.session.snapshotEvents().slice(0, child.session.inheritedEventCount)).selections).toEqual(['build'])
+    expect(ownRecords(child.session)).toEqual({ lists: [[LOCAL_HOST]], selections: [null] })
+    expect(ctx.workingDirectory.host(child.session)).toBeUndefined()
+    await run.dispose()
+  })
+
   it.each(['spawn', 'fork'])('%s keeps its parent\'s host when it starts in another local directory', async (provider) => {
     const { ctx, parent, other } = await fixture([textResponse('child')], [BUILD_HOST, LOCAL_HOST])
     const run = await start(ctx, provider, parent, other)
     await run.result
     const child = run.localAgent
     expect(ctx.workingDirectory.get(child.session)).toBe(other)
-    // The local directory move selects the local host; the delegation is recorded after it.
-    expect(ownRecords(child.session).selections).toEqual([null, 'build'])
+    // The child's directory change carries the host its delegation captured.
+    expect(ownRecords(child.session).selections).toEqual(['build'])
     expect(ctx.workingDirectory.host(child.session)).toEqual({ id: 'build', cwd: '/srv/app' })
     await run.dispose()
   })

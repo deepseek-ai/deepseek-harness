@@ -182,7 +182,8 @@ export class ExecHostSelection {
 
   /**
    * Refuse a selection when the Session has used the worktree plugin, whose checkouts are local directories. Every
-   * writer of the event refuses through this check; a caller that would contact a host reads it first.
+   * writer in this plugin refuses through this check; a caller that would contact a host reads it first. A Host
+   * operation that passes a host to `ctx.workingDirectory.set()` is not checked.
    * @param session - Session whose selection would change.
    * @throws WorktreeSessionError when the Session's log records worktree use.
    */
@@ -192,9 +193,9 @@ export class ExecHostSelection {
 
   /**
    * Record a selection in a `workspace-root/change` that keeps the Session's local directory; calls prepared
-   * afterwards use it. The working-directory service has no operation for it: its moves change the local
-   * directory and select the local host. Read `localCwd` from the service in the same synchronous
-   * step as this call, so a directory move it commits meanwhile is never undone.
+   * afterwards use it. The working-directory service records a selection only in its asynchronous `set`, which
+   * needs the Session's Agent. Read `localCwd` from the service in the same synchronous step as this call, so a
+   * directory move it commits meanwhile is never undone.
    * @param session - Session whose selection changes.
    * @param localCwd - the Session's current local directory, which the event keeps.
    * @param target - execution host handle and absolute directory on it, or undefined for the local machine.

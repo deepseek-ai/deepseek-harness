@@ -30,6 +30,7 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 // hard dep. The values a delegation carries have their own structural type, so the published declarations name no
 // package this one only dev-depends on.
 import type {} from '@deepseek-ai/dsh-exec-host-policy'
+import type { WorkingDirectoryHost } from '@deepseek-ai/dsh-working-directory'
 import { delegationDepthOf } from './depth.ts'
 import { SubagentError } from './error.ts'
 
@@ -239,10 +240,13 @@ export interface DelegatedPolicyOverrides {
    */
   readonly approvalPolicy: 'never' | undefined
   /**
-   * The machines the parent's tool calls may run on and the one they run on now, or `undefined` without the
-   * exec-host-policy service. The child starts with both.
+   * The machines the parent's tool calls may run on, and in `host` the execution host they run on now, `null`
+   * for the local machine; `undefined` without the exec-host-policy service. The child starts with both.
    */
-  readonly execHosts: { readonly hosts: readonly DelegatedHost[]; readonly current: DelegatedHost } | undefined
+  readonly execHosts: {
+    readonly hosts: readonly DelegatedHost[]
+    readonly host: WorkingDirectoryHost | null
+  } | undefined
 }
 
 /**
@@ -262,7 +266,11 @@ export function captureDelegatedPolicyOverrides(parent: Agent): DelegatedPolicyO
   const execHostPolicy = parent.ctx.get('execHostPolicy')
   let execHosts: DelegatedPolicyOverrides['execHosts']
   if (execHostPolicy !== undefined) {
-    execHosts = { hosts: execHostPolicy.allowedHosts(parent.session), current: execHostPolicy.currentHost(parent.session) }
+    const current = execHostPolicy.currentHost(parent.session)
+    execHosts = {
+      hosts: execHostPolicy.allowedHosts(parent.session),
+      host: current.kind === 'local' ? null : { id: current.id, cwd: current.cwd },
+    }
   }
   return {
     permissionPreset: preset === 'auto' || preset === 'danger-full-access' ? preset : undefined,
@@ -278,10 +286,19 @@ export function captureDelegatedPolicyOverrides(parent: Agent): DelegatedPolicyO
  * child's effective policy is reconstructable from its log alone. Appends land
  * after any fork seed, so fresh policy wins stale seed state; later child
  * switches still win over these events.
+ *
+ * The captured allowed hosts are recorded through the child's exec-host-policy service, which
+ * records nothing when the child's log already holds that list. The captured `host` is not recorded
+ * here: the caller passes it to `ctx.workingDirectory.set()` with the child's starting directory.
+ * @param childCtx - the child's context, whose realm supplies the exec-host-policy service.
  * @param childSession - the child's announced, writable Session.
  * @param overrides - the policy captured at delegation.
+ * @throws SubagentError `EXEC_HOSTS_UNAVAILABLE` when the captured hosts name an execution host but the
+ *   child's context has no exec-host-policy service, because the child's calls would run on the local machine
+ *   instead.
  */
 export function appendDelegatedPolicyOverrides(
+  childCtx: Context,
   childSession: Session,
   overrides: DelegatedPolicyOverrides,
 ): void {
@@ -294,34 +311,13 @@ export function appendDelegatedPolicyOverrides(
   if (overrides.permissionPreset !== undefined) {
     childSession.append('permission/preset', { preset: overrides.permissionPreset })
   }
-}
-
-/**
- * Record the captured execution hosts on the child's own log, so the child starts with its parent's allowed
- * machines, on the one its parent's tool calls ran on. Call after the child's local directory is set: a local
- * directory move selects the local host. No host is contacted, and a value the child's log already holds is not
- * recorded again. A delegation without captured execution hosts records nothing.
- * @param childCtx - the child's context, whose realm supplies the exec-host-policy service.
- * @param childSession - the child's announced, writable Session.
- * @param overrides - the policy captured at delegation.
- * @throws SubagentError `EXEC_HOSTS_UNAVAILABLE` when the captured hosts name an execution host but the child's
- *   context has no exec-host-policy service, because the child's calls would run on the local machine instead.
- * @throws the exec-host-policy service's `WorktreeSessionError` when the child's inherited log records worktree use
- *   and the child would move to another machine; the list is recorded before the refusal.
- */
-export function applyDelegatedExecHosts(
-  childCtx: Context,
-  childSession: Session,
-  overrides: DelegatedPolicyOverrides,
-): void {
   const { execHosts } = overrides
   if (execHosts === undefined) return
   const execHostPolicy = childCtx.get('execHostPolicy')
   if (execHostPolicy === undefined) {
     // Without the service every call runs on the local machine, which is what a local-only delegation asks for.
-    if ([execHosts.current, ...execHosts.hosts].every(host => host.kind === 'local')) return
+    if (execHosts.host === null && execHosts.hosts.every(host => host.kind === 'local')) return
     throw new SubagentError('the child cannot inherit its parent\'s execution hosts: the exec-host-policy service is absent from the child\'s composition', 'EXEC_HOSTS_UNAVAILABLE')
   }
   execHostPolicy.setAllowedHosts(childSession, execHosts.hosts)
-  execHostPolicy.setCurrentHost(childSession, execHosts.current)
 }
