@@ -1448,6 +1448,40 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-exec-host-local -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-exec-host-policy -->
+<a id="deepseek-aidsh-exec-host-policy"></a>
+
+## `@deepseek-ai/dsh-exec-host-policy`
+
+- `inject`: `tools` · `execHosts` · `sessionProjections` · `systemPrompt` · `workingDirectory`
+- `source`: [`packages/experimental/exec-host-policy/src/index.ts`](../packages/experimental/exec-host-policy/src/index.ts)
+
+```ts config-catalog
+/** Execution-host style, host names, and whether the model may switch hosts. */
+export interface Config {
+  /**
+   * How the model chooses an execution host. `switch`: the `change_host` tool selects the host of the
+   * following calls. `parameter`: bound tools take an optional parameter naming the host. `prefix`:
+   * each execution host receives a copy of every bound tool under a prefixed name.
+   */
+  style: 'switch' | 'parameter' | 'prefix'
+  /** Name of the host parameter of the `parameter` style. */
+  parameter: string
+  /** Separator between execution host name and tool name in the `prefix` style. */
+  separator: string
+  /** Name the model uses for the local host. */
+  localAlias: string
+  /**
+   * Whether the switch style offers `list_host` and `change_host`, shows the selected host in the model's runtime context,
+   * and lets workspace instructions and skills name the host of their paths. Without it, model context treats a selected
+   * execution host as the agent's only machine. False by default; a Host plugin can still select the host through
+   * `ctx.execHostPolicy`.
+   */
+  allowHostSwitch: boolean
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-exec-host-policy -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-exec-host-ssh -->
 <a id="deepseek-aidsh-exec-host-ssh"></a>
 
@@ -5672,40 +5706,6 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-document -->
-
-<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-exec-host -->
-<a id="deepseek-aidsh-tool-exec-host"></a>
-
-## `@deepseek-ai/dsh-tool-exec-host`
-
-- `inject`: `tools` · `execHosts` · `sessionProjections` · `systemPrompt` · `workingDirectory`
-- `source`: [`packages/experimental/tool-exec-host/src/index.ts`](../packages/experimental/tool-exec-host/src/index.ts)
-
-```ts config-catalog
-/** Execution-host style, host names, and whether the model may switch hosts. */
-export interface Config {
-  /**
-   * How the model chooses an execution host. `switch`: the `change_host` tool selects the host of the
-   * following calls. `parameter`: bound tools take an optional parameter naming the host. `prefix`:
-   * each execution host receives a copy of every bound tool under a prefixed name.
-   */
-  style: 'switch' | 'parameter' | 'prefix'
-  /** Name of the host parameter of the `parameter` style. */
-  parameter: string
-  /** Separator between execution host name and tool name in the `prefix` style. */
-  separator: string
-  /** Name the model uses for the local host. */
-  localAlias: string
-  /**
-   * Whether the switch style offers `list_host` and `change_host`, shows the selected host in the model's runtime context,
-   * and lets workspace instructions and skills name the host of their paths. Without it, model context treats a selected
-   * execution host as the agent's only machine. False by default; a Host plugin can still select the host through
-   * `ctx.toolExecHosts`.
-   */
-  allowHostSwitch: boolean
-}
-```
-<!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-exec-host -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-fs -->
 <a id="deepseek-aidsh-tool-fs"></a>

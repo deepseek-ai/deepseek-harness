@@ -13,6 +13,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { WorkingDirectoryError } from './error.ts'
+import type { WorkingDirectoryHost } from './types.ts'
 
 export type * from './types.ts'
 export { WorkingDirectoryError, type WorkingDirectoryErrorCode } from './error.ts'
@@ -63,9 +64,9 @@ declare module '@deepseek-ai/dsh-session/types' {
       cwd: string
     }
     /**
-     * Host move of the Session's directory, or a selection of the execution host its Agent's following
-     * calls target; the immutable Session header retains the original project. An event without
-     * `host` selects the local host, so a Host move returns tool calls to it.
+     * Host move of the Session's directory, a selection of the execution host its Agent's following
+     * calls target, or both; the immutable Session header retains the original project. An event
+     * without `host` selects the local host, so a Host move that names no host returns tool calls to it.
      */
     'workspace-root/change': {
       /** Absolute local directory the Session works in from this event on. */
@@ -214,17 +215,24 @@ export class WorkingDirectoryService extends Service {
    * @param agent - live or unpublished Agent owning the Session.
    * @param path - absolute path or a path relative to its current directory.
    * @param signal - cancellation before the durable change.
-   * @returns the canonical absolute directory, committed before fulfillment.
+   * @param host - execution host the Session's following tool calls target, recorded as given in the
+   *   same `workspace-root/change` as the directory; `null` selects the local host. When omitted, a move
+   *   selects the local host and a request for the current directory keeps the selection. The service
+   *   checks neither that the host is registered nor that the Session may use it; the caller decides
+   *   both. The value applies when the call commits and replaces a selection recorded while it was pending.
+   * @returns the canonical absolute directory, committed before fulfillment. A request that changes
+   * neither the directory nor the selection records nothing, and one that changes only the selection
+   * queues no notice.
    * A notice failure logs a warning and leaves the committed directory available to subsequent requests.
    * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and
    *   `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a
    *   `working-directory/access` listener.
    */
-  set(agent: Agent, path: string, signal?: AbortSignal): Promise<string> {
+  set(agent: Agent, path: string, signal?: AbortSignal, host?: WorkingDirectoryHost | null): Promise<string> {
     return this.serialize(agent, signal, control => this.ctx.waterfall('working-directory/access', { agent, path, signal: control }, async () => {
       if (path.length === 0) throw new WorkingDirectoryError('working-directory: path must not be empty', 'WORKING_DIRECTORY_INVALID')
       const directory = await this.directory(path, this.get(agent.session), control)
-      this.commit(agent, directory, false, control)
+      this.commit(agent, directory, false, control, host)
       return directory
     }))
   }
@@ -245,12 +253,22 @@ export class WorkingDirectoryService extends Service {
     return this.ctx.fs.processPath(target)
   }
 
-  private commit(agent: Agent, directory: string, recovered: boolean, signal: AbortSignal): void {
+  private commit(
+    agent: Agent,
+    directory: string,
+    recovered: boolean,
+    signal: AbortSignal,
+    host?: WorkingDirectoryHost | null,
+  ): void {
     signal.throwIfAborted()
     agent.ctx.fiber.assertActive()
     const previous = this.get(agent.session)
-    if (previous === directory) return
-    agent.session.append('workspace-root/change', { cwd: directory })
+    const move = previous !== directory
+    if (!move && (host === undefined || sameHost(this.host(agent.session), host))) return
+    agent.session.append('workspace-root/change', host === undefined || host === null
+      ? { cwd: directory }
+      : { cwd: directory, host: { id: host.id, cwd: host.cwd } })
+    if (!move) return
     const notice = createUserMessage({
       content: [{
         type: 'text',
@@ -282,6 +300,12 @@ export class WorkingDirectoryService extends Service {
     this.pending.set(session, settled.then(() => {}, () => {}))
     return settled
   }
+}
+
+/** Whether a recorded host selection names the host and directory of one target; `null` selects the local host. */
+function sameHost(recorded: WorkingDirectoryHost | undefined, target: WorkingDirectoryHost | null): boolean {
+  if (target === null) return recorded === undefined
+  return recorded !== undefined && recorded.id === target.id && recorded.cwd === target.cwd
 }
 
 export default WorkingDirectoryService

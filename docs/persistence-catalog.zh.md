@@ -1376,9 +1376,9 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 
 ```ts persistence-catalog
 /**
- * Host move of the Session's directory, or a selection of the execution host its Agent's following
- * calls target; the immutable Session header retains the original project. An event without
- * `host` selects the local host, so a Host move returns tool calls to it.
+ * Host move of the Session's directory, a selection of the execution host its Agent's following
+ * calls target, or both; the immutable Session header retains the original project. An event
+ * without `host` selects the local host, so a Host move that names no host returns tool calls to it.
  */
 'workspace-root/change': {
   /** Absolute local directory the Session works in from this event on. */

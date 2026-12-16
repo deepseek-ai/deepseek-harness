@@ -47,7 +47,7 @@ const windowsUnsupportedPackages = process.platform === 'win32'
       'packages/experimental/exec-host-ssh-config',
       'packages/experimental/exec-host-ssh',
       // Composition tests start execution host daemons through the POSIX-tested execution host providers.
-      'packages/experimental/tool-exec-host',
+      'packages/experimental/exec-host-policy',
     ]
   : []
 

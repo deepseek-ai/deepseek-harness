@@ -260,7 +260,7 @@
     { "path": "./packages/experimental/exec-host-local" },
     { "path": "./packages/experimental/exec-host-ssh-config" },
     { "path": "./packages/experimental/exec-host-ssh" },
-    { "path": "./packages/experimental/tool-exec-host" },
+    { "path": "./packages/experimental/exec-host-policy" },
     { "path": "./packages/experimental/forge" },
     { "path": "./packages/experimental/forge-github" },
     { "path": "./packages/experimental/forge-gitlab" },

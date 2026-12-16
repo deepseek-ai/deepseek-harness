@@ -6,17 +6,17 @@ A Session's active directory is owned by [`dsh-working-directory`](../../package
 
 ## Directory selection
 
-`ctx.workingDirectory.get(session)` reads the logged value. `ensure(agent)` validates it and restores the original project when the directory disappeared. `set(agent, path)` validates and records a move that a Host operation chose, such as worktree creation, the forge panel, or an SDK request; the model has no tool that moves the directory. Sessions without a header directory use the configured runtime fallback; an unavailable fallback produces an error.
+`ctx.workingDirectory.get(session)` reads the logged value. `ensure(agent)` validates it and restores the original project when the directory disappeared. `set(agent, path, signal?, host?)` validates and records a move that a Host operation chose, such as worktree creation, the forge panel, or an SDK request, and the execution host selection that operation made, which it records as given without checking that the host is registered or that the Session may use it; the model has no tool that moves the directory. Sessions without a header directory use the configured runtime fallback; an unavailable fallback produces an error.
 
 `get` is the one read of a Session's directory: relative paths resolve from it, and it is the workspace root for everything that follows the Session's checkout. Every change the service records is a `workspace-root/change`. A log written while the model could move the directory holds `working-directory/change` events, which have no writer now. The service ignores them: such a Session resumes in its original project, or in the directory of its last `workspace-root/change`.
 
-`host(session)` reads the execution host that the last `workspace-root/change` selected, or nothing while calls run on the local host; the record selects a checkout, not a directory. Plugins that must read the same files the Agent's tool calls touch, such as project instruction and skill discovery, take the checkout from it. Host-wide files, such as the user-global instruction chain and installed skills, stay on the local host, except that the files of the selected host's home join or replace them while `ctx.toolExecHosts` reports that the model cannot switch hosts.
+`host(session)` reads the execution host that the last `workspace-root/change` selected, or nothing while calls run on the local host; the record selects a checkout, not a directory. Plugins that must read the same files the Agent's tool calls touch, such as project instruction and skill discovery, take the checkout from it. Host-wide files, such as the user-global instruction chain and installed skills, stay on the local host, except that the files of the selected host's home join or replace them while `ctx.execHostPolicy` reports that the model cannot switch hosts.
 
 Changes are local to one Session. Relative filesystem operations, newly started processes, instruction discovery, skills, and file completion use the active directory. The sandbox `workspace-write` boundary, the Files tree and directory listings, and the change summaries follow it too. Existing terminals and persistent shells retain their own directories. Project membership remains anchored to the original project.
 
 ## Model context
 
-[`dsh-working-directory-context`](../../packages/context/working-directory-context/README.md) validates the directory through `ensure` before each prompt assembly. By default, the model sees the directory in user-context snapshots even when optional runtime context is disabled. A preset can mark the directory optional to omit it when that context is disabled. While `ctx.toolExecHosts` reports that the model cannot switch hosts and the Session selected an execution host, the snapshot names that host's directory instead. Each committed change attempts to queue a notice through the ordinary Agent inbox; cancellation or disposal can discard notices before request admission. The directory event survives even when the snapshot omits the directory. Directory context never enters the system prompt.
+[`dsh-working-directory-context`](../../packages/context/working-directory-context/README.md) validates the directory through `ensure` before each prompt assembly. By default, the model sees the directory in user-context snapshots even when optional runtime context is disabled. A preset can mark the directory optional to omit it when that context is disabled. While `ctx.execHostPolicy` reports that the model cannot switch hosts and the Session selected an execution host, the snapshot names that host's directory instead. Each committed change attempts to queue a notice through the ordinary Agent inbox; cancellation or disposal can discard notices before request admission. The directory event survives even when the snapshot omits the directory. Directory context never enters the system prompt.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -71,13 +71,20 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
  * @param agent - live or unpublished Agent owning the Session.
  * @param path - absolute path or a path relative to its current directory.
  * @param signal - cancellation before the durable change.
- * @returns the canonical absolute directory, committed before fulfillment.
+ * @param host - execution host the Session's following tool calls target, recorded as given in the
+ *   same `workspace-root/change` as the directory; `null` selects the local host. When omitted, a move
+ *   selects the local host and a request for the current directory keeps the selection. The service
+ *   checks neither that the host is registered nor that the Session may use it; the caller decides
+ *   both. The value applies when the call commits and replaces a selection recorded while it was pending.
+ * @returns the canonical absolute directory, committed before fulfillment. A request that changes
+ * neither the directory nor the selection records nothing, and one that changes only the selection
+ * queues no notice.
  * A notice failure logs a warning and leaves the committed directory available to subsequent requests.
  * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and
  *   `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a
  *   `working-directory/access` listener.
  */
-set(agent: Agent, path: string, signal?: AbortSignal): Promise<string>
+set(agent: Agent, path: string, signal?: AbortSignal, host?: WorkingDirectoryHost | null): Promise<string>
 ```
 
 Types: [Agent](core.md) · [Session](session.md)

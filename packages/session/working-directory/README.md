@@ -1,5 +1,5 @@
 ---
-description: "Change one Session’s working directory while existing processes retain theirs. The selected directory survives replay, and each change queues a notice for the model. A missing directory restores the original project when it remains available."
+description: "Change one Session’s working directory while existing processes retain theirs. The selected directory survives replay, and each directory change queues a notice for the model. A missing directory restores the original project when it remains available."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Change one Session’s working directory while existing processes retain theirs. The selected directory survives replay, and each change queues a notice for the model. A missing directory restores the original project when it remains available.
+Change one Session’s working directory while existing processes retain theirs. The selected directory survives replay, and each directory change queues a notice for the model. A missing directory restores the original project when it remains available.
 
 ## Table of Contents
 
@@ -45,7 +45,7 @@ Directory validation and publication delegate through `working-directory/access`
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The Session projection owns the effective directory and exposes it in Session observations, so cold readers can use it without activating an Agent; the header continues to identify the original project. Every change the service records is a `workspace-root/change` with only `cwd`. Another plugin may record one that keeps `cwd` and names, in its optional `host`, the execution host and directory that later tool calls target; the directory fold reads only `cwd`, a separate `workingDirectoryHost` projection folds that selection for `host(session)` and gives an open Session's client view the same value, and the service's own changes carry no `host`, so they select the local host. The fold ignores the `working-directory/change` events earlier releases stored, which no writer records now, so a directory the model once chose never becomes the workspace. Changes serialize per Session, validate through the filesystem provider, check cancellation and Agent lifetime, commit an event, and queue a user-context notice. If notice queuing fails after commit, the operation returns the committed directory and logs a warning; when directory context is visible, `dsh-working-directory-context` still reports it on the next request or resume. Existing processes and sandbox grants keep their independent ownership. The [service implementation](src/index.ts) defines the API. Failures are `WorkingDirectoryError` instances: `WORKING_DIRECTORY_INVALID` for an empty or malformed path, `WORKING_DIRECTORY_NOT_FOUND` when a requested change names no existing directory, and `WORKING_DIRECTORY_UNAVAILABLE` when neither the current directory nor the original project exists or the service has been disposed.
+The Session projection owns the effective directory and exposes it in Session observations, so cold readers can use it without activating an Agent; the header continues to identify the original project. Every change the service records is a `workspace-root/change`: `set` records `cwd` alone when the Host operation chose only the directory, and records `host` with it when that operation also chose the execution host the Session's following tool calls target. The service records that `host` as given: it checks neither that the host is registered nor that the Session may use it, so the caller decides both, and the value replaces a selection that another writer recorded while the `set` was pending. Another plugin may record a change that keeps `cwd` and names only `host`. The directory fold reads only `cwd`; a separate `workingDirectoryHost` projection folds `host`, the execution host and directory that later tool calls target, for `host(session)` and gives an open Session's client view the same value; a change without `host` selects the local host. The fold ignores the `working-directory/change` events earlier releases stored, which no writer records now, so a directory the model once chose never becomes the workspace. Changes serialize per Session, validate through the filesystem provider, check cancellation and Agent lifetime, commit an event, and queue a user-context notice; a change that records only `host` queues none. If notice queuing fails after commit, the operation returns the committed directory and logs a warning; when directory context is visible, `dsh-working-directory-context` still reports it on the next request or resume. Existing processes and sandbox grants keep their independent ownership. The [service implementation](src/index.ts) defines the API. Failures are `WorkingDirectoryError` instances: `WORKING_DIRECTORY_INVALID` for an empty or malformed path, `WORKING_DIRECTORY_NOT_FOUND` when a requested change names no existing directory, and `WORKING_DIRECTORY_UNAVAILABLE` when neither the current directory nor the original project exists or the service has been disposed.
 
 No runtime invariant companion is published because the service reads its only directory state from the Session projection and checks filesystem validity at use.
 
@@ -69,11 +69,11 @@ No runtime invariant companion is published because the service reads its only d
 
 #### What the model sees
 
-Each committed change, including automatic recovery, attempts to queue one user-context notice through the ordinary Agent inbox: `The working directory changed from <previous> to <directory>.` for a Host move and `The working directory <previous> is unavailable. The working directory is now <directory>.` for a recovery, each directory JSON-quoted. Cancellation or disposal may discard unadmitted notices; the durable directory remains available to the next request. The `Current working directory` runtime-context line belongs to [`dsh-working-directory-context`](../../context/working-directory-context/README.md#model-experience).
+Each committed directory change, including automatic recovery, attempts to queue one user-context notice through the ordinary Agent inbox: `The working directory changed from <previous> to <directory>.` for a Host move and `The working directory <previous> is unavailable. The working directory is now <directory>.` for a recovery, each directory JSON-quoted. Cancellation or disposal may discard unadmitted notices; the durable directory remains available to the next request. The `Current working directory` runtime-context line belongs to [`dsh-working-directory-context`](../../context/working-directory-context/README.md#model-experience).
 
 #### Token effect
 
-Each committed change adds one short notice to the conversation history; an unchanged directory adds nothing.
+Each committed directory change adds one short notice to the conversation history; an unchanged directory and a change that records only `host` add nothing.
 
 #### KV Cache effect
 

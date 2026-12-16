@@ -39,7 +39,7 @@ async function execHostRows(cwd: string): Promise<PatchOptions[]> {
     insert: [
       { id: 'exec-host', name: '@deepseek-ai/dsh-exec-host' },
       { id: 'exec-host-local', name: '@deepseek-ai/dsh-exec-host-local', config: { handle: 'build', displayName: EXEC_HOST, cwd } },
-      { id: 'tool-exec-host', name: '@deepseek-ai/dsh-tool-exec-host' },
+      { id: 'exec-host-policy', name: '@deepseek-ai/dsh-exec-host-policy' },
       { id: 'client-ui-exec-host', name: '@deepseek-ai/dsh-client-ui-exec-host' },
     ],
   }]

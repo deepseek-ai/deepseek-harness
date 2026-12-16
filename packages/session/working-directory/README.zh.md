@@ -1,5 +1,5 @@
 ---
-description: "改变一个 Session 的工作目录，同时保留已有进程各自的目录。所选目录可通过回放恢复，且每次变更都会为模型排入一条通知。当前目录消失时，只要原始项目仍然存在，就恢复到原始项目。"
+description: "改变一个 Session 的工作目录，同时保留已有进程各自的目录。所选目录可通过回放恢复，且每次目录变更都会为模型排入一条通知。当前目录消失时，只要原始项目仍然存在，就恢复到原始项目。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-改变一个 Session 的工作目录，同时保留已有进程各自的目录。所选目录可通过回放恢复，且每次变更都会为模型排入一条通知。当前目录消失时，只要原始项目仍然存在，就恢复到原始项目。
+改变一个 Session 的工作目录，同时保留已有进程各自的目录。所选目录可通过回放恢复，且每次目录变更都会为模型排入一条通知。当前目录消失时，只要原始项目仍然存在，就恢复到原始项目。
 
 ## 目录
 
@@ -45,7 +45,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节 — 点击展开</summary>
 
-Session 投影拥有当前目录，并通过 Session observation 暴露它，因此冷态读取方无需激活 Agent 即可使用；header 继续标识原始项目。服务记录的每次变更都是只含 `cwd` 的 `workspace-root/change`。其他插件可以记录保持 `cwd` 不变的此类事件，并在可选的 `host` 中给出后续工具调用所针对的执行主机及其目录；目录折叠只读取 `cwd`，另有 `workingDirectoryHost` 投影折叠该选择供 `host(session)` 读取，并向打开的 Session 的客户端视图提供同一个值，而服务自身的变更不带 `host`，因此会选择本地主机。折叠忽略早期版本存储的 `working-directory/change` 事件，现在没有写入方，因此模型曾选择的目录永远不会成为工作区。每个 Session 的变更串行执行，通过文件系统 provider 验证，并检查取消状态与 Agent 生命周期，提交事件后排入用户上下文通知。若提交后通知入队失败，操作仍返回已提交的目录并记录警告；目录上下文可见时，`dsh-working-directory-context` 仍会在下一次请求或恢复时提供该目录。已有进程与沙箱授权继续由各自的服务拥有。[服务实现](src/index.ts) 定义 API。失败均为 `WorkingDirectoryError`：路径为空或格式错误时为 `WORKING_DIRECTORY_INVALID`，请求切换到不存在的目录时为 `WORKING_DIRECTORY_NOT_FOUND`，当前目录与原始项目都不存在或服务已释放时为 `WORKING_DIRECTORY_UNAVAILABLE`。
+Session 投影拥有当前目录，并通过 Session observation 暴露它，因此冷态读取方无需激活 Agent 即可使用；header 继续标识原始项目。服务记录的每次变更都是 `workspace-root/change`：Host 操作只选定目录时，`set` 只记录 `cwd`；该操作同时选定了 Session 后续工具调用所针对的执行主机时，则连同 `host` 一起记录。服务按原样记录这个 `host`：它既不检查该主机是否已注册，也不检查 Session 是否可以使用它，因此二者都由调用方决定；该值会替换其他写入方在这次 `set` 尚未完成期间记录的选择。其他插件可以记录保持 `cwd` 不变、只给出 `host` 的变更。目录折叠只读取 `cwd`；另有 `workingDirectoryHost` 投影折叠 `host`（后续工具调用所针对的执行主机及其目录）供 `host(session)` 读取，并向打开的 Session 的客户端视图提供同一个值；不带 `host` 的变更会选择本地主机。折叠忽略早期版本存储的 `working-directory/change` 事件，现在没有写入方，因此模型曾选择的目录永远不会成为工作区。每个 Session 的变更串行执行，通过文件系统 provider 验证，并检查取消状态与 Agent 生命周期，提交事件后排入用户上下文通知；只记录 `host` 的变更不排入通知。若提交后通知入队失败，操作仍返回已提交的目录并记录警告；目录上下文可见时，`dsh-working-directory-context` 仍会在下一次请求或恢复时提供该目录。已有进程与沙箱授权继续由各自的服务拥有。[服务实现](src/index.ts) 定义 API。失败均为 `WorkingDirectoryError`：路径为空或格式错误时为 `WORKING_DIRECTORY_INVALID`，请求切换到不存在的目录时为 `WORKING_DIRECTORY_NOT_FOUND`，当前目录与原始项目都不存在或服务已释放时为 `WORKING_DIRECTORY_UNAVAILABLE`。
 
 不发布 `./invariant` 伴生模块，因为服务从 Session 投影读取唯一的目录状态，并在使用时检查文件系统有效性。
 
@@ -69,11 +69,11 @@ Session 投影拥有当前目录，并通过 Session observation 暴露它，因
 
 #### 模型可见内容
 
-每次已提交变更（包括自动恢复）都会尝试通过普通 Agent 收件箱排入一条用户上下文通知：Host 移动时为 `The working directory changed from <previous> to <directory>.`，恢复时为 `The working directory <previous> is unavailable. The working directory is now <directory>.`，其中每个目录都使用 JSON 引号。取消或销毁可能丢弃尚未进入请求的通知；持久化目录仍可供下一次请求使用。`Current working directory` 运行时上下文行属于 [`dsh-working-directory-context`](../../context/working-directory-context/README.zh.md#model-experience)。
+每次已提交的目录变更（包括自动恢复）都会尝试通过普通 Agent 收件箱排入一条用户上下文通知：Host 移动时为 `The working directory changed from <previous> to <directory>.`，恢复时为 `The working directory <previous> is unavailable. The working directory is now <directory>.`，其中每个目录都使用 JSON 引号。取消或销毁可能丢弃尚未进入请求的通知；持久化目录仍可供下一次请求使用。`Current working directory` 运行时上下文行属于 [`dsh-working-directory-context`](../../context/working-directory-context/README.zh.md#model-experience)。
 
 #### Token 影响
 
-每次已提交变更都会向对话历史添加一条简短通知；目录未变化时不添加任何内容。
+每次已提交的目录变更都会向对话历史添加一条简短通知；目录未变化时不添加任何内容，只记录 `host` 的变更也不添加。
 
 #### KV Cache 影响
 

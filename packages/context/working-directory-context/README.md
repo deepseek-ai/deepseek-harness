@@ -33,7 +33,7 @@ Mount this plugin in a composition with `@deepseek-ai/dsh-working-directory` and
 
 To omit the line in one preset, keep the Host row and mount this plugin in that preset with `required: false` and the persona’s `includeRuntimeContext: false`. The [Chat preset](../../bundle/web-app/presets/chat.patch.yml) uses both settings. With optional runtime context enabled, the line remains visible. Directory changes and recovery still queue separate notices.
 
-The line names the directory `ctx.workingDirectory.get(session)` reports after validation. With the experimental [`dsh-tool-exec-host`](../../experimental/tool-exec-host/README.md) plugin and `allowHostSwitch: false`, an execution host that the Session selected is the Agent's only machine, and the line names the directory on that host instead.
+The line names the directory `ctx.workingDirectory.get(session)` reports after validation. With the experimental [`dsh-exec-host-policy`](../../experimental/exec-host-policy/README.md) plugin and `allowHostSwitch: false`, an execution host that the Session selected is the Agent's only machine, and the line names the directory on that host instead.
 
 -----
 
@@ -47,7 +47,7 @@ This section explains the design of the plugin; the observable behavior is cover
 
 ### Design concept
 
-The Host registers the `working-directory:current` entry at the `WORKING_DIRECTORY` context order, 100, without variable interpolation, and a `system-prompt/assemble` listener with `prepend: true`, which makes it the outermost listener. For an assembly with an Agent, the listener awaits `ctx.workingDirectory.ensure(agent, signal)`, which may commit a recovery and queue its notice, runs the inner listeners, and then writes the entry with the current text: it adds the entry when an inner listener removed it and overwrites replaced text. Assemblies without an Agent carry no entry. Each assembly reads the optional `ctx.toolExecHosts` service through `ctx.get`, so the plugin has no runtime dependency on tool-exec-host.
+The Host registers the `working-directory:current` entry at the `WORKING_DIRECTORY` context order, 100, without variable interpolation, and a `system-prompt/assemble` listener with `prepend: true`, which makes it the outermost listener. For an assembly with an Agent, the listener awaits `ctx.workingDirectory.ensure(agent, signal)`, which may commit a recovery and queue its notice, runs the inner listeners, and then writes the entry with the current text: it adds the entry when an inner listener removed it and overwrites replaced text. Assemblies without an Agent carry no entry. Each assembly reads the optional `ctx.execHostPolicy` service through `ctx.get`, so the plugin has no runtime dependency on exec-host-policy.
 
 A scoped row with `required: false` overrides the entry without installing another validation listener. The prompt registry applies the scoped setting after the assembly listeners run and again at request admission. Disposing the override restores the Host entry.
 
@@ -70,7 +70,7 @@ Read these pages when the package-level contract is not enough.
 
 - [Working directories](../../../docs/subsystems/working-directory.md) — directory selection, recovery, and model context.
 - [`dsh-working-directory`](../../session/working-directory/README.md) — the directory service this plugin validates through and reads.
-- [`dsh-tool-exec-host`](../../experimental/tool-exec-host/README.md) — execution-host selection and `allowHostSwitch`.
+- [`dsh-exec-host-policy`](../../experimental/exec-host-policy/README.md) — execution-host selection and `allowHostSwitch`.
 - [Context group map](../README.md) — sibling request-context packages.
 
 -----
@@ -82,7 +82,7 @@ Read these pages when the package-level contract is not enough.
 
 #### What the model sees
 
-When included, the directory appears as one line of user context. `<path>` is the Session's directory, or the selected execution host's directory while `ctx.toolExecHosts` reports that the model cannot switch hosts. It is JSON-quoted and never interpolated, so `{{name}}` in a directory name stays literal, and a prompt-assembly transform cannot remove or replace the line.
+When included, the directory appears as one line of user context. `<path>` is the Session's directory, or the selected execution host's directory while `ctx.execHostPolicy` reports that the model cannot switch hosts. It is JSON-quoted and never interpolated, so `{{name}}` in a directory name stays literal, and a prompt-assembly transform cannot remove or replace the line.
 
 ##### Runtime-context line
 

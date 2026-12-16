@@ -7,7 +7,7 @@
  * mount it as a no-op. While the Session's tool calls target a non-local execution host,
  * the project chain comes from that execution host's checkout through the optional
  * `ctx.execHosts` service; user-global files stay on `ctx.fs`. While the optional
- * `ctx.toolExecHosts` service reports that the model can switch hosts, instruction headings
+ * `ctx.execHostPolicy` service reports that the model can switch hosts, instruction headings
  * name the host of their file. While it reports that the model cannot switch hosts, that
  * execution host is the agent's only machine, and the user-global files in its home directory
  * follow this machine's in the same snapshot run.
@@ -24,7 +24,7 @@ import type { ExecHostRegistry, ExecHostRunner } from '@deepseek-ai/dsh-exec-hos
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session, UserMessage } from '@deepseek-ai/dsh-session'
 import type { ToolHostTarget, ToolExecution, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
-import type {} from '@deepseek-ai/dsh-tool-exec-host'
+import type {} from '@deepseek-ai/dsh-exec-host-policy'
 import { Config, resolveConfig, workspaceBaselineIdentity, type ResolvedConfig } from './config.ts'
 import { executionHostHomeFiles, loadBaselineInstructionSet, type ExecutionHostFiles } from './files.ts'
 import { trimmedInstructionDigest } from './digest.ts'
@@ -250,10 +250,10 @@ export function apply(ctx: Context, config: Config): void {
     }
     if (prepared === undefined) instructionVersions.delete(agent.session)
     // While the model can switch hosts, headings name the host of each instruction file.
-    const toolExecHosts = ctx.get('toolExecHosts')
+    const execHostPolicy = ctx.get('execHostPolicy')
     let hosts: InstructionHosts | undefined
-    if (toolExecHosts?.allowHostSwitch === true) {
-      hosts = { userGlobal: toolExecHosts.localAlias, project: host?.id ?? toolExecHosts.localAlias }
+    if (execHostPolicy?.allowHostSwitch === true) {
+      hosts = { userGlobal: execHostPolicy.localAlias, project: host?.id ?? execHostPolicy.localAlias }
     }
     const touchedPaths = touches.filter(touch => inCheckout(touch, host)).map(touch => touch.path)
     const cwd = host === undefined ? await ctx.workingDirectory.ensure(agent, signal) : host.cwd
@@ -278,7 +278,7 @@ export function apply(ctx: Context, config: Config): void {
         const handle = remote.execHosts.handle(host.id)
         let homeFiles: string[] = []
         // The home directory comes from the connection's handshake, which the snapshot run needs anyway.
-        if (toolExecHosts?.allowHostSwitch === false) {
+        if (execHostPolicy?.allowHostSwitch === false) {
           const { home, platform } = await remote.execHosts.capabilities(handle, { signal })
           homeFiles = executionHostHomeFiles(home, platform)
         }

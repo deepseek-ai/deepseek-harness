@@ -68,8 +68,8 @@ export type ExecHostOptionConnectProgress =
 export type ExecHostOptionUnavailableReason = 'unreachable' | 'nodeNotFound' | 'nodeUnsupported' | 'nodeBootstrapFailed' | 'sshDependencyMissing'
   | 'sshHostKeyUntrusted' | 'daemonIncompatible' | 'bootstrapFailed'
 
-/** Reasons the tool-exec-host service refuses a selection, each with its own recovery instructions. */
-export type ExecHostOptionRefusedReason = 'sessionLocked' | 'invalidSelection' | 'aliasConflict'
+/** Reason the exec-host-policy service refuses a selection: the Session has used the worktree plugin. */
+export type ExecHostOptionRefusedReason = 'sessionLocked'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {

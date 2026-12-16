@@ -736,12 +736,12 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.execHostOption` — `ExecHostOptionService`
 
-Serves the New Session execution-host option. The execution hosts and the Session's selection come from `ctx.toolExecHosts`, whose `set()` validates the host and its directory and appends the Session's `workspace-root/change`; the directory menu reads the host through ExecHostFiles.
+Serves the New Session execution-host option. The hosts it offers are the registered execution hosts, and the Session's selection is the machine `ctx.execHostPolicy` reports. A choice reads its directory on the host through ExecHostFiles, then replaces the Session's allowed hosts and selects the host through `ctx.execHostPolicy`, which contacts no host.
 
 ```ts cordis-catalog
 /**
  * Read what the option shows for one Session: the execution hosts its tool calls can run on and its current
- * selection. A Host without the tool-exec-host service answers no execution hosts, which leaves the option hidden.
+ * selection. A Host without the exec-host-policy service answers no execution hosts, which leaves the option hidden.
  * @param session - Session whose tool execution the option describes.
  * @param signal - request cancellation.
  * @returns the execution hosts and the selection.
@@ -775,7 +775,9 @@ Serves the New Session execution-host option. The execution hosts and the Sessio
 @Remote async listDirectories(handle: string, path: string | undefined, signal: AbortSignal): Promise<ExecHostOptionListing>
 
 /**
- * Record the execution host and directory one Session's following tool calls run on. The Session's local
+ * Make one execution host the only machine one Session's tool calls may run on, and run its following calls in
+ * a directory there. The directory is checked on the host, without listing it, before anything is recorded. When
+ * the Host refuses the selection, the Session's earlier allowed hosts are recorded again. The Session's local
  * directory does not move: relative tool paths resolve against `cwd` on that host instead.
  * @param session - Session whose tool calls move.
  * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.
@@ -783,66 +785,83 @@ Serves the New Session execution-host option. The execution hosts and the Sessio
  * @param signal - request cancellation.
  * @returns the committed selection, with the canonical directory the execution host reported.
  * @throws RemoteError `execHostOption/unknown-host` when no execution host has the handle,
+ *   `execHostOption/not-a-directory` when the path is missing or is not a directory on the host,
  *   `execHostOption/refused` when the Host refuses the selection, such as for a Session that has used the worktree
- *   plugin, or `execHostOption/unavailable` when the execution host could not check the directory or the Host runs no
- *   tool-exec-host service.
+ *   plugin, or `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no
+ *   exec-host-policy service or execution-host registry.
  */
 @Remote async setSelection(session: Session, handle: string, cwd: string, signal: AbortSignal): Promise<ExecHostOptionSelection>
 
 /**
- * Record that one Session's following tool calls run on the local machine, which keeps the Session's local directory.
- * A Session already on the local machine records nothing.
+ * Make the local machine the only machine one Session's tool calls may run on, which keeps the Session's local
+ * directory. A Session that may use the local machine alone and whose calls run there records nothing. When the
+ * Host refuses the change, the Session's earlier allowed hosts are recorded again.
  * @param session - Session whose tool calls return to the local machine.
  * @param signal - request cancellation.
  * @throws RemoteError `execHostOption/refused` when the Host refuses the change, such as for a Session that has
- *   used the worktree plugin, or `execHostOption/unavailable` when the Host runs no tool-exec-host service.
+ *   used the worktree plugin, or `execHostOption/unavailable` when the Host runs no exec-host-policy service.
  */
-@Remote async clearSelection(session: Session, signal: AbortSignal): Promise<void>
+@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async clearSelection(session: Session, signal: AbortSignal): Promise<void>
 ```
 
 Types: [Session](session.zh.md)
 
 Source: [`packages/experimental/client-ui-exec-host/src/index.ts`](../../packages/experimental/client-ui-exec-host/src/index.ts)
 
-<a id="ctxtoolexechosts--toolexechostservice"></a>
+<a id="ctxexechostpolicy--exechostpolicyservice"></a>
 
-### `ctx.toolExecHosts` — `ToolExecHostService`
+### `ctx.execHostPolicy` — `ExecHostPolicyService`
 
-Reads and records the host a Session's tool calls run on, and reports whether the model can switch hosts.
+Reads and records the hosts a Session's tool calls may run on and the one they run on, and reports whether the model can switch hosts. No operation contacts a host.
 
 ```ts cordis-catalog
 /**
- * List the hosts a Session's tool calls can run on, as configured right now.
- * @returns the local host first, then the registered execution hosts in registration order.
- * @throws ExecHostAliasConflictError when a registered execution host handle equals the local alias.
+ * Read the machines one Session's tool calls may run on.
+ * @param session - Session whose list is read.
+ * @returns the list {@link setAllowedHosts} last recorded; the local machine alone before any.
  */
-hosts(): readonly ToolExecHost[]
+allowedHosts(session: Session): readonly AllowedHost[]
 
 /**
- * Read the host one Session's following tool calls run on.
+ * Replace the machines one Session's tool calls may run on. The call records the list and nothing else: it
+ * contacts no host, checks neither that an execution host is registered nor that its directory exists, and leaves
+ * the host the Session's calls run on unchanged. A caller that takes a host or a directory from outside this
+ * process checks it before this call. A list equal to the recorded one, with the same machines and directories in
+ * the same order, records nothing.
+ * @param session - Session whose list changes.
+ * @param hosts - the complete list. Each machine appears once: the local machine, or an execution host by `id`,
+ *   which is at least one character, with the directory relative paths resolve against there.
+ * @throws ExecHostSelectionError when the list is empty, names the local machine or one execution host more than
+ *   once, or carries an execution host with an empty `id`; nothing is recorded.
+ */
+setAllowedHosts(session: Session, hosts: readonly AllowedHost[]): void
+
+/**
+ * Read the machine one Session's tool calls run on.
  * @param session - Session whose selection is read.
- * @returns the selected host and directory, or undefined while the local host is selected.
+ * @returns the local machine, or the selected execution host with its directory, as
+ *   `ctx.workingDirectory.host(session)` reports it.
  */
-selectionOf(session: Session): ToolExecHostSelection | undefined
+currentHost(session: Session): AllowedHost
 
 /**
- * Record the host one Session's following tool calls run on. The switch style reads it for every call prepared
- * afterwards, so a Host plugin can select a host for a new Session; the Session's local working directory is kept.
+ * Run one Session's following tool calls on one machine. The call contacts no host, checks no directory, and
+ * does not consult the Session's allowed hosts; the Session's local working directory is kept. A Session whose
+ * calls already run on that machine, in that directory for an execution host, records nothing, also when it has
+ * used the worktree plugin.
  * @param session - Session whose selection changes.
- * @param target - host and absolute directory in it, or undefined to select the local host.
- * @returns the committed selection, or undefined for the local host.
- * @throws WorktreeSessionError when the Session has used the worktree plugin, whose checkouts are local directories.
- * @throws ToolExecHostSelectionError when the host is the local one, the directory is not absolute, or the
- *   host reports no such directory.
- * @throws ExecHostAliasConflictError when a registered execution host handle equals the local alias.
- * @throws the caller's abort reason.
+ * @param host - the local machine, or an execution host with an `id` of at least one character and the absolute
+ *   directory relative paths resolve against there, which is recorded as given.
+ * @throws ExecHostSelectionError when the execution host's `id` is empty; nothing is recorded.
+ * @throws WorktreeSessionError when the Session has used the worktree plugin, whose checkouts are local
+ *   directories; nothing is recorded.
  */
-async set(session: Session, target: ToolExecHostSelection | undefined): Promise<ToolExecHostSelection | undefined>
+setCurrentHost(session: Session, host: AllowedHost): void
 ```
 
 Types: [Session](session.zh.md)
 
-Source: [`packages/experimental/tool-exec-host/src/service.ts`](../../packages/experimental/tool-exec-host/src/service.ts)
+Source: [`packages/experimental/exec-host-policy/src/service.ts`](../../packages/experimental/exec-host-policy/src/service.ts)
 
 <a id="ctxtools--toolsservice"></a>
 

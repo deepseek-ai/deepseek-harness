@@ -254,7 +254,7 @@
     "@deepseek-ai/dsh-tool-registry-ptc": "workspace:*",
     "@deepseek-ai/dsh-tool-ralph": "workspace:*",
     "@deepseek-ai/dsh-tool-terminal": "workspace:*",
-    "@deepseek-ai/dsh-tool-exec-host": "workspace:*",
+    "@deepseek-ai/dsh-exec-host-policy": "workspace:*",
     "@deepseek-ai/dsh-terminal-panel": "workspace:*",
     "@deepseek-ai/dsh-agent": "workspace:*",
     "@deepseek-ai/dsh-browser-use": "workspace:*",

@@ -13,11 +13,11 @@ import type { DirectoryBrowserListing } from '@deepseek-ai/dsh-client-ui-directo
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { ExecHostOptionHost, ExecHostOptionListing, ExecHostOptionRefusedReason, ExecHostOptionState } from '../types.ts'
+import type { ExecHostOptionHost, ExecHostOptionListing, ExecHostOptionState } from '../types.ts'
 import type { ExecHostFace } from './controller.ts'
 import { ExecHostConnectDialog } from './ExecHostConnectDialog.tsx'
 import { useHostConnection } from './host-connection.ts'
-import type { ExecHostLocaleKey, NS } from './locales.ts'
+import type { NS } from './locales.ts'
 import css from './ExecHostOption.module.css'
 
 /** Row id of the local machine. */
@@ -26,12 +26,6 @@ const LOCAL = 'local'
 const HOST = 'host:'
 /** Code of the Client-local failure handed to the directory browser dialog. */
 const DIRECTORY_READ_FAILED = 'EXEC_HOST_DIRECTORY_READ_FAILED'
-/** Copy key for each reason the Host refuses a selection. */
-const REFUSED_COPY = {
-  sessionLocked: 'refusedUse',
-  invalidSelection: 'invalidSelection',
-  aliasConflict: 'aliasConflict',
-} as const satisfies Record<ExecHostOptionRefusedReason, ExecHostLocaleKey>
 
 /** The selection the chip shows: the Host's committed execution host and directory, with the name the option gives it. */
 interface Chosen {
@@ -95,13 +89,14 @@ function refusalTextOf(refusal: Refusal, t: Translate): string {
   const { failure } = refusal
   if (failure.code === 'execHostOption/refused') {
     if (refusal.kind === 'local') return t('refusedLocal')
-    return t(REFUSED_COPY[failure.details.reason], { host: refusal.host })
+    return t('refusedUse', { host: refusal.host })
   }
   if (failure.code === 'execHostOption/unavailable') {
     if (refusal.kind === 'local') return t('localUnavailable')
     return t(failure.details.reason ?? 'switchFailed', { host: refusal.host })
   }
   if (refusal.kind === 'local') return t('localFailed')
+  if (failure.code === 'execHostOption/not-a-directory') return t('missingDirectory', { path: failure.details.path })
   if (failure.code === 'execHostOption/unknown-host') return t('invalidSelection', { host: refusal.host })
   return t('switchFailed', { host: refusal.host })
 }

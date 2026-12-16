@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-10-session-allowed-execution-hosts.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-10-session-allowed-execution-hosts.md
+/agent-note-a-session-s-allowed-execution-hosts:
+  en: e8b073ec8714780d
+  zh: 9a54dfdae3931cdc
+/agent-note-a-session-s-allowed-execution-hosts/problem:
+  en: 21efd2b364da6599
+  zh: 35f9694111bf3276
+/agent-note-a-session-s-allowed-execution-hosts/decision:
+  en: 87b6122a48b9780c
+  zh: edb598196ab16afa
+/agent-note-a-session-s-allowed-execution-hosts/deferred:
+  en: dffc19ba505f17a0
+  zh: 320e9d3f6498a161
+/agent-note-a-session-s-allowed-execution-hosts/alternatives-considered:
+  en: 4ce76c821ee0c015
+  zh: 25c1456e1f32e347
+/agent-note-a-session-s-allowed-execution-hosts/consequences:
+  en: 76b75072679cd14d
+  zh: 26480faee54f14ff
