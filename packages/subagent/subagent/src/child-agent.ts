@@ -241,12 +241,11 @@ export interface DelegatedPolicyOverrides {
   readonly approvalPolicy: 'never' | undefined
   /**
    * The machines the parent's tool calls may run on, and in `host` the execution host they run on now, `null`
-   * for the local machine; `undefined` without the exec-host-policy service. The child starts with the list,
-   * and on that machine when the list holds it; `host` is `undefined` when it does not.
+   * for the local machine; `undefined` without the exec-host-policy service. The child starts with both.
    */
   readonly execHosts: {
     readonly hosts: readonly DelegatedHost[]
-    readonly host: WorkingDirectoryHost | null | undefined
+    readonly host: WorkingDirectoryHost | null
   } | undefined
 }
 
@@ -258,10 +257,7 @@ export interface DelegatedPolicyOverrides {
  * same-bundle fork value. Only the parent session's explicit sandbox override
  * is captured — never deployment defaults or one-shot grants — and the approval
  * policy is pinned to `'never'` regardless of the parent's own policy. The parent's
- * allowed execution hosts and current host are captured as they are at this call. A parent whose
- * calls run on a machine its own list does not hold gives the child the list alone: the child's
- * calls then run on the local machine, or on the host a fork inherited when it starts in its parent's
- * directory, and are refused there when the list lacks that machine, as the parent's are.
+ * allowed execution hosts and current host are captured as they are at this call.
  * @param parent - the delegating parent agent.
  * @returns the sandbox override (or `undefined` without one), the approval pin, and the execution hosts.
  */
@@ -270,11 +266,11 @@ export function captureDelegatedPolicyOverrides(parent: Agent): DelegatedPolicyO
   const execHostPolicy = parent.ctx.get('execHostPolicy')
   let execHosts: DelegatedPolicyOverrides['execHosts']
   if (execHostPolicy !== undefined) {
-    const hosts = execHostPolicy.allowedHosts(parent.session)
     const current = execHostPolicy.currentHost(parent.session)
-    let host: WorkingDirectoryHost | null | undefined
-    if (holdsMachine(hosts, current)) host = current.kind === 'local' ? null : { id: current.id, cwd: current.cwd }
-    execHosts = { hosts, host }
+    execHosts = {
+      hosts: execHostPolicy.allowedHosts(parent.session),
+      host: current.kind === 'local' ? null : { id: current.id, cwd: current.cwd },
+    }
   }
   return {
     permissionPreset: preset === 'auto' || preset === 'danger-full-access' ? preset : undefined,
@@ -333,12 +329,4 @@ export function appendDelegatedPolicyOverrides(
     childSession.append('permission/preset', { preset: overrides.permissionPreset })
   }
   if (overrides.execHosts !== undefined) childCtx.get('execHostPolicy')?.setAllowedHosts(childSession, overrides.execHosts.hosts)
-}
-
-/** Whether a list holds the machine of one entry, whatever the directory of an execution host. */
-function holdsMachine(hosts: readonly DelegatedHost[], host: DelegatedHost): boolean {
-  return hosts.some((entry) => {
-    if (entry.kind === 'local') return host.kind === 'local'
-    return host.kind === 'exec-host' && entry.id === host.id
-  })
 }

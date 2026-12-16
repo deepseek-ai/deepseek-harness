@@ -198,29 +198,15 @@ describe('subagent execution hosts', () => {
     await run.dispose()
   })
 
-  it.each(['spawn', 'fork'])('%s copies the list alone from a parent whose calls run on a machine its list does not hold', async (provider) => {
+  it.each(['spawn', 'fork'])('%s starts the child on its parent\'s current host, also one the parent\'s list does not hold', async (provider) => {
     const { ctx, parent } = await fixture([textResponse('child')], [BUILD_HOST, LOCAL_HOST])
-    // The list changes while the parent's selection stays on the build host.
+    // The list changes while the parent's calls stay on the build host.
     ctx.execHostPolicy.setAllowedHosts(parent.session, [LOCAL_HOST, CI_HOST])
     const run = await start(ctx, provider, parent)
     await run.result
     const child = run.localAgent
     expect(ctx.execHostPolicy.allowedHosts(child.session)).toEqual([LOCAL_HOST, CI_HOST])
-    expect(ownRecords(child.session)).toEqual({ lists: [[LOCAL_HOST, CI_HOST]], selections: [] })
-    // Without a selection of its own, a spawned child runs on the local machine and a fork child where its inherited log has it.
-    expect(ctx.workingDirectory.host(child.session)).toEqual(provider === 'fork' ? { id: 'build', cwd: '/srv/app' } : undefined)
-    await run.dispose()
-  })
-
-  it('starts a fork child that copies the list alone on the local machine when it starts in another directory', async () => {
-    const { ctx, parent, other } = await fixture([textResponse('child')], [BUILD_HOST, LOCAL_HOST])
-    ctx.execHostPolicy.setAllowedHosts(parent.session, [LOCAL_HOST, CI_HOST])
-    const run = await start(ctx, 'fork', parent, other)
-    await run.result
-    const child = run.localAgent
-    // The move names no host, so it selects the local machine over the selection the prefix inherited.
-    expect(ownRecords(child.session)).toEqual({ lists: [[LOCAL_HOST, CI_HOST]], selections: [null] })
-    expect(ctx.workingDirectory.host(child.session)).toBeUndefined()
+    expect(ctx.workingDirectory.host(child.session)).toEqual({ id: 'build', cwd: '/srv/app' })
     await run.dispose()
   })
 
