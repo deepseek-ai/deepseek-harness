@@ -16,25 +16,27 @@ enum WindowParents {
             window.orderFrontRegardless()
             return window
         }
-        let document = makeWindow(), overlay = makeWindow(), nested = makeWindow(), independent = makeWindow()
+        let document = makeWindow(), overlay = makeWindow(), nested = makeWindow(), sibling = makeWindow(), independent = makeWindow()
         document.addChildWindow(overlay, ordered: .above)
         overlay.addChildWindow(nested, ordered: .above)
+        document.addChildWindow(sibling, ordered: .above)
         // Publish the attachments to WindowServer before querying them outside the event loop.
         CATransaction.flush()
-        let windows = [nested, overlay, document, independent]
+        let windows = [document, overlay, sibling, nested, independent]
         defer { for window in windows { window.orderOut(nil) } }
         let ids = windows.map { CGWindowID($0.windowNumber) }
-        let targets = try ids.map { try presentationWindow($0, timeoutMs: 5000, axTimeoutMs: 350, minSize: 80) }
-
-        // AX and WindowServer each supply one part of the ancestry. Unrelated siblings stay outside it.
-        let server: [CGWindowID: CGWindowID] = [2: 1, 4: 1, 5: 3, 6: 7]
-        let owners: [CGWindowID: Set<CGWindowID>] = [3: [2], 4: [1, 2], 7: [6], 8: [10]]
-        let mixed = (1...8).map { index in
-            windowAncestors(CGWindowID(index), axOwners: owners, serverParent: { server[$0] }, sameProcess: { $0 != 10 }).sorted()
+        func visible(_ indices: [Int], ax: [Int: Int] = [:]) throws -> [Int] {
+            let owners = Dictionary(uniqueKeysWithValues: ax.map { (ids[$0.key], Set([ids[$0.value]])) })
+            let targets = try presentationTargets(Set(indices.map { ids[$0] }), axOwners: owners, sameProcess: ids.contains)
+            return indices.filter { targets[ids[$0]] == ids[$0] }
         }
-        let result: [String: Any] = ["ids": ids, "resolved": targets.map { $0.id ?? 0 },
-                                    "ancestors": targets.map { $0.ancestors.sorted() }, "mixed": mixed,
-                                    "includeChildren": ids.map { includeChildWindows(for: $0) }]
+        let result: [String: Any] = [
+            "selections": try [[0], [1], [0, 1], [1, 2], [0, 1, 2], [0, 3], [1, 3], [0, 4]].map { try visible($0) },
+            // WindowServer hides 1 before AX tests whether 1 can hide 4.
+            "ordered": try visible([0, 1, 4], ax: [4: 1]),
+            "axOnly": try visible([1, 4], ax: [4: 1]),
+            "includeChildren": ids.map { includeChildWindows(for: $0) },
+        ]
         FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: result))
     }
 }

@@ -11,6 +11,7 @@ private final class CastJob {
     let cancellation = CancellationFlag()
     var task: Task<Void, Never>?
     var session: CaptureSession?
+    var windowID: CGWindowID?
     var started = false
     var pendingEnd: (String, String?)?
     var ended = false
@@ -21,7 +22,7 @@ private final class HelperController {
     private let output = JSONOutput()
     private var casts: [String: CastJob] = [:]
     private var operations: [UUID: Task<Void, Never>] = [:]
-    private var lookups: [UUID: Task<PresentationWindow, Error>] = [:]
+    private var lookups: [UUID: Task<CGWindowID?, Error>] = [:]
     private var shuttingDown = false
 
     func ready() { output.send(["event": "ready", "protocol": 1]) }
@@ -50,16 +51,15 @@ private final class HelperController {
                           let minSize = request.minWindowSize, minSize > 0 else {
                         throw HelperFailure(code: "invalid-request", message: "resolveWindow requires a numeric windowId, positive lookup and AX timeouts, and a positive minimum window size.")
                     }
+                    let live = Set(casts.values.compactMap { $0.windowID })
                     let lookup = Task.detached {
-                        guard CGPreflightScreenCaptureAccess() else { throw HelperFailure.permission }
-                        return try presentationWindow(id, timeoutMs: timeout, axTimeoutMs: axTimeout, minSize: minSize)
+                        try presentationWindow(id, live: live, timeoutMs: timeout, axTimeoutMs: axTimeout, minSize: minSize)
                     }
                     lookups[operationId] = lookup
                     defer { lookups.removeValue(forKey: operationId) }
                     if shuttingDown { lookup.cancel() }
                     let window = try await lookup.value
-                    output.result(request.id, ["windowId": window.id.map { String($0) as Any } ?? NSNull(),
-                                               "ancestors": window.ancestors.sorted().map { String($0) }])
+                    output.result(request.id, ["windowId": window.map { String($0) as Any } ?? NSNull()])
                 case "stop":
                     guard let cast = request.cast, !cast.isEmpty else {
                         throw HelperFailure(code: "invalid-request", message: "stop requires a nonempty cast id.")
@@ -104,6 +104,7 @@ private final class HelperController {
                 guard selected.available else {
                     throw HelperFailure(code: "window-not-found", message: "The selected window closed.")
                 }
+                job.windowID = selected.window.windowID
                 job.started = true
                 let size = selected.window.frame.size
                 output.result(request.id, ["title": bounded(selected.window.title), "width": size.width, "height": size.height])
@@ -119,6 +120,7 @@ private final class HelperController {
 
     private func stop(_ cast: String) async {
         guard let job = casts[cast] else { return }
+        job.windowID = nil
         job.cancellation.cancel()
         await job.task?.value
         if let session = job.session { await session.stop() }

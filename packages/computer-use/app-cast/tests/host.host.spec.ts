@@ -292,7 +292,7 @@ test('providers can load, fail and withdraw independently without reviving a sta
   expect((await f.state('streaming')).overlays).toBeUndefined()
 })
 
-test('when the helper selects an owner a first visit to a menu opens its document, nested menus reuse it and another document owns its own stream', async () => {
+test('a first visit to a menu opens its document, nested menus reuse it and another document owns its own stream', async () => {
   const f = fixture(2)
   f.onCommand((command) => {
     if (command.op !== 'resolveWindow') {
@@ -315,85 +315,76 @@ test('when the helper selects an owner a first visit to a menu opens its documen
   expect(f.stops()).toEqual([])
 })
 
-/** A has sibling children B and C. D is a child of B, and the indicator cannot open its own preview. */
-function windowTree(f: ReturnType<typeof fixture>): void {
-  const ancestors: Record<string, string[]> = { B: ['A'], C: ['A'], D: ['A', 'B'], indicator: ['A'] }
-  f.onCommand((command) => {
-    if (command.op !== 'resolveWindow') {
-      f.answer(command)
-      return
-    }
-    const id = String(command.windowId)
-    f.send({ id: command.id, ok: true, result: { windowId: id === 'indicator' ? null : id, ancestors: ancestors[id] ?? [] } })
+/** Each child resolves to itself on admission. A recheck sees the companion's current live captures. */
+function macViewer(limit = 3) {
+  const f = fixture(limit)
+  f.launcher()
+  const live = new Map<unknown, string>()
+  f.onCommand((cmd) => {
+    const id = String(cmd.windowId)
+    if (cmd.op === 'start') live.set(cmd.cast, id)
+    if (cmd.op === 'stop') live.delete(cmd.cast)
+    const windows = [...live.values()]
+    if (cmd.op === 'resolveWindow' && windows.includes(id) && windows.includes('A') && ['B', 'C'].includes(id)) {
+      f.send({ id: cmd.id, ok: true, result: { windowId: 'A' } })
+    } else f.answer(cmd)
   })
+  return f
 }
 
-test.each([
-  ['A', 'A'], ['B', 'B'], ['AB', 'A'], ['BA', 'A'], ['BC', 'BC'], ['CB', 'CB'],
-  ['ABC', 'A'], ['ACB', 'A'], ['BAC', 'A'], ['BCA', 'A'], ['CAB', 'A'], ['CBA', 'A'],
-  ['DB', 'B'], ['BD', 'B'], ['DA', 'A'], ['AD', 'A'], ['DC', 'DC'],
-])('visiting %s shows only accessed windows without a live ancestor: %s', async (order, expected) => {
-  const f = fixture()
-  windowTree(f)
+test('siblings keep their channels while a later parent covers them and reappear when it closes', async () => {
+  const f = macViewer(2)
   await f.next()
-  for (const id of order) await f.access(id)()
-  const roster = await f.until(states => states.every(state => state.status !== 'starting'))
-  expect(roster.map(state => state.window?.title)).toEqual(expected.split('').map(id => `Window ${id}`))
-  if (order.startsWith('A')) expect(f.starts().map(start => start.windowId)).toEqual(['A'])
-})
-
-test('a parent replaces both children before eviction and carries their pending operations', async () => {
-  useClock()
-  const f = fixture(3, { idleTimeoutMs: 100 })
-  windowTree(f)
-  await f.next()
+  await f.access('B')()
+  const b = await f.state('streaming')
+  await f.access('C')()
+  const siblings = await f.until(states => states.length === 2)
+  expect(siblings[0]).toEqual(b)
+  await f.access('A')()
+  const parent = await f.until(states => states[0]?.window?.title === 'Window A')
+  expect(parent).toHaveLength(1)
+  expect(f.stops()).toEqual([])
+  await f.service.dismiss(parent[0]!.id)
+  expect(await f.next()).toEqual(siblings)
+  expect(f.starts()).toHaveLength(3)
   await f.access('X')()
-  const unrelated = await f.state('streaming')
-  const finishB = f.access('B')
-  await f.access('C')()
-  const children = await f.until(states => states.length === 3 && states.every(state => state.status === 'streaming'))
-  await f.access('A')()
-  const roster = await f.until(states => states.some(state => state.window?.title === 'Window A'))
-  expect(roster).toEqual([unrelated, expect.objectContaining({ active: true })])
-  expect(f.stops().map(stop => stop.cast)).toEqual(children.slice(1).map(child => child.id))
-  await vi.advanceTimersByTimeAsync(100)
-  expect(await f.next()).toEqual([roster[1]])
-  await finishB()
-  await vi.advanceTimersByTimeAsync(100)
-  expect(await f.next()).toEqual([])
-  await f.access('C')()
-  expect((await f.state('streaming')).window?.title).toBe('Window C')
+  const limited = await f.until(states => states.some(item => item.window?.title === 'Window X'))
+  expect(limited.map(item => item.window?.title)).toEqual(['Window C', 'Window X'])
 })
 
-test('a small accessory can update an existing preview without opening its ancestor', async () => {
-  const f = fixture()
-  windowTree(f)
-  await f.next()
-  await f.access('indicator')()
-  expect(f.starts()).toHaveLength(0)
-  const pointer = overlaySource(f.ctx)
-  await f.access('A')()
-  await f.state('streaming')
-  await f.access('indicator')()
-  expect(pointer.watch).toHaveBeenLastCalledWith({ sessionId: session, windowId: 'indicator', documentId: 'A' }, expect.any(Function))
-  expect(f.starts()).toHaveLength(1)
-})
-
-test('a lookup that spans turn end cannot open a child after the ancestor expires', async () => {
+test('a child keeps its own operation and outlives the parent idle deadline', async () => {
   useClock()
-  const f = fixture(2, { turnEndTimeoutMs: 10 })
+  const f = macViewer()
+  const pointer = overlaySource(f.ctx)
   await f.next()
   await f.access('A')()
-  await f.state('streaming')
-  const lookup = holdLookup(f, 'B')
-  const finished = f.access('B')()
-  const command = await lookup
-  f.sessionEvent('turn/end')
-  await vi.advanceTimersByTimeAsync(11)
-  f.send({ id: command.id, ok: true, result: { windowId: 'B', ancestors: ['A'] } })
-  await finished
+  const a = await f.state('streaming')
+  const finish = f.access('B')
+  const covered = await f.until(states => states.some(item => item.active))
+  expect(covered).toEqual([{ ...a, active: true }])
+  expect(pointer.watch).toHaveBeenLastCalledWith({ sessionId: session, windowId: 'B', documentId: 'A' }, expect.any(Function))
+  await vi.advanceTimersByTimeAsync(60000)
+  expect((await f.next()).map(item => item.window?.title)).toEqual(['Window B'])
+  await finish()
+  await vi.advanceTimersByTimeAsync(60000)
   expect(await f.next()).toEqual([])
-  expect(f.starts()).toHaveLength(1)
+})
+
+test('a failed recheck keeps the live preview and does not restart it', async () => {
+  const f = macViewer()
+  await f.next()
+  await f.access('A')()
+  const a = await f.state('streaming')
+  f.onCommand((cmd) => {
+    if (cmd.op === 'resolveWindow' && cmd.windowId === 'A') {
+      f.send({ id: cmd.id, ok: false, error: { code: 'native-error', message: 'Lookup failed' } })
+    } else f.answer(cmd)
+  })
+  await f.access('X')()
+  const shown = await f.until(states => states.length === 2)
+  expect(shown[0]).toEqual(a)
+  expect(f.warn).toHaveBeenCalledWith(expect.objectContaining({ message: 'Lookup failed' }))
+  expect(f.starts()).toHaveLength(2)
 })
 
 function useClock(): void {

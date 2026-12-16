@@ -1,4 +1,4 @@
-/** Native window resolution and capture. Only the helper tests require screen-recording permission. */
+/** Only the built-helper checks require screen-recording permission. */
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -29,7 +29,7 @@ function launch(executable, onMessage, args = [], onDiagnostic) {
   return { child, async stop() { if (child.exitCode === null) child.kill(); await exited } }
 }
 
-test('macOS reports only ancestors and captures an attached window independently', {
+test('WindowServer filters first and only its survivors can hide another window through AX', {
   skip: process.platform !== 'darwin',
 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-cast-parents-'))
@@ -38,20 +38,16 @@ test('macOS reports only ancestors and captures an attached window independently
     execFileSync('swiftc', ['-O', path('../macos/PresentationWindow.swift'), path('../macos/Protocol.swift'),
       path('window-parents.swift'), '-o', fixture], { cwd: dir, stdio: 'inherit' })
     const result = JSON.parse(execFileSync(fixture, { cwd: dir, encoding: 'utf8', timeout: 30000 }))
-    const { ids, resolved, ancestors, mixed, includeChildren } = result
-    const [, overlay, document] = ids
-    assert.equal(new Set(ids).size, 4)
-    assert.deepEqual(resolved, ids)
-    assert.deepEqual(ancestors, [[document, overlay].sort((a, b) => a - b), [document], [], []])
-    assert.deepEqual(includeChildren, [false, false, true, true])
-    // 5 follows both APIs through 3 and 2 to 1, excluding sibling 4. A cycle excludes self and 10 belongs to another process.
-    assert.deepEqual(mixed, [[], [1], [1, 2], [1], [1, 2, 3], [7], [6], []])
+    assert.deepEqual(result.selections, [[0], [1], [0], [1, 2], [0], [0], [1], [0, 4]])
+    assert.deepEqual(result.ordered, [0, 4])
+    assert.deepEqual(result.axOnly, [1])
+    assert.deepEqual(result.includeChildren, [true, false, false, false, true])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
 })
 
-test('a sharing indicator can reuse its marked window but cannot open a preview of its own', {
+test('the window-sharing indicator presents the window it marks and a window too small for a preview opens none', {
   skip: process.platform !== 'darwin',
 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-cast-resolve-'))
@@ -83,13 +79,13 @@ test('a sharing indicator can reuse its marked window but cannot open a preview 
       const answer = messages.find(message => message.id === id)
       if (answer.error?.code === 'permission-denied') { skipped = true; return undefined }
       assert.equal(answer.ok, true)
-      if (windowId === indicator) assert.deepEqual(answer.result.ancestors, [identity.windowId])
       return answer.result.windowId
     }
     const merged = await resolve('indicator', indicator, 80)
     if (skipped) { t.skip('screen recording is not permitted for this process'); return }
-    assert.equal(merged, null)
-    assert.equal(await resolve('indicator-smallest', indicator, 10), null)
+    // The system draws the indicator inside the shared window; it presents that window rather than a document of its own.
+    assert.equal(merged, identity.windowId)
+    assert.equal(await resolve('indicator-smallest', indicator, 10), identity.windowId)
     assert.equal(await resolve('tiny', tiny, 80), null)
     // A window passes the same lookup when the bound is below its size, so size alone decides the answer.
     assert.equal(await resolve('tiny-unbounded', tiny, 10), tiny)
