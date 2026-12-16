@@ -2708,6 +2708,35 @@ describe('desktop main startup', () => {
     expect(harness.updateState.phase).toBe('downloading')
   })
 
+  it('accepts AppImage moves during confirmation and locks only while preparing an approved restart', async () => {
+    vi.stubGlobal('process', { ...process, platform: 'linux', getuid: () => 1000,
+      env: { ...process.env, APPIMAGE: '/tmp/dsh.AppImage' } })
+    const entry = await import('../src/linux-appimage-entry.ts')
+    vi.spyOn(entry, 'installLinuxAppImageEntry').mockResolvedValue(undefined)
+    const adopt = vi.spyOn(entry, 'adoptMovedAppImage').mockImplementation(async (_, __, data, env) => {
+      env.APPIMAGE = String(data)
+    })
+    const host = await readyForUpdate()
+    const move = (path: string) => harness.app.emit('second-instance', {}, [], '', path)
+    harness.publishUpdate({ phase: 'installing', version: '1.0.1' })
+    harness.dialog.showMessageBox.mockImplementationOnce(async () => {
+      move('/tmp/moved.AppImage')
+      return { response: 1 }
+    })
+    await expect(harness.prepareUpdate()).resolves.toBe(false)
+    expect(process.env.APPIMAGE).toBe('/tmp/moved.AppImage')
+    harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
+    host.updateTasks.mockResolvedValueOnce(false).mockImplementationOnce(async () => {
+      move('/tmp/locked.AppImage')
+      return true
+    })
+    await expect(harness.prepareUpdate()).rejects.toThrow(/New tasks/u)
+    expect(adopt).toHaveBeenCalledTimes(1)
+    move('/tmp/retry.AppImage')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(process.env.APPIMAGE).toBe('/tmp/retry.AppImage')
+  })
+
   it('does not lock or stop tasks when restart confirmation is dismissed', async () => {
     const host = await readyForUpdate()
     harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 1 })

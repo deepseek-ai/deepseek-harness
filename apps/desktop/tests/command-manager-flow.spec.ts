@@ -34,7 +34,7 @@ afterEach(() => { external.shell = null; external.cancelAuthorization = false; e
 
 async function fixture(options: {
   failure?: string
-  registrationMissing?: boolean
+  registrationError?: 'ENOENT' | 'EINVAL'
   managed?: boolean
   shadowed?: boolean
   elevate?: boolean
@@ -52,7 +52,7 @@ async function fixture(options: {
   else await symlink(process.execPath, node)
   await writeFile(join(worker, 'package.json'), '{"type":"module"}\n')
   const state = {
-    registrationMissing: options.registrationMissing, fingerprint: 'a'.repeat(64), managed: options.managed ?? false, available: true, kind: options.managed ? 'symlink' : 'file',
+    registrationError: options.registrationError, fingerprint: 'a'.repeat(64), managed: options.managed ?? false, available: true, kind: options.managed ? 'symlink' : 'file',
     destination: join(root, process.platform === 'win32' ? 'dsh.cmd' : 'dsh'),
     directory: root, launcher: join(root, 'desktop-dsh'),
     activeCommand: options.managed && !options.shadowed ? join(root, process.platform === 'win32' ? 'dsh.cmd' : 'dsh') : join(root, 'other-dsh'),
@@ -90,6 +90,22 @@ async function fixture(options: {
     (await readFile(join(worker, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { operation: string; expected?: string })
   return { manager, show, calls, state }
 }
+
+it.skipIf(process.platform === 'win32')('keeps shell lookup paths and filters Desktop credentials', async () => {
+  const f = await fixture({ managed: true })
+  vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
+  vi.stubEnv('SHELL', '/bin/sh')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  await writeFile(external.shell!, [
+    '#!/bin/sh',
+    'test -z "${DEEPSEEK_API_KEY+x}" && test -n "$PATH" && test -n "$HOME" && test "$SHELL" = /bin/sh || exit 1',
+    'printf "\\0DSH_COMMAND\\0"; cat "$(dirname "$0")/selected-command"; printf "\\0"',
+  ].join('\n'))
+  f.show.mockResolvedValue({ response: 0, checkboxChecked: false })
+  await f.manager.show()
+  expect(f.show.mock.calls[0]![0].detail).not.toContain(en.cliCommandSelectionUnknown)
+  expect(await f.calls()).toEqual([{ operation: 'inspect' }])
+})
 
 it('requires confirmation before replacing an existing command', async () => {
   const f = await fixture()
@@ -186,16 +202,22 @@ it('offers only an acknowledgement when the image occupies the command path', as
   expect(await f.calls()).toEqual([{ operation: 'inspect' }])
 })
 
-it.skipIf(process.platform === 'win32').each([false, true])('restricts a missing desktop registration to safe actions (managed=%s)', async (managed) => {
-  const f = await fixture({ registrationMissing: true, managed, messages: zh })
+it.skipIf(process.platform === 'win32').each([
+  { managed: false, registrationError: 'ENOENT' }, { managed: true, registrationError: 'ENOENT' },
+  { managed: false, registrationError: 'EINVAL' }, { managed: true, registrationError: 'EINVAL' },
+] as const)('restricts $registrationError to safe actions (managed=$managed)', async ({ managed, registrationError }) => {
+  const f = await fixture({ registrationError, managed, messages: zh })
   vi.stubGlobal('process', { ...process, platform: 'linux' })
   try {
     f.show.mockResolvedValue({ response: 0, checkboxChecked: false })
     await f.manager.show()
     expect(f.show.mock.calls[0]![0]).toMatchObject({
-      message: zh.cliCommandRegistration, detail: zh.cliCommandRestoreEntry,
+      message: zh.cliCommandRegistration,
       buttons: managed ? [zh.cliCommandClose, zh.cliCommandRemove] : [zh.cliCommandClose],
     })
+    const detail = f.show.mock.calls[0]![0].detail
+    if (registrationError === 'EINVAL') expect(detail).toMatch(/启动入口被占用，请检查 .*desktop-dsh。/u)
+    else expect(detail).toBe(zh.cliCommandRestoreEntry)
     expect(await f.calls()).toEqual([{ operation: 'inspect' }])
   } finally {
     vi.unstubAllGlobals()

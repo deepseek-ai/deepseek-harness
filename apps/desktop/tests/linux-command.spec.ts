@@ -17,7 +17,7 @@ async function fixture() {
   const link = join(data, 'deepseek-harness', 'launch')
   await mkdir(join(data, 'deepseek-harness'), { recursive: true })
   await symlink(image, link)
-  await writeFile(image, '#!/bin/bash\n[[ $1 == --appimage-mount ]] || exit 1\necho "$TEST_MOUNT"\nexec sleep 30\n', { mode: 0o755 })
+  await writeFile(image, '#!/bin/bash\n[[ $1 == --appimage-mount && ! -v APPIMAGE_EXTRACT_AND_RUN && ! -v TARGET_APPIMAGE && -z $(trap -p TERM) ]] || exit 1\necho "$TEST_MOUNT"\nexec sleep 30\n', { mode: 0o755 })
   const options = await linuxCommandOptions(home, image, data, 'install')
   const install = async () => installFileCommand(options, (await inspectFileCommand(options)).fingerprint)
   return { home, data, link, image, options, install }
@@ -48,14 +48,16 @@ it.runIf(process.platform === 'linux')('rejects a stale desktop target and prese
   expect(await readFile(options.destination, 'utf8')).toBe('replacement')
 })
 
-it.runIf(process.platform === 'linux')('forwards arguments and exit status through the registered image and diagnoses a missing image', async () => {
+it.runIf(process.platform === 'linux')('resets SIGTERM for the mount, forwards CLI arguments and exit status, and diagnoses a missing image', async () => {
   const { home, image, options, install } = await fixture()
   const bin = join(home, 'resources/runtime/cli/bin')
   await mkdir(bin, { recursive: true })
-  await writeFile(join(bin, 'dsh'), '#!/bin/bash\nprintf "%s\\n" "$PWD" "$@"\nexit 42\n', { mode: 0o755 })
+  await writeFile(join(bin, 'dsh'), '#!/bin/bash\nprintf "%s\\n" "$PWD" "$@" "$APPIMAGE_EXTRACT_AND_RUN" "$TARGET_APPIMAGE"\nexit 42\n', { mode: 0o755 })
   await install()
-  const run = () => promisify(execFile)(options.destination, ['a b', '$HOME'], { cwd: home, env: { TEST_MOUNT: home } })
-  await expect(run()).rejects.toMatchObject({ code: 42, stdout: home + '\na b\n$HOME\n', stderr: '' })
+  const run = () => promisify(execFile)('/usr/bin/env', ['--ignore-signal=TERM', options.destination, 'a b', '$HOME'], {
+    cwd: home, env: { TEST_MOUNT: home, APPIMAGE_EXTRACT_AND_RUN: '1', TARGET_APPIMAGE: 'other' },
+  })
+  await expect(run()).rejects.toMatchObject({ code: 42, stdout: home + '\na b\n$HOME\n1\nother\n', stderr: '' })
   await chmod(image, 0o600)
   await expect(run()).rejects.toMatchObject({ code: 127, stdout: '', stderr: 'dsh: AppImage unavailable. Launch DeepSeek Harness from its new location or repair the command.\n' })
 })
@@ -75,14 +77,16 @@ it.runIf(process.platform === 'linux').each(['direct', 'alias'])('protects the A
   expect(await readFile(link, 'utf8')).toBe('AppImage')
 })
 
-it.runIf(process.platform === 'linux')('detects a missing launch link before confirmation and still allows removal', async () => {
+it.runIf(process.platform === 'linux').each(['missing', 'file', 'directory'])('allows removal when launch is %s', async (kind) => {
   const { home, image, data, link, install } = await fixture()
   const installed = await install()
   await unlink(link)
+  if (kind === 'file') await writeFile(link, 'user')
+  if (kind === 'directory') await mkdir(link)
   const options = await linuxCommandOptions(home, image, data, 'inspect')
-  expect(options.registrationMissing).toBe(true)
+  expect(options.registrationError).toBe(kind === 'missing' ? 'ENOENT' : 'EINVAL')
   expect((await inspectFileCommand(options)).managed).toBe(true)
-  await expect(linuxCommandOptions(home, image, data, 'install')).rejects.toMatchObject({ code: 'ENOREGISTRATION' })
+  await expect(linuxCommandOptions(home, image, data, 'install')).rejects.toMatchObject({ code: kind === 'missing' ? 'ENOREGISTRATION' : 'ELAUNCHERCONFLICT', message: link })
   const remove = await linuxCommandOptions(home, image, data, 'remove')
   expect((await removeFileCommand(remove, installed.fingerprint)).managed).toBe(false)
 })

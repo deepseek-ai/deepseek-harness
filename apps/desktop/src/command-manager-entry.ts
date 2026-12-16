@@ -27,7 +27,7 @@ try {
     const state = operation === 'inspect' ? await inspectFileCommand(options)
       : operation === 'install' ? await installFileCommand(options, fingerprint) : await removeFileCommand(options, fingerprint)
     process.stdout.write(JSON.stringify({ ok: true, state: {
-      ...state, ...'registrationMissing' in options && options.registrationMissing ? { registrationMissing: true } : {},
+      ...state, ...'registrationError' in options ? { registrationError: options.registrationError } : {},
     } }) + '\n')
   } else if (process.platform === 'win32') {
     const systemRoot = process.env.SystemRoot ?? process.env.WINDIR

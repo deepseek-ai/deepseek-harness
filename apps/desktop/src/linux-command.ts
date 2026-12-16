@@ -8,20 +8,25 @@ import { CommandInstallationError, type FileCommandInstallation } from './comman
  * @param home - Home directory of the desktop user.
  * @param image - Running outer AppImage.
  * @param dataHome - XDG data directory at registration time.
- * @param operation - Inspection reports a missing registration, installation requires it, and removal ignores it.
+ * @param operation - Inspection reports a missing or occupied launcher, installation requires it, and removal ignores it.
  * @returns Locations and the Bash script for the command transaction.
  */
 export async function linuxCommandOptions(home: string, image: string | undefined, dataHome: string | undefined,
-  operation: string): Promise<FileCommandInstallation & { registrationMissing: boolean }> {
+  operation: string): Promise<FileCommandInstallation & { registrationError?: 'ENOENT' | 'EINVAL' }> {
   const data = dataHome && isAbsolute(dataHome) ? dataHome : join(home, '.local', 'share')
   const launcher = join(data, 'deepseek-harness', 'launch')
-  const target = operation === 'remove' ? image : await readlink(launcher).catch((error: unknown) => {
-    if (error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'EINVAL')) return undefined
-    throw error
-  })
-  const registrationMissing = operation !== 'remove' && target === undefined
-  if (operation === 'install' && registrationMissing) {
-    throw new CommandInstallationError('ENOREGISTRATION', 'Missing desktop launch link.')
+  let registrationError: 'ENOENT' | 'EINVAL' | undefined
+  let target: string | undefined
+  if (operation !== 'remove') {
+    try {
+      target = await readlink(launcher)
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'EINVAL'))) throw error
+      registrationError = error.code
+      if (operation === 'install') {
+        throw new CommandInstallationError(error.code === 'EINVAL' ? 'ELAUNCHERCONFLICT' : 'ENOREGISTRATION', launcher)
+      }
+    }
   }
   if (operation === 'install' && (!image || !isAbsolute(image) || target !== image)) {
     throw new CommandInstallationError('ESTALE', 'The desktop entry does not point to this AppImage.')
@@ -35,12 +40,12 @@ if [[ ! -x "$image" ]]; then
   exit 127
 fi
 set +m
-coproc { exec /usr/bin/setsid /usr/bin/setpriv --pdeathsig TERM -- "$image" --appimage-mount; }
+coproc { exec /usr/bin/env -u APPIMAGE_EXTRACT_AND_RUN -u TARGET_APPIMAGE --default-signal=TERM /usr/bin/setsid /usr/bin/setpriv --pdeathsig TERM -- "$image" --appimage-mount; }
 if ! IFS= read -r -t 10 mount <&"$COPROC" || [[ "$mount" != /* || ! -x "$mount/resources/runtime/cli/bin/dsh" ]]; then
   echo 'dsh: Cannot mount the AppImage or find its CLI. Check FUSE and util-linux, then repair the command.' >&2
   exit 126
 fi
 exec "$mount/resources/runtime/cli/bin/dsh" "$@"
 `
-  return { destination: join(home, '.local', 'bin', 'dsh'), launcher, script, registrationMissing }
+  return { destination: join(home, '.local', 'bin', 'dsh'), launcher, script, ...registrationError ? { registrationError } : {} }
 }

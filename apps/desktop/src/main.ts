@@ -467,7 +467,8 @@ async function main(): Promise<void> {
   let updateStoppedHost = false
   let updateStopFailure: DesktopHostUncleanExitError | undefined
   let updateState: DesktopUpdateState = { phase: 'idle' }
-  canMoveImage = () => !quitting && !shellInstallerOwnsQuit && updateState.phase !== 'installing'
+  let appImagePathLocked = false
+  canMoveImage = () => !quitting && !shellInstallerOwnsQuit && !appImagePathLocked
   let channelState: DesktopChannelState | undefined
   const updatePresentation = (state: DesktopUpdateState) => ({ ...presentDesktopUpdate(state),
     ...(channelState?.error === undefined ? {} : { configurationError: channelState.error }) })
@@ -796,6 +797,8 @@ async function main(): Promise<void> {
       // The update lock rejects new HTTP requests, including analytics intake.
       await track('desktop_upgrade_install_restart_click', {})
       if (backend.host !== host) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
+      // Freeze new moves only after confirmation and drain moves accepted while the dialog was open.
+      appImagePathLocked = true
       try {
         if (launchIdentity) await appImageWork
         const stillActive = await host.updateTasks('lock')
@@ -820,6 +823,7 @@ async function main(): Promise<void> {
         if (!updateStoppedHost) await host.updateTasks('unlock').catch((unlockError: unknown) => { console.error(unlockError) })
         throw error
       } finally {
+        appImagePathLocked = false
         requireCleanStop = false
       }
       return true
@@ -1837,12 +1841,12 @@ async function main(): Promise<void> {
 const launchIdentity = process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE
   ? { appImagePath: process.env.APPIMAGE, appVersion: app.getVersion() } : undefined
 const ownsDesktopInstance = claimDesktopSingleInstance(app, (data) => {
-  if (!launchIdentity || !data) {
+  if (!launchIdentity || !data || !canMoveImage()) {
     focusPrimaryWindow(true)
     return
   }
   appImageWork = appImageWork.then(async () => {
-    if (canMoveImage()) await adoptMovedAppImage(appImageDataHome(), launchIdentity.appVersion, data, process.env)
+    await adoptMovedAppImage(appImageDataHome(), launchIdentity.appVersion, data, process.env)
   }).catch((error: unknown) => {
     console.warn('Could not update the moved AppImage path.', error)
   })

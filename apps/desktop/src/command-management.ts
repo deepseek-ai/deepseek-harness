@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process'
 import { isAbsolute, join, normalize, win32 } from 'node:path'
 import { userInfo } from 'node:os'
 import { promisify } from 'node:util'
+import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import type { MessageBoxOptions, MessageBoxReturnValue } from 'electron'
 import type { DesktopMessages } from './locale.ts'
 import type { UpdateDialogOptions } from './update-dialog.ts'
@@ -18,7 +19,7 @@ interface CommandState {
   activeCommand?: string
   backup?: string
   preservedBackup?: string
-  registrationMissing?: boolean
+  registrationError?: 'ENOENT' | 'EINVAL'
   occupied: boolean
   selectionUnknown?: boolean
 }
@@ -68,7 +69,8 @@ function parseState(value: unknown, platform: NodeJS.Platform): CommandState {
   return {
     fingerprint: value.fingerprint, managed: value.managed, available: value.available,
     destination, launcher,
-    ...platform === 'linux' && value.registrationMissing === true ? { registrationMissing: true } : {},
+    ...platform === 'linux' && (value.registrationError === 'ENOENT' || value.registrationError === 'EINVAL')
+      ? { registrationError: value.registrationError } : {},
     occupied: platform === 'win32' ? typeof value.activeCommand === 'string' : value.kind !== 'missing',
     ...typeof value.target === 'string' ? { target: value.target } : {},
     ...typeof value.activeCommand === 'string' ? { activeCommand: value.activeCommand } : {},
@@ -117,7 +119,7 @@ async function shellCommand(): Promise<{ activeCommand?: string; selectionUnknow
   const shell = userInfo().shell
   if (shell === null) return { selectionUnknown: true }
   const script = "printf '\\0DSH_COMMAND\\0'; command -v dsh; printf '\\0'"
-  const query = promisify(execFile)(shell, ['-ilc', script], { timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 65536 })
+  const query = promisify(execFile)(shell, ['-ilc', script], { env: scrubbedParentEnv(), timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 65536 })
   query.child.stdin?.end()
   const { stdout } = await query
   const value = stdout.split('\0DSH_COMMAND\0')[1]?.split('\0')[0]?.trim()
@@ -177,7 +179,7 @@ export class DesktopCommandManager {
 
   private async inspect(): Promise<CommandState> {
     const state = await this.worker('inspect')
-    if (state.registrationMissing || (process.platform !== 'darwin' && process.platform !== 'linux')) return state
+    if (state.registrationError || (process.platform !== 'darwin' && process.platform !== 'linux')) return state
     try {
       return { ...state, ...await shellCommand() }
     } catch {
@@ -199,10 +201,13 @@ export class DesktopCommandManager {
     try {
       const state = await this.inspect()
       let operation: 'install' | 'remove' | undefined
-      if (state.registrationMissing) {
+      if (state.registrationError) {
+        console.warn('Cannot read the AppImage launcher link.', state.registrationError, state.launcher)
+        const detail = state.registrationError === 'EINVAL'
+          ? format(messages.cliCommandEntryOccupied, state.launcher) : messages.cliCommandRestoreEntry
         const choice = await this.options.show({
           type: 'warning', title: messages.cliCommandTitle, message: messages.cliCommandRegistration,
-          detail: messages.cliCommandRestoreEntry,
+          detail,
           buttons: state.managed ? [messages.cliCommandClose, messages.cliCommandRemove] : [messages.cliCommandClose],
           defaultId: 0, cancelId: 0,
         })
@@ -251,10 +256,19 @@ export class DesktopCommandManager {
       if (this.options.isQuitting()) return
       const code = error instanceof CommandWorkerError ? error.code : 'EIO'
       if (code === 'ECANCELED') return
-      if (code === 'EIMAGECONFLICT' || code === 'ENOREGISTRATION') {
+      if (error instanceof CommandWorkerError && (code === 'ELAUNCHERCONFLICT' || code === 'ENOREGISTRATION')) {
+        console.warn('AppImage launcher changed during command installation.', code, error.message)
         await this.options.show({
-          type: 'warning', title: messages.cliCommandTitle, message: code === 'EIMAGECONFLICT' ? messages.cliCommandImageConflict : messages.cliCommandRegistration,
-          detail: code === 'EIMAGECONFLICT' ? messages.cliCommandMoveImage : messages.cliCommandRestoreEntry, buttons: [messages.updateAcknowledge], cancelId: 0,
+          type: 'warning', title: messages.cliCommandTitle, message: messages.cliCommandRegistration,
+          detail: code === 'ELAUNCHERCONFLICT' ? format(messages.cliCommandEntryOccupied, error.message) : messages.cliCommandRestoreEntry,
+          buttons: [messages.updateAcknowledge], cancelId: 0,
+        })
+        return
+      }
+      if (code === 'EIMAGECONFLICT') {
+        await this.options.show({
+          type: 'warning', title: messages.cliCommandTitle, message: messages.cliCommandImageConflict,
+          detail: messages.cliCommandMoveImage, buttons: [messages.updateAcknowledge], cancelId: 0,
         })
         return
       }
