@@ -130,14 +130,13 @@ function escalationGuidance(mode: PtcRuntime['sandboxMode']): string {
     : ' A sandbox escalation approves this complete program and its nested tool calls for one execution only. Request wider access only after evidence of a denial. Earlier effects may already have completed: inspect them before explicitly retrying. Programs are never replayed automatically.'
 }
 
-function remoteDenialGuidance(mode: PtcRuntime['sandboxMode']): string {
-  return mode === undefined ? ''
-    : ' Remote-host escalation approves only nested tools bound to that host; this program runtime stays at the Session policy, so re-escalating run_code will not widen local access. Use bound remote tools or adjust the Session policy instead.'
+function remoteDenialGuidance(): string {
+  return ' Remote-host escalation approves only bound tools on that host; this program stays in its local standing sandbox mode, so re-escalating run_code will not widen local access. Use bound remote tools or ask the user to switch the session permission mode instead. Earlier effects may already have completed: inspect them before explicitly retrying. Programs are never replayed automatically.'
 }
 
 function denialGuidanceFor(host: ToolHostTarget | undefined, mode: PtcRuntime['sandboxMode']): string {
   if (host === undefined) return escalationGuidance(mode)
-  return remoteDenialGuidance(mode)
+  return remoteDenialGuidance()
 }
 
 /** Match schema text to the runtime program syntax. */
@@ -178,6 +177,7 @@ function isCancellation(error: unknown, signal: AbortSignal): boolean {
 type RunCodeOutput = { logs: string[]; outputTruncated?: boolean; sandbox?: PtcRunSandbox }
 
 function isRunCodeOutput(value: unknown): value is RunCodeOutput {
+  /* v8 ignore next -- ToolExecutionPipeline validates result.value against output.schema before projectContent runs. */
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   return Array.isArray((value as { logs?: unknown }).logs)
 }
@@ -231,7 +231,7 @@ const retainedPrograms = Symbol('PTC retained programs')
 const activePtcRuntimes = Symbol('PTC active retained runtimes')
 type ProgramOwner = Agent & {
   [retainedPrograms]?: Map<string, RetainedProgram>
-  [activePtcRuntimes]?: Set<PtcRuntime>
+  [activePtcRuntimes]?: Map<PtcRuntime, Set<ToolExecutionToken>>
 }
 
 function retainedProgram(agent: ProgramOwner, name: string, initiallyPending: boolean): RetainedProgram {
@@ -412,7 +412,7 @@ export function createRunCodeTransport(
       }
       const runtime = getRuntime()
       const run = async (
-        callSignal: AbortSignal, initialPolicy: SandboxExecutionPolicy | undefined, toolSignal: AbortSignal,
+        callSignal: AbortSignal, standingPolicy: SandboxExecutionPolicy | undefined, toolSignal: AbortSignal,
       ): Promise<RunCodeOutput> => {
         // The schema omits both fields without runtime confinement; reject them before pairing checks.
         if (runtime.sandboxMode === undefined && (args.sandbox_permissions !== undefined || args.justification !== undefined)) {
@@ -425,9 +425,11 @@ export function createRunCodeTransport(
         if (args.timeoutMs !== undefined && (!Number.isFinite(args.timeoutMs) || args.timeoutMs <= 0)) {
           throw new ToolArgsError(['invalid timeoutMs: expected a positive finite number'])
         }
-        let callPolicy = initialPolicy
+        // Resolve the effective policy (including parent escalation) separately from `standingPolicy`
+        // so PtcCalls cancellation checks compare against Session mode changes rather than inherited grants.
+        let callPolicy = standingPolicy === undefined ? undefined : resolveSandboxPolicy(ctx, exec, true)
         if (args.sandbox_permissions !== undefined && args.justification !== undefined) {
-          const confined = initialPolicy as SandboxExecutionPolicy
+          const confined = callPolicy as SandboxExecutionPolicy
           const request: EscalationRequest = {
             requestedMode: args.sandbox_permissions,
             justification: args.justification,
@@ -811,7 +813,8 @@ export function createRunCodeTransport(
             let ownerBusy = false
             if (exec.parent !== undefined && exec.agent !== undefined) {
               const activeProviders = (exec.agent as ProgramOwner)[activePtcRuntimes]
-              ownerBusy = activeProviders?.has(provider) === true
+              const activeTokens = activeProviders?.get(provider)
+              ownerBusy = activeTokens !== undefined && activeTokens.size > 0
             }
             if (ownerBusy && runtime.retainsState) {
               ephemeralNotice = "Note: this nested program ran in a temporary environment without the enclosing program's retained variables."
@@ -854,14 +857,20 @@ export function createRunCodeTransport(
               const owner = stateOwner as ProgramOwner
               let providers = owner[activePtcRuntimes]
               if (providers === undefined) {
-                providers = new Set()
+                providers = new Map()
                 owner[activePtcRuntimes] = providers
               }
-              providers.add(provider)
+              let tokens = providers.get(provider)
+              if (tokens === undefined) {
+                tokens = new Set()
+                providers.set(provider, tokens)
+              }
+              tokens.add(exec.token)
               try {
                 result = await runtime.run(spec)
               } finally {
-                providers.delete(provider)
+                tokens.delete(exec.token)
+                if (tokens.size === 0) providers.delete(provider)
               }
             }
           } catch (error) {
@@ -936,7 +945,7 @@ export function createRunCodeTransport(
         }
       }
       const policy = (): SandboxExecutionPolicy | undefined => runtime.sandboxMode === undefined
-        ? undefined : resolveSandboxPolicy(ctx, exec, true)
+        ? undefined : resolveSandboxPolicy(ctx, exec, false)
       return exec.agent === undefined || (runtime.sandboxMode === undefined && !runtime.retainsState)
         ? run(exec.signal, policy(), exec.signal) : calls.run(exec.agent.session.id, exec.signal, policy, run)
     },
@@ -953,7 +962,9 @@ export function createRunCodeTransport(
       let renderedValue = selected.value
       let output: PtcOutput[] | undefined = selected.output
       if (!sameValue) {
+        /* v8 ignore start -- ToolExecutionPipeline validates result.value against output.schema before projectContent runs. */
         if (!isRunCodeOutput(result.value)) return undefined
+        /* v8 ignore stop */
         renderedValue = result.value
         output = undefined
       }

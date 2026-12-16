@@ -11,7 +11,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createLiveSession, createUnpublishedSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createUserMessage, type ToolCallId  } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, HarnessError, type ToolCallId  } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
@@ -4081,12 +4081,16 @@ describe('per-program execution controls', () => {
       const onApproval = vi.fn(() => Promise.resolve<ApprovalOutcome>('allowed-once'))
       ctx.on('approval/request', onApproval)
 
-      vi.spyOn(execHosts, 'capabilities').mockRejectedValueOnce(new Error('ssh handshake failed'))
+      vi.spyOn(execHosts, 'capabilities').mockRejectedValueOnce(new HarnessError('ssh handshake failed', 'SSH_HANDSHAKE_FAILED'))
       const rejectedRun = await execute({
         sandbox_permissions: 'workspace-write',
         justification: 'Need remote write',
       }, testToolSignal, { id: hostId })
       expect(rejectedRun.isError).toBe(true)
+      expect(rejectedRun.isError ? rejectedRun.error?.info : undefined).toEqual({
+        name: 'HarnessError',
+        code: 'SSH_HANDSHAKE_FAILED',
+      })
       expect(rejectedRun.isError ? rejectedRun.error?.message : '').toContain('ssh handshake failed')
       expect(onApproval).not.toHaveBeenCalled()
       expect(runtime.lastRequest).toBeUndefined()
@@ -4168,13 +4172,14 @@ describe('per-program execution controls', () => {
         error: { kind: 'exception', message: 'EACCES' },
       })
 
+      const expectedRemoteGuidance = 'Remote-host escalation approves only bound tools on that host; this program stays in its local standing sandbox mode, so re-escalating run_code will not widen local access. Use bound remote tools or ask the user to switch the session permission mode instead. Earlier effects may already have completed: inspect them before explicitly retrying. Programs are never replayed automatically.'
       const run = await execute({
         sandbox_permissions: 'workspace-write',
         justification: 'Write on remote host',
       }, testToolSignal, { id: hostId })
       expect(run.isError).toBe(true)
       expect(run.isError ? run.error?.message : '').not.toContain('Request wider access')
-      expect(run.isError ? run.error?.message : '').toContain('Remote-host escalation approves only nested tools bound to that host')
+      expect(run.isError ? run.error?.message : '').toContain(expectedRemoteGuidance)
 
       runtime.behavior = async () => ({
         output: [{ type: 'text', text: 'partial read' }],
@@ -4187,15 +4192,12 @@ describe('per-program execution controls', () => {
       expect(plainTextDenied.isError).toBe(false)
       const plainText = plainTextDenied.content.map(block => block.type === 'text' ? block.text : '').join('\n')
       expect(plainText).not.toContain('Request wider access')
-      expect(plainText).toContain('Remote-host escalation approves only nested tools bound to that host')
+      expect(plainText).toContain(expectedRemoteGuidance)
 
       ctx.on('tools/post-execute', async (_exec, result, next) => {
         const decision = await next()
         if (decision.kind === 'accept' && !result.isError) {
-          return {
-            kind: 'accept',
-            value: { logs: ['replaced'], sandbox: { mode: 'read-only', denied: true, enforcement: 'full' } },
-          }
+          return { kind: 'accept', value: { logs: ['replaced'], sandbox: { mode: 'read-only', denied: true, enforcement: 'full' } } }
         }
         return decision
       })
@@ -4213,7 +4215,7 @@ describe('per-program execution controls', () => {
   })
 
   it('uses a temporary local process when a nested PTC entry shares an active persistent runtime under remote escalation', async () => {
-    const { ctx, runtime, execute } = await controlledSetup()
+    const { ctx, agent, runtime, execute } = await controlledSetup()
     try {
       await ctx.plugin(ExecHostRegistry)
       const execHosts = ctx.get('execHosts')!
@@ -4295,9 +4297,134 @@ describe('per-program execution controls', () => {
       expect(run.isError).toBe(false)
       expect(observedStateOwners[0]).toBeDefined()
       expect(observedStateOwners[1]).toBeUndefined()
-      expect(nestedResultText).toContain("temporary environment without the enclosing program's retained variables")
+      expect(nestedResultText).toBe("workspace-write\nNote: this nested program ran in a temporary environment without the enclosing program's retained variables.")
       expect(deepObservedMode).toBe('workspace-write')
+
+      // Error path when nested busy runtime throws still includes the ephemeral notice.
+      let failStep = 0
+      let nestedErrorText = ''
+      runtime.behavior = async (request) => {
+        if (failStep === 0) {
+          failStep = 1
+          await expect(request.bindings[0]!.functions.nested_shared_run_code!({
+            code: 'throw new Error("nested boom")',
+            description: 'Nested failure on busy persistent runtime',
+          })).rejects.toThrow("Note: this nested program ran in a temporary environment without the enclosing program's retained variables.")
+          return printed('recovered')
+        }
+        return { output: [], error: { kind: 'exception', message: 'nested boom' } }
+      }
+      ctx.on('tools/result', (exec, result) => {
+        if (exec.name === 'nested_shared_run_code' && result.isError) {
+          nestedErrorText = result.error.message
+        }
+      })
+      const recovered = await execute({
+        code: 'return await tools.nested_shared_run_code({ code: "...", description: "..." })',
+        description: 'Verify ephemeral notice on nested failure',
+        sandbox_permissions: 'workspace-write',
+        justification: 'Write on remote host',
+      }, testToolSignal, { id: hostId })
+      expect(recovered.isError).toBe(false)
+      expect(nestedErrorText).toContain("Note: this nested program ran in a temporary environment without the enclosing program's retained variables.")
+
+      // Rejected concurrent call on a separate registry must not delete the active outer call's token from [activePtcRuntimes].
+      const outerGate = Promise.withResolvers<undefined>()
+      const outerEntered = Promise.withResolvers<undefined>()
+      let concurrentStep = 0
+      const concurrentOwners: Array<object | undefined> = []
+      runtime.behavior = async (request) => {
+        concurrentOwners.push(request.stateOwner)
+        if (concurrentStep === 0) {
+          concurrentStep = 1
+          outerEntered.resolve(undefined)
+          await outerGate.promise
+          return printed(await request.bindings[0]!.functions.nested_shared_run_code!({
+            code: 'return await tools.deep_shared_remote({})',
+            description: 'Nested call after concurrent top-level call settles',
+          }))
+        }
+        return printed(await request.bindings[0]!.functions.deep_shared_remote!({}))
+      }
+      const outerRun = execute({
+        code: 'await wait(); return await tools.nested_shared_run_code({ ... })',
+        description: 'Outer call holding active runtime token',
+        sandbox_permissions: 'workspace-write',
+        justification: 'Write on remote host',
+      }, testToolSignal, { id: hostId })
+      await outerEntered.promise
+      const concurrentTopLevel = executeDefinitionFixture(ctx, nestedEntry, {
+        callId: brandString<ToolCallId>('concurrent-nested-entry'),
+        name: 'nested_shared_run_code',
+        arguments: { code: 'return 1', description: 'Concurrent call on separate PtcCalls' },
+        agent,
+        signal: testToolSignal,
+      })
+      outerGate.resolve(undefined)
+      const [finishedOuter] = await Promise.all([outerRun, concurrentTopLevel])
+      expect(finishedOuter.isError).toBe(false)
+      expect(concurrentOwners[0]).toBeDefined()
+      expect(concurrentOwners.at(-1)).toBeUndefined()
     } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('does not abort a nested escalated PTC call when a same-mode sandbox/mode event is logged', async () => {
+    const { ctx, runtime, session, execute } = await controlledSetup()
+    const nestedRoot = new Context()
+    try {
+      setSandboxMode(session, 'workspace-write')
+      await nestedRoot.plugin(ConfinedFakeRuntime)
+      const nestedRuntime = nestedRoot.ptcRuntime as ConfinedFakeRuntime
+      const nestedCalls = new PtcCalls(ctx)
+      const deepTool = defineTool({
+        name: 'deep_mode_check',
+        description: 'Check inherited mode',
+        parameters: { ...ESCALATION_SCHEMA_FIELDS.command },
+        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+        execute: async (_args, exec) => ctx.sandboxPolicy.resolve({
+          ...exec.agent === undefined ? {} : { session: exec.agent.session },
+          ...exec.parent === undefined ? {} : { parent: exec.parent.token },
+        }).mode,
+      })
+      ctx.tools.register(deepTool)
+      ctx.tools.register(createRunCodeTransport(
+        ctx,
+        new ToolExecutionPipeline(ctx, {
+          get: name => name === 'deep_mode_check' ? deepTool : undefined,
+        }),
+        { maxSubCallsPerMinute: 10, maxParallelSubCalls: 2 },
+        nestedCalls,
+        {
+          name: 'nested_same_mode_run_code',
+          runtime: () => nestedRuntime,
+          sandboxMode: () => nestedRuntime.sandboxMode,
+          visible: () => true,
+          bindings: () => [deepTool],
+        },
+      ))
+      ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
+
+      nestedRuntime.behavior = async (request) => {
+        setSandboxMode(session, 'workspace-write')
+        return printed(await request.bindings[0]!.functions.deep_mode_check!({}))
+      }
+      runtime.behavior = async request => printed(await request.bindings[0]!.functions.nested_same_mode_run_code!({
+        code: 'return await tools.deep_mode_check({})',
+        description: 'Nested call during same-mode event',
+      }))
+
+      const run = await execute({
+        code: 'return await tools.nested_same_mode_run_code({ code: "...", description: "..." })',
+        description: 'Outer escalated call with same-mode session event',
+        sandbox_permissions: 'danger-full-access',
+        justification: 'Need full access',
+      })
+      expect(run.isError).toBe(false)
+      expect(run.content.map(block => block.type === 'text' ? block.text : '').join('\n')).toContain('danger-full-access')
+    } finally {
+      await nestedRoot.fiber.dispose()
       await ctx.fiber.dispose()
     }
   })
