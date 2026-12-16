@@ -21,7 +21,7 @@ Status: proposed
 - **访问请求指明主机（已交付）。** `working-directory/access` 的请求已经携带 `host`：它是这次访问将选择的执行主机，选择本机时为 `null`，这次访问不指明主机时为 undefined。尚未完成的是 worktree 插件中读取 `request.host` 的监听器。
 - **由 worktree 插件拒绝。** Session 将要工作的目录位于其日志记录为已创建或已进入的 worktree 之内时，worktree 插件的 `working-directory/access` 监听器拒绝选择执行主机的请求。与该事件的每个监听器一样，拒绝会使记录的目录和选择保持不变。已离开其 worktree 的 Session 可以再次选择主机。
 - **exec-host-policy 去掉这条规则。** 删除 `WorktreeSessionError`、其投影的 `worktreeUsed` 状态以及这两个记录名称。
-- **这项拒绝的读取方随之修改。** `change_host` 把 worktree 插件的错误报告给模型，执行主机 bundle 的新建会话选项把该错误映射为它的 `sessionLocked` 拒绝。二者都告诉读者离开 worktree，而当前的消息告诉读者开启新的 Session。
+- **模型读到 worktree 插件的错误。** `change_host` 报告这个错误。该错误告诉模型离开 worktree，而当前的消息告诉模型开启新的 Session。
 
 工具调用在执行主机上运行期间创建或进入 worktree，会被 worktree 插件以 `WORKTREE_HOST_UNSUPPORTED` 拒绝，拒绝发生在请求校验、任何 Git 命令和任何目录分配之前，因为 checkout 是本机上的目录。这项拒绝放在 worktree 插件中，因为拥有 checkout 的插件决定它的目录需要什么。Session 可以使用的机器列表不变，该列表由 [Session 允许使用的执行主机](../../implemented/architecture/2026-12-10-session-allowed-execution-hosts.zh.md)记录。
 
@@ -41,7 +41,7 @@ Status: proposed
 
 - Session 的目录位于其日志记录的 worktree 之内期间，`change_host`、`setCurrentHost`、`setHost` 以及指明执行主机的 `set` 都以 worktree 错误失败，并且不记录任何内容。
 - 同一个 Session 在离开该 worktree 之后可以选择执行主机。
-- `change_host` 和新建会话选项用 worktree 插件的错误报告这项拒绝，该错误告诉读者离开 worktree。
+- `change_host` 用 worktree 插件的错误报告这项拒绝，该错误告诉模型离开 worktree。
 - exec-host-policy 的源码和测试不引用任何 worktree 记录。
 - 工作目录服务是 `workspace-root/change` 唯一的写入方，同时发出的一次 `set` 和一次选择按调用顺序提交。
 

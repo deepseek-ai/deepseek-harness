@@ -14,6 +14,16 @@ export type ExecHostListStatus =
   /** The stream failed or ended, so the store is empty and stays so. */
   | 'failed'
 
+/** The face that gives a component the page's list of execution hosts. */
+export interface ExecHostListFace {
+  readonly hooks: {
+    /** The execution hosts the Host lists, bound by the renderer as `useExecHosts`. */
+    readonly execHosts: SnapshotStore<readonly ExecHostOptionHost[]>
+    /** Whether that list is known, bound by the renderer as `useExecHostsStatus`. */
+    readonly execHostsStatus: SnapshotStore<ExecHostListStatus>
+  }
+}
+
 /**
  * Follows the Host's execution hosts from construction until disposal. The stream reconnects after a lost
  * connection and keeps the last list meanwhile. A stream that fails or ends stays closed and leaves no host listed,
@@ -24,6 +34,8 @@ export class ExecHostList {
   readonly store: SnapshotStore<readonly ExecHostOptionHost[]> = createSnapshotStore<readonly ExecHostOptionHost[]>([])
   /** Whether {@link store} is still unanswered, holds the Host's list, or is empty because the stream failed. */
   readonly status: SnapshotStore<ExecHostListStatus> = createSnapshotStore<ExecHostListStatus>('pending')
+  /** The list and its status, for every component that names a Session's host. */
+  readonly face: ExecHostListFace = { hooks: { execHosts: this.store, execHostsStatus: this.status } }
   private readonly stream: RemoteStream<readonly ExecHostOptionHost[]>
   private readonly following: Promise<void>
 

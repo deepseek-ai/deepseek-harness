@@ -736,27 +736,18 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.execHostOption` — `ExecHostOptionService`
 
-Serves remote workspaces. The hosts it offers are the registered execution hosts. Adding a workspace checks its directory on the host through ExecHostFiles and creates the placeholder directory the workspace registry adopts. A new top-level Session whose header names a placeholder directory may use that workspace's host alone, recorded through `ctx.execHostPolicy`, which contacts no host; a Session that cannot be placed fails to start instead of running on the local machine in an empty directory.
+Serves remote workspaces. The hosts it offers are the registered execution hosts. Adding a workspace checks its directory on the host through ExecHostFiles and creates the placeholder directory the workspace registry adopts. A top-level Session whose header names a placeholder directory may use that workspace's host alone, recorded through `ctx.execHostPolicy`, which contacts no host; a Session that cannot be placed fails to start instead of running on the local machine in an empty directory.
 
 ```ts cordis-catalog
 /**
- * Follow the execution hosts a person can choose: the list now, then the list after each registration or removal.
- * A Host without the exec-host-policy service lists none, because no Session could use one. The stream ends when
- * this plugin unloads.
+ * Follow the execution hosts a person can choose: the list now, then the list after each registration or removal
+ * of a host and after the exec-host-policy service or the execution-host registry loads or unloads. A Host without
+ * the exec-host-policy service lists none, because no Session could use one. The stream ends when this plugin
+ * unloads.
  * @param signal - ends the stream.
  * @returns a stream of the listed execution hosts, each list in registration order.
  */
 @Remote({ mode: 'stream' }) async* watchHosts(signal: AbortSignal): AsyncIterable<readonly ExecHostOptionHost[]>
-
-/**
- * Read where one Session's tool calls run, for the Session panel row: the listed execution hosts, and the
- * Session's execution host with its directory. No host is contacted. A Host without the exec-host-policy service
- * answers no execution hosts and no selection, which leaves the row hidden.
- * @param session - Session whose tool execution is described.
- * @param signal - request cancellation.
- * @returns the execution hosts and the selection.
- */
-@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async state(session: Session, signal: AbortSignal): Promise<ExecHostOptionState>
 
 /**
  * Open or reuse one execution host's connection, so the directory browser that follows it reads an already
@@ -805,8 +796,6 @@ Serves remote workspaces. The hosts it offers are the registered execution hosts
  */
 @Remote async createWorkspace(handle: string, cwd: string, signal: AbortSignal): Promise<ExecHostOptionWorkspace>
 ```
-
-Types: [Session](session.zh.md)
 
 Source: [`packages/experimental/client-ui-exec-host/src/index.ts`](../../packages/experimental/client-ui-exec-host/src/index.ts)
 

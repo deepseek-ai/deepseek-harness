@@ -47,7 +47,7 @@ A Session whose tool calls run on an execution host does not support [creation r
 
 **A child on its parent's host in another local directory.** `cwd` names a directory on this machine, and the calls of such a child run on the host, so none of them would use the directory its caller asked for. Failing the start reports that to the caller.
 
-**A child on the local machine when its `cwd` names another local directory.** The Creator of creation recommendations needs such a child. The New Session option makes the chosen host the only machine the Session may use, so a child that runs its calls on the local machine would use a machine the person did not allow.
+**A child on the local machine when its `cwd` names another local directory.** The Creator of creation recommendations needs such a child. A workspace of a folder on a host makes that host the only machine its Sessions may use, so a child that runs its calls on the local machine would use a machine the person did not allow.
 
 **Copying to a child from an Agent creation listener in exec-host-policy.** The subagent runtime already captures delegated policy synchronously when a delegation starts and orders its setup steps, so it records the list and names the current host in the child's directory change.
 

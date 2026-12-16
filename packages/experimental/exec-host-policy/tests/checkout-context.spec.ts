@@ -213,7 +213,7 @@ async function boot(): Promise<Booted> {
   return { ctx, adapter, local, remote, remoteHome }
 }
 
-/** Make the build host the only machine the Session may use and run its calls there, as the New Session option does. */
+/** Make the build host the only machine the Session may use and run its calls there, as a workspace of a folder on a host does. */
 function selectBuildHost(ctx: Context, agent: Agent, cwd: string): void {
   const host = { kind: 'exec-host', id: 'build', cwd } as const
   ctx.execHostPolicy.setAllowedHosts(agent.session, [host])

@@ -1589,19 +1589,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'execHostOption',
     summary: 'Serves remote workspaces.',
-    description: 'Serves remote workspaces. The hosts it offers are the registered execution hosts. Adding a workspace checks its directory on the host through ExecHostFiles and creates the placeholder directory the workspace registry adopts. A new top-level Session whose header names a placeholder directory may use that workspace\'s host alone, recorded through `ctx.execHostPolicy`, which contacts no host; a Session that cannot be placed fails to start instead of running on the local machine in an empty directory.',
+    description: 'Serves remote workspaces. The hosts it offers are the registered execution hosts. Adding a workspace checks its directory on the host through ExecHostFiles and creates the placeholder directory the workspace registry adopts. A top-level Session whose header names a placeholder directory may use that workspace\'s host alone, recorded through `ctx.execHostPolicy`, which contacts no host; a Session that cannot be placed fails to start instead of running on the local machine in an empty directory.',
     methods: [
       {
         signature: '@Remote({ mode: \'stream\' }) async* watchHosts(signal: AbortSignal): AsyncIterable<readonly ExecHostOptionHost[]>',
-        description: 'Follow the execution hosts a person can choose: the list now, then the list after each registration or removal. A Host without the exec-host-policy service lists none, because no Session could use one. The stream ends when this plugin unloads.',
+        description: 'Follow the execution hosts a person can choose: the list now, then the list after each registration or removal of a host and after the exec-host-policy service or the execution-host registry loads or unloads. A Host without the exec-host-policy service lists none, because no Session could use one. The stream ends when this plugin unloads.',
         parameters: [{ name: 'signal', description: 'ends the stream.' }],
         returns: 'a stream of the listed execution hosts, each list in registration order.',
-      },
-      {
-        signature: '@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async state(session: Session, signal: AbortSignal): Promise<ExecHostOptionState>',
-        description: 'Read where one Session\'s tool calls run, for the Session panel row: the listed execution hosts, and the Session\'s execution host with its directory. No host is contacted. A Host without the exec-host-policy service answers no execution hosts and no selection, which leaves the row hidden.',
-        parameters: [{ name: 'session', description: 'Session whose tool execution is described.' }, { name: 'signal', description: 'request cancellation.' }],
-        returns: 'the execution hosts and the selection.',
       },
       {
         signature: '@Remote({ mode: \'stream\' }) async* connect(handle: string, signal: AbortSignal): AsyncIterable<ExecHostOptionConnectProgress>',
@@ -9051,14 +9045,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ExecHostOptionListing',
     declaration: 'export interface ExecHostOptionListing {\n    readonly path: string;\n    readonly root: string;\n    readonly home: string;\n    readonly crumbs: readonly ExecHostOptionDirectory[];\n    readonly directories: readonly ExecHostOptionDirectory[];\n    readonly truncated: boolean;\n}',
-  },
-  {
-    name: 'ExecHostOptionSelection',
-    declaration: 'export interface ExecHostOptionSelection {\n    readonly host: string;\n    readonly cwd: string;\n}',
-  },
-  {
-    name: 'ExecHostOptionState',
-    declaration: 'export interface ExecHostOptionState {\n    readonly hosts: readonly ExecHostOptionHost[];\n    readonly selection: ExecHostOptionSelection | null;\n}',
   },
   {
     name: 'ExecHostOptionWorkspace',

@@ -16,7 +16,7 @@ description: "执行主机 bundle 用主机上文件夹对应的工作区取代�
 对集成方：
 
 - `client-ui-exec-host` 插件需要 `workspaces` 设置，即为每个这样的工作区存放一个空本地文件夹的目录。bundle 的 `cordis.patch.yml` 会设置它。
-- Remote `execHostOption` 移除了 `setSelection`、`clearSelection`、错误码 `execHostOption/refused` 和类型 `ExecHostOptionRefusedReason`，新增了 `watchHosts`、`connect` 和 `createWorkspace`。
+- Remote `execHostOption` 移除了 `state`、`setSelection`、`clearSelection`、错误码 `execHostOption/refused`，以及类型 `ExecHostOptionState`、`ExecHostOptionSelection` 和 `ExecHostOptionRefusedReason`，新增了 `watchHosts`、`connect` 和 `createWorkspace`。
 - `conversation.hero.options` 中的条目 `remote-exec-host` 已移除。
 
 受影响的是在该选项中选择过主机的人、不通过 bundle 的 patch 挂载该插件的 profile，以及调用已移除方法的 Client 插件。
@@ -33,5 +33,5 @@ description: "执行主机 bundle 用主机上文件夹对应的工作区取代�
        workspaces: !!js dshPath('data', 'client-ui-exec-host', 'workspaces')
    ```
 
-3. 在 Client 插件中，把 `setSelection(session, handle, cwd)` 替换为 `createWorkspace(handle, cwd)`，并在它返回的 `path` 中启动 Session。`clearSelection` 没有替代。
+3. 在 Client 插件中，把 `setSelection(session, handle, cwd)` 替换为 `createWorkspace(handle, cwd)`，并在它返回的 `path` 中启动 Session。`clearSelection` 没有替代。把 `state(session)` 替换为 `watchHosts()` 的流给出的列表和 Session 的 `workingDirectoryHost` 投影，该投影在 `id` 中指明主机。
 4. 确认这种工作区中新 Session 的工作区控件标出了主机，并且在第一条消息之后会话面板给出主机和文件夹。

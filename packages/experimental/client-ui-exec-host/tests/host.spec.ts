@@ -30,20 +30,12 @@ import { inProcessRegistry, runFailure, type InProcessRegistry } from './fixture
 
 const contexts: Context[] = []
 let directory: string | undefined
-let sessions = 0
 
 afterEach(async () => {
   for (const ctx of contexts.splice(0).reverse()) await ctx.fiber.dispose()
   if (directory !== undefined) await rm(directory, { recursive: true, force: true })
   directory = undefined
 })
-
-
-async function newSession(): Promise<Session> {
-  const context = contexts.at(-1)
-  if (context === undefined) throw new Error('no Context is booted for this test')
-  return await createUnpublishedSession(context, { id: brandString<SessionId>(`exec-host-${++sessions}`) })
-}
 
 /** A store directory for the cases that create no workspace; nothing writes it. */
 const NO_STORE = join(tmpdir(), 'dsh-client-ui-exec-host-no-store')
@@ -74,14 +66,12 @@ type ServiceCall = readonly ['setAllowedHosts', readonly AllowedHost[]] | readon
 
 /**
  * An exec-host-policy service double that records the calls that change a Session, in order.
- * @param current - the machine the double reports every Session's tool calls to run on.
  * @returns the service and the calls it received.
  */
-function hostService(current: AllowedHost = { kind: 'local' }): { service: object; calls: ServiceCall[] } {
+function hostService(): { service: object; calls: ServiceCall[] } {
   const calls: ServiceCall[] = []
   const service = {
     localAlias: 'local',
-    currentHost: () => current,
     setAllowedHosts: (_session: Session, hosts: readonly AllowedHost[]) => { calls.push(['setAllowedHosts', hosts]) },
     setCurrentHost: (_session: Session, host: AllowedHost) => { calls.push(['setCurrentHost', host]) },
   }
@@ -151,44 +141,6 @@ async function bench(
   }, store)
   return { remote, root: directory, store }
 }
-
-describe('state', () => {
-  it('lists the registered execution hosts with no selection on the local machine', async () => {
-    const { service } = hostService()
-    // An execution host that carries the local host's name cannot be chosen, so it is not offered.
-    const remote = await boot({ execHostPolicy: service, execHosts: listingRegistry('local', 'build', 'ci') })
-    await expect(remote.state(await newSession(), AbortSignal.timeout(5_000))).resolves.toEqual({
-      hosts: [
-        { handle: 'build', displayName: 'build host' },
-        { handle: 'ci', displayName: 'ci host' },
-      ],
-      selection: null,
-    })
-  })
-
-  it('reports the selection the Session recorded', async () => {
-    const { service } = hostService({ kind: 'exec-host', id: 'build', cwd: '/srv/app' })
-    const remote = await boot({ execHostPolicy: service })
-    // Without a registry there is nothing to offer, while the recorded selection stays visible.
-    await expect(remote.state(await newSession(), AbortSignal.timeout(5_000))).resolves.toEqual({
-      hosts: [], selection: { host: 'build', cwd: '/srv/app' },
-    })
-  })
-
-  it('lists no hosts and no selection while the Host runs no exec-host-policy service', async () => {
-    const remote = await boot({ execHosts: listingRegistry('build') })
-    await expect(remote.state(await newSession(), AbortSignal.timeout(5_000))).resolves.toEqual({
-      hosts: [], selection: null,
-    })
-  })
-
-  it('stops a cancelled read', async () => {
-    const remote = await boot({})
-    const controller = new AbortController()
-    controller.abort(new Error('cancelled'))
-    await expect(remote.state(await newSession(), controller.signal)).rejects.toThrow('cancelled')
-  })
-})
 
 describe('listDirectories', () => {
   it('lists the direct subdirectories of the requested directory with its ancestry', async () => {
@@ -516,6 +468,33 @@ describe('watchHosts', () => {
     contexts.at(-1)!.emit('exec-hosts/change')
   })
 
+  it.each([
+    ['exec-host-policy service', 'execHostPolicy', 'execHosts'],
+    ['execution-host registry', 'execHosts', 'execHostPolicy'],
+  ] as const)('lists again when the %s loads or unloads after the stream opened, and not for another service', async (_case, late, present) => {
+    const services = { execHostPolicy: hostService().service, execHosts: listingRegistry('build') }
+    const remote = await boot({ [present]: services[present] })
+    const ctx = contexts.at(-1)!
+    const lists = remote.watchHosts(AbortSignal.timeout(5_000))[Symbol.asyncIterator]()
+    const listed = [{ handle: 'build', displayName: 'build host' }]
+    await expect(lists.next()).resolves.toEqual({ done: false, value: [] })
+
+    let next = lists.next()
+    const unload = ctx.provide(late, services[late] as never)
+    await expect(next).resolves.toEqual({ done: false, value: listed })
+
+    // A service the list does not read wakes no stream.
+    next = lists.next()
+    let settled = false
+    void next.then(() => { settled = true })
+    ctx.provide('unrelated' as never, {} as never)
+    await new Promise((resolve) => { setImmediate(resolve) })
+    expect(settled).toBe(false)
+    unload()
+    await expect(next).resolves.toEqual({ done: false, value: [] })
+    await lists.return?.()
+  })
+
   it('lists no host while the Host runs no exec-host-policy service or no registry', async () => {
     const withoutPolicy = await boot({ execHosts: listingRegistry('build') })
     const first = withoutPolicy.watchHosts(AbortSignal.timeout(5_000))[Symbol.asyncIterator]()
@@ -532,7 +511,13 @@ describe('watchHosts', () => {
     const remote = await boot({ execHostPolicy: hostService().service, execHosts: listingRegistry('build') })
     const lists = remote.watchHosts(new AbortController().signal)[Symbol.asyncIterator]()
     await lists.next()
-    const ended = lists.next()
+    // The Host's services unload with the plugin here, so a last list may precede the end.
+    const ended = (async () => {
+      for (;;) {
+        const item = await lists.next()
+        if (item.done === true) return item
+      }
+    })()
     await contexts.pop()!.fiber.dispose()
     await expect(ended).resolves.toEqual({ done: true, value: undefined })
   })
@@ -819,11 +804,27 @@ describe('a new Session of a remote workspace', () => {
     const id = brandString<SessionId>(`remote-workspace-${++agents}`)
     const seeded = meta.isSeeded === true ? { seed: [], inheritedEventCount: SessionLogOffset(0) } : {}
     const session = await createUnpublishedSession(ctx, { id, meta, ...seeded })
+    await announce(ctx, session, source)
+    return session
+  }
+
+  /**
+   * Announce an Agent over one Session, as the Agent loop does when a Session's lifecycle begins.
+   * @param session - the Session, whose earlier Agent has left the registry.
+   * @param source - why this lifecycle began.
+   * @returns the call that takes the Agent out of the registry; a refused Agent has left it already.
+   */
+  async function announce(ctx: Context, session: Session, source: SessionStartSource): Promise<() => Promise<void>> {
     // An Agent over the Session, which the registry has not announced yet.
     const agent = await scopedAgent(ctx, session)
-    ctx.effect(() => ctx.agents.enter(agent))
-    await ctx.agents.announce(agent, source)
-    return session
+    const leave = ctx.effect(() => ctx.agents.enter(agent))
+    try {
+      await ctx.agents.announce(agent, source)
+    } catch (error) {
+      await leave()
+      throw error
+    }
+    return async () => { await leave() }
   }
 
   /** The payloads one Session recorded under one event type. */
@@ -842,7 +843,6 @@ describe('a new Session of a remote workspace', () => {
     expect(recorded(session, 'plugin:exec-host-policy/allowed-hosts')).toEqual([{ hosts: [host] }])
     // The Session's local directory stays the placeholder; only the host and its directory are selected.
     expect(recorded(session, 'workspace-root/change')).toEqual([{ cwd: path, host: { id: 'build', cwd: project } }])
-    await expect(remote.state(session, AbortSignal.timeout(10_000))).resolves.toMatchObject({ selection: { host: 'build', cwd: project } })
   })
 
   it.each(['clear', 'compact'] as const)('places a Session whose lifecycle begins with the source %s, which loads no stored log', async (source) => {
@@ -860,20 +860,63 @@ describe('a new Session of a remote workspace', () => {
     expect(ctx.execHostPolicy.currentHost(session)).toEqual({ kind: 'exec-host', id: 'build', cwd: project })
   })
 
-  it('leaves a child Session, a fork, and a resumed Session to the hosts their logs hold', async () => {
+  it('leaves a child Session and a fork to the hosts their logs hold', async () => {
     const { ctx, remote, project } = await real()
     const { path } = await remote.createWorkspace('build', project, AbortSignal.timeout(10_000))
     const parent = await start(ctx, { cwd: path })
     const untouched = [
       await start(ctx, { cwd: path, parentSession: parent.id, origin: 'subagent' }),
       await start(ctx, { cwd: path, isSeeded: true }),
-      await start(ctx, { cwd: path }, 'resume'),
     ]
     for (const session of untouched) {
       expect(ctx.execHostPolicy.allowedHosts(session)).toEqual([{ kind: 'local' }])
       expect(recorded(session, 'plugin:exec-host-policy/allowed-hosts')).toEqual([])
       expect(recorded(session, 'workspace-root/change')).toEqual([])
     }
+  })
+
+  it('leaves a resumed Session whose log selects its host as it is, also after the workspace\'s marker was lost', async () => {
+    const { ctx, remote, project } = await real()
+    const { path } = await remote.createWorkspace('build', project, AbortSignal.timeout(10_000))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('remote-workspace-placed'), meta: { cwd: path } })
+    await (await announce(ctx, session, 'startup'))()
+    const events = session.snapshotEvents().length
+    await rm(`${dirname(path)}.json`)
+    await announce(ctx, session, 'resume')
+    expect(session.snapshotEvents()).toHaveLength(events)
+    expect(ctx.execHostPolicy.currentHost(session)).toEqual({ kind: 'exec-host', id: 'build', cwd: project })
+  })
+
+  it('refuses to resume a placed Session while the Host runs no exec-host-policy service, which would run its calls on this machine', async () => {
+    const { ctx, remote, project, policy } = await real()
+    const { path } = await remote.createWorkspace('build', project, AbortSignal.timeout(10_000))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('remote-workspace-unrouted'), meta: { cwd: path } })
+    await (await announce(ctx, session, 'startup'))()
+    await policy.dispose()
+    await expect(announce(ctx, session, 'resume')).rejects.toMatchObject({
+      name: 'ExecHostWorkspaceError', code: 'EXEC_HOST_WORKSPACE_POLICY_UNAVAILABLE',
+    })
+  })
+
+  it('places a resumed Session whose earlier start failed before it selected a host, and refuses it while it still cannot be placed', async () => {
+    const { ctx, remote, project } = await real()
+    const { path } = await remote.createWorkspace('build', project, AbortSignal.timeout(10_000))
+    const marker = `${dirname(path)}.json`
+    const kept = await readFile(marker, 'utf8')
+    await rm(marker)
+    const unknown = { name: 'ExecHostWorkspaceError', code: 'EXEC_HOST_WORKSPACE_UNKNOWN' }
+    // The first start fails after the Session exists, as it does once another listener wrote to its log.
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('remote-workspace-unplaced'), meta: { cwd: path } })
+    await expect(announce(ctx, session, 'startup')).rejects.toMatchObject(unknown)
+    // Starting it again resumes the stored Session.
+    await expect(announce(ctx, session, 'resume')).rejects.toMatchObject(unknown)
+    expect(recorded(session, 'workspace-root/change')).toEqual([])
+
+    await writeFile(marker, kept)
+    await announce(ctx, session, 'resume')
+    const host = { kind: 'exec-host', id: 'build', cwd: project }
+    expect(ctx.execHostPolicy.allowedHosts(session)).toEqual([host])
+    expect(ctx.execHostPolicy.currentHost(session)).toEqual(host)
   })
 
   it('leaves a Session of a local directory on the local machine', async () => {
@@ -885,7 +928,7 @@ describe('a new Session of a remote workspace', () => {
     const store = await realpath(join(local, 'store'))
     const sessions = [
       early, await start(ctx, { cwd: local }), await start(ctx, { cwd: store }), await start(ctx, { cwd: `${store}-beside` }),
-      await start(ctx, {}),
+      await start(ctx, {}), await start(ctx, { cwd: local }, 'resume'),
     ]
     for (const session of sessions) {
       expect(ctx.execHostPolicy.allowedHosts(session)).toEqual([{ kind: 'local' }])

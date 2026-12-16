@@ -23,7 +23,6 @@ The service's operations change too. `hosts()`, `selectionOf(session)`, and `set
 Related changes:
 
 - `@deepseek-ai/dsh-subagent`: `appendDelegatedPolicyOverrides` takes the child's context as its first argument, and `DelegatedPolicyOverrides` requires `execHosts`. A local child starts on its parent's hosts. Its start fails with `EXEC_HOSTS_UNAVAILABLE` when those hosts name an execution host and its context lacks the service, and with `EXEC_HOST_CWD_UNSUPPORTED` when it starts on its parent's execution host and its `cwd` names another directory.
-- Remote `execHostOption`: `ExecHostOptionRefusedReason` keeps `'sessionLocked'` alone. `setSelection` reports an unlisted host as `execHostOption/unknown-host` and a missing directory as `execHostOption/not-a-directory`.
 - A Session recorded earlier holds no list, so `allowedHosts` reads the local machine alone. One that showed `tool-exec-host:current` receives its runtime context once more, under the new name.
 
 Affected: profiles and patches that name the package or the plugin id, and plugins that import the package, read the service, or start child Agents. The [Execution Host bundle](../../../../packages/experimental/client-ui-exec-host/README.md) updates its own rows.

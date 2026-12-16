@@ -2,30 +2,18 @@
 
 import { useCallback, useRef } from 'react'
 import type { ReactNode } from 'react'
-import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { IconHubOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-working-directory/types'
-import type { ExecHostOptionHost } from '../types.ts'
-import type { ExecHostListStatus } from './hosts.ts'
+import type { ExecHostListFace } from './hosts.ts'
 import type { NS } from './locales.ts'
 import css from './ExecHostMark.module.css'
-
-/** The face the mark injects. */
-export interface ExecHostMarkFace {
-  readonly hooks: {
-    /** The execution hosts the Host lists, bound by the renderer as `useExecHosts`. */
-    readonly execHosts: SnapshotStore<readonly ExecHostOptionHost[]>
-    /** Whether that list is known, bound by the renderer as `useExecHostsStatus`. */
-    readonly execHostsStatus: SnapshotStore<ExecHostListStatus>
-  }
-}
 
 /** Full props of the mark. */
 export type ExecHostMarkProps =
   PropsRuntime<'conversation.hero.workspace.mark'>
-  & InjectFace<ExecHostMarkFace>
+  & InjectFace<ExecHostListFace>
   & PropsLocale<typeof NS>
 
 

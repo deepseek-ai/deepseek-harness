@@ -1,8 +1,8 @@
 /**
  * Host half of remote workspaces: the `execHostOption` Remote that follows the registered execution hosts, opens one
  * host's connection with its progress, browses that host's directories, and creates the local placeholder directory
- * of a directory on a host, which the workspace registry adopts as a workspace. Each new Session of such a workspace
- * may use that host alone and runs its tool calls in that directory: the plugin records both through
+ * of a directory on a host, which the workspace registry adopts as a workspace. Each top-level Session of such a
+ * workspace may use that host alone and runs its tool calls in that directory: the plugin records both through
  * `ctx.execHostPolicy` when the Session's Agent is created.
  * @module @deepseek-ai/dsh-client-ui-exec-host
  */
@@ -19,7 +19,7 @@ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import z from '@deepseek-ai/schemastery'
 import type {
   ExecHostOptionConnectProgress, ExecHostOptionDirectory, ExecHostOptionHost, ExecHostOptionListing,
-  ExecHostOptionState, ExecHostOptionUnavailableReason, ExecHostOptionWorkspace,
+  ExecHostOptionUnavailableReason, ExecHostOptionWorkspace,
 } from './types.ts'
 import { ensureRemoteWorkspace, ExecHostWorkspaceError, remoteWorkspaceOf } from './workspaces.ts'
 
@@ -135,7 +135,7 @@ function readFailure(host: string, path: string, error: unknown): RemoteError {
 /**
  * Serves remote workspaces. The hosts it offers are the registered execution hosts. Adding a workspace checks its
  * directory on the host through {@link ExecHostFiles} and creates the placeholder directory the workspace registry
- * adopts. A new top-level Session whose header names a placeholder directory may
+ * adopts. A top-level Session whose header names a placeholder directory may
  * use that workspace's host alone, recorded through `ctx.execHostPolicy`, which contacts no host; a Session that
  * cannot be placed fails to start instead of running on the local machine in an empty directory.
  */
@@ -163,7 +163,10 @@ export class ExecHostOptionService extends TypertRemoteService {
     this.host = ctx
     this.store = resolve(config.workspaces)
     ctx.effect(() => () => { this.lifetime.abort() }, 'execHostOption: host streams')
-    ctx.on('exec-hosts/change', () => { for (const notify of this.watchers) notify() })
+    const wake = (): void => { for (const notify of this.watchers) notify() }
+    ctx.on('exec-hosts/change', wake)
+    // The list also depends on which of the two services the Host runs, and either can load after a stream opened.
+    ctx.on('internal/service', (name) => { if (name === 'execHostPolicy' || name === 'execHosts') wake() })
     ctx.on('agent/created', async ({ agent, source }) => {
       await this.place(agent.session, source)
       return undefined
@@ -171,9 +174,10 @@ export class ExecHostOptionService extends TypertRemoteService {
   }
 
   /**
-   * Follow the execution hosts a person can choose: the list now, then the list after each registration or removal.
-   * A Host without the exec-host-policy service lists none, because no Session could use one. The stream ends when
-   * this plugin unloads.
+   * Follow the execution hosts a person can choose: the list now, then the list after each registration or removal
+   * of a host and after the exec-host-policy service or the execution-host registry loads or unloads. A Host without
+   * the exec-host-policy service lists none, because no Session could use one. The stream ends when this plugin
+   * unloads.
    * @param signal - ends the stream.
    * @returns a stream of the listed execution hosts, each list in registration order.
    */
@@ -193,28 +197,6 @@ export class ExecHostOptionService extends TypertRemoteService {
     } finally {
       this.watchers.delete(notify)
       ended.removeEventListener('abort', notify)
-    }
-  }
-
-  /**
-   * Read where one Session's tool calls run, for the Session panel row: the listed execution hosts, and the
-   * Session's execution host with its directory. No host is contacted. A Host without the exec-host-policy service
-   * answers no execution hosts and no selection, which leaves the row hidden.
-   * @param session - Session whose tool execution is described.
-   * @param signal - request cancellation.
-   * @returns the execution hosts and the selection.
-   */
-  @Remote
-  // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect
-  async state(session: Session, signal: AbortSignal): Promise<ExecHostOptionState> {
-    signal.throwIfAborted()
-    const service = this.host.get('execHostPolicy')
-    // Without the exec-host-policy service no call leaves this machine, whatever selection the log still holds.
-    if (service === undefined) return { hosts: [], selection: null }
-    const current = service.currentHost(session)
-    return {
-      hosts: this.hosts(),
-      selection: current.kind === 'local' ? null : { host: current.id, cwd: current.cwd },
     }
   }
 
@@ -336,19 +318,22 @@ export class ExecHostOptionService extends TypertRemoteService {
   }
 
   /**
-   * Run a new top-level Session of a remote workspace on that workspace's execution host: the host becomes the only
+   * Run a top-level Session of a remote workspace on that workspace's execution host: the host becomes the only
    * machine the Session may use, and its tool calls run in the workspace's directory there. Every Session lifecycle
-   * that does not load a stored log is placed, whatever its start source; a resumed Session, a child Session, and a
-   * fork are left alone, because their logs already hold their hosts.
+   * that does not load a stored log is placed, whatever its start source. A resumed Session whose log selects an
+   * execution host is left alone while the Host runs the exec-host-policy service. A resumed Session whose log
+   * selects none is placed, or refused, like one that starts: a start that this method refused leaves such a log.
+   * A child Session and a fork are left alone, because their logs already hold their hosts.
    * @throws ExecHostWorkspaceError when the Session's directory is inside the remote workspace store without being a
    *   remote workspace, or when the Host runs no exec-host-policy service.
    */
   private async place(session: Session, source: SessionStartSource): Promise<void> {
     const { cwd, parentSession, isSeeded } = session.header
-    if (source === 'resume' || parentSession !== undefined || isSeeded || cwd === undefined) return
+    if (parentSession !== undefined || isSeeded || cwd === undefined) return
+    const service = this.host.get('execHostPolicy')
+    if (source === 'resume' && service?.currentHost(session).kind === 'exec-host') return
     const workspace = await remoteWorkspaceOf(this.store, cwd)
     if (workspace === undefined) return
-    const service = this.host.get('execHostPolicy')
     if (service === undefined) {
       throw new ExecHostWorkspaceError(
         `this Host runs no exec-host-policy service, so a Session of the workspace on host ${JSON.stringify(workspace.host)} cannot start. `

@@ -1,7 +1,7 @@
 /**
  * Values the `execHostOption` Remote exchanges with the browser, and the failures it reports. The browser half follows
- * the execution hosts, opens one with its progress, browses its directories, asks for the workspace of one directory,
- * and reads where one Session's tool calls run.
+ * the execution hosts, opens one with its progress, browses its directories, and asks for the workspace of one
+ * directory.
  * @module
  */
 
@@ -11,14 +11,6 @@ export interface ExecHostOptionHost {
   readonly handle: string
   /** User-facing execution host name. */
   readonly displayName: string
-}
-
-/** The execution host and directory one Session's tool calls run on. */
-export interface ExecHostOptionSelection {
-  /** Handle of {@link ExecHostOptionHost}. */
-  readonly host: string
-  /** Absolute directory on that execution host, which relative tool paths resolve against. */
-  readonly cwd: string
 }
 
 /** One direct subdirectory of a listed directory, or one crumb of its ancestry. */
@@ -51,14 +43,6 @@ export interface ExecHostOptionListing {
 export interface ExecHostOptionWorkspace {
   /** Absolute local directory that stands for the remote one; the workspace registry adopts it like any folder. */
   readonly path: string
-}
-
-/** Where one Session's tool calls run, as the Session panel row shows it. */
-export interface ExecHostOptionState {
-  /** Execution hosts the Host lists, in registration order. */
-  readonly hosts: readonly ExecHostOptionHost[]
-  /** The Session's selection, or null while its tool calls run on the local machine. */
-  readonly selection: ExecHostOptionSelection | null
 }
 
 /** A stage an opening connection enters, as the execution-host registry names it. */

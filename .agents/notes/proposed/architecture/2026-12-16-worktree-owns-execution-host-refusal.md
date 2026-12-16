@@ -21,7 +21,7 @@ The plugin that owns checkouts refuses the selection, in the one operation that 
 - **The access request names the host (shipped).** The request of `working-directory/access` already carries `host`: the execution host the access would select, `null` for the local machine, and undefined when the access names none. What remains is a listener of the worktree plugin that reads `request.host`.
 - **The worktree plugin refuses.** Its `working-directory/access` listener rejects a request that selects an execution host while the directory the Session would work in lies inside a worktree that the Session's log records as created or entered. A rejection leaves the recorded directory and selection unchanged, as for every listener of that event. A Session that left its worktree can select a host again.
 - **exec-host-policy drops the rule.** `WorktreeSessionError`, the `worktreeUsed` state of its projection, and the two record names are deleted.
-- **Readers of the refusal follow.** `change_host` reports the worktree plugin's error to the model, and the New Session option of the Execution Host bundle maps that error to its `sessionLocked` refusal. Both tell the reader to leave the worktree, where the current message tells them to start a new Session.
+- **The model reads the worktree plugin's error.** `change_host` reports it. It tells the model to leave the worktree, where the current message tells it to start a new Session.
 
 Creating or entering a worktree while tool calls run on an execution host is refused by the worktree plugin with `WORKTREE_HOST_UNSUPPORTED`, before request validation, any Git command, or any directory allocation, because a checkout is a directory on the local machine. The refusal lives there because the plugin that owns checkouts decides what its directories require. The list of machines a Session may use, which [A Session's allowed execution hosts](../../implemented/architecture/2026-12-10-session-allowed-execution-hosts.md) records, is unchanged.
 
@@ -41,7 +41,7 @@ Creating or entering a worktree while tool calls run on an execution host is ref
 
 - While a Session's directory is inside a worktree its log records, `change_host`, `setCurrentHost`, `setHost`, and a `set` that names an execution host fail with a worktree error and record nothing.
 - The same Session selects an execution host after it left the worktree.
-- `change_host` and the New Session option report the refusal with the worktree plugin's error, which tells the reader to leave the worktree.
+- `change_host` reports the refusal with the worktree plugin's error, which tells the model to leave the worktree.
 - The source and tests of exec-host-policy name no worktree record.
 - The working-directory service is the only writer of `workspace-root/change`, and a `set` and a selection issued together commit in the order of their calls.
 

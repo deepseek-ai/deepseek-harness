@@ -65,19 +65,18 @@ kind: "package-bundle"
 <a id="understand-the-implementation"></a>
 ## 了解实现
 
-Host 侧注册一个名为 `execHostOption` 的 Typert Remote 服务，共五个方法：
+Host 侧注册一个名为 `execHostOption` 的 Typert Remote 服务，共四个方法：
 
 | 方法 | 行为 |
 |---|---|
-| `watchHosts(signal)` | 所列执行主机的流，所列执行主机即 `ctx.execHosts` 注册的执行主机中除去与本地主机同名者：先是当前列表，之后是每次 `exec-hosts/change` 后的列表。Host 没有 exec-host-policy 服务时不列出任何主机。流随其 signal 结束，也在插件卸载时结束。 |
-| `state(session, signal)` | 为会话面板中的那一行列出同样的执行主机，以及 `ctx.execHostPolicy.currentHost(session)` 从会话日志中读出的选择。不联系任何主机。Host 没有 exec-host-policy 服务时不列出任何主机，也不列出选择，这一行因此隐藏。 |
+| `watchHosts(signal)` | 所列执行主机的流，所列执行主机即 `ctx.execHosts` 注册的执行主机中除去与本地主机同名者：先是当前列表，之后是每次 `exec-hosts/change` 后以及 exec-host-policy 服务或执行主机注册表加载或卸载后的列表。Host 没有 exec-host-policy 服务时不列出任何主机。流随其 signal 结束，也在插件卸载时结束。 |
 | `connect(handle, signal)` | 一个流方法，打开或复用该执行主机的连接而不读取目录，因此连接可以在浏览器打开之前完成。它产出打开过程进入的每个阶段及其诊断日志的每一行，对于已在进行中的打开，先产出它当前所处的阶段；它在连接打开后结束，连接已经打开时立即结束。执行主机不可用，或出现配置或启动故障时，流以 `execHostOption/unavailable` 结束；句柄不对应任何已列出的主机时，以 `execHostOption/unknown-host` 结束。 |
 | `listDirectories(handle, path, signal)` | 通过 `ctx.execHosts` 上的 `ExecHostFiles` 列出某台所列执行主机的一个目录（省略 `path` 时列出该主机的主目录）：规范路径、该主机的主目录锚点、从该主机自身根目录开始的面包屑路径，以及按名称排序的直接子目录。目录读取失败时报告所请求路径的上一级目录，并按该路径自身显示的写法解析；在解析出路径之前失败时报告 `execHostOption/unavailable`。 |
 | `createWorkspace(handle, cwd, signal)` | 像 `listDirectories` 那样检查句柄，因此同一个句柄在两个方法中以相同方式失败；随后用一次 resolve 和一次 stat 检查执行主机上的该目录，由此得到其规范路径，并拒绝不存在的路径或文件。它不列出该目录的内容，因此条目无法读取或多到无法报告的目录仍然可以添加。接着创建该工作区的本地目录及其 `<id>.json`，或者找到先前某次调用为同一主机和同一规范目录创建的那一对，并返回规范的本地路径。针对同一主机和目录的调用在文件锁下逐个运行。它不注册工作区：浏览器侧把该路径交给侧边栏头部，对于已持有的路径，头部的工作区注册表以现有的工作区作答。 |
 
 必填的 `workspaces` 字段所指定的目录就是存储目录；生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-client-ui-exec-host)列出该字段。工作区的本地目录是存储目录中的 `<id>/<title>`。`<id>` 是主机句柄与规范目录的 SHA-256 的前 16 位十六进制数字，因此同一主机和目录总是对应同一个工作区。`<title>` 是目录名，对主机的根目录则是主机的显示名称，并去掉文件名不能包含的字符；工作区注册表以这个名称作为工作区的标题。存储目录中的 `<id>.json` 文件保存 `{ host, cwd, directory }`，它是说明该本地目录代表什么的唯一记录。它位于 `<id>` 之外，因此任何标题都不会与它重名。`directory` 保留第一次调用时的标题。
 
-Host 侧监听 `agent/created`。对于每个不加载已存储日志的会话生命周期，无论其启动来源是什么，只要会话没有 `parentSession`、不是以另一个会话为种子，并且其 header 中的 `cwd` 是这样一个本地目录，它就得到该工作区的主机：Host 侧以该工作区的主机和目录作为唯一条目调用 `ctx.execHostPolicy.setAllowedHosts()`，再用同一个条目调用 `setCurrentHost()`。两次调用都不联系主机。恢复的会话、fork 和子会话不受影响，因为它们的日志已经包含各自的主机。会话的 `cwd` 位于存储目录之内、却不是某个可读 `<id>.json` 对应的本地目录时，会以 `ExecHostWorkspaceError` 和错误码 `EXEC_HOST_WORKSPACE_UNKNOWN` 启动失败；Host 没有运行 exec-host-policy 服务时，则以 `EXEC_HOST_WORKSPACE_POLICY_UNAVAILABLE` 启动失败；两种情况下会话都不会在本机的空目录中运行。存储目录本身不是工作区，因此在其中创建的会话在本机上运行。
+Host 侧监听 `agent/created`。对于每个不加载已存储日志的会话生命周期，无论其启动来源是什么，只要会话没有 `parentSession`、不是以另一个会话为种子，并且其 header 中的 `cwd` 是这样一个本地目录，它就得到该工作区的主机：Host 侧以该工作区的主机和目录作为唯一条目调用 `ctx.execHostPolicy.setAllowedHosts()`，再用同一个条目调用 `setCurrentHost()`。两次调用都不联系主机。fork 和子会话不受影响，因为它们的日志已经包含各自的主机，日志选择了执行主机的恢复会话在 Host 运行 exec-host-policy 服务期间也不受影响。日志没有选择任何执行主机的恢复会话与正在启动的会话一样，被放到主机上或被拒绝；被这个监听器拒绝的启动会留下这样的日志。会话的 `cwd` 位于存储目录之内、却不是某个可读 `<id>.json` 对应的本地目录时，会以 `ExecHostWorkspaceError` 和错误码 `EXEC_HOST_WORKSPACE_UNKNOWN` 启动失败；Host 没有运行 exec-host-policy 服务时，则以 `EXEC_HOST_WORKSPACE_POLICY_UNAVAILABLE` 启动失败；两种情况下会话都不会在本机的空目录中运行。存储目录本身不是工作区，因此在其中创建的会话在本机上运行。
 
 本包既不自己写入允许的主机，也不自己写入 `workspace-root/change`：二者都归 exec-host-policy 服务所有，所以模型的 `change_host` 和工作区提交的是同一份选择，会话的 `workingDirectory.host(session)` 投影对两者给出同一个答案。
 
@@ -85,7 +84,7 @@ Host 侧监听 `agent/created`。对于每个不加载已存储日志的会话�
 
 浏览器侧通过一条在连接断开后会重连的流跟随 `watchHosts`。列表中有主机时，它在侧边栏头部的 action 列表 [`sidebar.workspaces.header.action`](../../client/ui-workspace/README.zh.md#header-actions) 中以 id `exec-host.add` 注册一个条目；列表中没有主机时它不注册任何条目，因此头部与没有这个 bundle 时完全一样。它从不占用目录流 slot，因此无论哪种情况，**添加工作区**都由页面自己的选择器处理。该条目渲染该列表要求的普通图标按钮，包在共享的 `Tooltip` 中，在头部报告 `busy` 期间禁用，按钮的外观由头部提供。它的图标是共享的地球图标，而不是头部自己的**添加工作区**按钮所用的文件夹图标。按下按钮会启动流程，流程的对话框通过 portal 挂在 body 下：先是主机列表（流程开始时恰好只列出一台主机则跳过），然后是所选主机的连接，然后是 [`ui-directory-picker-browse`](../../client/ui-directory-picker-browse/README.zh.md) 的可复用 `directory.browser.dialog` Factory，它通过 slot 渲染器渲染，并使用本包的列目录调用和一个写明主机的标题，因此对话框的其他 label 来自该包的 locale 命名空间。流程在调用头部的回调时才读取它，并在所选主机不变期间保留它的列目录调用，因此头部在背后再次渲染时，对话框保持它所在的文件夹。流程同一时间只保留一次连接尝试，并把它作为自身的状态：`connect` 流最后报告的阶段，以及最多 200 行日志。连接对话框在短暂延迟后渲染该次尝试，因此已经打开的连接不会闪现模态框，主机列表在此期间保持显示；失败时报告本地化的原因，取消、在列表中另选一项或卸载都会中止 Remote 调用。页面没有定义文件夹对话框的 Factory 时，流程改为显示一条提示。确认的目录交给 `createWorkspace`，返回的本地路径交给头部的 `addWorkspace`，后者像添加所选本地目录的工作区一样添加这个工作区；在头部应答之前对话框保持忙碌状态，随后流程结束。Host 拒绝的目录由头部在它自己的文件夹错误对话框中显示，因此流程不报告它。目录就绪时如果头部报告 `busy`，它会拒绝这次请求，因此流程带着它的对话框等待，在头部空闲后才调用 `addWorkspace`。主目录读取失败和 `createWorkspace` 失败由流程报告：它带着本地化的原因回到主机列表，列表的说明此时写明选择主机即可重试，流程先前跳过了列表时则为此显示列表。`execHostOption/workspace-failed` 有自己的消息，它指明是本机，而不是建议检查主机。`createWorkspace` 失败后，流程保留该文件夹，并在该主机的下一个对话框请求起始层级时用它作答，直到有人离开该对话框、选择另一台主机，或该文件夹无法读取。每个对话框都把焦点还给原先持有焦点的元素，在流程结束时这个元素就是头部的按钮。
 
-浏览器侧还向 [`conversation.hero.workspace.mark`](../../client/ui-conversation/README.zh.md#shell-and-standard-props)（新建会话的工作区控件内部的列表）提供主机标记，其 id 为 `exec-host.host`，并向 `conversation.session.panel.environment.row` 提供一个 id 为 `exec-host.execution`、order 为 10 的行，位于工作目录行与检出行之间。二者都读取会话的 `workingDirectoryHost` 投影。标记从 `watchHosts` 维护的列表中取得主机的显示名称，因此它不为会话向 Host 发起任何请求，并且跟随主机的注册和重命名。在 Host 发来第一份列表之前，标记只有图标；列表中没有的主机以句柄显示，流失败之后每台主机都是如此。可见的名称对辅助技术隐藏，一行不绘制的文字在控件的无障碍名称中给出主机。标记的提示气泡是挂在控件上的共享 `Tooltip`：标记的根元素把离它最近的 `button` 交给 Tooltip 测量，并把该按钮的指针、按下和焦点事件传给它，因为标记是按钮的内容，停在标题上的指针和键盘焦点都到不了标记本身。气泡在控件上方打开，位于 `document.body` 之下；控件的菜单打开时，进入控件的指针不会触发气泡。标记的根元素是该控件的一个 flex 子项，收缩系数很大，最小宽度为图标和分隔线的宽度，因此主机名称先于工作区标题让出空间。这一行为每个会话保留一个控制器，该控制器只请求一次 `state`。对话框、标记和这一行的文案在类型化字典里，插件卡片的文案在 `locale/*.json`。
+浏览器侧还向 [`conversation.hero.workspace.mark`](../../client/ui-conversation/README.zh.md#shell-and-standard-props)（新建会话的工作区控件内部的列表）提供主机标记，其 id 为 `exec-host.host`，并向 `conversation.session.panel.environment.row` 提供一个 id 为 `exec-host.execution`、order 为 10 的行，位于工作目录行与检出行之间。二者都读取会话的 `workingDirectoryHost` 投影。标记从 `watchHosts` 维护的列表中取得主机的显示名称，因此它不为会话向 Host 发起任何请求，并且跟随主机的注册和重命名。在 Host 发来第一份列表之前，标记只有图标；列表中没有的主机以句柄显示，流失败之后每台主机都是如此。可见的名称对辅助技术隐藏，一行不绘制的文字在控件的无障碍名称中给出主机。标记的提示气泡是挂在控件上的共享 `Tooltip`：标记的根元素把离它最近的 `button` 交给 Tooltip 测量，并把该按钮的指针、按下和焦点事件传给它，因为标记是按钮的内容，停在标题上的指针和键盘焦点都到不了标记本身。气泡在控件上方打开，位于 `document.body` 之下；控件的菜单打开时，进入控件的指针不会触发气泡。标记的根元素是该控件的一个 flex 子项，收缩系数很大，最小宽度为图标和分隔线的宽度，因此主机名称先于工作区标题让出空间。这一行从同一份列表中取得主机的名称，在 Host 发来该列表之前不显示任何内容，并且像标记一样以句柄显示主机。对话框、标记和这一行的文案在类型化字典里，插件卡片的文案在 `locale/*.json`。
 
 <a id="further-exploration"></a>
 ## 进一步探索
@@ -113,7 +112,7 @@ Host 侧监听 `agent/created`。对于每个不加载已存储日志的会话�
 - **会话的主机在创建时固定** —— 主机和文件夹在会话启动时记录，这个 bundle 不提供事后更改它们的控件。要在别处工作，请在另一个工作区中启动会话。
 - **主机已不存在的工作区仍能启动会话** —— 执行主机不再注册时，其工作区的新会话仍会启动，而它的每次工具调用都会失败；在此之前没有任何环节报告主机缺失。
 - **本地目录从不删除** —— 在应用中移除工作区后，它的目录和 `<id>.json` 仍留在 `workspaces` 中；再次添加该文件夹时会复用它们。
-- **主机列表依赖它的流** —— 执行主机的流失败或结束时（例如该 Peer 无权调用它），浏览器侧在页面重新加载之前不列出任何主机：没有**添加其他机器上的文件夹**按钮，工作区控件以句柄显示会话的主机。
+- **主机列表依赖它的流** —— 执行主机的流失败或结束时（例如该 Peer 无权调用它），浏览器侧在页面重新加载之前不列出任何主机：没有**添加其他机器上的文件夹**按钮，工作区控件和会话面板中的那一行都以句柄显示会话的主机。
 - **折叠的侧边栏没有这个按钮** —— 侧边栏头部只在侧边栏处于宽模式时显示**添加其他机器上的文件夹**；折叠的侧边栏只保留**添加工作区**。
 - **侧边栏头部只有容纳一个这种按钮的空间** —— 插件在头部每多注册一个 action，就从**工作区**标签那里占去空间，标签缩短为省略号；[工作区 UI 的限制](../../client/ui-workspace/README.zh.md#known-limitations-and-deferred-work)给出了具体空间。
 - **无法添加的文件夹不会原地重试** —— Host 无法创建该工作区的文件夹时，文件夹对话框关闭，主机列表显示原因；再次选择该主机会在那个文件夹上打开它的对话框，在那里点**打开**即可重试。应用在添加工作区时拒绝该文件夹时，由它的文件夹错误对话框报告，操作随之结束，没有任何入口提供重试。
@@ -121,7 +120,6 @@ Host 侧监听 `agent/created`。对于每个不加载已存储日志的会话�
 - **很长的主机列表没有筛选** —— 主机列表可以滚动，按 Tab 可以在其中移动；它既不提供搜索框，也不提供方向键导航。
 - **每个会话一台执行主机** —— 这种工作区的会话只能使用该工作区的主机。让每次工具调用各自选主机是 exec-host-policy 插件的 `parameter` 风格，这个 bundle 不提供这种风格。
 - **不能在执行主机上创建文件夹** —— 浏览器的**新建文件夹**操作需要执行主机能够创建目录，本版本不提供这一能力，因此不显示该操作。
-- **读取失败时隐藏这一行** —— Host 无法描述会话时，会话面板中的那一行不显示任何内容；这次读取没有可以报告的位置。
 - **不确认主机密钥** —— 这个组合中没有任何环节请人信任未知的主机密钥，所以连接一台密钥既不在 `known_hosts` 中、也不在 `ssh.hostKeys` 中的主机时，会失败并显示主机密钥不受信任的本地化提示。先用 `ssh` 连接一次即可记录该密钥。
 - **shell 命令需要主机上的沙箱运行器** —— 在**工作区内修改**或**仅可查看**模式下，执行主机上没有可用沙箱运行器（例如 Linux 上的 `bwrap`）时，`bash` 命令会失败，而不是在无约束的情况下运行；**完全权限**下它会运行。文件工具在执行主机自身的文件防护下运行。[exec-host-policy 的限制](../exec-host-policy/README.zh.md#known-limitations-and-deferred-work)说明了这条规则。
 - **列出每个具体别名** —— 发现过程会为 `~/.ssh/config` 中每个具体 `Host` 别名注册执行主机，包括无法运行守护进程的主机；这类主机在这个操作连接它时失败。`exec-host-ssh-config` 行的 `hosts` 允许列表可以缩小这个列表。

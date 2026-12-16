@@ -142,9 +142,9 @@ describe('Execution Host bundle', () => {
     const agent = await registerScopedAgent(ctx, session)
     expect(ctx.execHostPolicy.canSwitchHosts(session)).toBe(false)
     expect(ctx.tools.getAll(agent).map(tool => tool.name)).not.toContain('change_host')
-    await expect(ctx.execHostOption.state(session, AbortSignal.timeout(5_000))).resolves.toEqual({
-      hosts: [{ handle: 'ssh-dev', displayName: 'dev' }], selection: null,
-    })
+    const lists = ctx.execHostOption.watchHosts(AbortSignal.timeout(5_000))[Symbol.asyncIterator]()
+    await expect(lists.next()).resolves.toEqual({ done: false, value: [{ handle: 'ssh-dev', displayName: 'dev' }] })
+    await lists.return?.()
     // Browsing the alias goes through the registry and the SSH provider, which starts the configured ssh.
     const listing = ctx.execHostOption.listDirectories('ssh-dev', undefined, AbortSignal.timeout(20_000))
     await expect(listing).rejects.toThrow('/nonexistent/configured-ssh')

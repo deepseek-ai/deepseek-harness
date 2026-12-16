@@ -11,12 +11,10 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 // Type-only: the header action list's declaration.
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
-import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, remoteErrorOf, type TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type { ExecHostOptionHost } from '../types.ts'
 import { AddRemoteWorkspace, type AddRemoteWorkspaceFace } from './AddRemoteWorkspace.tsx'
-import { ExecHostController } from './controller.ts'
-import { ExecHostMark, type ExecHostMarkFace } from './ExecHostMark.tsx'
+import { ExecHostMark } from './ExecHostMark.tsx'
 import { ExecHostRow } from './ExecHostRow.tsx'
 import { ExecHostList } from './hosts.ts'
 import { de, en, es, fr, ja, pt, ru, NS, zh } from './locales.ts'
@@ -78,8 +76,7 @@ function offerRemoteWorkspaces(ctx: Context, hosts: SnapshotStore<readonly ExecH
 
 /**
  * Register the header action, the mark of the New Session workspace control, and the row of the Session panel's
- * Environment section for this plugin's lifetime, with one host list for the page, which the action and the mark
- * read, and one controller for each Session whose row shows.
+ * Environment section for this plugin's lifetime, with one host list for the page, which all three read.
  * @param ctx - the browser plugin context, whose `remote.execHostOption` namespace is mounted.
  */
 function registerUi(ctx: Context): void {
@@ -87,22 +84,8 @@ function registerUi(ctx: Context): void {
   const hosts = new ExecHostList(ctx)
   ctx.effect(() => async () => { await hosts.dispose() }, 'execHost: host list')
   offerRemoteWorkspaces(ctx, hosts.store)
-  const controllers = new Map<SessionId, ExecHostController>()
-  ctx.effect(() => () => {
-    for (const controller of controllers.values()) controller.dispose()
-    controllers.clear()
-  }, 'execHost: Session state')
-  const controllerOf = (sessionId: SessionId): ExecHostController => {
-    let found = controllers.get(sessionId)
-    if (found === undefined) {
-      found = new ExecHostController(ctx, sessionId)
-      controllers.set(sessionId, found)
-    }
-    return found
-  }
-  const markFace: ExecHostMarkFace = { hooks: { execHosts: hosts.store, execHostsStatus: hosts.status } }
   ctx.slots.inject('conversation.hero.workspace.mark', () => ctx.slots.register({
-    name: 'conversation.hero.workspace.mark', id: MARK_ID, locale: NS, inject: () => markFace,
+    name: 'conversation.hero.workspace.mark', id: MARK_ID, locale: NS, inject: () => hosts.face,
   }, ExecHostMark))
   // After the working folder row (0) and before the checkout rows (20): where the folder's tool calls run.
   ctx.slots.inject('conversation.session.panel.environment.row', () => ctx.slots.register({
@@ -110,7 +93,7 @@ function registerUi(ctx: Context): void {
     id: ROW_ID,
     order: 10,
     locale: NS,
-    inject: (sessionId: SessionId) => controllerOf(sessionId).face(),
+    inject: () => hosts.face,
   }, ExecHostRow))
 }
 

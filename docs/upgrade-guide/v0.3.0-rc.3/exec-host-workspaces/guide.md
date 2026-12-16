@@ -16,7 +16,7 @@ The option is removed. A folder on an execution host is added as a workspace, an
 For integrators:
 
 - The `client-ui-exec-host` plugin requires the `workspaces` setting, the directory that holds one empty local folder for each such workspace. The bundle's `cordis.patch.yml` sets it.
-- The Remote `execHostOption` loses `setSelection`, `clearSelection`, the error code `execHostOption/refused`, and the type `ExecHostOptionRefusedReason`. It gains `watchHosts`, `connect`, and `createWorkspace`.
+- The Remote `execHostOption` loses `state`, `setSelection`, `clearSelection`, the error code `execHostOption/refused`, and the types `ExecHostOptionState`, `ExecHostOptionSelection`, and `ExecHostOptionRefusedReason`. It gains `watchHosts`, `connect`, and `createWorkspace`.
 - The `conversation.hero.options` entry `remote-exec-host` is removed.
 
 Affected: people who selected a host in the option, profiles that mount the plugin without the bundle's patch, and Client plugins that call the removed methods.
@@ -33,5 +33,5 @@ Affected: people who selected a host in the option, profiles that mount the plug
        workspaces: !!js dshPath('data', 'client-ui-exec-host', 'workspaces')
    ```
 
-3. In Client plugins, replace `setSelection(session, handle, cwd)` with `createWorkspace(handle, cwd)`, and start a Session in the `path` it returns. Nothing replaces `clearSelection`.
+3. In Client plugins, replace `setSelection(session, handle, cwd)` with `createWorkspace(handle, cwd)`, and start a Session in the `path` it returns. Nothing replaces `clearSelection`. Replace `state(session)` with the list `watchHosts()` streams and the Session's `workingDirectoryHost` projection, which names the host in `id`.
 4. Confirm that the workspace control of a new Session in such a workspace names the host, and that the Session panel names the host and the folder after the first message.

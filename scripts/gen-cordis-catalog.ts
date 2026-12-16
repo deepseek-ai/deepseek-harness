@@ -1357,7 +1357,6 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   ImportSource: 'scanned Codex or Claude Code configuration file is owned by packages/experimental/client-ui-connectors/README.md',
   ImportPick: 'previewed server to import is owned by packages/experimental/client-ui-connectors/README.md',
   ImportResult: 'outcome of one imported server is owned by packages/experimental/client-ui-connectors/README.md',
-  ExecHostOptionState: 'the Session panel execution-host row contract is owned by packages/experimental/client-ui-exec-host/README.md',
   ExecHostOptionListing: 'the execution-host directory listing the add-workspace dialog browses is owned by packages/experimental/client-ui-exec-host/README.md',
   ExecHostOptionConnectProgress: 'the connection progress the add-workspace flow streams is owned by packages/experimental/client-ui-exec-host/README.md',
   ExecHostOptionHost: 'the execution host a workspace can name is owned by packages/experimental/client-ui-exec-host/README.md',
