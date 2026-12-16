@@ -182,6 +182,8 @@ it('renders one plain icon button, named for what it adds, and no dialog until i
   expect(container.querySelectorAll('button')).toHaveLength(1)
   expect(container.firstElementChild).toBe(action.button())
   expect(action.button().querySelector('svg')).not.toBeNull()
+  // The shared globe glyph, unlike the folder glyph of the header's own Add workspace button.
+  expect(action.button().querySelector('svg')?.getAttribute('data-icon')).toBe('dsw-icon-globe-outline-regular')
   expect(action.button().textContent).toBe('')
   expect(action.button().disabled).toBe(false)
   expect(screen.queryByRole('dialog')).toBeNull()

@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, IconHubOutlineRegular, Modal, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconGlobeOutlineRegular, Modal, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: the `directory.browser.dialog` Factory and its listing contract.
@@ -105,8 +105,8 @@ function sharedNames(hosts: readonly ExecHostOptionHost[]): ReadonlySet<string> 
 /**
  * Render the header's button and, once a person presses it, the flow. The button is the plain icon button the
  * header's action list asks for: the header gives it its form, and it is disabled while the header adds a workspace.
- * Its icon is the one the workspace control's mark and the Session panel row show for a host. Each press starts one
- * flow, which keeps nothing once it has ended.
+ * Its icon is the shared globe glyph, not the folder glyph of the header's own **Add workspace** button. Each press
+ * starts one flow, which keeps nothing once it has ended.
  * @param props - the header's owner props, the listed hosts, the Remote calls, and copy.
  * @returns the button, and the open flow's dialog.
  */
@@ -119,7 +119,7 @@ export function AddRemoteWorkspace(props: AddRemoteWorkspaceProps): ReactNode {
     <>
       <Tooltip label={t('flowTitle')} side="bottom" delayMs={500} portal>
         <Button aria-label={t('flowTitle')} disabled={busy} onClick={start}>
-          <IconHubOutlineRegular size={16} />
+          <IconGlobeOutlineRegular size={16} />
         </Button>
       </Tooltip>
       {open && <OpenFlow {...props} onEnd={end} />}
