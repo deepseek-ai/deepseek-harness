@@ -29,14 +29,13 @@ const root = fileURLToPath(new URL('../../..', import.meta.url))
 const installAnchor = join(root, 'apps/cli/package.json')
 const bundles = {
   search: '@deepseek-ai/dsh-experimental-session-search',
-  ralph: '@deepseek-ai/dsh-experimental-ralph-bundle',
   terminal: '@deepseek-ai/dsh-experimental-terminal-bundle',
   badge: '@deepseek-ai/dsh-experimental-badge-skill-bundle',
   titles: '@deepseek-ai/dsh-experimental-session-titles-bundle',
 } as const
 type Response = StreamChunk[] | ((request: GenerateOptions) => StreamChunk[])
 
-/** Only the external model is scripted; tools and child Agents use the shipped implementations. */
+/** The model scripts drive the shipped tools. */
 class BundleModel extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
   readonly scripts = new Map<string, Response[]>()
@@ -50,12 +49,6 @@ class BundleModel extends LlmAdapter {
     this.requests.push(request)
     if (request.purpose === 'session-title') {
       yield* textResponse(`Bundle title ${String(++this.titleNumber)}`)
-      return
-    }
-    if (request.tools?.some(tool => tool.name === 'structured_output')) {
-      yield* toolCallResponse(`report-${randomUUID()}`, 'structured_output', {
-        status: 'complete', summary: 'OPTIONAL_RALPH_DONE', evidence: ['The scripted worker completed.'], nextSteps: [], blocker: '',
-      })
       return
     }
     const response = this.scripts.get(request.sessionId ?? '')?.shift()
@@ -213,7 +206,7 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     const standard = await agent()
     expect(await names()).toEqual(['team_task_create', 'team_task_get', 'team_task_list', 'team_task_update'])
     expect(await names(minimal.agent)).toEqual([process.platform === 'win32' ? 'pwsh' : 'bash', 'read_image'])
-    for (const name of ['str_replace_editor', 'session_search', 'terminal_open', 'user_terminal_list', 'ralph']) expect(await names(standard.agent)).not.toContain(name)
+    for (const name of ['str_replace_editor', 'session_search', 'terminal_open', 'user_terminal_list']) expect(await names(standard.agent)).not.toContain(name)
     expect((await ctx.skills.list({ cwd: workspace, scope: standard.agent })).some(skill => skill.name === 'dsh-badge')).toBe(false)
   })
 
@@ -324,20 +317,6 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     expect(await names((await agent()).agent)).not.toContain('user_terminal_list')
   })
 
-  it('runs a real fresh-Agent Ralph workflow through the selected bundle', async () => {
-    await select(bundles.ralph, true)
-    const owner = await agent()
-    await turn(owner.agent, 'The human explicitly requests one Ralph loop.', [
-      toolCallResponse('ralph-run', 'ralph', { objective: 'Report completion with the structured output tool.', maxRounds: 1 }),
-      textResponse('RALPH_DONE'),
-    ])
-    expect(toolResult(owner.agent, 'ralph-run')).toContain('Ralph worker reported completion after 1 round')
-    expect(toolResult(owner.agent, 'ralph-run')).toContain('OPTIONAL_RALPH_DONE')
-    expect(model.requests.some(request => request.sessionId !== owner.agent.session.id && request.tools?.some(tool => tool.name === 'structured_output'))).toBe(true)
-    await select(bundles.ralph, false)
-    expect(await names((await agent()).agent)).not.toContain('ralph')
-  })
-
   it('switches title cadence off/on/off through the live manager', async () => {
     const titleRequests = (owner: Agent) => owner.session.snapshotEvents().filter(event => event.type === 'session/title-llm-request')
     const first = await agent()
@@ -369,12 +348,12 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     expect(titleRequests(restored.agent)[0]?.data.titleProvider).toBe('session-title-first-prompt-llm')
   })
 
-  it('composes all five bundles as global tools across every preset', async () => {
+  it('composes the selected bundles as global tools across every preset', async () => {
     for (const name of Object.values(bundles)) await select(name, true)
     let coded: Agent | undefined
     for (const preset of ['standard', 'cordis', 'ptc', 'minimal']) {
       const owner = await agent(preset)
-      expect(await names(owner.agent)).toEqual(expect.arrayContaining(['session_search', 'terminal_open', 'user_terminal_read', 'ralph']))
+      expect(await names(owner.agent)).toEqual(expect.arrayContaining(['session_search', 'terminal_open', 'user_terminal_read']))
       if (preset === 'ptc') coded = owner.agent
     }
     if (coded === undefined) throw new Error('the PTC Agent was not created')
@@ -386,7 +365,7 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     ])
     expect(toolResult(coded, 'combined-program')).toContain(coded.session.id)
     expect(toolResult(coded, 'combined-program')).toContain('dsh-badge')
-    expect(await names()).toEqual(expect.arrayContaining(['session_search', 'terminal_open', 'ralph']))
+    expect(await names()).toEqual(expect.arrayContaining(['session_search', 'terminal_open']))
     for (const name of [...Object.values(bundles)].reverse()) await select(name, false)
     expect(await names((await agent()).agent)).not.toContain('session_search')
   })

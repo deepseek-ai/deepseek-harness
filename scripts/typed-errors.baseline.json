@@ -2008,13 +2008,6 @@
     "4ff6d5076801c55e7e2123a4a042f6cda9fd5256dd47c9ad2db08a9a50c15a84": 1,
     "5f0274d7248f55a1e7e1301d6dadb54eb8d937f4c7c07783823d3c0b0bca0bd1": 1
   },
-  "packages/client/ui-workflow-run/src/client/workflow-definition.ts": {
-    "7fd53b70bb387ad88cf66d8842673c9360ac2d3d78821fb0d06c89c8d531c885": 1
-  },
-  "packages/client/ui-workflow-run/src/client/WorkflowRunPanel.tsx": {
-    "b1993ce33b87578f60df69c3983faa6544b40b008efc4f0242a406acae0796f4": 1,
-    "e77c5ff0a8286f858f833f1b633304a8e8ef80999d4c6ef13d2ad816a804a76a": 1
-  },
   "packages/client/ui-workspace/src/client/index.ts": {
     "3a3c23fed6ad1ad5f7688a46388ca3220e7df54c63091049905335468af74b72": 2
   },
@@ -4057,12 +4050,6 @@
   "packages/experimental/exec-host-policy/src/style.ts": {
     "46f88dc622041a1b0e12e06730dce43d5fe21b8abcacba156c7bc5254bdc0fee": 1,
     "de3896b6e82bfed9e2d12d1fa8b2680c6d3821c2ab0cc944ead1abcdaf1fa9aa": 1
-  },
-  "packages/experimental/tool-ralph/src/index.ts": {
-    "1c418eaf9adca637c31214b4663c806ba7b0c42d93f0288e3c0401522eb1f5d9": 1,
-    "1e118e77378545906d62be3528d28c7ce5892cde5478110e097f5fdaa41d4af1": 1,
-    "6ed36b37511b361e1258d5241a582bad79b3648cb1f0b0b6b00fb5d2c230fe58": 1,
-    "a0940ffd283557c21e5e5eb43abef0fb2a289c15c9f188765798fda45e311411": 1
   },
   "packages/experimental/tool-session-query/src/index.ts": {
     "6c6585bf5f61eb430ef26f0cfcffa35972d2e6554ba61e5593136c113a75e3b1": 1,
@@ -6215,29 +6202,6 @@
   },
   "packages/web/web-search-deepseek/src/provider.ts": {
     "a65bbe5c876cde0b8b872d46dac94572c5b7acbad38715be2db9250763262e34": 1
-  },
-  "packages/workflow/workflow-ptc/src/host.ts": {
-    "1fd5f7edb19cbc033c0013d611734fc784b8ccb55667923a12aaa26ba00106b6": 1,
-    "23ec83dff3556c66c070f6d4286d5217a1bdf7aea1404cf219613bdba874b107": 1,
-    "25e99a6778a949953a8b7e23fb1fff875c32c95c743dfe07f2a29f155ee67e2c": 1,
-    "3bdd95c0679f5263cef18c4f6da6e96ba627b146ede6c8d3fd34bd8b48663c7a": 1,
-    "42ef50d24012adbf5431af86503a81ef8cd34d1933b733cc8ba957275b08414e": 1,
-    "5fe43027968a62c2f4e980a7ebc311884072b57cfb337d01c7263855fbbcd505": 1,
-    "66575fd022c6f1252bd11f8b741a2049fc3d79263f4e5ca8e5adc04585b09a18": 1,
-    "7254dab0934a49c891cba937f9072164572378cf45ab98116e6ad186f368724f": 1,
-    "7ee521733407237c400120dec52e18988f4107dc98e330e5987e0f1a2185ece4": 1,
-    "8d3e6650af0d20887b1a7e43ec0efc37e4a0f139b1e7298150106d26ffead2e3": 1,
-    "8f9088abb5d654109cdf040cf36cf127e95d9aff94a31473ad5413f697f26265": 1,
-    "a1328e63ba27a7738967637aec36f6900988b5472a63c95e8b61a13efae04921": 1,
-    "b405b7a23a4e343447964d83173cb7b218c0fa8f0511c14a81f4d6fae739ed4b": 1,
-    "f060c98a4bc65ae74e3769719cef4e4cb9d2dd04d6a018d4cdc5f10b9acbb291": 1,
-    "fee34e2a5e36991a2633d67bf86ef5892631da0474e99bb605980f6ac198b3c4": 1
-  },
-  "packages/workflow/workflow-ptc/src/index.ts": {
-    "8e233771e8ff88eb5b4e0cb5330459b2b6672c3f3f40918963fc4379552acb69": 1
-  },
-  "packages/workflow/workflow-ptc/src/realm.ts": {
-    "9256b0208401c538fed88feb2f897502973519890c83579602cba40e65a2fdc7": 1
   },
   "packages/workspace/workspace/src/entity.ts": {
     "8cd5c218e7d9f47a36631368936abdc9505904231356b901c968ebca5c78f6ba": 1,

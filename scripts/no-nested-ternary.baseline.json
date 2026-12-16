@@ -1459,9 +1459,7 @@
     "d0829638ab2c5ba971d2e1a636a429b98982911dca4183f289cf98d3d90a1503": 1
   },
   "packages/client/ui-tool/src/client/tool/models/inspection-details-model.ts": {
-    "6f7d26285024fb1b36c4425fe08a43d84ccb808df61bb7a697136989d46e62cd": 1,
     "778fa2c83f2480bf3d529f8041168e45173a4f1d20c3277dc398a3515790cdd7": 1,
-    "cb7a708fd82bf11c565013d590c07cb11f285c05c27fa3b33f25006734291f22": 1,
     "f228e0e020ec8e0e31160132203a3356782ae32c4205bb75e50252ace5dda525": 1
   },
   "packages/client/ui-tool/src/client/tool/models/office-card-model.ts": {
@@ -1583,13 +1581,6 @@
   "packages/client/ui-user-questions/src/client/QuestionComposer.tsx": {
     "02ecb385a4b28ad6ce4192f7ab97553eca315cc6756612fb8dc646b948899d51": 1,
     "10d6a8facea8c392787544efee4997acf050eb5cb490ecca4860534956a124fe": 1
-  },
-  "packages/client/ui-workflow-run/src/client/workflow-definition.ts": {
-    "e9b232659f99f081f2e5f99fcdf883d75006ac338da039b54774d9abe2697a63": 2
-  },
-  "packages/client/ui-workflow-run/src/client/WorkflowRunPanel.tsx": {
-    "1e57d9de76a0c229ce1eb19f42e7c7cbfd8b93e527308c43b49d711887a82f63": 1,
-    "93cf54611f64d157fb8e8097a44ba923ff6530341afb7f93bfc9d7be38398a8f": 1
   },
   "packages/client/ui-workspace/src/client/rows/Rows.tsx": {
     "fde78e769f964612eb4f5e91ff3ca300c529a4fcf3f436ce3881ace325a4274e": 1
@@ -3012,9 +3003,6 @@
   "packages/web/web-deepseek-api/tests/credential-resolution.spec.ts": {
     "b16f851942f31ee3b0e3a9bb014eccfdaf20eec4dd371d3595bda9919036ef03": 1
   },
-  "packages/workflow/workflow-ptc/src/host.ts": {
-    "1a2e4a1cdac549ab1cb0835396e94edbd2ecfbe95cfe83b14d4f08fe71633139": 1
-  },
   "python/sdk-runtime/runtime-bootstrap.mjs": {
     "a8383d7849abb6d8a105a105f5635087afaa27799fe8e2b62f60ccde0972523f": 1
   },
@@ -3124,10 +3112,6 @@
   },
   "scripts/python-runtime-download.spec.ts": {
     "a8383d7849abb6d8a105a105f5635087afaa27799fe8e2b62f60ccde0972523f": 1
-  },
-  "scripts/python-snapshot-workflow-order.spec.ts": {
-    "2ff802d6e844030073a48ccbbbde9e27e953decceee064a31711004e8879cb84": 1,
-    "480b3dc3ece56cdb30fc5d81672bde264dac468aefd83fdaa07cc0a5d59947b1": 1
   },
   "scripts/render-persistence-schema.spec.ts": {
     "7299a6117f70d1893087a45c4b1f36f21c5e531255fc6ec7f8650ad22e611b8e": 1

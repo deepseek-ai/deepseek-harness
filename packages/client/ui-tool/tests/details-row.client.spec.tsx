@@ -264,7 +264,7 @@ describe('DetailsRow', () => {
       for (const dispose of callback()) dispose()
     })
     detailsToolview.apply({ slots: { inject, register } } as never)
-    expect(register.mock.calls).toHaveLength(42)
+    expect(register.mock.calls).toHaveLength(40)
     const specs = register.mock.calls.map(([spec]) => spec)
     expect(specs).toContainEqual({ name: 'tool.call.toolview', key: 'subagent_fork', locale: 'conversation' })
     expect(specs).toContainEqual({ name: 'tool.call.toolview', key: 'session_send_message', locale: 'conversation' })

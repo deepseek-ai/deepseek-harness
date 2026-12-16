@@ -22,8 +22,7 @@
       "job_kill",
       "job_list",
       "job_output",
-      "subagent",
-      "workflow"
+      "subagent"
     ]
   },
   {
@@ -49,8 +48,7 @@
       "job_kill",
       "job_list",
       "job_output",
-      "subagent",
-      "workflow"
+      "subagent"
     ]
   }
 ]

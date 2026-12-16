@@ -367,7 +367,7 @@ describe('the shipped Web composition', () => {
         'schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view',
         'send_message', 'skill',
         'subagent', 'subagent_fork', 'todo_write', 'update_goal', 'wait_agent', 'web_fetch', 'web_search',
-        'workflow', 'write',
+        'write',
       ])
       const { sections } = await ctx.systemPrompt.assemble({ scope: handle.agent })
       expect(sections.some(section => section.name === 'behavior:progress-updates')).toBe(true)

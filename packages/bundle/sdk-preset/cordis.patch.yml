@@ -86,12 +86,6 @@
 - id: tool-subagent-fork
   disabled: true
 
-- id: workflow-ptc
-  disabled: true
-
-- id: tool-workflow
-  disabled: true
-
 - id: agent-instructions
   disabled: true
 

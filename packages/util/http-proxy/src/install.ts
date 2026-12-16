@@ -187,10 +187,8 @@ async function createPolicyDispatcher(policy: ProxyPolicy, options: DispatcherOp
  * every caller that issues a plain `fetch()` is covered without knowing this package exists. A policy
  * that proxies nothing installs a direct dispatcher and leaves the environment untouched.
  *
- * A worker thread has its own `globalThis` and so its own dispatcher; installing here does not
- * reach it. No worker installs one today: both this repository ships — the workflow engine and the
- * PTC runtime — evaluate model-authored scripts, which must not receive a proxy URL that may carry
- * credentials. A worker that needs the policy has to be handed one explicitly and install it itself.
+ * A worker thread has its own dispatcher. A worker that needs the policy must receive and
+ * install it explicitly. Keep proxy URLs with credentials out of model-authored programs.
  *
  * @param policy - the resolved policy to install.
  * @param options - optional dispatcher overrides; `allowH2` unset keeps undici's own default.
@@ -278,8 +276,7 @@ async function installGlobalProxy(policy: ProxyPolicy, options: DispatcherOption
  * child from starting. Without the flag such a child connects directly, as this process already
  * reported for that scheme, and `curl` still reads the value it was kept for.
  *
- * A worker thread is deliberately NOT served here — see the workflow engine, which runs
- * model-authored scripts and must not receive a proxy URL that may carry credentials.
+ * Only pass this environment to trusted child processes. Proxy URLs may contain credentials.
  *
  * @returns names to apply to the child environment, where `undefined` means remove, or an empty
  *   object when no proxy is active.
