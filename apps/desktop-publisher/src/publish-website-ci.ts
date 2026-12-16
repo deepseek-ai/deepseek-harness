@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { desktopPublishTargetSchema } from './desktop-publish-targets.ts'
 import { z } from 'zod'
 import { readDesktopPublishConfig, readDesktopUploadCredentials, requireDesktopEdgeOneZoneId } from './desktop-publish-config.ts'
 import { desktopReleasesRoot } from './desktop-releases-root.ts'
@@ -15,7 +16,7 @@ import { desktopPublicationFailure } from './desktop-publication-failure.ts'
 
 const routeSchema = z.object({ runId: z.string().regex(/^[1-9]\d*$/u), attempt: z.string().regex(/^[1-9]\d*$/u),
   commit: z.string().regex(/^[a-f0-9]{40}$/u), runnerName: z.string(), runnerLabel: z.string(), sourceRef: z.string(),
-  channel: z.enum(['nightly', 'stable', 'develop']), target: z.enum(['mac-arm64', 'mac-x64', 'win-x64']), preset: z.literal('production') })
+  channel: z.enum(['nightly', 'stable', 'develop']), target: desktopPublishTargetSchema, preset: z.literal('production') })
 const purgeSchema = z.object({ zoneId: z.string(), publicUrl: z.url(), submittedAt: z.iso.datetime(),
   jobId: z.string().regex(/^[\w.-]{1,128}$/u).optional(),
   status: z.enum(['pending', 'processing', 'success', 'failed', 'timeout', 'canceled', 'unknown']),
@@ -45,7 +46,6 @@ export async function publishWebsiteCi(mode: 'upload' | 'purge', env: NodeJS.Pro
     || !/^[1-9]\d*$/u.test(env.GITHUB_RUN_ATTEMPT || '')) throw new Error('website publication: invalid Actions identity or original machine')
   const root = desktopReleasesRoot(env)
   const manifest = await readRetainedDesktopManifest(root, route.runId, route.attempt)
-  if (manifest.source.target === 'linux-x64') throw /* plain-error: The packaging CLI reports invalid publication settings and exits. */ new Error('desktop website: Linux supports only the test nightly feed')
   const config = await readDesktopPublishConfig(z.string().parse(env.DSH_PACKAGING_CONFIG_DIR), 'production')
   const approval = websiteApproval(manifest, config.bucket)
   if (!env.DESKTOP_WEBSITE_APPROVAL || env.DESKTOP_WEBSITE_APPROVAL !== approval) throw new Error('website publication: approved build or destination changed')

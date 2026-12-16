@@ -1,4 +1,5 @@
 /** Validate one production installer and hold its file handle through COS publication. */
+import { desktopInstallerFilename, desktopReleaseQualification } from './desktop-publish-targets.ts'
 import { createHash } from 'node:crypto'
 import { open, lstat, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -32,16 +33,21 @@ export interface DesktopWebsiteInstaller {
 export async function prepareWebsiteInstaller(directory: string, manifest: DesktopRetainedManifest,
   route: DesktopPublishRoute, repository: string, bucket: string): Promise<DesktopWebsiteInstaller> {
   const source = manifest.source
-  if (route.target === 'linux-x64' || source.channel !== 'stable' || route.preset !== 'production' || source.preset !== 'production'
+  if (source.channel !== 'stable' || route.preset !== 'production' || source.preset !== 'production'
     || source.repository !== repository || source.runId !== route.runId || source.attempt !== route.attempt
     || source.commit !== route.commit || source.runnerName !== route.runnerName || source.target !== route.target
     || source.sourceRef !== route.sourceRef || source.channel !== route.channel
-    || source.qualification !== (route.target === 'win-x64' ? 'signed' : 'notarized')
+    || source.qualification !== desktopReleaseQualification(route.target)
     || !/^(?:master|dsh-v[0-9][0-9A-Za-z.-]*)$/u.test(source.sourceRef)) {
     throw new Error('website installer: build identity or production qualification mismatch')
   }
-  const windows = route.target === 'win-x64'
-  const filename = `deepseek-harness-${source.version}-${route.target}.${windows ? 'exe' : 'dmg'}`
+  const filename = desktopInstallerFilename(source.version, route.target)
+  const contentType = {
+    'linux-x64': 'application/octet-stream',
+    'win-x64': 'application/vnd.microsoft.portable-executable',
+    'mac-arm64': 'application/x-apple-diskimage',
+    'mac-x64': 'application/x-apple-diskimage',
+  }[route.target]
   const file = manifest.files.find(item => item.name === filename)
   if (!file) throw new Error('website installer: selected installer is absent from build manifest')
   const path = join(directory, file.name)
@@ -67,7 +73,7 @@ export async function prepareWebsiteInstaller(directory: string, manifest: Deskt
       secretIdEnvName: 'DOWNLOAD_PROD_COS_SECRET_ID', secretKeyEnvName: 'DOWNLOAD_PROD_COS_SECRET_KEY',
       artifacts: [{ path, filename: file.name, key, channelMetadata: false,
         contentDisposition,
-        contentType: windows ? 'application/vnd.microsoft.portable-executable' : 'application/x-apple-diskimage' }],
+        contentType }],
     } }
   } catch (error) {
     await handle.close()
