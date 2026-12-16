@@ -21,7 +21,6 @@ import { AutoConfirmation, type AutoConfirmationInjected } from './AutoConfirmat
 import { createCatalogSource } from './catalog-source.ts'
 import { ReviewBadge, type ReviewBadgeInjected } from './ReviewBadge.tsx'
 import { createReviewedCallLookup } from './review-model.ts'
-import { createReviewModelSource } from './review-model-source.ts'
 import { ReviewSettings, type AutoReviewSettings, type ReviewSettingsInjected } from './ReviewSettings.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type AutoReviewLocaleKey } from './locales.ts'
 
@@ -106,7 +105,7 @@ export function apply(ctx: Context): void {
     }, 'auto-review: plugin navigation presence')
   })
   const confirmation: AutoConfirmationInjected = {
-    hooks: { reviewModel: createReviewModelSource(form, catalog), settingsNavigation },
+    hooks: { settings: form, catalog, settingsNavigation },
     openSettings: () => { ctx.get('pluginNavigation')?.openBundle(PACKAGE) },
   }
   ctx.slots.inject('permission.confirmation.content', () => ctx.slots.register({

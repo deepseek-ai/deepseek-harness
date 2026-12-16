@@ -13,7 +13,7 @@ import {
 import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { PermissionCatalog } from '@deepseek-ai/dsh-permission-presets/client'
 import type { PermissionCatalogDirectory } from './catalog.ts'
-import { displayPermissionPreset } from './presentation.ts'
+import type { PermissionModeOption } from './registry.ts'
 
 /** Permission's settings namespace on the host wire. */
 export const PERMISSION_SETTINGS_NS = 'permission'
@@ -46,43 +46,37 @@ export function skipConfirmationEdit(
   return { op: 'set', path: ['skipConfirmations'], value: [...current, preset] }
 }
 
-/** One selectable new-session default. */
-export interface PermissionDefaultOption {
-  /** Preset key written to Settings. */
-  id: string
-  /** Host-supplied label or a title-cased preset key. */
-  label: string
-}
-
 /** Permission settings-row snapshot. */
 export interface PermissionSettingsState {
   status: 'idle' | 'loading' | 'ready' | 'saving' | 'unavailable' | 'error'
   error: string | null
   writable: boolean
+  /** Effective default: the saved preset while the catalog offers it, otherwise the catalog's own default. */
   currentValue: string
-  options: readonly PermissionDefaultOption[]
+  /** `defaultPreset` saved in Settings; it differs from `currentValue` while the catalog does not offer it. */
+  savedValue: string | undefined
+  /** Host catalog options eligible as the default. */
+  options: readonly PermissionModeOption[]
   revision: number
 }
 
 /** Resolve the new-session choices from the permission domain's catalog.
  * @param view Live configuration descriptor.
  * @param catalog Configured permission options and effective default.
- * @returns Current choice and labels for its allowed options.
+ * @returns Effective and saved choices and the allowed options.
  */
 export function permissionDefaultOf(view: SettingsNamespaceView, catalog: PermissionCatalog): {
   currentValue: string
-  options: PermissionDefaultOption[]
+  savedValue: string | undefined
+  options: readonly PermissionModeOption[]
 } {
-  const configured = (view.value as { defaultPreset?: string }).defaultPreset
-  const options = catalog.defaultOptions.map(option => ({
-    id: option.value,
-    label: displayPermissionPreset(option.value, option.name),
-  }))
-  const currentValue = configured !== undefined && options.some(option => option.id === configured)
-    ? configured
+  const savedValue = (view.value as { defaultPreset?: string }).defaultPreset
+  const options = catalog.defaultOptions
+  const currentValue = savedValue !== undefined && options.some(option => option.value === savedValue)
+    ? savedValue
     : catalog.defaultPreset
-  if (!options.some(option => option.id === currentValue)) throw new Error('permission catalog does not advertise its current default')
-  return { currentValue, options }
+  if (!options.some(option => option.value === currentValue)) throw new Error('permission catalog does not advertise its current default')
+  return { currentValue, savedValue, options }
 }
 
 /** Controller deriving the row from the shared mirror and writing the default through it. */
@@ -93,6 +87,7 @@ export class PermissionPresetSettingsController {
     error: null,
     writable: false,
     currentValue: '',
+    savedValue: undefined,
     options: [],
     revision: 0,
   })
@@ -205,6 +200,7 @@ export class PermissionPresetSettingsController {
         state.status = 'unavailable'
         state.writable = false
         state.currentValue = ''
+        state.savedValue = undefined
         state.options = []
       })
       return
@@ -219,6 +215,7 @@ export class PermissionPresetSettingsController {
         state.error = null
         state.writable = writable
         state.currentValue = resolved.currentValue
+        state.savedValue = resolved.savedValue
         state.options = resolved.options
         state.revision = view.revision
       })

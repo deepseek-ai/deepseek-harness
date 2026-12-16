@@ -33,10 +33,7 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { CommandUiContract, SelectOption } from '@deepseek-ai/dsh-client-ui-commands/client'
 import type { ClientSessionContext } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import { PermissionCatalogDirectory } from './catalog.ts'
-import {
-  PermissionConfirmationController,
-  type PendingPermissionConfirmation,
-} from './confirmation.ts'
+import { PermissionConfirmationController, type PermissionConfirmationAnswer } from './confirmation.ts'
 import { PermissionConfirmationHost, type PermissionConfirmationHostInjected } from './PermissionConfirmationHost.tsx'
 import { PermissionSelect, type PermissionSelectInjected } from './PermissionSelect.tsx'
 import { PermissionRow, type PermissionRowInjected } from './PermissionRow.tsx'
@@ -47,6 +44,7 @@ import {
 import { displayPermissionPreset, FULL_ACCESS_PRESET } from './presentation.ts'
 import {
   createPermissionModeRegistry,
+  isModeSelectable,
   resolveModePresentation,
   type PermissionModeMap,
   type PermissionModeRegistry,
@@ -56,7 +54,7 @@ import { PermissionPresetSettingsController } from './settings-store.ts'
 export type { PermissionRowInjected, PermissionRowProps } from './PermissionRow.tsx'
 export type { PermissionCatalogState } from './catalog.ts'
 export type {
-  PendingPermissionConfirmation, PermissionSkipState,
+  PendingPermissionConfirmation, PermissionConfirmationAnswer, PermissionSkipState, PermissionSwitch,
 } from './confirmation.ts'
 export type {
   PermissionConfirmationContentOwnerProps,
@@ -73,10 +71,10 @@ export type {
   PermissionModeRegistry,
   PermissionModeResolver,
 } from './registry.ts'
-export type {
-  PermissionDefaultOption, PermissionSettingsState,
-} from './settings-store.ts'
-export { createPermissionModeRegistry, resolveModeConfirmation, resolveModePresentation } from './registry.ts'
+export type { PermissionSettingsState } from './settings-store.ts'
+export {
+  createPermissionModeRegistry, isModeSelectable, resolveModeConfirmation, resolveModePresentation,
+} from './registry.ts'
 
 /** Required services (cordis fiber inject). */
 export const inject = [
@@ -104,13 +102,17 @@ function selectionOf(session: SessionFace | undefined): PermissionSelection | un
   return session?.projections.faceOf('permissions').getSnapshot() as PermissionSelection | undefined
 }
 
-/** Join the process catalog with one Session's current value using the mode registry. */
+/**
+ * Join the process catalog with one Session's current value using the mode
+ * registry. The popup has no disabled row, so a mode that is not selectable is
+ * left out.
+ */
 function optionsOf(
   catalog: PermissionCatalog,
   currentValue: string,
   modes: PermissionModeMap,
 ): SelectOption[] {
-  return catalog.options.map((option) => {
+  return catalog.options.filter(option => isModeSelectable(modes, option, 'session')).map((option) => {
     const presentation = resolveModePresentation(modes, option)
     return {
       id: option.value,
@@ -157,20 +159,17 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => () => { void disposeService() }, 'ui-permission: mode registry')
 
   ctx.effect(() => registry.register('read-only', option => ({
-    label: displayPermissionPreset('read-only', option?.name ?? 'read-only', tAccess),
-    ...(option?.description === undefined ? {} : { description: option.description }),
+    label: displayPermissionPreset('read-only', option.name, tAccess),
     icons: { menu: PermissionIconReadOnlyRegular, trigger: PermissionIconReadOnlyMedium },
   })), 'ui-permission: built-in read-only mode')
 
   ctx.effect(() => registry.register('workspace-write', option => ({
-    label: displayPermissionPreset('workspace-write', option?.name ?? 'workspace-write', tAccess),
-    ...(option?.description === undefined ? {} : { description: option.description }),
+    label: displayPermissionPreset('workspace-write', option.name, tAccess),
     icons: { menu: PermissionIconWorkspaceWriteRegular, trigger: PermissionIconWorkspaceWriteMedium },
   })), 'ui-permission: built-in workspace-write mode')
 
   ctx.effect(() => registry.register(FULL_ACCESS_PRESET, option => ({
-    label: displayPermissionPreset(FULL_ACCESS_PRESET, option?.name ?? FULL_ACCESS_PRESET, tAccess),
-    ...(option?.description === undefined ? {} : { description: option.description }),
+    label: displayPermissionPreset(FULL_ACCESS_PRESET, option.name, tAccess),
     icons: { menu: PermissionIconFullAccessRegular, trigger: PermissionIconFullAccessMedium },
     confirmation: {
       title: tAccess('confirm.title'),
@@ -188,8 +187,11 @@ export function apply(ctx: ClientContext): void {
     },
   })), 'ui-permission: built-in full-access mode')
 
+  const catalog = new PermissionCatalogDirectory(ctx)
+  ctx.effect(() => () => { catalog.dispose() }, 'ui-permission: process catalog directory')
+
   const describe = ctx.configForms.describe()
-  const confirmations = new PermissionConfirmationController(describe, ctx, registry)
+  const confirmations = new PermissionConfirmationController(describe, ctx, registry, catalog.store)
   ctx.effect(() => () => { confirmations.dispose() }, 'ui-permission: confirmation controller')
 
   const sessionFor = (session: ClientSessionContext): SessionFace | undefined =>
@@ -205,8 +207,6 @@ export function apply(ctx: ClientContext): void {
     return true
   }
 
-  const catalog = new PermissionCatalogDirectory(ctx)
-  ctx.effect(() => () => { catalog.dispose() }, 'ui-permission: process catalog directory')
   ctx.effect(
     // Only an invalidation makes displayed options stale; publishing the result
     // of a read a displayed picker waits for must leave it open with its failure
@@ -214,28 +214,13 @@ export function apply(ctx: ClientContext): void {
     () => catalog.invalidations.subscribe(() => { command.dismiss('permission') }),
     'ui-permission: dismiss stale slash choices',
   )
-  ctx.effect(
-    () => catalog.store.subscribe(() => {
-      const value = catalog.store.getSnapshot().value
-      if (value === null) {
-        confirmations.clearIf(() => true)
-        return
-      }
-      confirmations.clearIf((pending) => {
-        const list = pending.target === 'default' ? value.defaultOptions : value.options
-        return !list.some(option => option.value === pending.preset)
-      })
-    }),
-    'ui-permission: clear confirmation for removed preset',
-  )
-
   const confirm = (remember: boolean): void => { confirmations.confirm(remember) }
   const cancel = (): void => { confirmations.cancel() }
   const confirmationInjected = (): PermissionConfirmationHostInjected => ({
     hooks: {
       pendingConfirmation: confirmations.pending,
       permissionModes: registry.store,
-      permissionSkip: confirmations.skipObservable,
+      permissionSkip: confirmations.skipState,
     },
     confirm,
     cancel,
@@ -254,10 +239,11 @@ export function apply(ctx: ClientContext): void {
   const load = (): Promise<void> => controller.load()
   const selectDefault = (preset: string, options?: { readonly rememberSkip?: boolean }): Promise<void> =>
     controller.select(preset, options)
-  const requestDefaultConfirmation = (preset: string, onConfirm: (remember: boolean) => void): boolean =>
-    confirmations.request({ preset, target: 'default', onConfirm, persistSkipInConfirm: true })
-  const clearDefaultConfirmation = (): void => {
-    confirmations.clearIf(item => item.target === 'default')
+  // The row saves a `remember` answer in the same Settings write as the default itself.
+  const confirmDefault = (preset: string): Promise<PermissionConfirmationAnswer> =>
+    confirmations.ask({ preset, target: 'default' })
+  const cancelDefaultConfirmation = (): void => {
+    confirmations.cancel(request => request.target === 'default')
   }
   const injectedRow = (): PermissionRowInjected => ({
     hooks: {
@@ -267,8 +253,8 @@ export function apply(ctx: ClientContext): void {
     },
     load,
     select: selectDefault,
-    requestConfirmation: requestDefaultConfirmation,
-    clearConfirmation: clearDefaultConfirmation,
+    confirm: confirmDefault,
+    cancelConfirmation: cancelDefaultConfirmation,
   })
   ctx.effect(() => () => { controller.dispose() }, 'ui-permission: settings row directory')
 
@@ -281,10 +267,11 @@ export function apply(ctx: ClientContext): void {
   }, PermissionRow))
 
   const ensureSettings = (): void => { void describe.ensure() }
-  const requestSessionConfirmation = (preset: string, onConfirm: () => void): boolean =>
-    confirmations.request({ preset, target: 'session', onConfirm })
-  const clearSessionConfirmation = (): void => {
-    confirmations.clearIf(item => item.target === 'session')
+  /** Ask about one Session's switch; a `remember` answer is saved on its own, beside the Session command. */
+  const confirmSession = async (sessionId: SessionId, preset: string, signal?: AbortSignal): Promise<boolean> => {
+    const answer = await confirmations.ask({ preset, target: 'session', sessionId }, signal)
+    if (answer.remember) void confirmations.persistSkip(preset)
+    return answer.confirmed
   }
   ctx.slots.inject('conversation.input.permission', () => ctx.slots.register({
     name: 'conversation.input.permission',
@@ -296,58 +283,40 @@ export function apply(ctx: ClientContext): void {
         pendingConfirmation: confirmations.pending,
       },
       ensureSettings,
-      requestConfirmation: requestSessionConfirmation,
-      clearConfirmation: clearSessionConfirmation,
+      confirm: preset => confirmSession(sessionId, preset),
+      cancelConfirmation: () => {
+        confirmations.cancel(request => request.target === 'session' && request.sessionId === sessionId)
+      },
       select: preset => submit(sessionId, preset),
     }),
   }, PermissionSelect))
 
-  ctx.effect(() => command.decorate({
-    name: 'permission',
-    // The Session's current value alone decides availability. A missing catalog
-    // surfaces through `options()`, which keeps the picker's own retry entry
-    // reachable after a failed read instead of hiding the command.
-    available: session => selectionOf(sessionFor(session)) !== undefined,
-    ui: {
-      kind: 'popupSelect',
-      options: async (session) => {
-        const selection = selectionOf(sessionFor(session))
-        if (selection === undefined) throw new Error('permission presets are not available on this host')
-        const [presets] = await Promise.all([catalog.load(), describe.ensure()])
-        return optionsOf(presets, selection.currentValue, registry.store.getSnapshot())
+  ctx.effect(() => {
+    const undecorate = command.decorate({
+      name: 'permission',
+      // The Session's current value alone decides availability. A missing catalog
+      // surfaces through `options()`, which keeps the picker's own retry entry
+      // reachable after a failed read instead of hiding the command.
+      available: session => selectionOf(sessionFor(session)) !== undefined,
+      ui: {
+        kind: 'popupSelect',
+        options: async (session) => {
+          const selection = selectionOf(sessionFor(session))
+          if (selection === undefined) throw new Error('permission presets are not available on this host')
+          const [presets] = await Promise.all([catalog.load(), describe.ensure()])
+          return optionsOf(presets, selection.currentValue, registry.store.getSnapshot())
+        },
+        confirm: (option, session, signal) => {
+          if (option.id === selectionOf(sessionFor(session))?.currentValue) return true
+          return confirmSession(session.sessionId, option.id, signal)
+        },
+        onSelect: (option, session) => submit(session.sessionId, option.id).then(() => undefined),
       },
-      confirm: (option, session, signal) => {
-        const current = selectionOf(sessionFor(session))?.currentValue
-        if (option.id === current) return true
-        let settle: ((confirmed: boolean) => void) | undefined
-        const request: PendingPermissionConfirmation = {
-          preset: option.id,
-          target: 'session',
-          onConfirm: () => { settle?.(true) },
-          onCancel: () => { settle?.(false) },
-        }
-        if (!confirmations.request(request)) return true
-        if (signal.aborted) {
-          confirmations.clearIf(item => item === request)
-          return false
-        }
-        return new Promise<boolean>((resolve) => {
-          let done = false
-          const onAbort = (): void => {
-            confirmations.clearIf(item => item === request)
-            finish(false)
-          }
-          const finish = (confirmed: boolean): void => {
-            if (done) return
-            done = true
-            signal.removeEventListener('abort', onAbort)
-            resolve(confirmed)
-          }
-          settle = finish
-          signal.addEventListener('abort', onAbort, { once: true })
-        })
-      },
-      onSelect: (option, session) => submit(session.sessionId, option.id).then(() => undefined),
-    },
-  }), 'ui-permission: /permission decoration')
+    })
+    // An open popup keeps this decoration's callbacks, so it closes before they lose their services.
+    return () => {
+      command.dismiss('permission')
+      undecorate()
+    }
+  }, 'ui-permission: /permission decoration')
 }

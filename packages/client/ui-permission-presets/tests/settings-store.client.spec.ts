@@ -50,12 +50,12 @@ function permissionController(api: object) {
 
 describe('permission settings store', () => {
   it('derives configured options from the permission catalog and preserves the inferred default', () => {
-    expect(resolveDefault(view('read-only'))).toEqual({ currentValue: 'read-only', options: [
-      { id: 'read-only', label: 'Read Only' }, { id: 'workspace-write', label: 'Workspace' },
-    ] })
-    expect(resolveDefault({ ...view('read-only'), value: {} }).currentValue).toBe('read-only')
-    // When a stored dynamic preset is no longer in defaultOptions, falls back to catalog.defaultPreset.
-    expect(resolveDefault(view('missing')).currentValue).toBe('read-only')
+    expect(resolveDefault(view('read-only'))).toEqual({
+      currentValue: 'read-only', savedValue: 'read-only', options: catalog.defaultOptions,
+    })
+    expect(resolveDefault({ ...view('read-only'), value: {} })).toMatchObject({ currentValue: 'read-only', savedValue: undefined })
+    // A saved dynamic preset that defaultOptions no longer offers stays saved while catalog.defaultPreset takes effect.
+    expect(resolveDefault(view('missing'))).toMatchObject({ currentValue: 'read-only', savedValue: 'missing' })
     expect(() => permissionDefaultOf(view('missing'), { ...catalog, defaultPreset: 'absent' }))
       .toThrow('does not advertise')
   })

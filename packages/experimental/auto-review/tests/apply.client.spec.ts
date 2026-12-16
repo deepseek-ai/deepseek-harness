@@ -1,7 +1,7 @@
 /** The browser half registers every contribution on existing extension points and withdraws them with its fiber. */
 import { Context } from '@deepseek-ai/cordis'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import { createPermissionModeRegistry } from '@deepseek-ai/dsh-client-ui-permission-presets/client'
+import { createPermissionModeRegistry, resolveModePresentation } from '@deepseek-ai/dsh-client-ui-permission-presets/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { expect, it } from 'vitest'
@@ -43,7 +43,12 @@ async function fixture() {
     'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
     'permission.confirmation.content': { kind: 'keyed', scope: 'root' },
   } } as never, () => null)
-  return { ctx, handlers, locale, modelCatalog, form, permissionModes }
+  /** Auto as the pickers present it over the Host catalog option. */
+  const autoMode = () => resolveModePresentation(
+    permissionModes.store.getSnapshot(),
+    { value: 'auto', name: 'auto', requiresConfirmation: true },
+  )
+  return { ctx, handlers, locale, modelCatalog, form, permissionModes, autoMode }
 }
 
 it('registers the tool mark, mode presentation, confirmation content, and settings, then withdraws them', async () => {
@@ -56,7 +61,7 @@ it('registers the tool mark, mode presentation, confirmation content, and settin
     assertFace<ReviewBadgeInjected>(badge, ['reviewedCall'])
     expect(badge.reviewedCall(undefined, 'c1')).toBeUndefined()
 
-    const enMode = f.permissionModes.resolve('auto')
+    const enMode = f.autoMode()
     expect(enMode).toMatchObject({
       label: 'Auto',
       badge: 'EXP',
@@ -65,10 +70,10 @@ it('registers the tool mark, mode presentation, confirmation content, and settin
         confirmLabel: 'Enable Auto',
       },
     })
-    expect(enMode?.icons?.menu).toBeDefined()
-    expect(enMode?.icons?.trigger).toBeDefined()
+    expect(enMode.icons?.menu).toBeDefined()
+    expect(enMode.icons?.trigger).toBeDefined()
     f.locale.setLocale('zh')
-    expect(f.permissionModes.resolve('auto')).toMatchObject({
+    expect(f.autoMode()).toMatchObject({
       label: '自动',
       badge: 'EXP',
       confirmation: {
@@ -87,14 +92,14 @@ it('registers the tool mark, mode presentation, confirmation content, and settin
     expect(await settings.save(true)).toBe(false)
 
     await fiber.dispose()
-    expect(f.permissionModes.resolve('auto')).toBeUndefined()
+    expect(f.permissionModes.store.getSnapshot().has('auto')).toBe(false)
     for (const name of ['tool.call.annotation', 'plugins.bundle.config', 'permission.confirmation.content'] as const) {
       expect(f.ctx.slots.entries(name)).toHaveLength(0)
     }
   } finally { await f.ctx.fiber.dispose() }
 })
 
-it('shows the configured review model in the Auto confirmation and opens its settings while the Plugins page is reachable', async () => {
+it('gives the Auto confirmation the row settings and catalog, and opens its settings while the Plugins page is reachable', async () => {
   const f = await fixture()
   try {
     await f.ctx.plugin({ inject: [...inject], apply })
@@ -103,11 +108,13 @@ it('shows the configured review model in the Auto confirmation and opens its set
     const content = entry.inject!()
     assertFace<AutoConfirmationInjected>(content, ['hooks', 'openSettings'])
 
-    expect(content.hooks.reviewModel.getSnapshot()).toBeUndefined()
-    f.form.publish({ status: 'ready', value: { safeCalls: true } })
-    expect(content.hooks.reviewModel.getSnapshot()).toBeNull()
-    f.form.publish({ value: { safeCalls: true, model: { provider: 'p', model: 'flash' } } })
-    expect(content.hooks.reviewModel.getSnapshot()).toBe('flash')
+    f.form.publish({ status: 'ready', value: { safeCalls: true, model: { provider: 'p', model: 'flash' } } })
+    expect(content.hooks.settings.getSnapshot().value?.model).toEqual({ provider: 'p', model: 'flash' })
+    // The catalog loads only once something observes it.
+    expect(f.modelCatalog).not.toHaveBeenCalled()
+    const off = content.hooks.catalog.subscribe(() => {})
+    await vi.waitFor(() => { expect(content.hooks.catalog.getSnapshot().value).toEqual(CATALOG) })
+    off()
 
     expect(content.hooks.settingsNavigation.getSnapshot()).toBe(false)
     expect(() => { content.openSettings() }).not.toThrow()

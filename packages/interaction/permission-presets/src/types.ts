@@ -19,6 +19,11 @@ export interface PresetOption {
   name: string
   /** One user-facing sentence on what the value means; omitted when not configured. */
   description?: string
+  /**
+   * Present on a preset that a user may select only after acknowledging its
+   * risk. A client without a warning to show for it does not offer the preset.
+   */
+  requiresConfirmation?: true
 }
 
 /**

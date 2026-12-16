@@ -515,7 +515,13 @@ export class PermissionPresetService extends TypertRemoteService {
       return { value: CUSTOM_PRESET, name: 'Custom', description: 'Current sandbox and approval settings do not match a preset.' }
     }
     const spec = this.resolve(name)
-    return { value: name, name: spec.name ?? name, ...spec.description !== undefined ? { description: spec.description } : {} }
+    return {
+      value: name,
+      name: spec.name ?? name,
+      ...spec.description !== undefined ? { description: spec.description } : {},
+      // Auto runs without a sandbox and its warning comes from a separately loaded browser plugin.
+      ...name === AUTO_PRESET ? { requiresConfirmation: true as const } : {},
+    }
   }
 
   /**

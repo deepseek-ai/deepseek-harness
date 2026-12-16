@@ -3,31 +3,46 @@
  * preference backed by the host `permission` settings namespace.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { PermissionCatalogState } from './catalog.ts'
 import {
   PERMISSION_SETTINGS_NS,
   readSkipConfirmations,
   skipConfirmationEdit,
 } from './settings-store.ts'
-import { resolveModeConfirmation, type PermissionModeRegistry } from './registry.ts'
+import { resolveModeConfirmation, type PermissionModeOption, type PermissionModeRegistry } from './registry.ts'
 
-/** One confirmation modal currently waiting for user acknowledgement. */
+/** One permission switch that may need the user's risk acknowledgement. */
+export type PermissionSwitch =
+  | {
+    /** Machine preset id being selected. */
+    readonly preset: string
+    readonly target: 'session'
+    /** Session whose permission the switch changes. */
+    readonly sessionId: SessionId
+  }
+  | {
+    /** Machine preset id being selected. */
+    readonly preset: string
+    readonly target: 'default'
+  }
+
+/** The confirmation dialog currently waiting for the user's answer. */
 export interface PendingPermissionConfirmation {
-  /** Machine preset id being confirmed. */
-  readonly preset: string
-  /** Whether the switch applies to a live session or the new-session default. */
-  readonly target: 'session' | 'default'
-  /** Invoked when the user confirms (or when confirmation is skipped). */
-  readonly onConfirm: (remember: boolean) => void
-  /**
-   * When true, `onConfirm` persists `skipConfirmations` inside its own
-   * `permission` settings mutation instead of issuing a second concurrent write.
-   */
-  readonly persistSkipInConfirm?: boolean | undefined
-  /** Invoked when the user cancels or dismisses the confirmation without switching. */
-  readonly onCancel?: (() => void) | undefined
+  readonly request: PermissionSwitch
+  /** Host catalog option of the preset when the dialog opened. */
+  readonly option: PermissionModeOption
+}
+
+/** Outcome of one {@link PermissionConfirmationController.ask}. */
+export interface PermissionConfirmationAnswer {
+  /** Whether the switch may proceed. */
+  readonly confirmed: boolean
+  /** Whether the user asked to skip this preset's confirmation from now on; the asking surface saves it. */
+  readonly remember: boolean
 }
 
 /** Current skip-confirmation preference mirrored from the host `permission` settings namespace. */
@@ -43,105 +58,99 @@ const EMPTY_SKIP_STATE: PermissionSkipState = {
   writable: false,
 }
 
+const DECLINED: PermissionConfirmationAnswer = { confirmed: false, remember: false }
+const CONFIRMED: PermissionConfirmationAnswer = { confirmed: true, remember: false }
+
 /**
- * Owns the single active permission confirmation dialog and its persistent
+ * Owns the single active permission confirmation dialog and the persistent
  * `skipConfirmations` list on the host `permission` settings namespace.
  */
 export class PermissionConfirmationController {
   /** Active confirmation waiting for user input, or null when closed. */
-  readonly pending: SnapshotStore<PendingPermissionConfirmation | null> = createSnapshotStore(null)
+  readonly pending: HostObservable<PendingPermissionConfirmation | null>
   /** Mirrored `skipConfirmations` set and writability from host settings. */
-  readonly skipState: SnapshotStore<PermissionSkipState> = createSnapshotStore(EMPTY_SKIP_STATE)
+  readonly skipState: HostObservable<PermissionSkipState>
 
+  private readonly pendingStore = createSnapshotStore<PendingPermissionConfirmation | null>(null)
+  private readonly skipStore = createSnapshotStore(EMPTY_SKIP_STATE)
+  /** Settles the promise of the open dialog; undefined while none is open. */
+  private answer: ((answer: PermissionConfirmationAnswer) => void) | undefined
   private readonly stopDescribe: () => void
   private readonly stopRegistry: () => void
+  private readonly stopCatalog: () => void
   private disposed = false
 
   /**
    * @param describeFace - shared settings describe mirror.
    * @param ctx - client context carrying `remote.settings`.
-   * @param registry - mode UI registry supplying confirmation metadata.
+   * @param registry - mode UI registry supplying confirmation copy.
+   * @param catalog - Host catalog whose options a switch may select.
    */
   constructor(
     private readonly describeFace: SettingsDescribeFace,
     private readonly ctx: ClientContext,
     private readonly registry: PermissionModeRegistry,
+    private readonly catalog: HostObservable<PermissionCatalogState>,
   ) {
+    this.pending = this.pendingStore
+    this.skipState = this.skipStore
     this.syncSkipState()
     this.stopDescribe = this.describeFace.subscribe(() => { this.syncSkipState() })
-    this.stopRegistry = this.registry.store.subscribe(() => {
-      this.clearIf(pending =>
-        resolveModeConfirmation(this.registry.store.getSnapshot(), pending.preset, pending.target) === undefined)
+    this.stopRegistry = this.registry.store.subscribe(() => { this.revalidate() })
+    this.stopCatalog = this.catalog.subscribe(() => { this.revalidate() })
+  }
+
+  /**
+   * Decide one permission switch, opening the confirmation dialog when its
+   * mode registers one and the user has not opted out. A dialog still open
+   * for an earlier switch is declined first.
+   * @param request - target preset and surface.
+   * @param signal - declines the open dialog when aborted.
+   * @returns the answer. A switch is declined without a dialog after
+   * disposal, when the catalog does not offer the preset, or when the Host
+   * requires a confirmation that no registration supplies.
+   */
+  ask(request: PermissionSwitch, signal?: AbortSignal): Promise<PermissionConfirmationAnswer> {
+    if (this.disposed || signal?.aborted === true) return Promise.resolve(DECLINED)
+    const option = this.optionOf(request)
+    if (option === undefined) return Promise.resolve(DECLINED)
+    const confirmation = resolveModeConfirmation(this.registry.store.getSnapshot(), option, request.target)
+    if (confirmation === undefined) {
+      return Promise.resolve(option.requiresConfirmation === true ? DECLINED : CONFIRMED)
+    }
+    if (confirmation.allowSkip !== false && this.skipStore.getSnapshot().skipped.has(request.preset)) {
+      return Promise.resolve(CONFIRMED)
+    }
+    this.settle(DECLINED)
+    return new Promise((resolve) => {
+      const pending: PendingPermissionConfirmation = { request, option }
+      const onAbort = (): void => {
+        if (this.pendingStore.getSnapshot() === pending) this.settle(DECLINED)
+      }
+      this.answer = (answer) => {
+        signal?.removeEventListener('abort', onAbort)
+        resolve(answer)
+      }
+      this.pendingStore.set(pending)
+      signal?.addEventListener('abort', onAbort, { once: true })
     })
   }
 
-  /** Observable view of the mirrored skip-confirmation preference. */
-  get skipObservable(): HostObservable<PermissionSkipState> {
-    return this.skipState
-  }
-
   /**
-   * Whether `preset` currently skips its risk confirmation prompt.
-   * @param preset - machine preset id.
-   * @returns true when `preset` is listed in `skipConfirmations`.
-   */
-  isSkipped(preset: string): boolean {
-    return this.skipState.getSnapshot().skipped.has(preset)
-  }
-
-  /**
-   * Gate a preset switch behind its registered confirmation when required.
-   * When the preset has no confirmation or is skipped, `onConfirm` runs
-   * immediately and `false` is returned.
-   * @param request - target preset, surface, and settlement callbacks.
-   * @returns true when a confirmation dialog was opened; false when settled immediately.
-   */
-  request(request: PendingPermissionConfirmation): boolean {
-    const confirmation = resolveModeConfirmation(
-      this.registry.store.getSnapshot(),
-      request.preset,
-      request.target,
-    )
-    if (confirmation === undefined || (confirmation.allowSkip !== false && this.isSkipped(request.preset))) {
-      request.onConfirm(false)
-      return false
-    }
-    this.pending.set(request)
-    return true
-  }
-
-  /**
-   * Confirm the active dialog, optionally persisting `skipConfirmations` for
-   * its preset, then run its `onConfirm` callback.
+   * Confirm the open dialog.
    * @param remember - whether the user checked "Don't remind me next time".
    */
   confirm(remember: boolean): void {
-    const current = this.pending.getSnapshot()
-    if (current === null) return
-    this.pending.set(null)
-    if (remember && current.persistSkipInConfirm !== true) void this.persistSkip(current.preset)
-    current.onConfirm(remember)
-  }
-
-  /** Cancel or dismiss the active dialog without switching modes. */
-  cancel(): void {
-    const current = this.pending.getSnapshot()
-    if (current === null) return
-    this.pending.set(null)
-    current.onCancel?.()
+    this.settle({ confirmed: true, remember })
   }
 
   /**
-   * Dismiss the active dialog when `predicate` matches it (for example when
-   * the catalog drops the pending preset or its surface locks).
-   * @param predicate - matches the pending confirmation to clear.
+   * Decline the open dialog without switching modes.
+   * @param matches - limits the cancellation to a dialog for a matching switch; omitted, any open dialog is declined.
    */
-  clearIf(predicate: (pending: PendingPermissionConfirmation) => boolean): void {
-    const current = this.pending.getSnapshot()
-    if (current !== null && predicate(current)) {
-      this.pending.set(null)
-      current.onCancel?.()
-    }
+  cancel(matches?: (request: PermissionSwitch) => boolean): void {
+    const current = this.pendingStore.getSnapshot()
+    if (current !== null && (matches === undefined || matches(current.request))) this.settle(DECLINED)
   }
 
   /**
@@ -172,26 +181,57 @@ export class PermissionConfirmationController {
     }
   }
 
-  /** Detach the settings and mode-registry subscriptions and clear any open dialog. */
+  /** Detach the settings, registry, and catalog subscriptions and decline any open dialog. */
   dispose(): void {
     this.disposed = true
     this.stopDescribe()
     this.stopRegistry()
-    this.pending.set(null)
+    this.stopCatalog()
+    this.settle(DECLINED)
   }
 
   private isDisposed(): boolean {
     return this.disposed
   }
 
+  /** Close the open dialog, if any, and settle its promise. */
+  private settle(answer: PermissionConfirmationAnswer): void {
+    const resolve = this.answer
+    if (resolve === undefined) return
+    this.answer = undefined
+    this.pendingStore.set(null)
+    resolve(answer)
+  }
+
+  /** Host catalog option a switch selects, or undefined while the catalog does not offer it. */
+  private optionOf(request: PermissionSwitch): PermissionModeOption | undefined {
+    const catalog = this.catalog.getSnapshot().value
+    if (catalog === null) return undefined
+    const options = request.target === 'default' ? catalog.defaultOptions : catalog.options
+    return options.find(option => option.value === request.preset)
+  }
+
+  /** Decline the open dialog once its preset left the catalog or lost its confirmation copy. */
+  private revalidate(): void {
+    const current = this.pendingStore.getSnapshot()
+    if (current === null) return
+    const option = this.optionOf(current.request)
+    if (
+      option === undefined
+      || resolveModeConfirmation(this.registry.store.getSnapshot(), option, current.request.target) === undefined
+    ) {
+      this.settle(DECLINED)
+    }
+  }
+
   private syncSkipState(): void {
     const mirrored = this.describeFace.getSnapshot()
     const view = mirrored.view?.namespaces.find(entry => entry.ns === PERMISSION_SETTINGS_NS)
     if (view === undefined) {
-      this.skipState.set(EMPTY_SKIP_STATE)
+      this.skipStore.set(EMPTY_SKIP_STATE)
       return
     }
-    this.skipState.set({
+    this.skipStore.set({
       skipped: new Set(readSkipConfirmations(view.value)),
       writable: mirrored.view?.writable === true,
     })

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import {
   PermissionIconAutoReviewMedium, PermissionIconAutoReviewRegular,
   PermissionIconFullAccessMedium, PermissionIconFullAccessRegular,
@@ -17,10 +18,10 @@ import {
   PermissionConfirmationHost, type PermissionConfirmationHostProps,
 } from '../src/client/PermissionConfirmationHost.tsx'
 import type { PermissionCatalogState } from '../src/client/catalog.ts'
-import type { PendingPermissionConfirmation, PermissionSkipState } from '../src/client/confirmation.ts'
+import { PermissionConfirmationController, type PendingPermissionConfirmation } from '../src/client/confirmation.ts'
 import { accessEn, accessZh } from '../src/client/locales.ts'
 import { displayPermissionPreset, FULL_ACCESS_PRESET } from '../src/client/presentation.ts'
-import { createPermissionModeRegistry, resolveModeConfirmation } from '../src/client/registry.ts'
+import { createPermissionModeRegistry } from '../src/client/registry.ts'
 
 afterEach(cleanup)
 
@@ -30,30 +31,31 @@ const CATALOG: PermissionCatalog = {
     { value: 'read-only', name: 'read-only' },
     { value: 'workspace-write', name: 'workspace-write' },
     { value: 'danger-full-access', name: 'danger-full-access' },
-    { value: 'auto', name: 'Auto review', description: 'Host English Auto description' },
+    { value: 'auto', name: 'Auto review', description: 'Host English Auto description', requiresConfirmation: true },
   ],
   options: [
     { value: 'read-only', name: 'read-only' },
     { value: 'workspace-write', name: 'workspace-write' },
     { value: 'danger-full-access', name: 'danger-full-access' },
-    { value: 'auto', name: 'Auto review', description: 'Host English Auto description' },
+    { value: 'auto', name: 'Auto review', description: 'Host English Auto description', requiresConfirmation: true },
   ],
 }
 
 const t: PermissionSelectProps['t'] = makeTranslate(accessZh)
+const SESSION = 's1' as SessionId
 
-function buildRegistry() {
+function buildRegistry(withAuto = true) {
   const registry = createPermissionModeRegistry()
   registry.register('read-only', option => ({
-    label: displayPermissionPreset('read-only', option?.name ?? 'read-only', key => t(key)),
+    label: displayPermissionPreset('read-only', option.name, key => t(key)),
     icons: { menu: PermissionIconReadOnlyRegular, trigger: PermissionIconReadOnlyMedium },
   }))
   registry.register('workspace-write', option => ({
-    label: displayPermissionPreset('workspace-write', option?.name ?? 'workspace-write', key => t(key)),
+    label: displayPermissionPreset('workspace-write', option.name, key => t(key)),
     icons: { menu: PermissionIconWorkspaceWriteRegular, trigger: PermissionIconWorkspaceWriteMedium },
   }))
   registry.register(FULL_ACCESS_PRESET, option => ({
-    label: displayPermissionPreset(FULL_ACCESS_PRESET, option?.name ?? FULL_ACCESS_PRESET, key => t(key)),
+    label: displayPermissionPreset(FULL_ACCESS_PRESET, option.name, key => t(key)),
     icons: { menu: PermissionIconFullAccessRegular, trigger: PermissionIconFullAccessMedium },
     confirmation: {
       title: t('confirm.title'),
@@ -63,7 +65,7 @@ function buildRegistry() {
       confirmLabel: t('confirm.enable'),
     },
   }))
-  registry.register('auto', () => ({
+  if (withAuto) registry.register('auto', () => ({
     label: '自动审查',
     badge: 'EXP',
     description: '无沙箱运行；每次原生工具调用和 PTC 内层调用前由同一模型进行实验性审查。',
@@ -85,6 +87,7 @@ function setup(options: {
   select?: (preset: string) => Promise<boolean>
   writable?: boolean
   skipped?: string[]
+  withAuto?: boolean
 } = {}) {
   const selection = createSnapshotStore<{ value: PermissionSelection | undefined }>({
     value: 'selection' in options ? options.selection : { currentValue: 'workspace-write' },
@@ -92,61 +95,58 @@ function setup(options: {
   const catalog = createSnapshotStore<PermissionCatalogState>({
     value: options.catalog === undefined ? CATALOG : options.catalog,
   })
-  const registry = buildRegistry()
-  const pending = createSnapshotStore<PendingPermissionConfirmation | null>(null)
-  const skipState = createSnapshotStore<PermissionSkipState>({
-    skipped: new Set(options.skipped ?? []),
-    writable: options.writable ?? true,
-  })
+  const registry = buildRegistry(options.withAuto ?? true)
+  const skipped = [...options.skipped ?? []]
+  const settingsListeners = new Set<() => void>()
+  const describeFace = {
+    getSnapshot: () => ({
+      view: {
+        writable: options.writable ?? true,
+        namespaces: [{ ns: 'permission', value: { skipConfirmations: skipped }, revision: 1 }],
+      },
+      error: null,
+    }),
+    subscribe: (listener: () => void) => {
+      settingsListeners.add(listener)
+      return () => { settingsListeners.delete(listener) }
+    },
+  }
+  const controller = new PermissionConfirmationController(describeFace as never, {} as never, registry, catalog)
   const useProjection = (_key: string, selector?: (value: unknown) => unknown) =>
     bindSnapshotSelector(selection)(state => (selector ?? (value => value))(state.value))
   const select = vi.fn(options.select ?? (() => Promise.resolve(true)))
   const ensureSettings = vi.fn()
-  const requestConfirmation = vi.fn((preset: string, onConfirm: () => void) => {
-    const conf = resolveModeConfirmation(registry.store.getSnapshot(), preset, 'session')
-    if (conf === undefined || skipState.getSnapshot().skipped.has(preset)) {
-      onConfirm()
-      return false
-    }
-    pending.set({ preset, target: 'session', onConfirm })
-    return true
-  })
-  const clearConfirmation = vi.fn(() => {
-    if (pending.getSnapshot()?.target === 'session') pending.set(null)
-  })
-  const confirm = (remember: boolean) => {
-    const current = pending.getSnapshot()
-    if (current === null) return
-    pending.set(null)
-    if (remember) {
-      const next = new Set(skipState.getSnapshot().skipped)
-      next.add(current.preset)
-      skipState.set({ ...skipState.getSnapshot(), skipped: next })
-    }
-    current.onConfirm(remember)
-  }
-  const cancel = () => {
-    pending.set(null)
-  }
-  const props = {
-    locked: options.locked ?? false,
+  /** The plugin's wiring of one Session's picker, with the opt-out saved into the stub settings. */
+  const propsFor = (sessionId: SessionId, locked: boolean): PermissionSelectProps => ({
+    locked,
+    sessionId,
     useProjection,
     usePermissionCatalog: bindSnapshotSelector(catalog),
     usePermissionModes: bindSnapshotSelector(registry.store),
-    usePendingConfirmation: bindSnapshotSelector(pending),
+    usePendingConfirmation: bindSnapshotSelector(controller.pending),
     ensureSettings,
-    requestConfirmation,
-    clearConfirmation,
+    confirm: async (preset: string) => {
+      const answer = await controller.ask({ preset, target: 'session', sessionId })
+      if (answer.remember) {
+        skipped.push(preset)
+        for (const listener of settingsListeners) listener()
+      }
+      return answer.confirmed
+    },
+    cancelConfirmation: () => {
+      controller.cancel(request => request.target === 'session' && request.sessionId === sessionId)
+    },
     select,
     t,
-  } as never as PermissionSelectProps
+  } as never as PermissionSelectProps)
+  const props = propsFor(SESSION, options.locked ?? false)
   const hostProps = {
-    usePendingConfirmation: bindSnapshotSelector(pending),
+    usePendingConfirmation: bindSnapshotSelector(controller.pending),
     usePermissionModes: bindSnapshotSelector(registry.store),
-    usePermissionSkip: bindSnapshotSelector(skipState),
+    usePermissionSkip: bindSnapshotSelector(controller.skipState),
     renderSlot: () => null,
-    confirm,
-    cancel,
+    confirm: (remember: boolean) => { controller.confirm(remember) },
+    cancel: () => { controller.cancel() },
     t,
   } as never as PermissionConfirmationHostProps
   const view = render(
@@ -155,7 +155,7 @@ function setup(options: {
       <PermissionConfirmationHost {...hostProps} />
     </>,
   )
-  return { catalog, hostProps, pending, props, registry, select, selection, skipState, view }
+  return { catalog, controller, hostProps, props, propsFor, registry, select, selection, view }
 }
 
 function trigger(): HTMLButtonElement {
@@ -185,6 +185,7 @@ describe('PermissionSelect', () => {
     expect(screen.getAllByRole('menuitem').map(item => item.textContent))
       .toEqual(['仅可查看', '工作区内修改', '完全权限', '自动审查EXP'])
     fireEvent.click(screen.getByRole('menuitem', { name: '工作区内修改' }))
+    await act(async () => {})
 
     expect(select).toHaveBeenCalledExactlyOnceWith('workspace-write')
     expect(trigger().textContent).toBe('工作区内修改')
@@ -237,6 +238,7 @@ describe('PermissionSelect', () => {
     expect(enable.disabled).toBe(true)
     fireEvent.click(screen.getByRole('checkbox', { name: '我已了解风险，并愿意继续' }))
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    await act(async () => {})
     expect(select).not.toHaveBeenCalled()
 
     open()
@@ -244,14 +246,14 @@ describe('PermissionSelect', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '我已了解风险，并愿意继续' }))
     fireEvent.click(screen.getByRole('checkbox', { name: '下次不再提醒' }))
     fireEvent.click(screen.getByRole('button', { name: '启用完全权限' }))
-    expect(select).toHaveBeenCalledExactlyOnceWith('danger-full-access')
     await act(async () => {})
+    expect(select).toHaveBeenCalledExactlyOnceWith('danger-full-access')
 
     // Second pick skips confirmation because Full access opted out.
     open()
+    await act(async () => {})
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(select).toHaveBeenCalledTimes(2)
-    await act(async () => {})
   })
 
   it('marks Auto experimental and uses its registered presentation and confirmation copy', async () => {
@@ -269,6 +271,7 @@ describe('PermissionSelect', () => {
     expect(dialog.textContent).toContain('误放行或误拒绝')
     fireEvent.click(screen.getByRole('checkbox', { name: '我已了解这些风险，并愿意继续' }))
     fireEvent.click(screen.getByRole('button', { name: '启用自动审查' }))
+    await act(async () => {})
     expect(select).toHaveBeenCalledExactlyOnceWith('auto')
     act(() => { selection.set({ value: { currentValue: 'auto' } }) })
     await act(async () => {})
@@ -327,6 +330,7 @@ describe('PermissionSelect', () => {
       expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '我已了解这些风险，并愿意继续' }).checked).toBe(false)
       fireEvent.click(screen.getByRole('checkbox', { name: '我已了解这些风险，并愿意继续' }))
       fireEvent.click(screen.getByRole('button', { name: '启用自动审查' }))
+      await act(async () => {})
       expect(select).toHaveBeenCalledExactlyOnceWith('auto')
       expect(trigger().textContent).toBe('自动审查')
 
@@ -351,11 +355,53 @@ describe('PermissionSelect', () => {
 
     fireEvent.click(trigger())
     fireEvent.click(screen.getByRole('menuitem', { name: '工作区内修改' }))
-    expect(trigger().textContent).toBe('工作区内修改')
     await act(async () => {})
     expect(trigger().textContent).toBe('Custom')
     act(() => { selection.set({ value: { currentValue: 'workspace-write' } }) })
     expect(trigger().textContent).toBe('工作区内修改')
+  })
+
+  it('disables Auto while its warning is not registered and offers it once registered', async () => {
+    const { registry, select } = setup({ withAuto: false })
+    fireEvent.click(trigger())
+    const auto = screen.getByRole<HTMLButtonElement>('menuitem', { name: 'Auto review' })
+    expect(auto.disabled).toBe(true)
+    fireEvent.click(auto)
+    await act(async () => {})
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(select).not.toHaveBeenCalled()
+
+    act(() => {
+      registry.register('auto', () => ({
+        label: '自动审查',
+        confirmation: { title: '确认启用自动审查（实验）？', description: '不使用沙箱。', confirmLabel: '启用自动审查' },
+      }))
+    })
+    expect(screen.getByRole<HTMLButtonElement>('menuitem', { name: '自动审查' }).disabled).toBe(false)
+    fireEvent.click(screen.getByRole('menuitem', { name: '自动审查' }))
+    expect(screen.getByRole('dialog', { name: '确认启用自动审查（实验）？' })).toBeDefined()
+  })
+
+  it('keeps another Session’s confirmation open while its own composer is locked', async () => {
+    const { controller, hostProps, propsFor, view } = setup()
+    const other = 's2' as SessionId
+    view.rerender(
+      <>
+        <PermissionSelect {...propsFor(SESSION, true)} />
+        <PermissionConfirmationHost {...hostProps} />
+      </>,
+    )
+    let asked!: ReturnType<typeof controller.ask>
+    act(() => { asked = controller.ask({ preset: 'danger-full-access', target: 'session', sessionId: other }) })
+    expect(screen.getByRole('dialog', { name: '确认启用完全权限？' })).toBeDefined()
+    // The locked picker is not busy with a dialog it does not own, and its own switch is cancelled by its lock.
+    act(() => { controller.cancel(request => request.target === 'session' && request.sessionId === SESSION) })
+    expect(screen.getByRole('dialog', { name: '确认启用完全权限？' })).toBeDefined()
+    act(() => { controller.confirm(false) })
+    expect(await asked).toEqual({ confirmed: true, remember: false })
+
+    act(() => { void controller.ask({ preset: 'danger-full-access', target: 'session', sessionId: SESSION }) })
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('re-renders dropdown menu labels on a live locale switch without changing the catalog or modes map', () => {
@@ -366,13 +412,13 @@ describe('PermissionSelect', () => {
       (activeLocale === 'en' ? tEn(key, params) : tZh(key, params))
     const registry = createPermissionModeRegistry()
     registry.register('read-only', option => ({
-      label: displayPermissionPreset('read-only', option?.name ?? 'read-only', tLive),
+      label: displayPermissionPreset('read-only', option.name, tLive),
     }))
     registry.register('workspace-write', option => ({
-      label: displayPermissionPreset('workspace-write', option?.name ?? 'workspace-write', tLive),
+      label: displayPermissionPreset('workspace-write', option.name, tLive),
     }))
     registry.register(FULL_ACCESS_PRESET, option => ({
-      label: displayPermissionPreset(FULL_ACCESS_PRESET, option?.name ?? FULL_ACCESS_PRESET, tLive),
+      label: displayPermissionPreset(FULL_ACCESS_PRESET, option.name, tLive),
     }))
     const catalog = createSnapshotStore<PermissionCatalogState>({ value: CATALOG })
     const selection = createSnapshotStore<{ value: PermissionSelection | undefined }>({
@@ -382,8 +428,9 @@ describe('PermissionSelect', () => {
     const baseProps = {
       locked: false,
       ensureSettings: () => {},
-      requestConfirmation: () => false,
-      clearConfirmation: () => {},
+      sessionId: SESSION,
+      confirm: () => Promise.resolve(true),
+      cancelConfirmation: () => {},
       select: () => Promise.resolve(true),
       usePermissionCatalog: bindSnapshotSelector(catalog),
       usePermissionModes: bindSnapshotSelector(registry.store),

@@ -132,10 +132,13 @@ describe('PermissionPresetService', () => {
     expect(ctx.permissionPresets.resolve(AUTO_PRESET)).toEqual({
       sandbox: 'danger-full-access', approval: 'ask',
     })
+    // Auto alone carries the mark that keeps a client without its warning from offering it.
     expect(ctx.permissionPresets.optionOf(AUTO_PRESET)).toEqual({
       value: AUTO_PRESET,
       name: AUTO_PRESET,
+      requiresConfirmation: true,
     })
+    expect(ctx.permissionPresets.optionOf('danger-full-access')).not.toHaveProperty('requiresConfirmation')
 
     await fiber.dispose()
     expect(ctx.permissionPresets.names).toEqual(['workspace-write', 'danger-full-access'])

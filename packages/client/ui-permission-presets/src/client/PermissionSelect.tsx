@@ -10,7 +10,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { PermissionCatalogState } from './catalog.ts'
 import type { PendingPermissionConfirmation } from './confirmation.ts'
 import type { PERMISSION_ACCESS_NS } from './locales.ts'
-import { resolveModePresentation, type PermissionModeMap } from './registry.ts'
+import { isModeSelectable, resolveModePresentation, type PermissionModeMap } from './registry.ts'
 import css from './PermissionSelect.module.css'
 
 /** Business face injected by the permission package's slot registration. */
@@ -25,10 +25,10 @@ export interface PermissionSelectInjected {
   }
   /** Warm the host settings mirror so skipConfirmations and writability are ready before pick. */
   ensureSettings: () => void
-  /** Gate a session preset switch behind the shared confirmation host when required. */
-  requestConfirmation: (preset: string, onConfirm: () => void) => boolean
-  /** Dismiss any pending session-target confirmation when the control locks or catalog drops it. */
-  clearConfirmation: () => void
+  /** Ask the shared confirmation host about switching this Session; resolves whether the switch may proceed. */
+  confirm: (preset: string) => Promise<boolean>
+  /** Decline this Session's open confirmation. */
+  cancelConfirmation: () => void
   /** Submit one current-session preset through the existing command writer. */
   select: (preset: string) => Promise<boolean>
 }
@@ -40,11 +40,12 @@ export type PermissionSelectProps =
   & PropsLocale<typeof PERMISSION_ACCESS_NS>
 
 export function PermissionSelect({
-  clearConfirmation,
+  cancelConfirmation,
+  confirm,
   ensureSettings,
   locked,
-  requestConfirmation,
   select,
+  sessionId,
   t,
   usePendingConfirmation,
   usePermissionCatalog,
@@ -54,7 +55,9 @@ export function PermissionSelect({
   const selection = useProjection('permissions')
   const catalog = usePermissionCatalog(state => state.value)
   const modes = usePermissionModes(map => map)
-  const pending = usePendingConfirmation(item => item)
+  // Another Session's composer or slash popup may own the open dialog.
+  const confirming = usePendingConfirmation(item =>
+    item?.request.target === 'session' && item.request.sessionId === sessionId)
   const [pick, setPick] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
 
@@ -62,13 +65,12 @@ export function PermissionSelect({
     ensureSettings()
   }, [ensureSettings])
 
+  const unavailable = locked || selection === undefined || catalog === null
   useEffect(() => {
-    const pendingSession = pending?.target === 'session' ? pending.preset : null
-    if (!locked && selection !== undefined && catalog !== null
-      && (pendingSession === null || catalog.options.some(option => option.value === pendingSession))) return
+    if (!unavailable) return
     setOpen(false)
-    if (pendingSession !== null) clearConfirmation()
-  }, [catalog, clearConfirmation, locked, pending, selection])
+    if (confirming) cancelConfirmation()
+  }, [cancelConfirmation, confirming, unavailable])
 
   const submit = useCallback((id: string): void => {
     setPick(id)
@@ -85,8 +87,10 @@ export function PermissionSelect({
     if (selection === undefined) return
     setOpen(false)
     if (id === selection.currentValue) return
-    requestConfirmation(id, () => { submit(id) })
-  }, [requestConfirmation, selection, submit])
+    void confirm(id).then((confirmed) => {
+      if (confirmed) submit(id)
+    })
+  }, [confirm, selection, submit])
 
   if (selection === undefined || catalog === null) return null
 
@@ -107,6 +111,7 @@ export function PermissionSelect({
           </span>
         ),
       ...MenuIcon === undefined ? {} : { icon: <MenuIcon /> },
+      ...isModeSelectable(modes, option, 'session') ? {} : { disabled: true },
     }
   })
 
@@ -118,7 +123,6 @@ export function PermissionSelect({
     current ?? { value: currentValue, name: currentValue },
   )
   const TriggerIcon = currentPresentation.icons?.trigger
-  const confirming = pending?.target === 'session'
   const busy = pick !== null || confirming
 
   return (

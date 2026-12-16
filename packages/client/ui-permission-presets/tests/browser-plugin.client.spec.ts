@@ -15,7 +15,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { remoteDefaultResponses } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/remote-default-responses.ts'
-import { RemoteMock } from '@deepseek-ai/dsh-remote-mock'
+import { ok, RemoteMock, type RemoteTable } from '@deepseek-ai/dsh-remote-mock'
 import { apply as settingsApply, inject as settingsInject } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { CommandDecoration, PopupSelectSpec } from '@deepseek-ai/dsh-client-commands/client'
 import { PopupSelectController } from '@deepseek-ai/dsh-client-ui-commands/client'
@@ -30,13 +30,19 @@ import {
 } from '../src/client/PermissionRow.tsx'
 import { PermissionSelect } from '../src/client/PermissionSelect.tsx'
 import type { PermissionSelectInjected } from '../src/client/PermissionSelect.tsx'
-import { apply, inject } from '../src/client/index.ts'
+import { apply, inject, resolveModeConfirmation, resolveModePresentation } from '../src/client/index.ts'
 import { accessEn, accessZh } from '../src/client/locales.ts'
 
 const sid = (k: string): SessionId => k as SessionId
 
 const CATALOG: PermissionCatalog = {
-  defaultPreset: 'read-only', defaultOptions: [{ value: 'read-only', name: 'read-only' }, { value: 'workspace-write', name: 'workspace-write' }, { value: 'danger-full-access', name: 'danger-full-access' }],
+  defaultPreset: 'read-only',
+  defaultOptions: [
+    { value: 'read-only', name: 'read-only' },
+    { value: 'workspace-write', name: 'workspace-write' },
+    { value: 'danger-full-access', name: 'danger-full-access' },
+    { value: 'auto', name: 'Auto review', requiresConfirmation: true },
+  ],
   options: [
     { value: 'read-only', name: 'read-only', description: 'Reads only.' },
     { value: 'workspace-write', name: 'workspace-write' },
@@ -45,17 +51,20 @@ const CATALOG: PermissionCatalog = {
       value: 'auto',
       name: 'Auto review',
       description: 'Run without a sandbox after an experimental same-model review of every native tool call and PTC inner call.',
+      requiresConfirmation: true,
     },
   ],
 }
+const BUILT_IN_IDS = ['read-only', 'workspace-write', 'danger-full-access']
+const DECLINED = { confirmed: false, remember: false }
 
-async function bench() {
+async function bench(unary: RemoteTable['unary'] = {}) {
   const ctx = new Context()
   await ctx.use(SlotRegistry)
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('en')
   ctx.provide('locale', locale)
-  const mock = RemoteMock.create().load(remoteDefaultResponses)
+  const mock = RemoteMock.create().load(remoteDefaultResponses).load({ unary })
   onTestFinished(() => { mock.assertNoUnmatched() })
   let catalog = CATALOG
   let catalogCalls = 0
@@ -130,7 +139,7 @@ async function bench() {
   await fiber.await()
   await vi.waitFor(() => { expect(catalogCalls).toBe(1) })
   return {
-    ctx, fiber, locale, values, commands, remote, dismissed, consumed,
+    ctx, fiber, locale, mock, values, commands, remote, dismissed, consumed,
     disconnect: () => { generation.set(undefined) },
     catalogCalls: () => catalogCalls,
     setCatalog: (value: PermissionCatalog) => {
@@ -195,9 +204,11 @@ describe('ui-permission browser plugin', () => {
     b.setCatalog({ ...CATALOG, options: CATALOG.options.filter(option => option.value !== 'auto') })
     await vi.waitFor(() => { expect(b.dismissed.slice(initial)).toEqual(['permission']) })
     await b.fiber.dispose()
+    // Unloading closes open pickers once more; later catalog changes reach no subscription.
+    expect(b.dismissed.slice(initial)).toEqual(['permission', 'permission'])
     b.setCatalog(CATALOG)
     await Promise.resolve()
-    expect(b.dismissed.slice(initial)).toEqual(['permission'])
+    expect(b.dismissed.slice(initial)).toEqual(['permission', 'permission'])
   })
 
   it('hangs the /permission popup decoration on the host command', async () => {
@@ -226,14 +237,23 @@ describe('ui-permission browser plugin', () => {
     expect(host.options).toEqual({ id: 'permission-confirmation' })
     const hostInjected = host.inject?.() as PermissionConfirmationHostInjected | undefined
     expect(hostInjected?.hooks.pendingConfirmation.getSnapshot()).toBeNull()
-    expect(selectInjected.requestConfirmation('danger-full-access', () => {})).toBe(true)
-    expect(hostInjected?.hooks.pendingConfirmation.getSnapshot()?.preset).toBe('danger-full-access')
-    selectInjected.clearConfirmation()
-    expect(hostInjected?.hooks.pendingConfirmation.getSnapshot()).toBeNull()
-    expect(injected!.requestConfirmation('danger-full-access', () => {})).toBe(true)
-    expect(hostInjected?.hooks.pendingConfirmation.getSnapshot()?.target).toBe('default')
-    injected!.clearConfirmation()
-    expect(hostInjected?.hooks.pendingConfirmation.getSnapshot()).toBeNull()
+    const pending = () => hostInjected?.hooks.pendingConfirmation.getSnapshot()
+    const askedSession = selectInjected.confirm('danger-full-access')
+    expect(pending()?.request).toEqual({ preset: 'danger-full-access', target: 'session', sessionId: sid('s1') })
+    // Another Session's picker and the settings row leave this Session's dialog open.
+    injectSelect(sid('s2')).cancelConfirmation()
+    injected!.cancelConfirmation()
+    expect(pending()).not.toBeNull()
+    selectInjected.cancelConfirmation()
+    await expect(askedSession).resolves.toBe(false)
+    expect(pending()).toBeNull()
+
+    const askedDefault = injected!.confirm('danger-full-access')
+    expect(pending()?.request).toEqual({ preset: 'danger-full-access', target: 'default' })
+    selectInjected.cancelConfirmation()
+    expect(pending()).not.toBeNull()
+    injected!.cancelConfirmation()
+    await expect(askedDefault).resolves.toEqual(DECLINED)
   })
 
   it('availability follows the session projection; options resolve through permissionModes', async () => {
@@ -243,13 +263,9 @@ describe('ui-permission browser plugin', () => {
     expect(c.available(proj)).toBe(false)
     b.values.set(sid('s1'), { currentValue: 'custom' })
     expect(c.available(proj)).toBe(true)
-    // Without an Auto browser plugin registered, Auto falls back cleanly to host catalog copy.
+    // Without the Auto browser plugin there is no warning to show, so the popup leaves Auto out.
     const unregistered = await b.popup().options(proj, new AbortController().signal)
-    expect(unregistered.find(option => option.id === 'auto')).toMatchObject({
-      label: 'Auto review',
-      detail: CATALOG.options[3]!.description,
-    })
-    expect(unregistered.find(option => option.id === 'auto')?.badge).toBeUndefined()
+    expect(unregistered.map(option => option.id)).toEqual(BUILT_IN_IDS)
 
     const unregisterAuto = b.registerAuto()
     const options = await b.popup().options(proj, new AbortController().signal)
@@ -266,10 +282,19 @@ describe('ui-permission browser plugin', () => {
     // Confirmation is handled by the shared overlay host rather than ui-commands SelectConfirmation.
     expect(again.every(option => option.confirmation === undefined)).toBe(true)
 
-    expect(b.ctx.permissionModes.resolve('read-only')?.label).toBe('Read Only')
-    expect(b.ctx.permissionModes.resolve('workspace-write', { value: 'workspace-write', name: 'workspace-write', description: 'Workspace only.' })?.description).toBe('Workspace only.')
-    expect(b.ctx.permissionModes.resolve('danger-full-access', { value: 'danger-full-access', name: 'danger-full-access', description: 'Full access.' })?.description).toBe('Full access.')
-    expect(b.ctx.permissionModes.resolve('danger-full-access')?.confirmation).toEqual({
+    const presentation = (value: string, description?: string) => resolveModePresentation(
+      b.ctx.permissionModes.store.getSnapshot(),
+      { value, name: value, ...(description === undefined ? {} : { description }) },
+    )
+    const fullAccessConfirmation = () => resolveModeConfirmation(
+      b.ctx.permissionModes.store.getSnapshot(),
+      { value: 'danger-full-access', name: 'danger-full-access' },
+      'session',
+    )
+    expect(presentation('read-only').label).toBe('Read Only')
+    expect(presentation('workspace-write', 'Workspace only.').description).toBe('Workspace only.')
+    expect(presentation('danger-full-access', 'Full access.').description).toBe('Full access.')
+    expect(fullAccessConfirmation()).toEqual({
       title: 'Enable Full access?',
       description: accessEn['confirm.description'],
       acknowledgeLabel: 'I understand the risks and want to continue',
@@ -279,9 +304,9 @@ describe('ui-permission browser plugin', () => {
     b.locale.setLocale('zh')
     const localized = await b.popup().options(proj, new AbortController().signal)
     expect(localized.map(option => option.label)).toEqual(['仅可查看', '工作区内修改', '完全权限', '自动审查'])
-    expect(b.ctx.permissionModes.resolve('read-only')?.label).toBe('仅可查看')
-    expect(b.ctx.permissionModes.resolve('workspace-write')?.label).toBe('工作区内修改')
-    expect(b.ctx.permissionModes.resolve('danger-full-access')?.confirmation).toEqual({
+    expect(presentation('read-only').label).toBe('仅可查看')
+    expect(presentation('workspace-write').label).toBe('工作区内修改')
+    expect(fullAccessConfirmation()).toEqual({
       title: '确认启用完全权限？',
       description: accessZh['confirm.description'],
       acknowledgeLabel: '我已了解风险，并愿意继续',
@@ -325,8 +350,7 @@ describe('ui-permission browser plugin', () => {
 
     b.setCatalogFailure(undefined)
     const recovered = await b.popup().options(proj, new AbortController().signal)
-    expect(recovered.map(option => option.id))
-      .toEqual(['read-only', 'workspace-write', 'danger-full-access', 'auto'])
+    expect(recovered.map(option => option.id)).toEqual(BUILT_IN_IDS)
   })
 
   it('keeps the open picker and its retry through the real popup shell after a failed read', async () => {
@@ -344,8 +368,7 @@ describe('ui-permission browser plugin', () => {
     b.setCatalogFailure(undefined)
     shell.retry()
     await vi.waitFor(() => { expect(shell.state.getSnapshot().status).toBe('ready') })
-    expect(shell.state.getSnapshot().options.map(option => option.id))
-      .toEqual(['read-only', 'workspace-write', 'danger-full-access', 'auto'])
+    expect(shell.state.getSnapshot().options.map(option => option.id)).toEqual(BUILT_IN_IDS)
   })
 
   it('closes an open picker only when the catalog is invalidated', async () => {
@@ -384,7 +407,7 @@ describe('ui-permission browser plugin', () => {
 
       // Cancel returns to the open picker without consuming the draft or submitting.
       const cancelledPick = shell.select(2)
-      expect(host.hooks.pendingConfirmation.getSnapshot()?.preset).toBe('danger-full-access')
+      expect(host.hooks.pendingConfirmation.getSnapshot()?.request.preset).toBe('danger-full-access')
       expect(b.consumed).not.toHaveBeenCalled()
       host.cancel()
       await cancelledPick
@@ -395,7 +418,7 @@ describe('ui-permission browser plugin', () => {
       // Confirm then fail submit: keeps picker open with visible error and unconsumed draft.
       b.setResult({ ok: false })
       const failedPick = shell.select(2)
-      expect(host.hooks.pendingConfirmation.getSnapshot()?.preset).toBe('danger-full-access')
+      expect(host.hooks.pendingConfirmation.getSnapshot()?.request.preset).toBe('danger-full-access')
       host.confirm(false)
       await failedPick
       expect(shell.state.getSnapshot()).toMatchObject({ open: true, confirming: null, submitting: false })
@@ -411,18 +434,22 @@ describe('ui-permission browser plugin', () => {
       expect(b.consumed).toHaveBeenCalledOnce()
       expect(shell.state.getSnapshot().open).toBe(false)
 
-      // Re-selecting the active preset skips confirmation synchronously.
+      // Re-selecting the active preset needs no decision; an ungated preset is approved without a dialog.
       b.values.set(sid('s1'), { currentValue: 'danger-full-access' })
       const popupSpec = b.popup()
-      expect(popupSpec.confirm?.({ id: 'danger-full-access', label: 'danger-full-access' }, proj, new AbortController().signal)).toBe(true)
-      expect(popupSpec.confirm?.({ id: 'read-only', label: 'read-only' }, proj, new AbortController().signal)).toBe(true)
+      const signal = () => new AbortController().signal
+      expect(popupSpec.confirm?.({ id: 'danger-full-access', label: 'danger-full-access' }, proj, signal())).toBe(true)
+      expect(await popupSpec.confirm?.({ id: 'read-only', label: 'read-only' }, proj, signal())).toBe(true)
+      expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull()
+      // Auto has no registered warning here, so the Host's required acknowledgement cannot be given.
+      expect(await popupSpec.confirm?.({ id: 'auto', label: 'auto' }, proj, signal())).toBe(false)
       expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull()
 
-      // Already-aborted signal returns false and leaves no pending confirmation behind.
+      // An already-aborted signal declines and leaves no pending confirmation behind.
       b.values.set(sid('s1'), { currentValue: 'workspace-write' })
       const aborted = new AbortController()
       aborted.abort()
-      expect(popupSpec.confirm?.({ id: 'danger-full-access', label: 'danger-full-access' }, proj, aborted.signal)).toBe(false)
+      expect(await popupSpec.confirm?.({ id: 'danger-full-access', label: 'danger-full-access' }, proj, aborted.signal)).toBe(false)
       expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull()
 
       // Catalog invalidation while a slash confirmation is open closes both picker and modal without consuming draft.
@@ -430,28 +457,38 @@ describe('ui-permission browser plugin', () => {
       const shell2 = b.openShell()
       await vi.waitFor(() => { expect(shell2.state.getSnapshot().status).toBe('ready') })
       const invalidatedPick = shell2.select(3) // auto
-      expect(host.hooks.pendingConfirmation.getSnapshot()?.preset).toBe('auto')
+      expect(host.hooks.pendingConfirmation.getSnapshot()?.request.preset).toBe('auto')
       b.setCatalog({ ...CATALOG, options: CATALOG.options.filter(option => option.value !== 'auto') })
       await invalidatedPick
       expect(shell2.state.getSnapshot().open).toBe(false)
       expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull()
       expect(b.consumed).toHaveBeenCalledOnce()
 
-      // Dropping a session or default preset from the catalog clears matching pending confirmations.
+      // Dropping a session or default preset from the catalog declines the matching open confirmation.
       const selectInjected = b.permissionSelect()!.inject?.(sid('s1') as never) as PermissionSelectInjected | undefined
       if (selectInjected === undefined) throw new Error('expected permission select face')
-      expect(selectInjected.requestConfirmation('auto', () => {})).toBe(true)
+      const offered = (list: 'options' | 'defaultOptions') =>
+        selectInjected.hooks.permissionCatalog.getSnapshot().value?.[list].some(option => option.value === 'auto')
+      b.setCatalog(CATALOG)
+      await vi.waitFor(() => { expect(offered('options')).toBe(true) })
+      const droppedSession = selectInjected.confirm('auto')
+      expect(host.hooks.pendingConfirmation.getSnapshot()?.request.preset).toBe('auto')
       b.setCatalog({ ...CATALOG, options: CATALOG.options.filter(option => option.value !== 'auto') })
-      await vi.waitFor(() => { expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull() })
+      await expect(droppedSession).resolves.toBe(false)
+      expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull()
       const rowInjected = b.permissionRow()!.inject?.() as PermissionRowInjected | undefined
       if (rowInjected === undefined) throw new Error('expected permission row face')
-      expect(rowInjected.requestConfirmation('auto', () => {})).toBe(true)
+      await vi.waitFor(() => { expect(offered('options')).toBe(false) })
+      const droppedDefault = rowInjected.confirm('auto')
+      expect(host.hooks.pendingConfirmation.getSnapshot()?.request).toEqual({ preset: 'auto', target: 'default' })
       b.setCatalog({ ...CATALOG, defaultOptions: CATALOG.defaultOptions.filter(option => option.value !== 'auto') })
-      await vi.waitFor(() => { expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull() })
+      await expect(droppedDefault).resolves.toEqual(DECLINED)
 
-      expect(rowInjected.requestConfirmation('danger-full-access', () => {})).toBe(true)
-      expect(host.hooks.pendingConfirmation.getSnapshot()?.preset).toBe('danger-full-access')
+      await vi.waitFor(() => { expect(offered('defaultOptions')).toBe(false) })
+      const disconnected = rowInjected.confirm('danger-full-access')
+      expect(host.hooks.pendingConfirmation.getSnapshot()?.request.preset).toBe('danger-full-access')
       b.disconnect()
+      await expect(disconnected).resolves.toEqual(DECLINED)
       expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull()
 
       // Direct onSelect error paths.
@@ -464,6 +501,65 @@ describe('ui-permission browser plugin', () => {
     } finally {
       errSpy.mockRestore()
     }
+  })
+
+  it('saves a session opt-out beside the command when the user asks not to be reminded', async () => {
+    const permission = (skipConfirmations: string[], revision: number) => ({
+      ns: 'permission',
+      schema: { uid: 1, refs: { 1: { type: 'object', dict: {} } } },
+      value: { skipConfirmations },
+      base: { skipConfirmations: [] },
+      autoGenerate: true,
+      applies: 'live',
+      secrets: [],
+      revision,
+    })
+    const b = await bench({
+      'settings/describe': ok({ writable: true, hasDocument: true, namespaces: [permission([], 1)] }),
+      'settings/mutate': ok(permission(['danger-full-access'], 2)),
+    })
+    b.values.set(sid('s1'), { currentValue: 'workspace-write' })
+    const host = b.confirmationHost()!.inject?.() as PermissionConfirmationHostInjected | undefined
+    if (host === undefined) throw new Error('expected confirmation host face')
+    const select = b.permissionSelect()!.inject?.(sid('s1') as never) as PermissionSelectInjected | undefined
+    if (select === undefined) throw new Error('expected permission select face')
+    select.ensureSettings()
+    await vi.waitFor(() => { expect(host.hooks.permissionSkip.getSnapshot().writable).toBe(true) })
+
+    const asked = select.confirm('danger-full-access')
+    host.confirm(true)
+    await expect(asked).resolves.toBe(true)
+    await vi.waitFor(() => { expect(host.hooks.permissionSkip.getSnapshot().skipped.has('danger-full-access')).toBe(true) })
+    expect(b.mock.remote.settings.mutate).toHaveBeenCalledExactlyOnceWith(
+      'permission',
+      [{ op: 'set', path: ['skipConfirmations'], value: ['danger-full-access'] }],
+      1,
+    )
+    // The saved opt-out approves the next switch without a dialog.
+    await expect(select.confirm('danger-full-access')).resolves.toBe(true)
+    expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull()
+  })
+
+  it('closes an open picker and declines its pending prompt when the plugin unloads', async () => {
+    const b = await bench()
+    const proj = { sessionId: sid('s1') }
+    b.values.set(sid('s1'), { currentValue: 'workspace-write' })
+    const host = b.confirmationHost()!.inject?.() as PermissionConfirmationHostInjected | undefined
+    if (host === undefined) throw new Error('expected confirmation host face')
+    const staleSpec = b.popup()
+    const shell = b.openShell()
+    await vi.waitFor(() => { expect(shell.state.getSnapshot().status).toBe('ready') })
+    const pick = shell.select(2) // Full access
+    expect(host.hooks.pendingConfirmation.getSnapshot()?.request.preset).toBe('danger-full-access')
+
+    await b.fiber.dispose()
+    await pick
+    expect(shell.state.getSnapshot().open).toBe(false)
+    expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull()
+    expect(b.commands).toEqual([])
+    expect(b.consumed).not.toHaveBeenCalled()
+    // A caller that kept the removed decoration's callbacks gets no approval for Full access.
+    expect(await staleSpec.confirm?.({ id: 'danger-full-access', label: 'danger-full-access' }, proj, new AbortController().signal)).toBe(false)
   })
 
   it('disposal removes the decoration, slots, and permissionModes service (HMR safety)', async () => {

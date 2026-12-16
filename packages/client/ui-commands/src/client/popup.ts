@@ -243,24 +243,25 @@ export class PopupSelectController<TCtx = unknown> {
       return
     }
     if (binding.spec.confirm !== undefined) {
-      const decision = binding.spec.confirm(option, binding.context, binding.abort.signal)
-      if (decision === false) return
-      if (decision !== true) {
-        this.state.set({ ...s, confirming: option, acknowledged: false, error: null })
-        let confirmed: boolean
-        try {
+      let confirmed: boolean
+      try {
+        const decision = binding.spec.confirm(option, binding.context, binding.abort.signal)
+        if (typeof decision === 'boolean') {
+          confirmed = decision
+        } else {
+          this.state.set({ ...s, confirming: option, acknowledged: false, error: null })
           confirmed = await decision
-        } catch (error) {
-          console.error(`[ui-commands] popupSelect confirm failed for /${binding.command}:`, error)
-          if (this.binding !== binding) return
-          this.state.set({ ...this.state.getSnapshot(), confirming: null, acknowledged: false, error: errorText(error) })
-          return
         }
+      } catch (error) {
+        console.error(`[ui-commands] popupSelect confirm failed for /${binding.command}:`, error)
         if (this.binding !== binding) return
-        if (!confirmed) {
-          this.state.set({ ...this.state.getSnapshot(), confirming: null, acknowledged: false })
-          return
-        }
+        this.state.set({ ...this.state.getSnapshot(), confirming: null, acknowledged: false, error: errorText(error) })
+        return
+      }
+      if (this.binding !== binding) return
+      if (!confirmed) {
+        this.state.set({ ...this.state.getSnapshot(), confirming: null, acknowledged: false })
+        return
       }
     }
     await this.settle(binding, option)

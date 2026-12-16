@@ -10,11 +10,10 @@ import type {
   HostObservable, InjectFace, PropsLocale, PropsRuntime,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { IconChevronDownOutlineRegular, Menu, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { PendingPermissionConfirmation } from './confirmation.ts'
+import type { PendingPermissionConfirmation, PermissionConfirmationAnswer } from './confirmation.ts'
 import type { PermissionSettingsKey } from './locales.ts'
-import { displayPermissionPreset } from './presentation.ts'
-import { resolveModePresentation, type PermissionModeMap } from './registry.ts'
-import type { PermissionDefaultOption, PermissionSettingsState } from './settings-store.ts'
+import { isModeSelectable, resolveModePresentation, type PermissionModeMap } from './registry.ts'
+import type { PermissionSettingsState } from './settings-store.ts'
 import css from './PermissionRow.module.css'
 
 /** Registration-side business face for the host-backed preference. */
@@ -31,10 +30,10 @@ export interface PermissionRowInjected {
   load: () => Promise<void>
   /** Persist one advertised preset, optionally opting out of future confirmations atomically. */
   select: (preset: string, options?: { readonly rememberSkip?: boolean }) => Promise<void>
-  /** Gate a default switch behind the shared confirmation host when required. */
-  requestConfirmation: (preset: string, onConfirm: (remember: boolean) => void) => boolean
-  /** Dismiss any pending default-target confirmation (for example when settings lock). */
-  clearConfirmation: () => void
+  /** Ask the shared confirmation host about a new default; a `remember` answer is saved through `select`. */
+  confirm: (preset: string) => Promise<PermissionConfirmationAnswer>
+  /** Decline the open default-target confirmation (for example when settings lock). */
+  cancelConfirmation: () => void
 }
 
 /** Full component props. */
@@ -43,27 +42,15 @@ export type PermissionRowProps =
   & PropsLocale<'settings.permission'>
   & InjectFace<PermissionRowInjected>
 
-function optionPresentation(
-  modes: PermissionModeMap,
-  option: PermissionDefaultOption,
-  t: PermissionRowProps['t'],
-): { label: string; badge?: string | undefined } {
-  const hostOption = { value: option.id, name: option.label }
-  const registered = modes.get(option.id)?.(hostOption)
-  if (registered !== undefined) return { label: registered.label, badge: registered.badge }
-  const fallback = resolveModePresentation(modes, hostOption)
-  return { label: displayPermissionPreset(option.id, fallback.label, t) }
-}
-
 /**
  * Render the new-session Permission default selector.
  * @param props - composed slot props.
  * @returns the row, or null when the host does not expose permission settings.
  */
 export function PermissionRow({
-  clearConfirmation,
+  cancelConfirmation,
+  confirm,
   load,
-  requestConfirmation,
   select,
   t,
   usePendingConfirmation,
@@ -72,7 +59,7 @@ export function PermissionRow({
 }: PermissionRowProps) {
   const state = usePermission(snapshot => snapshot)
   const modes = usePermissionModes(map => map)
-  const pending = usePendingConfirmation(item => item)
+  const confirming = usePendingConfirmation(item => item?.request.target === 'default')
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
@@ -82,21 +69,27 @@ export function PermissionRow({
   useEffect(() => {
     if (state.writable && state.status !== 'unavailable') return
     setOpen(false)
-    clearConfirmation()
-  }, [clearConfirmation, state.status, state.writable])
+    cancelConfirmation()
+  }, [cancelConfirmation, state.status, state.writable])
 
   const closeMenu = useCallback(() => { setOpen(false) }, [])
   const toggleMenu = useCallback(() => { setOpen(value => !value) }, [])
   const selectPreset = useCallback((id: string): void => {
     setOpen(false)
-    if (id === state.currentValue) return
-    requestConfirmation(id, (remember) => { void select(id, { rememberSkip: remember }) })
-  }, [requestConfirmation, select, state.currentValue])
+    // The shown value is a fallback while the saved preset is not offered; picking it then saves it.
+    const saved = state.savedValue === undefined || state.savedValue === state.currentValue
+    if (id === state.currentValue && saved) return
+    void confirm(id).then((answer) => {
+      if (answer.confirmed) void select(id, { rememberSkip: answer.remember })
+    })
+  }, [confirm, select, state.currentValue, state.savedValue])
 
+  // `t` changes with the locale, which the mode resolvers read when called.
   const items = useMemo<MenuEntry[]>(() => state.options.map((option) => {
-    const { label, badge } = optionPresentation(modes, option, t)
+    const { label, badge } = resolveModePresentation(modes, option)
     return {
-      id: option.id,
+      id: option.value,
+      ...isModeSelectable(modes, option, 'default') ? {} : { disabled: true },
       label: badge === undefined
         ? label
         : (
@@ -109,12 +102,11 @@ export function PermissionRow({
   }), [modes, state.options, t])
 
   if (state.status === 'unavailable') return null
-  const selected = state.options.find(option => option.id === state.currentValue)
-  const confirming = pending?.target === 'default'
+  const selected = state.options.find(option => option.value === state.currentValue)
   const busy = state.status === 'loading' || state.status === 'saving' || confirming
   let label: string
   if (selected !== undefined) {
-    label = optionPresentation(modes, selected, t).label
+    label = resolveModePresentation(modes, selected).label
   } else if (busy) {
     label = t('loading')
   } else {

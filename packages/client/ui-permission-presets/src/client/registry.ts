@@ -8,11 +8,13 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { displayPresetName } from './presentation.ts'
 
-/** Minimal host catalog option fields passed to a mode presentation resolver. */
+/** Host catalog option fields that a mode's presentation is resolved from. */
 export interface PermissionModeOption {
   readonly value: string
   readonly name: string
   readonly description?: string | undefined
+  /** The Host requires a risk acknowledgement before this mode is selected. */
+  readonly requiresConfirmation?: boolean | undefined
 }
 
 /** Icon components rendered for one permission mode across menu rows and the composer trigger. */
@@ -47,10 +49,12 @@ export interface PermissionModePresentation {
 }
 
 /**
- * Lazy resolver for one mode's presentation. Called on render and popup open so
- * locale switches take effect without re-registering.
+ * Presentation fields that one registration contributes for its mode. Called
+ * with the Host catalog option on every render and confirmation, so a locale
+ * switch needs no new registration. Omitted fields keep the Host's
+ * conventional name and description.
  */
-export type PermissionModeResolver = (option?: PermissionModeOption) => PermissionModePresentation
+export type PermissionModeResolver = (option: PermissionModeOption) => Partial<PermissionModePresentation>
 
 /** Immutable snapshot of registered mode resolvers keyed by preset id. */
 export type PermissionModeMap = ReadonlyMap<string, PermissionModeResolver>
@@ -61,17 +65,10 @@ export interface PermissionModeRegistry {
    * Register UI presentation for one preset id and return its disposer.
    * Re-registering an existing id throws so two plugins cannot silently overwrite each other.
    * @param id - machine preset id (for example `'danger-full-access'` or `'auto'`).
-   * @param resolve - lazy presentation resolver.
+   * @param resolve - presentation fields contributed for the mode.
    * @returns disposer that removes this registration.
    */
   register(id: string, resolve: PermissionModeResolver): () => void
-  /**
-   * Resolve the registered presentation for one preset id, or undefined when unregistered.
-   * @param id - machine preset id.
-   * @param option - optional host catalog option for label/description fallback.
-   * @returns the resolved presentation, or undefined.
-   */
-  resolve(id: string, option?: PermissionModeOption): PermissionModePresentation | undefined
   /** Observable snapshot that publishes a new map whenever registrations change. */
   readonly store: HostObservable<PermissionModeMap>
 }
@@ -101,45 +98,58 @@ export function createPermissionModeRegistry(): PermissionModeRegistry {
         publish()
       }
     },
-    resolve(id: string, option?: PermissionModeOption): PermissionModePresentation | undefined {
-      return entries.get(id)?.(option)
-    },
     store,
   }
 }
 
 /**
- * Resolve display metadata for one host catalog option from a mode map, falling
- * back to the host's conventional name and description when unregistered.
+ * Resolve display metadata for one Host catalog option: the Host's
+ * conventional name and description, overridden by the fields its mode
+ * registration contributes.
  * @param modes - current registered mode resolvers.
- * @param option - host catalog option.
- * @returns presentation suitable for pickers and settings rows.
+ * @param option - Host catalog option.
+ * @returns presentation for pickers, settings rows, and confirmations.
  */
 export function resolveModePresentation(
   modes: PermissionModeMap,
   option: PermissionModeOption,
 ): PermissionModePresentation {
-  const registered = modes.get(option.value)?.(option)
-  if (registered !== undefined) return registered
   return {
     label: displayPresetName(option.name),
     ...(option.description === undefined ? {} : { description: option.description }),
+    ...modes.get(option.value)?.(option),
   }
 }
 
 /**
- * Resolve confirmation metadata for one preset id and target surface.
+ * Resolve the risk confirmation of one Host catalog option for a target surface.
  * @param modes - current registered mode resolvers.
- * @param preset - machine preset id.
+ * @param option - Host catalog option.
  * @param target - whether switching a live session or the new-session default.
- * @returns confirmation descriptor, or undefined when the preset is ungated.
+ * @returns confirmation copy, or undefined when no registration supplies one.
  */
 export function resolveModeConfirmation(
   modes: PermissionModeMap,
-  preset: string,
+  option: PermissionModeOption,
   target: 'session' | 'default',
 ): PermissionModeConfirmation | undefined {
-  const mode = modes.get(preset)?.()
-  if (mode === undefined) return undefined
+  const mode = resolveModePresentation(modes, option)
   return target === 'default' ? (mode.defaultConfirmation ?? mode.confirmation) : mode.confirmation
+}
+
+/**
+ * Whether a surface may offer one Host catalog option. A mode whose Host
+ * requires a risk acknowledgement stays unavailable until a registration
+ * supplies the warning to show.
+ * @param modes - current registered mode resolvers.
+ * @param option - Host catalog option.
+ * @param target - whether switching a live session or the new-session default.
+ * @returns false while a required confirmation has no registered copy.
+ */
+export function isModeSelectable(
+  modes: PermissionModeMap,
+  option: PermissionModeOption,
+  target: 'session' | 'default',
+): boolean {
+  return option.requiresConfirmation !== true || resolveModeConfirmation(modes, option, target) !== undefined
 }

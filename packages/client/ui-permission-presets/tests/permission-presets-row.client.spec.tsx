@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { allowAllAccess, bindSnapshotSelector, makeTranslate, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
+import type { PermissionCatalog, PresetOption } from '@deepseek-ai/dsh-permission-presets/client'
 import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/client/settings-mirror.ts'
 import {
   PermissionConfirmationHost, type PermissionConfirmationHostProps,
@@ -21,23 +22,18 @@ import { PermissionPresetSettingsController } from '../src/client/settings-store
 const useResource = (() => ({ status: 'none' as const, value: undefined, failure: undefined, reload: () => {} })) as GlobalStandardProps['useResource']
 const usePanelInfo: GlobalStandardProps['usePanelInfo'] = selector => selector({ activePanelId: null })
 
-const defaultCatalog = {
-  options: [],
-  defaultPreset: 'read-only',
-  defaultOptions: ['read-only', 'workspace-write', 'danger-full-access', 'auto'].map(value => ({ value, name: value })),
-}
-const directory = {
-  store: createSnapshotStore({ value: defaultCatalog }),
-  load: () => Promise.resolve(defaultCatalog),
-}
+const BUILT_IN: PresetOption[] = ['read-only', 'workspace-write', 'danger-full-access'].map(value => ({ value, name: value }))
+const AUTO: PresetOption = { value: 'auto', name: 'auto', requiresConfirmation: true }
 
 /** Controller + confirmation controller sharing one real mirror over the scripted context. */
-function derivedFixture(remote: { settings: object }, withRegistry = true) {
+function derivedFixture(remote: { settings: object }, withRegistry = true, defaultOptions = [...BUILT_IN, AUTO]) {
   const ctx = { remote } as never
   const mirror = new SettingsDescribeMirror(ctx)
   const registry = withRegistry ? buildRegistry() : createPermissionModeRegistry()
+  const catalog: PermissionCatalog = { options: [], defaultPreset: 'read-only', defaultOptions }
+  const directory = { store: createSnapshotStore({ value: catalog }), load: () => Promise.resolve(catalog) }
   const controller = new PermissionPresetSettingsController(mirror, ctx, directory)
-  const confirmations = new PermissionConfirmationController(mirror, ctx, registry)
+  const confirmations = new PermissionConfirmationController(mirror, ctx, registry, directory.store)
   return { controller, confirmations, registry }
 }
 
@@ -90,13 +86,13 @@ const runtime = {
 function buildRegistry() {
   const registry = createPermissionModeRegistry()
   registry.register('read-only', option => ({
-    label: displayPermissionPreset('read-only', option?.name ?? 'read-only', key => t(key)),
+    label: displayPermissionPreset('read-only', option.name, key => t(key)),
   }))
   registry.register('workspace-write', option => ({
-    label: displayPermissionPreset('workspace-write', option?.name ?? 'workspace-write', key => t(key)),
+    label: displayPermissionPreset('workspace-write', option.name, key => t(key)),
   }))
   registry.register(FULL_ACCESS_PRESET, option => ({
-    label: displayPermissionPreset(FULL_ACCESS_PRESET, option?.name ?? FULL_ACCESS_PRESET, key => t(key)),
+    label: displayPermissionPreset(FULL_ACCESS_PRESET, option.name, key => t(key)),
     defaultConfirmation: {
       title: t('confirm.title'),
       description: t('confirm.description'),
@@ -120,15 +116,14 @@ function buildRegistry() {
 
 function mount(fixture: ReturnType<typeof derivedFixture>) {
   const { controller, confirmations, registry } = fixture
-  const requestConfirmation = (preset: string, onConfirm: (remember: boolean) => void) =>
-    confirmations.request({ preset, target: 'default', onConfirm, persistSkipInConfirm: true })
-  const clearConfirmation = () => {
-    confirmations.clearIf(item => item.target === 'default')
+  const confirm = (preset: string) => confirmations.ask({ preset, target: 'default' })
+  const cancelConfirmation = () => {
+    confirmations.cancel(request => request.target === 'default')
   }
   const hostProps = {
     usePendingConfirmation: bindSnapshotSelector(confirmations.pending),
     usePermissionModes: bindSnapshotSelector(registry.store),
-    usePermissionSkip: bindSnapshotSelector(confirmations.skipObservable),
+    usePermissionSkip: bindSnapshotSelector(confirmations.skipState),
     renderSlot: () => null,
     confirm: (remember: boolean) => { confirmations.confirm(remember) },
     cancel: () => { confirmations.cancel() },
@@ -140,8 +135,8 @@ function mount(fixture: ReturnType<typeof derivedFixture>) {
         {...runtime}
         load={() => controller.load()}
         select={(preset, options) => controller.select(preset, options)}
-        requestConfirmation={requestConfirmation}
-        clearConfirmation={clearConfirmation}
+        confirm={confirm}
+        cancelConfirmation={cancelConfirmation}
         usePermission={bindSnapshotSelector(controller.store)}
         usePermissionModes={bindSnapshotSelector(registry.store)}
         usePendingConfirmation={bindSnapshotSelector(confirmations.pending)}
@@ -259,15 +254,49 @@ describe('PermissionRow', () => {
     )
   })
 
-  it('falls back to built-in labels when no mode is registered', async () => {
+  it('shows the Host names when no mode is registered and disables a mode that lacks its required warning', async () => {
+    const mutate = vi.fn()
     const fixture = derivedFixture({
       settings: {
         describe: () => Promise.resolve(ok({ writable: true, hasDocument: false, namespaces: [view('read-only')] })),
-        mutate: vi.fn(),
+        mutate,
       },
     }, false)
     mount(fixture)
-    expect(await screen.findByRole('button', { name: '仅可查看' })).toBeDefined()
+    fireEvent.click(await screen.findByRole('button', { name: 'Read Only' }))
+    const auto = screen.getByRole<HTMLButtonElement>('menuitem', { name: 'Auto' })
+    expect(auto.disabled).toBe(true)
+    expect(screen.getByRole<HTMLButtonElement>('menuitem', { name: 'Danger Full Access' }).disabled).toBe(false)
+    // The controller refuses the switch as well, so the row saves nothing.
+    expect(await fixture.confirmations.ask({ preset: 'auto', target: 'default' })).toEqual({ confirmed: false, remember: false })
+    expect(mutate).not.toHaveBeenCalled()
+  })
+
+  it('saves the displayed fallback when the saved default is no longer offered', async () => {
+    let saved = 'auto'
+    const mutate = vi.fn((_ns: string, ops: Array<{ value: string }>) => {
+      saved = ops[0]!.value
+      return Promise.resolve(ok(view(saved, 1)))
+    })
+    const fixture = derivedFixture({
+      settings: {
+        describe: () => Promise.resolve(ok({ writable: true, hasDocument: true, namespaces: [view(saved)] })),
+        mutate,
+      },
+    }, true, BUILT_IN)
+    mount(fixture)
+    // Auto is saved but not offered, so the row shows the catalog's own default.
+    const button = await screen.findByRole('button', { name: '仅可查看' })
+    fireEvent.click(button)
+    fireEvent.click(screen.getByRole('menuitem', { name: '仅可查看' }))
+    await waitFor(() => {
+      expect(mutate).toHaveBeenCalledExactlyOnceWith('permission', [{ op: 'set', path: ['defaultPreset'], value: 'read-only' }], 0)
+    })
+    await waitFor(() => { expect(fixture.controller.store.getSnapshot().savedValue).toBe('read-only') })
+    fireEvent.click(button)
+    fireEvent.click(screen.getByRole('menuitem', { name: '仅可查看' }))
+    await Promise.resolve()
+    expect(mutate).toHaveBeenCalledOnce()
   })
 
   it('hides an unavailable namespace and disables a read-only provider', async () => {

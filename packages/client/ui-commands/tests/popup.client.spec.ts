@@ -507,6 +507,15 @@ describe('select', () => {
       await dismissedOk
       expect(depsErr.consume).not.toHaveBeenCalled()
 
+      // A gate that throws before returning surfaces the same way as one that rejects.
+      const depsThrow = makeDeps()
+      const { popup: throwPopup } = await readyPopup({
+        confirm: () => { throw new Error('gate threw') },
+      }, depsThrow)
+      await throwPopup.select(0)
+      expect(throwPopup.state.getSnapshot()).toMatchObject({ open: true, confirming: null, error: 'gate threw' })
+      expect(depsThrow.consume).not.toHaveBeenCalled()
+
       const lateRejectGate = Promise.withResolvers<boolean>()
       const { popup: rejectAfterDismiss } = await readyPopup({
         confirm: () => lateRejectGate.promise,

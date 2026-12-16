@@ -50,7 +50,7 @@ export interface PermissionConfirmationHostInjected {
     /** Host-persisted skip-confirmation state and writability. */
     permissionSkip: HostObservable<PermissionSkipState>
   }
-  /** Confirm the active dialog, optionally saving `skipConfirmations` for its preset. */
+  /** Confirm the active dialog; `remember` asks to skip this preset's confirmation from now on. */
   confirm: (remember: boolean) => void
   /** Cancel or dismiss the active dialog without switching modes. */
   cancel: () => void
@@ -92,7 +92,9 @@ export function PermissionConfirmationHost({
     confirm(remembered)
   }, [confirm, remembered])
 
-  const confirmation = pending === null ? undefined : resolveModeConfirmation(modes, pending.preset, pending.target)
+  const confirmation = pending === null
+    ? undefined
+    : resolveModeConfirmation(modes, pending.option, pending.request.target)
   const allowSkip = confirmation !== undefined && confirmation.allowSkip !== false && skipState.writable
   const rememberLabel = t('confirm.dontRemind')
   const remember = useMemo(
@@ -102,11 +104,8 @@ export function PermissionConfirmationHost({
 
   if (pending === null || confirmation === undefined) return null
 
-  const middle = renderSlot('permission.confirmation.content', {
-    preset: pending.preset,
-    target: pending.target,
-    dismiss: cancel,
-  }, { entryKey: pending.preset })
+  const { preset, target } = pending.request
+  const middle = renderSlot('permission.confirmation.content', { preset, target, dismiss: cancel }, { entryKey: preset })
 
   return (
     <RiskConfirmation
