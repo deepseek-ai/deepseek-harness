@@ -267,9 +267,13 @@ describe('Session working directories', () => {
     // A directory the recorded spelling does not resolve to is a move.
     await f.ctx.workingDirectory.set(spelled, child)
     expect(session.snapshotEvents().filter(event => event.type === 'workspace-root/change')).toHaveLength(1)
-    // A recorded directory that cannot be resolved counts as another one, so the request moves the Session.
-    await f.ctx.workingDirectory.set(f.agent, child, undefined, undefined)
+    // A recorded directory that cannot be resolved counts as another one, so the request moves the Session. A removed
+    // directory still resolves through its nearest ancestor; a regular file in place of its parent does not.
+    const deep = join(child, 'deep')
+    await mkdir(deep)
+    await f.ctx.workingDirectory.set(f.agent, deep)
     await rm(child, { recursive: true })
+    await writeFile(child, '')
     await mkdir(join(f.root, 'other'))
     await f.ctx.workingDirectory.set(f.agent, join(f.root, 'other'))
     expect(f.ctx.workingDirectory.get(f.agent.session)).toBe(join(f.root, 'other'))
