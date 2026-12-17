@@ -103,7 +103,7 @@ The line stays out of the system prompt, so the cached prefix is the same in eve
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Missing original project** — when the Session's directory and the original project are both unavailable, `ensure` rejects and every model turn fails until a directory is [restored or selected](../../session/working-directory/README.md#known-limitations-and-deferred-work).
-- **Local directory validated while an execution host is named** — the plugin calls `ensure` for the Session's local directory even while the line names an execution host's directory. A recovery records a `workspace-root/change` without `host`, which selects the local host, so the line and the following tool calls return to this machine.
+- **Local directory validated while an execution host is named** — the plugin calls `ensure` for the Session's local directory even while the line names an execution host's directory. A recovery restores the local directory and keeps the selected host, so the line and the following tool calls stay on that host, and it queues no notice.
 - **Host directory not revalidated** — the line names the execution host's directory as the selection recorded it; nothing checks before a request that the directory still exists on that host.
 
 <a id="dev-note"></a>

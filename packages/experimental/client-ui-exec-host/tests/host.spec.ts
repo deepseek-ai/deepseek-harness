@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, parse, join, sep } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import AgentRegistry, { type SessionStartSource } from '@deepseek-ai/dsh-agent'
+import AgentRegistry, { type Agent, type SessionStartSource } from '@deepseek-ai/dsh-agent'
 import {
   createUnpublishedSession, MemorySessionDataService, scopedAgent,
 } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -61,19 +61,27 @@ async function boot(services: {
   return remote
 }
 
-/** One call that changes a Session, as an exec-host-policy service double received it. */
-type ServiceCall = readonly ['setAllowedHosts', readonly AllowedHost[]] | readonly ['setCurrentHost', AllowedHost]
+/** One call that changes a Session, as an exec-host-policy service double received it; a selection with its signal. */
+type ServiceCall =
+  | readonly ['setAllowedHosts', readonly AllowedHost[]]
+  | readonly ['setCurrentHost', AllowedHost, AbortSignal | undefined]
 
 /**
  * An exec-host-policy service double that records the calls that change a Session, in order.
+ * @param rejections - the errors its first selections reject with, one per call; later selections fulfill.
  * @returns the service and the calls it received.
  */
-function hostService(): { service: object; calls: ServiceCall[] } {
+function hostService(rejections: readonly Error[] = []): { service: object; calls: ServiceCall[] } {
   const calls: ServiceCall[] = []
+  const pending = [...rejections]
   const service = {
     localAlias: 'local',
     setAllowedHosts: (_session: Session, hosts: readonly AllowedHost[]) => { calls.push(['setAllowedHosts', hosts]) },
-    setCurrentHost: (_session: Session, host: AllowedHost) => { calls.push(['setCurrentHost', host]) },
+    setCurrentHost: async (_agent: Agent, host: AllowedHost, signal?: AbortSignal) => {
+      calls.push(['setCurrentHost', host, signal])
+      const rejection = pending.shift()
+      if (rejection !== undefined) throw rejection
+    },
   }
   return { service, calls }
 }
@@ -796,6 +804,25 @@ describe('a new Session of a remote workspace', () => {
   }
 
   /**
+   * Replace the exec-host-policy service with a double, once the workspace of `project` exists.
+   * @param rejections - the errors the double's first selections reject with.
+   * @returns the context, the workspace's local directory, its host entry, and the calls the double received.
+   */
+  async function doubled(rejections: readonly Error[] = []): Promise<{
+    ctx: Context
+    path: string
+    host: AllowedHost
+    calls: ServiceCall[]
+  }> {
+    const { ctx, remote, project, policy } = await real()
+    const { path } = await remote.createWorkspace('build', project, AbortSignal.timeout(10_000))
+    await policy.dispose()
+    const { service, calls } = hostService(rejections)
+    ctx.provide('execHostPolicy', service)
+    return { ctx, path, host: { kind: 'exec-host', id: 'build', cwd: project }, calls }
+  }
+
+  /**
    * Create a Session whose header names a directory, and announce its Agent as the Agent loop does.
    * @param meta - header fields of the Session; `cwd` is the directory it was created in.
    * @param source - why the Session's lifecycle began; `resume` for one loaded from its log.
@@ -812,14 +839,15 @@ describe('a new Session of a remote workspace', () => {
    * Announce an Agent over one Session, as the Agent loop does when a Session's lifecycle begins.
    * @param session - the Session, whose earlier Agent has left the registry.
    * @param source - why this lifecycle began.
+   * @param signal - cancellation of the Agent's creation, when the creator passes one.
    * @returns the call that takes the Agent out of the registry; a refused Agent has left it already.
    */
-  async function announce(ctx: Context, session: Session, source: SessionStartSource): Promise<() => Promise<void>> {
+  async function announce(ctx: Context, session: Session, source: SessionStartSource, signal?: AbortSignal): Promise<() => Promise<void>> {
     // An Agent over the Session, which the registry has not announced yet.
     const agent = await scopedAgent(ctx, session)
     const leave = ctx.effect(() => ctx.agents.enter(agent))
     try {
-      await ctx.agents.announce(agent, source)
+      await ctx.agents.announce(agent, source, signal)
     } catch (error) {
       await leave()
       throw error
@@ -959,5 +987,25 @@ describe('a new Session of a remote workspace', () => {
     const starting = start(ctx, { cwd: path })
     await expect(starting).rejects.toMatchObject({ name: 'ExecHostWorkspaceError', code: 'EXEC_HOST_WORKSPACE_POLICY_UNAVAILABLE' })
     await expect(starting).rejects.toThrow('"build"')
+  })
+
+  it('fails the start of a Session with the rejection of its host selection, after its list was recorded', async () => {
+    const refusal = new Error('the selection was refused')
+    const { ctx, path, host, calls } = await doubled([refusal])
+    await expect(start(ctx, { cwd: path })).rejects.toBe(refusal)
+    expect(calls).toEqual([['setAllowedHosts', [host]], ['setCurrentHost', host, undefined]])
+    // The refusal is that call's alone: the next Session of the workspace is placed.
+    await start(ctx, { cwd: path })
+    expect(calls.slice(2)).toEqual([['setAllowedHosts', [host]], ['setCurrentHost', host, undefined]])
+  })
+
+  it('selects the host under the cancellation signal of the Agent\'s creation', async () => {
+    const { ctx, path, calls } = await doubled()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('remote-workspace-cancellable'), meta: { cwd: path } })
+    const creation = new AbortController()
+    await announce(ctx, session, 'startup', creation.signal)
+    const signals = calls.flatMap(call => call[0] === 'setCurrentHost' ? [call[2]] : [])
+    expect(signals).toHaveLength(1)
+    expect(signals[0]).toBe(creation.signal)
   })
 })

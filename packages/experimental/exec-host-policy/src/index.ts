@@ -29,15 +29,15 @@ import { keepSessionsOnAllowedHosts, offerHostSwitching } from './switching.ts'
 
 export { ExecHostAliasConflictError } from './aliases.ts'
 export type { ExecHostAlias } from './aliases.ts'
-export { HostNotAllowedError, WorktreeSessionError } from './selection.ts'
+export { HostNotAllowedError } from './selection.ts'
 export type { AllowedHost, AllowedHostsRecord } from './selection.ts'
 export { ExecHostSelectionError, ExecHostPolicyService } from './service.ts'
 
 /** Cordis plugin name. */
 export const name = 'exec-host-policy'
 /**
- * Tool registration, execution hosts, the selection projection, the prompt context, the local directory each
- * selection keeps, and the filesystem that resolves a requested local directory.
+ * Tool registration, execution hosts, the selection projection, the prompt context, the working-directory service
+ * that records each selection, and the filesystem that resolves a requested local directory.
  */
 export const inject = ['tools', 'execHosts', 'sessionProjections', 'systemPrompt', 'workingDirectory', 'fs']
 
