@@ -193,7 +193,6 @@ function SidebarResizeHandle({
   readonly onMeasureWidth: () => number
   readonly onResize: (nextWidth: number) => void
 }): ReactNode {
-  const [dragging, setDragging] = useState(false)
   const drag = useRef<{
     element: HTMLDivElement
     id: number
@@ -211,7 +210,6 @@ function SidebarResizeHandle({
     drag.current = null
     if (state.frame !== null) cancelAnimationFrame(state.frame)
     if (state.element.hasPointerCapture(state.id)) state.element.releasePointerCapture(state.id)
-    setDragging(false)
   }, [])
   useEffect(() => stop, [stop])
 
@@ -227,7 +225,6 @@ function SidebarResizeHandle({
       latestX: event.clientX,
       frame: null,
     }
-    setDragging(true)
   }, [onMeasureWidth])
 
   const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
@@ -275,7 +272,6 @@ function SidebarResizeHandle({
       aria-valuemin={MINE_SIDEBAR_MIN}
       aria-valuemax={MINE_SIDEBAR_MAX}
       aria-valuenow={width}
-      data-dragging={dragging || undefined}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}

@@ -36,29 +36,6 @@
   touch-action: none;
 }
 
-.resizeHandle::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 2px;
-  transform: translateX(-50%);
-  background: transparent;
-  transition: background-color 120ms ease;
-}
-
-@media (hover: hover) {
-  .resizeHandle:hover::after {
-    background: var(--dsw-alias-border-l1);
-  }
-}
-
-.resizeHandle[data-dragging='true']::after,
-.resizeHandle:focus-visible::after {
-  background: var(--dsw-alias-state-business-primary);
-}
-
 .resizeHandle:focus-visible {
   outline: none;
 }
@@ -631,10 +608,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .resizeHandle::after {
-    transition: none;
-  }
-
   .entryRow[data-plugin-highlight] {
     animation: none;
     box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 40%, transparent);

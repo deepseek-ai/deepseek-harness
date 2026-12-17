@@ -526,7 +526,6 @@ describe('Mine name search', () => {
       width: 250, height: 600, top: 0, left: 0, right: 250, bottom: 600, x: 0, y: 0, toJSON: () => ({}),
     })
     fireEvent.pointerDown(handle, { button: 0, pointerId: 3, clientX: 250 })
-    expect(handle.getAttribute('data-dragging')).toBe('true')
     // Duplicate pointer down while active and events from another pointer are ignored.
     fireEvent.pointerDown(handle, { button: 0, pointerId: 4, clientX: 250 })
     fireEvent.pointerMove(handle, { pointerId: 4, clientX: 300 })
@@ -537,7 +536,6 @@ describe('Mine name search', () => {
     expect(onResize).toHaveBeenCalledWith(290)
     fireEvent.pointerUp(handle, { pointerId: 3, clientX: 305 })
     expect(onResize).toHaveBeenLastCalledWith(305)
-    expect(handle.getAttribute('data-dragging')).toBeNull()
 
     // Fallback width (when measured width is 0), pointerup without movement, and unmount while dragging with pending rAF.
     rectSpy.mockReturnValue({ width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON: () => ({}) })
@@ -551,7 +549,6 @@ describe('Mine name search', () => {
     handle.hasPointerCapture = vi.fn(() => false)
     fireEvent.pointerCancel(handle, { pointerId: 6 })
     expect(cancelRaf).toHaveBeenCalled()
-    expect(handle.getAttribute('data-dragging')).toBeNull()
 
     view.unmount()
   })
