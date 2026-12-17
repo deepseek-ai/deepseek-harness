@@ -50,6 +50,6 @@ export function desktopRuntimeFileExclusion(
     if (platform !== undefined && platform !== `${target.platform}-${target.arch}`) return 'node-pty other platform'
     if (file.endsWith('.pdb')) return 'node-pty debug symbols'
   }
-  if (target.platform === 'win32' && name === '@koromix/koffi-win32-' + target.arch && entry === 'win32_' + target.arch + '/koffi.lib') return 'Koffi import library'
+  if (file === 'koffi.lib') return 'Koffi import library'
   return undefined
 }

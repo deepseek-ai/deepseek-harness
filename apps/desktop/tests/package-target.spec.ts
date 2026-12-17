@@ -28,7 +28,6 @@ describe('desktop package target', () => {
       expect(target).toMatchObject({ name, platform: 'win32', arch, builderPlatform: '--win', builderArch: '--' + arch })
     }
     expect(parseDesktopPackageInvocation(['--unsigned'], 'win32', host).target.arch).toBe(host)
-    expect(() => resolveDesktopPackageTarget('win-arm64', 'win32', 'ia32')).toThrow(/Windows/u)
   })
 
   it('builds official Ubuntu AppImages by default', () => {
@@ -44,7 +43,7 @@ describe('desktop package target', () => {
 
   it('rejects unsupported targets and hosts before building', () => {
     expect(() => resolveDesktopPackageTarget('linux-x64', 'linux', 'arm64')).toThrow(/Linux x64/u)
-    expect(() => resolveDesktopPackageTarget('win-x64', 'darwin', 'arm64')).toThrow(/Windows x64/u)
+    expect(() => resolveDesktopPackageTarget('win-x64', 'darwin', 'arm64')).toThrow(/Windows build host/u)
     expect(() => resolveDesktopPackageTarget('mac-arm64', 'darwin', 'x64')).toThrow(/Apple Silicon/u)
     expect(() => resolveDesktopPackageTarget('mac-arm64', 'linux', 'arm64')).toThrow(/macOS/u)
     expect(() => resolveDesktopPackageTarget('mac-x64', 'darwin', 'ppc64')).toThrow(/Rosetta/u)

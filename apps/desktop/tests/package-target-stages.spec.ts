@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -100,6 +100,10 @@ it.each([
       const capture = run.run.mock.calls.find(([stage]) => stage === captureStage)!
       expect(capture[3].env).toMatchObject({ VSCMD_ARG_TGT_ARCH: arch })
       expect(capture[3].env).not.toHaveProperty('DSH_DESKTOP_WINDOWS_TOKEN_PIN')
+      // Helpers built earlier for the other CPU must not reach this package.
+      for (const provider of ['cua-windows', 'app-cast']) {
+        expect(rmSync).toHaveBeenCalledWith(resolve(import.meta.dirname, '../../../packages/computer-use', provider, 'native/bin'), { recursive: true, force: true })
+      }
     } else {
       expect(stages.some(stage => stage.startsWith('--dir packages/experimental/'))).toBe(false)
     }
