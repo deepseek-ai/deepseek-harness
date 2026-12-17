@@ -4,7 +4,7 @@
  * @module @deepseek-ai/dsh-compaction-basic/recent-messages
  */
 
-import type { ContentBlock, Message } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, Message, ToolResultMessage } from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 
 /** User-role sources that carry a person's or an external task's input. */
@@ -54,13 +54,12 @@ function contentText(content: readonly ContentBlock[], fileText: FileText): stri
 /**
  * The recorded entries of one message; empty when it is not dialogue. An
  * assistant message lists each tool call with its result from `results`, and
- * leaves out a call listed in `failed`.
+ * leaves out a call whose result is an error.
  */
 function messageEntries(
   message: SpokenMessage,
   fileText: FileText,
-  results: ReadonlyMap<CallId, string>,
-  failed: ReadonlySet<CallId>,
+  results: ReadonlyMap<CallId, ToolResultMessage>,
 ): string[] {
   switch (message.role) {
     case 'user': {
@@ -77,10 +76,13 @@ function messageEntries(
         .trim()
       if (text.length > 0) entries.push(`[Assistant] ${text}`)
       for (const block of message.content) {
-        if (block.type !== 'tool-call' || failed.has(block.id)) continue
-        entries.push(`[Tool call] ${block.name}(${block.arguments})`)
+        if (block.type !== 'tool-call') continue
         const result = results.get(block.id)
-        if (result !== undefined) entries.push(`[Tool result] ${result}`.trimEnd())
+        if (result?.isError === true) continue
+        entries.push(`[Tool call] ${block.name}(${block.arguments})`)
+        if (result !== undefined) {
+          entries.push(`[Tool result] ${contentText(result.content, fileText)}`.trimEnd())
+        }
       }
       return entries
     }
@@ -112,23 +114,18 @@ export function recentMessages(
   fileText: FileText,
 ): string | undefined {
   const kept: string[] = []
-  const results = new Map<CallId, string>()
-  const failed = new Set<CallId>()
+  const results = new Map<CallId, ToolResultMessage>()
   let usedTokens = 0
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     // oxlint-disable-next-line typescript/no-non-null-assertion
     const message = messages[index]!
     if (message.role === 'tool') {
-      if (message.isError === true) failed.add(message.toolCallId)
-      else results.set(message.toolCallId, contentText(message.content, fileText))
+      results.set(message.toolCallId, message)
       continue
     }
-    const entries = messageEntries(message, fileText, results, failed)
-    if (message.role === 'assistant') {
-      // A provider may issue the same call id again in another step.
-      results.clear()
-      failed.clear()
-    }
+    const entries = messageEntries(message, fileText, results)
+    // A provider may issue the same call id again in another step.
+    if (message.role === 'assistant') results.clear()
     if (entries.length === 0) continue
     const recorded = entries.join('\n')
     usedTokens += price({ ...message, content: [{ type: 'text', text: recorded }] })
