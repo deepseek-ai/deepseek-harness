@@ -27,7 +27,7 @@ function bench() {
     id, displayTitle: id, running: false, retainedBy: mainView ? { mainView: 1 } : {}, blank: false, updatedAt: 1,
   })
   const list = createSnapshotStore<SessionListState>({
-    ids: [viewed, other], phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {},
+    ids: [viewed, other], phase: 'ready', projectionsBySession: {},
     byId: { [viewed]: row(viewed, true), [other]: row(other, false) },
   })
   const record = (id: SessionId, value: Partial<SessionReadState>): SessionReadState => ({

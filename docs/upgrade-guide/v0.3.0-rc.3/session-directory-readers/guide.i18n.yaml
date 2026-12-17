@@ -5,12 +5,12 @@
 /:
   en: 914f90ea9f036627
   zh: 4a1c34f76bffac58
-/read-working-directories-through-the-sessions-service:
-  en: 3cecbe73955d76fe
-  zh: 3e7d0e61acb0d2c4
-/read-working-directories-through-the-sessions-service/change:
-  en: 7ecb6e926da7a9b7
-  zh: aa1dc33c3e7f96fc
-/read-working-directories-through-the-sessions-service/migration:
-  en: d6f19b7a39443272
-  zh: c60db0bf36b6094c
+/read-working-directories-from-a-session:
+  en: 3cc61c68c81b4ca0
+  zh: d7a56458a361d740
+/read-working-directories-from-a-session/change:
+  en: bd491d9c55c6e72e
+  zh: accd0014fc873bca
+/read-working-directories-from-a-session/migration:
+  en: 141e677cdc1591ae
+  zh: 401eba62d283d717

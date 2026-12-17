@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
-  abbreviateHomePath, fileAddressFor, isAbsoluteWorkspacePath, parseFileAddress, pathPartsOf, relativeDirectoryUnder,
-  relativePathUnder,
-  relativizeToCwd, resolveWorkspacePath, workspaceTitleOf,
+  abbreviateHomePath, fileAddressFor, isAbsoluteWorkspacePath, listedWorkingDirectory, parseFileAddress, pathPartsOf,
+  relativeDirectoryUnder, relativePathUnder, relativizeToCwd, resolveWorkspacePath, workspaceTitleOf,
 } from '@deepseek-ai/dsh-util-workspace-path'
 
 describe('Workspace path helpers', () => {
+  it('ignores malformed projected directories and retains the next known path', () => {
+    const byId = { a: { cwd: '/project', projectionValues: { workingDirectory: 123 } } }
+    const projectionsBySession = { a: { values: { workingDirectory: false } } }
+    expect(listedWorkingDirectory({ byId, projectionsBySession }, 'a')).toBe('/project')
+    const summary = { a: { cwd: '/project', projectionValues: { workingDirectory: '/checkout' } } }
+    expect(listedWorkingDirectory({ byId: summary, projectionsBySession }, 'a')).toBe('/checkout')
+  })
+
   it('addresses a file by its absolute path when the path or the Session directory supplies one', () => {
     expect(fileAddressFor('s', '/w', 'src/a.ts')).toBe('dsh-resource://file/session/s//w/src/a.ts')
     expect(fileAddressFor('s', '/w/', './src/a.ts')).toBe('dsh-resource://file/session/s//w/src/a.ts')

@@ -1,5 +1,6 @@
 // Sessions remain resident after creation so their open Remote sources keep running off-screen.
 
+import type { WorkingDirectoryHost } from '@deepseek-ai/dsh-working-directory/types'
 import type { Context } from '@deepseek-ai/cordis'
 import type { InboxState, InboxTarget } from '@deepseek-ai/dsh-agent/types'
 import { base64ToBytes, randomUUID } from '@deepseek-ai/dsh-util-crypto'
@@ -29,6 +30,7 @@ import { MutableSessionEventSource } from '../contract/events.ts'
 import type {
   SessionEventLike, SessionEventLikeEntry, SessionLiveEventEntry,
 } from '../contract/events.ts'
+import { sessionDirectory, sessionWorkingDirectoryHost } from './directories.ts'
 import { Notifier } from './notifier.ts'
 import { isRemoteFailure } from '@deepseek-ai/dsh-api-gateway/client'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
@@ -181,6 +183,7 @@ export class Session implements SessionFace {
 
   /** Contiguous history and live tail consumed by Conversation assembly. */
   readonly eventSource = new MutableSessionEventSource()
+  private cwd: string | undefined
   private snapshotCache: SessionSnapshot
   private readonly notifier: Notifier
   /**
@@ -598,6 +601,18 @@ export class Session implements SessionFace {
     await this.open()
   }
 
+  workingDirectory(): string | undefined {
+    return sessionDirectory(this)
+  }
+
+  workingDirectoryHost(): WorkingDirectoryHost | null {
+    return sessionWorkingDirectoryHost(this)
+  }
+
+  executionWorkingDirectory(): string | undefined {
+    return this.workingDirectoryHost()?.cwd ?? this.workingDirectory()
+  }
+
   // ---- Subscription API (useSyncExternalStore direct wiring) ----
 
   /**
@@ -619,6 +634,16 @@ export class Session implements SessionFace {
   }
 
   // ---- Manager-only entry points (@internal; never called by the UI) ----
+
+  /**
+   * Publish the header directory when a catalog row arrives or disappears.
+   * @param cwd - Original project directory, or undefined without a row.
+   */
+  handleDirectory(cwd: string | undefined): void {
+    if (this.cwd === cwd) return
+    this.cwd = cwd
+    this.notifier.markDirty()
+  }
 
   /**
    * Running-bit relay from the host stream (list entry and snapshot stay consistent).
@@ -1049,6 +1074,7 @@ export class Session implements SessionFace {
     const identity = this.projections.values().subagent
     return {
       sessionId: this.sessionId,
+      ...(this.cwd === undefined ? {} : { cwd: this.cwd }),
       pendingSubmissions: this.acceptedSubmissions,
       running: this.running,
       subagent: this.address === undefined

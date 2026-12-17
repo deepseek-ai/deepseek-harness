@@ -1,4 +1,5 @@
 /** Client catalog projection, explicitly retained scopes, streams, and Host operations. */
+import { listedWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, vi } from 'vitest'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
@@ -84,41 +85,60 @@ describe('list store projection', () => {
     const b = bench()
     const id = sid('s1')
     await feedList(b, [{ id, cwd: '/project', projections: { workingDirectory: '/checkout' } }])
-    expect(b.svc.workingDirectoryOf(id)).toBe('/checkout')
+    expect(listedWorkingDirectory(b.svc.list.getSnapshot(), id)).toBe('/checkout')
     expect(b.svc.binding(id)).toBeUndefined()
 
     using reference = b.svc.retain(id, { source: 'controllerOperation' })
     await reference.ready
     const before = b.svc.list.getSnapshot()
-    expect(before.workingDirectoryBySession[id]).toBe('/checkout')
+    expect(listedWorkingDirectory(before, id)).toBe('/checkout')
     b.svc.handleControlFrame({
       type: 'projection', sessionId: id, changes: [{ key: 'workingDirectory', val: '/moved' }], seq: 2,
     })
-    expect(b.svc.workingDirectoryOf(id)).toBe('/moved')
-    expect(b.svc.list.getSnapshot().workingDirectoryBySession[id]).toBe('/checkout')
+    expect(reference.binding.session.workingDirectory()).toBe('/moved')
+    expect(listedWorkingDirectory(b.svc.list.getSnapshot(), id)).toBe('/checkout')
     await Promise.resolve()
-    expect(b.svc.list.getSnapshot().workingDirectoryBySession[id]).toBe('/moved')
-    expect(before.workingDirectoryBySession[id]).toBe('/checkout')
+    expect(listedWorkingDirectory(b.svc.list.getSnapshot(), id)).toBe('/moved')
+    expect(listedWorkingDirectory(before, id)).toBe('/checkout')
 
     b.svc.handleControlFrame({
       type: 'projection', sessionId: id, changes: [{ key: 'workingDirectory', val: null }], seq: 3,
     })
     await Promise.resolve()
-    expect(b.svc.workingDirectoryOf(id)).toBe('/project')
-    expect(b.svc.list.getSnapshot().workingDirectoryBySession[id]).toBe('/project')
+    expect(reference.binding.session.workingDirectory()).toBe('/project')
+    expect(listedWorkingDirectory(b.svc.list.getSnapshot(), id)).toBe('/project')
+  })
+
+  it('updates a retained Session when its header arrives and keeps the execution host separate', async ({ bench }) => {
+    const b = bench()
+    const id = sid('s1')
+    await feedList(b, [{ id }])
+    using reference = b.svc.retain(id, { source: 'controllerOperation' })
+    await reference.ready
+    const { session } = reference.binding
+    expect(session.workingDirectory()).toBeUndefined()
+    await feedList(b, [{ id, cwd: '/project' }])
+    expect(session.getSnapshot().cwd).toBe('/project')
+    expect(session.executionWorkingDirectory()).toBe('/project')
+    b.svc.handleControlFrame({
+      type: 'projection', sessionId: id, changes: [{ key: 'workingDirectoryHost', val: { id: 'build', cwd: '/remote' } }], seq: 1,
+    })
+    expect(session.workingDirectoryHost()).toEqual({ id: 'build', cwd: '/remote' })
+    expect(session.executionWorkingDirectory()).toBe('/remote')
+    expect(session.workingDirectory()).toBe('/project')
   })
 
   it('publishes a working directory before the catalog row arrives', async ({ bench }) => {
     const b = bench()
     const id = sid('unlisted')
-    expect(b.svc.workingDirectoryOf(id)).toBeUndefined()
+    expect(listedWorkingDirectory(b.svc.list.getSnapshot(), id)).toBeUndefined()
     b.svc.handleControlFrame({
       type: 'projection', sessionId: id, changes: [{ key: 'workingDirectory', val: '/checkout' }], seq: 1,
     })
     await Promise.resolve()
     expect(b.svc.list.getSnapshot().byId[id]).toBeUndefined()
-    expect(b.svc.list.getSnapshot().workingDirectoryBySession[id]).toBe('/checkout')
-    expect(b.svc.workingDirectoryOf(id)).toBe('/checkout')
+    expect(b.svc.binding(id)).toBeUndefined()
+    expect(listedWorkingDirectory(b.svc.list.getSnapshot(), id)).toBe('/checkout')
   })
 
   it('publishes format-status changes and preserves a newer update over an in-flight list', async ({ bench }) => {

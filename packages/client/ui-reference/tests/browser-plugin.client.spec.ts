@@ -830,6 +830,9 @@ describe('reference preview', () => {
     await sessions.updateSummary(session.sessionId, { cwd: '/workspace' })
     await sessions.setProjection(session.sessionId, 'workingDirectory', '/workspace/elsewhere')
     expect(file.resolveFilePath('docs/a b.md')).toBe('/workspace/elsewhere/docs/a b.md')
+    await sessions.add({ id: 'other', summary: { cwd: '/other' } })
+    expect(factory(sid('other')).resolveFilePath('notes.md')).toBe('/other/notes.md')
+    expect(sessions.binding(sid('other'))).toBeUndefined()
     expect(factory(sid('other')).resolveFilePath('/absolute.md')).toBe('/absolute.md')
     expect(openResource.mock.calls).toEqual([
       ['dsh-resource://file/session/target/docs/a%20b.md'],

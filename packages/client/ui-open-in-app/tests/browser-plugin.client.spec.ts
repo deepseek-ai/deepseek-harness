@@ -76,7 +76,7 @@ async function bench() {
       'contextMenu.icon': { kind: 'keyed', scope: 'root', inline: true },
     },
   } as never, () => null)
-  const list = createSnapshotStore<SessionListState>({ ids: [], byId: {}, phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {} })
+  const list = createSnapshotStore<SessionListState>({ ids: [], byId: {}, phase: 'ready', projectionsBySession: {} })
   const commands = new Map<string, ShortcutCommand>()
   const layoutStore = createLayoutStore().create()
   const layout = new LayoutController(layoutStore.actions, id => id === 'plugins', {
@@ -138,7 +138,7 @@ describe('open-in-app browser half', () => {
     vi.stubGlobal('fetch', fetcher)
     const { ctx, fiber, list, notify } = await bench()
     const id = 'captured' as SessionId
-    list.set({ ...list.getSnapshot(), ids: [id], workingDirectoryBySession: { [id]: '/captured' }, byId: {
+    list.set({ ...list.getSnapshot(), ids: [id], byId: {
       [id]: { id, displayTitle: 'Captured', cwd: '/captured', running: false, blank: false, updatedAt: 0, retainedBy: {} },
     } })
     const menu = ctx.contextMenus.resolve({ kind: 'session', value: { sessionId: id, displayTitle: 'Captured' } })
@@ -177,7 +177,7 @@ describe('open-in-app browser half', () => {
       expect(command.resolve(context).status).toBe('blocked')
       const id = 'main' as SessionId
       const row = { id, displayTitle: 'Main', cwd: '/workspace', running: false, blank: false, updatedAt: 0, retainedBy: {} }
-      list.set({ ...list.getSnapshot(), ids: [id], workingDirectoryBySession: { [id]: row.cwd }, byId: { [id]: row } })
+      list.set({ ...list.getSnapshot(), ids: [id], byId: { [id]: row } })
       expect(command.resolve(context).status).toBe('blocked')
       list.set({ ...list.getSnapshot(), byId: { [id]: { ...row, retainedBy: { mainView: 1 } } } })
       await vi.waitFor(() => { expect(command.resolve(context).status).toBe('handled') })
@@ -200,7 +200,7 @@ describe('open-in-app browser half', () => {
     vi.stubGlobal('fetch', fetcher)
     const { ctx, fiber, list, commands } = await bench()
     const id = 'main' as SessionId
-    const select = (cwd: string) => { list.set({ ...list.getSnapshot(), ids: [id], workingDirectoryBySession: { [id]: cwd }, byId: {
+    const select = (cwd: string) => { list.set({ ...list.getSnapshot(), ids: [id], byId: {
       [id]: { id, displayTitle: 'Main', cwd, running: false, blank: false, updatedAt: 0, retainedBy: { mainView: 1 } },
     } }) }
     const entry = ctx.slots.entries('sidebar.right.tab.files.actions')[0]
@@ -285,7 +285,7 @@ describe('open-in-app browser half', () => {
     const { ctx, fiber, list, commands, layout } = await bench()
     try {
       const id = 'main' as SessionId
-      list.set({ ...list.getSnapshot(), ids: [id], workingDirectoryBySession: { [id]: '/workspace' }, byId: {
+      list.set({ ...list.getSnapshot(), ids: [id], byId: {
         [id]: { id, displayTitle: 'Main', cwd: '/workspace', running: false, blank: false, updatedAt: 0, retainedBy: { mainView: 1 } },
       } })
       const entry = ctx.slots.entries('sidebar.right.tab.files.actions')[0]

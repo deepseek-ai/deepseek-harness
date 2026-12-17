@@ -44,7 +44,6 @@ function listed(values: Values | undefined): SessionListState {
     ids: [S1],
     byId: { [S1]: { id: S1, displayTitle: 'S1', running: false, blank: false, updatedAt: 0, retainedBy: {}, ...(values === undefined ? {} : { projectionValues: values }) } },
     phase: 'ready',
-    workingDirectoryBySession: {},
     projectionsBySession: {},
   }
 }

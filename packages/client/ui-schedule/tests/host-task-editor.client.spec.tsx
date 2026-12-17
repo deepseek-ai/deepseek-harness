@@ -31,7 +31,7 @@ const task: ScheduleCatalogEntry = { kind: 'rrule',
   updatedAt: '2098-12-01T00:00:00.000Z',
 }
 const sessions: SessionListState = {
-  ids: [targetSession], phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {},
+  ids: [targetSession], phase: 'ready', projectionsBySession: {},
   byId: { [targetSession]: { id: targetSession, displayTitle: 'Report conversation', running: false, blank: false,
     updatedAt: 0, retainedBy: {} } },
 }

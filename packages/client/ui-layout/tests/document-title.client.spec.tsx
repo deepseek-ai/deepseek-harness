@@ -20,7 +20,6 @@ function titleSources() {
     ids: [sessionId],
     byId: { [sessionId]: { id: sessionId, displayTitle: 'Test', running: false, retainedBy: { mainView: 1 }, blank: false, updatedAt: 1 } },
     phase: 'ready',
-    workingDirectoryBySession: {},
     projectionsBySession: {},
   })
   const panelInfo = createSnapshotStore<PanelInfo>({ activePanelId: null })

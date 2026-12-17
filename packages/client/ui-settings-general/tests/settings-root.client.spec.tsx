@@ -113,7 +113,7 @@ function mount({
         updatedAt: 0,
       },
     },
-    phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {},
+    phase: 'ready', projectionsBySession: {},
   }
   const unusedHook = (() => { throw new Error('unused by SettingsRoot') }) as never
   const shell = createSettingsShellStore().create()

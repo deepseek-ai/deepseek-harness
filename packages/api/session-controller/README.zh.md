@@ -89,9 +89,9 @@ Client 的首次 `follow`、重连首屏与 `loadOlder()` 至少请求 50 条以
 
 引用保活本地会话数据、作用域 Context 和历史流，不保活 Host Agent。普通 Session 不因保留引用而添加目录行。已保留且具有明确直接父子地址的 subagent 即使尚未收到父目录，也会保留兜底行并通知列表读取方；这些行不加入 Host 列表成员集合。Fork 标题设置直接发送 rename 并应用返回的标题投影，不 retain 子会话，也不打开其历史。最后一个引用释放时，generation 先退出可访问映射，再执行清理；后续获取可以为同一 id 创建新 generation。`binding(id)` 和 `scope(id)` 只借用已有 generation。`retainInfo(id)` 独立于目录成员关系观察稳定的只读来源计数，不执行历史 I/O。消费方来源键可通过声明合并扩展；导航和完成确认属于 UI 消费方，不属于本控制器。每个引用都保活 Session 对象及其作用域。`connection` 默认为 `true`，同时保活 Session 自己的事件连接及其维持最新的事件窗口；没有引用保留连接时，Session 断开连接、清空窗口并保留发送回显等本地状态，下一个保留连接的引用按首次打开的流程重新连接。`connection: false` 的引用在 binding 建好时即就绪。`facets` 指明由 owner 声明、基于这些数据的计算，例如 `conversation`。连接仍在而最后一个子要素被释放时，Session 只让按 Turn 对齐的最后一页可见，更早的条目由其事件流留在内存里，读页时先从本地返回、不发请求，用完后再走 Host 分页。owner 通过声明合并扩展 `SessionRetainFacetMap`；只有值为 `true` 的键才被保留，该集合在引用生命周期内固定，`retainInfo(id)` 在 `retainedFacets` 中报告各子要素的正计数，在 `connectionCount` 中报告保留连接的引用数，为零时字段不存在。控制器只计数，不解释子要素含义或其依赖。模式未知的子代理地址允许读取历史，但仍校验直接父级的一致性；访问权单独按子 Session 检查。成功恢复 descriptor 后确定展示模式；失败只影响该子会话。控制请求仅携带目标 id，由 Host 检查是否支持继续执行。Client 快照仅保留子代理地址；是否能接收续接输入由运行时校验。
 
-客户端插件在用户操作时通过 `ctx.sessions.workingDirectoryOf(sessionId)` 解析本地路径。它先读取已连接 Session 的 `workingDirectory` 投影，再读取列表快照，不会打开 Session。组件通过 `useSessions(state => state.workingDirectoryBySession[sessionId])` 订阅目录。快照依次采用共享投影、列表行的投影值和原始 `cwd`。目录未知时，两种读取方式都返回 `undefined`。
+客户端插件通过 `ctx.sessions.binding(sessionId)?.session` 读取已持有的 Session，不会打开会话。文件预览、聊天和工具卡片用 `session.workingDirectory()` 解析本地路径。Session 组件用 `useProjection('workingDirectory')` 订阅目录，投影没有提供字符串时回退到 `useSession(s => s.cwd)` 读取的原始项目目录。两者都缺失时目录为 `undefined`。
 
-工具路径和选定的 `@` 文件引用使用 `ctx.sessions.workingDirectoryOf(sessionId, 'execution')`。已打开的 Session 选定远程执行主机时，该方法返回主机的 `cwd`，否则回退到本地目录。文件视图和在应用中打开操作使用本地目录。
+选定 `@` 文件或文件夹时，`session.executionWorkingDirectory()` 优先使用远程执行主机的 `cwd`，否则回退到本地工作目录。`session.workingDirectoryHost()` 返回所选主机的 `{ id, cwd }`，未选择远程主机或投影无效时返回 `null`。未持有的 Session 可通过 [Workspace 路径工具](../../util/workspace-path/README.zh.md) 从列表快照读取本地目录。
 
 <a id="session-media-references"></a>
 ## 会话媒体引用

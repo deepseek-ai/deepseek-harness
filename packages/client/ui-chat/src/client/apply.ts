@@ -290,7 +290,7 @@ export function apply(ctx: Context): void {
           // its top or at line 400, so the same tab is revealed and told where
           // to land.
           openFile: async (path, options) => {
-            const directory = ctx.sessions.workingDirectoryOf(sessionId)
+            const directory = session.workingDirectory()
             const url = fileAddressFor(sessionId, directory, path)
             if (options?.line === undefined) ctx.sidebarRight.openResource(url)
             else ctx.sidebarRight.openResource(url, { params: { line: options.line } })

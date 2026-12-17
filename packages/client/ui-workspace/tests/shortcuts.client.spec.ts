@@ -35,7 +35,7 @@ async function bench(runtime: 'web' | 'desktop' = 'desktop', platform: ShortcutP
   }, catalog: registry.catalog })
   const list = createSnapshotStore<SessionListState>({
     ids: [sid('a'), sid('b')], byId: { [sid('a')]: row('a', true), [sid('b')]: row('b') },
-    phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {},
+    phase: 'ready', projectionsBySession: {},
   })
   const history = createSnapshotStore({ openState: 'open', hasMore: false, loadingOlder: false } as SessionSnapshot)
   const loadOlder = vi.fn(async () => {})

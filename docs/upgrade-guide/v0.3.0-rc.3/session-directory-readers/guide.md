@@ -3,17 +3,17 @@ kind: upgrade-guide
 description: "The Session Controller package removes the `/client/directories` entry point for Client plugins."
 ---
 
-# Read working directories through the Sessions service
+# Read working directories from a Session
 
 English | [中文](guide.zh.md)
 
 ## Change
 
-Client plugins that import `@deepseek-ai/dsh-api-session-controller/client/directories` can no longer resolve that module. The Sessions service now exposes the current working directory and includes directories in its list snapshots.
+Client plugins that import `@deepseek-ai/dsh-api-session-controller/client/directories` can no longer resolve that module. Directory reads now belong to `ISession`.
 
 ## Migration
 
-1. Remove the import and inject `sessions` if the plugin does not already request it.
-2. Replace `sessionDirectory(sessions, sessionId)` with `sessions.workingDirectoryOf(sessionId)` in action handlers. For `effectiveSessionDirectory(sessions, sessionId)`, pass `'execution'` as the second argument. For the host ID and directory, read the open Session’s `workingDirectoryHost` projection and import the `WorkingDirectoryHost` type from `@deepseek-ai/dsh-working-directory/types`.
-3. Replace `selectSessionDirectory(state, sessionId)` with `state.workingDirectoryBySession[sessionId]` in list readers, including `useSessions` selectors. Update test doubles for `ISessions` and `SessionListState` with the same method and field.
-4. Build the plugin and check that relative paths follow a Session when its working directory changes.
+1. Remove the old import. Use `ctx.sessions.binding(sessionId)?.session` to borrow a retained Session. For a list row without a binding, use step 3 without opening a Session.
+2. Replace `sessionDirectory(sessions, sessionId)`, `effectiveSessionDirectory(sessions, sessionId)` and `sessionWorkingDirectoryHost(sessions, sessionId)` with `session.workingDirectory()`, `session.executionWorkingDirectory()` and `session.workingDirectoryHost()`, respectively. The last method returns the remote host’s `{ id, cwd }` or `null`. Import the `WorkingDirectoryHost` type from `@deepseek-ai/dsh-api-session-controller/client`. Update `ISession` test doubles accordingly.
+3. Import the path helpers from `@deepseek-ai/dsh-util-workspace-path`. Replace `selectSessionDirectory(state, sessionId)` with `listedWorkingDirectory(state, sessionId)`. In Session components, subscribe with `resolveWorkingDirectory(useProjection('workingDirectory'), useSession(s => s.cwd))`.
+4. Build the plugin and check file previews after changing the working directory. With a remote execution host selected, check that `@` picks resolve to absolute paths on that host.

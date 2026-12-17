@@ -34,6 +34,7 @@ export type {
   SessionSearchResultItem,
   SessionProjectionSnapshot,
 } from './sessions/manager.ts'
+export type { WorkingDirectoryHost } from '@deepseek-ai/dsh-working-directory/types'
 export type { Session } from './sessions/session.ts'
 export type {
   ProjectionsBaseline,

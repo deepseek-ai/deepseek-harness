@@ -86,7 +86,7 @@ describe('OfficeRow', () => {
   const list = () => bindSnapshotSelector(createSnapshotStore<SessionListState>({
     ids: [SID],
     byId: { [SID]: { id: SID, displayTitle: 'r', running: false, retainedBy: {}, blank: false, updatedAt: 0, cwd: '/w/app' } },
-    phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {},
+    phase: 'ready', projectionsBySession: {},
   }))
   const props = (block: StartedToolCall | ToolResultNode): OfficeRowProps => ({
     useDisclosure, callId: 'c1', toolName: block.name,

@@ -30,7 +30,7 @@ function bench() {
     },
     sessionStatus: { mark: remoteMark },
   } as never)
-  const list = createSnapshotStore<SessionListState>({ ids: [], byId: {}, phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {} })
+  const list = createSnapshotStore<SessionListState>({ ids: [], byId: {}, phase: 'ready', projectionsBySession: {} })
   const sessions: Pick<ISessions, 'list' | 'binding'> = { list, binding: () => undefined }
   const pending = createSnapshotStore<ReadonlyMap<SessionId, SessionPendingInteraction>>(new Map())
   // The status table owns its reading model; this facade drives the most recently created one with a ready baseline.
@@ -188,7 +188,7 @@ describe('Session reading reminders', () => {
     const service = b.status()
     b.emitStatus(id, true)
     b.reading.set({ ready: true, items: { [id]: b.record(id, { completedTurn: 1 }) } })
-    b.list.set({ ids: [], byId: {}, phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {} })
+    b.list.set({ ids: [], byId: {}, phase: 'ready', projectionsBySession: {} })
     expect(service.getSnapshot().get(id)).toMatchObject({ running: undefined, completionUnread: true })
   })
 

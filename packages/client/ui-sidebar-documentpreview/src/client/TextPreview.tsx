@@ -27,7 +27,7 @@ import {
   FileTypeIcon, IconNowrapFillRegular, IconPauseOutlineRegular, IconPlayOutlineRegular,
   IconRefreshOutlineRegular, IconWrapFillRegular, Menu, Tooltip, classifyFileType,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
+import { pathPartsOf, resolveWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
 // The `files` page type's parameters travel with an open of that kind.
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
 import type { TextInjected } from './face.ts'
@@ -78,7 +78,7 @@ export type TextPreviewProps =
 export function TextPreview({
   useTabInfo, useResource, useStore, actions, loadPage, reloadPages,
   loadAll, reloadAll, prepareRenderer, useDocumentPreviews, renderSlot, renderFactorySlot, t,
-  addResource, setResources, useContextMenu, sessionId, useDirectoryPreviews, useSessions,
+  addResource, setResources, useContextMenu, sessionId, useDirectoryPreviews, useSession, useProjection,
 }: TextPreviewProps): ReactNode {
   const { tab, panel } = useTabInfo()
   const { getTriggerProps } = useContextMenu()
@@ -234,7 +234,7 @@ export function TextPreview({
   // lies outside the tree, is the tree's root itself, or carries a `..`
   // segment) — keeps this tab and the failure that says what could not be read.
   const directory = namesDirectory(meta.failure) || namesDirectory(current?.failure)
-  const cwd = useSessions(sessions => sessions.workingDirectoryBySession[sessionId])
+  const cwd = resolveWorkingDirectory(useProjection('workingDirectory'), useSession(s => s.cwd))
   const browsable = useDirectoryPreviews(registered => registered)
   const handOver = directory && browsable && revealableDirectory(file, sessionId, cwd)
   useEffect(() => {

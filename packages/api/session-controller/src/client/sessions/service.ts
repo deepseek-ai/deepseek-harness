@@ -18,7 +18,6 @@ import type {
 import type { SessionReferenceSource, SessionRetainFacet } from '../index.ts'
 import { createScope, scopeIdentityOf, scopeOf as scopeTagOf } from '../scope.ts'
 import { EMPTY_RETAIN_INFO, heldFacets, shiftRetention } from './facets.ts'
-import { sessionDirectory, workingDirectories } from './directories.ts'
 import { SessionManager } from './manager.ts'
 import type { SessionRemotes } from './remotes.ts'
 import type { SessionListPhase, SessionSearchResultItem, SessionProjectionSnapshot } from './manager.ts'
@@ -69,8 +68,6 @@ export interface SessionListState {
   phase: SessionListPhase
   /** Shared projection values and explicit-read state, including unopened Sessions. */
   projectionsBySession: Readonly<Record<SessionId, SessionProjectionSnapshot>>
-  /** Projected working directories with the original Session directory as fallback. */
-  readonly workingDirectoryBySession: Readonly<Partial<Record<SessionId, string>>>
 }
 
 /** Structured session-create failure. */
@@ -283,7 +280,7 @@ export class ClientSessions implements ISessions {
   ) {
     this.manager = new SessionManager(remote)
     this.list = createSnapshotStore<SessionListState>({
-      ids: [], byId: {}, phase: 'pending', projectionsBySession: {}, workingDirectoryBySession: {},
+      ids: [], byId: {}, phase: 'pending', projectionsBySession: {},
     })
     const disposeManagerProjection = this.manager.subscribe(() => { this.projectList() })
     rootCtx.effect(() => async () => {
@@ -354,10 +351,6 @@ export class ClientSessions implements ISessions {
       this.retainObservers.set(id, observer)
     }
     return observer.source
-  }
-
-  workingDirectoryOf(sessionId: SessionId, target?: 'local' | 'execution'): string | undefined {
-    return sessionDirectory(this, sessionId, target)
   }
 
   /**
@@ -640,6 +633,7 @@ export class ClientSessions implements ISessions {
   private materializeScope(id: SessionId): ScopeRecord {
     const { fiber, ctx } = createScope(this.rootCtx, id)
     const session = this.manager.get(id)
+    session.handleDirectory(this.list.getSnapshot().byId[id]?.cwd)
     // The Session owns its scoped dispatch point (host Agent.loopCtx mirror);
     // mint and bind are one step so a live scope record implies a bound actx.
     session.bindScope(ctx)
@@ -711,10 +705,11 @@ export class ClientSessions implements ISessions {
       }
     }
     for (const [id, record] of this.scopes) {
-      if (byId[id] !== undefined) continue
-      const address = this.manager.subagentAddress(id)
+      const row = byId[id]
+      const address = row === undefined ? this.manager.subagentAddress(id) : undefined
+      const previous = address === undefined ? undefined : previousById[id]
+      record.session.handleDirectory((row ?? previous)?.cwd)
       if (address === undefined) continue
-      const previous = previousById[id]
       const snapshot = record.session.getSnapshot()
       const projectionValues = this.manager.projectionValues(id)
       const projectedTitle = projectionValues?.title
@@ -730,8 +725,7 @@ export class ClientSessions implements ISessions {
         ...(title === undefined ? {} : { title, displayTitle: title }),
       }
     }
-    const workingDirectoryBySession = workingDirectories(byId, projectionsBySession)
-    this.list.set({ ids, byId, phase, projectionsBySession, workingDirectoryBySession })
+    this.list.set({ ids, byId, phase, projectionsBySession })
   }
 
   private startScopeDrop(

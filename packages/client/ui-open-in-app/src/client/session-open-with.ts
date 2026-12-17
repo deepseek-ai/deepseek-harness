@@ -1,4 +1,5 @@
 /** Application submenus for captured Sessions, shared by header and row menus. */
+import { listedWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ContextMenuTargetMap, MenuAction } from '@deepseek-ai/dsh-client-ui-context-menu/client'
@@ -22,7 +23,7 @@ export function registerSessionOpenWith(
 ): void {
   const resolve = ({ sessionId }: ContextMenuTargetMap['sessionHeader']): readonly MenuAction[] => {
     // The Session menu opens the checkout the Session works in, not the directory it was created in.
-    const directory = ctx.sessions.list.getSnapshot().workingDirectoryBySession[sessionId]
+    const directory = listedWorkingDirectory(ctx.sessions.list.getSnapshot(), sessionId)
     const applications = (controller.apps.getSnapshot() ?? []).flatMap((id) => {
       const key = APP_LABEL_KEY[id]
       return key === undefined ? [] : [{ id, name: t(key) }]

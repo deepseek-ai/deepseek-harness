@@ -3,17 +3,17 @@ kind: upgrade-guide
 description: "Session Controller 包移除了供客户端插件使用的 `/client/directories` 入口。"
 ---
 
-# 通过 Sessions 服务读取工作目录
+# 从单个 Session 读取工作目录
 
 [English](guide.md) | 中文
 
 ## 变更
 
-导入 `@deepseek-ai/dsh-api-session-controller/client/directories` 的客户端插件将无法解析该模块。Sessions 服务现可直接提供当前工作目录，列表快照也包含各 Session 的工作目录。
+导入 `@deepseek-ai/dsh-api-session-controller/client/directories` 的客户端插件将无法解析该模块。目录读取方法已移到 `ISession`。
 
 ## 迁移
 
-1. 删除该导入。若插件尚未声明依赖 `sessions`，请将其加入注入列表。
-2. 在操作处理函数中，将 `sessionDirectory(sessions, sessionId)` 改为 `sessions.workingDirectoryOf(sessionId)`。原来调用 `effectiveSessionDirectory(sessions, sessionId)` 的地方，请给新方法传入第二个参数 `'execution'`。如需主机标识和目录，请读取已打开 Session 的 `workingDirectoryHost` 投影，并从 `@deepseek-ai/dsh-working-directory/types` 导入 `WorkingDirectoryHost` 类型。
-3. 在读取列表的代码（包括 `useSessions` 选择器）中，将 `selectSessionDirectory(state, sessionId)` 改为 `state.workingDirectoryBySession[sessionId]`。为 `ISessions` 和 `SessionListState` 的测试替身补上对应的方法和字段。
-4. 构建插件，确认 Session 工作目录变化后，相对路径会按新目录解析。
+1. 删除旧导入。用 `ctx.sessions.binding(sessionId)?.session` 取得已持有的 Session。仅有列表行时，直接按第 3 步读取，不必打开会话。
+2. 将 `sessionDirectory(sessions, sessionId)`、`effectiveSessionDirectory(sessions, sessionId)` 和 `sessionWorkingDirectoryHost(sessions, sessionId)` 分别换成 `session.workingDirectory()`、`session.executionWorkingDirectory()` 和 `session.workingDirectoryHost()`。最后一个方法返回远程主机的 `{ id, cwd }` 或 `null`。`WorkingDirectoryHost` 类型从 `@deepseek-ai/dsh-api-session-controller/client` 导入。同步更新 `ISession` 测试替身。
+3. 从 `@deepseek-ai/dsh-util-workspace-path` 导入路径函数。将 `selectSessionDirectory(state, sessionId)` 换成 `listedWorkingDirectory(state, sessionId)`。在 Session 组件中用 `resolveWorkingDirectory(useProjection('workingDirectory'), useSession(s => s.cwd))` 订阅当前会话。
+4. 构建插件，切换工作目录后检查文件预览。选定远程执行主机时，确认 `@` 文件引用解析为主机上的绝对路径。

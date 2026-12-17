@@ -81,7 +81,6 @@ function mountFrame(windowWidth = frameWidth, content?: AppFrameProps['renderSlo
       },
     },
     phase: 'ready',
-    workingDirectoryBySession: {},
     projectionsBySession: {},
   })
   const workspaceState: WorkspaceSnapshot = {

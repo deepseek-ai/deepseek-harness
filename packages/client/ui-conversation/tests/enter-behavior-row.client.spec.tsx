@@ -23,7 +23,7 @@ afterEach(() => {
 
 function emptySessions() {
   return bindSnapshotSelector(createSnapshotStore<SessionListState>({
-    ids: [], byId: {}, phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {},
+    ids: [], byId: {}, phase: 'ready', projectionsBySession: {},
   }))
 }
 

@@ -34,7 +34,7 @@ const summary = (id: string, updatedAt: number, cwd?: string): SessionSummary =>
 const list = (...items: SessionSummary[]): SessionListState => ({
   ids: items.map(item => item.id),
   byId: Object.fromEntries(items.map(item => [item.id, item])),
-  phase: 'ready', workingDirectoryBySession: Object.fromEntries(items.map(item => [item.id, item.cwd])), projectionsBySession: {},
+  phase: 'ready', projectionsBySession: {},
 })
 const catalog = (...ids: string[]): SessionProjectionSnapshot => ({
   values: { subagentCatalog: ids.map(id => ({

@@ -88,7 +88,6 @@ function props(
       },
     },
     phase: 'ready',
-    workingDirectoryBySession: {},
     projectionsBySession: Object.fromEntries(Object.entries(catalogs).map(([id, catalog]) => [id, {
       state: catalog.state, error: catalog.error,
       values: {

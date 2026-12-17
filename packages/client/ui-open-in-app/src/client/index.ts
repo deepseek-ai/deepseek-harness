@@ -1,3 +1,4 @@
+import { listedWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
 import { IconFolderOpenOutlineRegular, IconCopyOutlineRegular, IconPanelLeftOutlineRegular, IconRightUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ContextMenuApplicationIcon, registerContextMenus } from './context-menus.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
@@ -78,7 +79,7 @@ export function apply(ctx: ClientContext): void {
     if (ctx.layout.panelInfo.getSnapshot().activePanelId !== null) return undefined
     const list = ctx.sessions.list.getSnapshot()
     const session = Object.values(list.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)
-    const root = session === undefined ? undefined : list.workingDirectoryBySession[session.id]
+    const root = session === undefined ? undefined : listedWorkingDirectory(list, session.id)
     const appId = controller.currentApp()
     return root && appId !== undefined ? { appId, path: root } : undefined
   }

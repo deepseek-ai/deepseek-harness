@@ -40,7 +40,7 @@ import type {
 import { formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar'
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types'
 import type { SessionReferenceMentionCandidate } from '@deepseek-ai/dsh-session-reference/types'
-import { abbreviateHomePath, fileAddressFor, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
+import { abbreviateHomePath, fileAddressFor, listedWorkingDirectory, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type ReferenceKey } from './locales.ts'
 import { registerReferenceMenu } from './context-menu.ts'
 import { registerSessionDrop } from './session-drop.ts'
@@ -68,6 +68,8 @@ export function apply(ctx: ClientContext): void {
   ctx.inject(['contextMenus', 'conversation'], (menuCtx) => { registerReferenceMenu(menuCtx, t) })
   ctx.inject(['conversation'], (dropCtx) => { registerSessionDrop(dropCtx, t) })
   const sessions = ctx.get('sessions') as ISessions
+  const localDirectory = (id: MentionSessionId) => sessions.binding(id)?.session.workingDirectory()
+    ?? listedWorkingDirectory(sessions.list.getSnapshot(), id)
   const presence = createPathPresence((sessionId, path, signal) => ctx.remote.workspaceFiles.stat(sessionId, path, signal))
   ctx.effect(() => () => { presence.dispose() }, 'ui-reference: mention path stats')
   const presenceFor = (sessionId: MentionSessionId): PathPresenceInjected => ({
@@ -80,9 +82,9 @@ export function apply(ctx: ClientContext): void {
       name: 'conversation.user.text.node', key: 'file', priority: 100, locale: NS,
       inject: (sessionId: UserTextNodeProps<'file'>['sessionId']): FileReferenceInjected => ({
         ...presenceFor(sessionId),
-        resolveFilePath: path => resolveWorkspacePath(sessions.workingDirectoryOf(sessionId), path),
+        resolveFilePath: path => resolveWorkspacePath(localDirectory(sessionId), path),
         openFile: (path) => {
-          ctx.sidebarRight.openResource(fileAddressFor(sessionId, sessions.workingDirectoryOf(sessionId), path))
+          ctx.sidebarRight.openResource(fileAddressFor(sessionId, localDirectory(sessionId), path))
         },
       }),
     }, FileReference)
@@ -158,7 +160,9 @@ export function apply(ctx: ClientContext): void {
         if (value.fileKind === 'directory' && action === 'drill') {
           return { text: value.mention, continue: true }
         }
-        const mention = absoluteMention(value.mention, sessions.workingDirectoryOf(session.sessionId, 'execution'))
+        const directory = sessions.binding(session.sessionId)?.session.executionWorkingDirectory()
+          ?? listedWorkingDirectory(sessions.list.getSnapshot(), session.sessionId)
+        const mention = absoluteMention(value.mention, directory)
         // The Host has just listed this path, so its sent echo renders as a chip without a stat.
         presence.confirm(session.sessionId, mentionPath(mention))
         return {
@@ -187,7 +191,7 @@ export function apply(ctx: ClientContext): void {
     openReference(session, { ref, appearance }) {
       if (appearance !== 'file') return false
       const path = mentionPath(ref)
-      ctx.sidebarRight.openResource(fileAddressFor(session.sessionId, sessions.workingDirectoryOf(session.sessionId), path))
+      ctx.sidebarRight.openResource(fileAddressFor(session.sessionId, localDirectory(session.sessionId), path))
       return true
     },
     codec: {

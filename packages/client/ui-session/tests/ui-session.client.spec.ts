@@ -44,7 +44,6 @@ function createSessionsBench(ctx: Context): SessionsBench {
     ids: [],
     byId: {},
     phase: 'ready',
-    workingDirectoryBySession: {},
     projectionsBySession: {},
   })
   const bindings = new Map<SessionId, SessionBinding>()

@@ -54,6 +54,9 @@ function fakeSession(): SessionFace {
   return {
     sessionId: SESSION_ID,
     projections: { faceOf: () => createSnapshotStore<unknown>(undefined) },
+    workingDirectory: () => snapshot.getSnapshot().cwd,
+    workingDirectoryHost: () => null,
+    executionWorkingDirectory: () => snapshot.getSnapshot().cwd,
     getSnapshot: () => snapshot.getSnapshot(),
     subscribe: listener => snapshot.subscribe(listener),
     beginSubmission: () => ({ requestId: 'test-req' as never, abandon: () => {} }),
@@ -86,7 +89,6 @@ function fakeSessions(ctx: Context): {
     ids: [],
     byId: {},
     phase: 'ready',
-    workingDirectoryBySession: {},
     projectionsBySession: {},
   })
   const reference = {
@@ -98,7 +100,6 @@ function fakeSessions(ctx: Context): {
   }
   const sessions: ISessions = {
     list,
-    workingDirectoryOf: id => list.getSnapshot().workingDirectoryBySession[id],
     searchResultLimit: 50,
     create: () => Promise.reject(new Error('unused fake Sessions operation')),
     retain: () => reference,

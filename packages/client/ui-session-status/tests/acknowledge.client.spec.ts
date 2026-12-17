@@ -49,7 +49,7 @@ function harness({ manual = false, completedTurn = 1, selected = true, ready = t
     id, displayTitle: 'Viewed', retainedBy: mainView ? { mainView: 1 } : {}, running: false, blank: false, updatedAt: 1,
   })
   const list = createSnapshotStore<SessionListState>({
-    ids: [id], phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {}, byId: { [id]: row(selected) },
+    ids: [id], phase: 'ready', projectionsBySession: {}, byId: { [id]: row(selected) },
   }, { flush: 'sync' })
   const bind = (): SessionBinding => ({ sessionId: id, session, eventSource: session.eventSource, ctx: ctx as AgentContext })
   let binding = bind()
