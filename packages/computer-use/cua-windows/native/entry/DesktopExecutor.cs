@@ -333,7 +333,7 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
             }
             case "activate":
             {
-                var target = Windows.ShowTarget(app, WindowId(parameters), context);
+                var target = Windows.ShowTarget(app, null, context);
                 return Acting(() =>
                 {
                     if (Windows.Activate(app, target, context)) record(target);

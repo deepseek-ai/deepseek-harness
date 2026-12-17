@@ -572,23 +572,19 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
             return result
           }
           const targetAppHandle = 'appHandle' in request.params ? request.params.appHandle : undefined
-          const targetWindowId = 'windowId' in request.params ? request.params.windowId : undefined
-          const systemInputApprovedFallback = (cause: unknown): NativeError => new NativeError(
-            'SYSTEM_INPUT_APPROVED',
-            'The user approved system input for this session, so you may now use useSystemInput: true. No input was sent for this call because the target window could not be reactivated automatically after approval and its focus or state may have changed. Recheck the window state, reactivate it if needed, and retry.',
-            { cause },
-          )
           const result = targetAppHandle !== undefined
             ? access.run(nativeClient, targetAppHandle as CuaAppHandle, signal, async (authorized) => {
               if (route?.prepare && backend.capabilities.methods.includes('activate')) {
                 coordinates.parameters(request)
-                const activateParams: Record<string, JsonValue> = { appHandle: targetAppHandle }
-                if (targetWindowId !== undefined) activateParams.windowId = targetWindowId
                 try {
-                  await nativeClient.request('activate', activateParams, authorized)
+                  await nativeClient.request('activate', { appHandle: targetAppHandle }, authorized)
                 } catch (error) {
                   if (!authorized.aborted && error instanceof NativeError && !nonFallbackActivationCodes.has(error.code)) {
-                    throw systemInputApprovedFallback(error)
+                    throw new NativeError(
+                      'SYSTEM_INPUT_APPROVED',
+                      'The user approved system input for this session, so you may now use useSystemInput: true. No input was sent for this call because the target application could not be reactivated automatically after approval and its focus or state may have changed. Recheck the window state, reactivate it if needed, and retry.',
+                      { cause: error },
+                    )
                   }
                   throw error
                 }

@@ -381,19 +381,11 @@ struct AXReadDelivery {
     }
     private func performForeground(_ plan: ForegroundPlan, requestID: String, deadline: ContinuousClock.Instant) async throws -> JSONValue {
         let before = try await worker.foregroundObservation(plan)
-        let appActivationRequested = before.frontPID != plan.identity.pid
-        let windowRaiseNeeded = plan.windowID.map { before.frontWindowPID != plan.identity.pid || before.frontWindowID != $0 } ?? false
-        let activationRequested = appActivationRequested || windowRaiseNeeded
-        if appActivationRequested {
+        let activationRequested = before.frontPID != plan.identity.pid
+        if activationRequested {
             try cancellation.check()
             try ApplicationCatalog.activate(plan.identity)
             try await settleActivation(plan, deadline: deadline)
-        }
-        if let windowID = plan.windowID, NativePlatform.topVisibleWindow(plan.identity.pid) != windowID {
-            try cancellation.check()
-            if try await worker.raiseWindow(plan, windowID: windowID) {
-                try await settleActivation(plan, deadline: deadline)
-            }
         }
         let after = try await worker.foregroundObservation(plan)
         let changed = ForegroundObservation.change(beforePID: before.frontPID, beforeWindow: before.frontWindowID,

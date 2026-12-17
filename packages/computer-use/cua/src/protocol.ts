@@ -111,7 +111,6 @@ export const SystemInputRequest = requestSchema(systemInputOption)
 
 /** Native resource fields supplied or completed by the Host before dispatch. */
 export const NativeResourceParameters = {
-  activate: z.object({ windowId: windowId.optional() }).strict(),
   getState: nativeTraversalLimits,
   drag: z.object({ durationMs: z.number().int().min(1).max(5000), steps: z.number().int().min(1).max(240) }).strict(),
   paste: z.object({ maxClipboardBytes: z.number().int().min(1024), pasteReadTimeoutMs: z.number().int().min(1).max(2 ** 31 - 1),

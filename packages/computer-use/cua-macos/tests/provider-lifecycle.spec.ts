@@ -1724,7 +1724,7 @@ it.each([true, false])('shares the system input decision for a system button wit
     expect(results.every(result => !result.isError)).toBe(true)
     expect(native.request.mock.calls.map(([method, params]) => [method, params.useSystemInput]))
       .toEqual([['activate', undefined], ['toggleMouse', true], ['mouseMove', true], ['toggleMouse', undefined]])
-    expect(native.request.mock.calls[0]?.[1]).toEqual({ appHandle: 'app-one', windowId: '7' })
+    expect(native.request.mock.calls[0]?.[1]).toEqual({ appHandle: 'app-one' })
     expect(routes).toEqual([['toggleMouse', true], ['mouseMove', true], ['toggleMouse', undefined]])
     f.handle.agent.cancel({ kind: 'user' })
     await f.handle.agent.whenIdle()
@@ -1754,7 +1754,7 @@ it.each([true, false])('asks before a system drag and shares the session decisio
     expect(hover.isError).toBe(false)
     expect(native.request.mock.calls.map(([method, params]) => [method, params.useSystemInput]))
       .toEqual([['activate', undefined], ['drag', true], ['mouseMove', true]])
-    expect(native.request.mock.calls[0]?.[1]).toEqual({ appHandle: 'app-one', windowId: '7' })
+    expect(native.request.mock.calls[0]?.[1]).toEqual({ appHandle: 'app-one' })
   } else {
     for (const result of [drag, hover]) expect(JSON.stringify(result.content)).toContain('SYSTEM_INPUT_DENIED')
     expect(native.request).not.toHaveBeenCalled()
@@ -1853,7 +1853,7 @@ it('drops dismissal, aborted answers and missing human answerers without allowin
   expect(JSON.stringify((await f.execute('mouseMove', physicalHover)).content)).toContain('SYSTEM_INPUT_APPROVAL_UNAVAILABLE')
 })
 
-it('implicitly activates the target window after system-input approval and reuses the session grant without reactivating', async () => {
+it('implicitly activates the target application after system-input approval and reuses the session grant without reactivating', async () => {
   const f = await hoverFixture()
   const order: string[] = []
   native.request.mockImplementation(async (method) => {
@@ -1867,14 +1867,14 @@ it('implicitly activates the target window after system-input approval and reuse
   const target = { appHandle: 'app-one', windowId: '7', mouseButton: 'left', direction: 'down', useSystemInput: true }
   expect((await f.execute('toggleMouse', target)).isError).toBe(false)
   expect(order).toEqual(['ask', 'native:activate', 'native:toggleMouse'])
-  expect(native.request).toHaveBeenNthCalledWith(1, 'activate', { appHandle: 'app-one', windowId: '7' }, expect.any(AbortSignal))
+  expect(native.request).toHaveBeenNthCalledWith(1, 'activate', { appHandle: 'app-one' }, expect.any(AbortSignal))
   // A second system-input call reuses the session grant without activating the target again.
   order.length = 0
   expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
   expect(order).toEqual(['native:mouseMove'])
 })
 
-it.each(['FOREGROUND_DENIED', 'NATIVE_ERROR', 'USER_ACTIVE', 'WINDOW_NOT_FOUND'] as const)(
+it.each(['AMBIGUOUS_WINDOW', 'FOREGROUND_DENIED', 'NATIVE_ERROR', 'USER_ACTIVE', 'WINDOW_NOT_FOUND'] as const)(
   'falls back to SYSTEM_INPUT_APPROVED when post-approval activation fails with %s',
   async (code) => {
     const f = await hoverFixture()
