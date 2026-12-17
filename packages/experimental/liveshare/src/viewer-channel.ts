@@ -18,7 +18,7 @@ export const LIVESHARE_VIEWER_GLOBAL = '__DSH_LIVESHARE_VIEWER__'
 /** One unary Host RPC the viewer asks the owner to perform. */
 export interface ViewerCallRequest {
   readonly op: 'call'
-  /** Absolute Connection channel path the client posted to, such as `/api/session/page`. */
+  /** Absolute Connection channel path the client posted to, such as `/api/session/events`. */
   readonly path: string
   /** Client request envelope the owner's gateway dispatch reads. */
   readonly body: unknown

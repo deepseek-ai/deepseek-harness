@@ -24,7 +24,7 @@
       "path": "../../core/system-prompt"
     },
     {
-      "path": "../../experimental/tool-exec-host"
+      "path": "../../experimental/exec-host-policy"
     },
     {
       "path": "../../session/working-directory"

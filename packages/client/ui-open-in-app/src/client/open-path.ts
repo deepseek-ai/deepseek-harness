@@ -4,8 +4,11 @@
  * are recorded per association class so menus can show them without waiting for the Host.
  */
 import { createSnapshotStore, type ObservableSnapshot, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { ClientRemote } from '@deepseek-ai/dsh-api-gateway/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { DesktopFileOpenRequest, NativeFileApplication } from '@deepseek-ai/dsh-api-remotes/client'
+// Merges the generated `desktopFiles` namespace into the Remote face.
+import type {} from '@deepseek-ai/dsh-api-workspace-files/remote'
 import type { OpenInAppOutcome, OpenInAppPathFailure } from './outcome.ts'
 
 type Applications = readonly NativeFileApplication[]
@@ -36,19 +39,8 @@ function sameApplications(left: Applications, right: Applications): boolean {
 /** What a path gesture asks of the Host desktop: the default application, or the file manager showing the file. */
 export type OpenInAppPathAction = 'open' | 'reveal'
 
-/** The slice of the Client Remote the path actions call. */
-export interface OpenInAppPathRemote {
-  readonly desktopFiles: {
-    /** Whether the Host can hand a workspace path to a native desktop. */
-    canOpen(): Promise<RemoteResult<boolean>>
-    /** Current registered file handlers and their default selection. */
-    applications(
-      request: { path: string }, signal?: AbortSignal,
-    ): Promise<RemoteResult<readonly NativeFileApplication[]>>
-    /** Open one Host path in its default application, or reveal it in the file manager. */
-    open(request: DesktopFileOpenRequest, signal?: AbortSignal): Promise<RemoteResult<unknown>>
-  }
-}
+/** The slice of the Client Remote the path actions call: the generated `desktopFiles` namespace. */
+export type OpenInAppPathRemote = Pick<ClientRemote, 'desktopFiles'>
 
 /**
  * Page-lifetime desktop availability, association answers, and the open/reveal carrier shared by every path control.

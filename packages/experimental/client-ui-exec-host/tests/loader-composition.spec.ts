@@ -11,7 +11,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Include, { parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import AgentRegistry from '@deepseek-ai/dsh-agent'
+import { createDetachedSession, registerScopedAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import ExecHostRegistry from '@deepseek-ai/dsh-exec-host'
 import * as SshConfigExecHost from '@deepseek-ai/dsh-exec-host-ssh-config'
@@ -23,7 +24,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as ToolExecHost from '@deepseek-ai/dsh-tool-exec-host'
+import * as ExecHostPolicy from '@deepseek-ai/dsh-exec-host-policy'
 import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
@@ -42,7 +43,7 @@ const rows = patches.flatMap(patch => patch.insert ?? [])
 const PLUGINS: Record<string, unknown> = {
   '@deepseek-ai/dsh-exec-host': ExecHostRegistry,
   '@deepseek-ai/dsh-exec-host-ssh-config': SshConfigExecHost,
-  '@deepseek-ai/dsh-tool-exec-host': ToolExecHost,
+  '@deepseek-ai/dsh-exec-host-policy': ExecHostPolicy,
   '@deepseek-ai/dsh-client-ui-exec-host': ExecHostOptionService,
 }
 
@@ -73,6 +74,7 @@ async function boot(): Promise<{ ctx: Context; profile: string; local: string }>
     '- name: cordis:session-projection',
     '- name: cordis:system-prompt', '  config:', "    personaPrefix: ''",
     '- name: cordis:tools',
+    '- name: cordis:agent',
     '- name: cordis:tool-registry-native',
     '- name: cordis:fs-local', '  config:', `    cwd: ${JSON.stringify(local)}`,
     '- name: cordis:working-directory', '  config:', `    defaultDirectory: ${JSON.stringify(local)}`,
@@ -94,6 +96,7 @@ async function boot(): Promise<{ ctx: Context; profile: string; local: string }>
   ctx.loader.builtins.include = Include
   Object.assign(ctx.loader.builtins, {
     'session-data': PersistedSessionDataService, 'session-projection': SessionProjectionRegistry, 'system-prompt': SystemPrompt, tools: ToolRuntime,
+    agent: AgentRegistry,
     'tool-registry-native': NativeRoot, 'fs-local': LocalFileSystem, 'working-directory': WorkingDirectory,
     subprocess: LocalSubprocess, sandbox: LocalSandbox, 'sandbox-policy': SandboxPolicy,
   })
@@ -112,10 +115,10 @@ describe('Execution Host bundle', () => {
     expect(rows.map(row => [row.id, row.name])).toEqual([
       ['exec-host', '@deepseek-ai/dsh-exec-host'],
       ['exec-host-ssh-config', '@deepseek-ai/dsh-exec-host-ssh-config'],
-      ['tool-exec-host', '@deepseek-ai/dsh-tool-exec-host'],
+      ['exec-host-policy', '@deepseek-ai/dsh-exec-host-policy'],
       ['client-ui-exec-host', '@deepseek-ai/dsh-client-ui-exec-host'],
     ])
-    // tool-exec-host keeps allowHostSwitch at false, and discovery reads the user's own SSH configuration.
+    // exec-host-policy runs in its default switch style, and discovery reads the user's own SSH configuration.
     expect(rows.filter(row => row.config !== undefined || row.disabled !== undefined)).toEqual([])
     for (const row of rows) {
       if (row.name !== manifest.name) expect(manifest.dependencies).toHaveProperty(row.name)
@@ -125,13 +128,15 @@ describe('Execution Host bundle', () => {
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-exec-host-ssh')
   })
 
-  it('offers each concrete SSH Host alias in the option without change_host, and unloads with the profile', async () => {
+  it('offers each concrete SSH Host alias in the option, no change_host to an Agent with one machine, and unloads with the profile', async () => {
     const { ctx, profile } = await boot()
     expect(ctx.execHosts.list()).toEqual([{ handle: 'ssh-dev', displayName: 'dev' }])
-    expect(ctx.toolExecHosts.hosts().map(host => [host.handle, host.local])).toEqual([['local', true], ['ssh-dev', false]])
-    expect(ctx.tools.getAll().map(tool => tool.name)).not.toContain('change_host')
 
     const session = await createDetachedSession(ctx, { id: brandString<SessionId>('exec-host-bundle') })
+    // The option gives a Session one machine, so its Agent's model has no host to switch to.
+    const agent = await registerScopedAgent(ctx, session)
+    expect(ctx.execHostPolicy.canSwitchHosts(session)).toBe(false)
+    expect(ctx.tools.getAll(agent).map(tool => tool.name)).not.toContain('change_host')
     await expect(ctx.execHostOption.state(session, AbortSignal.timeout(5_000))).resolves.toEqual({
       hosts: [{ handle: 'ssh-dev', displayName: 'dev' }], selection: null,
     })
@@ -145,6 +150,6 @@ describe('Execution Host bundle', () => {
     const fiber = ctx.loader.resolve(profile).fiber!
     ctx.loader.remove(profile)
     await fiber.await()
-    for (const service of ['execHosts', 'toolExecHosts', 'execHostOption'] as const) expect(ctx.get(service)).toBeUndefined()
+    for (const service of ['execHosts', 'execHostPolicy', 'execHostOption'] as const) expect(ctx.get(service)).toBeUndefined()
   }, 30_000)
 })

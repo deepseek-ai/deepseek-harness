@@ -1,4 +1,4 @@
-# Order delegation settlement before the subsequent workflow call.
+# Wait for each child to settle before the next parent request.
 - insert:
     - id: await-subagents
       name: '../../../packages/test-support/session-snapshot/tests/fixtures/subagent-settlement-barrier.ts'

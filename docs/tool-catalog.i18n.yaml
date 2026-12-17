@@ -9,8 +9,8 @@
   en: 066f9812e4654a0e
   zh: 856d14e1884d4efe
 /tool-schema-catalog/tool-package-map:
-  en: d7b7af09ac0e6687
-  zh: 3017dfa744b120f4
+  en: 180f5118b1bb9fdb
+  zh: 92dcd753a8b8adfd
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -186,17 +186,17 @@
   en: 3ba734ba7852cdd5
   zh: c6ce31ff2c195520
 /tool-schema-catalog/deepseek-ai-dsh-tool-fs-search/grep:
-  en: 94f9f3628410e6da
-  zh: b160926d39f0eff3
-/tool-schema-catalog/deepseek-ai-dsh-tool-exec-host:
-  en: 855071f3adac8dec
-  zh: 855071f3adac8dec
-/tool-schema-catalog/deepseek-ai-dsh-tool-exec-host/change-host:
-  en: 56b74f7c87fb4d92
-  zh: af3ff12e5cfd433b
-/tool-schema-catalog/deepseek-ai-dsh-tool-exec-host/list-host:
-  en: 43aeacc505debef9
-  zh: 54f252ae4d65ee1b
+  en: 2d261d2cfe7b233e
+  zh: 804797c85299a948
+/tool-schema-catalog/deepseek-ai-dsh-exec-host-policy:
+  en: 281bbcb1eb6f9e29
+  zh: 281bbcb1eb6f9e29
+/tool-schema-catalog/deepseek-ai-dsh-exec-host-policy/change-host:
+  en: 84fb595407efaf18
+  zh: 207065a13639f4e4
+/tool-schema-catalog/deepseek-ai-dsh-exec-host-policy/list-host:
+  en: 8288bf0550e58815
+  zh: ff341a075a2c753d
 /tool-schema-catalog/deepseek-ai-dsh-tool-terminal:
   en: 77501c1b592b6a88
   zh: 77501c1b592b6a88
@@ -258,14 +258,8 @@
   en: 32982123b1f0e5bc
   zh: 32982123b1f0e5bc
 /tool-schema-catalog/deepseek-ai-dsh-tool-lsp/lsp:
-  en: 877f1dc0f69e2038
-  zh: 5dda8001fb614315
-/tool-schema-catalog/deepseek-ai-dsh-tool-ralph:
-  en: 45bd083870e2c92d
-  zh: 45bd083870e2c92d
-/tool-schema-catalog/deepseek-ai-dsh-tool-ralph/ralph:
-  en: e97552156225cf10
-  zh: 9ea32b8485e950ec
+  en: 468276286506e646
+  zh: cdcfb750afd6067e
 /tool-schema-catalog/deepseek-ai-dsh-tool-skill:
   en: 927a5ac0974b7642
   zh: 927a5ac0974b7642
@@ -369,14 +363,8 @@
   en: fb9a393b6fe3523f
   zh: 02de205e99537ef2
 /tool-schema-catalog/deepseek-ai-dsh-experimental-tool-worktree/exit-worktree:
-  en: d0e4d70d5b5f607e
-  zh: 17000fe015d8d76a
-/tool-schema-catalog/deepseek-ai-dsh-tool-workflow:
-  en: bb38a9d29f46563c
-  zh: bb38a9d29f46563c
-/tool-schema-catalog/deepseek-ai-dsh-tool-workflow/workflow:
-  en: fdd667cfe21481e8
-  zh: 88864d3b958398a4
+  en: 180143b259339f1a
+  zh: 43bc33df5cf0b7a4
 /tool-schema-catalog/deepseek-ai-dsh-tool-workspace-dependencies:
   en: 96bffc40b80df4b8
   zh: 96bffc40b80df4b8

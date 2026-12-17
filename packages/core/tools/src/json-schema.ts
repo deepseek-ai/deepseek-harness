@@ -1,6 +1,6 @@
 /**
  * Enforced JSON Schema subset shared by tool outputs, generated PTC mode
- * types, subagents, and workflows. The subset accepts any JSON root, an
+ * types, and subagent structured outputs. The subset accepts any JSON root, an
  * annotation-only schema for unconstrained JSON, one scalar `type`, object
  * `properties`/`required`/boolean `additionalProperties`, array `items`,
  * type-correct scalar `enum`/`const`, and exact-one `oneOf`.
@@ -389,8 +389,7 @@ export function assertSupportedJsonSchema(schema: unknown): asserts schema is Js
 }
 
 /**
- * Assert the enforced subset plus the object-root constraint retained by
- * subagent and workflow structured outputs.
+ * Assert the enforced subset and the object root required for subagent structured outputs.
  * @param schema - untrusted caller-supplied schema.
  * @returns Assertion that the schema belongs to the supported subset and has an object root.
  */

@@ -12,7 +12,7 @@ The Python tool SDK originally let a provider change the program language while 
 
 `dsh-tool-registry-ptc` supports TypeScript only. It removes Python schema rendering and exports, language dispatch, completion presentation, and Python-specific binding exclusions. Unsupported providers fail during prompt assembly or execution through a PTC registry, or when a `PtcToolRegistry` is constructed with its own `runtime`. The PTC root selection remains active so an invalid provider cannot expose inherited native tools. TypeScript programs retain their SDK, parameters, explicit output selection, canonical nested results and cancellation behavior.
 
-The runtime service remains independent of tools. Its source-language descriptor lets each consumer check its own requirements; direct runtime and workflow consumers retain completion values. The Harness Python SDK, runtime wheels and other tools' Python environments have separate consumers and remain supported.
+The runtime service remains independent of tools. Its source-language descriptor lets each consumer check its own requirements; direct runtime consumers can retain completion values. The Harness Python SDK, runtime wheels and other tools' Python environments have separate consumers and remain supported.
 
 The [PTC foundation](../feature/2026-06-15-ptc.md) and [typed returns](../feature/2026-07-20-ptc-typed-tool-returns.md) remain active for their independent dispatch, durability and value semantics. Their language-specific facts follow this decision. The [archived language-dispatch decision](../../archived/feature/2026-07-31-ptc-language-dispatch.md) remains frozen history.
 

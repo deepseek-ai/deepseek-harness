@@ -1,19 +1,21 @@
-/** Reversible command-link ownership; operations never follow or overwrite a changed command entry. */
+/** Reversible command ownership; operations never follow or overwrite a changed command entry. */
 
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { constants } from 'node:fs'
-import { access, link, lstat, mkdir, readFile, readlink, rename, stat, symlink, unlink } from 'node:fs/promises'
+import { access, link, lstat, mkdir, readFile, readlink, realpath, rename, stat, symlink, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 
-/** Fixed installation locations supplied by the Desktop shell. */
-export interface FileCommandInstallation {
+/**
+ * macOS links destination to launcher, using linkHelper to preserve symlink identity.
+ * Linux writes script to destination and invokes launcher at runtime.
+ */
+export type FileCommandInstallation = {
   readonly destination: string
   readonly launcher: string
-  readonly linkHelper: string
-}
+} & ({ readonly linkHelper: string } | { readonly script: string })
 
 type Entry = { readonly kind: 'symlink'; readonly fingerprint: string; readonly target: string }
   | { readonly kind: 'missing' | 'file' | 'unsupported'; readonly fingerprint: string }
@@ -113,14 +115,36 @@ async function available(path: string): Promise<boolean> {
   }
 }
 
+// Replacing the entry used by the desktop launcher would make the script mount itself.
+async function checkImageLocation(options: FileCommandInstallation, entry: Entry): Promise<void> {
+  if (!('script' in options) || entry.kind === 'missing') return
+  const { launcher, destination } = options
+  const slot = join(await realpath(dirname(destination)), basename(destination))
+  let image: string
+  let target: string
+  try {
+    target = await readlink(launcher)
+    image = await realpath(launcher)
+    if (entry.kind === 'symlink' && isAbsolute(target)) target = join(await realpath(dirname(target)), basename(target))
+  } catch (error) {
+    if (['ENOENT', 'EINVAL'].includes((error as NodeJS.ErrnoException).code ?? '')) return
+    throw error
+  }
+  if (target === slot || image === slot) {
+    throw new CommandInstallationError('EIMAGECONFLICT', 'The AppImage occupies the command location.')
+  }
+}
+
 async function readSnapshot(options: FileCommandInstallation) {
   const entry = await readEntry(options.destination)
   const receipt = await readReceipt(options)
   const state: CommandInspection = {
     fingerprint: digest({ entry: entry.fingerprint, receipt }),
     destination: options.destination, launcher: options.launcher, kind: entry.kind,
-    managed: receipt !== undefined && entry.kind === 'symlink' && entry.target === receipt.launcher && entry.fingerprint === receipt.installedFingerprint,
-    available: await available(options.destination),
+    managed: receipt !== undefined && entry.fingerprint === receipt.installedFingerprint
+      && ('script' in options ? entry.kind === 'file' : entry.kind === 'symlink' && entry.target === receipt.launcher),
+    available: await available(options.destination) && (!('script' in options)
+      || (receipt?.launcher === options.launcher && await available(options.launcher))),
     ...entry.kind === 'symlink' ? { target: entry.target } : {},
     ...receipt?.backup === undefined ? {} : { backup: join(dirname(options.destination), receipt.backup.name) },
   }
@@ -133,7 +157,9 @@ async function readSnapshot(options: FileCommandInstallation) {
  * @returns A fingerprint to bind a later user decision to the observed entries.
  */
 export async function inspectFileCommand(options: FileCommandInstallation): Promise<CommandInspection> {
-  return (await readSnapshot(options)).state
+  const { entry, state } = await readSnapshot(options)
+  await checkImageLocation(options, entry)
+  return state
 }
 
 async function restoreEntry(options: FileCommandInstallation, source: string, destination: string, expected?: string): Promise<void> {
@@ -158,7 +184,7 @@ async function restoreEntry(options: FileCommandInstallation, source: string, de
 
 async function linkEntry(options: FileCommandInstallation, source: string, destination: string): Promise<void> {
   // macOS Node link() follows symlinks; linkat preserves their identity and refuses occupied destinations.
-  if (process.platform === 'darwin') await promisify(execFile)(options.linkHelper, [source, destination])
+  if (process.platform === 'darwin' && 'linkHelper' in options) await promisify(execFile)(options.linkHelper, [source, destination])
   else await link(source, destination)
 }
 
@@ -177,7 +203,7 @@ async function withdraw(options: FileCommandInstallation, destination: string, e
 }
 
 /**
- * Install or repair a link, keeping the previous launcher available for removal.
+ * Install or repair a link or executable script, keeping the previous launcher available for removal.
  * @param options - Fixed command destination and current installed launcher.
  * @param expected - Fingerprint displayed in the user's confirmation.
  * @returns Updated state and any older backup preserved after an external command replacement.
@@ -187,12 +213,14 @@ export async function installFileCommand(options: FileCommandInstallation, expec
   return withFileLock(receiptPath(options), async () => {
     const { state, entry, receipt } = await readSnapshot(options)
     if (state.fingerprint !== expected) throw new CommandInstallationError('ESTALE', 'The command changed after confirmation.')
+    await checkImageLocation(options, entry)
     if (!await available(options.launcher)) throw new CommandInstallationError('ENOENT', 'The installed launcher is unavailable.')
     const moved = await withdraw(options, options.destination, entry)
     const pending = join(dirname(options.destination), '.dsh-command-new-' + randomUUID())
     let created: Entry | undefined
     try {
-      await symlink(options.launcher, pending)
+      if ('script' in options) await writeFile(pending, options.script, { flag: 'wx', mode: 0o700 })
+      else await symlink(options.launcher, pending)
       created = await readEntry(pending)
       await linkEntry(options, pending, options.destination)
       const backup = state.managed || moved === undefined ? receipt?.backup
@@ -225,7 +253,7 @@ export async function installFileCommand(options: FileCommandInstallation, expec
 }
 
 /**
- * Remove only a recorded Desktop link and restore its unchanged previous entry.
+ * Remove only a recorded command entry and restore its unchanged previous entry.
  * @param options - Fixed command destination and current installed launcher.
  * @param expected - Fingerprint displayed when removal was requested.
  * @returns State after removal; an externally replaced command remains untouched.

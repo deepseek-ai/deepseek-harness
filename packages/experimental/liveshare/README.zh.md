@@ -131,7 +131,7 @@ Fork 请求绑定主体、分享、源会话、操作身份和已完成前缀。
 
 可选 `share-access-state` 帧及鉴权请求列表响应提供完整、带版本的 Liveshare 服务端授权。Host 独立保留 Owner 选择的模式，执行时使用两者中较窄的模式。所有完整请求列表读取，包括管理读取，都应用同一版本与 generation 校验；缺失授权使准入失效。首次发现撤权的请求收到 `403 viewer-not-authorized`，其它已撤权工作被取消。`share-viewer` 策略及 `agent/pre-step` 将接收 Session 绑定到分享源会话或该主体记录的分叉会话。排队外部输入在重启后仍刷新授权；已删除分享不能授权恢复的 Inbox 输入。快照字段见 [共享协议参考](../liveshare-protocol/README.zh.md)。
 
-查看流属于打开它的主体。通知与控制投影只暴露源会话及该主体的分叉会话；交互审批与提问留在 Host。`forkLineage` 是 LiveShare 自有 UI 投影，不是授权。读者访问快照中的逐会话 grant 独立于展示谱系，决定页面是否提供提示词与停止。
+查看流属于打开它的主体。通知与控制投影只暴露源会话及该主体的分叉会话；交互审批与提问留在 Host。查看者通过 `session/events` 读取历史。会话列表、follow 快照和 control 基线通过 `forkLineage` UI 投影标记查看者自己的分叉会话。读者访问快照中的逐会话 grant 独立于展示谱系，决定页面是否提供提示词与停止。
 
 外部 Liveshare 服务端的服务、存储、OAuth 提供方和部署保持独立归属。仅涉及 Owner 的测试位于本包；启动两端完整产品的测试留在上层 Liveshare 服务端集成中。
 

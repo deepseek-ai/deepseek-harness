@@ -38,6 +38,7 @@ permissions:
 # Desktop uses the same keychain search list and optional system proxy transaction.
 concurrency:
   group: macos-desktop-package
+  queue: max
   cancel-in-progress: false
 
 env:

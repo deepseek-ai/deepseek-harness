@@ -949,15 +949,15 @@ describe('UiWorkspaceService', () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const refused = new SessionCreateError(new RemoteError(
       'agent-preset/invalid',
-      'agent-presets: preset "broken" failed to mount: row "workflow-ptc" names a plugin that cannot be resolved',
-      { agentPreset: 'broken', reason: 'row "workflow-ptc" names a plugin that cannot be resolved' },
+      'agent-presets: preset "broken" failed to mount: row "missing-tool" names a plugin that cannot be resolved',
+      { agentPreset: 'broken', reason: 'row "missing-tool" names a plugin that cannot be resolved' },
     ), undefined)
     b.sessions.create.mockRejectedValueOnce(refused)
     b.uiWorkspace.startSession(wid('a'))
     await vi.waitFor(() => {
       expect(b.notify).toHaveBeenCalledExactlyOnceWith({
         kind: 'createFailed',
-        message: 'agent-preset/invalid: agent-presets: preset "broken" failed to mount: row "workflow-ptc" names a plugin that cannot be resolved',
+        message: 'agent-preset/invalid: agent-presets: preset "broken" failed to mount: row "missing-tool" names a plugin that cannot be resolved',
       })
     })
     expect(warning).toHaveBeenCalledExactlyOnceWith('new session failed:', refused)

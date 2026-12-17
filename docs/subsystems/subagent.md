@@ -6,7 +6,7 @@ The unified activation API manages local conversations and external executions. 
 
 ## Capabilities and activation requests
 
-Every backend uses startActivation. Capability flags validate request options; the `continuable` declaration selects local Agent creation, while `start` selects one external execution. The model-facing tool uses parent delivery. Workflow and code mode consumers can await caller results without injecting another parent message. Historical children with unavailable descriptors remain discoverable as `mode: 'unknown'` without granting continuation capabilities; the [package README](../../packages/subagent/subagent/README.md) defines catalog persistence.
+Every backend uses startActivation. Capability flags validate request options; the `continuable` declaration selects local Agent creation, while `start` selects one external execution. The model-facing tool uses parent delivery. Callers choosing `delivery: 'caller'` can await results without injecting another parent message. Historical children with unavailable descriptors remain discoverable as `mode: 'unknown'` without granting continuation capabilities; the [package README](../../packages/subagent/subagent/README.md) defines catalog persistence.
 
 Optional Host-chosen `cwd` selects the child's initial directory; a relative path resolves against the parent's current directory. Omitting it captures that directory at admission. The model-facing delegation tools pass no directory. Local child Sessions retain the parent's original project, and cold resume retains their logged directory state.
 
@@ -86,7 +86,11 @@ interface SubagentActivation {
  * shares these task options and defines its own label and cancellation policy.
  */
 interface SubagentStartRequest {
-  /** Initial child directory; relative paths resolve against the parent's current directory. Omitted inherits that directory at start. */
+  /**
+   * Initial child directory; relative paths resolve against the parent's current directory. Omitted inherits that
+   * directory at start. A local child that starts on its parent's execution host starts in its parent's directory:
+   * a `cwd` whose normalized path differs from that directory fails the start with `EXEC_HOST_CWD_UNSUPPORTED`.
+   */
   readonly cwd?: string
   /**
    * Independent preset id; omission joins the parent's current generation.
@@ -242,7 +246,7 @@ interface SubagentSelectModelReceipt {
 
 ## Durable enumeration
 
-The parent-owned `subagentCatalog` projection lists all local children and parent-delivery external children. Caller-delivery external executions leave membership and result collection to their caller; local workflow children remain discoverable after completion. External entries carry `mode: 'external'` and cannot open a child Session or accept follow-ups. Catalog entries record membership at creation without execution status. `list_agents` exposes the root and reachable continuable descendants with `running` or `inactive` activity; see the [control tool](../../packages/subagent/tool-subagent-control/README.md#list_agents).
+The parent-owned `subagentCatalog` projection lists all local children and parent-delivery external children. Caller-delivery external executions leave membership and result collection to their caller; local children remain discoverable after completion. External entries carry `mode: 'external'` and cannot open a child Session or accept follow-ups. Catalog entries record membership at creation without execution status. `list_agents` exposes the root and reachable continuable descendants with `running` or `inactive` activity; see the [control tool](../../packages/subagent/tool-subagent-control/README.md#list_agents).
 
 ## Results and backend handles
 

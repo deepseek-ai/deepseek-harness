@@ -8,7 +8,7 @@ import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import type {} from '@deepseek-ai/dsh-tool-exec-host'
+import type {} from '@deepseek-ai/dsh-exec-host-policy'
 import { WorkingDirectoryError } from '@deepseek-ai/dsh-working-directory'
 
 /** Cordis plugin name. */
@@ -43,7 +43,7 @@ export function apply(ctx: Context, config?: Config): void {
   const text = (agent: Agent): string => {
     let directory = ctx.workingDirectory.get(agent.session)
     // While the model cannot switch hosts, a selected execution host is the Agent's only machine.
-    if (ctx.get('toolExecHosts')?.allowHostSwitch === false) directory = ctx.workingDirectory.host(agent.session)?.cwd ?? directory
+    if (ctx.get('execHostPolicy')?.canSwitchHosts(agent.session) === false) directory = ctx.workingDirectory.host(agent.session)?.cwd ?? directory
     return `Current working directory: ${JSON.stringify(directory)}.`
   }
   ctx.systemPrompt.context({

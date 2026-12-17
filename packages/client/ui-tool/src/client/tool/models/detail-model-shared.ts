@@ -78,7 +78,7 @@ const FIELD_KEYS = {
   messageId: 'detail.field.messageId', status: 'detail.state', root: 'detail.field.root',
   pid: 'detail.field.pid', type: 'detail.field.type', time: 'detail.field.time',
   seq: 'detail.field.seq', turn: 'detail.field.turn', step: 'detail.field.step', callId: 'detail.field.callId',
-  agentsStarted: 'detail.field.agents', output: 'row.output', result: 'detail.field.result',
+  output: 'row.output', result: 'detail.field.result',
 } as const
 
 /**

@@ -2,7 +2,7 @@
 import { useMemo, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  DisclosureRow, IconAgentsOutlineRegular, IconApiOutlineRegular, IconBranchOutlineRegular, IconBrowseOutlineRegular,
+  DisclosureRow, IconAgentsOutlineRegular, IconApiOutlineRegular, IconBrowseOutlineRegular,
   IconChecklistOutlineRegular, IconClockOutlineRegular, IconCordisPluginOutlineRegular, IconCursorOutlineRegular,
   IconDeliverDocRegular, IconEditOutlineRegular, IconGlobeOutlineRegular, IconHubOutlineRegular,
   IconQuestionOutlineRegular, IconSearchOutlineRegular, IconSkillOutlineRegular, IconSparkleRegular, TextShimmer,
@@ -42,7 +42,6 @@ const ACTIVITY_ICONS: Record<SubCallActivity, ReactNode> = {
   skills: <IconSkillOutlineRegular size={14} />,
   deliverables: <IconDeliverDocRegular size={14} />,
   plugins: <IconCordisPluginOutlineRegular size={14} />,
-  workflows: <IconBranchOutlineRegular size={14} />,
 }
 
 type ProgramCallRowProps = Pick<ToolRowProps, 't'> & {

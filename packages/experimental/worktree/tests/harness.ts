@@ -69,6 +69,21 @@ export async function announcedAgent(ctx: Context, cwd: string, name = 'worktree
   return agent
 }
 
+/**
+ * An Agent whose Session's tool calls run on `host`, as a selection records them.
+ * @param ctx - context with the session projections.
+ * @param cwd - the Session's local directory.
+ * @param host - execution host the tool calls run on.
+ * @param name - Session and Agent identity.
+ * @returns the announced Agent, once its selection is recorded.
+ */
+export async function hostedAgent(ctx: Context, cwd: string, host: { readonly id: string; readonly cwd: string }, name = 'worktree-test'): Promise<Agent> {
+  const agent = await stubAgent(ctx, cwd, name)
+  agent.session.append('workspace-root/change', { cwd, host })
+  await registerTestAgent(ctx, agent)
+  return agent
+}
+
 export async function repository(parent = tmpdir()): Promise<string> {
   const path = await realpath(await mkdtemp(join(parent, 'dsh-worktree-')))
   try {

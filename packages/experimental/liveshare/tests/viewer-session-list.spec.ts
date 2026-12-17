@@ -13,8 +13,8 @@ import { READER, readerConnection } from './viewer-read-peers.ts'
 /** The Gateway's refusal of a call the reader's Peer may not make. */
 const denied = {
   ok: false,
-  error: { code: 'remote-access/denied', message: 'remote access: session/page: access denied (liveshare/read-only)',
-    details: { action: 'session/page', reason: 'liveshare/read-only' } },
+  error: { code: 'remote-access/denied', message: 'remote access: session/events: access denied (liveshare/read-only)',
+    details: { action: 'session/events', reason: 'liveshare/read-only' } },
 }
 
 /** An Owner that lists only the shared Session and refuses a page of any other. */
@@ -58,8 +58,8 @@ describe('Liveshare viewer session list', () => {
 
     const answer = await read.answer('share-1', {
       op: 'call',
-      path: '/api/session/page',
-      body: { type: 'client-request', rpcId: 'private-page', method: 'session/page',
+      path: '/api/session/events',
+      body: { type: 'client-request', rpcId: 'private-page', method: 'session/events',
         payload: { args: { request: { address: { kind: 'session', sessionId: 'private-session' }, throughSeq: 0 } } } },
     }, READER)
 

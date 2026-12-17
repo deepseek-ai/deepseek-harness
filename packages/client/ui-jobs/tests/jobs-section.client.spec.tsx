@@ -42,7 +42,7 @@ describe('jobActivities', () => {
       job({ id: 'j0' as JobView['id'], kind: 'bash', status: 'running' }),
       job({ id: 'j1' as JobView['id'], kind: 'pwsh', status: 'running', progress: 'compiling' }),
       job({ id: 'j1b' as JobView['id'], kind: 'pty-send', status: 'stopping' }),
-      job({ id: 'j1c' as JobView['id'], kind: 'workflow', status: 'running', label: 'deploy-release' }),
+      job({ id: 'j1c' as JobView['id'], kind: 'deploy', status: 'running', label: 'deploy-release' }),
       job({ id: 'j2a' as JobView['id'], status: 'completed', exitCode: 0, finishedAt: 1_700_000_003_000, output: { total: 4, earliest: 0 } }),
       job({ id: 'j2b' as JobView['id'], status: 'completed', exitCode: 2, finishedAt: 1_700_000_003_000, output: { total: 4, earliest: 0 } }),
       job({ id: 'j2c' as JobView['id'], status: 'completed', exitCode: 3, detail: 'exit code: 3', finishedAt: 1_700_000_003_000 }),
@@ -77,7 +77,7 @@ describe('jobActivities', () => {
       status: 'running',
       weight: undefined,
       action: { kind: 'expand' },
-      details: { title: 'workflow 任务', statusText: zh['status.running'], usage: undefined },
+      details: { title: 'deploy 任务', statusText: zh['status.running'], usage: undefined },
     })
     expect(rows[4]).toMatchObject({
       id: 'j2a',

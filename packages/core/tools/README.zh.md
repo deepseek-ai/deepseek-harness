@@ -64,7 +64,7 @@ ctx.tools.register(defineTool({
 
 定义中的 `guidance` 是既有工具只在该工具可用时显示的系统提示词段：`ctx.tools.register()` 在注册工具的同一个 effect 中注册该段，并且只有当查看方作用域的注册项解析出该定义时才原样渲染它；在随附的 Native 与 PTC 根注册表下，这意味着该作用域可以直接或在程序中调用该工具，因此限制或更近的同名定义会隐藏该段。以同一 `section` 命名的多个工具共享一个段，该段的文本会带上该作用域解析出的工具名称；这些工具必须声明相同的使用指引，因为由最近的注册作用域中最新的注册决定它。新增使用指引不被鼓励（[理由](../../../docs/core-guidelines/prompt.zh.md#p1)）；使用指引可以提及另一个插件的工具，而无需检查该工具是否存在。
 
-统一 schema DSL 支持 `string`、`number`、`integer`、`boolean`、`null`、`array`、`object`、仅供作者使用的 `json` 与恰好匹配一个分支的 `oneOf`；`InferValue` 在 16 层容器内保留精确类型，之后加宽为 `JsonValue`。原始 JSON Schema（`JsonSchemaNode`）是与 subagent、工作流和 MCP 共享的协议级对应类型。
+统一 schema DSL 支持 `string`、`number`、`integer`、`boolean`、`null`、`array`、`object`、仅供作者使用的 `json` 与恰好匹配一个分支的 `oneOf`；`InferValue` 在 16 层容器内保留精确类型，之后加宽为 `JsonValue`。原始 JSON Schema（`JsonSchemaNode`）是与 subagent 和 MCP 共享的协议级对应类型。
 
 <a id="compose-registries"></a>
 ### 组合注册表
@@ -99,7 +99,7 @@ ctx.tools.register(defineTool({
 
 ### 在执行主机上运行工具
 
-`ctx.tools.setHosts(registry)` 为发起调用的作用域及其下没有自己 host registry 的作用域选中一个执行主机注册表。`ctx.tools` 把各查询作用域选中的根（每次查询时解析）include 给它，因此它始终位于作用域选中的任何根之上，包括之后加载或重新加载的根；查找、声明和调用都经过它；它不得读取 `ctx.tools`。它派生的条目在 `origin` 中指明来源，并带有 `resolveHost(args, exec)`：准备阶段在参数快照之后、`tools/pre-execute` 之前调用它一次，选出一个 `ToolHostTarget`，即主机 `id` 和该主机上的工作目录 `cwd`；抛错则拒绝该调用。程序内的调用不绑定，而是继承以其 `parent` 令牌标识的调用的目标。`exec.host` 把目标交给策略、审批、工具体和结果观察者。工具声明 `host: 'bound'` 表示在选定的目标上运行，声明 `'explicit'` 表示它在自己的参数里接收主机，声明 `'independent'` 表示其调用不接收目标机器，因为调用效果不依赖任何机器，或者工具自行找到它读取的机器；`'explicit'` 和 `'independent'` 工具的调用从不指向任何主机。目标为某个主机的调用，除非其工具声明了 `'bound'`，都会在策略之前以 `HOST_UNSUPPORTED` 失败，不会回退到本地主机。[`@deepseek-ai/dsh-tool-exec-host`](../../experimental/tool-exec-host/README.zh.md) 为 `ctx.execHosts` 中的主机提供 host registry。
+`ctx.tools.setHosts(registry)` 为发起调用的作用域及其下没有自己 host registry 的作用域选中一个执行主机注册表。`ctx.tools` 把各查询作用域选中的根（每次查询时解析）include 给它，因此它始终位于作用域选中的任何根之上，包括之后加载或重新加载的根；查找、声明和调用都经过它；它不得读取 `ctx.tools`。它派生的条目在 `origin` 中指明来源，并带有 `resolveHost(args, exec)`：准备阶段在参数快照之后、`tools/pre-execute` 之前调用它一次，选出一个 `ToolHostTarget`，即主机 `id` 和该主机上的工作目录 `cwd`；抛错则拒绝该调用。程序内的调用不绑定，而是继承以其 `parent` 令牌标识的调用的目标。`exec.host` 把目标交给策略、审批、工具体和结果观察者。工具声明 `host: 'bound'` 表示在选定的目标上运行，声明 `'explicit'` 表示它在自己的参数里接收主机，声明 `'independent'` 表示其调用不接收目标机器，因为调用效果不依赖任何机器，或者工具自行找到它读取的机器；`'explicit'` 和 `'independent'` 工具的调用从不指向任何主机。目标为某个主机的调用，除非其工具声明了 `'bound'`，都会在策略之前以 `HOST_UNSUPPORTED` 失败，不会回退到本地主机。[`@deepseek-ai/dsh-exec-host-policy`](../../experimental/exec-host-policy/README.zh.md) 为 `ctx.execHosts` 中的主机提供 host registry。
 
 ### Host 展示描述
 
@@ -206,7 +206,7 @@ ctx.tools.register(defineTool({
 
 - **并发策略不是事件门禁**：`executionMode()` 直接读取已解析的工具定义；插件只能在自身拥有的定义上声明分类器。
 - **`tools/pre-execute` 有意不允许改写 `exec.arguments`**：否则日志记录与呈现的参数会与实际运行内容失去同步；改写设计记录在[拟议的 Agent Note](../../../.agents/notes/proposed/feature/2026-06-30-pre-tool-input-rewrite.zh.md)中。
-- **调用方定义的 subagent 与工作流结构化输出仍要求对象根**：这是消费方层面的守卫；共享 schema 词汇与工具输出支持任意 JSON 根。
+- **调用方定义的 subagent 结构化输出仍要求对象根**：这是消费方层面的守卫；共享 schema 词汇与工具输出支持任意 JSON 根。
 - **定义中的 `timeoutMs` 仅作声明之用**：注册表绝不会强制执行截止时间；要强制执行，必须使用 `@deepseek-ai/dsh-tool-call-timeout-policy` 包装层。
 - **部分工具提示词文本在该工具被限制时仍会保留**：只有定义中的 `guidance` 跟随工具的可用性。用 `systemPrompt.section()` 与工具分开注册的段（例如 bash 的段）在其插件加载期间一直保留。按 Agent 提供工具的提供方（Web、Plan、Office、Team）与 CUA 的段、委派深度上下文、subagent 身份上下文中的 `send_message` 与 `list_agents` 两行，以及 skill（技能）目录消息也是如此。
 

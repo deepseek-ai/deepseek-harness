@@ -8,7 +8,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { renderContextSnapshot, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
-import type { ToolExecHostService } from '@deepseek-ai/dsh-tool-exec-host'
+import type { ExecHostPolicyService } from '@deepseek-ai/dsh-exec-host-policy'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import * as WorkingDirectoryContext from '@deepseek-ai/dsh-working-directory-context'
 
@@ -151,10 +151,10 @@ describe('working-directory runtime context', () => {
     ['the selected host\'s directory while the model cannot switch hosts', false, true, '/srv/app'],
     ['the Session\'s directory while the model can switch hosts', true, true, undefined],
     ['the Session\'s directory while this machine is selected', false, false, undefined],
-    ['the Session\'s directory without the tool-exec-host service', undefined, true, undefined],
-  ] as const)('names %s', async (_name, allowHostSwitch, select, hostDirectory) => {
+    ['the Session\'s directory without the exec-host-policy service', undefined, true, undefined],
+  ] as const)('names %s', async (_name, canSwitch, select, hostDirectory) => {
     await using f = await fixture()
-    if (allowHostSwitch !== undefined) f.ctx.provide('toolExecHosts', { allowHostSwitch } satisfies Pick<ToolExecHostService, 'allowHostSwitch'>)
+    if (canSwitch !== undefined) f.ctx.provide('execHostPolicy', { canSwitchHosts: () => canSwitch } satisfies Pick<ExecHostPolicyService, 'canSwitchHosts'>)
     if (select) f.agent.session.append('workspace-root/change', { cwd: f.root, host: { id: 'build', cwd: '/srv/app' } })
     // The entry restored after a transform that removes it names the same directory.
     f.ctx.on('system-prompt/assemble', async (_assembly, _context, next) => ({ ...await next(), contexts: [] }))

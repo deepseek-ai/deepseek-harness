@@ -70,16 +70,16 @@ The old examples are historical comparisons of source-export consumers in the de
 // Old source delivery.
 import { TYPERT_REMOTE } from './remote.generated.ts'
 // Constructor: super(ctx, 'sessionController', { namespace: 'session', definitions: TYPERT_REMOTE })
-@Remote({ name: 'page', emitSourceDef: true, rejectUnknownFields: true })
-page(request: SessionPageRequest, signal: AbortSignal): Promise<SessionPage> {
-  return this.history.page(request, signal)
+@Remote({ name: 'events', emitSourceDef: true, rejectUnknownFields: true })
+events(request: SessionPageRequest, signal: AbortSignal): Promise<SessionEventsPage> {
+  return this.history.events(request, signal)
 }
 
 // Ordinary delivery; no generated-source import or constructor definitions.
 // Constructor: super(ctx, 'sessionController', { namespace: 'session' })
-@Remote({ name: 'page' })
-page(request: SessionPageRequest, signal: AbortSignal): Promise<SessionPage> {
-  return this.history.page(request, signal)
+@Remote({ name: 'events' })
+events(request: SessionPageRequest, signal: AbortSignal): Promise<SessionEventsPage> {
+  return this.history.events(request, signal)
 }
 ```
 
@@ -88,7 +88,7 @@ page(request: SessionPageRequest, signal: AbortSignal): Promise<SessionPage> {
 ```text
 import { TYPERT_REMOTE } from '@deepseek-ai/dsh-api-session-controller/remote'
 await ctx.remote.$mount(TYPERT_REMOTE)
-const result = await ctx.remote.session.page(request, signal)
+const result = await ctx.remote.session.events(request, signal)
 const stream = ctx.remote.session.follow(followRequest, signal)
 try {
   for await (const frame of stream) consume(frame)
@@ -102,7 +102,7 @@ try {
 ```text
 // Old selection.
 import { REMOTE_METHODS } from '@deepseek-ai/dsh-api-session-controller/remote-source'
-const page = REMOTE_METHODS['session/page']
+const events = REMOTE_METHODS['session/events']
 ```
 
 ```text
@@ -110,9 +110,9 @@ const page = REMOTE_METHODS['session/page']
 import { TYPERT_REMOTE } from '@deepseek-ai/dsh-api-session-controller/remote'
 import { isTypertRemoteMethod } from '@deepseek-ai/dsh-typert-protocol/remote-info'
 ctx.typert.remotes.register(TYPERT_REMOTE)
-const page = ctx.typert.remotes.get('session/page')
-if (page === undefined || !isTypertRemoteMethod(page)) {
-  throw new Error('session/page generated direct method is not loaded')
+const events = ctx.typert.remotes.get('session/events')
+if (events === undefined || !isTypertRemoteMethod(events)) {
+  throw new Error('session/events generated direct method is not loaded')
 }
 ```
 
@@ -121,43 +121,43 @@ The registration belongs to that plugin's fiber. Help uses `description` and `in
 **CLI input and dispatch.** After local `current` resolution and attachment preparation, either metadata access path uses the same invocation sequence:
 
 ```text
-if (page.mode === 'stream') throw new Error('session/page must be unary')
-const input = page.input({ strict: true })
+if (events.mode === 'stream') throw new Error('session/events must be unary')
+const input = events.input({ strict: true })
 const arguments_ = input.create().parse(raw)
-const result = await page.invoke(remote, arguments_, signal)
+const result = await events.invoke(remote, arguments_, signal)
 if (!result.ok) throw result.error
-const output = page.result.create().parse(result.value)
+const output = events.result.create().parse(result.value)
 ```
 
 **MCP discovery and calls.** Selection validates tool-specific requirements; generation itself does not require them.
 
 ```text
-const input = page.input({ strict: true })
-if (!page.description) throw new Error('session/page has no tool description')
-if (input.jsonSchema === undefined) throw new Error('session/page has no supported tool input schema')
+const input = events.input({ strict: true })
+if (!events.description) throw new Error('session/events has no tool description')
+if (input.jsonSchema === undefined) throw new Error('session/events has no supported tool input schema')
 const tool = {
-  name: 'remote_session_page',
-  description: page.description,
+  name: 'remote_session_events',
+  description: events.description,
   inputSchema: input.jsonSchema,
-  ...(page.result.jsonSchema === undefined ? {} : { outputSchema: page.result.jsonSchema }),
+  ...(events.result.jsonSchema === undefined ? {} : { outputSchema: events.result.jsonSchema }),
 }
 ```
 
 This compact object shows only the metadata dependency. The real MCP adapter retains its `{ arguments, current, content }` input and `{ ok, value }` / failure output envelopes. Listing requires no connection; calling performs intake, local preparation, parsing through `input.create()`, invocation, and output parsing. Optional output projection does not remove output validation.
 
-**Native tools.** Query `ctx.typert.local.get('session/page')` and narrow it with `isTypertRemoteMethod` instead of reading the source table. Native tools can select `method.input({ strict: true })` for matching parsing and input projection. Native registration still requires supported input and result projections, including core Tool's mandatory `output.schema`; optional MCP output projection is not sufficient here. Once the facade obtains a typed request, both designs execute the same local call:
+**Native tools.** Query `ctx.typert.local.get('session/events')` and narrow it with `isTypertRemoteMethod` instead of reading the source table. Native tools can select `method.input({ strict: true })` for matching parsing and input projection. Native registration still requires supported input and result projections, including core Tool's mandatory `output.schema`; optional MCP output projection is not sufficient here. Once the facade obtains a typed request, both designs execute the same local call:
 
 ```text
-const value = await ctx.sessionController.page(request, signal)
+const value = await ctx.sessionController.events(request, signal)
 ```
 
 **Independent consumers.** Read the ordinary info instance's typed index; no Registry is required:
 
 ```text
 import { TYPERT_REMOTE } from '@deepseek-ai/dsh-api-session-controller/remote'
-const page = TYPERT_REMOTE.methods['session/page']
-const arguments_ = page.input().create().parse(raw)
-const result = await page.invoke(remote, arguments_, signal)
+const events = TYPERT_REMOTE.methods['session/events']
+const arguments_ = events.input().create().parse(raw)
+const result = await events.invoke(remote, arguments_, signal)
 ```
 
 **Strict source startup.** Build ordinary artifacts, then use the supported source launcher:

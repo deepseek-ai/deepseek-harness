@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "referencia de archivo local",
-    "description": "Proporciona capacidades de búsqueda y referencia para archivos locales."
+    "description": "Proporciona capacidades de búsqueda y referencia para archivos en la máquina local o en el host de ejecución seleccionado."
   }
 }

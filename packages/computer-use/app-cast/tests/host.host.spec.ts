@@ -18,6 +18,7 @@ import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subpr
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import AppCast, { type AppCastOverlayData, type AppCastOverlaySource } from '../src/index.ts'
 import { Config } from '../src/config.ts'
+import { DesktopCapture } from '../src/host/desktop-capture.ts'
 import type { AppCastId, AppCastState } from '../src/types.ts'
 
 vi.mock('node:fs', async original => ({ ...await original<typeof import('node:fs')>(), existsSync: vi.fn() }))
@@ -313,6 +314,129 @@ test('a first visit to a menu opens its document, nested menus reuse it and anot
   expect(f.starts().map(command => command.windowId)).toEqual(['A', 'B'])
   expect(f.frames.channel).toHaveBeenCalledTimes(2)
   expect(f.stops()).toEqual([])
+})
+
+/** Each child resolves to itself on admission. A recheck sees the companion's current live captures. */
+function macViewer(limit = 3) {
+  const f = fixture(limit)
+  f.launcher()
+  const live = new Map<unknown, string>()
+  f.onCommand((cmd) => {
+    const id = String(cmd.windowId)
+    if (cmd.op === 'start') live.set(cmd.cast, id)
+    if (cmd.op === 'stop') live.delete(cmd.cast)
+    const windows = [...live.values()]
+    if (cmd.op === 'resolveWindow' && windows.includes(id) && windows.includes('A') && ['B', 'C'].includes(id)) {
+      f.send({ id: cmd.id, ok: true, result: { windowId: 'A' } })
+    } else f.answer(cmd)
+  })
+  return f
+}
+
+test('siblings keep their channels while a later parent covers them and reappear when it closes', async () => {
+  const f = macViewer(2)
+  await f.next()
+  await f.access('B')()
+  const b = await f.state('streaming')
+  await f.access('C')()
+  const siblings = await f.until(states => states.length === 2)
+  expect(siblings[0]).toEqual(b)
+  await f.access('A')()
+  const parent = await f.until(states => states[0]?.window?.title === 'Window A')
+  expect(parent).toHaveLength(1)
+  expect(f.stops()).toEqual([])
+  await f.service.dismiss(parent[0]!.id)
+  expect(await f.next()).toEqual(siblings)
+  expect(f.starts()).toHaveLength(3)
+  await f.access('X')()
+  const limited = await f.until(states => states.some(item => item.window?.title === 'Window X'))
+  expect(limited.map(item => item.window?.title)).toEqual(['Window C', 'Window X'])
+})
+
+test.each(['closes', 'expires'])('the parent overlay follows alternating visits and returns when the child %s', async (end) => {
+  if (end === 'expires') useClock()
+  const f = macViewer()
+  const pointer = overlaySource(f.ctx)
+  const targets = () => pointer.watch.mock.calls.filter(([target]) => target.documentId === 'A').map(([target]) => target.windowId)
+  await f.next()
+  await f.access('A')()
+  const parent = await f.state('streaming')
+  const finishChild = f.access('B')
+  await f.until(states => states.some(item => item.active))
+  await finishChild()
+  const finishParent = f.access('A')
+  await f.next()
+  expect(targets()).toEqual(['A', 'B', 'A'])
+  await f.access('B')()
+  await f.next()
+  expect(targets()).toEqual(['A', 'B', 'A', 'B'])
+  const stale = pointer.watch.mock.calls.at(-1)![1]
+  pointer.show(10)
+  expect((await f.next())[0]?.overlays?.[0]?.data).toEqual({ x: 10 })
+
+  if (end === 'expires') await vi.advanceTimersByTimeAsync(60000)
+  else f.send({ event: 'ended', cast: f.starts().find(cmd => cmd.windowId === 'B')!.cast, reason: 'window-closed' })
+  const restored = await f.until(() => f.frames.close.mock.calls.length === 1)
+  expect(restored).toEqual([{ ...parent, active: true }])
+  expect(targets()).toEqual(['A', 'B', 'A', 'B', 'A'])
+  pointer.show(20)
+  stale({ data: { x: 99 } })
+  expect((await f.next())[0]?.overlays?.[0]?.data).toEqual({ x: 20 })
+  await finishParent()
+})
+
+test('a child keeps its own operation and outlives the parent idle deadline', async () => {
+  useClock()
+  const run = vi.spyOn(DesktopCapture.prototype, 'run')
+  const f = macViewer()
+  const pointer = overlaySource(f.ctx)
+  await f.next()
+  await f.access('A')()
+  const a = await f.state('streaming')
+  const finish = f.access('B')
+  const covered = await f.until(states => states.some(item => item.active))
+  expect(covered).toEqual([{ ...a, active: true }])
+  expect(pointer.watch).toHaveBeenLastCalledWith({ sessionId: session, windowId: 'B', documentId: 'A' }, expect.any(Function))
+  await vi.advanceTimersByTimeAsync(60000)
+  expect((await f.next()).map(item => item.window?.title)).toEqual(['Window B'])
+  // A leaves the roster before its stop reply arrives over the socket. Advancing the clock would also time out that request.
+  await expect(run.mock.results[0]?.value).resolves.toBeUndefined()
+  await finish()
+  await vi.advanceTimersByTimeAsync(60000)
+  expect(await f.next()).toEqual([])
+})
+
+test.each(['failed', 'missing'])('a %s presentation recheck keeps the live preview', async (reason) => {
+  const f = macViewer()
+  await f.next()
+  await f.access('A')()
+  const a = await f.state('streaming')
+  f.onCommand((cmd) => {
+    if (cmd.op === 'resolveWindow' && cmd.windowId === 'A') {
+      if (reason === 'missing') f.send({ id: cmd.id, ok: true, result: { windowId: null } })
+      else f.send({ id: cmd.id, ok: false, error: { code: 'native-error', message: 'Lookup failed' } })
+    } else f.answer(cmd)
+  })
+  await f.access('X')()
+  const shown = await f.until(states => states.length === 2)
+  expect(shown[0]).toEqual(a)
+  expect(f.warn).toHaveBeenCalledTimes(reason === 'failed' ? 1 : 0)
+  expect(f.starts()).toHaveLength(2)
+})
+
+test('closing a parent during a recheck cancels the old selection and shows the child', async () => {
+  const f = macViewer()
+  await f.next()
+  await f.access('A')()
+  const a = await f.state('streaming')
+  const held = holdLookup(f, 'A')
+  await f.access('B')()
+  const visible = f.until(states => states[0]?.window?.title === 'Window B')
+  const command = await held
+  await f.service.dismiss(a.id)
+  expect(await visible).toHaveLength(1)
+  f.send({ id: command.id, ok: true, result: { windowId: 'A' } })
+  expect(f.warn).not.toHaveBeenCalled()
 })
 
 function useClock(): void {

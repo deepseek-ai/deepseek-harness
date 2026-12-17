@@ -10,7 +10,7 @@ import type { ToolCallBlock } from '@deepseek-ai/dsh-client-ui-chat/client'
  * generic "Tool call" row instead.
  */
 export type SubCallActivity = 'read' | 'search' | 'edit' | 'commands' | 'web' | 'agents' | 'plan' | 'questions'
-  | 'tasks' | 'sessions' | 'computer' | 'browser' | 'messages' | 'skills' | 'deliverables' | 'plugins' | 'workflows'
+  | 'tasks' | 'sessions' | 'computer' | 'browser' | 'messages' | 'skills' | 'deliverables' | 'plugins'
 
 /** Wire tool name -> activity, for the tools with a fixed name. */
 const TOOL_ACTIVITIES: Record<string, SubCallActivity> = {
@@ -115,8 +115,6 @@ const TOOL_ACTIVITIES: Record<string, SubCallActivity> = {
   cordis_inspect_self: 'plugins',
   cordis_package_inspect: 'plugins',
   cordis_runtime_inspect: 'plugins',
-  workflow: 'workflows',
-  ralph: 'workflows',
 }
 
 function toolActivity(toolName: string): SubCallActivity | undefined {

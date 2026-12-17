@@ -89,11 +89,12 @@ it('lists the servers of each tool\'s file by name, one tool at a time, imports 
   await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
   await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
   const panel = page.locator('[data-plugin-panel]')
-  await panel.getByRole('tab', { name: '连接器', exact: true }).click()
-  const section = panel.locator('[data-custom-servers]')
-  await section.getByText('还没有自定义服务器。').waitFor()
-
-  await panel.getByRole('button', { name: '导入 MCP 服务器', exact: true }).click()
+  const connectors = panel.locator('[data-mine-group="connectors"]')
+  const openImport = async (): Promise<void> => {
+    await connectors.getByRole('button', { name: '添加 MCP 服务器', exact: true }).click()
+    await page.getByRole('menuitem', { name: '导入 MCP 服务器', exact: true }).click()
+  }
+  await openImport()
   const dialog = page.getByRole('dialog', { name: '导入 MCP 服务器', exact: true })
   await dialog.getByText('只导入名称和 URL 或命令；请求头、环境变量和认证请在导入后设置', { exact: true }).waitFor()
   const tools = dialog.getByRole('group', { name: '来源', exact: true })
@@ -141,6 +142,8 @@ it('lists the servers of each tool\'s file by name, one tool at a time, imports 
   await dialog.getByText('已选 5 个', { exact: true }).waitFor()
   await confirm.click()
   await dialog.waitFor({ state: 'detached', timeout: 60_000 })
+  await panel.locator('[data-custom-server-page="docs"]').getByRole('heading', { name: '编辑 docs', exact: true }).waitFor()
+  expect(await connectors.getByRole('button', { name: 'docs', exact: true }).getAttribute('aria-current')).toBe('page')
 
   const item = (name: string, url: string) => ({
     id: `mcp-server-${name}`, name: SERVER_ROW, config: { serverName: name, transport: 'streamable-http', url, headers: {} },
@@ -151,12 +154,18 @@ it('lists the servers of each tool\'s file by name, one tool at a time, imports 
   ])
   expect(await patch()).not.toContain('fixture-token')
 
-  const row = (name: string) => section.locator(`[data-custom-server="${name}"]`)
-  await row('docs').getByText(docs.url, { exact: true }).waitFor()
-  await row('search').getByText(search.url, { exact: true }).waitFor()
-  await row('tracker').getByText(tracker.url, { exact: true }).waitFor()
-  await row('notes').getByText(notes.url, { exact: true }).waitFor()
-  await row('maps').getByText(maps.url, { exact: true }).waitFor()
+  const expand = connectors.getByRole('button', { name: /^展开其余/ })
+  if (await expand.count() > 0) await expand.click()
+  for (const [name, url] of [
+    ['docs', docs.url],
+    ['search', search.url],
+    ['tracker', tracker.url],
+    ['notes', notes.url],
+    ['maps', maps.url],
+  ] as const) {
+    await connectors.getByRole('button', { name, exact: true }).click()
+    await expect.poll(() => panel.locator('[data-custom-server-page]').getByRole('textbox', { name: 'URL', exact: true }).inputValue()).toBe(url)
+  }
   // The imported row connects without the token of its source entry.
   await expect.poll(() => docs.authorization.length, { timeout: 20_000 }).toBeGreaterThan(0)
   expect(docs.authorization.every(value => value === undefined)).toBe(true)
@@ -166,7 +175,7 @@ it('lists the servers of each tool\'s file by name, one tool at a time, imports 
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
     await dialog.waitFor({ state: 'detached' })
   }
-  await panel.getByRole('button', { name: '导入 MCP 服务器', exact: true }).click()
+  await openImport()
   await server('events').waitFor()
   expect(await tool('Claude Code').getAttribute('aria-pressed')).toBe('true')
   expect(await server('tracker').count()).toBe(0)
@@ -183,7 +192,7 @@ it('lists the servers of each tool\'s file by name, one tool at a time, imports 
     `url = "${search.url}"`,
     '',
   ].join('\n'))
-  await panel.getByRole('button', { name: '导入 MCP 服务器', exact: true }).click()
+  await openImport()
   await server('docs').waitFor()
   expect(await tool('Codex').getAttribute('aria-pressed')).toBe('true')
   expect(await server('docs').isDisabled()).toBe(true)

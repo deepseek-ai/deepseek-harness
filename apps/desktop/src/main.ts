@@ -9,7 +9,7 @@ import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-prod
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { installLinuxAppImageEntry } from './linux-appimage-entry.ts'
+import { adoptMovedAppImage, installLinuxAppImageEntry } from './linux-appimage-entry.ts'
 import { fileURLToPath } from 'node:url'
 import {
   app,
@@ -74,6 +74,14 @@ import { DesktopQuitConfirmation } from './quit-confirmation.ts'
 import { hasLinuxTrayHost, hasLinuxTrayItem } from './linux-tray.ts'
 import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
+
+let appImageWork = Promise.resolve()
+let canMoveImage = (): boolean => true
+
+function appImageDataHome(): string {
+  const data = process.env.XDG_DATA_HOME
+  return data && isAbsolute(data) ? data : join(app.getPath('home'), '.local', 'share')
+}
 
 let focusPrimaryWindow = (_secondLaunch?: boolean): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
@@ -459,6 +467,8 @@ async function main(): Promise<void> {
   let updateStoppedHost = false
   let updateStopFailure: DesktopHostUncleanExitError | undefined
   let updateState: DesktopUpdateState = { phase: 'idle' }
+  let appImagePathLocked = false
+  canMoveImage = () => !quitting && !shellInstallerOwnsQuit && !appImagePathLocked
   let channelState: DesktopChannelState | undefined
   const updatePresentation = (state: DesktopUpdateState) => ({ ...presentDesktopUpdate(state),
     ...(channelState?.error === undefined ? {} : { configurationError: channelState.error }) })
@@ -787,7 +797,10 @@ async function main(): Promise<void> {
       // The update lock rejects new HTTP requests, including analytics intake.
       await track('desktop_upgrade_install_restart_click', {})
       if (backend.host !== host) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
+      // Freeze new moves only after confirmation and drain moves accepted while the dialog was open.
+      appImagePathLocked = true
       try {
+        if (launchIdentity) await appImageWork
         const stillActive = await host.updateTasks('lock')
         if (stillActive && !active) throw new DesktopUpdatePreparationError('tasks-changed', locale.messages.updateTasksChanged)
         mandatoryUI?.preparingRestart(stillActive)
@@ -810,6 +823,7 @@ async function main(): Promise<void> {
         if (!updateStoppedHost) await host.updateTasks('unlock').catch((unlockError: unknown) => { console.error(unlockError) })
         throw error
       } finally {
+        appImagePathLocked = false
         requireCleanStop = false
       }
       return true
@@ -1324,6 +1338,7 @@ async function main(): Promise<void> {
     { type: 'separator' },
     { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
     ...process.platform === 'darwin' || process.platform === 'win32'
+      || (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE && process.getuid?.() !== 0)
       ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
     { type: 'separator' },
     ...development ? [
@@ -1669,13 +1684,12 @@ async function main(): Promise<void> {
     }
   }
   if (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE) {
-    const xdgData = process.env.XDG_DATA_HOME
-    const dataHome = xdgData && isAbsolute(xdgData) ? xdgData : join(app.getPath('home'), '.local', 'share')
-    try {
-      await installLinuxAppImageEntry(dataHome, process.env.APPIMAGE, process.resourcesPath)
-    } catch (error) {
+    appImageWork = appImageWork.then(async () => {
+      if (process.env.APPIMAGE) await installLinuxAppImageEntry(appImageDataHome(), process.env.APPIMAGE, process.resourcesPath)
+    }).catch((error: unknown) => {
       console.warn('Could not register the Linux AppImage desktop entry. Check desktop-file-utils (update-desktop-database) and XDG data directory permissions.', error)
-    }
+    })
+    await appImageWork
   } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
 
   focusPrimaryWindow = (secondLaunch = false) => {
@@ -1824,7 +1838,20 @@ async function main(): Promise<void> {
   publishUpdate(updateState)
 }
 
-const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow(true) })
+const launchIdentity = process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE
+  ? { appImagePath: process.env.APPIMAGE, appVersion: app.getVersion() } : undefined
+const ownsDesktopInstance = claimDesktopSingleInstance(app, (data) => {
+  if (!launchIdentity || !data || !canMoveImage()) {
+    focusPrimaryWindow(true)
+    return
+  }
+  appImageWork = appImageWork.then(async () => {
+    await adoptMovedAppImage(appImageDataHome(), launchIdentity.appVersion, data, process.env)
+  }).catch((error: unknown) => {
+    console.warn('Could not update the moved AppImage path.', error)
+  })
+  void appImageWork.then(() => { focusPrimaryWindow(true) })
+}, launchIdentity)
 
 if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
   const message = error instanceof Error ? error.message : String(error)

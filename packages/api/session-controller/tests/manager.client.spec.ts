@@ -861,7 +861,7 @@ describe('subagent catalogs', () => {
     })
     expect(remote.session.list).toHaveBeenCalledOnce()
     expect(remote.session.projections).not.toHaveBeenCalled()
-    expect(mock.log.requests('session/page')).toEqual([])
+    expect(mock.log.requests('session/events')).toEqual([])
   })
 
   it('keeps a catalog-discovered child address across identity resolution and status frames', async ({ mock, remote, start }) => {
@@ -913,7 +913,7 @@ describe('subagent catalogs', () => {
         turnWindow: { minMessages: 50, minTurns: 2 },
       },
     ])
-    expect(mock.log.requests('session/page')).toEqual([])
+    expect(mock.log.requests('session/events')).toEqual([])
     expect(remote.subagents.prompt.mock.calls.map(([request]) => request)).toEqual([
       {
         requestId: expect.any(String) as unknown as string,
@@ -923,7 +923,7 @@ describe('subagent catalogs', () => {
         clientTimeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
       },
     ])
-    expect(mock.log.requests('session/page')).toEqual([])
+    expect(mock.log.requests('session/events')).toEqual([])
     expect(remote.session.prompt.mock.calls.map(([request]) => request)).toEqual([])
     const listCalls = remote.session.projections.mock.calls.map(([request]) => request).length
     manager.handleSessionStatus(S2, false)
@@ -1567,13 +1567,13 @@ describe('connected generation', () => {
     const openedSession = manager.get(S1)
     await openedSession.open()
     manager.get(S2) // instantiated but never opened
-    const historyCallsBefore = remote.session.page.mock.calls.length
+    const historyCallsBefore = remote.session.events.mock.calls.length
     manager.handleConnected()
     await vi.waitFor(() => {
       expect(remote.session.list).toHaveBeenCalledOnce()
     })
     expect(remote.session.follow).toHaveBeenCalledOnce()
-    expect(remote.session.page).toHaveBeenCalledTimes(historyCallsBefore)
+    expect(remote.session.events).toHaveBeenCalledTimes(historyCallsBefore)
   })
 
   it('retains the durable parent address and refreshes that parent across reconnect', async ({ mock, remote }) => {

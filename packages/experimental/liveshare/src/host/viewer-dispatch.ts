@@ -81,8 +81,8 @@ export function requestedSessionId(envelope: unknown): string | undefined {
 }
 
 /**
- * The ordinary Session a `session/page` or `session/follow` request addresses.
- * @param envelope - Unary envelope or stream payload the viewer sent.
+ * The ordinary Session a `session/follow` request addresses.
+ * @param envelope - Stream payload the viewer sent.
  * @returns The Session id for a `session` address, or undefined for any other address.
  */
 export function requestedAddressSession(envelope: unknown): string | undefined {
@@ -395,11 +395,7 @@ export function createViewerDispatch(input: ViewerDispatchDeps): ViewerDispatch 
     const refusedAfter = lifecycle.shareRefusal(shareId, actor)
     if (refusedAfter !== undefined) return refusedAfter
     if (endpoint === 'session/list') return fork().annotateSessionList(answer, shareId, actor)
-    // A branch page states its own branch facts: the projection value a page learned from the session
-    // list is replaced by this Session's own baseline when the page opens it.
-    const requested = endpoint === 'session/page' ? requestedAddressSession(body) : undefined
-    const lineage = requested === undefined ? undefined : fork().lineageFor(shareId, requested, actor)
-    return lineage === undefined ? answer : fork().withLineageAnswer(answer, lineage)
+    return answer
   }
 
   const answerStreamOpen = async (

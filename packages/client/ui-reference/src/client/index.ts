@@ -26,7 +26,10 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
-import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
+import {
+  effectiveSessionDirectory,
+  sessionDirectory,
+} from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { relativeTime } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { UserTextNodeProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
@@ -159,7 +162,7 @@ export function apply(ctx: ClientContext): void {
         if (value.fileKind === 'directory' && action === 'drill') {
           return { text: value.mention, continue: true }
         }
-        const mention = absoluteMention(value.mention, sessionDirectory(sessions, session.sessionId))
+        const mention = absoluteMention(value.mention, effectiveSessionDirectory(sessions, session.sessionId))
         // The Host has just listed this path, so its sent echo renders as a chip without a stat.
         presence.confirm(session.sessionId, mentionPath(mention))
         return {

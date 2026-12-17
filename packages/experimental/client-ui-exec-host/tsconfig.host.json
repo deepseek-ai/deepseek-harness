@@ -20,7 +20,7 @@
       "path": "../../experimental/exec-host"
     },
     {
-      "path": "../../experimental/tool-exec-host"
+      "path": "../../experimental/exec-host-policy"
     },
     {
       "path": "../../fs/fs-exec-host"

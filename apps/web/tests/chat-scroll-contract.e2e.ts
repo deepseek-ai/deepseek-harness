@@ -25,7 +25,7 @@ import {
   webSnapshotMode,
   type WebScaffold,
 } from './scaffold.ts'
-import { expandOwningTurnProcess, newEnglishPage, openSettings, saveFailureShot } from './support.ts'
+import { expandOwningTurnProcess, isOlderSessionEventsRequest, newEnglishPage, openSettings, saveFailureShot } from './support.ts'
 
 const MODE = webSnapshotMode()
 const HISTORY_SESSION_ID = 'chat-scroll-history-e2e'
@@ -387,11 +387,12 @@ async function holdHistoryPages(page: Page): Promise<() => Promise<void>> {
   const gate = Promise.withResolvers<undefined>()
   const pending = new Set<Promise<void>>()
   const hold = (route: Route): Promise<void> => {
+    if (!isOlderSessionEventsRequest(route.request())) return route.continue()
     const work = gate.promise.then(() => route.continue())
     pending.add(work)
     return work.finally(() => { pending.delete(work) })
   }
-  await page.route('**/api/session/page', hold)
+  await page.route('**/api/session/events', hold)
   let released = false
   return async () => {
     if (released) return
@@ -401,7 +402,7 @@ async function holdHistoryPages(page: Page): Promise<() => Promise<void>> {
     // hold still pending lets Playwright handle that route itself, after which
     // the delayed continue() fails with "Route is already handled".
     while (pending.size > 0) await Promise.all([...pending])
-    await page.unroute('**/api/session/page', hold)
+    await page.unroute('**/api/session/events', hold)
   }
 }
 
@@ -1480,12 +1481,8 @@ describe('web e2e: long Chat scroll contract', () => {
       let releaseGate: (() => void) | undefined
       const gate = new Promise<void>((resolve) => { releaseGate = resolve })
       releaseHistory = () => { releaseGate?.() }
-      await world.page.route('**/api/session/page', async (route) => {
-        const request = route.request().postDataJSON() as {
-          method?: string
-          payload?: { args?: { request?: { beforeSeq?: number } } }
-        }
-        const historyRequest = request.method === 'session/page' && request.payload?.args?.request?.beforeSeq !== undefined
+      await world.page.route('**/api/session/events', async (route) => {
+        const historyRequest = isOlderSessionEventsRequest(route.request())
         if (historyRequest) historyRequests += 1
         if (!held && historyRequest) {
           held = true
@@ -1538,7 +1535,7 @@ describe('web e2e: long Chat scroll contract', () => {
       await settled
       await expect.poll(() => world.page.locator('[data-streaming="true"]').count(), { timeout: 15_000 }).toBe(0)
       await world.page.getByText(LIVE_TEXT_DONE, { exact: false }).last().waitFor({ timeout: 15_000 })
-      await world.page.unroute('**/api/session/page')
+      await world.page.unroute('**/api/session/events')
 
       let additionalPages = 0
       while (additionalPages < 8) {
@@ -1865,12 +1862,13 @@ describe('web e2e: long Chat scroll contract', () => {
       const pendingHistory = new Set<Promise<void>>()
       let historyHeld = false
       const holdHistory = (route: Route): Promise<void> => {
+        if (historyHeld || !isOlderSessionEventsRequest(route.request())) return route.continue()
         historyHeld = true
         const work = historyGate.promise.then(() => route.continue())
         pendingHistory.add(work)
         return work.finally(() => { pendingHistory.delete(work) })
       }
-      await world.page.route('**/api/session/page', holdHistory, { times: 1 })
+      await world.page.route('**/api/session/events', holdHistory)
       try {
         const beforeRows = await loadedFlowRows(world.page)
         await wheelToHistoryStart(world.page)
@@ -1881,7 +1879,7 @@ describe('web e2e: long Chat scroll contract', () => {
       } finally {
         historyGate.resolve(undefined)
         await Promise.all([...pendingHistory])
-        await world.page.unroute('**/api/session/page', holdHistory)
+        await world.page.unroute('**/api/session/events', holdHistory)
       }
       await expect.poll(async () => {
         const state = await world.page.locator('[data-chat-history]').getAttribute('data-chat-history')

@@ -816,6 +816,9 @@ class FaceAnalyzer {
       const sourcePath = sourcePathForExport(registration.root, target)
       const sourceFile = this.sourceFiles.get(realPath(sourcePath))
       if (sourceFile === undefined) {
+        // A shared package with separate Host and Client projects exposes only
+        // the exports whose source belongs to the selected face's project.
+        if (existsSync(sourcePath) && hasSplitFaceConfigs(registration.root)) continue
         throw new TypertAnalysisError(
           `typert(${this.face}): ${registration.name} export ${subpath} resolves to missing source ${sourcePath}`,
         )
@@ -3410,6 +3413,10 @@ function isWithin(path: string, root: string): boolean {
   const absolute = realPath(path)
   const parent = realPath(root)
   return absolute === parent || absolute.startsWith(parent + sep)
+}
+
+function hasSplitFaceConfigs(root: string): boolean {
+  return existsSync(join(root, 'tsconfig.host.json')) && existsSync(join(root, 'tsconfig.client.json'))
 }
 
 function slash(value: string): string {

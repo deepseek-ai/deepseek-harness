@@ -1684,26 +1684,6 @@
       "source": "packages/spill/spill/src/types.ts"
     },
     {
-      "doc": "docs/subsystems/workflow.md",
-      "symbol": "WorkflowStartRequest",
-      "source": "packages/workflow/workflow/src/runtime-types.ts"
-    },
-    {
-      "doc": "docs/subsystems/workflow.md",
-      "symbol": "WorkflowMeta",
-      "source": "packages/workflow/workflow/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/workflow.md",
-      "symbol": "WorkflowResult",
-      "source": "packages/workflow/workflow/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/workflow.md",
-      "symbol": "WorkflowRun",
-      "source": "packages/workflow/workflow/src/runtime-types.ts"
-    },
-    {
       "doc": "docs/subsystems/lsp.md",
       "symbol": "LspOperation",
       "source": "packages/lsp/lsp/src/types.ts"
@@ -1996,27 +1976,27 @@
     {
       "doc": "docs/subsystems/client-modules.md",
       "symbol": "WebBootEntry",
-      "source": "packages/client/modules/src/client/manifest.ts"
+      "source": "packages/client/modules/src/protocol.ts"
     },
     {
       "doc": "docs/subsystems/client-modules.md",
       "symbol": "WebBootBatchPhase",
-      "source": "packages/client/modules/src/client/manifest.ts"
+      "source": "packages/client/modules/src/protocol.ts"
     },
     {
       "doc": "docs/subsystems/client-modules.md",
       "symbol": "WebBootBatch",
-      "source": "packages/client/modules/src/client/manifest.ts"
+      "source": "packages/client/modules/src/protocol.ts"
     },
     {
       "doc": "docs/subsystems/client-modules.md",
       "symbol": "WebBootRelease",
-      "source": "packages/client/modules/src/client/manifest.ts"
+      "source": "packages/client/modules/src/protocol.ts"
     },
     {
       "doc": "docs/subsystems/client-modules.md",
       "symbol": "WebBootGraph",
-      "source": "packages/client/modules/src/client/manifest.ts"
+      "source": "packages/client/modules/src/protocol.ts"
     },
     {
       "doc": "docs/subsystems/client-modules.md",

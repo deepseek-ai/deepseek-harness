@@ -38,13 +38,15 @@ export interface SettingsFormProps {
   onSave: () => void
   /** Drop every staged edit; the form calls it when it leaves the page. */
   onDiscard: () => void
+  /** Remove the first direct child's top padding when the surrounding page owns the leading gap. */
+  flushStart?: boolean
   /** The plugin's controls. */
   children: ReactNode
 }
 
 /**
  * Render one plugin's settings form.
- * @param props - the form's copy and state, its controls, and the save and discard actions.
+ * @param props - the form's copy, state, controls, optional leading-inset normalization, and save and discard actions.
  * @returns the form, or the unavailable line while the namespace is not served.
  */
 export function SettingsForm(props: SettingsFormProps) {
@@ -55,7 +57,7 @@ export function SettingsForm(props: SettingsFormProps) {
   if (!state.available) return <p className={css.unavailable} role="status">{labels.unavailable}</p>
   const blocked = !state.dirty || state.invalid || state.saving
   return (
-    <div className={css.form}>
+    <div className={css.form} data-flush-start={props.flushStart || undefined}>
       {!state.writable ? <p className={css.readOnly} role="status">{labels.readOnly}</p> : null}
       {props.children}
       <div className={css.footer}>

@@ -145,12 +145,6 @@ function implementer(messages, parentId) {
 function lead(messages) {
   const names = calls(messages)
   const last = latestAssistantCalls(messages)
-  if (!names.includes('workflow')) {
-    return toolChunks([{ name: 'workflow', args: {
-      meta: { name: 'team-preflight', description: 'Check fresh workflow delegation alongside teammates.' },
-      script: 'return await agent("TEAM_WORKFLOW_CHILD");',
-    } }])
-  }
   const spawned = names.filter(name => name === 'subagent').length
   if (spawned === 0) {
     return toolChunks([{
@@ -180,7 +174,7 @@ function lead(messages) {
   if (last.includes('list_agents')) {
     const inactive = result.split('\n')
       .filter(row => row.includes('— Own deterministic ') && row.includes('[inactive]')).length
-    if (inactive >= 2) return textChunks('TEAM_WORKFLOW_OK: both teammates and dependent tasks completed.')
+    if (inactive >= 2) return textChunks('TEAM_TASKS_OK: both teammates and dependent tasks completed.')
     return toolChunks([{ name: hasNewCoordinationInput(messages) ? 'list_agents' : 'wait_agent',
       args: hasNewCoordinationInput(messages) ? {} : { timeout_ms: 10000 } }])
   }
@@ -194,18 +188,16 @@ class TeamFixtureAdapter extends LlmAdapter {
     const initial = options.messages.find(message => message.role === 'user'
       && ['user', 'agent-message'].includes(message.source.kind))
     const taskContent = initial?.source.kind === 'agent-message' ? initial.content.slice(1) : initial?.content
-    const workflowChild = taskContent?.[0]?.text === 'TEAM_WORKFLOW_CHILD'
     const context = options.messages.findLast(message => message.source?.kind === 'runtime-context')
     const section = name => context?.source.sections?.find(candidate => candidate.name === name)?.text
     const role = section('subagent:identity')
     const parentId = role?.match(/You are a subagent delegated by agent "([^"]+)"/u)?.[1]
     const task = taskContent?.filter(block => block.type === 'text').map(block => block.text).join('\n')
-    if (!workflowChild && (!tools.includes('subagent') || !tools.includes('workflow') || !tools.includes('team_task_create'))) {
-      throw new Error('Team profile is missing delegation, workflow, or task tools')
+    if (!tools.includes('subagent') || !tools.includes('team_task_create')) {
+      throw new Error('Team profile is missing delegation or task tools')
     }
     let chunks
-    if (workflowChild) chunks = textChunks('Fresh workflow child complete.')
-    else if (task?.startsWith('RESEARCHER_MARK:')) chunks = researcher(options.messages)
+    if (task?.startsWith('RESEARCHER_MARK:')) chunks = researcher(options.messages)
     else if (task?.startsWith('IMPLEMENTER_MARK:')) chunks = implementer(options.messages, parentId)
     else if (role?.startsWith('You are the root agent. Your name is')) chunks = lead(options.messages)
     else throw new Error('Team runtime context is missing a recognized identity')

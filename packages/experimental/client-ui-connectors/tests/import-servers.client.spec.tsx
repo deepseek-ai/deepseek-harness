@@ -10,7 +10,7 @@ import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { CustomServersState } from '../src/client/custom-servers-store.ts'
 import type { ImportPreview, ImportState, OpenImportState } from '../src/client/import-store.ts'
-import { ImportServersAction, type ImportServersActionProps } from '../src/client/ImportServersAction.tsx'
+import { ImportServersOverlay, type ImportServersOverlayProps } from '../src/client/ImportServersAction.tsx'
 import { ImportServersDialog } from '../src/client/ImportServersDialog.tsx'
 import { en, type ConnectorsLocaleKey } from '../src/client/locales.ts'
 import type { ImportBlock, ImportItem, ImportResult, ImportSource } from '../src/types.ts'
@@ -18,7 +18,7 @@ import type { ImportBlock, ImportItem, ImportResult, ImportSource } from '../src
 afterEach(cleanup)
 
 const t = ((key: ConnectorsLocaleKey, params?: Record<string, string>): string =>
-  Object.entries(params ?? {}).reduce<string>((text, [name, value]) => text.replaceAll(`{${name}}`, value), en[key])) as ImportServersActionProps['t']
+  Object.entries(params ?? {}).reduce<string>((text, [name, value]) => text.replaceAll(`{${name}}`, value), en[key])) as ImportServersOverlayProps['t']
 
 const CODEX_PATH = '/home/u/.codex/config.toml'
 const CLAUDE_PATH = '/home/u/.claude.json'
@@ -489,16 +489,16 @@ describe('ImportServersDialog', () => {
   })
 })
 
-const READY: CustomServersState = { status: 'ready', revision: 'r1', servers: [], saving: false, failure: undefined, probes: {} }
+const READY: CustomServersState = { status: 'ready', revision: 'r1', servers: [], saving: false, failure: undefined, probes: {}, pendingEnable: null }
 
-function renderAction(status: CustomServersState['status'], phase: ImportState = { phase: 'closed' }) {
+function renderOverlay(status: CustomServersState['status'], phase: ImportState = { phase: 'closed' }) {
   const customServers = createSnapshotStore<CustomServersState>({ ...READY, status })
   const imports = createSnapshotStore<ImportState>(phase)
   const actions = { openImport: vi.fn(), retryScan: vi.fn(), importPicked: vi.fn(), closeImport: vi.fn() }
   const props = {
-    t, setView: vi.fn(), ...actions, useCustomServers: bindSnapshotSelector(customServers), useImports: bindSnapshotSelector(imports),
-  } as ImportServersActionProps
-  const view = render(<ImportServersAction {...props} />)
+    t, ...actions, useCustomServers: bindSnapshotSelector(customServers), useImports: bindSnapshotSelector(imports),
+  } as ImportServersOverlayProps
+  const view = render(<ImportServersOverlay {...props} />)
   return {
     actions, view,
     setStatus: (next: CustomServersState['status']): void => { act(() => { customServers.set({ ...READY, status: next }) }) },
@@ -506,12 +506,10 @@ function renderAction(status: CustomServersState['status'], phase: ImportState =
   }
 }
 
-describe('ImportServersAction', () => {
-  it('opens the import from its button, before the servers are read as well, and shows the dialog until it is closed', () => {
-    const { actions, show } = renderAction('idle')
+describe('ImportServersOverlay', () => {
+  it('shows the import dialog while open, before the servers are read as well, and hides it when closed', () => {
+    const { actions, show } = renderOverlay('idle')
     expect(screen.queryByRole('dialog')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: en['import.action'] }))
-    expect(actions.openImport).toHaveBeenCalledOnce()
 
     show({ phase: 'failed', message: 'The profile is read-only.', stale: false })
     fireEvent.click(button(en.retry))
@@ -521,20 +519,16 @@ describe('ImportServersAction', () => {
     expect(actions.importPicked).toHaveBeenCalledExactlyOnceWith([pickOf('docs')])
     fireEvent.click(button(en['form.cancel']))
     expect(actions.closeImport).toHaveBeenCalledOnce()
-    // The button stays behind the open dialog.
-    expect(screen.getByRole('button', { name: en['import.action'], hidden: true })).toBeTruthy()
 
     show({ phase: 'closed' })
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.getByRole('button', { name: en['import.action'] })).toBeTruthy()
   })
 
   it('shows nothing while the profile cannot hold custom servers', () => {
-    const { view, setStatus } = renderAction('unavailable', { phase: 'scanning' })
+    const { view, setStatus } = renderOverlay('unavailable', { phase: 'scanning' })
     expect(view.container.innerHTML).toBe('')
     expect(screen.queryByRole('dialog')).toBeNull()
     setStatus('ready')
-    expect(screen.getByRole('button', { name: en['import.action'], hidden: true })).toBeTruthy()
     expect(dialog()).toBeTruthy()
   })
 })

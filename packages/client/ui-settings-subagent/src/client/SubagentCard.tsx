@@ -27,7 +27,7 @@ export function SubagentCard(props: SubagentCardProps) {
   if (props.view === 'summary') return t('subagentDescription')
   const state = subagentCardShell(limits, models)
   return (
-    <SettingsForm labels={formLabels(t)}
+    <SettingsForm flushStart labels={formLabels(t)}
       state={state} onSave={props.save} onDiscard={props.discard}>
       {limits.available
         ? (

@@ -185,7 +185,7 @@ export class PluginRecommendations extends TypertRemoteService {
     if (previous !== undefined && previous.phase !== 'failed' && previous.phase !== 'unconfirmed') return settled(previous)
     const { name: packageName } = proposal.details
     const names = [packageName]
-    if (CONNECTOR_BUNDLES.includes(packageName)) names.push(CONNECTORS_TAB_BUNDLE)
+    if (CONNECTOR_BUNDLES.some(bundle => bundle === packageName)) names.push(CONNECTORS_TAB_BUNDLE)
     const bundles = await this.ctx.pluginManager.listBundles({ names })
     const target = targetOf(bundles, packageName)
     if (target === undefined) return refused('unavailable')
