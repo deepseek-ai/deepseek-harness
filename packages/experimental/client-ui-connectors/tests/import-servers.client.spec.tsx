@@ -5,7 +5,7 @@
  * did not write every pick; the import action opens it.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { CustomServersState } from '../src/client/custom-servers-store.ts'
@@ -13,9 +13,20 @@ import type { ImportPreview, ImportState, OpenImportState } from '../src/client/
 import { ImportServersOverlay, type ImportServersOverlayProps } from '../src/client/ImportServersAction.tsx'
 import { ImportServersDialog } from '../src/client/ImportServersDialog.tsx'
 import { en, type ConnectorsLocaleKey } from '../src/client/locales.ts'
+import css from '../src/client/ImportServers.module.css'
 import type { ImportBlock, ImportItem, ImportResult, ImportSource } from '../src/types.ts'
 
 afterEach(cleanup)
+
+/** The behavior of the last scroll that `scrollTo` made. */
+let scrolledAs: ScrollBehavior | undefined
+// jsdom has no `scrollTo` on an element; this one moves `scrollLeft`, which `layOut` measures.
+Object.defineProperty(Element.prototype, 'scrollTo', {
+  value(this: Element, to: ScrollToOptions): void {
+    scrolledAs = to.behavior
+    this.scrollLeft = to.left as number
+  },
+})
 
 const t = ((key: ConnectorsLocaleKey, params?: Record<string, string>): string =>
   Object.entries(params ?? {}).reduce<string>((text, [name, value]) => text.replaceAll(`{${name}}`, value), en[key])) as ImportServersOverlayProps['t']
@@ -47,6 +58,71 @@ function renderDialog(state: OpenImportState) {
 
 const CODEX = en['import.source.codex']
 const CLAUDE = en['import.source.claude-code']
+const KIMI = en['import.source.kimi-code']
+const ZCODE = en['import.source.zcode']
+const ANTIGRAVITY = en['import.source.antigravity']
+
+/** The five files of a scan, the first with a server. */
+const fiveSources = (): ImportSource[] => [
+  codex(remote('docs')), claude(),
+  { kind: 'kimi-code', path: '/home/u/.kimi-code/mcp.json', state: 'read', servers: [local('notes')], held: 0 },
+  { kind: 'zcode', path: '/home/u/.zcode/cli/config.json', state: 'read', servers: [remote('maps')], held: 0 },
+  { kind: 'antigravity', path: '/home/u/.gemini/config/mcp_config.json', state: 'read', servers: [remote('search')], held: 0 },
+]
+
+/** The width a browser gives each source button. */
+const BUTTON_WIDTHS: Readonly<Record<string, number>> = { [CODEX]: 65, [CLAUDE]: 105, [KIMI]: 88, [ZCODE]: 66, [ANTIGRAVITY]: 93 }
+
+/**
+ * Lay the source buttons out as a browser does, since jsdom lays out nothing: on one line after the track's 4 pixel
+ * padding, 2 pixels apart, in a track of the given width that scrolls no further than its content.
+ * @returns the track's width, which a test changes.
+ */
+function layOut(width: number): { width: number } {
+  const room = { width }
+  let scrolled = 0
+  const widthOf = (element: Element): number => BUTTON_WIDTHS[element.textContent] ?? 0
+  const isTrack = (element: Element): boolean => element.classList.contains(css.track as string)
+  const content = 4 + Object.values(BUTTON_WIDTHS).reduce((sum, each) => sum + each + 2, -2) + 4
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) { return widthOf(this) })
+  vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
+    let left = 4
+    for (let before = this.previousElementSibling; before !== null; before = before.previousElementSibling) {
+      if (before instanceof HTMLButtonElement) left += widthOf(before) + 2
+    }
+    return left
+  })
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return isTrack(this) ? room.width : 0 })
+  vi.spyOn(Element.prototype, 'scrollLeft', 'get').mockImplementation(function (this: Element) { return isTrack(this) ? scrolled : 0 })
+  vi.spyOn(Element.prototype, 'scrollLeft', 'set').mockImplementation(function (this: Element, to: number) {
+    if (isTrack(this)) scrolled = Math.max(0, Math.min(to, content - room.width))
+  })
+  onTestFinished(() => { vi.restoreAllMocks() })
+  return room
+}
+
+/**
+ * Stand in for the browser's `ResizeObserver`, which jsdom lacks.
+ * @returns the observers that the renders create, each with what it observes and the call that reports a changed width.
+ */
+function watchWidths(): { resized: () => void; observed: Element[] }[] {
+  const observers: { resized: () => void; observed: Element[] }[] = []
+  vi.stubGlobal('ResizeObserver', class {
+    private readonly observed: Element[] = []
+    constructor(callback: () => void) { observers.push({ resized: callback, observed: this.observed }) }
+    observe(element: Element): void { this.observed.push(element) }
+    disconnect(): void { this.observed.length = 0 }
+  })
+  onTestFinished(() => { vi.unstubAllGlobals() })
+  return observers
+}
+
+/** Move focus to a button as the Tab key does. jsdom matches `:focus-visible` on no element, so the button answers. */
+function tabTo(button: HTMLElement): void {
+  const matches = button.matches.bind(button)
+  vi.spyOn(button, 'matches').mockImplementation(selector => selector === ':focus-visible' || matches(selector))
+  act(() => { button.focus() })
+}
 const BLOCKED = en['import.tag.blocked']
 const project = (folder: string): string => t('import.project', { project: folder })
 
@@ -56,6 +132,19 @@ const toolButtons = (): HTMLElement => within(dialog()).getByRole('group', { nam
 const toolButton = (tool: string): HTMLElement => within(toolButtons()).getByRole('button', { name: tool })
 /** The tool whose list shows. */
 const shown = (): string => within(toolButtons()).getByRole('button', { pressed: true }).textContent
+/** The track that holds the source buttons on one line. */
+const track = (): HTMLElement => toolButtons().firstElementChild as HTMLElement
+/** Where the thumb lies in the track, and whether it slides there. */
+function thumb(): { left: string; width: string; slides: boolean } {
+  const mark = track().querySelector('span[aria-hidden="true"]') as HTMLElement
+  return {
+    left: mark.style.getPropertyValue('--dsh-thumb-left'), width: mark.style.getPropertyValue('--dsh-thumb-width'),
+    slides: mark.classList.contains(css.slides as string),
+  }
+}
+/** The edges of the track that fade. */
+const faded = (): string[] => [['start', css.cutStart], ['end', css.cutEnd]].flatMap(([edge, name]) =>
+  track().classList.contains(name as string) ? [edge as string] : [])
 /** The list that shows, which its tool's button names. */
 const panel = (): HTMLElement => within(dialog()).getByRole('group', { name: shown() })
 /** Every list of the dialog, in the scan's order, with those that do not show. */
@@ -150,16 +239,90 @@ describe('ImportServersDialog', () => {
       codex(), claude(),
       { kind: 'kimi-code', path: '/home/u/.kimi-code/mcp.json', state: 'read', servers: [local('notes')], held: 0 },
       { kind: 'zcode', path: '/home/u/.zcode/cli/config.json', state: 'read', servers: [remote('maps')], held: 0 },
+      { kind: 'antigravity', path: '/home/u/.gemini/config/mcp_config.json', state: 'read', servers: [remote('search')], held: 0 },
     ]))
-    const kimi = en['import.source.kimi-code']
-    const zcode = en['import.source.zcode']
-    expect(within(toolButtons()).getAllByRole('button').map(item => item.textContent)).toEqual([CODEX, CLAUDE, kimi, zcode])
+    expect(within(toolButtons()).getAllByRole('button').map(item => item.textContent)).toEqual([CODEX, CLAUDE, KIMI, ZCODE, ANTIGRAVITY])
     // The dialog opens on the first file that holds a server.
-    expect(shown()).toBe(kimi)
+    expect(shown()).toBe(KIMI)
     expect(names()).toEqual(['notes'])
-    fireEvent.click(toolButton(zcode))
+    fireEvent.click(toolButton(ZCODE))
     expect(names()).toEqual(['maps'])
-    expect(panels()).toHaveLength(4)
+    fireEvent.click(toolButton(ANTIGRAVITY))
+    expect(names()).toEqual(['search'])
+    expect(panels()).toHaveLength(5)
+  })
+
+  it('lays the thumb under the pressed button when it opens, and slides it to the button a press chooses', () => {
+    layOut(500)
+    renderDialog(preview(fiveSources()))
+    // The buttons take 433 of the track's 500 pixels, so no edge fades.
+    expect(thumb()).toEqual({ left: '4px', width: '65px', slides: false })
+    expect(faded()).toEqual([])
+    fireEvent.click(toolButton(KIMI))
+    expect(thumb()).toEqual({ left: '178px', width: '88px', slides: true })
+    expect(track().scrollLeft).toBe(0)
+    expect(faded()).toEqual([])
+  })
+
+  it('keeps the buttons on one line in a track too narrow for them, fades an edge past which a button lies, and brings the pressed button to the middle', () => {
+    layOut(294)
+    renderDialog(preview(fiveSources()))
+    // The first button is pressed: the track rests at its start, and the buttons that do not fit lie past its end.
+    expect([track().scrollLeft, faded()]).toEqual([0, ['end']])
+    fireEvent.click(toolButton(KIMI))
+    expect([track().scrollLeft, faded()]).toEqual([75, ['start', 'end']])
+    fireEvent.click(toolButton(ANTIGRAVITY))
+    expect(thumb()).toEqual({ left: '336px', width: '93px', slides: true })
+    expect([track().scrollLeft, faded()]).toEqual([139, ['start']])
+    // A scroll by hand changes the edges that fade, and leaves the thumb with its button.
+    track().scrollLeft = 2
+    fireEvent.scroll(track())
+    expect(faded()).toEqual(['end'])
+    expect(thumb()).toEqual({ left: '336px', width: '93px', slides: true })
+  })
+
+  it('moves the thumb without a slide, and brings the pressed button back to the middle, when a width changes', () => {
+    const observers = watchWidths()
+    const room = layOut(500)
+    const { onClose } = renderDialog(preview(fiveSources()))
+    const [observer] = observers.filter(({ observed }) => observed.includes(track()))
+    expect(observer?.observed).toEqual([track(), ...within(toolButtons()).getAllByRole('button')])
+    fireEvent.click(toolButton(ANTIGRAVITY))
+    expect([thumb(), track().scrollLeft, faded()]).toEqual([{ left: '336px', width: '93px', slides: true }, 0, []])
+
+    room.width = 294
+    act(() => { observer?.resized() })
+    expect([thumb(), track().scrollLeft, faded()]).toEqual([{ left: '336px', width: '93px', slides: false }, 139, ['start']])
+    // The dialog stops watching the widths when it closes.
+    cleanup()
+    expect(observer?.observed).toEqual([])
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('brings a button to the middle of a narrow track at once when it takes keyboard focus, and leaves the thumb with the pressed button', () => {
+    layOut(294)
+    renderDialog(preview(fiveSources()))
+    // A pointer focuses the button it presses before the click: the track stays until the press.
+    act(() => { toolButton(ANTIGRAVITY).focus() })
+    expect([track().scrollLeft, scrolledAs]).toEqual([0, 'auto'])
+    tabTo(toolButton(KIMI))
+    expect([shown(), thumb(), track().scrollLeft, scrolledAs]).toEqual([CODEX, { left: '4px', width: '65px', slides: false }, 75, 'instant'])
+    // A press scrolls as the stylesheet says, which is a smooth scroll where motion is not reduced.
+    fireEvent.click(toolButton(KIMI))
+    expect([shown(), track().scrollLeft, scrolledAs]).toEqual([KIMI, 75, 'auto'])
+  })
+
+  it('keeps the button that shows keyboard focus in the middle, and the thumb with the pressed button, when a width changes', () => {
+    const observers = watchWidths()
+    const room = layOut(500)
+    renderDialog(preview(fiveSources()))
+    const [observer] = observers.filter(({ observed }) => observed.includes(track()))
+    tabTo(toolButton(ANTIGRAVITY))
+    expect(track().scrollLeft).toBe(0)
+
+    room.width = 294
+    act(() => { observer?.resized() })
+    expect([shown(), thumb(), track().scrollLeft]).toEqual([CODEX, { left: '4px', width: '65px', slides: false }, 139])
   })
 
   it('opens on the first file that holds a server, and says in a list\'s place why its file lists none', () => {

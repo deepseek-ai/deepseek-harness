@@ -1,17 +1,7 @@
 /**
- * Configuration schema and provider-profile validation for the pi-ai adapter.
- * Profiles are a dict keyed by provider route, so the composition base and a
- * user-settings layer merge per provider and the route set is structural.
- * A provider row configures one more route with the same profile fields,
- * written flat beside its route key.
- *
- * A route key is not required to name an installed pi-ai provider. When it does,
- * that provider's endpoint, protocol, display name, and model catalog are the
- * profile's defaults and the profile overrides them field by field; when it does
- * not, the profile is the whole provider declaration. Stored reads retain
- * catalog diagnostics beside serviceable models; writes validate every changed
- * provider before persistence. Self-contained profile constraints apply to both.
- *
+ * Validates dictionary and standalone provider profiles. Installed routes inherit catalog defaults. Keep
+ * usable models alongside diagnostics on read, but validate every changed profile before saving.
+ * @see [Configure provider routes](../README.md#configure-provider-routes)
  * @module dsh-llm-pi-ai/config
  */
 import type { Volatile } from '@deepseek-ai/cordis'

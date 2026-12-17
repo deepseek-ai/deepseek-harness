@@ -1,13 +1,7 @@
 /**
- * One Host `changes` subscription per Session and requested path, shared by
- * that target's open resources.
- *
- * The Host reports invalidations from filesystem watches and instrumented writes.
- * The feed opens the target stream when the first follower
- * arrives, hands each frame to the followers of its path, and disposes the
- * stream when the last follower leaves. A follower buffers target changes
- * until `stat` supplies its Host absolute path, then filters queued and live
- * frames by that path, with `\\` normalized to `/`.
+ * Share a changes stream per Session and requested path until its last follower leaves. Buffer
+ * invalidations until stat provides the Host's absolute path, then match normalized separators.
+ * @see [The change feed](../../README.md#the-change-feed)
  */
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceFileChange, WorkspaceFileWatchFrame } from '../types.ts'

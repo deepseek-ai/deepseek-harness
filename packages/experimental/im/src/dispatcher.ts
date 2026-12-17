@@ -1,23 +1,8 @@
 /**
- * Dispatchers: the innermost `im/message` listener, which hands a message no other listener handled to a dispatcher
- * session, plus the `im/resolve-chat` relaxation letting that session access any chat admitted by its active source.
- *
- * Contract:
- * - **Scope.** Only a message no other listener handled reaches it. An own message (`sender.self`) or a message that
- *   does not address the bot is ignored, matching the default when no dispatcher is configured.
- * - **Selection.** A message goes to the dispatcher of its admitting source (`source.dispatch`, session key
- *   `im:dispatcher:<source id>`); a message whose source has none is ignored.
- * - **One session per dispatcher.** Every message a dispatcher takes goes to its one hosted session, owner
- *   {@link DISPATCHER_OWNER}, composed from its config, with `chat` set to the first chat it hears (kept on later
- *   messages). Access to every chat admitted by its active source is granted through {@link ImDispatchers.resolveChat}
- *   on the `im/resolve-chat` waterfall instead of mutating per-chat binding arrays. A session recorded with another
- *   composition (agent preset, model route, working directory, tool restriction) is reset with reason
- *   {@link COMPOSITION_RESET_REASON} before the next message, so that message starts a session on the new one.
- * - **Delivery.** `event.deliver` keeps the host defaults (id = message key, content = the message, trigger = the
- *   message) with `mode: config.delivery`, `media: true`, and a `<im-chat …/>` header naming the chat, so the model
- *   knows which chat each message came from.
- * - **Prompt.** {@link ImDispatchers.guidance} is the text of the one dispatcher prompt section: the guidance of the
- *   dispatcher whose session the agent runs, and empty for every other agent.
+ * Routes otherwise unhandled addressed messages to one hosted Session per dispatching source. Chat access
+ * follows current source admission even though the Session keeps its first chat. Reset a stale composition
+ * before delivering the next message.
+ * @see [Dispatcher sessions](../README.md#dispatcher-sessions)
  */
 import { isAbsolute } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'

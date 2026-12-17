@@ -63,7 +63,7 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/experimental/office-frame-forwarding-bundle': { kind: 'none', reason: 'Desktop preview composition adds no model inputs or Session events.' },
   'packages/client/ui-entry-customization': { kind: 'none', reason: 'Controls browser launchers and prepares a reviewable Creator draft without submitting model input.' },
   'packages/experimental/client-ui-cot-translation': { kind: 'indirect', reason: 'The translator owns optional paid queries; normal Session activation delegates startup context to the preset.' },
-  'packages/experimental/client-ui-exec-host': { kind: 'indirect', reason: 'The bundle mounts exec-host-policy, which routes supported tool calls to the execution host selected in the option.' },
+  'packages/experimental/client-ui-exec-host': { kind: 'indirect', reason: 'The bundle mounts exec-host-policy, which routes supported tool calls to the execution host of the Session\'s workspace.' },
   'packages/computer-use/cua-animations': { kind: 'none', reason: 'Borders and pointers are drawn on the desktop for the person watching; the plugin contributes no model context, tools or Session events.' },
   'packages/shared-texture/frame-forwarding': { kind: 'none', reason: 'Native frame transport between Host plugins and the Desktop renderer; it contributes no model context or Session events.' },
   'packages/experimental/client-ui-office-frame-forwarding': { kind: 'none', reason: 'Office document interaction remains in Desktop UI and does not contribute model context or Session events.' },

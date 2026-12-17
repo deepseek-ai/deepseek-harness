@@ -1,18 +1,8 @@
 /**
- * The escalation vocabulary and choreography shared by every sandbox-enforcing
- * tool family (`@deepseek-ai/dsh-tool-bash`, `@deepseek-ai/dsh-tool-fs`): the
- * widening ladder, the argument-pairing validation, the model-facing
- * denial/hint markers, and {@link approveEscalation} — the ordered fail-closed
- * sequence that resolves a `sandbox_permissions` request through a
- * user-approval channel BEFORE anything executes. One home keeps the two
- * families' approval ordering and verbatim error texts from drifting apart.
- *
- * The channel is a minimal STRUCTURAL function shape ({@link EscalationAsk}),
- * not the approval service type: the tool layer — which owns the agent, the
- * call id, and the tool name — closes over `ctx.approval.request(...)` and
- * hands the closure down, so this package never depends on the approval or
- * agent packages.
- *
+ * Validates sandbox escalation requests and requires approval before execution. Tools supply {@link
+ * EscalationAsk} with the calling agent and tool identity so all families share the same ordering and
+ * refusal messages.
+ * @see [Denied calls and escalation](../README.md#denied-calls-and-escalation)
  * @module dsh-sandbox/escalation
  */
 

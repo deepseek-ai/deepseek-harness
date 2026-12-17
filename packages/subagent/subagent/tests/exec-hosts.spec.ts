@@ -73,7 +73,7 @@ async function fixture(script: Script, hosts?: readonly AllowedHost[]) {
     agentOptions: { provider: 'mock', model: 'mock' },
   })
   // The service records both without contacting a host, so these handles need no daemon.
-  if (hosts?.[0] !== undefined) useHosts(ctx, parent.session, hosts, hosts[0])
+  if (hosts?.[0] !== undefined) await useHosts(ctx, parent, hosts, hosts[0])
   // A completed turn gives a fork child an inherited prefix that holds the parent's records.
   parent.followup(createUserMessage({ content: [{ type: 'text', text: 'parent turn' }], source: { kind: 'user' } }))
   await parent.whenIdle()
@@ -81,9 +81,9 @@ async function fixture(script: Script, hosts?: readonly AllowedHost[]) {
 }
 
 /** Record the machines a Session may use and the one its tool calls run on, as a Host plugin does for a person. */
-function useHosts(ctx: Context, session: Session, hosts: readonly AllowedHost[], current: AllowedHost): void {
-  ctx.execHostPolicy.setAllowedHosts(session, hosts)
-  ctx.execHostPolicy.setCurrentHost(session, current)
+async function useHosts(ctx: Context, agent: Agent, hosts: readonly AllowedHost[], current: AllowedHost): Promise<void> {
+  ctx.execHostPolicy.setAllowedHosts(agent.session, hosts)
+  await ctx.execHostPolicy.setCurrentHost(agent, current)
 }
 
 /** The allowed-hosts lists and host selections among some events, in log order. */
@@ -121,7 +121,7 @@ describe('subagent execution hosts', () => {
     expect(ownRecords(child.session)).toEqual(provider === 'fork'
       ? { lists: [], selections: [] }
       : { lists: [[BUILD_HOST, LOCAL_HOST]], selections: ['build'] })
-    useHosts(ctx, parent.session, [LOCAL_HOST], LOCAL_HOST)
+    await useHosts(ctx, parent, [LOCAL_HOST], LOCAL_HOST)
     expect(ctx.execHostPolicy.allowedHosts(child.session)).toEqual([BUILD_HOST, LOCAL_HOST])
     expect(ctx.workingDirectory.host(child.session)).toEqual({ id: 'build', cwd: '/srv/app' })
     await run.dispose()
@@ -130,7 +130,7 @@ describe('subagent execution hosts', () => {
   it('gives a fork child the hosts its parent has when the delegation starts, over those its prefix inherited', async () => {
     const { ctx, parent } = await fixture([textResponse('child')], [BUILD_HOST, LOCAL_HOST])
     // The parent changes after the turn the child's prefix ends at.
-    useHosts(ctx, parent.session, [CI_HOST], CI_HOST)
+    await useHosts(ctx, parent, [CI_HOST], CI_HOST)
     const run = await start(ctx, 'fork', parent)
     await run.result
     const child = run.localAgent
@@ -144,7 +144,7 @@ describe('subagent execution hosts', () => {
 
   it('gives a fork child the local host its parent uses now over the host its prefix inherited', async () => {
     const { ctx, parent } = await fixture([textResponse('child')], [BUILD_HOST, LOCAL_HOST])
-    useHosts(ctx, parent.session, [LOCAL_HOST], LOCAL_HOST)
+    await useHosts(ctx, parent, [LOCAL_HOST], LOCAL_HOST)
     const run = await start(ctx, 'fork', parent)
     await run.result
     const child = run.localAgent
@@ -191,7 +191,7 @@ describe('subagent execution hosts', () => {
       meta: { cwd: `${origin}${sep}` },
       agentOptions: { provider: 'mock', model: 'mock' },
     })
-    useHosts(ctx, parent.session, [BUILD_HOST, LOCAL_HOST], BUILD_HOST)
+    await useHosts(ctx, parent, [BUILD_HOST, LOCAL_HOST], BUILD_HOST)
     const run = await start(ctx, 'spawn', parent)
     await run.result
     expect(ctx.workingDirectory.host(run.localAgent.session)).toEqual({ id: 'build', cwd: '/srv/app' })
@@ -217,7 +217,7 @@ describe('subagent execution hosts', () => {
       delivery: 'caller', provider: 'spawn', label: 'continuable child', parent, prompt: [{ type: 'text', text: 'child' }], signal,
     })
     await settled(ctx, started.childId)
-    useHosts(ctx, parent.session, [LOCAL_HOST], LOCAL_HOST)
+    await useHosts(ctx, parent, [LOCAL_HOST], LOCAL_HOST)
     await ctx.subagents.sendMessage(parent, started.childId, [{ type: 'text', text: 'continue' }], { signal })
     await settled(ctx, started.childId)
     using observed = await ctx.sessionQuery.observeSession(started.childId)

@@ -1,12 +1,7 @@
 /**
- * Model-facing `job_output`, `job_list`, and `job_kill` tools over
- * `ctx.jobs`. Loading the plugin attaches the controller required by
- * producers. It also delivers completions the model has not already
- * collected to the owning agent: injected into a busy owner's next step, or
- * opening a turn on an idle one under the default `wakeup` delivery, unbounded
- * unless `maxConsecutiveWakes` caps it per owner. A notice carries the job's
- * output and result when it fits `inlineOutputBytes`, and `job_output`
- * withdraws a notice still pending.
+ * Registers job controls and delivers uncollected completions to the owning agent. Reading output
+ * withdraws a pending notice. Only wake idle owners within their configured wake limit.
+ * @see [Completion notices](../README.md#completion-notices)
  * @module @deepseek-ai/dsh-tool-jobs
  */
 

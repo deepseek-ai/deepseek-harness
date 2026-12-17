@@ -1,14 +1,7 @@
 /**
- * How one agent log accounts for the work it consumed.
- *
- * The turn and step vocabulary alone cannot answer this. A turn that stops
- * before its first step leaves a `turn/end` shaped exactly like the balanced
- * no-op turns a rejection or an empty claim produces, so reading turns in
- * isolation either credits cut-short work as finished or convicts every no-op.
- * The missing fact is the inbox's own record: {@link Inbox} logs each mutation
- * with `removedCount` and marks a cancellation `outcome: 'canceled'`, which
- * separates a turn claiming its input from work being dropped unrun.
- *
+ * Use Inbox removals and cancellation outcomes to distinguish consumed input from dropped work. A turn
+ * ending before its first step can also represent an empty or rejected claim.
+ * @see [Durable inbox](../README.md#durable-inbox)
  * @module @deepseek-ai/dsh-agent/consumed-work
  */
 

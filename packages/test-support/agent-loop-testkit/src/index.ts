@@ -86,14 +86,14 @@ export function registerTestAgent(ctx: Context, agent: Agent): ReturnType<Contex
 }
 
 /**
- * Register an Agent over one Session whose `ctx` carries its own scope, as the Agent loop mints it. Registrations
- * through that `ctx`, such as a tool restriction, apply to this Agent alone.
- * @param ctx - context with the `agents` and `tools` services.
+ * Create an Agent over one Session whose `ctx` carries its own scope, as the Agent loop mints it, without registering
+ * it. Registrations through that `ctx`, such as a tool restriction, apply to this Agent alone.
+ * @param ctx - context with the `tools` service.
  * @param session - the Agent's Session, whose id the Agent takes.
  * @param options - model options of the Agent.
- * @returns the registered Agent, announced with `agent/created`.
+ * @returns the Agent, which the caller enters and announces.
  */
-export async function registerScopedAgent(ctx: Context, session: Session, options: Agent['options'] = {}): Promise<Agent> {
+export async function scopedAgent(ctx: Context, session: Session, options: Agent['options'] = {}): Promise<Agent> {
   // Minted below, before the Agent leaves this function.
   let scoped!: Context
   const value: Agent = {
@@ -105,6 +105,18 @@ export async function registerScopedAgent(ctx: Context, session: Session, option
   }
   // A scope inherits the dependency API of the plugin that mints it.
   await ctx.plugin(Object.assign((inner: Context) => { scoped = createScope(inner, value).ctx }, { inject: ['tools'] }))
+  return value
+}
+
+/**
+ * Register an Agent over one Session, as {@link scopedAgent} creates it.
+ * @param ctx - context with the `agents` and `tools` services.
+ * @param session - the Agent's Session, whose id the Agent takes.
+ * @param options - model options of the Agent.
+ * @returns the registered Agent, announced with `agent/created`.
+ */
+export async function registerScopedAgent(ctx: Context, session: Session, options: Agent['options'] = {}): Promise<Agent> {
+  const value = await scopedAgent(ctx, session, options)
   await registerTestAgent(ctx, value)
   return value
 }

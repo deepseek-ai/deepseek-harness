@@ -1,14 +1,7 @@
 /**
- * The sandbox API shared by the mutating file tools: the per-call policy
- * resolution, the advertised escalation fields, and the denial-marker mapping —
- * all delegating the vocabulary and the fail-closed approval sequence to
- * `@deepseek-ai/dsh-sandbox` (the same pieces `@deepseek-ai/dsh-tool-bash` uses),
- * so bash and fs escalate identically. Built ONCE per plugin from
- * `ctx.fs.sandboxMode` (the capability fact — is a confining backend mounted?)
- * and shared by the mutating tools. A call bound to an execution host
- * resolves the same standing or approved policy and carries it with every run
- * there; its approval is asked on this host, naming the execution host.
- *
+ * Shares sandbox policy and escalation handling across file mutations. Request approval locally with the
+ * target host named and forward the resolved policy with each remote operation.
+ * @see [Policy and sandbox behavior](../README.md#policy-and-sandbox-behavior)
  * @module @deepseek-ai/dsh-tool-fs/sandbox
  */
 

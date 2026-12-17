@@ -1,26 +1,8 @@
 /**
- * One pane: its tab strip (drag source, drop target, split control) and the
- * active tab's body with the dock preview overlay. Presentational; every gesture
- * leaves through `PaneCallbacks`, and the body itself comes from `renderTab`.
- *
- * A chip is a capsule carrying one control, its close, shown over its right
- * end while the chip is active, hovered, or focused; the context menu
- * (secondary press) carries the same close plus whatever the embedder appends.
- * A middle click anywhere on the chip, including its close control, closes
- * without selecting the tab, unless another mouse button is still held.
- * The embedder's `canCloseTab`
- * governs all close routes. A pane's lone chip whose close is withheld draws
- * quiet — no capsule, no hover fill — since there is nothing to select against
- * and nothing to do to it.
- * Between neighbouring chips sits a slot: a fixed-width box drawing a
- * hairline, blank beside the active chip, and the drop caret when a drag
- * targets that index, so a caret never widens the row; the two end slots
- * exist only while targeted. The chips sit in their own box, the strip's one
- * shrinking part: in a narrow pane their titles fade at the clipped edge down
- * to the chip's floor and then the chips scroll there, keeping the active one
- * in view, so the add control after them (drawn while the embedder's
- * `canAddTab` allows), the pane's split control, and the embedder's chrome keep
- * their width and their place at the strip's end.
+ * Renders a pane and forwards gestures through PaneCallbacks. All close paths honor canCloseTab.
+ * Middle-click closes without selecting unless another button is held. Keep drop indicators within fixed
+ * gaps so dragging never shifts tab targets.
+ * @see [Interaction rules worth keeping](../../../README.md#interaction-rules-worth-keeping)
  */
 import type { KeyboardEvent } from 'react'
 import { Fragment, useCallback, useLayoutEffect, useRef, useState } from 'react'

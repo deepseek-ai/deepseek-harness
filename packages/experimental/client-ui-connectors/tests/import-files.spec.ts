@@ -15,6 +15,8 @@ const HOME = resolve('/home/user')
 const DOCS_URL = 'https://docs.example/mcp'
 // The ZCode file below the home directory.
 const ZCODE_FILE = join('.zcode', 'cli', 'config.json')
+// The Antigravity file below the home directory.
+const ANTIGRAVITY_FILE = join('.gemini', 'config', 'mcp_config.json')
 
 /** A directory of the running test's own, removed when the test ends. */
 async function scratch(): Promise<string> {
@@ -44,6 +46,7 @@ it.each([
     { kind: 'claude-code', path: join(HOME, '.claude.json') },
     { kind: 'kimi-code', path: join(HOME, '.kimi-code', 'mcp.json') },
     { kind: 'zcode', path: join(HOME, ZCODE_FILE) },
+    { kind: 'antigravity', path: join(HOME, ANTIGRAVITY_FILE) },
   ])
 })
 
@@ -57,6 +60,7 @@ it('locates each tool\'s file by the directory its variable names, as the variab
     { kind: 'claude-code', path: join(claude, '.claude.json') },
     { kind: 'kimi-code', path: join(kimi, 'mcp.json') },
     { kind: 'zcode', path: join(home, ZCODE_FILE) },
+    { kind: 'antigravity', path: join(home, ANTIGRAVITY_FILE) },
   ])
 })
 
@@ -68,6 +72,7 @@ it('resolves a relative directory against the working directory', async () => {
     { kind: 'claude-code', path: resolve('tools/claude', '.claude.json') },
     { kind: 'kimi-code', path: resolve('tools/kimi', 'mcp.json') },
     { kind: 'zcode', path: resolve('tools/home', ZCODE_FILE) },
+    { kind: 'antigravity', path: resolve('tools/home', ANTIGRAVITY_FILE) },
   ])
 })
 
@@ -78,6 +83,8 @@ it('reads the servers each tool\'s file holds through the tool\'s adapter', asyn
   await writeFile(join(root, 'mcp.json'), JSON.stringify({ mcpServers: { wiki: { transport: 'http', url: DOCS_URL } } }))
   await mkdir(dirname(join(root, ZCODE_FILE)), { recursive: true })
   await writeFile(join(root, ZCODE_FILE), JSON.stringify({ mcp: { servers: { tools: { type: 'stdio', command: 'node' } } } }))
+  await mkdir(dirname(join(root, ANTIGRAVITY_FILE)), { recursive: true })
+  await writeFile(join(root, ANTIGRAVITY_FILE), JSON.stringify({ mcpServers: { search: { serverUrl: DOCS_URL } } }))
   expect(await readingIn(root, 'config.toml')).toMatchObject({
     state: 'read', servers: [{ name: 'files', draft: { transport: 'stdio', command: 'npx' } }],
   })
@@ -90,6 +97,16 @@ it('reads the servers each tool\'s file holds through the tool\'s adapter', asyn
   expect(await readingIn(root, ZCODE_FILE)).toMatchObject({
     state: 'read', servers: [{ name: 'tools', draft: { transport: 'stdio', command: 'node' } }],
   })
+  expect(await readingIn(root, ANTIGRAVITY_FILE)).toMatchObject({
+    state: 'read', servers: [{ name: 'search', draft: { transport: 'streamable-http', url: DOCS_URL } }],
+  })
+})
+
+it('reads an empty Antigravity file as one that holds no server', async () => {
+  const root = await scratch()
+  await mkdir(dirname(join(root, ANTIGRAVITY_FILE)), { recursive: true })
+  await writeFile(join(root, ANTIGRAVITY_FILE), '')
+  expect(await readingIn(root, ANTIGRAVITY_FILE)).toStrictEqual({ state: 'read', servers: [] })
 })
 
 it('decides for every server of a file what the server form can hold', async () => {
@@ -130,6 +147,7 @@ it.each([
   ['a Claude Code file whose servers are not an object', '.claude.json', '{"mcpServers":["sk-live-secret"]}'],
   ['a Kimi Code file that is not JSON', 'mcp.json', '{"mcpServers":{"files":{"env":{"API_KEY":"sk-live-secret"'],
   ['a ZCode file whose servers are not an object', ZCODE_FILE, '{"mcp":{"servers":["sk-live-secret"]}}'],
+  ['an Antigravity file that is not JSON', ANTIGRAVITY_FILE, '{"mcpServers":{"files":{"env":{"API_KEY":"sk-live-secret"'],
 ])('reports %s as unreadable, without the parser\'s message', async (_case, name, text) => {
   const root = await scratch()
   await mkdir(dirname(join(root, name)), { recursive: true })

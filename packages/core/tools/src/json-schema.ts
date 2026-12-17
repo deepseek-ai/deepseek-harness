@@ -1,13 +1,7 @@
 /**
- * Enforced JSON Schema subset shared by tool outputs, generated PTC mode
- * types, and subagent structured outputs. The subset accepts any JSON root, an
- * annotation-only schema for unconstrained JSON, one scalar `type`, object
- * `properties`/`required`/boolean `additionalProperties`, array `items`,
- * type-correct scalar `enum`/`const`, and exact-one `oneOf`.
- *
- * Unsupported or misplaced keywords reject rather than being accepted without
- * enforcement. Consumers that require an object root apply
- * {@link assertObjectJsonSchema} before accepting input.
+ * Validates the schema subset shared by tools, PTC and subagents. Reject unsupported keywords. Consumers
+ * requiring an object root must also apply {@link assertObjectJsonSchema}.
+ * @see [Register a tool](../README.md#register-a-tool)
  * @module dsh-tools/json-schema
  */
 

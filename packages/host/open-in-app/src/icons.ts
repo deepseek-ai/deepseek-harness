@@ -1,12 +1,7 @@
 /**
- * Host icon extraction for resolved open-in-app applications, one strategy
- * per platform: macOS converts the resolved bundle's `.icns` to a 128px PNG
- * (`plutil` + `sips`); Windows extracts the resolved executable's associated
- * icon as a 32px PNG through a generated PowerShell script (the largest size
- * `ExtractAssociatedIcon` yields without a native addon); Linux follows the
- * spec's desktop entry `Icon=` key into the hicolor theme and pixmaps
- * directories (PNG or SVG, no subprocess). Every failure resolves null and
- * the icon route answers 404, which the browser renders as a generic glyph.
+ * Extracts application icons from verified platform launchers. Failure returns null so the route can
+ * answer 404 and the Client can show a generic glyph.
+ * @see [The catalog and how it resolves](../README.md#the-catalog-and-how-it-resolves)
  */
 
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'

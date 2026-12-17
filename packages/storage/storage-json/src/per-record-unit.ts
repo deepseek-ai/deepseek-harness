@@ -1,29 +1,8 @@
 /**
- * One opened JSON unit in `per-record` layout: the unit is a directory at
- * `dir`, holding one document per record under `<dir>/<table>/<key>.json`
- * plus `global.json` for the global slot. The directory is the state — this
- * unit holds NO in-memory state of its own: `loadAll` re-reads the tree, each
- * put or delete touches one durable document, and a batch delete renames its
- * documents out of the readable set before unlinking them. The domain layer owns the live
- * in-memory tables (seeded by the open-time `loadAll`) and serializes writes
- * through its write chain. A rejected write leaves domain memory unchanged;
- * a failed deletion restores its staged documents or quarantines the unit
- * with `unknown-state` when restoration cannot be established.
- *
- * Per-record contract: a record document that is malformed or stamped with a
- * version outside the accepted set (the descriptor's current version plus
- * its `compatibleVersions`) reads as an absent record — one bad or stale
- * file never bricks the whole unit, and an unaccepted version stamp discards
- * the record instead of migrating it. Record keys become path segments, so
- * they must be path-safe (`[a-zA-Z0-9_-]+`); an unsafe key rejects at write.
- *
- * Legacy bootstrap: when the new tree has no declared table directory or
- * global document, a whole-unit file `<root>/<name>.json` seeds
- * per-record documents, provided its stored unit version is in the accepted
- * set — a legacy file stamped with any other version is left alone and reads
- * as the empty unit. An existing declared table directory, even when empty,
- * or a declared global document suppresses the bootstrap for the whole unit.
- * The legacy file is never changed or deleted.
+ * Stores one JSON document per record. The domain serializes writes and owns memory. A malformed or
+ * incompatible record reads as absent. Failed batch deletion must restore staged documents or quarantine
+ * the unit. Even an empty declared table directory suppresses legacy bootstrap.
+ * @see [Observable behavior](../README.md#observable-behavior)
  * @module @deepseek-ai/dsh-storage-json/src/per-record-unit
  */
 

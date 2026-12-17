@@ -3,19 +3,21 @@
  * records, the prompt context while a non-local host is selected,
  * the files provider, and the roots it adds to.
  */
+import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
+import { promisify } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import { createLiveSession, MemorySessionDataService, registerScopedAgent, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import ExecHostRegistry from '@deepseek-ai/dsh-exec-host'
-import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { HarnessError, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { PtcInspectableValue, PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
-import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { defineTool, projectToolSchema, RUN_CODE_NAME, type ToolExecution, type ToolHostId, type ToolHostTarget } from '@deepseek-ai/dsh-tools'
@@ -205,6 +207,24 @@ describe('change_host', () => {
     expect(selections(owner)).toEqual([{ host: 'build', cwd: await realpath(process.cwd()) }, { host: null, cwd: null }])
     // Each selection keeps the Session's local directory.
     expect(owner.session.snapshotEvents().filter(event => event.type === 'workspace-root/change').map(event => event.data.cwd)).toEqual([LOCAL, LOCAL])
+  })
+
+  it('fails with the error of a working-directory listener that refuses the selection, and records nothing', async () => {
+    const ctx = await boot()
+    const owner = await agent(ctx)
+    ctx.on('working-directory/access', (request, next) => {
+      if (request.host === undefined || request.host === null) return next()
+      throw new HarnessError(`host ${JSON.stringify(request.host.id)} is refused in ${JSON.stringify(request.host.cwd)}`, 'TEST_HOST_REFUSED')
+    })
+    const refused = await call(ctx, 'change_host', { host: 'build' }, owner)
+    expect(refused.isError && refused.error.info).toEqual({ name: 'HarnessError', code: 'TEST_HOST_REFUSED' })
+    // The listener is asked after the directory was checked on the host, so it sees the canonical directory.
+    expect(refused.isError && refused.error.message).toBe(`host "build" is refused in ${JSON.stringify(await realpath(process.cwd()))}`)
+    expect(selections(owner)).toEqual([])
+    // A selection of the local host passes the listener.
+    owner.session.append('workspace-root/change', { cwd: LOCAL, host: { id: 'build', cwd: '/srv' } })
+    expect((await call(ctx, 'change_host', { host: 'local' }, owner)).isError).toBe(false)
+    expect(selections(owner)).toEqual([{ host: 'build', cwd: '/srv' }, { host: null, cwd: null }])
   })
 
   it('applies a selection made inside a program from the next root call', async () => {
@@ -593,14 +613,13 @@ describe('roots', () => {
   })
 })
 
-describe('after the worktree plugin was used', () => {
-  const refusal = { name: 'WorktreeSessionError', code: 'HOST_SWITCH_AFTER_WORKTREE' }
-  const message = 'This Session has used the worktree plugin and cannot switch hosts. Start a new Session to use `change_host`.'
-  const created = { path: '/checkouts/dsh-a', branch: 'dsh-a', baseCommit: 'abc', repositoryRoot: LOCAL }
-
-  /** Boot with the worktree plugin installed beside this one. */
-  async function bootWithWorktree(): Promise<Context> {
-    const ctx = await boot()
+describe('with the worktree plugin', () => {
+  /**
+   * Boot with the worktree plugin installed beside this one.
+   * @param root - the root plugin that offers the tools: native calls, or programs of the PTC root.
+   */
+  async function bootWithWorktree(root: 'native' | 'ptc' = 'native'): Promise<Context> {
+    const ctx = await boot({}, root)
     await ctx.plugin(LocalSubprocess)
     await ctx.plugin(LocalSandbox)
     await ctx.plugin(SandboxPolicy, { mode: 'danger-full-access' })
@@ -608,19 +627,16 @@ describe('after the worktree plugin was used', () => {
     return ctx
   }
 
-  /** Assert that change_host was refused without contacting a host or recording a selection. */
-  async function expectRefused(ctx: Context, owner: Agent, host = 'watched'): Promise<void> {
-    const before = selections(owner)
-    let opened = 0
-    const dispose = ctx.execHosts.register({ handle: ctx.execHosts.handle('watched'), displayName: 'Watched' }, {
-      open: () => { opened++; return Promise.reject(new Error('unreachable')) },
-    })
-    const result = await call(ctx, 'change_host', { host, cwd: '/nowhere' }, owner)
-    dispose()
-    expect(result.isError && result.error.info).toEqual(refusal)
-    expect(text(result)).toContain(message)
-    expect(selections(owner)).toEqual(before)
-    expect(opened).toBe(0)
+  /** Make the boot's directory a Git repository with one commit, which a worktree starts from. */
+  async function initRepository(): Promise<void> {
+    // A run inside a Git hook inherits that repository's selectors, which must not reach the fixture's commands.
+    const env = {
+      ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '', GIT_CONFIG_PARAMETERS: '', GIT_CONFIG_COUNT: '0',
+      GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined,
+    }
+    const git = (...args: string[]) => promisify(execFile)('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: directory, env })
+    await git('init', '-b', 'main')
+    await git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '--allow-empty', '-m', 'initial')
   }
 
   it('switches hosts while the worktree plugin is installed but unused', async () => {
@@ -631,49 +647,46 @@ describe('after the worktree plugin was used', () => {
     expect(selections(owner)).toHaveLength(1)
   })
 
-  it('refuses every switch after a checkout was created, including back to the local host and an unknown host', async () => {
+  it('reports the worktree plugin\'s refusal while the Session is in a worktree, and switches after the Session left', async () => {
     const ctx = await bootWithWorktree()
+    await initRepository()
     const owner = await agent(ctx)
-    appendPluginRecord(owner.session, 'plugin:worktree/created', created)
-    await expectRefused(ctx, owner)
-    await expectRefused(ctx, owner, 'local')
-    await expectRefused(ctx, owner, 'nowhere')
+    const build = await buildHost()
+    const created = await ctx.worktrees.create(owner, { name: 'topic' })
+    const before = selections(owner)
+    const refused = await call(ctx, 'change_host', { host: 'build' }, owner)
+    expect(refused.isError && refused.error.info).toEqual({ name: 'WorktreeError', code: 'WORKTREE_HOST_UNSUPPORTED' })
+    expect(text(refused)).toBe(`Error: Tool calls of this session cannot run on host "build" while its working directory is in the worktree ${JSON.stringify(created.path)}, whose files are on the local machine. Leave the worktree first, then select the host.`)
+    await expect(ctx.execHostPolicy.setCurrentHost(owner, build)).rejects.toMatchObject({ name: 'WorktreeError', code: 'WORKTREE_HOST_UNSUPPORTED' })
+    expect(selections(owner)).toEqual(before)
+    // The local host stays selectable in the worktree, and the execution host once the Session left it.
+    expect((await call(ctx, 'change_host', { host: 'local' }, owner)).isError).toBe(false)
+    await ctx.worktrees.exit(owner)
+    expect((await call(ctx, 'change_host', { host: 'build' }, owner)).isError).toBe(false)
+    expect(ctx.execHostPolicy.currentHost(owner.session)).toEqual(build)
   })
 
-  it('refuses a switch after a checkout was entered and then left', async () => {
-    const ctx = await boot()
+  it('reports the worktree plugin\'s refusal to a run_code program that selects a host while the Session is in a worktree', async () => {
+    const ctx = await bootWithWorktree('ptc')
+    await initRepository()
     const owner = await agent(ctx)
-    appendPluginRecord(owner.session, 'plugin:worktree/entered', { path: '/checkouts/dsh-b', repositoryRoot: LOCAL })
-    owner.session.append('workspace-root/change', { cwd: LOCAL })
-    await expectRefused(ctx, owner)
-  })
-
-  it('refuses a switch in a Session resumed from a log that records worktree use', async () => {
-    const ctx = await boot()
-    const first = await agent(ctx)
-    appendPluginRecord(first.session, 'plugin:worktree/created', created)
-    const resumed = await agent(ctx, first.session.snapshotEvents())
-    await expectRefused(ctx, resumed)
-  })
-
-  it('refuses a switch called from a run_code program', async () => {
-    const ctx = await boot({}, 'ptc')
-    const owner = await agent(ctx)
-    appendPluginRecord(owner.session, 'plugin:worktree/created', created)
+    const created = await ctx.worktrees.create(owner, { name: 'topic' })
+    const before = selections(owner)
     const runtime = ctx.get('ptcRuntime') as FakeRuntime
-    const errors: string[] = []
+    const failures: unknown[] = []
     runtime.behavior = async (request) => {
-      await request.bindings[0]!.functions.change_host!({ host: 'build' }).catch((error: unknown) => { errors.push((error as Error).message) })
+      await request.bindings[0]!.functions.change_host!({ host: 'build' }).catch((error: unknown) => { failures.push(error) })
       return { output: [] }
     }
     const result = (await ctx.tools.execute({
-      calls: [{ type: 'tool-call', id: ToolCallId('run-worktree'), name: RUN_CODE_NAME, arguments: JSON.stringify({ code: 'program', description: 'run' }) }],
+      calls: [{ type: 'tool-call', id: ToolCallId('run-in-worktree'), name: RUN_CODE_NAME, arguments: JSON.stringify({ code: 'program', description: 'run' }) }],
       signal: new AbortController().signal, agent: owner,
     })).results[0]!.result
-    expect(result.isError).toBe(false)
-    expect(errors).toEqual([expect.stringContaining(message)])
-    // The refused call recorded no host; a plain directory move of the local host may precede it.
-    expect(selections(owner).filter(selection => selection.host !== null)).toEqual([])
+    expect(result.isError, text(result)).toBe(false)
+    expect(failures).toEqual([expect.objectContaining({
+      message: `Tool calls of this session cannot run on host "build" while its working directory is in the worktree ${JSON.stringify(created.path)}, whose files are on the local machine. Leave the worktree first, then select the host.`,
+    })])
+    expect(selections(owner)).toEqual(before)
   })
 })
 
@@ -682,7 +695,7 @@ describe('a Session\'s allowed hosts', () => {
     const build = await buildHost()
     const owner = await agent(ctx, undefined, null)
     ctx.execHostPolicy.setAllowedHosts(owner.session, [build])
-    ctx.execHostPolicy.setCurrentHost(owner.session, build)
+    await ctx.execHostPolicy.setCurrentHost(owner, build)
     return owner
   }
 
@@ -697,7 +710,7 @@ describe('a Session\'s allowed hosts', () => {
     ctx.execHostPolicy.setAllowedHosts(owner.session, [LOCAL_HOST])
     await ctx.workingDirectory.set(owner, moved)
     ctx.execHostPolicy.setAllowedHosts(owner.session, [build])
-    ctx.execHostPolicy.setCurrentHost(owner.session, build)
+    await ctx.execHostPolicy.setCurrentHost(owner, build)
     await rm(moved, { recursive: true })
     expect(ctx.workingDirectory.host(owner.session)).toEqual({ id: 'build', cwd: build.kind === 'exec-host' ? build.cwd : '' })
     const committed = (): { readonly cwd: string; readonly host?: { readonly id: string } }[] =>
@@ -755,7 +768,7 @@ describe('a Session\'s allowed hosts', () => {
     const build = await buildHost()
     const owner = await agent(ctx, undefined, null)
     ctx.execHostPolicy.setAllowedHosts(owner.session, [build])
-    ctx.execHostPolicy.setCurrentHost(owner.session, build)
+    await ctx.execHostPolicy.setCurrentHost(owner, build)
     const selected: WorkingDirectoryHost = { id: 'build', cwd: build.kind === 'exec-host' ? build.cwd : '' }
     const child = join(directory!, 'child')
     await mkdir(child)
@@ -791,7 +804,7 @@ describe('a Session\'s allowed hosts', () => {
 
     // One execution host alone is the Agent's only machine.
     ctx.execHostPolicy.setAllowedHosts(owner.session, [build])
-    ctx.execHostPolicy.setCurrentHost(owner.session, build)
+    await ctx.execHostPolicy.setCurrentHost(owner, build)
     expect(offered()).toEqual([false, false])
     expect(ctx.execHostPolicy.canSwitchHosts(owner.session)).toBe(false)
     expect(await contextText(ctx, owner)).toBe('')
@@ -909,7 +922,7 @@ describe('a Session\'s allowed hosts', () => {
 
     // A Session that may also use the local machine runs the program, whose call reaches the host its call targets.
     const both = await agent(ctx)
-    ctx.execHostPolicy.setCurrentHost(both.session, await buildHost())
+    await ctx.execHostPolicy.setCurrentHost(both, await buildHost())
     const named = style === 'parameter' ? { host: 'build' } : {}
     expect((await runProgram(ctx, both, RUN_CODE_NAME, named)).isError).toBe(false)
     expect(hosts.at(-1)).toEqual({ id: 'build', cwd: await realpath(process.cwd()) })
@@ -951,7 +964,7 @@ describe('a Session\'s allowed hosts', () => {
     // The local directory moves while the Session may use the local machine.
     await ctx.workingDirectory.set(owner, moved)
     ctx.execHostPolicy.setAllowedHosts(owner.session, [build])
-    ctx.execHostPolicy.setCurrentHost(owner.session, build)
+    await ctx.execHostPolicy.setCurrentHost(owner, build)
 
     await expect(ctx.workingDirectory.set(owner, directory!)).rejects.toMatchObject({
       name: 'HostNotAllowedError', code: 'HOST_NOT_ALLOWED',
@@ -974,7 +987,7 @@ describe('a Session\'s allowed hosts', () => {
     const placed = { ...owner }
     await expect(ctx.workingDirectory.set(placed, directory!)).resolves.toBe(directory)
     await expect(ctx.workingDirectory.set(placed, moved)).resolves.toBe(moved)
-    ctx.execHostPolicy.setCurrentHost(owner.session, build)
+    await ctx.execHostPolicy.setCurrentHost(owner, build)
 
     // Once the list holds this machine again, the Session may leave a directory that no longer exists.
     await rm(moved, { recursive: true })

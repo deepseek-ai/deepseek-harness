@@ -1,22 +1,8 @@
 /**
- * The slots the Plugins page declares for other plugins. Three carry a
- * plugin's own configuration: the official plugins listed beside the official
- * bundles, one bundle's configuration on its page, and one row's configuration
- * opened from that row. Three more take contributions to any detail page —
- * its head actions, the badges beside its title, and the sections under its
- * own content — from a plugin that has something to say about bundles, rows,
- * or official plugins it does not own. A registrant merges this contract with
- * `import type` and registers through `ctx.slots`; it never imports this
- * package at runtime.
- *
- * A contributed tab, such as Discover, installs and updates through the page's own dialogs, and opens a page of its
- * own under a crumb the Plugins page draws in place of its header and tabs.
- *
- * Entries accept `page` for the form with its own save control and `summary`
- * for an official card's one-liner or a row's missing-description fallback.
- * Bundle configuration renders only `page`. A detail contribution is rendered
- * with the subject of the open page and decides from it whether to render at
- * all. The page draws the title, icon, and crumb itself.
+ * Plugins contribute configuration forms, detail content and tabs through ctx.slots with type-only
+ * imports. The page owns navigation and install dialogs. Contributions decide whether they apply to the
+ * open subject.
+ * @see [Configuration slots](../../README.md#configuration-slots)
  */
 
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'

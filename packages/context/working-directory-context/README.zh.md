@@ -103,7 +103,7 @@ Current working directory: "<path>".
 <a id="known-limitations-and-deferred-work"></a>
 
 - **原始项目缺失**：Session 的目录与原始项目均不可用时，`ensure` 会拒绝，在[恢复或选定](../../session/working-directory/README.zh.md#known-limitations-and-deferred-work)某个目录之前，每个模型轮次都会失败。
-- **给出执行主机时也验证本地目录**：即使该行给出的是执行主机上的目录，插件也会对 Session 的本地目录调用 `ensure`。恢复会记录一条不带 `host` 的 `workspace-root/change`，这会选择本地主机，因此该行和之后的工具调用都回到本机。
+- **给出执行主机时也验证本地目录**：即使该行给出的是执行主机上的目录，插件也会对 Session 的本地目录调用 `ensure`。恢复会还原本地目录并保留所选的主机，因此该行和之后的工具调用仍留在那台主机上，而且恢复不排入通知。
 - **主机目录不会重新验证**：该行按选择记录给出执行主机上的目录；请求之前不会检查该目录是否仍存在于该主机上。
 
 <a id="dev-note"></a>

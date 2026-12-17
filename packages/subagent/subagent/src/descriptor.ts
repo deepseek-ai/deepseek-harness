@@ -1,24 +1,8 @@
 /**
- * The durable subagent-child descriptor: the versioned, model-hidden
- * `subagent/descriptor` session event that identifies every session-backed
- * subagent, including historical one-shot records. The manager appends each
- * continuable child's descriptor during unpublished setup. Current records
- * contain identity fields; model choices belong to the child's own
- * `model/selection` events. Historical continuable records may also carry an
- * initial route, persona, and tool restriction that cold resume reapplies.
- *
- * The descriptor deliberately snapshots explicit fields rather than the
- * merge-extensible `AgentOptions` object: an unrelated extension value cannot
- * make continuation fail merely because it is not JSON, and later composition
- * inputs require a deliberate {@link SUBAGENT_DESCRIPTOR_VERSION} change. It
- * omits `subagentDepth` — cold resume trusts the persisted header's
- * `delegationDepth` as the monotone floor — and `outputSchema`, which belongs
- * to one activation's result contract rather than durable child composition.
- * Per-activation knobs such as `maxTokens` are omitted for the same reason as
- * `outputSchema`: they budget one activation. Cold resume requires the exact
- * live subagent tree root for authorization. It neither restores the prior budget
- * nor inherits the parent's current one; the resumed route's defaults apply instead.
- *
+ * Records versioned child identity before publication. Persist explicit fields only. Cold resume requires
+ * the live tree root and honors the header depth and historical composition. Current model choice comes
+ * from selection events. Activation budgets and output schemas do not carry over.
+ * @see [Subagent](../../../../docs/subsystems/subagent.md)
  * @module @deepseek-ai/dsh-subagent/descriptor
  */
 

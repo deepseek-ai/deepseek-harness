@@ -1,12 +1,7 @@
 /**
- * One change request as a compact card of the Session panel: one line with
- * the state glyph, the title, the number, and the checks outcome, which opens
- * the changes view, and, while expanded, one row per fact (checks, review,
- * merge state, the changed lines, which open its changes too, and the linked
- * issues) above the merge action, which merges now, turns the host's automatic
- * merge on, or shows that it is on. Opening on the host, copying, viewing
- * changes, marking a draft ready, and removing live in the card's actions
- * menu, which shows on hover or focus as on the panel's other rows.
+ * Shows a change request's status and merge controls in the Session panel. Both the title and changed-line
+ * count open the changes view.
+ * @see [Use this package](../../README.md#use-this-package)
  */
 
 import { useCallback, useId, useState, type MouseEvent, type ReactNode } from 'react'

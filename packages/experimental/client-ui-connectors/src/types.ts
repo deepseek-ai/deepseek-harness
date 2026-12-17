@@ -79,7 +79,7 @@ export type CustomServersList =
   }
 
 /** A tool whose MCP server configuration the import reads. */
-export type ImportSourceKind = 'codex' | 'claude-code' | 'kimi-code' | 'zcode'
+export type ImportSourceKind = 'codex' | 'claude-code' | 'kimi-code' | 'zcode' | 'antigravity'
 
 /**
  * Why a found server cannot be imported; each kind has an `import.blocked.<kind>` dictionary entry. `detail` is the

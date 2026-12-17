@@ -1,23 +1,8 @@
 /**
- * ACL editing helpers: grant/revoke a capability SID on a directory via
- * SetEntriesInAclW + SetNamedSecurityInfoW (the same calls the POC uses, with
- * the failure handling the POC lacks). Every API call is checked and every
- * failure is reported with the API name, the exact Win32 code, the formatted
- * system text, and the affected path.
- *
- * Each grant applies three edits in ONE SetNamedSecurityInfoW call: the
- * capability-SID allow ACE, a Deny ACE that removes the ambient
- * `FILE_DELETE_CHILD` right from the world SID, and a Low no-write-up
- * mandatory label ({@link buildLowLabelAcl}). The deny is what keeps one
- * granted root out of another's reach: Windows also authorizes a delete from
- * the parent directory's `FILE_DELETE_CHILD` right, which the token's
- * write-restricted intersection does not reach, and every granted root carries
- * the Low label that clears the integrity check.
- *
- * Concurrency: grants are read-merge-write against the directory's CURRENT
- * DACL, and the whole get-merge-set sequence runs under a per-path exclusive
- * LockFileEx lock (see {@link withPathLock}) so concurrent sandbox instances
- * cannot clobber each other's ACEs.
+ * Hold the per-path lock across the entire DACL read, merge and write. Apply the capability grant, Low
+ * label and FILE_DELETE_CHILD denial together. Without the denial a parent could authorize deletion across
+ * granted roots.
+ * @see [Mechanism](../README.md#mechanism)
  * @module @deepseek-ai/dsh-sandbox-windows-acl/acl
  */
 

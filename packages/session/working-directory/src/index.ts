@@ -22,7 +22,8 @@ declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
      * Coordinate directory validation and publication with a resource operation
-     * on the directory, such as a checkout being removed. A listener that must
+     * on the directory, such as a checkout being removed, and let a listener
+     * refuse the execution host an access would select. A listener that must
      * wait awaits that operation, then calls `next()`; every other listener
      * calls `next()` at once. A rejection fails this access and leaves the
      * recorded directory and the selected execution host unchanged; it is not
@@ -109,7 +110,8 @@ export interface Config {
  * A Session works in one directory. Relative paths resolve from it, and it is the workspace root that
  * the write boundary, file views, and discovery follow. Only Host operations move it, through {@link set}
  * or the recovery of {@link ensure}. The `working-directory/change` events of a log written while the
- * model could move the directory do not move it.
+ * model could move the directory do not move it. The service also records the execution host a Session's
+ * tool calls run on, which {@link set} and {@link setHost} select.
  */
 export class WorkingDirectoryService extends Service {
   static inject = ['fs', 'sessionProjections']
@@ -235,7 +237,8 @@ export class WorkingDirectoryService extends Service {
    *   same `workspace-root/change` as the directory; `null` selects the local host. When omitted, a move
    *   selects the local host and a request for the current directory keeps the selection. The service
    *   checks neither that the host is registered nor that the Session may use it; the caller decides
-   *   both. The value applies when the call commits and replaces a selection recorded while it was pending.
+   *   both. The value applies when the call commits, in call order with the Session's other {@link set},
+   *   {@link setHost}, and {@link ensure} calls.
    * @returns the canonical absolute directory, committed before fulfillment. A request that changes
    * neither the directory nor the selection records nothing. One that changes only the selection queues no
    * notice, and neither does a move whose commit leaves the Session's tool calls on an execution host.
@@ -255,6 +258,30 @@ export class WorkingDirectoryService extends Service {
       // spelled differently. A recorded directory that cannot be resolved is another one: the request moves.
       const move = await this.namesAnother(previous, directory, control)
       this.commit(agent, directory, false, control, host, move)
+      return directory
+    }))
+  }
+
+  /**
+   * Select the machine that one Session's following tool calls run on, and keep its directory. The call is ordered
+   * with {@link set} and {@link ensure} of the same Session, reads no file, and queues no notice. It fulfills once
+   * the selection is committed in a `workspace-root/change` that carries the Session's directory as recorded; a
+   * selection equal to the recorded one records nothing. The call must not be made from a `working-directory/access`
+   * listener of the same Session, where it would wait for the access it runs in.
+   * @param agent - live or unpublished Agent owning the Session.
+   * @param host - execution host the Session's following tool calls target, or `null` for the local host. It is
+   *   recorded as given: the service checks neither that the host is registered nor that the Session may use it,
+   *   so the caller decides both.
+   * @param signal - cancellation before the durable change.
+   * @throws the rejection of a `working-directory/access` listener; the reason of `signal` when it aborts before
+   *   the change; {@link WorkingDirectoryError} `WORKING_DIRECTORY_UNAVAILABLE` when the service is disposed; or the
+   *   inactive-context error of an Agent that was disposed.
+   */
+  async setHost(agent: Agent, host: WorkingDirectoryHost | null, signal?: AbortSignal): Promise<void> {
+    // oxlint-disable-next-line typescript/require-await -- async keeps a refused commit a rejection of `next()`, not a synchronous throw
+    await this.serialize(agent, signal, control => this.ctx.waterfall('working-directory/access', { agent, path: null, signal: control, host }, async () => {
+      const directory = this.get(agent.session)
+      this.commit(agent, directory, false, control, host, false)
       return directory
     }))
   }

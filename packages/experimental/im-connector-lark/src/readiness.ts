@@ -1,18 +1,8 @@
 /**
- * Readiness of a Feishu / Lark application for its connector bot, read as the application itself.
- *
- * The check obtains a tenant access token with the bot's credentials, then reads the application's published
- * versions (`GET application/v6/applications/{id}/app_versions`) for its tenant scopes and events, and the
- * application (`GET application/v6/applications/{id}`) for its subscribed callbacks. Issue codes:
- *
- * - `credentials` — the platform refuses the application id or secret.
- * - `unpublished` — the application has no published version; `url` is its console page.
- * - `review` — no version is published and the latest one awaits the tenant administrator's review; `url` is its
- *   console page.
- * - `unreadable` — the platform refuses the reads for a missing scope of the application's own (`99991672`), as it
- *   does while the scopes the application requested still await approval; `url` is its permission page.
- * - `scopes` / `events` / `callbacks` — required items are missing from the published version; `items` names them
- *   and `url` is the launcher page that adds them.
+ * Checks published scopes and events separately from application callbacks. Distinguish invalid
+ * credentials from pending review and from a valid application that lacks permission to read its own
+ * settings.
+ * @see [Check readiness](../README.md#check-readiness)
  */
 import { AccessToken, LarkApiError, resolveBaseUrl } from '@deepseek-ai/cordis-plugin-im-adapter-lark'
 import type { TenantAccessTokenResult } from '@deepseek-ai/cordis-plugin-im-adapter-lark'

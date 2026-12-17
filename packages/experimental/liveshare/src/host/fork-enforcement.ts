@@ -1,17 +1,8 @@
 /**
- * The host's real enforcement wiring for one forked child.
- *
- * Three parts must land before a child counts as enforced: a producer on the child's own scoped
- * runtime that resolves each execution's paths through the host's filesystem and records the verdict
- * for that exact execution, the monotonic guard that refuses whatever the verdict did not confirm,
- * and the fork-scoped replacements that check a resolved target against the granted root and delegate
- * with that target's canonical path.
- *
- * The child's authorized root is the workspace its own session was granted, never the owner's
- * deployment default. Containment is checked on the resolved path before the deployment's tool or the
- * backend opens it again by path, so a symlink swapped in between can redirect the operation; the
- * write still passes the backend's own sandbox policy. Kernel-grade isolation of untrusted code remains
- * `ctx.shell`'s job.
+ * Confine fork operations to the child's granted workspace. Check each execution's own verdict and
+ * delegate canonical paths. An ancestor symlink can still change before open, so the backend must enforce
+ * its own sandbox policy.
+ * @see [Session tiers](../../README.md#session-tiers)
  */
 
 import type { Context } from '@deepseek-ai/cordis'

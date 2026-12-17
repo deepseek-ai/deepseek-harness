@@ -4,6 +4,7 @@
  */
 import { readFile, stat } from 'node:fs/promises'
 import type { FoundEntry, FoundServer, ImportAdapter } from './adapter.ts'
+import { antigravityAdapter } from './antigravity.ts'
 import { claudeCodeAdapter } from './claude-code.ts'
 import { codexAdapter } from './codex.ts'
 import { kimiCodeAdapter } from './kimi-code.ts'
@@ -42,6 +43,7 @@ const ADAPTERS: { readonly [Kind in ImportSourceKind]: ImportAdapter<Kind> } = {
   'claude-code': claudeCodeAdapter,
   'kimi-code': kimiCodeAdapter,
   'zcode': zcodeAdapter,
+  'antigravity': antigravityAdapter,
 }
 
 const EXPRESSION = /\$\{[^}]*\}/

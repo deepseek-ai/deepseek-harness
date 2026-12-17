@@ -1,13 +1,7 @@
 /**
- * Tool execution hosts: selects an execution-host registry that offers the entries of the root a scope selects, native
- * tools or the PTC program entry, on the execution hosts of `ctx.execHosts`. A call runs only on a machine its
- * Session may use, which a Host plugin records through `ctx.execHostPolicy`; a PTC program's own code is not a call
- * and runs in the runtime on the local machine. In the switch style, the Session's
- * recorded selection names the host and directory of its following calls, and `change_host` is offered to the model
- * of a Session that may use more than one machine; in the parameter style, each call names its host in an optional
- * argument; in the prefix style, each allowed host receives prefixed copies of the tools. Tools declaring
- * `host: 'bound'` run on the chosen host, and other tools fail there, except `'explicit'` and `'independent'` tools.
- * The registry offers whichever root the scope selects, including one that loads or reloads later.
+ * Routes tools only to execution hosts allowed for the Session. Apply the same check to calls from PTC
+ * programs even though the programs themselves run locally.
+ * @see [Understand the implementation](../README.md#understand-the-implementation)
  * @module @deepseek-ai/dsh-exec-host-policy
  */
 
@@ -29,15 +23,15 @@ import { keepSessionsOnAllowedHosts, offerHostSwitching } from './switching.ts'
 
 export { ExecHostAliasConflictError } from './aliases.ts'
 export type { ExecHostAlias } from './aliases.ts'
-export { HostNotAllowedError, WorktreeSessionError } from './selection.ts'
+export { HostNotAllowedError } from './selection.ts'
 export type { AllowedHost, AllowedHostsRecord } from './selection.ts'
 export { ExecHostSelectionError, ExecHostPolicyService } from './service.ts'
 
 /** Cordis plugin name. */
 export const name = 'exec-host-policy'
 /**
- * Tool registration, execution hosts, the selection projection, the prompt context, the local directory each
- * selection keeps, and the filesystem that resolves a requested local directory.
+ * Tool registration, execution hosts, the selection projection, the prompt context, the working-directory service
+ * that records each selection, and the filesystem that resolves a requested local directory.
  */
 export const inject = ['tools', 'execHosts', 'sessionProjections', 'systemPrompt', 'workingDirectory', 'fs']
 

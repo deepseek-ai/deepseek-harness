@@ -1,13 +1,7 @@
 /**
- * One plugin's settings form as its page on the Plugins page shows it: the
- * read-only notice when the deployment stores settings read-only, the
- * plugin's controls, and the save that writes every staged edit. The page
- * draws the plugin's title and one-liner itself.
- *
- * Only a save writes. Leaving the page drops every staged edit, so the form
- * discards on unmount and offers no discard control. A form whose namespace
- * the Host stopped serving says so in place of its controls rather than
- * showing fields nothing would accept.
+ * Save staged plugin edits only on explicit submission. Unmount discards them. Hide controls when the Host
+ * stops serving the namespace.
+ * @see [Component catalog](../../../README.md#component-catalog)
  */
 
 import { useEffect, useRef, type ReactNode } from 'react'

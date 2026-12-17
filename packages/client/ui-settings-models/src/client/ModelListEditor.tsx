@@ -1,22 +1,8 @@
 /**
- * The model list of one pi-ai provider profile, plus the action that asks the
- * provider what it serves.
- *
- * The list is the profile's `models` array as the card holds it: an empty list
- * means "serve this route's built-in catalog", and any entry replaces that
- * catalog, so a row is only ever added deliberately. Fetching asks the endpoint
- * **the form currently shows** — including a key typed but not yet saved — so
- * adding a provider is one pass instead of save-then-return; the reply is
- * candidates the user picks from, never configuration written behind them. The
- * picker opens with the configured models checked, so confirming it adds the
- * newly checked candidates and removes the unchecked configured ones in the
- * draft; configured rows the reply does not list are kept, and a confirmation
- * that would empty the list is refused.
- *
- * A provider that cannot be interrogated (an unreachable endpoint, a protocol
- * with no readable listing) is not a dead end: the failure is shown under the
- * section heading, beside the action that asked and whether or not the list is
- * folded, above the rows the user can still fill in by hand.
+ * Discovers models using the current draft, including unsaved credentials. Preserve configured rows absent
+ * from discovery and reject an empty picker confirmation because an empty list restores the built-in
+ * catalog. Manual entry remains available after failure.
+ * @see [Editing a provider](../../README.md#editing-a-provider)
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'

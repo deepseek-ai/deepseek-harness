@@ -1,17 +1,7 @@
 /**
- * DeepSeek request authentication (`ctx.deepseekAuth`). DeepSeek APIs accept two kinds of credential, the API key and
- * the account sign-in, and each API accepts one or both. A consumer names the kinds its API accepts and the billing
- * its settings choose; this service orders the kinds, binds each to the deployment its credential belongs to, and
- * releases the request headers of the first kind that has a credential. Model route plugins connect the deployment
- * their settings name; without a connection the API key is `DEEPSEEK_API_KEY` at the official API and the account
- * sign-in goes to the deployment `DEEPSEEK_BASE_URL` names.
- *
- * ```ts
- * const authorization = await ctx.deepseekAuth.authorize({
- *   consumer: name, accepts: ['account', 'api-key'], billing: 'auto', route, destination: { path: '/v1/tools/search' },
- * }, signal)
- * ```
- *
+ * Chooses an accepted credential according to billing policy. Bind each credential to its own deployment
+ * before releasing request headers.
+ * @see [Authorizing a request](../README.md#authorizing-a-request)
  * @module @deepseek-ai/dsh-deepseek-auth
  */
 import { Context, Service } from '@deepseek-ai/cordis'

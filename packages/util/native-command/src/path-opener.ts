@@ -1,14 +1,7 @@
 /**
- * Cross-platform native path and text-document openers for Host UI
- * integrations.
- *
- * The default intent prefers the default browser for documents it renders when
- * the platform can name one, then falls back to the default application. WSL
- * translates every path for the Windows desktop instead of assuming a Linux
- * GUI. The text-editor intent never consults the browser. Windows hands every
- * intent to Explorer: the shell's own default-application resolution, the one
- * a double-click uses, selects the application, while a process that resolves
- * the association itself reads a narrower record and reports none.
+ * Opens paths using desktop associations. WSL translates paths for Windows Explorer. Text-editor requests
+ * skip browser selection.
+ * @see [Opening a Host path](../README.md#opening-a-host-path)
  * @module @deepseek-ai/dsh-native-command/path-opener
  */
 
