@@ -103,7 +103,7 @@ In that case, and when the provider rejects a sent request as too long, the same
 
 Whatever the request leaves out, the checkpoint replaces the whole answered history, and its quoted dialogue is taken from all of that history, including the part the summary did not read. When the newest messages alone do not fit, or the drops are used up, condensation fails and the session is unchanged.
 
-Automatic condensation at step boundaries counts its consecutive failures per model. After `maxPressureFailures` of them it logs one warning and stops requesting summaries; trimming of oversized tool outputs continues. A condensation that succeeds through any entry point, including `/compact` and overflow recovery, or a change of the routed model resumes the requests. A cancelled attempt and a pressure configuration error do not count; a pass that writes a checkpoint and still leaves the request at the threshold does. The count is held in memory and starts over when the process restarts.
+Automatic condensation at step boundaries counts its consecutive failures per model. After `maxPressureFailures` of them, or after one failure because the summary request does not fit the context window, it logs one warning and stops requesting summaries; trimming of oversized tool outputs continues. A condensation that succeeds through any entry point, including `/compact` and overflow recovery, or a change of the routed model resumes the requests. A cancelled attempt and a pressure configuration error do not count; a pass that writes a checkpoint and still leaves the request at the threshold does. The count is held in memory and starts over when the process restarts.
 
 ### Switching models
 

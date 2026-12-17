@@ -31,7 +31,7 @@ import {
   compactSurfaceRegion,
   selectCompactableRange,
 } from './region.ts'
-import { isSummaryInputFailure, summarizeWithLlm } from './summarizer.ts'
+import { isSummaryInputFailure, isSummarySizeFailure, summarizeWithLlm } from './summarizer.ts'
 import type { SummarizationInput, SummaryResult, SummaryRoute } from './summarizer.ts'
 import type {
   BasicCompactionConfig,
@@ -364,7 +364,8 @@ export class BasicCompactionEngine extends CompactionEngine {
 
   /**
    * Step-boundary pressure on the routed model. After `maxPressureFailures`
-   * consecutive failures only the model-free pass runs, until a compaction
+   * consecutive failures, or one failure because the summary request does not
+   * fit the context window, only the model-free pass runs, until a compaction
    * commits or the route changes. A failed attempt counts even when its own
    * compaction committed.
    */
@@ -381,10 +382,14 @@ export class BasicCompactionEngine extends CompactionEngine {
       return await this.compactPressure(agent, header, signal, false, failures >= maxFailures)
     } catch (error: unknown) {
       if (!(error instanceof TargetPressureConfigError) && !signal.aborted) {
-        this.pressureFailures.set(agent, { target, count: failures + 1 })
-        if (failures + 1 >= maxFailures) {
+        const tooLarge = isSummarySizeFailure(error)
+        const count = tooLarge ? maxFailures : failures + 1
+        this.pressureFailures.set(agent, { target, count })
+        if (count >= maxFailures) {
           this.ctx.logger.warn(
-            `step compaction is paused after ${failures + 1} consecutive failures `
+            `step compaction is paused ${tooLarge
+              ? 'because the summary request does not fit the context window'
+              : `after ${count} consecutive failures`} `
             + 'until a compaction succeeds or the model changes',
           )
         }

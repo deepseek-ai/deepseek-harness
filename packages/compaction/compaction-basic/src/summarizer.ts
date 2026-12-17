@@ -36,14 +36,23 @@ export class SummaryTooLargeError extends HarnessError {
 }
 
 /**
+ * Whether a summary failed for lack of space in the context window.
+ * @param error - failure of one summary request.
+ * @returns true when the request was not sent for that reason or the provider rejected its size.
+ */
+export function isSummarySizeFailure(error: unknown): boolean {
+  return error instanceof SummaryTooLargeError
+    || (error instanceof LlmError && error.code === CONTEXT_WINDOW_EXCEEDED_CODE)
+}
+
+/**
  * Whether a summary failed because of the request's input: no other model is tried for it.
  * @param error - failure of one summary request.
  * @returns true for an input that does not fit the context window or needs an image offload.
  */
 export function isSummaryInputFailure(error: unknown): boolean {
-  if (error instanceof SummaryTooLargeError) return true
-  return error instanceof LlmError
-    && (error.code === CONTEXT_WINDOW_EXCEEDED_CODE || error.code === IMAGE_OFFLOAD_REQUIRED_CODE)
+  return isSummarySizeFailure(error)
+    || (error instanceof LlmError && error.code === IMAGE_OFFLOAD_REQUIRED_CODE)
 }
 
 /** Exact provider/model pair that receives one summarization request. */

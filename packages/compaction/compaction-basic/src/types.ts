@@ -62,8 +62,9 @@ export interface CompactionPolicyConfig {
    */
   summaryToolResultLimits?: Partial<ToolResultLimits>
   /**
-   * Consecutive failed step-boundary compactions on one routed model before steps stop requesting summaries; a
-   * committed compaction or a model change resumes them. Positive integer; defaults to `3`.
+   * Consecutive failed step-boundary compactions on one routed model before steps stop requesting summaries; one
+   * failure because the summary request does not fit the context window stops them at once. A committed compaction
+   * or a model change resumes them. Positive integer; defaults to `3`.
    */
   maxPressureFailures?: number
   /** Maximum retries after canonical context overflow; `0` disables recovery. Defaults to `1`. */

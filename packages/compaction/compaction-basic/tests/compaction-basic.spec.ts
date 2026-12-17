@@ -987,6 +987,25 @@ describe('pressure measurement and retention', () => {
     expect(compact.calls).toHaveLength(4)
   })
 
+  it.each([
+    ['the provider rejects its size', new LlmError('provider: request too large', CONTEXT_WINDOW_EXCEEDED_CODE)],
+    ['it is not sent', new SummaryTooLargeError('summary input too large', 1)],
+  ])('stops sending summary requests after one failure when the request does not fit: %s', async (_case, error) => {
+    const { compact, warnings, step } = await pressured({ maxPressureFailures: 3 })
+    compact.error = error
+
+    await expect(step()).rejects.toBe(error)
+    expect(warnings).toEqual([
+      'step compaction is paused because the summary request does not fit the context window '
+      + 'until a compaction succeeds or the model changes',
+    ])
+    const sent = compact.calls.length
+
+    compact.error = undefined
+    await expect(step()).resolves.toBeNull()
+    expect(compact.calls).toHaveLength(sent)
+  })
+
   it('counts failures per routed model and starts over when the route changes', async () => {
     const { compact, session, step } = await pressured({ maxPressureFailures: 1 })
     compact.error = new Error('summary unavailable')
