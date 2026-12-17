@@ -99,7 +99,7 @@ Recorded tool details cover goal and schedule tools, Cordis inspection, workflow
 
 Expanded status dots and labels use static semantic colors. Catalog failure statuses are localized. Team task cards localize the `owner` field; Cordis inspection retains provider-owned field names. Receipt and job-output headers keep neutral text and omit the status while expanded. An interruption receipt confirms only that interruption was requested.
 
-Terminal prompt labels use recorded result `cwd`. Older successful root shell calls fall back to their original workspace and authored workdir; running calls show a directory only when their workdir is absolute. Terminal sends do not infer a process directory from the Session.
+Terminal prompt labels use recorded result `cwd`. When a Bash call omits `description`, an absolute `cwd` in its result identifies a one-shot command. Without it, the result stays generic to avoid inferring an exit status for a persistent shell. Older successful root shell calls fall back to their original workspace and authored workdir; running calls show a directory only when their workdir is absolute. Terminal sends do not infer a process directory from the Session.
 
 The terminal model uses `hasSpillNotice` from the browser-safe `@deepseek-ai/dsh-spill-policy/notice` entry, not an independent UI pattern. The [spill-policy README](../../spill/spill-policy/README.md#shared-notice-ownership) owns notice formatting and recognition. This check conservatively selects generic output; matching text cannot authenticate its source, and replay leaves recorded result bytes untouched.
 
