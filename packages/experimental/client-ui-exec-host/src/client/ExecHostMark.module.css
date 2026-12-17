@@ -1,0 +1,64 @@
+/* The mark is a flex item of the workspace control, before its folder icon. It takes the secondary ink of a label
+   beside the workspace title, and it gives way before that title: down to the icon and the separator, which it
+   keeps. */
+.mark {
+  display: flex;
+  flex: 0 1000000 auto;
+  align-items: center;
+  min-width: 24.5px;
+  color: var(--dsw-alias-label-secondary);
+  font-weight: 400;
+}
+
+/* The name shortens to an ellipsis as the workspace title beside it does. The icon and the name wrap, and the box
+   is one line high: a name left with less room than its ellipsis goes to a second line, which the box clips and
+   never scrolls to, so no cut ellipsis shows and the icon then stands alone. A long name takes at most twelve
+   characters' room, so the host never outweighs the workspace it stands before. */
+.host {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  column-gap: 4px;
+  min-width: 16px;
+  max-width: calc(20px + 12em);
+  height: 20px;
+  overflow: clip;
+}
+
+/* As tall as the line, so the icon is centered on it with and without the name beside it. */
+.glyph {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 20px;
+}
+
+.name {
+  flex: 1 0 1em;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The statement of the host for assistive technology: in the control's accessible name, and not on screen. */
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The hairline between the host and the workspace, with the same room on both sides: 6px here, and 2px plus the
+   control's own 4px gap before the folder icon. */
+.separator {
+  flex: none;
+  width: 0.5px;
+  height: 12px;
+  margin: 0 2px 0 6px;
+  background: var(--dsw-alias-border-l3);
+}

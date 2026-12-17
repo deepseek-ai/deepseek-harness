@@ -58,7 +58,7 @@ it('names the entered stage on the bar and lists the log in a copyable block', (
 it.each([
   [new RemoteError('execHostOption/unavailable', 'closed', { host: 'build', reason: 'sshHostKeyUntrusted' }), en.sshHostKeyUntrusted],
   [new RemoteError('execHostOption/unavailable', 'closed', { host: 'build' }), en.connectFailedBody],
-  [new RemoteError('execHostOption/unknown-host', 'unknown', { handle: 'build' }), en.invalidSelection],
+  [new RemoteError('execHostOption/unknown-host', 'unknown', { handle: 'build' }), en.hostUnavailable],
   [new RemoteError('gateway/internal', 'internal', {}), en.connectFailedBody],
 ])('replaces the progress of a failed connection with its localized reason and keeps the log (%s)', (failure, message) => {
   const { onRetry } = renderDialog({ failure, stage: 'node', logs: ['error: diagnostic'] })

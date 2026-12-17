@@ -23,7 +23,6 @@ description: "`tool-exec-host` 包和插件 id 改名为 `exec-host-policy`，�
 相关变更：
 
 - `@deepseek-ai/dsh-subagent`：`appendDelegatedPolicyOverrides` 以子级的上下文作为第一个参数，`DelegatedPolicyOverrides` 要求提供 `execHosts`。本地子级启动时沿用父级的主机。这些主机中包含执行主机而子级的上下文缺少该服务时，启动以 `EXEC_HOSTS_UNAVAILABLE` 失败；子级在父级的执行主机上启动而它的 `cwd` 指向另一个目录时，启动以 `EXEC_HOST_CWD_UNSUPPORTED` 失败。
-- Remote `execHostOption`：`ExecHostOptionRefusedReason` 只保留 `'sessionLocked'`。`setSelection` 把未列出的主机报告为 `execHostOption/unknown-host`，把不存在的目录报告为 `execHostOption/not-a-directory`。
 - 此前记录的 Session 没有列表，因此 `allowedHosts` 读出的只有本机。显示过 `tool-exec-host:current` 的 Session 会以新名称再收到一次运行时上下文。
 
 受影响的是引用该包或该插件 id 的 profile 和 patch，以及导入该包、读取该服务或启动子 Agent 的插件。[执行主机 bundle](../../../../packages/experimental/client-ui-exec-host/README.zh.md) 会更新自己的行。

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Host",
-    "description": "Add a New Session option that runs the Session's tool calls on a registered execution host, in a chosen directory.",
+    "description": "Add a folder on a registered host as a workspace, so its Sessions run their tool calls there.",
     "detail": "docs/DETAIL.md"
   }
 }

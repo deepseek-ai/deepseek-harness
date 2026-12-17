@@ -248,10 +248,10 @@ const SERVICE_ROLES: ServiceRole[] = [
   {
     key: 'execHostOption',
     pkg: 'client-ui-exec-host',
-    title: 'Execution host a Session\'s tool calls run on',
+    title: 'Workspaces of folders on execution hosts',
     mode: 'service',
     consumers: ['client-ui-exec-host'],
-    note: 'Serves the New Session option that lists the registered execution hosts, lists a host\'s directories, and records the Session\'s execution host and directory through `ctx.execHostPolicy`; the Remote resolves a chosen directory on the host and reads its metadata there, without listing it, and the service it then calls contacts no host.',
+    note: 'Serves workspaces of folders on execution hosts: follows the registered execution hosts, lists one host\'s directories, creates the local workspace directory of a folder on a host after checking the folder there without listing it, and records that host and folder on each new Session of the workspace through `ctx.execHostPolicy`, which contacts no host.',
   },
   {
     key: 'pluginMarket',

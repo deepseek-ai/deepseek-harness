@@ -1678,7 +1678,6 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'factory \'conversation.content\' (client-ui-conversation), so it exists while that definition is registered',
     occupants: [
-      'client-ui-exec-host ExecHostOption',
       'experimental-client-ui-forge WorktreeToggle id \'forge-panel.worktree\'',
     ],
     replaceRisk: 'none',
@@ -1821,7 +1820,9 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     hookContext: '',
     slotInject: '',
     declaredBy: 'factory \'conversation.content\' (client-ui-conversation), so it exists while that definition is registered',
-    occupants: [],
+    occupants: [
+      'client-ui-exec-host ExecHostMark',
+    ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    const label = \'Build machine\' // Localize in the contributing package.\n    ctx.slots.inject(\'conversation.hero.workspace.mark\', () => ctx.slots.register(\n      { name: \'conversation.hero.workspace.mark\', id: \'runs-on\', order: 100 },\n      () => React.createElement(\n        \'span\',\n        { style: { flex: \'0 1000 auto\', minWidth: 0, marginRight: 6, overflow: \'hidden\', textOverflow: \'ellipsis\' } },\n        label,\n      ),\n    ))\n  },\n}',
     source: 'packages/client/ui-conversation/src/client/contract/slots.ts:335',
@@ -8209,7 +8210,9 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     hookContext: '',
     slotInject: '',
     declaredBy: 'an entry in \'sidebar.workspaces\' (client-ui-workspace), so it exists while that entry is mounted',
-    occupants: [],
+    occupants: [
+      'client-ui-exec-host AddRemoteWorkspace',
+    ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    // import { Button, IconFolderOpenOutlineRegular, Tooltip } from \'@deepseek-ai/dsh-client-ui-primitives/client\'\n    const label = \'Add a shared folder\' // Localize in the contributing package.\n    ctx.slots.inject(\'sidebar.workspaces.header.action\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.header.action\', id: \'add-shared-folder\', order: 100 },\n      ({ busy, addWorkspace }) => React.createElement(\n        Tooltip,\n        { label, side: \'bottom\', delayMs: 500, portal: true },\n        React.createElement(\n          Button,\n          {\n            \'aria-label\': label,\n            \'disabled\': busy,\n            \'onClick\': () => { void addWorkspace(\'/srv/shared\') },\n          },\n          React.createElement(IconFolderOpenOutlineRegular, { size: 16 }),\n        ),\n      ),\n    ))\n  },\n}',
     source: 'packages/client/ui-workspace/src/client/contract/slots.ts:212',

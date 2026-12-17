@@ -734,75 +734,66 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.execHostOption` — `ExecHostOptionService`
 
-Serves the New Session execution-host option. The hosts it offers are the registered execution hosts, and the Session's selection is the machine `ctx.execHostPolicy` reports. A choice reads its directory on the host through ExecHostFiles, then replaces the Session's allowed hosts and selects the host through `ctx.execHostPolicy`, which contacts no host.
+Serves remote workspaces. The hosts it offers are the registered execution hosts. Adding a workspace checks its directory on the host through ExecHostFiles and creates the placeholder directory the workspace registry adopts. A top-level Session whose header names a placeholder directory may use that workspace's host alone, recorded through `ctx.execHostPolicy`, which contacts no host; a Session that cannot be placed fails to start instead of running on the local machine in an empty directory.
 
 ```ts cordis-catalog
 /**
- * Read what the option shows for one Session: the execution hosts its tool calls can run on and its current
- * selection. A Host without the exec-host-policy service answers no execution hosts, which leaves the option hidden.
- * @param session - Session whose tool execution the option describes.
- * @param signal - request cancellation.
- * @returns the execution hosts and the selection.
+ * Follow the execution hosts a person can choose: the list now, then the list after each registration or removal
+ * of a host and after the exec-host-policy service or the execution-host registry loads or unloads. A Host without
+ * the exec-host-policy service lists none, because no Session could use one. The stream ends when this plugin
+ * unloads.
+ * @param signal - ends the stream.
+ * @returns a stream of the listed execution hosts, each list in registration order.
  */
-@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async state(session: Session, signal: AbortSignal): Promise<ExecHostOptionState>
+@Remote({ mode: 'stream' }) async* watchHosts(signal: AbortSignal): AsyncIterable<readonly ExecHostOptionHost[]>
 
 /**
  * Open or reuse one execution host's connection, so the directory browser that follows it reads an already
  * connected host. The stream ends once the connection is open, at once when it already is, and carries what the open
  * reports from the moment this call joins it.
- * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.
+ * @param handle - execution host handle from {@link watchHosts}.
  * @param signal - abort while connecting.
  * @returns the stages the open enters and the lines of its diagnostic log, in order.
- * @throws RemoteError `execHostOption/unknown-host` when no execution host has the handle, or
- *   `execHostOption/unavailable` when the host cannot be reached or the Host runs no execution-host registry.
+ * @throws RemoteError `execHostOption/unknown-host` when no listed execution host has the handle, or
+ *   `execHostOption/unavailable` when the host cannot be reached or the Host runs no exec-host-policy service or
+ *   execution-host registry.
  */
 @Remote({ mode: 'stream' }) async* connect(handle: string, signal: AbortSignal): AsyncIterable<ExecHostOptionConnectProgress>
 
 /**
  * List one directory of an execution host, as the browser dialog lists it. Omitting `path` lists the execution host's
  * home directory.
- * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.
+ * @param handle - execution host handle from {@link watchHosts}.
  * @param path - absolute directory to list, or undefined for the execution host's home directory.
  * @param signal - aborts the read.
  * @returns the canonical directory, the execution host's home anchor, its breadcrumb ancestry, and its
  *   direct subdirectories in name order.
- * @throws RemoteError `execHostOption/unknown-host` when no execution host has the handle,
+ * @throws RemoteError `execHostOption/unknown-host` when no listed execution host has the handle,
  *   `execHostOption/not-a-directory` when the path is missing or is not a directory, or
- *   `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no execution-host registry.
+ *   `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no exec-host-policy
+ *   service or execution-host registry.
  */
 @Remote async listDirectories(handle: string, path: string | undefined, signal: AbortSignal): Promise<ExecHostOptionListing>
 
 /**
- * Make one execution host the only machine one Session's tool calls may run on, and run its following calls in
- * a directory there. The directory is checked on the host, without listing it, before anything is recorded. When
- * the Host refuses the selection, the Session's earlier allowed hosts are recorded again. The Session's local
- * directory does not move: relative tool paths resolve against `cwd` on that host instead.
- * @param session - Session whose tool calls move.
- * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.
+ * Create the workspace directory of one directory on an execution host, or find the one created before. The
+ * directory is checked on the host first, without listing it. The returned local directory is empty and stands for
+ * the remote one: a caller registers it with the workspace registry like any folder, and each new Session started
+ * in it runs its tool calls on that host. It carries the remote directory's name, so the workspace registry titles
+ * the workspace like one of a local folder; the root directory of a host, which has no name, carries the host's
+ * display name at the time of the first call.
+ * @param handle - execution host handle from {@link watchHosts}.
  * @param cwd - absolute directory on that execution host.
  * @param signal - request cancellation.
- * @returns the committed selection, with the canonical directory the execution host reported.
- * @throws RemoteError `execHostOption/unknown-host` when no execution host has the handle,
+ * @returns the local directory that stands for the canonical directory the execution host reported.
+ * @throws RemoteError `execHostOption/unknown-host` when no listed execution host has the handle,
  *   `execHostOption/not-a-directory` when the path is missing or is not a directory on the host,
- *   `execHostOption/refused` when the Host refuses the selection, such as for a Session that has used the worktree
- *   plugin, or `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no
- *   exec-host-policy service or execution-host registry.
+ *   `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no exec-host-policy
+ *   service or execution-host registry, or `execHostOption/workspace-failed` when the local directory cannot be
+ *   created.
  */
-@Remote async setSelection(session: Session, handle: string, cwd: string, signal: AbortSignal): Promise<ExecHostOptionSelection>
-
-/**
- * Make the local machine the only machine one Session's tool calls may run on, which keeps the Session's local
- * directory. A Session that may use the local machine alone and whose calls run there records nothing. When the
- * Host refuses the change, the Session's earlier allowed hosts are recorded again.
- * @param session - Session whose tool calls return to the local machine.
- * @param signal - request cancellation.
- * @throws RemoteError `execHostOption/refused` when the Host refuses the change, such as for a Session that has
- *   used the worktree plugin, or `execHostOption/unavailable` when the Host runs no exec-host-policy service.
- */
-@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async clearSelection(session: Session, signal: AbortSignal): Promise<void>
+@Remote async createWorkspace(handle: string, cwd: string, signal: AbortSignal): Promise<ExecHostOptionWorkspace>
 ```
-
-Types: [Session](session.md)
 
 Source: [`packages/experimental/client-ui-exec-host/src/index.ts`](../../packages/experimental/client-ui-exec-host/src/index.ts)
 

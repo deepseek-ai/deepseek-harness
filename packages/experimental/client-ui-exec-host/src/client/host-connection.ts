@@ -1,10 +1,20 @@
-/** The option's attempt to open one execution host before its directory browser. */
+/** The add-workspace flow's attempt to open one execution host before its directory browser. */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { RemoteFailure } from '@deepseek-ai/dsh-typert-protocol'
+import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import type { ExecHostOptionConnectStage, ExecHostOptionHost } from '../types.ts'
-import type { ExecHostFace } from './controller.ts'
+import type { ExecHostOptionConnectProgress, ExecHostOptionConnectStage, ExecHostOptionHost } from '../types.ts'
+
+/**
+ * Open or reuse one execution host's connection.
+ * @param handle - execution host handle from the listed hosts.
+ * @param signal - aborts connecting.
+ * @param onProgress - receives each stage the open enters and each line of its diagnostic log, in order.
+ * @returns success, or the failure the connection dialog reports.
+ */
+export type ConnectHost = (
+  handle: string, signal: AbortSignal, onProgress: (progress: ExecHostOptionConnectProgress) => void,
+) => Promise<RemoteResult<void>>
 
 /** How long an attempt runs before its dialog shows, so an already open connection shows none. */
 const DIALOG_DELAY_MS = 180
@@ -40,11 +50,11 @@ export interface HostConnection {
 /**
  * Track one connection attempt at a time, with the progress it reports. The attempt's dialog shows once it outlasts a
  * short delay or fails, and an attempt aborted by `cancel`, by a later `start`, or by unmounting reports nothing.
- * @param connect - the option's connect call.
+ * @param connect - the flow's connect call.
  * @param onConnected - receives the host once its connection is open.
  * @returns the attempt and its commands.
  */
-export function useHostConnection(connect: ExecHostFace['connect'], onConnected: (host: ExecHostOptionHost) => void): HostConnection {
+export function useHostConnection(connect: ConnectHost, onConnected: (host: ExecHostOptionHost) => void): HostConnection {
   const [opening, setOpening] = useState<Opening & { readonly visible: boolean } | undefined>(undefined)
   const attempt = useRef<{ readonly abort: AbortController; readonly reveal: number | undefined } | undefined>(undefined)
   const stop = useCallback((): void => {
