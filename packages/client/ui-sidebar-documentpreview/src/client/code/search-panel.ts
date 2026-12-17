@@ -3,7 +3,9 @@
  * handles no keys itself; the preview forwards its keys as `keys.ts` lists them.
  */
 import type { EditorView, Panel, ViewUpdate } from '@codemirror/view'
-import { SearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, setSearchQuery } from '@codemirror/search'
+import {
+  SearchCursor, SearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, setSearchQuery,
+} from '@codemirror/search'
 import type { IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** Matches counted for the result label; a larger total shows as this limit followed by a plus sign. */
@@ -48,6 +50,13 @@ class FindPanel implements Panel {
   private readonly count = document.createElement('span')
   private readonly options: Record<OptionName, HTMLButtonElement>
   private query: SearchQuery
+  /**
+   * The first {@link COUNT_LIMIT} matches the count numbers, collected when the panel opens and whenever the query or
+   * the document changes; a selection change only looks up the main selection in this list.
+   */
+  private matches: { readonly from: number; readonly to: number }[] = []
+  /** Whether the document holds a counted match beyond {@link FindPanel.matches}. */
+  private more = false
 
   constructor(private readonly view: EditorView) {
     const phrase = (key: string): string => view.state.phrase(key)
@@ -76,6 +85,7 @@ class FindPanel implements Panel {
       button('next', phrase('next'), icon('dsw-icon-chevron-down-outline-regular'), () => { findNext(view) }),
       button('close', phrase('close'), icon('dsw-icon-close-outline-regular'), () => { closeSearchPanel(view) }),
     )
+    this.scan()
     this.show()
   }
 
@@ -87,40 +97,53 @@ class FindPanel implements Panel {
     if (!query.eq(this.query)) this.view.dispatch({ effects: setSearchQuery.of(query) })
   }
 
-  /** Show the query in the controls and count its matches around the main selection. */
-  private show(): void {
+  /**
+   * Collect the matches that the find commands can select. Each overlapping match of a string query counts, since
+   * Previous or Next can select any of them; an empty match does not count, since a find command that selects one
+   * selects it again instead of moving on.
+   */
+  private scan(): void {
     const { query, view: { state } } = this
+    this.matches = []
+    this.more = false
+    if (!query.valid) return
+    const cursor = query.getCursor(state)
+    const overlapping = cursor instanceof SearchCursor
+    for (;;) {
+      const match = overlapping ? cursor.nextOverlapping() : cursor.next()
+      if (match.done) return
+      const { from, to } = match.value
+      if (from === to) continue
+      if (this.matches.length === COUNT_LIMIT) {
+        this.more = true
+        return
+      }
+      this.matches.push({ from, to })
+    }
+  }
+
+  /** Show the query in the controls and the position of the main selection among the counted matches. */
+  private show(): void {
+    const { query, matches, view: { state } } = this
     // Writing an unchanged value would still move the caret of a field the reader is typing in.
     if (this.field.value !== query.search) this.field.value = query.search
     this.options.case.setAttribute('aria-pressed', String(query.caseSensitive))
     this.options.word.setAttribute('aria-pressed', String(query.wholeWord))
     this.options.re.setAttribute('aria-pressed', String(query.regexp))
-    const { from, to } = state.selection.main
-    let total = 0
-    let current = 0
-    let more = false
-    if (query.valid) {
-      const cursor = query.getCursor(state)
-      for (let match = cursor.next(); !match.done; match = cursor.next()) {
-        if (total === COUNT_LIMIT) {
-          more = true
-          break
-        }
-        total += 1
-        if (match.value.from === from && match.value.to === to) current = total
-      }
-    }
-    if (total === 0) {
+    if (matches.length === 0) {
       this.count.textContent = state.phrase('no results')
       return
     }
-    this.count.textContent = state.phrase('match count', current === 0 ? '?' : current, more ? `${COUNT_LIMIT}+` : total)
+    const { from, to } = state.selection.main
+    const current = matches.findIndex(match => match.from === from && match.to === to) + 1
+    this.count.textContent = state.phrase('match count', current === 0 ? '?' : current, this.more ? `${COUNT_LIMIT}+` : matches.length)
   }
 
   update(update: ViewUpdate): void {
     const query = getSearchQuery(update.state)
     const changed = !query.eq(this.query)
     this.query = query
+    if (changed || update.docChanged) this.scan()
     if (changed || update.docChanged || update.selectionSet) this.show()
   }
 

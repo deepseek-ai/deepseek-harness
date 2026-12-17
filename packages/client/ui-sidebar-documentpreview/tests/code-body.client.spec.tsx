@@ -280,6 +280,55 @@ describe('CodeBody', () => {
     expect(view.getByText('? of 1000+')).toBeTruthy()
   })
 
+  it('numbers each overlapping match of a string query that Previous and Next select', async () => {
+    const view = await renderCode(props('banana'))
+    const cm = editor(view.container)
+    search(view, 'ana')
+    expect(view.getByText('? of 2')).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(cm.state.selection.main).toMatchObject({ from: 1, to: 4 })
+    expect(view.getByText('1 of 2')).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'Previous' }))
+    expect(cm.state.selection.main).toMatchObject({ from: 3, to: 6 })
+    expect(view.getByText('2 of 2')).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(cm.state.selection.main).toMatchObject({ from: 1, to: 4 })
+    expect(view.getByText('1 of 2')).toBeTruthy()
+  })
+
+  it.each([
+    ['a\nb\nc', '^', { anchor: 2 }, 'No results'],
+    ['abc', '(?:)', { anchor: 1 }, 'No results'],
+    ['baab', 'a*', { anchor: 1, head: 3 }, '1 of 1'],
+  ])('leaves empty matches out of the count for %j and /%s/', async (text, pattern, selection, label) => {
+    const view = await renderCode(props(text))
+    search(view, pattern)
+    fireEvent.click(view.getByRole('button', { name: 'Regular expression' }))
+    editor(view.container).dispatch({ selection })
+    expect(view.getByText(label)).toBeTruthy()
+  })
+
+  it('scans the document for matches when the query or the loaded text changes, not when only the selection moves', async () => {
+    const initial = props('alpha beta alpha', { scrollportRef: vi.fn() })
+    const view = await renderCode(initial)
+    const cm = editor(view.container)
+    const scans = vi.spyOn(SearchQuery.prototype, 'getCursor')
+    const input = search(view, 'alpha')
+    expect(view.getByText('? of 2')).toBeTruthy()
+    expect(scans).toHaveBeenCalledTimes(1)
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(view.getByText('1 of 2')).toBeTruthy()
+    cm.dispatch({ selection: { anchor: 11, head: 16 } })
+    expect(view.getByText('2 of 2')).toBeTruthy()
+    expect(scans).toHaveBeenCalledTimes(1)
+    view.rerender(<CodeBody {...props('alpha beta alpha\nalpha', { scrollportRef: initial.scrollportRef })} />)
+    expect(view.getByText('2 of 3')).toBeTruthy()
+    expect(scans).toHaveBeenCalledTimes(2)
+    fireEvent.input(input, { target: { value: 'beta' } })
+    expect(view.getByText('? of 1')).toBeTruthy()
+    expect(scans).toHaveBeenCalledTimes(3)
+  })
+
   it.each(['source.unknown', 'table.csv', 'CMakeLists.txt'])('keeps %s searchable with filename-only or absent grammar metadata', async (name) => {
     const bound = vi.fn<CodeBodyProps['scrollportRef']>()
     const view = await renderCode(props('alpha', { resourceAddress: sessionFileAddress(SESSION, name), scrollportRef: bound }))
