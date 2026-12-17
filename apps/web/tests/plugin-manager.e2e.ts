@@ -1585,7 +1585,7 @@ describe('web e2e: plugin manager', () => {
       for (const colorScheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme })
         expect(await team.locator('img').evaluate((node: HTMLImageElement) => node.naturalWidth)).toBe(36)
-        expect(await team.locator('img').evaluate(node => getComputedStyle(node.parentElement!).opacity)).toBe('0.5')
+        expect(await team.locator('img').evaluate(node => getComputedStyle(node.parentElement!).opacity)).toBe('0.65')
         if (MODE === 'refresh') {
           const path = fileURLToPath(new URL(`../../../.artifacts/plugin-icons-${process.pid}-${colorScheme}.png`, import.meta.url))
           await page.screenshot({ path })
