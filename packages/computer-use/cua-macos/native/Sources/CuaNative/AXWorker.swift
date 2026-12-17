@@ -172,14 +172,14 @@ actor AXWorker {
         try runningSelection(handle).identity
     }
     /// Advisory lookup leaves target validation and error ordering to the requested operation.
-    func activityTarget(_ params: RequestParameters) -> ActivityTarget? {
+    func activityTarget(_ params: RequestParameters, reportedWindow: UInt32? = nil) -> ActivityTarget? {
         guard !closed, let handle = params.values["appHandle"]?.string,
               case .running(let identity, _)? = targets[handle] else { return nil }
         let window = params.values["windowId"]?.string.flatMap(UInt32.init)
         let scope = snapshots.values.first {
             $0.scope.appHandle == handle && $0.id == params.values["snapshotId"]?.string
         }
-        guard let id = window ?? scope?.scope.windowID else { return nil }
+        guard let id = window ?? scope?.scope.windowID ?? reportedWindow else { return nil }
         return ActivityTarget(process: identity, windowID: id)
     }
     func acquire(_ identity: ProcessIdentity, authorization: JSONValue, pendingHandle: String? = nil) throws -> String {

@@ -133,8 +133,8 @@ async function fixture(options: {
     timeoutMs: 30_000, graceMs: options.graceMs ?? 1000, axTimeoutMs: 3000,
     maxRequestBytes: 65536, maxResponseBytes: 1048576, textEventIntervalMs: 0.5, maxClickHoldMs: 7000,
   }
-  function open(): NativeChannel {
-    const channel = createSharedNativeChannel({ subprocess: { spawn } }, config, {
+  function open(overrides: Partial<NativeClientConfig> = {}): NativeChannel {
+    const channel = createSharedNativeChannel({ subprocess: { spawn } }, { ...config, ...overrides }, {
       recentActivityWindowMs: 60_000,
       inputGap: {
         show: { quietForMs: 125, maxWaitMs: 750, events: 'all' },
@@ -178,7 +178,7 @@ function nextBytes(channel: NativeChannel, lines = 1): Promise<Buffer> {
 describe.skipIf(process.platform === 'win32')('shared native Unix connection', () => {
   it('keeps concurrent Agent scopes independent and leaves other sockets alive when one closes', async () => {
     const f = await fixture()
-    const first = f.open()
+    const first = f.open({ simulateUserInput: true })
     const second = f.open()
     const firstReply = nextBytes(first)
     const secondReply = nextBytes(second)
@@ -203,6 +203,10 @@ describe.skipIf(process.platform === 'win32')('shared native Unix connection', (
       maxRequestBytes: 65536, maxResponseBytes: 1048576, textEventIntervalMs: 0.5, maxClickHoldMs: 7000,
     }
     expect(f.hellos).toHaveLength(2)
+    expect(f.hellos).toEqual(expect.arrayContaining([
+      expect.objectContaining({ config: expect.objectContaining({ simulateUserInput: true }) }),
+      expect.objectContaining({ config: expect.not.objectContaining({ simulateUserInput: expect.anything() }) }),
+    ]))
     for (const hello of f.hellos) expect(hello).toMatchObject({ type: 'hello', protocol: 1, config: limits })
   })
 

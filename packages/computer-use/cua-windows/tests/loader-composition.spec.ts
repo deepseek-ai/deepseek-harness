@@ -57,7 +57,7 @@ vi.mock('../src/windows-host.ts', async original => ({
   ...await original<typeof import('../src/windows-host.ts')>(), windowsHost: () => 'windows',
 }))
 
-async function setup(allow: boolean, history: number | 'off' = 30_000) {
+async function setup(allow: boolean, history: number | 'off' = 30_000, simulateUserInputSessionId?: string) {
   native.connect.mockReset().mockImplementation(fixtureChannel)
   native.request.mockReset().mockResolvedValue([])
   native.cleanup.mockReset().mockResolvedValue({})
@@ -69,7 +69,8 @@ async function setup(allow: boolean, history: number | 'off' = 30_000) {
   })
   const configPath = join(directory, 'provider.yml')
   const profile = await readFile(new URL('./fixtures/provider.yml', import.meta.url), 'utf8')
-  await writeFile(configPath, profile + `    recentActivityWindowMs: ${history}\n` + (allow ? '    blockSystemInput: false\n' : ''))
+  const simulation = simulateUserInputSessionId ? '    simulateUserInputSessionId: ' + simulateUserInputSessionId + '\n' : ''
+  await writeFile(configPath, profile + simulation + `    recentActivityWindowMs: ${history}\n` + (allow ? '    blockSystemInput: false\n' : ''))
   await mountAgentLoopTestDependencies(ctx)
   await mountAgentLoopTestHarness(ctx)
   await ctx.plugin(ComputerUseRegistry)
@@ -230,6 +231,20 @@ it('lets unrelated tools run without starting a native watch reader', async () =
   expect(batch.results[0]?.result.value).toBe('ok')
   expect(await step()).toMatchObject({ messages: [] })
   expect(native.connect).not.toHaveBeenCalled()
+})
+
+it.each([30_000, 'off'] as const)('marks only the selected Session on a shared helper with watches %s', async (history) => {
+  const f = await setup(false, history, 'cua-windows-loader')
+  await selectEditor(f)
+  expect(native.connect.mock.calls.at(-1)?.[0]).toMatchObject({ simulateUserInput: true })
+  const peer = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-windows-loader-peer') })
+  const batch = await f.ctx.tools.execute({ agent: peer.agent, signal: new AbortController().signal,
+    calls: [{ type: 'tool-call', id: brandString<ToolCallId>('peer'), name: 'cua', arguments: '{"method":"listApps","params":{}}' }] })
+  expect(batch.results[0]?.result.isError).toBe(false)
+  const bounds = native.connect.mock.calls.at(-1)?.[0]
+  expect(bounds).toBeDefined()
+  expect(bounds).not.toHaveProperty('simulateUserInput')
+  expect(JSON.stringify(native.connect.mock.calls)).not.toContain('cua-windows-loader')
 })
 
 it('skips activity collection on a connection with watches off', async () => {

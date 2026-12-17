@@ -96,6 +96,20 @@ Platform providers can report permission attributes with each selection. A selec
 
 The `ui-cua` entry stores the profile switch `enabled` (on by default) and the permission-page settings `blockSystemInput`, `blockPreview`, and `blockAnimations`; platform providers own native configuration.
 
+<a id="simulate-user-input"></a>
+### Simulate user input from one Session
+
+To test how an Agent responds to interruptions, set `simulateUserInputSessionId` in `$DSH_HOME/cordis.patch.yml` to the ID of the Session that supplies the interruptions. The Agent ID is the Session ID. The match is exact and excludes child Sessions. Use `cua-windows` on Windows. Keep the provider's other settings because a patch replaces its configuration. Omit the field to disable simulation (the default).
+
+```yaml
+- id: cua-macos
+  config:
+    agentPreset: ptc
+    simulateUserInputSessionId: "training-session"
+```
+
+Other Sessions sharing the same native helper see activity on watched windows as `external-input`. Each dispatched action restarts their `all` input interval. Key events, typing and pasting also restart their `keyboard` interval. Turning off window watches leaves these checks active. Reads do not count as input. The selected connection ignores its own simulated input and still respects physical input, application permissions and system input approvals. Tool calls remain in the originating Session's log.
+
 <a id="computer-use-skill-switch"></a>
 ### Computer-use skill switch
 

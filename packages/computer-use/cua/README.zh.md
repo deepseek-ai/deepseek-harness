@@ -96,6 +96,20 @@ macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认�
 
 `ui-cua` 保存总开关 `enabled`（默认开启）和权限页设置 `blockSystemInput`、`blockPreview`、`blockAnimations`。平台驱动管理原生配置。
 
+<a id="simulate-user-input"></a>
+### 指定一个会话模拟用户输入
+
+要测试智能体受到打扰时的反应，在 `$DSH_HOME/cordis.patch.yml` 中将 `simulateUserInputSessionId` 设为发起干扰的会话 ID。智能体 ID 与会话 ID 相同。只有 ID 完全匹配的会话生效，子会话不继承。Windows 上将 `cua-macos` 换成 `cua-windows`。补丁会替换该条目的配置，请保留已有设置。删除此项即可关闭模拟，默认关闭。
+
+```yaml
+- id: cua-macos
+  config:
+    agentPreset: ptc
+    simulateUserInputSessionId: "training-session"
+```
+
+共用同一个原生 helper 的其他会话会把受监视窗口上的操作识别为外部输入（`external-input`）。每次发出操作后，这些会话都会重新计算 `all` 的空闲时间。按键、打字和粘贴还会重置 `keyboard` 的空闲时间。关闭窗口提醒后，空闲检查仍然生效。读取操作不计入输入。模拟会话不会因自己的输入而等待，仍需避让真实用户的输入，并遵守应用授权和系统输入审批要求。工具调用仍记录在发起操作的会话中。
+
 <a id="computer-use-skill-switch"></a>
 ### computer-use skill 开关
 

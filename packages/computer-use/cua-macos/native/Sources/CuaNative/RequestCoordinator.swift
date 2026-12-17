@@ -61,11 +61,12 @@ struct AXReadDelivery {
         self.permissions = permissions
         self.connectionID = connectionID
         let systemEvents = scheduler.heldInputs.systemEvents
-        self.desktopInput = DesktopInputActivity(configuration: configuration, sample: systemEvents.idleTime)
+        self.desktopInput = DesktopInputActivity(configuration: configuration, sample: { scope in
+            activity.idleTime(scope, owner: connectionID, physical: systemEvents.idleTime(scope))
+        })
         self.activity = activity
-        if let duration = configuration.recentActivityWindowMs {
-            activity.connect(connectionID, durationMs: duration, readKey: configuration.activityReadKey)
-        }
+        activity.connect(connectionID, durationMs: configuration.recentActivityWindowMs ?? 0,
+                         readKey: configuration.activityReadKey, simulateUserInput: configuration.simulateUserInput)
         self.cancellation = cancellation
         self.channel = channel
         self.scheduler = scheduler
@@ -278,9 +279,20 @@ struct AXReadDelivery {
         let didDispatch = target.map { activity.beginAction($0, owner: connectionID) }
         let result = try await dispatch(request, params: params, deadline: deadline, trace: trace, keyboardActivity: keyboardActivity,
                                         pointerDown: didDispatch, outside: outside)
-        if let target, result["dispatched"] == .bool(true) {
-            didDispatch?()
-            activity.arm(target, handle: try params.string("appHandle"), owner: connectionID)
+        if result["dispatched"] == .bool(true) || request.method == "launchApp" {
+            if let target {
+                didDispatch?()
+                activity.arm(target, handle: try params.string("appHandle"), owner: connectionID)
+            } else if configuration.simulateUserInput {
+                // App-level show and activate may identify the affected window only in the reply.
+                if let id = result["windowId"].string.flatMap(UInt32.init),
+                   let reported = await worker.activityTarget(params, reportedWindow: id) {
+                    activity.beginAction(reported, owner: connectionID)()
+                    activity.arm(reported, handle: try params.string("appHandle"), owner: connectionID)
+                } else {
+                    activity.recordDispatch(owner: connectionID, keyboard: params.usesAppKeyboard)
+                }
+            }
         }
         return result
     }

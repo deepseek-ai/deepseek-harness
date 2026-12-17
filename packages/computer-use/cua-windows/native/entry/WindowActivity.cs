@@ -8,10 +8,11 @@ internal sealed class WindowActivity(Func<long> now)
 {
     private readonly record struct Target(nint Window, uint Process);
     internal sealed record Notice(string AppHandle, string WindowId, string Source);
-    private sealed class Client(int durationMs, Guid? readKey)
+    private sealed class Client(int durationMs, Guid? readKey, bool simulateUserInput)
     {
         internal readonly int Duration = durationMs;
         internal readonly Guid? ReadKey = readKey;
+        internal readonly bool SimulateUserInput = simulateUserInput;
         internal readonly Dictionary<Target, List<Watch>> Watches = [];
         internal readonly HashSet<Notice> Pending = [];
     }
@@ -26,16 +27,17 @@ internal sealed class WindowActivity(Func<long> now)
     }
     private readonly Dictionary<Guid, Client> clients = [];
     private readonly object gate = new();
+    private readonly Dictionary<InputEvents, (Guid Owner, long Time)> simulatedInput = [];
     private int interests;
     internal bool HasInterests => Volatile.Read(ref interests) > 0;
 
-    internal void Connect(Guid owner, int durationMs, Guid? readKey)
+    internal void Connect(Guid owner, int durationMs, Guid? readKey, bool simulateUserInput = false)
     {
         lock (gate)
         {
             if (readKey.HasValue && clients.Values.Any(client => client.ReadKey == readKey))
                 throw new NativeFailure("INVALID_CONFIG", "Window activity reader already registered");
-            clients.Add(owner, new Client(durationMs, readKey));
+            clients.Add(owner, new Client(durationMs, readKey, simulateUserInput));
         }
     }
     internal Notice[] Take(Guid owner, Guid? readKey = null)
@@ -139,18 +141,47 @@ internal sealed class WindowActivity(Func<long> now)
     {
         lock (gate) if (time <= now()) Hit(new(window, process), null, "external-input", time);
     }
-    internal void PointerDown(Guid actor, nint window, uint process)
+    // The quiet interval survives disconnect and does not depend on a window watch.
+    private string RecordDispatch(Guid owner, long time, bool keyboard)
     {
-        lock (gate) Hit(new(window, process), actor, "agent", now());
+        if (!clients.TryGetValue(owner, out var actor) || !actor.SimulateUserInput) return "agent";
+        simulatedInput[InputEvents.All] = (owner, time);
+        if (keyboard) simulatedInput[InputEvents.Keyboard] = (owner, time);
+        return "external-input";
     }
 
-    internal void Dispatch(Guid owner, string? handle, nint window, uint process, object? typing = null, bool notifyPeers = true)
+    internal void DispatchWithoutWindow(Guid owner, bool keyboard)
+    {
+        lock (gate) RecordDispatch(owner, now(), keyboard);
+    }
+
+    internal long? IdleTime(Guid owner, InputEvents events, long? physical)
+    {
+        lock (gate)
+        {
+            if (!simulatedInput.TryGetValue(events, out var input) || input.Owner == owner) return physical;
+            return Math.Min(physical ?? long.MaxValue, now() - input.Time);
+        }
+    }
+
+    internal void PointerDown(Guid actor, nint window, uint process)
+    {
+        lock (gate)
+        {
+            var time = now();
+            Hit(new(window, process), actor, RecordDispatch(actor, time, false), time);
+        }
+    }
+
+    internal void Dispatch(Guid owner, string? handle, nint window, uint process, object? typing = null,
+        bool notifyPeers = true, bool keyboard = false)
     {
         lock (gate)
         {
             var target = new Target(window, process);
             var time = now();
-            if (notifyPeers) Hit(target, owner, "agent", time);
+            var source = RecordDispatch(owner, time, keyboard);
+            if (notifyPeers) Hit(target, owner, source, time);
             if (handle == null || !clients.TryGetValue(owner, out var client) || client.Duration == 0) return;
             if (client.Watches.TryGetValue(target, out var list))
             {

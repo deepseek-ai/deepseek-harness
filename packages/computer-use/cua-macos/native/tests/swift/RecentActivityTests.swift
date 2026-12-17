@@ -36,6 +36,47 @@ private let second: UInt64 = 1_000_000_000
     #expect(!history.hasInterests)
 }
 
+@Test(arguments: [0, 30_000]) @MainActor func simulatedDispatchAffectsOnlyPeerWatchesAndInputGaps(duration: Int) async throws {
+    var time = second
+    let history = RecentActivity(now: { time }, monitoring: { _ in })
+    let reader = UUID(), actor = UUID()
+    history.connect(reader, durationMs: 30_000)
+    history.connect(actor, durationMs: duration, simulateUserInput: true)
+    defer { history.disconnect(reader); history.disconnect(actor) }
+    history.arm(target, handle: "reader", owner: reader)
+    history.arm(target, handle: "actor", owner: actor)
+    let down = history.beginAction(target, owner: actor)
+    #expect(history.idleTime(.all, owner: reader, physical: nil) == nil)
+    #expect(history.take(owner: reader).isEmpty)
+    down()
+    #expect(history.take(owner: reader).map { $0["source"] } == [.string("external-input")])
+    #expect(history.idleTime(.all, owner: reader, physical: 10) == 0)
+    #expect(history.idleTime(.keyboard, owner: reader, physical: 10) == 10)
+    #expect(history.idleTime(.all, owner: actor, physical: 10) == 10)
+
+    history.arm(target, handle: "reader", owner: reader)
+    history.dispatched(target, handle: "actor", owner: actor)
+    #expect(history.take(owner: reader).map { $0["source"] } == [.string("external-input")])
+    #expect(history.take(owner: actor).isEmpty)
+    #expect(history.hasInterests == (duration > 0))
+    #expect(history.idleTime(.keyboard, owner: actor, physical: 0.25) == 0.25)
+    history.disconnect(actor)
+    var tick = ContinuousClock.now
+    var waits: [Duration] = []
+    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { scope in
+        history.idleTime(scope, owner: reader, physical: 10)
+    }, now: { tick }, backoff: { delay in
+        waits.append(delay)
+        tick += delay
+        time += second
+    })
+    _ = try await desktop.perform("activate", protection: .window) { _, check in try check(); return .null }
+    #expect(waits == [.seconds(1)])
+    #expect(history.idleTime(.all, owner: reader, physical: 0.5) == 0.5)
+    history.beginAction(target, owner: reader)()
+    #expect(history.idleTime(.all, owner: reader, physical: nil) == 1)
+}
+
 @Test @MainActor func windowWatchUsesTheEventTimeAndProcessLifetime() throws {
     var current = second, awake = second
     let history = RecentActivity(now: { current }, uptime: { awake }, monitoring: { _ in })

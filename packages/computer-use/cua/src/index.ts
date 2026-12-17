@@ -39,6 +39,8 @@ export type { CuaPrograms } from './tool-registration.ts'
 
 /** Native executable and per-operation resource bounds. */
 export interface CuaConfig {
+  /** Exact Agent ID whose dispatched actions count as external input for other Sessions. Omission disables simulation. */
+  simulateUserInputSessionId?: string
   /** Override the profile preference. Without either setting, explicit system input is blocked. */
   blockSystemInput?: boolean | undefined
   /** Ask once per live Session before explicitly requested system keyboard or mouse input. */
@@ -547,8 +549,9 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
             throw new NativeError('APP_ACCESS_REQUIRED', 'Select the application with getApp before reading or controlling it')
           }
           if (!connection) {
+            const bounds = agent.id === config.simulateUserInputSessionId ? { ...native, simulateUserInput: true } : native
             connection = {
-              nativeClient: new NativeClient(ctx, native, backend.createChannel, (message) => { ctx.logger.debug(message) }),
+              nativeClient: new NativeClient(ctx, bounds, backend.createChannel, (message) => { ctx.logger.debug(message) }),
               coordinates: new CuaCoordinates(),
             }
             clients.set(agent, connection)

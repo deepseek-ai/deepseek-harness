@@ -110,6 +110,44 @@ internal static class ActivityChecks
         await QueueChecks(check);
         await PrepareWaitChecks(check, policies.UseSystemInput);
         await WindowChecks(check);
+        await SimulatedInputChecks(check, policies.Activate);
+    }
+
+    private static async Task SimulatedInputChecks(Action<bool, string> check, InputGapPolicy activate)
+    {
+        foreach (var duration in new[] { 0, 30_000 })
+        {
+            long now = 0;
+            var history = new WindowActivity(() => now);
+            var reader = Guid.NewGuid();
+            var actor = Guid.NewGuid();
+            history.Connect(reader, 30_000, null);
+            history.Connect(actor, duration, null, simulateUserInput: true);
+            try
+            {
+                var user = new WindowActivity.Notice("reader", "7", "external-input");
+                history.Dispatch(reader, "reader", 7, 9);
+                check(history.IdleTime(actor, InputEvents.All, null) is null, "An ordinary agent leaves desktop input unchanged");
+                history.PointerDown(actor, 7, 9);
+                history.Dispatch(actor, "actor", 7, 9, notifyPeers: false);
+                check(history.Take(reader).SequenceEqual([user]), "A simulated pointer down counts as external input once");
+                check(history.IdleTime(reader, InputEvents.All, 5000) == 0 && history.IdleTime(reader, InputEvents.Keyboard, 5000) == 5000,
+                    "A pointer affects all-input checks only");
+                check(history.IdleTime(actor, InputEvents.All, 5000) == 5000, "The actor ignores its own simulated input");
+                await history.Observe(reader, "reader", 7, 9, () => Task.FromResult(true));
+                history.Dispatch(actor, "actor", 7, 9, keyboard: true);
+                check(history.Take(reader).SequenceEqual([user]) && history.Take(actor).Length == 0, "Only the peer sees simulated typing");
+                check(history.HasInterests == (duration > 0), "Disabled watches stay disabled for the actor");
+                history.Disconnect(actor);
+                using var slot = new SemaphoreSlim(1, 1);
+                var executor = new DesktopExecutor(slot, () => now, events => history.IdleTime(reader, events, 5000),
+                    (delay, _) => { now += delay; return Task.CompletedTask; }, () => Task.FromResult<object>(true));
+                await executor.Run("activate", activate);
+                check(now == activate.QuietForMs, "The keyboard interval survives the actor's disconnect");
+                check(history.IdleTime(reader, InputEvents.All, 50) == 50, "More recent physical input still counts");
+            }
+            finally { history.Disconnect(reader); history.Disconnect(actor); }
+        }
     }
 
     private static async Task QueueChecks(Action<bool, string> check)
