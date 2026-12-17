@@ -318,6 +318,9 @@ describe('PluginManagerPage', () => {
       tab: 'installed',
       view: { kind: 'package', name: 'dsh-better-sidebar', returnTab: 'discover' },
       detailTabs: { 'dsh-better-sidebar': 'settings' },
+      expandedGroups: [],
+      navScrollTop: 0,
+      detailScrollTop: 0,
     })
     expect(document.querySelector('[data-plugin-detail="dsh-better-sidebar"]')).not.toBeNull()
     // The return breadcrumb in detail returns directly to the tab that opened the package.
@@ -2026,7 +2029,9 @@ describe('PluginManagerPage', () => {
     it('starts on the default list view with empty detail tabs when the navigation store is recreated', () => {
       const first = createNavigationStore().create()
       first.actions.setDetailTab('dsh-better-sidebar', 'overview')
-      expect(createNavigationStore().create().getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' }, detailTabs: {} })
+      expect(createNavigationStore().create().getSnapshot()).toEqual({
+        tab: 'installed', view: { kind: 'list' }, detailTabs: {}, expandedGroups: [], navScrollTop: 0, detailScrollTop: 0,
+      })
     })
 
     it('counts an official plugin as content: the empty line waits for a page with nothing at all', () => {
@@ -4287,4 +4292,55 @@ it('keeps detail activation controls scoped to the selected package', () => {
   const secondSwitch = within(document.querySelector('[data-plugin-detail="dsh-beta"]') as HTMLElement).getByRole('switch')
   expect(secondSwitch.getAttribute('aria-checked')).toBe('false')
   expect(secondSwitch).not.toBe(firstSwitch)
+})
+
+it('remembers sidebar group expansion and navigation/detail scroll offsets across remounts and tab switches', () => {
+  const packages = Array.from({ length: 12 }, (_, index) => pkg({
+    name: `dsh-plugin-${String(index + 1).padStart(2, '0')}`,
+    official: false,
+    installed: true,
+    enabled: true,
+  }))
+  const b = renderTab({ packages }, {}, { 'plugins.tab:discover': () => <div>Discover body</div> }, {}, [{ id: 'discover', label: 'Discover' }])
+  const installedGroup = () => within(document.querySelector('[data-mine-group="installed"]') as HTMLElement)
+  fireEvent.click(installedGroup().getByRole('button', { name: en.mineExpandMore.replace('{count}', '2') }))
+  expect(b.navigation.getSnapshot().expandedGroups).toEqual(['installed'])
+  fireEvent.click(screen.getByRole('button', { name: 'dsh-plugin-12' }))
+
+  const nav = screen.getByRole('navigation', { name: en.mineNavigation })
+  const body = document.querySelector('[data-plugin-body]') as HTMLDivElement
+  nav.scrollTop = 240
+  fireEvent.scroll(nav)
+  body.scrollTop = 310
+  fireEvent.scroll(body)
+
+  // Simulate switching to a Session (page unmounts) and returning to Plugins.
+  b.hidePage()
+  expect(b.navigation.getSnapshot()).toMatchObject({
+    view: { kind: 'package', name: 'dsh-plugin-12' },
+    expandedGroups: ['installed'],
+    navScrollTop: 240,
+    detailScrollTop: 310,
+  })
+  b.showPage()
+  expect(document.querySelector('[data-plugin-detail="dsh-plugin-12"]')).not.toBeNull()
+  expect(installedGroup().getByRole('button', { name: en.mineCollapse })).toBeTruthy()
+  expect(screen.getByRole('navigation', { name: en.mineNavigation }).scrollTop).toBe(240)
+  expect((document.querySelector('[data-plugin-body]') as HTMLDivElement).scrollTop).toBe(310)
+
+  // Switching to a contributed tab and scrolling there does not overwrite Installed's saved detail scroll.
+  fireEvent.click(screen.getByRole('tab', { name: 'Discover' }))
+  const discoverBody = document.querySelector('[data-plugin-body]') as HTMLDivElement
+  discoverBody.scrollTop = 90
+  fireEvent.scroll(discoverBody)
+  fireEvent.click(screen.getByRole('tab', { name: en.installedTab }))
+  expect(screen.getByRole('navigation', { name: en.mineNavigation }).scrollTop).toBe(240)
+  expect((document.querySelector('[data-plugin-body]') as HTMLDivElement).scrollTop).toBe(310)
+
+  // Selecting another plugin resets detail scroll to the top, and collapsing removes the persisted group id.
+  fireEvent.click(screen.getByRole('button', { name: 'dsh-plugin-01' }))
+  expect((document.querySelector('[data-plugin-body]') as HTMLDivElement).scrollTop).toBe(0)
+  expect(b.navigation.getSnapshot().detailScrollTop).toBe(0)
+  fireEvent.click(installedGroup().getByRole('button', { name: en.mineCollapse }))
+  expect(b.navigation.getSnapshot().expandedGroups).toEqual([])
 })

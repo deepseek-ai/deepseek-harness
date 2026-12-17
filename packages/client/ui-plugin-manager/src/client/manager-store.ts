@@ -1010,10 +1010,15 @@ export class PluginManagerController {
     const approval = approvedBuilds === undefined ? {} : { approvedBuilds: [...approvedBuilds] }
     const answer = await this.ctx.remote.pluginManager.updateBundle(update.packageName, update.to,
       source.kind === 'registry' ? { registry: source.registry, requestId, ...approval } : { spec: source.spec, requestId, ...approval })
+    // Refresh inventory while the update is still running so removal tracking never mistakes a mid-update snapshot for uninstall.
+    await this.load()
     // Nothing closes or replaces a running update before its answer; after disposal `patch` publishes nothing.
     const current = this.getSnapshot().update as UpdateState
-    this.patch({ update: { ...current, phase: 'done', ...answer.ok ? { result: answer.value } : { lost: answer.error.message } } })
-    await this.load()
+    const succeeded = answer.ok && answer.value.step === 'install' && !failedChange(answer.value.result)
+    this.patch({
+      update: { ...current, phase: 'done', ...answer.ok ? { result: answer.value } : { lost: answer.error.message } },
+      ...succeeded ? { highlight: update.packageName } : {},
+    })
     if (source.kind === 'registry') await this.checkVersions(update.packageName)
   }
 

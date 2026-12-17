@@ -17,11 +17,22 @@ type View =
   | { readonly kind: 'tabPage'; readonly tab: string; readonly page: string }
 
 /** `installed` is the page's own tab; any other value is the id of a `plugins.tab` entry. */
-type NavigationState = { view: View; tab: string; detailTabs: Record<string, 'overview' | 'settings'> }
+type NavigationState = {
+  view: View
+  tab: string
+  detailTabs: Record<string, 'overview' | 'settings'>
+  expandedGroups: string[]
+  navScrollTop: number
+  detailScrollTop: number
+}
 type NavigationActions = {
   setView: (draft: NavigationState, view: View) => void
   setTab: (draft: NavigationState, tab: string) => void
   setDetailTab: (draft: NavigationState, name: string, tab: 'overview' | 'settings') => void
+  toggleGroup: (draft: NavigationState, groupId: string) => void
+  setNavScrollTop: (draft: NavigationState, top: number) => void
+  setDetailScrollTop: (draft: NavigationState, top: number) => void
+  openUpgradedPackage: (draft: NavigationState, name: string) => void
   forgetRemovedPackages: (draft: NavigationState, removedNames: readonly string[]) => void
 }
 
@@ -31,14 +42,34 @@ type NavigationActions = {
  */
 export function createNavigationStore(): EngineStoreHandle<NavigationState, NavigationActions> {
   return defineStore({
-    init: (): NavigationState => ({ view: { kind: 'list' }, tab: 'installed', detailTabs: {} }),
+    init: (): NavigationState => ({
+      view: { kind: 'list' }, tab: 'installed', detailTabs: {}, expandedGroups: [], navScrollTop: 0, detailScrollTop: 0,
+    }),
     actions: {
-      setView: (draft, view: View) => { draft.view = view },
+      setView: (draft, view: View) => {
+        draft.view = view
+        draft.detailScrollTop = 0
+      },
       setTab: (draft, tab: string) => { draft.tab = tab },
       setDetailTab: (draft, name: string, tab: 'overview' | 'settings') => { draft.detailTabs[name] = tab },
+      toggleGroup: (draft, groupId: string) => {
+        const index = draft.expandedGroups.indexOf(groupId)
+        if (index >= 0) draft.expandedGroups.splice(index, 1)
+        else draft.expandedGroups.push(groupId)
+      },
+      setNavScrollTop: (draft, top: number) => { draft.navScrollTop = top },
+      setDetailScrollTop: (draft, top: number) => { draft.detailScrollTop = top },
+      openUpgradedPackage: (draft, name: string) => {
+        draft.tab = 'installed'
+        if (draft.view.kind !== 'package' || draft.view.name !== name || draft.view.returnTab !== undefined) {
+          draft.view = { kind: 'package', name }
+          draft.detailScrollTop = 0
+        }
+      },
       forgetRemovedPackages: (draft, removedNames: readonly string[]) => {
         if ((draft.view.kind === 'package' || draft.view.kind === 'row') && removedNames.includes(draft.view.name)) {
           draft.view = { kind: 'empty' }
+          draft.detailScrollTop = 0
         }
       },
     },

@@ -2441,6 +2441,7 @@ describe('version checks and updates', () => {
     const reads = plugins.listBundles.mock.calls.length
     answer.resolve(ok(UPDATED))
     await vi.waitFor(() => { expect(state().update).toMatchObject({ phase: 'done', result: UPDATED, steps: ['checking', 'removing'] }) })
+    expect(state().highlight).toBe('dsh-better-sidebar')
     expect(plugins.listBundles.mock.calls.length).toBeGreaterThan(reads)
     // The package's versions are read again for the version now installed.
     await vi.waitFor(() => { expect(listVersions).toHaveBeenCalledTimes(2) })

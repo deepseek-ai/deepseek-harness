@@ -1,5 +1,5 @@
 /** Local grouped navigation for installed plugins, built-in settings, and experimental extensions. */
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   IconChevronRightOutlineRegular, IconCloseFillRegular,
   IconPlusOutlineRegular, IconSearchOutlineRegular, PluginArtworkDefault,
@@ -185,6 +185,7 @@ function collapsedEntries(group: MyPluginGroup, selected: string | undefined): r
  */
 export function MyPluginsWorkspace({
   compact, hidden, loading, announceLoading = true, groups, selected, onSelect, t,
+  expandedGroups: controlledExpandedGroups, onToggleGroup, initialScrollTop = 0, onScrollTopChange,
 }: {
   readonly compact: boolean
   readonly hidden: boolean
@@ -195,9 +196,29 @@ export function MyPluginsWorkspace({
   readonly selected: string | undefined
   readonly onSelect: (id: string) => void
   readonly t: Translate
+  /** Controlled expanded group ids persisted across panel and tab switches. */
+  readonly expandedGroups?: ReadonlySet<string>
+  /** Toggle a persisted group's expanded state. */
+  readonly onToggleGroup?: (groupId: string) => void
+  /** Initial sidebar scroll offset restored once real entries load. */
+  readonly initialScrollTop?: number
+  /** Persist the sidebar scroll offset when the navigation rail unmounts. */
+  readonly onScrollTopChange?: (scrollTop: number) => void
 }): ReactNode {
-  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set())
+  const [localExpandedGroups, setLocalExpandedGroups] = useState<ReadonlySet<string>>(() => new Set())
+  const expandedGroups = controlledExpandedGroups ?? localExpandedGroups
   const [query, setQuery] = useState('')
+  const navigationRef = useRef<HTMLElement>(null)
+  const scrollTopRef = useRef(initialScrollTop)
+  const scrollRestored = useRef(false)
+  const onScrollTopChangeRef = useRef(onScrollTopChange)
+  onScrollTopChangeRef.current = onScrollTopChange
+  useLayoutEffect(() => {
+    if (loading || scrollRestored.current) return
+    scrollRestored.current = true
+    if (initialScrollTop > 0) (navigationRef.current as HTMLElement).scrollTop = initialScrollTop
+  }, [loading, initialScrollTop])
+  useLayoutEffect(() => () => { onScrollTopChangeRef.current?.(scrollTopRef.current) }, [])
   const groupIndexes = useMemo(() => groups.map(group => ({
     group,
     index: new TextSearchIndex(group.entries, entry => ({
@@ -234,12 +255,14 @@ export function MyPluginsWorkspace({
       }}
     >
       <nav
+        ref={navigationRef}
         className={css.navigation}
         hidden={hidden}
         data-mobile={compact || undefined}
         data-quiet-bars={!barsVisible || undefined}
         aria-label={t('mineNavigation')}
         aria-busy={loading}
+        onScroll={(event) => { scrollTopRef.current = event.currentTarget.scrollTop }}
       >
         <div className={css.searchField}>
           <span className={css.searchLeading} aria-hidden="true"><IconSearchOutlineRegular size={11} /></span>
@@ -320,7 +343,11 @@ export function MyPluginsWorkspace({
                   aria-expanded={expanded}
                   aria-controls={listId}
                   onClick={() => {
-                    setExpandedGroups((value) => {
+                    if (onToggleGroup !== undefined) {
+                      onToggleGroup(group.id)
+                      return
+                    }
+                    setLocalExpandedGroups((value) => {
                       const next = new Set(value)
                       if (next.has(group.id)) next.delete(group.id)
                       else next.add(group.id)

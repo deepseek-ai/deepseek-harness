@@ -1631,6 +1631,12 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const state = props.usePluginManager(snapshot => snapshot)
   const ledger = props.useConfigLedger(snapshot => snapshot)
   const detailTabs = props.useStore(storeState => storeState.detailTabs)
+  const expandedGroupIds = props.useStore(storeState => storeState.expandedGroups)
+  const expandedGroups = useMemo(() => new Set(expandedGroupIds), [expandedGroupIds])
+  const navScrollTop = props.useStore(storeState => storeState.navScrollTop)
+  const detailScrollTop = props.useStore(storeState => storeState.detailScrollTop)
+  const detailScrollRef = useRef(detailScrollTop)
+  const detailScrollRestored = useRef(false)
   const tabs = props.usePluginTabs(snapshot => snapshot)
   const sections = props.useSections(snapshot => snapshot)
   const bundleDetails = props.useBundleDetails(snapshot => snapshot)
@@ -1649,6 +1655,10 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     const changed = previousMineView.current !== rememberedView
     previousMineView.current = rememberedView
     if (!changed) return
+    if (!mineCompact) {
+      detailScrollRef.current = 0
+      ;(pageBody.current as HTMLDivElement).scrollTop = 0
+    }
     if (rememberedView.kind === 'list' || rememberedView.kind === 'empty') {
       setMineMobileDetail(false)
       return
@@ -1711,6 +1721,22 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const loaded = state.status === 'ready' || state.status === 'error'
   const refreshing = state.refreshStatus === 'refreshing'
   const onInstalled = tab === INSTALLED_TAB
+
+  useLayoutEffect(() => {
+    if (!onInstalled || mineCompact) {
+      detailScrollRestored.current = false
+      return
+    }
+    if (!loaded || detailScrollRestored.current) return
+    detailScrollRestored.current = true
+    detailScrollRef.current = detailScrollTop
+    if (detailScrollTop > 0) (pageBody.current as HTMLDivElement).scrollTop = detailScrollTop
+  }, [onInstalled, mineCompact, loaded, detailScrollTop])
+
+  useLayoutEffect(() => {
+    if (!onInstalled || mineCompact) return
+    return () => { props.actions.setDetailScrollTop(detailScrollRef.current) }
+  }, [onInstalled, mineCompact, props.actions])
   const view = rememberedView
   const showPendingLanding = (state.status === 'idle' || state.status === 'loading')
     && (view.kind === 'list' || view.kind === 'empty')
@@ -2091,7 +2117,14 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
 
   return (
     <section className={css.page} data-plugin-panel aria-busy={state.status === 'loading' || refreshing}>
-      <div className={css.pageBody} ref={pageBody} data-plugin-body>
+      <div
+        className={css.pageBody}
+        ref={pageBody}
+        data-plugin-body
+        onScroll={(event) => {
+          if (onInstalled && !mineCompact) detailScrollRef.current = event.currentTarget.scrollTop
+        }}
+      >
         {tabPage === undefined && (
           <div
             className={`${css.pageBar} ${css.pageBarWorkspace}${tabs.length > 0 ? ` ${css.pageBarWithTabs}` : ''}`}
@@ -2189,6 +2222,10 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                 groups={mineGroups}
                 selected={mineSelected}
                 onSelect={selectMine}
+                expandedGroups={expandedGroups}
+                onToggleGroup={props.actions.toggleGroup}
+                initialScrollTop={navScrollTop}
+                onScrollTopChange={props.actions.setNavScrollTop}
                 t={t}
               />
             )}

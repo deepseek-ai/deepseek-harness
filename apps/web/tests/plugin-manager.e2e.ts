@@ -2135,6 +2135,88 @@ describe('web e2e: plugin manager', () => {
     }
   }, 60_000)
 
+  it('remembers My Plugins navigation position across Session switches and stays on an upgraded plugin', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 640 }, locale: ZH_BROWSER_LOCALE })
+    let upgradedVersion = '1.0.0'
+    let removingMidUpdate = false
+    const originalBundles = scaffold.ctx.pluginManager.listBundles.bind(scaffold.ctx.pluginManager)
+    const bundlesSpy = vi.spyOn(scaffold.ctx.pluginManager, 'listBundles').mockImplementation(async () => {
+      const list = await originalBundles()
+      if (removingMidUpdate) return list.filter(bundle => bundle.name !== '@fixture/bundle')
+      return list.map(bundle => bundle.name === '@fixture/bundle'
+        ? { ...bundle, version: upgradedVersion, update: 'registry' as const }
+        : bundle)
+    })
+    const versionsSpy = vi.spyOn(scaffold.ctx.pluginManager, 'listVersions').mockImplementation(async (name) => {
+      if (name !== '@fixture/bundle') return { status: 'listed', installed: '1.0.0', registry: null, versions: [], omitted: 0, attempts: [] }
+      return {
+        status: 'listed',
+        installed: upgradedVersion,
+        registry: null,
+        versions: upgradedVersion === '2.0.0' ? [] : [{ version: '2.0.0', tags: ['latest'], prerelease: false, bundle: true }],
+        omitted: 0,
+        attempts: [],
+      }
+    })
+    const updateSpy = vi.spyOn(scaffold.ctx.pluginManager, 'updateBundle').mockImplementation(async (name, to) => {
+      removingMidUpdate = true
+      scaffold.ctx.emit('plugin-manager/changed', { reason: 'remove' })
+      await new Promise<void>((resolve) => { setTimeout(resolve, 150) })
+      removingMidUpdate = false
+      upgradedVersion = to
+      return { from: '1.0.0', to, step: 'install', result: { changed: true, stage: 'install', target: name, application: 'applied', bundle: name, version: to } }
+    })
+    onTestFinished(() => {
+      bundlesSpy.mockRestore()
+      versionsSpy.mockRestore()
+      updateSpy.mockRestore()
+    })
+    try {
+      const probe = await context.newPage()
+      const consoleWatch = watchConsole(probe)
+      await probe.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+      await probe.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
+      const panel = probe.locator('[data-plugin-panel]')
+      const experimental = panel.locator('[data-mine-group="experimental"]')
+      const expand = experimental.locator('button[aria-expanded]')
+      await expand.waitFor({ timeout: 10_000 })
+      if (await expand.getAttribute('aria-expanded') === 'false') await expand.click()
+      await panel.getByRole('button', { name: '@fixture/bundle', exact: true }).click()
+      const detail = panel.locator('[data-plugin-detail="@fixture/bundle"]')
+      await detail.waitFor({ timeout: 10_000 })
+      const nav = panel.getByRole('navigation', { name: '插件导航', exact: true })
+      const targetScroll = await nav.evaluate((element) => {
+        element.scrollTop = Math.min(180, Math.max(0, element.scrollHeight - element.clientHeight))
+        element.dispatchEvent(new Event('scroll'))
+        return element.scrollTop
+      })
+
+      // Switch to a Session and back to Plugins: selection, expanded group, and sidebar scroll are preserved.
+      await probe.getByRole('button', { name: '新建会话', exact: true }).last().click()
+      await expect.poll(() => panel.count()).toBe(0)
+      await probe.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
+      await detail.waitFor({ timeout: 10_000 })
+      expect(await experimental.locator('button[aria-expanded]').getAttribute('aria-expanded')).toBe('true')
+      if (targetScroll > 0) {
+        await expect.poll(() => nav.evaluate(element => element.scrollTop)).toBe(targetScroll)
+      }
+
+      // Upgrade @fixture/bundle while a mid-update removal event arrives: detail stays on @fixture/bundle at 2.0.0.
+      const upgradeButton = detail.getByRole('button', { name: '升级到 2.0.0', exact: true })
+      await upgradeButton.waitFor({ timeout: 10_000 })
+      await upgradeButton.click()
+      const dialog = probe.getByRole('dialog')
+      await dialog.getByRole('button', { name: '更新', exact: true }).click()
+      await dialog.getByRole('button', { name: '完成', exact: true }).waitFor({ timeout: 10_000 })
+      await dialog.getByRole('button', { name: '完成', exact: true }).click()
+      await expect.poll(() => detail.isVisible()).toBe(true)
+      await expect.poll(() => detail.getByText('v2.0.0', { exact: true }).count()).toBe(1)
+      expect(consoleWatch.pageErrors).toEqual([])
+    } finally {
+      await context.close()
+    }
+  }, 60_000)
+
   it.skipIf(MODE === 'record')('keeps the fixture inventory closed', async () => {
     expect(tripwire.warnings).toEqual([])
     await assertFixtureInventory(SNAPSHOT_DIR, [

@@ -38,7 +38,7 @@ import { createSectionLedger, type PluginSectionRegistry } from './section-ledge
 import { PluginManagerController } from './manager-store.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type PluginManagerLocaleKey } from './locales.ts'
 import { createNavigationStore } from './navigation-store.ts'
-import { followRemovedPackages } from './removed-package-selection.ts'
+import { followCompletedUpgrades, followRemovedPackages } from './removed-package-selection.ts'
 import type {} from './slot-contract.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -163,6 +163,7 @@ export function apply(ctx: ClientContext): void {
       const handle = createNavigationStore(), instance = handle.create()
       const store: typeof handle = { ...handle, create: () => instance }
       yield followRemovedPackages(face.hooks.pluginManager, instance.actions.forgetRemovedPackages)
+      yield followCompletedUpgrades(face.hooks.pluginManager, instance.actions.openUpgradedPackage)
       yield ctx.slots.register({
         name: 'main',
         key: PANEL_ID,
@@ -188,7 +189,9 @@ export function apply(ctx: ClientContext): void {
         },
       }, PluginManagerPage)
       yield ctx.layout.panelInfo.subscribe(() => {
-        if (ctx.layout.panelInfo.getSnapshot().activePanelId !== PANEL_ID) instance.actions.setView({ kind: 'list' })
+        if (ctx.layout.panelInfo.getSnapshot().activePanelId !== PANEL_ID && instance.getSnapshot().view.kind === 'tabPage') {
+          instance.actions.setView({ kind: 'list' })
+        }
       })
       const openList = (): void => {
         ctx.layout.selectPanel(PANEL_ID)
