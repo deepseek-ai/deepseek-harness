@@ -289,6 +289,43 @@ describe('WorkspaceRegistry.deleteSession', () => {
     expect(result.events).toEqual([])
   })
 
+  it('deletes a subagent session whose creator no longer exists', async () => {
+    const dir = await makeDir('orphan-subagent')
+    const persistence = new FakePersistence([
+      header('agent', dir, { parent: 'gone', origin: 'subagent' }),
+      header('detached', dir, { origin: 'subagent' }),
+    ])
+    const result = await harness({ persistence })
+
+    await expect(result.registry.deleteSession(id('agent'))).resolves.toEqual(['agent'])
+    await expect(result.registry.deleteSession(id('detached'))).resolves.toEqual(['detached'])
+    expect(persistence.stored.size).toBe(0)
+  })
+
+  it('finishes an in-flight deletion before closing the domain when the registry unloads', async () => {
+    const dir = await makeDir('unload-deleting')
+    const persistence = new FakePersistence([header('root', dir), header('next', dir)])
+    const result = await harness({ persistence })
+    const started = Promise.withResolvers<undefined>()
+    let finishCleanup: (() => void) | undefined
+    result.ctx.on('workspace/session-deleting', ({ sessionIds }) => {
+      if (!sessionIds.includes(id('root'))) return
+      started.resolve(undefined)
+      return new Promise<void>((resolve) => { finishCleanup = () => { resolve() } })
+    })
+
+    const first = result.registry.deleteSession(id('root'))
+    const second = result.registry.deleteSession(id('next'))
+    await started.promise
+    const unloaded = result.fiber.dispose()
+    finishCleanup?.()
+    await expect(Promise.all([first, second])).resolves.toEqual([['root'], ['next']])
+    await unloaded
+    expect(persistence.stored.size).toBe(0)
+    expect(result.events).toContain('deleted:root')
+    expect(result.events).toContain('deleted:next')
+  })
+
   it('refuses a set that another process holds before writing or releasing anything', async () => {
     const dir = await makeDir('in-use')
     const persistence = new FakePersistence([header('root', dir), header('agent', dir, { parent: 'root', origin: 'subagent' })])
