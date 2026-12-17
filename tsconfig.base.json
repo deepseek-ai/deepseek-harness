@@ -320,6 +320,7 @@
       "@deepseek-ai/dsh-host-directory-picker-auto": ["./packages/host/directory-picker-auto/src"],
       "@deepseek-ai/dsh-host-directory-picker-auto/*": ["./packages/host/directory-picker-auto/src/*"],
       "@deepseek-ai/dsh-host-product-telemetry-otel": ["./packages/host/product-telemetry-otel/src"],
+      "@deepseek-ai/dsh-credentials-local/document-recovery": ["./packages/credentials/credentials-local/src/document-recovery.ts"],
       "@deepseek-ai/dsh-host-open-in-app": ["./packages/host/open-in-app/src"],
       "@deepseek-ai/dsh-host-open-in-app/shared": ["./packages/host/open-in-app/src/shared.ts"],
       "@deepseek-ai/dsh-host-webserver": ["./packages/host/webserver/src"],

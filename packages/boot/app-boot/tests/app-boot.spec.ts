@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import {
-  auditStartupEntries, boot, StartupError,
+  auditStartupEntries, boot, StartupError, startupEntryFailures,
   FAIL_LOUD_RELEASE_TIMEOUT_MS,
   installFailLoud, loadEnv, loadLayeredEnv, loadOverlayPatches, resolveConfigPath, type FailLoudEvent, type FailLoudProcess,
 } from '../src/index.ts'
@@ -781,6 +781,20 @@ describe('auditStartupEntries', () => {
     inject,
     ctx: { get: name => services.includes(name) ? {} : undefined },
     await: error === undefined ? async () => undefined : async () => { throw error },
+  })
+
+  it('returns the original error of each failed entry and nothing for waiting or active ones', async () => {
+    const optional = new Error('optional entry failed')
+    const required = new Error('required entry failed')
+    const importer = vi.fn(async () => undefined)
+    await expect(startupEntryFailures(ctxWith([
+      { fiber: fiber(3, optional), options: { id: 'credentials', name: './credentials.mjs' } },
+      { fiber: fiber(3, required), options: { id: 'webserver', name: './webserver.mjs' } },
+      { fiber: fiber(0, undefined, { credentials: {} }), options: { id: 'waiting', name: './waiting.mjs' } },
+      { fiber: fiber(2), options: { id: 'active', name: './active.mjs' } },
+      { options: { id: 'unimported', name: './missing.mjs' }, parent: { tree: { import: importer } } },
+    ]))).resolves.toEqual([optional, required, 'failed to import'])
+    expect(importer).not.toHaveBeenCalled()
   })
 
   it('ignores active, disabled, and absent required entries', async () => {

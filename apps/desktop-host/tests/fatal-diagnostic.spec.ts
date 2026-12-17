@@ -5,6 +5,8 @@ import { expect, it, onTestFinished } from 'vitest'
 import { boot, StartupError } from '@deepseek-ai/dsh-app-boot'
 import { formatFatalDiagnostic, MAX_FATAL_DIAGNOSTIC_CHARS } from '../src/fatal-diagnostic.ts'
 import { renderCrashReport } from '../../desktop/src/crash-report.ts'
+import { credentialsDocumentFailureOf } from '@deepseek-ai/dsh-credentials-local/document-recovery'
+import { parseCredentialsDocument } from '@deepseek-ai/dsh-credentials-local'
 
 it.each([
   ['import', 'throw new Error("qualification-import-failure")'],
@@ -102,4 +104,26 @@ it.each(['many entries', 'long stack'])('retains composition evidence after %s',
   expect(report).toContain('"service":"agents"')
   expect(report).toContain('"version":"1.0.0"')
   expect(report.length).toBeLessThanOrEqual(65536)
+})
+
+it('finds the rejected credentials document among startup entries and keeps its stored value out of the diagnostic', () => {
+  const rejection: unknown = (() => {
+    try {
+      return parseCredentialsDocument('version: 1\nrefs:\n  1key: sk-fixture-value\n', '/home/.dsh/.credentials.yaml')
+    } catch (error) {
+      return error
+    }
+  })()
+  const error = new StartupError('required plugin did not activate', [
+    { id: 'credentials', module: '@deepseek-ai/dsh-credentials-local', required: false, fiberState: undefined,
+      outcome: { kind: 'failed', error: rejection } },
+    { id: 'connection', module: '@deepseek-ai/dsh-client-connection', required: true, fiberState: undefined,
+      outcome: { kind: 'pending', missing: ['credentials'] } },
+  ])
+  expect(credentialsDocumentFailureOf(error)).toEqual({
+    path: '/home/.dsh/.credentials.yaml', issue: { kind: 'entry', section: 'refs', key: '1key' },
+  })
+  const diagnostic = formatFatalDiagnostic(error)
+  expect(diagnostic).toContain('CREDENTIALS_DOCUMENT_INVALID')
+  expect(diagnostic).not.toContain('sk-fixture-value')
 })

@@ -1320,6 +1320,18 @@ export async function auditStartupEntries(
 }
 
 /**
+ * Activation errors of a settled tree, from required and optional entries alike.
+ * An application whose startup policy is stricter than the global required list
+ * reads them after {@link boot} returns. Nothing is imported or logged.
+ * @param ctx - the settled context whose Loader entries to read.
+ * @returns the original error of each entry that failed to import, validate, or activate;
+ *   an entry waiting for a service contributes nothing.
+ */
+export async function startupEntryFailures(ctx: Context): Promise<unknown[]> {
+  return (await inactiveEntries(ctx, false)).flatMap(({ outcome }) => outcome.kind === 'failed' ? [outcome.error] : [])
+}
+
+/**
  * Boot the Loader against `absoluteConfigPath` and return only after the whole
  * tree settles. Relative entry names resolve against the config directory;
  * bare package names resolve there by default or against an explicit

@@ -2,7 +2,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { MessageBoxOptions } from 'electron'
 import { CRASH_REPORT_WAIT_MS, DesktopFatalRecovery } from '../src/fatal-recovery.ts'
 import type { CrashReportSource } from '../src/crash-report.ts'
+import { DesktopHostFatalError } from '../src/host-process.ts'
 import { resolveDesktopLocale } from '../src/locale.ts'
+import { invalidCredentialsDocument, type CredentialsDocumentIssue } from '@deepseek-ai/dsh-credentials-local/document-recovery'
 
 function fixture(
   locale = 'en',
@@ -18,6 +20,8 @@ function fixture(
     exit: vi.fn(),
     restart: vi.fn(),
     revealReport: vi.fn(async (_path: string) => {}),
+    revealCredentialsDocument: vi.fn(async (_path: string) => {}),
+    resetCredentials: vi.fn(async (path: string): Promise<string | undefined> => `${path}.bak-1797388245123`),
     writeReport: vi.fn(writeReport),
   }
   return { operations, choice, stopped, recovery: new DesktopFatalRecovery(operations) }
@@ -348,4 +352,144 @@ it.each([false, true])('keeps the original attachment when revealing after a rec
   expect(last.detail).toContain('profile is read-only')
   expect(operations.writeReport).toHaveBeenCalledExactlyOnceWith(original, 'host')
   expect(operations.revealReport).toHaveBeenCalledExactlyOnceWith(REPORT_PATH)
+})
+
+const CREDENTIALS_PATH = 'C:\\Users\\someone\\.dsh\\.credentials.yaml'
+
+/** The Host failure the shell receives when the credentials provider rejects its document at startup. */
+function credentialsFailure(issue: CredentialsDocumentIssue = { kind: 'syntax', line: 5, column: 1 }): DesktopHostFatalError {
+  const error = new DesktopHostFatalError('dsh: startup failed: 1 required plugin did not activate', undefined)
+  error.cause = invalidCredentialsDocument(CREDENTIALS_PATH, issue, 'credentials-local: the Host rejected the document')
+  return error
+}
+
+/** Recovery whose dialogs answer with the given button indexes in order. */
+function answering(responses: readonly number[], locale = 'en') {
+  const context = fixture(locale)
+  for (const response of responses) context.operations.show.mockResolvedValueOnce({ response, checkboxChecked: false })
+  context.stopped.resolve(undefined)
+  return context
+}
+
+const dialogText = (options: MessageBoxOptions): string =>
+  [options.title, options.message, options.detail, ...options.buttons!].join('\n')
+
+it.each(['en', 'zh-CN'])('records the %s credentials recovery and reset confirmation dialogs', async (locale) => {
+  const issues: CredentialsDocumentIssue[] = [
+    { kind: 'syntax', line: 5, column: 1 },
+    { kind: 'version' },
+    { kind: 'entry', section: 'refs', key: '1deepseek_key' },
+    { kind: 'content' },
+  ]
+  const recorded: string[] = []
+  for (const issue of issues) {
+    const { operations, recovery } = answering([0], locale)
+    await recovery.report(credentialsFailure(issue), 'host')
+    recorded.push(`--- ${issue.kind} ---`, dialogText(operations.show.mock.calls[0]![0]))
+  }
+  const { operations, recovery } = answering([3, 0, 0], locale)
+  await recovery.report(credentialsFailure(), 'host')
+  recorded.push('--- reset confirmation ---', dialogText(operations.show.mock.calls[1]![0]))
+  await expect(recorded.join('\n') + '\n').toMatchFileSnapshot(`expected/fatal-credentials-${locale}.txt`)
+})
+
+it('replaces plugin recovery with credentials actions and keeps restart as the default button', async () => {
+  const { operations, recovery } = answering([1])
+  await recovery.report(credentialsFailure(), 'host')
+  const options = operations.show.mock.calls[0]![0]
+  const messages = operations.messages()
+  expect(options.buttons).toEqual([
+    messages.exitApplication, messages.restartApplication, messages.showCredentialsFile, messages.resetCredentials,
+  ])
+  expect(options.defaultId).toBe(1)
+  expect(options.detail).not.toContain(messages.startupReinstallAdvice)
+  expect(operations.restart).toHaveBeenCalledExactlyOnceWith(undefined)
+  expect(operations.resetCredentials).not.toHaveBeenCalled()
+  expect(operations.disablePlugins).not.toHaveBeenCalled()
+})
+
+it('keeps the generic dialog for a Host failure that names no credentials document', async () => {
+  const { operations, recovery } = answering([0])
+  await recovery.report(new DesktopHostFatalError('Plugin initialization failed', undefined), 'host')
+  expect(operations.show.mock.calls[0]![0].buttons).toContain(operations.messages().disableThirdPartyPlugins)
+  expect(operations.show.mock.calls[0]![0].message).toBe(operations.messages().fatalSummary)
+})
+
+it('reveals the credentials document and keeps the dialog open', async () => {
+  const { operations, recovery } = answering([2, 0])
+  await recovery.report(credentialsFailure(), 'host')
+  expect(operations.revealCredentialsDocument).toHaveBeenCalledExactlyOnceWith(CREDENTIALS_PATH)
+  expect(operations.show).toHaveBeenCalledTimes(2)
+  expect(operations.show.mock.calls[1]![0].message).toBe(operations.messages().credentialsInvalidSummary)
+  expect(operations.stop).toHaveBeenCalledOnce()
+  expect(operations.exit).toHaveBeenCalledOnce()
+})
+
+it('keeps the document path visible when the file manager cannot show it', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const { operations, recovery } = answering([2, 0])
+  operations.revealCredentialsDocument.mockRejectedValueOnce(new Error('no file manager'))
+  await recovery.report(credentialsFailure(), 'host')
+  const options = operations.show.mock.calls[1]![0]
+  expect(options.message).toBe(operations.messages().credentialsRevealFailed)
+  expect(options.detail).toContain(CREDENTIALS_PATH)
+})
+
+it('leaves the document untouched when the reset confirmation is declined', async () => {
+  const { operations, recovery } = answering([3, 0, 0])
+  await recovery.report(credentialsFailure(), 'host')
+  const confirmation = operations.show.mock.calls[1]![0]
+  expect(confirmation.type).toBe('warning')
+  expect(confirmation.buttons).toEqual([operations.messages().cancel, operations.messages().resetCredentialsConfirm])
+  expect([confirmation.defaultId, confirmation.cancelId]).toEqual([0, 0])
+  expect(confirmation.detail).toContain('.credentials.yaml.bak-')
+  expect(confirmation.detail).not.toContain('someone')
+  expect(operations.resetCredentials).not.toHaveBeenCalled()
+  expect(operations.show.mock.calls[2]![0].message).toBe(operations.messages().credentialsInvalidSummary)
+  expect(operations.restart).not.toHaveBeenCalled()
+})
+
+it('moves the document aside only after shutdown, then restarts with the reset notice', async () => {
+  const { operations, stopped, recovery } = fixture()
+  operations.show.mockResolvedValueOnce({ response: 3, checkboxChecked: false })
+    .mockResolvedValueOnce({ response: 1, checkboxChecked: false })
+  const stopping = Promise.withResolvers<undefined>()
+  operations.stop.mockImplementation(() => { stopping.resolve(undefined); return stopped.promise })
+  const pending = recovery.report(credentialsFailure(), 'host')
+  await stopping.promise
+  expect(operations.resetCredentials).not.toHaveBeenCalled()
+  stopped.resolve(undefined)
+  await pending
+  expect(operations.resetCredentials).toHaveBeenCalledExactlyOnceWith(CREDENTIALS_PATH)
+  expect(operations.restart).toHaveBeenCalledExactlyOnceWith('credentials-reset')
+})
+
+it('restarts without a notice when the document is already gone', async () => {
+  const { operations, recovery } = answering([3, 1])
+  operations.resetCredentials.mockResolvedValueOnce(undefined)
+  await recovery.report(credentialsFailure(), 'host')
+  expect(operations.restart).toHaveBeenCalledExactlyOnceWith(undefined)
+})
+
+it('reports a failed reset, does not restart, and still offers every credentials action', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const { operations, recovery } = answering([3, 1, 0])
+  operations.resetCredentials.mockRejectedValueOnce(new Error('EBUSY: resource busy or locked, rename'))
+  await recovery.report(credentialsFailure(), 'host')
+  const options = operations.show.mock.calls[2]![0]
+  const messages = operations.messages()
+  expect(options.message).toBe(messages.recoveryOperationFailed)
+  expect(options.detail).toContain('EBUSY: resource busy or locked')
+  expect(options.detail).not.toContain(messages.startupReinstallAdvice)
+  expect(options.buttons).toEqual([
+    messages.exitApplication, messages.restartApplication, messages.showCredentialsFile, messages.resetCredentials,
+  ])
+  expect(operations.restart).not.toHaveBeenCalled()
+  expect(operations.exit).toHaveBeenCalledOnce()
+})
+
+it('quotes an entry name so control characters cannot reshape the dialog', async () => {
+  const { operations, recovery } = answering([0])
+  await recovery.report(credentialsFailure({ kind: 'entry', section: 'refs', key: 'A\nReason: forged' }), 'host')
+  expect(operations.show.mock.calls[0]![0].detail).toContain('"A\\nReason: forged"')
 })

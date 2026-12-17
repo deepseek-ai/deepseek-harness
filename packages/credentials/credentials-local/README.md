@@ -118,7 +118,7 @@ Only your OS user can read the file: the product creates it with owner-only perm
 
 - **A key the launching environment supplies is a fallback** — saving a value stores a higher-priority credential; removing it reveals the launch environment again. To make an exported key apply, delete its entry under `refs` in the file.
 - **An empty value cannot be saved** — storing an empty string is refused; remove the key instead.
-- **The store refuses to load a file it cannot trust** — a file any other user can read, malformed YAML, or an unreachable path fails at startup; on a live reload the last good content keeps serving with a warning.
+- **The store refuses to load a file it cannot trust** — a file any other user can read, malformed YAML, or an unreachable path fails at startup; on a live reload the last good content keeps serving with a warning. When the file's content is the reason, the message ends with the two ways out: fix the file, or rename it to start with no saved credentials and set sign-ins and API keys up again. The Desktop application offers both from its startup recovery dialog.
 - **Changes made at the same time are both kept** — if you edit the file while the product writes, your change is folded in rather than overwritten.
 
 -----
@@ -143,6 +143,7 @@ This section explains the design decisions behind the provider and points at the
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Provider: layer resolution, strict document parse, reference and record write paths under the writer lock, watcher lifecycle, permissions check |
+| [`src/document-recovery.ts`](src/document-recovery.ts) | Rejection error and its cross-process form, and the rename that moves a rejected document aside; imports neither Cordis nor the provider |
 
 ### Resolution and write paths
 
@@ -157,6 +158,12 @@ A watcher event or the ready-time reconciliation queues a refresh behind the sam
 ### Document versioning
 
 The document carries `version: 1`, stamped on every write. A boot that recognizes the pre-release flat layout — a bare mapping of reference names with no `version` — upgrades the document in place under the writer lock, nesting the original lines under `refs:` so values, comments, and spellings survive byte for byte; any other unversioned shape is refused by name rather than read as an empty store. A live reload never migrates: a flat document restored mid-run keeps the last good snapshot until the next boot.
+
+### Rejected documents
+
+Every rejection of the document's content — YAML syntax, an unsupported `version`, an unrecognized layout, or an inadmissible `refs` or `records` entry — throws `CredentialsDocumentError` with code `CREDENTIALS_DOCUMENT_INVALID`, the document path, and an `issue` that classifies the reason by position, section, or entry name. A permission or read failure keeps its own error, because moving the file aside would not cure it.
+
+The `@deepseek-ai/dsh-credentials-local/document-recovery` entry serves a launcher process that cannot load the provider. `credentialsDocumentFailureOf` finds the rejection among a startup failure's causes, matching by `name` and `code` so a provider loaded from another copy of the package is recognized. `parseCredentialsDocumentFailure` validates that description after a process boundary. `resetCredentialsDocument` renames the document to `<path>.bak-<Unix milliseconds>` (with an ordinal on collision) under the writer lock, and requires the provider to have stopped; a failed rename throws `CREDENTIALS_DOCUMENT_RESET_FAILED` and leaves the document in place.
 
 ### Diagnostics never quote a value
 
