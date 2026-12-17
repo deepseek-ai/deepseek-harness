@@ -89,7 +89,7 @@ export default class SidechatController extends TypertRemoteService {
       // deletion in that window release its write handle, and a failed attachment disposes it before the error.
       return forkSideConversation(this.serviceCtx, request.sessionId, titlePrefix, (childId, handle) => {
         this.handles.set(childId, handle)
-      })
+      }).then(({ sessionId }) => ({ sessionId }))
     })
     const settled = run.then(() => undefined, () => undefined)
     this.sourceChains.set(request.sessionId, settled)

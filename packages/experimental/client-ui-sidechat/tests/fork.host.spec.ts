@@ -220,6 +220,14 @@ async function liveAgent(
 const failure = (promise: Promise<unknown>) => promise.then(() => undefined, (error: unknown) => remoteErrorOf(error))
 
 describe('sidechat.fork', () => {
+  it('resolves the fork Remote with only the new Session identity', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'session-remote-result', 1)
+    const result = await ctx.sidechat.fork({ sessionId: source.id })
+    expect(Object.keys(result)).toEqual(['sessionId'])
+    expect(JSON.parse(JSON.stringify(result))).toEqual({ sessionId: result.sessionId })
+  })
+
   it.each([
     { turns: 1, tail: 'none', withPlanAndTodo: undefined, own: ['session/end-seed', 'session/title'] },
     { turns: 1, tail: 'open', withPlanAndTodo: undefined, own: ['session/end-seed', 'turn/end', 'session/title'] },
