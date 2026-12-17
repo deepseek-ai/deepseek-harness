@@ -532,7 +532,10 @@ export function apply(ctx: Context, config: Config = {}): void {
       async execute(args: PwshToolArgs, exec) {
         validatePwshArgs(args, { escalation: escalationModes.length > 0, background: backgroundEnabled })
         // Description is display metadata; workdir defaults to the caller's session.
-        const standingPolicy = sandboxPolicy?.resolve({ session: exec.agent?.session, parent: exec.parent?.token })
+        const standingPolicy = sandboxPolicy?.resolve({
+          ...exec.agent === undefined ? {} : { session: exec.agent.session },
+          ...exec.parent === undefined ? {} : { parent: exec.parent.token },
+        })
         const approvedMode = args.sandbox_permissions !== undefined && args.justification !== undefined
           ? await approvePwshEscalation(args.sandbox_permissions, args.justification, exec, standingPolicy)
           : undefined

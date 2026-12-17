@@ -117,11 +117,11 @@ export interface Config {
 /** Inputs that select the sandbox policy for one capability call. */
 export interface SandboxPolicyRequest {
   /** Calling Session whose current workspace root supplies the boundary. */
-  session?: Session | undefined
+  session?: Session
   /** Explicit approved mode override, which outranks session policy. */
-  mode?: SandboxMode | undefined
+  mode?: SandboxMode
   /** Enclosing execution token whose registered escalation mode applies to this nested call. */
-  parent?: symbol | undefined
+  parent?: symbol
 }
 
 /** The sandbox-mode projection's state schema (state equals the public shape). */
