@@ -33,13 +33,20 @@ export type CredentialsDocumentErrorCode = typeof CREDENTIALS_DOCUMENT_ERROR_COD
  *
  * - `syntax`: the text is not valid YAML; the position is the first parser error.
  * - `version`: the document declares a layout version this build does not read.
- * - `entry`: one `refs` or `records` entry is not admissible; `key` is its name as written.
+ * - `entry`: one `refs` or `records` entry is not admissible. `key` is its name and is present only when the
+ *   name fits the section's grammar; an entry whose name does not is identified by `line` and `column` instead.
  * - `content`: the document is valid YAML in a layout this build does not recognize.
  */
 export type CredentialsDocumentIssue =
   | { readonly kind: 'syntax'; readonly line?: number; readonly column?: number }
   | { readonly kind: 'version' }
-  | { readonly kind: 'entry'; readonly section: 'refs' | 'records'; readonly key: string }
+  | {
+    readonly kind: 'entry'
+    readonly section: 'refs' | 'records'
+    readonly key?: string
+    readonly line?: number
+    readonly column?: number
+  }
   | { readonly kind: 'content' }
 
 /** A rejected document as it crosses a process boundary: where it is and why it was rejected. */
@@ -53,8 +60,18 @@ export interface CredentialsDocumentFailure {
 const RECOVERY_ADVICE = 'Fix the file, or rename it to start with no saved credentials;'
   + ' sign-ins and API keys then need to be set up again.'
 
-/** Longest entry name carried across a process boundary; a longer one is cut at this length. */
+/** Longest entry name carried across a process boundary; a longer one is left out. */
 export const MAX_FAILURE_KEY_CHARS = 128
+
+/**
+ * What an entry name must match to be shown after a process boundary. The patterns repeat the reference
+ * and record-key grammars of `@deepseek-ai/dsh-credentials`, which this module cannot import without
+ * loading Cordis; a string outside them may be a secret written where a name belongs.
+ */
+const ENTRY_NAME_PATTERNS = {
+  refs: /^[A-Za-z_][A-Za-z0-9_]*$/,
+  records: /^[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*$/,
+} as const
 
 /** Longest document path accepted from another process. */
 const MAX_FAILURE_PATH_CHARS = 4096
@@ -82,8 +99,9 @@ export class CredentialsDocumentError extends HarnessError {
 }
 
 /**
- * Build the rejection for a document this build cannot read. The description
- * names keys and positions only, never a stored value.
+ * Build the rejection for a document this build cannot read. The caller keeps
+ * document text out of `issue` and `description` unless it is an admitted
+ * reference name or record key.
  * @param path - absolute path of the document.
  * @param issue - the rejection reason.
  * @param description - what is wrong, in English, ending without recovery advice.
@@ -123,11 +141,13 @@ function parseIssue(value: unknown): CredentialsDocumentIssue | undefined {
     case 'version':
       return { kind: 'version' }
     case 'entry': {
-      const { section, key } = value
-      if ((section !== 'refs' && section !== 'records') || typeof key !== 'string' || key.length > MAX_FAILURE_KEY_CHARS) {
-        return undefined
+      const { section, key, line, column } = value
+      if ((section !== 'refs' && section !== 'records') || !isPosition(line) || !isPosition(column)) return undefined
+      const named = typeof key === 'string' && key.length <= MAX_FAILURE_KEY_CHARS && ENTRY_NAME_PATTERNS[section].test(key)
+      return {
+        kind: 'entry', section,
+        ...named ? { key } : {}, ...line === undefined ? {} : { line }, ...column === undefined ? {} : { column },
       }
-      return { kind: 'entry', section, key }
     }
     case 'content':
       return { kind: 'content' }
@@ -140,6 +160,7 @@ function parseIssue(value: unknown): CredentialsDocumentIssue | undefined {
  * Validate a {@link CredentialsDocumentFailure} received from another process.
  * @param value - the received value.
  * @returns the failure with only its declared fields, or `undefined` when the value is not one.
+ *   An entry name that is too long or outside its section's grammar is left out.
  */
 export function parseCredentialsDocumentFailure(value: unknown): CredentialsDocumentFailure | undefined {
   if (!isRecord(value)) return undefined
@@ -154,7 +175,7 @@ export function parseCredentialsDocumentFailure(value: unknown): CredentialsDocu
  * errors. The error is matched by `name` and `code` rather than by class: the
  * provider that raised it may be loaded from another copy of this package.
  * @param error - a startup failure or any error wrapping one.
- * @returns the first rejected document found, with a long entry name cut to {@link MAX_FAILURE_KEY_CHARS}.
+ * @returns the first rejected document found, as {@link parseCredentialsDocumentFailure} admits it.
  */
 export function credentialsDocumentFailureOf(error: unknown): CredentialsDocumentFailure | undefined {
   const seen = new Set<Error>()
@@ -162,11 +183,10 @@ export function credentialsDocumentFailureOf(error: unknown): CredentialsDocumen
     if (!(value instanceof Error) || seen.has(value)) return undefined
     seen.add(value)
     if (value.name === 'CredentialsDocumentError' && 'code' in value && value.code === 'CREDENTIALS_DOCUMENT_INVALID') {
-      const issue: unknown = 'issue' in value ? value.issue : undefined
-      const bounded = isRecord(issue) && typeof issue['key'] === 'string'
-        ? { ...issue, key: issue['key'].slice(0, MAX_FAILURE_KEY_CHARS) }
-        : issue
-      const failure = parseCredentialsDocumentFailure({ path: 'path' in value ? value.path : undefined, issue: bounded })
+      const failure = parseCredentialsDocumentFailure({
+        path: 'path' in value ? value.path : undefined,
+        issue: 'issue' in value ? value.issue : undefined,
+      })
       if (failure !== undefined) return failure
     }
     const nested = visit(value.cause)

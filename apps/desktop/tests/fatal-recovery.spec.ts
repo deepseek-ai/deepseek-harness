@@ -375,17 +375,18 @@ const dialogText = (options: MessageBoxOptions): string =>
   [options.title, options.message, options.detail, ...options.buttons!].join('\n')
 
 it.each(['en', 'zh-CN'])('records the %s credentials recovery and reset confirmation dialogs', async (locale) => {
-  const issues: CredentialsDocumentIssue[] = [
-    { kind: 'syntax', line: 5, column: 1 },
-    { kind: 'version' },
-    { kind: 'entry', section: 'refs', key: '1deepseek_key' },
-    { kind: 'content' },
+  const issues: Array<[string, CredentialsDocumentIssue]> = [
+    ['syntax', { kind: 'syntax', line: 5, column: 1 }],
+    ['version', { kind: 'version' }],
+    ['entry with a valid name', { kind: 'entry', section: 'refs', key: 'DEEPSEEK_API_KEY' }],
+    ['entry with an invalid name', { kind: 'entry', section: 'refs', line: 5, column: 3 }],
+    ['content', { kind: 'content' }],
   ]
   const recorded: string[] = []
-  for (const issue of issues) {
+  for (const [label, issue] of issues) {
     const { operations, recovery } = answering([0], locale)
     await recovery.report(credentialsFailure(issue), 'host')
-    recorded.push(`--- ${issue.kind} ---`, dialogText(operations.show.mock.calls[0]![0]))
+    recorded.push(`--- ${label} ---`, dialogText(operations.show.mock.calls[0]![0]))
   }
   const { operations, recovery } = answering([3, 0, 0], locale)
   await recovery.report(credentialsFailure(), 'host')
@@ -488,8 +489,19 @@ it('reports a failed reset, does not restart, and still offers every credentials
   expect(operations.exit).toHaveBeenCalledOnce()
 })
 
-it('quotes an entry name so control characters cannot reshape the dialog', async () => {
+it.each([
+  ['a secret-shaped string', 'sk-live-DO-NOT-SHOW'],
+  ['text with a line break', 'A\nReason: forged'],
+])('never shows an entry name outside the reference grammar: %s', async (_case, key) => {
   const { operations, recovery } = answering([0])
-  await recovery.report(credentialsFailure({ kind: 'entry', section: 'refs', key: 'A\nReason: forged' }), 'host')
-  expect(operations.show.mock.calls[0]![0].detail).toContain('"A\\nReason: forged"')
+  await recovery.report(credentialsFailure({ kind: 'entry', section: 'refs', key, line: 7, column: 3 }), 'host')
+  const detail = operations.show.mock.calls[0]![0].detail!
+  expect(detail).not.toContain(key.split('\n').at(-1))
+  expect(detail).toContain(operations.messages().credentialsReasonEntryAt.replace('{section}', 'refs').replace('{line}', '7'))
+})
+
+it('falls back to the format reason for an entry with neither a name nor a position', async () => {
+  const { operations, recovery } = answering([0])
+  await recovery.report(credentialsFailure({ kind: 'entry', section: 'records' }), 'host')
+  expect(operations.show.mock.calls[0]![0].detail).toContain(operations.messages().credentialsReasonContent)
 })

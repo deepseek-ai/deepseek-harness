@@ -121,7 +121,7 @@ it('finds the rejected credentials document among startup entries and keeps its 
       outcome: { kind: 'pending', missing: ['credentials'] } },
   ])
   expect(credentialsDocumentFailureOf(error)).toEqual({
-    path: '/home/.dsh/.credentials.yaml', issue: { kind: 'entry', section: 'refs', key: '1key' },
+    path: '/home/.dsh/.credentials.yaml', issue: { kind: 'entry', section: 'refs', line: 3, column: 3 },
   })
   const diagnostic = formatFatalDiagnostic(error)
   expect(diagnostic).toContain('CREDENTIALS_DOCUMENT_INVALID')

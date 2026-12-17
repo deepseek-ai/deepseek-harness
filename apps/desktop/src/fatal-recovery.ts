@@ -64,7 +64,7 @@ function reportLine(messages: DesktopMessages, state: ReportState): string {
   return `\n${formatDesktopMessage(messages.reportWrittenTo, { path: state.path })}`
 }
 
-/** The rejection reason in the dialog's language; an entry name is JSON-quoted so control characters stay visible. */
+/** The rejection reason in the dialog's language. An entry name reaches here only after it matched its section's grammar. */
 function credentialsReason(issue: CredentialsDocumentIssue, messages: DesktopMessages): string {
   switch (issue.kind) {
     case 'syntax':
@@ -73,7 +73,14 @@ function credentialsReason(issue: CredentialsDocumentIssue, messages: DesktopMes
     case 'version':
       return messages.credentialsReasonVersion
     case 'entry':
-      return formatDesktopMessage(messages.credentialsReasonEntry, { section: issue.section, key: JSON.stringify(issue.key) })
+      if (issue.key !== undefined) {
+        return formatDesktopMessage(messages.credentialsReasonEntry, { section: issue.section, key: JSON.stringify(issue.key) })
+      }
+      // An entry without a name has one that may be a secret; only its position is shown.
+      if (issue.line !== undefined) {
+        return formatDesktopMessage(messages.credentialsReasonEntryAt, { section: issue.section, line: String(issue.line) })
+      }
+      return messages.credentialsReasonContent
     case 'content':
       return messages.credentialsReasonContent
     default:

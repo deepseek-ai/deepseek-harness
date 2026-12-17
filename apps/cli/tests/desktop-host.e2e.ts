@@ -193,7 +193,7 @@ it('stops a settled Host whose credentials document was rejected and names the d
   await drained
   expect(messages).toContainEqual(expect.objectContaining({
     type: 'fatal',
-    credentialsDocument: { path: document, issue: { kind: 'entry', section: 'refs', key: '1key' } },
+    credentialsDocument: { path: document, issue: { kind: 'entry', section: 'refs', line: 3, column: 3 } },
     // The report keeps the provider's own text, which ends with the recovery advice.
     diagnostic: expect.stringContaining('Fix the file, or rename it to start with no saved credentials') as string,
   }))

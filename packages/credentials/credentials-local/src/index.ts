@@ -40,12 +40,14 @@ import z from '@deepseek-ai/schemastery'
 import { watch as chokidarWatch } from 'chokidar'
 import { mkdir, readFile, stat } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { Document, isMap, isScalar, parseDocument, type YAMLError } from 'yaml'
+import { Document, isAlias, isMap, isNode, isScalar, LineCounter, parseDocument, type YAMLError } from 'yaml'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { canonicalizeWatchPath, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import { errorMessage } from '@deepseek-ai/dsh-error'
-import { CredentialProvider, credentialRef, parseCredentialKey } from '@deepseek-ai/dsh-credentials'
+import {
+  CredentialProvider, credentialRef, isCredentialKeySegment, isCredentialRefName, parseCredentialKey,
+} from '@deepseek-ai/dsh-credentials'
 import type {
   ApiKeyRecord,
   CredentialInfo,
@@ -178,6 +180,24 @@ export interface CredentialsDocument {
   ignoredKeys: string[]
 }
 
+/** Line and column of an entry's name in the document text. */
+interface KeyPosition {
+  line: number
+  column: number
+}
+
+/**
+ * Finds the name `name` among the keys of the mapping at `path`. The result is
+ * `undefined` when the tree has no such key to point at, as under a section
+ * written as an alias.
+ */
+type KeyLocator = (path: readonly string[], name: string) => KeyPosition | undefined
+
+/** Message fragment for a located name; empty when the name could not be located. */
+function at(position: KeyPosition | undefined): string {
+  return position === undefined ? '' : ` at line ${String(position.line)}, column ${String(position.column)}`
+}
+
 /**
  * Parse one credentials document. Inside `refs` and `records` everything is
  * rejected rather than skipped — a key that is not addressable, a wrong-typed
@@ -191,15 +211,19 @@ export interface CredentialsDocument {
  * @param filename - absolute path, quoted in errors.
  * @returns the parsed references, records, and ignored top-level keys.
  * @throws {CredentialsDocumentError} `CREDENTIALS_DOCUMENT_INVALID` for every rejection;
- *   `issue` classifies it and no field holds a stored value.
+ *   `issue` classifies it. The message and `issue` repeat document text only when it is an admitted
+ *   reference name or record key; every other fault is described by its position.
  */
 export function parseCredentialsDocument(text: string, filename: string): CredentialsDocument {
   // `prettyErrors` is on only for `linePos`; `error.message` is never used,
   // because the parser quotes the offending source line and in this document
   // that line is a secret. Only the code and position leave this function, and
-  // the same rule governs every other diagnostic here — a key name is safe to
-  // print, a value is not.
-  const document = parseDocument(text, { prettyErrors: true, uniqueKeys: true })
+  // the same rule governs every other diagnostic here: text from the document
+  // is printed only after it passed the grammar that makes it a name. Anything
+  // else is described by its position, because an alias or a swapped key and
+  // value can put a secret where a name, a version, or a tag is expected.
+  const lineCounter = new LineCounter()
+  const document = parseDocument(text, { prettyErrors: true, uniqueKeys: true, lineCounter })
   if (document.errors.length > 0) {
     const at = document.errors[0]?.linePos?.[0]
     /* v8 ignore next -- `prettyErrors` populates linePos on every error; the guard answers its optional type */
@@ -228,17 +252,33 @@ export function parseCredentialsDocument(text: string, filename: string): Creden
       + ' No values need to change.',
     )
   }
-  if (fields['version'] !== DOCUMENT_VERSION) {
+  const declared = fields['version']
+  if (declared !== DOCUMENT_VERSION) {
+    // Only a small integer is a layout version; any other value may be a secret an alias points at.
+    const shown = typeof declared === 'number' && Number.isInteger(declared) && declared >= 0 && declared < 1000
+      ? `version ${String(declared)}`
+      : 'a version this build does not recognize'
     throw invalidCredentialsDocument(
       filename,
       { kind: 'version' },
-      `credentials-local: ${filename} declares version ${JSON.stringify(fields['version'])};`
-      + ` this build reads version ${DOCUMENT_VERSION}`,
+      `credentials-local: ${filename} declares ${shown}; this build reads version ${DOCUMENT_VERSION}`,
     )
   }
+  const keyText = (key: unknown): string | undefined => {
+    const resolved = isAlias(key) ? key.resolve(document) : key
+    return isScalar(resolved) ? String(resolved.value) : undefined
+  }
+  const locate: KeyLocator = (path, name) => {
+    const node: unknown = document.getIn(path, true)
+    const key: unknown = isMap(node) ? node.items.find(item => keyText(item.key) === name)?.key : undefined
+    /* v8 ignore next -- a key the parser produced is a node with a source range; the guards answer their optional types */
+    if (!isNode(key) || key.range === null || key.range === undefined) return undefined
+    const { line, col } = lineCounter.linePos(key.range[0])
+    return { line, column: col }
+  }
   return {
-    refs: parseRefs(fields['refs'], filename),
-    records: parseRecords(fields['records'], filename),
+    refs: parseRefs(fields['refs'], filename, locate),
+    records: parseRecords(fields['records'], filename, locate),
     ignoredKeys: keys.filter(key => key !== 'version' && key !== 'refs' && key !== 'records'),
   }
 }
@@ -283,12 +323,12 @@ export function renderFlatLayoutMigration(text: string): string | undefined {
 }
 
 /**
- * Reject one `refs` or `records` entry.
+ * Reject one `refs` or `records` entry whose name passed its grammar.
  * @param filename - absolute path of the document.
  * @param section - the section holding the entry.
- * @param key - the entry's name as written.
- * @param description - what is wrong; names keys only, never a value.
- * @param cause - the validation error another package raised, when one did.
+ * @param key - the entry's name, already admitted as a reference name or a record key.
+ * @param description - what is wrong; repeats no text from the document other than admitted names.
+ * @param cause - the validation error another function raised, when its message repeats nothing from the document.
  * @returns the rejection to throw.
  */
 function invalidEntry(
@@ -301,22 +341,44 @@ function invalidEntry(
   return invalidCredentialsDocument(filename, { kind: 'entry', section, key }, description, cause)
 }
 
-/** Reject a name outside the reference grammar as a fault of the entry that holds it. */
-function admitRefName(name: string, entry: { section: 'refs' | 'records'; key: string }, filename: string): void {
-  try {
-    credentialRef(name)
-  } catch (error) {
-    throw invalidEntry(filename, entry.section, entry.key, `credentials-local: ${errorMessage(error)} in ${filename}`, error)
-  }
+/**
+ * Reject a `refs` or `records` entry whose name is outside its grammar. The
+ * name is located, never repeated: it may be a secret.
+ * @param filename - absolute path of the document.
+ * @param section - the section holding the entry.
+ * @param position - where the name is, when the tree has it.
+ * @param requirement - what a name in this section must be.
+ * @returns the rejection to throw.
+ */
+function invalidEntryName(
+  filename: string,
+  section: 'refs' | 'records',
+  position: KeyPosition | undefined,
+  requirement: string,
+): CredentialsDocumentError {
+  return invalidCredentialsDocument(
+    filename,
+    { kind: 'entry', section, ...position },
+    `credentials-local: an entry under "${section}" in ${filename}${at(position)} has a name that is not ${requirement}`,
+  )
+}
+
+/** Whether a stored string is a `<scope>/<id>` record key, without the throwing brand that repeats it. */
+function isRecordKey(value: string): boolean {
+  const segments = value.split('/')
+  return segments.length === 2 && segments.every(isCredentialKeySegment)
 }
 
 /** Admit a `refs` section: POSIX-identifier keys over non-empty string values. */
-function parseRefs(section: unknown, filename: string): Map<string, string> {
+function parseRefs(section: unknown, filename: string, locate: KeyLocator): Map<string, string> {
   const entries = new Map<string, string>()
   for (const [key, value] of Object.entries(asSection(section, 'refs', filename))) {
     // A stored reference must be a POSIX identifier to be addressable through
     // the seam.
-    admitRefName(key, { section: 'refs', key }, filename)
+    if (!isCredentialRefName(key)) {
+      throw invalidEntryName(filename, 'refs', locate(['refs'], key),
+        'a credential reference (letters, digits, and underscores, not starting with a digit)')
+    }
     // The key name is quoted, never the value: a wrong-typed entry is still a
     // secret the user meant to store.
     if (typeof value !== 'string') {
@@ -331,15 +393,14 @@ function parseRefs(section: unknown, filename: string): Map<string, string> {
 }
 
 /** Admit a `records` section: `<scope>/<id>` keys over tagged record mappings. */
-function parseRecords(section: unknown, filename: string): Map<string, CredentialRecord> {
+function parseRecords(section: unknown, filename: string, locate: KeyLocator): Map<string, CredentialRecord> {
   const entries = new Map<string, CredentialRecord>()
   for (const [key, value] of Object.entries(asSection(section, 'records', filename))) {
-    try {
-      parseCredentialKey(key)
-    } catch (error) {
-      throw invalidEntry(filename, 'records', key, `credentials-local: ${errorMessage(error)} in ${filename}`, error)
+    if (!isRecordKey(key)) {
+      throw invalidEntryName(filename, 'records', locate(['records'], key),
+        'of the form "<scope>/<id>" (lowercase letters, digits, and hyphens in each part)')
     }
-    entries.set(key, parseRecord(key, value, filename))
+    entries.set(key, parseRecord(key, value, filename, locate))
   }
   return entries
 }
@@ -374,19 +435,19 @@ function asSection(section: unknown, name: string, filename: string): Record<str
 }
 
 /** Admit one record entry, rejecting an unknown tag or field rather than dropping it. */
-function parseRecord(key: string, value: unknown, filename: string): CredentialRecord {
+function parseRecord(key: string, value: unknown, filename: string, locate: KeyLocator): CredentialRecord {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw invalidEntry(filename, 'records', key, `credentials-local: record "${key}" in ${filename} must be a mapping`)
   }
   const fields = value as Record<string, unknown>
   const kind = fields['kind']
   if (kind === 'api-key') {
-    assertFields(key, fields, ['kind', 'key', 'env'], filename)
+    assertFields(key, fields, ['kind', 'key', 'env'], filename, locate)
     const apiKey = fields['key']
     if (apiKey !== undefined && (typeof apiKey !== 'string' || apiKey.length === 0)) {
       throw invalidEntry(filename, 'records', key, `credentials-local: record "${key}" in ${filename} has a non-string or empty key`)
     }
-    const env = parseRecordEnv(key, fields['env'], filename)
+    const env = parseRecordEnv(key, fields['env'], filename, locate)
     return {
       kind: 'api-key',
       ...apiKey === undefined ? {} : { key: apiKey },
@@ -394,7 +455,7 @@ function parseRecord(key: string, value: unknown, filename: string): CredentialR
     }
   }
   if (kind === 'grant') {
-    assertFields(key, fields, ['kind', 'payload'], filename)
+    assertFields(key, fields, ['kind', 'payload'], filename, locate)
     if (!('payload' in fields)) {
       throw invalidEntry(filename, 'records', key, `credentials-local: record "${key}" in ${filename} has no payload`)
     }
@@ -410,28 +471,44 @@ function parseRecord(key: string, value: unknown, filename: string): CredentialR
   }
   throw invalidEntry(
     filename, 'records', key,
-    `credentials-local: record "${key}" in ${filename} has unknown kind ${JSON.stringify(kind)}`,
+    `credentials-local: record "${key}" in ${filename} has an unknown kind; expected "api-key" or "grant"`,
   )
 }
 
 /** Reject a field the tag does not define, so a typo is not silently dropped. */
-function assertFields(key: string, fields: Record<string, unknown>, allowed: string[], filename: string): void {
+function assertFields(
+  key: string,
+  fields: Record<string, unknown>,
+  allowed: string[],
+  filename: string,
+  locate: KeyLocator,
+): void {
   for (const field of Object.keys(fields)) {
     if (!allowed.includes(field)) {
-      throw invalidEntry(filename, 'records', key, `credentials-local: record "${key}" in ${filename} has unknown field "${field}"`)
+      throw invalidEntry(
+        filename, 'records', key,
+        `credentials-local: record "${key}" in ${filename} has an unknown field${at(locate(['records', key], field))};`
+        + ` allowed fields: ${allowed.join(', ')}`,
+      )
     }
   }
 }
 
 /** Admit an api-key record's provider environment: POSIX names over non-empty strings. */
-function parseRecordEnv(key: string, env: unknown, filename: string): Record<string, string> | undefined {
+function parseRecordEnv(key: string, env: unknown, filename: string, locate: KeyLocator): Record<string, string> | undefined {
   if (env === undefined) return undefined
   if (typeof env !== 'object' || env === null || Array.isArray(env)) {
     throw invalidEntry(filename, 'records', key, `credentials-local: record "${key}" in ${filename} has a non-mapping env`)
   }
   const parsed: Record<string, string> = {}
   for (const [name, value] of Object.entries(env as Record<string, unknown>)) {
-    admitRefName(name, { section: 'records', key }, filename)
+    if (!isCredentialRefName(name)) {
+      throw invalidEntry(
+        filename, 'records', key,
+        `credentials-local: record "${key}" in ${filename} has an env name${at(locate(['records', key, 'env'], name))}`
+        + ' that is not an environment variable name',
+      )
+    }
     if (typeof value !== 'string' || value.length === 0) {
       throw invalidEntry(
         filename, 'records', key,
@@ -948,12 +1025,14 @@ export class LocalCredentialProvider extends CredentialProvider {
     for (const key of changedRecords) this.notifyRecordUpdated(key)
   }
 
-  /** Report top-level keys that resolve nothing; only key names are printed, never values. */
+  /** Report how many top-level keys resolve nothing. Their names are not printed: a key may be a misplaced value. */
   private warnIgnoredKeys(document: CredentialsDocument): void {
-    if (document.ignoredKeys.length === 0) return
+    const count = document.ignoredKeys.length
+    if (count === 0) return
     this.ctx.logger.warn(
-      'credentials-local: ignoring unknown top-level keys %s in %s; only `refs` and `records` entries resolve',
-      document.ignoredKeys.map(key => JSON.stringify(key)).join(', '),
+      'credentials-local: ignoring %d unknown top-level %s in %s; only `refs` and `records` entries resolve',
+      count,
+      count === 1 ? 'key' : 'keys',
       this.spec.filename,
     )
   }
