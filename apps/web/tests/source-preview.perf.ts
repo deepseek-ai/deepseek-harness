@@ -24,7 +24,7 @@
  *   Warm: the same file reopened after the Files tab unmounts its renderer, retaining document/module/browser caches.
  * - Memory: page-wide CDP heap requested at the endpoint (sample completion delay reported), then after observation,
  *   then after forced GC with the visible document retained. No forced GC during observation; not steady state, peak, or RSS.
- * - Validation: native copy/hash checks run after all measurements against the complete loaded prefix.
+ * - Validation: Mod+A/Mod+C copy and hash checks run after all measurements against the complete loaded prefix.
  * - Verdict: ten successful samples per workload, every raw sample plus median and nearest-rank p95 (at n=10, the maximum).
  *   No calibrated budget or automatic speedup claim. Functional tests own behavior.
  * - Exclusions: model/network-provider latency, cold application startup, full 20,000-line load, hidden views,
@@ -295,7 +295,7 @@ async function scroll(page: Page, cdp: CDPSession): Promise<Measurement> {
   return await measure(page, cdp, 'scroll', async () => { await page.mouse.wheel(0, 560) })
 }
 
-/** Verify the loaded document with native editor selection and copy outside timing. */
+/** Verify the loaded document outside timing: Mod+A selects it and Mod+C copies the editor text through the clipboard API. */
 async function verifyPrefix(page: Page, lines: readonly string[], loaded: number): Promise<number> {
   const expected = lines.slice(0, loaded).join('\n')
   const code = page.locator(CODE)

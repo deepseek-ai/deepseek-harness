@@ -54,6 +54,7 @@
       - listitem:
         - button "Edit shortcut for Close current page or window"
         - text: Close current page or window ⌥ ⌘ W
+      - listitem: Find in file ⌘ F
       - listitem:
         - button "Edit shortcut for Toggle read/unread"
         - text: Toggle read/unread ⇧ ⌘ U

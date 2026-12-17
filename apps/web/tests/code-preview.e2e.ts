@@ -17,6 +17,12 @@ const LINES = Array.from({ length: PAGE_LINES * 2 + 21 }, (_, index) => {
   if (index === PAGE_LINES * 2 + 6) return 'const tail = "SEARCH_TAIL";'
   return `// Source line ${index + 1}: ${'read-only source '.repeat(8)}`
 })
+// Distinct lines with tabs, markup characters, CJK text, a non-BMP character, and trailing spaces. Text pages drop a
+// final newline, so the file ends without one.
+const COPY_LINES = Array.from({ length: 3_000 }, (_, index) =>
+  `${'\t'.repeat(index % 3)}export const copy${index + 1} = '<${index + 1} & 行>' // 🧪${' '.repeat(index % 2)}`)
+/** Offset of the partial selection's anchor in the first line. */
+const COPY_ANCHOR = 4
 
 it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restores a read-only code preview in narrow light and dark themes', async () => {
   const scaffold = await launchWebScaffold({
@@ -63,9 +69,14 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
       expect(await source.getAttribute('aria-readonly')).toBe('true')
       expect(await source.getAttribute('contenteditable')).toBe('false')
       const editorOutline = () => code.locator('.cm-editor').evaluate(node => getComputedStyle(node).outlineStyle)
+      // The preview leaves Mod+Home to the browser; ArrowLeft collapses a full selection to the document start.
+      const cursorToStart = async () => {
+        await source.press('ControlOrMeta+a')
+        await source.press('ArrowLeft')
+      }
       await source.click()
       expect(await editorOutline()).toBe('none')
-      await source.press('ControlOrMeta+Home')
+      await cursorToStart()
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
       // Chromium exposes native CRLFs when the Windows clipboard carries multiple lines.
       const clipboard = () => page.evaluate(async () => (await navigator.clipboard.readText()).replaceAll('\r\n', '\n'))
@@ -117,7 +128,7 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
       await find.press('Escape')
       await expect.poll(() => find.count()).toBe(0)
       expect(await editorOutline()).toBe('none')
-      await source.press('ControlOrMeta+Home')
+      await cursorToStart()
       await source.press('Shift+ArrowRight')
       await source.press('ControlOrMeta+c')
       await expect.poll(clipboard).toBe('/')
@@ -217,6 +228,128 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
       await mkdir(SHOT_DIR, { recursive: true })
       await saveFailureShot(page, `screenshots/code-preview/failure-${process.pid}`)
       await writeFile(join(SHOT_DIR, `failure-${process.pid}.json`), JSON.stringify({
+        url: page.url(), pageErrors: tripwire.pageErrors, warnings: tripwire.warnings,
+        aria: await page.locator('body').ariaSnapshot(),
+      }, null, 2) + '\n')
+      throw error
+    }
+  } finally {
+    try { await browser?.close() } finally { await scaffold.close() }
+  }
+})
+
+it.skipIf(webSnapshotMode() === 'record')('copies editor text beyond the rendered lines with Mod+C and the copy event, and ignores Mod+V', async () => {
+  const scaffold = await launchWebScaffold({ replayFixture: FIXTURE, paceMs: 5, compareReplaySession: false })
+  let browser: Browser | undefined
+  try {
+    const cwd = join(scaffold.workspaceCwd, 'workspace')
+    await mkdir(cwd, { recursive: true })
+    const sourcePath = join(cwd, 'copy-source.ts')
+    const text = COPY_LINES.join('\n')
+    await writeFile(sourcePath, text)
+    browser = await chromium.launch()
+    const page = await newEnglishPage(browser)
+    const tripwire = watchConsole(page)
+    try {
+      await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+      await connectFreshWorkspace(page, scaffold.workspaceCwd)
+      const settled = scaffold.whenTurnSettled()
+      const input = page.locator('[data-composer-input]').first()
+      await input.fill('Reply with the single word LIGHTHOUSE and stop.')
+      await input.press('Enter')
+      const sessionId = await settled
+      expect(scaffold.ctx.agents.get(sessionId)?.session.header.cwd).toBe(cwd)
+      await page.getByText('LIGHTHOUSE', { exact: true }).waitFor()
+      await page.locator('[data-sidebar-right-expand]').click()
+      await page.locator('[data-sidebar-right-guide-entry="files"]').click()
+      const column = page.locator('[data-rightbar-col]')
+      await column.locator('[data-files-entry="file"]').getByRole('button', { name: 'copy-source.ts', exact: true }).click()
+      const preview = column.locator('[data-textpreview-url]')
+      const code = preview.locator('[data-code-preview]')
+      const source = code.getByRole('textbox', { name: 'Code', exact: true })
+      const scroller = code.locator('.cm-scroller')
+      const rendered = code.locator('.cm-line')
+      const lastRenderedLine = async () => Number(await code.locator('.cm-lineNumbers .cm-gutterElement').last().textContent())
+      await code.locator('.tok-keyword').first().waitFor()
+      // The default page cap holds the whole file.
+      expect(await preview.locator('[data-textpreview-more]').count()).toBe(0)
+      expect(await code.getByText('Search includes loaded content only', { exact: true }).count()).toBe(0)
+      const initialRendered = await rendered.count()
+      const initialLastLine = await lastRenderedLine()
+      expect(initialRendered).toBeLessThan(COPY_LINES.length / 4)
+      expect(await source.textContent()).not.toContain(COPY_LINES[COPY_LINES.length / 2])
+
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
+      // Chromium exposes native CRLFs when the Windows clipboard carries multiple lines.
+      const clipboard = () => page.evaluate(async () => (await navigator.clipboard.readText()).replaceAll('\r\n', '\n'))
+      const setClipboard = (value: string) => page.evaluate(next => navigator.clipboard.writeText(next), value)
+      // Mod+C writes through the asynchronous clipboard API; CodeMirror answers copy events, as from the context menu.
+      await page.evaluate(() => {
+        const counts = { copy: 0, paste: 0 }
+        Object.assign(window, { clipboardEvents: counts })
+        document.addEventListener('copy', () => { counts.copy += 1 }, true)
+        document.addEventListener('paste', () => { counts.paste += 1 }, true)
+      })
+      const clipboardEvents = () => page.evaluate(() =>
+        (window as Window & { clipboardEvents?: { copy: number; paste: number } }).clipboardEvents)
+      await source.click({ position: { x: 24, y: 8 } })
+      await setClipboard('not copied yet')
+      await source.press('ControlOrMeta+a')
+      await source.press('ControlOrMeta+c')
+      await expect.poll(clipboard).toBe(text)
+
+      await source.press('ArrowLeft')
+      for (let step = 0; step < COPY_ANCHOR; step++) await source.press('ArrowRight')
+      const pageLines = await scroller.evaluate((node) => {
+        const line = node.querySelector('.cm-line')
+        if (line === null) throw new Error('source renders no line')
+        return Math.floor(node.clientHeight / line.getBoundingClientRect().height)
+      })
+      // Extend the selection past the initially rendered lines, then three more pages.
+      const presses = Math.ceil(initialLastLine / pageLines) + 3
+      for (let press = 0; press < presses; press++) await source.press('Shift+PageDown')
+      await setClipboard('not copied yet')
+      await source.press('ControlOrMeta+c')
+      await expect.poll(clipboard).not.toBe('not copied yet')
+      const partial = await clipboard()
+      const partialLines = partial.split('\n').length
+      const renderedLines = await rendered.count()
+      const domSelection = await page.evaluate(() => getSelection()?.toString() ?? '')
+      expect(text.slice(COPY_ANCHOR, COPY_ANCHOR + partial.length)).toBe(partial)
+      expect(partialLines).toBeGreaterThan(initialLastLine + 2 * pageLines)
+      expect(partialLines).toBeGreaterThan(renderedLines)
+      expect(domSelection.length).toBeGreaterThan(0)
+      expect(partial.length).toBeGreaterThan(domSelection.length)
+      expect(await clipboardEvents()).toEqual({ copy: 0, paste: 0 })
+      await setClipboard('not copied yet')
+      // oxlint-disable-next-line typescript/no-deprecated -- Only execCommand gives script the copy event of the context and Edit menus.
+      expect(await page.evaluate(() => document.execCommand('copy'))).toBe(true)
+      await expect.poll(clipboard).toBe(partial)
+      expect(await clipboardEvents()).toEqual({ copy: 1, paste: 0 })
+      await mkdir(SHOT_DIR, { recursive: true })
+      await code.screenshot({ path: join(SHOT_DIR, `copy-selection-${process.pid}.png`) })
+
+      await setClipboard('PASTED_FIRST\nPASTED_SECOND')
+      await source.press('ControlOrMeta+v')
+      expect(await clipboardEvents()).toEqual({ copy: 1, paste: 0 })
+      expect(await source.textContent()).not.toContain('PASTED_')
+      expect(await readFile(sourcePath, 'utf8')).toBe(text)
+      await setClipboard('not copied yet')
+      await source.press('ControlOrMeta+a')
+      await source.press('ControlOrMeta+c')
+      await expect.poll(clipboard).toBe(text)
+      await scroller.evaluate((node) => { node.scrollTop = node.scrollHeight })
+      await expect.poll(lastRenderedLine).toBe(COPY_LINES.length)
+      await writeFile(join(SHOT_DIR, `copy-${process.pid}.json`), JSON.stringify({
+        fileLines: COPY_LINES.length, fileChars: text.length, initialRendered, initialLastLine, pageLines, presses,
+        partialChars: partial.length, partialLines, renderedLines, domSelectionChars: domSelection.length,
+      }, null, 2) + '\n')
+      expect(tripwire.pageErrors).toEqual([])
+      expect(tripwire.warnings).toEqual([])
+    } catch (error) {
+      await mkdir(SHOT_DIR, { recursive: true })
+      await saveFailureShot(page, `screenshots/code-preview/copy-failure-${process.pid}`)
+      await writeFile(join(SHOT_DIR, `copy-failure-${process.pid}.json`), JSON.stringify({
         url: page.url(), pageErrors: tripwire.pageErrors, warnings: tripwire.warnings,
         aria: await page.locator('body').ariaSnapshot(),
       }, null, 2) + '\n')
