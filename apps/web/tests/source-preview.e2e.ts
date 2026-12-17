@@ -35,10 +35,7 @@ async function navigationFixture(): Promise<string> {
 
 it('reveals unloaded source lines and restores their virtual viewport without stealing focus', async () => {
   const scaffold = await launchWebScaffold({
-    extraOverlayPath: [
-      fileURLToPath(new URL('../../../snapshots/web/document-preview/paging.patch.yml', import.meta.url)),
-      fileURLToPath(new URL('../../../packages/client/ui-sidebar-documentpreview/tests/fixtures/new-file-preview.patch.yml', import.meta.url)),
-    ],
+    extraOverlayPath: fileURLToPath(new URL('../../../snapshots/web/document-preview/paging.patch.yml', import.meta.url)),
   })
   let browser: Browser | undefined
   try {
@@ -88,7 +85,7 @@ it('reveals unloaded source lines and restores their virtual viewport without st
     expect(await find.evaluate(node => node === document.activeElement)).toBe(true)
     await expect.poll(() => preview.evaluate((node) => {
       const bounds = node.getBoundingClientRect()
-      return [...node.querySelectorAll('.cm-search input, .cm-search button, .cm-search label')].every((control) => {
+      return [...node.querySelectorAll('.cm-search input, .cm-search button, .cm-search [data-search-count]')].every((control) => {
         const box = control.getBoundingClientRect()
         return box.left >= bounds.left && box.right <= bounds.right && box.width > 0
       })

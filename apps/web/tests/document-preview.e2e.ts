@@ -813,18 +813,26 @@ else process.exit(1);
     expect(markdownTabId).not.toBeNull()
     const tabCount = await column.locator('[data-dockkit-tab]').count()
     const markdownViewers = [await viewer.innerText()]
+    const codeBlock = preview.locator('[data-code-preview]')
+    const copyCode = codeBlock.getByRole('button', { name: /^(Copy|Copied)$/ })
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
+    // Chromium exposes native CRLFs when the Windows clipboard carries multiple lines.
+    const clipboard = () => page.evaluate(async () => (await navigator.clipboard.readText()).replaceAll('\r\n', '\n'))
+    // Virtualized source lines only cover the viewport. Copy includes all loaded pages.
+    const copiedSource = async () => {
+      await page.evaluate(() => navigator.clipboard.writeText(''))
+      await copyCode.click()
+      await expect.poll(clipboard).not.toBe('')
+      return await clipboard()
+    }
     const sourceFonts: Array<{ fontSize: string; lineHeight: string }> = []
     for (const label of ['Code', 'Plain text']) {
       await viewer.click()
       await page.getByRole('menuitem', { name: label, exact: true }).click()
       await expect.poll(() => viewer.innerText()).toBe(label)
-      if (label === 'Code') {
-        await preview.locator('.shiki').waitFor({ timeout: 15_000 })
-        expect(await preview.locator('.shiki').textContent()).toBe(markdownText)
-      } else {
-        await expect.poll(async () => (await preview.locator('[data-textpreview-line]').first().textContent())?.trim()).toBe('# Markdown smoke')
-      }
-      const source = label === 'Code' ? preview.locator('.shiki') : preview.locator('[data-textpreview-line]').first()
+      const source = label === 'Code' ? codeBlock.locator('.cm-line').first() : preview.locator('[data-textpreview-line]').first()
+      await expect.poll(async () => (await source.textContent())?.trim()).toBe('# Markdown smoke')
+      if (label === 'Code') expect(await copiedSource()).toBe(markdownText)
       sourceFonts.push(await source.evaluate((node) => {
         const style = getComputedStyle(node)
         return { fontSize: style.fontSize, lineHeight: style.lineHeight }
@@ -1322,33 +1330,23 @@ else process.exit(1);
       heldRead.mockRestore()
     }
     await expect.poll(() => viewer.innerText()).toBe('Code')
-    const highlightedLines = preview.locator('.shiki .line')
-    await expect.poll(() => highlightedLines.count(), { timeout: 15_000 }).toBe(PAGE_LINES)
-    const codeBlock = preview.locator('.md-code-block')
-    const codeScrollport = preview.locator('[data-code-block-content]')
-    expect(await codeBlock.getAttribute('data-line-numbers')).toBe('true')
-    await expect.poll(() => highlightedLines.first().evaluate(node => getComputedStyle(node, '::before').content))
-      .not.toMatch(/^(?:none|normal)$/u)
-    const numbering = await highlightedLines.first().evaluate((node) => {
-      const line = getComputedStyle(node)
-      const before = getComputedStyle(node, '::before')
-      return {
-        counterIncrement: line.counterIncrement,
-        gutterWidth: Number.parseFloat(before.width),
-        sourceInset: Number.parseFloat(line.paddingInlineStart),
-      }
-    })
-    expect(numbering.counterIncrement).toBe('source-line 1')
-    expect(numbering.gutterWidth).toBeGreaterThan(0)
-    expect(numbering.sourceInset).toBeGreaterThan(numbering.gutterWidth)
-    const prefix = await highlightedLines.allTextContents()
+    const codeScrollport = codeBlock.locator('.cm-scroller')
+    const firstLine = codeBlock.locator('.cm-line').first()
+    await firstLine.locator('.tok-keyword').waitFor({ timeout: 15_000 })
+    expect(await firstLine.textContent()).toBe(codeLines[0])
+    const firstLineNumber = codeScrollport.locator('.cm-lineNumbers').getByText('1', { exact: true })
+    await firstLineNumber.waitFor()
+    await expect.poll(() => firstLineNumber.evaluate((node) => {
+      const gutter = node.getBoundingClientRect()
+      const line = node.closest('.cm-scroller')!.querySelector('.cm-line')!.getBoundingClientRect()
+      return gutter.width > 0 && gutter.right <= line.left && Math.abs(gutter.top - line.top) < 1
+    })).toBe(true)
+    const prefix = (await copiedSource()).split('\n')
     expect(prefix).toEqual(codeLines.slice(0, PAGE_LINES))
     await expect.poll(() => preview.locator('[data-textpreview-more]').isEnabled()).toBe(true)
     await scrollForNextPage(codeScrollport)
-    await expect.poll(() => highlightedLines.count(), { timeout: 15_000 }).toBe(codeLines.length)
-    const completed = await highlightedLines.allTextContents()
-    expect(completed).toEqual(codeLines)
     await expect.poll(() => preview.locator('[data-textpreview-more]').count()).toBe(0)
+    await expect.poll(() => codeBlock.locator('.cm-line').last().textContent()).toBe(codeLines.at(-1))
     const scrollTop = await codeScrollport.evaluate((node) => {
       const target = Math.floor((node.scrollHeight - node.clientHeight) / 2)
       if (target <= 0) throw new Error('code fixture does not overflow the document body')
@@ -1356,28 +1354,24 @@ else process.exit(1);
       return target
     })
     await expect.poll(() => codeScrollport.evaluate((node) => {
-      const codeBlock = node.parentElement
-      const banner = codeBlock?.firstElementChild
-      const firstLine = node.querySelector('.shiki .line')
-      if (!(banner instanceof HTMLElement) || firstLine === null) throw new Error('missing rendered code banner or source line')
+      const toolbar = node.closest('[data-code-preview]')?.firstElementChild
+      const line = node.querySelector('.cm-line')
+      if (toolbar == null || line === null) throw new Error('missing code toolbar or source line')
       const bounds = node.getBoundingClientRect()
-      const clipTop = bounds.top + node.clientTop
-      const bannerBounds = banner.getBoundingClientRect()
+      const toolbarBounds = toolbar.getBoundingClientRect()
       return {
         scrollTop: node.scrollTop,
-        scrollportBelowBanner: Math.abs(bannerBounds.bottom - bounds.top) < 1,
-        firstLineAbove: firstLine.getBoundingClientRect().top < clipTop,
+        scrollportBelowToolbar: Math.abs(toolbarBounds.bottom - bounds.top) < 1,
+        firstLineAbove: line.getBoundingClientRect().top < bounds.top,
       }
-    })).toEqual({ scrollTop, scrollportBelowBanner: true, firstLineAbove: true })
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
-    await page.evaluate(() => navigator.clipboard.writeText(''))
-    const copyCode = codeBlock.getByRole('button', { name: 'Copy', exact: true })
-    expect(await codeBlock.getByRole('button').count()).toBe(1)
+    })).toEqual({ scrollTop, scrollportBelowToolbar: true, firstLineAbove: true })
+    expect(await codeBlock.getByRole('button', { name: 'Find in file', exact: true }).count()).toBe(1)
+    await codeBlock.getByRole('button', { name: 'Copy', exact: true }).waitFor()
     expect(await copyCode.textContent()).toBe('')
     await copyCode.hover()
     await page.getByRole('tooltip', { name: 'Copy', exact: true }).waitFor()
-    await copyCode.click()
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(codeLines.join('\n'))
+    const completed = (await copiedSource()).split('\n')
+    expect(completed).toEqual(codeLines)
     sections.push([
       '## Code paging', '',
       `- Viewer: ${await viewer.innerText()}`,
@@ -1420,21 +1414,21 @@ else process.exit(1);
     await sheetOverlay.click({ position: { x: 500, y: 110 } })
     await expect.poll(() => formulaInput.innerText()).toBe('=C3/B3')
     await page.keyboard.press('ControlOrMeta+C')
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('80.0%\n')
+    await expect.poll(clipboard).toBe('80.0%\n')
     await sheetTabs.getByText('公式与格式', { exact: true }).click()
     await expect.poll(() => excel.locator('.fortune-name-box').innerText()).toBe('A1')
     await sheetOverlay.click({ position: { x: 140, y: 30 } })
     await expect.poll(() => formulaInput.innerText()).toBe('46281')
     await page.keyboard.press('ControlOrMeta+C')
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('2026-09-16\n')
+    await expect.poll(clipboard).toBe('2026-09-16\n')
     await sheetOverlay.click({ position: { x: 70, y: 30 } })
     await expect.poll(() => formulaInput.innerText()).toBe('=_xlfn.XLOOKUP(1,{1},{42})')
     expect(await formulaInput.getAttribute('contenteditable')).toBe('false')
     await page.keyboard.press('ControlOrMeta+C')
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('42\n')
+    await expect.poll(clipboard).toBe('42\n')
     await page.keyboard.type('999')
     await page.keyboard.press('ControlOrMeta+C')
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('42\n')
+    await expect.poll(clipboard).toBe('42\n')
     await successShot(page, 'excel-cached-formula')
     await openFile('chart-budget.xlsx')
     await sheetTabs.getByText('季度预算', { exact: true }).waitFor({ state: 'visible' })
@@ -1444,7 +1438,7 @@ else process.exit(1);
     await sheetOverlay.click({ position: { x: 500, y: 110 } })
     await expect.poll(() => formulaInput.innerText()).toBe('=C3/B3')
     await page.keyboard.press('ControlOrMeta+C')
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('80.0%\n')
+    await expect.poll(clipboard).toBe('80.0%\n')
     await successShot(page, 'excel-chart-notice')
     await openFile('meeting.xlsx')
     await sheetTabs.getByText('会议信息', { exact: true }).waitFor({ state: 'visible' })
@@ -1463,7 +1457,7 @@ else process.exit(1);
     await excel.locator('.fortune-sheet-overlay').click({ position: { x: 70, y: 30 } })
     await expect.poll(() => excel.locator('.fortune-fx-input').innerText()).toBe('旧版预算')
     await page.keyboard.press('ControlOrMeta+C')
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('旧版预算')
+    await expect.poll(clipboard).toContain('旧版预算')
     await sheetTabs.getByText('明细', { exact: true }).click()
     await expect.poll(() => excel.locator('.fortune-name-box').innerText()).toBe('A1')
     await successShot(page, 'excel-legacy')
@@ -1478,7 +1472,7 @@ else process.exit(1);
       expect(await formulaInput.locator('img').count()).toBe(0)
       await excel.locator('.fortune-sheet-overlay').click({ position: { x: 70, y: 30 } })
       await page.keyboard.press('ControlOrMeta+C')
-      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`${copied}\n`)
+      await expect.poll(clipboard).toBe(`${copied}\n`)
       const clipboardTable = excel.locator('#fortune-copy-content table')
       expect(await clipboardTable.locator('td').textContent()).toBe(copied)
       expect(await clipboardTable.locator('img').count()).toBe(0)
@@ -1511,11 +1505,11 @@ else process.exit(1);
       await excel.locator('.fortune-sheet-overlay').click({ position: { x: 70, y: 30 } })
       await expect.poll(() => excel.locator('.fortune-fx-input').innerText()).toBe('00123')
       await page.keyboard.press('ControlOrMeta+C')
-      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('00123\n')
+      await expect.poll(clipboard).toBe('00123\n')
       await page.keyboard.press('ArrowRight')
       await page.keyboard.press('ArrowRight')
       await page.keyboard.press('ControlOrMeta+C')
-      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('=SUM(1,2)\n')
+      await expect.poll(clipboard).toBe('=SUM(1,2)\n')
       await viewer.click()
       await page.getByRole('menuitem', { name: 'Plain text', exact: true }).click()
       await expect.poll(() => preview.locator('[data-textpreview-line]').count()).toBe(2)
@@ -1528,7 +1522,7 @@ else process.exit(1);
       await expect.poll(() => excel.locator('.fortune-fx-input').innerText()).toBe('00999')
       await excel.locator('.fortune-sheet-overlay').click({ position: { x: 70, y: 30 } })
       await page.keyboard.press('ControlOrMeta+C')
-      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('00999\n')
+      await expect.poll(clipboard).toBe('00999\n')
       await successShot(page, `excel-${extension}`)
     }
     sections.push(['## Delimited spreadsheets', '',

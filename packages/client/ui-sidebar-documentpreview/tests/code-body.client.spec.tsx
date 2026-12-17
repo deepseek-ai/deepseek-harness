@@ -1,185 +1,373 @@
 // @vitest-environment jsdom
-/** Accumulated document rendering through the real streaming CodeBlock. */
-import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+/** Source search and incremental updates use the real CodeMirror state, commands, and view. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { EditorView } from '@codemirror/view'
+import { LanguageDescription } from '@codemirror/language'
+import { languages } from '@codemirror/language-data'
+import { SearchQuery, getSearchQuery, replaceNext, setSearchQuery } from '@codemirror/search'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { absoluteFileAddress, sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import type { CodeBodyProps } from '../src/client/code/CodeBody.tsx'
-import type { DocumentContent } from '../src/client/document/contract.ts'
 import { en, zh } from '../src/client/code/locales.ts'
-import css from '../src/client/code/CodeBody.module.css'
-import primitiveCss from '../../ui-primitives/src/client/markdown/CodeBlock.module.css'
+import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
 
 const SESSION = 'code-preview' as SessionId
-let stylesheet: HTMLStyleElement | undefined
-
-afterEach(() => {
-  try {
-    cleanup()
-  } finally {
-    stylesheet?.remove()
-    stylesheet = undefined
-  }
+let restoreGeometry: () => void
+beforeEach(() => {
+  restoreGeometry = installCodeMirrorGeometry()
+  // Browsers focus a text field on select(); jsdom only records the selection.
+  vi.spyOn(HTMLInputElement.prototype, 'select').mockImplementation(function (this: HTMLInputElement) { this.focus() })
 })
+afterEach(() => { cleanup(); restoreGeometry(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
-function contents(pages: readonly string[], eof = false): DocumentContent {
-  let offset = 1
-  return {
-    kind: 'text', text: pages.join('\n'), eof,
-    pages: pages.map((text) => {
-      const page = { offset, text, lines: text.split('\n').length }
-      offset += page.lines
-      return page
-    }),
-  }
+/** Translate as the locale plugin does: dictionary copy with `{name}` parameters filled in. */
+function translate(dictionary: typeof en): CodeBodyProps['t'] {
+  return (key, params) => dictionary[key as keyof typeof en].replace(/\{(\w+)\}/g, (_match, name: string) => String(params?.[name]))
 }
 
-/** Unused framework seats are omitted; this renderer reads only owner data and t. */
-function props(content: DocumentContent, overrides: Partial<CodeBodyProps> = {}): CodeBodyProps {
+function props(text: string, overrides: Partial<CodeBodyProps> = {}): CodeBodyProps {
   return {
     resourceAddress: sessionFileAddress(SESSION, 'source.ts'), sessionId: SESSION,
-    content, wrap: false, t: (key: keyof typeof en) => en[key], ...overrides,
+    content: { kind: 'text', text, pages: [{ offset: 1, text, lines: text.split('\n').length }], eof: true },
+    wrap: false, scrollportRef: vi.fn(), t: translate(en),
+    ...overrides,
   } as CodeBodyProps
 }
 
-function element(root: HTMLElement, selector: string): HTMLElement {
-  const found = root.querySelector<HTMLElement>(selector)
-  if (found === null) throw new Error(`missing ${selector}`)
-  return found
+function editor(root: HTMLElement): EditorView {
+  const dom = root.querySelector<HTMLElement>('.cm-editor')
+  const view = dom === null ? null : EditorView.findFromDOM(dom)
+  if (view === null) throw new Error('missing source editor')
+  return view
 }
 
-function tokens(root: HTMLElement) {
-  return [...root.querySelectorAll('.shiki .line')].map(line =>
-    [...line.querySelectorAll<HTMLElement>('span[style]')].map(span => [span.textContent, span.style.color]))
+async function renderCode(input: CodeBodyProps) {
+  const view = render(<CodeBody {...input} />)
+  await waitFor(() => { expect(view.container.querySelector('.cm-editor')).not.toBeNull() })
+  return view
 }
 
-/** Apply both source stylesheets using Vite's module names; jsdom has no CSS loader. */
-function installStyles(): void {
-  const directory = dirname(fileURLToPath(import.meta.url))
-  const own = readFileSync(resolve(directory, '../src/client/code/CodeBody.module.css'), 'utf8')
-    .replaceAll('.renderer', `.${css.renderer}`).replaceAll('.code', `.${css.code}`)
-  const shared = readFileSync(resolve(directory, '../../ui-primitives/src/client/markdown/CodeBlock.module.css'), 'utf8')
-    .replaceAll('.block', `.${primitiveCss.block}`)
-    .replaceAll('.content', `.${primitiveCss.content}`)
-  stylesheet = document.createElement('style')
-  // The shared defaults load last to prove the renderer's selectors override them.
-  stylesheet.textContent = `${own}\n${shared}`
-  document.head.append(stylesheet)
+function search(view: ReturnType<typeof render>, query: string): HTMLElement {
+  fireEvent.click(view.getByRole('button', { name: 'Find in file' }))
+  const input = view.getByRole('textbox', { name: 'Find' })
+  fireEvent.input(input, { target: { value: query } })
+  return input
 }
 
 describe('CodeBody', () => {
-  it('rejects a malformed file address without starting the highlighter', () => {
-    expect(() => CodeBody(props(contents(['plain'], true), { resourceAddress: 'not-a-file-address' }))).toThrow('not a file address')
+  it('rejects malformed file addresses and ignores non-text content', async () => {
+    expect(() => CodeBody(props('plain', { resourceAddress: 'not-a-file-address' }))).toThrow('not a file address')
+    const view = await renderCode(props('plain'))
+    view.rerender(<CodeBody {...props('', { content: { kind: 'bytes', data: new Uint8Array() } })} />)
+    expect(view.container.textContent).toBe('')
   })
 
   it.each([
     [sessionFileAddress(SESSION, 'src/space # question?.TS'), 'typescript'],
     [absoluteFileAddress('C:/project/module.MJS'), 'javascript'],
-  ])('selects language from the decoded file address %s', (resourceAddress, language) => {
-    const view = render(<CodeBody {...props(contents(['const answer = 42'], true), { resourceAddress })} />)
-    expect(view.getByText(language, { exact: true })).toBeTruthy()
-    expect(element(view.container, '.shiki').textContent).toBe('const answer = 42')
-    expect(view.container.querySelector('[data-line-numbers]')).not.toBeNull()
+  ])('decodes %s, displays line numbers, and remains read-only', async (resourceAddress, language) => {
+    const view = await renderCode(props('const answer = 42\n', { resourceAddress }))
+    expect(view.getByText(language)).toBeTruthy()
+    const cm = editor(view.container)
+    expect(cm.state.doc.toString()).toBe('const answer = 42\n')
+    expect(cm.state.readOnly).toBe(true)
+    expect(cm.contentDOM.getAttribute('contenteditable')).toBe('false')
+    expect(view.getByRole('textbox', { name: 'Code' }).getAttribute('aria-readonly')).toBe('true')
+    expect(view.container.querySelector('.cm-lineNumbers')?.textContent).toContain('2')
     const copy = view.getByRole('button', { name: 'Copy' })
     expect(copy.textContent).toBe('')
-    expect(view.getAllByRole('button')).toHaveLength(1)
+    expect(view.getAllByRole('button')).toHaveLength(2)
     fireEvent.pointerEnter(copy)
     expect(view.getByRole('tooltip').textContent).toBe('Copy')
+    fireEvent.pointerLeave(copy)
+    search(view, 'answer')
+    expect(replaceNext(cm)).toBe(false)
+    expect(cm.state.doc.toString()).toBe('const answer = 42\n')
+    expect(view.queryByRole('textbox', { name: 'Replace' })).toBeNull()
   })
 
-  it('carries multiline grammar state across pages and preserves completed lines through settlement', () => {
-    const first = 'const before = 1;\n/* open comment'
-    const next = 'still a comment\n*/\nconst after = 2;'
-    const view = render(<CodeBody {...props(contents([first]))} />)
-    const pre = element(view.container, '.shiki')
-    const firstLine = element(pre, '.line')
-    const copy = view.getByRole('button', { name: 'Copy' })
-    view.rerender(<CodeBody {...props(contents([first, next]))} />)
-    expect(view.container.querySelectorAll('.md-code-block')).toHaveLength(1)
-    expect(element(view.container, '.shiki')).toBe(pre)
-    expect(element(pre, '.line')).toBe(firstLine)
-    expect(pre.querySelectorAll('.line')).toHaveLength(5)
-    expect(view.container.querySelector('[data-line-numbers]')).not.toBeNull()
-    const continuation = pre.querySelectorAll('.line').item(2)
-    expect(continuation.textContent).toBe('still a comment')
-    expect(element(continuation as HTMLElement, 'span').style.color).toBe('var(--shiki-token-comment)')
-    expect(pre.textContent).toBe(`${first}\n${next}`)
-    view.rerender(<CodeBody {...props(contents([first, next], true))} />)
-    expect(element(view.container, '.shiki')).toBe(pre)
-    expect(element(pre, '.line')).toBe(firstLine)
-    expect(view.getByRole('button', { name: 'Copy' })).toBe(copy)
-    const settled = render(<CodeBody {...props(contents([first, next], true))} />)
-    expect(tokens(view.container)).toEqual(tokens(settled.container))
+  it('finds next and previous matches, wraps, and closes with Escape without changing source', async () => {
+    const view = await renderCode(props('alpha beta alpha'))
+    const cm = editor(view.container)
+    const input = search(view, 'alpha')
+    expect(document.activeElement).toBe(input)
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 })
+    expect(cm.state.selection.main.from).toBe(0)
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(cm.state.selection.main.from).toBe(11)
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 })
+    expect(cm.state.selection.main.from).toBe(0)
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 13, shiftKey: true })
+    expect(cm.state.selection.main.from).toBe(11)
+    fireEvent.click(view.getByRole('button', { name: 'Previous' }))
+    expect(cm.state.selection.main.from).toBe(0)
+    fireEvent.keyDown(input, { key: 'Escape', keyCode: 27 })
+    expect(view.queryByRole('textbox', { name: 'Find' })).toBeNull()
+    expect(document.activeElement).toBe(cm.contentDOM)
+    expect(cm.state.doc.toString()).toBe('alpha beta alpha')
   })
 
-  it('highlights the complete source when the last page also reports eof', () => {
-    const first = 'const text = `first'
-    const last = 'second`;\nconst count = 2;'
-    const view = render(<CodeBody {...props(contents([first]))} />)
-    const copy = view.getByRole('button', { name: 'Copy' })
-    view.rerender(<CodeBody {...props(contents([first, last], true))} />)
-    expect(view.container.querySelectorAll('.md-code-block')).toHaveLength(1)
-    expect(view.getByRole('button', { name: 'Copy' })).toBe(copy)
-    const settled = render(<CodeBody {...props(contents([first, last], true))} />)
-    expect(tokens(view.container)).toEqual(tokens(settled.container))
-    expect(element(view.container, '.shiki').textContent).toBe(`${first}\n${last}`)
+  it('leaves the browser find gesture alone on toolbar buttons', async () => {
+    const view = await renderCode(props('alpha'))
+    const find = view.getByRole('button', { name: 'Find in file' })
+    expect(find.hasAttribute('aria-keyshortcuts')).toBe(false)
+    fireEvent.pointerEnter(find)
+    expect(view.getByRole('tooltip').querySelector('kbd')).toBeNull()
+    fireEvent.pointerLeave(find)
+    for (const modifier of ['ctrlKey', 'metaKey']) {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'f', code: 'KeyF', [modifier]: true })
+      fireEvent(view.getByRole('button', { name: 'Copy' }), event)
+      expect(event.defaultPrevented).toBe(false)
+    }
+    expect(view.queryByRole('textbox', { name: 'Find' })).toBeNull()
   })
 
-  it('picks up a lazily loaded grammar without losing the source text', async () => {
-    const code = 'def answer():\n    return 42'
-    const view = render(<CodeBody {...props(contents([code], true), { resourceAddress: sessionFileAddress(SESSION, 'answer.py') })} />)
-    expect(element(view.container, 'pre').textContent).toBe(code)
-    await waitFor(() => { expect(view.container.querySelector('.shiki')).not.toBeNull() })
-    expect(element(view.container, '.shiki').textContent).toBe(code)
-    expect(view.container.querySelectorAll('.shiki span[style]').length).toBeGreaterThan(1)
+  it('keeps query, selection, scrollport and wrap state through append and EOF, then searches replacement contents', async () => {
+    const initial = props('alpha\n/* comment', { scrollportRef: vi.fn() })
+    const view = await renderCode(initial)
+    const cm = editor(view.container)
+    const input = search(view, 'alpha')
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    cm.scrollDOM.scrollTop = 50
+    const appended = props('alpha\n/* comment\nstill comment */\nalpha', { scrollportRef: initial.scrollportRef, wrap: true })
+    view.rerender(<CodeBody {...appended} />)
+    expect(editor(view.container)).toBe(cm)
+    expect(cm.contentDOM.classList.contains('cm-lineWrapping')).toBe(true)
+    expect(cm.scrollDOM.scrollTop).toBe(50)
+    expect(cm.state.selection.main.from).toBe(0)
+    expect(view.getByRole('textbox', { name: 'Find' })).toBe(input)
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(cm.state.selection.main.from).toBe(cm.state.doc.length - 5)
+    view.rerender(<CodeBody {...props('replacement alpha', { scrollportRef: initial.scrollportRef })} />)
+    expect(editor(view.container)).toBe(cm)
+    expect(cm.contentDOM.classList.contains('cm-lineWrapping')).toBe(false)
+    expect(getSearchQuery(cm.state).search).toBe('alpha')
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(cm.state.selection.main.from).toBe(12)
   })
 
-  it.each([['html', '<h1>Source only</h1>'], ['md', '# Source only']])('renders %s as selectable source, not document markup', async (extension, code) => {
-    const view = render(<CodeBody {...props(contents([code], true), { resourceAddress: sessionFileAddress(SESSION, `page.${extension}`) })} />)
-    await waitFor(() => { expect(view.container.querySelector('.shiki')).not.toBeNull() })
-    expect(element(view.container, '.shiki').textContent).toBe(code)
+  it('copies the entire loaded source without line numbers, including content outside the viewport', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const source = Array.from({ length: 500 }, (_, i) => `const n${i} = ${i};`).join('\n') + '\n'
+    const view = await renderCode(props(source))
+    fireEvent.click(view.getByRole('button', { name: 'Copy' }))
+    await waitFor(() => { expect(view.getByRole('button', { name: 'Copied' })).toBeTruthy() })
+    expect(writeText).toHaveBeenCalledWith(source)
+    writeText.mockRejectedValue(new Error('permission denied'))
+    fireEvent.click(view.getByRole('button', { name: 'Copied' }))
+    await waitFor(() => { expect(view.getByRole('button', { name: 'Copy failed. Try again.' })).toBeTruthy() })
+    expect(view.getByRole('status').textContent).toBe(en.copyFailed)
+    writeText.mockResolvedValue(undefined)
+    fireEvent.click(view.getByRole('button', { name: 'Copy failed. Try again.' }))
+    await waitFor(() => { expect(view.getByRole('button', { name: 'Copied' })).toBeTruthy() })
+    expect(view.queryByRole('status')).toBeNull()
+  })
+
+  it('localizes an open search without dropping its query and reports partial loading', async () => {
+    const initial = props('alpha', { content: { kind: 'text', text: 'alpha', pages: [], eof: false } })
+    const view = await renderCode(initial)
+    search(view, 'alpha|beta')
+    fireEvent.click(view.getByRole('button', { name: 'Regular expression' }))
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(view.getByText('Search includes loaded content only')).toBeTruthy()
+    view.rerender(<CodeBody {...initial} t={translate(zh)} />)
+    expect(view.getByRole('textbox', { name: '查找' }).getAttribute('placeholder')).toBe('查找')
+    expect(view.getByRole('button', { name: '下一处' })).toBeTruthy()
+    expect(view.getByRole('button', { name: '正则表达式', pressed: true })).toBeTruthy()
+    expect(view.getByText('第 1 项，共 1 项')).toBeTruthy()
+    expect(getSearchQuery(editor(view.container).state).search).toBe('alpha|beta')
+    fireEvent.click(view.getByRole('button', { name: '关闭查找' }))
+    expect(view.queryByRole('textbox', { name: '查找' })).toBeNull()
+  })
+
+  it.each(['script.zsh', 'SCRIPT.ZSH'])('highlights %s as Shell while keeping the filename language label', async (name) => {
+    const view = await renderCode(props('# shell comment\necho "$HOME"', { resourceAddress: sessionFileAddress(SESSION, name) }))
+    expect(view.getByText('shellscript')).toBeTruthy()
+    await waitFor(() => { expect(view.container.querySelector('.tok-comment')?.textContent).toBe('# shell comment') })
+  })
+
+  it.each(['change.diff', 'change.PATCH'])('distinguishes file headers and change markers across pages in %s', async (name) => {
+    const prefix = ['diff --git a/a.ts b/a.ts', 'index 123..456', '--- a/a.ts', '+++ b/a.ts', '@@ -1,2 +1,2 @@', ' body'].join('\n')
+    const source = [prefix, '--- removed', '\\ No newline at end of file', '+++ added', '--- a/b.ts', '+++ b/b.ts',
+      '@@ -1 +1 @@', '-const n = 1', '+const n = 2', '@@ -0,0 +1 @@', '+', '--- /dev/null', '+++ b/c.ts'].join('\n')
+    const initial = props(prefix, {
+      resourceAddress: sessionFileAddress(SESSION, name), scrollportRef: vi.fn(),
+      content: { kind: 'text', text: prefix, pages: [], eof: false },
+    })
+    const view = await renderCode(initial)
+    const cm = editor(view.container)
+    const rows = () => [...view.container.querySelectorAll<HTMLElement>('.cm-line')]
+    const kinds = () => rows().map(row => row.dataset.diffLine)
+    expect(kinds()).toEqual(['meta', 'meta', 'meta', 'meta', 'hunk', undefined])
+    const input = search(view, 'added')
+    view.rerender(<CodeBody {...initial} content={props(source).content} />)
+    expect(editor(view.container)).toBe(cm)
+    expect(kinds().slice(6)).toEqual(['del', 'meta', 'add', 'meta', 'meta', 'hunk', 'del', 'add', 'hunk', 'add', 'meta', 'meta'])
+    expect([...view.container.querySelectorAll('[data-diff-marker]')].map(node => node.textContent)).toEqual([' ', '-', '+', '-', '+', '+'])
+    expect(rows().map(row => row.textContent).join('\n')).toBe(source)
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 })
+    expect(cm.state.selection.main.from).toBe(source.indexOf('added'))
+    view.rerender(<CodeBody {...initial} content={props('plain\n-old\n+new').content} />)
+    expect(kinds()).toEqual([undefined, 'del', 'add'])
+    expect(cm.state.doc.toString()).toBe('plain\n-old\n+new')
+  })
+
+  it('reclassifies an incomplete patch line and accepts empty context without changing the source', async () => {
+    const initial = props('---', { resourceAddress: sessionFileAddress(SESSION, 'fix.patch'), scrollportRef: vi.fn() })
+    const view = await renderCode(initial)
+    expect(view.container.querySelector('[data-diff-line="del"]')?.textContent).toBe('---')
+    const source = '--- a/t\n+++ b/t\n@@ -1 +1 @@\n\n--- a/u\n@@ malformed\n+++ b/u'
+    view.rerender(<CodeBody {...initial} content={props(source).content} />)
+    expect([...view.container.querySelectorAll('[data-diff-line="meta"]')].map(node => node.textContent))
+      .toEqual(['--- a/t', '+++ b/t', '--- a/u', '+++ b/u'])
+    expect(editor(view.container).state.doc.toString()).toBe(source)
+  })
+
+  it('retains multiline grammar state as pages arrive and never executes source markup', async () => {
+    const initial = props('/* open comment', { scrollportRef: vi.fn() })
+    const view = await renderCode(initial)
+    await waitFor(() => { expect(view.container.querySelector('.tok-comment')).not.toBeNull() })
+    view.rerender(<CodeBody {...props('/* open comment\ncontinued */\nconst text = "<h1>source</h1>"', { scrollportRef: initial.scrollportRef })} />)
+    await waitFor(() => { expect([...view.container.querySelectorAll('.tok-comment')].map(node => node.textContent)).toContain('continued */') })
     expect(view.container.querySelector('h1')).toBeNull()
   })
 
-  it('passes localized controls and ignores byte contents outside its loading mode', () => {
-    const view = render(<CodeBody {...props(contents(['const a = 1'], true), { t: key => zh[key as keyof typeof zh] })} />)
-    expect(view.getByRole('button', { name: '复制' })).toBeTruthy()
-    view.rerender(<CodeBody {...props({ kind: 'bytes', data: new TextEncoder().encode('a') })} />)
-    expect(view.container.querySelector('.md-code-block')).toBeNull()
+  it('keeps the selected match and source intact for missing or invalid queries', async () => {
+    const view = await renderCode(props('alpha beta alpha'))
+    const cm = editor(view.container)
+    fireEvent.keyDown(cm.contentDOM, { key: 'x', keyCode: 88 })
+    const input = search(view, 'alpha')
+    expect(view.queryByRole('button', { name: 'Select all matches' })).toBeNull()
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(cm.state.selection.main).toMatchObject({ from: 0, to: 5 })
+    fireEvent.input(input, { target: { value: 'absent' } })
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(view.container.querySelector('.cm-searchMatch')).toBeNull()
+    fireEvent.click(view.getByRole('button', { name: 'Regular expression' }))
+    fireEvent.input(input, { target: { value: '[' } })
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(view.getByText('No results')).toBeTruthy()
+    expect(cm.state.selection.main).toMatchObject({ from: 0, to: 5 })
+    expect(cm.state.doc.toString()).toBe('alpha beta alpha')
   })
 
-  it('keeps a stable inner scrollport while switching wrapping without remounting the highlighter', () => {
-    installStyles()
-    const code = `const identifier = "${'x'.repeat(300)}";`
-    const content = contents([code])
-    const view = render(<CodeBody {...props(content)} />)
-    const pre = element(view.container, '.shiki')
-    const block = element(view.container, '.md-code-block')
-    expect(block.getAttribute('data-code-wrap')).toBe('false')
-    const scrollport = element(view.container, '[data-code-block-content]')
-    expect(getComputedStyle(block).marginTop).toBe('0px')
-    expect(getComputedStyle(block).position).toBe('static')
-    expect(getComputedStyle(element(view.container, '[data-code-preview]')).height).toBe('100%')
-    expect(getComputedStyle(scrollport).display).toBe('block')
-    expect(getComputedStyle(scrollport).overflow).toBe('auto')
-    expect(getComputedStyle(pre).whiteSpace).toBe('pre')
-    expect(getComputedStyle(pre).overflow).toBe('visible')
-    expect(getComputedStyle(pre).wordBreak).toBe('normal')
-    view.rerender(<CodeBody {...props(content, { wrap: true })} />)
-    expect(block.getAttribute('data-code-wrap')).toBe('true')
-    expect(view.getAllByRole('button')).toHaveLength(1)
-    expect(element(view.container, '.shiki')).toBe(pre)
-    expect(element(view.container, '[data-code-block-content]')).toBe(scrollport)
-    expect(getComputedStyle(pre).whiteSpace).toBe('pre-wrap')
-    expect(getComputedStyle(pre).overflowWrap).toBe('anywhere')
-    expect(getComputedStyle(pre).overflow).toBe('visible')
-    expect(pre.textContent).toBe(code)
-    view.rerender(<CodeBody {...props(content)} />)
-    expect(getComputedStyle(pre).whiteSpace).toBe('pre')
-    expect(getComputedStyle(pre).overflowWrap).toBe('normal')
+  it('counts matches, names the current one, and narrows the count with each pressed option', async () => {
+    const view = await renderCode(props('Alpha alpha alphabet'))
+    const cm = editor(view.container)
+    fireEvent.click(view.getByRole('button', { name: 'Find in file' }))
+    expect(view.getByText('No results')).toBeTruthy()
+    const input = search(view, 'alpha')
+    expect(view.getByText('? of 3')).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(view.getByText('1 of 3')).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'Previous' }))
+    expect(view.getByText('3 of 3')).toBeTruthy()
+    const matchCase = view.getByRole('button', { name: 'Match case', pressed: false })
+    fireEvent.click(matchCase)
+    expect(matchCase.getAttribute('aria-pressed')).toBe('true')
+    expect(view.getByText('2 of 2')).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'Whole word', pressed: false }))
+    expect(view.getByText('? of 1')).toBeTruthy()
+    expect(getSearchQuery(cm.state)).toMatchObject({ search: 'alpha', caseSensitive: true, wholeWord: true, regexp: false })
+    fireEvent.click(matchCase)
+    fireEvent.click(view.getByRole('button', { name: 'Whole word', pressed: true }))
+    expect(view.getByText('3 of 3')).toBeTruthy()
+    // Enter moves between matches from the query field only; on a button it presses that button.
+    fireEvent.keyDown(matchCase, { key: 'Enter', keyCode: 13 })
+    expect(cm.state.selection.main.from).toBe(12)
+    fireEvent.input(input, { target: { value: 'absent' } })
+    expect(view.getByText('No results')).toBeTruthy()
+  })
+
+  it('follows a query set outside the panel and recounts when loaded text or the selection changes', async () => {
+    const initial = props('alpha', { scrollportRef: vi.fn() })
+    const view = await renderCode(initial)
+    const cm = editor(view.container)
+    const input = search(view, 'alpha') as HTMLInputElement
+    expect(view.getByText('? of 1')).toBeTruthy()
+    view.rerender(<CodeBody {...props('alpha\nbeta alpha', { scrollportRef: initial.scrollportRef })} />)
+    expect(view.getByText('? of 2')).toBeTruthy()
+    cm.dispatch({ selection: { anchor: 11, head: 16 } })
+    expect(view.getByText('2 of 2')).toBeTruthy()
+    cm.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search: 'b.ta', regexp: true })) })
+    expect(input.value).toBe('b.ta')
+    expect(view.getByRole('button', { name: 'Regular expression', pressed: true })).toBeTruthy()
+    expect(view.getByText('? of 1')).toBeTruthy()
+    // Repeating the same query starts no transaction, and a transaction that changes none of the three counts nothing.
+    const counted = vi.spyOn(SearchQuery.prototype, 'getCursor')
+    const { state } = cm
+    fireEvent.input(input, { target: { value: 'b.ta' } })
+    expect(cm.state).toBe(state)
+    cm.dispatch({ effects: EditorView.scrollIntoView(0) })
+    expect(counted).not.toHaveBeenCalled()
+  })
+
+  it('keeps navigating when the match count exceeds the display limit', async () => {
+    const view = await renderCode(props('x '.repeat(1001)))
+    const cm = editor(view.container)
+    search(view, 'x')
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(cm.state.selection.main.to).toBe(1)
+    expect(view.getByText('1 of 1000+')).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'Previous' }))
+    expect(cm.state.selection.main).toMatchObject({ from: 2000, to: 2001 })
+    expect(view.getByText('? of 1000+')).toBeTruthy()
+  })
+
+  it.each(['source.unknown', 'table.csv', 'CMakeLists.txt'])('keeps %s searchable with filename-only or absent grammar metadata', async (name) => {
+    const bound = vi.fn<CodeBodyProps['scrollportRef']>()
+    const view = await renderCode(props('alpha', { resourceAddress: sessionFileAddress(SESSION, name), scrollportRef: bound }))
+    const { revealLine } = bound.mock.calls.at(-1)![1]!
+    act(() => { revealLine(0); revealLine(2); revealLine(1) })
+    const mark = view.container.querySelector('[data-textpreview-mark]')!
+    expect(mark.textContent).toBe('alpha')
+    search(view, 'alpha')
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+    expect(editor(view.container).state.selection.main.to).toBe(5)
+  })
+
+  it('clears copy feedback and ignores a clipboard completion after unmount', async () => {
+    const pending = Promise.withResolvers<undefined>()
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockReturnValueOnce(pending.promise)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const view = await renderCode(props('alpha'))
+    vi.useFakeTimers()
+    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Copy' })) })
+    expect(view.getByRole('button', { name: 'Copied' })).toBeTruthy()
+    act(() => { vi.advanceTimersByTime(1000) })
+    expect(view.getByRole('button', { name: 'Copy' })).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'Copy' }))
+    view.unmount()
+    await act(async () => { pending.resolve(undefined); await pending.promise })
+    expect(view.container.textContent).toBe('')
+  })
+
+  it('ignores a grammar that finishes successfully after the source unmounts', async () => {
+    const language = LanguageDescription.matchLanguageName(languages, 'typescript')!
+    const support = await language.load()
+    const pending = Promise.withResolvers<typeof support>()
+    vi.spyOn(language, 'load').mockReturnValueOnce(pending.promise)
+    const view = await renderCode(props('alpha'))
+    view.unmount()
+    await act(async () => { pending.resolve(support); await pending.promise })
+    expect(document.querySelector('.cm-editor')).toBeNull()
+  })
+
+  it('keeps source and search usable when a grammar fails, and ignores late completion after unmount', async () => {
+    const language = LanguageDescription.matchLanguageName(languages, 'typescript')!
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof language.load>>>()
+    vi.spyOn(language, 'load').mockReturnValueOnce(Promise.reject(new Error('chunk unavailable'))).mockReturnValueOnce(pending.promise)
+    const view = await renderCode(props('alpha'))
+    await waitFor(() => { expect(view.getByRole('status').textContent).toBe(en.highlightFailed) })
+    search(view, 'alpha')
+    expect(editor(view.container).state.doc.toString()).toBe('alpha')
+    view.unmount()
+    const next = await renderCode(props('beta'))
+    next.unmount()
+    await act(async () => { pending.reject(new Error('unmounted import')); await pending.promise.catch(() => {}) })
+    expect(document.querySelector('.cm-editor')).toBeNull()
   })
 })

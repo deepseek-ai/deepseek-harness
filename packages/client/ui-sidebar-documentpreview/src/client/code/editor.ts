@@ -1,5 +1,5 @@
 /** Read-only CodeMirror instance; React owns its lifetime and the document owner owns file loading. */
-import { Compartment, EditorSelection, EditorState, StateEffect, StateField } from '@codemirror/state'
+import { Compartment, EditorState, type Range, StateEffect, StateField, type Text } from '@codemirror/state'
 import { standardKeymap } from '@codemirror/commands'
 import { Decoration, EditorView, drawSelection, keymap, lineNumbers } from '@codemirror/view'
 import type { DecorationSet } from '@codemirror/view'
@@ -8,13 +8,70 @@ import { languages } from '@codemirror/language-data'
 import { closeSearchPanel, openSearchPanel, search, searchKeymap, searchPanelOpen, getSearchQuery, setSearchQuery } from '@codemirror/search'
 import { classHighlighter, tagHighlighter, tags } from '@lezer/highlight'
 import { languageForPath } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { findPanel } from './search-panel.ts'
 
-/** Selected matches beyond this count would make selection drawing and later transactions unresponsive. */
-export const SELECTED_MATCH_LIMIT = 100_000
-/** Duration of the `reveal-line` animation in SourceBody.module.css. */
+/** Duration of the `reveal-line` animation in ./CodeBody.module.css. */
 const MARK_FADE_MS = 2000
 // classHighlighter has no class for function names, which the shared code palette colors.
 const functionHighlighter = tagHighlighter([{ tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], class: 'tok-function' }])
+
+const added = Decoration.line({ attributes: { 'data-diff-line': 'add' } })
+const deleted = Decoration.line({ attributes: { 'data-diff-line': 'del' } })
+const metadata = Decoration.line({ attributes: { 'data-diff-line': 'meta' } })
+const hunk = Decoration.line({ attributes: { 'data-diff-line': 'hunk' } })
+const marker = Decoration.mark({ attributes: { 'data-diff-marker': '' } })
+
+const DIFF_HEADERS = [
+  '--- ', '+++ ', 'index ', 'old mode ', 'new mode ', 'new file mode ', 'deleted file mode ',
+  'similarity index ', 'dissimilarity index ', 'rename from ', 'rename to ', 'copy from ', 'copy to ',
+  'Binary files ', 'GIT binary patch',
+]
+
+// Context consumes two source lines (old and new), a change consumes one.
+// While the hunk has lines left, "--- " and "+++ " can be ordinary changes.
+function decorateDiff(doc: Text, first = 1, remaining = 0, ranges = Decoration.none) {
+  const add: Range<Decoration>[] = []
+  let from = doc.line(first).from
+  for (const line of doc.iterLines(first)) {
+    if (line.startsWith('@@')) {
+      const counts = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/u.exec(line)
+      remaining = 0
+      if (counts) remaining = Number(counts[1] ?? 1) + Number(counts[2] ?? 1)
+      add.push(hunk.range(from))
+    } else if (line.startsWith('diff --git ')) {
+      remaining = 0
+      add.push(metadata.range(from))
+    } else if (line.startsWith('\\ No newline') || (remaining <= 0 && DIFF_HEADERS.some(prefix => line.startsWith(prefix)))) {
+      add.push(metadata.range(from))
+    } else if (line[0] === '+' || line[0] === '-') {
+      const change = line[0] === '+' ? added : deleted
+      add.push(change.range(from), marker.range(from, from + 1))
+      remaining -= 1
+    } else if (remaining > 0) {
+      if (line[0] === ' ') add.push(marker.range(from, from + 1))
+      remaining -= 2
+    }
+    from += line.length + 1
+  }
+  return { remaining, ranges: ranges.update({ add }) }
+}
+
+const diffLines = StateField.define<ReturnType<typeof decorateDiff>>({
+  create: state => decorateDiff(state.doc),
+  update(value, transaction) {
+    if (!transaction.docChanged) return value
+    const previous = transaction.startState.doc
+    const doc = transaction.newDoc
+    // Paged reads append whole lines. Replacing text or extending the last line invalidates the last hunk.
+    if (!transaction.changes.touchesRange(0, previous.length - 1)
+      && doc.sliceString(previous.length, previous.length + 1) === '\n') {
+      return decorateDiff(doc, previous.lines + 1, value.remaining, value.ranges)
+    }
+    return decorateDiff(doc)
+  },
+  provide: field => EditorView.decorations.from(field, value => value.ranges),
+})
+
 const markLine = StateEffect.define<number>()
 const lineMark = StateField.define<DecorationSet>({
   create: () => Decoration.none,
@@ -40,8 +97,6 @@ interface PreviewEditorOptions {
   readonly label: string
   readonly path: string
   readonly onHighlightFailure: () => void
-  /** Report whether the current selection is a select-all that stopped at the selected-match limit. */
-  readonly onSelectAll: (limited: boolean) => void
 }
 
 /** One mounted source document, including its selection, search query, and virtualized viewport. */
@@ -56,7 +111,6 @@ export class PreviewEditor {
   private wrap: boolean
   private phrases: Record<string, string>
   private markTimer: ReturnType<typeof setTimeout> | undefined
-  private readonly onSelectAll: (limited: boolean) => void
   private cancelScrollRestore: (() => void) | undefined
   private readonly cancelOnInput = (): void => { this.cancelScrollRestore?.() }
   private readonly inputEvents = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
@@ -66,7 +120,7 @@ export class PreviewEditor {
     this.text = options.text
     this.wrap = options.wrap
     this.phrases = options.phrases
-    this.onSelectAll = options.onSelectAll
+    const hint = languageForPath(options.path) ?? ''
     this.view = new EditorView({
       parent,
       state: EditorState.create({
@@ -74,22 +128,19 @@ export class PreviewEditor {
         extensions: [
           EditorState.readOnly.of(true), EditorView.editable.of(false), EditorState.allowMultipleSelections.of(true),
           lineNumbers(), drawSelection(), lineMark,
-          // Any other selection, query, document, or panel change ends a limited select-all.
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged || searchPanelOpen(update.startState) !== searchPanelOpen(update.state)
-              || update.transactions.some(tr => tr.effects.some(effect => effect.is(setSearchQuery))
-                || (tr.selection !== undefined && !tr.isUserEvent('select.search.matches')))) this.onSelectAll(false)
-          }), syntaxHighlighting(classHighlighter), syntaxHighlighting(functionHighlighter),
-          search({ top: true }), keymap.of([...searchKeymap.filter(binding => binding.scope !== undefined), ...standardKeymap]),
+          syntaxHighlighting(classHighlighter), syntaxHighlighting(functionHighlighter),
+          search({ createPanel: findPanel }),
+          keymap.of([...searchKeymap.filter(binding => binding.scope !== undefined), ...standardKeymap]),
           this.wrapping.of(options.wrap ? EditorView.lineWrapping : []),
           this.locale.of(this.localized(options.phrases, options.label)),
-          this.language.of([]),
+          this.language.of(hint === 'diff' ? diffLines : []),
         ],
       }),
     })
     for (const event of this.inputEvents) this.view.dom.addEventListener(event, this.cancelOnInput, { capture: true, passive: true })
-    this.view.dom.addEventListener('click', this.selectAllMatches, true)
-    const language = LanguageDescription.matchLanguageName(languages, languageForPath(options.path) ?? '', false)
+    if (hint === 'diff') return
+    // CodeMirror lists zsh as a Shell alias, but not as a filename extension.
+    const language = LanguageDescription.matchLanguageName(languages, hint === 'shellscript' ? 'shell' : hint, false)
       ?? LanguageDescription.matchFilename(languages, options.path)
       ?? LanguageDescription.matchFilename(languages, options.path.toLowerCase())
     if (language !== null) {
@@ -100,33 +151,6 @@ export class PreviewEditor {
         if (!this.destroyed) options.onHighlightFailure()
       })
     }
-  }
-
-  /** The panel's own command selects nothing past 1,000 matches; the preview selects loaded matches up to its own limit. */
-  private readonly selectAllMatches = (event: MouseEvent): void => {
-    if (!(event.target instanceof Element) || event.target.closest('.cm-search button[name="select"]') === null) return
-    event.stopPropagation()
-    const query = getSearchQuery(this.view.state)
-    if (!query.valid) {
-      this.onSelectAll(false)
-      return
-    }
-    const ranges: { from: number; to: number }[] = []
-    let limited = false
-    for (let cursor = query.getCursor(this.view.state), next = cursor.next(); next.done !== true; next = cursor.next()) {
-      if (next.value.to === next.value.from) continue
-      if (ranges.length === SELECTED_MATCH_LIMIT) {
-        limited = true
-        break
-      }
-      ranges.push(next.value)
-    }
-    this.onSelectAll(limited)
-    if (ranges.length === 0) return
-    this.view.dispatch({
-      selection: EditorSelection.create(ranges.map(range => EditorSelection.range(range.from, range.to))),
-      userEvent: 'select.search.matches',
-    })
   }
 
   private localized(phrases: Record<string, string>, label: string) {
@@ -168,6 +192,11 @@ export class PreviewEditor {
       openSearchPanel(this.view)
       this.view.dispatch({ effects: setSearchQuery.of(query) })
     }
+  }
+
+  /** Open the search panel and move focus to its query field. */
+  openSearch(): void {
+    openSearchPanel(this.view)
   }
 
   /** Reveal and mark a loaded line without moving keyboard focus; the mark clears after its CSS fade.
@@ -215,7 +244,6 @@ export class PreviewEditor {
     this.cancelScrollRestore?.()
     clearTimeout(this.markTimer)
     for (const event of this.inputEvents) this.view.dom.removeEventListener(event, this.cancelOnInput, true)
-    this.view.dom.removeEventListener('click', this.selectAllMatches, true)
     this.view.destroy()
   }
 }

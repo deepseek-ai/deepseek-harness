@@ -125,6 +125,13 @@ describe('ui-sidebar-documentpreview apply', () => {
     expect(typeof registered[0]?.inject).toBe('function')
   })
 
+  it.each([true, false])('registers only the code body with legacy newFilePreview=%s', async (newFilePreview) => {
+    const { registered } = await boot({ newFilePreview })
+    expect(registered.filter(entry => entry.key === '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code')
+      .map(entry => entry.component)).toEqual([CodeBody])
+    expect(registered.some(entry => entry.name === 'settings.general.group.display.item')).toBe(false)
+  })
+
   it('hands the synced Excel limits to the spreadsheet body, and the schema defaults while none arrived', async () => {
     const excel = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/excel'
     const limits = { ...EXCEL_DEFAULTS, maxCells: 7 }

@@ -10,52 +10,279 @@
   white-space: normal;
 }
 
-.renderer .code {
-  --dsl-code-block-border-radius: 0px;
-  --dsl-code-block-line-white-space: pre;
-  /* In a sidebar pane the code sits on the pane's own background; the chat
-     card's gray fill stays a chat-only default. */
-  --dsl-code-block-background: transparent;
+.toolbar {
   display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  position: static;
-  margin: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px 8px 22px;
+  font: 11px/18px var(--dsw-font-family);
+}
+
+.language {
   min-width: 0;
-}
-
-/* The banner is the scrollport's sibling, so the source scrollbar starts
-   below it. */
-.renderer .code > [data-code-block-content] {
-  position: relative;
-  display: block;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-}
-
-.renderer .code > [data-code-block-content]::-webkit-scrollbar-track {
-  margin: 2px;
-}
-
-.renderer .code pre {
-  box-sizing: border-box;
-  padding: 16px;
-  min-width: 100%;
-  overflow: visible;
-  white-space: pre;
-  word-break: normal;
-  overflow-wrap: normal;
-}
-
-.renderer[data-wrap='true'] .code {
-  --dsl-code-block-line-white-space: pre-wrap;
-}
-
-.renderer[data-wrap='true'] .code pre {
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-tertiary);
+  font-family: var(--ds-font-family-code);
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.notice {
+  margin: 0;
+  padding: 0 16px 8px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-markdown-small);
+}
+
+.editor {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.editor :global(.cm-editor) {
+  height: 100%;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  font: var(--dsw-font-markdown-code-block);
+}
+
+.editor :global(.cm-cursor) {
+  border-left-color: var(--dsw-alias-label-primary);
+}
+
+.editor :global(.cm-scroller) {
+  overflow: auto;
+  font: inherit;
+}
+
+.editor :global(.cm-content) {
+  padding: 12px 0;
+}
+
+.editor :global(.cm-line) {
+  padding: 0 16px 0 8px;
+}
+
+.editor [data-diff-line='meta'] {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.editor [data-diff-line='hunk'] {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.editor [data-diff-line='add'] {
+  background: var(--dsw-alias-file-diff-added-bg);
+  box-shadow: inset 3px 0 0 var(--dsw-alias-file-diff-added-marker);
+}
+
+.editor [data-diff-line='del'] {
+  background: var(--dsw-alias-file-diff-deleted-bg);
+  box-shadow: inset 3px 0 0 var(--dsw-alias-file-diff-deleted-marker);
+}
+
+.editor [data-diff-marker] {
+  margin-inline-end: 1ch;
+}
+
+.editor [data-diff-line='add'] [data-diff-marker] {
+  color: var(--dsw-alias-file-diff-added-marker);
+}
+
+.editor [data-diff-line='del'] [data-diff-marker] {
+  color: var(--dsw-alias-file-diff-deleted-marker);
+}
+
+.editor :global(.cm-gutters) {
+  border: 0;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.editor :global(.cm-lineNumbers .cm-gutterElement) {
+  padding: 0 8px 0 16px;
+}
+
+.editor :global(.cm-selectionBackground),
+.editor :global(.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground) {
+  background: var(--dsw-alias-bg-document-selection);
+}
+
+.editor :global(.cm-content)::selection,
+.editor :global(.cm-content) ::selection {
+  background: var(--dsw-alias-bg-document-selection);
+}
+
+.editor :global(.cm-searchMatch) {
+  background: var(--dsw-alias-bg-document-selection);
+}
+
+.editor :global(.cm-searchMatch-selected) {
+  outline: 1px solid var(--dsw-alias-state-business-primary);
+}
+
+/* The find panel floats over the source instead of taking a row; CodeMirror keeps revealed matches below it. */
+.editor :global(.cm-panels-top) {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  left: auto;
+  width: min(440px, calc(100% - 32px));
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0;
+  border-radius: var(--dsw-radius-lg);
+  box-shadow: var(--dsw-elevation-panel);
+}
+
+/* One row: query field with its option toggles, result count, then the commands. A narrow panel wraps after the field. */
+.editor :global(.cm-panel.cm-search) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 8px;
+  font: var(--dsw-font-markdown-small);
+}
+
+.editor :global(.cm-panel.cm-search) :is(input, button) {
+  margin: 0;
+  font: inherit;
+}
+
+.editor :global(.cm-panel.cm-search) [data-search-field] {
+  display: flex;
+  flex: 1 1 140px;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 1px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+}
+
+.editor :global(.cm-panel.cm-search input[name='search']) {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  padding: 3px 6px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+
+/* Touch browsers zoom the page when a focused field's text is under 16px. */
+@media (pointer: coarse) {
+  .editor :global(.cm-panel.cm-search input[name='search']) {
+    font-size: 16px;
+  }
+}
+
+.editor :global(.cm-panel.cm-search) [data-search-count] {
+  flex: none;
+  min-width: 64px;
+  margin-right: auto;
+  padding: 0 4px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
+.editor :global(.cm-panel.cm-search button) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  cursor: pointer;
+}
+
+/* CodeMirror's base theme pins its own close button to the panel corner. */
+.editor :global(.cm-panel.cm-search button[name='close']) {
+  position: static;
+}
+
+.editor :global(.cm-panel.cm-search) [data-search-field] button {
+  width: 22px;
+  height: 22px;
+  font: 600 11px/1 var(--dsw-font-family);
+}
+
+.editor :global(.cm-panel.cm-search button[name='word']) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.editor :global(.cm-panel.cm-search button[aria-pressed='true']) {
+  color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-interactive-bg-hover-accent);
+}
+
+/* CodeMirror shows focus in the source with its caret and selection. */
+.editor :global(.cm-editor.cm-focused) {
+  outline: none;
+}
+
+.action:focus-visible,
+.editor :global(.cm-search) [data-search-field]:has(input:focus-visible),
+.editor :global(.cm-search) button:focus-visible {
+  outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -1px;
+}
+
+@media (hover: hover) {
+  .action:hover,
+  .editor :global(.cm-panel.cm-search button:not([aria-pressed='true'])):hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.editor :global(.tok-keyword) { color: var(--shiki-token-keyword); }
+.editor :global(.tok-comment) { color: var(--shiki-token-comment); }
+.editor :global(.tok-string),
+.editor :global(.tok-string2) { color: var(--shiki-token-string); }
+.editor :global(.tok-number),
+.editor :global(.tok-bool),
+.editor :global(.tok-atom),
+.editor :global(.tok-typeName),
+.editor :global(.tok-className) { color: var(--shiki-token-constant); }
+.editor :global(.tok-punctuation),
+.editor :global(.tok-operator) { color: var(--shiki-token-punctuation); }
+.editor :global(.tok-link) { color: var(--shiki-token-link); }
+.editor :global(.tok-function) { color: var(--shiki-token-function); }
+
+.editor [data-textpreview-mark] {
+  animation: reveal-line 2s ease-in forwards;
+}
+
+@keyframes reveal-line {
+  0%, 30% { background: var(--dsw-alias-interactive-bg-hover-accent); }
+  to { background: transparent; }
 }

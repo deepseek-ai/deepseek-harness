@@ -59,7 +59,7 @@ describe('published document preview licenses', () => {
       const client = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.js'], packageRoot, task.timeout)
       const pdf = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.pdf.js'], packageRoot, task.timeout)
       expect([...client.matchAll(/require\.async\((["'`])(\.\/client[^"'`/]*\.js)\1\)/gu)].map(match => match[2]))
-        .toEqual(['./client.frontmatter-fields.js', './client.pdf.js', './client.source-preview.js', './client.excel.js'])
+        .toEqual(['./client.frontmatter-fields.js', './client.pdf.js', './client.editor.js', './client.excel.js'])
       expect(client).not.toMatch(/\brequire\((["'`])\.\/client[^"'`/]*\.js\1\)/u)
       expect([...pdf.matchAll(/require\((["'`])(\.\/client[^"'`/]*\.js)\1\)/gu)].map(match => match[2]))
         .toEqual([])
@@ -68,9 +68,9 @@ describe('published document preview licenses', () => {
       expect(pdf).toContain('//! Bundled PDF.js license notices')
       const excel = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.excel.js'], packageRoot, task.timeout)
       expect(excel).not.toMatch(/\brequire\((["'`])\.\/client[^"'`/]*\.js\1\)/u)
-      const code = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.source-preview.js'], packageRoot, task.timeout)
+      const code = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.editor.js'], packageRoot, task.timeout)
       expect(code).not.toMatch(/\brequire(?:\.async)?\((["'`])\.\/client[^"'`/]*\.js\1\)/u)
-      expect(code).toContain('//! Bundled source preview license notices')
+      expect(code).toContain('//! Bundled code editor license notices')
       const grammarRequire = createRequire(require.resolve('@codemirror/language-data'))
       for (const dependency of [
         '@codemirror/commands', '@codemirror/language', '@codemirror/language-data',
@@ -87,14 +87,13 @@ describe('published document preview licenses', () => {
       expect([...code.matchAll(/\bclass EditorState\b/gu)]).toHaveLength(1)
       let sourceInitialized = false
       runInNewContext(code, { window: { __ModuleLoader__: { load: (registration: {
-        factory: (resolve: (specifier: string) => unknown) => { SourcePreview: unknown }
+        factory: (resolve: (specifier: string) => unknown) => { PreviewEditor: unknown }
       }) => {
         const loaded = registration.factory((specifier) => {
           if (specifier === '@deepseek-ai/dsh-client-ui-primitives/client') return {}
-          if (specifier === 'react' || specifier === 'react/jsx-runtime') return require(specifier)
           throw new Error(`Unexpected browser dependency: ${specifier}`)
         })
-        expect(typeof loaded.SourcePreview).toBe('function')
+        expect(typeof loaded.PreviewEditor).toBe('function')
         sourceInitialized = true
       } } } })
       expect(sourceInitialized).toBe(true)

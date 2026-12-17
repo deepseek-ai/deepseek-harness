@@ -4,8 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { LanguageDescription } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { fireEvent, waitFor } from '@testing-library/react'
-import { SearchQuery, openSearchPanel, selectMatches, setSearchQuery } from '@codemirror/search'
-import { PreviewEditor } from '../src/client/source/editor.ts'
+import { PreviewEditor } from '../src/client/code/editor.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
 
 let restoreGeometry: () => void
@@ -22,7 +21,7 @@ function mount(text = Array.from({ length: 2000 }, (_, index) => `line ${index} 
   const parent = document.createElement('div')
   document.body.append(parent)
   const editor = new PreviewEditor(parent, {
-    text, wrap: false, phrases: {}, label: 'Code', path: 'source.unknown', onHighlightFailure: vi.fn(), onSelectAll: vi.fn(),
+    text, wrap: false, phrases: {}, label: 'Code', path: 'source.unknown', onHighlightFailure: vi.fn(),
   })
   editors.push(editor)
   return editor
@@ -50,13 +49,6 @@ describe('PreviewEditor review regressions', () => {
     fireEvent.keyDown(view.contentDOM, { key: 'a', metaKey: mac, ctrlKey: !mac })
     expect(view.state.selection.main.from).toBe(0)
     expect(view.state.selection.main.to).toBe(view.state.doc.length)
-  })
-
-  it('retains every search match as a separate selection', () => {
-    const { view } = mount('alpha beta alpha\nalpha')
-    view.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search: 'alpha' })) })
-    expect(selectMatches(view)).toBe(true)
-    expect(view.state.selection.ranges.map(range => view.state.sliceDoc(range.from, range.to))).toEqual(['alpha', 'alpha', 'alpha'])
   })
 
   it('restores the latest requested offset after measurement and clamps a shorter document', async () => {
@@ -114,16 +106,6 @@ describe('PreviewEditor review regressions', () => {
     vi.advanceTimersByTime(2000)
   })
 
-  it('leaves other search panel buttons and non-element click targets to CodeMirror', () => {
-    const editor = mount('alpha beta alpha')
-    openSearchPanel(editor.view)
-    editor.view.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search: 'alpha' })) })
-    editor.view.dom.querySelector<HTMLButtonElement>('.cm-search button[name="next"]')!.click()
-    expect(editor.view.state.selection.main.from).toBe(0)
-    editor.view.contentDOM.querySelector('.cm-line')!.firstChild!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    expect(editor.view.state.selection.ranges).toHaveLength(1)
-  })
-
   it('loads a filename grammar for an upper-case extension', () => {
     const shell = LanguageDescription.matchFilename(languages, 'script.sh')!
     const load = vi.spyOn(shell, 'load')
@@ -131,7 +113,7 @@ describe('PreviewEditor review regressions', () => {
     expect(load).not.toHaveBeenCalled()
     const parent = document.createElement('div')
     document.body.append(parent)
-    editors.push(new PreviewEditor(parent, { text: 'echo alpha', wrap: false, phrases: {}, label: 'Code', path: 'script.SH', onHighlightFailure: vi.fn(), onSelectAll: vi.fn() }))
+    editors.push(new PreviewEditor(parent, { text: 'echo alpha', wrap: false, phrases: {}, label: 'Code', path: 'script.SH', onHighlightFailure: vi.fn() }))
     expect(load).toHaveBeenCalled()
   })
 

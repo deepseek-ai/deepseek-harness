@@ -9,7 +9,6 @@ import { connectFreshWorkspace, newEnglishPage, saveFailureShot } from './suppor
 
 const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/lifecycle-chrome/session.v3.jsonl', import.meta.url))
 const PAGING_PATCH = fileURLToPath(new URL('../../../snapshots/web/document-preview/paging.patch.yml', import.meta.url))
-const NEW_PREVIEW_PATCH = fileURLToPath(new URL('../../../packages/client/ui-sidebar-documentpreview/tests/fixtures/new-file-preview.patch.yml', import.meta.url))
 const SHOT_DIR = fileURLToPath(new URL('../../../.artifacts/screenshots/code-preview', import.meta.url))
 const PAGE_LINES = 64
 const LINES = Array.from({ length: PAGE_LINES * 2 + 21 }, (_, index) => {
@@ -21,7 +20,7 @@ const LINES = Array.from({ length: PAGE_LINES * 2 + 21 }, (_, index) => {
 
 it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restores a read-only code preview in narrow light and dark themes', async () => {
   const scaffold = await launchWebScaffold({
-    replayFixture: FIXTURE, paceMs: 5, compareReplaySession: false, extraOverlayPath: [PAGING_PATCH, NEW_PREVIEW_PATCH],
+    replayFixture: FIXTURE, paceMs: 5, compareReplaySession: false, extraOverlayPath: PAGING_PATCH,
   })
   let browser: Browser | undefined
   try {
@@ -29,6 +28,10 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
     await mkdir(cwd, { recursive: true })
     const sourcePath = join(cwd, 'long-source.ts')
     await writeFile(sourcePath, LINES.join('\n'))
+    const patch = ['diff --git a/app.ts b/app.ts', '--- a/app.ts', '+++ b/app.ts', '@@ -1,2 +1,2 @@',
+      ' const unit = "ms"', '-const delay = 100', '+const delay = 250'].join('\n')
+    await writeFile(join(cwd, 'delay.patch'), patch)
+    await writeFile(join(cwd, 'start.zsh'), '# Start the app\necho "$HOME"')
     browser = await chromium.launch()
     const page = await newEnglishPage(browser)
     const tripwire = watchConsole(page)
@@ -64,7 +67,8 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
       expect(await editorOutline()).toBe('none')
       await source.press('ControlOrMeta+Home')
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
-      const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
+      // Chromium exposes native CRLFs when the Windows clipboard carries multiple lines.
+      const clipboard = () => page.evaluate(async () => (await navigator.clipboard.readText()).replaceAll('\r\n', '\n'))
       const expectCopiedPrefix = async (lines: number) => {
         await code.getByRole('button', { name: /^(Copy|Copied)$/ }).click()
         await expect.poll(clipboard).toBe(LINES.slice(0, lines).join('\n'))
@@ -109,8 +113,10 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
       await source.press('ControlOrMeta+f')
       await find.waitFor()
       expect(await find.evaluate(node => node === document.activeElement)).toBe(true)
+      expect(await code.locator('[data-search-field]').evaluate(node => getComputedStyle(node).outlineStyle)).toBe('solid')
       await find.press('Escape')
       await expect.poll(() => find.count()).toBe(0)
+      expect(await editorOutline()).toBe('none')
       await source.press('ControlOrMeta+Home')
       await source.press('Shift+ArrowRight')
       await source.press('ControlOrMeta+c')
@@ -126,9 +132,12 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
       await expect.poll(clipboard).toBe(LINES.join('\n'))
       expect(await readFile(sourcePath, 'utf8')).toBe(LINES.join('\n'))
       await source.press('ArrowLeft')
-      expect(await editorOutline()).toBe('solid')
+      expect(await source.evaluate(node => node.matches(':focus-visible'))).toBe(true)
+      expect(await editorOutline()).toBe('none')
+      await expect.poll(() => code.locator('.cm-cursor').isVisible()).toBe(true)
       const wideWidth = await code.evaluate(node => node.getBoundingClientRect().width)
       await mkdir(SHOT_DIR, { recursive: true })
+      await code.screenshot({ path: join(SHOT_DIR, `focused-${process.pid}.png`) })
 
       await page.setViewportSize({ width: 390, height: 844 })
       await code.getByRole('button', { name: 'Find in file', exact: true }).click()
@@ -141,7 +150,7 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
         await expect.poll(() => code.evaluate((node) => {
           const bounds = node.getBoundingClientRect()
           return bounds.width > 0 && bounds.width <= 390 && bounds.left >= 0 && bounds.right <= window.innerWidth
-            && [...node.querySelectorAll('.cm-search input, .cm-search button, .cm-search label')].every((control) => {
+            && [...node.querySelectorAll('.cm-search input, .cm-search button, .cm-search [data-search-count]')].every((control) => {
               const box = control.getBoundingClientRect()
               return box.width > 0 && box.left >= bounds.left && box.right <= bounds.right
             })
@@ -175,6 +184,33 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
       }) - scrollTop)).toBeLessThanOrEqual(1)
       await expectCopiedPrefix(LINES.length)
       await page.screenshot({ path: join(SHOT_DIR, `restored-scroll-${process.pid}.png`), fullPage: true })
+      const viewer = preview.locator('[data-document-viewer-menu]')
+      expect(await viewer.innerText()).toBe('Code')
+      await viewer.click()
+      expect(await page.getByRole('menuitem').allInnerTexts()).toEqual(['Code', 'Plain text'])
+      await page.keyboard.press('Escape')
+
+      await filesTab.click()
+      await column.getByRole('button', { name: 'start.zsh', exact: true }).click()
+      await code.locator('.tok-comment').filter({ hasText: 'Start the app' }).waitFor()
+      await code.screenshot({ path: join(SHOT_DIR, `shell-${process.pid}.png`), animations: 'disabled' })
+      await filesTab.click()
+      await column.getByRole('button', { name: 'delay.patch', exact: true }).click()
+      await code.locator('[data-diff-line="hunk"]').waitFor()
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme })
+        await expect.poll(() => page.locator('body').getAttribute('data-ds-dark-theme')).toBe(colorScheme === 'dark' ? '' : null)
+        const backgrounds = await code.locator('[data-diff-line]').evaluateAll(rows =>
+          rows.map(row => getComputedStyle(row).backgroundColor))
+        expect(backgrounds).toHaveLength(6)
+        const [header, oldFile, newFile, hunk, removed, added] = backgrounds
+        expect([oldFile, newFile, hunk]).toEqual([header, header, header])
+        expect(new Set([header, removed, added]).size).toBe(3)
+        expect(await code.locator('[data-diff-marker]').allTextContents()).toEqual([' ', '-', '+'])
+        await code.screenshot({ path: join(SHOT_DIR, `patch-${colorScheme}-${process.pid}.png`), animations: 'disabled' })
+      }
+      await code.getByRole('button', { name: 'Copy', exact: true }).click()
+      await expect.poll(clipboard).toBe(patch)
       expect(tripwire.pageErrors).toEqual([])
       expect(tripwire.warnings).toEqual([])
     } catch (error) {
