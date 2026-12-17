@@ -282,13 +282,6 @@ export function apply(ctx: Context, config: Config = {}): void {
   if (defaultMode !== undefined && sandboxPolicy === undefined) {
     throw new Error('tool-bash: the mounted bash executor confines but ctx.sandboxPolicy is missing')
   }
-  /** Resolve the effective policy for this call (parent-inherited escalation or standing mode) when confined. */
-  const resolveSandboxPolicy = (exec: ToolExecution): SandboxExecutionPolicy | undefined => {
-    const request: Parameters<SandboxPolicyService['resolve']>[0] = {}
-    if (exec.agent !== undefined) request.session = exec.agent.session
-    if (exec.parent !== undefined) request.parent = exec.parent.token
-    return sandboxPolicy?.resolve(request)
-  }
 
   /**
    * Resolve a sandbox-escalation request through `ctx.approval` BEFORE
@@ -342,7 +335,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   const executeOnExecHost = async (
     args: BashToolArgs, exec: ToolExecution, target: ToolHostTarget, jobs: JobRegistry | undefined,
   ) => {
-    const standingPolicy = resolveSandboxPolicy(exec)
+    const standingPolicy = sandboxPolicy?.resolve({ session: exec.agent?.session, parent: exec.parent?.token })
     validateBashArgs(args, standingPolicy?.mode, { escalation: escalationModes.length > 0, background: backgroundEnabled })
     const approvedMode = args.sandbox_permissions !== undefined && args.justification !== undefined
       ? await approveBashEscalation(
@@ -594,7 +587,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       async execute(args: BashToolArgs, exec) {
         if (exec.host !== undefined) return executeOnExecHost(args, exec, exec.host, jobs)
         // Description is display metadata; workdir defaults to the caller's session.
-        const standingPolicy = resolveSandboxPolicy(exec)
+        const standingPolicy = sandboxPolicy?.resolve({ session: exec.agent?.session, parent: exec.parent?.token })
         validateBashArgs(args, standingPolicy?.mode, { escalation: escalationModes.length > 0, background: backgroundEnabled })
         const approvedMode = args.sandbox_permissions !== undefined && args.justification !== undefined
           ? await approveBashEscalation(args.sandbox_permissions, args.justification, exec, standingPolicy)
