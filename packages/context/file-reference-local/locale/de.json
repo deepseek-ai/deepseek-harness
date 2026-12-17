@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "lokale Dateireferenz",
-    "description": "Bietet Such- und Referenzfunktionen für lokale Dateien."
+    "description": "Bietet Such- und Referenzfunktionen für Dateien auf dem lokalen Rechner oder dem ausgewählten Ausführungshost."
   }
 }
