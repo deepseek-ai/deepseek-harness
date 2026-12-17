@@ -11,6 +11,24 @@ import { desktopErrorState } from './startup-error.ts'
 /** Told to the next process so its welcome entry can say why no credential is stored. */
 export type RecoveryRestartNotice = 'credentials-reset'
 
+/**
+ * Argument of the process a credentials reset relaunches, so its welcome entry says once why no credential is stored.
+ * Every relaunch computes its arguments with {@link relaunchArguments}, which keeps it out of every later process.
+ */
+export const CREDENTIALS_RESET_ARGUMENT = '--credentials-reset'
+
+/**
+ * Arguments for `app.relaunch`. Electron passes the current arguments on by default, which would carry the
+ * reset notice into a restart that reset nothing.
+ * @param argv - `process.argv` of the current process.
+ * @param notice - What the restarted application should tell the person, when this restart follows a recovery that changed their data.
+ * @returns The current arguments after the executable, without the reset notice unless `notice` asks for it.
+ */
+export function relaunchArguments(argv: readonly string[], notice?: RecoveryRestartNotice): string[] {
+  const inherited = argv.slice(1).filter(argument => argument !== CREDENTIALS_RESET_ARGUMENT)
+  return notice === undefined ? inherited : [...inherited, CREDENTIALS_RESET_ARGUMENT]
+}
+
 interface RecoveryOperations {
   messages(): DesktopMessages
   show(options: MessageBoxOptions): Promise<MessageBoxReturnValue>

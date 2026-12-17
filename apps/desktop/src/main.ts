@@ -46,7 +46,7 @@ import { DesktopUpdateCoordinator } from './update-coordinator.ts'
 import { prepareDesktopUpdateWindow } from './update-window.ts'
 import { DesktopCommandManager } from './command-management.ts'
 import { serveWebDocument, forwardWebRequest, removeLegacyHostCookies } from './web-document.ts'
-import { DesktopFatalRecovery } from './fatal-recovery.ts'
+import { CREDENTIALS_RESET_ARGUMENT, DesktopFatalRecovery, relaunchArguments } from './fatal-recovery.ts'
 import { pruneCrashReports, RendererConsoleTail, writeCrashReport, type CrashReportSource } from './crash-report.ts'
 import { OperationJournal } from './operation-journal.ts'
 import { runOperationReportJob, type OperationReportJobResult } from './operation-report-job.ts'
@@ -83,12 +83,6 @@ function appImageDataHome(): string {
   const data = process.env.XDG_DATA_HOME
   return data && isAbsolute(data) ? data : join(app.getPath('home'), '.local', 'share')
 }
-
-/**
- * Passed to the process that a credentials reset relaunches, so its welcome entry
- * says once why no credential is stored. It is absent from every later launch.
- */
-const CREDENTIALS_RESET_ARGUMENT = '--credentials-reset'
 
 let focusPrimaryWindow = (_secondLaunch?: boolean): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
@@ -137,11 +131,7 @@ const recovery = new DesktopFatalRecovery({
   },
   exit: () => { quitWithoutConfirmation() },
   restart: (notice) => {
-    if (notice === undefined) app.relaunch()
-    else {
-      const inherited = process.argv.slice(1).filter(argument => argument !== CREDENTIALS_RESET_ARGUMENT)
-      app.relaunch({ args: [...inherited, CREDENTIALS_RESET_ARGUMENT] })
-    }
+    app.relaunch({ args: relaunchArguments(process.argv, notice) })
     quitWithoutConfirmation()
   },
   writeReport: (error, source) => persistCrashReport(error, source),
@@ -1365,7 +1355,7 @@ async function main(): Promise<void> {
       { label: currentDesktopLocale().messages.reloadPageMenu, role: 'reload' as const },
       { label: currentDesktopLocale().messages.restartAppHostMenu, click: () => {
         if (quitting) return
-        app.relaunch()
+        app.relaunch({ args: relaunchArguments(process.argv) })
         quitWithoutConfirmation()
       } },
     ] : [],

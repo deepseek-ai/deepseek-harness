@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { MessageBoxOptions } from 'electron'
-import { CRASH_REPORT_WAIT_MS, DesktopFatalRecovery } from '../src/fatal-recovery.ts'
+import { CRASH_REPORT_WAIT_MS, CREDENTIALS_RESET_ARGUMENT, DesktopFatalRecovery, relaunchArguments } from '../src/fatal-recovery.ts'
 import type { CrashReportSource } from '../src/crash-report.ts'
 import { DesktopHostFatalError } from '../src/host-process.ts'
 import { resolveDesktopLocale } from '../src/locale.ts'
@@ -504,4 +504,14 @@ it('falls back to the format reason for an entry with neither a name nor a posit
   const { operations, recovery } = answering([0])
   await recovery.report(credentialsFailure({ kind: 'entry', section: 'records' }), 'host')
   expect(operations.show.mock.calls[0]![0].detail).toContain(operations.messages().credentialsReasonContent)
+})
+
+it('carries the reset notice into the restart that follows a reset and into no other restart', () => {
+  const launched = ['/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness', '--updated']
+  expect(relaunchArguments(launched, 'credentials-reset')).toEqual(['--updated', CREDENTIALS_RESET_ARGUMENT])
+  // The process a reset relaunched restarts again for another reason: the notice must not follow it.
+  const afterReset = [...launched, CREDENTIALS_RESET_ARGUMENT]
+  expect(relaunchArguments(afterReset)).toEqual(['--updated'])
+  expect(relaunchArguments(afterReset, 'credentials-reset')).toEqual(['--updated', CREDENTIALS_RESET_ARGUMENT])
+  expect(relaunchArguments([launched[0]!])).toEqual([])
 })
