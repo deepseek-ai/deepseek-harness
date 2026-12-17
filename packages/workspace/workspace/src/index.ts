@@ -454,12 +454,13 @@ export class WorkspaceRegistry extends Service {
   /** Open the domain, finish bootstrap when required, and rebuild the ordered cache. */
   protected async [Service.init](): Promise<void> {
     const domain = await this.ctx.storageDomain.open(workspaceDomainSpec)
-    this.ctx.effect(() => () => domain.close(), 'workspace.domainClose')
-    // Effects unload in reverse registration order: a deletion already in
-    // flight finishes before the domain it finalizes through closes.
+    // One disposer waits for an in-flight deletion before closing the domain
+    // it finalizes through; Cordis runs disposers concurrently, so separate
+    // effects would let the close race the drain.
     this.ctx.effect(() => async () => {
       await this.deletionTail
-    }, 'workspace.deletionDrain')
+      await domain.close()
+    }, 'workspace.domainClose')
     this.table = domain.table('workspaces')
     this.global = domain.global
     this.state = domain.global.get()
@@ -780,7 +781,8 @@ export class WorkspaceRegistry extends Service {
    * other registry writes.
    *
    * Before anything is written the root must exist and must not be a
-   * subagent, session persistence must support deletion, and no member may
+   * subagent whose creator still exists, session persistence must support
+   * deletion, and no member may
    * be write-held by another process. The registry then durably archives and
    * unpins every member under a deletion marker, dispatches
    * `workspace/session-release` and waits up to `deleteReleaseTimeoutMs`,
@@ -796,7 +798,7 @@ export class WorkspaceRegistry extends Service {
    * @param sessionId - The Session to delete.
    * @returns the deleted Session ids, root first.
    * @throws {WorkspaceUnknownSessionError} when the root does not exist.
-   * @throws {WorkspaceSessionDeleteOriginError} when the root is a subagent.
+   * @throws {WorkspaceSessionDeleteOriginError} when the root is a subagent whose creator still exists.
    * @throws {WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.
    * @throws {WorkspaceSessionInUseError} when another process holds a member's write lock.
    * @throws {WorkspaceSessionDeleteFailedError} when the deletion fails after its marker was written.
@@ -816,7 +818,9 @@ export class WorkspaceRegistry extends Service {
     const persistence = this.ctx.sessionPersistence
     const root = await this.knownHeader(rootId)
     if (root === undefined) throw new WorkspaceUnknownSessionError(rootId, 'delete')
-    if (root.origin === 'subagent') throw new WorkspaceSessionDeleteOriginError(rootId)
+    if (root.origin === 'subagent' && root.parentSession !== undefined && await this.sessionKnown(root.parentSession)) {
+      throw new WorkspaceSessionDeleteOriginError(rootId)
+    }
     if (!persistence.capabilities().delete) throw new WorkspaceSessionDeleteUnsupportedError(rootId)
     const sessionIds = collectDeletionSet(rootId, [
       ...await this.listStoredHeaders(),
