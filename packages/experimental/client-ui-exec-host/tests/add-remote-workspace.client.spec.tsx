@@ -8,6 +8,7 @@ import { RemoteError, type RemoteFailure } from '@deepseek-ai/dsh-typert-protoco
 import { afterEach, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
+import { ICON_REGULAR_STROKE } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { RenderFactorySlot } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DirectoryBrowserDialogProps } from '@deepseek-ai/dsh-client-ui-directory-picker-browse/src/client/flow.ts'
 import { DirectoryBrowserDialog } from '@deepseek-ai/dsh-client-ui-directory-picker-browse/src/client/flow.ts'
@@ -181,9 +182,14 @@ it('renders one plain icon button, named for what it adds, and no dialog until i
   // The header gives the button its form, so the entry adds no element and no style of its own beside it.
   expect(container.querySelectorAll('button')).toHaveLength(1)
   expect(container.firstElementChild).toBe(action.button())
-  expect(action.button().querySelector('svg')).not.toBeNull()
-  // The shared globe glyph, unlike the folder glyph of the header's own Add workspace button.
-  expect(action.button().querySelector('svg')?.getAttribute('data-icon')).toBe('dsw-icon-globe-outline-regular')
+  // The package's own drawing of a folder and a cloud, at the size, color and stroke of the header's shared glyphs.
+  const glyph = action.button().querySelector('svg')
+  expect(glyph?.getAttribute('aria-hidden')).toBe('true')
+  expect([glyph?.getAttribute('width'), glyph?.getAttribute('height')]).toEqual(['16', '16'])
+  expect(glyph?.getAttribute('stroke')).toBe('currentColor')
+  expect(glyph?.getAttribute('stroke-width')).toBe(String(ICON_REGULAR_STROKE))
+  expect([...glyph?.querySelectorAll('path') ?? []].map(path => path.getAttribute('vector-effect')))
+    .toEqual(['non-scaling-stroke', 'non-scaling-stroke'])
   expect(action.button().textContent).toBe('')
   expect(action.button().disabled).toBe(false)
   expect(screen.queryByRole('dialog')).toBeNull()
