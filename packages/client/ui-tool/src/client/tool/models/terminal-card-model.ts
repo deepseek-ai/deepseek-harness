@@ -4,7 +4,7 @@ import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { isAbsoluteWorkspacePath, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import { hasSpillNotice } from '@deepseek-ai/dsh-spill-policy/notice'
 import type { ToolCallBlock } from './tool-call-model.ts'
-import { parsedToolCall, singleResultText } from './raw-tool-call.ts'
+import { type ParsedToolCall, parsedToolCall, singleResultText } from './raw-tool-call.ts'
 import { recordedAbsolutePath } from './recorded-path.ts'
 
 /**
@@ -197,7 +197,7 @@ interface ShellCall {
   background: boolean
 }
 
-function shellCall(name: string, args: Record<string, unknown>): ShellCall | null {
+function shellCall(block: ToolCallBlock, { name, args }: ParsedToolCall): ShellCall | null {
   if (name !== 'bash' && name !== 'pwsh') return null
   const { command, description, timeoutMs, workdir, run_in_background: background } = args
   if (typeof command !== 'string' || command.trim() === '') return null
@@ -207,13 +207,13 @@ function shellCall(name: string, args: Record<string, unknown>): ShellCall | nul
   // Escalation fields stay unchecked: their validity depends on the Session's
   // sandbox mode, which only the Host knows, and a rejected call settles as an
   // error result on the generic body.
+  if (description !== undefined && (typeof description !== 'string' || description.trim() === '')) return null
+  // Only one-shot Bash records cwd. Until a result identifies it, a command alone
+  // can also be a persistent shell call with no single exit status.
   if (description === undefined) {
-    // Standard dsh-tool-bash and dsh-tool-pwsh schemas require `description`;
-    // persistent shell providers omit it. Their parameter roots stay open, so
-    // unrelated fields do not change their running-card behavior.
-    return { kind: 'shell', command, description: undefined, workdir: undefined, persistent: true, background: false }
+    const oneShotBash = name === 'bash' && 'kind' in block && recordedAbsolutePath(block.meta, 'cwd') !== undefined
+    if (!oneShotBash) return { kind: 'shell', command, description, workdir: undefined, persistent: true, background: false }
   }
-  if (typeof description !== 'string' || description.trim() === '') return null
   return {
     kind: 'shell',
     command,
@@ -231,7 +231,7 @@ function shellCall(name: string, args: Record<string, unknown>): ShellCall | nul
  */
 export function isBackgroundShellCall(block: ToolCallBlock): boolean {
   const parsed = parsedToolCall(block)
-  return parsed !== null && shellCall(parsed.name, parsed.args)?.background === true
+  return parsed !== null && shellCall(block, parsed)?.background === true
 }
 
 /**
@@ -245,7 +245,7 @@ export function isSettledPersistentShellCall(block: ToolCallBlock): boolean {
   if (!('kind' in block) || block.parentCallId !== undefined) return false
   const parsed = parsedToolCall(block)
   if (parsed === null) return false
-  return shellCall(parsed.name, parsed.args)?.persistent === true
+  return shellCall(block, parsed)?.persistent === true
 }
 
 /**
@@ -257,7 +257,7 @@ export function isSpilledShellCall(block: ToolCallBlock): boolean {
   if (!('kind' in block)) return false
   const parsed = parsedToolCall(block)
   if (parsed === null) return false
-  const call = shellCall(parsed.name, parsed.args)
+  const call = shellCall(block, parsed)
   if (call === null || call.background) return false
   const output = singleResultText(block)
   return output !== undefined && hasSpillNotice(output)
@@ -315,7 +315,7 @@ export function terminalCardModel(
 ): TerminalCardModel | null {
   const parsed = parsedToolCall(block)
   if (parsed === null) return null
-  const call = shellCall(parsed.name, parsed.args) ?? terminalSendCall(parsed.name, parsed.args)
+  const call = shellCall(block, parsed) ?? terminalSendCall(parsed.name, parsed.args)
   if (call === null || (call.kind === 'terminal-send' && call.background)) return null
 
   const copy: TerminalCardModel['copy'] = call.kind === 'shell'
