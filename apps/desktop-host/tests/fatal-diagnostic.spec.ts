@@ -3,8 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import { boot, StartupError } from '@deepseek-ai/dsh-app-boot'
-import { formatFatalDiagnostic, MAX_FATAL_DIAGNOSTIC_CHARS } from '../src/fatal-diagnostic.ts'
+import { formatFatalDiagnostic, formatFatalMessage, MAX_FATAL_DIAGNOSTIC_CHARS } from '../src/fatal-diagnostic.ts'
 import { renderCrashReport } from '../../desktop/src/crash-report.ts'
+import { DesktopFatalRecovery } from '../../desktop/src/fatal-recovery.ts'
+import { DesktopHostFatalError } from '../../desktop/src/host-process.ts'
+import { resolveDesktopLocale } from '../../desktop/src/locale.ts'
 import { credentialsDocumentFailureOf } from '@deepseek-ai/dsh-credentials-local/document-recovery'
 import { parseCredentialsDocument } from '@deepseek-ai/dsh-credentials-local'
 
@@ -152,4 +155,60 @@ it('finds the rejected credentials document among startup entries and keeps its 
   const diagnostic = formatFatalDiagnostic(error)
   expect(diagnostic).toContain('CREDENTIALS_DOCUMENT_INVALID')
   expect(diagnostic).not.toContain('sk-fixture-value')
+})
+
+it('keeps a failed credentials provider\'s own instruction inside the lines the recovery dialog shows', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'desktop-credentials-permission-'))
+  onTestFinished(async () => { await rm(directory, { recursive: true, force: true }) })
+  // The text the provider raises for a document readable beyond its owner.
+  const instruction = 'credentials-local: /home/.dsh/.credentials.yaml is readable beyond its owner (mode 644);'
+    + ' run "chmod 600 /home/.dsh/.credentials.yaml" before starting again'
+  await writeFile(join(directory, 'credentials.mjs'), `export function apply() { throw new Error(${JSON.stringify(instruction)}) }\n`)
+  await writeFile(join(directory, 'waiting.mjs'), "export const inject = ['credentials']\nexport function apply() {}\n")
+  // As in the shipped composition, more entries wait for the store than the dialog has lines.
+  const waiting = Array.from({ length: 9 }, (_unused, index) => `- id: waiting-${String(index)}\n  name: ./waiting.mjs\n`).join('')
+  const config = join(directory, 'cordis.yml')
+  await writeFile(config, `- id: credentials\n  name: ./credentials.mjs\n${waiting}`)
+  const failure: unknown = await boot('diagnostic-test', config).then(async (ctx) => {
+    await ctx.fiber.dispose()
+    throw new Error('Expected the credentials entry to stop startup')
+  }, (error: unknown) => error)
+  expect(failure).toBeInstanceOf(StartupError)
+  expect((failure as Error).message.split('\n').slice(-8).join('\n')).not.toContain('chmod 600')
+  const message = formatFatalMessage(failure)
+  expect(message).toBe(`diagnostic-test: startup failed: 1 required plugin did not activate\ncredentials (required): ${instruction}`)
+
+  const shown: Array<{ detail?: string }> = []
+  const recovery = new DesktopFatalRecovery({
+    messages: () => resolveDesktopLocale('en').messages,
+    show: async (options) => { shown.push(options); return { response: 0, checkboxChecked: false } },
+    stop: async () => {}, disablePlugins: async () => {}, exit: () => {}, restart: () => {},
+    revealReport: async () => {}, revealCredentialsDocument: async () => {}, resetCredentials: async () => undefined,
+    writeReport: async () => undefined,
+  })
+  await recovery.report(new DesktopHostFatalError(message, formatFatalDiagnostic(failure)), 'host')
+  expect(shown[0]!.detail).toContain('run "chmod 600 /home/.dsh/.credentials.yaml" before starting again')
+})
+
+it('lists failed entries without stacks, required last, and leaves other failures as they are', () => {
+  const optional = new Error('optional entry failed')
+  const required = new Error('required entry failed\nsecond line')
+  const startup = new StartupError('dsh: startup failed: 1 required plugin did not activate\n\nFailed plugins (2):\n  …', [
+    { id: 'webserver', module: '@deepseek-ai/dsh-host-webserver', required: true, fiberState: undefined, outcome: { kind: 'failed', error: required } },
+    { id: 'telemetry', module: './telemetry.mjs', required: false, fiberState: undefined, outcome: { kind: 'failed', error: optional } },
+    { id: 'rejected', module: './rejected.mjs', required: false, fiberState: undefined, outcome: { kind: 'failed', error: 'failed to import' } },
+    { id: 'waiting', module: './waiting.mjs', required: true, fiberState: undefined, outcome: { kind: 'pending', missing: ['webServer'] } },
+  ])
+  expect(formatFatalMessage(startup)).toBe([
+    'dsh: startup failed: 1 required plugin did not activate',
+    'telemetry: optional entry failed',
+    'rejected: failed to import',
+    'webserver (required): required entry failed\nsecond line',
+  ].join('\n'))
+  const onlyWaiting = new StartupError('dsh: startup failed: 1 required plugin did not activate\n\nPlugins waiting for services (1):', [
+    { id: 'waiting', module: './waiting.mjs', required: true, fiberState: undefined, outcome: { kind: 'pending', missing: ['webServer'] } },
+  ])
+  expect(formatFatalMessage(onlyWaiting)).toBe(onlyWaiting.message)
+  expect(formatFatalMessage(new Error('listen EADDRINUSE: address already in use'))).toBe('listen EADDRINUSE: address already in use')
+  expect(formatFatalMessage('not an error')).toBe('not an error')
 })
