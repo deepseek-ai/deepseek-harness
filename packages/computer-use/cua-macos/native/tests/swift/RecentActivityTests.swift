@@ -64,6 +64,24 @@ private let second: UInt64 = 1_000_000_000
     #expect(events.idleTime(.all, excluding: UUID()) == 1)
 }
 
+@Test func eachProbeExcludesOnlyItsOwnConnectionAcrossRepeatedPosts() {
+    var time = 10.0
+    let events = SystemInputEvents(now: { time }, idleSeconds: { _, _ in time })
+    let a = UUID(), b = UUID()
+    events.recordSimulatedInput(owner: a, keyboard: true)
+    time += 0.25
+    events.recordSimulatedInput(owner: b, keyboard: true)
+    time += 0.125
+    events.recordSimulatedInput(owner: b, keyboard: true)
+    #expect(events.idleTime(.keyboard, excluding: b) == 0.375)
+    #expect(events.idleTime(.all, excluding: b) == 0.375)
+    time += 0.125
+    events.recordSimulatedInput(owner: a, keyboard: false)
+    #expect(events.idleTime(.all, excluding: a) == 0.125)
+    #expect(events.idleTime(.keyboard, excluding: b) == 0.5)
+    #expect(events.idleTime(.all, excluding: UUID()) == 0)
+}
+
 @Test @MainActor func cancelledSimulatedTypingRestartsTheKeyboardGapWithoutWindowWatches() async throws {
     var time = 10.0
     var hardware = 0.0

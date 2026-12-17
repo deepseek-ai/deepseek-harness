@@ -70,7 +70,7 @@ pnpm dsh headless --patch packages/computer-use/cua-macos/examples/macos.cordis.
 | `sourceSigning` | `ad-hoc` | 源码签名：`ad-hoc` 临时签名，或 `{ identity, keychain }` 指定已有证书及钥匙串路径。安装版和 `helperPath` 忽略此项。 |
 | `buildTimeoutMs` | `300000` | 原生组件准备的最长时间。 |
 | `timeoutMs` | `30000` | 单次操作截止时间，取消后可能已发生部分输入。 |
-| `simulateUserInput` | `false` | 让使用该插件实例的所有会话[模拟用户输入](../cua/README.zh.md#simulate-user-input)。 |
+| `simulateUserInput` | `false` | 让使用该提供方的所有会话[模拟用户输入](../cua/README.zh.md#simulate-user-input)。 |
 | `recentActivityWindowMs` | `30000` | 每次使用窗口后监视该窗口的时长，单位为毫秒。设为 `"off"` 可关闭当前连接的监视。 |
 | `inputGap.show` | `{ quietForMs: 500, maxWaitMs: 2000, events: keyboard }` | 显示窗口前检查。 |
 | `inputGap.activate` | `{ quietForMs: 1000, maxWaitMs: 4000, events: keyboard }` | 激活应用前检查。 |

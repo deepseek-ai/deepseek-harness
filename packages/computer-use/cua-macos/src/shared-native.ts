@@ -219,7 +219,7 @@ class SharedNativeChannel implements NativeChannel {
         screenshotTimeoutMs, timeoutMs, graceMs } = this.config
       socket.write(JSON.stringify({ type: 'hello', protocol: 1, runtimeKey,
         config: { maxRequestBytes, maxResponseBytes, axTimeoutMs, textEventIntervalMs, maxClickHoldMs,
-          screenshotTimeoutMs, timeoutMs, graceMs, simulateUserInput: this.config.simulateUserInput,
+          screenshotTimeoutMs, timeoutMs, graceMs, ...this.config.simulateUserInput && { simulateUserInput: true },
           recentActivityWindowMs: this.activity.recentActivityWindowMs,
           inputGap: this.activity.inputGap, activityReadKey: this.activity.activityReadKey } }) + '\n')
     })

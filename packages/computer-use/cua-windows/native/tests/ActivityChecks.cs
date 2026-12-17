@@ -111,6 +111,31 @@ internal static class ActivityChecks
         await PrepareWaitChecks(check, policies.UseSystemInput);
         await WindowChecks(check);
         await SimulatedInputChecks(check, policies.Activate);
+        SimulatedPeerChecks(check);
+    }
+
+    private static void SimulatedPeerChecks(Action<bool, string> check)
+    {
+        long now = 0;
+        var history = new WindowActivity(() => now);
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        history.Connect(a, 0, null, simulateUserInput: true);
+        history.Connect(b, 0, null, simulateUserInput: true);
+        history.DispatchWithoutWindow(a, keyboard: true);
+        now = 250;
+        history.DispatchWithoutWindow(b, keyboard: true);
+        now = 375;
+        history.DispatchWithoutWindow(b, keyboard: true);
+        check(history.IdleTime(b, InputEvents.Keyboard, null) == 375 && history.IdleTime(b, InputEvents.All, null) == 375,
+            "Consecutive posts from B preserve A's most recent input");
+        now = 500;
+        history.DispatchWithoutWindow(a, keyboard: false);
+        history.Disconnect(a);
+        check(history.IdleTime(b, InputEvents.Keyboard, null) == 500 && history.IdleTime(b, InputEvents.All, null) == 0,
+            "A disconnected peer's keyboard and pointer gaps remain independent");
+        check(history.IdleTime(Guid.NewGuid(), InputEvents.All, null) == 0, "A new connection counts the last disconnected sender");
+        history.Disconnect(b);
     }
 
     private static async Task SimulatedInputChecks(Action<bool, string> check, InputGapPolicy activate)

@@ -166,7 +166,7 @@ it('shares one Host helper while closing only the selected Agent connection', as
   const f = await fixture({ split: true })
   const a = f.client(7, { simulateUserInput: true }), signal = new AbortController().signal
   expect(await a.request('one', {}, signal)).toMatchObject({ connection: 1, pid: 100 })
-  const b = f.client()
+  const b = f.client(undefined, { simulateUserInput: false })
   expect(await b.request('two', {}, signal)).toMatchObject({ connection: 2, pid: 100 })
   expect(f.spawn).toHaveBeenCalledOnce()
   expect(f.generations[0]!.received[0]?.config?.pollIntervalMs).toBe(25)

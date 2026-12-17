@@ -14,7 +14,21 @@ final class SystemInputEvents: @unchecked Sendable {
     }
     private let lock = NSLock()
     private var posts: [CGEventType: Post] = [:]
-    private var simulated: [Scope: (owner: UUID, time: Double)] = [:]
+    // Each probe excludes just one connection, so the two most recent distinct senders suffice.
+    private struct SimulatedTimes {
+        var latest: (owner: UUID, time: Double)?
+        var previous: Double?
+
+        mutating func record(_ owner: UUID, at time: Double) {
+            if latest?.owner != owner { previous = latest?.time }
+            latest = (owner, time)
+        }
+
+        func last(excluding owner: UUID?) -> Double? {
+            latest?.owner == owner ? previous : latest?.time
+        }
+    }
+    private var simulated: [Scope: SimulatedTimes] = [:]
     private let now: () -> Double
     private let idleSeconds: (CGEventSourceStateID, CGEventType) -> Double
     private let deliver: (CGEvent) -> Void
@@ -54,9 +68,9 @@ final class SystemInputEvents: @unchecked Sendable {
     /// The input worker records posts synchronously, including partial typing before cancellation.
     func recordSimulatedInput(owner: UUID, keyboard: Bool) {
         lock.withLock {
-            let event = (owner, now())
-            simulated[.all] = event
-            if keyboard { simulated[.keyboard] = event }
+            let time = now()
+            simulated[.all, default: SimulatedTimes()].record(owner, at: time)
+            if keyboard { simulated[.keyboard, default: SimulatedTimes()].record(owner, at: time) }
         }
     }
 
@@ -67,8 +81,8 @@ final class SystemInputEvents: @unchecked Sendable {
             case .all: last = userInputTime(Self.anyInput)
             case .keyboard: last = Self.keyboardTypes.compactMap(userInputTime).max()
             }
-            if let event = simulated[scope], event.owner != owner {
-                last = max(last ?? event.time, event.time)
+            if let time = simulated[scope]?.last(excluding: owner) {
+                last = max(last ?? time, time)
             }
             guard let time = last else { return nil }
             return now() - time

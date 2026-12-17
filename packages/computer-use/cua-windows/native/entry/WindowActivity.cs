@@ -27,7 +27,21 @@ internal sealed class WindowActivity(Func<long> now)
     }
     private readonly Dictionary<Guid, Client> clients = [];
     private readonly object gate = new();
-    private readonly Dictionary<InputEvents, (Guid Owner, long Time)> simulatedInput = [];
+    // Each probe excludes just one connection, so the two most recent distinct senders suffice.
+    private sealed class SimulatedTimes
+    {
+        private (Guid Owner, long Time)? latest;
+        private long? previous;
+
+        internal void Record(Guid owner, long time)
+        {
+            if (latest?.Owner != owner) previous = latest?.Time;
+            latest = (owner, time);
+        }
+
+        internal long? LastExcept(Guid owner) => latest?.Owner == owner ? previous : latest?.Time;
+    }
+    private readonly SimulatedTimes simulatedInput = new(), simulatedKeyboard = new();
     private int interests;
     internal bool HasInterests => Volatile.Read(ref interests) > 0;
 
@@ -145,8 +159,8 @@ internal sealed class WindowActivity(Func<long> now)
     private string RecordDispatch(Guid owner, long time, bool keyboard)
     {
         if (!clients.TryGetValue(owner, out var actor) || !actor.SimulateUserInput) return "agent";
-        simulatedInput[InputEvents.All] = (owner, time);
-        if (keyboard) simulatedInput[InputEvents.Keyboard] = (owner, time);
+        simulatedInput.Record(owner, time);
+        if (keyboard) simulatedKeyboard.Record(owner, time);
         return "external-input";
     }
 
@@ -159,8 +173,9 @@ internal sealed class WindowActivity(Func<long> now)
     {
         lock (gate)
         {
-            if (!simulatedInput.TryGetValue(events, out var input) || input.Owner == owner) return physical;
-            return Math.Min(physical ?? long.MaxValue, now() - input.Time);
+            var times = events == InputEvents.Keyboard ? simulatedKeyboard : simulatedInput;
+            if (times.LastExcept(owner) is not long last) return physical;
+            return Math.Min(physical ?? long.MaxValue, now() - last);
         }
     }
 

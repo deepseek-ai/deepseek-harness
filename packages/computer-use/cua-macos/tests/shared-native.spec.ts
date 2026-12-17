@@ -180,7 +180,7 @@ describe.skipIf(process.platform === 'win32')('shared native Unix connection', (
   it('keeps concurrent Agent scopes independent and leaves other sockets alive when one closes', async () => {
     const f = await fixture()
     const first = f.open({ simulateUserInput: true })
-    const second = f.open()
+    const second = f.open({ simulateUserInput: false })
     const firstReply = nextBytes(first)
     const secondReply = nextBytes(second)
     await Promise.all([write(first, 'one\n'), write(second, 'two\n')])

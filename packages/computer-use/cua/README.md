@@ -99,7 +99,7 @@ The `ui-cua` entry stores the profile switch `enabled` (on by default) and the p
 <a id="simulate-user-input"></a>
 ### Simulate user input
 
-To test interruptions, run the simulator and the Agent under test in separate Harness processes that share the same native helper. Set `simulateUserInput: true` only on the simulator's provider. This setting applies to every Session using that provider, including new Sessions. The default is `false`. If the provider is already present, add the setting to its existing `config`. Otherwise, this example adds CUA to the simulator's `sdk` profile with a per-launch patch. For Windows, use `@deepseek-ai/dsh-cua-windows`.
+To test interruptions, start the simulator and the Agent under test in separate Harness processes. Enable `simulateUserInput: true` only on the simulator’s native CUA provider. The provider logs a startup warning and applies the setting to all its Sessions. The default is `false`. If the provider already exists, add the field to its `config`. Otherwise, this launch patch adds CUA to the simulator’s `sdk` profile. On Windows use `@deepseek-ai/dsh-cua-windows`.
 
 ```yaml
 - insert:
@@ -112,7 +112,11 @@ To test interruptions, run the simulator and the Agent under test in separate Ha
         simulateUserInput: true
 ```
 
-Other connections see actions on watched windows as `external-input`. Each dispatched action restarts their `all` input interval. Key events, typing and pasting also restart their `keyboard` interval. Turning off window watches leaves these checks active. Reads do not count as input. A connection ignores its own simulated input and still respects physical input, application permissions and system input approvals. Simulation preserves the chosen input route and tool call logs. If you use `helperPath`, both processes need the same helper build with simulation support.
+Both processes must connect to the same helper. Use the same installation or point both `helperPath` values at the same executable with simulation support. Separate helpers do not share simulated activity. Each process needs access to the target application. For the SDK, provide a user question handler unless a saved grant already allows access.
+
+Have the Agent under test read the target window’s accessibility tree or take a screenshot, then have the simulator click that window before `recentActivityWindowMs` expires (30 seconds by default). The next model request reports `external-input`. The reminder does not distinguish simulated input from other external input. Label both sides of a simulation when collecting evaluation data.
+
+Simulated actions reset the `all` idle interval for other connections. Keyboard events and pastes also reset `keyboard`. Reads do not count. Disabling window watches leaves idle checks active. Each connection ignores only its own simulated input. A new connection, including a reconnect, counts recent input from the previous one. Physical input, authorization, input routing and tool logs retain their normal behavior.
 
 <a id="computer-use-skill-switch"></a>
 ### Computer-use skill switch
