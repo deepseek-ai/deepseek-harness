@@ -848,7 +848,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-client-ui-settings-account`
 
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/client/ui-settings-account/src/index.ts`](../packages/client/ui-settings-account/src/index.ts)
+- `source`: [`packages/client/ui-settings-account/src/config.ts`](../packages/client/ui-settings-account/src/config.ts)
 
 ```ts config-catalog
 /** Public contact options and live device-local onboarding progress. */

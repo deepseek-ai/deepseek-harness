@@ -101,7 +101,8 @@ index 启动输入分两层，按页面所代表的 Peer 计算。`collectIndexI
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | `WebServer` 服务：路由表、回退席位、index 渲染、匹配、TLS 监听、生命周期 |
-| [`src/injections.ts`](src/injections.ts) | 结构化 `IndexInjection` 行与 `renderIndexInjections` 行渲染 |
+| [`src/types.ts`](src/types.ts) | 包根入口重新导出的 `IndexInjection` 与 `IndexInjectionPlacement` 类型 |
+| [`src/injections.ts`](src/injections.ts) | `renderIndexInjections` 行渲染 |
 | [`tests/tls-fixture.ts`](tests/tls-fixture.ts) | 为 TLS 监听测试生成的 TLS 材料；其他测试套件可物化同一套材料 |
 
 </details>

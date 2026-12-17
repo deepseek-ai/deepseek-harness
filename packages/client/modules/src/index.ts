@@ -2,7 +2,7 @@
  * Node half of the client module system (`dsh.client` dual-face package): scans
  * the host Loader's entries for packages declaring `dsh.client`, composes the
  * `window.__DSH_BOOT__` entry graph (wire single source: {@link WebBootEntry}
- * in `./client/manifest.ts`) in module-graph order, serves one-or-more-plugin
+ * in `./protocol.ts`) in module-graph order, serves one-or-more-plugin
  * combo scripts plus their source maps, package-local chunks, and the
  * content-revisioned `./assets/*` exports of active client packages,
  * contributes the registration facade, application preloads, bootstrap scripts,
@@ -42,16 +42,16 @@ import type { IndexInjection } from '@deepseek-ai/dsh-host-webserver'
 import type { Principal } from '@deepseek-ai/dsh-typert-protocol'
 import { PACKAGE_ASSET_SEGMENT, packageAssetMediaType } from './assets.ts'
 import { CLIENT_CHUNK_FILE } from './chunks.ts'
-import { exactPackageSpecifier, parseClientIsolation, parseDshClient, stripClientSuffix } from './client/manifest.ts'
+import { exactPackageSpecifier, parseClientIsolation, parseDshClient, stripClientSuffix } from './protocol.ts'
 import { SyncedConfigPublisher } from './config-sync.ts'
 import type {
   ClientIsolation, ClientIsolationFlags, WebBootBatch, WebBootBatchPhase, WebBootEntry, WebBootGraph, WebBootRelease,
-} from './client/manifest.ts'
+} from './protocol.ts'
 
-export { stripClientSuffix } from './client/manifest.ts'
+export { stripClientSuffix } from './protocol.ts'
 export type {
   BootManifest, BootModuleRow, BootPluginRow, ClientIsolation, WebBootBatch, WebBootBatchPhase, WebBootEntry, WebBootGraph, WebBootRelease,
-} from './client/manifest.ts'
+} from './protocol.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {

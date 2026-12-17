@@ -47,7 +47,7 @@ import {
   packageAssetRevisionedPath,
 } from './modules/src/assets.ts'
 import { CLIENT_CHUNK_FILE } from './modules/src/chunks.ts'
-import { optionalStringArray, stripClientSuffix } from './modules/src/client/manifest.ts'
+import { optionalStringArray, stripClientSuffix } from './modules/src/protocol.ts'
 import { PLATFORM_MODULES, PRELOADED_CLIENT_EXTERNALS, STATIC_MODULE_MANIFEST_EXPORT } from './web/src/platform.ts'
 import { clientBuildEnvironmentDefines, clientBuildValueDefines } from '../../scripts/client-build-environment.ts'
 import { isExperimentalPackageName } from '../../scripts/experimental-package-policy.ts'

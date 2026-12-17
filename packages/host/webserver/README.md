@@ -101,7 +101,8 @@ A listen failure (for example EADDRINUSE) rejects plugin initialization with the
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | `WebServer` service: route tables, fallback seat, index rendering, matching, TLS listener, lifecycle |
-| [`src/injections.ts`](src/injections.ts) | Structured `IndexInjection` rows and `renderIndexInjections` row rendering |
+| [`src/types.ts`](src/types.ts) | `IndexInjection` and `IndexInjectionPlacement`, re-exported by the package root |
+| [`src/injections.ts`](src/injections.ts) | `renderIndexInjections` row rendering |
 | [`tests/tls-fixture.ts`](tests/tls-fixture.ts) | Generated TLS material for TLS-listener tests; another suite may materialize the same pair |
 
 </details>

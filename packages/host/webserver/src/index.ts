@@ -24,10 +24,11 @@ import type { PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import compressionMiddleware from 'compression'
 import ipaddr from 'ipaddr.js'
 import Negotiator from 'negotiator'
-import { renderIndexInjections, type IndexInjection } from './injections.ts'
+import { renderIndexInjections } from './injections.ts'
+import type { IndexInjection } from './types.ts'
 
 export { renderIndexInjections } from './injections.ts'
-export type { IndexInjection, IndexInjectionPlacement } from './injections.ts'
+export type { IndexInjection, IndexInjectionPlacement } from './types.ts'
 
 /** One application entry URL contributed for startup printing or browser handoff. */
 export interface WebEntryUrl {
