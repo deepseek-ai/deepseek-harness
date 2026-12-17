@@ -1,21 +1,8 @@
 /**
- * Unified Web `@` reference source. File and session discovery run through
- * the cancellable generated Remote namespaces in parallel with deterministic
- * ordering and labels.
- * Candidate requests retain an existing Client Session through completion
- * and wait for its initial history open to succeed before contacting the Host.
- *
- * Rows carry only what distinguishes them: a file names its parent directory
- * (nothing at the workspace root), a directory listing names none because its
- * breadcrumb already does, and a session names its workspace only when that
- * workspace is not the current one. A session is dated from the Host session
- * list, so the `@` menu and the session list never disagree about its age.
- *
- * A file or folder mention in sent text renders as a chip only after the
- * Session's filesystem confirms the path exists; picking a listed candidate
- * confirms it, and any other mention stays original text until a Host stat
- * answers.
- *
+ * Searches files and Sessions in parallel. Retain the Client Session until completion and await its
+ * initial history before querying the Host. Render file chips only after a pick or a successful path
+ * check.
+ * @see [Candidate flow](../../README.md#candidate-flow)
  * @module @deepseek-ai/dsh-client-ui-reference/client
  */
 // Type-only: pulls the generated Remote API and ctx.remote merge through the Client assembly boundary.

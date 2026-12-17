@@ -1,25 +1,8 @@
 /**
- * Answering "which models can this provider serve?" for the configuration
- * surface's "fetch available models" action.
- *
- * A route the installed pi-ai catalog ships is answered **from that catalog**,
- * with no network call at all: pi-ai's registry is the authoritative list for
- * its own providers, and it carries the capacities a listing endpoint would
- * not disclose. Only a route the catalog does not describe — a gateway, a
- * self-hosted server — is interrogated over the wire.
- *
- * Neither path is a catalog refresh. Nothing here is stored: the request
- * carries a draft the user is still editing, and the reply is candidate
- * metadata the surface offers for adoption. `cordis.patch.yml` remains the only
- * thing that decides what a route serves.
- *
- * OpenAI-compatible, Anthropic Messages, and Gemini protocols are interrogated
- * through their native model-listing endpoints. The OpenAI and Anthropic parser
- * accepts the standard `data` array and the enriched `models` map some
- * compatible gateways expose; Gemini replies with its own `models` array.
- * Every other protocol reports that it cannot be interrogated so the surface
- * falls back to hand-entry rather than guessing its response fields.
- *
+ * Lists model candidates for an unsaved provider draft. Use the installed catalog offline for known
+ * routes. Query only supported protocols for unknown routes and leave other models to manual entry.
+ * Discovery never updates configuration.
+ * @see [Discover models from endpoints](../README.md#discover-models-from-endpoints)
  * @module dsh-llm-pi-ai/discovery
  */
 

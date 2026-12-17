@@ -1,14 +1,7 @@
 /**
- * When a Relay handshake response ends one registration for good.
- *
- * The Relay answers a gateway handshake it will not establish with an HTTP status instead of
- * upgrading. A credential the Relay does not accept (401), one it forbids for this share (403), a
- * share it no longer serves (404 or 410), or an unsupported protocol (426) ends this registration.
- * Reconnecting with the same token and protocol reaches the same answer, so the share stays offline and the status becomes its diagnostic
- * instead of a silent retry. Every other failure — a Relay that is down (5xx), a rate limit, a
- * timeout, a refused socket — is transient and keeps the ordinary reconnect schedule, bounded by
- * {@link RELAY_TRANSIENT_ATTEMPT_LIMIT} attempts and {@link RELAY_TRANSIENT_WINDOW_MS} of elapsed
- * time so an unavailable Relay cannot be retried forever.
+ * Stop reconnecting on rejected credentials, missing shares or unsupported protocols. Bound retries for
+ * transient failures by both elapsed time and attempt count.
+ * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
 
 /** The Relay handshake statuses that end a registration for good. */

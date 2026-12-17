@@ -1,16 +1,7 @@
 /**
- * Intent planning: each interaction, as a pure function from the current state to
- * the operations that carry it out.
- *
- * Planners mint the ids their operations create and enforce the interaction
- * limits, but they hold no state and apply nothing. That split is what lets the
- * same intent vocabulary serve two embeddings — a `DockController` that keeps the
- * state itself, and a host store that keeps it and only needs the operations —
- * without either one reimplementing `openContent`'s identity lookup, `dropTab`'s
- * region resolution, or the floating cascade.
- *
- * A planner returning no operations means the intent changes nothing; the caller
- * records nothing and notifies nobody.
+ * Plans layout operations without applying them so both controller and external store can use the same
+ * rules. Mint IDs in the plan and return no operations for unchanged intent.
+ * @see [The two layers](../../../README.md#the-two-layers)
  */
 import type {
   DockMode, DockZone, FloatRect, LayoutOp, LayoutState, PaneId, PaneNode, SplitId, TabId, TabRecord,

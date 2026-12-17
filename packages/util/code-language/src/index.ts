@@ -1,15 +1,7 @@
 /**
- * The single file-extension to syntax-highlighting language table shared by every
- * code surface: the Client's document Code preview and diff review, and the Host
- * read tool's persisted `lang` hint. Language ids are the grammar ids the Client
- * highlighter's alias table resolves, so a language returned here reaches
- * `highlightLines`/`highlightToHtml` unchanged; a filename outside the table, or
- * one naming a language the highlighter does not register, renders as plain text.
- * The read tool persists a short `lang` id, so {@link readLangHintForPath}
- * projects short ids over this table: a suffix keeps the value a recorded session
- * already holds, and every other suffix persists the language's short name —
- * which for `kotlin`, `swift`, `yaml`, `json`, and similar equals that
- * language's grammar id.
+ * Maps extensions to shared highlighting hints. Preserve recorded short language IDs when deriving the
+ * read tool's persisted hint.
+ * @see [Language selection](../README.md#language-selection)
  * @module @deepseek-ai/dsh-util-code-language
  */
 

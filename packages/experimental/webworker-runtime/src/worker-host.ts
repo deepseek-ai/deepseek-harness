@@ -1,26 +1,7 @@
 /**
- * Worker assembly entry: the whole harness Cordis tree inside one dedicated
- * Web Worker.
- *
- * Every platform object arrives through options — the `node:*` proxy table, the
- * request listener the app's fake `node:http` captured, the image bytes — so this
- * package never reaches back into the application that composes it. **Platform
- * readiness before the call is the caller's responsibility**: anything the
- * proxies need initialized (the zstd WebAssembly module, for one) must be ready
- * before {@link startWorkerHost} runs.
- *
- * Construction is split in two on purpose. {@link createWorkerHost} is
- * synchronous so the worker can accept messages and queue requests that arrive
- * during boot; {@link WorkerHost.start} then mounts the image, the module
- * loader, and the tree. {@link startWorkerHost} performs both and installs the
- * message handler before its first await.
- *
- * The tree itself boots through the host's own `boot()` glue loaded from the
- * image, over the profile the image's own app-boot initializes from the shipped
- * template and composes from the bundles the image carries, so profile
- * composition, entry mounting, the activation audit, and its diagnostics are the
- * same code the Node deployment runs. The Worker supplies module loading, the
- * platform overlay, and the command line.
+ * Boots the image's Cordis tree in a dedicated worker. Callers must initialize platform dependencies
+ * before startup. Install the message handler synchronously so requests can queue while the image loads.
+ * @see [Use this package](../README.md#use-this-package)
  * @module @deepseek-ai/dsh-experimental-webworker-runtime/src/worker-host
  */
 import { setActiveModuleLoader, WorkerModuleLoader, type StaticModuleFactory } from './module-system/module-loader.ts'

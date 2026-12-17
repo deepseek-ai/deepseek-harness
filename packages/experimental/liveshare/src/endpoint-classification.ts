@@ -1,16 +1,7 @@
 /**
- * Why each Remote endpoint may be called on a share viewer's behalf.
- *
- * LiveShare refuses by default: the `share-viewer` policy binds only the actions its roles list. This
- * table states, for every endpoint a Client build can name, which access condition puts that endpoint
- * on the list, so adding an endpoint cannot silently extend the reader’s reach. The Host derives
- * `POLICY_DECIDED_ACTIONS` from the `reader-*` entries, the Client compilation face proves the table
- * covers `RemoteEndpoint`, and the Host asserts at load that the derived set is exactly the actions its
- * roles list.
- *
- * Classes: `reader-*` entries are decided by the share-viewer policy and can never be exposed through
- * a plugin declaration; `always-allowed` bypasses every policy; `plugin-offered` is reachable only
- * through a plugin's live declaration and the owner's selection; `owner-only` is never exposed.
+ * Classifies every Remote endpoint for viewer access. Host roles must match the policy-controlled set.
+ * Plugin declarations can offer only plugin endpoints, and each share still requires owner selection.
+ * @see [Session tiers](../README.md#session-tiers)
  * @module @deepseek-ai/dsh-experimental-liveshare/src/endpoint-classification
  */
 

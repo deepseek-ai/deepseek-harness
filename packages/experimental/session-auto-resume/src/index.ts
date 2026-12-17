@@ -1,16 +1,7 @@
 /**
- * Resume the Sessions that were working when the previous Host process
- * stopped. A Host-wide storage domain marks every ordinary Session whose
- * latest Turn opened; a Turn cancelled by Agent disposal stays marked, so a
- * graceful shutdown and a crash both leave their Sessions marked. The domain
- * also records whether the previous process settled: it ran for `settleMs`
- * after its start and after its latest restoration start. At startup the
- * service applies `policy` to the marked Sessions after a settled run or
- * `unsettledPolicy` after one that stopped sooner, as a crash loop does,
- * without reading their logs. Restoration loads each Session and continues it
- * only when a host-only Session projection reports its latest Turn
- * interrupted. Browsers follow progress and submit decisions through the
- * `sessionAutoResume` Remote namespace.
+ * Selects recovery candidates from durable markers using the previous Host's settle status. Disposal
+ * preserves markers. Continue only Sessions whose latest Turn the projection confirms was interrupted.
+ * @see [Which Sessions resume](../README.md#which-sessions-resume)
  * @module @deepseek-ai/dsh-session-auto-resume
  */
 

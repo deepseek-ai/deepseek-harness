@@ -1,13 +1,7 @@
 /**
- * Service Definition for the `ctx.directoryPicker` capability seam: how the web-GUI host lets an operator
- * select a workspace directory. Backends differ in interaction shape, not
- * just mechanism, so the service exposes a discriminated capability instead
- * of one method set: a `native` backend opens one OS chooser on the
- * host's display, while a `browse` backend serves listing/creation primitives
- * for an in-app browser (and thereby works for remote clients no OS dialog
- * can reach). Consumers switch on `capability().kind`; the union is
- * merge-extensible, and the documented default for an unknown kind is to
- * hide the picking affordance rather than fail.
+ * Exposes native selection or in-app directory browsing through capability().kind. Consumers must hide the
+ * picker for unknown kinds.
+ * @see [The capability contract](../README.md#the-capability-contract)
  * @module @deepseek-ai/dsh-host-directory-picker
  */
 

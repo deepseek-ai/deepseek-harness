@@ -1,28 +1,8 @@
 /**
- * `SandboxedFileSystem`: the sandbox-enforcing implementation of the
- * `@deepseek-ai/dsh-fs` Service Definition. It extends `LocalFileSystem` so all
- * text-storage mechanics — resolve, stat, read/stream, list, the atomic
- * write and the read-match-write edit critical section — are the local
- * implementation's, verbatim; this package adds only the per-call POLICY fence
- * on all six mutations. Reads pass through untouched: every mode permits
- * reading.
- *
- * The fence is a policy check in TRUSTED code over a MODEL-CONTROLLED path,
- * NOT a kernel boundary — the operations are the seam's own (open, rename),
- * and only the target path is untrusted, so canonicalize-then-contain is the
- * complete answer to this surface. This is containment, not a security
- * boundary; kernel-grade isolation of untrusted CODE stays `ctx.shell`'s job
- * (`@deepseek-ai/dsh-bash-sandbox`). The residual
- * TOCTOU (an ancestor symlink swapped between the containment re-check and the
- * syscall) is narrowed by re-canonicalizing immediately before delegating and
- * is accepted for this threat model.
- *
- * Per-call policy: `read-only` denies every mutation; `workspace-write` allows
- * a mutation only when the target canonicalizes under the policy's workspace
- * root, an explicit additional writable root, or a platform temp area from the
- * shared `writableRoots` policy; `danger-full-access` delegates unfenced. A
- * denial throws the structured `FS_SANDBOX_DENIED`.
- *
+ * Applies per-call policy to model-selected mutation paths. Recheck the canonical target immediately
+ * before delegating to LocalFileSystem. This narrows the ancestor symlink race but cannot isolate
+ * untrusted code. Reads pass through in every mode.
+ * @see [Threat model](../README.md#threat-model)
  * @module @deepseek-ai/dsh-fs-sandbox
  */
 

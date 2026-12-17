@@ -1,19 +1,7 @@
 /**
- * Three-column shell frame, registered into the built-in 'root' slot (the web
- * shell renders only 'root'). Owns the grid tracks (sidebar | center |
- * rightbar), the drag handles (pointer capture + rAF throttle), the column
- * solve (columns.ts), and the child-slot render decisions: the sidebar slot
- * receives live parameters from that solve. The root-scoped main slot selects
- * the Conversation or a global panel. Each column occupant owns its Session
- * binding and reports the geometry it needs.
- *
- * The right column is a track, not a box: its occupant draws its panel anchored
- * to the frame's right edge at the resolved normal width, and the
- * track only decides whether the centre makes room for it. The occupant reports
- * shown/track/fullscreen through `ctx.layout`, and whether the frame installs
- * the report without a track transition; fullscreen keeps the reported
- * track but hides the outer resize handle. Everything arrives through the framework
- * shares — zero cordis or framework imports, zero self-made hooks.
+ * Computes the frame's grid and resize handles. Each column owns its Session binding. The right track
+ * reserves space for the independently positioned panel and can stay reserved during fullscreen.
+ * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'

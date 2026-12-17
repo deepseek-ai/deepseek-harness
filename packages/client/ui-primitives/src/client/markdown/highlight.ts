@@ -1,21 +1,8 @@
 /**
- * The client's ONE syntax highlighter: a synchronous fine-grained shiki core
- * (JavaScript regex engine — no oniguruma WASM, bundle-friendly) with an
- * explicit grammar allowlist and a CSS-variables theme. Colors live in the
- * theme package's token sheets as `--shiki-*` custom properties (light and
- * dark blocks), never here — the repo's tokens-only styling rule.
- *
- * Only the three markdown-fence and `run_code` grammars (TypeScript, shell,
- * JSON) load into the singleton at boot — the set every session renders. Every
- * other language in the shared extension table
- * (`@deepseek-ai/dsh-util-code-language`: python, rust, yaml, markup, …) is
- * imported lazily and registered the first time such a language is requested,
- * so a session that never opens a code surface in one of those languages pays
- * neither the grammar modules nor their synchronous init. The first render of a
- * lazy language falls back to plain text while its grammar loads, then
- * {@link onGrammarLoaded} notifies subscribers to re-render with highlighting.
- * An unknown or absent language falls back to plain text (no highlighting, still
- * monospace) — never an error.
+ * Shares a Shiki highlighter with theme colors from CSS variables. Only TypeScript, shell and JSON load at
+ * boot. Render plain text for unknown or pending grammars and subscribe to {@link onGrammarLoaded} for
+ * lazy updates.
+ * @see [Rendering agent output](../../../README.md#rendering-agent-output)
  */
 
 import { createHighlighterCoreSync, createCssVariablesTheme } from 'shiki/core'

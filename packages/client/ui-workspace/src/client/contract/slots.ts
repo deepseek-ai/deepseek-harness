@@ -1,41 +1,8 @@
 /**
- * ui-workspace contracts. Two registrations and one Component Factory share
- * this package:
- *
- * - WorkspaceBrowser fills the sidebar shell's `sidebar.workspaces` hole —
- *   the whole browsing region (section header, search, grouped/flat session
- *   list, workspace dialogs). It registers this package's viewing store and
- *   consumes the shell's two-fact owner share (wide / expandSidebar).
- * - WorkspacePicker fills the conversation empty-state hole (menu + error
- *   dialog shared with the browser).
- * - The `workspace.picker` Factory renders the same picker for other
- *   plugins' surfaces (see `SlotFactoryMap` below).
- *
- * Each of the three declares a **directory-flow hole** (`single` kind): the
- * slot a composed picker package's client half fills with its
- * picking interaction — a renderless native-chooser driver or an in-app
- * browsing dialog. ui-workspace owns the trigger (the "Add workspace…"
- * entry, present only while the hole is occupied) and the adoption
- * semantics (`createWorkspace({ path })`, the retryable error dialog,
- * Choose again); the occupant owns everything between `open` and the picked path,
- * including creating a new directory to hand back. That occupant-owned
- * creation is why adding a workspace has a single route: an unoccupied hole
- * leaves the surface with no add affordance at all.
- * Three holes exist because the menu surfaces are independent declarations
- * and a hole has exactly one declaring entry or Factory — they carry the
- * same owner contract and the same occupant.
- *
- * WorkspaceBrowser declares the Session hover-button list. Its built-in
- * pin and archive entries share callbacks with the structured ctx.contextMenus
- * contributions. The Session menu adapter owns the legacy
- * `sidebar.workspaces.session.menu.item` Slot for external React entries;
- * they receive the captured row identity and render together before Archive.
- *
- * The browser entry additionally declares `list` seats per Session row
- * (`sidebar.session.row.leading`, `sidebar.session.row.trailing`, and
- * `sidebar.session.row.hover`) for ambient row decorations. They receive only
- * the row's Session identity; a Session binding would activate and retain
- * every listed Session.
+ * Declares the browser, picker and reusable picker factory. Each owns a separate directory flow with the
+ * same picker interface. Row extensions receive only Session identity because binding every listed Session
+ * would activate and retain it.
+ * @see [The directory-flow hole](../../../README.md#the-directory-flow-hole)
  */
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {

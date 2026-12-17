@@ -1,18 +1,8 @@
 /**
- * The task tab's body: one retained task's detail in the right Sidebar.
- *
- * The tab's layout record stores nothing durable. It selects its task from the
- * shared Host catalog by the navigation parameters it was opened with and
- * renders the same `TaskDetail` component the Tasks page renders, so both views
- * offer identical fields, Host edits and runs, saved deliveries, confirmed
- * deletion, and the linked Session entry. A record restored by a reload carries
- * no parameters, so the body falls back to the provider-owned binding that the
- * navigation wrote; a task that an unsaved draft or a confirmed deletion retained
- * keeps the detail on screen after the catalog row disappears, and an applied
- * deletion closes this tab once the catalog refresh after it settles; without a
- * retained task, the body reports that the task is gone.
- *
- * The catalog read and deletion name only the task id, so neither activates a Session.
+ * Restores task identity from the tab binding when navigation parameters are absent. Retain unsaved
+ * details through catalog changes and close after confirmed deletion and refresh. Reading or deleting by
+ * task ID never activates a Session.
+ * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'

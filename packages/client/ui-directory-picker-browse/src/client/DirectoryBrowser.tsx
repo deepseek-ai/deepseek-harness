@@ -1,38 +1,8 @@
 /**
- * The in-app directory browser (figma Harness 813-23126 family): a
- * 680×500 dialog (clamped to short/narrow viewports — the Miller row scrolls
- * sideways, the columns scroll down) whose header carries the title, the selection-path
- * breadcrumb, and a click-to-edit path zone; below it a Miller view — one
- * full-width level until a row is selected, then two columns splitting the
- * row evenly (256px floor; level | selected folder's children) around a
- * hairline divider. Navigations land selection-anchored and quiet: the
- * previous view keeps rendering while a crumb jump or a submitted path is
- * scanned, then target and parent legs land as one two-pane frame (a slow
- * parent leg falls back to landing the target alone and upgrading in
- * place), so stepping back keeps two panes away from the display root and
- * navigation never flashes an intermediate frame. Selecting in the
- * right column shifts the view one level deeper. "New folder" opens a nested
- * create dialog targeting the selected folder (or the level itself) and
- * selects the created folder. Open adopts the selected folder, falling back
- * to the listed level. Pure consumer of the owner's browse calls — the owner
- * decides what "Open" means and reports the failures of its own confirmation.
- * Hidden entries are owner-flagged and hidden by default; the
- * footer's fixed-label "Show hidden files" toggle (aria-pressed, check when
- * on) reveals them (client-side only). The path editor announces itself with
- * a pencil glyph and a bar-wide hover-lit outline, opens seeded with a
- * trailing separator, and keeps the panes under the draft: the final segment
- * prefix-filters the LAST pane while that pane's level is the one the draft's
- * directory part names (a dot-led prefix also reveals the hidden entries it
- * names, and a prefix nobody matches releases the filter), while any other
- * directory part is scanned after a short debounce and lands like any other
- * navigation — selection-anchored and two-pane away from the display root,
- * both legs waited out so one keystroke moves the view once. The pane arity
- * holds throughout: the last pane is the level the path names and the one
- * beside it is its parent, so typing deeper descends and erasing segments
- * walks back up, moving the Miller view without leaving the editor. Panes the
- * draft walked to stay put when the editor closes (cancellation included):
- * the crumbs name where the walk ended, and Open's fallback target follows
- * them.
+ * Browses directories for the caller that owns confirmation and errors (Figma 813-23126). Keep the
+ * previous panes visible until navigation settles. Cancelling path editing keeps the last directory
+ * reached, which Open uses when no folder is selected.
+ * @see [Navigating and creating](../../README.md#navigating-and-creating)
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'

@@ -1,15 +1,7 @@
 /**
- * Installed-plugin Remote methods a share may offer its viewers.
- *
- * The catalog is read from the Host's live local Typert registry: every method the current
- * composition registers belongs to a namespace, and namespaces that belong to DSH core services or
- * LiveShare itself are excluded. The owner still chooses which of the remaining methods one share
- * exposes; the catalog only states the offer, and never distinguishes read from write.
- *
- * Both readers group the registry through one {@link PluginGroupingReader}, so their rows and row keys
- * agree. {@link shareableEndpointOffer} keeps plugin keys and endpoint names, which is all an authorization
- * decision and the owner's selection check read. {@link shareableViewerCatalog} adds the registering
- * package, its localized titles, and method descriptions for the share dialog.
+ * Groups eligible plugin methods for both the share dialog and authorization. Exclude core and LiveShare
+ * namespaces. A catalog entry alone grants nothing and says nothing about read or write access.
+ * @see [Owner configuration](../../README.md#owner-configuration)
  * @module @deepseek-ai/dsh-experimental-liveshare/src/host/shareable-catalog
  */
 

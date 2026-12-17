@@ -88,11 +88,7 @@ export interface SessionOptions {
    * establish that a turn started or reached durable history.
    */
   onEngaged?(session: Session): void
-  /**
-   * Manager-owned projection value store to adopt (frames route through the
-   * manager and values outlive instantiation); omitted, the Session owns a
-   * private store (bare object-layer construction).
-   */
+  /** Supply the manager's store to retain values across Session replacement. Omit for a private store. */
   projections?: ProjectionValueStore
 }
 
@@ -165,17 +161,8 @@ export class Session implements SessionFace {
   private events: SessionEventStream | undefined
 
   /**
-   * Per-session projection value store (push model; see the session-projection
-   * subsystem page, docs/subsystems/session-projection.md): finished whole
-   * values computed on the Host, seeded by the tail page's
-   * projections block and updated by Session Controller control frames;
-   * Host-sequenced writes merge under higher-seq-wins and cached list blocks
-   * yield to them (projection-store.ts). Keys are read via `projections.faceOf(key)`
-   * (the useProjection resolution face); the conversation snapshot never
-   * carries projection values, and no client-side domain folding exists.
-   * Manager-owned when constructed through SessionManager (frames route and
-   * the store outlives instantiation, the title-snapshot precedent); a bare
-   * construction gets a private store.
+   * Host projections for this Session ID. Managed values survive replacement of the Session object.
+   * @see [Session projections](../../../../../../docs/subsystems/session-projection.md)
    */
   readonly projections: ProjectionValueStore
 

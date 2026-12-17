@@ -1,17 +1,7 @@
 /**
- * The navigator's half outside React. The injected face (`filesFace`) lists
- * directories into the store through its own actions, reveals the tab's file,
- * carries scroll and keyboard focus between drawings of a pane's tree, runs
- * each pane's search, and measures the navigator's row. The component never
- * awaits or observes anything: it registers what it draws and calls the face.
- * The per-pane lifetimes are stated on `attach` and `hold`. A search asks the
- * Host whenever the query or the workspace's search preferences change; each
- * pane runs one search at a time, a newer one aborting the older, whose answer
- * is dropped. It writes its pending state and its result to the store, and the
- * results keep a scroll offset apart from the tree's. The workspace's search
- * preferences come from a book shared by every Session. Beside the face live
- * its inputs: the Remote listing and watch bindings, and `canOpenOf`; the
- * search's binding lives in `search-workspace.ts`.
+ * Coordinates directory reads and search per pane. A new query or preference change aborts the previous
+ * search and invalidates its result. Preserve separate scroll positions for the tree and search results.
+ * @see [Search](../../README.md#search)
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { ClientRemote, RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'

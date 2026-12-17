@@ -1,19 +1,7 @@
 /**
- * The `telegram-store` service of the Telegram IM adapter over dsh's own durable storage.
- *
- * What a Telegram account must keep across restarts splits by what losing it means:
- *
- * - The **grant** — the account's authorization keys per data center and the session facts that belong to them — is a
- *   secret whose loss means logging in again. It is one credential record per account (`ctx.credentials`, scope
- *   `im-telegram-store`, id `bot-<id>` / `user-<id>`), written through `modifyRecord` before the adapter uses a new
- *   key, and validated when read back.
- * - The **state** — update cursors, the peer cache and the long-callback table — is rebuilt by the platform when lost.
- *   It lives in the `im_telegram` storage domain, one record per account in each of the tables `cursors`, `peers`
- *   and `callbacks`.
- *
- * The entry mounts the plugin; the record shapes, the domain, the credential keys and the service object live in
- * [`./store.ts`](./store.ts), which the tests read directly.
- *
+ * Persists Telegram authorization keys as credentials before use. Rebuildable cursors, peer data and
+ * callback records belong in the per-account storage tables.
+ * @see [Understand the implementation](../README.md#understand-the-implementation)
  * @module @deepseek-ai/dsh-im-telegram-store
  */
 
