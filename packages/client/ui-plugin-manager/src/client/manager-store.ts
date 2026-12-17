@@ -1374,7 +1374,7 @@ export class PluginManagerController {
       void this.reconcileInstall()
       return
     }
-    this.settleInstall(result.value)
+    await this.settleInstall(result.value, request)
   }
 
   /** A recovery call shares the Host's active result; absent results are explicitly unknown. */
@@ -1390,7 +1390,8 @@ export class PluginManagerController {
       return
     }
     if (result.value !== null) {
-      this.settleInstall(result.value)
+      request.replyLost = false
+      await this.settleInstall(result.value, request)
       return
     }
     this.request = undefined
@@ -1400,17 +1401,28 @@ export class PluginManagerController {
     void this.load()
   }
 
-  private settleInstall(result: ChangeResult): void {
-    this.finishAnalytics(result.application === 'failed' ? 'failed' : result.application === 'cancelled' ? 'cancelled' : 'success', result.application === 'failed' ? result.error?.code : undefined, result.bundle)
+  private async settleInstall(result: ChangeResult, request: InstallRequest): Promise<void> {
+    if (result.application === 'cancelled') {
+      this.finishAnalytics('cancelled', undefined, result.bundle)
+      this.offerSpecAgain({ kind: 'cancelled', seq: ++this.noticeSeq })
+      void this.load()
+      return
+    }
+    if (result.application !== 'failed') {
+      // Refresh inventory before transitioning to `done` so removal tracking and post-install UI observe the installed bundle.
+      request.cancellation = undefined
+      this.patchInstall({ phase: 'applying' })
+      await this.load()
+      if (this.disposed) return
+    }
+    this.finishAnalytics(result.application === 'failed' ? 'failed' : 'success', result.application === 'failed' ? result.error?.code : undefined, result.bundle)
     const { runs, attempts } = this.getSnapshot().install
     this.request = undefined
     // The Host's answer names every registry it asked, whether or not each attempt's announcement arrived.
     const asked = result.registries === undefined
       ? {}
       : { attempts: { registries: result.registries, total: Math.max(attempts?.total ?? 0, result.registries.length) } }
-    if (result.application === 'cancelled') {
-      this.offerSpecAgain({ kind: 'cancelled', seq: ++this.noticeSeq })
-    } else if (result.application === 'failed') {
+    if (result.application === 'failed') {
       const packages = result.packageResult
       this.patchInstall({
         phase: 'failed', runs: settledRuns(runs, packages?.exitCode ?? null),
@@ -1418,27 +1430,27 @@ export class PluginManagerController {
         logPath: result.packageResult?.logPath ?? null,
         ...asked,
       })
-    } else {
-      this.patchInstall({
-        phase: 'done', runs: settledRuns(runs, 0), failure: null,
-        installed: result.bundle ?? null,
-        installedVersion: result.version ?? null,
-        restartRequired: result.application === 'restart-required',
-        ...result.restartReason === undefined ? {} : { restartReason: result.restartReason },
-        logPath: result.packageResult?.logPath ?? null,
-        approvedBuilds: result.approvedBuilds ?? [],
-        ...asked,
-      })
+      this.notifyHiddenInstall('failed')
+      void this.load()
+      return
     }
+    this.patchInstall({
+      phase: 'done', runs: settledRuns(runs, 0), failure: null,
+      installed: result.bundle ?? null,
+      installedVersion: result.version ?? null,
+      restartRequired: result.application === 'restart-required',
+      ...result.restartReason === undefined ? {} : { restartReason: result.restartReason },
+      logPath: result.packageResult?.logPath ?? null,
+      approvedBuilds: result.approvedBuilds ?? [],
+      ...asked,
+    })
     const completed = this.getSnapshot().install
-    if (completed.phase === 'done' && completed.subject?.selection !== undefined && result.bundle !== undefined) {
+    if (completed.subject?.selection !== undefined && result.bundle !== undefined) {
       this.applied({ ok: true, value: result }, result.bundle)
       this.patch({ highlight: result.bundle })
       if (completed.subject.selection) this.trackToggle(result.bundle, true)
     }
-    const phase = this.getSnapshot().install.phase
-    if (phase === 'done' || phase === 'failed') this.notifyHiddenInstall(phase)
-    void this.load()
+    this.notifyHiddenInstall('done')
   }
 
   private installUncertain(uncertainty: NonNullable<InstallState['failure']>['uncertainty'] & string, reason: string): void {

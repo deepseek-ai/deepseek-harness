@@ -16,8 +16,10 @@ type View =
   | { readonly kind: 'section'; readonly sectionId: string; readonly entryId: string }
   | { readonly kind: 'tabPage'; readonly tab: string; readonly page: string }
 
-/** Minimum and maximum widths (px) of the My Plugins sidebar rail. */
+/** Minimum width (px) of the My Plugins sidebar rail. */
 export const MINE_SIDEBAR_MIN = 228
+
+/** Maximum width (px) of the My Plugins sidebar rail. */
 export const MINE_SIDEBAR_MAX = 320
 
 /** localStorage key of the saved My Plugins sidebar width. */

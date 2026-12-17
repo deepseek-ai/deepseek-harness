@@ -74,11 +74,17 @@ it('ignores intermediate removal while busy, updating, or installing', () => {
   expect(navigation.getSnapshot().view).toEqual({ kind: 'package', name: 'selected' })
   source.set({ ...source.getSnapshot(), install: { phase: 'starting', installed: null, subject: null }, packages: packages.slice(0, 1) })
   expect(navigation.getSnapshot().view).toEqual({ kind: 'package', name: 'selected' })
-  // Catalog install can settle to done before the trailing inventory reload restores `installed: true`.
-  source.set({ ...source.getSnapshot(), install: { phase: 'done', installed: 'selected', subject: null }, packages: packages.slice(0, 1) })
+  source.set({ ...source.getSnapshot(), install: { phase: 'applying', installed: null, subject: null }, packages: packages.slice(0, 1) })
+  expect(navigation.getSnapshot().view).toEqual({ kind: 'package', name: 'selected' })
+  source.set({ ...source.getSnapshot(), install: { phase: 'done', installed: 'selected', subject: null }, packages })
   expect(navigation.getSnapshot().view).toEqual({ kind: 'package', name: 'selected' })
   source.set({ ...source.getSnapshot(), install: IDLE_INSTALL, packages })
   expect(navigation.getSnapshot().view).toEqual({ kind: 'package', name: 'selected' })
+
+  // A lingering hidden `done` install does not block clearing selection when that bundle is later uninstalled.
+  source.set({ ...source.getSnapshot(), install: { phase: 'done', installed: 'selected', subject: null }, packages })
+  source.set({ ...source.getSnapshot(), packages: packages.slice(0, 1) })
+  expect(navigation.getSnapshot().view).toEqual({ kind: 'empty' })
 })
 
 it('stops reconciling after disposal', () => {

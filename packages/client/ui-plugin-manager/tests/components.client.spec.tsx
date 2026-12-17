@@ -3050,26 +3050,39 @@ describe('PluginManagerPage', () => {
     expect(screen.queryByRole('button', { name: en.installChangeRegistry })).toBeNull()
   })
 
-  it('scrolls to and marks the package an install enabled, then lets the mark go', () => {
+  it('scrolls only the sidebar rail for a highlighted package without disturbing detail scroll, then lets the mark go', () => {
     vi.useFakeTimers()
     const scrollIntoView = vi.fn()
+    const scrollTo = vi.fn()
     const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
     Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true })
     try {
       const { actions, set } = renderTab({ packages: [pkg(), pkg({ name: '@deepseek-ai/dsh-experimental-session-titles-bundle', official: true })] })
+      const rail = screen.getByRole('navigation', { name: en.mineNavigation })
+      const body = document.querySelector('[data-plugin-body]') as HTMLDivElement
+      body.scrollTop = 700
+      rail.scrollTop = 100
+      Object.defineProperty(rail, 'clientHeight', { value: 200, configurable: true })
+      Object.defineProperty(rail, 'scrollTo', { value: scrollTo, configurable: true })
+      vi.spyOn(rail, 'getBoundingClientRect').mockReturnValue({ top: 50, height: 200 } as DOMRect)
       // A package the list does not show has nothing to scroll to; the mark still times out.
       set({ highlight: 'missing' })
+      expect(scrollTo).not.toHaveBeenCalled()
       expect(scrollIntoView).not.toHaveBeenCalled()
       act(() => { vi.advanceTimersByTime(2_400) })
       expect(actions.clearHighlight).toHaveBeenCalledTimes(1)
+      const entry = document.querySelector('[data-plugin-package="dsh-better-sidebar"]') as HTMLElement
+      vi.spyOn(entry, 'getBoundingClientRect').mockReturnValue({ top: 310, height: 40 } as DOMRect)
       set({ highlight: 'dsh-better-sidebar' })
       expect(screen.getByRole('heading', { name: en.title, level: 1 })).toBeTruthy()
-      expect(document.querySelector('[data-plugin-package="dsh-better-sidebar"]')?.hasAttribute('data-plugin-highlight')).toBe(true)
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+      expect(entry.hasAttribute('data-plugin-highlight')).toBe(true)
+      expect(scrollTo).toHaveBeenCalledWith({ top: 280, behavior: 'smooth' })
+      expect(scrollIntoView).not.toHaveBeenCalled()
+      expect(body.scrollTop).toBe(700)
       act(() => { vi.advanceTimersByTime(2_400) })
       expect(actions.clearHighlight).toHaveBeenCalledTimes(2)
       set({ highlight: null })
-      expect(document.querySelector('[data-plugin-package="dsh-better-sidebar"]')?.hasAttribute('data-plugin-highlight')).toBe(false)
+      expect(entry.hasAttribute('data-plugin-highlight')).toBe(false)
     } finally {
       if (descriptor === undefined) delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
       else Object.defineProperty(Element.prototype, 'scrollIntoView', descriptor)
@@ -3081,37 +3094,35 @@ describe('PluginManagerPage', () => {
     vi.useFakeTimers()
     const name = '@deepseek-ai/dsh-experimental-session-titles-bundle'
     const voice = '@deepseek-ai/dsh-experimental-voice-input-bundle'
-    const scrollIntoView = vi.fn()
-    const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
-    Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true })
+    const scrollTo = vi.fn()
     try {
       const { actions, set } = renderTab({ packages: [
         pkg({ name: voice, official: true }),
         pkg({ name, official: true, enabled: false }),
         pkg({ name: '@deepseek-ai/dsh-subagent-codex', official: true, enabled: false }),
       ] })
+      const rail = screen.getByRole('navigation', { name: en.mineNavigation })
+      Object.defineProperty(rail, 'scrollTo', { value: scrollTo, configurable: true })
       expect(document.querySelector(`[data-plugin-package="${name}"]`)).toBeNull()
       set({ highlight: name })
       expect(screen.getByRole('heading', { name: en.title, level: 1 })).toBeTruthy()
-      expect(scrollIntoView).not.toHaveBeenCalled()
+      expect(scrollTo).not.toHaveBeenCalled()
       set({ highlight: null })
       const experimental = document.querySelector('[data-mine-group="experimental"]') as HTMLElement
       fireEvent.click(within(experimental).getByRole('button', { name: en.mineExpandMore.replace('{count}', '2') }))
       set({ highlight: name })
       expect(document.querySelector(`[data-plugin-package="${name}"]`)?.hasAttribute('data-plugin-highlight')).toBe(true)
-      expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'center', behavior: 'smooth' })
+      expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0, behavior: 'smooth' })
       act(() => { vi.advanceTimersByTime(1_600) })
       fireEvent.click(within(experimental).getByRole('button', { name: en.mineCollapse }))
       expect(document.querySelector(`[data-plugin-package="${name}"]`)).toBeNull()
-      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      expect(scrollTo).toHaveBeenCalledTimes(1)
       set({ packages: [pkg({ name: voice, official: true }), pkg({ name, official: true, enabled: false })] })
       act(() => { vi.advanceTimersByTime(799) })
       expect(actions.clearHighlight).not.toHaveBeenCalled()
       act(() => { vi.advanceTimersByTime(1) })
       expect(actions.clearHighlight).toHaveBeenCalledTimes(1)
     } finally {
-      if (descriptor === undefined) delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
-      else Object.defineProperty(Element.prototype, 'scrollIntoView', descriptor)
       vi.useRealTimers()
     }
   })
@@ -3133,16 +3144,54 @@ describe('PluginManagerPage', () => {
     expect(document.querySelector('[data-plugin-detail="dsh-better-sidebar"]')).not.toBeNull()
   })
 
-  it('marks a card without a scrollIntoView to call', () => {
+  it('handles desktop scrollTop fallback, mobile list/detail highlight scrolling, and non-installed tabs cleanly', () => {
     vi.useFakeTimers()
+    const scrollIntoView = vi.fn()
     const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
-    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
     try {
-      const { set } = renderTab({ packages: [pkg()] })
-      set({ highlight: 'dsh-better-sidebar' })
-      expect(document.querySelector('[data-plugin-package="dsh-better-sidebar"]')?.hasAttribute('data-plugin-highlight')).toBe(true)
+      const b = renderTab(
+        { packages: [pkg()] },
+        {},
+        { 'plugins.tab:discover': () => <div>Discover body</div> },
+        {},
+        [{ id: 'discover', label: 'Discover' }],
+      )
+      // Desktop without scrollTo assigns rail.scrollTop directly.
+      const rail = screen.getByRole('navigation', { name: en.mineNavigation })
+      Object.defineProperty(rail, 'scrollTo', { value: undefined, configurable: true })
+      Object.defineProperty(rail, 'clientHeight', { value: 100, configurable: true })
+      vi.spyOn(rail, 'getBoundingClientRect').mockReturnValue({ top: 0, height: 100 } as DOMRect)
+      const entry = document.querySelector('[data-plugin-package="dsh-better-sidebar"]') as HTMLElement
+      vi.spyOn(entry, 'getBoundingClientRect').mockReturnValue({ top: 200, height: 40 } as DOMRect)
+      b.set({ highlight: 'dsh-better-sidebar' })
+      expect(rail.scrollTop).toBe(170)
+
+      // Compact mobile list scrolls via scrollIntoView when available and tolerates its absence.
+      b.set({ highlight: null })
+      b.setMineCompact(true)
+      Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true })
+      b.set({ highlight: 'dsh-better-sidebar' })
+      expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'center', behavior: 'smooth' })
+      b.set({ highlight: null })
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+      b.set({ highlight: 'dsh-better-sidebar' })
+      expect(entry.hasAttribute('data-plugin-highlight')).toBe(true)
+
+      // Compact mobile detail hides the rail so highlight does not scroll it.
+      b.set({ highlight: null })
+      Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true })
+      fireEvent.click(screen.getByRole('button', { name: 'dsh-better-sidebar' }))
+      b.set({ highlight: 'dsh-better-sidebar' })
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+
+      // Contributed tabs have no My Plugins rail; highlighting is a no-op that still clears on timer.
+      b.set({ highlight: null })
+      fireEvent.click(screen.getByRole('tab', { name: 'Discover' }))
+      b.set({ highlight: 'dsh-better-sidebar' })
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
     } finally {
-      if (descriptor !== undefined) Object.defineProperty(Element.prototype, 'scrollIntoView', descriptor)
+      if (descriptor === undefined) delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+      else Object.defineProperty(Element.prototype, 'scrollIntoView', descriptor)
       vi.useRealTimers()
     }
   })
@@ -4338,10 +4387,16 @@ it('remembers sidebar group expansion and navigation/detail scroll offsets acros
   expect(screen.getByRole('navigation', { name: en.mineNavigation }).scrollTop).toBe(240)
   expect((document.querySelector('[data-plugin-body]') as HTMLDivElement).scrollTop).toBe(310)
 
-  // Selecting another plugin resets detail scroll to the top, and collapsing removes the persisted group id.
+  // Selecting another plugin resets detail scroll to the top, and returning from a scrolled contributed tab restores 0.
   fireEvent.click(screen.getByRole('button', { name: 'dsh-plugin-01' }))
   expect((document.querySelector('[data-plugin-body]') as HTMLDivElement).scrollTop).toBe(0)
   expect(b.navigation.getSnapshot().detailScrollTop).toBe(0)
+  fireEvent.click(screen.getByRole('tab', { name: 'Discover' }))
+  const scrolledDiscoverBody = document.querySelector('[data-plugin-body]') as HTMLDivElement
+  scrolledDiscoverBody.scrollTop = 300
+  fireEvent.scroll(scrolledDiscoverBody)
+  fireEvent.click(screen.getByRole('tab', { name: en.installedTab }))
+  expect((document.querySelector('[data-plugin-body]') as HTMLDivElement).scrollTop).toBe(0)
   fireEvent.click(installedGroup().getByRole('button', { name: en.mineCollapse }))
   expect(b.navigation.getSnapshot().expandedGroups).toEqual([])
 

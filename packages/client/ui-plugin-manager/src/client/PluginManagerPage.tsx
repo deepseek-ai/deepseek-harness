@@ -380,6 +380,19 @@ function RowsSection({ rows, t, resolveText, toggle, configure }: {
   )
 }
 
+/** Center a highlighted sidebar entry inside its scroll rail without disturbing the detail pane. */
+function scrollHighlightedEntry(rail: HTMLElement, entry: Element): void {
+  if (rail.hasAttribute('data-mobile')) {
+    if (typeof entry.scrollIntoView === 'function') entry.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    return
+  }
+  const entryRect = entry.getBoundingClientRect()
+  const railRect = rail.getBoundingClientRect()
+  const target = Math.max(0, rail.scrollTop + entryRect.top - railRect.top - (rail.clientHeight - entryRect.height) / 2)
+  if (typeof rail.scrollTo === 'function') rail.scrollTo({ top: target, behavior: 'smooth' })
+  else rail.scrollTop = target
+}
+
 /** Version and package facts; unavailable files retain their recorded dependency spec. */
 function PackageFacts({ pkg, t }: { readonly pkg: PackageView; readonly t: Translate }): ReactNode {
   return (
@@ -1685,12 +1698,15 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     if (target !== null) focusWithoutRing(target, { preventScroll: true })
   }, [mineCompact, mineMobileDetail])
 
-  // Installation highlights visible sidebar entries without changing the user's current tab.
+  // Installation highlights visible sidebar entries without changing the user's current tab or detail scroll.
   const { highlight, clearHighlight } = { highlight: state.highlight, clearHighlight: props.clearHighlight }
   useEffect(() => {
     if (highlight === null) return
-    const entry = document.querySelector(`[data-plugin-package="${highlight}"]`)
-    if (entry !== null && typeof entry.scrollIntoView === 'function') entry.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    const rail = mineWorkspace.current?.querySelector<HTMLElement>('nav') ?? null
+    if (rail !== null && !rail.hidden) {
+      const entry = rail.querySelector(`[data-plugin-package="${highlight}"]`)
+      if (entry !== null) scrollHighlightedEntry(rail, entry)
+    }
     const timer = setTimeout(clearHighlight, HIGHLIGHT_MS)
     return () => { clearTimeout(timer) }
   }, [highlight, clearHighlight])
@@ -1731,7 +1747,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     if (!loaded || detailScrollRestored.current) return
     detailScrollRestored.current = true
     detailScrollRef.current = detailScrollTop
-    if (detailScrollTop > 0) (pageBody.current as HTMLDivElement).scrollTop = detailScrollTop
+    const body = pageBody.current as HTMLDivElement
+    body.scrollTop = detailScrollTop
   }, [onInstalled, mineCompact, loaded, detailScrollTop])
 
   useLayoutEffect(() => {

@@ -26,8 +26,6 @@ export function followRemovedPackages(source: HostObservable<Inventory>, forget:
     if (state.status !== 'ready' || state.busy.length > 0 || state.update?.phase === 'running'
       || state.install.phase === 'checking' || isInstallPending(state.install.phase)) return
     const next = new Set(state.packages.filter(pkg => pkg.installed).map(pkg => pkg.name))
-    // Keep a bundle whose catalog install just succeeded while the asynchronous inventory reload is still in flight.
-    if (state.install.phase === 'done' && state.install.installed !== null) next.add(state.install.installed)
     const removed = [...installed].filter(name => !next.has(name))
     installed = next
     if (removed.length > 0) forget(removed)
