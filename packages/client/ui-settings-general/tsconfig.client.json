@@ -24,7 +24,7 @@
     { "path": "../../api/remotes/tsconfig.client.json" },
     { "path": "../ui-sidebar" },
     { "path": "../shortcuts/tsconfig.client.json" },
-    { "path": "../modules" },
+    { "path": "../modules/tsconfig.client.json" },
     { "path": "../product-analytics/tsconfig.client.json" },
     { "path": "../ui-layout" }
   ]

@@ -40,7 +40,7 @@
       "path": "../../core/session"
     },
     {
-      "path": "../../compaction/compaction"
+      "path": "../../compaction/compaction/tsconfig.client.json"
     },
     {
       "path": "../../llm/llm"
