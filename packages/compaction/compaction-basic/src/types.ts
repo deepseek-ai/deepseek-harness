@@ -19,20 +19,28 @@ export interface CompactionPolicyConfig {
   /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`. */
   headroomTokens?: number
   /**
-   * `quote` records the newest messages and tool calls in the checkpoint as text; `tail` keeps the newest messages
-   * after it. Defaults to `quote`.
+   * `true` keeps the newest messages after the checkpoint; `false` records the newest messages and tool calls in
+   * the checkpoint as text. Defaults to `false`.
    */
-  retainAs?: 'quote' | 'tail'
-  /** Under `tail`: recent context retained as a fraction of context window minus reserved output tokens. Defaults to `0.16`. */
+  retainTail?: boolean
+  /** With `retainTail`: recent context retained as a fraction of context window minus reserved output tokens. Defaults to `0.16`. */
   retainRatio?: number
-  /** Under `tail`: absolute recent-context budget; mutually exclusive with `retainRatio`. */
+  /** With `retainTail`: absolute recent-context budget; mutually exclusive with `retainRatio`. */
   retainTokens?: number
-  /** Under `quote`: window fraction capping the quoted dialogue; the smaller of this and `quoteTokens` applies. Defaults to `0.16`. */
+  /**
+   * Without `retainTail`: window fraction capping the quoted dialogue; the smaller of this and `quoteTokens` applies.
+   * Defaults to `0.16`.
+   */
   quoteRatio?: number
-  /** Under `quote`: absolute cap on that dialogue. Non-negative integer; `0` omits the dialogue. Defaults to `32768`. */
+  /** Without `retainTail`: absolute cap on that dialogue. Non-negative integer; `0` omits the dialogue. Defaults to `32768`. */
   quoteTokens?: number
-  /** Under `quote`: `afterSummary` places the quoted dialogue after the summary, `beforeSummary` before it. Defaults to `afterSummary`. */
-  quotePosition?: 'afterSummary' | 'beforeSummary'
+  /** Without `retainTail`: `true` places the quoted dialogue before the summary instead of after it. Defaults to `false`. */
+  quoteBeforeSummary?: boolean
+  /**
+   * Without `retainTail`: `true` records a tool call whose result is an error, with that result as `[Tool error]`;
+   * `false` leaves the call and its result out. Defaults to `false`.
+   */
+  includeFailedToolCalls?: boolean
   /** Summary provider; set together with `summarizationModel`, or inherit the conversation target. */
   summarizationProvider?: string
   /** Summary model; set together with `summarizationProvider`, or inherit the conversation target. */
@@ -68,10 +76,11 @@ export type ResolvedRetention =
 interface ResolvedPolicyFields {
   readonly thresholdRatio: number
   readonly headroomTokens: number
-  readonly retainAs: 'quote' | 'tail'
+  readonly retainTail: boolean
   readonly quoteRatio: number
   readonly quoteTokens: number
-  readonly quotePosition: 'afterSummary' | 'beforeSummary'
+  readonly quoteBeforeSummary: boolean
+  readonly includeFailedToolCalls: boolean
   readonly summarizationProvider: string
   readonly summarizationModel: string
   readonly maxTokens: number
@@ -98,8 +107,8 @@ export type ResolvedCompactSpec = Omit<
   readonly contextWindow: number
   /** Pressure threshold; excludes reserved output tokens and headroom. */
   readonly thresholdTokens: number
-  /** Newest messages kept after the checkpoint; `0` under `quote`. */
+  /** Newest messages kept after the checkpoint; `0` without `retainTail`. */
   readonly retainTokens: number
-  /** Recent dialogue a checkpoint may quote for this window; `0` under `tail`. */
+  /** Recent dialogue a checkpoint may quote for this window; `0` with `retainTail`. */
   readonly quoteTokens: number
 }

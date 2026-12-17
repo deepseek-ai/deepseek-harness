@@ -475,10 +475,10 @@ describe('compactNow transaction and failure classification', () => {
       return session
     }
 
-    const tail = await run({ retainAs: 'tail', retainTokens: 1 })
+    const tail = await run({ retainTail: true, retainTokens: 1 })
     expect(tail.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint'])
     expect(derivedText(tail)[0]).not.toContain('<recent-messages>')
-    expect(derivedText(await run({ retainAs: 'quote' }))[0]).toContain('<recent-messages>')
+    expect(derivedText(await run({ retainTail: false }))[0]).toContain('<recent-messages>')
   })
 
   it('keeps tool results no assistant message has read after the checkpoint', async () => {

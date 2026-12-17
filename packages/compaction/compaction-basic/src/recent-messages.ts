@@ -54,12 +54,13 @@ function contentText(content: readonly ContentBlock[], fileText: FileText): stri
 /**
  * The recorded entries of one message; empty when it is not dialogue. An
  * assistant message lists each tool call with its result from `results`, and
- * leaves out a call whose result is an error.
+ * leaves out a call whose result is an error unless `failedToolCalls`.
  */
 function messageEntries(
   message: SpokenMessage,
   fileText: FileText,
   results: ReadonlyMap<CallId, ToolResultMessage>,
+  failedToolCalls: boolean,
 ): string[] {
   switch (message.role) {
     case 'user': {
@@ -78,10 +79,12 @@ function messageEntries(
       for (const block of message.content) {
         if (block.type !== 'tool-call') continue
         const result = results.get(block.id)
-        if (result?.isError === true) continue
+        const failed = result?.isError === true
+        if (failed && !failedToolCalls) continue
         entries.push(`[Tool call] ${block.name}(${block.arguments})`)
         if (result !== undefined) {
-          entries.push(`[Tool result] ${contentText(result.content, fileText)}`.trimEnd())
+          const label = failed ? '[Tool error]' : '[Tool result]'
+          entries.push(`${label} ${contentText(result.content, fileText)}`.trimEnd())
         }
       }
       return entries
@@ -100,11 +103,13 @@ function messageEntries(
  * whole messages from the newest backwards until the next one would exceed
  * the budget. An assistant message and the results of its tool calls are
  * taken or left together. A tool call whose result is an error is left out
- * with that result.
+ * with that result unless `failedToolCalls`, which records the result as
+ * `[Tool error]`.
  * @param messages - derived messages of the span in conversation order.
  * @param budgetTokens - most tokens the recorded messages may cost.
  * @param price - token price of one message.
  * @param fileText - renders an uploaded file of a user message or tool result.
+ * @param failedToolCalls - whether to record tool calls whose result is an error; left out when omitted.
  * @returns the recorded messages in conversation order, or `undefined` when none fits.
  */
 export function recentMessages(
@@ -112,6 +117,7 @@ export function recentMessages(
   budgetTokens: number,
   price: (message: Message) => number,
   fileText: FileText,
+  failedToolCalls = false,
 ): string | undefined {
   const kept: string[] = []
   const results = new Map<CallId, ToolResultMessage>()
@@ -123,7 +129,7 @@ export function recentMessages(
       results.set(message.toolCallId, message)
       continue
     }
-    const entries = messageEntries(message, fileText, results)
+    const entries = messageEntries(message, fileText, results, failedToolCalls)
     // A provider may issue the same call id again in another step.
     if (message.role === 'assistant') results.clear()
     if (entries.length === 0) continue

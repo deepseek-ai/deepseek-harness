@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.2/compaction-basic-retain-keys/guide.md
 /:
-  en: be70e7393866a081
-  zh: fefd2466f957095d
+  en: 3d332f1db902c622
+  zh: c1cf6955cbcc304f
 /deepseek-ai-dsh-compaction-basic-quotes-recent-dialogue-in-the-checkpoint-and-drops-compactionretries:
   en: 0b8b7181e67528a7
   zh: 9cae1cf32eb5c242
 /deepseek-ai-dsh-compaction-basic-quotes-recent-dialogue-in-the-checkpoint-and-drops-compactionretries/change:
-  en: ffe23534740a744b
-  zh: 96712e65ba4b77fc
+  en: 0488af026d23e82b
+  zh: 11fc1c09a85e895f
 /deepseek-ai-dsh-compaction-basic-quotes-recent-dialogue-in-the-checkpoint-and-drops-compactionretries/migration:
-  en: 5829d1d3a5c13393
-  zh: 6e637282f9682443
+  en: f87cc1f71ec1ff07
+  zh: fcafc08e65e1d63e

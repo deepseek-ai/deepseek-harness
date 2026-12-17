@@ -177,7 +177,8 @@ async function conversation(ctx: Context, turns = 4, text = 'fixture '.repeat(40
   return session
 }
 
-async function toolConversation(ctx: Context): Promise<Session> {
+/** Three closed turns of a user message, an assistant tool call, and its long result; `isError` marks every result as failed. */
+async function toolConversation(ctx: Context, isError = false): Promise<Session> {
   const session = await createDetachedSession(ctx, { id: brandString<SessionId>('tools') })
   for (let turn = 1; turn <= 3; turn += 1) {
     const callId = brandString<ToolCallId>(`call-${turn}`)
@@ -216,7 +217,7 @@ async function toolConversation(ctx: Context): Promise<Session> {
       message: createToolResultMessage({
         callId,
         content: [{ type: 'text', text: `result ${turn} `.repeat(300) }],
-        isError: false,
+        isError,
       }),
     }, { surfaceOp: 'append' })
     session.append('step/end', { turn, step: 1 })
@@ -340,11 +341,12 @@ describe('compact configuration and defaults', () => {
     expect(resolved).toEqual({
       thresholdRatio: 0.8,
       headroomTokens: 65_536,
-      retainAs: 'quote',
+      retainTail: false,
       retainRatio: 0.16,
       quoteRatio: 0.16,
       quoteTokens: 32_768,
-      quotePosition: 'afterSummary',
+      quoteBeforeSummary: false,
+      includeFailedToolCalls: false,
       summarizationProvider: '',
       summarizationModel: '',
       maxTokens: 65_536,
@@ -385,7 +387,7 @@ describe('compact configuration and defaults', () => {
     })
     expect(thresholdOnly).toMatchObject({
       thresholdRatio: 0.5,
-      retainAs: 'quote',
+      retainTail: false,
       retainRatio: 0.16,
       quoteRatio: 0.16,
       quoteTokens: 32_768,
@@ -401,10 +403,10 @@ describe('compact configuration and defaults', () => {
       quoteTokens: 32_768,
     })
 
-    const retentionOnly = resolveConfig({ retainAs: 'tail', retainTokens: 70 })
+    const retentionOnly = resolveConfig({ retainTail: true, retainTokens: 70 })
     expect(retentionOnly).toMatchObject({
       thresholdRatio: 0.8,
-      retainAs: 'tail',
+      retainTail: true,
       retainTokens: 70,
     })
     expect(retentionOnly).not.toHaveProperty('retainRatio')
@@ -472,11 +474,11 @@ describe('compact configuration and defaults', () => {
       headroomTokens: 0,
       maxTokens: 8192,
       thresholdRatio: 0.8,
-      retainAs: 'tail',
+      retainTail: true,
       retainRatio: 0.1,
       modelPolicies: [
         { provider: 'small-provider', model: 'shared-id', thresholdRatio: 0.5, headroomTokens: 600, retainTokens: 120 },
-        { provider: 'quote-provider', model: 'shared-id', retainAs: 'quote' },
+        { provider: 'quote-provider', model: 'shared-id', retainTail: false },
       ],
     })
     const small = resolveTargetPolicy(config, { provider: 'small-provider', model: 'shared-id' })
@@ -484,7 +486,7 @@ describe('compact configuration and defaults', () => {
     const quoting = resolveTargetPolicy(config, { provider: 'quote-provider', model: 'shared-id' })
 
     expect(resolveCompactSpec(small, 1_000, 0)).toMatchObject({
-      retainAs: 'tail',
+      retainTail: true,
       thresholdTokens: 400,
       retainTokens: 120,
       quoteTokens: 0,
@@ -496,7 +498,7 @@ describe('compact configuration and defaults', () => {
       quoteTokens: 0,
     })
     expect(resolveCompactSpec(quoting, 2_000, 0)).toMatchObject({
-      retainAs: 'quote',
+      retainTail: false,
       retainTokens: 0,
       quoteTokens: 320,
     })
@@ -508,13 +510,13 @@ describe('compact configuration and defaults', () => {
       modelPolicies: [{
         provider: 'ratio-provider',
         model: 'ratio-model',
-        retainAs: 'tail',
+        retainTail: true,
         thresholdRatio: 0.6,
         retainRatio: 0.2,
       }],
     }), { provider: 'ratio-provider', model: 'ratio-model' })
     expect(resolveCompactSpec(ratioOverride, 2_000, 0)).toMatchObject({
-      retainAs: 'tail',
+      retainTail: true,
       thresholdTokens: 1_200,
       retainTokens: 400,
     })
@@ -535,7 +537,7 @@ describe('compact configuration and defaults', () => {
       retainTokens: 0,
       quoteTokens: 32_768,
     })
-    expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig({ retainAs: 'tail' }), target), window, output))
+    expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig({ retainTail: true }), target), window, output))
       .toMatchObject({
         contextWindow: window,
         thresholdTokens: threshold,
@@ -545,17 +547,29 @@ describe('compact configuration and defaults', () => {
   })
 
   it('resolves the quote position from the defaults and the exact model override', () => {
-    expect(resolveConfig({ quotePosition: 'afterSummary' }).quotePosition).toBe('afterSummary')
+    expect(resolveConfig({ quoteBeforeSummary: false }).quoteBeforeSummary).toBe(false)
     const config = resolveConfig({
-      quotePosition: 'beforeSummary',
-      modelPolicies: [{ provider: MODEL, model: MODEL, quotePosition: 'afterSummary' }],
+      quoteBeforeSummary: true,
+      modelPolicies: [{ provider: MODEL, model: MODEL, quoteBeforeSummary: false }],
     })
     const inherited = resolveTargetPolicy(config, { provider: 'other-provider', model: MODEL })
     const overridden = resolveTargetPolicy(config, { provider: MODEL, model: MODEL })
 
-    expect(config.quotePosition).toBe('beforeSummary')
-    expect(resolveCompactSpec(inherited, 100_000, 0).quotePosition).toBe('beforeSummary')
-    expect(resolveCompactSpec(overridden, 100_000, 0).quotePosition).toBe('afterSummary')
+    expect(config.quoteBeforeSummary).toBe(true)
+    expect(resolveCompactSpec(inherited, 100_000, 0).quoteBeforeSummary).toBe(true)
+    expect(resolveCompactSpec(overridden, 100_000, 0).quoteBeforeSummary).toBe(false)
+  })
+
+  it('resolves whether failed tool calls are recorded from the defaults and the exact model override', () => {
+    const config = resolveConfig({
+      includeFailedToolCalls: true,
+      modelPolicies: [{ provider: MODEL, model: MODEL, includeFailedToolCalls: false }],
+    })
+    const inherited = resolveTargetPolicy(config, { provider: 'other-provider', model: MODEL })
+    const overridden = resolveTargetPolicy(config, { provider: MODEL, model: MODEL })
+
+    expect(resolveCompactSpec(inherited, 100_000, 0).includeFailedToolCalls).toBe(true)
+    expect(resolveCompactSpec(overridden, 100_000, 0).includeFailedToolCalls).toBe(false)
   })
 
   it('caps the quoted dialogue by the smaller of the absolute and window-fraction budgets', () => {
@@ -569,7 +583,7 @@ describe('compact configuration and defaults', () => {
     expect(resolveQuoteTokens(defaults, 100_000)).toBe(16_000)
     expect(resolveQuoteTokens(defaults, undefined)).toBe(32_768)
 
-    const tail = resolveTargetPolicy(resolveConfig({ retainAs: 'tail' }), target)
+    const tail = resolveTargetPolicy(resolveConfig({ retainTail: true }), target)
     expect(resolveQuoteTokens(tail, 100_000)).toBe(0)
     expect(resolveQuoteTokens(tail, undefined)).toBe(0)
   })
@@ -587,12 +601,12 @@ describe('compact configuration and defaults', () => {
 
   it('rejects a kept tail that reaches the headroom-limited threshold', () => {
     const target = { provider: MODEL, model: MODEL }
-    const ratio = resolveTargetPolicy(resolveConfig({ retainAs: 'tail', headroomTokens: 420 }), target)
+    const ratio = resolveTargetPolicy(resolveConfig({ retainTail: true, headroomTokens: 420 }), target)
     expect(() => resolveCompactSpec(ratio, 1_000, 500))
       .toThrow(/retainTokens \(80\) must be less than threshold tokens 80/)
 
     const absolute = { headroomTokens: 0, maxTokens: 8192, thresholdRatio: 0.5, retainTokens: 500 }
-    expect(() => resolveCompactSpec(resolveTargetPolicy(resolveConfig({ retainAs: 'tail', ...absolute }), target), 1_000, 0))
+    expect(() => resolveCompactSpec(resolveTargetPolicy(resolveConfig({ retainTail: true, ...absolute }), target), 1_000, 0))
       .toThrow(/retainTokens \(500\) must be less than threshold tokens 500/)
     // The same value is unused, and therefore unchecked, while the checkpoint quotes instead.
     expect(resolveCompactSpec(resolveTargetPolicy(resolveConfig(absolute), target), 1_000, 0).retainTokens).toBe(0)
@@ -663,22 +677,20 @@ describe('compact configuration and defaults', () => {
       [{ summarizationModel: '' }, /must be set together/],
       [{ thresholdRatio: 0 }, /number in \(0, 1\]/],
       [{ thresholdRatio: 1.1 }, /number in \(0, 1\]/],
-      [{ retainAs: 'both' }, /BasicCompactionConfig\.retainAs \(both\) must be 'quote' or 'tail'/],
+      [{ retainTail: 'tail' }, /BasicCompactionConfig\.retainTail \(tail\) must be a boolean/],
       [{ retainRatio: 0 }, /retainRatio.*number in \(0, 1\]/],
       [{ retainRatio: 1.1 }, /retainRatio.*number in \(0, 1\]/],
       [{ retainTokens: -1 }, /retainTokens.*non-negative integer/],
       [{ retainTokens: 0.5 }, /retainTokens.*non-negative integer/],
       [{ retainRatio: 0.2, retainTokens: 100 }, /mutually exclusive/],
-      [{ retainAs: 'tail', retainRatio: 0.9 }, /retainRatio \(0.9\) must be less than the resolved thresholdRatio \(0.8\)/],
-      [{ retainAs: 'tail', thresholdRatio: 0.1 }, /retainRatio \(0.16\) must be less than the resolved thresholdRatio \(0.1\)/],
+      [{ retainTail: true, retainRatio: 0.9 }, /retainRatio \(0.9\) must be less than the resolved thresholdRatio \(0.8\)/],
+      [{ retainTail: true, thresholdRatio: 0.1 }, /retainRatio \(0.16\) must be less than the resolved thresholdRatio \(0.1\)/],
       [{ quoteRatio: 0 }, /quoteRatio.*number in \(0, 1\]/],
       [{ quoteRatio: 1.1 }, /quoteRatio.*number in \(0, 1\]/],
       [{ quoteTokens: -1 }, /quoteTokens.*non-negative integer/],
       [{ quoteTokens: 0.5 }, /quoteTokens.*non-negative integer/],
-      [
-        { quotePosition: 'middle' },
-        /BasicCompactionConfig\.quotePosition \(middle\) must be 'afterSummary' or 'beforeSummary'/,
-      ],
+      [{ quoteBeforeSummary: 'yes' }, /BasicCompactionConfig\.quoteBeforeSummary \(yes\) must be a boolean/],
+      [{ includeFailedToolCalls: 1 }, /BasicCompactionConfig\.includeFailedToolCalls \(1\) must be a boolean/],
       [{ modelPolicies: {} }, /modelPolicies must be an array/],
       [{ modelPolicies: [1] }, /modelPolicies\[0\] must be an object/],
       [{ modelPolicies: [null] }, /modelPolicies\[0\] must be an object/],
@@ -698,23 +710,23 @@ describe('compact configuration and defaults', () => {
         summarizationModel: 'default-model',
         modelPolicies: [{ provider: MODEL, model: MODEL, summarizationProvider: '' }],
       }, /modelPolicies\[0\].*must be set together/],
-      [{ modelPolicies: [{ provider: MODEL, model: MODEL, retainAs: 1 }] }, /modelPolicies\[0\].retainAs \(1\) must be 'quote' or 'tail'/],
+      [{ modelPolicies: [{ provider: MODEL, model: MODEL, retainTail: 1 }] }, /modelPolicies\[0\].retainTail \(1\) must be a boolean/],
       [{ modelPolicies: [{ provider: MODEL, model: MODEL, retainRatio: 1.1 }] }, /modelPolicies\[0\].retainRatio.*number in \(0, 1\]/],
       [{ modelPolicies: [{ provider: MODEL, model: MODEL, retainTokens: -1 }] }, /modelPolicies\[0\].retainTokens.*non-negative integer/],
       [{ modelPolicies: [{ provider: MODEL, model: MODEL, retainRatio: 0.2, retainTokens: 100 }] }, /mutually exclusive/],
       [
-        { retainAs: 'tail', modelPolicies: [{ provider: MODEL, model: MODEL, thresholdRatio: 0.1 }] },
+        { retainTail: true, modelPolicies: [{ provider: MODEL, model: MODEL, thresholdRatio: 0.1 }] },
         /modelPolicies\[0\]: retainRatio \(0.16\).*thresholdRatio \(0.1\)/,
       ],
       [
-        { modelPolicies: [{ provider: MODEL, model: MODEL, retainAs: 'tail', retainRatio: 0.9 }] },
+        { modelPolicies: [{ provider: MODEL, model: MODEL, retainTail: true, retainRatio: 0.9 }] },
         /modelPolicies\[0\]: retainRatio \(0.9\).*thresholdRatio \(0.8\)/,
       ],
       [{ modelPolicies: [{ provider: MODEL, model: MODEL, quoteRatio: 1.1 }] }, /modelPolicies\[0\].quoteRatio.*number in \(0, 1\]/],
       [{ modelPolicies: [{ provider: MODEL, model: MODEL, quoteTokens: -1 }] }, /modelPolicies\[0\].quoteTokens.*non-negative integer/],
       [
-        { modelPolicies: [{ provider: MODEL, model: MODEL, quotePosition: 1 }] },
-        /modelPolicies\[0\]\.quotePosition \(1\) must be 'afterSummary' or 'beforeSummary'/,
+        { modelPolicies: [{ provider: MODEL, model: MODEL, quoteBeforeSummary: 1 }] },
+        /modelPolicies\[0\]\.quoteBeforeSummary \(1\) must be a boolean/,
       ],
       [{ modelPolicies: [{ provider: MODEL, model: MODEL }, { provider: MODEL, model: MODEL }] }, /duplicate model policy/],
       [{ models: { [MODEL]: { retainTokens: 10 } } }, /BasicCompactionConfig: unknown key "models"/],
@@ -740,9 +752,9 @@ describe('compact configuration and defaults', () => {
     expect(resolveConfig({ thresholdRatio: 0.1 }).retainRatio).toBe(0.16)
     expect(resolveConfig({ retainRatio: 0.9 }).retainRatio).toBe(0.9)
     expect(resolveTargetPolicy(resolveConfig({
-      retainAs: 'tail',
-      modelPolicies: [{ ...target, retainAs: 'quote', thresholdRatio: 0.1 }],
-    }), target)).toMatchObject({ retainAs: 'quote', thresholdRatio: 0.1, retainRatio: 0.16 })
+      retainTail: true,
+      modelPolicies: [{ ...target, retainTail: false, thresholdRatio: 0.1 }],
+    }), target)).toMatchObject({ retainTail: false, thresholdRatio: 0.1, retainRatio: 0.16 })
   })
 
 })
@@ -1279,7 +1291,7 @@ describe('pressure measurement and retention', () => {
     const ctx = createContext(4_000)
     const session = await conversation(ctx, 6, 'fixture '.repeat(200).trim())
     const newest = session.deriveMessages().slice(-2)
-    const compact = service({ ...eitherForm, retainAs: 'tail' }, ctx)
+    const compact = service({ ...eitherForm, retainTail: true }, ctx)
 
     const result = await compactIfNeeded(compact, session)
 
@@ -1289,17 +1301,17 @@ describe('pressure measurement and retention', () => {
     expect(checkpointText(session)).not.toContain('<recent-messages>')
     expect(summarizedText(compact.calls[0]!.input)).not.toContain('user 6')
 
-    // The same conversation and budgets under `quote` leave one checkpoint that quotes the dialogue.
+    // The same conversation and budgets without `retainTail` leave one checkpoint that quotes the dialogue.
     const quoteCtx = createContext(4_000)
     const quoted = await conversation(quoteCtx, 6, 'fixture '.repeat(200).trim())
-    const quoting = service({ ...eitherForm, retainAs: 'quote' }, quoteCtx)
+    const quoting = service({ ...eitherForm, retainTail: false }, quoteCtx)
     await expect(compactIfNeeded(quoting, quoted)).resolves.not.toBeNull()
     expect(quoted.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint'])
     expect(checkpointText(quoted)).toContain('<recent-messages>')
     expect(summarizedText(quoting.calls[0]!.input)).toContain('user 6')
   })
 
-  it('places the recorded messages before the summary under beforeSummary on the pressure and region entries', async () => {
+  it('places the recorded messages before the summary under quoteBeforeSummary on the pressure and region entries', async () => {
     const before = /<\/recent-messages>\n\n<compacted-summary>.*<\/compacted-summary>$/s
     const after = /<\/compacted-summary>\n\n<recent-messages>\n.*<\/recent-messages>$/s
     const pressured = async (config: BasicCompactionConfig): Promise<Session> => {
@@ -1310,35 +1322,60 @@ describe('pressure measurement and retention', () => {
     }
 
     expect(checkpointText(await pressured({}))).toMatch(after)
-    expect(checkpointText(await pressured({ quotePosition: 'beforeSummary' }))).toMatch(before)
+    expect(checkpointText(await pressured({ quoteBeforeSummary: true }))).toMatch(before)
     // The exact model override decides the position for its target.
     expect(checkpointText(await pressured({
-      quotePosition: 'beforeSummary',
-      modelPolicies: [{ provider: MODEL, model: MODEL, quotePosition: 'afterSummary' }],
+      quoteBeforeSummary: true,
+      modelPolicies: [{ provider: MODEL, model: MODEL, quoteBeforeSummary: false }],
     }))).toMatch(after)
 
     const ctx = createContext(10_000)
     const session = await toolConversation(ctx)
-    await service({ auto: false, quoteTokens: 1_600, quotePosition: 'beforeSummary' }, ctx)
+    await service({ auto: false, quoteTokens: 1_600, quoteBeforeSummary: true }, ctx)
       .compactRegion(session.surface.nodes[0]!, session.surface.nodes.at(-1)!, agent(session, MODEL), SIGNAL)
     expect(checkpointText(session)).toMatch(before)
   })
 
-  it.each(['context-overflow', 'region'] as const)('keeps no tail on the %s entry under tail retention', async (entry) => {
-    const run = async (retainAs: 'quote' | 'tail'): Promise<Session> => {
+  it('records failed tool calls under includeFailedToolCalls on the pressure and region entries', async () => {
+    const marked = 'the result of a failed tool call marked [Tool error]'
+    const pressured = async (config: BasicCompactionConfig): Promise<string> => {
       const ctx = createContext(4_000)
       const session = await conversation(ctx, 6, 'fixture '.repeat(200).trim())
-      const compact = service({ ...eitherForm, retainAs }, ctx)
+      await expect(compactIfNeeded(service({ ...eitherForm, ...config }, ctx), session)).resolves.not.toBeNull()
+      return checkpointText(session)
+    }
+    const region = async (config: BasicCompactionConfig): Promise<string> => {
+      const ctx = createContext(10_000)
+      const session = await toolConversation(ctx, true)
+      await service({ auto: false, quoteTokens: 1_600, ...config }, ctx)
+        .compactRegion(session.surface.nodes[0]!, session.surface.nodes.at(-1)!, agent(session, MODEL), SIGNAL)
+      return checkpointText(session)
+    }
+
+    expect(await pressured({})).toContain('failed tool calls left out')
+    expect(await pressured({ includeFailedToolCalls: true })).toContain(marked)
+
+    expect(await region({})).not.toContain('[Tool call]')
+    const recorded = await region({ includeFailedToolCalls: true })
+    expect(recorded).toContain(marked)
+    expect(recorded).toMatch(/\[Tool call\] read\(\{\}\)\n\[Tool error\] result 3 /)
+  })
+
+  it.each(['context-overflow', 'region'] as const)('keeps no tail on the %s entry under tail retention', async (entry) => {
+    const run = async (retainTail: boolean): Promise<Session> => {
+      const ctx = createContext(4_000)
+      const session = await conversation(ctx, 6, 'fixture '.repeat(200).trim())
+      const compact = service({ ...eitherForm, retainTail }, ctx)
       const nodes = session.surface.nodes
       if (entry === 'region') await compact.compactRegion(nodes[0]!, nodes.at(-1)!, agent(session, MODEL), SIGNAL)
       else await compactIfNeeded(compact, session, entry)
       return session
     }
 
-    const tail = await run('tail')
+    const tail = await run(true)
     expect(tail.deriveMessages().map(message => message.source.kind)).toEqual(['compact-checkpoint'])
     expect(checkpointText(tail)).not.toContain('<recent-messages>')
-    expect(checkpointText(await run('quote'))).toContain('<recent-messages>')
+    expect(checkpointText(await run(false))).toContain('<recent-messages>')
   })
 
   it('counts the durable routed request envelope without putting it on the surface', async () => {
@@ -1659,23 +1696,29 @@ describe('compaction region transaction', () => {
     expect(replay.deriveMessages()).toEqual(session.deriveMessages())
   })
 
-  it('frames the recorded recent messages before the summary under beforeSummary', () => {
+  it('frames the recorded recent messages before the summary under quoteBeforeSummary', () => {
     const summary: ContentBlock[] = [{ type: 'text', text: 'summary body' }]
     const quoted = '[User] question\n\n[Assistant] answer'
     const block = `\n\n<recent-messages>\n${quoted}\n</recent-messages>`
     const opening = '\n\n<compacted-summary>'
     const texts = (blocks: readonly ContentBlock[]): string[] => blocks.map(item => item.type === 'text' ? item.text : '')
-    const after = texts(frameSummary(summary, quoted, 'afterSummary'))
+    const after = texts(frameSummary(summary, quoted, { quoteBeforeSummary: false }))
 
     expect(texts(frameSummary(summary, quoted))).toEqual(after)
     expect(after.slice(1)).toEqual(['summary body', `</compacted-summary>${block}`])
     // The preamble and the note are the same text in both positions; only the block moves.
-    expect(texts(frameSummary(summary, quoted, 'beforeSummary'))).toEqual([
+    expect(texts(frameSummary(summary, quoted, { quoteBeforeSummary: true }))).toEqual([
       `${after[0]!.slice(0, -opening.length)}${block}${opening}`,
       'summary body',
       '</compacted-summary>',
     ])
-    expect(frameSummary(summary, undefined, 'beforeSummary')).toEqual(frameSummary(summary))
+    expect(frameSummary(summary, undefined, { quoteBeforeSummary: true })).toEqual(frameSummary(summary))
+    // Recording failed tool calls changes only the note's clause about them.
+    expect(texts(frameSummary(summary, quoted, { includeFailedToolCalls: true }))).toEqual([
+      after[0]!.replace('failed tool calls left out', 'the result of a failed tool call marked [Tool error]'),
+      ...after.slice(1),
+    ])
+    expect(after[0]).toContain('failed tool calls left out')
   })
 
   it('frames the checkpoint with the recorded recent messages after the summary', () => {
@@ -2628,7 +2671,7 @@ describe('model-switch pressure', () => {
 
   it('keeps the tail of the destination policy when a model switch compacts under tail retention', async () => {
     const { ctx } = harness({
-      modelPolicies: [{ provider: 'small', model: 'small', retainAs: 'tail', retainTokens: 100 }],
+      modelPolicies: [{ provider: 'small', model: 'small', retainTail: true, retainTokens: 100 }],
     })
     const session = await conversation(fixtureCtx, 6)
     const newest = session.deriveMessages().slice(-2)

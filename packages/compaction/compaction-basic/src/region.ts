@@ -68,8 +68,10 @@ interface CompactionTransactionOptions {
   readonly sourceCommandId?: CommandId
   /** Most tokens of recent dialogue the checkpoint may quote; `0` quotes none. */
   readonly quoteTokens: number
-  /** Whether that quote follows or precedes the summary. */
-  readonly quotePosition: 'afterSummary' | 'beforeSummary'
+  /** Whether that quote precedes the summary instead of following it. */
+  readonly quoteBeforeSummary: boolean
+  /** Whether that quote records tool calls whose result is an error. */
+  readonly includeFailedToolCalls: boolean
   /** Checkpoint price at which the next request reaches the pressure threshold, when one applies. */
   readonly checkpointLimitTokens?: number
 }
@@ -474,7 +476,7 @@ async function summarizeCompaction(
   }
   const source = compactCheckpointSource(compactionId, options.sourceCommandId)
   const frame = (recent?: string): UserMessage => createUserMessage({
-    content: frameSummary(summaryResult.summary, recent, options.quotePosition),
+    content: frameSummary(summaryResult.summary, recent, options),
     source,
   })
   const quote = (budgetTokens: number): string | undefined => recentMessages(
@@ -482,6 +484,7 @@ async function summarizeCompaction(
     budgetTokens,
     message => dependencies.meter.estimateMessage(message),
     dependencies.fileText,
+    options.includeFailedToolCalls,
   )
   const recent = quote(options.quoteTokens)
   let checkpointMessage = frame(recent)

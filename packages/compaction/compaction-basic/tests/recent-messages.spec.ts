@@ -162,6 +162,22 @@ describe('recent messages recorded in a checkpoint', () => {
     expect(record(messages)).toBe('[Assistant] editing\n[Tool call] read({})\n[Tool result] file body')
   })
 
+  it('records a failed tool call with its result marked as an error when asked to', () => {
+    const messages: Message[] = [
+      assistant(text('editing'), call('bad', 'edit', '{"path":"a.ts"}'), call('good', 'read')),
+      result('bad', 'old_string not found', true),
+      result('good', 'file body'),
+    ]
+
+    expect(recentMessages(messages, UNLIMITED, price, fileText, true)).toBe([
+      '[Assistant] editing',
+      '[Tool call] edit({"path":"a.ts"})',
+      '[Tool error] old_string not found',
+      '[Tool call] read({})',
+      '[Tool result] file body',
+    ].join('\n'))
+  })
+
   it('records a successful call whose id a later step reuses for a failed call', () => {
     const messages: Message[] = [
       assistant(call('call_0', 'read')),

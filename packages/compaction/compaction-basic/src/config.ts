@@ -32,12 +32,13 @@ const DEFAULT_QUOTE_TOKENS = 32_768
 const POLICY_CONFIG_KEYS = [
   'thresholdRatio',
   'headroomTokens',
-  'retainAs',
+  'retainTail',
   'retainRatio',
   'retainTokens',
   'quoteRatio',
   'quoteTokens',
-  'quotePosition',
+  'quoteBeforeSummary',
+  'includeFailedToolCalls',
   'summarizationProvider',
   'summarizationModel',
   'maxTokens',
@@ -85,9 +86,9 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
   const maxTokens = config.maxTokens ?? headroomTokens
   assertPositiveInteger('BasicCompactionConfig.maxTokens (explicit or from headroomTokens)', maxTokens)
   const thresholdRatio = config.thresholdRatio ?? DEFAULT_THRESHOLD_RATIO
-  const retainAs = config.retainAs ?? 'quote'
+  const retainTail = config.retainTail ?? false
   const retention = resolveRetention(config, { retainRatio: DEFAULT_RETAIN_RATIO })
-  if (retainAs === 'tail') validateRatioRetention(thresholdRatio, retention, 'BasicCompactionConfig')
+  if (retainTail) validateRatioRetention(thresholdRatio, retention, 'BasicCompactionConfig')
   const modelPolicies = resolveModelPolicies(config.modelPolicies)
   for (const [index, policy] of modelPolicies.entries()) {
     if (policy.maxTokens === undefined && config.maxTokens === undefined
@@ -98,7 +99,7 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
       `BasicCompactionConfig: modelPolicies[${index}].maxTokens (explicit or from headroomTokens)`,
       policy.maxTokens ?? maxTokens,
     )
-    if ((policy.retainAs ?? retainAs) === 'tail') {
+    if (policy.retainTail ?? retainTail) {
       validateRatioRetention(
         policy.thresholdRatio ?? thresholdRatio,
         resolveRetention(policy, retention),
@@ -110,11 +111,12 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
   return deepFreeze({
     thresholdRatio,
     headroomTokens,
-    retainAs,
+    retainTail,
     ...retention,
     quoteRatio: config.quoteRatio ?? DEFAULT_QUOTE_RATIO,
     quoteTokens: config.quoteTokens ?? DEFAULT_QUOTE_TOKENS,
-    quotePosition: config.quotePosition ?? 'afterSummary',
+    quoteBeforeSummary: config.quoteBeforeSummary ?? false,
+    includeFailedToolCalls: config.includeFailedToolCalls ?? false,
     summarizationProvider: config.summarizationProvider ?? '',
     summarizationModel: config.summarizationModel ?? '',
     maxTokens,
@@ -144,11 +146,12 @@ export function resolveTargetPolicy(
     target: { provider: target.provider, model: target.model },
     thresholdRatio: override?.thresholdRatio ?? config.thresholdRatio,
     headroomTokens: override?.headroomTokens ?? config.headroomTokens,
-    retainAs: override?.retainAs ?? config.retainAs,
+    retainTail: override?.retainTail ?? config.retainTail,
     ...resolveRetention(override ?? {}, inheritedRetention),
     quoteRatio: override?.quoteRatio ?? config.quoteRatio,
     quoteTokens: override?.quoteTokens ?? config.quoteTokens,
-    quotePosition: override?.quotePosition ?? config.quotePosition,
+    quoteBeforeSummary: override?.quoteBeforeSummary ?? config.quoteBeforeSummary,
+    includeFailedToolCalls: override?.includeFailedToolCalls ?? config.includeFailedToolCalls,
     summarizationProvider: override?.summarizationProvider ?? config.summarizationProvider,
     summarizationModel: override?.summarizationModel ?? config.summarizationModel,
     maxTokens: override?.maxTokens ?? config.maxTokens,
@@ -160,9 +163,9 @@ export function resolveTargetPolicy(
  * Scale one routed policy into concrete token budgets for its model capacity.
  *
  * Pressure is capped by both the window fraction and the capacity remaining
- * after the routed output reservation plus compaction headroom. Under `tail`
- * retention scales the message budget before headroom is deducted; under
- * `quote` the recent-dialogue cap scales with the full window.
+ * after the routed output reservation plus compaction headroom. With
+ * `retainTail` retention scales the message budget before headroom is deducted;
+ * without it the recent-dialogue cap scales with the full window.
  *
  * @param policy - merged policy for the exact routed target.
  * @param contextWindow - positive adapter-owned capacity for that target.
@@ -212,7 +215,7 @@ export function resolveCompactSpec(
     pressureBudgetTokens,
   ))
   let retainTokens = 0
-  if (policy.retainAs === 'tail') {
+  if (policy.retainTail) {
     retainTokens = policy.retainTokens === undefined
       ? Math.floor(messageBudgetTokens * policy.retainRatio)
       : policy.retainTokens
@@ -227,12 +230,13 @@ export function resolveCompactSpec(
   return deepFreeze({
     target: { ...policy.target },
     contextWindow,
-    retainAs: policy.retainAs,
+    retainTail: policy.retainTail,
     thresholdRatio: policy.thresholdRatio,
     thresholdTokens,
     retainTokens,
     quoteTokens: resolveQuoteTokens(policy, contextWindow),
-    quotePosition: policy.quotePosition,
+    quoteBeforeSummary: policy.quoteBeforeSummary,
+    includeFailedToolCalls: policy.includeFailedToolCalls,
     summarizationProvider: policy.summarizationProvider,
     summarizationModel: policy.summarizationModel,
     maxTokens: policy.maxTokens,
@@ -250,7 +254,7 @@ function resolveRetention(
   return fallback
 }
 
-/** Reject a capacity-independent `tail` retention conflict at plugin load. */
+/** Reject a capacity-independent `retainTail` retention conflict at plugin load. */
 function validateRatioRetention(
   thresholdRatio: number,
   retention: ResolvedRetention,
@@ -268,13 +272,13 @@ function validateRatioRetention(
  * Scale the recent-dialogue caps to one context window.
  * @param policy - validated retention form and its absolute and window-fraction caps.
  * @param contextWindow - positive capacity of the route that continues the conversation; `undefined` when unknown.
- * @returns the smaller cap in tokens, the absolute cap alone without a window, or `0` under `tail`.
+ * @returns the smaller cap in tokens, the absolute cap alone without a window, or `0` with `retainTail`.
  */
 export function resolveQuoteTokens(
-  policy: Pick<ResolvedConfig, 'retainAs' | 'quoteRatio' | 'quoteTokens'>,
+  policy: Pick<ResolvedConfig, 'retainTail' | 'quoteRatio' | 'quoteTokens'>,
   contextWindow: number | undefined,
 ): number {
-  if (policy.retainAs === 'tail') return 0
+  if (policy.retainTail) return 0
   if (contextWindow === undefined) return policy.quoteTokens
   return Math.min(policy.quoteTokens, Math.floor(contextWindow * policy.quoteRatio))
 }
@@ -319,17 +323,18 @@ function validatePolicy(
 ): void {
   const thresholdRatio = config.thresholdRatio
   const headroomTokens = config.headroomTokens
-  const retainAs = config.retainAs
+  const retainTail = config.retainTail
   const retainRatio = config.retainRatio
   const retainTokens = config.retainTokens
   const quoteRatio = config.quoteRatio
   const quoteTokens = config.quoteTokens
-  const quotePosition = config.quotePosition
+  const quoteBeforeSummary = config.quoteBeforeSummary
+  const includeFailedToolCalls = config.includeFailedToolCalls
   const maxTokens = config.maxTokens
   const maxOverflowRetries = config.maxOverflowRetries
   if (thresholdRatio !== undefined) assertRatio(`${name}.thresholdRatio`, thresholdRatio)
   if (headroomTokens !== undefined) assertNonNegativeInteger(`${name}.headroomTokens`, headroomTokens)
-  if (retainAs !== undefined) assertOneOf(`${name}.retainAs`, retainAs, ['quote', 'tail'])
+  if (retainTail !== undefined) assertBoolean(`${name}.retainTail`, retainTail)
   if (retainRatio !== undefined) assertRatio(`${name}.retainRatio`, retainRatio)
   if (retainTokens !== undefined) assertNonNegativeInteger(`${name}.retainTokens`, retainTokens)
   if (retainRatio !== undefined && retainTokens !== undefined) {
@@ -337,9 +342,8 @@ function validatePolicy(
   }
   if (quoteRatio !== undefined) assertRatio(`${name}.quoteRatio`, quoteRatio)
   if (quoteTokens !== undefined) assertNonNegativeInteger(`${name}.quoteTokens`, quoteTokens)
-  if (quotePosition !== undefined) {
-    assertOneOf(`${name}.quotePosition`, quotePosition, ['afterSummary', 'beforeSummary'])
-  }
+  if (quoteBeforeSummary !== undefined) assertBoolean(`${name}.quoteBeforeSummary`, quoteBeforeSummary)
+  if (includeFailedToolCalls !== undefined) assertBoolean(`${name}.includeFailedToolCalls`, includeFailedToolCalls)
   if (maxTokens !== undefined) assertPositiveInteger(`${name}.maxTokens`, maxTokens)
   if (maxOverflowRetries !== undefined) {
     assertNonNegativeInteger(`${name}.maxOverflowRetries`, maxOverflowRetries)
@@ -400,10 +404,10 @@ function assertNonNegativeInteger(name: string, value: unknown): asserts value i
   }
 }
 
-function assertOneOf(name: string, value: unknown, allowed: readonly [string, string]): void {
-  if (value !== allowed[0] && value !== allowed[1]) {
+function assertBoolean(name: string, value: unknown): asserts value is boolean {
+  if (typeof value !== 'boolean') {
     throw /* plain-error: plugin load-time config validation matching sibling checks. */ new Error(
-      `${name} (${String(value)}) must be '${allowed[0]}' or '${allowed[1]}'`,
+      `${name} (${String(value)}) must be a boolean`,
     )
   }
 }

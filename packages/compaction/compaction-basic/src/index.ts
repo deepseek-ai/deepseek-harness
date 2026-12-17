@@ -104,12 +104,13 @@ function conversationTarget(
 
 const thresholdRatioSchema = z.number()
 const headroomTokensSchema = z.number().step(1).min(0)
-const retainAsSchema = z.union(['quote', 'tail'])
+const retainTailSchema = z.boolean()
 const retainRatioSchema = z.number()
 const retainTokensSchema = z.number().step(1).min(0)
 const quoteRatioSchema = z.number()
 const quoteTokensSchema = z.number().step(1).min(0)
-const quotePositionSchema = z.union(['afterSummary', 'beforeSummary'])
+const quoteBeforeSummarySchema = z.boolean()
+const includeFailedToolCallsSchema = z.boolean()
 const summarizationProviderSchema = z.string()
 const summarizationModelSchema = z.string()
 const maxTokensSchema = z.number().step(1).min(1)
@@ -120,12 +121,13 @@ const modelPolicy: z<ModelCompactPolicyConfig> = z.object({
   model: z.string().required(),
   thresholdRatio: thresholdRatioSchema,
   headroomTokens: headroomTokensSchema,
-  retainAs: retainAsSchema,
+  retainTail: retainTailSchema,
   retainRatio: retainRatioSchema,
   retainTokens: retainTokensSchema,
   quoteRatio: quoteRatioSchema,
   quoteTokens: quoteTokensSchema,
-  quotePosition: quotePositionSchema,
+  quoteBeforeSummary: quoteBeforeSummarySchema,
+  includeFailedToolCalls: includeFailedToolCallsSchema,
   summarizationProvider: summarizationProviderSchema,
   summarizationModel: summarizationModelSchema,
   maxTokens: maxTokensSchema,
@@ -146,12 +148,13 @@ export class BasicCompactionEngine extends CompactionEngine {
   static Config: z<BasicCompactionConfig> = z.object({
     thresholdRatio: thresholdRatioSchema,
     headroomTokens: headroomTokensSchema,
-    retainAs: retainAsSchema,
+    retainTail: retainTailSchema,
     retainRatio: retainRatioSchema,
     retainTokens: retainTokensSchema,
     quoteRatio: quoteRatioSchema,
     quoteTokens: quoteTokensSchema,
-    quotePosition: quotePositionSchema,
+    quoteBeforeSummary: quoteBeforeSummarySchema,
+    includeFailedToolCalls: includeFailedToolCallsSchema,
     summarizationProvider: summarizationProviderSchema,
     summarizationModel: summarizationModelSchema,
     maxTokens: maxTokensSchema,
@@ -410,7 +413,8 @@ export class BasicCompactionEngine extends CompactionEngine {
         owner: 'current-turn',
         stability: 'whole-surface',
         quoteTokens: spec.quoteTokens,
-        quotePosition: spec.quotePosition,
+        quoteBeforeSummary: spec.quoteBeforeSummary,
+        includeFailedToolCalls: spec.includeFailedToolCalls,
         checkpointLimitTokens: spec.thresholdTokens - (measurement.totalTokens - range.tokens),
       },
       signal,
@@ -522,15 +526,16 @@ export class BasicCompactionEngine extends CompactionEngine {
     }
   }
 
-  /** Recent-dialogue cap and position under the latest routed request's policy and context window. */
+  /** Recent-dialogue settings under the latest routed request's policy and context window. */
   private routedQuote(session: Session): Pick<
-    Parameters<typeof compactSurfaceRegion>[5], 'quoteTokens' | 'quotePosition'
+    Parameters<typeof compactSurfaceRegion>[5], 'quoteTokens' | 'quoteBeforeSummary' | 'includeFailedToolCalls'
   > {
     const target = routedTarget(session)
     const policy = target === undefined ? this.config : resolveTargetPolicy(this.config, target)
     return {
       quoteTokens: resolveQuoteTokens(policy, session.requestContext()?.contextWindow),
-      quotePosition: policy.quotePosition,
+      quoteBeforeSummary: policy.quoteBeforeSummary,
+      includeFailedToolCalls: policy.includeFailedToolCalls,
     }
   }
 
