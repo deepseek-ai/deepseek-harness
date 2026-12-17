@@ -1709,41 +1709,6 @@
         },
         "method": {
           "type": "string",
-          "const": "activateOwner"
-        },
-        "params": {
-          "type": "object",
-          "properties": {
-            "pid": {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "maximum": 2147483647
-            }
-          },
-          "required": [
-            "pid"
-          ],
-          "additionalProperties": false
-        },
-        "prepare": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "id",
-        "method",
-        "params"
-      ],
-      "additionalProperties": false
-    },
-    {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "method": {
-          "type": "string",
           "const": "takeWindowActivity"
         },
         "params": {

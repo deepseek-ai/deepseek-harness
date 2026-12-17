@@ -563,7 +563,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
           const { nativeClient, coordinates } = connection
           const followsPress = !!heldInputs && request.method === 'toggleMouse' && request.params.direction === 'up'
           const route = followsPress
-            ? undefined : systemInputControl?.resolve(agent, 'useSystemInput' in request.params && request.params.useSystemInput === true, nativeClient)
+            ? undefined : systemInputControl?.resolve(agent, 'useSystemInput' in request.params && request.params.useSystemInput === true)
           if (route?.prepare) coordinates.parameters(request)
           const dispatch = async (signal: AbortSignal) => {
             const scoped = { ...execution, agent, signal, nativeClient, coordinates }

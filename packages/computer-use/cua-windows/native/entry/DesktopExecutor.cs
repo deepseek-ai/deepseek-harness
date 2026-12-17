@@ -190,7 +190,6 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
             case "getHeldInputs": return Acting(() => inputs.Get(state.Connection));
             case "releaseHeldInputs":
                 return new(async () => await sta.Invoke(_ => inputs.Release(state.Connection, cancellation), cancellation));
-            case "activateOwner": return Acting(() => OwnerActivation.Activate(parameters.GetProperty("pid").GetInt32(), context));
             case "sendKeyEvent":
             {
                 var handle = String(parameters, "appHandle");

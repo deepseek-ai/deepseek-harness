@@ -1,5 +1,4 @@
 // Actor-owned native identities, scoped AX snapshots and desktop operations.
-import AppKit
 import Foundation
 import Dispatch
 import ApplicationServices
@@ -817,18 +816,6 @@ actor AXWorker {
             return false
         }
         return try ax().raiseForShow(window)
-    }
-    /// Bring the application that presents the requesting harness to the front. Returns false without acting when
-    /// the process is gone, is not an application, or already holds the foreground.
-    func activateOwner(_ pid: Int32) throws -> JSONValue {
-        try cancellation.check()
-        guard pid != getpid(), NativePlatform.frontPID() != pid,
-              let application = NSRunningApplication(processIdentifier: pid), !application.isTerminated,
-              application.bundleURL != nil else { return .object(["activated": .bool(false)]) }
-        try NativePlatform.requireUnlocked(observeSession())
-        application.unhide()
-        guard application.activate(options: []) else { return .object(["activated": .bool(false)]) }
-        return .object(["activated": .bool(true)])
     }
     func finishCapture(_ target: CaptureTarget, image: CapturedPNG, trace: ScreenshotTrace? = nil) throws -> JSONValue {
         trace?.mark("postflight.begin")

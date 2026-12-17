@@ -70,10 +70,8 @@ it('admits useSystemInput on exactly the six input methods', () => {
   expect(methods.sort()).toEqual(['click', 'drag', 'mouseMove', 'pressKey', 'sendKeyEvent', 'toggleMouse'])
 })
 
-it('admits native-only activateOwner and optional windowId on native activate', () => {
-  const native = nativeProtocol()
-  expect(native.fields.get('activateOwner')).toEqual(new Set(['pid']))
-  expect(native.fields.get('activate')).toEqual(new Set(['appHandle', 'windowId']))
+it('admits optional windowId on native activate', () => {
+  expect(nativeProtocol().fields.get('activate')).toEqual(new Set(['appHandle', 'windowId']))
 })
 
 it('accepts a parameter-free object schema without a properties dictionary', () => {

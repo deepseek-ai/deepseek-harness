@@ -1853,19 +1853,12 @@ it('drops dismissal, aborted answers and missing human answerers without allowin
   expect(JSON.stringify((await f.execute('mouseMove', physicalHover)).content)).toContain('SYSTEM_INPUT_APPROVAL_UNAVAILABLE')
 })
 
-/** Simulate the Desktop shell, which runs this Host through Electron in Node mode. */
-function asDesktopHost(): void {
-  Object.defineProperty(process.versions, 'electron', { value: '38.0.0', configurable: true, writable: true })
-  onTestFinished(() => { Reflect.deleteProperty(process.versions, 'electron') })
-}
-
-it('asks the helper to activate the Desktop application before asking for system input, then implicitly activates the target', async () => {
+it('implicitly activates the target window after system-input approval and reuses the session grant without reactivating', async () => {
   const f = await hoverFixture()
-  asDesktopHost()
   const order: string[] = []
   native.request.mockImplementation(async (method) => {
     order.push(`native:${method}`)
-    return method === 'activateOwner' ? { activated: false } : { dispatched: true }
+    return { dispatched: true }
   })
   f.ask.mockImplementationOnce(async () => {
     order.push('ask')
@@ -1873,55 +1866,12 @@ it('asks the helper to activate the Desktop application before asking for system
   })
   const target = { appHandle: 'app-one', windowId: '7', mouseButton: 'left', direction: 'down', useSystemInput: true }
   expect((await f.execute('toggleMouse', target)).isError).toBe(false)
-  expect(order).toEqual(['native:activateOwner', 'ask', 'native:activate', 'native:toggleMouse'])
-  expect(native.request).toHaveBeenNthCalledWith(1, 'activateOwner', { pid: process.ppid }, expect.any(AbortSignal))
-  expect(native.request).toHaveBeenNthCalledWith(2, 'activate', { appHandle: 'app-one', windowId: '7' }, expect.any(AbortSignal))
-  // A second system-input call reuses the session grant without activating the owner or the target again.
+  expect(order).toEqual(['ask', 'native:activate', 'native:toggleMouse'])
+  expect(native.request).toHaveBeenNthCalledWith(1, 'activate', { appHandle: 'app-one', windowId: '7' }, expect.any(AbortSignal))
+  // A second system-input call reuses the session grant without activating the target again.
   order.length = 0
   expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
   expect(order).toEqual(['native:mouseMove'])
-})
-
-it('does not activate a Desktop application from a Host outside Electron', async () => {
-  const f = await hoverFixture()
-  expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
-  expect(f.ask).toHaveBeenCalledTimes(1)
-  expect(native.request.mock.calls.map(([method]) => method)).toEqual(['activate', 'mouseMove'])
-})
-
-it.each(['USER_ACTIVE', 'INPUT_GAP_TIMEOUT', 'DESKTOP_QUEUE_TIMEOUT', 'UNSUPPORTED'] as const)(
-  'still asks quietly when Desktop activation reports %s',
-  async (code) => {
-    const f = await hoverFixture()
-    asDesktopHost()
-    native.request.mockRejectedValueOnce(new NativeError(code, 'busy'))
-    expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
-    expect(f.ask).toHaveBeenCalledTimes(1)
-    expect(native.request.mock.calls.map(([method]) => method)).toEqual(['activateOwner', 'activate', 'mouseMove'])
-  },
-)
-
-it('propagates Desktop activation failures and clears pending approval state', async () => {
-  const f = await hoverFixture()
-  asDesktopHost()
-  native.request.mockRejectedValueOnce(new NativeError('NATIVE_CLOSED', 'helper closed'))
-  expect(JSON.stringify((await f.execute('mouseMove', physicalHover)).content)).toContain('NATIVE_CLOSED')
-  expect(f.ask).not.toHaveBeenCalled()
-  native.request.mockClear()
-  expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
-  expect(f.ask).toHaveBeenCalledTimes(1)
-})
-
-it('aborts cleanly if cancelled during Desktop activation', async () => {
-  const f = await hoverFixture()
-  asDesktopHost()
-  const controller = new AbortController()
-  native.request.mockImplementationOnce(async () => {
-    controller.abort(new Error('cancelled during activation'))
-    throw new NativeError('NATIVE_CANCELLED', 'cancelled')
-  })
-  await expect(f.execute('mouseMove', physicalHover, controller.signal)).resolves.toMatchObject({ isError: true })
-  expect(f.ask).not.toHaveBeenCalled()
 })
 
 it.each(['FOREGROUND_DENIED', 'NATIVE_ERROR', 'USER_ACTIVE', 'WINDOW_NOT_FOUND'] as const)(

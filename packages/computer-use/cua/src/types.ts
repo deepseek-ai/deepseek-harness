@@ -86,9 +86,8 @@ declare module '@deepseek-ai/cordis' {
      * An Agent's CUA operation is submitted to the native client, inside or outside a turn; the native helper then
      * validates it and resolves its target. Emitted once for each Agent-submitted native operation, after application
      * consent admits an operation that names an application handle. Internal preparation requests, including the
-     * implicit `activateOwner` that brings the Desktop application forward and the implicit `activate` that restores
-     * target focus after system-input approval, do not emit this event; if implicit activation fails, observers see
-     * neither the activation attempt nor the subsequent input.
+     * implicit `activate` that restores target focus after system-input approval, do not emit this event; if implicit
+     * activation fails, observers see neither the activation attempt nor the subsequent input.
      * @param event - Session, operation, target, input route and request completion.
      * @mode emit
      */

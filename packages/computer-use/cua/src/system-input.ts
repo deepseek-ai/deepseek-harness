@@ -2,21 +2,9 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { UserQuestionError } from '@deepseek-ai/dsh-user-questions'
-import { NativeError, type NativeClient } from './native-client.ts'
+import { NativeError } from './native-client.ts'
 import { sessionApplicationAccessDisplay } from './locales.ts'
 import { systemInputControlPrompt } from './system-input-locales.ts'
-
-/** Helper outcomes that skip Desktop activation instead of failing the approval. */
-const skippedActivationCodes = new Set(['USER_ACTIVE', 'INPUT_GAP_TIMEOUT', 'DESKTOP_QUEUE_TIMEOUT', 'UNSUPPORTED'])
-
-/**
- * Resolve the Electron application presenting this harness, when the Host runs inside one. Electron Node mode
- * identifies the Desktop shell's Host; its parent process is that application's main process.
- * @returns The parent application's process identifier, or undefined for CLI, Web, and WSL Hosts.
- */
-function harnessApplicationPid(): number | undefined {
-  return process.versions.electron === undefined ? undefined : process.ppid
-}
 
 /** Access is scoped to the live Session and never grants application access. */
 export class SystemInputControl {
@@ -32,39 +20,18 @@ export class SystemInputControl {
    * Select the per-call route and any approval required before dispatch.
    * @param agent Agent owning the live Session.
    * @param requested Whether the caller explicitly requested system input.
-   * @param nativeClient Native connection that activates the Desktop application before approval.
    * @returns Native pointer mode and an optional preparation that must succeed before input.
    */
-  resolve(
-    agent: Agent,
-    requested: boolean,
-    nativeClient: Pick<NativeClient, 'request'>,
-  ): { useSystemInput: boolean; prepare?: (signal: AbortSignal) => Promise<void> } {
+  resolve(agent: Agent, requested: boolean): { useSystemInput: boolean; prepare?: (signal: AbortSignal) => Promise<void> } {
     if (!requested) return { useSystemInput: false }
     if (agent.session.header.origin === 'subagent') {
       throw new NativeError('SYSTEM_INPUT_UNAVAILABLE', 'Delegated tasks cannot control the system keyboard or mouse. Use a window-directed action or report the required system input to the main task.')
     }
     if (!this.requireApproval || this.decisions.get(agent) === true) return { useSystemInput: true }
-    return { useSystemInput: true, prepare: signal => this.approve(agent, nativeClient, signal) }
+    return { useSystemInput: true, prepare: signal => this.approve(agent, signal) }
   }
 
-  /**
-   * Bring the Desktop application that presents this harness to the front so the approval question is visible.
-   * The native helper skips activation while the user is active; other failures stop the approval.
-   */
-  private async activateHarness(nativeClient: Pick<NativeClient, 'request'>, signal: AbortSignal): Promise<void> {
-    const appPid = harnessApplicationPid()
-    if (appPid === undefined) return
-    try {
-      await nativeClient.request('activateOwner', { pid: appPid }, signal)
-    } catch (error) {
-      if (signal.aborted) throw error
-      if (error instanceof NativeError && skippedActivationCodes.has(error.code)) return
-      throw error
-    }
-  }
-
-  private async approve(agent: Agent, nativeClient: Pick<NativeClient, 'request'>, signal: AbortSignal): Promise<void> {
+  private async approve(agent: Agent, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
     const decision = this.decisions.get(agent)
     if (decision === 'asking') throw new NativeError('SYSTEM_INPUT_PENDING', 'Wait for the outstanding system input request')
@@ -79,8 +46,6 @@ export class SystemInputControl {
       const timeoutMs = this.approvalTimeoutMs
       this.decisions.set(agent, 'asking')
       try {
-        await this.activateHarness(nativeClient, signal)
-        signal.throwIfAborted()
         const result = await questions.ask({ agent, signal,
           ...(timeoutMs === undefined ? {} : { timeoutMs }),
           questions: [{
