@@ -367,7 +367,10 @@ interface ToolBatchResult {
 `ctx.tools.execute()` 与 PTC 注册表的程序调用把解析后的 `ToolExecutionInput` 交给共享 `ToolExecutionPipeline`。流水线负责参数快照、执行身份、策略瀑布、工具分发和最终结果通知，每次返回一个 `ToolExecutionResult`。公开的 `ToolRegistry` 不负责执行批次：`ctx.tools.execute()` 通过选中的根注册表的条目运行模型直接调用的批次，PTC 注册表则通过自己的流水线运行其程序中的调用。
 
 ```ts type-equiv
-/** Opaque call identity that permits correlation without exposing mutable execution state. */
+/**
+ * Opaque call identity that correlates an execution tree and carries transient
+ * execution-scoped grants such as parent sandbox escalation.
+ */
 type ToolExecutionToken = symbol & { readonly [toolExecutionTokenBrand]: true }
 ```
 
@@ -380,7 +383,10 @@ type ToolExecutionToken = symbol & { readonly [toolExecutionTokenBrand]: true }
  * machine, so the nested call stays here.
  */
 interface ToolCallParent {
-  /** Opaque identity of the enclosing execution, for correlation only. */
+  /**
+   * Opaque identity of the enclosing execution; correlates nested calls and
+   * forwards registered parent sandbox escalation within the same execution tree.
+   */
   readonly token: ToolExecutionToken
   /** Target the enclosing execution was prepared with; undefined for the local host. */
   readonly host: ToolHostTarget | undefined
@@ -401,7 +407,11 @@ interface ToolExecutionInput {
    */
   readonly rootCallId?: ToolCallId
   readonly name: string
-  /** Binding-time tool schema for a PTC inner call; frozen by its producer and never logged. */
+  /**
+   * Binding-time tool schema projection for a PTC inner call; frozen by its producer and never logged.
+   * Under a confined PTC runtime, canonical escalation fields may be omitted here even though
+   * `definition.parameters` still includes and validates them.
+   */
   readonly schema?: ToolSchema
   /** Losslessly JSON-serializable parsed arguments (tools validate their own schema). */
   readonly arguments: unknown
@@ -509,7 +519,7 @@ interface PtcDispatchLog {
 interface ToolExecution extends ToolExecutionInput {
   /** Root model-requested call, resolved for every root and nested execution. */
   readonly rootCallId: ToolCallId
-  /** Executor-assigned identity shared with nested calls only as their opaque `parent` token. */
+  /** Executor-assigned identity shared with nested calls as their opaque `parent` token within the same execution tree. */
   readonly token: ToolExecutionToken
   /**
    * The definition the registry resolved for this call, captured before policy
@@ -540,7 +550,7 @@ interface ToolDispatchExecution extends Omit<ToolExecution, 'signal'> {
 }
 ```
 
-`ToolExecutionToken` 是不透明的运行时 `Symbol`，仅用于身份比较。策略执行前，`execute()` 会物化并冻结参数、拒绝非 JSON 输入并分配 token。身份字段、调用方必需的 signal 和可选的父链接均保持 readonly。`ToolDispatchExecution` 包装层可以替换 signal 但不能移除；注册表会在调用工具函数体前重新融合调用方的 signal。最终观察者接收冻结的执行身份。
+`ToolExecutionToken` 是不透明的运行时 `Symbol`，用于关联执行树并携带为该 token 登记的临时执行期授权（例如父级沙箱提权）。策略执行前，`execute()` 会物化并冻结参数、拒绝非 JSON 输入并分配 token。身份字段、调用方必需的 signal 和可选的父链接均保持 readonly。`ToolDispatchExecution` 包装层可以替换 signal 但不能移除；注册表会在调用工具函数体前重新融合调用方的 signal。最终观察者接收冻结的执行身份。
 
 `ToolGuard` 是感知作用域的最终预分派策略。其返回类型有意不包含 allow 结果：`undefined` 保留 waterfall 的决策，而返回的 reason 或 `ToolGuardDenial` 只能缩减权限，因此后续监听器无法撤销它。拒绝中可选的 `info` 会成为失败结果的结构化错误身份。
 
