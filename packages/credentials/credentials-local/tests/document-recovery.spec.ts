@@ -116,6 +116,8 @@ describe('credentialsDocumentFailureOf', () => {
     ['an unrelated error', new Error('listen EADDRINUSE')],
     ['a reset failure', new CredentialsDocumentError('busy', 'CREDENTIALS_DOCUMENT_RESET_FAILED', { path: '/x' })],
     ['a non-error value', 'CredentialsDocumentError'],
+    ['a same-named error without a path or an issue',
+      Object.assign(new Error('rejected'), { name: 'CredentialsDocumentError', code: 'CREDENTIALS_DOCUMENT_INVALID' })],
     ['a self-referential cause', (() => { const error = new Error('loop'); error.cause = error; return error })()],
   ])('finds nothing in %s', (_case, value) => {
     expect(credentialsDocumentFailureOf(value)).toBeUndefined()
@@ -123,6 +125,12 @@ describe('credentialsDocumentFailureOf', () => {
 })
 
 describe('parseCredentialsDocumentFailure', () => {
+  it('accepts a syntax issue without a position', () => {
+    expect(parseCredentialsDocumentFailure({ path: '/x', issue: { kind: 'syntax' } })).toEqual({ path: '/x', issue: { kind: 'syntax' } })
+    expect(parseCredentialsDocumentFailure({ path: '/x', issue: { kind: 'syntax', line: 5 } }))
+      .toEqual({ path: '/x', issue: { kind: 'syntax', line: 5 } })
+  })
+
   it('keeps only declared fields', () => {
     expect(parseCredentialsDocumentFailure({
       path: '/x', extra: 1, issue: { kind: 'syntax', line: 5, column: 1, source: 'secret' },
@@ -131,6 +139,8 @@ describe('parseCredentialsDocumentFailure', () => {
 
   it.each([
     ['a missing path', { issue: { kind: 'content' } }],
+    ['a missing issue', { path: '/x' }],
+    ['an issue that is not an object', { path: '/x', issue: 'syntax' }],
     ['an empty path', { path: '', issue: { kind: 'content' } }],
     ['an unknown issue kind', { path: '/x', issue: { kind: 'other' } }],
     ['a fractional position', { path: '/x', issue: { kind: 'syntax', line: 1.5 } }],
@@ -177,6 +187,15 @@ describe('resetCredentialsDocument', () => {
     const dir = await tempDir()
     expect(await resetCredentialsDocument(join(dir, '.credentials.yaml'))).toBeUndefined()
     expect(await readdir(dir)).toEqual([])
+  })
+
+  it('fails with a typed error and keeps the document when the backup name cannot be used', async () => {
+    // The document and its lock fit the 255-byte name limit; the longer backup name does not.
+    const path = join(await tempDir(), 'c'.repeat(250))
+    await writeFile(path, 'version: 1\n', { mode: 0o600 })
+    const failure: unknown = await resetCredentialsDocument(path).then(() => undefined, (error: unknown) => error)
+    expect(failure).toMatchObject({ name: 'CredentialsDocumentError', code: 'CREDENTIALS_DOCUMENT_RESET_FAILED', path })
+    expect(await readFile(path, 'utf8')).toBe('version: 1\n')
   })
 
   it('fails with a typed error when the document cannot be moved', async () => {

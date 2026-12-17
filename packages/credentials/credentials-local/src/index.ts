@@ -202,9 +202,11 @@ export function parseCredentialsDocument(text: string, filename: string): Creden
   const document = parseDocument(text, { prettyErrors: true, uniqueKeys: true })
   if (document.errors.length > 0) {
     const at = document.errors[0]?.linePos?.[0]
+    /* v8 ignore next -- `prettyErrors` populates linePos on every error; the guard answers its optional type */
+    const position = at === undefined ? {} : { line: at.line, column: at.col }
     throw invalidCredentialsDocument(
       filename,
-      { kind: 'syntax', ...at === undefined ? {} : { line: at.line, column: at.col } },
+      { kind: 'syntax', ...position },
       `credentials-local: invalid document at ${filename}: ${document.errors.map(describeYamlError).join('; ')}`,
     )
   }

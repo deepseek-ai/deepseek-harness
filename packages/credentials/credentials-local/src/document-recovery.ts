@@ -205,16 +205,12 @@ async function exists(path: string): Promise<boolean> {
 export async function resetCredentialsDocument(path: string): Promise<string | undefined> {
   try {
     return await withFileLock(path, async () => {
+      if (!await exists(path)) return undefined
       const base = `${path}.bak-${String(Date.now())}`
       let backup = base
       // The writer lock keeps every provider from creating the chosen name before the rename.
       for (let ordinal = 1; await exists(backup); ordinal++) backup = `${base}-${String(ordinal)}`
-      try {
-        await rename(path, backup)
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
-        throw error
-      }
+      await rename(path, backup)
       return backup
     })
   } catch (error) {
