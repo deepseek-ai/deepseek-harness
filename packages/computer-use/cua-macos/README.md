@@ -70,6 +70,7 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 | `sourceSigning` | `ad-hoc` | Source signing: `ad-hoc`, or `{ identity, keychain }` for an existing certificate and keychain path. Ignored for installed packages and `helperPath`. |
 | `buildTimeoutMs` | `300000` | Maximum native preparation time. |
 | `timeoutMs` | `30000` | Per-operation deadline; cancellation can leave partial input. |
+| `simulateUserInputSessionId` | Omitted | [Simulate user input](../cua/README.md#simulate-user-input) from the specified Session. |
 | `recentActivityWindowMs` | `30000` | Watch duration in milliseconds after each window use. Set to `"off"` to disable watches for this connection. |
 | `inputGap.show` | `{ quietForMs: 500, maxWaitMs: 2000, events: keyboard }` | Before showing a window. |
 | `inputGap.activate` | `{ quietForMs: 1000, maxWaitMs: 4000, events: keyboard }` | Before activating an application. |

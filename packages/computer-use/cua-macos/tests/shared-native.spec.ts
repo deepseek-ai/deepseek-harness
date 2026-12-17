@@ -149,7 +149,8 @@ async function fixture(options: {
     while (hellos.length < count) await new Promise<void>((resolve) => { helloWaiters.push(resolve) })
   }
   return {
-    open, config, spawn, spawned: spawned.promise, handles, hellos, waitHello, operations, sockets, peerClosures, socketPath, listen,
+    open, config, spawn, spawned: spawned.promise, handles, runtimeKey, hellos, waitHello, operations,
+    sockets, peerClosures, socketPath, listen,
   }
 }
 
@@ -203,11 +204,9 @@ describe.skipIf(process.platform === 'win32')('shared native Unix connection', (
       maxRequestBytes: 65536, maxResponseBytes: 1048576, textEventIntervalMs: 0.5, maxClickHoldMs: 7000,
     }
     expect(f.hellos).toHaveLength(2)
-    expect(f.hellos).toEqual(expect.arrayContaining([
-      expect.objectContaining({ config: expect.objectContaining({ simulateUserInput: true }) }),
-      expect.objectContaining({ config: expect.not.objectContaining({ simulateUserInput: expect.anything() }) }),
-    ]))
-    for (const hello of f.hellos) expect(hello).toMatchObject({ type: 'hello', protocol: 1, config: limits })
+    const hello = { type: 'hello', protocol: 1, runtimeKey: f.runtimeKey }
+    expect(f.hellos).toContainEqual({ ...hello, config: { ...limits, simulateUserInput: true } })
+    expect(f.hellos).toContainEqual({ ...hello, config: limits })
   })
 
   it('waits for both launcher outcome and managed range release before sending any bytes', async () => {

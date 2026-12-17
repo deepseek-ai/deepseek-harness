@@ -25,7 +25,10 @@ it('resolves Windows input defaults without a compiler path setting', () => {
   const resolved = Config({})
   expect(resolved).not.toHaveProperty('dotnetPath')
   expect(resolved.simulateUserInputSessionId).toBeUndefined()
-  for (const invalid of ['', ' ', ' session', 3, true]) expect(() => Config({ simulateUserInputSessionId: invalid })).toThrow()
+  for (const simulateUserInputSessionId of ['', ' ', ' session', 3, true]) {
+    const fields: Record<string, unknown> = { simulateUserInputSessionId }
+    expect(() => Config(fields)).toThrow()
+  }
   expect(resolved.recentActivityWindowMs).toBe(30_000)
   expect(Config({ recentActivityWindowMs: 'off' }).recentActivityWindowMs).toBe('off')
   for (const invalid of [0, -1, 0.5, 2 ** 31]) expect(() => Config({ recentActivityWindowMs: invalid })).toThrow()
