@@ -2592,8 +2592,12 @@ it.skipIf(MODE === 'record')('opens a comment from the hover plus in one press w
   // The open editor leaves the hover plus for the next comment.
   await code(3).hover()
   expect(await plus('R3').isVisible()).toBe(true)
+  // The plus hides at the lines' origin: left below the editor, its box would keep the lines scrollable once the editor closes.
+  await code(9).hover()
+  expect(await plus('R9').isVisible()).toBe(true)
   await file.getByRole('button', { name: '取消', exact: true }).click()
   await file.getByRole('textbox').waitFor({ state: 'detached' })
+  expect(await file.locator('[data-review]').evaluate(lines => lines.scrollHeight - lines.clientHeight)).toBe(0)
 
   // The single-column layout keeps the same gesture on the line's own side.
   await view.getByRole('button', { name: '左右对比', exact: true }).click()

@@ -220,7 +220,44 @@ it('stands the hover plus beside the hovered number, past both numbers of a unif
   expect(m.plus('R3').style.translate).toBe('106px 82px')
   m.rerender(<DiffFile {...m.props} split />)
   // Side by side, each cell's plus follows its own number; the lines keep their scroll offset.
-  expect(m.plus('L3').style.translate).toBe('66px 38px')
+  const plus = m.plus('L3')
+  expect(plus.style.translate).toBe('66px 38px')
+  // Hidden, the plus returns to the lines' origin, where its box adds nothing to their scroll range.
+  fireEvent.pointerLeave(m.container.querySelector('[data-review]')!)
+  expect(plus.style.translate).toBe('')
+})
+
+it('names the hover plus by the number its line shows now, after a refresh renumbers or removes the line or draws the plus again', () => {
+  const m = mount()
+  const hunk = file.hunks[0]!
+  const number = m.line('R3').parentElement
+  m.plus('R3')
+  // A refresh that moves the hunk down keeps each row's number element and renumbers it.
+  m.rerender(<DiffFile {...m.props} file={{ ...file, hunks: [{ ...hunk, oldStart: 3, newStart: 3 }] }} />)
+  expect(m.line('R4').parentElement).toBe(number)
+  expect(m.plus('R4').getAttribute('data-review-add')).toBe('R4')
+  // A press on the plus while the pointer rests comments on the line the number shows after the next refresh.
+  m.rerender(<DiffFile {...m.props} />)
+  const plus = m.container.querySelector<HTMLElement>('[data-review-add]')!
+  fireEvent.pointerDown(plus, { button: 0 })
+  expect(m.line('R3').getAttribute('aria-pressed')).toBe('true')
+  expect(m.line('R4').getAttribute('aria-pressed')).toBe('false')
+  fireEvent.pointerUp(window)
+  fireEvent.click(within(m.getByRole('region', { name: 'Comment on R3' })).getByRole('button', { name: 'Cancel' }))
+  // A refresh that removes the line leaves the resting plus nothing to comment on.
+  m.plus('R5')
+  m.rerender(<DiffFile {...m.props} file={{ ...file, hunks: [{ ...hunk, newLines: 3, lines: hunk.lines.slice(0, -1) }] }} />)
+  fireEvent.pointerDown(plus, { button: 0 })
+  expect(m.container.querySelector('[aria-pressed="true"]')).toBeNull()
+  // The plus drawn again with the review names the line the pointer is still over.
+  m.rerender(<DiffFile {...m.props} />)
+  const still = m.line('R3').parentElement
+  m.plus('R3')
+  const { review, ...withoutReview } = m.props
+  m.rerender(<DiffFile {...withoutReview} />)
+  m.rerender(<DiffFile {...m.props} review={review} />)
+  expect(m.line('R3').parentElement).toBe(still)
+  expect(m.plus('R3')).not.toBe(plus)
 })
 
 it('extends a unified hover-plus drag through rows with a line on its side and keeps one plus per row', () => {

@@ -401,11 +401,15 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
   const offer = (scope: Element | null): void => {
     const plus = hoverPlus.current, frame = root.current
     const gutter = scope?.querySelector<HTMLElement>('[data-review-hover]') ?? null
-    if (plus === null || frame === null || gutter === offered.current) return
-    offered.current = gutter
     const name = gutter?.dataset.reviewHover
+    // A refresh renumbers a line in the number element it keeps, and a plus drawn again names none: the same element
+    // skips the work only while the plus still names its line.
+    if (plus === null || frame === null || (gutter === offered.current && name === plus.dataset.reviewAdd)) return
+    offered.current = gutter
     if (gutter === null || name === undefined) {
       plus.removeAttribute('data-review-add')
+      // A hidden box still extends the scroll range of the lines, so it returns to their origin.
+      plus.style.translate = ''
       return
     }
     const box = frame.getBoundingClientRect(), number = gutter.getBoundingClientRect()
@@ -772,7 +776,9 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
     {review !== undefined && (
       <span ref={hoverPlus} className={reviewCss.hoverAdd} aria-hidden="true"
         onPointerDown={(event) => {
-          const name = event.currentTarget.dataset.reviewAdd
+          // The number names the line as it is at the press: a refresh under a resting pointer may have renumbered or
+          // removed the line the plus was named for.
+          const name = offered.current?.isConnected === true ? offered.current.dataset.reviewHover : undefined
           if (event.button !== 0 || name === undefined) return
           event.preventDefault()
           // A refused range keeps the previous selection, which the release must not open.
