@@ -37,15 +37,8 @@ interface PendingRecord {
 }
 
 /**
- * The handoff cursor: per session, the highest `seq` handed to a backend.
- * Deliberately MODULE-scope ambient state — a narrow, documented exception
- * to the registrations-are-effects discipline: cordis has no HMR
- * state-handover API, and keying by the `Session` object (which belongs to
- * the session store and outlives any telemetry fiber) is the only in-process
- * lifetime that lets a re-adopting fiber resume instead of re-handing
- * history. Entries die with their sessions; a missing entry safely means
- * "re-hand everything". Advanced only at emit time — the cursor marks
- * handed-off, not delivered.
+ * Track handoff by Session across hot reloads. A handoff does not guarantee delivery.
+ * @see [The handoff cursor](../README.md#the-handoff-cursor)
  */
 const handoffCursor = new WeakMap<Session, SessionSeqCursor>()
 

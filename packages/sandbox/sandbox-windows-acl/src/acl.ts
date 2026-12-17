@@ -251,16 +251,8 @@ function mergeAndApply(
 }
 
 /**
- * True when the explicit DACL already carries the EXACT entry
- * `(aceType, inheritance, mask, trustee SID)`. Every field is read through
- * koffi.decode at pointer offsets — no memcpy, no pointer arithmetic. The
- * ACE's SID is INLINE (embedded in the ACE after the 4-byte mask — there is
- * no pointer to read; reading one yields garbage addresses and crashed
- * EqualSid, verified by gdb), so it is compared field-by-field against the
- * trustee SID through bounded offset reads ({@link sameSidAt}). Allowed and
- * denied ACEs share the Mask@4/SID@8 layout. A malformed header reads as "no
- * exact entry" so the caller falls back to the merge-apply path, which owns
- * the robust failure handling.
+ * Match type, inheritance, mask and trustee. Allowed and denied ACEs embed the SID at byte eight. Read
+ * its fields within bounds, never as a pointer. Malformed headers fall back to the checked merge.
  * @param acl - the current explicit DACL pointer (from {@link readCurrentSecurity}).
  * @param aceType - the ACE type to match.
  * @param inheritance - the ACE inheritance flags to match.

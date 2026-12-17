@@ -276,14 +276,8 @@ export function apply(ctx: Context, config: Config = {}): void {
     sandboxPolicy?.resolve(exec.agent === undefined ? {} : { session: exec.agent.session })
 
   /**
-   * Resolve a sandbox-escalation request through `ctx.approval` BEFORE
-   * anything executes, delegating the shared fail-closed sequence (strict
-   * widening, channel resolution, outcome mapping) to
-   * {@link approveEscalation}. This tool contributes only the approval
-   * ingredients; {@link validateBashArgs} has already rejected the fields when
-   * no sandboxing executor advertises them. The shared policy resolver is
-   * required whenever the executor advertises confinement, so a split
-   * composition fails at tool-plugin load.
+   * Require the policy resolver at load when confinement is available. Resolve any escalation through
+   * {@link approveEscalation} before executing the command.
    */
   const approveBashEscalation = (
     mode: string,
@@ -314,14 +308,8 @@ export function apply(ctx: Context, config: Config = {}): void {
   })
 
   /**
-   * Run a call that targets a non-local execution host, with no local sandbox. A
-   * foreground call takes the executor's resolved timeout and output cap; a
-   * background call takes the output cap, no timeout, and the target this call
-   * names, so a later host switch leaves the job where it started. The standing
-   * `ctx.sandboxPolicy`, or the mode an escalation granted, travels with the
-   * call, so the target machine enforces that policy itself, or refuses a
-   * command it cannot confine. An escalation is approved on this host before
-   * anything reaches that machine, and its prompt names the execution host.
+   * Approve escalation locally before dispatch and require enforcement on the named host. Background
+   * jobs retain their original host and output cap without the foreground timeout.
    */
   const execHostBash = execHostBashRunners(ctx, escalationModes)
   const executeOnExecHost = async (

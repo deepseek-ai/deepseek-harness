@@ -384,17 +384,9 @@ export function math(source: string): Extension {
   const text = source.charCodeAt(0) === codes.byteOrderMarker ? source.slice(1) : source
 
   /**
-   * Display math for one delimiter pair. Where a paragraph could start, the formula runs to the next closing
-   * delimiter; where the formula would end a paragraph, it holds no blank line. That closing delimiter ends
-   * its line, and KaTeX parses the formula before it: when text follows it, there is none, or the formula
-   * does not parse, the attempt fails before it takes any line and leaves the lines to the rest of the
-   * grammar, where `$$…$$` within a paragraph is inline math.
-   *
-   * The formula fails at a line that only lazily continues its block quote or list item, unless each
-   * delimiter has a line to itself and no blank line lies between them: that formula stays in its container.
-   *
-   * The construct is concrete, like fenced code: formula lines such as `- c` or `> d` start no list or
-   * block quote. An attempt that fails after it read such lines leaves their markers as text.
+   * Validate the complete display formula before consuming lines. Only standalone delimiters with no
+   * intervening blank line allow lazy container continuation. Treat list and quote markers inside the
+   * formula as text.
    */
   function displayMath(name: string, open: Code, closer: Closer): Construct {
     const marker = 'dollars' in closer ? codes.dollarSign : codes.backslash

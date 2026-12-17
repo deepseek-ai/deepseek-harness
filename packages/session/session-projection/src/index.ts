@@ -237,17 +237,8 @@ interface ViewCell {
 }
 
 /**
- * One shared unit and its per-session view cells. After the final release the entry
- * stays in the table as a released predecessor until its key registers again,
- * keeping its definition closures referenced; acquired readers retain it beyond
- * that replacement.
- *
- * `refs` exists because one unit definition already serves every session — the
- * cells are keyed by each session's data view — while registrants are per-session:
- * an agent preset mounts the same tool package once per agent, so N sessions
- * on one preset register the same key N times. Without a count the first
- * registrant would own the disposer, and its session ending would strip the
- * projection from every other live session.
+ * Share a definition across Session registrations and count each holder. Keep the released predecessor
+ * until replacement. Existing readers can still hold it after a new registration.
  */
 interface ViewEntry {
   readonly def: ErasedDefinition
@@ -656,14 +647,8 @@ export class SessionProjectionRegistry extends Service {
   }
 
   /**
-   * View pass of the eager drive: compare each client-visible unit's state
-   * with the reference this pass last compared — a unit without one publishes
-   * its current view once — notify per-key listeners on each changed raw view
-   * reference, then event listeners once. It runs only on the event whose seq
-   * is the log's folded watermark, so a published seq is the watermark its
-   * values reflect through. Stopped units publish nothing and are not warned
-   * again. When a per-key listener throws, event listeners still receive the
-   * changes collected before the throw, and the error then propagates.
+   * Publish only at the folded watermark. Skip stopped units and unchanged references. If a per-key
+   * listener throws, deliver collected changes to event listeners before propagating the failure.
    */
   private publishView(session: Session, event: SessionEvent): void {
     // A batch enters the log whole before its members publish in order: earlier

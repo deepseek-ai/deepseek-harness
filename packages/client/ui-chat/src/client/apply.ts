@@ -277,19 +277,9 @@ export function apply(ctx: Context): void {
           fileDrag: ctx.fileDrag.actions,
           hooks: { presentation, interactionIds: ctx.uiConversation.interactions },
           dispatchInteraction: gesture => ctx.uiConversation.interactions.dispatch(sessionId, gesture),
-          // Files open in the right Sidebar, not in a desktop application: the
-          // content stays in the product, beside the conversation that produced
-          // it. An absolute path names its file wherever the Session works. A
-          // relative path resolves from the Session's directory at click time,
-          // so one written before a directory move follows the move. The
-          // address, `dsh-resource://file/session/<id>/<absolute path>`,
-          // carries the resolved path: the opened tab keeps its file across
-          // later moves. Which tab type claims the address is the Sidebar's
-          // decision, not this call site's.
-          // A line travels as a navigation parameter, not as part of the
-          // address: the file is one piece of content whether it is opened at
-          // its top or at line 400, so the same tab is revealed and told where
-          // to land.
+          // Resolve relative paths against the Session directory at click time. The absolute address
+          // keeps the tab stable after directory changes. Pass line numbers separately so navigation
+          // reuses the tab.
           openFile: async (path, options) => {
             const directory = sessionDirectory(ctx.sessions, sessionId)
             const url = fileAddressFor(sessionId, directory, path)

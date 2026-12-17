@@ -634,15 +634,9 @@ export function createSourceAccess(deps: SourceAccessDeps): SourceAccess {
   const preparingSources = new Map<string, Promise<void>>()
 
   /**
-   * Start preparing one share's source Session, at most once at a time, without waiting for it.
-   *
-   * A host that restarted with a restored share installed no layer during startup, because that
-   * Session's agent was not live yet, and the reader's snapshot then carried no driving action: the
-   * composer stayed inert, so the prompt path that prepares the source was never reached. The reader's
-   * own snapshot entries start the preparation instead. A recorded installation re-pushes every open
-   * snapshot, so a page already following its access stream gains the actions without a reload, and no
-   * reader request waits on it: a preparation that fails, or one that never settles, leaves the share
-   * exactly as refused as it already was.
+   * Start at most one preparation per share from the reader snapshot. Restored readers cannot submit
+   * until installation publishes the updated grants. Keep access refused without blocking the snapshot
+   * if preparation stalls or fails.
    * @param shareId - Share one reader just asked about.
    */
   function prepareSourceForReader(shareId: string): void {

@@ -299,14 +299,8 @@ export function applyReadImageTool(ctx: Context, selection: CallFileSelection): 
         },
       },
       render: (_args, value) => imageReadContent(value),
-      // Persist the resolved path only. The attachment reference is NOT copied
-      // here: the settled `content` already carries the image block with the
-      // complete reference, so a second copy would keep two records of one fact —
-      // and a `tools/post-execute` hook that legitimately replaces the content
-      // would leave the stale copy behind, showing an image the result no longer
-      // returns. The path needs its own structured record because the content
-      // carries it only as model-facing envelope text, which the client does not
-      // parse.
+      // Persist the resolved display path only. Read the attachment from settled content so
+      // replacements by post-execute hooks cannot leave a stale image in the card.
       presentationMeta: (_args, value) => ({ path: value.path }),
     },
     // Content-addressed attachment writes are idempotent, so concurrent reads

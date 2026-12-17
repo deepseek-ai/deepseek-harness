@@ -84,18 +84,8 @@ function present(value: string | undefined): boolean {
 }
 
 /**
- * Encode one Windows path as the target Explorer can receive intact.
- *
- * Explorer parses its own command line and splits fields at commas and equals
- * signs, so a raw path loses everything after the first separator and the shell
- * opens a different target without reporting it; both separators are escaped.
- * Nothing else is: Explorer rejects percent-encoded non-ASCII in a file URI and
- * opens the user's Documents folder instead, while it resolves the literal
- * characters, so Node's non-ASCII escapes are decoded back and its ASCII escapes
- * stand. Node resolves the path before encoding it, so a verbatim `\\?\` or
- * `\\?\UNC\` prefix reaches Explorer as the ordinary drive or UNC URI; a `\\.\`
- * device path keeps that same UNC handling and names a device rather than a
- * shell item, which this opener does not open.
+ * Explorer splits raw commas and equals signs but mishandles percent-encoded non-ASCII paths. Keep
+ * ASCII escapes and restore literal non-ASCII characters. Device paths are not shell items.
  * @param windowsPath - path already translated for the Windows desktop.
  * @returns the target for an open, or the object of a `/select,` reveal.
  */

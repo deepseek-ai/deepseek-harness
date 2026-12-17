@@ -68,30 +68,16 @@ export function resolveSpec(config: Config): ResolvedSpec {
 const GROUP_OTHER_BITS = 0o077
 
 /**
- * How long a record write waits for the cross-process writer lock. A record
- * mutation runs its caller's decision while holding the lock, and for the
- * operation this half exists to serve — an owner refreshing an expired token —
- * that decision includes a network round trip. The file-work default would
- * fail every other writer of this document for its duration. A contender's
- * wait is sized by the longest holder it can meet, and refs and records share
- * one file and one lock, so every writer of this document — reference writes
- * and record deletes included — waits this long, not only the mutation that
- * holds it. Like the retry cadence in `dsh-atomic-write`, this is a
- * robustness bound of the write protocol rather than a deployment choice: it
- * is sized by what a provider request costs, which no deployment varies.
+ * All writers share the document lock. Allow for a token refresh over the network while another writer
+ * holds it, even for a local reference change or deletion.
+ * @see [Resolution and write paths](../README.md#resolution-and-write-paths)
  */
 const DOCUMENT_LOCK_WAIT_MS = 30_000
 
 /**
- * Reject a credentials document other OS users can read, before its contents
- * are read at all. The provider creates and replaces the file at `0600`, but a
- * hand-written or externally generated one carries whatever umask produced it,
- * and silently serving secrets out of a world-readable file would make the
- * mode the provider promises meaningless.
- *
- * POSIX only: Windows has no mode to inspect — its ACLs are not expressible
- * here — so the check is skipped rather than faked, and the file's protection
- * there is whatever the create and replace APIs express.
+ * Check POSIX permissions before reading credentials, including files created outside this provider.
+ * Windows ACLs cannot be checked through mode bits.
+ * @see [Who can read the file](../README.md#who-can-read-the-file)
  * @param filename - absolute path of the document.
  * @throws when the path hierarchy is invalid or the file exists with group or other permission bits set.
  */

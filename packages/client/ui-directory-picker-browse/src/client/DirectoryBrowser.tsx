@@ -156,15 +156,9 @@ function displayCrumbs(listing: DirectoryBrowserListing, homeLabel: string): rea
 }
 
 /**
- * The listing's platform separator, inferred from the home path the host
- * stamped, else from the root of the listed level's ancestry — never from typed
- * text or entry paths, where a backslash is a legal POSIX name character. Still
- * a heuristic at the last step: a POSIX home directory whose own name contains a
- * backslash would misread.
- * TODO: replace with a host-stamped `separator` field on the wire
- * DirectoryListing and on DirectoryBrowserListing so the platform fact travels
- * verbatim (the trade-off is recorded in the directory-picker capability seam
- * Agent Note).
+ * Infer the separator from Host home or root information. Typed text may contain literal POSIX
+ * backslashes, and a home path can too. TODO: carry the Host separator in DirectoryListing and
+ * DirectoryBrowserListing.
  */
 function separatorOf(listing: DirectoryBrowserListing): '\\' | '/' {
   const anchor = listing.home ?? listing.crumbs[0]?.path ?? listing.path
@@ -200,13 +194,8 @@ function draftDirectory(listing: DirectoryBrowserListing, draft: string): string
 }
 
 /**
- * How the draft reads against one level: the directory part it names, and —
- * when `listing` is the level that directory part addresses — the final
- * segment that prefix-filters it while the user types (case-insensitively,
- * downstream). A level answers a directory part when its own path is that
- * part, or when it is the level that very text just produced (`scanned`): the
- * host resolves what it is given, so `..` segments and Windows forward
- * slashes reach a level whose path spells the request differently.
+ * Match the listing against either its path or the draft that produced it. Host normalization can
+ * resolve parent segments and Windows separators to a different spelling.
  * @param listing - the level to read the draft against.
  * @param draft - the current path draft.
  * @param scanned - the last draft-following scan's directory and landing.
@@ -226,15 +215,8 @@ function readDraft(
 }
 
 /**
- * The rows one column renders. The selection is exempt from every filter: it
- * anchors the two-pane view (crumbs and the child pane point at it), so
- * neither the hidden filter after a dot-reveal pick nor a prefix miss may
- * orphan it. A prefix narrows the level only while some row it would actually
- * show matches — a tail nobody matches is a name being spelled, not a demand
- * for an empty pane, so the level shows whole and its hidden rows return to
- * obeying the toggle. Counting only displayable rows keeps that true because
- * every hidden name is dot-prefixed, and a matching prefix therefore reveals
- * it; otherwise the level could narrow to nothing.
+ * Always retain the selected parent of the child pane. Narrow by prefix only when a visible match
+ * exists. Otherwise show the full level with the normal hidden-file preference.
  */
 function visibleEntries(
   entries: readonly DirectoryBrowserEntry[],
@@ -419,29 +401,9 @@ export function DirectoryBrowser({ open, listDirectory, create, onOpen, onClose,
   const refocusPathInput = useRef(false)
 
   /**
-   * Replace the whole view with a freshly scanned level. Away from the
-   * display root — the same collapse the crumb header renders, so crumbs and
-   * pane shape never disagree — the landing is two-pane: the target's ACTUAL
-   * parent-level entry re-selected (left pane = parent, right pane = the
-   * target), so a crumb jump reads as stepping back one pane. Both legs land
-   * as one frame when the parent leg settles within
-   * {@link PARENT_LEG_WAIT_MS}; past that bound (or at the display root) the
-   * target commits alone — single wide level, loading ends — and a late
-   * parent leg still upgrades the landing in place. A failed parent leg, or a
-   * truncated parent window that lacks the target, leaves the single-pane
-   * landing — the upgrade must never orphan the selection it exists to
-   * anchor. Until whichever commit comes first, the previous view keeps
-   * rendering: a landing swaps the panes, it never blanks them.
-   *
-   * Two callers, one landing shape. A submitted path (Enter, a crumb) closes
-   * the editor on arrival, announces its failure, and takes the wait bound —
-   * it is answering a gesture, so it may not hang on a stalled parent. The
-   * editor's own draft-following scan keeps all three to itself: it is
-   * speculative, nothing waits on it, and the stale view keeps rendering, so
-   * it waits for BOTH legs rather than flashing a single pane it would then
-   * upgrade — one keystroke must move the view once. A failure leaves the
-   * last readable panes standing and says nothing, while an arrival clears
-   * the stale message and re-parks focus the swap dropped.
+   * Keep the previous view until the target is ready. Submitted paths may show the target alone after
+   * the parent timeout. Upgrade only if the parent contains the target. Draft scans wait for both
+   * panes and fail silently to avoid a second jump per keystroke.
    * @param path - the level to list; absent lists the owner's starting level.
    * @param options - `closeEditor` retires the path draft on arrival and
    * bounds the wait for the parent leg; `announce` surfaces a failure as the
@@ -716,15 +678,8 @@ export function DirectoryBrowser({ open, listDirectory, create, onOpen, onClose,
     return () => { window.clearTimeout(timer) }
   }, [loading, scanWindow])
 
-  // The panes follow the draft: EVERY keystroke replaces the pending timer,
-  // and the target is decided when it fires, off the panes as they stand
-  // then. Keying the wait on the draft (not on the directory part it names)
-  // is what makes a keystroke that superseded an in-flight scan re-arm one,
-  // and what lets an edit after a rejected submission release the hold the
-  // submission took. The panes are read through a ref for the converse
-  // reason: were they dependencies, the landing this commits would re-arm the
-  // wait, and a host answering with a differently spelled path would scan
-  // forever.
+  // Restart the timer on every draft edit, including edits that keep the same directory. Read current
+  // panes through a ref so landing a differently spelled Host path cannot trigger another scan.
   useEffect(() => {
     if (pathDraft === null) return
     const timer = window.setTimeout(() => {
@@ -847,15 +802,8 @@ export function DirectoryBrowser({ open, listDirectory, create, onOpen, onClose,
           refocusEditZone.current = document.activeElement === pathInputRef.current
           cancelPathEdit()
         }}
-        // Focus leaving THIS dialog card while editing cancels like Escape.
-        // Guarded non-cancel paths: window/tab focus loss (document no
-        // longer focused); a focus move that stays inside the card (Tab
-        // onto the filtered rows or the footer toggle); and pointer paths,
-        // where rows and the toggle suppress focus steal on mousedown while
-        // editing so their click lands first. Enter keeps focus in the
-        // input while its navigation is in flight, so a submitted path is
-        // never withdrawn here. Anchored to this card via closest, not any
-        // [role="dialog"], so focus escaping into a sibling overlay cancels.
+        // Cancel editing when focus leaves this dialog, including for another overlay.
+        // Keep the draft when focus moves within the dialog or the window loses focus.
         onBlur={(event) => {
           if (pathDraft === null) return
           if (!document.hasFocus()) return

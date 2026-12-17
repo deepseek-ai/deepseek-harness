@@ -13,16 +13,9 @@ import { attributionHeaders } from '@deepseek-ai/dsh-llm'
 import { catalogModels } from './catalog.ts'
 
 /**
- * Protocols whose model listing this module can read. OpenAI protocols use
- * bearer auth at `GET {baseURL}/models`; Anthropic Messages uses `x-api-key`
- * and `anthropic-version` at its native `GET /v1/models`; Gemini uses
- * `x-goog-api-key` at `GET {baseURL}/models`. Azure is absent
- * despite its OpenAI lineage — it authenticates with an `api-key` header and
- * requires an `api-version` query — and Codex authenticates through OAuth;
- * guessing at either would report an authentication failure as a provider
- * with no models. pi-ai's remaining protocols are absent for the same reason.
- * The route protocol table in `provider.ts` may name a protocol absent here;
- * discovery reports it as unsupported.
+ * Only list models for protocols with known authentication and reply formats. A route can support
+ * inference without supporting discovery. Report unsupported discovery explicitly instead of returning
+ * an empty catalog.
  */
 const LISTABLE_PROTOCOLS: ReadonlySet<string> = new Set([
   'anthropic-messages',
@@ -96,16 +89,8 @@ function label(...candidates: readonly unknown[]): string | undefined {
 }
 
 /**
- * Join the endpoint base with the protocol's listing path. The base is
- * treated as a prefix rather than a URL to resolve against, so a deployment
- * path such as `https://gateway.example/openai/v1` keeps its segments instead
- * of losing them to `URL` resolution. OpenAI protocols list at
- * `{baseURL}/models`, and Gemini at `{baseURL}/models` with a page size,
- * because its `baseURL` already carries the API version. Anthropic lists at
- * `{root}/v1/models`, where the root is the base without trailing slashes and
- * without one trailing `/v1` segment: gateway documentation publishes both
- * spellings of the same root. Only this listing URL normalizes that segment;
- * model requests receive the configured `baseURL` unchanged.
+ * Append the listing path to the full configured prefix so gateway path segments survive. Normalize
+ * one trailing /v1 only for Anthropic listing. Leave the inference URL untouched.
  */
 function listingUrl(baseURL: string, api: string): string {
   const base = baseURL.replace(/\/+$/, '')
@@ -159,18 +144,8 @@ async function readBounded(response: Response, url: string): Promise<string> {
 }
 
 /**
- * Read one supported model-listing reply. The standard `data` array takes
- * precedence when both supported formats are present. An enriched `models`
- * map uses each property key as the endpoint-facing id; its nested `id` is
- * only a fallback for an empty key because gateways may put a canonical model
- * identity there instead of the alias they accept on requests. Only
- * object-valued map entries are models; primitive properties are ignored
- * because they may be directory metadata rather than model records.
- *
- * Entries without a usable id are skipped rather than failing the whole
- * interrogation: a single malformed row should not deny the user the rest of
- * a working endpoint's catalog. Missing names fall back to the adopted id so
- * the Web form receives a complete human-readable row.
+ * Prefer the standard data array. In a models map the key is the request alias and the nested ID is
+ * only a fallback. Ignore metadata and unusable rows without discarding the remaining candidates.
  */
 function readListing(body: unknown): LlmDiscoveredModel[] {
   const listing = body as { data?: unknown; models?: unknown } | null

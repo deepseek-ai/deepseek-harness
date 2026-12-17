@@ -6,18 +6,8 @@
  */
 
 /**
- * Recognized extensions per canonical language id. Values are lowercase
- * extensions without the dot; the id names the grammar rather than a display
- * label. The set covers common source, config, script, data, and markup
- * extensions a line-numbered code view or preview benefits from highlighting; it
- * is deliberately not an exhaustive linguist registry. Extensions whose Shiki
- * grammar does not exist map to the nearest available grammar
- * (`properties` to `ini`, whose registration carries the `properties` alias) or
- * stay unlisted. Certificate and lock extensions (`pem`, `crt`, `key`, `cer`,
- * `lock`) stay unlisted. Preview registries order specialized viewers before
- * Code so CSV can default to Spreadsheet while retaining syntax highlighting.
- * `makefile` covers only the suffix
- * (`foo.makefile`); the extensionless `Makefile` name stays unlisted.
+ * Use lowercase suffixes without dots. Leave certificate and lock files unlisted. The makefile suffix
+ * does not match an extensionless Makefile. Specialized previews take priority over highlighting.
  */
 const LANGUAGE_EXTENSIONS: Readonly<Record<string, readonly string[]>> = {
   typescript: ['ts', 'tsx', 'mts', 'cts'],
