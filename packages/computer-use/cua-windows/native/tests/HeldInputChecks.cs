@@ -27,6 +27,32 @@ internal static class HeldInputChecks
             var up = isKey ? (input.Data.Keyboard.Flags & 2) != 0 : input.Data.Mouse.Flags == 4;
             events.Add($"{control}:{(up ? "up" : "down")}");
         }
+        foreach (var disconnect in new[] { false, true })
+        {
+            long time = 0;
+            var history = new WindowActivity(() => time);
+            history.Connect(a, 0, null, simulateUserInput: true);
+            history.Connect(b, 30_000, null);
+            var cleanup = new HeldInputs(_ => { }, (actor, held, keyboard) => history.Posted(actor, held.Window, 9, keyboard));
+            using var slot = new SemaphoreSlim(1, 1);
+            try
+            {
+                foreach (var keyboard in new[] { false, true })
+                {
+                    history.Dispatch(b, "editor", 72, 9);
+                    var input = new Win32.Input { Type = keyboard ? 1u : 0u };
+                    cleanup.Down(a, target, 1, "test", input, input, default);
+                    time += 5000;
+                    if (disconnect) cleanup.ReleaseOnDisconnect(a, slot, 1000, OnDesktop).GetAwaiter().GetResult();
+                    else cleanup.Release(a, default);
+                    check(history.IdleTime(b, InputEvents.All, null) == 0 && (history.IdleTime(b, InputEvents.Keyboard, null) == 0) == keyboard,
+                        "A cleanup release refreshes the corresponding input gap");
+                    check(history.Take(b).Single().Source == "external-input", "A simulated cleanup release reaches the watched window");
+                }
+            }
+            finally { history.Disconnect(a); history.Disconnect(b); }
+        }
+
         var inputs = new HeldInputs(Receive);
 
         bool Key(Guid connection, ushort key, string name, CancellationToken cancellation = default)

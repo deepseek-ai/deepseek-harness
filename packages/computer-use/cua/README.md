@@ -96,6 +96,28 @@ Platform providers can report permission attributes with each selection. A selec
 
 The `ui-cua` entry stores the profile switch `enabled` (on by default) and the permission-page settings `blockSystemInput`, `blockPreview`, and `blockAnimations`; platform providers own native configuration.
 
+<a id="simulate-user-input"></a>
+### Simulate user input
+
+To test interruptions, start the simulator and the Agent under test in separate Harness processes. Enable `simulateUserInput: true` only on the simulator’s native CUA provider. The provider logs a startup warning and applies the setting to all its Sessions. The default is `false`. If the provider already exists, add the field to its `config`. Otherwise, this launch patch adds CUA to the simulator’s `sdk` profile. On Windows use `@deepseek-ai/dsh-cua-windows`.
+
+```yaml
+- insert:
+    - id: cua-provider-registry
+      name: '@deepseek-ai/dsh-computer-use'
+    - id: cua
+      name: '@deepseek-ai/dsh-cua-macos'
+      config:
+        agentPreset: false
+        simulateUserInput: true
+```
+
+Both processes must connect to the same helper. Use the same installation or point both `helperPath` values at the same executable with simulation support. Separate helpers do not share simulated activity. Each process needs access to the target application. For the SDK, provide a user question handler unless a saved grant already allows access.
+
+Have the Agent under test read the target window’s accessibility tree or take a screenshot, then have the simulator click that window before `recentActivityWindowMs` expires (30 seconds by default). The next model request reports `external-input`. The reminder does not distinguish simulated input from other external input. Label both sides of a simulation when collecting evaluation data.
+
+Simulated actions reset the `all` idle interval for other connections. Keyboard events and pastes also reset `keyboard`. Reads do not count. Disabling window watches leaves idle checks active. Each connection ignores only its own simulated input. A new connection, including a reconnect, counts recent input from the previous one. Physical input, authorization, input routing and tool logs retain their normal behavior.
+
 <a id="computer-use-skill-switch"></a>
 ### Computer-use skill switch
 

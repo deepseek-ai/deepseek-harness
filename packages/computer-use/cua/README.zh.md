@@ -96,6 +96,28 @@ macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认�
 
 `ui-cua` 保存总开关 `enabled`（默认开启）和权限页设置 `blockSystemInput`、`blockPreview`、`blockAnimations`。平台驱动管理原生配置。
 
+<a id="simulate-user-input"></a>
+### 模拟用户输入
+
+要测试智能体受到打扰时的反应，请为模拟用户和被测智能体分别启动一个 Harness 进程。只在模拟用户的原生 CUA 提供方设置 `simulateUserInput: true`。提供方启动时会记录警告，该设置对使用它的所有会话生效。默认值为 `false`。已有提供方时，在它的 `config` 下添加此项即可。以下示例通过启动补丁为模拟用户的 `sdk` 配置添加 CUA。Windows 上将插件名换成 `@deepseek-ai/dsh-cua-windows`。
+
+```yaml
+- insert:
+    - id: cua-provider-registry
+      name: '@deepseek-ai/dsh-computer-use'
+    - id: cua
+      name: '@deepseek-ai/dsh-cua-macos'
+      config:
+        agentPreset: false
+        simulateUserInput: true
+```
+
+两个进程必须共用同一个 helper。请使用同一份安装包，或让两个进程的 `helperPath` 指向同一份支持模拟输入的可执行文件。不同 helper 之间不共享模拟输入记录。两个进程都需要获得目标应用的访问授权。使用 SDK 时，如果没有可复用的授权，请配置用户问答处理函数。
+
+先让被测智能体读取目标窗口的辅助功能树或截图，再让模拟用户在 `recentActivityWindowMs` 到期前点击该窗口，默认监视时长为 30 秒。下次请求模型时，窗口活动提醒会将这次操作归为外部输入（`external-input`）。提醒不区分模拟输入和其他外部输入。采集评测数据时，请标明参与模拟的双方。
+
+模拟操作会重置其他连接的 `all` 空闲时间。键盘事件和粘贴还会重置 `keyboard` 空闲时间。读取操作不计入输入。关闭窗口监视后，空闲检查仍然生效。每条连接只忽略自身的模拟输入。新连接和重连后的连接都会计入上一条连接的近期输入。真实用户输入、授权、输入方式和工具日志保持原有行为。
+
 <a id="computer-use-skill-switch"></a>
 ### computer-use skill 开关
 
