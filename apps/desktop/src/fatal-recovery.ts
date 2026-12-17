@@ -275,7 +275,8 @@ export class DesktopFatalRecovery {
    * Ask before moving the document aside. Cancel is the default button, so Return leaves the document alone.
    * On macOS Electron binds Escape to the `cancelId` button after binding Return to the default one, which
    * leaves an alert without a default button when the two are the same; an out-of-range `cancelId` skips
-   * that binding there, and the system places the Cancel button itself.
+   * that binding there, and the system places the Cancel button itself. Escape then does nothing in this
+   * confirmation on macOS, while Return and a click on Cancel still cancel.
    */
   private async confirmCredentialsReset(failure: CredentialsDocumentFailure, messages: DesktopMessages): Promise<boolean> {
     const { response } = await this.operations.show({
