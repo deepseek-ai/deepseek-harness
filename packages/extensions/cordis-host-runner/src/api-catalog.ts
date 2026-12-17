@@ -5054,7 +5054,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'sidechat',
     summary: 'Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source\'s Session panel until used.',
-    description: 'Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source\'s Session panel until used. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. A source that already lists the side conversation is left alone, and a source that cannot be resumed is logged while the side conversation stays unlisted. Unload stops new `fork`, `archiveUnused`, and `session/event` admissions, drains in-flight forks and pending source records, and releases the projection last.',
+    description: 'Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source\'s Session panel until used. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. A source that already lists the side conversation is left alone, and a source that cannot be resumed is logged while the side conversation stays unlisted. Unload stops new `fork`, `deleteUnused`, and `session/event` admissions, drains in-flight forks and pending source records, and releases the projection last.',
     methods: [
       {
         signature: '@Remote(\'fork\') fork(request: SidechatForkRequest): Promise<SidechatForkValue>',
@@ -5063,10 +5063,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the new Session identity.',
       },
       {
-        signature: '@Remote(\'archiveUnused\') archiveUnused(request: SidechatArchiveUnusedRequest): Promise<SidechatArchiveUnusedValue>',
-        description: 'Silently archive a side conversation when its post-fork Host log contains no usage event.',
+        signature: '@Remote(\'deleteUnused\') deleteUnused(request: SidechatDeleteUnusedRequest): Promise<SidechatDeleteUnusedValue>',
+        description: 'Permanently delete a side conversation when its post-fork Host log contains no usage event; an archived or deleting side conversation, a backend without Session deletion, and a side conversation another process holds are left as they are.',
         parameters: [{ name: 'request', description: 'side conversation Session identity.' }],
-        returns: 'whether the side conversation was archived.',
+        returns: 'whether the side conversation was deleted.',
       },
     ],
   },
@@ -12838,12 +12838,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ShellSandboxInfo {\n    mode: SandboxMode;\n    denied: boolean;\n    enforcement?: SandboxEnforcement;\n    runnerFailed?: boolean;\n}',
   },
   {
-    name: 'SidechatArchiveUnusedRequest',
-    declaration: 'export interface SidechatArchiveUnusedRequest {\n    readonly sessionId: SessionId;\n}',
+    name: 'SidechatDeleteUnusedRequest',
+    declaration: 'export interface SidechatDeleteUnusedRequest {\n    readonly sessionId: SessionId;\n}',
   },
   {
-    name: 'SidechatArchiveUnusedValue',
-    declaration: 'export interface SidechatArchiveUnusedValue {\n    readonly archived: boolean;\n}',
+    name: 'SidechatDeleteUnusedValue',
+    declaration: 'export interface SidechatDeleteUnusedValue {\n    readonly deleted: boolean;\n}',
   },
   {
     name: 'SidechatForkRequest',

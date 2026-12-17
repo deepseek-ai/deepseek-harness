@@ -1,6 +1,6 @@
 /**
  * Types both faces of the side conversation plugin share: the `sidechat.fork`
- * and `sidechat.archiveUnused` Remote requests and values, the record a source
+ * and `sidechat.deleteUnused` Remote requests and values, the record a source
  * Session keeps for each side conversation, and the projection that lists them.
  * Types only.
  */
@@ -17,14 +17,14 @@ export interface SidechatForkValue {
   readonly sessionId: SessionId
 }
 
-/** `sidechat.archiveUnused` request: the side conversation whose last visible tab in a window closed. */
-export interface SidechatArchiveUnusedRequest {
+/** `sidechat.deleteUnused` request: the side conversation whose last visible tab in a window closed. */
+export interface SidechatDeleteUnusedRequest {
   readonly sessionId: SessionId
 }
 
-/** `sidechat.archiveUnused` value: whether the Host archived the side conversation as unused. */
-export interface SidechatArchiveUnusedValue {
-  readonly archived: boolean
+/** `sidechat.deleteUnused` value: whether the Host permanently deleted the side conversation as unused. */
+export interface SidechatDeleteUnusedValue {
+  readonly deleted: boolean
 }
 
 /** Record name under which a source Session keeps each side conversation forked from it. */

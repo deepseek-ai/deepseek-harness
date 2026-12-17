@@ -11,13 +11,13 @@ import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 // Type-only: the `workspace/session-release` dispatch.
 import type {} from '@deepseek-ai/dsh-workspace'
-import { archiveUnusedSideConversation, isSideUsageEvent } from './archive.ts'
 import { forkSideConversation } from './fork.ts'
 import { recordSideConversation, sideConversationsProjection, type SideConversationsState } from './projection.ts'
 import { registerSidechatPrompt } from './policy.ts'
+import { deleteUnusedSideConversation, isSideUsageEvent } from './unused.ts'
 import type {
-  SidechatArchiveUnusedRequest,
-  SidechatArchiveUnusedValue,
+  SidechatDeleteUnusedRequest,
+  SidechatDeleteUnusedValue,
   SidechatForkRequest,
   SidechatForkValue,
 } from './types.ts'
@@ -44,7 +44,7 @@ function resolveTitlePrefix(titlePrefix: string | undefined): string {
  * unused side tabs stay out of the source's Session panel until used. A resident source receives the record at once;
  * a cold source is resumed through the Session Controller first, as the next prompt to it would. A source that already
  * lists the side conversation is left alone, and a source that cannot be resumed is logged while the side conversation
- * stays unlisted. Unload stops new `fork`, `archiveUnused`, and `session/event` admissions, drains in-flight forks
+ * stays unlisted. Unload stops new `fork`, `deleteUnused`, and `session/event` admissions, drains in-flight forks
  * and pending source records, and releases the projection last.
  */
 export default class SidechatController extends TypertRemoteService {
@@ -100,16 +100,18 @@ export default class SidechatController extends TypertRemoteService {
   }
 
   /**
-   * Silently archive a side conversation when its post-fork Host log contains no usage event.
+   * Permanently delete a side conversation when its post-fork Host log contains no usage event; an archived or
+   * deleting side conversation, a backend without Session deletion, and a side conversation another process holds
+   * are left as they are.
    * @param request - side conversation Session identity.
-   * @returns whether the side conversation was archived.
+   * @returns whether the side conversation was deleted.
    */
-  @Remote('archiveUnused')
-  archiveUnused(request: SidechatArchiveUnusedRequest): Promise<SidechatArchiveUnusedValue> {
+  @Remote('deleteUnused')
+  deleteUnused(request: SidechatDeleteUnusedRequest): Promise<SidechatDeleteUnusedValue> {
     if (!this.active()) {
       return Promise.reject(new RemoteError('gateway/cancelled', 'sidechat service is unloading', {}))
     }
-    return archiveUnusedSideConversation(this.serviceCtx, request.sessionId)
+    return deleteUnusedSideConversation(this.serviceCtx, request.sessionId)
   }
 
   private active(): boolean {

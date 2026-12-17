@@ -1,5 +1,5 @@
 /**
- * Host check-and-archive for a side conversation closed before any post-fork
+ * Host check-and-delete for a side conversation closed before any post-fork
  * turn, user message, logged command, compaction, or user inbox prompt.
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -8,7 +8,7 @@ import type { SessionEvent, SessionId, UserMessage } from '@deepseek-ai/dsh-sess
 import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-session-query'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-workspace'
-import type { SidechatArchiveUnusedValue } from './types.ts'
+import type { SidechatDeleteUnusedValue } from './types.ts'
 
 function isUserPrompt(message: UserMessage): boolean {
   return message.source.kind === 'user'
@@ -50,7 +50,7 @@ async function readOwnSideEvents(ctx: Context, sessionId: SessionId): Promise<re
   }
   using child = observed
   if (child.header.origin !== 'side') {
-    throw new RemoteError('gateway/bad-request', 'only a side conversation can be auto-archived as unused', {})
+    throw new RemoteError('gateway/bad-request', 'only a side conversation can be deleted as unused', {})
   }
   if (child.cursor < child.inheritedEventCount) return []
   try {
@@ -61,32 +61,35 @@ async function readOwnSideEvents(ctx: Context, sessionId: SessionId): Promise<re
 }
 
 /**
- * Archive one side conversation when its post-fork Host log contains no usage event (`isSideUsageEvent`).
- * Restore `session/end-seed` markers, model changes, and `session/title` renames do not count as usage.
+ * Permanently delete one side conversation when its post-fork Host log contains no usage event (`isSideUsageEvent`).
+ * Restore `session/end-seed` markers, model changes, and `session/title` renames do not count as usage. An archived
+ * or deleting side conversation, a backend without Session deletion, and a side conversation another process holds
+ * are left as they are.
  * @param ctx - Host context carrying the Session query and Workspace services.
  * @param sessionId - side conversation Session identity.
- * @returns whether the Host archived the side conversation.
+ * @returns whether the Host deleted the side conversation.
  * @throws {RemoteError} `session/not-found`, `gateway/bad-request` for a non-side Session, or `gateway/internal`.
  */
-export async function archiveUnusedSideConversation(
+export async function deleteUnusedSideConversation(
   ctx: Context,
   sessionId: SessionId,
-): Promise<SidechatArchiveUnusedValue> {
-  if (ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) {
-    return { archived: false }
+): Promise<SidechatDeleteUnusedValue> {
+  const registry = ctx.workspaceRegistry
+  if (!registry.canDeleteSessions || registry.isSessionBlocked(sessionId)) {
+    return { deleted: false }
   }
   const ownEvents = await readOwnSideEvents(ctx, sessionId)
   if (hasOwnUsage(ownEvents)) {
-    return { archived: false }
+    return { deleted: false }
   }
   try {
-    await ctx.workspaceRegistry.archiveSession(sessionId)
+    await registry.deleteSession(sessionId)
   } catch (error) {
-    if (error instanceof Error && error.name === 'WorkspaceActiveSessionError') return { archived: false }
+    if (error instanceof Error && error.name === 'WorkspaceSessionInUseError') return { deleted: false }
     if (error instanceof Error && error.name === 'WorkspaceUnknownSessionError') {
       throw new RemoteError('session/not-found', error.message, { sessionId }, { cause: error })
     }
-    throw new RemoteError('gateway/internal', `failed to archive unused session "${sessionId}": ${String(error)}`, {})
+    throw new RemoteError('gateway/internal', `failed to delete unused session "${sessionId}": ${String(error)}`, {})
   }
-  return { archived: true }
+  return { deleted: true }
 }

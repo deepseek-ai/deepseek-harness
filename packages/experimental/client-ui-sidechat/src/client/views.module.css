@@ -161,28 +161,6 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
-.dialogStatus {
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.dangerAction:not(:disabled) {
-  color: var(--dsw-alias-state-error-primary);
-}
-
-.activityList {
-  margin: 0 0 8px;
-  padding-left: 18px;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--dsw-alias-label-primary);
-}
-
-.activityList li {
-  overflow-wrap: anywhere;
-}
-
 @media (pointer: coarse) {
   .dialogInput {
     font-size: 16px;

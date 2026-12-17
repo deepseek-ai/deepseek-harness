@@ -1,6 +1,6 @@
 /**
  * Side conversations in the Session panel: `/side` lists children, running work lights the Header island, closing an
- * unused or draft-only side tab archives it silently while keeping numbered titles monotonic, and a used side tab
+ * unused or draft-only side tab deletes it silently and frees its numbered title, and a used side tab
  * stays listed and reopens after reload.
  */
 import { readFile } from 'node:fs/promises'
@@ -100,7 +100,7 @@ describe('web e2e: side conversations in the Session panel', () => {
     await scaffold?.close()
   })
 
-  it('hides unused side tabs from the Session panel, silently archives them on close while reclaiming unrecorded numbers, and lists used ones across reload', async () => {
+  it('hides unused side tabs from the Session panel, silently deletes them on close while reclaiming unrecorded numbers, and lists used ones across reload', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-sidechat-session-panel'))
     const section = page.locator('[data-session-panel-activities="sidechat"]')
     const row = section.locator('[data-activity-row]')
@@ -144,15 +144,18 @@ describe('web e2e: side conversations in the Session panel', () => {
       throw new Error('expected two live side conversation Agents')
     }
 
-    // Closing the draft-only `Side conversation (1)` tab via `×` silently archives it without a Toast (even after a
+    // Closing the draft-only `Side conversation (1)` tab via `×` silently deletes it without a Toast (even after a
     // restore `session/end-seed` marker and model change), and the next `/side` reuses the unrecorded `(1)` slot.
     unusedSecondAgent.session.append('session/end-seed', {})
     unusedSecondAgent.model.select({ provider: HOLD_PROVIDER, model: HOLD_MODEL })
     await secondSideTab.hover()
     await secondSideTab.getByRole('button', { name: 'Close', exact: true }).click()
     await expect.poll(() => sideTabs.count()).toBe(1)
-    await expect.poll(() => scaffold.ctx.workspaceRegistry.archivedSessionIds.includes(unusedSecondAgent.session.id)).toBe(true)
-    expect(await page.locator('[role="status"]').filter({ hasText: /archived/i }).count()).toBe(0)
+    const storedIds = async (): Promise<readonly string[]> =>
+      (await scaffold.ctx.sessionPersistence.list()).map(snapshot => String(snapshot.header.id))
+    await expect.poll(async () => (await storedIds()).includes(String(unusedSecondAgent.session.id)), { timeout: 10_000 }).toBe(false)
+    expect(scaffold.ctx.workspaceRegistry.archivedSessionIds).toEqual([])
+    expect(await page.locator('[role="status"]').filter({ hasText: /deleted/i }).count()).toBe(0)
 
     await input.fill('/side ')
     await input.press('Enter')
@@ -195,12 +198,13 @@ describe('web e2e: side conversations in the Session panel', () => {
     await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'panel.expected.md'),
       await captureStableAria(page, '[data-session-panel-activities="sidechat"]', scaffold.workspaceCwd, { normalizeAge: true }), MODE)
 
-    // Closing both used tabs leaves them unarchived so the Session panel still lists and reopens them after reload.
+    // Closing both used tabs keeps them stored and unarchived so the Session panel still lists and reopens them after reload.
     await page.getByRole('button', { name: 'Open right sidebar', exact: true }).click()
     await secondSideTab.click({ button: 'middle' })
     await sideTab.click({ button: 'middle' })
     await expect.poll(() => sideTabs.count()).toBe(0)
-    expect(scaffold.ctx.workspaceRegistry.archivedSessionIds).toEqual([unusedSecondAgent.session.id])
+    expect(scaffold.ctx.workspaceRegistry.archivedSessionIds).toEqual([])
+    expect(await storedIds()).toEqual(expect.arrayContaining([String(firstSideAgent.session.id), String(reusedSecondAgent.session.id)]))
 
     const warningStart = tripwire.warnings.length
     await page.reload({ waitUntil: 'load' })
