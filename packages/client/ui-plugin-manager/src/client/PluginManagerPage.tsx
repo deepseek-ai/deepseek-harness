@@ -682,7 +682,7 @@ function PackageDetail({
   useEffect(() => {
     document.load(document.name, document.version, document.language, document.fromNpm)
   }, [documentKey, document.details])
-  const canUseOfficialPreview = pkg.official || CONNECTOR_BUNDLES.includes(pkg.name)
+  const canUseOfficialPreview = pkg.official || CONNECTOR_BUNDLES.some(bundle => bundle === pkg.name)
   const officialPreview = canUseOfficialPreview ? officialPreviewFile(pkg.name, document.language) : undefined
   const officialPreviewSrc = officialPreview === undefined
     ? undefined

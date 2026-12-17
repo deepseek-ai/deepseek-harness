@@ -698,7 +698,9 @@ function withBundles(manifest: ProfileManifest, bundles: readonly string[]): Pro
  */
 function normalizeShippedProfile(name: string, dir: string, manifest: ProfileManifest): ProfileManifest {
   const installationOwned = INSTALLATION_OWNED_PROFILE_TUPLES[name]
-  const template = PROFILE_TEMPLATES[name]
+  const template = Object.hasOwn(PROFILE_TEMPLATES, name)
+    ? PROFILE_TEMPLATES[name as keyof typeof PROFILE_TEMPLATES]
+    : undefined
   const bundles = manifest.dsh?.profile?.bundles
   if (template === undefined || bundles === undefined) return manifest
   const isRetiredTuple = installationOwned !== undefined && sameBundles(bundles, installationOwned)
@@ -835,7 +837,9 @@ export function loadProfile(
 ): Profile {
   const dir = resolveProfileDir(name, home)
   if (!existsSync(join(dir, 'package.json'))) {
-    const template = PROFILE_TEMPLATES[name]
+    const template = Object.hasOwn(PROFILE_TEMPLATES, name)
+      ? PROFILE_TEMPLATES[name as keyof typeof PROFILE_TEMPLATES]
+      : undefined
     if (template === undefined) {
       throw new Error(
         `${binName}: profile ${JSON.stringify(name)} does not exist; create it with 'dsh plugin --profile ${name} add <package>'`,
