@@ -4,6 +4,7 @@
  */
 import { createHash } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
+import { releaseAgentHandles } from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-session-persistence'
@@ -66,24 +67,14 @@ export class ImAgentHost {
       const handle = this.handles.get(sessionId)
       if (!handle) return
       this.handles.delete(sessionId)
-      const failures: unknown[] = []
       // Subagent descendants live in their own owner contexts and outlive the root Agent's disposal, so a caller
       // that is about to delete the session tree must see them gone before it releases the root's write handle.
-      try {
-        await this.ctx.get('subagents')?.drainDescendants([handle.agent])
-      } catch (error: unknown) {
-        failures.push(error)
-      }
-      try {
-        await handle.dispose()
-      } catch (error: unknown) {
-        failures.push(error)
-      }
-      if (failures.length > 0) {
-        throw /* plain-error: Groups the drain and disposal failures of one session reset. */ new AggregateError(
-          failures, `disposing the IM session ${sessionId} failed`,
-        )
-      }
+      const subagents = this.ctx.get('subagents')
+      await releaseAgentHandles(
+        [handle],
+        subagents === undefined ? undefined : agents => subagents.drainDescendants(agents),
+        `disposing the IM session ${sessionId} failed`,
+      )
     })
   }
 

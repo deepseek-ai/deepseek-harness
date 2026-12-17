@@ -184,6 +184,7 @@ describe('workspace/session-deleted', () => {
     const test = await harness({
       pool,
       backend,
+      persistence: { stat: async () => undefined },
       beforeService: (_ctx, facility) => seedTasks(facility, [boundTask(gone, rule('once'))]),
     })
     tests.push(test)
@@ -199,10 +200,13 @@ describe('workspace/session-deleted', () => {
 
   it('removes the task when a run finds its target Session gone', async () => {
     const gone = sid('gone')
+    let stored: SessionPersistenceSnapshot | undefined = storedSession(gone)
     const test = await harness({
+      persistence: { stat: async () => stored },
       beforeService: (_ctx, facility) => seedTasks(facility, [boundTask(gone, rule('once'))]),
     })
     tests.push(test)
+    stored = undefined
     test.resolve.mockRejectedValue(
       new RemoteError('session/not-found', `Session ${gone} does not exist`, { sessionId: gone }),
     )
@@ -263,6 +267,84 @@ describe('workspace/session-deleted', () => {
 
     expect([...taskTable(test.ctx).keys()]).toEqual(['active'])
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('batch unavailable'))
+  })
+
+  it('keeps the task when a delivery reports a missing target that persistence still stores', async () => {
+    const existing = sid('existing')
+    const test = await harness({
+      beforeService: (_ctx, facility) => seedTasks(facility, [boundTask(existing, rule('once'))]),
+    })
+    tests.push(test)
+    test.resolve.mockRejectedValue(
+      new RemoteError('session/not-found', `Session ${existing} cannot be resumed`, { sessionId: existing }),
+    )
+
+    await expect(test.service.run({ id: brandString<ScheduleId>('once') })).rejects.toThrow('cannot be resumed')
+    expect([...taskTable(test.ctx).keys()]).toEqual(['once'])
+  })
+
+  it('keeps the task when checking a missing target Session fails', async () => {
+    const gone = sid('gone')
+    const test = await harness({
+      persistence: { stat: async () => { throw new Error('stat offline') } },
+      beforeService: (_ctx, facility) => seedTasks(facility, [boundTask(gone, rule('once'))]),
+    })
+    tests.push(test)
+    const warn = vi.spyOn(test.ctx.logger, 'warn').mockImplementation(() => undefined)
+    test.resolve.mockRejectedValue(
+      new RemoteError('session/not-found', `Session ${gone} does not exist`, { sessionId: gone }),
+    )
+
+    await expect(test.service.run({ id: brandString<ScheduleId>('once') })).rejects.toThrow('does not exist')
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('checking deleted target session'))
+    expect([...taskTable(test.ctx).keys()]).toEqual(['once'])
+  })
+
+  it('removes tasks when a due delivery finds the target Session deleted', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime('2026-09-16T00:00:00Z')
+      const gone = sid('gone')
+      let stored: SessionPersistenceSnapshot | undefined = storedSession(gone)
+      const test = await harness({
+        persistence: { stat: async () => stored },
+        beforeService: (_ctx, facility) => seedTasks(facility, [boundTask(gone, rule('due'))]),
+      })
+      tests.push(test)
+      stored = undefined
+      const agent = await agentFor(test.ctx, gone)
+      test.resolve.mockResolvedValue({ agent })
+      test.flush.mockRejectedValue(
+        new RemoteError('session/not-found', `Session ${gone} does not exist`, { sessionId: gone }),
+      )
+      vi.spyOn(test.ctx.logger, 'warn').mockImplementation(() => undefined)
+
+      await vi.advanceTimersByTimeAsync(3_600_000)
+      await vi.waitFor(() => { expect([...taskTable(test.ctx).keys()]).toEqual([]) })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps a task creating a new Session when a delivery reports a missing target', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime('2026-09-16T00:00:00Z')
+      const test = await harness({
+        beforeService: (_ctx, facility) => seedTasks(facility, [seededTask(rule('new-due'), { kind: 'new', create: {} })]),
+      })
+      tests.push(test)
+      const agent = await agentFor(test.ctx, 'created')
+      test.resolve.mockResolvedValue({ agent })
+      test.flush.mockRejectedValue(new RemoteError('session/not-found', 'Session missing', { sessionId: sid('missing') }))
+      const warn = vi.spyOn(test.ctx.logger, 'warn').mockImplementation(() => undefined)
+
+      await vi.advanceTimersByTimeAsync(3_600_000)
+      await vi.waitFor(() => { expect(warn).toHaveBeenCalled() })
+      expect([...taskTable(test.ctx).keys()]).toEqual(['new-due'])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('withdraws the listener with the plugin', async () => {

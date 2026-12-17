@@ -99,8 +99,8 @@ export class WorktreeReclamation {
       await attempt.done
       this.attempts.delete(sessionId)
     })
-    ctx.on('workspace/session-deleting', async ({ sessionIds }) => {
-      const task = this.reclaimDeleted(sessionIds)
+    ctx.on('workspace/session-deleting', async ({ sessionIds, signal }) => {
+      const task = this.reclaimDeleted(sessionIds, signal)
       this.pending.add(task)
       try {
         await task
@@ -154,8 +154,9 @@ export class WorktreeReclamation {
    * nothing under `retainOnArchive`, each member's first own creation, and only a checkout that no Session outside the
    * deletion set or the archive still uses. A member's earlier archive attempt settles first and is forgotten. A
    * failure is logged per member and never rejects, so one checkout does not block another member's reclamation.
+   * Once `signal` is aborted the clean-up starts no further checkout removal.
    */
-  private async reclaimDeleted(sessionIds: readonly SessionId[]): Promise<void> {
+  private async reclaimDeleted(sessionIds: readonly SessionId[], signal: AbortSignal): Promise<void> {
     if (this.host.retainOnArchive()) return
     for (const sessionId of sessionIds) {
       await this.attempts.get(sessionId)?.done
@@ -164,6 +165,7 @@ export class WorktreeReclamation {
       try {
         worktree = ownedOf((await this.projected(sessionId)).worktree)[0]?.worktree
         if (worktree === undefined || !await this.unused(worktree, sessionIds)) continue
+        if (signal.aborted) continue
         const attempt: Attempt = {
           worktree, revision: ++this.revision, status: 'scheduled', cancelled: false, done: Promise.resolve(),
         }

@@ -107,7 +107,7 @@ describe('forgetDeletedSessions', () => {
       share('partial', ['root', 'other']),
       share('unrelated', ['other']),
     ])
-    await forgetDeletedSessions(state, ['root', 'side'])
+    await forgetDeletedSessions(state, ['root', 'side'], new AbortController().signal)
     expect(state.stop).toHaveBeenCalledExactlyOnceWith({ shareId: 'whole' })
     expect(state.removeSessions).toHaveBeenCalledExactlyOnceWith({ shareId: 'partial', sessionIds: ['root'] })
     expect(state.forget).toHaveBeenCalledExactlyOnceWith(['root', 'side'])
@@ -117,9 +117,18 @@ describe('forgetDeletedSessions', () => {
     const state = deps([share('first', ['root']), share('second', ['root'])])
     state.stop.mockRejectedValueOnce(new Error('owner state held'))
     state.forget.mockRejectedValueOnce(new Error('registry unwritable'))
-    const failure: unknown = await forgetDeletedSessions(state, ['root']).catch((error: unknown) => error)
+    const failure: unknown = await forgetDeletedSessions(state, ['root'], new AbortController().signal).catch((error: unknown) => error)
     if (!(failure instanceof AggregateError)) throw new Error('expected an aggregate clean-up failure')
     expect(failure.errors.map(String)).toEqual(['Error: owner state held', 'Error: registry unwritable'])
     expect(state.stop).toHaveBeenCalledTimes(2)
+  })
+
+  it('starts no further step after the deletion stops waiting', async () => {
+    const state = deps([share('first', ['root']), share('second', ['root'])])
+    const signal = new AbortController()
+    state.stop.mockImplementationOnce(() => { signal.abort() })
+    await forgetDeletedSessions(state, ['root'], signal.signal)
+    expect(state.stop).toHaveBeenCalledTimes(1)
+    expect(state.forget).not.toHaveBeenCalled()
   })
 })
