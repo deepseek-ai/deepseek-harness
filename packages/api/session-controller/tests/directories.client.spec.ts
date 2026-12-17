@@ -19,7 +19,6 @@ describe('client session directory helpers', () => {
       try {
         expect(listedWorkingDirectory(sessions.list.getSnapshot(), id)).toBe('/local/project')
         expect(session.workingDirectory()).toBe('/local/project')
-        expect(session.workingDirectoryHost()).toBeNull()
         expect(session.executionWorkingDirectory()).toBe('/local/project')
 
         await sessions.setProjection(id, 'workingDirectory', '/local/worktree')
@@ -27,7 +26,6 @@ describe('client session directory helpers', () => {
         expect(session.executionWorkingDirectory()).toBe('/local/worktree')
 
         await sessions.setProjection(id, 'workingDirectoryHost', { id: 'build-box', cwd: '/srv/repo' })
-        expect(session.workingDirectoryHost()).toEqual({ id: 'build-box', cwd: '/srv/repo' })
         expect(session.executionWorkingDirectory()).toBe('/srv/repo')
         // Local directory readers remain unchanged when a remote host is selected.
         expect(session.workingDirectory()).toBe('/local/worktree')
@@ -35,7 +33,6 @@ describe('client session directory helpers', () => {
 
         // Returning to local clears the host selection and restores the local effective directory.
         await sessions.setProjection(id, 'workingDirectoryHost', null)
-        expect(session.workingDirectoryHost()).toBeNull()
         expect(session.executionWorkingDirectory()).toBe('/local/worktree')
 
         // Summary projection values take precedence over header cwd in listedWorkingDirectory.
@@ -70,7 +67,6 @@ describe('client session directory helpers', () => {
       try {
         for (const invalid of [undefined, null, 'build', { id: '', cwd: '/srv' }, { id: 'build', cwd: 123 }]) {
           await sessions.setProjection(id, 'workingDirectoryHost', invalid)
-          expect(session.workingDirectoryHost()).toBeNull()
           expect(session.executionWorkingDirectory()).toBe('/local/project')
         }
       } finally {

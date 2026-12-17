@@ -123,7 +123,6 @@ describe('list store projection', () => {
     b.svc.handleControlFrame({
       type: 'projection', sessionId: id, changes: [{ key: 'workingDirectoryHost', val: { id: 'build', cwd: '/remote' } }], seq: 1,
     })
-    expect(session.workingDirectoryHost()).toEqual({ id: 'build', cwd: '/remote' })
     expect(session.executionWorkingDirectory()).toBe('/remote')
     expect(session.workingDirectory()).toBe('/project')
   })

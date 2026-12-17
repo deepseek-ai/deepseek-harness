@@ -8,10 +8,10 @@ import type {
   AgentContext, ISessions, ProjectionsFace, SessionBinding, SessionFace, SessionListState,
   SessionEventLikeEntry, SessionLiveEventEntry, SessionSearchResultItem,
   SessionReference, SessionReferenceSource, SessionRetainFacet, SessionRetainInfo, SessionRetainOptions,
-  SessionSnapshot, SessionSummary, SessionTarget, SubmissionHandle, WorkingDirectoryHost,
+  SessionSnapshot, SessionSummary, SessionTarget, SubmissionHandle,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import { scopeIdentityOf } from '@deepseek-ai/dsh-api-session-controller/src/client/scope.ts'
-import { sessionDirectory, sessionWorkingDirectoryHost } from '@deepseek-ai/dsh-api-session-controller/src/client/sessions/directories.ts'
+import { executionDirectory, sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/src/client/sessions/directories.ts'
 import {
   EMPTY_RETAIN_INFO,
   heldFacets,
@@ -93,12 +93,8 @@ export class FixtureSession implements SessionFace {
     return sessionDirectory(this)
   }
 
-  workingDirectoryHost(): WorkingDirectoryHost | null {
-    return sessionWorkingDirectoryHost(this)
-  }
-
   executionWorkingDirectory(): string | undefined {
-    return this.workingDirectoryHost()?.cwd ?? this.workingDirectory()
+    return executionDirectory(this)
   }
 
   /** @returns the fixture Session Controller snapshot (useSession read side). */

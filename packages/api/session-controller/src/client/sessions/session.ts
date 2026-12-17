@@ -1,6 +1,5 @@
 // Sessions remain resident after creation so their open Remote sources keep running off-screen.
 
-import type { WorkingDirectoryHost } from '@deepseek-ai/dsh-working-directory/types'
 import type { Context } from '@deepseek-ai/cordis'
 import type { InboxState, InboxTarget } from '@deepseek-ai/dsh-agent/types'
 import { base64ToBytes, randomUUID } from '@deepseek-ai/dsh-util-crypto'
@@ -30,7 +29,7 @@ import { MutableSessionEventSource } from '../contract/events.ts'
 import type {
   SessionEventLike, SessionEventLikeEntry, SessionLiveEventEntry,
 } from '../contract/events.ts'
-import { sessionDirectory, sessionWorkingDirectoryHost } from './directories.ts'
+import { executionDirectory, sessionDirectory } from './directories.ts'
 import { Notifier } from './notifier.ts'
 import { isRemoteFailure } from '@deepseek-ai/dsh-api-gateway/client'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
@@ -605,12 +604,8 @@ export class Session implements SessionFace {
     return sessionDirectory(this)
   }
 
-  workingDirectoryHost(): WorkingDirectoryHost | null {
-    return sessionWorkingDirectoryHost(this)
-  }
-
   executionWorkingDirectory(): string | undefined {
-    return this.workingDirectoryHost()?.cwd ?? this.workingDirectory()
+    return executionDirectory(this)
   }
 
   // ---- Subscription API (useSyncExternalStore direct wiring) ----

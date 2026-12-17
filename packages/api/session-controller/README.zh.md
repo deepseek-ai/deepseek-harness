@@ -91,7 +91,7 @@ Client 的首次 `follow`、重连首屏与 `loadOlder()` 至少请求 50 条以
 
 客户端插件通过 `ctx.sessions.binding(sessionId)?.session` 读取已持有的 Session，不会打开会话。文件预览、聊天和工具卡片用 `session.workingDirectory()` 解析本地路径。Session 组件用 `useProjection('workingDirectory')` 订阅目录，投影没有提供字符串时回退到 `useSession(s => s.cwd)` 读取的原始项目目录。两者都缺失时目录为 `undefined`。
 
-选定 `@` 文件或文件夹时，`session.executionWorkingDirectory()` 优先使用远程执行主机的 `cwd`，否则回退到本地工作目录。`session.workingDirectoryHost()` 返回所选主机的 `{ id, cwd }`，未选择远程主机或投影无效时返回 `null`。未持有的 Session 可通过 [Workspace 路径工具](../../util/workspace-path/README.zh.md) 从列表快照读取本地目录。
+选定 `@` 文件或文件夹时，`session.executionWorkingDirectory()` 优先使用远程执行主机的 `cwd`，否则回退到本地工作目录。需要主机标识和目录的 Session 组件可以读取 `useProjection('workingDirectoryHost')`。未持有的 Session 可通过 [Workspace 路径工具](../../util/workspace-path/README.zh.md) 从列表快照读取本地目录。
 
 <a id="session-media-references"></a>
 ## 会话媒体引用

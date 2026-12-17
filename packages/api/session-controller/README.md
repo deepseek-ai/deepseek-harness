@@ -91,7 +91,7 @@ References keep local Session data, scoped Contexts, and history streams alive, 
 
 Client plugins can borrow an already retained Session through `ctx.sessions.binding(sessionId)?.session` without opening it. File previews, Chat and tool cards resolve local paths with `session.workingDirectory()`. Session components subscribe with `useProjection('workingDirectory')` and fall back to the original project directory from `useSession(s => s.cwd)` when the projection has no string value. The directory is `undefined` when neither is known.
 
-For a selected `@` file or folder, `session.executionWorkingDirectory()` uses the remote execution host’s `cwd` when selected and otherwise returns the local working directory. `session.workingDirectoryHost()` returns the selected host’s `{ id, cwd }` or `null` for local execution or an invalid projection. For unretained Sessions, the [Workspace path helpers](../../util/workspace-path/README.md) read the local directory from a list snapshot.
+For a selected `@` file or folder, `session.executionWorkingDirectory()` uses the remote execution host’s `cwd` when selected and otherwise returns the local working directory. Session components that need the host ID and directory can read `useProjection('workingDirectoryHost')`. For unretained Sessions, the [Workspace path helpers](../../util/workspace-path/README.md) read the local directory from a list snapshot.
 
 <a id="session-media-references"></a>
 ## Session media references

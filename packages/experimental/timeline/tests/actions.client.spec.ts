@@ -42,7 +42,6 @@ function fixture(running = false) {
   const prompt = vi.fn<SessionFace['prompt']>().mockResolvedValue({ ok: true, value: { accepted: true } })
   const session: SessionFace = {
     workingDirectory: () => undefined,
-    workingDirectoryHost: () => null,
     executionWorkingDirectory: () => undefined,
     sessionId: id,
     getSnapshot: () => snapshot,

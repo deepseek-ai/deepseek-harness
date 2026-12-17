@@ -7,7 +7,6 @@
  * must stub); implementation-internal wire-frame dispatch stays on the class,
  * invisible out here.
  */
-import type { WorkingDirectoryHost } from '@deepseek-ai/dsh-working-directory/types'
 import type { FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
@@ -73,8 +72,6 @@ export interface ISession {
   readonly projections: ProjectionsFace
   /** @returns The local working directory, falling back to the original project directory, or undefined if unknown. */
   workingDirectory(): string | undefined
-  /** @returns The selected remote host and directory, or null for local execution or an absent projection. */
-  workingDirectoryHost(): WorkingDirectoryHost | null
   /** @returns The selected execution host's directory, or the local working directory when no remote host is selected. */
   executionWorkingDirectory(): string | undefined
   /**

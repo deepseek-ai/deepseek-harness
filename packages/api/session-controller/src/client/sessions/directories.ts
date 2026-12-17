@@ -21,12 +21,11 @@ function isWorkingDirectoryHost(value: unknown): value is WorkingDirectoryHost {
 }
 
 /**
- * Read the non-local execution host projected for an open Session.
- * `workingDirectoryHost` is excluded from Session summaries, so only an open Session binding carries it.
- * @param session - Session whose execution-host selection is read.
- * @returns `{ id, cwd }` when a remote execution host is selected on an open Session, otherwise `null`.
+ * Resolve a selected file reference on the Session's execution host.
+ * @param session - Session that owns the reference.
+ * @returns The remote directory when selected, otherwise the local working directory.
  */
-export function sessionWorkingDirectoryHost(session: ISession): WorkingDirectoryHost | null {
-  const live: unknown = session.projections.faceOf('workingDirectoryHost').getSnapshot()
-  return isWorkingDirectoryHost(live) ? { id: live.id, cwd: live.cwd } : null
+export function executionDirectory(session: ISession): string | undefined {
+  const host = session.projections.faceOf('workingDirectoryHost').getSnapshot()
+  return isWorkingDirectoryHost(host) ? host.cwd : session.workingDirectory()
 }
