@@ -10,14 +10,14 @@ import {
 } from '@codemirror/commands'
 import { Decoration, EditorView, drawSelection, lineNumbers } from '@codemirror/view'
 import type { Command, DecorationSet } from '@codemirror/view'
-import { LanguageDescription, syntaxHighlighting } from '@codemirror/language'
-import { languages } from '@codemirror/language-data'
+import { syntaxHighlighting } from '@codemirror/language'
 import {
   closeSearchPanel, findNext, findPrevious, getSearchQuery, openSearchPanel, search, searchPanelOpen, selectNextOccurrence,
   setSearchQuery,
 } from '@codemirror/search'
 import { classHighlighter, tagHighlighter, tags } from '@lezer/highlight'
 import { languageForPath } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { grammarFor } from './grammar.ts'
 import type { CodeKeyAction } from './keys.ts'
 import { findPanel } from './search-panel.ts'
 
@@ -167,11 +167,7 @@ export class PreviewEditor {
       }),
     })
     for (const event of this.inputEvents) this.view.dom.addEventListener(event, this.cancelOnInput, { capture: true, passive: true })
-    if (hint === 'diff') return
-    // CodeMirror lists zsh as a Shell alias, but not as a filename extension.
-    const language = LanguageDescription.matchLanguageName(languages, hint === 'shellscript' ? 'shell' : hint, false)
-      ?? LanguageDescription.matchFilename(languages, options.path)
-      ?? LanguageDescription.matchFilename(languages, options.path.toLowerCase())
+    const language = grammarFor(options.path, hint)
     if (language !== null) {
       void language.load().then((support) => {
         if (!this.destroyed) this.view.dispatch({ effects: this.language.reconfigure(support) })

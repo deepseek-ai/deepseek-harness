@@ -1,4 +1,7 @@
-/** Published source, PDF, and spreadsheet chunks retain their bundled license notices. */
+/**
+ * Published source, PDF, and spreadsheet chunks retain their bundled license notices, and the code editor chunk carries
+ * only the grammars that a code-highlight suffix selects.
+ */
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -85,6 +88,14 @@ describe('published document preview licenses', () => {
       expect(client).not.toContain('class EditorView')
       expect(code).toContain('class EditorView')
       expect([...code.matchAll(/\bclass EditorState\b/gu)]).toHaveLength(1)
+      const codeMap = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.editor.js.map'], packageRoot, task.timeout)
+      const { sources } = JSON.parse(codeMap) as { sources: string[] }
+      const bundled = (module: string): boolean => sources.some(source => source.endsWith(`/node_modules/@codemirror/${module}`))
+      // The .sql suffix selects SQL, whose loader imports its grammar through a helper that every SQL dialect shares.
+      expect(bundled('lang-sql/dist/index.js')).toBe(true)
+      expect(bundled('lang-angular/dist/index.js')).toBe(false)
+      expect(bundled('legacy-modes/mode/cobol.js')).toBe(false)
+      expect(code).toContain('ui-sidebar-documentpreview: this grammar is not bundled')
       let sourceInitialized = false
       runInNewContext(code, { window: { __ModuleLoader__: { load: (registration: {
         factory: (resolve: (specifier: string) => unknown) => { PreviewEditor: unknown }
