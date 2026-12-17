@@ -58,7 +58,7 @@ kind: "package-reference"
 
 ### 用户看到什么
 
-客户端从进程级目录渲染可选条目：先按表顺序列出配置预设，再在 Auto integration 存活时列出 Auto。Auto 条目带有 `requiresConfirmation`：用户确认其风险后才能选择它，因此没有警示文案可显示的客户端不提供它。客户端把这份快照与 Session 当前值合并；不匹配的 `custom` 值可以标记当前控件，但绝不会成为可选目录行。Auto 的身份与旋钮组合（Full access 沙箱加 `ask` 审批策略）固定在本服务内部；已记录的 Auto 选择也匹配委派子会话固定的 `never` 策略。shipped 客户端的 locale 字典拥有 Auto 的 label 与 description，而配置预设保留 Host 提供的展示信息。调用方不能通过通用 contribution API 发布其他预设；他们可以从 `custom` 切换出去，但不能通过此服务选中或持久化一个具名 custom 预设。
+客户端从进程级目录渲染可选条目：先按表顺序列出配置预设，再在 Auto integration 存活时列出 Auto。Auto 条目带有 `requiresConfirmation`：用户确认其风险后才能选择它，因此没有警示文案可显示的客户端不提供它。客户端把这份快照与 Session 当前值合并；不匹配的 `custom` 值可以标记当前控件，但绝不会成为可选目录行。Auto 的身份与旋钮组合（Full access 沙箱加 `ask` 审批策略）固定在本服务内部；已记录的 Auto 选择也匹配委派子会话固定的 `never` 策略。Auto 插件的浏览器端通过客户端 `ctx.permissionModes` 注册表注册 Auto 的 label、description 与确认文案，而配置预设保留 Host 提供的展示信息。调用方不能通过通用 contribution API 发布其他预设；他们可以从 `custom` 切换出去，但不能通过此服务选中或持久化一个具名 custom 预设。
 
 ### 会话默认值
 
@@ -136,8 +136,8 @@ kind: "package-reference"
 - **只组合两个机制级旋钮**：预设选择沙箱模式和审批策略；固定 Auto integration 可以增加准入行为，但 agent（智能体）／profile 选择不属于 `PresetSpec`。
 - **`custom` 只能推导得出**：调用方可以从不匹配的旋钮组合切换出去，但无法通过此服务选中或持久化一个名为 custom 的预设。
 - **配置预设表在插件生命周期内固定**：只有固定的 Auto contribution 可以在不重新加载本服务的情况下改变实时进程目录。
-- **Auto 不能成为默认值**：它只在 integration effect 存活期间存在，并且有意不进入 `permission` 设置 schema。
-- **配置的默认值必须指向已配置预设**——移除被引用预设时，必须在同一次 Config 编辑中修改 `defaultPreset`。
+- **Auto 只在 integration 存活时可用**：integration 缺失时，已保存的 Auto 默认值回退到组合默认值，已保存的 Auto Session 拒绝发布；GUI 在 Auto 存活期间将其作为默认值提供。
+- **配置的默认值必须指向已配置预设或 Auto**——移除被引用预设时，必须在同一次 Config 编辑中修改 `defaultPreset`。
 
 <a id="dev-note"></a>
 ### 开发备注

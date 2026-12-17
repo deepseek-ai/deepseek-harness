@@ -111,7 +111,13 @@ function setup(options: {
       return () => { settingsListeners.delete(listener) }
     },
   }
-  const controller = new PermissionConfirmationController(describeFace as never, {} as never, registry, catalog)
+  const connection = { generation: createSnapshotStore({ id: 1, host: { home: '/host' } }) }
+  const controller = new PermissionConfirmationController(
+    describeFace as never,
+    { get: (name: string) => (name === 'connection' ? connection : undefined) } as never,
+    registry,
+    catalog,
+  )
   const useProjection = (_key: string, selector?: (value: unknown) => unknown) =>
     bindSnapshotSelector(selection)(state => (selector ?? (value => value))(state.value))
   const select = vi.fn(options.select ?? (() => Promise.resolve(true)))

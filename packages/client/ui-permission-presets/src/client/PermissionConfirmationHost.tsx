@@ -5,7 +5,7 @@
  * the `permission.confirmation.content` keyed slot, the consent checkbox, and
  * the persistent "don't ask again" checkbox.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { RiskConfirmation } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime,
@@ -56,6 +56,13 @@ export interface PermissionConfirmationHostInjected {
   cancel: () => void
 }
 
+/** Checkbox answers tied to the dialog they were made in. */
+interface DialogChecks {
+  readonly pending: PendingPermissionConfirmation
+  readonly acknowledged: boolean
+  readonly remembered: boolean
+}
+
 /** Complete props for {@link PermissionConfirmationHost}. */
 export type PermissionConfirmationHostProps =
   PropsRuntime<'shell.overlay'>
@@ -80,13 +87,26 @@ export function PermissionConfirmationHost({
   const pending = usePendingConfirmation(state => state)
   const modes = usePermissionModes(map => map)
   const skipState = usePermissionSkip(state => state)
-  const [acknowledged, setAcknowledged] = useState(false)
-  const [remembered, setRemembered] = useState(false)
+  const [checks, setChecks] = useState<DialogChecks | null>(null)
+  // A replacement dialog starts unchecked in its first frame instead of reading the previous answers.
+  const current = pending !== null && checks?.pending === pending ? checks : null
+  const acknowledged = current?.acknowledged ?? false
+  const remembered = current?.remembered ?? false
 
-  useEffect(() => {
-    setAcknowledged(false)
-    setRemembered(false)
+  const updateChecks = useCallback((change: Partial<Pick<DialogChecks, 'acknowledged' | 'remembered'>>): void => {
+    const dialog = pending
+    if (dialog === null) return
+    setChecks((previous) => {
+      const base = previous?.pending === dialog ? previous : { pending: dialog, acknowledged: false, remembered: false }
+      return { ...base, ...change }
+    })
   }, [pending])
+  const onAcknowledgedChange = useCallback((value: boolean): void => {
+    updateChecks({ acknowledged: value })
+  }, [updateChecks])
+  const onRememberedChange = useCallback((value: boolean): void => {
+    updateChecks({ remembered: value })
+  }, [updateChecks])
 
   const onConfirm = useCallback((): void => {
     confirm(remembered)
@@ -98,8 +118,8 @@ export function PermissionConfirmationHost({
   const allowSkip = confirmation !== undefined && confirmation.allowSkip !== false && skipState.writable
   const rememberLabel = t('confirm.dontRemind')
   const remember = useMemo(
-    () => (allowSkip ? { label: rememberLabel, checked: remembered, onChange: setRemembered } : undefined),
-    [allowSkip, rememberLabel, remembered],
+    () => (allowSkip ? { label: rememberLabel, checked: remembered, onChange: onRememberedChange } : undefined),
+    [allowSkip, rememberLabel, remembered, onRememberedChange],
   )
 
   if (pending === null || confirmation === undefined) return null
@@ -118,7 +138,7 @@ export function PermissionConfirmationHost({
       closeLabel={t('close')}
       confirmLabel={confirmation.confirmLabel}
       acknowledged={acknowledged}
-      onAcknowledgedChange={setAcknowledged}
+      onAcknowledgedChange={onAcknowledgedChange}
       onCancel={cancel}
       onConfirm={onConfirm}
     >

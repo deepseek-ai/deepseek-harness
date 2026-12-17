@@ -58,7 +58,7 @@ Switching to Auto first runs its synchronous admission check; every preset switc
 
 ### What users see
 
-Clients render selectable entries from the process catalog: configured presets in table order followed by Auto while its integration is live. The Auto entry carries `requiresConfirmation`: a user selects it only after acknowledging its risk, so a client without a warning to show does not offer it. They join that snapshot with the Session's current value; an unmatched `custom` value may label the current control but never appears as a selectable catalog row. Auto's identity and knob bundle, Full access sandbox with the `ask` approval policy, are fixed inside this service; a recorded Auto selection also matches the `never` policy that delegated children pin. The shipped client locale dictionaries own Auto's label and description, while configured presets retain Host-supplied presentation. Callers cannot publish another preset through a generic contribution API, and they can switch away from `custom` but cannot select or persist a named custom preset through this service.
+Clients render selectable entries from the process catalog: configured presets in table order followed by Auto while its integration is live. The Auto entry carries `requiresConfirmation`: a user selects it only after acknowledging its risk, so a client without a warning to show does not offer it. They join that snapshot with the Session's current value; an unmatched `custom` value may label the current control but never appears as a selectable catalog row. Auto's identity and knob bundle, Full access sandbox with the `ask` approval policy, are fixed inside this service; a recorded Auto selection also matches the `never` policy that delegated children pin. The Auto plugin's browser half registers Auto's label, description, and confirmation copy through the client `ctx.permissionModes` registry, while configured presets retain Host-supplied presentation. Callers cannot publish another preset through a generic contribution API, and they can switch away from `custom` but cannot select or persist a named custom preset through this service.
 
 ### Session defaults
 
@@ -136,8 +136,8 @@ These limits define what the preset service does not offer. They are current pac
 - **Only two mechanism knobs are bundled** — presets select sandbox mode and approval policy; the fixed Auto integration adds admission behavior, but an agent/profile choice is not part of `PresetSpec`.
 - **`custom` is derived-only** — callers can switch away from an unmatched knob combination but cannot target or persist a named custom preset through this service.
 - **The configured preset table is fixed for the plugin lifetime** — only the fixed Auto contribution can change the live process catalog without reloading this service.
-- **Auto cannot become a default** — it exists only while its integration effect is live and is intentionally absent from the `permission` settings schema.
-- **Configured defaults must name a configured preset** — removing a referenced preset requires changing `defaultPreset` in the same Config edit.
+- **Auto is available only while its integration is live** — a stored Auto default falls back to the composed default when the integration is absent, and a stored Auto Session refuses publication; the GUI offers Auto as a default while live.
+- **Configured defaults must name a configured preset or Auto** — removing a referenced preset requires changing `defaultPreset` in the same Config edit.
 
 <a id="dev-note"></a>
 ### Dev Note

@@ -27,7 +27,8 @@ const AUTO: PresetOption = { value: 'auto', name: 'auto', requiresConfirmation: 
 
 /** Controller + confirmation controller sharing one real mirror over the scripted context. */
 function derivedFixture(remote: { settings: object }, withRegistry = true, defaultOptions = [...BUILT_IN, AUTO]) {
-  const ctx = { remote } as never
+  const connection = { generation: createSnapshotStore({ id: 1, host: { home: '/host' } }) }
+  const ctx = { get: (name: string) => (name === 'connection' ? connection : undefined), remote } as never
   const mirror = new SettingsDescribeMirror(ctx)
   const registry = withRegistry ? buildRegistry() : createPermissionModeRegistry()
   const catalog: PermissionCatalog = { options: [], defaultPreset: 'read-only', defaultOptions }

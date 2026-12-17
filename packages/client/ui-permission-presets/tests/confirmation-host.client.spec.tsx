@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId, SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ConnectionGeneration } from '@deepseek-ai/dsh-client-connection/client'
 import type { PresetOption } from '@deepseek-ai/dsh-permission-presets/client'
 import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/client/settings-mirror.ts'
 import {
@@ -55,6 +56,10 @@ function registerAuto(registry: PermissionModeRegistry): () => void {
   return registry.register('auto', () => ({ label: 'Auto', confirmation: AUTO_CONFIRMATION }))
 }
 
+function generationOf(id: number): ConnectionGeneration {
+  return { id, host: { home: `/host-${String(id)}` } }
+}
+
 /** A controller over a settings mirror, a catalog of `options`, and an empty mode registry. */
 async function bench(input: {
   skipConfirmations?: SettingsNamespaceView['value']
@@ -64,13 +69,18 @@ async function bench(input: {
 } = {}) {
   const mutate = vi.fn(input.mutate ?? ((_ns: string, ops: { value: string[] }[]) =>
     Promise.resolve({ ok: true as const, value: permissionView(ops[0]!.value, 2) })))
+  const generation = createSnapshotStore<ConnectionGeneration | undefined>(generationOf(1))
+  let describeFails = false
   const ctx = {
+    get: (name: string) => (name === 'connection' ? { generation } : undefined),
     remote: {
       settings: {
-        describe: () => Promise.resolve({
-          ok: true as const,
-          value: { writable: input.writable ?? true, hasDocument: true, namespaces: [permissionView(input.skipConfirmations ?? [])] },
-        }),
+        describe: () => describeFails
+          ? Promise.resolve({ ok: false as const, error: { code: 'unavailable', message: 'host unreachable' } })
+          : Promise.resolve({
+            ok: true as const,
+            value: { writable: input.writable ?? true, hasDocument: true, namespaces: [permissionView(input.skipConfirmations ?? [])] },
+          }),
         mutate,
       },
     },
@@ -83,7 +93,10 @@ async function bench(input: {
     value: { options: [...options], defaultOptions: [...options], defaultPreset: 'workspace-write' },
   })
   const controller = new PermissionConfirmationController(mirror, ctx, registry, catalog)
-  return { controller, registry, catalog, mutate }
+  return {
+    controller, registry, catalog, mutate, mirror, generation,
+    setDescribeFails: (failing: boolean) => { describeFails = failing },
+  }
 }
 
 function mountHost(
@@ -315,5 +328,54 @@ describe('PermissionConfirmationController and PermissionConfirmationHost', () =
     await duplicate.controller.persistSkip('auto')
     expect(duplicate.mutate).not.toHaveBeenCalled()
     duplicate.controller.dispose()
+  })
+
+  it('drops the mirrored opt-out when the connection generation changes or a settings refresh fails', async () => {
+    const b = await bench({ skipConfirmations: ['auto'] })
+    registerAuto(b.registry)
+    expect(b.controller.skipState.getSnapshot().skipped.has('auto')).toBe(true)
+    expect(await b.controller.ask(session('auto'))).toEqual(CONFIRMED)
+
+    b.generation.set(generationOf(2))
+    expect(b.controller.skipState.getSnapshot()).toEqual({ skipped: new Set(), writable: false })
+    const replaced = b.controller.ask(session('auto'))
+    expect(b.controller.pending.getSnapshot()).not.toBeNull()
+    b.controller.confirm(false)
+    expect(await replaced).toEqual(CONFIRMED)
+    b.controller.dispose()
+
+    const failed = await bench({ skipConfirmations: ['auto'] })
+    registerAuto(failed.registry)
+    failed.setDescribeFails(true)
+    await failed.mirror.load()
+    expect(failed.mirror.getSnapshot().error).not.toBeNull()
+    expect(failed.controller.skipState.getSnapshot()).toEqual({ skipped: new Set(), writable: false })
+    await failed.controller.persistSkip('auto')
+    expect(failed.mutate).not.toHaveBeenCalled()
+    const asked = failed.controller.ask(session('auto'))
+    expect(failed.controller.pending.getSnapshot()).not.toBeNull()
+    failed.controller.cancel()
+    expect(await asked).toEqual(DECLINED)
+    failed.controller.dispose()
+  })
+
+  it('starts a replacement dialog with unchecked boxes', async () => {
+    const b = await bench()
+    registerAuto(b.registry)
+    mountHost(b)
+    let first!: ReturnType<typeof b.controller.ask>
+    act(() => { first = b.controller.ask(session('auto')) })
+    const acknowledge = screen.getByRole('checkbox', { name: 'I understand the risks and want to continue' }) as HTMLInputElement
+    fireEvent.click(acknowledge)
+    expect(acknowledge.checked).toBe(true)
+
+    let second!: ReturnType<typeof b.controller.ask>
+    act(() => { second = b.controller.ask(session('auto', 's2' as SessionId)) })
+    expect(await first).toEqual(DECLINED)
+    const replacement = screen.getByRole('checkbox', { name: 'I understand the risks and want to continue' }) as HTMLInputElement
+    expect(replacement.checked).toBe(false)
+    b.controller.cancel()
+    expect(await second).toEqual(DECLINED)
+    b.controller.dispose()
   })
 })

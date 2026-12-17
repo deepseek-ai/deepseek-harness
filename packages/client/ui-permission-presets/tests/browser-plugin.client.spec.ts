@@ -30,7 +30,8 @@ import {
 } from '../src/client/PermissionRow.tsx'
 import { PermissionSelect } from '../src/client/PermissionSelect.tsx'
 import type { PermissionSelectInjected } from '../src/client/PermissionSelect.tsx'
-import { apply, inject, resolveModeConfirmation, resolveModePresentation } from '../src/client/index.ts'
+import { apply, inject } from '../src/client/index.ts'
+import { resolveModeConfirmation, resolveModePresentation } from '../src/client/registry.ts'
 import { accessEn, accessZh } from '../src/client/locales.ts'
 
 const sid = (k: string): SessionId => k as SessionId

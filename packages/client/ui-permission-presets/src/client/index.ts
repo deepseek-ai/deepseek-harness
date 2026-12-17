@@ -72,9 +72,6 @@ export type {
   PermissionModeResolver,
 } from './registry.ts'
 export type { PermissionSettingsState } from './settings-store.ts'
-export {
-  createPermissionModeRegistry, isModeSelectable, resolveModeConfirmation, resolveModePresentation,
-} from './registry.ts'
 
 /** Required services (cordis fiber inject). */
 export const inject = [

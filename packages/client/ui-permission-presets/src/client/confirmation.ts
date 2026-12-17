@@ -4,6 +4,7 @@
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -76,6 +77,7 @@ export class PermissionConfirmationController {
   /** Settles the promise of the open dialog; undefined while none is open. */
   private answer: ((answer: PermissionConfirmationAnswer) => void) | undefined
   private readonly stopDescribe: () => void
+  private readonly stopGeneration: () => void
   private readonly stopRegistry: () => void
   private readonly stopCatalog: () => void
   private disposed = false
@@ -96,6 +98,10 @@ export class PermissionConfirmationController {
     this.skipState = this.skipStore
     this.syncSkipState()
     this.stopDescribe = this.describeFace.subscribe(() => { this.syncSkipState() })
+    // The mirror keeps serving the previous Host's view until a refresh lands;
+    // an opt-out from one Host must not authorize a switch on another.
+    const connection = ctx.get('connection') as ConnectionHandle
+    this.stopGeneration = connection.generation.subscribe(() => { this.skipStore.set(EMPTY_SKIP_STATE) })
     this.stopRegistry = this.registry.store.subscribe(() => { this.revalidate() })
     this.stopCatalog = this.catalog.subscribe(() => { this.revalidate() })
   }
@@ -161,6 +167,7 @@ export class PermissionConfirmationController {
   async persistSkip(preset: string): Promise<void> {
     if (this.disposed) return
     const mirrored = this.describeFace.getSnapshot()
+    if (mirrored.error !== null) return
     const view = mirrored.view?.namespaces.find(entry => entry.ns === PERMISSION_SETTINGS_NS)
     if (view === undefined || mirrored.view?.writable !== true) return
     const edit = skipConfirmationEdit(view.value, preset)
@@ -185,6 +192,7 @@ export class PermissionConfirmationController {
   dispose(): void {
     this.disposed = true
     this.stopDescribe()
+    this.stopGeneration()
     this.stopRegistry()
     this.stopCatalog()
     this.settle(DECLINED)
@@ -226,14 +234,16 @@ export class PermissionConfirmationController {
 
   private syncSkipState(): void {
     const mirrored = this.describeFace.getSnapshot()
-    const view = mirrored.view?.namespaces.find(entry => entry.ns === PERMISSION_SETTINGS_NS)
-    if (view === undefined) {
+    // A failed refresh keeps serving the held view; only an error-free view backs a skip decision.
+    const fresh = mirrored.error === null ? mirrored.view : undefined
+    const view = fresh?.namespaces.find(entry => entry.ns === PERMISSION_SETTINGS_NS)
+    if (fresh === undefined || view === undefined) {
       this.skipStore.set(EMPTY_SKIP_STATE)
       return
     }
     this.skipStore.set({
       skipped: new Set(readSkipConfirmations(view.value)),
-      writable: mirrored.view?.writable === true,
+      writable: fresh.writable,
     })
   }
 }
