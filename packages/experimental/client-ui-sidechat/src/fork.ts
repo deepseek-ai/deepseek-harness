@@ -149,7 +149,9 @@ async function sideComposition(
  * input, clears inherited todos and goals, and leaves plan mode before
  * publication. A subagent cannot be the source, as the child would inherit the
  * delegated approval policy and preset without the delegation; neither can a
- * side conversation, as side conversations do not nest.
+ * side conversation, as side conversations do not nest. A source whose
+ * deletion is in progress is refused, and a child that a deletion froze its
+ * member set before is removed again instead of outliving it.
  * @param ctx - Host context carrying the Session, query, Agent, model, and Workspace services.
  * @param sessionId - source Session.
  * @param titlePrefix - non-empty base label for the initial title.
@@ -165,6 +167,9 @@ export async function forkSideConversation(
   titlePrefix: string,
   onCreated?: (sessionId: SessionId, handle: AgentHandle) => void,
 ): Promise<{ sessionId: SessionId; handle: AgentHandle }> {
+  if (ctx.workspaceRegistry.deletingSessionIds.includes(sessionId)) {
+    throw new RemoteError('session/deleting', `session "${sessionId}" is being deleted`, { sessionId })
+  }
   let observed: SessionObservation
   try {
     observed = await ctx.sessionQuery.observeSession(sessionId)
@@ -228,6 +233,19 @@ export async function forkSideConversation(
     throw new RemoteError('gateway/internal', `failed to fork session "${sessionId}": ${String(error)}`, {})
   }
   onCreated?.(childId, handle)
+  // The deletion set is frozen before the release wait, so a side conversation
+  // published afterwards is unknown to it; remove it here rather than let the
+  // source's history outlive its deletion.
+  if (ctx.workspaceRegistry.deletingSessionIds.includes(sessionId)) {
+    try {
+      await ctx.workspaceRegistry.deleteSession(childId)
+    } catch (error) {
+      ctx.logger.warn(
+        `sidechat: removing side conversation "${childId}" of deleting session "${sessionId}" failed: ${String(error)}`,
+      )
+    }
+    throw new RemoteError('session/deleting', `session "${sessionId}" is being deleted`, { sessionId })
+  }
   /* jscpd:ignore-start -- the attachment and its failure match the Session Controller's fork, whose
    * implementation is private to it; the side fork is a copy of that fork with its own cut. */
   if (workspace !== undefined) {

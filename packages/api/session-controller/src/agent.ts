@@ -84,7 +84,7 @@ interface ApiSessionComposition {
 }
 
 /** Failures produced while resolving one ordinary Session identity to its live Agent. */
-export type ApiSessionAgentError = RemoteError<'session/not-found' | 'session/agent-busy' | 'session/writer-held' | 'gateway/internal'>
+export type ApiSessionAgentError = RemoteError<'session/not-found' | 'session/agent-busy' | 'session/writer-held' | 'session/deleting' | 'gateway/internal'>
 
 /** Result of resolving one ordinary Session identity to its live Agent. */
 export type ApiSessionAgentResult =
@@ -151,6 +151,8 @@ export class ApiSessionAgentController {
 
   /**
    * Resolve or resume one ordinary Session, deduplicating concurrent resumes.
+   * A Session whose deletion is in progress is refused before a resume takes
+   * its write lock, so a reconnect cannot make the deletion fail.
    * @param sessionId - ordinary Session identity.
    * @returns the live Agent or a stable Session-domain failure.
    */
@@ -176,6 +178,11 @@ export class ApiSessionAgentController {
     const attached = this.ctx.sessions.get(sessionId)
     if (attached !== undefined && hasApiSessionSubagentOwner(attached)) {
       return { error: apiSessionSubagentOwnershipError(sessionId) }
+    }
+    if (this.ctx.workspaceRegistry.deletingSessionIds.includes(sessionId)) {
+      return {
+        error: new RemoteError('session/deleting', `session "${sessionId}" is being deleted`, { sessionId }),
+      }
     }
 
     let resume = this.resumes.get(sessionId)

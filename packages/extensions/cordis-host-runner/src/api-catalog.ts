@@ -6482,6 +6482,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the complete committed workspace order.',
       },
       {
+        signature: 'isSessionBlocked(sessionId: SessionId): boolean',
+        description: 'Whether a Session must not start or resume work: it is archived, or its permanent deletion is in progress. Admission gates ask this instead of reading either set, so archive and deletion share one blocking decision while their views stay separate — the archive set never lists a Session being deleted.',
+        parameters: [{ name: 'sessionId', description: 'The Session to test.' }],
+        returns: 'whether the Session is archived or marked for deletion.',
+      },
+      {
         signature: 'archiveSession(sessionId: SessionId, options: ArchiveSessionOptions = {}): Promise<void>',
         description: 'Archive one session durably. The session must exist (live or in session persistence); its workspace accounting — or lack of one — is irrelevant. Without `stopActivity` the session must also be inactive: the `workspace/session-activity` waterfall is asked once, and any reported activity rejects with WorkspaceActiveSessionError before anything is written. With `stopActivity` the archive is written without an activity check, and the `workspace/session-stop` providers are then asked to stop the session\'s work: the durable archive set is what a provider\'s `agent/pre-step` gate reads, so every wake the stops induce is already blocked. Archiving drops the session\'s pin in the same durable write (pinning and archival are mutually exclusive). An already archived id resolves without writing, asking, or stopping.',
         parameters: [{ name: 'sessionId', description: 'The session to archive.' }, { name: 'options', description: 'Whether running work is stopped instead of refusing.' }],
@@ -6513,7 +6519,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'deleteSession(sessionId: SessionId): Promise<readonly SessionId[]>',
-        description: 'Permanently delete one Session together with its subagent and side-conversation descendants, removing their stored history and every registry reference. Deletions run one at a time, outside the queue of other registry writes.\n\nBefore anything is written the root must exist and must not be a subagent, session persistence must support deletion, and no member may be write-held by another process. The registry then durably archives and unpins every member under a deletion marker, dispatches `workspace/session-release` and waits up to `deleteReleaseTimeoutMs`, takes each member\'s write lock, dispatches `workspace/session-deleting`, and removes the stored history. Finalization always runs afterwards: deleted members leave the header index, their Workspace accounts, and the archive set; surviving members return to their previous archive state. `workspace/session-deleted` announces the members that finalize as gone, which is a subset of the set when some member survives. The deletion dispatches neither `workspace/session-stop` nor `workspace/session-archived`, and asks no `workspace/session-activity` provider.',
+        description: 'Permanently delete one Session together with its subagent and side-conversation descendants, removing their stored history and every registry reference. Deletions run one at a time, outside the queue of other registry writes.\n\nBefore anything is written the root must exist and must not be a subagent, session persistence must support deletion, and no member may be write-held by another process. The registry then writes a durable deletion marker and unpins every member; the marker alone keeps the members from starting work, and the archive set is never changed. It dispatches `workspace/session-release` and waits up to `deleteReleaseTimeoutMs`, takes each member\'s write lock, dispatches `workspace/session-deleting`, and removes the stored history. Finalization always runs afterwards: deleted members leave the header index, their Workspace accounts, and any archive or pin entry they held; surviving members keep their prior archive state. `workspace/session-deleted` announces the members that finalize as gone, which is a subset of the set when some member survives. The deletion dispatches neither `workspace/session-stop` nor `workspace/session-archived`, and asks no `workspace/session-activity` provider.',
         parameters: [{ name: 'sessionId', description: 'The Session to delete.' }],
         returns: 'the deleted Session ids, root first.',
         throws: ['{WorkspaceUnknownSessionError} when the root does not exist.', '{WorkspaceSessionDeleteOriginError} when the root is a subagent.', '{WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.', '{WorkspaceSessionInUseError} when another process holds a member\'s write lock.', '{WorkspaceSessionDeleteFailedError} when the deletion fails after its marker was written.'],
@@ -7725,7 +7731,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ApiSessionAgentError',
-    declaration: 'export type ApiSessionAgentError = RemoteError<\'session/not-found\' | \'session/agent-busy\' | \'session/writer-held\' | \'gateway/internal\'>;',
+    declaration: 'export type ApiSessionAgentError = RemoteError<\'session/not-found\' | \'session/agent-busy\' | \'session/writer-held\' | \'session/deleting\' | \'gateway/internal\'>;',
   },
   {
     name: 'ApiSessionAgentResult',

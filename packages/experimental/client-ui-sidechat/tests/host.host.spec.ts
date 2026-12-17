@@ -63,7 +63,7 @@ async function harness(): Promise<Harness> {
   // The fork's services; `fork.host.spec.ts` exercises them.
   ctx.provide('sessionQuery', {} as never)
   ctx.provide('agentDefaultModel', {} as never)
-  ctx.provide('workspaceRegistry', {} as never)
+  ctx.provide('workspaceRegistry', { deletingSessionIds: [] } as never)
   const warnings: string[] = []
   vi.spyOn(ctx.logger, 'warn').mockImplementation((message: string) => { warnings.push(message) })
   const sidechatFiber = ctx.plugin(SidechatController)
@@ -327,7 +327,7 @@ describe('side conversation Host half', () => {
       },
     } as never)
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) } as never)
-    ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
+    ctx.provide('workspaceRegistry', { deletingSessionIds: [], list: () => [], archivedSessionIds: [] } as never)
     vi.spyOn(ctx.agents, 'create').mockImplementation(async (options) => {
       const created = await started(ctx, options.sessionId, {
         origin: 'side',

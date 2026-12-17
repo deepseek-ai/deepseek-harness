@@ -59,6 +59,7 @@ function harness(options: StackOptions = {}) {
     mount: async (_agentCtx: unknown, id: string) => ({ id }),
   } as never)
   ctx.provide('workspaceRegistry', {
+    deletingSessionIds: [],
     create: async () => ({
       path: '/workspace',
       attachSession: async () => {},

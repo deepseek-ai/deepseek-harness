@@ -201,6 +201,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   /** The deletion awaiting the user's confirmation; the delete confirmation dialog reads and settles it. */
   readonly deleteRequest = createSnapshotStore<SessionDeleteConfirmRequest | null>(null)
   private mainReference: SessionReference | undefined
+  private mainWatcher: (() => void) | undefined
   private readonly recentViews: RecentSessionViews
   private restorationNavigation: AbortSignal | undefined
 
@@ -450,7 +451,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   }
 
   requestSessionDelete(sessionId: SessionId): void {
-    this.deleteRequest.set({ sessionId })
+    const displayTitle = this.sessions.list.getSnapshot().byId[sessionId]?.displayTitle ?? sessionId
+    this.deleteRequest.set({ sessionId, displayTitle })
   }
 
   async archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[]> {
@@ -590,9 +592,25 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     return true
   }
 
+  /**
+   * Clear the main view once its Session reports that the Host no longer has
+   * it. A deletion that completes while the client is disconnected leaves no
+   * list frame to reconcile against, so the open attempt's failure is the
+   * signal that the stored history is gone.
+   * @param reference - the main-view retention the report belongs to.
+   */
+  private clearMissingMain(reference: SessionReference): void {
+    if (this.mainReference !== reference) return
+    const snapshot = reference.binding.session.getSnapshot()
+    if (snapshot.openState !== 'error' || snapshot.openError?.code !== 'session/not-found') return
+    this.clearMain()
+  }
+
   private clearMain(): void {
     const previous = this.mainReference
     this.mainReference = undefined
+    this.mainWatcher?.()
+    this.mainWatcher = undefined
     this.selection.set({})
     this.recentViews.show(undefined)
     previous?.release()
@@ -627,6 +645,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     }
     const previous = this.mainReference
     this.mainReference = reference
+    this.mainWatcher?.()
+    this.mainWatcher = reference.binding.session.subscribe(() => { this.clearMissingMain(reference) })
     // Both main references are held here, so the previous Session moves to the recent views without a gap.
     this.recentViews.show(reference.sessionId)
     previous?.release()

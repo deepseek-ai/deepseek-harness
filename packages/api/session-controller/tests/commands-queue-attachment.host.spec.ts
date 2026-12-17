@@ -107,7 +107,7 @@ async function commandHarness(
     cancel,
   } satisfies Agent
   await registerTestAgent(ctx, agent)
-  ctx.provide('workspaceRegistry', { get: () => undefined, list: () => [] } as never)
+  ctx.provide('workspaceRegistry', { deletingSessionIds: [], get: () => undefined, list: () => [] } as never)
   ctx.provide('agentDefaultModel', {
     currentSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
     saveSelection: () => Promise.resolve(),

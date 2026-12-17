@@ -93,7 +93,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   }))
   const renameSession = vi.fn(async (title: string) => ({ ok: true, value: { title, seq: 1 } }))
   const history = createSnapshotStore<Pick<SessionSnapshot, 'openState' | 'subagent'>>({ openState: 'open', subagent: null })
-  const session = { rename: renameSession, getSnapshot: () => history.getSnapshot() }
+  const session = { rename: renameSession, getSnapshot: () => history.getSnapshot(), subscribe: () => () => {} }
   const binding = vi.fn((_id: string) => ({ session }))
   const retainedIds = new Map<string, number>()
   const scope = vi.fn((id: string) => retainedIds.has(id) ? ctx : undefined)
@@ -652,14 +652,14 @@ describe('ui-workspace apply', () => {
     const toast = faceOf(entry(b.slots, 'shell.overlay', 'workspace.row-toast')) as RowToastInjected
     const menu = b.ctx.contextMenus.resolve({ kind: 'session', value: { sessionId: sid('doomed'), displayTitle: 'Doomed' } })
     menu.select('session.delete/delete')
-    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'doomed' })
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'doomed', displayTitle: 'doomed' })
     expect(deleteSession).not.toHaveBeenCalled()
     confirm.settleSessionDelete()
     expect(confirm.hooks.deleteRequest.getSnapshot()).toBeNull()
     // Another plugin's menu asks through the service and raises the same confirmation; a later request replaces it.
     b.ctx.uiWorkspace.requestSessionDelete(sid('side'))
     b.ctx.uiWorkspace.requestSessionDelete(sid('doomed'))
-    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'doomed' })
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'doomed', displayTitle: 'doomed' })
     confirm.settleSessionDelete()
     expect(deleteSession).not.toHaveBeenCalled()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})

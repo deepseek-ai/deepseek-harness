@@ -9,7 +9,7 @@ import type {
 import { WorkspaceRegistry, WorkspaceSessionDeleteFailedError } from '@deepseek-ai/dsh-workspace'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { agentFor, boundTask, gatedScheduleBackend, harness, seededTask, seedTasks, taskTable } from './harness.ts'
+import { agentFor, boundTask, gatedScheduleBackend, harness, seededTask, seedTasks, storedSession, taskTable } from './harness.ts'
 import { MemoryMediaPool } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import { createAfterScheduleRecord } from '../src/domain.ts'
 import type { ScheduleId } from '../src/types.ts'
@@ -209,6 +209,60 @@ describe('workspace/session-deleted', () => {
 
     await expect(test.service.run({ id: brandString<ScheduleId>('once') })).rejects.toThrow('does not exist')
     expect([...taskTable(test.ctx).keys()]).toEqual([])
+  })
+
+  it('removes stored tasks of missing Sessions on load while keeping new targets and tasks whose read failed', async () => {
+    const gone = sid('gone')
+    const kept = sid('kept')
+    const unreadable = sid('unreadable')
+    const stat = vi.fn(async (sessionId: SessionId) => {
+      if (sessionId === unreadable) throw new Error('storage unavailable')
+      return sessionId === gone ? undefined : storedSession(sessionId)
+    })
+    const warn = vi.fn()
+    const test = await harness({
+      persistence: { stat },
+      beforeService: (ctx, facility) => {
+        vi.spyOn(ctx.logger, 'warn').mockImplementation(warn)
+        return seedTasks(facility, [
+          boundTask(gone, rule('active')),
+          boundTask(gone, rule('paused'), { status: 'paused' }),
+          boundTask(kept, rule('kept')),
+          boundTask(unreadable, rule('unreadable')),
+          seededTask(rule('fresh'), { kind: 'new', create: {} }),
+          seededTask(rule('reserved'), { kind: 'new_once', sessionId: gone, create: {} }),
+        ])
+      },
+    })
+    tests.push(test)
+
+    expect([...taskTable(test.ctx).keys()].sort()).toEqual(['fresh', 'kept', 'unreadable'])
+    expect(stat.mock.calls.map(([sessionId]) => sessionId).sort()).toEqual([gone, kept, unreadable])
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('storage unavailable'))
+  })
+
+  it('logs and keeps the task when the load-time clean-up batch fails', async () => {
+    const pool = new MemoryMediaPool()
+    const backend = gatedScheduleBackend(pool, {
+      deleteRecords: async (table) => {
+        if (table === 'tasks') throw new Error('batch unavailable')
+      },
+    })
+    const gone = sid('gone')
+    const warn = vi.fn()
+    const test = await harness({
+      pool,
+      backend,
+      persistence: { stat: async () => undefined },
+      beforeService: (ctx, facility) => {
+        vi.spyOn(ctx.logger, 'warn').mockImplementation(warn)
+        return seedTasks(facility, [boundTask(gone, rule('active'))])
+      },
+    })
+    tests.push(test)
+
+    expect([...taskTable(test.ctx).keys()]).toEqual(['active'])
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('batch unavailable'))
   })
 
   it('withdraws the listener with the plugin', async () => {

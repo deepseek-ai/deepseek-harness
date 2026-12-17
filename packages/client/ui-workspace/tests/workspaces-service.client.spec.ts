@@ -137,6 +137,7 @@ class MutableSource<T> {
 interface RetainedSession {
   readonly reference: SessionReference
   readonly release: ReturnType<typeof vi.fn<() => void>>
+  readonly snapshot: MutableSource<{ readonly openState: string; readonly openError: { readonly code: string } | null }>
 }
 
 class FakeSessions implements ISessions {
@@ -148,7 +149,13 @@ class FakeSessions implements ISessions {
   readonly retain = vi.fn<ISessions['retain']>((target) => {
     const release = vi.fn<() => void>()
     const sessionId = typeof target === 'string' ? target : target.childSessionId
-    const binding = { sessionId } as SessionReference['binding']
+    const snapshot = new MutableSource<{ readonly openState: string; readonly openError: { readonly code: string } | null }>({ openState: 'open', openError: null })
+    // The fake keeps its listeners after unsubscribe so the spec can report from a replaced reference.
+    const session = {
+      subscribe: (listener: () => void) => { snapshot.subscribe(listener); return () => {} },
+      getSnapshot: () => snapshot.getSnapshot(),
+    }
+    const binding = { sessionId, session } as never
     const reference: SessionReference = {
       sessionId,
       binding,
@@ -156,7 +163,7 @@ class FakeSessions implements ISessions {
       release,
       [Symbol.dispose]: release,
     }
-    this.retained.push({ reference, release })
+    this.retained.push({ reference, release, snapshot })
     return reference
   })
   readonly subagentAddress = vi.fn<ISessions['subagentAddress']>()
@@ -1749,6 +1756,25 @@ describe('UiWorkspaceService', () => {
     b.uiWorkspace.openSession({ parentSessionId: sid('root'), childSessionId: sid('child'), mode: 'continuable' })
     b.workspaces.list.set({ ...workspaceState(), deletingSessionIds: [sid('root'), sid('child')] })
     expect(b.sessions.retained[1]!.release).toHaveBeenCalledOnce()
+  })
+
+  it('clears the main view when the open Session reports that the Host no longer stores it', () => {
+    const b = bench()
+    b.uiWorkspace.openSession(sid('current'))
+    b.sessions.retained[0]!.snapshot.set({ openState: 'error', openError: { code: 'session/not-found' } })
+    expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
+    expect(b.selectPanel).toHaveBeenCalledTimes(2)
+
+    b.uiWorkspace.openSession(sid('other'))
+    b.sessions.retained[1]!.snapshot.set({ openState: 'error', openError: { code: 'session/not-found' } })
+    expect(b.sessions.retained[1]!.release).toHaveBeenCalledOnce()
+    // A failure other than a missing Session keeps the view and its open error.
+    b.uiWorkspace.openSession(sid('broken'))
+    b.sessions.retained[2]!.snapshot.set({ openState: 'error', openError: { code: 'gateway/internal' } })
+    expect(b.sessions.retained[2]!.release).not.toHaveBeenCalled()
+    // A stale report from a reference already replaced does not clear the current view.
+    b.sessions.retained[1]!.snapshot.set({ openState: 'error', openError: { code: 'session/not-found' } })
+    expect(b.sessions.retained[2]!.release).not.toHaveBeenCalled()
   })
 
   it('forwards deletion and clears the selection only when the deletion removed the selected Session', async () => {

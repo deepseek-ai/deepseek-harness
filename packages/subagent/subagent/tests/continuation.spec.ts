@@ -2164,7 +2164,7 @@ describe('continuable child ownership', () => {
     const { ctx, parent } = await setupWith(adapter)
     parkParent(ctx, parent)
     const archived: SessionId[] = []
-    ctx.provide('workspaceRegistry', { get archivedSessionIds() { return archived }, isSessionBlocked: (id: SessionId) => archived.includes(id) } as never)
+    ctx.provide('workspaceRegistry', { deletingSessionIds: [], get archivedSessionIds() { return archived }, isSessionBlocked: (id: SessionId) => archived.includes(id) } as never)
     const creator = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
     await vi.waitFor(() => { expect(adapter.requests).toHaveLength(1) })
     const leaf = await ctx.subagents.startActivation({ ...startSpec(ctx.agents.get(creator.childId)!), delivery: 'caller' })

@@ -16,7 +16,7 @@ import * as StorageJson from '@deepseek-ai/dsh-storage-json'
 import { createAfterScheduleRecord } from '../src/domain.ts'
 import type { ScheduleId } from '../src/types.ts'
 import ScheduleService from '../src/index.ts'
-import { boundTask, seedTasks } from './harness.ts'
+import { boundTask, seedTasks, storedSession } from './harness.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const roots: string[] = []
@@ -48,6 +48,7 @@ describe('due delivery during Agent creation', () => {
     const id = brandString<ScheduleId>('due')
     const record = createAfterScheduleRecord(id, 'Due reminder', 1, Date.now() - 2_000, 'Due reminder')
     await seedTasks(ctx.storageDomain, [boundTask(sessionId, record)])
+    vi.spyOn(ctx.sessionPersistence, 'stat').mockImplementation(async id => storedSession(id))
     const available = Promise.withResolvers<Agent>()
     // The resolver returns the Agent while its serial publication listeners are blocked.
     ctx.provide('sessionController', {

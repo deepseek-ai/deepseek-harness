@@ -472,6 +472,8 @@ export interface DeleteSessionInjected {
 export interface SessionDeleteConfirmRequest {
   /** Session to delete with its subagents and side conversations. */
   sessionId: SessionId
+  /** The row's display title, named in the dialog. */
+  displayTitle: string
 }
 
 /**

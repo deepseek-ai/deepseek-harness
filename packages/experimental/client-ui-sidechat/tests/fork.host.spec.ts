@@ -78,6 +78,14 @@ const refusing = new WeakMap<Context, Set<SessionId>>()
 /** Harness knobs: make `drainDescendants` reject. */
 const refuseDrain = new WeakMap<Context, boolean>()
 const archivedByCtx = new WeakMap<Context, SessionId[]>()
+/** Deletion state read by the fake registry. */
+const registryByCtx = new WeakMap<Context, {
+  readonly deletingSessionIds: SessionId[]
+  onCheck: ((checks: number) => void) | undefined
+  checks: number
+}>()
+/** Spy recording deleteSession calls made by the fork. */
+const deleteSessionByCtx = new WeakMap<Context, ReturnType<typeof vi.fn>>()
 
 const modelSetters = new WeakMap<Context, (next: { provider: string; model: string; reasoningEffort: string | undefined }) => void>()
 
@@ -106,7 +114,20 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
   modelSetters.set(ctx, (next) => { currentModel = next })
   const archivedSessionIds: SessionId[] = []
   archivedByCtx.set(ctx, archivedSessionIds)
-  ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds } as never)
+  const registry = { deletingSessionIds: [] as SessionId[], onCheck: undefined as ((checks: number) => void) | undefined, checks: 0 }
+  registryByCtx.set(ctx, registry)
+  const deleteSession = vi.fn(async () => [] as SessionId[])
+  deleteSessionByCtx.set(ctx, deleteSession)
+  ctx.provide('workspaceRegistry', {
+    get deletingSessionIds() {
+      registry.checks += 1
+      registry.onCheck?.(registry.checks)
+      return registry.deletingSessionIds
+    },
+    deleteSession,
+    list: () => workspaces,
+    archivedSessionIds,
+  } as never)
   ctx.provide('agentDefaultModel', { currentSelection: () => currentModel } as never)
   ctx.provide('sessionController', { resolveAgent: () => Promise.resolve({ error: new Error('not resumable') }) } as never)
   ctx.provide('subagents', {
@@ -260,19 +281,65 @@ describe('sidechat.fork', () => {
     expect(ctx.sessions.list().map(session => session.id)).toEqual([unstarted.id, subagent.id, side.id])
   })
 
+  it('refuses a source whose deletion is in progress and removes a child published after the deletion froze its set', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'session-source', 1)
+    const registry = registryByCtx.get(ctx)!
+    registry.deletingSessionIds.push(source.id)
+    expect(await failure(ctx.sidechat.fork({ sessionId: source.id }))).toMatchObject({
+      code: 'session/deleting', details: { sessionId: source.id },
+    })
+    expect(ctx.sessions.list().map(session => session.id)).toEqual([source.id])
+    expect(deleteSessionByCtx.get(ctx)).not.toHaveBeenCalled()
+
+    registry.deletingSessionIds.length = 0
+    registry.checks = 0
+    registry.onCheck = (checks) => { if (checks === 2) registry.deletingSessionIds.push(source.id) }
+    expect(await failure(ctx.sidechat.fork({ sessionId: source.id }))).toMatchObject({
+      code: 'session/deleting', details: { sessionId: source.id },
+    })
+    const deleted = deleteSessionByCtx.get(ctx)!
+    expect(deleted).toHaveBeenCalledOnce()
+    const childId = deleted.mock.calls[0]![0] as SessionId
+    expect(childId).not.toBe(source.id)
+    expect(ctx.sessions.get(childId)).toBeDefined()
+  })
+
+  it('reports the deletion refusal when removing the late child fails, logging the failure', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'session-source', 1)
+    const registry = registryByCtx.get(ctx)!
+    registry.onCheck = (checks) => { if (checks === 2) registry.deletingSessionIds.push(source.id) }
+    deleteSessionByCtx.get(ctx)!.mockRejectedValueOnce(new Error('cleanup refused'))
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
+    expect(await failure(ctx.sidechat.fork({ sessionId: source.id }))).toMatchObject({
+      code: 'session/deleting', details: { sessionId: source.id },
+    })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('cleanup refused'))
+  })
+
   it('attaches the child to the source\'s Workspace and reports a published child whose attachment failed', async () => {
     const attached: SessionId[] = []
     const workspace = {
       id: wid('ws-1'), sessionIds: [sid('session-in-workspace')],
-      attachSession: (id: SessionId) => { attached.push(id); return id === attached[0] ? Promise.resolve() : Promise.reject(new Error('full')) },
+      attachSession: (id: SessionId) => {
+        attached.push(id)
+        if (id === attached[0]) return Promise.resolve()
+        // A child whose unattached Agent also fails to dispose still reports the attachment failure.
+        refusingSet?.add(id)
+        return Promise.reject(new Error('full'))
+      },
     } satisfies ForkWorkspace
     const ctx = await composed([workspace])
+    const refusingSet = refusing.get(ctx)
     const source = await liveAgent(ctx, 'session-in-workspace', 1)
     const { sessionId } = await ctx.sidechat.fork({ sessionId: source.id })
     expect(attached).toEqual([sessionId])
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const refused = await failure(ctx.sidechat.fork({ sessionId: source.id }))
     expect(refused).toMatchObject({ code: 'session/workspace-attach-failed', details: { sessionId: attached[1], workspaceId: 'ws-1' } })
     expect(ctx.sessions.get(attached[1]!)).toBeDefined()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`releasing unattached side conversation "${attached[1]}" failed`))
   })
 
   it('composes the child from the source\'s Agent preset, cancels inherited input before mounting it, and drops inherited state after mounting', async () => {
@@ -430,7 +497,7 @@ describe('sidechat.fork', () => {
     ])
     ctx.llm.registerAdapter(['mock'], adapter)
     await new TestSessionQuery(ctx).initialize()
-    ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
+    ctx.provide('workspaceRegistry', { deletingSessionIds: [], list: () => [], archivedSessionIds: [] } as never)
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) } as never)
     ctx.provide('sessionController', { resolveAgent: () => Promise.resolve({ error: new Error('not resumable') }) } as never)
     await ctx.plugin(SidechatController)

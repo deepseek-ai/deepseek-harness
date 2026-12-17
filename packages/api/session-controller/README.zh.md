@@ -27,7 +27,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-fork 保留包含截点的 `atSeq` 请求字段，并默认选择已完成轮次的截点。命令用 `data.fork()` 在截点处 fork 观察的 Session 数据，并以 `create` 模式把子数据交给 `ctx.agents.createFromData()`。子会话 log 依次包含截至截点的父事件、子会话的标记和修复事件。存储共享截至截点的父前缀；冷观察的 `persistedEventCount` 更小时则截至该值，因此冷读取修复事件留在子会话后缀中。共享前缀的后端在引用前先排空父写者；父会话已存储历史短于截点时不会创建子会话。创建参数见 [fork 升级指南](../../../docs/upgrade-guide/v0.2.2-rc.3/session-fork-source/guide.zh.md)。
+fork 保留包含截点的 `atSeq` 请求字段，并默认选择已完成轮次的截点。命令用 `data.fork()` 在截点处 fork 观察的 Session 数据，并以 `create` 模式把子数据交给 `ctx.agents.createFromData()`。子会话 log 依次包含截至截点的父事件、子会话的标记和修复事件。存储共享截至截点的父前缀；冷观察的 `persistedEventCount` 更小时则截至该值，因此冷读取修复事件留在子会话后缀中。共享前缀的后端在引用前先排空父写者；父会话已存储历史短于截点时不会创建子会话。来源会话正在删除时 fork 以 `session/deleting` 拒绝；若子会话在删除冻结集合之后才发布，先通过 `deleteSession` 删除该子会话再返回这个拒绝。创建参数见 [fork 升级指南](../../../docs/upgrade-guide/v0.2.2-rc.3/session-fork-source/guide.zh.md)。
 
 提示重试按首次已提交入队记录中的请求标识去重，消息被领取或删除后仍然有效。异步附件准备结束后再次检查，因此并发重试只接受一条输入。接受确认入队，不代表执行或完成。
 
@@ -82,7 +82,7 @@ Client 的首次 `follow`、重连首屏与 `loadOlder()` 至少请求 50 条以
 
 本控制器通过 `ctx.plugin` 组合 `SessionAdmissionGate`：在 Agent 注册表、Session store 与 Workspace 注册表就绪后加载，随控制器一起释放。它的 `agent/pre-step` 监听器会拒绝为已归档或删除中的会话、或其子代理子孙——沿可用的 Session header 读取，从不包括 fork——提出的步骤，因此迟到的唤醒投递会让该回合以 `blocked` 收口而不发出模型请求；取消归档或完成删除即为整条血缘解除门禁。门禁统一询问 Workspace 注册表的 `isSessionBlocked`，因此归档与删除共用同一个准入判断，而归档集合从不列出删除中的会话。Subagent runtime 另行检查保留的创建祖先，覆盖中间创建者已离线的托管后代。已归档会话仍在跑的工作由各自的 owner 通过 Workspace 注册表的归档准入（[接缝](../../workspace/workspace/README.zh.md)）报告与停止：运行中的回合由 [Agent 注册表](../../core/agent/README.zh.md)负责，所属任务由[任务注册表接缝](../../jobs/jobs/README.zh.md)负责，子代理子孙由 [Subagent](../../subagent/subagent/README.zh.md) runtime 负责，提醒由 [Schedule](../../schedule/schedule/README.zh.md) 插件负责；本控制器自己不报告任何内容。
 
-[永久删除](../../workspace/workspace/README.zh.md#deleting-sessions)会让本控制器释放它创建或恢复的 Agent。收到 `workspace/session-release` 时，它先等待这些会话仍在进行的创建和恢复，在 Agent 仍然 live 时通过 Subagent 运行时 drain 它们的子代理后代，然后 dispose 它们；任何失败都使监听器 reject，其他 Agent 照常 dispose。收到 `workspace/session-deleted` 时，它为每个被删会话发出一次 `api-session/deleted`，客户端据此删除它的行和缓存的投影，即使这是释放时会保留的 durable subagent 行。
+[永久删除](../../workspace/workspace/README.zh.md#deleting-sessions)会让本控制器释放它创建或恢复的 Agent。收到 `workspace/session-release` 时，它先等待这些会话仍在进行的创建和恢复，在 Agent 仍然 live 时通过 Subagent 运行时 drain 它们的子代理后代，然后 dispose 它们；任何失败都使监听器 reject，其他 Agent 照常 dispose。解析删除进行中会话的 Agent 时，在取得写锁之前返回 `session/deleting`。收到 `workspace/session-deleted` 时，它为每个被删会话发出一次 `api-session/deleted`，客户端据此删除它的行和缓存的投影，即使这是释放时会保留的 durable subagent 行。
 
 <a id="client-references"></a>
 ## Client 引用

@@ -443,7 +443,7 @@ describe('SessionDeleteConfirmDialog', () => {
         deleteSession={deleteSession}
       />,
     )
-    const ask = (): void => { act(() => { request.set({ sessionId: sid('one') }) }) }
+    const ask = (): void => { act(() => { request.set({ sessionId: sid('one'), displayTitle: 'Report' }) }) }
     return { settleSessionDelete, deleteSession, ask }
   }
 
@@ -453,12 +453,13 @@ describe('SessionDeleteConfirmDialog', () => {
   })
 
   it.each([
-    [t, '是否删除本会话？', '取消', '删除'],
-    [tEn, 'Delete this session?', 'Cancel', 'Delete'],
-  ] as const)('asks only whether to delete, then closes before the deletion settles', (translate, title, cancel, action) => {
+    [t, '是否删除此会话？', '“Report”将被永久删除，无法恢复。如果包含子智能体会话、侧边对话或绑定到本会话的定时任务，也会一并删除。', '取消', '删除'],
+    [tEn, 'Delete this session?', '“Report” will be permanently deleted and can’t be recovered. Any subagent sessions, side conversations, or scheduled tasks bound to this session are deleted too.', 'Cancel', 'Delete'],
+  ] as const)('names the Session and the cascade, then closes before the deletion settles', (translate, title, description, cancel, action) => {
     const { settleSessionDelete, deleteSession, ask } = deleteDialog(translate)
     ask()
     const dialog = screen.getByRole('dialog', { name: title })
+    expect(dialog.textContent).toContain(description)
     expect(screen.getByRole('button', { name: cancel })).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: action }))
     expect(settleSessionDelete).toHaveBeenCalledOnce()

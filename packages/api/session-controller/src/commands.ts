@@ -223,7 +223,9 @@ export class SessionCommandController {
    * Create a new ordinary Session from an exact event prefix. An explicit
    * `atSeq` is the inclusive cut; an omitted value selects the latest
    * completed-turn prefix. An open cut receives synthetic fork closers. A
-   * `side` child records the source Session as its `parentSession`.
+   * `side` child records the source Session as its `parentSession`. A source
+   * whose deletion is in progress is refused, and a child that a deletion
+   * froze its member set before is removed again instead of outliving it.
    * @param request - source Session, optional exact event boundary, and optional child origin.
    * @returns the new Session identity.
    */
@@ -238,6 +240,11 @@ export class SessionCommandController {
     const origin: string | undefined = request.origin
     if (origin !== undefined && origin !== 'side') {
       throw new RemoteError('gateway/bad-request', 'origin must be "side"', {})
+    }
+    if (this.ctx.workspaceRegistry.deletingSessionIds.includes(request.sessionId)) {
+      throw new RemoteError('session/deleting', `session "${request.sessionId}" is being deleted`, {
+        sessionId: request.sessionId,
+      })
     }
     if (request.allowMigration === false && this.ctx.sessions.get(request.sessionId) === undefined) {
       const stored = await this.ctx.get('sessionPersistence')?.stat(request.sessionId)
@@ -323,6 +330,21 @@ export class SessionCommandController {
         `failed to fork session "${request.sessionId}": ${String(error)}`,
         {},
       )
+    }
+    // The deletion set is frozen before the release wait, so a fork that
+    // published this child afterwards is unknown to it; remove the child here
+    // rather than let the source's history outlive its deletion.
+    if (this.ctx.workspaceRegistry.deletingSessionIds.includes(request.sessionId)) {
+      try {
+        await this.ctx.workspaceRegistry.deleteSession(childId)
+      } catch (error) {
+        this.ctx.logger.warn(
+          `session-controller: removing fork "${childId}" of deleting session "${request.sessionId}" failed: ${String(error)}`,
+        )
+      }
+      throw new RemoteError('session/deleting', `session "${request.sessionId}" is being deleted`, {
+        sessionId: request.sessionId,
+      })
     }
     if (workspace !== undefined) {
       try {

@@ -45,7 +45,11 @@ function agentOf(ctx: Context, meta: SessionHeader): Agent {
   return partial as Agent
 }
 
-async function harness(options: { readonly subagents?: boolean; readonly controller?: boolean } = {}) {
+async function harness(options: {
+  readonly subagents?: boolean
+  readonly controller?: boolean
+  readonly deletingSessionIds?: SessionId[]
+} = {}) {
   const ctx = new Context()
   roots.push(ctx)
   await ctx.plugin(TypertRegistry)
@@ -56,6 +60,9 @@ async function harness(options: { readonly subagents?: boolean; readonly control
   await mountTestPersistence(ctx)
   await installSessionReadTestServices(ctx)
   await ctx.sessionProjections.register(agentPresetProjectionDefinition)
+  ctx.provide('workspaceRegistry', {
+    deletingSessionIds: options.deletingSessionIds ?? [], archivedSessionIds: [], isSessionBlocked: () => false,
+  } as never)
   ctx.provide('agentDefaultModel', {
     currentSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
     saveSelection: () => Promise.resolve(),
@@ -169,5 +176,18 @@ describe('SessionController deletion listeners', () => {
     await ctx.parallel('workspace/session-deleted', { sessionIds: [id('cold'), id('child')] })
     expect(removed).toEqual([])
     expect(deleted).toEqual(['cold', 'child'])
+  })
+})
+
+describe('ApiSessionAgentController.resolve during deletion', () => {
+  it('refuses to resume a Session whose deletion is in progress before taking its write lock', async () => {
+    const meta = header('doomed')
+    const { ctx, agents } = await harness({ deletingSessionIds: [meta.id] })
+    const resume = vi.spyOn(ctx.agents, 'resume')
+
+    await expect(agents.resolveAgent(meta.id)).resolves.toMatchObject({
+      error: { code: 'session/deleting', details: { sessionId: meta.id } },
+    })
+    expect(resume).not.toHaveBeenCalled()
   })
 })

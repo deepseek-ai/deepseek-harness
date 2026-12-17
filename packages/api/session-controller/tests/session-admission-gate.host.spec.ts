@@ -24,7 +24,7 @@ async function harness(): Promise<Harness> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const archived: SessionId[] = []
-  ctx.provide('workspaceRegistry', { get archivedSessionIds() { return archived }, isSessionBlocked: (id: SessionId) => archived.includes(id) } as never)
+  ctx.provide('workspaceRegistry', { deletingSessionIds: [], get archivedSessionIds() { return archived }, isSessionBlocked: (id: SessionId) => archived.includes(id) } as never)
   await ctx.plugin(SessionAdmissionGate)
   return { ctx, archived }
 }
@@ -122,7 +122,7 @@ describe('Session admission gate: lifetime', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const archived: SessionId[] = []
-    ctx.provide('workspaceRegistry', { get archivedSessionIds() { return archived }, isSessionBlocked: (id: SessionId) => archived.includes(id) } as never)
+    ctx.provide('workspaceRegistry', { deletingSessionIds: [], get archivedSessionIds() { return archived }, isSessionBlocked: (id: SessionId) => archived.includes(id) } as never)
     const agent = await liveAgent(ctx, await createLiveSession(ctx, { id: brandString<SessionId>('watched') }))
     archived.push(agent.id)
     const fiber = await ctx.plugin(SessionAdmissionGate)

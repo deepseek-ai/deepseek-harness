@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {
-  ISessions, SessionListState, SessionReference, SessionSummary,
+  ISessions, SessionListState, SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { IWorkspaces, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionStatus, SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
@@ -37,7 +37,7 @@ function bench(ids: readonly SessionId[], limit = 10) {
       released = true
       held.set(sessionId, (held.get(sessionId) ?? 1) - 1)
     }
-    const binding = { sessionId } as SessionReference['binding']
+    const binding = { sessionId, session: { subscribe: () => () => {}, getSnapshot: () => ({ openState: 'open', openError: null, removed: false }) } } as never
     return { sessionId, binding, ready: Promise.resolve(binding), release, [Symbol.dispose]: release }
   })
   const subagentAddress = vi.fn<ISessions['subagentAddress']>(() => undefined)
