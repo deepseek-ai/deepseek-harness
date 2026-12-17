@@ -21,7 +21,19 @@ internal sealed class ClientState
 internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, DesktopActivity desktop, StaDispatcher inputThread,
     WindowActivity activity) : IAsyncDisposable
 {
-    private readonly HeldInputs inputs = new(input => Input.Send(input));
+    private readonly HeldInputs inputs = new(Input.Send, (owner, target, keyboard) =>
+    {
+        if (target.Recipient == 0)
+        {
+            var destination = WindowInputMonitor.ReleaseTarget(keyboard);
+            activity.Posted(owner, destination.Window, destination.Process, keyboard);
+        }
+        else
+        {
+            Win32.GetWindowThreadProcessId(target.Window, out var process);
+            activity.Posted(owner, target.Window, process, keyboard);
+        }
+    });
     private readonly WindowCapture capture = new();
     private readonly ClipboardPaste clipboard = new();
     private readonly SemaphoreSlim queue = new(1);
@@ -88,7 +100,8 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
             return activity.Take(state.Connection, key is null ? null : Guid.ParseExact(key, "D"))
                 .Select(row => new { appHandle = row.AppHandle, windowId = row.WindowId, source = row.Source }).ToArray();
         }
-        var context = new RequestContext(config, cancellation, mta, sta, reportFailure, inputs);
+        var context = new RequestContext(config, cancellation, mta, sta, reportFailure, inputs,
+            config.SimulateUserInput ? activity : null, state.Connection);
         // A screenshot holds the queue only while it resolves its window; the capture runs beside other operations.
         // It has no position, so it never waits for the client and has no turn to give up.
         if (request.Method == "screenshot")
@@ -294,6 +307,7 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                     {
                         context.Check();
                         var process = ShellLaunch.Launch(app.LaunchTarget);
+                        activity.DispatchWithoutWindow(state.Connection, keyboard: false);
                         if (process is null) return;
                         try
                         {
@@ -306,7 +320,6 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                             throw;
                         }
                     }, cancellation);
-                    activity.DispatchWithoutWindow(state.Connection, keyboard: false);
                     var elapsed = Stopwatch.StartNew();
                     WindowState[] windows;
                     while (true)
@@ -444,8 +457,8 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
 
     internal async Task ReleaseConnection(ClientState state, int graceMs)
     {
-        activity.Disconnect(state.Connection);
-        await inputs.ReleaseOnDisconnect(state.Connection, queue, graceMs, sta.Invoke);
+        try { await inputs.ReleaseOnDisconnect(state.Connection, queue, graceMs, sta.Invoke); }
+        finally { activity.Disconnect(state.Connection); }
         if (state.Notifications is { } notifications)
         {
             var removal = mta.Invoke(() => { notifications.Stop(); return true; }, CancellationToken.None);

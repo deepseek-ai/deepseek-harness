@@ -137,7 +137,7 @@ internal sealed class StaDispatcher : IAsyncDisposable
 }
 
 internal sealed class RequestContext(NativeConfig config, CancellationToken cancellation, MtaDispatcher mta, StaDispatcher sta,
-    Action<NativeFailure> reportFailure, HeldInputs heldInputs)
+    Action<NativeFailure> reportFailure, HeldInputs heldInputs, WindowActivity? simulation, Guid owner)
 {
     private readonly Stopwatch clock = Stopwatch.StartNew();
     /// <summary>Time since the helper began to execute the request.</summary>
@@ -147,6 +147,7 @@ internal sealed class RequestContext(NativeConfig config, CancellationToken canc
     internal MtaDispatcher Mta { get; } = mta;
     internal StaDispatcher Sta { get; } = sta;
     internal HeldInputs HeldInputs { get; } = heldInputs;
+    internal void Posted(WindowState window, bool keyboard) => simulation?.Posted(owner, window.Id, window.ProcessId, keyboard);
     internal void Check() => Cancellation.ThrowIfCancellationRequested();
 
     internal T Ax<T>(Func<T> call)

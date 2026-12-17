@@ -164,6 +164,18 @@ internal sealed class WindowActivity(Func<long> now)
         return "external-input";
     }
 
+    // A posted event counts even when the request fails before it can renew its own window watch.
+    internal void Posted(Guid owner, nint window, uint process, bool keyboard)
+    {
+        lock (gate)
+        {
+            if (!clients.TryGetValue(owner, out var actor) || !actor.SimulateUserInput) return;
+            var time = now();
+            var source = RecordDispatch(owner, time, keyboard);
+            if (window != 0) Hit(new(window, process), owner, source, time);
+        }
+    }
+
     internal void DispatchWithoutWindow(Guid owner, bool keyboard)
     {
         lock (gate) RecordDispatch(owner, now(), keyboard);

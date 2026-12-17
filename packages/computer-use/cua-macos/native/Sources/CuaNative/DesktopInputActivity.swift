@@ -65,6 +65,11 @@ final class SystemInputEvents: @unchecked Sendable {
         return occurredAt
     }
 
+    func postPointerModifier(_ event: CGEvent, simulator: UUID?) {
+        post(event)
+        if let simulator { recordSimulatedInput(owner: simulator, keyboard: true) }
+    }
+
     /// The input worker records posts synchronously, including partial typing before cancellation.
     func recordSimulatedInput(owner: UUID, keyboard: Bool) {
         lock.withLock {

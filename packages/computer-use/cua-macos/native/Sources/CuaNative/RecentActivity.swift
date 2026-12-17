@@ -49,6 +49,30 @@ struct ActivityTarget: Hashable, Sendable {
     private func source(_ owner: UUID) -> String {
         clients[owner]?.simulation == nil ? "agent" : "external-input"
     }
+    func simulatedAction(owner: UUID, target: ActivityTarget? = nil) {
+        guard let events = clients[owner]?.simulation else { return }
+        events.recordSimulatedInput(owner: owner, keyboard: false)
+        if let target { claim(target, except: owner, at: now())("external-input") }
+    }
+
+    @discardableResult
+    func release(_ held: HeldInputs, owner: UUID) throws -> [JSONValue] {
+        guard clients[owner]?.simulation != nil else { return try held.release(connection: owner) }
+        return try held.release(connection: owner) { recipient, mode in
+            switch mode {
+            case .systemPointer(_, let id), .windowPointer(_, let id):
+                self.simulatedAction(owner: owner, target: ActivityTarget(process: recipient, windowID: id))
+            case .keyboard(_, _, _, let system):
+                // KeyboardInput already times the actual up. Only attribute the notice if focus is identifiable.
+                guard self.hasInterests, let pid = system ? NativePlatform.frontPID() : recipient.pid,
+                      let process = try? NativePlatform.identity(pid), system || process == recipient,
+                      self.isTracked(process), let id = try? AXAccess.forInputObservation().focusedWindowID(pid),
+                      ExternalInputMonitor.windowOwner(id) == pid else { return }
+                self.dispatched(ActivityTarget(process: process, windowID: id), handle: nil, owner: owner)
+            }
+        }
+    }
+
     /// A private read connection can drain only the live owner that supplied its read key.
     func take(owner: UUID, readKey: UUID? = nil) -> [JSONValue] {
         let id: UUID

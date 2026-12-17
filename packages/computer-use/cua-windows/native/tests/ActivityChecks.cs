@@ -163,12 +163,19 @@ internal static class ActivityChecks
                 history.Dispatch(actor, "actor", 7, 9, keyboard: true);
                 check(history.Take(reader).SequenceEqual([user]) && history.Take(actor).Length == 0, "Only the peer sees simulated typing");
                 check(history.HasInterests == (duration > 0), "Disabled watches stay disabled for the actor");
+                history.Dispatch(reader, "reader", 7, 9);
+                now += 2000;
+                history.Posted(actor, 7, 9, keyboard: true);
+                history.Posted(actor, 7, 9, keyboard: false);
+                check(history.Take(reader).SequenceEqual([user]) && history.IdleTime(reader, InputEvents.Keyboard, 5000) == 0,
+                    "A modifier and a partial pointer dispatch count before request completion");
+                var last = now;
                 history.Disconnect(actor);
                 using var slot = new SemaphoreSlim(1, 1);
                 var executor = new DesktopExecutor(slot, () => now, events => history.IdleTime(reader, events, 5000),
                     (delay, _) => { now += delay; return Task.CompletedTask; }, () => Task.FromResult<object>(true));
                 await executor.Run("activate", activate);
-                check(now == activate.QuietForMs, "The keyboard interval survives the actor's disconnect");
+                check(now - last == activate.QuietForMs, "The keyboard interval survives the actor's disconnect");
                 check(history.IdleTime(reader, InputEvents.All, 50) == 50, "More recent physical input still counts");
             }
             finally { history.Disconnect(reader); history.Disconnect(actor); }
