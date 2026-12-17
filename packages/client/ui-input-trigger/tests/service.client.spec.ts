@@ -428,6 +428,40 @@ describe('track', () => {
 })
 
 describe('programmatic source launcher', () => {
+  it.each([
+    ['/home/user/file', 15], ['/home/user/file', 6], ['/pl', 3], ['@file', 5],
+  ] as const)('keeps the launcher selection on refocus in %s at %i', async (draft, caret) => {
+    const command = readySource('/', 'command', [{ name: 'file' }])
+    const { controller } = controllerBench([command.source])
+    const span = { start: caret, end: caret, draftRev: 1 }
+    controller.toggleSource('command', { trigger: '/', query: '', quoted: false, position: 'inline', span })
+    controller.track(draft, caret, { tier: 'plain' }, 1)
+    await tick()
+    controller.track(draft, caret, { tier: 'plain' }, 1)
+    expect(controller.menu.getSnapshot()).toMatchObject({ open: true, hit: { query: '', span } })
+    expect(controller.launcher.getSnapshot()).toBe('command')
+    controller.pick('command', 0)
+    expect(command.picks[0]).toMatchObject({ span })
+  })
+
+  it('resumes detection on caret movement, same-length edits and submission', () => {
+    const { controller } = controllerBench([readySource('/', 'command', [{ name: 'plan' }]).source])
+    const open = () => {
+      controller.toggleSource('command', {
+        trigger: '/', query: '', quoted: false, position: 'inline', span: { start: 3, end: 3, draftRev: 1 },
+      })
+    }
+    open()
+    controller.track('/pl', 2, { tier: 'plain' }, 1)
+    expect(controller.menu.getSnapshot().hit?.query).toBe('p')
+    open()
+    controller.track('abc', 3, { tier: 'plain' }, 2)
+    expect(controller.menu.getSnapshot().open).toBe(false)
+    open()
+    controller.track('/pl', 3, { tier: 'frozen' }, 1)
+    expect(controller.menu.getSnapshot().open).toBe(false)
+  })
+
   it('opens only the requested source and reuses its ordinary pick span', async () => {
     const command = readySource('/', 'command', [{ name: 'goal' }])
     const skill = readySource('/', 'skill', [{ name: 'review' }])
