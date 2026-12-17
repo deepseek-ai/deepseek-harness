@@ -480,7 +480,7 @@ describe('SidechatControl.fork', () => {
 })
 
 describe('SidechatControl row actions', () => {
-  const target: SidechatMenuTarget = { sessionId: CHILD, title: 'Draft', displayTitle: 'Captured title' }
+  const target: SidechatMenuTarget = { sessionId: CHILD, title: 'Draft' }
 
   it('tracks rename requests and submits or rejects through session.rename', async () => {
     const h = harness()

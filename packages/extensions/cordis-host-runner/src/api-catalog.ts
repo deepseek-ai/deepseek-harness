@@ -6518,10 +6518,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'resolution after durability.',
       },
       {
-        signature: 'deleteSession(sessionId: SessionId): Promise<readonly SessionId[]>',
+        signature: 'deleteSession(sessionId: SessionId, options: DeleteSessionOptions = {}): Promise<readonly SessionId[]>',
         description: 'Permanently delete one Session together with its subagent and side-conversation descendants, removing their stored history and every registry reference. Deletions run one at a time, outside the queue of other registry writes.\n\nBefore anything is written the root must exist and must not be a subagent, session persistence must support deletion, and no member may be write-held by another process. The registry then writes a durable deletion marker and unpins every member; the marker alone keeps the members from starting work, and the archive set is never changed. It dispatches `workspace/session-release` and waits up to `deleteReleaseTimeoutMs`, takes each member\'s write lock, dispatches `workspace/session-deleting`, and removes the stored history. Finalization always runs afterwards: deleted members leave the header index, their Workspace accounts, and any archive or pin entry they held; surviving members keep their prior archive state. `workspace/session-deleted` announces the members that finalize as gone, which is a subset of the set when some member survives. The deletion dispatches neither `workspace/session-stop` nor `workspace/session-archived`, and asks no `workspace/session-activity` provider.',
-        parameters: [{ name: 'sessionId', description: 'The Session to delete.' }],
-        returns: 'the deleted Session ids, root first.',
+        parameters: [{ name: 'sessionId', description: 'The Session to delete.' }, { name: 'options', description: 'An optional precondition checked when the marker is written.' }],
+        returns: 'the deleted Session ids, root first, or none when the precondition declined.',
         throws: ['{WorkspaceUnknownSessionError} when the root does not exist.', '{WorkspaceSessionDeleteOriginError} when the root is a subagent.', '{WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.', '{WorkspaceSessionInUseError} when another process holds a member\'s write lock.', '{WorkspaceSessionDeleteFailedError} when the deletion fails after its marker was written.'],
       },
       {
@@ -8684,6 +8684,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DeepSeekLlmApiJson',
     declaration: 'export type DeepSeekLlmApiJson = null | boolean | number | string | DeepSeekLlmApiJson[] | {\n    [key: string]: DeepSeekLlmApiJson;\n};',
+  },
+  {
+    name: 'DeleteSessionOptions',
+    declaration: 'export interface DeleteSessionOptions {\n    readonly precondition?: () => Promise<boolean>;\n}',
   },
   {
     name: 'DeliveryRetentionBounds',

@@ -241,7 +241,7 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   expect(overlay.hooks.notice.getSnapshot()).toBeNull()
 
   // The three `sidechat` context menu contributions resolve without shortcut commandIds and wire to the control.
-  const target: SidechatMenuTarget = { sessionId: 'child' as SessionId, title: 'Old', displayTitle: 'Child' }
+  const target: SidechatMenuTarget = { sessionId: 'child' as SessionId, title: 'Old' }
   const signal = new AbortController().signal
   expect([...menus.keys()]).toEqual(['sidechat.rename', 'sidechat.id', 'sidechat.delete'])
   for (const entry of menus.values()) expect(entry.observe?.(target).length).toBeGreaterThan(0)

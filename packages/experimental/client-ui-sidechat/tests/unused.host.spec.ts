@@ -52,9 +52,13 @@ async function createDeleteHarness(options: { canDelete?: boolean } = {}) {
   await new PointSessionQuery(ctx).init()
   const archived: SessionId[] = []
   const deleted: SessionId[] = []
-  const deleteSession = vi.fn((sessionId: SessionId) => {
+  // Runs while the deletion waits for its registry write, between the first check and the precondition.
+  const waiting = { run: (): void => {} }
+  const deleteSession = vi.fn(async (sessionId: SessionId, options: { precondition?: () => Promise<boolean> } = {}) => {
+    waiting.run()
+    if (options.precondition !== undefined && !(await options.precondition())) return []
     deleted.push(sessionId)
-    return Promise.resolve([sessionId])
+    return [sessionId]
   })
   ctx.provide('workspaceRegistry', {
     deletingSessionIds: [],
@@ -72,7 +76,7 @@ async function createDeleteHarness(options: { canDelete?: boolean } = {}) {
   } as never)
   const sidechatFiber: Fiber = ctx.plugin(SidechatController)
   await sidechatFiber.await()
-  return { ctx, sidechatFiber, archived, deleteSession }
+  return { ctx, sidechatFiber, archived, deleteSession, waiting }
 }
 
 async function seedSideSession(ctx: Context, id: string): Promise<Session> {
@@ -110,7 +114,9 @@ describe('SidechatController.deleteUnused', () => {
     child.append('session/end-seed', {})
 
     await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).resolves.toEqual({ deleted: true })
-    expect(h.deleteSession).toHaveBeenCalledExactlyOnceWith(child.id)
+    expect(h.deleteSession).toHaveBeenCalledOnce()
+    expect(h.deleteSession.mock.calls[0]?.[0]).toBe(child.id)
+    expect(typeof h.deleteSession.mock.calls[0]?.[1]?.precondition).toBe('function')
     // Repeating on a deleting or deleted conversation is a no-op.
     await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).resolves.toEqual({ deleted: false })
     expect(h.deleteSession).toHaveBeenCalledOnce()
@@ -160,6 +166,24 @@ describe('SidechatController.deleteUnused', () => {
     mutate(child)
     await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).resolves.toEqual({ deleted: false })
     expect(h.deleteSession).not.toHaveBeenCalled()
+  })
+
+  it('keeps a side conversation that is used, archived, or busy by the time the registry records the deletion', async () => {
+    const h = await createDeleteHarness()
+    const used = await seedSideSession(h.ctx, 'used-while-waiting')
+    h.waiting.run = () => { used.append('user/message', userPrompt('sent from another window'), { surfaceOp: 'append' }) }
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: used.id })).resolves.toEqual({ deleted: false })
+
+    const archived = await seedSideSession(h.ctx, 'archived-while-waiting')
+    h.waiting.run = () => { h.archived.push(archived.id) }
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: archived.id })).resolves.toEqual({ deleted: false })
+
+    const busy = await seedSideSession(h.ctx, 'busy-while-waiting')
+    h.waiting.run = () => {}
+    h.ctx.on('workspace/session-activity', ({ sessionId }, next) =>
+      sessionId === busy.id ? Promise.resolve([{ kind: 'turn' as never }]) : next())
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: busy.id })).resolves.toEqual({ deleted: false })
+    expect(h.deleteSession).toHaveBeenCalledTimes(3)
   })
 
   it('skips unseeded or truncated side logs without deleting', async () => {
@@ -217,6 +241,16 @@ describe('SidechatController.deleteUnused', () => {
     )
 
     const child = await seedSideSession(h.ctx, 'race-child')
+    // A failed log read inside the registry's precondition rejects with its own Remote error.
+    h.waiting.run = () => {
+      vi.spyOn(h.ctx.sessionQuery, 'observeSession').mockRejectedValueOnce(
+        new SessionQueryError('disk io failed', 'SESSION_QUERY_PERSISTENCE_FAILED'),
+      )
+    }
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).rejects.toSatisfy(
+      (err: unknown) => remoteErrorOf(err)?.code === 'gateway/internal',
+    )
+    h.waiting.run = () => {}
     h.deleteSession.mockRejectedValueOnce(new WorkspaceSessionInUseError(child.id, [child.id]))
     await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).resolves.toEqual({ deleted: false })
 

@@ -1209,6 +1209,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   DomainFacility: 'storage.md',
   Workspace: 'workspace.md',
   ArchiveSessionOptions: 'workspace.md',
+  DeleteSessionOptions: 'workspace.md',
   SessionActivity: 'workspace.md',
   SessionActivityRequest: 'workspace.md',
   SessionCleanupRequest: 'workspace.md',

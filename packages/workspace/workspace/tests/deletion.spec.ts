@@ -313,6 +313,35 @@ describe('WorkspaceRegistry.deleteSession', () => {
     expect(persistence.stored.size).toBe(2)
   })
 
+  it('checks the precondition in the marker write and deletes nothing when it declines or rejects', async () => {
+    const dir = await makeDir('precondition')
+    const persistence = new FakePersistence([header('root', dir), header('kid', dir, { parent: 'root', origin: 'side' })])
+    const result = await harness({ persistence })
+    const before = storedState(result.pool)
+    const seen: Array<WorkspaceDomainState['pendingDeletion']> = []
+    const declined = result.registry.deleteSession(id('root'), {
+      precondition: () => {
+        seen.push(storedState(result.pool).pendingDeletion)
+        return Promise.resolve(false)
+      },
+    })
+    await expect(declined).resolves.toEqual([])
+    const failure = new Error('check failed')
+    await expect(result.registry.deleteSession(id('root'), { precondition: () => Promise.reject(failure) })).rejects.toBe(failure)
+    // A refusal check runs first, so the precondition never sees a subagent or unknown root.
+    const unasked = vi.fn(() => Promise.resolve(true))
+    await expect(result.registry.deleteSession(id('ghost'), { precondition: unasked })).rejects.toBeInstanceOf(WorkspaceUnknownSessionError)
+    expect(unasked).not.toHaveBeenCalled()
+    expect(seen).toEqual([undefined])
+    expect(storedState(result.pool)).toBe(before)
+    expect(result.events).toEqual([])
+    expect(persistence.stored.size).toBe(2)
+
+    await expect(result.registry.deleteSession(id('root'), { precondition: () => Promise.resolve(true) }))
+      .resolves.toEqual(['root', 'kid'])
+    expect(persistence.stored.size).toBe(0)
+  })
+
   it('refuses a live-only root that disappears before the marker is written', async () => {
     const dir = await makeDir('vanished')
     const persistence = new FakePersistence([])

@@ -13,8 +13,6 @@ export interface SidechatMenuTarget {
   readonly sessionId: SessionId
   /** Persisted title, or empty while the Session has none; seeds the rename draft. */
   readonly title: string
-  /** Title shown on the row; named in the stop-and-archive confirmation. */
-  readonly displayTitle: string
 }
 
 declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
@@ -87,7 +85,7 @@ export function sidechatActivities(
       text: summary.displayTitle,
       time: summary.updatedAt,
       action: { kind: 'goto', onClick: openHandler(childId) },
-      contextMenu: { kind: 'sidechat', value: { sessionId: childId, title: summary.title ?? '', displayTitle: summary.displayTitle } },
+      contextMenu: { kind: 'sidechat', value: { sessionId: childId, title: summary.title ?? '' } },
       details: {
         title: summary.displayTitle,
       },

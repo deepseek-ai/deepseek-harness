@@ -205,6 +205,18 @@ export interface ArchiveSessionOptions {
   readonly stopActivity?: boolean
 }
 
+/** Caller choices for {@link WorkspaceRegistry.deleteSession}. */
+export interface DeleteSessionOptions {
+  /**
+   * Last check before the deletion marker is written, run in that registry
+   * write after every refusal check; no other registry write runs while it
+   * is pending, and it must not start one. Resolving false writes nothing and
+   * resolves the deletion with no ids; a rejection rejects the deletion with
+   * that error before anything is written.
+   */
+  readonly precondition?: () => Promise<boolean>
+}
+
 /** The Sessions one permanent deletion removes, root first. */
 export interface SessionDeletionRequest {
   readonly sessionIds: readonly SessionId[]
@@ -828,20 +840,21 @@ export class WorkspaceRegistry extends Service {
    * neither `workspace/session-stop` nor `workspace/session-archived`, and
    * asks no `workspace/session-activity` provider.
    * @param sessionId - The Session to delete.
-   * @returns the deleted Session ids, root first.
+   * @param options - An optional precondition checked when the marker is written.
+   * @returns the deleted Session ids, root first, or none when the precondition declined.
    * @throws {WorkspaceUnknownSessionError} when the root does not exist.
    * @throws {WorkspaceSessionDeleteOriginError} when the root is a subagent.
    * @throws {WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.
    * @throws {WorkspaceSessionInUseError} when another process holds a member's write lock.
    * @throws {WorkspaceSessionDeleteFailedError} when the deletion fails after its marker was written.
    */
-  deleteSession(sessionId: SessionId): Promise<readonly SessionId[]> {
-    const result = this.deletionTail.then(() => this.deleteSerialized(sessionId))
+  deleteSession(sessionId: SessionId, options: DeleteSessionOptions = {}): Promise<readonly SessionId[]> {
+    const result = this.deletionTail.then(() => this.deleteSerialized(sessionId, options))
     this.deletionTail = result.then(() => {}, () => {})
     return result
   }
 
-  private async deleteSerialized(rootId: SessionId): Promise<readonly SessionId[]> {
+  private async deleteSerialized(rootId: SessionId, options: DeleteSessionOptions): Promise<readonly SessionId[]> {
     // A marker left by a failed finalization write must not be overwritten by a new one.
     if (this.requireState().pendingDeletion !== undefined) {
       const stale = await this.enqueueOperation(() => this.finalizeDeletion())
@@ -862,8 +875,9 @@ export class WorkspaceRegistry extends Service {
     }
     if (held.length > 0) throw new WorkspaceSessionInUseError(rootId, held)
 
-    await this.enqueueOperation(async () => {
+    const admitted = await this.enqueueOperation(async () => {
       if (!(await this.sessionKnown(rootId))) throw new WorkspaceUnknownSessionError(rootId, 'delete')
+      if (options.precondition !== undefined && !(await options.precondition())) return false
       const state = this.requireState()
       const members = new Set(sessionIds)
       await this.setState({
@@ -871,7 +885,9 @@ export class WorkspaceRegistry extends Service {
         pinnedSessionIds: state.pinnedSessionIds.filter(id => !members.has(id)),
         pendingDeletion: { sessionIds: [...sessionIds] },
       })
+      return true
     })
+    if (!admitted) return []
 
     let failure: { readonly cause: unknown } | undefined
     try {

@@ -798,14 +798,15 @@ unpinSession(sessionId: SessionId): Promise<void>
  * neither `workspace/session-stop` nor `workspace/session-archived`, and
  * asks no `workspace/session-activity` provider.
  * @param sessionId - The Session to delete.
- * @returns the deleted Session ids, root first.
+ * @param options - An optional precondition checked when the marker is written.
+ * @returns the deleted Session ids, root first, or none when the precondition declined.
  * @throws {WorkspaceUnknownSessionError} when the root does not exist.
  * @throws {WorkspaceSessionDeleteOriginError} when the root is a subagent.
  * @throws {WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.
  * @throws {WorkspaceSessionInUseError} when another process holds a member's write lock.
  * @throws {WorkspaceSessionDeleteFailedError} when the deletion fails after its marker was written.
  */
-deleteSession(sessionId: SessionId): Promise<readonly SessionId[]>
+deleteSession(sessionId: SessionId, options: DeleteSessionOptions = {}): Promise<readonly SessionId[]>
 
 /**
  * Resolve by canonical directory path without creating or mutating a
