@@ -2580,8 +2580,8 @@ describe('summary request that does not fit the summary route', () => {
 
   it.each([
     // The default allows three drops; each leaves at most 70% of the refused estimate.
-    [undefined, [16, 10, 6, 4]],
-    [1, [16, 10]],
+    [undefined, [16, 12, 8, 4]],
+    [1, [16, 12]],
     [0, [16]],
   ] as Array<[number | undefined, number[]]>)('drops at most maxSummaryOmissions %j times, then fails and leaves the session as it was', async (maxSummaryOmissions, requests) => {
     const { ctx, compact } = refusing(

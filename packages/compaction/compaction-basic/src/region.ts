@@ -535,12 +535,10 @@ function inputLimit(error: unknown, prepared: PreparedCompaction): number | unde
   return undefined
 }
 
-/** Whether the summary request may start right after the node at `seq`. */
-type CutRule = (session: Session, seq: SessionSeq) => boolean
-
 /**
  * The oldest selected nodes to leave out so that the newest ones fit
- * `limitTokens`. A leading checkpoint always stays, since it stands for
+ * `limitTokens`. The kept part starts anywhere that keeps each tool call with
+ * its result. A leading checkpoint always stays, since it stands for
  * everything before it; without one, the fit reserves the price of
  * `OMISSION_NOTE`. Undefined when nothing needs to go or no allowed start
  * fits.
@@ -549,7 +547,6 @@ function oldestToOmit(
   session: Session,
   prepared: PreparedCompaction,
   limitTokens: number,
-  cutAfter: CutRule,
 ): SessionSeq[] | undefined {
   const nodes = prepared.selectedNodes
   // oxlint-disable-next-line typescript/no-non-null-assertion
@@ -561,19 +558,10 @@ function oldestToOmit(
     keptTokens += prepared.nodeTokens[index] as number
     if (inputTokens(prepared, keptTokens) > limitTokens) break
     // oxlint-disable-next-line typescript/no-non-null-assertion
-    if (index === lead || cutAfter(session, nodes[index - 1]!.seq)) keepFrom = index
+    if (index === lead || toolPairingBalancedAfter(session, nodes[index - 1]!.seq)) keepFrom = index
   }
   if (keepFrom === undefined || keepFrom === lead) return undefined
   return nodes.slice(lead, keepFrom).map(node => node.seq)
-}
-
-/**
- * The node at `seq` is an assistant message or tool result with every tool call answered:
- * a cut after it separates no user message from its reply.
- */
-function endsAnswered(session: Session, seq: SessionSeq): boolean {
-  const { type } = surfaceEvent(session, seq)
-  return (type === 'assistant/message' || type === 'tool/result') && toolPairingBalancedAfter(session, seq)
 }
 
 function isCheckpoint(session: Session, seq: SessionSeq): boolean {
@@ -582,9 +570,8 @@ function isCheckpoint(session: Session, seq: SessionSeq): boolean {
 }
 
 /**
- * Prepare the request again without its oldest nodes. The omitted part ends
- * on an answered node when such a cut fits, otherwise anywhere that keeps tool
- * calls with their results. Undefined when that drops no more than before.
+ * Prepare the request again without its oldest nodes. Undefined when that
+ * drops no more than before.
  */
 function withOldestOmitted(
   dependencies: RegionDependencies,
@@ -592,8 +579,7 @@ function withOldestOmitted(
   prepared: PreparedCompaction,
   limitTokens: number,
 ): PreparedCompaction | undefined {
-  const omittedSeqs = oldestToOmit(session, prepared, limitTokens, endsAnswered)
-    ?? oldestToOmit(session, prepared, limitTokens, toolPairingBalancedAfter)
+  const omittedSeqs = oldestToOmit(session, prepared, limitTokens)
   if (omittedSeqs === undefined || omittedSeqs.length <= prepared.omittedSeqs.length) return undefined
   return prepareCompaction(
     dependencies, session, validateSurfaceRegion(session, prepared.start, prepared.end), { ...prepared, omittedSeqs },
