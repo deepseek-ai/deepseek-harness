@@ -24,7 +24,7 @@ import {
 import type { ClientEntryState } from '@deepseek-ai/dsh-client-modules/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {
-  GlobalStandardProps, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore,
+  GlobalStandardProps, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore, SlotFactoryMap,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { CONNECTOR_BUNDLES, DESKTOP_ONLY_BUNDLES, EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { localizedValues, TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
@@ -65,7 +65,7 @@ export type PluginManagerPageProps =
   PropsRuntime<'main'>
   & PropsLocale<'pluginManager'>
   & PropsRenderSlots<
-    | 'plugins.item' | 'plugins.item.control' | 'plugins.bundle.config' | 'plugins.row.config' | 'plugins.bundle.activation'
+    | 'plugins.item' | 'plugins.item.preview' | 'plugins.item.control' | 'plugins.bundle.config' | 'plugins.row.config' | 'plugins.bundle.activation'
     | 'plugins.add.actions' | 'plugins.tab' | 'plugins.section.detail'
     | 'plugins.detail.actions' | 'plugins.detail.badge' | 'plugins.detail.section'
   >
@@ -528,6 +528,10 @@ function refreshAnnouncement(progress: PluginManagerState['refreshProgress'], t:
   return undefined
 }
 
+function needsInstallation(pkg: PackageView): boolean {
+  return !pkg.installed && pkg.availability === 'missing'
+}
+
 function updateAvailable(pkg: PackageView): boolean {
   const target = pkg.installTarget
   // An update removes the installed package first, so a package that cannot be removed offers none.
@@ -555,6 +559,26 @@ function packageRef(pkg: PackageView): PluginPackageRef {
 }
 
 /**
+ * @param props Plugin state, localized labels, and the profile update action.
+ * @returns The shared enable or disable button for plugin details.
+ */
+export function PluginEnableButton({
+  checked, disabled, label, onChange, primary, busy, title, t,
+}: SlotFactoryMap['plugins.detail.toggle']['props'] & PropsLocale<'pluginManager'>): ReactNode {
+  const toggle = useCallback(() => { onChange(!checked) }, [onChange, checked])
+  let icon: ReactNode = <IconEnableFillMedium size={13} />
+  if (busy) icon = <StateDot state="ongoing" />
+  else if (checked) icon = <IconDisableOutlineRegular size={13} />
+  return (
+    <Button variant={!checked && primary ? 'primary' : 'outline'} size="md" className={unified.actionControl}
+      role="switch" aria-checked={checked} aria-label={label} title={title} aria-busy={busy || undefined}
+      disabled={busy || disabled} onClick={toggle} icon={icon}>
+      {t(checked ? 'unifiedDisablePlugin' : 'unifiedEnablePlugin')}
+    </Button>
+  )
+}
+
+/**
  * A built-in official plugin's detail & configuration pane inside the workspace.
  */
 function ItemDetail({ item, icon, renderSlot, form }: {
@@ -575,10 +599,11 @@ function ItemDetail({ item, icon, renderSlot, form }: {
           </div>
           <p className={unified.description}>{renderSlot('plugins.item', { view: 'summary' }, { only: item.id })}</p>
           <div className={unified.actions}>
-            {renderSlot('plugins.item.control', {}, { entryKey: item.id })}
+            {renderSlot('plugins.item.control', { view: 'detail' }, { entryKey: item.id })}
             {renderSlot('plugins.detail.actions', { subject })}
           </div>
         </div>
+        {renderSlot('plugins.item.preview', {}, { entryKey: item.id })}
       </div>
       <div className={unified.columns} data-compact="true">
         <div className={unified.main}>
@@ -710,15 +735,12 @@ function PackageDetail({
   const visibleSection: 'overview' | 'settings' = hasOverview && (section === 'overview' || !hasFiles) ? 'overview' : 'settings'
   const information = useDetailInformation(visibleSection, onSection)
   const compactInfo = hasMain && information.compact
-  const needsInstall = !pkg.installed && pkg.availability === 'missing'
+  const needsInstall = needsInstallation(pkg)
   const hasUpdate = updateAvailable(pkg)
   let primaryAction: 'install' | 'upgrade' | 'update' | 'enable' = 'enable'
   if (needsInstall) primaryAction = 'install'
   else if (newer !== undefined) primaryAction = 'upgrade'
   else if (hasUpdate) primaryAction = 'update'
-  let enableIcon: ReactNode = <IconEnableFillMedium size={13} />
-  if (busy) enableIcon = <StateDot state="ongoing" />
-  else if (pkg.enabled) enableIcon = <IconDisableOutlineRegular size={13} />
   const enableDisabled = busy || pkg.readOnlyReason !== undefined || (!pkg.enabled && pkg.error !== undefined
     && (pkg.error.code === 'unsupported-platform' || !(pkg.availability === 'missing' && pkg.installTarget !== undefined)))
   const skippedRows = pkg.availability === 'missing' || (pkg.error !== undefined && pkg.rows.length === 0)
@@ -733,7 +755,6 @@ function PackageDetail({
   const [firstTab, ...restTabs] = tabItems
   const showTabs = firstTab !== undefined
   const onUpgrade = useCallback(() => { onUpdateVersion(newer as string) }, [onUpdateVersion, newer])
-  const onToggleEnabled = useCallback(() => { onSetEnabled(!pkg.enabled) }, [onSetEnabled, pkg.enabled])
   return (
     <div className={unified.detail} data-plugin-detail={pkg.name}>
       {returnCrumb ? (
@@ -786,14 +807,9 @@ function PackageDetail({
                   {busy ? <StateDot state="ongoing" /> : null}
                   {busy ? t('applyingChange', { name: title }) : ''}
                 </span>
-                <Button key={pkg.name} variant={!pkg.enabled && primaryAction === 'enable' ? 'primary' : 'outline'} size="md"
-                  className={unified.actionControl}
-                  role="switch" aria-checked={pkg.enabled} aria-label={t('enableToggle', { name: title })}
-                  title={pkg.readOnlyReason === undefined ? undefined : managementText({ code: pkg.readOnlyReason }, t)}
-                  aria-busy={busy || undefined} disabled={enableDisabled} onClick={onToggleEnabled}
-                  icon={enableIcon}>
-                  {t(pkg.enabled ? 'unifiedDisablePlugin' : 'unifiedEnablePlugin')}
-                </Button>
+                <PluginEnableButton key={pkg.name} t={t} checked={pkg.enabled} primary={primaryAction === 'enable'}
+                  label={t('enableToggle', { name: title })} busy={busy} disabled={enableDisabled} onChange={onSetEnabled}
+                  title={pkg.readOnlyReason === undefined ? undefined : managementText({ code: pkg.readOnlyReason }, t)} />
               </>
             )}
             {pkg.installed || pkg.removable ? (
@@ -1872,6 +1888,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
       packageName: pkg.name,
       searchTitles: localizedValues(pkg.meta?.title),
       enabled: pkg.enabled,
+      needsInstall: needsInstallation(pkg),
       status: packageStatus(pkg),
       iconSrc: pkg.meta?.icon ?? overrides?.iconSrc,
       highlighted: state.highlight === pkg.name,
@@ -1898,7 +1915,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
         iconSrc: rowIcons.get(item.id),
         iconKind: item.id,
         toggle: ledger.itemControls.has(item.id)
-          ? renderSlot('plugins.item.control', {}, { entryKey: item.id })
+          ? renderSlot('plugins.item.control', { view: 'sidebar' }, { entryKey: item.id })
           : undefined,
       })),
     },

@@ -93,6 +93,7 @@
 }
 
 .actions > button,
+.actions .actionControl,
 .actions .secondaryActions button,
 .actions .slotActions button {
   box-sizing: border-box;

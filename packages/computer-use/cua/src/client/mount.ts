@@ -19,7 +19,7 @@ import { ApplicationApproval, selectApplicationApproval } from './ApplicationApp
 import { FirstUseNotice, selectFirstUseNotice } from './FirstUseNotice.tsx'
 import { appIconResource } from './app-icon-resource.ts'
 import { PermissionController } from './controller.ts'
-import { ComputerUseControl, ComputerUseSettings } from './ComputerUseSettings.tsx'
+import { ComputerUseControl, ComputerUsePreview, ComputerUseSettings } from './ComputerUseSettings.tsx'
 import { readNativePlatforms } from './native-provider.ts'
 import { PermissionToast, type CuaPreferences } from './PermissionPanel.tsx'
 import { sessionAppsResource } from './session-apps-resource.ts'
@@ -107,8 +107,12 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
     }
     ctx.slots.inject('plugins.item', () => ctx.slots.register({
       name: 'plugins.item', id: 'ui-cua', order: 50, label: () => t('computerUse'), locale: NS,
-      inject: () => ({ ...settings, chinese: () => ctx.locale.getSnapshot().active === 'zh' }),
+      inject: () => settings,
     }, ComputerUseSettings))
+    ctx.slots.inject('plugins.item.preview', () => ctx.slots.register({
+      name: 'plugins.item.preview', key: 'ui-cua', locale: NS,
+      inject: () => ({ chinese: () => ctx.locale.getSnapshot().active === 'zh' }),
+    }, ComputerUsePreview))
     ctx.slots.inject('plugins.item.control', () => ctx.slots.register({
       name: 'plugins.item.control', key: 'ui-cua', locale: NS, inject: () => control,
     }, ComputerUseControl))

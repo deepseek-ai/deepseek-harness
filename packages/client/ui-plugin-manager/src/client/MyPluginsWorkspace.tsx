@@ -35,6 +35,7 @@ export interface MyPluginEntry {
   readonly itemId?: string
   /** Host enablement for package entries; built-in settings omit it. */
   readonly enabled?: boolean
+  readonly needsInstall?: boolean
   /** Host runtime status tag for package entries (`running`, `off`, `failed`, etc.). */
   readonly status?: string
   readonly toggle?: ReactNode
@@ -57,7 +58,12 @@ function EntryArtwork({ entry }: { readonly entry: MyPluginEntry }): ReactNode {
   }, [source])
   const Fallback = (entry.iconKind === undefined ? undefined : BUILTIN_ARTWORK.get(entry.iconKind)) ?? PluginArtworkDefault
   return (
-    <span className={css.icon} aria-hidden="true" data-icon-loading={loading || undefined}>
+    <span
+      className={css.icon}
+      aria-hidden="true"
+      data-muted={entry.enabled === false || entry.needsInstall}
+      data-icon-loading={loading || undefined}
+    >
       {source && !failed ? (
         <>
           {loading && <span className={`${css.iconSkeleton} ${pageCss.skeletonFill}`} data-plugin-icon-skeleton />}
@@ -283,7 +289,7 @@ function SidebarResizeHandle({
 }
 
 /**
- * Render grouped sidebar navigation with real-time label/package-name search and in-place group folding.
+ * Render grouped sidebar navigation with pinned, real-time label/package-name search and in-place group folding.
  * Retains the search query and expansion state across compact detail transitions.
  * @param props - layout mode, visibility, groups, active selection, selection handler, and translator.
  * @returns the sidebar navigation rail.
@@ -319,7 +325,7 @@ export function MyPluginsWorkspace({
   const expandedGroups = controlledExpandedGroups ?? localExpandedGroups
   const [query, setQuery] = useState('')
   const shellRef = useRef<HTMLDivElement>(null)
-  const navigationRef = useRef<HTMLElement>(null)
+  const navigationRef = useRef<HTMLDivElement>(null)
   const currentWidth = sidebarWidth ?? MINE_SIDEBAR_MIN
   const measureWidth = useCallback((): number => {
     const measured = (shellRef.current as HTMLDivElement).getBoundingClientRect().width
@@ -372,112 +378,114 @@ export function MyPluginsWorkspace({
       }}
     >
       <nav
-        ref={navigationRef}
         className={css.navigation}
         hidden={hidden}
         data-mobile={compact || undefined}
-        data-quiet-bars={!barsVisible || undefined}
         aria-label={t('mineNavigation')}
         aria-busy={loading}
-        onScroll={(event) => { scrollTopRef.current = event.currentTarget.scrollTop }}
       >
-        <div className={css.searchField}>
-          <span className={css.searchLeading} aria-hidden="true"><IconSearchOutlineRegular size={11} /></span>
-          <input
-            className={css.searchInput}
-            type="text"
-            role="searchbox"
-            value={query}
-            disabled={loading}
-            placeholder={t('mineSearchNames')}
-            aria-label={t('mineSearchNames')}
-            onChange={(event) => { setQuery(event.target.value) }}
-            onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); setQuery('') } }}
-          />
-          {query.length > 0 ? (
-            <button
-              type="button"
-              className={css.searchClear}
+        <div className={css.searchHeader}>
+          <div className={css.searchField}>
+            <span className={css.searchLeading} aria-hidden="true"><IconSearchOutlineRegular size={11} /></span>
+            <input
+              className={css.searchInput}
+              type="text"
+              role="searchbox"
+              value={query}
               disabled={loading}
-              aria-label={t('mineSearchClear')}
-              onMouseDown={(event) => { event.preventDefault() }}
-              onClick={() => { setQuery('') }}
-            >
-              <IconCloseFillRegular size={12} aria-hidden="true" />
-            </button>
-          ) : null}
+              placeholder={t('mineSearchNames')}
+              aria-label={t('mineSearchNames')}
+              onChange={(event) => { setQuery(event.target.value) }}
+              onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); setQuery('') } }}
+            />
+            {query.length > 0 ? (
+              <button
+                type="button"
+                className={css.searchClear}
+                disabled={loading}
+                aria-label={t('mineSearchClear')}
+                onMouseDown={(event) => { event.preventDefault() }}
+                onClick={() => { setQuery('') }}
+              >
+                <IconCloseFillRegular size={12} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
         </div>
-        {loading ? <NavigationSkeleton label={t('loading')} announce={announceLoading} /> : null}
-        {!loading && searching && visibleGroups.length === 0 ? <p className={css.searchEmpty} role="status">{t('mineSearchEmpty')}</p> : null}
-        {!loading && visibleGroups.map((group) => {
-          const expanded = searching || expandedGroups.has(group.id)
-          const primary = collapsedEntries(group, selected)
-          const remaining = searching ? 0 : group.entries.length - primary.length
-          const entries = expanded ? group.entries : primary
-          const listId = `${navigationId}-${group.id}`
-          return (
-            <section className={css.group} key={group.id} data-mine-group={group.id}>
-              <div className={css.groupHeader}>
-                <h2 className={css.heading}>{group.label}</h2>
-                {group.headerAction ? <GroupAction action={group.headerAction} /> : null}
-              </div>
-              <div className={css.entries} id={listId}>
-                {entries.map(entry => (
-                  <div
-                    key={entry.id}
-                    className={css.entryRow}
-                    data-enabled={entry.enabled}
-                    data-selected={selected === entry.id || undefined}
-                    data-toggle={entry.toggle ? true : undefined}
-                    data-toggle-disabled={entry.toggle && entry.toggleDisabled ? true : undefined}
-                    data-plugin-highlight={entry.highlighted || undefined}
-                    {...entry.packageName === undefined ? {} : { 'data-plugin-package': entry.packageName }}
-                    {...entry.status === undefined ? {} : { 'data-plugin-status': entry.status }}
-                    {...entry.itemId === undefined ? {} : { 'data-plugin-item': entry.itemId }}
-                  >
-                    <button
-                      type="button"
-                      className={css.entry}
-                      aria-label={entry.label}
-                      aria-current={selected === entry.id ? 'page' : undefined}
-                      onClick={() => { onSelect(entry.id) }}
+        <div ref={navigationRef} className={css.scrollList} data-quiet-bars={!barsVisible || undefined}
+          onScroll={(event) => { scrollTopRef.current = event.currentTarget.scrollTop }}>
+          {loading ? <NavigationSkeleton label={t('loading')} announce={announceLoading} /> : null}
+          {!loading && searching && visibleGroups.length === 0 ? <p className={css.searchEmpty} role="status">{t('mineSearchEmpty')}</p> : null}
+          {!loading && visibleGroups.map((group) => {
+            const expanded = searching || expandedGroups.has(group.id)
+            const primary = collapsedEntries(group, selected)
+            const remaining = searching ? 0 : group.entries.length - primary.length
+            const entries = expanded ? group.entries : primary
+            const listId = `${navigationId}-${group.id}`
+            return (
+              <section className={css.group} key={group.id} data-mine-group={group.id}>
+                <div className={css.groupHeader}>
+                  <h2 className={css.heading}>{group.label}</h2>
+                  {group.headerAction ? <GroupAction action={group.headerAction} /> : null}
+                </div>
+                <div className={css.entries} id={listId}>
+                  {entries.map(entry => (
+                    <div
+                      key={entry.id}
+                      className={css.entryRow}
+                      data-enabled={entry.enabled}
+                      data-selected={selected === entry.id || undefined}
+                      data-toggle={entry.toggle ? true : undefined}
+                      data-toggle-disabled={entry.toggle && entry.toggleDisabled ? true : undefined}
+                      data-plugin-highlight={entry.highlighted || undefined}
+                      {...entry.packageName === undefined ? {} : { 'data-plugin-package': entry.packageName }}
+                      {...entry.status === undefined ? {} : { 'data-plugin-status': entry.status }}
+                      {...entry.itemId === undefined ? {} : { 'data-plugin-item': entry.itemId }}
                     >
-                      <EntryArtwork entry={entry} />
-                      <span className={css.entryTitle}>
-                        <span className={css.label}>{entry.label}</span>
-                      </span>
-                      {entry.hasUpdate ? <span className={css.updateDot} role="img" aria-label={t('statusUpdateAvailable')} /> : null}
-                      {compact ? <IconChevronRightOutlineRegular size={16} aria-hidden="true" /> : null}
-                    </button>
-                    {entry.toggle ? <div className={css.rowToggle}>{entry.toggle}</div> : null}
-                  </div>
-                ))}
-              </div>
-              {remaining > 0 && (
-                <button
-                  type="button"
-                  className={css.expand}
-                  aria-expanded={expanded}
-                  aria-controls={listId}
-                  onClick={() => {
-                    if (onToggleGroup !== undefined) {
-                      onToggleGroup(group.id)
-                      return
-                    }
-                    setLocalExpandedGroups((value) => {
-                      const next = new Set(value)
-                      if (next.has(group.id)) next.delete(group.id)
-                      else next.add(group.id)
-                      return next
-                    })
-                  }}
-                >
-                  {t(expanded ? 'mineCollapse' : 'mineExpandMore', { count: String(remaining) })}
-                </button>
-              )}
-            </section>
-          )
-        })}
+                      <button
+                        type="button"
+                        className={css.entry}
+                        aria-label={entry.label}
+                        aria-current={selected === entry.id ? 'page' : undefined}
+                        onClick={() => { onSelect(entry.id) }}
+                      >
+                        <EntryArtwork entry={entry} />
+                        <span className={css.entryTitle}>
+                          <span className={css.label}>{entry.label}</span>
+                        </span>
+                        {entry.hasUpdate ? <span className={css.updateDot} role="img" aria-label={t('statusUpdateAvailable')} /> : null}
+                        {compact ? <IconChevronRightOutlineRegular size={16} aria-hidden="true" /> : null}
+                      </button>
+                      {entry.toggle ? <div className={css.rowToggle}>{entry.toggle}</div> : null}
+                    </div>
+                  ))}
+                </div>
+                {remaining > 0 && (
+                  <button
+                    type="button"
+                    className={css.expand}
+                    aria-expanded={expanded}
+                    aria-controls={listId}
+                    onClick={() => {
+                      if (onToggleGroup !== undefined) {
+                        onToggleGroup(group.id)
+                        return
+                      }
+                      setLocalExpandedGroups((value) => {
+                        const next = new Set(value)
+                        if (next.has(group.id)) next.delete(group.id)
+                        else next.add(group.id)
+                        return next
+                      })
+                    }}
+                  >
+                    {t(expanded ? 'mineCollapse' : 'mineExpandMore', { count: String(remaining) })}
+                  </button>
+                )}
+              </section>
+            )
+          })}
+        </div>
       </nav>
       {!compact && onResizeSidebar !== undefined && (
         <SidebarResizeHandle

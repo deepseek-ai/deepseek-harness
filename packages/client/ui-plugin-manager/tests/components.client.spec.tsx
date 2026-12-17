@@ -3418,13 +3418,14 @@ describe('on-demand Official bundles', () => {
   it('keeps one entry in the experimental group before installation, after installation, and after removal', () => {
     const entry = catalog()
     const { actions, set } = renderTab({ packages: [entry] })
-    const assertOfficial = () => {
+    const assertOfficial = (muted: boolean) => {
+      expect(document.querySelector(`[data-plugin-package="${name}"] [data-muted="true"]`) !== null).toBe(muted)
       expect(document.querySelectorAll(`[data-plugin-package="${name}"]`)).toHaveLength(1)
       expect(document.querySelector('[data-mine-group="experimental"]')?.contains(document.querySelector(`[data-plugin-package="${name}"]`))).toBe(true)
       expect(document.querySelector('[data-mine-group="installed"]')).toBeNull()
     }
     openCatalog()
-    assertOfficial()
+    assertOfficial(true)
     const detail = () => document.querySelector(`[data-plugin-detail="${name}"]`) as HTMLElement
     expect(within(detail()).getAllByText(en.statusNotInstalled).length).toBeGreaterThanOrEqual(1)
     const install = within(detail()).getByRole('button', { name: en.installActionLabel.replace('{name}', title) })
@@ -3433,9 +3434,9 @@ describe('on-demand Official bundles', () => {
     expect(actions.update).toHaveBeenCalledWith(name)
     expect(actions.setEnabled).not.toHaveBeenCalled()
     set({ packages: [{ ...entry, installed: true, availability: 'profile', enabled: true, removable: true, version: '2.0.0' }] })
-    assertOfficial()
+    assertOfficial(false)
     set({ packages: [entry] })
-    assertOfficial()
+    assertOfficial(true)
   })
 
   it.each(['checking', 'starting'] as const)('keeps the catalog install button busy while its installation is %s', (phase) => {
@@ -4357,10 +4358,10 @@ it('remembers sidebar group expansion and navigation/detail scroll offsets acros
   expect(b.navigation.getSnapshot().expandedGroups).toEqual(['installed'])
   fireEvent.click(screen.getByRole('button', { name: 'dsh-plugin-12' }))
 
-  const nav = screen.getByRole('navigation', { name: en.mineNavigation })
+  const scrollList = () => screen.getByRole('navigation', { name: en.mineNavigation }).querySelector<HTMLElement>('[data-quiet-bars]')!
   const body = document.querySelector('[data-plugin-body]') as HTMLDivElement
-  nav.scrollTop = 240
-  fireEvent.scroll(nav)
+  scrollList().scrollTop = 240
+  fireEvent.scroll(scrollList())
   body.scrollTop = 310
   fireEvent.scroll(body)
 
@@ -4375,7 +4376,7 @@ it('remembers sidebar group expansion and navigation/detail scroll offsets acros
   b.showPage()
   expect(document.querySelector('[data-plugin-detail="dsh-plugin-12"]')).not.toBeNull()
   expect(installedGroup().getByRole('button', { name: en.mineCollapse })).toBeTruthy()
-  expect(screen.getByRole('navigation', { name: en.mineNavigation }).scrollTop).toBe(240)
+  expect(scrollList().scrollTop).toBe(240)
   expect((document.querySelector('[data-plugin-body]') as HTMLDivElement).scrollTop).toBe(310)
 
   // Switching to a contributed tab and scrolling there does not overwrite Installed's saved detail scroll.
@@ -4384,7 +4385,7 @@ it('remembers sidebar group expansion and navigation/detail scroll offsets acros
   discoverBody.scrollTop = 90
   fireEvent.scroll(discoverBody)
   fireEvent.click(screen.getByRole('tab', { name: en.installedTab }))
-  expect(screen.getByRole('navigation', { name: en.mineNavigation }).scrollTop).toBe(240)
+  expect(scrollList().scrollTop).toBe(240)
   expect((document.querySelector('[data-plugin-body]') as HTMLDivElement).scrollTop).toBe(310)
 
   // Selecting another plugin resets detail scroll to the top, and returning from a scrolled contributed tab restores 0.

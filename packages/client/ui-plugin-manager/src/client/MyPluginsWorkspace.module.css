@@ -3,7 +3,10 @@
   --mine-start-inset: 10px;
   --mine-sidebar-width: calc(212px + var(--plugin-mine-row-inset) + var(--mine-start-inset));
   --mine-gap: 0px;
-  --mine-top-padding: 14px;
+  --mine-search-padding: 14px;
+  --mine-search-height: 32px;
+  --mine-group-gap: 24px;
+  --mine-search-header-height: calc(2 * var(--mine-search-padding) + var(--mine-search-height));
   --mine-divider: var(--dsw-alias-border-l3);
   display: grid;
   grid-template-columns: var(--mine-sidebar-width) minmax(0, 1fr);
@@ -40,21 +43,59 @@
   outline: none;
 }
 
-/* The scrollbar occupies the trailing inset, matching the Session sidebar list. */
 .navigation {
-  margin-inline-end: calc(2px - var(--mine-start-inset));
+  position: relative;
+  display: flex;
+  flex-direction: column;
   height: max(0px, calc(100dvh - var(--mine-top-offset) - 1px));
+  min-width: 0;
+}
+
+.searchHeader {
+  flex: none;
+  padding-block: var(--mine-search-padding);
+}
+
+/* The desktop divider spans the navigation, outside the list's scrolling contents. */
+.scrollList::after,
+.searchHeader::after {
+  position: absolute;
+  inset-inline: calc(-1 * var(--mine-start-inset));
+  border-block-end: 0.5px solid var(--mine-divider);
+  pointer-events: none;
+}
+
+@container scroll-state(scrollable: top) {
+  .scrollList::after {
+    content: '';
+    inset-block-end: calc(100% - var(--mine-search-header-height));
+  }
+}
+
+@container scroll-state(stuck: top) {
+  .searchHeader::after {
+    content: '';
+    inset-block-end: 0;
+  }
+}
+
+/* Only the extra space before the first group scrolls away. */
+.scrollList {
+  container-type: scroll-state;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-padding-block: 8px;
   --dsh-scrollbar-track-margin: 4px;
-  box-sizing: border-box;
-  padding: var(--mine-top-padding) calc(var(--mine-start-inset) - var(--dsh-scrollbar-width) - 2px) 24px 0;
+  margin-inline-end: calc(2px - var(--mine-start-inset));
+  padding-inline-end: calc(var(--mine-start-inset) - var(--dsh-scrollbar-width) - 2px);
+  padding-block: calc(var(--mine-group-gap) - var(--mine-search-padding)) 24px;
   scrollbar-gutter: stable;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  min-width: 0;
+}
+
+.group + .group {
+  margin-block-start: var(--mine-group-gap);
 }
 
 .searchField {
@@ -62,7 +103,7 @@
   align-items: center;
   flex: none;
   box-sizing: border-box;
-  height: 32px;
+  height: var(--mine-search-height);
   margin-inline: var(--mine-search-edge-inset);
   width: calc(100% - 2 * var(--mine-search-edge-inset));
   padding: 0 4px 0 0;
@@ -78,7 +119,7 @@
   align-items: center;
   justify-content: center;
   width: 28px;
-  height: 32px;
+  height: var(--mine-search-height);
 }
 
 .searchInput {
@@ -126,7 +167,7 @@
 
 .searchEmpty {
   margin: 0 var(--plugin-mine-row-inset);
-  color: var(--dsw-alias-label-secondary);
+  color: var(--dsw-alias-label-tertiary);
   font-size: 13px;
   line-height: 20px;
 }
@@ -252,6 +293,10 @@
 
 .entryRow {
   position: relative;
+}
+
+.icon[data-muted='true'] {
+  opacity: 0.65;
 }
 
 .entryRow[data-enabled='false'] .label {
@@ -489,12 +534,29 @@
 }
 
 .navigation[data-mobile] {
-  margin-inline-end: 0;
   height: auto;
   min-height: max(0px, calc(100dvh - var(--mine-top-offset)));
-  overflow: visible;
-  border: 0;
   padding-inline: var(--mine-start-inset);
+}
+
+.navigation[data-mobile] .scrollList {
+  flex: none;
+  overflow: visible;
+  margin-inline-end: 0;
+  padding-inline-end: 0;
+  scrollbar-gutter: auto;
+}
+
+.navigation[data-mobile] .searchHeader {
+  container-type: scroll-state;
+  position: sticky;
+  inset-block-start: var(--mine-top-offset);
+  z-index: 1;
+  background: var(--dsw-alias-bg-base);
+}
+
+.navigation[data-mobile] .group :where(button, [role='switch']) {
+  scroll-margin-block-start: calc(var(--mine-top-offset) + var(--mine-search-header-height));
 }
 
 .navigation[data-mobile] .rowToggle {
@@ -550,7 +612,7 @@
   }
 }
 
-.navigation[data-quiet-bars]:not(:focus-visible) {
+.scrollList[data-quiet-bars]:not(:focus-visible) {
   --dsh-scrollbar-thumb: transparent;
   --dsh-scrollbar-thumb-hover: transparent;
 }

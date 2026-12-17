@@ -125,29 +125,54 @@ describe('web e2e: plugin manager', () => {
         const shell = element.parentElement
         const field = element.querySelector('[class*="searchField"]')
         const row = element.querySelector('[class*="entryRow"]')
-        if (!shell || !field || !row) throw new Error('Plugin sidebar content is missing')
+        const firstGroup = element.querySelector('[data-mine-group]')
+        const list = firstGroup?.parentElement
+        if (!shell || !field?.parentElement || !row || !firstGroup || !list) throw new Error('Plugin sidebar content is missing')
         const bounds = shell.getBoundingClientRect()
         const end = bounds.right - Number.parseFloat(getComputedStyle(shell).borderRightWidth)
         const fieldBounds = field.getBoundingClientRect()
+        const searchHeader = field.parentElement.getBoundingClientRect()
         const rowBounds = row.getBoundingClientRect()
         return {
           searchStart: fieldBounds.left - bounds.left, searchEnd: end - fieldBounds.right,
+          searchAbove: fieldBounds.top - searchHeader.top, searchBelow: searchHeader.bottom - fieldBounds.bottom,
           rowStart: rowBounds.left - bounds.left, rowEnd: end - rowBounds.right,
           rowHeight: rowBounds.height,
-          width: fieldBounds.width, scrolls: element.scrollHeight > element.clientHeight,
+          listTop: list.getBoundingClientRect().top - fieldBounds.bottom,
+          firstGap: firstGroup.getBoundingClientRect().top - fieldBounds.bottom,
+          width: fieldBounds.width, scrolls: list.scrollHeight > list.clientHeight,
         }
       })
       const scrolling = await geometry()
       expect(scrolling.scrolls).toBe(true)
       expect(scrolling.rowHeight).toBe(34)
+      expect(scrolling.searchAbove).toBe(14)
+      expect(scrolling.searchBelow).toBe(14)
+      expect(scrolling.listTop).toBe(14)
+      expect(scrolling.firstGap).toBe(24)
       expect(scrolling.searchStart).toBeCloseTo(scrolling.searchEnd, 1)
       expect(scrolling.rowStart).toBeCloseTo(scrolling.rowEnd, 1)
       await navigation.hover()
       expect(await geometry()).toEqual(scrolling)
+      const searchTop = () => search.evaluate(element => element.getBoundingClientRect().top)
+      const dividerVisible = () => navigation.evaluate(element =>
+        [...element.children].some(child => getComputedStyle(child, '::after').content !== 'none'))
+      const desktopSearchTop = await searchTop()
+      expect(await dividerVisible()).toBe(false)
       await probe.mouse.wheel(0, 200)
-      await expect.poll(() => navigation.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
+      const list = navigation.locator('[data-mine-group]').first().locator('..')
+      await expect.poll(() => list.evaluate(element => element.scrollTop)).toBeGreaterThan(10)
+      await expect.poll(dividerVisible).toBe(true)
+      expect((await geometry()).listTop).toBe(14)
+      expect(await navigation.evaluate(element => element.scrollTop)).toBe(0)
+      expect(await searchTop()).toBeCloseTo(desktopSearchTop, 0)
+      await list.evaluate((element) => { element.scrollTop = 0 })
+      await expect.poll(dividerVisible).toBe(false)
+      await list.evaluate((element) => { element.scrollTop = 100 })
+      await expect.poll(dividerVisible).toBe(true)
       await search.fill('fixture')
       await expect.poll(async () => (await geometry()).scrolls).toBe(false)
+      await expect.poll(dividerVisible).toBe(false)
       const filtered = await geometry()
       expect(filtered.searchStart).toBeCloseTo(filtered.searchEnd, 1)
       expect(filtered.rowStart).toBeCloseTo(filtered.rowEnd, 1)
@@ -156,7 +181,16 @@ describe('web e2e: plugin manager', () => {
       await expect.poll(async () => (await geometry()).scrolls).toBe(true)
       expect((await geometry()).width).toBe(scrolling.width)
       const searchHeight = await search.evaluate(element => element.parentElement?.getBoundingClientRect().height)
-      await probe.setViewportSize({ width: 390, height: 900 })
+      await probe.setViewportSize({ width: 390, height: 480 })
+      const body = probe.locator('[data-plugin-body]')
+      const mobileSearchTop = await searchTop()
+      await expect.poll(dividerVisible).toBe(false)
+      await body.evaluate((element) => { element.scrollTop = 160 })
+      expect(await body.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
+      await expect.poll(dividerVisible).toBe(true)
+      expect(Math.abs(await searchTop() - mobileSearchTop)).toBeLessThanOrEqual(1)
+      await body.evaluate((element) => { element.scrollTop = 0 })
+      await expect.poll(dividerVisible).toBe(false)
       await navigation.locator('button[class*="entry"]').first().click()
       const back = probe.getByRole('button', { name: '返回插件列表', exact: true })
       await back.waitFor()
@@ -1551,6 +1585,7 @@ describe('web e2e: plugin manager', () => {
       for (const colorScheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme })
         expect(await team.locator('img').evaluate((node: HTMLImageElement) => node.naturalWidth)).toBe(36)
+        expect(await team.locator('img').evaluate(node => getComputedStyle(node.parentElement!).opacity)).toBe('0.5')
         if (MODE === 'refresh') {
           const path = fileURLToPath(new URL(`../../../.artifacts/plugin-icons-${process.pid}-${colorScheme}.png`, import.meta.url))
           await page.screenshot({ path })
@@ -2187,7 +2222,8 @@ describe('web e2e: plugin manager', () => {
       const detail = panel.locator('[data-plugin-detail="@fixture/bundle"]')
       await detail.waitFor({ timeout: 10_000 })
       const nav = panel.getByRole('navigation', { name: '插件导航', exact: true })
-      const targetScroll = await nav.evaluate((element) => {
+      const scrollList = nav.locator('[data-mine-group]').first().locator('..')
+      const targetScroll = await scrollList.evaluate((element) => {
         element.scrollTop = Math.min(180, Math.max(0, element.scrollHeight - element.clientHeight))
         element.dispatchEvent(new Event('scroll'))
         return element.scrollTop
@@ -2219,7 +2255,7 @@ describe('web e2e: plugin manager', () => {
       expect(await experimental.locator('button[aria-expanded]').getAttribute('aria-expanded')).toBe('true')
       await expect.poll(async () => Math.round((await shell.boundingBox())!.width)).toBe(280)
       if (targetScroll > 0) {
-        await expect.poll(() => nav.evaluate(element => element.scrollTop)).toBe(targetScroll)
+        await expect.poll(() => scrollList.evaluate(element => element.scrollTop)).toBe(targetScroll)
       }
 
       // Upgrade @fixture/bundle while a mid-update removal event arrives: detail stays on @fixture/bundle at 2.0.0.
