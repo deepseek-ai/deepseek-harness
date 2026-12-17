@@ -1,15 +1,15 @@
 ---
 kind: upgrade-guide
-description: "The workspace storage domain writes version 3 after its first write, which an earlier release refuses to open."
+description: "The workspace storage domain writes version 4 after its first write, which an earlier release refuses to open."
 ---
 
-# Workspace storage stamps version 3
+# Workspace storage stamps version 4
 
 English | [中文](guide.zh.md)
 
 ## Change
 
-The `workspace` storage domain in `@deepseek-ai/dsh-workspace` now writes media version 3, which adds the optional `pendingDeletion` deletion marker to its global record. A version 2 store is still read on startup without a write, so upgrading needs no action. After the upgraded Host performs its first registry write, such as pinning a session, the unit is stamped version 3: an earlier release's reader rejects it with `StorageError` (`version-mismatch`). Only downgrading is affected.
+The `workspace` storage domain in `@deepseek-ai/dsh-workspace` now writes media version 4, whose optional `pendingDeletion` marker records a Session deletion in progress without a list of archived members, so deletion never changes `archivedSessionIds`. A version 2 or 3 store is still read on startup without a write, so upgrading needs no action. After the upgraded Host performs its first registry write, such as pinning a session, the unit is stamped version 4: an earlier release's reader rejects it with `StorageError` (`version-mismatch`). Only downgrading is affected.
 
 ## Migration
 

@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.2/workspace-storage-version/guide.md
 /:
-  en: 92e75d410e813b03
-  zh: 23b36aee4c77c1d8
-/workspace-storage-stamps-version-3:
-  en: 75221b7f716f0dab
-  zh: 784d17c78c6993eb
-/workspace-storage-stamps-version-3/change:
-  en: 9723a343e7532000
-  zh: bddd71a6220a21c3
-/workspace-storage-stamps-version-3/migration:
+  en: c28069c3357b5fdc
+  zh: 700398ef0be39c1d
+/workspace-storage-stamps-version-4:
+  en: 8512f20eae59ce2c
+  zh: 23a01e97d3075539
+/workspace-storage-stamps-version-4/change:
+  en: 32050f72aceb5ba9
+  zh: 048d5719af6ca758
+/workspace-storage-stamps-version-4/migration:
   en: 134810b6cb55f037
   zh: 6eb5d0dc8167e1df

@@ -275,10 +275,11 @@ declare module '@deepseek-ai/cordis' {
     'workspace/session-unarchiving'(request: SessionActivityRequest): Promise<void> | void
     /**
      * Release every live holder of the Sessions being deleted. Dispatched
-     * after the deletion marker is durable, which archives the members, and
-     * before their write locks are taken. A listener that holds an Agent for
-     * a member drains its subagent descendants and disposes it, which stops
-     * the turn, cancels owned background work, and closes the write handle.
+     * after the deletion marker is durable, which blocks every member from
+     * starting work without changing the archive set, and before their write
+     * locks are taken. A listener that holds an Agent for a member drains its
+     * subagent descendants and disposes it, which stops the turn, cancels
+     * owned background work, and closes the write handle.
      * The registry waits for the listeners up to `deleteReleaseTimeoutMs`;
      * after the timeout the deletion fails and the release continues in the
      * background. A rejection is logged and does not fail the deletion by

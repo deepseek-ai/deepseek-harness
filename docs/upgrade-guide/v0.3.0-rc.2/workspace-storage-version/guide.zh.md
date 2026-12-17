@@ -1,15 +1,15 @@
 ---
 kind: upgrade-guide
-description: "workspace 存储域在首次写入后写入版本 3，较早的版本无法再打开该存储单元。"
+description: "workspace 存储域在首次写入后写入版本 4，较早的版本无法再打开该存储单元。"
 ---
 
-# workspace 存储升级到版本 3
+# workspace 存储升级到版本 4
 
 [English](guide.md) | 中文
 
 ## 变更
 
-`@deepseek-ai/dsh-workspace` 的 `workspace` 存储域现在写入的第 3 版媒体格式在全局记录中新增了可选的 `pendingDeletion` 删除标记。启动时仍会读取版本 2 的存储且不会写入，因此升级本身不需要任何操作。升级后的宿主完成第一次注册表写入（例如置顶会话）后，该单元会被标记为版本 3：较早版本的读取方会以 `StorageError`（`version-mismatch`）拒绝打开它。只有降级会受影响。
+`@deepseek-ai/dsh-workspace` 的 `workspace` 存储域现在写入的第 4 版媒体格式用可选的 `pendingDeletion` 标记记录进行中的会话删除，不再附带被归档成员列表，删除也不会改变 `archivedSessionIds`。启动时仍会读取版本 2 和版本 3 的存储且不会写入，因此升级本身不需要任何操作。升级后的宿主完成第一次注册表写入（例如置顶会话）后，该单元会被标记为版本 4：较早版本的读取方会以 `StorageError`（`version-mismatch`）拒绝打开它。只有降级会受影响。
 
 ## 迁移
 

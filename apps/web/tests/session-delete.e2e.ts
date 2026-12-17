@@ -20,6 +20,8 @@ const ROOT = brandString<SessionId>('session-delete-root-web-e2e')
 const SIDE = brandString<SessionId>('session-delete-side-web-e2e')
 const SUBAGENT = brandString<SessionId>('session-delete-subagent-web-e2e')
 const FORK = brandString<SessionId>('session-delete-fork-web-e2e')
+const UNOPENED = brandString<SessionId>('session-delete-unopened-web-e2e')
+const UNOPENED_TITLE = 'Untitled'
 
 describe('web e2e: deleting a Session from the sidebar removes it with its children', () => {
   let scaffold: WebScaffold
@@ -82,6 +84,8 @@ describe('web e2e: deleting a Session from the sidebar removes it with its child
     await seedSession(scaffold, fixture, SIDE, undefined, { parent: { sessionId: ROOT, origin: 'side' } })
     await seedSession(scaffold, fixture, SUBAGENT, undefined, { parent: { sessionId: ROOT, origin: 'subagent' } })
     await seedSession(scaffold, fixture, FORK, undefined, { parent: { sessionId: ROOT } })
+    // Not renamed, opened, or resumed: the sidebar lists it as Untitled.
+    await seedSession(scaffold, fixture, UNOPENED)
     rootTitle = (await scaffold.ctx.sessionController.rename({ sessionId: ROOT, title: 'Delete target' })).title
     forkTitle = (await scaffold.ctx.sessionController.rename({ sessionId: FORK, title: 'Fork of the target' })).title
     browser = await chromium.launch()
@@ -105,7 +109,7 @@ describe('web e2e: deleting a Session from the sidebar removes it with its child
       await saveFailureShot(page, 'web-e2e-session-delete')
       await saveFailureShot(other, 'web-e2e-session-delete-other')
     })
-    expect(await storedIds()).toEqual([FORK, ROOT, SIDE, SUBAGENT].map(String).sort())
+    expect(await storedIds()).toEqual([FORK, ROOT, SIDE, SUBAGENT, UNOPENED].map(String).sort())
     await ungroupedSection(page)
     await ungroupedSection(other)
     const root = sessionRow(page, rootTitle)
@@ -143,7 +147,7 @@ describe('web e2e: deleting a Session from the sidebar removes it with its child
 
     // The Session, its side conversation, and its subagent are gone from the
     // Host; the fork keeps its own copy, and the registry holds no residue.
-    await expect.poll(storedIds, { timeout: 10_000 }).toEqual([String(FORK)])
+    await expect.poll(storedIds, { timeout: 10_000 }).toEqual([FORK, UNOPENED].map(String).sort())
     expect([...scaffold.ctx.workspaceRegistry.archivedSessionIds]).toEqual([])
     await expect.poll(() => root.count(), { timeout: 10_000 }).toBe(0)
     await expect.poll(() => sessionRow(page, forkTitle).count(), { timeout: 10_000 }).toBe(1)
@@ -156,7 +160,7 @@ describe('web e2e: deleting a Session from the sidebar removes it with its child
     await otherDialog.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect.poll(() => other.getByRole('dialog').count(), { timeout: 1_000 }).toBe(0)
     await expect.poll(() => other.getByText('Deleted', { exact: true }).count(), { timeout: 10_000 }).toBe(1)
-    expect(await storedIds()).toEqual([String(FORK)])
+    expect(await storedIds()).toEqual([FORK, UNOPENED].map(String).sort())
 
     // Reload: the rows are rebuilt from the Host baseline.
     const warningStart = tripwire.warnings.length
@@ -170,5 +174,27 @@ describe('web e2e: deleting a Session from the sidebar removes it with its child
     expect(tripwire.warnings).toEqual([])
     expect(otherTripwire.pageErrors).toEqual([])
     expect(otherTripwire.warnings).toEqual([])
+  }, 120_000)
+
+  it('deletes a Session that was never opened, without reloading', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-session-delete-unopened'))
+    await ungroupedSection(page)
+    const row = sessionRow(page, UNOPENED_TITLE)
+    await expect.poll(() => row.count(), { timeout: 10_000 }).toBe(1)
+
+    // No rename, open, or resume before the deletion: its Agent has not been
+    // restored, so only the forwarded deletion event can remove the row.
+    await openRowMenu(page, UNOPENED_TITLE)
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Delete this session?' })
+    await dialog.waitFor({ timeout: 10_000 })
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect.poll(() => page.getByText('Deleted', { exact: true }).count(), { timeout: 10_000 }).toBe(1)
+
+    // The forwarded deletion event removes the row without a reload.
+    await expect.poll(() => row.count(), { timeout: 10_000 }).toBe(0)
+    expect(await storedIds()).toEqual([String(FORK)])
+    expect(tripwire.pageErrors).toEqual([])
+    expect(tripwire.warnings).toEqual([])
   }, 120_000)
 })

@@ -4,6 +4,7 @@
  * the source's list of them, which the Client half lists in the Session panel.
  */
 import { Context, FiberState, Service, type Fiber } from '@deepseek-ai/cordis'
+import { releaseAgentHandles } from '@deepseek-ai/dsh-agent'
 import type { AgentHandle } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -215,20 +216,11 @@ export default class SidechatController extends TypertRemoteService {
    * @throws {AggregateError} naming the drain and disposal failures; every Agent is still disposed.
    */
   private async disposeAll(targets: readonly AgentHandle[]): Promise<void> {
-    if (targets.length === 0) return
-    const failures: unknown[] = []
-    try {
-      await this.ctx.get('subagents')?.drainDescendants(targets.map(handle => handle.agent))
-    } catch (error: unknown) {
-      failures.push(error)
-    }
-    for (const result of await Promise.allSettled(targets.map(handle => handle.dispose()))) {
-      if (result.status === 'rejected') failures.push(result.reason)
-    }
-    if (failures.length > 0) {
-      throw /* plain-error: Groups independent release failures; the Workspace registry only logs them. */ new AggregateError(
-        failures, 'releasing the side conversation Agents failed',
-      )
-    }
+    const subagents = this.ctx.get('subagents')
+    await releaseAgentHandles(
+      targets,
+      subagents === undefined ? undefined : agents => subagents.drainDescendants(agents),
+      'releasing the side conversation Agents failed',
+    )
   }
 }

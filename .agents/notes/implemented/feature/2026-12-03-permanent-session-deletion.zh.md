@@ -23,11 +23,11 @@ GUI 在会话菜单中提供"删除"项。删除是永久的，范围包括会�
 3. 注册表为每个成员取得持久化删除预留（跨进程写锁）。
 4. `workspace/session-deleting` 让所有者在日志仍可读时删除自己的数据。
 5. 预留删除已存储的历史；JSONL 后端先重命名会话目录再删除。
-6. 不论成功、失败还是崩溃，都执行收尾：已删除的成员离开注册表，仍然存在的成员恢复删除前的归档状态。只有所有成员都已删除时，才接着派发 `workspace/session-deleted`。
+6. 不论成功、失败还是崩溃，都执行收尾：已删除的成员离开注册表，仍然存在的成员恢复删除前的归档状态。`workspace/session-deleted` 宣布收尾确认已删除的成员，有成员存活时是其中一个子集。
 
 **持久化接缝。** `SessionPersistence` 提供 `capabilities()`、`isWriteHeldElsewhere(id)` 和 `reserveDeletion(id)`。JSONL 后端实现删除；SQLite 后端报告 `delete: false` 并拒绝预留。
 
-**所有者。** API Session Controller 保存它创建或恢复的 Agent 的 handle，以便释放它们；IM 在释放时重置绑定。收到 `workspace/session-deleting` 时，schedule 删除以成员为目标的任务且不通知任何会话，投影缓存、Git worktree 和 LiveShare 删除各自的记录。收到 `workspace/session-deleted` 时，Session Controller 发出现有的 `api-session/removed`。Workspace feed 把 `pendingDeletion` 的成员作为全量 `deleting` 帧发布，由于删除不再改变归档集合，这一帧是隐藏它们的唯一信号；baseline 携带同一集合，以及控制菜单项的 `sessionDelete` 能力。
+**所有者。** API Session Controller 保存它创建或恢复的 Agent 的 handle，以便释放它们；IM 在释放时释放 Agent，在确认删除时重置绑定。收到 `workspace/session-deleting` 时，投影缓存、Git worktree 和 LiveShare 删除各自的记录。收到 `workspace/session-deleted` 时，schedule 删除以成员为目标的任务且不通知任何会话，Session Controller 为每个已删除成员发出 `api-session/deleted`，让客户端移除从未 live 的会话。Workspace feed 把 `pendingDeletion` 的成员作为全量 `deleting` 帧发布，由于删除不再改变归档集合，这一帧是隐藏它们的唯一信号；baseline 携带同一集合，以及控制菜单项的 `sessionDelete` 能力。
 
 **保留不动的内容。** 复制到别处的内容保留：fork、引用快照、保留期结束前的 spill 输出、附件、遥测和搜索索引条目。浏览器中按会话 id 保存的数据保留，因为不会再被读取。
 
@@ -45,7 +45,7 @@ GUI 在会话菜单中提供"删除"项。删除是永久的，范围包括会�
 
 **会话有活动时拒绝删除。** 归档准入会拒绝有活动的会话。对删除来说，用户选择删除就意味着同意停止工作，拒绝只会多一步操作。
 
-**允许单独删除子代理。** 子代理的日志是父会话工具历史的一部分；单独删除会让父会话指向缺失的子会话。子代理只随创建它的会话一起删除。
+**允许单独删除创建者仍然存在的子代理。** 子代理的日志是父会话工具历史的一部分；单独删除会让父会话指向缺失的子会话。创建者已不存在的子代理可以单独删除，因为没有父会话还能引用它。
 
 **连同源会话删除普通 fork。** fork 带有自己继承的历史副本，是一段独立的对话。
 
@@ -57,9 +57,9 @@ GUI 在会话菜单中提供"删除"项。删除是永久的，范围包括会�
 - 释放超时后 dispose 在后台继续；结束之前，会话重新出现但无法打开，到期的提醒会投递给正在 dispose 的 Agent 并丢失。
 - 在之后的失败之前已被释放的会话，会从客户端列表中消失，直到刷新页面，因为协议不会为已释放的会话重新推送列表项。
 - 所有者清理失败只记日志，可能留下孤儿记录，包括之后用被删 id 重建会话的定时任务。
-- 删除集合只计算一次；之后运行中的回合新建的子代理会留在磁盘上。
+- 删除集合只计算一次；之后运行中的回合新建的子代理会留在磁盘上，直到其创建者不存在并被单独删除。
 - 上面列出的会话之外的内容副本仍然存在，GUI 也不提示。
 
 ## 测试
 
-单元测试覆盖持久化接缝和 JSONL 删除、注册表的各个步骤、拒绝、失败和崩溃收尾、每个所有者监听器、Workspace feed 和 Remote 错误映射，以及客户端菜单、确认框、toast 和导航。`apps/web/tests/session-delete.e2e.ts` 通过 Web UI 删除一个带侧边对话和 fork 的打开中的会话，检查主视图清空、刷新后这些行仍然不在，且 fork 保留。
+单元测试覆盖持久化接缝和 JSONL 删除、注册表的各个步骤、拒绝、失败和崩溃收尾、每个所有者监听器、Workspace feed 和 Remote 错误映射，以及客户端菜单、确认框、toast 和导航。`apps/web/tests/session-delete.e2e.ts` 通过 Web UI 删除一个带侧边对话和 fork 的打开中的会话以及一个从未打开的会话，检查主视图清空、每行无需刷新即消失、刷新后这些行仍然不在，且 fork 保留。

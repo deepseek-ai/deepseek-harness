@@ -783,7 +783,7 @@ unpinSession(sessionId: SessionId): Promise<void>
  * other registry writes.
  *
  * Before anything is written the root must exist and must not be a
- * subagent, session persistence must support deletion, and no member may
+ * subagent whose creator still exists, session persistence must support deletion, and no member may
  * be write-held by another process. The registry then writes a durable
  * deletion marker and unpins every member; the marker alone keeps the
  * members from starting work, and the archive set is never changed. It
@@ -800,7 +800,7 @@ unpinSession(sessionId: SessionId): Promise<void>
  * @param sessionId - The Session to delete.
  * @returns the deleted Session ids, root first.
  * @throws {WorkspaceUnknownSessionError} when the root does not exist.
- * @throws {WorkspaceSessionDeleteOriginError} when the root is a subagent.
+ * @throws {WorkspaceSessionDeleteOriginError} when the root is a subagent whose creator still exists.
  * @throws {WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.
  * @throws {WorkspaceSessionInUseError} when another process holds a member's write lock.
  * @throws {WorkspaceSessionDeleteFailedError} when the deletion fails after its marker was written.
@@ -921,15 +921,16 @@ Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/w
 
 #### `workspace/session-release` — parallel
 
-Release every live holder of the Sessions being deleted. Dispatched after the deletion marker is durable, which archives the members, and before their write locks are taken. A listener that holds an Agent for a member drains its subagent descendants and disposes it, which stops the turn, cancels owned background work, and closes the write handle. The registry waits for the listeners up to `deleteReleaseTimeoutMs`; after the timeout the deletion fails and the release continues in the background. A rejection is logged and does not fail the deletion by itself; a holder that is still open makes taking the write lock fail.
+Release every live holder of the Sessions being deleted. Dispatched after the deletion marker is durable, which blocks every member from starting work without changing the archive set, and before their write locks are taken. A listener that holds an Agent for a member drains its subagent descendants and disposes it, which stops the turn, cancels owned background work, and closes the write handle. The registry waits for the listeners up to `deleteReleaseTimeoutMs`; after the timeout the deletion fails and the release continues in the background. A rejection is logged and does not fail the deletion by itself; a holder that is still open makes taking the write lock fail.
 
 ```ts cordis-catalog
 /**
  * Release every live holder of the Sessions being deleted. Dispatched
- * after the deletion marker is durable, which archives the members, and
- * before their write locks are taken. A listener that holds an Agent for
- * a member drains its subagent descendants and disposes it, which stops
- * the turn, cancels owned background work, and closes the write handle.
+ * after the deletion marker is durable, which blocks every member from
+ * starting work without changing the archive set, and before their write
+ * locks are taken. A listener that holds an Agent for a member drains its
+ * subagent descendants and disposes it, which stops the turn, cancels
+ * owned background work, and closes the write handle.
  * The registry waits for the listeners up to `deleteReleaseTimeoutMs`;
  * after the timeout the deletion fails and the release continues in the
  * background. A rejection is logged and does not fail the deletion by
