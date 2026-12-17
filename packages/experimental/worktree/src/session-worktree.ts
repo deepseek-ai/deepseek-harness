@@ -116,7 +116,8 @@ export function occupiedWorktree(state: SessionWorktreeProjectionState, director
 /**
  * Whether a committed Session event can change the `sessionWorktree` state that `WorktreeService.sessionState` reports.
  * @param event - committed Session event.
- * @returns whether it is a turn start, a step start, a request record, or a worktree creation.
+ * @returns whether it is a turn start, a step start, a request record, or a worktree creation. A directory change is
+ * none of these: `workspace-root/change` itself reports that the Session left its worktree.
  */
 export function changesSessionWorktree(event: SessionEvent): boolean {
   if (event.type === 'turn/start' || event.type === 'step/start') return true
@@ -187,7 +188,11 @@ function applyRecord(state: SessionWorktreeProjectionState, event: SessionEvent)
   }
 }
 
-/** A failed attempt to create a requested worktree; `cause` holds the creation's error, whose code it keeps. */
+/**
+ * A failed attempt to create a requested worktree; `cause` holds the creation's error. It keeps the code of a
+ * worktree service failure, and reports any other failure, such as one of the working-directory or filesystem
+ * service, as `WORKTREE_COMMAND_FAILED`.
+ */
 export class CreationFailure extends WorktreeError {
   /** Whether the branch or the checkout directory of that name already existed. */
   readonly exists: boolean

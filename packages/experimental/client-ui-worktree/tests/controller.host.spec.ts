@@ -816,7 +816,7 @@ describe('worktreeUi lifecycle', () => {
     const unheld = { maintenance: maintenance.mock.calls.length, wakes: opened.agent.wakes }
     await opened.ctx.plugin(WorktreeUiController)
     sendPrompt(opened.agent, 'held')
-    await vi.waitFor(() => { expect(facts(opened).failure).not.toBeNull() })
+    await expect.poll(() => facts(opened).failure).not.toBeNull()
 
     expect(absent).toBe(true)
     expect(unheld).toEqual({ maintenance: 0, wakes: 1 })
@@ -831,7 +831,7 @@ describe('worktreeUi lifecycle', () => {
     const opened = await open(repo)
     await opened.ctx.worktreeUi.requestWorktree(opened.session, 'later', null, signal)
     sendPrompt(opened.agent, 'first')
-    await vi.waitFor(() => { expect(facts(opened).failure).not.toBeNull() })
+    await expect.poll(() => facts(opened).failure).not.toBeNull()
     const waiting = { wakes: opened.agent.wakes, held: held(opened) }
 
     await opened.ui.dispose()
@@ -850,7 +850,7 @@ describe('worktreeUi lifecycle', () => {
     opened.sandbox.gate = () => gate.promise
     const follower = reader(opened)
     await follower.until(pending)
-    await vi.waitFor(() => { expect(opened.sandbox.calls).toHaveLength(1) })
+    await expect.poll(() => opened.sandbox.calls.length).toBe(1)
     const ending = expect(follower.next(() => true)).rejects.toThrow('worktree stream ended')
     let stopped = false
 

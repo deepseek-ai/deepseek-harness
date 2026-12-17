@@ -181,11 +181,10 @@ export class ForgePanelController extends TypertRemoteService {
     if (resolved.reviewMaxBackoffMs < Math.max(resolved.reviewListIntervalMs, resolved.reviewCountIntervalMs)) {
       throw new Error('forge-panel: reviewMaxBackoffMs must be at least reviewListIntervalMs and reviewCountIntervalMs')
     }
-    // TODO(forge-worktree-split): drop this check one release after `worktreePrefix` moved to the worktree service.
-    if ('worktreePrefix' in config) {
-      throw /* plain-error: a load-time configuration check beside this constructor's other ones, removed with the TODO above */ new Error(
-        'forge-panel: worktreePrefix moved to the worktree service; set namePrefix on the worktree row instead',
-      )
+    // TODO(forge-worktree-split): drop this notice one release after `worktreePrefix` moved to the worktree service.
+    // The released default, `dsh-`, named branches as an absent key did, so only another value has lost its effect.
+    if ('worktreePrefix' in config && config.worktreePrefix !== 'dsh-') {
+      ctx.logger.warn('forge-panel: worktreePrefix is no longer read; set namePrefix on the worktree row to name generated branches')
     }
     for (const key of ['testPaths', 'interfacePaths'] as const) {
       if (resolved[key].some(glob => glob.trim() === '')) throw new Error(`forge-panel: ${key} entries must not be empty`)

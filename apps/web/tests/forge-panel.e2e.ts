@@ -1823,10 +1823,25 @@ it.skipIf(MODE === 'record')('starts the Session in a worktree when the first me
   const composer = page.locator('[data-composer-input]').first()
   await writeComposerDraft(page, composer, prompt)
   const settled = scaffold.whenTurnSettled()
+  // The Host's answer to the request stays away from the page until the Host has accepted the message, so the
+  // message is sent after the Host recorded the request and while the option still waits for that answer.
+  const recorded: PromiseWithResolvers<void> = Promise.withResolvers()
+  const accepted: PromiseWithResolvers<void> = Promise.withResolvers()
+  await page.route('**/api/worktreeUi/requestWorktree', async (route) => {
+    const response = await route.fetch()
+    recorded.resolve()
+    await accepted.promise
+    await route.fulfill({ response })
+  }, { times: 1 })
 
-  // The message leaves the page before the Host answers the request, so nothing waits for the option's next state.
   await option.getByRole('checkbox', { name: '新建工作树', exact: true }).check()
+  await recorded.promise
+  const prompted = page.waitForResponse('**/api/session/prompt')
   await composer.press('Enter')
+  const envelope = await prompted
+    .then(response => response.json() as Promise<{ readonly result: unknown }>)
+    .finally(() => { accepted.resolve() })
+  expect(envelope.result).toMatchObject({ ok: true })
 
   const sessionId = await settled
   await page.getByText('LIGHTHOUSE', { exact: true }).waitFor()

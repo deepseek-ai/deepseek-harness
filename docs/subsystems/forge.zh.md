@@ -1263,7 +1263,7 @@ type ForgeCommandSelection = { readonly url: string } | { readonly lookup: reado
 
 ## 面板
 
-`ctx.forgePanel` 是 [forge 面板](../../packages/experimental/client-ui-forge/README.zh.md#use-this-package)的宿主 Remote。跟随一个 Session 时，它以流的形式推送 `ForgePanelState`：在 Session 执行环境中对其当前目录进行的只读 Git 检查、从上游远端或 `origin` 识别出的代码托管平台、该平台的登录状态、Session 的绑定及其轮询状态与最近的快照，以及可选的 [worktree 服务](worktrees.zh.md#session-worktrees)为该 Session 报告的 worktree 情况。它的操作可以列出基准分支、绑定和隐藏 URL、刷新、把已绑定的草稿标记为可评审或合并已绑定的变更请求，以及恢复已删除的 worktree。面板从 `ctx.worktrees.sessionState` 读取已创建的 worktree、其目录是否已不存在以及正在进行的恢复，每次检查时调用 `ctx.worktrees.checkMissing`，并在 `worktree/session-changed` 时重新发布；没有 worktree 服务时，这些项均为 null。评审页面请求 worktree 以及面板恢复 worktree 时，分别调用 `ctx.worktrees.request` 和 `ctx.worktrees.restoreMissing`。新会话选项、创建卡片以及消息对 worktree 的等待由 [worktree 界面](worktrees.zh.md#worktree-surfaces)负责。
+`ctx.forgePanel` 是 [forge 面板](../../packages/experimental/client-ui-forge/README.zh.md#use-this-package)的宿主 Remote。跟随一个 Session 时，它以流的形式推送 `ForgePanelState`：在 Session 执行环境中对其当前目录进行的只读 Git 检查、从上游远端或 `origin` 识别出的代码托管平台、该平台的登录状态、Session 的绑定及其轮询状态与最近的快照，以及可选的 [worktree 服务](worktrees.zh.md#session-worktrees)为该 Session 报告的 worktree 情况。它的操作可以列出基准分支、绑定和隐藏 URL、刷新、把已绑定的草稿标记为可评审或合并已绑定的变更请求，以及恢复已删除的 worktree。面板从 `ctx.worktrees.sessionState` 读取已创建的 worktree、它是否已不存在以及正在进行的恢复，每次检查时调用 `ctx.worktrees.checkMissing`，并在 `worktree/session-changed` 时重新发布；没有 worktree 服务时，这些项均为 null。评审页面请求 worktree 以及面板恢复 worktree 时，分别调用 `ctx.worktrees.request` 和 `ctx.worktrees.restoreMissing`。新会话选项、创建卡片以及消息对 worktree 的等待由 [worktree 界面](worktrees.zh.md#worktree-surfaces)负责。
 
 ```ts type-equiv
 /** Git facts for the checkout that contains the Session's current directory. */
@@ -1298,7 +1298,7 @@ type ForgeCheckoutState =
 interface ForgePanelWorktree {
   /** The worktree the Session started in, or null without one. */
   readonly created: SessionWorktree | null
-  /** That worktree while the Session works in it and its directory is gone, or null. */
+  /** That worktree while the Session works in it and the worktree service's last check found it missing, or null. */
   readonly missing: MissingSessionWorktree | null
   /** Running restoration of the removed worktree, or null. */
   readonly restoration: SessionWorktreeRestoration | null

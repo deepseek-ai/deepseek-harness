@@ -1659,12 +1659,23 @@ describe('forgePanel configuration', () => {
     await expect(opened.ctx.plugin(ForgePanelController, config)).rejects.toThrow(message)
   })
 
-  it('rejects the removed worktreePrefix setting at load, naming the worktree row setting that replaced it', async () => {
+  it('loads with the removed worktreePrefix setting, and names the worktree row setting only for a prefix other than the released default', async () => {
     const opened = await open(await plain())
     await opened.panel.dispose()
-    const removed: Config & { worktreePrefix: string } = { worktreePrefix: 'team/dsh-' }
+    const warning = vi.spyOn(opened.ctx.logger, 'warn').mockImplementation(() => {})
+    const released: Config & { worktreePrefix: string } = { worktreePrefix: 'dsh-' }
+    const custom: Config & { worktreePrefix: string } = { worktreePrefix: 'team/dsh-' }
 
-    await expect(opened.ctx.plugin(ForgePanelController, removed))
-      .rejects.toThrow('forge-panel: worktreePrefix moved to the worktree service; set namePrefix on the worktree row instead')
+    const first = opened.ctx.plugin(ForgePanelController, released)
+    await first
+    const afterDefault = warning.mock.calls.length
+    await first.dispose()
+    await opened.ctx.plugin(ForgePanelController, custom)
+
+    expect(afterDefault).toBe(0)
+    expect(warning.mock.calls).toEqual([
+      ['forge-panel: worktreePrefix is no longer read; set namePrefix on the worktree row to name generated branches'],
+    ])
+    expect(opened.ctx.get('forgePanel')).toBeDefined()
   })
 })

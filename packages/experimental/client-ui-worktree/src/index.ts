@@ -127,7 +127,7 @@ export class WorktreeUiController extends TypertRemoteService {
    * @param signal - request cancellation.
    * @returns the branches, most recently committed first within each group, capped as the worktree service is configured.
    * @throws `worktreeUi/not-a-checkout` outside a checkout; the worktree service's error when Git fails or the listed
-   * refs exceed its limit.
+   * refs exceed its limit, which a Remote caller receives as `gateway/internal` with that error's message.
    */
   @Remote
   async worktreeBases(session: Session, query: string, signal: AbortSignal): Promise<WorktreeBases> {
@@ -236,7 +236,7 @@ export class WorktreeUiController extends TypertRemoteService {
    * @param signal - request cancellation.
    * @throws `worktreeUi/no-worktree` without a created worktree; `worktreeUi/session-busy` while the
    * Session's Agent is not loaded or has other work; the working-directory service's error when the
-   * source checkout no longer exists.
+   * source checkout no longer exists, which a Remote caller receives as `gateway/internal` with that error's message.
    */
   @Remote
   async continueInProject(session: Session, signal: AbortSignal): Promise<void> {

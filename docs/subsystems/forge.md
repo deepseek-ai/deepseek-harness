@@ -1259,7 +1259,7 @@ type ForgeCommandSelection = { readonly url: string } | { readonly lookup: reado
 
 ## Panel
 
-`ctx.forgePanel` is the Host Remote of the [forge panel](../../packages/experimental/client-ui-forge/README.md#use-this-package). Following a Session streams a `ForgePanelState`: a read-only Git inspection of the Session's current directory in its execution world, the code host recognized from the upstream remote or `origin`, the sign-in state of that host, the Session's bindings with their polled status and last snapshot, and the worktree facts an optional [worktree service](worktrees.md#session-worktrees) reports for the Session. Its actions list base branches, bind and hide URLs, refresh, mark a bound draft ready or merge a bound change request, and restore a removed worktree. The panel reads the created worktree, whether its directory is gone, and a running restoration from `ctx.worktrees.sessionState`, asks `ctx.worktrees.checkMissing` at each inspection, and republishes them on `worktree/session-changed`; without a worktree service each fact is null. The review page's request for a worktree and the panel's restoration call `ctx.worktrees.request` and `ctx.worktrees.restoreMissing`. The [worktree surfaces](worktrees.md#worktree-surfaces) own the New Session option, the creation card, and the wait of a message for its worktree.
+`ctx.forgePanel` is the Host Remote of the [forge panel](../../packages/experimental/client-ui-forge/README.md#use-this-package). Following a Session streams a `ForgePanelState`: a read-only Git inspection of the Session's current directory in its execution world, the code host recognized from the upstream remote or `origin`, the sign-in state of that host, the Session's bindings with their polled status and last snapshot, and the worktree facts an optional [worktree service](worktrees.md#session-worktrees) reports for the Session. Its actions list base branches, bind and hide URLs, refresh, mark a bound draft ready or merge a bound change request, and restore a removed worktree. The panel reads the created worktree, whether it is missing, and a running restoration from `ctx.worktrees.sessionState`, asks `ctx.worktrees.checkMissing` at each inspection, and republishes them on `worktree/session-changed`; without a worktree service each fact is null. The review page's request for a worktree and the panel's restoration call `ctx.worktrees.request` and `ctx.worktrees.restoreMissing`. The [worktree surfaces](worktrees.md#worktree-surfaces) own the New Session option, the creation card, and the wait of a message for its worktree.
 
 ```ts type-equiv
 /** Git facts for the checkout that contains the Session's current directory. */
@@ -1294,7 +1294,7 @@ type ForgeCheckoutState =
 interface ForgePanelWorktree {
   /** The worktree the Session started in, or null without one. */
   readonly created: SessionWorktree | null
-  /** That worktree while the Session works in it and its directory is gone, or null. */
+  /** That worktree while the Session works in it and the worktree service's last check found it missing, or null. */
   readonly missing: MissingSessionWorktree | null
   /** Running restoration of the removed worktree, or null. */
   readonly restoration: SessionWorktreeRestoration | null

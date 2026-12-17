@@ -129,11 +129,11 @@ interface WorktreeCleanup {
 
 ## Session worktrees
 
-A new Session can start in a worktree. `ctx.worktrees.request` records the choice as a `plugin:worktree/request` record that names the base branch, or HEAD, and an optional new branch name; until the Session's first turn starts, a later request replaces it and `cancel` withdraws it. A record that an earlier release wrote as `plugin:client-ui-forge/worktree` reads the same way. The `sessionWorktree` [Session projection](session-projection.md) folds these records with the Session's turns, steps, and directory changes, and publishes the created worktree in the Session summary while the Session works inside it.
+A new Session can start in a worktree. `ctx.worktrees.request` records the choice as a `plugin:worktree/request` record that names the base branch, or HEAD, and an optional new branch name; until the Session's first turn starts or its worktree is created, a later request replaces it and `cancel` withdraws it; while a creation runs, both reject with `WORKTREE_SESSION_BUSY`. A record that an earlier release wrote as `plugin:client-ui-forge/worktree` reads the same way. The `sessionWorktree` [Session projection](session-projection.md) folds these records with the Session's turns, steps, and directory changes, and publishes the created worktree in the Session summary while the Session works inside it.
 
-The service creates the requested worktree at one of two points. A consumer that lets a message wait calls `ctx.worktrees.holdTurn` from its `agent/inbox/inserted` listener, as the [worktree surfaces](#worktree-surfaces) do: while the Agent is idle, the service holds the message's turn with maintenance of the [Agent](../../packages/core/agent/README.md) that starts before the delivery wakes the Agent, creates the worktree, and after a failed or stopped attempt waits for `retry` or for the request's withdrawal. For a Session that works in its created worktree the hold checks that worktree and, when its directory is gone, waits until `restoreMissing` checks it out again or `continueInProject` moves the Session to the source checkout. In a composition without such a consumer no message waits. The first step proposal creates the worktree for a message that no hold took. `request` and `cancel` reject once the first turn has started or the worktree exists. Outside a hold, `restoreMissing` and `continueInProject` run as maintenance of the Session's Agent, so a message from another client waits for them.
+The service creates the requested worktree at one of two points. A consumer that lets a message wait calls `ctx.worktrees.holdTurn` from its `agent/inbox/inserted` listener, as the [worktree surfaces](#worktree-surfaces) do: while the Agent is idle, the service holds the message's turn with maintenance of the [Agent](../../packages/core/agent/README.md) that starts before the delivery wakes the Agent, creates the worktree, and after a failed or stopped attempt waits for `retry` or for the request's withdrawal. For a Session that works in its created worktree the hold checks that worktree and, when it is missing, waits until `restoreMissing` checks it out again or `continueInProject` moves the Session to the source checkout. In a composition without such a consumer no message waits. The first step proposal creates the worktree for a message that no hold took. `request` and `cancel` reject once the first turn has started or the worktree exists. Outside a hold, `restoreMissing` and `continueInProject` run as maintenance of the Session's Agent, so a message from another client waits for them.
 
-`sessionState` reports the open request, the created worktree, a running creation or restoration, the last failed attempt, the missing worktree, and what a message waits for; `worktree/session-changed` announces each change. `inspectSource` reads the checkout a new worktree would start from and whether the Session's sandbox lets one be created there, `checkMissing` records whether the worktree the Session works in is gone, and `baseBranches` lists the branches a worktree can start from, naming each remote's repository by the path of its fetch address and leaving it unnamed when the address has no path, so the listing carries no remote URL. Each query runs Git under the Session's sandbox policy within `queryTimeoutMs`.
+`sessionState` reports the open request, the created worktree, a running creation or restoration, the last failed attempt, the missing worktree, and what a message waits for; `worktree/session-changed` announces each change except a directory change that takes the Session out of its worktree, which `workspace-root/change` reports. `inspectSource` reads the checkout a new worktree would start from and whether the Session's sandbox lets one be created there, `checkMissing` records whether the worktree the Session works in is missing, which it is when its directory is gone or is no checkout of the recorded repository, or when its restoration has not finished, and `baseBranches` lists the branches a worktree can start from, naming each remote's repository by the path of its fetch address, or of its push address for a remote without one, and leaving it unnamed when the address has no path, so the listing carries no remote URL. Each query runs Git under the Session's sandbox policy within `queryTimeoutMs`.
 
 ```ts type-equiv
 /** The worktree a Session requested before its first step, created, and entered. */
@@ -279,7 +279,10 @@ interface SessionWorktreeState {
    * withdrawn, and when the wait ends.
    */
   readonly failure: SessionWorktreeFailure | null
-  /** The created worktree the Session works in when the last `checkMissing` found its directory gone, or null. */
+  /**
+   * The created worktree the Session works in when the last `checkMissing` found it missing: its directory is gone
+   * or is no checkout of the recorded repository, or a restoration of it has not finished. Null otherwise.
+   */
   readonly missing: MissingSessionWorktree | null
   /** Running restoration of the removed worktree, or null. */
   readonly restoration: SessionWorktreeRestoration | null
@@ -324,10 +327,10 @@ interface WorktreeRemoteBranches {
   /** Remote name such as `origin`; it may contain `/`. */
   readonly name: string
   /**
-   * The repository the remote's fetch address names, as a path and never as a URL: the path of a `scheme://` URL or
-   * of an scp-like address without user, host, an http query, and a trailing `.git`, such as `owner/name`; a local
-   * path as Git configures it; or null for a remote without a URL, an address without a path, and a remote helper
-   * address that wraps anything but a `scheme://` URL.
+   * The repository the remote's fetch address names, or its push address for a remote without a fetch address, as a
+   * path and never as a URL: the path of a `scheme://` URL or of an scp-like address without user, host, an http
+   * query, and a trailing `.git`, such as `owner/name`; a local path as Git configures it; or null for a remote
+   * without a URL, an address without a path, and a remote helper address that wraps anything but a `scheme://` URL.
    */
   readonly repository: string | null
   /** Branches named `<remote>/<branch>`, most recently committed first, at most `maxBaseBranches`. */
@@ -361,7 +364,10 @@ interface WorktreeBases {
 ```ts type-equiv
 /** Inspection result for the checkout a Session works in, as the source of a new worktree. */
 type WorktreeUiCheckout =
-  /** Not inspected: before the first inspection, and for a Session whose worktree request can no longer change. */
+  /**
+   * No result: before the first inspection and after a directory change. A Session whose worktree request can no
+   * longer change is not inspected, so it keeps the result it had, or stays in this state.
+   */
   | { readonly state: 'pending' }
   /** The current directory is not inside a Git checkout. */
   | { readonly state: 'none' }
@@ -665,7 +671,7 @@ Serves the worktree surfaces. Following a Session reads the request, creation, a
  * @param signal - request cancellation.
  * @returns the branches, most recently committed first within each group, capped as the worktree service is configured.
  * @throws `worktreeUi/not-a-checkout` outside a checkout; the worktree service's error when Git fails or the listed
- * refs exceed its limit.
+ * refs exceed its limit, which a Remote caller receives as `gateway/internal` with that error's message.
  */
 @Remote async worktreeBases(session: Session, query: string, signal: AbortSignal): Promise<WorktreeBases>
 
@@ -730,7 +736,7 @@ Serves the worktree surfaces. Following a Session reads the request, creation, a
  * @param signal - request cancellation.
  * @throws `worktreeUi/no-worktree` without a created worktree; `worktreeUi/session-busy` while the
  * Session's Agent is not loaded or has other work; the working-directory service's error when the
- * source checkout no longer exists.
+ * source checkout no longer exists, which a Remote caller receives as `gateway/internal` with that error's message.
  */
 @Remote async continueInProject(session: Session, signal: AbortSignal): Promise<void>
 ```

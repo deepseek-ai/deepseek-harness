@@ -1,9 +1,11 @@
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import {
+  checkpointRowsOf, createLiveSession, createUnpublishedSession, MemorySessionDataService, restoreCheckpoint, type CheckpointRows,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { SESSION_FORMAT_VERSION, type Session, type SessionEvent, type SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionLogOffset, type Session, type SessionEvent, type SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
@@ -46,12 +48,17 @@ function lastEvent(session: Session): SessionEvent {
   return event
 }
 
-/** A live Session whose `sessionWorktree` state a registry folds without the worktree service. */
-async function folded(): Promise<{ ctx: Context; session: Session; state: () => SessionWorktreeProjectionState }> {
+/**
+ * A live Session whose `sessionWorktree` state a registry folds without the worktree service.
+ * @param provider - Session data provider; the Memory provider replays a log from checkpoint rows.
+ */
+async function folded(
+  provider: typeof PersistedSessionDataService | typeof MemorySessionDataService = PersistedSessionDataService,
+): Promise<{ ctx: Context; session: Session; state: () => SessionWorktreeProjectionState }> {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(provider)
   await ctx.plugin(SessionProjectionRegistry)
   const states = await ctx.sessionProjections.register(sessionWorktreeProjection)
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('worktree-session-projection') })
@@ -293,6 +300,49 @@ describe('sessionWorktree projection', () => {
     expect(state()).toEqual({ ...EMPTY, request: { from: null, name: null }, created: WORKTREE, restoring: true })
     appendEarlier(session, { action: 'restored' })
     expect(state().restoring).toBe(false)
+  })
+})
+
+describe('recovering the sessionWorktree state from a checkpoint', () => {
+  /** A Session that requested a worktree and started its first turn, then entered the created one; `row` is its checkpoint in between. */
+  async function interrupted() {
+    const { ctx, session } = await folded(MemorySessionDataService)
+    appendPluginRecord(session, REQUEST_RECORD, { action: 'request', from: 'main' })
+    startTurn(session, 1)
+    const row = checkpointRowsOf(ctx, session).sessionWorktree
+    if (row === undefined) throw new Error('the registered state must have a checkpoint row')
+    appendPluginRecord(session, CREATED_RECORD, WORKTREE_CREATION)
+    session.append('workspace-root/change', { cwd: WORKTREE.path })
+    startStep(session, 1)
+    const events = session.snapshotEvents()
+    const log = { header: session.header, events, inheritedEventCount: SessionLogOffset(0), eventState: 'shared-frozen' as const }
+    return { ctx, session, row, log }
+  }
+
+  it.each<[string, (row: CheckpointRows[string]) => CheckpointRows]>([
+    ['its own row and the events after it', row => ({ sessionWorktree: row })],
+    ['the whole log when the row is missing', () => ({})],
+    ['the whole log when the row has another state version', row => ({ sessionWorktree: { ...row, ver: row.ver + 1 } })],
+    ['the whole log when the row holds a state its schema refuses', row => ({ sessionWorktree: { ...row, val: { request: 'main' } } })],
+  ])('reaches the state of the live Session from %s', async (_label, rowsOf) => {
+    const { ctx, session, row, log } = await interrupted()
+
+    const restored = restoreCheckpoint(ctx, rowsOf(row), log)
+
+    expect(restored.checkpoint).toEqual(checkpointRowsOf(ctx, session))
+    expect(restored.snapshot.values).toEqual({ sessionWorktree: { ...WORKTREE, from: 'main' } })
+    expect(restored.checkpoint.sessionWorktree?.val).toEqual({
+      request: { from: 'main', name: null }, created: { ...WORKTREE, from: 'main' }, locked: true, stepped: true, cwd: WORKTREE.path, restoring: false,
+    })
+  })
+
+  it('folds only the events after a usable row', async () => {
+    const { ctx, row, log } = await interrupted()
+    const other = { ...row, val: { ...EMPTY, request: { from: 'other', name: null }, locked: true } }
+
+    const restored = restoreCheckpoint(ctx, { sessionWorktree: other }, log)
+
+    expect(restored.snapshot.values).toEqual({ sessionWorktree: { ...WORKTREE, from: 'other' } })
   })
 })
 

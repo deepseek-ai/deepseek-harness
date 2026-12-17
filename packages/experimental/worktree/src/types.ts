@@ -217,7 +217,10 @@ export interface SessionWorktreeState {
    * withdrawn, and when the wait ends.
    */
   readonly failure: SessionWorktreeFailure | null
-  /** The created worktree the Session works in when the last `checkMissing` found its directory gone, or null. */
+  /**
+   * The created worktree the Session works in when the last `checkMissing` found it missing: its directory is gone
+   * or is no checkout of the recorded repository, or a restoration of it has not finished. Null otherwise.
+   */
   readonly missing: MissingSessionWorktree | null
   /** Running restoration of the removed worktree, or null. */
   readonly restoration: SessionWorktreeRestoration | null
@@ -254,10 +257,10 @@ export interface WorktreeRemoteBranches {
   /** Remote name such as `origin`; it may contain `/`. */
   readonly name: string
   /**
-   * The repository the remote's fetch address names, as a path and never as a URL: the path of a `scheme://` URL or
-   * of an scp-like address without user, host, an http query, and a trailing `.git`, such as `owner/name`; a local
-   * path as Git configures it; or null for a remote without a URL, an address without a path, and a remote helper
-   * address that wraps anything but a `scheme://` URL.
+   * The repository the remote's fetch address names, or its push address for a remote without a fetch address, as a
+   * path and never as a URL: the path of a `scheme://` URL or of an scp-like address without user, host, an http
+   * query, and a trailing `.git`, such as `owner/name`; a local path as Git configures it; or null for a remote
+   * without a URL, an address without a path, and a remote helper address that wraps anything but a `scheme://` URL.
    */
   readonly repository: string | null
   /** Branches named `<remote>/<branch>`, most recently committed first, at most `maxBaseBranches`. */

@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-experimental-worktree",
-  "description": "Creates a named Git worktree and changes the calling Session working directory",
+  "description": "Creates Git worktrees for Sessions, starts a new Session in a requested worktree, and restores a removed one",
   "version": "0.3.0-rc.3",
   "publishConfig": {
     "access": "public"

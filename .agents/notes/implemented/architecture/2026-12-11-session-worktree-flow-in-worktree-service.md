@@ -26,7 +26,7 @@ A hold starts only when a consumer calls `ctx.worktrees.holdTurn` from its `agen
 
 ### Remote URLs stay in the service
 
-`baseBranches` answers each remote with the repository its fetch URL names, not with the URL. A remote URL can carry a user name and a token, and the base menu shows only the name, so the code that reads `git remote -v` produces the name and no consumer handles a URL. Leaving the removal of user information to each consumer would make every new consumer a place where a token can reach a browser or a log. The name is a path or nothing: an address without a path, and a remote helper address that wraps anything but a `scheme://` URL, get no name instead of the address with its user information removed, because each fallback that printed an address needed its own list of the forms a credential takes, and two review rounds found forms the list had missed.
+`baseBranches` answers each remote with the repository its fetch URL names, not with the URL. A remote URL can carry a user name and a token, and the base menu shows only the name, so the code that reads `git remote -v` produces the name and no consumer handles a URL. Leaving the removal of user information to each consumer would make every new consumer a place where a token can reach a browser or a log. The name is a path or nothing: an address without a path, and a remote helper address that wraps anything but a `scheme://` URL, get no name instead of the address with its user information removed, because each fallback that prints an address needs its own list of the forms a credential takes, and such a list misses forms.
 
 ### Persisted names
 
@@ -38,7 +38,7 @@ New requests are `plugin:worktree/request` records, because a plugin record is n
 
 **The surfaces inside the worktree service package.** One package would hold the service and its GUI. The service is also the provider behind the model's `enter_worktree` tool in compositions without a GUI; a Client face on it would add browser dependencies and a Remote to every such composition. The repository's other optional services keep their GUI in a `client-ui-*` package for the same reason.
 
-**A separate Plugins entry for the worktree surfaces.** The user asked to keep the worktree option inside the Change requests & worktrees entry for now, so the bundle gained a row instead.
+**A separate Plugins entry for the worktree surfaces.** The worktree option stays inside the Change requests & worktrees entry, which enables both features together, so the bundle gained a row instead.
 
 **The service holding every message itself.** A `ctx.on('agent/inbox/inserted')` listener in the service would make a headless Session wait for an action no one can take.
 
@@ -50,6 +50,6 @@ New requests are `plugin:worktree/request` records, because a plugin record is n
 
 The forge panel validates no branch names, lists no worktree bases, records no worktree requests, and has no prefix setting: the service's `namePrefix` names generated branches for the option and for the model tool. The [upgrade guide](../../../../docs/upgrade-guide/v0.3.0-rc.3/forge-worktree-split/guide.md) lists the moved Remote methods and the configuration change.
 
-A Session written by this release holds `plugin:worktree/request` records, which an earlier release does not read; such a Session opened there shows no worktree request.
+A release from before the `plugin:worktree/request` record does not read it, so a Session whose request is recorded under that type shows no worktree request when opened there.
 
 Both the panel and the worktree surfaces ask `checkMissing` at their inspections. The service records the answer once per Session and announces a change, so the two consumers publish the same fact.

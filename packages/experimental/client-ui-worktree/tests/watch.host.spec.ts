@@ -137,7 +137,7 @@ describe('worktreeUi.follow checkout inspection', () => {
 
     toolResult(opened.session, 'unchanged')
     opened.ctx.emit('worktree/session-changed', opened.session)
-    await vi.waitFor(() => { expect(inspections(opened.sandbox)).toBe(2) })
+    await expect.poll(() => inspections(opened.sandbox)).toBe(2)
     // The inspection of the next tool result runs after the one that found nothing new.
     await git(repo, 'checkout', '-b', 'feat')
     toolResult(opened.session, 'switch')
@@ -221,7 +221,7 @@ describe('worktreeUi.follow Session directory', () => {
     opened.sandbox.gate = () => gate.promise
     const follower = reader(opened)
     await follower.until(pending)
-    await vi.waitFor(() => { expect(opened.sandbox.calls).toHaveLength(1) })
+    await expect.poll(() => opened.sandbox.calls.length).toBe(1)
 
     await opened.ctx.workingDirectory.set(opened.agent, linked)
     opened.sandbox.gate = undefined
@@ -303,7 +303,7 @@ describe('worktreeUi.follow followers', () => {
 
     await first.stop()
     toolResult(opened.session, 'still followed')
-    await vi.waitFor(() => { expect(inspections(opened.sandbox)).toBe(inspected + 1) })
+    await expect.poll(() => inspections(opened.sandbox)).toBe(inspected + 1)
     await second.stop()
     const third = reader(opened)
 

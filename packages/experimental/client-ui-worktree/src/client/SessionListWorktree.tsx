@@ -20,7 +20,7 @@ export type SessionHoverWorktreeProps = PropsRuntime<'sidebar.session.row.hover'
 
 /**
  * Render the worktree section of a Session's hover card: the worktree's branch, and the base it started from, or
- * the abbreviated commit when it started from a detached HEAD.
+ * the abbreviated commit when its request named no branch, as from a detached HEAD.
  * @param props - the row's Session, the Session list hook, and copy.
  * @returns the section, or nothing for a Session that does not work in the worktree it started in.
  */

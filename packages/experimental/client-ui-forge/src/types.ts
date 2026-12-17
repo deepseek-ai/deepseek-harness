@@ -36,7 +36,7 @@ export type ForgeCheckoutState =
 export interface ForgePanelWorktree {
   /** The worktree the Session started in, or null without one. */
   readonly created: SessionWorktree | null
-  /** That worktree while the Session works in it and its directory is gone, or null. */
+  /** That worktree while the Session works in it and the worktree service's last check found it missing, or null. */
   readonly missing: MissingSessionWorktree | null
   /** Running restoration of the removed worktree, or null. */
   readonly restoration: SessionWorktreeRestoration | null

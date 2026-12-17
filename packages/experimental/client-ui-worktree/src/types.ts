@@ -5,7 +5,10 @@ import type { SessionWorktreeBlocker, SessionWorktreeState } from '@deepseek-ai/
 
 /** Inspection result for the checkout a Session works in, as the source of a new worktree. */
 export type WorktreeUiCheckout =
-  /** Not inspected: before the first inspection, and for a Session whose worktree request can no longer change. */
+  /**
+   * No result: before the first inspection and after a directory change. A Session whose worktree request can no
+   * longer change is not inspected, so it keeps the result it had, or stays in this state.
+   */
   | { readonly state: 'pending' }
   /** The current directory is not inside a Git checkout. */
   | { readonly state: 'none' }

@@ -529,7 +529,6 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   WorktreeSource: 'worktrees.md',
   WorktreeBases: 'worktrees.md',
   WorktreeUiState: 'worktrees.md',
-  WorktreeUiBases: 'worktrees.md',
   ChangeRequestBriefListener: 'forge.md',
   ChangeRequestKnownState: 'forge.md',
   ChangeRequestListener: 'forge.md',
