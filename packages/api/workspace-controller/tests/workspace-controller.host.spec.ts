@@ -143,7 +143,7 @@ describe('WorkspaceController commands', () => {
     })
   })
 
-  it('maps invalid paths, blank names, conflicts, and unknown ids to stable failures', async () => {
+  it('maps invalid paths, blank names, and unknown ids to stable failures, and accepts a title that another workspace holds', async () => {
     const { controller, root } = await harness()
     const first = await controller.create({ path: stageDir(root, 'first') })
     const second = await controller.create({ path: stageDir(root, 'second') })

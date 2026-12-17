@@ -585,6 +585,29 @@ describe('the record in the Session log', () => {
     expect(before.environment!.val).toBeNull()
     expect(restoreCheckpoint(ctx, before, source).checkpoint.environment!.val).toEqual({ id: 'env-shop' })
   })
+
+  it('reads the whole log again when the checkpoint has no row, a row of another version, or a row its schema rejects', async () => {
+    const base = await scratch('web')
+    const ctx = await compose(base)
+    await ctx.plugin(sessionEnvironment)
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('unusable-checkpoint'), meta: { cwd: join(base, 'web') } })
+    session.append('environment/change', { id: 'env-first' })
+    session.append('environment/change', { id: 'env-shop' })
+    const source = {
+      header: session.header, events: session.snapshotEvents(), inheritedEventCount: SessionLogOffset(0), eventState: 'shared-frozen' as const,
+    }
+    // Each unusable row sits at the end of the log: a reader that kept it would apply no event and answer its value.
+    const current = checkpointRowsOf(ctx, session).environment!
+    const unusable = [
+      {},
+      { environment: { ...current, ver: current.ver + 1, val: { id: 'other-version' } } },
+      { environment: { ...current, val: { id: '' } } },
+      { environment: { ...current, val: { id: 1 } } },
+    ]
+    for (const rows of unusable) {
+      expect(restoreCheckpoint(ctx, rows, source).checkpoint.environment).toEqual(current)
+    }
+  })
 })
 
 describe('the Session of a subagent', () => {
