@@ -1874,8 +1874,8 @@ it('implicitly activates the target application after system-input approval and 
   expect(order).toEqual(['native:mouseMove'])
 })
 
-it.each(['AMBIGUOUS_WINDOW', 'FOREGROUND_DENIED', 'NATIVE_ERROR', 'USER_ACTIVE', 'WINDOW_NOT_FOUND'] as const)(
-  'falls back to SYSTEM_INPUT_APPROVED when post-approval activation fails with %s',
+it.each(['AMBIGUOUS_WINDOW', 'FOREGROUND_DENIED', 'NATIVE_CLOSED', 'NATIVE_ERROR', 'SESSION_LOCKED', 'USER_ACTIVE', 'WINDOW_NOT_FOUND'] as const)(
+  'falls back to SYSTEM_INPUT_APPROVED with the activation error detail when post-approval activation fails with %s',
   async (code) => {
     const f = await hoverFixture()
     const submitted: string[] = []
@@ -1883,7 +1883,9 @@ it.each(['AMBIGUOUS_WINDOW', 'FOREGROUND_DENIED', 'NATIVE_ERROR', 'USER_ACTIVE',
     native.request.mockRejectedValueOnce(new NativeError(code, 'activation failed'))
     const first = await f.execute('mouseMove', physicalHover)
     expect(first.isError).toBe(true)
-    expect(JSON.stringify(first.content)).toContain('SYSTEM_INPUT_APPROVED')
+    const text = JSON.stringify(first.content)
+    expect(text).toContain('SYSTEM_INPUT_APPROVED')
+    expect(text).toContain(`${code}: activation failed`)
     expect(native.request.mock.calls.map(([method]) => method)).toEqual(['activate'])
     expect(submitted).toEqual([])
     // The approval is retained, so the next system-input call dispatches directly without asking again.
@@ -1894,15 +1896,13 @@ it.each(['AMBIGUOUS_WINDOW', 'FOREGROUND_DENIED', 'NATIVE_ERROR', 'USER_ACTIVE',
   },
 )
 
-it('propagates fatal, locked, aborted activation errors and all post-activation dispatch errors unchanged', async () => {
-  for (const code of ['SESSION_LOCKED', 'NATIVE_CLOSED'] as const) {
-    const f = await hoverFixture()
-    native.request.mockRejectedValueOnce(new NativeError(code, 'fatal'))
-    const result = await f.execute('mouseMove', physicalHover)
-    expect(result.isError).toBe(true)
-    expect(JSON.stringify(result.content)).toContain(code)
-    expect(JSON.stringify(result.content)).not.toContain('SYSTEM_INPUT_APPROVED')
-  }
+it('propagates aborted and non-native activation errors and all post-activation dispatch errors unchanged', async () => {
+  const unexpectedFixture = await hoverFixture()
+  native.request.mockRejectedValueOnce(new Error('unexpected transport bug'))
+  const unexpected = await unexpectedFixture.execute('mouseMove', physicalHover)
+  expect(unexpected.isError).toBe(true)
+  expect(JSON.stringify(unexpected.content)).toContain('unexpected transport bug')
+  expect(JSON.stringify(unexpected.content)).not.toContain('SYSTEM_INPUT_APPROVED')
 
   const abortedFixture = await hoverFixture()
   const controller = new AbortController()

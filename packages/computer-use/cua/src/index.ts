@@ -173,13 +173,6 @@ const routedInputMethods: ReadonlySet<string> = new Set(['mouseMove', 'toggleMou
 
 type ScreenshotValue = z.infer<typeof ScreenshotResult> & { attachment: { [K in keyof ImageAttachmentRef]: ImageAttachmentRef[K] } }
 
-const nonFallbackActivationCodes = new Set([
-  'SESSION_LOCKED',
-  'NATIVE_BUSY', 'NATIVE_CANCELLED', 'NATIVE_CLEANUP', 'NATIVE_CLOSED', 'NATIVE_DISPOSED',
-  'NATIVE_EOF', 'NATIVE_EXITED', 'NATIVE_IO', 'NATIVE_PROTOCOL', 'NATIVE_REQUEST_LIMIT',
-  'NATIVE_RESPONSE_LIMIT', 'NATIVE_TIMEOUT',
-])
-
 /** Native values stay available to programs; only metadata and the stored image enter model content. */
 function renderResult(args: unknown, value: JsonValue): ContentBlock[] {
   if ((args as CuaOperation).method !== 'screenshot') return [{ type: 'text', text: JSON.stringify(value) }]
@@ -579,10 +572,10 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
                 try {
                   await nativeClient.request('activate', { appHandle: targetAppHandle }, authorized)
                 } catch (error) {
-                  if (!authorized.aborted && error instanceof NativeError && !nonFallbackActivationCodes.has(error.code)) {
+                  if (!authorized.aborted && error instanceof NativeError) {
                     throw new NativeError(
                       'SYSTEM_INPUT_APPROVED',
-                      'The user approved system input for this session, so you may now use useSystemInput: true. No input was sent for this call because the target application could not be reactivated automatically after approval and its focus or state may have changed. Recheck the window state, reactivate it if needed, and retry.',
+                      `The user approved system input for this session, so you may now use useSystemInput: true. No input was sent for this call because reactivating the target application failed (${error.message}). Check the failure and window state before retrying.`,
                       { cause: error },
                     )
                   }
