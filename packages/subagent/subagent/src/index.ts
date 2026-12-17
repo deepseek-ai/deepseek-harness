@@ -1,31 +1,8 @@
 /**
- * Service Definition for the subagent capability seam (`ctx.subagents`): a named-provider registry plus a
- * capability-validating asynchronous start API. Providers establish a
- * child before returning its run, so fulfillment is the single publication and
- * ownership-transfer boundary.
- *
- * Multiple providers coexist: each registers under a unique name and callers
- * select one by name.
- *
- * This package owns the Service Definition role of the capability seam. Service Providers
- * (`@deepseek-ai/dsh-subagent-spawn-in-process`, `-fork`, `-acp`) and the model-facing
- * consumer (`@deepseek-ai/dsh-tool-subagent`) are separate packages.
- *
- * `startActivation` establishes every child under the activation manager, which
- * owns execution, result delivery, and resource release. Local providers declare
- * continuable children and the manager seeds those that inherit parent context;
- * external providers return a single execution handle.
- * `sendMessage` steers between local Agents in one subagent tree without exposing
- * whether a child is resident. Discovery combines real child Sessions with
- * parent-owned records for external executions.
- * Direct discovery reads parent catalogs; descendants recursively read reachable
- * child catalogs. External entries are leaves without local Sessions.
- *
- * Same-process providers are trusted typed collaborators. Requests, provider
- * descriptors, results, and lifecycle payloads are borrowed immutable values;
- * serialization and hostile-input validation belong at real process, worker,
- * persistence, and model boundaries.
- *
+ * Registers named providers and validates child capabilities. A provider transfers ownership only when
+ * start fulfills. The activation manager owns execution, result delivery and cleanup. Treat in-process
+ * descriptors, requests and results as borrowed immutable values.
+ * @see [Subagent](../../../../docs/subsystems/subagent.md)
  * @module @deepseek-ai/dsh-subagent
  */
 import type { Volatile } from '@deepseek-ai/cordis'

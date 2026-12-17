@@ -1,18 +1,7 @@
 /**
- * Shared subprocess harness for ACP snapshot suites. A library module driven by
- * the suite factory in ./suite.ts (and directly by harness-level specs); each
- * profile adapter names its own agent-under-test paths.
- *
- * It boots the REAL agent bin subprocess via the cordis Loader (so the
- * export-shape bug class stays guarded — see docs/postmortem/0001), drives it
- * over real ACP JSON-RPC stdio with a deterministic input script, tees raw
- * stdout (for the expected-output and purity checks) into an SDK client app,
- * and — in record mode — harvests the persisted session JSONL after a graceful
- * shutdown flush. The pure normalizers in ./normalize.ts turn the captured
- * stdout frames and the session-log events into stable, snapshot-able text.
- *
- * See packages/test-support/session-snapshot/README.md.
- *
+ * Drives the profile's agent over ACP stdio, capturing raw stdout alongside the SDK client. Recording
+ * reads the persisted log only after graceful shutdown flushes it.
+ * @see [Record, replay, and refresh](../README.md#record-replay-and-refresh)
  * @module @deepseek-ai/dsh-session-snapshot/harness
  */
 

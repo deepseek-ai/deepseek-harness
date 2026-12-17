@@ -1,13 +1,8 @@
 /**
- * Uncompressed ustar archive: the VFS image format. One fetch delivers the
- * whole tree, and the reader hands out subarray views into the fetched buffer,
- * so mounting copies nothing and no inflate step runs inside the worker.
- *
- * Hand-rolled on purpose: both sides need synchronous in-memory operation and
- * the reader ships inside the worker bundle, where the streaming tar packages
- * would drag Node stream shims back in. The subset is plain ustar — regular
- * files and directories, names up to 255 bytes via the name-prefix split — and
- * anything outside it fails loud on either side.
+ * Reads uncompressed ustar after the image decoder handles gzip. File data aliases the archive buffer.
+ * Both reader and writer support only regular files and directories with names fitting the ustar prefix
+ * split.
+ * @see [Use this package](../../README.md#use-this-package)
  * @module @deepseek-ai/dsh-experimental-webworker-runtime/src/storage/tar
  */
 

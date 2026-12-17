@@ -1,12 +1,7 @@
 /**
- * The `bash` tool's calls that target a non-local execution host. Each
- * command is one run of an exec-host function that executes it with `bash -c`
- * through the exec host's `exec` and returns the tail of each output stream
- * after the command exits. A foreground call waits for that run; a background job owns
- * it, and its kill waits until the exec host confirms the command stopped.
- * The sandbox policy resolved for the call travels with the run: the target
- * machine enforces it and reports the command's sandbox facts, or refuses the
- * command before it spawns when it has no runner to confine it.
+ * Send the resolved sandbox policy with each remote Bash run. Refuse before spawn if the target cannot
+ * enforce it. Job cancellation waits for the host to confirm termination.
+ * @see [Running on a remote execution host](../README.md#running-on-a-remote-execution-host)
  * @module @deepseek-ai/dsh-tool-bash/exec-host
  */
 

@@ -1,18 +1,7 @@
 /**
- * VFS image packer: turns a package roster plus a package index into the single
- * gzip-compressed tar the browser runtime inflates and mounts as its filesystem,
- * and the lazy archives beside it.
- *
- * Nothing is compiled here. The image carries the repository's real build products,
- * so a preview deployment debugs exactly what the served deployment ships. What the
- * pass does add is the pack-time module transform and the manifest that records the
- * wrapper contract it was transformed against. No composed configuration is packed:
- * the worker host composes the profile's bundle layers from the packages the roster
- * materializes, as the served launcher does.
- *
- * This module holds no repository knowledge: paths, globs, and the roster come in as
- * parameters, so the same library packs a different tree by being called
- * differently. Locating those inputs is the CLI's job.
+ * Packs built artifacts into a gzip image and lazy archives. Record the module transform version in the
+ * manifest. Leave bundle composition to the worker so it uses the same profile logic as the launcher.
+ * @see [Use this package](../README.md#use-this-package)
  * @module @deepseek-ai/dsh-experimental-webworker-packer/src/pack
  */
 import { createHash } from 'node:crypto'

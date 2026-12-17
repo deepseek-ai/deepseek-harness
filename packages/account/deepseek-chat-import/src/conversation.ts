@@ -1,14 +1,7 @@
 /**
- * Conversion of one exported DeepSeek conversation tree into the seed log of
- * one DSH Session.
- *
- * The message named by `current_message_id` selects the imported branch, with
- * the greatest message id as the fallback. Each USER message opens a turn; a
- * finished ASSISTANT reply becomes one or more steps whose web searches and
- * opened pages replay as `web_search` and `web_fetch` calls. A question whose
- * reply was withdrawn by content filtering is left out with its reply. Other
- * unfinished, templated, empty, or missing replies end their turn with an
- * error and never enter model history.
+ * Converts the selected conversation branch to a Session log. Omit filtered question and answer pairs
+ * together. Other missing or invalid replies end the turn with an error and stay out of model history.
+ * @see [Event mapping](../README.md#event-mapping)
  */
 
 import { createHash } from 'node:crypto'

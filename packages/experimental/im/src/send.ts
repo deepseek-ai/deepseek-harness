@@ -1,33 +1,8 @@
 /**
- * Outbound publication (`ctx.im.send` / `ctx.im.sendMarkdown` / `ctx.im.stream`): active source admission
- * verification, durable receipts keyed by `operationId`, two-stage outbound waterfalls (`im/send-markdown` and
- * `im/publish`), real platform-limit overflow fitting (`fitLimit`), and own-message attribution.
- *
- * Contract:
- * - **Attribution.** `options.session` is pure message attribution (stored on the receipt, reported by `sessionOf`,
- *   and used for interaction routing). Access control for session tools and output renderers lives in
- *   `ctx.im.resolveChat` (`im/resolve-chat`); the low-level sender never rejects based on session bindings.
- * - **Target.** `target()` resolves the chat ref of an admitted chat, re-verifies that an active source currently
- *   admits `(bot, ref)` (else `ImError('access')`), and attaches the quoted message's adapter referrer (if any).
- *   `quote` becomes the content's `<quote id>` envelope element, allowing either a message stored in the target chat
- *   or, for a thread chat, the parent chat's root message. An explicit `options.referrer` replaces the one a quote
- *   would supply; it carries no grant of its own and is not part of a receipt's digest.
- * - **Receipts.** A publication with `options.operationId` checks replay/conflict and records `pending` *before*
- *   running `im/send-markdown` or `im/publish`, then records the observed outcome after dispatch: `confirmed`, `failed`
- *   (including listener drops when nothing remains published or recall succeeded, platform refusals with
- *   `published === 'no'`, `StrictRenderError`, or recalled streams), `partial` (`PartialSendError` or a stream whose
- *   handle still sits in the chat after a later failure or an unrecalled listener drop, with `dropped: true`) or
- *   `uncertain`. Replaying one operation id returns the recorded outcome without re-running either waterfall.
- * - **Stage 1 (`im/send-markdown`).** `sendMarkdown()` runs the pre-parse around-waterfall over raw GFM text;
- *   listeners may rewrite `context.text`, intercept/drop without calling `next()`, or observe the real `ImSendResult`
- *   after `await next()`. Innermost `next()` parses markdown via `parseMarkdown` and enters Stage 2.
- * - **Stage 2 (`im/publish`).** `send()`, `sendMarkdown()`, and `stream()` (`update` + `close`) all flow through
- *   `expandMarkdown()` (guaranteeing zero `<markdown>` nodes in the element tree) and the `im/publish` around-waterfall.
- *   Listeners may transform `context.content`, toggle `context.directives`, drop frames, schedule `stream.refresh()`,
- *   register `stream.onAbort()` cleanups, or observe real `ImSendResult` (with `handle`) after `await next()`.
- * - **Overflow fitting (`fitLimit`).** Only when `options.fitLimit === true` and `vendor/im` rejects with an
- *   unpublished limit error (`PlatformError('limit', published: 'no')` or `StreamLimitError`), `fitElementTree()` trims
- *   the tree verified offline via `bot.render()` and retries once, returning the real handle to `im/publish` post-hooks.
+ * Checks active source admission before publishing. Session and referrer metadata grant no access. Record
+ * pending receipts before either waterfall and replay without dispatching again. Retry a fitted message
+ * only after an explicitly unpublished limit failure with fitLimit enabled.
+ * @see [Outbound publication, formatting, and history](../README.md#outbound-publication-formatting-and-history)
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'

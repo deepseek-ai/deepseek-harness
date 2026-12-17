@@ -1,18 +1,7 @@
 /**
- * The per-tab context menu, opened by a secondary press on the chip. It carries
- * the close gesture and whatever the embedder appends; the copy and float
- * gestures have no menu item — copying is an embedder API, floating is a drag
- * released clear of the surface. A menu that would hold no item at all renders
- * no popup, so a secondary press on a chip with nothing to offer shows nothing.
- * Presentational — it renders what its props supply and dismisses itself on
- * outside presses or an unmodified Escape, returning menu focus to its tab.
- *
- * It renders in a portal, positioned against the control that opened it. The tab
- * strip clips its overflow on purpose (so it never becomes a scroll container
- * that claims a drag), and a menu drawn inside the strip would be clipped with
- * it; a portal puts it above every clipping ancestor. React still bubbles the
- * portal's synthetic events through the strip, which is why the press guards
- * below remain necessary.
+ * Opens a tab's actions in a portal to escape strip clipping. Guard presses because React events still
+ * bubble through the strip. Dismissal restores tab focus and empty menus stay hidden.
+ * @see [Interaction rules worth keeping](../../../README.md#interaction-rules-worth-keeping)
  */
 import { MenuSurface } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Children, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'

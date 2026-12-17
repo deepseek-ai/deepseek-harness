@@ -1,14 +1,7 @@
 /**
- * Web question plugin, browser half: QuestionComposer registered as a
- * selector-routed entry of the conversation-declared composer chain, plus the
- * `question` dictionaries. The selector narrows the owner's currency to the
- * question carrier (matched prop), and the whole behavior surface rides the
- * carrier (domain encoding in contract/slots.ts PendingQuestion); copy rides
- * the standard locale seat. Export discipline: packages/client/AGENTS.md.
- *
- * One entry, two presentations: the composer renders a request with a
- * `plan-review` intent as the plan decision card and every other request as
- * the generic question flow. Both use the same carrier and composer seat.
+ * Registers one composer for generic questions and plan decisions. Both presentations read the same
+ * pending request and use the same answer channel.
+ * @see [The plan-review card](../../README.md#the-plan-review-card)
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { InboxWireState } from '@deepseek-ai/dsh-agent/types'

@@ -1,13 +1,7 @@
 /**
- * Session-scoped Host confirmation that a mentioned path exists.
- *
- * Each Session and path pair is stat'ed at most once while the owning plugin
- * is live. Only a definitive Host answer is retained; any other failure leaves
- * the pair unconfirmed, and the next subscriber asks again. Retained answers
- * are not refreshed when the path is created or removed later. Entries live as
- * long as the plugin, one per distinct mention the client has rendered. Each
- * unconfirmed pair starts its own Host request when first subscribed; nothing
- * bounds how many are outstanding at once.
+ * Cache definitive path checks by Session and path for the plugin lifetime, even across file changes.
+ * Later subscribers retry inconclusive failures. Distinct paths have no shared concurrency limit.
+ * @see [Sent file and folder mentions](../../README.md#sent-file-and-folder-mentions)
  */
 import type { UserTextNodeProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { WorkspaceFileStat } from '@deepseek-ai/dsh-api-remotes/client'

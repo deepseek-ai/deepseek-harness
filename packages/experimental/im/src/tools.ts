@@ -1,16 +1,7 @@
 /**
- * `im_read`, `im_history`, `im_members`, `im_send`, `im_reply`, `im_send_file`, `im_read_image`, `im_read_file` and
- * their prompt section, registered by the service through `ctx.inject(['tools', 'systemPrompt'], …)`.
- *
- * Contract:
- * - **Caller.** A tool acts for the IM session that hosts the calling agent (`sessions.of(agent.session.id)`).
- *   Anything else is `ImError('ownership')`.
- * - **Chats.** Every tool resolves its target chat exclusively through `im.resolveChat` (`im/resolve-chat` waterfall
- *   plus active source admission and write checks). Omitting `chat` addresses the session's default chat.
- * - **Receipts.** Publishing tools mint their operation id from the trusted call identity ({@link operationId}), so a
- *   replayed tool call returns the recorded outcome instead of publishing twice.
- * - **Results.** Values are replayable JSON (`schema.ts`); the rendered text is bounded by `config.tools.maxReadBytes`
- *   and a publication result carries `report.summary()`. `config.tools.readOnly` registers no publishing tool.
+ * Restrict tools to the calling IM Session and resolve every target through im.resolveChat. Derive
+ * publication IDs from trusted tool calls so replay cannot resend messages.
+ * @see [The IM tools](../README.md#the-im-tools)
  */
 import { createHash } from 'node:crypto'
 import { basename, extname } from 'node:path'

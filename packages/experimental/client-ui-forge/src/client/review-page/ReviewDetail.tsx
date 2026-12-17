@@ -1,15 +1,7 @@
 /**
- * The review page's detail of one change request: its header with state, repository, labels, title, author, times, and
- * branches; the merge action beside the actions that open the change request on its code host, copy its link, and read
- * it again; and the summary, changes, and chat tabs with the Status button at the end of their row, which carries the
- * worst outcome of the merge state, the checks, and the review. The summary shows the description and the activity,
- * beside the status column where the detail is wide enough and the reader has not folded the column away; elsewhere
- * the Status button opens the status blocks in a panel over the tab. While the change request is read, a skeleton of
- * the same layout stands in for it. The header starts with the control that hides or shows the list column, or goes
- * back to it where the page shows one column; that control names the page while the list column, whose heading names
- * it, does not show, and its accessible name then starts with that name. Where the page shows one column, the header
- * folds to its first row and the tabs: by the button at the end of that row, and by itself once the shown tab's content
- * has scrolled.
+ * Shows change details and the worst status across merge readiness, checks and review. On narrow layouts
+ * the header must identify the page when the list heading is hidden.
+ * @see [Use this package](../../../README.md#use-this-package)
  */
 
 import {

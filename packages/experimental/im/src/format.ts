@@ -1,17 +1,7 @@
 /**
- * `ctx.im.format(messages)` → model-facing content blocks.
- *
- * Two styles, both carrying the stable media ids of {@link mediaLabel}:
- * - `xml` (default): one `<im-message seq="12" from="张三" time="14:07">…</im-message>` per message, with
- *   `self="true"` for the bot's own messages and `quote="#10"` when the message answers a stored one. The body is
- *   the plain text of the content (block structure flattened by `toText`), so a model can read a code block inline.
- * - Every body encodes `&` and `<`: the envelope is what tells a model which chat it answers in, and message text is
- *   written by a chat participant, who could otherwise spell a second `<im-chat … />` header inside a body.
- * - `line`: compact one-liners, `#12 14:07 张三(u_1) ↩#10 李四: 原文: 正文`, collapsing every message to one
- *   line so a batch of history stays concise.
- *
- * Media elements keep their `[图片 #12.1]` placeholder in the text; `media: true` additionally admits the images and
- * appends them as image blocks after that text, so the model sees the picture and can still name it later.
+ * Formats chat history with stable media IDs even when images accompany the text. Escape participant
+ * content so it cannot introduce an apparent chat header.
+ * @see [Outbound publication, formatting, and history](../README.md#outbound-publication-formatting-and-history)
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { h, toText, type Element, type UserRef } from '@deepseek-ai/cordis-plugin-im-core'

@@ -1,12 +1,7 @@
 /**
- * A controlled file tree Component Factory over flat entries. The caller owns
- * the data, which directories are expanded, each directory's listing
- * state, and what a click does; the tree derives each entry's level from its
- * path, adds the directories the paths imply, orders every drawn level, and
- * draws the rows and their icons. It redraws when its
- * props or the occurrence's local selection change, and orders a drawn level
- * again only when the names or directory kinds in that level change. Given a
- * query to highlight, it marks each occurrence of the query inside a name.
+ * Renders flat paths as a tree. Callers own expansion, listing state and click behavior. Reorder a level
+ * only when its names or directory kinds change.
+ * @see [Reusable tree Factory](../../README.md#reusable-tree-factory)
  */
 import { memo, useMemo } from 'react'
 import type { ReactNode } from 'react'

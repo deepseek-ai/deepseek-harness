@@ -1,13 +1,8 @@
 /**
- * Schedules one assistant step's tool calls. Exclusive calls form barriers;
- * parallel calls use a bounded rolling pool and are reclassified before start.
- * Dispatch may overlap, while policy, results, and result context remain
- * model-ordered. Abort or an internal scheduler failure stops replenishment
- * and drains started calls.
- *
- * Abort records synthetic error results for skipped calls so replay stays
- * valid. A terminal scheduler failure rejects after draining; the owning step
- * records conservative recovery results before closing.
+ * Dispatch may overlap but policy and results stay in model order. On abort or scheduler failure stop
+ * scheduling and drain started calls. Abort fills skipped results. Terminal failures leave recovery to the
+ * step.
+ * @see [Execution and cancellation](../README.md#execution-and-cancellation)
  * @module dsh-tools/batch
  */
 

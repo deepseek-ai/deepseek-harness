@@ -1,24 +1,7 @@
 /**
- * One managed MCP server as its own plugin row, beside the entries of the manager row's `servers` dictionary. The
- * row registers its server with the manager for the row's lifetime, so a composition layer adds, edits, switches
- * off, or removes one server without restating the others: a bundle patch, a profile patch, a `--patch` overlay.
- *
- * ```yaml
- * - id: mcp-server-docs
- *   name: '@deepseek-ai/dsh-mcp-manager/server'
- *   config:
- *     serverName: docs
- *     transport: streamable-http
- *     url: https://mcp.example.com/mcp
- * ```
- *
- * The row's `disabled` field switches the server off: the Loader unloads the row, and the manager unmounts the
- * server and withdraws its tools. An edited row restarts alone, and an invalid row fails alone. A row whose
- * `serverName` a `servers` entry or another registration already holds fails, and the earlier declaration keeps
- * serving. The row's schema refuses a config that sets `enabled`.
- *
- * Function plugin (named exports, no default export).
- *
+ * Registers one MCP server for this Loader row's lifetime. Disable the row to withdraw its tools. A name
+ * collision leaves the original server running and fails only the conflicting row.
+ * @see [Declaring a server as its own row](../README.md#declaring-a-server-as-its-own-row)
  * @module @deepseek-ai/dsh-mcp-manager/server
  */
 

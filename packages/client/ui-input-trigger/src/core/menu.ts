@@ -1,17 +1,7 @@
 /**
- * Menu reduction pure core. One group per source;
- * generation-gated settlement; empty ready groups auto-close. Zero React /
- * DOM / cordis. Stale or no-op events return the same state reference so
- * store subscribers skip re-renders.
- *
- * Roster protocol: the frozen `hit` event carries no source roster, so the
- * reducer cannot invent groups. Opening from a closed state, the shell seeds
- * the roster with {@link seedGroups} and then dispatches `hit`; a `hit`
- * while open (query refinement) resets the existing groups to pending under
- * a new generation while keeping their items on screen until the new fetch
- * settles (stale-while-revalidate — the render layer shows skeletons only
- * for a pending group with no items). Auto-close and explicit close drop
- * the groups.
+ * Seed source groups before opening. Query changes retain displayed items but advance the generation.
+ * Ignore stale results without changing state identity. Closing drops the roster.
+ * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
 import type { InputTriggerCandidate, InputTriggerSource } from '../types.ts'
 import type { ExactMatch, MenuReduce, MenuState } from './contract.ts'
