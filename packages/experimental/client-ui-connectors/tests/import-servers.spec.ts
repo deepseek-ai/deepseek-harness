@@ -72,8 +72,8 @@ function claudeId(name: string, project: string | null = null): string {
   return JSON.stringify(['claude-code', project, name])
 }
 
-/** The id of an item a Kimi Code or ZCode file holds. */
-function toolId(kind: 'kimi-code' | 'zcode', name: string): string {
+/** The id of an item a Kimi Code, ZCode, or Antigravity file holds. */
+function toolId(kind: 'kimi-code' | 'zcode' | 'antigravity', name: string): string {
   return JSON.stringify([kind, null, name])
 }
 
@@ -90,17 +90,18 @@ async function bench(setup: Setup = {}) {
   home.path = join(root, 'home')
   onTestFinished(() => { home.path = NO_HOME })
   const locate = setup.locate ?? 'launch'
-  // ZCode has no variable for its directory: `HOME` names the home directory it lies under.
+  // ZCode and Antigravity have no variable for their directories: `HOME` names the home directory they lie under.
   const directories = locate === 'home'
-    ? { codex: join(home.path, '.codex'), claude: home.path, kimi: join(home.path, '.kimi-code'), zcodeHome: home.path }
-    : { codex: join(root, 'codex'), claude: join(root, 'claude'), kimi: join(root, 'kimi'), zcodeHome: join(root, 'zcode') }
+    ? { codex: join(home.path, '.codex'), claude: home.path, kimi: join(home.path, '.kimi-code'), userHome: home.path }
+    : { codex: join(root, 'codex'), claude: join(root, 'claude'), kimi: join(root, 'kimi'), userHome: join(root, 'zcode') }
   const paths = {
     codex: join(directories.codex, 'config.toml'), claude: join(directories.claude, '.claude.json'),
-    kimi: join(directories.kimi, 'mcp.json'), zcode: join(directories.zcodeHome, '.zcode', 'cli', 'config.json'),
+    kimi: join(directories.kimi, 'mcp.json'), zcode: join(directories.userHome, '.zcode', 'cli', 'config.json'),
+    antigravity: join(directories.userHome, '.gemini', 'config', 'mcp_config.json'),
   }
   for (const path of Object.values(paths)) await mkdir(dirname(path), { recursive: true })
   const named = {
-    CODEX_HOME: directories.codex, CLAUDE_CONFIG_DIR: directories.claude, KIMI_CODE_HOME: directories.kimi, HOME: directories.zcodeHome,
+    CODEX_HOME: directories.codex, CLAUDE_CONFIG_DIR: directories.claude, KIMI_CODE_HOME: directories.kimi, HOME: directories.userHome,
   }
 
   const ctx = new Context()
@@ -163,6 +164,8 @@ async function bench(setup: Setup = {}) {
     kimi: (document: unknown) => writeFile(paths.kimi, JSON.stringify(document)),
     /** Write the ZCode file. */
     zcode: (document: unknown) => writeFile(paths.zcode, JSON.stringify(document)),
+    /** Write the Antigravity file. */
+    antigravity: (document: unknown) => writeFile(paths.antigravity, JSON.stringify(document)),
     /** The row's config as the composition holds it. */
     config(name: string): unknown { return rows.get(`mcp-server-${name}`)?.options.config },
     /** Scan, then import the named servers in that order, each with the digest the scan gave it. */
@@ -180,6 +183,7 @@ it('lists every file as missing when none exists', async () => {
     { kind: 'claude-code', path: b.paths.claude, state: 'missing' },
     { kind: 'kimi-code', path: b.paths.kimi, state: 'missing' },
     { kind: 'zcode', path: b.paths.zcode, state: 'missing' },
+    { kind: 'antigravity', path: b.paths.antigravity, state: 'missing' },
   ])
   expect(warnings(b.ctx)).toEqual([])
 })
@@ -193,6 +197,7 @@ it('lists a file it cannot read or parse as unreadable, and logs why without the
     { kind: 'claude-code', path: b.paths.claude, state: 'unreadable', reason: 'syntax' },
     { kind: 'kimi-code', path: b.paths.kimi, state: 'missing' },
     { kind: 'zcode', path: b.paths.zcode, state: 'missing' },
+    { kind: 'antigravity', path: b.paths.antigravity, state: 'missing' },
   ])
   expect(warnings(b.ctx)).toEqual([
     ['connectors: the import did not read %s: %s', b.paths.codex, expect.stringContaining('EISDIR')],
@@ -225,6 +230,11 @@ it('lists the servers each file holds by name, with the command line of a local 
     maps: { type: 'remote', url: 'https://maps.example/mcp?key=m-live-secret' },
     shell: { command: 'uvx', args: ['shell-mcp'], env: { TOKEN: 'z-live-secret' } },
   } } })
+  await b.antigravity({ mcpServers: {
+    search: { serverUrl: 'https://search.example/mcp', headers: { Authorization: 'Bearer a-live-secret' }, disabled: true },
+    sheets: { command: 'uvx', args: ['sheets-mcp'], env: { TOKEN: 'g-live-secret' }, oauth: { clientSecret: 'o-live-secret' } },
+    empty: {},
+  } })
   const sources = await b.service.scanImports()
   expect(sources).toEqual([
     {
@@ -271,8 +281,22 @@ it('lists the servers each file holds by name, with the command line of a local 
       ],
       held: 0,
     },
+    {
+      kind: 'antigravity', path: b.paths.antigravity, state: 'read', servers: [
+        { id: toolId('antigravity', 'search'), digest: expect.stringMatching(DIGEST) as string, name: 'search', disabled: true },
+        {
+          id: toolId('antigravity', 'sheets'), digest: expect.stringMatching(DIGEST) as string, name: 'sheets', command: 'uvx sheets-mcp',
+          disabled: false,
+        },
+        {
+          id: toolId('antigravity', 'empty'), digest: expect.stringMatching(DIGEST) as string, name: 'empty', disabled: false,
+          blocked: { kind: 'entry', detail: 'command' },
+        },
+      ],
+      held: 0,
+    },
   ])
-  expect(JSON.stringify(sources)).not.toMatch(/live-secret|(wiki|docs|notes|maps)\.example/)
+  expect(JSON.stringify(sources)).not.toMatch(/live-secret|(wiki|docs|notes|maps|search)\.example/)
   expect(b.calls).toEqual([])
   expect(warnings(b.ctx)).toEqual([])
 })
@@ -317,6 +341,7 @@ it('leaves out and counts the servers that rows of their names already hold, wha
     { kind: 'claude-code', state: 'read', servers: [], held: 1 },
     { kind: 'kimi-code', state: 'missing' },
     { kind: 'zcode', state: 'missing' },
+    { kind: 'antigravity', state: 'missing' },
   ])
   expect(b.calls).toEqual([])
 })
@@ -342,6 +367,7 @@ it('blocks a server whose name a row holds with another URL, argument list, or w
     { kind: 'claude-code', state: 'missing' },
     { kind: 'kimi-code', state: 'missing' },
     { kind: 'zcode', state: 'missing' },
+    { kind: 'antigravity', state: 'missing' },
   ])
 })
 
@@ -360,6 +386,7 @@ it('lists no server of an import again, and skips a pick whose server an import 
     { kind: 'claude-code', path: b.paths.claude, state: 'read', servers: [], held: 1 },
     { kind: 'kimi-code', path: b.paths.kimi, state: 'missing' },
     { kind: 'zcode', path: b.paths.zcode, state: 'missing' },
+    { kind: 'antigravity', path: b.paths.antigravity, state: 'missing' },
   ])
   expect(await b.service.importServers([pickOf(previewed, 'docs')])).toEqual([{ id: codexId('docs'), status: 'skipped' }])
   expect(b.calls).toEqual(['insert mcp-server-docs', 'insert mcp-server-tools'])
@@ -408,18 +435,23 @@ it('finds the files under the home directory when the process inherited none of 
   const b = await bench({ locate: 'home' })
   const elsewhere = join(b.root, 'elsewhere')
   const decoy = JSON.stringify({ mcpServers: { decoy: { command: 'npx' } }, mcp: { servers: { decoy: { command: 'npx' } } } })
-  await mkdir(join(elsewhere, '.zcode', 'cli'), { recursive: true })
+  const nested = [join('.zcode', 'cli', 'config.json'), join('.gemini', 'config', 'mcp_config.json')]
+  for (const file of nested) await mkdir(dirname(join(elsewhere, file)), { recursive: true })
   await writeFile(join(elsewhere, 'config.toml'), '[mcp_servers.decoy]\ncommand = "npx"\n')
-  for (const file of ['.claude.json', 'mcp.json', join('.zcode', 'cli', 'config.json')]) await writeFile(join(elsewhere, file), decoy)
+  for (const file of ['.claude.json', 'mcp.json', ...nested]) await writeFile(join(elsewhere, file), decoy)
   await b.codex('[mcp_servers.files]\ncommand = "npx"\n')
   await b.claude({ mcpServers: { tools: { command: 'node' } } })
   await b.kimi({ mcpServers: { notes: { command: 'node' } } })
   await b.zcode({ mcp: { servers: { maps: { command: 'node' } } } })
+  await b.antigravity({ mcpServers: { search: { command: 'node' } } })
   expect(await b.service.scanImports()).toMatchObject([
     { kind: 'codex', path: join(b.root, 'home', '.codex', 'config.toml'), state: 'read', servers: [{ name: 'files' }] },
     { kind: 'claude-code', path: join(b.root, 'home', '.claude.json'), state: 'read', servers: [{ name: 'tools' }] },
     { kind: 'kimi-code', path: join(b.root, 'home', '.kimi-code', 'mcp.json'), state: 'read', servers: [{ name: 'notes' }] },
     { kind: 'zcode', path: join(b.root, 'home', '.zcode', 'cli', 'config.json'), state: 'read', servers: [{ name: 'maps' }] },
+    {
+      kind: 'antigravity', path: join(b.root, 'home', '.gemini', 'config', 'mcp_config.json'), state: 'read', servers: [{ name: 'search' }],
+    },
   ])
 })
 
@@ -427,11 +459,13 @@ it('reads the variables from the process environment in a composition without a 
   const b = await bench({ locate: 'process' })
   await b.codex('[mcp_servers.files]\ncommand = "npx"\n')
   await b.zcode({ mcp: { servers: { maps: { command: 'node' } } } })
+  await b.antigravity({ mcpServers: { search: { command: 'node' } } })
   expect(await b.service.scanImports()).toMatchObject([
     { kind: 'codex', path: b.paths.codex, state: 'read', servers: [{ name: 'files' }] },
     { kind: 'claude-code', path: b.paths.claude, state: 'missing' },
     { kind: 'kimi-code', path: b.paths.kimi, state: 'missing' },
     { kind: 'zcode', path: b.paths.zcode, state: 'read', servers: [{ name: 'maps' }] },
+    { kind: 'antigravity', path: b.paths.antigravity, state: 'read', servers: [{ name: 'search' }] },
   ])
 })
 
@@ -478,6 +512,20 @@ it('writes a picked Kimi Code command and a picked ZCode remote server as the ro
   expect(b.config('notes')).toEqual({ serverName: 'notes', transport: 'stdio', command: 'node', args: ['notes.js'], env: {}, cwd: b.root })
   expect(b.config('maps')).toEqual({ serverName: 'maps', transport: 'streamable-http', url: WIKI_URL, headers: {} })
   expect(b.calls).toEqual(['insert mcp-server-notes', 'insert mcp-server-maps'])
+})
+
+it('writes a picked Antigravity remote server and command without the headers, sign-in settings, or environment of the entries', async () => {
+  const b = await bench()
+  await b.antigravity({ mcpServers: {
+    search: { serverUrl: DOCS_URL, headers: { Authorization: 'Bearer a-live-secret' }, authProviderType: 'google_credentials' },
+    sheets: { command: 'uvx', args: ['sheets-mcp'], cwd: b.root, env: { TOKEN: 'g-live-secret' }, disabled: true },
+  } })
+  expect(await b.import('search', 'sheets')).toEqual([
+    { id: toolId('antigravity', 'search'), status: 'imported' }, { id: toolId('antigravity', 'sheets'), status: 'imported' },
+  ])
+  expect(b.config('search')).toEqual({ serverName: 'search', transport: 'streamable-http', url: DOCS_URL, headers: {} })
+  expect(b.config('sheets')).toEqual({ serverName: 'sheets', transport: 'stdio', command: 'uvx', args: ['sheets-mcp'], env: {}, cwd: b.root })
+  expect(b.calls).toEqual(['insert mcp-server-search', 'insert mcp-server-sheets'])
 })
 
 it('skips a pick whose item is gone, cannot be imported, or changed after its preview', async () => {
