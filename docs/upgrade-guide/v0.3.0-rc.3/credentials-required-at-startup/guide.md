@@ -11,7 +11,7 @@ English | [中文](guide.zh.md)
 
 The Loader entry with id `credentials` joins the entries that must activate at startup. Before, a `credentials` entry that failed to activate produced one warning and the process kept running; in the shipped `web` profile it then never printed its address, because token authentication waits for the credential store. Now `dsh` prints `startup failed`, lists `credentials (required)` with the provider's error, saves the startup diagnostics, and exits with code 1. Desktop shows its startup recovery dialog.
 
-This affects every profile that enables an entry with id `credentials`, including a composition that replaces `@deepseek-ai/dsh-credentials-local` with another provider under that id. A profile that disables the entry, such as `headless` and `sdk`, is unaffected.
+This affects every profile that enables an entry with id `credentials`, including a composition that replaces `@deepseek-ai/dsh-credentials-local` with another provider under that id. Among the shipped profiles, `web`, `acp`, `sdk`, and `sdk-preset` enable the entry, as does Desktop. `headless` disables it, and `sdk-minimal` and `cua-mcp` do not include it; those three are unaffected.
 
 The shipped provider fails to activate when `$DSH_HOME/.credentials.yaml` has invalid YAML, an unsupported `version`, an inadmissible `refs` or `records` entry, permission bits beyond its owner, or cannot be read.
 

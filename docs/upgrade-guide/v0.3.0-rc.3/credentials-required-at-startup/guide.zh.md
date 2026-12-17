@@ -11,7 +11,7 @@ description: "`credentials` 条目无法激活的 profile 现在会在启动时�
 
 id 为 `credentials` 的 Loader 条目加入了启动时必须激活的条目。此前，`credentials` 条目激活失败只输出一条警告，进程继续运行；随附的 `web` profile 随后不会打印访问地址，因为 token 认证要等凭据存储。现在 `dsh` 会打印 `startup failed`，列出 `credentials (required)` 和提供方的报错，保存启动诊断，并以退出码 1 结束。Desktop 会显示启动恢复对话框。
 
-所有启用了 id 为 `credentials` 的条目的 profile 都受影响，包括在这个 id 下用其他提供方替换 `@deepseek-ai/dsh-credentials-local` 的组合。禁用该条目的 profile（例如 `headless` 和 `sdk`）不受影响。
+所有启用了 id 为 `credentials` 的条目的 profile 都受影响，包括在这个 id 下用其他提供方替换 `@deepseek-ai/dsh-credentials-local` 的组合。随附的 profile 中，`web`、`acp`、`sdk` 和 `sdk-preset` 启用了该条目，Desktop 也是。`headless` 禁用了它，`sdk-minimal` 和 `cua-mcp` 不包含它；这三个不受影响。
 
 随附的提供方在以下情况无法激活：`$DSH_HOME/.credentials.yaml` 的 YAML 无效、`version` 不受支持、`refs` 或 `records` 中有不合规的条目、权限位超出属主，或文件无法读取。
 
