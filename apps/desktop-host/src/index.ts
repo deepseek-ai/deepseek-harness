@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import type { PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
 import { formatFatalDiagnostic } from './fatal-diagnostic.ts'
 import { credentialsDocumentFailureOf } from '@deepseek-ai/dsh-credentials-local/document-recovery'
-import { loadLayeredEnv, loadProfileDirectory, reportSkippedBundles, startupEntryFailures } from '@deepseek-ai/dsh-app-boot'
+import { loadLayeredEnv, loadProfileDirectory, reportSkippedBundles } from '@deepseek-ai/dsh-app-boot'
 import { runProfile } from '@deepseek-ai/dsh/profile-boot'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-host-webserver'
@@ -153,18 +153,9 @@ async function main(): Promise<void> {
   authentication.signal.addEventListener('abort', onAuthenticationEnd, { once: true })
   if (authentication.signal.aborted) onAuthenticationEnd()
   process.once('disconnect', () => { void stop() })
-  const { ctx, shutdown } = await application
+  const { ctx } = await application
   const canPublish = (): boolean => stopping === undefined && process.connected && !authentication.signal.aborted
   if (!canPublish()) return
-  // The provider is optional to the shared startup audit, but the shell's welcome entry and account
-  // sign-in read the store before any window opens, so Desktop stops here and names the document.
-  const rejected = (await startupEntryFailures(ctx))
-    .find((failure): failure is Error => failure instanceof Error && credentialsDocumentFailureOf(failure) !== undefined)
-  if (rejected !== undefined) {
-    // Shutdown calls coalesce on the first code, so the stop that follows the failure report keeps a failed exit.
-    void shutdown.shutdown(1)
-    throw rejected
-  }
   ctx.effect(() => () => {
     authentication.signal.removeEventListener('abort', onAuthenticationEnd)
     authentication.dispose()
@@ -196,7 +187,8 @@ if (import.meta.main) {
     // stderr bytes and this IPC message race, and the shell reports the first
     // failure it sees.
     const diagnostic = formatFatalDiagnostic(error)
-    // The shell offers a credentials-specific recovery only when the Host names the rejected document.
+    // The credential store is a required startup entry, so its rejection of the document arrives here
+    // inside the startup failure; the shell offers its specific recovery only when the Host names the document.
     const credentialsDocument = credentialsDocumentFailureOf(error)
     if (process.connected) {
       process.send?.(

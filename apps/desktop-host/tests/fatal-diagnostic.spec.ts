@@ -106,6 +106,32 @@ it.each(['many entries', 'long stack'])('retains composition evidence after %s',
   expect(report.length).toBeLessThanOrEqual(65536)
 })
 
+it('stops a real startup whose credentials entry rejected its document and names the document for the shell', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'desktop-credentials-failure-'))
+  onTestFinished(async () => { await rm(directory, { recursive: true, force: true }) })
+  // The Host matches the rejection by name and code, so a provider loaded from another copy of the package is recognized.
+  await writeFile(join(directory, 'credentials.mjs'), [
+    'export function apply() {',
+    "  throw Object.assign(new Error('credentials-local: the document was rejected'), {",
+    "    name: 'CredentialsDocumentError', code: 'CREDENTIALS_DOCUMENT_INVALID',",
+    "    path: '/home/.dsh/.credentials.yaml', issue: { kind: 'entry', section: 'refs', line: 3, column: 3 },",
+    '  })',
+    '}',
+    '',
+  ].join('\n'))
+  const config = join(directory, 'cordis.yml')
+  await writeFile(config, '- id: credentials\n  name: ./credentials.mjs\n')
+  const failure: unknown = await boot('diagnostic-test', config).then(async (ctx) => {
+    await ctx.fiber.dispose()
+    throw new Error('Expected the credentials entry to stop startup')
+  }, (error: unknown) => error)
+  expect(failure).toBeInstanceOf(StartupError)
+  expect((failure as Error).message).toContain('credentials (required)')
+  expect(credentialsDocumentFailureOf(failure)).toEqual({
+    path: '/home/.dsh/.credentials.yaml', issue: { kind: 'entry', section: 'refs', line: 3, column: 3 },
+  })
+})
+
 it('finds the rejected credentials document among startup entries and keeps its stored value out of the diagnostic', () => {
   const rejection: unknown = (() => {
     try {
@@ -115,7 +141,7 @@ it('finds the rejected credentials document among startup entries and keeps its 
     }
   })()
   const error = new StartupError('required plugin did not activate', [
-    { id: 'credentials', module: '@deepseek-ai/dsh-credentials-local', required: false, fiberState: undefined,
+    { id: 'credentials', module: '@deepseek-ai/dsh-credentials-local', required: true, fiberState: undefined,
       outcome: { kind: 'failed', error: rejection } },
     { id: 'connection', module: '@deepseek-ai/dsh-client-connection', required: true, fiberState: undefined,
       outcome: { kind: 'pending', missing: ['credentials'] } },

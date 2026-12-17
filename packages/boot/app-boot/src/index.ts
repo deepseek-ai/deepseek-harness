@@ -1048,10 +1048,13 @@ const FIBER_DISPOSED = 4 as FiberState.DISPOSED
  *
  * The list is global rather than profile metadata. Missing or disabled ids do
  * not affect startup; an enabled listed entry must activate. The list covers
- * shared Agent execution, application endpoints, and Web bootstrap/transport.
+ * shared Agent execution, application endpoints, Web bootstrap/transport, and
+ * the credential store: sign-in, token authentication, and every model route
+ * wait for it, so an application without it serves nothing a person can use.
  */
 const requiredStartupEntryIds = new Set<string>([
   'agent-loop',
+  'credentials',
   'tool-registry-native',
   'tool-registry-ptc',
   'webserver',
@@ -1317,18 +1320,6 @@ export async function auditStartupEntries(
     })))
   }
   if (failures.length > 0) warn(activationDiagnostic(binName, failures))
-}
-
-/**
- * Activation errors of a settled tree, from required and optional entries alike.
- * An application whose startup policy is stricter than the global required list
- * reads them after {@link boot} returns. Nothing is imported or logged.
- * @param ctx - the settled context whose Loader entries to read.
- * @returns the original error of each entry that failed to import, validate, or activate;
- *   an entry waiting for a service contributes nothing.
- */
-export async function startupEntryFailures(ctx: Context): Promise<unknown[]> {
-  return (await inactiveEntries(ctx, false)).flatMap(({ outcome }) => outcome.kind === 'failed' ? [outcome.error] : [])
 }
 
 /**

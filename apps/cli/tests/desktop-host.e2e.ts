@@ -15,10 +15,9 @@ const hostDirectory = fileURLToPath(new URL('../../desktop-host/', import.meta.u
  * Lay out the built Host entry in `root` beside its real dependencies, with profile loading and startup replaced.
  * @param root - Empty directory that becomes the Host's package.
  * @param profileBoot - Source of the module standing in for `@deepseek-ai/dsh/profile-boot`.
- * @param startupEntryFailures - Source of the app-boot export that reports the settled tree's activation errors.
  * @returns Path of the Host entry to fork.
  */
-function installHost(root: string, profileBoot: string, startupEntryFailures = 'export const startupEntryFailures = async () => [];'): string {
+function installHost(root: string, profileBoot: string): string {
   const modules = join(root, 'node_modules', '@deepseek-ai')
   const manifest = JSON.parse(readFileSync(join(hostDirectory, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }
   const stubbed = new Set(['@deepseek-ai/dsh-app-boot', '@deepseek-ai/dsh'])
@@ -39,7 +38,6 @@ function installHost(root: string, profileBoot: string, startupEntryFailures = '
     };
     export const reportSkippedBundles = () => {};
     export const loadLayeredEnv = () => ({});
-    ${startupEntryFailures}
   `)
   writeFileSync(join(modules, 'dsh', 'package.json'), '{"type":"module","exports":{"./profile-boot":"./profile-boot.js"}}')
   writeFileSync(join(modules, 'dsh', 'profile-boot.js'), profileBoot)
@@ -150,26 +148,21 @@ it.each([
   }
 })
 
-it('stops a settled Host whose credentials document was rejected and names the document in the fatal event', async () => {
+it('names the rejected credentials document in the fatal event of a failed startup', async () => {
   const root = mkdtempSync(join(tmpdir(), 'desktop-credentials-'))
   const document = join(root, '.credentials.yaml')
-  // The tree settles, as it does with the shipped profile, while the provider's own bundle has rejected its
-  // document; the Host identifies that rejection through another module of the provider package.
+  // Startup fails the way the required-entry audit fails it: the provider's own bundle rejects the document and the
+  // rejection is a cause of the startup error. The Host identifies it through another module of the provider package.
   const entry = installHost(root, `
-    import { writeFileSync } from 'node:fs';
-    export const runProfile = async () => ({
-      ctx: {},
-      shutdown: { shutdown: async () => writeFileSync(${JSON.stringify(join(root, 'stopped'))}, 'stopped') },
-    });
-  `, `
     import { parseCredentialsDocument } from '@deepseek-ai/dsh-credentials-local';
-    export async function startupEntryFailures() {
+    export async function runProfile() {
       try {
         parseCredentialsDocument('version: 1\\nrefs:\\n  1key: sk-fixture-value\\n', ${JSON.stringify(document)});
       } catch (error) {
-        return [new Error('another optional entry failed'), error];
+        throw new Error('dsh: startup failed: 1 required plugin did not activate', {
+          cause: new AggregateError([new Error('another entry failed'), error], 'Plugin activation failures'),
+        });
       }
-      return [];
     }
   `)
   const child = fork(entry, [root, root, root, join(root, 'bundled-pnpm.mjs'), join(root, 'bin')], { execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] })
@@ -198,6 +191,5 @@ it('stops a settled Host whose credentials document was rejected and names the d
     diagnostic: expect.stringContaining('Fix the file, or rename it to start with no saved credentials') as string,
   }))
   expect(messages).not.toContainEqual(expect.objectContaining({ type: 'ready' }))
-  expect(readFileSync(join(root, 'stopped'), 'utf8')).toBe('stopped')
   expect(`${JSON.stringify(messages)}${stderr}`).not.toContain('sk-fixture-value')
 })

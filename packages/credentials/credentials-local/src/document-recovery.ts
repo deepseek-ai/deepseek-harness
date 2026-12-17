@@ -7,7 +7,8 @@
  * @module @deepseek-ai/dsh-credentials-local/document-recovery
  */
 
-import { lstat, rename } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { rename } from 'node:fs/promises'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import { errorMessage, HarnessError } from '@deepseek-ai/dsh-error'
 
@@ -202,16 +203,6 @@ export function credentialsDocumentFailureOf(error: unknown): CredentialsDocumen
   return visit(error)
 }
 
-async function exists(path: string): Promise<boolean> {
-  try {
-    await lstat(path)
-    return true
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
-    throw error
-  }
-}
-
 /**
  * Move a credentials document aside so the next start finds an empty store.
  * The document is renamed in its directory under the document's writer lock;
@@ -225,11 +216,13 @@ async function exists(path: string): Promise<boolean> {
 export async function resetCredentialsDocument(path: string): Promise<string | undefined> {
   try {
     return await withFileLock(path, async () => {
-      if (!await exists(path)) return undefined
+      // The lock was just created beside the document, so its directory is readable and a failed
+      // probe means absence; a name the rename cannot use fails there and is reported.
+      if (!existsSync(path)) return undefined
       const base = `${path}.bak-${String(Date.now())}`
       let backup = base
       // The writer lock keeps every provider from creating the chosen name before the rename.
-      for (let ordinal = 1; await exists(backup); ordinal++) backup = `${base}-${String(ordinal)}`
+      for (let ordinal = 1; existsSync(backup); ordinal++) backup = `${base}-${String(ordinal)}`
       await rename(path, backup)
       return backup
     })

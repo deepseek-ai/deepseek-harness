@@ -118,7 +118,7 @@ Only your OS user can read the file: the product creates it with owner-only perm
 
 - **A key the launching environment supplies is a fallback** — saving a value stores a higher-priority credential; removing it reveals the launch environment again. To make an exported key apply, delete its entry under `refs` in the file.
 - **An empty value cannot be saved** — storing an empty string is refused; remove the key instead.
-- **The store refuses to load a file it cannot trust** — a file any other user can read, malformed YAML, or an unreachable path fails at startup; on a live reload the last good content keeps serving with a warning. When the file's content is the reason, the message ends with the two ways out: fix the file, or rename it to start with no saved credentials and set sign-ins and API keys up again. The Desktop application offers both from its startup recovery dialog.
+- **The store refuses to load a file it cannot trust** — a file any other user can read, malformed YAML, or an unreachable path fails at startup, and because the store is a required startup entry the application stops instead of starting without credentials; on a live reload the last good content keeps serving with a warning. When the file's content is the reason, the message ends with the two ways out: fix the file, or rename it to start with no saved credentials and set sign-ins and API keys up again. The Desktop application offers both from its startup recovery dialog.
 - **Changes made at the same time are both kept** — if you edit the file while the product writes, your change is folded in rather than overwritten.
 
 -----
