@@ -234,7 +234,19 @@ export function parseCredentialsDocument(text: string, filename: string): Creden
       `credentials-local: invalid document at ${filename}: ${document.errors.map(describeYamlError).join('; ')}`,
     )
   }
-  const root: unknown = document.toJS() ?? {}
+  let root: unknown
+  try {
+    root = document.toJS() ?? {}
+  } catch {
+    // The parser accepts an alias whose anchor is missing and fails only when the tree is read. Its
+    // message repeats the alias name, and a value that starts with `*`, written unquoted, is such an
+    // alias; neither the message nor the error is kept.
+    throw invalidCredentialsDocument(
+      filename,
+      { kind: 'content' },
+      `credentials-local: ${filename} holds YAML aliases that cannot be resolved`,
+    )
+  }
   if (typeof root !== 'object' || root === null || Array.isArray(root)) {
     throw invalidCredentialsDocument(filename, { kind: 'content' }, `credentials-local: ${filename} must be a mapping`)
   }

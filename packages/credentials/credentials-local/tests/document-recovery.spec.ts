@@ -120,6 +120,18 @@ describe('document text in a rejection', () => {
   })
 
   it.each([
+    ['a value that starts with an asterisk', 'version: 1\nrefs:\n  MY_KEY: *valueStartingWithAsterisk\n'],
+    ['a name that starts with an asterisk', 'version: 1\nrefs:\n  *valueStartingWithAsterisk : x\n'],
+    ['a version that starts with an asterisk', 'version: *valueStartingWithAsterisk\n'],
+  ])('rejects an alias without an anchor as an unreadable document and does not repeat it: %s', (_case, text) => {
+    const error = rejection(text)
+    expect(error.code).toBe('CREDENTIALS_DOCUMENT_INVALID')
+    expect(error.issue).toEqual({ kind: 'content' })
+    expect(error.message).toMatch(/holds YAML aliases that cannot be resolved\nFix the file, or rename it/)
+    expect(`${inspect(error, { depth: 6 })}\n${JSON.stringify(credentialsDocumentFailureOf(error))}`).not.toContain('valueStartingWithAsterisk')
+  })
+
+  it.each([
     ['2', 'declares version 2;'],
     ['999', 'declares version 999;'],
     ['1000', 'declares a version this build does not recognize;'],

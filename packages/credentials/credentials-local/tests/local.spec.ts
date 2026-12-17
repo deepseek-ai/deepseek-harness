@@ -315,6 +315,7 @@ describe('document validation', () => {
       + '    env:\n      AWS_PROFILE: ""\n', /env "AWS_PROFILE" .* must be a non-empty string/],
     ['duplicate keys', 'version: 1\nrefs:\n  DSH_CRED_TEST: one\n  DSH_CRED_TEST: two\n', /invalid document/],
     ['malformed yaml', 'DSH_CRED_TEST: "unterminated\n', /invalid document/],
+    ['an alias without an anchor', 'version: 1\nrefs:\n  DSH_CRED_TEST: *unquoted\n', /holds YAML aliases that cannot be resolved/],
   ])('fails boot on %s', async (_case, text, message) => {
     const dir = await tempDir()
     const path = join(dir, '.credentials.yaml')
