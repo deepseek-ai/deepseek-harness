@@ -412,7 +412,7 @@ export function MyPluginsWorkspace({
             ) : null}
           </div>
         </div>
-        <div ref={navigationRef} className={css.scrollList} data-quiet-bars={!barsVisible || undefined}
+        <div ref={navigationRef} className={css.scrollList} data-plugin-scroll-list data-quiet-bars={!barsVisible || undefined}
           onScroll={(event) => { scrollTopRef.current = event.currentTarget.scrollTop }}>
           {loading ? <NavigationSkeleton label={t('loading')} announce={announceLoading} /> : null}
           {!loading && searching && visibleGroups.length === 0 ? <p className={css.searchEmpty} role="status">{t('mineSearchEmpty')}</p> : null}

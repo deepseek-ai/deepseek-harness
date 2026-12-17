@@ -3058,7 +3058,8 @@ describe('PluginManagerPage', () => {
     Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true })
     try {
       const { actions, set } = renderTab({ packages: [pkg(), pkg({ name: '@deepseek-ai/dsh-experimental-session-titles-bundle', official: true })] })
-      const rail = screen.getByRole('navigation', { name: en.mineNavigation })
+      const navigation = screen.getByRole('navigation', { name: en.mineNavigation })
+      const rail = navigation.querySelector('[data-plugin-scroll-list]') as HTMLDivElement
       const body = document.querySelector('[data-plugin-body]') as HTMLDivElement
       body.scrollTop = 700
       rail.scrollTop = 100
@@ -3079,6 +3080,7 @@ describe('PluginManagerPage', () => {
       expect(scrollTo).toHaveBeenCalledWith({ top: 280, behavior: 'smooth' })
       expect(scrollIntoView).not.toHaveBeenCalled()
       expect(body.scrollTop).toBe(700)
+      expect(navigation.scrollTop).toBe(0)
       act(() => { vi.advanceTimersByTime(2_400) })
       expect(actions.clearHighlight).toHaveBeenCalledTimes(2)
       set({ highlight: null })
@@ -3101,7 +3103,8 @@ describe('PluginManagerPage', () => {
         pkg({ name, official: true, enabled: false }),
         pkg({ name: '@deepseek-ai/dsh-subagent-codex', official: true, enabled: false }),
       ] })
-      const rail = screen.getByRole('navigation', { name: en.mineNavigation })
+      const navigation = screen.getByRole('navigation', { name: en.mineNavigation })
+      const rail = navigation.querySelector('[data-plugin-scroll-list]') as HTMLDivElement
       Object.defineProperty(rail, 'scrollTo', { value: scrollTo, configurable: true })
       expect(document.querySelector(`[data-plugin-package="${name}"]`)).toBeNull()
       set({ highlight: name })
@@ -3157,7 +3160,8 @@ describe('PluginManagerPage', () => {
         [{ id: 'discover', label: 'Discover' }],
       )
       // Desktop without scrollTo assigns rail.scrollTop directly.
-      const rail = screen.getByRole('navigation', { name: en.mineNavigation })
+      const navigation = screen.getByRole('navigation', { name: en.mineNavigation })
+      const rail = navigation.querySelector('[data-plugin-scroll-list]') as HTMLDivElement
       Object.defineProperty(rail, 'scrollTo', { value: undefined, configurable: true })
       Object.defineProperty(rail, 'clientHeight', { value: 100, configurable: true })
       vi.spyOn(rail, 'getBoundingClientRect').mockReturnValue({ top: 0, height: 100 } as DOMRect)

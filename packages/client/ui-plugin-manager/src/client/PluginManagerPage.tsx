@@ -1718,10 +1718,13 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const { highlight, clearHighlight } = { highlight: state.highlight, clearHighlight: props.clearHighlight }
   useEffect(() => {
     if (highlight === null) return
-    const rail = mineWorkspace.current?.querySelector<HTMLElement>('nav') ?? null
-    if (rail !== null && !rail.hidden) {
-      const entry = rail.querySelector(`[data-plugin-package="${highlight}"]`)
-      if (entry !== null) scrollHighlightedEntry(rail, entry)
+    const navigation = mineWorkspace.current?.querySelector<HTMLElement>('nav') ?? null
+    if (navigation !== null && !navigation.hidden) {
+      const rail = navigation.hasAttribute('data-mobile')
+        ? navigation
+        : navigation.querySelector<HTMLElement>('[data-plugin-scroll-list]')
+      const entry = rail?.querySelector(`[data-plugin-package="${highlight}"]`) ?? null
+      if (rail !== null && entry !== null) scrollHighlightedEntry(rail, entry)
     }
     const timer = setTimeout(clearHighlight, HIGHLIGHT_MS)
     return () => { clearTimeout(timer) }
