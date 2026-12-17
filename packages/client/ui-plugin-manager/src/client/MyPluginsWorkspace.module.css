@@ -25,6 +25,44 @@
   border-inline-end: 0.5px solid var(--mine-divider);
 }
 
+.resizeHandle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  inset-inline-end: -4px;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 2;
+  touch-action: none;
+}
+
+.resizeHandle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+
+@media (hover: hover) {
+  .resizeHandle:hover::after {
+    background: var(--dsw-alias-border-l1);
+  }
+}
+
+.resizeHandle[data-dragging='true']::after,
+.resizeHandle:focus-visible::after {
+  background: var(--dsw-alias-state-business-primary);
+}
+
+.resizeHandle:focus-visible {
+  outline: none;
+}
+
 /* The scrollbar occupies the trailing inset, matching the Session sidebar list. */
 .navigation {
   margin-inline-end: calc(2px - var(--mine-start-inset));
@@ -593,6 +631,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .resizeHandle::after {
+    transition: none;
+  }
+
   .entryRow[data-plugin-highlight] {
     animation: none;
     box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 40%, transparent);

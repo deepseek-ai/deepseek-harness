@@ -2191,12 +2191,31 @@ describe('web e2e: plugin manager', () => {
         return element.scrollTop
       })
 
-      // Switch to a Session and back to Plugins: selection, expanded group, and sidebar scroll are preserved.
+      // Drag the sidebar resize handle within [228px, 320px] and confirm width persists across Session switches.
+      const handle = panel.getByRole('separator', { name: '调整插件侧边栏宽度', exact: true })
+      const shell = nav.locator('..')
+      const initialWidth = Math.round((await shell.boundingBox())!.width)
+      expect(initialWidth).toBe(228)
+      const handleBox = (await handle.boundingBox())!
+      await probe.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + 40)
+      await probe.mouse.down()
+      await probe.mouse.move(handleBox.x + handleBox.width / 2 + 160, handleBox.y + 40)
+      await probe.mouse.up()
+      await expect.poll(async () => Math.round((await shell.boundingBox())!.width)).toBe(320)
+      const wideBox = (await handle.boundingBox())!
+      await probe.mouse.move(wideBox.x + wideBox.width / 2, wideBox.y + 40)
+      await probe.mouse.down()
+      await probe.mouse.move(wideBox.x + wideBox.width / 2 - 40, wideBox.y + 40)
+      await probe.mouse.up()
+      await expect.poll(async () => Math.round((await shell.boundingBox())!.width)).toBe(280)
+
+      // Switch to a Session and back to Plugins: selection, expanded group, sidebar scroll, and width are preserved.
       await probe.getByRole('button', { name: '新建会话', exact: true }).last().click()
       await expect.poll(() => panel.count()).toBe(0)
       await probe.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
       await detail.waitFor({ timeout: 10_000 })
       expect(await experimental.locator('button[aria-expanded]').getAttribute('aria-expanded')).toBe('true')
+      await expect.poll(async () => Math.round((await shell.boundingBox())!.width)).toBe(280)
       if (targetScroll > 0) {
         await expect.poll(() => nav.evaluate(element => element.scrollTop)).toBe(targetScroll)
       }

@@ -321,6 +321,7 @@ describe('PluginManagerPage', () => {
       expandedGroups: [],
       navScrollTop: 0,
       detailScrollTop: 0,
+      sidebarWidth: null,
     })
     expect(document.querySelector('[data-plugin-detail="dsh-better-sidebar"]')).not.toBeNull()
     // The return breadcrumb in detail returns directly to the tab that opened the package.
@@ -2030,7 +2031,7 @@ describe('PluginManagerPage', () => {
       const first = createNavigationStore().create()
       first.actions.setDetailTab('dsh-better-sidebar', 'overview')
       expect(createNavigationStore().create().getSnapshot()).toEqual({
-        tab: 'installed', view: { kind: 'list' }, detailTabs: {}, expandedGroups: [], navScrollTop: 0, detailScrollTop: 0,
+        tab: 'installed', view: { kind: 'list' }, detailTabs: {}, expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth: null,
       })
     })
 
@@ -4343,4 +4344,15 @@ it('remembers sidebar group expansion and navigation/detail scroll offsets acros
   expect(b.navigation.getSnapshot().detailScrollTop).toBe(0)
   fireEvent.click(installedGroup().getByRole('button', { name: en.mineCollapse }))
   expect(b.navigation.getSnapshot().expandedGroups).toEqual([])
+
+  // Resizing the desktop sidebar updates the workspace CSS variable within [228, 320] and hides on compact layouts.
+  const workspace = document.querySelector('[data-plugin-body] > div:last-child') as HTMLDivElement
+  expect(workspace.style.getPropertyValue('--mine-sidebar-width')).toBe('')
+  const handle = screen.getByRole('separator', { name: en.mineResizeSidebar })
+  fireEvent.keyDown(handle, { key: 'End' })
+  expect(b.navigation.getSnapshot().sidebarWidth).toBe(320)
+  expect(workspace.style.getPropertyValue('--mine-sidebar-width')).toBe('320px')
+  b.setMineCompact(true)
+  expect(screen.queryByRole('separator', { name: en.mineResizeSidebar })).toBeNull()
+  expect(workspace.style.getPropertyValue('--mine-sidebar-width')).toBe('')
 })

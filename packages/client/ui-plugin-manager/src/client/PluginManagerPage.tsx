@@ -8,7 +8,7 @@
  * the page declares.
  */
 
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import type { PluginInstallFailureKind, Registry } from '@deepseek-ai/dsh-api-remotes/client'
 import {
   Button, focusWithoutRing, IconArrowBigUpOutlineRegular, IconCheckCircleFillRegular, IconChevronDownOutlineRegular,
@@ -1635,6 +1635,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const expandedGroups = useMemo(() => new Set(expandedGroupIds), [expandedGroupIds])
   const navScrollTop = props.useStore(storeState => storeState.navScrollTop)
   const detailScrollTop = props.useStore(storeState => storeState.detailScrollTop)
+  const sidebarWidth = props.useStore(storeState => storeState.sidebarWidth)
   const detailScrollRef = useRef(detailScrollTop)
   const detailScrollRestored = useRef(false)
   const tabs = props.usePluginTabs(snapshot => snapshot)
@@ -2211,6 +2212,9 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
             ref={mineWorkspace}
             className={`${my.workspace} ${css.myWorkspace}`}
             data-compact={mineCompact || undefined}
+            style={!mineCompact && sidebarWidth !== null
+              ? { '--mine-sidebar-width': `${String(sidebarWidth)}px` } as CSSProperties
+              : undefined}
             {...installedPanel}
           >
             {!showEmptyNotice && (
@@ -2226,6 +2230,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                 onToggleGroup={props.actions.toggleGroup}
                 initialScrollTop={navScrollTop}
                 onScrollTopChange={props.actions.setNavScrollTop}
+                sidebarWidth={sidebarWidth}
+                onResizeSidebar={props.actions.setSidebarWidth}
                 t={t}
               />
             )}

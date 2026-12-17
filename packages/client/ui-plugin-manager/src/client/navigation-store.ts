@@ -16,6 +16,22 @@ type View =
   | { readonly kind: 'section'; readonly sectionId: string; readonly entryId: string }
   | { readonly kind: 'tabPage'; readonly tab: string; readonly page: string }
 
+/** Minimum and maximum widths (px) of the My Plugins sidebar rail. */
+export const MINE_SIDEBAR_MIN = 228
+export const MINE_SIDEBAR_MAX = 320
+
+/** localStorage key of the saved My Plugins sidebar width. */
+export const MINE_SIDEBAR_WIDTH_STORAGE_KEY = 'dsh.plugin-manager.sidebar-width'
+
+/**
+ * Clamp a sidebar width into the desktop drag range `[MINE_SIDEBAR_MIN, MINE_SIDEBAR_MAX]`.
+ * @param width - candidate sidebar width in pixels.
+ * @returns integer pixel width within the allowed bounds.
+ */
+export function clampSidebarWidth(width: number): number {
+  return Math.min(MINE_SIDEBAR_MAX, Math.max(MINE_SIDEBAR_MIN, Math.round(width)))
+}
+
 /** `installed` is the page's own tab; any other value is the id of a `plugins.tab` entry. */
 type NavigationState = {
   view: View
@@ -24,6 +40,7 @@ type NavigationState = {
   expandedGroups: string[]
   navScrollTop: number
   detailScrollTop: number
+  sidebarWidth: number | null
 }
 type NavigationActions = {
   setView: (draft: NavigationState, view: View) => void
@@ -32,18 +49,21 @@ type NavigationActions = {
   toggleGroup: (draft: NavigationState, groupId: string) => void
   setNavScrollTop: (draft: NavigationState, top: number) => void
   setDetailScrollTop: (draft: NavigationState, top: number) => void
+  setSidebarWidth: (draft: NavigationState, width: number) => void
   openUpgradedPackage: (draft: NavigationState, name: string) => void
   forgetRemovedPackages: (draft: NavigationState, removedNames: readonly string[]) => void
 }
 
 /**
  * Create plugin page selection before the first page render.
+ * @param savedSidebarWidth - previously persisted sidebar width, or null/undefined to use the default minimum width.
  * @returns the registration-owned navigation store handle.
  */
-export function createNavigationStore(): EngineStoreHandle<NavigationState, NavigationActions> {
+export function createNavigationStore(savedSidebarWidth?: number | null): EngineStoreHandle<NavigationState, NavigationActions> {
+  const sidebarWidth = savedSidebarWidth === undefined || savedSidebarWidth === null ? null : clampSidebarWidth(savedSidebarWidth)
   return defineStore({
     init: (): NavigationState => ({
-      view: { kind: 'list' }, tab: 'installed', detailTabs: {}, expandedGroups: [], navScrollTop: 0, detailScrollTop: 0,
+      view: { kind: 'list' }, tab: 'installed', detailTabs: {}, expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth,
     }),
     actions: {
       setView: (draft, view: View) => {
@@ -59,6 +79,7 @@ export function createNavigationStore(): EngineStoreHandle<NavigationState, Navi
       },
       setNavScrollTop: (draft, top: number) => { draft.navScrollTop = top },
       setDetailScrollTop: (draft, top: number) => { draft.detailScrollTop = top },
+      setSidebarWidth: (draft, width: number) => { draft.sidebarWidth = clampSidebarWidth(width) },
       openUpgradedPackage: (draft, name: string) => {
         draft.tab = 'installed'
         if (draft.view.kind !== 'package' || draft.view.name !== name || draft.view.returnTab !== undefined) {

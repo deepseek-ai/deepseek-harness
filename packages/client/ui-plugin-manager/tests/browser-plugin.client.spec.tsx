@@ -17,7 +17,7 @@ import { PluginManagerPage } from '../src/client/PluginManagerPage.tsx'
 import { PluginRefreshToast, type PluginRefreshToastFace } from '../src/client/PluginRefreshToast.tsx'
 import { PluginsPanelIcon } from '../src/client/PluginsPanelIcon.tsx'
 import type { PluginManagerFace } from '../src/client/manager-store.ts'
-import type { createNavigationStore } from '../src/client/navigation-store.ts'
+import { createNavigationStore, MINE_SIDEBAR_MAX, MINE_SIDEBAR_MIN, MINE_SIDEBAR_WIDTH_STORAGE_KEY } from '../src/client/navigation-store.ts'
 import type { ClientSyncFace } from '../src/client/PluginManagerPage.tsx'
 
 usePinnedBrowserLanguages('zh-CN')
@@ -134,7 +134,7 @@ describe('ui-plugin-manager browser plugin', () => {
     assert(entry.store && 'create' in entry.store)
     const navigation = entry.store.create() as ReturnType<ReturnType<typeof createNavigationStore>['create']>
     expect(navigation.getSnapshot()).toEqual({
-      tab: 'installed', view: { kind: 'list' }, detailTabs: {}, expandedGroups: [], navScrollTop: 0, detailScrollTop: 0,
+      tab: 'installed', view: { kind: 'list' }, detailTabs: {}, expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth: null,
     })
     b.ctx.pluginNavigation.openBundle('dsh-navigation-test')
     expect(b.panelInfo.getSnapshot().activePanelId).toBe(PANEL_ID)
@@ -194,6 +194,32 @@ describe('ui-plugin-manager browser plugin', () => {
     expect(navigation.getSnapshot().view).toEqual({ kind: 'package', name: pkg.name })
   })
 
+  it('persists resized sidebar width in localStorage and clamps saved values into the supported range', async () => {
+    localStorage.setItem(MINE_SIDEBAR_WIDTH_STORAGE_KEY, JSON.stringify(999))
+    const first = await bench()
+    declare(first.slots)
+    await first.ctx.plugin({ inject: [...inject], apply }).await()
+    const firstEntry = first.slots.entries('main')[0]!
+    assert(firstEntry.store && 'create' in firstEntry.store)
+    const firstNav = firstEntry.store.create() as ReturnType<ReturnType<typeof createNavigationStore>['create']>
+    expect(firstNav.getSnapshot().sidebarWidth).toBe(MINE_SIDEBAR_MAX)
+    firstNav.actions.setSidebarWidth(120)
+    expect(firstNav.getSnapshot().sidebarWidth).toBe(MINE_SIDEBAR_MIN)
+    expect(JSON.parse(localStorage.getItem(MINE_SIDEBAR_WIDTH_STORAGE_KEY) ?? 'null')).toBe(MINE_SIDEBAR_MIN)
+    firstNav.actions.setSidebarWidth(284.4)
+    expect(JSON.parse(localStorage.getItem(MINE_SIDEBAR_WIDTH_STORAGE_KEY) ?? 'null')).toBe(284)
+
+    // Invalid persisted values fall back to the default null width.
+    localStorage.setItem(MINE_SIDEBAR_WIDTH_STORAGE_KEY, JSON.stringify('invalid'))
+    const second = await bench()
+    declare(second.slots)
+    await second.ctx.plugin({ inject: [...inject], apply }).await()
+    const secondEntry = second.slots.entries('main')[0]!
+    assert(secondEntry.store && 'create' in secondEntry.store)
+    const secondNav = secondEntry.store.create() as ReturnType<ReturnType<typeof createNavigationStore>['create']>
+    expect(secondNav.getSnapshot().sidebarWidth).toBeNull()
+  })
+
   it('opens the Plugins list from another panel and resets bundle details without opening installation', async () => {
     const b = await bench()
     declare(b.slots)
@@ -208,14 +234,14 @@ describe('ui-plugin-manager browser plugin', () => {
     b.ctx.pluginNavigation.openList()
     expect(b.panelInfo.getSnapshot().activePanelId).toBe(PANEL_ID)
     expect(navigation.getSnapshot()).toEqual({
-      tab: 'installed', view: { kind: 'list' }, detailTabs: {}, expandedGroups: [], navScrollTop: 0, detailScrollTop: 0,
+      tab: 'installed', view: { kind: 'list' }, detailTabs: {}, expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth: null,
     })
     expect(face.hooks.pluginManager.getSnapshot().install.open).toBe(false)
 
     b.ctx.pluginNavigation.openBundle('dsh-navigation-test')
     expect(navigation.getSnapshot()).toEqual({
       tab: 'installed', view: { kind: 'package', name: 'dsh-navigation-test' }, detailTabs: { 'dsh-navigation-test': 'settings' },
-      expandedGroups: [], navScrollTop: 0, detailScrollTop: 0,
+      expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth: null,
     })
     navigation.actions.setTab('fixture-discover')
     b.ctx.pluginNavigation.openItem('ui-cua')
@@ -223,13 +249,13 @@ describe('ui-plugin-manager browser plugin', () => {
       tab: 'installed',
       view: { kind: 'item', id: 'ui-cua' },
       detailTabs: { 'dsh-navigation-test': 'settings' },
-      expandedGroups: [], navScrollTop: 0, detailScrollTop: 0,
+      expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth: null,
     })
     b.ctx.pluginNavigation.openList()
     expect(b.panelInfo.getSnapshot().activePanelId).toBe(PANEL_ID)
     expect(navigation.getSnapshot()).toEqual({
       tab: 'installed', view: { kind: 'list' }, detailTabs: { 'dsh-navigation-test': 'settings' },
-      expandedGroups: [], navScrollTop: 0, detailScrollTop: 0,
+      expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth: null,
     })
     expect(face.hooks.pluginManager.getSnapshot().install.open).toBe(false)
     expect(b.listBundles).not.toHaveBeenCalled()
@@ -346,6 +372,7 @@ describe('ui-plugin-manager browser plugin', () => {
       expandedGroups: [],
       navScrollTop: 0,
       detailScrollTop: 0,
+      sidebarWidth: null,
     })
     expect(entry.component).toBe(PluginManagerPage)
     expect(entry.options).toMatchObject({ key: PANEL_ID })
