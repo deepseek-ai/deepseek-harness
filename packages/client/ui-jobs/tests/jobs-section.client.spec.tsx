@@ -125,6 +125,24 @@ describe('jobActivities', () => {
       details: { title: zh['hover.title.bash'], statusText: zh['status.failed'], usage: { durationMs: 0 } },
     })
   })
+
+  it('uses job description as row text and hover title when present, falling back to label and kind title', () => {
+    const stopHandler = vi.fn(() => async () => true)
+    const rows = jobActivities([
+      job({ id: 'described' as JobView['id'], label: 'pnpm run build', description: 'Build workspace packages' }),
+      job({ id: 'plain' as JobView['id'], label: 'pnpm run test' }),
+    ], { mayKill: false, stopHandler, t })
+    expect(rows[0]).toMatchObject({
+      id: 'described',
+      text: 'Build workspace packages',
+      details: { title: 'Build workspace packages' },
+    })
+    expect(rows[1]).toMatchObject({
+      id: 'plain',
+      text: 'pnpm run test',
+      details: { title: zh['hover.title.bash'] },
+    })
+  })
 })
 
 describe('JobHoverCommand', () => {

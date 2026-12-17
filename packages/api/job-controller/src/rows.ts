@@ -32,20 +32,22 @@ export async function* streamJobRows(
   signal.throwIfAborted()
   const waiter = new OutputWaiter()
   // Subscribe before the first read so a commit between the read and the
-  // wait cannot be missed.
+  // wait cannot be missed. Attached foreground jobs stay out of the roster
+  // until detached (promoted), so their lifecycle commits do not wake observers.
   const unsubscribe = registry.events.subscribe({ owners: 'all' }, (event) => {
-    if (event.type === 'output') return
+    if (event.type === 'output' || event.job.attached) return
     const owner = event.job.owner
     if (owner === undefined || owner === request.sessionId) waiter.wake()
   })
+  const visibleRows = () => registry.list(request.sessionId).filter(job => !job.attached)
   try {
-    yield { type: 'rows', jobs: registry.list(request.sessionId) }
+    yield { type: 'rows', jobs: visibleRows() }
     while (true) {
       await waiter.wait(signal)
       // Let a burst of commits settle into one frame.
       await sleep(options.flushMs, signal)
       if (signal.aborted) return
-      yield { type: 'rows', jobs: registry.list(request.sessionId) }
+      yield { type: 'rows', jobs: visibleRows() }
     }
   } finally {
     unsubscribe()

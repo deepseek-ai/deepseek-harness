@@ -4,10 +4,10 @@
   - text: 1 total
   - list:
     - listitem:
-      - button "running printf 'streamed-%s\\n' marker-line; for _ in $(seq 1 3000); do [ -e .live-job-stream.release ] && break; sleep 0.2; done" [expanded]:
+      - button "running Emit one live line then hold" [expanded]:
         - img "running"
-        - text: printf 'streamed-%s\n' marker-line; for _ in $(seq 1 3000); do [ -e .live-job-stream.release ] && break; sleep 0.2; done
-      - button "Stop printf 'streamed-%s\\n' marker-line; for _ in $(seq 1 3000); do [ -e .live-job-stream.release ] && break; sleep 0.2; done"
+        - text: Emit one live line then hold
+      - button "Stop Emit one live line then hold"
       - text: $ printf 'streamed-%s\n' marker-line; for _ in $(seq 1 3000); do [ -e .live-job-stream.release ] && break; sleep 0.2; done
       - button "Copy"
       - text: streamed-marker-line
