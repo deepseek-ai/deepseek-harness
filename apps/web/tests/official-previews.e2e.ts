@@ -212,7 +212,7 @@ describe('web e2e: official feature previews', () => {
         const inventory = await scaffold.ctx.pluginManager.listBundles()
         for (const pkg of visiblePackages) {
           expect(inventory.find(bundle => bundle.name === pkg.name), pkg.name)
-            .toMatchObject({ official: !CONNECTOR_BUNDLES.includes(pkg.name), enabled: false, installed: true })
+            .toMatchObject({ official: !CONNECTOR_BUNDLES.some(bundle => bundle === pkg.name), enabled: false, installed: true })
         }
         const browser = await chromium.launch()
         try {

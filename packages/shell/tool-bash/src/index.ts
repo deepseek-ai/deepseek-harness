@@ -1,18 +1,8 @@
 /**
- * Model-facing Consumer of the `ctx.shell` capability seam. While a job
- * registry is composed, every local call registers its process with `ctx.jobs` as
- * it starts: `run_in_background` returns the id at once, and a foreground call
- * waits on its job until the command finishes or the wait times out, at which
- * point it returns the same id. Without a registry the tool is foreground-only
- * and the executor's deadline kills the command. A call that targets a
- * non-local execution host runs there through `./exec-host.ts`: in the
- * foreground until the command exits or times out, or, with
- * `run_in_background`, as a job bound to the target the call named. The
- * sandbox policy resolved here, or the mode an escalation approved here,
- * travels with the run and that machine enforces it.
- *
- * TODO(permissions): deployment policy belongs in `tools/pre-execute` and
- * sandboxing executors; see docs/architecture.md § Where new behavior goes.
+ * Runs Bash on the selected execution host with the approved sandbox policy. A local foreground timeout
+ * returns the running job ID when a registry exists and kills the command otherwise.
+ * TODO(permissions): Move deployment policy to tools/pre-execute and sandboxing executors.
+ * @see [Running a command](../README.md#running-a-command)
  * @module @deepseek-ai/dsh-tool-bash
  */
 

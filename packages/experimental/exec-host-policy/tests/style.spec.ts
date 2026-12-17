@@ -8,6 +8,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { defineTool, type ToolDefinition, type ToolExecutionInput, type ToolHostId } from '@deepseek-ai/dsh-tools'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
+import type { AllowedHost } from '../src/selection.ts'
 import { copyDefinition, ExecHostToolRegistry } from '../src/style.ts'
 import { SwitchStyle } from '../src/switch-style.ts'
 import { ParameterStyle } from '../src/parameter-style.ts'
@@ -24,6 +25,8 @@ const tool = (name: string, host?: 'bound' | 'explicit' | 'independent'): ToolDe
 const input = (agent?: Agent): ToolExecutionInput => ({
   name: 'x', callId: ToolCallId('x'), arguments: {}, signal: new AbortController().signal, ...agent === undefined ? {} : { agent },
 })
+/** Allows the local machine and the `build` execution host to every call and view. */
+const everyHost = (): readonly AllowedHost[] => [{ kind: 'local' }, { kind: 'exec-host', id: 'build', cwd: '/srv' }]
 /** The least an Agent must expose for a declaration to resolve its target: the Session it runs in. */
 const agentOf = (sole: Agent['session']): Agent => ({ session: sole }) as Agent
 
@@ -37,7 +40,8 @@ describe('exec host styles', () => {
     // Keyed by the Session interface, which is what an Agent carries; the store's class only creates them.
     const selected = new Map<Agent['session'], typeof target>([[session, target]])
     const inner = new NativeToolRegistry()
-    const root = new SwitchStyle(exec => exec.agent === undefined ? undefined : selected.get(exec.agent.session)).rewrite(inner)
+    const bind = (exec: Readonly<ToolExecutionInput>) => exec.agent === undefined ? undefined : selected.get(exec.agent.session)
+    const root = new SwitchStyle(bind).rewrite(inner)
     const bound = tool('bound', 'bound')
     const explicit = tool('explicit', 'explicit')
     const independent = tool('independent', 'independent')
@@ -61,7 +65,7 @@ describe('exec host styles', () => {
 
   it('names the inner definition of each derived entry as its origin', () => {
     const aliases = new ExecHostAliases({ list: () => [{ handle: brandString<ExecHostHandle>('build'), displayName: 'Build' }] }, 'local')
-    const styles = [new SwitchStyle(() => undefined), new ParameterStyle(aliases, { parameter: 'host' }, (_exec, id) => ({ id })), new PrefixStyle(aliases, { separator: '_' }, (_exec, id) => ({ id }))]
+    const styles = [new SwitchStyle(() => undefined), new ParameterStyle(aliases, { parameter: 'host' }, (_exec, id) => ({ id }), everyHost), new PrefixStyle(aliases, { separator: '_' }, (_exec, id) => ({ id }), everyHost, everyHost)]
     for (const style of styles) {
       const inner = new NativeToolRegistry()
       const definition = tool('write', 'bound')
@@ -77,10 +81,30 @@ describe('exec host styles', () => {
     const entry = tool('run_code', 'bound')
     // A PTC root offers its program entry; registries reserve the name otherwise.
     const ptcRoot = { get: (name: string) => name === 'run_code' ? entry : undefined, getAll: () => [entry] }
-    const view = new PrefixStyle(aliases, { separator: '_' }, (_exec, id) => ({ id })).rewrite(ptcRoot)
+    const view = new PrefixStyle(aliases, { separator: '_' }, (_exec, id) => ({ id }), everyHost, everyHost).rewrite(ptcRoot)
     const message = 'the prefix style cannot offer the PTC program entry "run_code" under prefixed names'
     expect(() => view.getAll()).toThrow(message)
     expect(() => view.get('build_run_code')).toThrow(message)
+  })
+
+  it('binds a program entry to its Session\'s host, and refuses another host that the Session may not use', () => {
+    const aliases = new ExecHostAliases({ list: () => [{ handle: brandString<ExecHostHandle>('build'), displayName: 'Build' }] }, 'local')
+    const build = { id: brandString<ToolHostId>('build'), cwd: '/srv' }
+    const hosts: readonly AllowedHost[] = [{ kind: 'exec-host', id: 'build', cwd: '/srv' }]
+    const allowed = (): readonly AllowedHost[] => hosts
+    // A PTC root offers its program entry; registries reserve the name otherwise.
+    const program = tool('run_code', 'bound')
+    const write = tool('write', 'bound')
+    const ptcRoot = { get: (name: string) => [program, write].find(entry => entry.name === name), getAll: () => [program, write] }
+    // The program starts: its call reaches the Session's host like any other bound entry.
+    const switched = new SwitchStyle(() => build).rewrite(ptcRoot)
+    expect(switched.get('run_code')!.resolveHost!({}, input())).toEqual(build)
+    // A named machine outside the list is refused, before a program starts.
+    const named = new ParameterStyle(aliases, { parameter: 'host' }, (_exec, id) => ({ id, cwd: '/srv' }), allowed).rewrite(ptcRoot)
+    expect(named.get('run_code')!.resolveHost!({ host: 'build' }, input())).toEqual(build)
+    expect(() => named.get('run_code')!.resolveHost!({ host: 'gpu' }, input())).toThrow(expect.objectContaining({
+      name: 'ToolArgsError', code: 'INVALID_ARGS',
+    }))
   })
 
   it('offers the entries of the roots view it includes, rewritten by its style, and no tools of its own', () => {

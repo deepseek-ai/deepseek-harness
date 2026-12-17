@@ -761,6 +761,25 @@ export interface ContextMenuConfig {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-context-menu -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-ui-exec-host -->
+<a id="deepseek-aidsh-client-ui-exec-host"></a>
+
+## `@deepseek-ai/dsh-client-ui-exec-host`
+
+- `source`: [`packages/experimental/client-ui-exec-host/src/index.ts`](../packages/experimental/client-ui-exec-host/src/index.ts)
+
+```ts config-catalog
+/** Loader configuration of the Host half. */
+export interface Config {
+  /**
+   * Directory that holds the local directory of each workspace of a folder on an execution host, and the record of
+   * the host and folder it stands for. The bundle sets it to a directory of the Harness home.
+   */
+  workspaces: string
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-exec-host -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-ui-office-frame-forwarding -->
 <a id="deepseek-aidsh-client-ui-office-frame-forwarding"></a>
 
@@ -848,7 +867,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-client-ui-settings-account`
 
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/client/ui-settings-account/src/index.ts`](../packages/client/ui-settings-account/src/index.ts)
+- `source`: [`packages/client/ui-settings-account/src/config.ts`](../packages/client/ui-settings-account/src/config.ts)
 
 ```ts config-catalog
 /** Public contact options and live device-local onboarding progress. */
@@ -1453,11 +1472,11 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-exec-host-policy`
 
-- `inject`: `tools` · `execHosts` · `sessionProjections` · `systemPrompt` · `workingDirectory`
+- `inject`: `tools` · `execHosts` · `sessionProjections` · `systemPrompt` · `workingDirectory` · `fs`
 - `source`: [`packages/experimental/exec-host-policy/src/index.ts`](../packages/experimental/exec-host-policy/src/index.ts)
 
 ```ts config-catalog
-/** Execution-host style, host names, and whether the model may switch hosts. */
+/** Execution-host style and host names. */
 export interface Config {
   /**
    * How the model chooses an execution host. `switch`: the `change_host` tool selects the host of the
@@ -1471,13 +1490,6 @@ export interface Config {
   separator: string
   /** Name the model uses for the local host. */
   localAlias: string
-  /**
-   * Whether the switch style offers `list_host` and `change_host`, shows the selected host in the model's runtime context,
-   * and lets workspace instructions and skills name the host of their paths. Without it, model context treats a selected
-   * execution host as the agent's only machine. False by default; a Host plugin can still select the host through
-   * `ctx.execHostPolicy`.
-   */
-  allowHostSwitch: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-exec-host-policy -->
@@ -2277,7 +2289,7 @@ export interface Config {
 - `source`: [`packages/context/file-reference-local/src/index.ts`](../packages/context/file-reference-local/src/index.ts)
 
 ```ts config-catalog
-/** Local file-reference discovery configuration. */
+/** File-reference discovery configuration. */
 export interface Config {
   /** Maximum ranked candidates returned for one query. */
   maxResults?: number
@@ -6609,7 +6621,6 @@ export interface Config {
 | `@deepseek-ai/dsh-client-ui-directory-picker-native` | — | [`packages/client/ui-directory-picker-native/src/index.ts`](../packages/client/ui-directory-picker-native/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-dockkit` | — | [`packages/client/ui-dockkit/src/index.js`](../packages/client/ui-dockkit/src/index.js) |
 | `@deepseek-ai/dsh-client-ui-entry-customization` | — | [`packages/client/ui-entry-customization/src/index.ts`](../packages/client/ui-entry-customization/src/index.ts) |
-| `@deepseek-ai/dsh-client-ui-exec-host` | — | [`packages/experimental/client-ui-exec-host/src/index.ts`](../packages/experimental/client-ui-exec-host/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-file-actions` | — | [`packages/client/ui-file-actions/src/index.ts`](../packages/client/ui-file-actions/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-file-drag` | — | [`packages/client/ui-file-drag/src/index.ts`](../packages/client/ui-file-drag/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-goal` | — | [`packages/client/ui-goal/src/index.ts`](../packages/client/ui-goal/src/index.ts) |

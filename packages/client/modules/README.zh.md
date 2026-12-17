@@ -147,7 +147,8 @@ bundle 路由随注入的 `webServer` 生命周期注册：服务就绪时注册
 | [`src/config-projection.ts`](src/config-projection.ts) | Host 侧投影 volatile Config 字段并剔除密钥 |
 | [`src/config-sync.ts`](src/config-sync.ts) | Host 侧发布每个图行的同步值，并监听其 `loader/volatile-update` |
 | [`src/client/entry-lifecycle.ts`](src/client/entry-lifecycle.ts) | 通过注册表清理 Loader fiber |
-| [`src/client/manifest.ts`](src/client/manifest.ts) | 协议类型、启动清单解析与 `dsh.client` 声明解析器 |
+| [`src/protocol.ts`](src/protocol.ts) | 协议类型、启动清单解析与 `dsh.client` 声明解析器，由 Host 与 Client 两个项目共同编译 |
+| [`src/client/manifest.ts`](src/client/manifest.ts) | Client 专属的模块系统类型与 `ctx.modules` 声明 |
 
 </details>
 

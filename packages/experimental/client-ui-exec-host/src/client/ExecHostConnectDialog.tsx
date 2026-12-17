@@ -37,7 +37,7 @@ function failureTextOf(failure: RemoteFailure, host: string, t: Translate): stri
   if (failure.code === 'execHostOption/unavailable' && failure.details.reason !== undefined) {
     return t(failure.details.reason, { host })
   }
-  if (failure.code === 'execHostOption/unknown-host') return t('invalidSelection', { host })
+  if (failure.code === 'execHostOption/unknown-host') return t('hostUnavailable', { host })
   return t('connectFailedBody', { host })
 }
 

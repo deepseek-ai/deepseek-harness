@@ -3498,13 +3498,13 @@ Sources: [`packages/core/session/src/types.ts`](../packages/core/session/src/typ
 
 <a id="persistence-type-compactioncheckpointsource"></a>
 
-<a id="persistence-type-packagescompactioncompactionsrccheckpointtscompactioncheckpointsource"></a>
+<a id="persistence-type-packagescompactioncompactionsrctypestscompactioncheckpointsource"></a>
 
 ### `CompactionCheckpointSource`
 
 SHA-256: `31907de9563751822af6d9be02bafaf26faa098bbd1cb412524134d577cc1648`
 
-Sources: [`packages/compaction/compaction/src/checkpoint.ts`](../packages/compaction/compaction/src/checkpoint.ts)
+Sources: [`packages/compaction/compaction/src/types.ts`](../packages/compaction/compaction/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|

@@ -194,7 +194,9 @@ function findRow(rows: unknown, id: string): { config?: unknown } | undefined {
 
 /** The shipped template of one profile, or a refusal naming it. */
 function shippedTemplate(profile: string): { readonly bundles: readonly string[] } {
-  const template = Object.hasOwn(PROFILE_TEMPLATES, profile) ? PROFILE_TEMPLATES[profile] : undefined
+  const template = Object.hasOwn(PROFILE_TEMPLATES, profile)
+    ? PROFILE_TEMPLATES[profile as keyof typeof PROFILE_TEMPLATES]
+    : undefined
   if (template === undefined) throw new Error(`vfs image: no shipped profile template named ${JSON.stringify(profile)}`)
   return template
 }

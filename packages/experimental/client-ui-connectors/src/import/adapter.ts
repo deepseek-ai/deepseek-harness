@@ -62,6 +62,16 @@ export function fileIn(named: string | undefined, fallback: string, file: string
 }
 
 /**
+ * Find the home directory for a tool that keeps its file under it and has no variable for another directory.
+ * @param inherited - reads a variable of the environment the Host process inherited.
+ * @param home - the user's home directory.
+ * @returns the directory `HOME` names, or else the one `USERPROFILE` names, or else `home`; a blank variable names none.
+ */
+export function userHome(inherited: (name: string) => string | undefined, home: string): string {
+  return inherited('HOME')?.trim() || inherited('USERPROFILE')?.trim() || home
+}
+
+/**
  * Tell whether a parsed value is a table.
  * @param value - the value.
  * @returns whether it is an object other than an array.

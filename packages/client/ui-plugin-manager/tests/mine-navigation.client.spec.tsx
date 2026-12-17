@@ -479,4 +479,77 @@ describe('Mine name search', () => {
       Object.defineProperty(globalThis, 'ResizeObserver', { value: originalResize, configurable: true })
     }
   })
+
+  it('resizes the desktop sidebar through pointer dragging and keyboard shortcuts', () => {
+    const onResize = vi.fn<(width: number) => void>()
+    const rafCallbacks: FrameRequestCallback[] = []
+    const cancelRaf = vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => {})
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+      rafCallbacks.push(callback)
+      return rafCallbacks.length
+    })
+    const view = render(
+      <MyPluginsWorkspace
+        loading={false} hidden={false} compact={false} groups={groups} selected="a"
+        onSelect={vi.fn()} sidebarWidth={240} onResizeSidebar={onResize} t={t}
+      />,
+    )
+    const handle = screen.getByRole('separator', { name: en.mineResizeSidebar })
+    expect(handle.getAttribute('aria-valuemin')).toBe('228')
+    expect(handle.getAttribute('aria-valuemax')).toBe('320')
+    expect(handle.getAttribute('aria-valuenow')).toBe('240')
+
+    let capturedId: number | null = null
+    handle.setPointerCapture = vi.fn((id: number) => { capturedId = id })
+    handle.hasPointerCapture = vi.fn((id: number) => capturedId === id)
+    handle.releasePointerCapture = vi.fn(() => { capturedId = null })
+
+    // Keyboard resizing adjusts by step or jumps to min/max and ignores unrelated keys.
+    fireEvent.keyDown(handle, { key: 'ArrowRight' })
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' })
+    fireEvent.keyDown(handle, { key: 'Home' })
+    fireEvent.keyDown(handle, { key: 'End' })
+    fireEvent.keyDown(handle, { key: 'Escape' })
+    expect(onResize.mock.calls.map(call => call[0])).toEqual([256, 224, 228, 320])
+    onResize.mockClear()
+
+    // Non-primary pointer presses and unmatched pointer events are ignored.
+    fireEvent.pointerDown(handle, { button: 2, pointerId: 1, clientX: 240 })
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 260 })
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 260 })
+    fireEvent.pointerCancel(handle, { pointerId: 1 })
+    expect(onResize).not.toHaveBeenCalled()
+
+    // Drag uses the measured shell width when available, coalesces moves via rAF, and commits on pointer up.
+    const shell = handle.parentElement as HTMLDivElement
+    const rectSpy = vi.spyOn(shell, 'getBoundingClientRect').mockReturnValue({
+      width: 250, height: 600, top: 0, left: 0, right: 250, bottom: 600, x: 0, y: 0, toJSON: () => ({}),
+    })
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 3, clientX: 250 })
+    // Duplicate pointer down while active and events from another pointer are ignored.
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 4, clientX: 250 })
+    fireEvent.pointerMove(handle, { pointerId: 4, clientX: 300 })
+    fireEvent.pointerMove(handle, { pointerId: 3, clientX: 270 })
+    fireEvent.pointerMove(handle, { pointerId: 3, clientX: 290 })
+    expect(rafCallbacks).toHaveLength(1)
+    act(() => { rafCallbacks.shift()!(16) })
+    expect(onResize).toHaveBeenCalledWith(290)
+    fireEvent.pointerUp(handle, { pointerId: 3, clientX: 305 })
+    expect(onResize).toHaveBeenLastCalledWith(305)
+
+    // Fallback width (when measured width is 0), pointerup without movement, and unmount while dragging with pending rAF.
+    rectSpy.mockReturnValue({ width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON: () => ({}) })
+    onResize.mockClear()
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 5, clientX: 240 })
+    fireEvent.pointerUp(handle, { pointerId: 5, clientX: 240 })
+    expect(onResize).not.toHaveBeenCalled()
+
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 6, clientX: 240 })
+    fireEvent.pointerMove(handle, { pointerId: 6, clientX: 280 })
+    handle.hasPointerCapture = vi.fn(() => false)
+    fireEvent.pointerCancel(handle, { pointerId: 6 })
+    expect(cancelRaf).toHaveBeenCalled()
+
+    view.unmount()
+  })
 })

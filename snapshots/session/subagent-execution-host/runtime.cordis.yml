@@ -13,7 +13,6 @@
       name: '@deepseek-ai/dsh-exec-host-policy'
       config:
         style: switch
-        allowHostSwitch: true
     - id: snapshot-allow-hosts
       name: './allow-hosts.ts'
     - id: await-subagents

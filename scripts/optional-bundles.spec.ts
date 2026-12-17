@@ -52,7 +52,7 @@ function profileLayers(surface: 'web' | 'desktop'): ReturnType<typeof loadOverla
   const directory = mkdtempSync(join(tmpdir(), 'dsh-bundle-compatibility-'))
   onTestFinished(() => { rmSync(directory, { recursive: true, force: true }) })
   if (surface === 'desktop') createPluginProfile(directory)
-  else initProfile(directory, PROFILE_TEMPLATES.web!.bundles)
+  else initProfile(directory, PROFILE_TEMPLATES.web.bundles)
   const names = readProfileManifest('test', directory).dsh?.profile?.bundles
   if (names === undefined) throw new Error(`${surface} profile has no bundle list`)
   return names.map(name => bundle(name).patches)

@@ -1,0 +1,13 @@
+version: 1
+scenario: worktree-change-host
+profile: headless
+composition: default
+recording: authored
+header:
+  class: worktree-change-host
+  pin: true
+  systemPromptSource: text-turn
+platform: posix
+workspace:
+  setup: git-worktree
+  final: true

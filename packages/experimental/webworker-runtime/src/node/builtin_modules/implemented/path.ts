@@ -1,15 +1,7 @@
 /**
- * `node:path` for the worker: the POSIX algorithm, transliterated from Node's
- * implementation. It is NOT a face over the worker host's `posixPath`: that helper
- * normalizes before splitting, so `dirname('/a/b/..')` answers `/` where Node
- * answers `/a/b` (measured: 45 cases diverge between the normalizing helper and
- * Node). `../../../../tests/node/path-diff.spec.ts` pins the port below to
- * Node's answers.
- * A `node:` proxy has to answer what Node answers, since VFS paths were built with
- * Node semantics. `win32` members throw, except `isAbsolute`, which
- * cross-platform callers use to reject Windows absolute paths on any platform:
- * the worker host reports `process.platform === 'linux'`, so any other Windows
- * branch means a bug.
+ * Ports Node's lexical POSIX path operations to the worker. The VFS helper normalizes before splitting and
+ * would break Node compatibility. Only win32.isAbsolute is available for cross-platform path checks.
+ * @see [Use this package](../../../../README.md#use-this-package)
  */
 import { DSH_ROOT } from '../../../storage/paths.ts'
 

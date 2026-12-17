@@ -1,17 +1,7 @@
 /**
- * The window drag-region contract for the macOS desktop shell: Electron hands
- * the page's `-webkit-app-region` boxes to the native window, which hit-tests
- * them by geometry in DOM order, ignoring stacking and overflow clipping.
- * The shipped Electron runtime inherits the property; base.css resets it on each
- * element so only explicit owners contribute boxes. Authored `none` computes to
- * `no-drag`, while `initial` computes to `none` and contributes no box. Blink
- * collects visible layout boxes with computed `drag` or `no-drag` values:
- * `drag` adds geometry and `no-drag` removes it.
- * A point is draggable when the last collected box containing it is `drag`.
- *
- * This module is the executable statement of that rule. Production CSS authors
- * the boxes; tests and the browser coverage scenario both decide points through
- * this module so a claim about coverage has one meaning.
+ * Models macOS drag hit testing in DOM order, independent of stacking and overflow clipping. The last
+ * matching box wins. Authored none removes drag coverage while initial contributes no box.
+ * @see [Source map](../../README.md#source-map)
  */
 
 /**

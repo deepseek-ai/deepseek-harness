@@ -111,7 +111,7 @@ export function initializeProfileFromDefault(
 ): void {
   const dir = resolveProfileDir(name, home)
   const template = Object.hasOwn(PROFILE_TEMPLATES, fromDefaultProfile)
-    ? PROFILE_TEMPLATES[fromDefaultProfile]
+    ? PROFILE_TEMPLATES[fromDefaultProfile as keyof typeof PROFILE_TEMPLATES]
     : undefined
   if (template === undefined) {
     const expected = Object.keys(PROFILE_TEMPLATES).sort().map(value => JSON.stringify(value)).join(', ')

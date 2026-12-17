@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Host",
-    "description": "Fügt der neuen Sitzung eine Option hinzu, die Werkzeugaufrufe auf einem registrierten Ausführungshost in einem gewählten Verzeichnis ausführt.",
+    "description": "Fügt einen Ordner auf einem registrierten Host als Arbeitsbereich hinzu, sodass dessen Sitzungen ihre Werkzeugaufrufe dort ausführen.",
     "detail": "docs/DETAIL.md"
   }
 }

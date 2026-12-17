@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/client-modules.md
 /client-modules:
-  en: e256a29cc5bc2726
-  zh: e181d6b1a6e5c647
+  en: 94e2b389b26ddf46
+  zh: 9e42a21c960b9413
 /client-modules/the-wire:
   en: 5a4ccceddebdbfdc
   zh: 2cb4f6e854148bdd

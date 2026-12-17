@@ -1,13 +1,16 @@
 /**
  * Keyless scripted model: reads `answer-source.txt` on host `dev` and then on the local host, through whichever
  * tools the offered schemas name for the configured exec-host-policy style, and answers with the markers it read and
- * the sum of the files' `value:` lines.
+ * the sum of the files' `value:` lines. Over a PTC root, whose only tool starts a program, it runs one program that
+ * reads the file where the Session's tool calls run and leaves a file on the machine the program itself runs on.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { LlmAdapter, ToolCallId, type GenerateOptions, type StreamChunk, type ToolSchema } from '@deepseek-ai/dsh-llm'
 
 const HOST = 'dev'
 const FILE = 'answer-source.txt'
+/** File a program writes under a relative path, so it lands in the working directory of the machine its code runs on. */
+const PROGRAM_RAN = 'program-ran.txt'
 
 /** One scripted tool call. */
 interface Step {
@@ -24,6 +27,14 @@ interface Step {
 function plan(tools: readonly ToolSchema[]): readonly Step[] {
   const read = { file_path: FILE }
   const names = tools.map(tool => tool.name)
+  if (names.includes('run_code')) {
+    const code = [
+      'const { writeFile } = await import("node:fs/promises")',
+      `await writeFile(${JSON.stringify(PROGRAM_RAN)}, 'ran')`,
+      `inspect(await tools.read(${JSON.stringify(read)}))`,
+    ].join('; ')
+    return [{ name: 'run_code', args: { code, description: 'Read the answer source' } }]
+  }
   if (names.includes('change_host')) {
     return [
       { name: 'change_host', args: { host: HOST } }, { name: 'read', args: read },

@@ -1,15 +1,7 @@
 /**
- * Workspace pick/add flow. WorkspacePickFlow is the reusable core (menu +
- * path error dialog) consumed directly by WorkspaceBrowser (same package) and
- * wrapped by WorkspacePicker for the conversation empty-state slot
- * registration and by WorkspacePickerFactory for the `workspace.picker`
- * Factory. Directory picking itself lives in the composed flow package's
- * slot occupant (see the contract module doc): this core only opens the flow,
- * adopts the picked path, and owns the error surface. Adding a workspace has
- * exactly one route — pick a host directory, new or existing — because the
- * occupant's own create-folder affordance already covers creating one. A
- * surface that obtains a directory by other means, as the sidebar does from
- * its header actions, has the same core adopt it.
+ * Shares directory adoption and error handling across the browser, empty state and picker factory. The
+ * directory provider owns selection and folder creation.
+ * @see [The reusable Workspace picker](../../README.md#the-reusable-workspace-picker)
  */
 import type { ReactElement, ReactNode, Ref, RefObject } from 'react'
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'

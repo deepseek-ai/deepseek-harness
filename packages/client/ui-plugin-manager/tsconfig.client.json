@@ -46,7 +46,7 @@
       "path": "../ui-input-trigger"
     },
     {
-      "path": "../modules"
+      "path": "../modules/tsconfig.client.json"
     },
     {
       "path": "../ui-renderer"

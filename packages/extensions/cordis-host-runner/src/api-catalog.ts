@@ -946,9 +946,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async scanImports(): Promise<readonly ImportSource[]>',
-        description: 'List the MCP servers that four user-level files hold, with whether an import can write each: the Codex `config.toml`; the Claude Code `.claude.json`, in its user scope and in each project\'s local scope; the Kimi Code `mcp.json`; and the ZCode `config.json`. `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, and `KIMI_CODE_HOME`, as the process inherited them, locate the first three files as their tools do; the ZCode file lies under the home directory, which `HOME` or else `USERPROFILE` names for ZCode. A server is counted and not listed when a server row the form can edit already holds it: the row has the server\'s name, or one that differs only in case, `-`, or `_`, and the URL, or the command, arguments, and working directory, that an import would write. The scan writes nothing and connects to no server.',
+        description: 'List the MCP servers that five user-level files hold, with whether an import can write each: the Codex `config.toml`; the Claude Code `.claude.json`, in its user scope and in each project\'s local scope; the Kimi Code `mcp.json`; the ZCode `config.json`; and the Antigravity `mcp_config.json`. `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, and `KIMI_CODE_HOME`, as the process inherited them, locate the first three files as their tools do; the ZCode and Antigravity files lie under the home directory, which `HOME` or else `USERPROFILE` names. A server is counted and not listed when a server row the form can edit already holds it: the row has the server\'s name, or one that differs only in case, `-`, or `_`, and the URL, or the command, arguments, and working directory, that an import would write. The scan writes nothing and connects to no server.',
         parameters: [],
-        returns: 'the Codex file, then the Claude Code, Kimi Code, and ZCode files, each absent, unreadable, or read with the servers it holds that no server row holds already, and the number of the others.',
+        returns: 'the Codex file, then the Claude Code, Kimi Code, ZCode, and Antigravity files, each absent, unreadable, or read with the servers it holds that no server row holds already, and the number of the others.',
         throws: ['RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be read.'],
       },
       {
@@ -1588,49 +1588,49 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'execHostOption',
-    summary: 'Serves the New Session execution-host option.',
-    description: 'Serves the New Session execution-host option. The hosts it offers are the registered execution hosts, and the Session\'s selection is the machine `ctx.execHostPolicy` reports. A choice reads its directory on the host through ExecHostFiles, then replaces the Session\'s allowed hosts and selects the host through `ctx.execHostPolicy`, which contacts no host.',
+    summary: 'Serves remote workspaces.',
+    description: 'Serves remote workspaces. The hosts it offers are the registered execution hosts. Adding a workspace checks its directory on the host through ExecHostFiles and creates the placeholder directory the workspace registry adopts. A top-level Session whose header names a placeholder directory may use that workspace\'s host alone, recorded through `ctx.execHostPolicy`, which contacts no host; a Session that cannot be placed fails to start instead of running on the local machine in an empty directory.',
     methods: [
       {
-        signature: '@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async state(session: Session, signal: AbortSignal): Promise<ExecHostOptionState>',
-        description: 'Read what the option shows for one Session: the execution hosts its tool calls can run on and its current selection. A Host without the exec-host-policy service answers no execution hosts, which leaves the option hidden.',
-        parameters: [{ name: 'session', description: 'Session whose tool execution the option describes.' }, { name: 'signal', description: 'request cancellation.' }],
-        returns: 'the execution hosts and the selection.',
+        signature: '@Remote({ mode: \'stream\' }) async* watchHosts(signal: AbortSignal): AsyncIterable<readonly ExecHostOptionHost[]>',
+        description: 'Follow the execution hosts a person can choose: the list now, then the list after each registration or removal of a host and after the exec-host-policy service or the execution-host registry loads or unloads. A Host without the exec-host-policy service lists none, because no Session could use one. The stream ends when this plugin unloads.',
+        parameters: [{ name: 'signal', description: 'ends the stream.' }],
+        returns: 'a stream of the listed execution hosts, each list in registration order.',
       },
       {
         signature: '@Remote({ mode: \'stream\' }) async* connect(handle: string, signal: AbortSignal): AsyncIterable<ExecHostOptionConnectProgress>',
         description: 'Open or reuse one execution host\'s connection, so the directory browser that follows it reads an already connected host. The stream ends once the connection is open, at once when it already is, and carries what the open reports from the moment this call joins it.',
-        parameters: [{ name: 'handle', description: 'execution host handle from {@link ExecHostOptionState.hosts}.' }, { name: 'signal', description: 'abort while connecting.' }],
+        parameters: [{ name: 'handle', description: 'execution host handle from {@link watchHosts}.' }, { name: 'signal', description: 'abort while connecting.' }],
         returns: 'the stages the open enters and the lines of its diagnostic log, in order.',
-        throws: ['RemoteError `execHostOption/unknown-host` when no execution host has the handle, or `execHostOption/unavailable` when the host cannot be reached or the Host runs no execution-host registry.'],
+        throws: ['RemoteError `execHostOption/unknown-host` when no listed execution host has the handle, or `execHostOption/unavailable` when the host cannot be reached or the Host runs no exec-host-policy service or execution-host registry.'],
       },
       {
         signature: '@Remote async listDirectories(handle: string, path: string | undefined, signal: AbortSignal): Promise<ExecHostOptionListing>',
         description: 'List one directory of an execution host, as the browser dialog lists it. Omitting `path` lists the execution host\'s home directory.',
-        parameters: [{ name: 'handle', description: 'execution host handle from {@link ExecHostOptionState.hosts}.' }, { name: 'path', description: 'absolute directory to list, or undefined for the execution host\'s home directory.' }, { name: 'signal', description: 'aborts the read.' }],
+        parameters: [{ name: 'handle', description: 'execution host handle from {@link watchHosts}.' }, { name: 'path', description: 'absolute directory to list, or undefined for the execution host\'s home directory.' }, { name: 'signal', description: 'aborts the read.' }],
         returns: 'the canonical directory, the execution host\'s home anchor, its breadcrumb ancestry, and its direct subdirectories in name order.',
-        throws: ['RemoteError `execHostOption/unknown-host` when no execution host has the handle, `execHostOption/not-a-directory` when the path is missing or is not a directory, or `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no execution-host registry.'],
+        throws: ['RemoteError `execHostOption/unknown-host` when no listed execution host has the handle, `execHostOption/not-a-directory` when the path is missing or is not a directory, or `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no exec-host-policy service or execution-host registry.'],
       },
       {
-        signature: '@Remote async setSelection(session: Session, handle: string, cwd: string, signal: AbortSignal): Promise<ExecHostOptionSelection>',
-        description: 'Make one execution host the only machine one Session\'s tool calls may run on, and run its following calls in a directory there. The directory is checked on the host, without listing it, before anything is recorded. When the Host refuses the selection, the Session\'s earlier allowed hosts are recorded again. The Session\'s local directory does not move: relative tool paths resolve against `cwd` on that host instead.',
-        parameters: [{ name: 'session', description: 'Session whose tool calls move.' }, { name: 'handle', description: 'execution host handle from {@link ExecHostOptionState.hosts}.' }, { name: 'cwd', description: 'absolute directory on that execution host.' }, { name: 'signal', description: 'request cancellation.' }],
-        returns: 'the committed selection, with the canonical directory the execution host reported.',
-        throws: ['RemoteError `execHostOption/unknown-host` when no execution host has the handle, `execHostOption/not-a-directory` when the path is missing or is not a directory on the host, `execHostOption/refused` when the Host refuses the selection, such as for a Session that has used the worktree plugin, or `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no exec-host-policy service or execution-host registry.'],
-      },
-      {
-        signature: '@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async clearSelection(session: Session, signal: AbortSignal): Promise<void>',
-        description: 'Make the local machine the only machine one Session\'s tool calls may run on, which keeps the Session\'s local directory. A Session that may use the local machine alone and whose calls run there records nothing. When the Host refuses the change, the Session\'s earlier allowed hosts are recorded again.',
-        parameters: [{ name: 'session', description: 'Session whose tool calls return to the local machine.' }, { name: 'signal', description: 'request cancellation.' }],
-        throws: ['RemoteError `execHostOption/refused` when the Host refuses the change, such as for a Session that has used the worktree plugin, or `execHostOption/unavailable` when the Host runs no exec-host-policy service.'],
+        signature: '@Remote async createWorkspace(handle: string, cwd: string, signal: AbortSignal): Promise<ExecHostOptionWorkspace>',
+        description: 'Create the workspace directory of one directory on an execution host, or find the one created before. The directory is checked on the host first, without listing it. The returned local directory is empty and stands for the remote one: a caller registers it with the workspace registry like any folder, and each new Session started in it runs its tool calls on that host. It carries the remote directory\'s name, so the workspace registry titles the workspace like one of a local folder; the root directory of a host, which has no name, carries the host\'s display name at the time of the first call.',
+        parameters: [{ name: 'handle', description: 'execution host handle from {@link watchHosts}.' }, { name: 'cwd', description: 'absolute directory on that execution host.' }, { name: 'signal', description: 'request cancellation.' }],
+        returns: 'the local directory that stands for the canonical directory the execution host reported.',
+        throws: ['RemoteError `execHostOption/unknown-host` when no listed execution host has the handle, `execHostOption/not-a-directory` when the path is missing or is not a directory on the host, `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no exec-host-policy service or execution-host registry, or `execHostOption/workspace-failed` when the local directory cannot be created.'],
       },
     ],
   },
   {
     key: 'execHostPolicy',
-    summary: 'Reads and records the hosts a Session\'s tool calls may run on and the one they run on, and reports whether the model can switch hosts.',
-    description: 'Reads and records the hosts a Session\'s tool calls may run on and the one they run on, and reports whether the model can switch hosts. No operation contacts a host.',
+    summary: 'Reads and records the hosts a Session\'s tool calls may run on and the one they run on, and reports whether its model can reach more than one of them.',
+    description: 'Reads and records the hosts a Session\'s tool calls may run on and the one they run on, and reports whether its model can reach more than one of them. No operation contacts a host.',
     methods: [
+      {
+        signature: 'canSwitchHosts(session: Session): boolean',
+        description: 'Read whether the model of one Session can run tool calls on more than one machine: with `change_host` in the switch style, the host argument in the parameter style, or prefixed tools in the prefix style. Plugins that build model context read it: when the model can, they name the host of each path; when it cannot, a selected execution host is the Agent\'s only machine. The answer is the length of the Session\'s allowed hosts alone, not the machine its calls run on. With one listed machine the switch style offers neither host tool, so while the selection is outside the list, the calls that follow it are refused until a Host operation selects the listed machine; the parameter and prefix styles decide each call by its host argument or prefixed name.',
+        parameters: [{ name: 'session', description: 'Session whose allowed hosts decide.' }],
+        returns: 'whether the Session\'s allowed hosts hold more than one machine.',
+      },
       {
         signature: 'allowedHosts(session: Session): readonly AllowedHost[]',
         description: 'Read the machines one Session\'s tool calls may run on.',
@@ -1639,7 +1639,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'setAllowedHosts(session: Session, hosts: readonly AllowedHost[]): void',
-        description: 'Replace the machines one Session\'s tool calls may run on. The call records the list and nothing else: it contacts no host, checks neither that an execution host is registered nor that its directory exists, and leaves the host the Session\'s calls run on unchanged. A caller that takes a host or a directory from outside this process checks it before this call. A list equal to the recorded one, with the same machines and directories in the same order, records nothing.',
+        description: 'Replace the machines one Session\'s tool calls may run on. The call records the list and nothing else: it contacts no host, checks neither that an execution host is registered nor that its directory exists, and leaves the host the Session\'s calls run on unchanged, so calls on a machine the new list lacks are refused until setCurrentHost or the model selects a listed one. A caller that takes a host or a directory from outside this process checks it before this call. A list equal to the recorded one, with the same machines and directories in the same order, records nothing.',
         parameters: [{ name: 'session', description: 'Session whose list changes.' }, { name: 'hosts', description: 'the complete list. Each machine appears once: the local machine, or an execution host by `id`, which is at least one character, with the directory relative paths resolve against there.' }],
         throws: ['ExecHostSelectionError when the list is empty, names the local machine or one execution host more than once, or carries an execution host with an empty `id`; nothing is recorded.'],
       },
@@ -1650,10 +1650,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the local machine, or the selected execution host with its directory, as `ctx.workingDirectory.host(session)` reports it.',
       },
       {
-        signature: 'setCurrentHost(session: Session, host: AllowedHost): void',
-        description: 'Run one Session\'s following tool calls on one machine. The call contacts no host, checks no directory, and does not consult the Session\'s allowed hosts; the Session\'s local working directory is kept. A Session whose calls already run on that machine, in that directory for an execution host, records nothing, also when it has used the worktree plugin.',
-        parameters: [{ name: 'session', description: 'Session whose selection changes.' }, { name: 'host', description: 'the local machine, or an execution host with an `id` of at least one character and the absolute directory relative paths resolve against there, which is recorded as given.' }],
-        throws: ['ExecHostSelectionError when the execution host\'s `id` is empty; nothing is recorded.', 'WorktreeSessionError when the Session has used the worktree plugin, whose checkouts are local directories; nothing is recorded.'],
+        signature: 'async setCurrentHost(agent: Agent, host: AllowedHost, signal?: AbortSignal): Promise<void>',
+        description: 'Run one Session\'s following tool calls on one of the machines it may use. The call contacts no host and checks no directory. It records the selection through `ctx.workingDirectory.setHost()`, which keeps the Session\'s local working directory and orders the call with the Session\'s directory moves. A Session whose calls already run on that listed machine, in that directory for an execution host, records nothing. The machine must be in the Session\'s allowed hosts: the call changes the selection and never the list.',
+        parameters: [{ name: 'agent', description: 'Agent of the Session whose selection changes.' }, { name: 'host', description: 'the local machine, or an execution host the Session\'s allowed hosts hold, with the absolute directory relative paths resolve against there. The directory is recorded as given and may differ from the one the list names.' }, { name: 'signal', description: 'cancellation before the selection is recorded.' }],
+        throws: ['ExecHostSelectionError when the Session\'s allowed hosts do not hold the machine; nothing is recorded.', 'the rejection of a `working-directory/access` listener, for example the worktree plugin\'s `WORKTREE_HOST_UNSUPPORTED` while the Session\'s directory is in a worktree; nothing is recorded.'],
       },
     ],
   },
@@ -5162,19 +5162,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'async list(options: SkillViewOptions = {}): Promise<SkillSummary[]>',
         description: 'List invocation-neutral skill summaries for a workspace. Consumers apply model or user invocation policy at their operational boundary. Lookup options and provider candidates are readonly same-process values borrowed throughout discovery.',
-        parameters: [{ name: 'options', description: 'view options; `scope` selects the viewing agent\'s layers, `cwd` and `host` select project roots, and `signal` cancels discovery. A lookup that names a `host` is never served from or stored in the catalog cache.' }],
+        parameters: [{ name: 'options', description: 'view options; `scope` selects the viewing agent\'s layers, `cwd` and `host` select project roots, `hostIsOnlyMachine` says that `host` is the Agent\'s only machine, and `signal` cancels discovery. A lookup that names a `host` is never served from or stored in the catalog cache.' }],
         returns: 'all sorted winning summaries.',
       },
       {
         signature: 'async snapshot(options: SkillViewOptions = {}): Promise<SkillCatalogSnapshot>',
         description: 'Observe the current invocation-neutral catalog and whether discovery completed within a stable revision. Incomplete observations are never cached, allowing consumers to retain last-good state and retry on their next request boundary.',
-        parameters: [{ name: 'options', description: 'view options; `scope` selects the viewing agent\'s layers, `cwd` and `host` select project roots, and `signal` cancels discovery. A lookup that names a `host` is never served from or stored in the catalog cache.' }],
+        parameters: [{ name: 'options', description: 'view options; `scope` selects the viewing agent\'s layers, `cwd` and `host` select project roots, `hostIsOnlyMachine` says that `host` is the Agent\'s only machine, and `signal` cancels discovery. A lookup that names a `host` is never served from or stored in the catalog cache.' }],
         returns: 'sorted summaries plus discovery-completeness state.',
       },
       {
         signature: 'async get(name: string, options: SkillViewOptions = {}): Promise<SkillDefinition | undefined>',
         description: 'Load and validate the winning candidate, passing its opaque discovery locator back to the provider. Cancellation is rechecked after selection, including cache hits, and raced against loading so an uncooperative provider cannot hang the caller.',
-        parameters: [{ name: 'name', description: 'kebab-case skill name.' }, { name: 'options', description: 'view options; `scope` selects the viewing agent\'s layers, `cwd` and `host` select workspace-sensitive skills, and `signal` cancels work.' }],
+        parameters: [{ name: 'name', description: 'kebab-case skill name.' }, { name: 'options', description: 'view options; `scope` selects the viewing agent\'s layers, `cwd` and `host` select workspace-sensitive skills, `hostIsOnlyMachine` says that `host` is the Agent\'s only machine, and `signal` cancels work.' }],
         returns: 'the full skill, including body content, or `undefined`.',
       },
     ],
@@ -6293,7 +6293,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'workingDirectory',
     summary: 'One owner for each Session\'s directory and its model-visible changes.',
-    description: 'One owner for each Session\'s directory and its model-visible changes.\n\nA Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it.',
+    description: 'One owner for each Session\'s directory and its model-visible changes.\n\nA Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service also records the execution host a Session\'s tool calls run on, which set and setHost select.',
     methods: [
       {
         signature: 'readonly defaultDirectory: string',
@@ -6316,15 +6316,21 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'ensure(agent: Agent, signal?: AbortSignal): Promise<string>',
         description: 'Validate the current directory and restore the original project when it disappeared.',
         parameters: [{ name: 'agent', description: 'live or unpublished Agent owning the Session.' }, { name: 'signal', description: 'cancellation for filesystem inspection.' }],
-        returns: 'the existing directory; recovery is committed before fulfillment. A notice failure is warned without reverting the committed state.',
+        returns: 'the existing directory; a recovery is committed before fulfillment in one event, which keeps the execution host the Session selected. A recovery on an execution host queues no notice, because the notice would report local directories the Session\'s tool calls do not use. A notice failure is warned without reverting the committed state.',
         throws: ['{@link WorkingDirectoryError} `WORKING_DIRECTORY_UNAVAILABLE` when the original project is also unavailable or the service is disposed, or the rejection of a `working-directory/access` listener.'],
       },
       {
         signature: 'set(agent: Agent, path: string, signal?: AbortSignal, host?: WorkingDirectoryHost | null): Promise<string>',
         description: 'Move one Session\'s directory to `path`. Existing processes keep their directories. Callers are Host operations that chose the directory; a model-supplied path would move the workspace-write boundary with it.',
-        parameters: [{ name: 'agent', description: 'live or unpublished Agent owning the Session.' }, { name: 'path', description: 'absolute path or a path relative to its current directory.' }, { name: 'signal', description: 'cancellation before the durable change.' }, { name: 'host', description: 'execution host the Session\'s following tool calls target, recorded as given in the same `workspace-root/change` as the directory; `null` selects the local host. When omitted, a move selects the local host and a request for the current directory keeps the selection. The service checks neither that the host is registered nor that the Session may use it; the caller decides both. The value applies when the call commits and replaces a selection recorded while it was pending.' }],
-        returns: 'the canonical absolute directory, committed before fulfillment. A request that changes neither the directory nor the selection records nothing, and one that changes only the selection queues no notice. A notice failure logs a warning and leaves the committed directory available to subsequent requests.',
+        parameters: [{ name: 'agent', description: 'live or unpublished Agent owning the Session.' }, { name: 'path', description: 'absolute path or a path relative to its current directory.' }, { name: 'signal', description: 'cancellation before the durable change.' }, { name: 'host', description: 'execution host the Session\'s following tool calls target, recorded as given in the same `workspace-root/change` as the directory; `null` selects the local host. When omitted, a move selects the local host and a request for the current directory keeps the selection. The service checks neither that the host is registered nor that the Session may use it; the caller decides both. The value applies when the call commits, in call order with the Session\'s other {@link set}, {@link setHost}, and {@link ensure} calls.' }],
+        returns: 'the canonical absolute directory, committed before fulfillment. A request that changes neither the directory nor the selection records nothing. One that changes only the selection queues no notice, and neither does a move whose commit leaves the Session\'s tool calls on an execution host. A notice failure logs a warning and leaves the committed directory available to subsequent requests.',
         throws: ['{@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a `working-directory/access` listener.'],
+      },
+      {
+        signature: 'async setHost(agent: Agent, host: WorkingDirectoryHost | null, signal?: AbortSignal): Promise<void>',
+        description: 'Select the machine that one Session\'s following tool calls run on, and keep its directory. The call is ordered with set and ensure of the same Session, reads no file, and queues no notice. It fulfills once the selection is committed in a `workspace-root/change` that carries the Session\'s directory as recorded; a selection equal to the recorded one records nothing. The call must not be made from a `working-directory/access` listener of the same Session, where it would wait for the access it runs in.',
+        parameters: [{ name: 'agent', description: 'live or unpublished Agent owning the Session.' }, { name: 'host', description: 'execution host the Session\'s following tool calls target, or `null` for the local host. It is recorded as given: the service checks neither that the host is registered nor that the Session may use it, so the caller decides both.' }, { name: 'signal', description: 'cancellation before the durable change.' }],
+        throws: ['the rejection of a `working-directory/access` listener; the reason of `signal` when it aborts before the change; {@link WorkingDirectoryError} `WORKING_DIRECTORY_UNAVAILABLE` when the service is disposed; or the inactive-context error of an Agent that was disposed.'],
       },
     ],
   },
@@ -6560,14 +6566,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'worktrees',
     summary: 'Creates retained Git worktrees under the mounted filesystem and sandbox providers, moves Sessions into and out of them, records each creation and entry in the Session log, and reclaims a clean, unreferenced checkout when the Session that created it is archived.',
-    description: 'Creates retained Git worktrees under the mounted filesystem and sandbox providers, moves Sessions into and out of them, records each creation and entry in the Session log, and reclaims a clean, unreferenced checkout when the Session that created it is archived.',
+    description: 'Creates retained Git worktrees under the mounted filesystem and sandbox providers, moves Sessions into and out of them, records each creation and entry in the Session log, and reclaims a clean, unreferenced checkout when the Session that created it is archived. A worktree is a directory on this machine, so the service refuses with `WORKTREE_HOST_UNSUPPORTED` a creation or entry while the Session\'s tool calls run on an execution host, and the selection of an execution host while the Session\'s directory is in a worktree its log records.',
     methods: [
       {
         signature: 'async create( agent: Agent, request: CreateWorktreeRequest = {}, signal?: AbortSignal, onPhase?: (phase: CreateWorktreePhase) => void, ): Promise<CreatedWorktree>',
         description: 'Create a fresh branch and checkout at a pinned local revision, then enter it. A request that asks to fetch first fetches its remote-tracking branch, only that branch and without tags, then pins the fetched commit. Existing branches or checkout paths fail. Uncommitted files stay in the source checkout. Checkout disables configured clean, smudge, and process filters without changing Git config. Repository-local replacement refs still apply; baseCommit reports the resolved object name. The new checkout becomes current only after Git setup succeeds. Failures may retain newly allocated Git/filesystem artifacts; no branch or checkout is removed automatically.',
         parameters: [{ name: 'agent', description: 'caller whose current directory selects the source repository and file policy.' }, { name: 'request', description: 'optional new name, local revision, and fetch switch; defaults are generated name, HEAD, and no fetch.' }, { name: 'signal', description: 'cancellation of lookup, creation, and working-directory publication.' }, { name: 'onPhase', description: 'receives each stage before it begins; it must not throw.' }],
         returns: 'canonical checkout path, branch name, pinned commit, and source repository root.',
-        throws: ['{WorktreeError} for an invalid request, a fetch request whose `from` is not a remote-tracking branch of a configured remote, an existing branch or path, or a failed, oversized, or timed-out command, including the fetch; a failure after allocation keeps its `name` and `code` and adds retained-artifact context.'],
+        throws: ['{WorktreeError} for an invalid request, a fetch request whose `from` is not a remote-tracking branch of a configured remote, an existing branch or path, or a failed, oversized, or timed-out command, including the fetch; a failure after allocation keeps its `name` and `code` and adds retained-artifact context.', '{WorktreeError} `WORKTREE_HOST_UNSUPPORTED` before request validation, any command, or any directory allocation when the Session\'s tool calls run on an execution host.'],
       },
       {
         signature: 'async restore( agent: Agent, request: RestoreWorktreeRequest, signal?: AbortSignal, onPhase?: (phase: Exclude<CreateWorktreePhase, \'fetch\'>) => void, ): Promise<RestoredWorktree>',
@@ -6581,7 +6587,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Move the calling Session into an existing worktree in the pool of the checkout it works in. The directory `name` selects must lie inside that pool and be a registered worktree of the repository; neither Git state nor files change. The Session\'s log records the entry, so exit returns it to the checkout it entered from. Archiving the Session never removes a checkout it only entered.',
         parameters: [{ name: 'agent', description: 'caller whose current directory selects the checkout and its pool.' }, { name: 'request', description: 'name of the worktree inside the pool.' }, { name: 'signal', description: 'cancellation of lookup and of the working-directory change.' }],
         returns: 'the entered checkout, its branch, and the checkout the Session entered from.',
-        throws: ['{WorktreeError} `WORKTREE_INVALID_ARGUMENT` for a name that is not a relative path inside the pool, `WORKTREE_NOT_FOUND` when the pool holds no registered worktree of that name, a command failure, and `WORKTREE_UNAVAILABLE` after service disposal; or the working-directory service\'s error when the registered directory no longer exists.'],
+        throws: ['{WorktreeError} `WORKTREE_INVALID_ARGUMENT` for a name that is not a relative path inside the pool, `WORKTREE_NOT_FOUND` when the pool holds no registered worktree of that name, a command failure, and `WORKTREE_UNAVAILABLE` after service disposal; or the working-directory service\'s error when the registered directory no longer exists.', '{WorktreeError} `WORKTREE_HOST_UNSUPPORTED` before request validation or any command when the Session\'s tool calls run on an execution host.'],
       },
       {
         signature: 'async exit(agent: Agent, signal?: AbortSignal): Promise<CreatedWorktree | EnteredWorktree>',
@@ -7429,10 +7435,10 @@ export const EVENT_API: readonly EventApiEntry[] = [
   {
     name: 'working-directory/access',
     mode: 'waterfall',
-    signature: '\'working-directory/access\'( request: { agent: Agent; path: string | null; signal: AbortSignal }, next: () => Promise<string>, ): Promise<string>',
-    summary: 'Coordinate directory validation and publication with a resource operation on the directory, such as a checkout being removed.',
-    description: 'Coordinate directory validation and publication with a resource operation on the directory, such as a checkout being removed. A listener that must wait awaits that operation, then calls `next()`; every other listener calls `next()` at once. A rejection fails this access and leaves the recorded directory unchanged; it is not a fallback.',
-    parameters: [{ name: 'request', description: 'owner, requested path (null validates the current directory), and the access\'s cancellation.' }, { name: 'next', description: 'perform validation and commit.' }],
+    signature: '\'working-directory/access\'( request: { agent: Agent path: string | null signal: AbortSignal /** * Execution host the access would select for the Session\'s following tool calls: `null` for the local * machine, and absent when the access names none. */ host?: WorkingDirectoryHost | null }, next: () => Promise<string>, ): Promise<string>',
+    summary: 'Coordinate directory validation and publication with a resource operation on the directory, such as a checkout being removed, and let a listener refuse the execution host an access would select.',
+    description: 'Coordinate directory validation and publication with a resource operation on the directory, such as a checkout being removed, and let a listener refuse the execution host an access would select. A listener that must wait awaits that operation, then calls `next()`; every other listener calls `next()` at once. A rejection fails this access and leaves the recorded directory and the selected execution host unchanged; it is not a fallback.',
+    parameters: [{ name: 'request', description: 'owner, requested path (null validates the current directory), the access\'s cancellation, and the execution host the access would select.' }, { name: 'next', description: 'perform validation and commit.' }],
   },
   {
     name: 'workspace/session-activity',
@@ -9047,12 +9053,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ExecHostOptionListing {\n    readonly path: string;\n    readonly root: string;\n    readonly home: string;\n    readonly crumbs: readonly ExecHostOptionDirectory[];\n    readonly directories: readonly ExecHostOptionDirectory[];\n    readonly truncated: boolean;\n}',
   },
   {
-    name: 'ExecHostOptionSelection',
-    declaration: 'export interface ExecHostOptionSelection {\n    readonly host: string;\n    readonly cwd: string;\n}',
-  },
-  {
-    name: 'ExecHostOptionState',
-    declaration: 'export interface ExecHostOptionState {\n    readonly hosts: readonly ExecHostOptionHost[];\n    readonly selection: ExecHostOptionSelection | null;\n}',
+    name: 'ExecHostOptionWorkspace',
+    declaration: 'export interface ExecHostOptionWorkspace {\n    readonly path: string;\n}',
   },
   {
     name: 'ExecHostRunner',
@@ -10024,7 +10026,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImportSourceKind',
-    declaration: 'export type ImportSourceKind = \'codex\' | \'claude-code\' | \'kimi-code\' | \'zcode\';',
+    declaration: 'export type ImportSourceKind = \'codex\' | \'claude-code\' | \'kimi-code\' | \'zcode\' | \'antigravity\';',
   },
   {
     name: 'ImProvisioned',
@@ -12944,7 +12946,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SkillLookupOptions',
-    declaration: 'export interface SkillLookupOptions {\n    readonly cwd?: string | undefined;\n    readonly host?: string | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
+    declaration: 'export interface SkillLookupOptions {\n    readonly cwd?: string | undefined;\n    readonly host?: string | undefined;\n    readonly hostIsOnlyMachine?: boolean | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
   },
   {
     name: 'SkillProvider',

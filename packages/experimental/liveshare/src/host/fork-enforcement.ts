@@ -1,31 +1,16 @@
 /**
- * The host's real enforcement wiring for one forked child.
- *
- * Three parts must land before a child counts as enforced: a producer on the child's own scoped
- * runtime that resolves each execution's paths through the host's filesystem and records the verdict
- * for that exact execution, the monotonic guard that refuses whatever the verdict did not confirm,
- * and the fork-scoped replacements that check a resolved target against the granted root and delegate
- * with that target's canonical path.
- *
- * The child's authorized root is the workspace its own session was granted, never the owner's
- * deployment default. Containment is checked on the resolved path before the deployment's tool or the
- * backend opens it again by path, so a symlink swapped in between can redirect the operation; the
- * write still passes the backend's own sandbox policy. Kernel-grade isolation of untrusted code remains
- * `ctx.shell`'s job.
+ * Confine fork operations to the child's granted workspace. Check each execution's own verdict and
+ * delegate canonical paths. An ancestor symlink can still change before open, so the backend must enforce
+ * its own sandbox policy.
+ * @see [Session tiers](../../README.md#session-tiers)
  */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type {
-  FsEditOutcome,
-  FsEditRequest,
-  FsTarget,
-  FsVersion,
-  FsWriteOutcome,
-  FsWriteIntent,
-} from '@deepseek-ai/dsh-fs'
-import { FsError } from '@deepseek-ai/dsh-fs'
-import { ToolArgsError, type PreToolDecision, type ToolDefinition, type ToolExecution } from '@deepseek-ai/dsh-tools'
+import { FsError, type FileSystem, type FsTarget } from '@deepseek-ai/dsh-fs'
+import {
+  ToolArgsError, type PreToolDecision, type ToolDefinition, type ToolExecution, type ToolsService,
+} from '@deepseek-ai/dsh-tools'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
@@ -364,49 +349,17 @@ interface LiveAgent extends Agent {
   readonly session: Session
 }
 
-/** Path resolution and text writes as the filesystem capability exposes them. */
-export interface ForkEnforcementFs {
-  readonly resolve: (
-    path: string,
-    options?: { readonly cwd?: string; readonly signal?: AbortSignal },
-  ) => Promise<FsTarget>
-  readonly contains: (parent: FsTarget, child: FsTarget) => boolean
-  /**
-   * The canonical path a subprocess in this filesystem's world opens for a target.
-   *
-   * Delegating with this value hands the deployment's tool the path this host just checked instead of
-   * the model's own spelling.
-   */
-  readonly processPath: (target: FsTarget) => string
-  /**
-   * Write text to one resolved target under the Session's complete policy.
-   *
-   * `expected` carries the caller's intent — a version to replace, or a requirement that the file is
-   * absent — so the deployment's guarded-write semantics hold. `sandboxPolicy` is resolved after the
-   * Session's write-intent listeners settle; a sandboxing backend fences the write by it.
-   */
-  readonly writeText: (
-    target: FsTarget,
-    content: string,
-    expected?: FsWriteIntent,
-    signal?: AbortSignal,
-    sandboxPolicy?: SandboxExecutionPolicy,
-  ) => Promise<FsWriteOutcome>
-  /**
-   * Edit one resolved target literally under the Session's complete policy.
-   *
-   * `expected` carries the caller's edit intent — the version the caller observed — so the deployment's
-   * guarded-edit semantics hold. `sandboxPolicy` is resolved after the Session's edit-intent listeners
-   * settle; a sandboxing backend fences the edit by it.
-   */
-  readonly editText: (
-    target: FsTarget,
-    edit: FsEditRequest,
-    expected?: { readonly version: FsVersion },
-    signal?: AbortSignal,
-    sandboxPolicy?: SandboxExecutionPolicy,
-  ) => Promise<FsEditOutcome>
-}
+/**
+ * Path resolution and text writes as the filesystem capability (`ctx.fs`) declares them.
+ *
+ * `processPath` is the canonical path a subprocess in this filesystem's world opens for a target: delegating with
+ * it hands the deployment's tool the path this host just checked instead of the model's own spelling. `writeText`
+ * and `editText` run under the Session's complete policy: `expected` carries the caller's intent (the version it
+ * observed, or for a write a requirement that the file is absent) so the deployment's guarded-write and
+ * guarded-edit semantics hold, and `sandboxPolicy` is resolved after the Session's write-intent or edit-intent
+ * listeners settle, so a sandboxing backend fences the operation by it.
+ */
+export type ForkEnforcementFs = Pick<FileSystem, 'resolve' | 'contains' | 'processPath' | 'writeText' | 'editText'>
 
 /**
  * Refuse a resolved target that the granted root does not contain.
@@ -424,10 +377,8 @@ function assertGranted(fs: ForkEnforcementFs, root: FsTarget, candidate: FsTarge
   )
 }
 
-/** The tool registry's definition lookup, as the tool runtime exposes it. */
-export interface ForkToolRegistry {
-  readonly get: (name: string, scope?: object) => ToolDefinition | undefined
-}
+/** The tool registry's definition lookup, as the tool runtime (`ctx.tools`) declares it. */
+export type ForkToolRegistry = Pick<ToolsService, 'get'>
 
 /** Agent registry view: the child's live handle carries the scope and session it was composed with. */
 interface AgentLookup {

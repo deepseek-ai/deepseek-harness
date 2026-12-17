@@ -1,24 +1,7 @@
 /**
- * The sandbox POLICY home (`ctx.sandboxPolicy`): the single owner of the
- * deployment's sandbox fallbacks plus per-session resolution: the file-effect
- * {@link SandboxMode}, the `workspace-write` root, the explicit extra writable
- * directories from configuration and live Session registrations, and the override
- * kit (the `sandbox/mode` event, its fold, and its write path; the fold is the
- * `sandboxMode` session-projection unit
- * registered here, while the event and write path come from
- * `./session-mode.ts`).
- * Before each agent request, the owner also contributes the resolved policy to
- * the cache-safe runtime-context snapshot. The agent loop logs that snapshot as
- * model history, so replay reconstructs the same mode and root the enforcing
- * consumers resolve without rewriting the stable system prompt.
- *
- * Enforcing filesystem, one-shot bash, and terminal backends read the SAME
- * resolved policy here. The context describes that policy without inventorying
- * capabilities, while each backend retains its own enforcement dialect and each
- * tool owns its operation-specific denial and escalation guidance. The service
- * reads session state once at each operation boundary; executors and providers
- * remain session-free.
- *
+ * Resolves one policy per operation for filesystem, shell and terminal enforcement. Publish that policy
+ * through the logged request context so replay sees the same mode and roots. Backends own enforcement.
+ * @see [Resolution precedence](../README.md#resolution-precedence)
  * @module @deepseek-ai/dsh-sandbox-policy
  */
 
@@ -201,7 +184,7 @@ export class SandboxPolicyService extends Service {
    */
   private contextPolicy(session: Session): SandboxExecutionPolicy {
     const policy = this.resolve({ session })
-    if (this.ctx.get('execHostPolicy')?.allowHostSwitch !== false) return policy
+    if (this.ctx.get('execHostPolicy')?.canSwitchHosts(session) !== false) return policy
     const onlyHost = this.ctx.get('workingDirectory')?.host(session)
     if (onlyHost === undefined) return policy
     return { mode: policy.mode, workspaceRoot: onlyHost.cwd }

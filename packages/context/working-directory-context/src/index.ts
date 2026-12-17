@@ -43,7 +43,7 @@ export function apply(ctx: Context, config?: Config): void {
   const text = (agent: Agent): string => {
     let directory = ctx.workingDirectory.get(agent.session)
     // While the model cannot switch hosts, a selected execution host is the Agent's only machine.
-    if (ctx.get('execHostPolicy')?.allowHostSwitch === false) directory = ctx.workingDirectory.host(agent.session)?.cwd ?? directory
+    if (ctx.get('execHostPolicy')?.canSwitchHosts(agent.session) === false) directory = ctx.workingDirectory.host(agent.session)?.cwd ?? directory
     return `Current working directory: ${JSON.stringify(directory)}.`
   }
   ctx.systemPrompt.context({

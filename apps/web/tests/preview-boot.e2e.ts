@@ -634,7 +634,7 @@ async function toggleOptionalBundles(page: Page): Promise<void> {
   const cards = panel.locator('[data-mine-group="experimental"] [data-plugin-package]')
   await cards.first().waitFor({ timeout: 30_000 })
   const listed = await cards.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-plugin-package')))
-  expect(listed.filter(name => name !== null && OPTIONAL_BUNDLES.includes(name)).length).toBeGreaterThan(0)
+  expect(listed.filter(name => name !== null && OPTIONAL_BUNDLES.some(bundle => bundle === name)).length).toBeGreaterThan(0)
   // Package assets resolve from the Worker image: ui-chat's injected mask is a Blob URL that decodes.
   const mask = await page.evaluate(async () => {
     const styles = [...document.querySelectorAll('style[data-plugin="@deepseek-ai/dsh-client-ui-chat"]')]

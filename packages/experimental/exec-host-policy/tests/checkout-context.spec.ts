@@ -136,7 +136,7 @@ interface Booted {
  * one installed skill; each checkout holds a root `AGENTS.md`, the identically named project skill, and its own
  * resource file. The home directory of the build host holds its own instruction file and one installed skill.
  */
-async function boot(allowHostSwitch = false): Promise<Booted> {
+async function boot(): Promise<Booted> {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-exec-host-policy-checkout-')))
   const home = join(root, 'home')
   const local = join(root, 'local')
@@ -196,7 +196,6 @@ async function boot(allowHostSwitch = false): Promise<Booted> {
     '- name: cordis:exec-host-local', '  config:', `    ${JSON.stringify({ handle: 'build', displayName: 'Build box', cwd: remote, daemon })}`,
     '- name: cordis:tool-registry-native',
     '- name: cordis:exec-host-policy',
-    ...(allowHostSwitch ? ['  config:', '    allowHostSwitch: true'] : []),
     '- name: cordis:agent-instructions', '  config:', '    maxBytes: 65536',
     '- name: cordis:skill',
     '- name: cordis:skill-filesystem', '  config:', `    ${JSON.stringify({ dshHome: home, agentsHome: join(home, '.agents'), watch: false })}`,
@@ -214,11 +213,11 @@ async function boot(allowHostSwitch = false): Promise<Booted> {
   return { ctx, adapter, local, remote, remoteHome }
 }
 
-/** Make the build host the only machine the Session may use and run its calls there, as the New Session option does. */
-function selectBuildHost(ctx: Context, agent: Agent, cwd: string): void {
+/** Make the build host the only machine the Session may use and run its calls there, as a workspace of a folder on a host does. */
+async function selectBuildHost(ctx: Context, agent: Agent, cwd: string): Promise<void> {
   const host = { kind: 'exec-host', id: 'build', cwd } as const
   ctx.execHostPolicy.setAllowedHosts(agent.session, [host])
-  ctx.execHostPolicy.setCurrentHost(agent.session, host)
+  await ctx.execHostPolicy.setCurrentHost(agent, host)
 }
 
 async function createAgent(ctx: Context, cwd: string): Promise<Agent> {
@@ -262,7 +261,7 @@ describe('checkout instructions and skills through real Loader composition', () 
     const { ctx, adapter, local, remote, remoteHome } = await boot()
     const agent = await createAgent(ctx, local)
     const label = checkout === 'remote' ? 'Remote' : 'Local'
-    if (checkout === 'remote') selectBuildHost(ctx, agent, remote)
+    if (checkout === 'remote') await selectBuildHost(ctx, agent, remote)
     adapter.plan(toolCall('read-checkout', 'read', { file_path: 'AGENTS.md' }), textResponse('Read the checkout.'))
 
     await turn(ctx, agent, 'Read the checkout instructions.')
@@ -300,7 +299,7 @@ describe('checkout instructions and skills through real Loader composition', () 
     adapter.plan(textResponse('Started here.'), toolCall('load-remote', 'skill', { name: 'shared-skill' }), textResponse('Remote skill read.'))
 
     await turn(ctx, agent, 'Start on this machine.')
-    selectBuildHost(ctx, agent, remote)
+    await selectBuildHost(ctx, agent, remote)
     await turn(ctx, agent, 'Load the project skill.')
     const [, switched, loaded] = adapter.requests
     // The request that follows the selection adds the host's home file and the checkout's file, which differs from this
@@ -324,7 +323,7 @@ describe('checkout instructions and skills through real Loader composition', () 
   }, 120_000)
 
   it('follows change_host for project instructions and skills, and returns to this machine with change_host local', async () => {
-    const { ctx, adapter, local, remote } = await boot(true)
+    const { ctx, adapter, local, remote } = await boot()
     adapter.plan(
       toolCall('switch-remote', 'change_host', { host: 'build' }),
       textResponse('Switched to the build host.'),
@@ -337,6 +336,8 @@ describe('checkout instructions and skills through real Loader composition', () 
       textResponse('Local skill read.'),
     )
     const agent = await createAgent(ctx, local)
+    // A Session that may use this machine and the build host lets its model switch between them.
+    ctx.execHostPolicy.setAllowedHosts(agent.session, [{ kind: 'local' }, { kind: 'exec-host', id: 'build', cwd: remote }])
     expect(adapter.requests).toHaveLength(0)
 
     await turn(ctx, agent, 'Work in this checkout.')

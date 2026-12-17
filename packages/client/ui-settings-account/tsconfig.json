@@ -1,69 +1,11 @@
 {
-  "extends": "../../../tsconfig.base.client.json",
-  "compilerOptions": {
-    "rootDir": "src",
-    "outDir": "lib/types"
-  },
-  "include": [
-    "src"
-  ],
+  "files": [],
   "references": [
     {
-      "path": "../../../vendor/cordis"
+      "path": "./tsconfig.host.json"
     },
     {
-      "path": "../../api/remotes/tsconfig.client.json"
-    },
-    {
-      "path": "../locale/tsconfig.client.json"
-    },
-    {
-      "path": "../store"
-    },
-    {
-      "path": "../ui-settings/tsconfig.client.json"
-    },
-    {
-      "path": "../ui-primitives"
-    },
-    {
-      "path": "../ui-renderer"
-    },
-    {
-      "path": "../ui-responsive"
-    },
-    {
-      "path": "../ui-slots"
-    },
-    {
-      "path": "../ui-theme/tsconfig.client.json"
-    },
-    {
-      "path": "../../account/deepseek-account"
-    },
-    {
-      "path": "../ui-settings-models"
-    },
-    {
-      "path": "../../host/webserver"
-    },
-    {
-      "path": "../../../vendor/schemastery"
-    },
-    {
-      "path": "../ui-chat/tsconfig.client.json"
-    },
-    {
-      "path": "../ui-conversation/tsconfig.client.json"
-    },
-    {
-      "path": "../ui-layout"
-    },
-    {
-      "path": "../../settings/settings"
-    },
-    {
-      "path": "../product-analytics/tsconfig.client.json"
+      "path": "./tsconfig.client.json"
     }
   ]
 }

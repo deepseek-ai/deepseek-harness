@@ -1,14 +1,7 @@
 /**
- * CommonJS module loader over the worker VFS. It backs the Node internal ESM
- * loader that `node-addon-require-builtin` answers, which Cordis's Loader uses
- * for every entry import, and the `node:module` `createRequire` proxy that
- * `typert-loader`, `client-modules`, and the plugin package inventory resolve
- * package metadata through.
- *
- * Resolution is a narrowed Node `require` algorithm: `exports` walk with a
- * fixed condition order, extension probing, and one cache keyed by resolved
- * absolute path. Module bodies are wrapped as the image holds them: lowering is
- * the packer's job, so nothing here parses JavaScript.
+ * Resolves worker imports and createRequire calls through one absolute-path cache. The packer lowers
+ * module bodies before deployment so runtime loading needs no JavaScript parser.
+ * @see [Use this package](../../README.md#use-this-package)
  * @module @deepseek-ai/dsh-experimental-webworker-runtime/src/module-system/module-loader
  */
 import { createAlsRuntime, type AlsCausality, type AlsRuntime } from '../polyfill/async-context/als-runtime.ts'

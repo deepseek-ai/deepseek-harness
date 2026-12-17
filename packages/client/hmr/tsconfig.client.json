@@ -20,7 +20,7 @@
       "path": "../../api/remote-access/tsconfig.client.json"
     },
     {
-      "path": "../modules"
+      "path": "../modules/tsconfig.client.json"
     }
   ]
 }

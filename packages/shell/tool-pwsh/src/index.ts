@@ -1,22 +1,8 @@
 /**
- * Model-facing PowerShell Consumer of the `ctx.shell` capability seam. Intended for
- * Windows compositions where a PowerShell executor (e.g.
- * `@deepseek-ai/dsh-pwsh-local`) backs `ctx.shell`; the tool contract is
- * PowerShell-dialect: native `C:\...` paths and `$env:NAME` variables.
- *
- * Behavior mirrors `dsh-tool-bash` call-for-call: foreground and
- * `run_in_background` execution (with a job registry composed, every call
- * registers its process with `ctx.jobs` as it starts, and a foreground call
- * waits on its job until the timeout passes), the managed `DSH_*` environment through the
- * shared `shell-env` registry, the per-call sandbox policy resolution (the
- * calling session's mode and cwd travel to the confining executor), the
- * sandbox-denial rendering with the same-turn escalation surface
- * (`sandbox_permissions` + `justification` resolved through
- * `ctx.approval`), and the bash marker/truncation rendering story. UI
- * presentation mirrors the bash tool's too: a completed foreground call is
- * a terminal card with the parsed exit-status pill, using the shared
- * exit-status parse from `@deepseek-ai/dsh-shell`.
- *
+ * Runs PowerShell through ctx.shell with the calling Session's sandbox policy and working directory. When
+ * a job registry is present, even foreground calls register at launch so callers can resume waiting after
+ * a timeout.
+ * @see [Running a command](../README.md#running-a-command)
  * @module @deepseek-ai/dsh-tool-pwsh
  */
 

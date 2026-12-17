@@ -1,19 +1,7 @@
 /**
- * Service Definition and drive registry for the session-projection capability seam: the merge-extensible client-view type
- * table, the `ProjectionDefinition` state-driven computation unit contract,
- * and the `ctx.sessionProjections` registry that DRIVES every registered unit
- * forward eagerly over committed session events. Domain host plugins
- * contribute pure folds and optional client views; the framework owns the
- * subscription, the per-session state cells (held by `sessionData`), and change notification;
- * carriers consume the snapshot read face and the change feed. Neither side
- * knows the other
- * (capability-seam three-way split). Design rationale: the session-projection
- * decision (.agents/notes/implemented/architecture/2026-07-27-session-projection-and-command-log.md).
- *
- * Whole-value event rule (load-bearing): a state-carrying log event MUST
- * carry the complete post-change state, never a bare delta — it keeps every
- * unit's transition trivially cheap and every served value self-describing.
- *
+ * Advances registered projection units over committed Session events and publishes their optional client
+ * views. State updates must carry the complete resulting value so replay needs no external state.
+ * @see [Session projection](../../../../docs/subsystems/session-projection.md)
  * @module @deepseek-ai/dsh-session-projection
  */
 

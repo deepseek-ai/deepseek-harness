@@ -1,29 +1,8 @@
 /**
- * TeX math grammar for settled Markdown: micromark constructs that tokenize math in the same pass as code
- * spans, emphasis, and lists, so Markdown markers inside a formula stay TeX, and the mdast compiler for their
- * tokens.
- *
- * Display math, written with `$$…$$` or `\[…\]`, starts a line and its closing delimiter ends a line:
- *
- * - where a paragraph could start, the formula runs to the next closing delimiter, across line endings and
- *   blank lines, like a code fence;
- * - inside a paragraph, which it ends, the formula holds no blank line.
- *
- * A formula that holds no blank line and whose delimiters each have a line to themselves also takes lines
- * that only lazily continue its block quote or list item.
- *
- * Inline math, written with `$…$`, `$$…$$`, or `\(…\)`, lies within one paragraph, heading, or table cell
- * and may span line endings that are not hard breaks. `$$…$$` that is not display math is inline math,
- * unless it is the whole content of its paragraph or heading, where it is display math.
- *
- * In every form a backslash keeps the next character from closing the formula, and a formula needs a
- * non-whitespace character. A run of dollars counts as a whole: only a run of exactly one or two dollars
- * opens a formula, a longer run than the opening one ends the attempt, and one dollar inside `$$…$$` is
- * formula text. Inside `\(…\)` and `\[…\]`, a second opening delimiter ends the attempt.
- *
- * An opening delimiter without its closing delimiter is text, and so is the opening delimiter of a formula
- * that KaTeX cannot parse: Markdown parsing continues after it, where the closing delimiter of that formula
- * may open another.
+ * Parses TeX alongside Markdown so punctuation inside formulas stays literal. Match complete dollar runs.
+ * On an unmatched delimiter or KaTeX failure, treat the opener as text and resume Markdown parsing
+ * immediately after it.
+ * @see [Rendering agent output](../../../README.md#rendering-agent-output)
  */
 import type { Literal, Nodes, Parent, Root } from 'mdast'
 import type { CompileContext, Extension as FromMarkdownExtension } from 'mdast-util-from-markdown'

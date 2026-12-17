@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Hosts de ejecución de herramientas",
-    "description": "Permite que el modelo ejecute herramientas de archivos en otro host de ejecución registrado."
+    "description": "Limita las llamadas a herramientas de una sesión a los hosts de ejecución añadidos para ella y permite que el modelo cambie entre ellos."
   }
 }

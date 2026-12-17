@@ -1062,11 +1062,11 @@
   en: e393deed01de3665
   zh: 0fa98ad93c22ce79
 /session-persistence-event-catalog/resolved-persistence-types/commandsource:
-  en: b3865618b476d9b9
-  zh: 26db57e3d8d422a8
+  en: aa2f77f238dc5204
+  zh: a620c5219a6fbd7f
 /session-persistence-event-catalog/resolved-persistence-types/compactioncheckpointsource:
-  en: 0022847ed019d443
-  zh: dd2ff8ceeb053175
+  en: 8ca89cd207276581
+  zh: 0a346605236fb3d5
 /session-persistence-event-catalog/resolved-persistence-types/contentblock:
   en: eaa825fced00a5a8
   zh: 904e0925395562b0

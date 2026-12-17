@@ -33,7 +33,7 @@ kind: "package-reference"
 
 若要在某个预设中省略目录行，保留 Host 配置项，在该预设中挂载本插件并设置 `required: false`，同时将 persona 的 `includeRuntimeContext` 设为 `false`。[聊天预设](../../bundle/web-app/presets/chat.patch.yml)使用这两项设置。若启用可选运行时上下文，目录行仍然可见。目录变更和恢复仍会单独排入通知。
 
-该行给出经验证后由 `ctx.workingDirectory.get(session)` 报告的目录。使用实验性的 [`dsh-exec-host-policy`](../../experimental/exec-host-policy/README.zh.md) 插件且 `allowHostSwitch: false` 时，Session 选定的执行主机就是 Agent 唯一的机器，该行改为给出该主机上的目录。
+该行给出经验证后由 `ctx.workingDirectory.get(session)` 报告的目录。使用实验性的 [`dsh-exec-host-policy`](../../experimental/exec-host-policy/README.zh.md) 插件时，只要 `ctx.execHostPolicy.canSwitchHosts(session)` 因 Session 只能使用一台机器而为 false，Session 选定的执行主机就是 Agent 唯一的机器，该行改为给出该主机上的目录。
 
 -----
 
@@ -70,7 +70,7 @@ Host 在 `WORKING_DIRECTORY` 上下文顺序 100 处注册 `working-directory:cu
 
 - [工作目录](../../../docs/subsystems/working-directory.zh.md)——目录选择、恢复与模型上下文。
 - [`dsh-working-directory`](../../session/working-directory/README.zh.md)——本插件借以验证并读取目录的目录服务。
-- [`dsh-exec-host-policy`](../../experimental/exec-host-policy/README.zh.md)——执行主机选择与 `allowHostSwitch`。
+- [`dsh-exec-host-policy`](../../experimental/exec-host-policy/README.zh.md)——执行主机选择与 `canSwitchHosts`。
 - [context 组地图](../README.zh.md)——相邻的请求上下文包。
 
 -----
@@ -103,7 +103,7 @@ Current working directory: "<path>".
 <a id="known-limitations-and-deferred-work"></a>
 
 - **原始项目缺失**：Session 的目录与原始项目均不可用时，`ensure` 会拒绝，在[恢复或选定](../../session/working-directory/README.zh.md#known-limitations-and-deferred-work)某个目录之前，每个模型轮次都会失败。
-- **给出执行主机时也验证本地目录**：即使该行给出的是执行主机上的目录，插件也会对 Session 的本地目录调用 `ensure`。恢复会记录一条不带 `host` 的 `workspace-root/change`，这会选择本地主机，因此该行和之后的工具调用都回到本机。
+- **给出执行主机时也验证本地目录**：即使该行给出的是执行主机上的目录，插件也会对 Session 的本地目录调用 `ensure`。恢复会还原本地目录并保留所选的主机，因此该行和之后的工具调用仍留在那台主机上，而且恢复不排入通知。
 - **主机目录不会重新验证**：该行按选择记录给出执行主机上的目录；请求之前不会检查该目录是否仍存在于该主机上。
 
 <a id="dev-note"></a>

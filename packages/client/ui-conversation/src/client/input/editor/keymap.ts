@@ -1,19 +1,8 @@
 /**
- * Composer keymap over the Lexical command layer: menu arbitration
- * (arrows/escape/enter), prompt recall on draft-end arrows, space
- * adjudication, the Enter submit gesture, and paste routing. Registered at
- * CRITICAL priority so it decides before @lexical/plain-text's own
- * Enter/paste defaults; a handler returning false falls through to those
- * defaults (Shift+Enter's line break, ordinary spaces, text paste the bar
- * routes itself).
- *
- * IME guard: a composition-closing Enter/Space must not submit or adjudicate.
- * KeyboardEvent.isComposing covers most engines; Safari delivers the closing
- * keydown AFTER compositionend, so a root-element composition watch holds the
- * guard for 10ms more (the old textarea's proven window); keyCode
- * 229 is the legacy signal engines emit without isComposing.
- * The root's composition attribute suppresses placeholders until both the
- * native composition and the editor's final text reconciliation finish.
+ * Handles composer shortcuts before Lexical defaults. Let unclaimed keys fall through. Guard Enter and
+ * Space through IME completion, including Safari's delayed keydown and legacy key code 229. Keep
+ * placeholders hidden until text reconciliation finishes.
+ * @see [Shell and standard props](../../../../README.md#shell-and-standard-props)
  */
 import type { LexicalEditor } from 'lexical'
 import {

@@ -11,7 +11,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
-import { createDetachedSession, unsupportedInbox, unsupportedModel, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession, registerScopedAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import ExecHostRegistry from '@deepseek-ai/dsh-exec-host'
 import * as LocalExecHost from '@deepseek-ai/dsh-exec-host-local'
@@ -36,6 +36,7 @@ import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import * as ExecHostPolicy from '../src/index.ts'
+import type { AllowedHost } from '../src/index.ts'
 
 const daemon = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-exec-host/src/daemon-entry.ts'))
 
@@ -113,13 +114,21 @@ interface Booted {
   readonly remote: string
 }
 
-async function boot(): Promise<Booted> {
+/**
+ * Boot this plugin's row through the Loader over a local native root.
+ * @param options - style of the plugin row, and execution hosts to register beside `build`.
+ * @returns the context and the two directories the composition uses.
+ */
+async function boot(options: { style?: 'switch' | 'parameter' | 'prefix'; extraHosts?: readonly string[] } = {}): Promise<Booted> {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-exec-host-policy-loader-')))
   const local = join(root, 'local')
   const remote = join(root, 'remote')
   const { mkdir } = await import('node:fs/promises')
   await mkdir(local)
   await mkdir(remote)
+  const extra = (options.extraHosts ?? []).flatMap(handle => [
+    '- name: cordis:exec-host-local', '  config:', `    ${JSON.stringify({ handle, displayName: handle, cwd: remote, daemon })}`,
+  ])
   const modules = {
     'session-data': PersistedSessionDataService, 'session-projection': SessionProjectionRegistry, 'system-prompt': SystemPrompt,
     tools: ToolRuntime, agent: AgentRegistry,
@@ -147,9 +156,10 @@ async function boot(): Promise<Booted> {
     '- name: cordis:sandbox-policy', '  config:', '    mode: danger-full-access',
     '- name: cordis:exec-host',
     '- name: cordis:exec-host-local', '  config:', `    ${JSON.stringify({ handle: 'build', displayName: 'Build box', cwd: remote, daemon })}`,
+    ...extra,
     '- name: cordis:tool-registry-native',
     // The style applies to the root the row above selects, including after it reloads.
-    '- name: cordis:exec-host-policy', '  config:', '    allowHostSwitch: true',
+    '- name: cordis:exec-host-policy', ...options.style === undefined ? [] : ['  config:', `    style: ${options.style}`],
     '- name: cordis:local-only',
     '- name: cordis:independent',
     '- name: cordis:tool-fs-search', '  config:', '    sampleOverCapGlobResults: false',
@@ -168,17 +178,14 @@ async function boot(): Promise<Booted> {
   return { ctx, local, remote }
 }
 
-async function agent(ctx: Context): Promise<Agent> {
-  const id = brandString<SessionId>('exec-host-policy-loader')
-  const value: Agent = {
-    id, options: { provider: 'visual', model: 'vision-model' }, session: await createDetachedSession(ctx, { id }), model: unsupportedModel(), inbox: unsupportedInbox(),
-    status: 'idle', ctx: ctx.plugin(() => {}).ctx,
-    followup: () => {}, steer: () => {}, inject: () => {}, send: () => {}, cancel() {},
-    runMaintenance: task => task(new AbortController().signal),
-    whenIdle: () => Promise.resolve(),
-  }
-  await registerTestAgent(ctx, value)
-  return value
+/**
+ * Register an Agent whose Session may use the given machines.
+ * @param hosts - the Session's allowed hosts; this machine and the build host when omitted, so its model can switch between them.
+ */
+async function agent(ctx: Context, remote: string, hosts?: readonly AllowedHost[]): Promise<Agent> {
+  const session = await createDetachedSession(ctx, { id: brandString<SessionId>('exec-host-policy-loader') })
+  ctx.execHostPolicy.setAllowedHosts(session, hosts ?? [{ kind: 'local' }, { kind: 'exec-host', id: 'build', cwd: remote }])
+  return await registerScopedAgent(ctx, session, { provider: 'visual', model: 'vision-model' })
 }
 
 let nextCall = 0
@@ -241,7 +248,7 @@ async function fixtures(local: string, remote: string): Promise<void> {
 describe('tool execution hosts through real Loader composition', () => {
   it('runs read, write and edit on the selected host, refuses other tools there, and returns to this machine', async () => {
     const { ctx, local, remote } = await boot()
-    const owner = await agent(ctx)
+    const owner = await agent(ctx, remote)
     expect(ctx.tools.getAll().map(tool => tool.name)).toEqual(expect.arrayContaining(['read', 'write', 'edit', 'list_host', 'change_host', 'local_only']))
 
     const listed = await run(ctx, owner, 'list_host', {})
@@ -280,9 +287,32 @@ describe('tool execution hosts through real Loader composition', () => {
     expect(ctx.workingDirectory.get(owner.session)).toBe(local)
   }, 30_000)
 
+  it('refuses a call on this machine for a Session that may use the build host alone, before policy listeners run', async () => {
+    const { ctx, local, remote } = await boot()
+    const build: AllowedHost = { kind: 'exec-host', id: 'build', cwd: remote }
+    const owner = await agent(ctx, remote, [build])
+    const policed: string[] = []
+    ctx.on('tools/pre-execute', (exec, next) => { policed.push(exec.name); return next() })
+    // One machine leaves the model nothing to switch to.
+    expect(ctx.tools.get('list_host', owner)).toBeUndefined()
+    expect(ctx.tools.get('change_host', owner)).toBeUndefined()
+
+    const refused = await run(ctx, owner, 'write', { file_path: 'note.txt', content: 'never\n' })
+    expect(refused.result.isError && refused.result.error.info).toEqual({ name: 'HostNotAllowedError', code: 'HOST_NOT_ALLOWED' })
+    expect(refused.text).toBe('Error: Tool calls of this session cannot run on the local machine, host "local". Allowed hosts: "build".')
+    expect(policed).toEqual([])
+    expect(await exists(join(local, 'note.txt'))).toBe(false)
+
+    await ctx.execHostPolicy.setCurrentHost(owner, build)
+    expect((await run(ctx, owner, 'write', { file_path: 'note.txt', content: 'remote\n' })).result.isError).toBe(false)
+    expect(policed).toEqual(['write'])
+    expect(await readFile(join(remote, 'note.txt'), 'utf8')).toBe('remote\n')
+    expect(await exists(join(local, 'note.txt'))).toBe(false)
+  }, 30_000)
+
   it('runs a background command on the selected host and stops it there after the Session switched back', async () => {
     const { ctx, local, remote } = await boot()
-    const owner = await agent(ctx)
+    const owner = await agent(ctx, remote)
     expect((await run(ctx, owner, 'change_host', { host: 'build' })).result.isError).toBe(false)
 
     const exited = await run(ctx, owner, 'bash', {
@@ -315,7 +345,7 @@ describe('tool execution hosts through real Loader composition', () => {
 
   it('keeps calls on the selected host across a reload of the root plugin, and refuses calls while it is unloaded', async () => {
     const { ctx, local, remote } = await boot()
-    const owner = await agent(ctx)
+    const owner = await agent(ctx, remote)
     const rootRow = [...ctx.loader.entries()].find(entry => entry.options.name === 'cordis:tool-registry-native')!
     await rootRow.update({ disabled: true })
     // Without its base root the scope is unavailable; calls never fall back to local tools.
@@ -334,7 +364,7 @@ describe('tool execution hosts through real Loader composition', () => {
     const { ctx, local, remote } = await boot()
     await fixtures(local, remote)
     const before = await snapshot(local)
-    const owner = await agent(ctx)
+    const owner = await agent(ctx, remote)
     expect((await run(ctx, owner, 'change_host', { host: 'build' })).result.isError).toBe(false)
 
     expect((await run(ctx, owner, 'read', { file_path: 'note.txt' })).text).toContain('remote note')
@@ -386,4 +416,12 @@ describe('tool execution hosts through real Loader composition', () => {
     expect((await run(ctx, owner, 'local_only', {})).result.isError).toBe(false)
     expect(await snapshot(local)).toEqual(before)
   }, 60_000)
+
+  it('refuses a load whose prefixed names collide for execution hosts that no Session may use', async () => {
+    // The two handles normalize to one prefix. No Session lists either host, so the collision is visible only if the
+    // load validates every registered host rather than the local machine alone. Rows load concurrently, so the
+    // message names them in either order.
+    const named = /^execution hosts "(a\.b|a_b)" and "(a\.b|a_b)" both name their tools "a_b_<tool>"; change one execution host's handle$/
+    await expect(boot({ style: 'prefix', extraHosts: ['a.b', 'a_b'] })).rejects.toThrow(named)
+  })
 })

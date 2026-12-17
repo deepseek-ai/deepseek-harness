@@ -52,7 +52,7 @@ Extend the provided base class and implement three operations: one that decides 
 
 ### Recognizing condensed history
 
-Messages a backend wrote as summaries carry a stable marker, so any consumer can recognize condensed history after persistence or cloning without knowing which backend produced it. The marker is exported from the package root and from a Cordis-free subpath that client and wire programs can import.
+Messages a backend wrote as summaries carry a stable marker, so any consumer can recognize condensed history after persistence or cloning without knowing which backend produced it. Client programs import `CompactionCheckpointSource` and its `MessageSourceMap` entry from the type-only `./types` subpath; the Cordis-free `./checkpoint` subpath and the package root export the constructor and predicate for wire and host consumers.
 
 -----
 
@@ -101,7 +101,7 @@ The replacement sits inside the lock bracket, so a crash between `compaction/sta
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: abstract `CompactionEngine`, `CompactionTrigger`, `ManualCompactionError`, `ctx.compaction` merge |
-| [`src/types.ts`](src/types.ts) | `CompactionResult` and the declaration-merged `compaction/*` session events |
+| [`src/types.ts`](src/types.ts) | `CompactionCheckpointSource`, `CompactionResult`, and the declaration-merged `MessageSourceMap` / `compaction/*` session events (`./types` leaf) |
 | [`src/tool-pairing.ts`](src/tool-pairing.ts) | Per-session cut-balance cache behind the two boundary helpers |
 | [`src/checkpoint.ts`](src/checkpoint.ts) | Cordis-free checkpoint source constructor and predicate (`./checkpoint` leaf) |
 | [`src/brand.ts`](src/brand.ts) | `CompactionId` branded identity |

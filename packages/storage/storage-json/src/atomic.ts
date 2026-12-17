@@ -1,13 +1,7 @@
 /**
- * Atomic whole-file replacement for the JSON backend.
- *
- * Publish protocol: write a same-directory temp file, fsync it, then
- * `rename()` over the target. Rename is an atomic replace on POSIX and on
- * Windows (libuv maps it to `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING)`),
- * and replacement is the intended semantic here — unlike the session-log
- * backend's link()+unlink() no-clobber protocol, a unit file has exactly one
- * writer per process and last-write-wins is correct. After the rename the
- * parent directory is fsynced on POSIX so the new entry is crash-durable.
+ * Sync the temporary sibling before renaming it over the target and sync the parent directory afterward on
+ * POSIX. Each unit write intentionally replaces the previous version.
+ * @see [Observable behavior](../README.md#observable-behavior)
  * @module @deepseek-ai/dsh-storage-json/src/atomic
  */
 

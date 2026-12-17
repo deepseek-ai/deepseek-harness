@@ -1,5 +1,8 @@
 /** Local grouped navigation for installed plugins, built-in settings, and experimental extensions. */
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
+  type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode,
+} from 'react'
 import {
   IconChevronRightOutlineRegular, IconCloseFillRegular,
   IconPlusOutlineRegular, IconSearchOutlineRegular, PluginArtworkDefault,
@@ -7,6 +10,7 @@ import {
   Menu, Tooltip, type IconProps,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
+import { MINE_SIDEBAR_MAX, MINE_SIDEBAR_MIN } from './navigation-store.ts'
 import type { Translate } from './presentation.ts'
 import css from './MyPluginsWorkspace.module.css'
 import pageCss from './PluginManagerPage.module.css'
@@ -177,6 +181,107 @@ function collapsedEntries(group: MyPluginGroup, selected: string | undefined): r
   return [...trimmed, selectedEntry]
 }
 
+/** Step size (px) when resizing the plugin sidebar with arrow keys. */
+const SIDEBAR_KEY_STEP = 16
+
+/** Vertical resize handle along the sidebar's trailing edge, matching AppFrame's 8px hit strip. */
+function SidebarResizeHandle({
+  width, label, onMeasureWidth, onResize,
+}: {
+  readonly width: number
+  readonly label: string
+  readonly onMeasureWidth: () => number
+  readonly onResize: (nextWidth: number) => void
+}): ReactNode {
+  const drag = useRef<{
+    element: HTMLDivElement
+    id: number
+    startX: number
+    startWidth: number
+    latestX: number
+    frame: number | null
+  } | null>(null)
+  const resizeRef = useRef(onResize)
+  resizeRef.current = onResize
+
+  const stop = useCallback(() => {
+    const state = drag.current
+    if (state === null) return
+    drag.current = null
+    if (state.frame !== null) cancelAnimationFrame(state.frame)
+    if (state.element.hasPointerCapture(state.id)) state.element.releasePointerCapture(state.id)
+  }, [])
+  useEffect(() => stop, [stop])
+
+  const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || drag.current !== null) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    drag.current = {
+      element: event.currentTarget,
+      id: event.pointerId,
+      startX: event.clientX,
+      startWidth: onMeasureWidth(),
+      latestX: event.clientX,
+      frame: null,
+    }
+  }, [onMeasureWidth])
+
+  const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const state = drag.current
+    if (state === null || state.id !== event.pointerId) return
+    state.latestX = event.clientX
+    if (state.frame !== null) return
+    state.frame = requestAnimationFrame(() => {
+      state.frame = null
+      resizeRef.current(state.startWidth + (state.latestX - state.startX))
+    })
+  }, [])
+
+  const handlePointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const state = drag.current
+    if (state === null || state.id !== event.pointerId) return
+    if (event.clientX !== state.startX) resizeRef.current(state.startWidth + (event.clientX - state.startX))
+    stop()
+  }, [stop])
+
+  const handlePointerCancel = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (drag.current?.id === event.pointerId) stop()
+  }, [stop])
+
+  const handleKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const targets: Record<string, number> = {
+      ArrowLeft: width - SIDEBAR_KEY_STEP,
+      ArrowRight: width + SIDEBAR_KEY_STEP,
+      Home: MINE_SIDEBAR_MIN,
+      End: MINE_SIDEBAR_MAX,
+    }
+    const next = targets[event.key]
+    if (next === undefined) return
+    event.preventDefault()
+    resizeRef.current(next)
+  }, [width])
+
+  return (
+    <div
+      className={css.resizeHandle}
+      role="separator"
+      tabIndex={0}
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuemin={MINE_SIDEBAR_MIN}
+      aria-valuemax={MINE_SIDEBAR_MAX}
+      aria-valuenow={width}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
+      onLostPointerCapture={handlePointerCancel}
+      onKeyDown={handleKeyDown}
+    />
+  )
+}
+
 /**
  * Render grouped sidebar navigation with real-time label/package-name search and in-place group folding.
  * Retains the search query and expansion state across compact detail transitions.
@@ -185,6 +290,8 @@ function collapsedEntries(group: MyPluginGroup, selected: string | undefined): r
  */
 export function MyPluginsWorkspace({
   compact, hidden, loading, announceLoading = true, groups, selected, onSelect, t,
+  expandedGroups: controlledExpandedGroups, onToggleGroup, initialScrollTop = 0, onScrollTopChange,
+  sidebarWidth = null, onResizeSidebar,
 }: {
   readonly compact: boolean
   readonly hidden: boolean
@@ -195,9 +302,39 @@ export function MyPluginsWorkspace({
   readonly selected: string | undefined
   readonly onSelect: (id: string) => void
   readonly t: Translate
+  /** Controlled expanded group ids persisted across panel and tab switches. */
+  readonly expandedGroups?: ReadonlySet<string>
+  /** Toggle a persisted group's expanded state. */
+  readonly onToggleGroup?: (groupId: string) => void
+  /** Initial sidebar scroll offset restored once real entries load. */
+  readonly initialScrollTop?: number
+  /** Persist the sidebar scroll offset when the navigation rail unmounts. */
+  readonly onScrollTopChange?: (scrollTop: number) => void
+  /** Current persisted desktop sidebar width, or null for the default minimum width. */
+  readonly sidebarWidth?: number | null
+  /** Persist a resized desktop sidebar width. */
+  readonly onResizeSidebar?: (width: number) => void
 }): ReactNode {
-  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set())
+  const [localExpandedGroups, setLocalExpandedGroups] = useState<ReadonlySet<string>>(() => new Set())
+  const expandedGroups = controlledExpandedGroups ?? localExpandedGroups
   const [query, setQuery] = useState('')
+  const shellRef = useRef<HTMLDivElement>(null)
+  const navigationRef = useRef<HTMLElement>(null)
+  const currentWidth = sidebarWidth ?? MINE_SIDEBAR_MIN
+  const measureWidth = useCallback((): number => {
+    const measured = (shellRef.current as HTMLDivElement).getBoundingClientRect().width
+    return measured > 0 ? measured : currentWidth
+  }, [currentWidth])
+  const scrollTopRef = useRef(initialScrollTop)
+  const scrollRestored = useRef(false)
+  const onScrollTopChangeRef = useRef(onScrollTopChange)
+  onScrollTopChangeRef.current = onScrollTopChange
+  useLayoutEffect(() => {
+    if (loading || scrollRestored.current) return
+    scrollRestored.current = true
+    if (initialScrollTop > 0) (navigationRef.current as HTMLElement).scrollTop = initialScrollTop
+  }, [loading, initialScrollTop])
+  useLayoutEffect(() => () => { onScrollTopChangeRef.current?.(scrollTopRef.current) }, [])
   const groupIndexes = useMemo(() => groups.map(group => ({
     group,
     index: new TextSearchIndex(group.entries, entry => ({
@@ -219,6 +356,7 @@ export function MyPluginsWorkspace({
 
   return (
     <div
+      ref={shellRef}
       className={css.navigationShell}
       hidden={hidden}
       data-mobile={compact || undefined}
@@ -234,12 +372,14 @@ export function MyPluginsWorkspace({
       }}
     >
       <nav
+        ref={navigationRef}
         className={css.navigation}
         hidden={hidden}
         data-mobile={compact || undefined}
         data-quiet-bars={!barsVisible || undefined}
         aria-label={t('mineNavigation')}
         aria-busy={loading}
+        onScroll={(event) => { scrollTopRef.current = event.currentTarget.scrollTop }}
       >
         <div className={css.searchField}>
           <span className={css.searchLeading} aria-hidden="true"><IconSearchOutlineRegular size={11} /></span>
@@ -320,7 +460,11 @@ export function MyPluginsWorkspace({
                   aria-expanded={expanded}
                   aria-controls={listId}
                   onClick={() => {
-                    setExpandedGroups((value) => {
+                    if (onToggleGroup !== undefined) {
+                      onToggleGroup(group.id)
+                      return
+                    }
+                    setLocalExpandedGroups((value) => {
                       const next = new Set(value)
                       if (next.has(group.id)) next.delete(group.id)
                       else next.add(group.id)
@@ -335,6 +479,14 @@ export function MyPluginsWorkspace({
           )
         })}
       </nav>
+      {!compact && onResizeSidebar !== undefined && (
+        <SidebarResizeHandle
+          width={currentWidth}
+          label={t('mineResizeSidebar')}
+          onMeasureWidth={measureWidth}
+          onResize={onResizeSidebar}
+        />
+      )}
     </div>
   )
 }

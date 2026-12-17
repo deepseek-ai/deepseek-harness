@@ -1,14 +1,17 @@
 /**
  * The hosts a Session's tool calls may run on and the one they run on, exposed to other Host plugins. A Host plugin
- * records both on behalf of a person; the switch style then runs the Session's calls on the current host until the
- * model or a Host plugin selects another.
+ * records both on behalf of a person. Tool calls run on no other machine: the switch style runs them on the current
+ * host until the model or a Host plugin selects another, and the other styles let each call name its host. The tool
+ * calls of a PTC program run on the machine of its `run_code` call; the program's own code runs in the PTC runtime
+ * on the local machine, which the list does not limit.
  * @module
  */
 
 import { Service, type Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
-import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
+import type { WorkingDirectoryHost, WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
 import type { ExecHostAliases } from './aliases.ts'
 import { sameMachine, type AllowedHost, type ExecHostSelection } from './selection.ts'
 
@@ -28,27 +31,21 @@ export class ExecHostSelectionError extends HarnessError {
 }
 
 /**
- * Reads and records the hosts a Session's tool calls may run on and the one they run on, and reports whether the
- * model can switch hosts. No operation contacts a host.
+ * Reads and records the hosts a Session's tool calls may run on and the one they run on, and reports whether its
+ * model can reach more than one of them. No operation contacts a host.
  */
 export class ExecHostPolicyService extends Service {
   /**
    * @param ctx - context owning the service registration.
    * @param aliases - name of the local host.
    * @param store - the per-Session list and the selection every switch-style call reads.
-   * @param workingDirectory - the Session's local directory, which a selection keeps.
-   * @param allowHostSwitch - whether the model can switch hosts with `change_host`.
+   * @param workingDirectory - the service that records a selection and keeps the Session's local directory.
    */
   constructor(
     ctx: Context,
     private readonly aliases: Pick<ExecHostAliases, 'localAlias'>,
     private readonly store: ExecHostSelection,
-    private readonly workingDirectory: Pick<WorkingDirectoryService, 'get'>,
-    /**
-     * Whether the model can switch hosts with `change_host`. Plugins that build model context read it: when it can,
-     * they name the host of each path; when it cannot, a selected execution host is the agent's only machine.
-     */
-    readonly allowHostSwitch: boolean,
+    private readonly workingDirectory: Pick<WorkingDirectoryService, 'setHost'>,
   ) {
     super(ctx, 'execHostPolicy')
   }
@@ -56,6 +53,21 @@ export class ExecHostPolicyService extends Service {
   /** Name the model uses for the local host. */
   get localAlias(): string {
     return this.aliases.localAlias
+  }
+
+  /**
+   * Read whether the model of one Session can run tool calls on more than one machine: with `change_host` in the
+   * switch style, the host argument in the parameter style, or prefixed tools in the prefix style. Plugins that
+   * build model context read it: when the model can, they name the host of each path; when it cannot, a selected
+   * execution host is the Agent's only machine. The answer is the length of the Session's allowed hosts alone, not
+   * the machine its calls run on. With one listed machine the switch style offers neither host tool, so while the
+   * selection is outside the list, the calls that follow it are refused until a Host operation selects the listed
+   * machine; the parameter and prefix styles decide each call by its host argument or prefixed name.
+   * @param session - Session whose allowed hosts decide.
+   * @returns whether the Session's allowed hosts hold more than one machine.
+   */
+  canSwitchHosts(session: Session): boolean {
+    return this.store.severalMachines(session)
   }
 
   /**
@@ -70,7 +82,8 @@ export class ExecHostPolicyService extends Service {
   /**
    * Replace the machines one Session's tool calls may run on. The call records the list and nothing else: it
    * contacts no host, checks neither that an execution host is registered nor that its directory exists, and leaves
-   * the host the Session's calls run on unchanged. A caller that takes a host or a directory from outside this
+   * the host the Session's calls run on unchanged, so calls on a machine the new list lacks are refused until
+   * {@link setCurrentHost} or the model selects a listed one. A caller that takes a host or a directory from outside this
    * process checks it before this call. A list equal to the recorded one, with the same machines and directories in
    * the same order, records nothing.
    * @param session - Session whose list changes.
@@ -101,22 +114,28 @@ export class ExecHostPolicyService extends Service {
   }
 
   /**
-   * Run one Session's following tool calls on one machine. The call contacts no host, checks no directory, and
-   * does not consult the Session's allowed hosts; the Session's local working directory is kept. A Session whose
-   * calls already run on that machine, in that directory for an execution host, records nothing, also when it has
-   * used the worktree plugin.
-   * @param session - Session whose selection changes.
-   * @param host - the local machine, or an execution host with an `id` of at least one character and the absolute
-   *   directory relative paths resolve against there, which is recorded as given.
-   * @throws ExecHostSelectionError when the execution host's `id` is empty; nothing is recorded.
-   * @throws WorktreeSessionError when the Session has used the worktree plugin, whose checkouts are local
-   *   directories; nothing is recorded.
+   * Run one Session's following tool calls on one of the machines it may use. The call contacts no host and checks
+   * no directory. It records the selection through `ctx.workingDirectory.setHost()`, which keeps the Session's local
+   * working directory and orders the call with the Session's directory moves. A Session whose calls already run on
+   * that listed machine, in that directory for an execution host, records nothing. The machine must be in the
+   * Session's allowed hosts: the call changes the selection and never the list.
+   * @param agent - Agent of the Session whose selection changes.
+   * @param host - the local machine, or an execution host the Session's allowed hosts hold, with the absolute
+   *   directory relative paths resolve against there. The directory is recorded as given and may differ from the
+   *   one the list names.
+   * @param signal - cancellation before the selection is recorded.
+   * @throws ExecHostSelectionError when the Session's allowed hosts do not hold the machine; nothing is recorded.
+   * @throws the rejection of a `working-directory/access` listener, for example the worktree plugin's
+   *   `WORKTREE_HOST_UNSUPPORTED` while the Session's directory is in a worktree; nothing is recorded.
    */
-  setCurrentHost(session: Session, host: AllowedHost): void {
-    if (host.kind === 'exec-host' && host.id === '') throw new ExecHostSelectionError('an execution host needs an id')
-    let target: { readonly host: string; readonly cwd: string } | undefined
-    if (host.kind === 'exec-host') target = { host: host.id, cwd: host.cwd }
-    this.store.select(session, this.workingDirectory.get(session), target)
+  async setCurrentHost(agent: Agent, host: AllowedHost, signal?: AbortSignal): Promise<void> {
+    const allowed = this.store.allowed(agent.session)
+    if (!allowed.some(entry => sameMachine(entry, host))) {
+      throw new ExecHostSelectionError(`tool calls of this Session cannot run on ${nameOf(host)}; allowed hosts: ${allowed.map(nameOf).join(', ')}`)
+    }
+    let target: WorkingDirectoryHost | null = null
+    if (host.kind !== 'local') target = { id: host.id, cwd: host.cwd }
+    await this.workingDirectory.setHost(agent, target, signal)
   }
 }
 

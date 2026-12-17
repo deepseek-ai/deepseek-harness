@@ -70,7 +70,7 @@ export function registerCliPathContext(ctx: Context, name: string, cli: CliPathC
     interpolate: false,
     text: ({ agent }) => {
       if (ready !== undefined && !ready()) return ''
-      if (agent === undefined || ctx.get('execHostPolicy')?.allowHostSwitch !== false) return text
+      if (agent === undefined || ctx.get('execHostPolicy')?.canSwitchHosts(agent.session) !== false) return text
       // The CLI is on this machine, which an Agent whose only machine is a selected execution host does not reach.
       if (ctx.get('workingDirectory')?.host(agent.session) === undefined) return text
       return ''

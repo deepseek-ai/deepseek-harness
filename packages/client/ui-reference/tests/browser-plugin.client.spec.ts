@@ -761,6 +761,39 @@ describe('pick and codec', () => {
     expect(stat).not.toHaveBeenCalled()
   })
 
+  it('writes settled picks against the selected execution host cwd while keeping drill text relative', async () => {
+    const stat = vi.fn<PathStat>(() => new Promise(() => {}))
+    const { ctx, source, sessions } = await bench(undefined, undefined, {}, {}, stat)
+    await sessions.updateSummary(session.sessionId, { cwd: '/local' })
+    await sessions.setProjection(session.sessionId, 'workingDirectory', '/local')
+    await sessions.setProjection(session.sessionId, 'workingDirectoryHost', { id: 'build', cwd: '/srv/remote' })
+    const [directory, file] = await source.candidates(session, request(''))
+    expect(pick(source, directory!)).toEqual({
+      insert: {
+        source: 'reference',
+        ref: '@/srv/remote/src/',
+        label: 'src/',
+        appearance: 'folder',
+        clipboardText: '@/srv/remote/src/',
+      },
+    })
+    expect(pick(source, file!)).toEqual({
+      insert: {
+        source: 'reference',
+        ref: '@"/srv/remote/docs/a b.md"',
+        label: 'a b.md',
+        appearance: 'file',
+        clipboardText: '@"/srv/remote/docs/a b.md"',
+      },
+    })
+    expect(drill(source, directory!)).toEqual({ text: '@src/', continue: true })
+    expect(injectedPresence(ctx, 'folder')(session.sessionId).keyedHooks
+      .pathPresence('/srv/remote/src/').getSnapshot()).toBe('present')
+    expect(injectedPresence(ctx, 'file')(session.sessionId).keyedHooks
+      .pathPresence('/srv/remote/docs/a b.md').getSnapshot()).toBe('present')
+    expect(stat).not.toHaveBeenCalled()
+  })
+
   it('keeps the listed spelling when the absolute path cannot be written as a mention', async () => {
     const { source, sessions } = await bench()
     await sessions.updateSummary(session.sessionId, { cwd: '/work"space' })

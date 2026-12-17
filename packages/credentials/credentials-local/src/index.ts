@@ -1,37 +1,8 @@
 /**
- * File-backed credentials provider over `$DSH_HOME/.credentials.yaml`, layered
- * over the environment in this precedence order:
- *
- * ```text
- * $DSH_HOME/.credentials.yaml        (provider-managed, written by set/unset)
- * > inherited process environment    (fallback; this provider never writes it)
- * > <invocation cwd>/.env            (fallback; this provider never writes it)
- * > $DSH_HOME/.env                   (fallback; this provider never writes it)
- * ```
- *
- * The managed store wins because a credential the user explicitly saved in
- * the product must take effect consistently for every provider. The launch
- * environment, CI secrets included, applies only while the file stores no
- * value for the reference. See
- * `.agents/notes/implemented/architecture/2026-10-09-stored-credential-precedence.md`.
- *
- * The invoking project may supply a key, because the product trusts the
- * project it is launched in. It ranks below the managed store, so a key stored
- * through the Models page is never displaced by one a checkout happens to carry.
- *
- * The file is the provider-managed writable source: every write re-reads the
- * document under a cross-process writer lock before patching only its own key
- * — comments and the formatting of every untouched entry survive — external
- * edits hot-publish through the seam, and each reload replaces the snapshot
- * wholesale so a deleted entry never lingers in memory.
- *
- * The document holds credentials, which is why `refs` is a strict
- * `CredentialRef`-to-string mapping rather than a dotenv file; a foreign
- * top-level key another tool wrote is kept but resolves nothing: a store the
- * Harness owns and never materializes into the environment cannot also serve
- * as the user's environment layer; a store that doubled as the environment
- * layer would shadow non-secret entries behind its precedence, making them
- * silently unreachable.
+ * Resolves credentials from the managed file before checking the environment and dotenv files. Only the
+ * managed file is writable. Re-read it under the writer lock before patching a key and replace the full
+ * snapshot on reload.
+ * @see [Where keys come from](../README.md#where-keys-come-from)
  * @module @deepseek-ai/dsh-credentials-local
  */
 

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Werkzeug-Ausführungshosts",
-    "description": "Lässt das Modell Dateiwerkzeuge auf einem anderen registrierten Ausführungshost ausführen."
+    "description": "Beschränkt die Werkzeugaufrufe einer Sitzung auf die für sie hinzugefügten Ausführungshosts und lässt das Modell zwischen ihnen wechseln."
   }
 }

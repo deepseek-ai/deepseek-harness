@@ -24,7 +24,7 @@
       "path": "../../api/gateway/tsconfig.host.json"
     },
     {
-      "path": "../../client/modules"
+      "path": "../../client/modules/tsconfig.host.json"
     },
     {
       "path": "../../client/connection/tsconfig.host.json"
@@ -33,7 +33,7 @@
       "path": "../../client/file-upload/tsconfig.host.json"
     },
     {
-      "path": "../../host/webserver"
+      "path": "../../host/webserver/tsconfig.host.json"
     },
     {
       "path": "../../util/crypto"

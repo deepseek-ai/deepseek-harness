@@ -8,7 +8,7 @@
  * the page declares.
  */
 
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import type { PluginInstallFailureKind, Registry } from '@deepseek-ai/dsh-api-remotes/client'
 import {
   Button, focusWithoutRing, IconArrowBigUpOutlineRegular, IconCheckCircleFillRegular, IconChevronDownOutlineRegular,
@@ -380,6 +380,19 @@ function RowsSection({ rows, t, resolveText, toggle, configure }: {
   )
 }
 
+/** Center a highlighted sidebar entry inside its scroll rail without disturbing the detail pane. */
+function scrollHighlightedEntry(rail: HTMLElement, entry: Element): void {
+  if (rail.hasAttribute('data-mobile')) {
+    if (typeof entry.scrollIntoView === 'function') entry.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    return
+  }
+  const entryRect = entry.getBoundingClientRect()
+  const railRect = rail.getBoundingClientRect()
+  const target = Math.max(0, rail.scrollTop + entryRect.top - railRect.top - (rail.clientHeight - entryRect.height) / 2)
+  if (typeof rail.scrollTo === 'function') rail.scrollTo({ top: target, behavior: 'smooth' })
+  else rail.scrollTop = target
+}
+
 /** Version and package facts; unavailable files retain their recorded dependency spec. */
 function PackageFacts({ pkg, t }: { readonly pkg: PackageView; readonly t: Translate }): ReactNode {
   return (
@@ -682,7 +695,7 @@ function PackageDetail({
   useEffect(() => {
     document.load(document.name, document.version, document.language, document.fromNpm)
   }, [documentKey, document.details])
-  const canUseOfficialPreview = pkg.official || CONNECTOR_BUNDLES.includes(pkg.name)
+  const canUseOfficialPreview = pkg.official || CONNECTOR_BUNDLES.some(bundle => bundle === pkg.name)
   const officialPreview = canUseOfficialPreview ? officialPreviewFile(pkg.name, document.language) : undefined
   const officialPreviewSrc = officialPreview === undefined
     ? undefined
@@ -1631,6 +1644,13 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const state = props.usePluginManager(snapshot => snapshot)
   const ledger = props.useConfigLedger(snapshot => snapshot)
   const detailTabs = props.useStore(storeState => storeState.detailTabs)
+  const expandedGroupIds = props.useStore(storeState => storeState.expandedGroups)
+  const expandedGroups = useMemo(() => new Set(expandedGroupIds), [expandedGroupIds])
+  const navScrollTop = props.useStore(storeState => storeState.navScrollTop)
+  const detailScrollTop = props.useStore(storeState => storeState.detailScrollTop)
+  const sidebarWidth = props.useStore(storeState => storeState.sidebarWidth)
+  const detailScrollRef = useRef(detailScrollTop)
+  const detailScrollRestored = useRef(false)
   const tabs = props.usePluginTabs(snapshot => snapshot)
   const sections = props.useSections(snapshot => snapshot)
   const bundleDetails = props.useBundleDetails(snapshot => snapshot)
@@ -1649,6 +1669,10 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     const changed = previousMineView.current !== rememberedView
     previousMineView.current = rememberedView
     if (!changed) return
+    if (!mineCompact) {
+      detailScrollRef.current = 0
+      ;(pageBody.current as HTMLDivElement).scrollTop = 0
+    }
     if (rememberedView.kind === 'list' || rememberedView.kind === 'empty') {
       setMineMobileDetail(false)
       return
@@ -1674,12 +1698,15 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     if (target !== null) focusWithoutRing(target, { preventScroll: true })
   }, [mineCompact, mineMobileDetail])
 
-  // Installation highlights visible sidebar entries without changing the user's current tab.
+  // Installation highlights visible sidebar entries without changing the user's current tab or detail scroll.
   const { highlight, clearHighlight } = { highlight: state.highlight, clearHighlight: props.clearHighlight }
   useEffect(() => {
     if (highlight === null) return
-    const entry = document.querySelector(`[data-plugin-package="${highlight}"]`)
-    if (entry !== null && typeof entry.scrollIntoView === 'function') entry.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    const rail = mineWorkspace.current?.querySelector<HTMLElement>('nav') ?? null
+    if (rail !== null && !rail.hidden) {
+      const entry = rail.querySelector(`[data-plugin-package="${highlight}"]`)
+      if (entry !== null) scrollHighlightedEntry(rail, entry)
+    }
     const timer = setTimeout(clearHighlight, HIGHLIGHT_MS)
     return () => { clearTimeout(timer) }
   }, [highlight, clearHighlight])
@@ -1711,6 +1738,23 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const loaded = state.status === 'ready' || state.status === 'error'
   const refreshing = state.refreshStatus === 'refreshing'
   const onInstalled = tab === INSTALLED_TAB
+
+  useLayoutEffect(() => {
+    if (!onInstalled || mineCompact) {
+      detailScrollRestored.current = false
+      return
+    }
+    if (!loaded || detailScrollRestored.current) return
+    detailScrollRestored.current = true
+    detailScrollRef.current = detailScrollTop
+    const body = pageBody.current as HTMLDivElement
+    body.scrollTop = detailScrollTop
+  }, [onInstalled, mineCompact, loaded, detailScrollTop])
+
+  useLayoutEffect(() => {
+    if (!onInstalled || mineCompact) return
+    return () => { props.actions.setDetailScrollTop(detailScrollRef.current) }
+  }, [onInstalled, mineCompact, props.actions])
   const view = rememberedView
   const showPendingLanding = (state.status === 'idle' || state.status === 'loading')
     && (view.kind === 'list' || view.kind === 'empty')
@@ -2091,7 +2135,14 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
 
   return (
     <section className={css.page} data-plugin-panel aria-busy={state.status === 'loading' || refreshing}>
-      <div className={css.pageBody} ref={pageBody} data-plugin-body>
+      <div
+        className={css.pageBody}
+        ref={pageBody}
+        data-plugin-body
+        onScroll={(event) => {
+          if (onInstalled && !mineCompact) detailScrollRef.current = event.currentTarget.scrollTop
+        }}
+      >
         {tabPage === undefined && (
           <div
             className={`${css.pageBar} ${css.pageBarWorkspace}${tabs.length > 0 ? ` ${css.pageBarWithTabs}` : ''}`}
@@ -2178,6 +2229,9 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
             ref={mineWorkspace}
             className={`${my.workspace} ${css.myWorkspace}`}
             data-compact={mineCompact || undefined}
+            style={!mineCompact && sidebarWidth !== null
+              ? { '--mine-sidebar-width': `${String(sidebarWidth)}px` } as CSSProperties
+              : undefined}
             {...installedPanel}
           >
             {!showEmptyNotice && (
@@ -2189,6 +2243,12 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                 groups={mineGroups}
                 selected={mineSelected}
                 onSelect={selectMine}
+                expandedGroups={expandedGroups}
+                onToggleGroup={props.actions.toggleGroup}
+                initialScrollTop={navScrollTop}
+                onScrollTopChange={props.actions.setNavScrollTop}
+                sidebarWidth={sidebarWidth}
+                onResizeSidebar={props.actions.setSidebarWidth}
                 t={t}
               />
             )}

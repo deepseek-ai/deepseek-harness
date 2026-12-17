@@ -1,14 +1,7 @@
 /**
- * The model-facing `read_image` tool commits a PNG/JPEG/WebP/GIF file. A path
- * without a file extension is identified from its file signature, while the
- * attachment service's full decode stays authoritative. The files of the call's
- * execution host (`ctx.fs` locally) own path resolution and read access; names only
- * declare media type.
- *
- * The route gate is deliberately stricter than the host upload preflight. An
- * image-reading tool is useful only when the exact calling route can inspect
- * its result, so unknown capability refuses instead of relying on an adapter
- * failure after filesystem and attachment work.
+ * Check that the calling route can inspect images before reading files. Refuse unknown capability.
+ * Signatures identify extensionless input but the attachment decoder makes the final format decision.
+ * @see [Image read result](../README.md#image-read-result)
  * @module @deepseek-ai/dsh-tool-fs/src/read-image
  */
 

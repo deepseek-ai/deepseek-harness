@@ -1,6 +1,6 @@
 /**
  * The `execHostPolicy` service a Host plugin uses to record the hosts a Session may use and the one its tool calls
- * run on, and the `allowHostSwitch` setting that decides whether the model also reaches `change_host`.
+ * run on, and its answer to whether a Session's model can reach more than one machine.
  */
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -8,16 +8,15 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
-import { createUnpublishedSession, MemorySessionDataService, unsupportedInbox, unsupportedModel, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService, registerScopedAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import ExecHostRegistry from '@deepseek-ai/dsh-exec-host'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
-import type {} from '@deepseek-ai/dsh-experimental-worktree'
+import SessionStore, { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { defineTool, type ToolHostTarget } from '@deepseek-ai/dsh-tools'
-import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { HarnessError, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
@@ -40,9 +39,11 @@ afterEach(async () => {
 })
 
 async function boot(config: Partial<ExecHostPolicy.Config> = {}): Promise<Context> {
-  directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-exec-host-policys-')))
+  directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-exec-host-policy-')))
   const ctx = new Context()
   context = ctx
+  // Sessions are entered in a store, so their appended events are published as an Agent loop's are.
+  await ctx.plugin(SessionStore)
   await ctx.plugin(MemorySessionDataService)
   LOCAL = directory
   await ctx.plugin(SessionProjectionRegistry)
@@ -59,16 +60,8 @@ async function boot(config: Partial<ExecHostPolicy.Config> = {}): Promise<Contex
 }
 
 async function agent(ctx: Context): Promise<Agent> {
-  const id = brandString<SessionId>(`exec-host-policys-agent-${++nextCall}`)
-  const value: Agent = {
-    id, options: {}, session: await createUnpublishedSession(ctx, { id }), model: unsupportedModel(), inbox: unsupportedInbox(),
-    status: 'idle', ctx: ctx.plugin(() => {}).ctx,
-    followup: () => {}, steer: () => {}, inject: () => {}, send: () => {}, cancel() {},
-    runMaintenance: task => task(new AbortController().signal),
-    whenIdle: () => Promise.resolve(),
-  }
-  await registerTestAgent(ctx, value)
-  return value
+  const id = brandString<SessionId>(`exec-host-policy-agent-${++nextCall}`)
+  return await registerScopedAgent(ctx, await createLiveSession(ctx, { id }))
 }
 
 /** A tool that records the target of each call. */
@@ -92,21 +85,31 @@ const selections = (owner: Agent) => owner.session.snapshotEvents().flatMap((eve
   return [host === undefined ? { host: null } : { host: host.id, cwd: host.cwd }]
 })
 
-describe('allowHostSwitch', () => {
-  it('offers no model tool by default and reports that to other plugins, keeping Host selection available', async () => {
-    const ctx = await boot()
-    expect(ctx.tools.get('change_host')).toBeUndefined()
-    expect(ctx.tools.get('list_host')).toBeUndefined()
-    expect(ctx.execHostPolicy.allowHostSwitch).toBe(false)
-    expect(ctx.execHostPolicy.localAlias).toBe('local')
+describe('canSwitchHosts', () => {
+  it('reports that the model can switch hosts once a Session may use more than one machine, and the local alias', async () => {
+    const ctx = await boot({ localAlias: 'here' })
+    const owner = await agent(ctx)
+    expect(ctx.execHostPolicy.localAlias).toBe('here')
+    expect(ctx.execHostPolicy.canSwitchHosts(owner.session)).toBe(false)
+    expect(ctx.tools.get('change_host', owner)).toBeUndefined()
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [{ kind: 'local' }, { kind: 'exec-host', id: 'build', cwd: directory! }])
+    expect(ctx.execHostPolicy.canSwitchHosts(owner.session)).toBe(true)
+    expect(ctx.tools.get('change_host', owner)).toBeDefined()
+    // One execution host alone is the Agent's only machine.
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [{ kind: 'exec-host', id: 'build', cwd: directory! }])
+    expect(ctx.execHostPolicy.canSwitchHosts(owner.session)).toBe(false)
+    expect(ctx.tools.get('change_host', owner)).toBeUndefined()
   })
 
-  it('offers both model tools when enabled and reports that to other plugins', async () => {
-    const ctx = await boot({ allowHostSwitch: true, localAlias: 'here' })
-    expect(ctx.tools.get('change_host')).toBeDefined()
-    expect(ctx.tools.get('list_host')).toBeDefined()
-    expect(ctx.execHostPolicy.allowHostSwitch).toBe(true)
-    expect(ctx.execHostPolicy.localAlias).toBe('here')
+  it.each(['parameter', 'prefix'] as const)('reports the same in the %s style, where each call names its host', async (style) => {
+    const ctx = await boot({ style })
+    const owner = await agent(ctx)
+    const hosts: AllowedHost[] = [{ kind: 'exec-host', id: 'build', cwd: directory! }, { kind: 'local' }]
+    ctx.execHostPolicy.setAllowedHosts(owner.session, hosts)
+    expect(ctx.execHostPolicy.allowedHosts(owner.session)).toEqual(hosts)
+    expect(ctx.execHostPolicy.canSwitchHosts(owner.session)).toBe(true)
+    // The style registers no host tool; the model names the host in each call.
+    expect(ctx.tools.get('change_host', owner)).toBeUndefined()
   })
 })
 
@@ -120,8 +123,6 @@ const LOCAL_HOST: AllowedHost = { kind: 'local' }
 const build = (cwd: string): AllowedHost => ({ kind: 'exec-host', id: 'build', cwd })
 
 describe('execHostPolicy service', () => {
-  const worktree = { path: '/checkouts/a', branch: 'a', baseCommit: 'b', repositoryRoot: '/local/project' }
-
   it('allows the local machine alone, where the calls run, before anything is recorded', async () => {
     const ctx = await boot()
     const owner = await agent(ctx)
@@ -170,17 +171,6 @@ describe('execHostPolicy service', () => {
     expect(ctx.execHostPolicy.allowedHosts(owner.session)).toEqual([LOCAL_HOST])
   })
 
-  it('refuses a current host without a handle, recording nothing', async () => {
-    const ctx = await boot()
-    const owner = await agent(ctx)
-    expect(() => { ctx.execHostPolicy.setCurrentHost(owner.session, { kind: 'exec-host', id: '', cwd: directory! }) })
-      .toThrow(expect.objectContaining({
-        name: 'ExecHostSelectionError', code: 'EXEC_HOST_SELECTION_INVALID', message: 'an execution host needs an id',
-      }))
-    expect(selections(owner)).toEqual([])
-    expect(ctx.execHostPolicy.currentHost(owner.session)).toEqual(LOCAL_HOST)
-  })
-
   it('accepts an unregistered host, a host named as the local one, and a directory no host has, without contacting a host', async () => {
     const ctx = await boot()
     const owner = await agent(ctx)
@@ -192,7 +182,7 @@ describe('execHostPolicy service', () => {
     ]
     ctx.execHostPolicy.setAllowedHosts(owner.session, hosts)
     expect(ctx.execHostPolicy.allowedHosts(owner.session)).toEqual(hosts)
-    ctx.execHostPolicy.setCurrentHost(owner.session, down)
+    await ctx.execHostPolicy.setCurrentHost(owner, down)
     expect(ctx.execHostPolicy.currentHost(owner.session)).toEqual(down)
     expect(open).not.toHaveBeenCalled()
   })
@@ -203,15 +193,15 @@ describe('execHostPolicy service', () => {
     const bound = probe(ctx)
     const nested = join(directory!, 'nested')
     ctx.execHostPolicy.setAllowedHosts(owner.session, [LOCAL_HOST, build(directory!)])
-    ctx.execHostPolicy.setCurrentHost(owner.session, build(directory!))
+    await ctx.execHostPolicy.setCurrentHost(owner, build(directory!))
     expect(ctx.execHostPolicy.currentHost(owner.session)).toEqual(build(directory!))
     expect(ctx.workingDirectory.host(owner.session)).toEqual({ id: 'build', cwd: directory })
     await callProbe(ctx, owner)
     // The directory may differ from the one the list names; the list stays as recorded.
-    ctx.execHostPolicy.setCurrentHost(owner.session, build(nested))
+    await ctx.execHostPolicy.setCurrentHost(owner, build(nested))
     expect(ctx.execHostPolicy.currentHost(owner.session)).toEqual(build(nested))
     await callProbe(ctx, owner)
-    ctx.execHostPolicy.setCurrentHost(owner.session, LOCAL_HOST)
+    await ctx.execHostPolicy.setCurrentHost(owner, LOCAL_HOST)
     expect(ctx.execHostPolicy.currentHost(owner.session)).toEqual(LOCAL_HOST)
     await callProbe(ctx, owner)
     expect(bound).toEqual([{ id: 'build', cwd: directory }, { id: 'build', cwd: nested }, undefined])
@@ -221,26 +211,34 @@ describe('execHostPolicy service', () => {
     expect(owner.session.snapshotEvents().flatMap(event => event.type === 'workspace-root/change' ? [event.data.cwd] : [])).toEqual([LOCAL, LOCAL, LOCAL])
   })
 
-  it('records nothing when the calls already run there, before any other check', async () => {
+  it('records nothing when the calls already run on that listed machine', async () => {
     const ctx = await boot()
     const owner = await agent(ctx)
-    ctx.execHostPolicy.setCurrentHost(owner.session, LOCAL_HOST)
+    await ctx.execHostPolicy.setCurrentHost(owner, LOCAL_HOST)
     expect(selections(owner)).toEqual([])
+    // A selection the list does not hold is refused, also while the calls stay there.
     owner.session.append('workspace-root/change', { cwd: LOCAL, host: { id: 'build', cwd: directory! } })
-    ctx.execHostPolicy.setCurrentHost(owner.session, build(directory!))
+    await expect(ctx.execHostPolicy.setCurrentHost(owner, build(directory!))).rejects.toThrow('cannot run on host "build"')
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [LOCAL_HOST, build(directory!)])
+    await ctx.execHostPolicy.setCurrentHost(owner, build(directory!))
     expect(selections(owner)).toEqual([{ host: 'build', cwd: directory }])
-    // A Session that used the worktree plugin is not refused either while its calls stay where they run.
-    const checkedOut = await agent(ctx)
-    appendPluginRecord(checkedOut.session, 'plugin:worktree/created', worktree)
-    ctx.execHostPolicy.setCurrentHost(checkedOut.session, LOCAL_HOST)
-    expect(selections(checkedOut)).toEqual([])
+    // The same selection again records nothing.
+    await ctx.execHostPolicy.setCurrentHost(owner, build(directory!))
+    expect(selections(owner)).toEqual([{ host: 'build', cwd: directory }])
   })
 
-  it('selects a machine without consulting the allowed hosts, which limit nothing in this layer', async () => {
+  it('refuses a machine the Session\'s allowed hosts do not hold, recording nothing', async () => {
     const ctx = await boot()
     const owner = await agent(ctx)
-    ctx.execHostPolicy.setCurrentHost(owner.session, build(directory!))
-    expect(ctx.execHostPolicy.allowedHosts(owner.session)).toEqual([LOCAL_HOST])
+    const refusal = (message: string) => ({ name: 'ExecHostSelectionError', code: 'EXEC_HOST_SELECTION_INVALID', message })
+    await expect(ctx.execHostPolicy.setCurrentHost(owner, build(directory!)))
+      .rejects.toThrow(expect.objectContaining(refusal('tool calls of this Session cannot run on host "build"; allowed hosts: the local machine')))
+    expect(selections(owner)).toEqual([])
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [LOCAL_HOST, build(directory!)])
+    await ctx.execHostPolicy.setCurrentHost(owner, build(directory!))
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [build(directory!), { kind: 'exec-host', id: 'ci', cwd: '/srv' }])
+    await expect(ctx.execHostPolicy.setCurrentHost(owner, LOCAL_HOST))
+      .rejects.toThrow(expect.objectContaining(refusal('tool calls of this Session cannot run on the local machine; allowed hosts: host "build", host "ci"')))
     expect(ctx.execHostPolicy.currentHost(owner.session)).toEqual(build(directory!))
     expect(selections(owner)).toEqual([{ host: 'build', cwd: directory }])
   })
@@ -263,16 +261,30 @@ describe('execHostPolicy service', () => {
     expect(ctx.execHostPolicy.allowedHosts(owner.session)).toEqual([build(directory!), LOCAL_HOST])
   })
 
-  it('refuses to move a Session that used the worktree plugin, whose list it still records', async () => {
+  it('rejects with the error of a working-directory listener that refuses the selection, recording nothing', async () => {
     const ctx = await boot()
     const owner = await agent(ctx)
-    appendPluginRecord(owner.session, 'plugin:worktree/created', worktree)
     ctx.execHostPolicy.setAllowedHosts(owner.session, [LOCAL_HOST, build(directory!)])
-    expect(() => { ctx.execHostPolicy.setCurrentHost(owner.session, build(directory!)) })
-      .toThrow(expect.objectContaining({ name: 'WorktreeSessionError', code: 'HOST_SWITCH_AFTER_WORKTREE' }))
-    expect(lists(owner)).toEqual([[LOCAL_HOST, build(directory!)]])
-    expect(selections(owner)).toEqual([])
+    const refusal = new HarnessError('this session stays on the local machine', 'TEST_HOST_REFUSED')
+    ctx.on('working-directory/access', (request, next) => {
+      if (request.host === undefined || request.host === null) return next()
+      throw refusal
+    })
+    await expect(ctx.execHostPolicy.setCurrentHost(owner, build(directory!))).rejects.toBe(refusal)
     expect(ctx.execHostPolicy.currentHost(owner.session)).toEqual(LOCAL_HOST)
+    expect(selections(owner)).toEqual([])
+    // The list is recorded apart from the selection, so it stays.
+    expect(lists(owner)).toEqual([[LOCAL_HOST, build(directory!)]])
+  })
+
+  it('rejects with the reason of a signal that aborted before the selection, recording nothing', async () => {
+    const ctx = await boot()
+    const owner = await agent(ctx)
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [LOCAL_HOST, build(directory!)])
+    const reason = new Error('the caller stopped')
+    await expect(ctx.execHostPolicy.setCurrentHost(owner, build(directory!), AbortSignal.abort(reason))).rejects.toBe(reason)
+    expect(ctx.execHostPolicy.currentHost(owner.session)).toEqual(LOCAL_HOST)
+    expect(selections(owner)).toEqual([])
   })
 
   it('keeps the earlier list when a record carries a payload it cannot read', async () => {

@@ -722,18 +722,18 @@ describe('execution host through real Loader composition', () => {
     expect(carried()).toEqual([[true, false, false, true, true, false], [true], [true, false]])
   })
 
-  it('names the registered execution hosts when the configured one is missing, and refuses duplicates', async () => {
+  it('refuses a call on an execution host that is not registered, without naming other registered hosts, and refuses duplicates', async () => {
     const ctx = await boot(serve, { execHost: 'elsewhere' })
     // Defining requires no registration; each call resolves the handle.
     const missing = ctx.execHosts.define(() => null, { result: z.null() })
     await expect(missing(target(ctx), null, { signal: new AbortController().signal })).rejects
-      .toThrow('Execution host "elsewhere" is not registered; registered: local')
+      .toThrow(/Execution host "elsewhere" is not registered$/)
     expect(() => ctx.execHosts.register({ handle: ExecHostHandle('local'), displayName: 'local' }, { open: () => Promise.reject(new Error('unused')) })).toThrow('already registered')
     const owner = new Context()
     const empty = new ExecHostRegistry(owner, {
       maxFrameBytes: 1024, maxMessageBytes: 1024, maxPending: 1, cancelGraceMs: 1, killGraceMs: 1, connectTimeoutMs: 1000,
     })
-    await expect(runOnce(empty, ExecHostHandle('none'), () => null, null, { signal: new AbortController().signal, result: z.null() })).rejects.toThrow('registered: none')
+    await expect(runOnce(empty, ExecHostHandle('none'), () => null, null, { signal: new AbortController().signal, result: z.null() })).rejects.toThrow(/Execution host "none" is not registered$/)
     await owner.fiber.dispose()
   })
 
@@ -762,7 +762,7 @@ describe('execution host through real Loader composition', () => {
     dispose()
     await expect(ended.promise).resolves.toBeInstanceOf(Error)
     await expect(runOnce(ctx.execHosts, target(ctx), () => 1, null, { signal: new AbortController().signal, result: z.number() }))
-      .rejects.toThrow('Execution host "in-process" is not registered; registered: local')
+      .rejects.toThrow(/Execution host "in-process" is not registered$/)
   })
 
   it('uses a confirmer that joins after opening started', async () => {
@@ -1156,7 +1156,7 @@ describe('execution host through real Loader composition', () => {
     const options = { signal: new AbortController().signal }
     const unknown = ctx.execHosts.copy(ExecHostHandle('elsewhere'), request, options)
     await expect(unknown).rejects.toMatchObject(withCode('EXEC_HOST_UNREACHABLE'))
-    await expect(unknown).rejects.toThrow('Execution host "elsewhere" is not registered')
+    await expect(unknown).rejects.toThrow(/Execution host "elsewhere" is not registered$/)
     for (const invalid of ['relative.bin', `${remotePath}\0suffix`]) {
       await expect(ctx.execHosts.copy(target(ctx), { ...request, remotePath: invalid }, options))
         .rejects.toMatchObject(withCode('EXEC_HOST_COPY_FAILED'))

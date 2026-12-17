@@ -1,16 +1,8 @@
 /**
- * The browser twin of the tool-cordis context facade: a whitelist of
- * lifecycle-safe verbs plus optional `ctx.get()` lookup and declared-service
- * property access, with
- * framework internals withheld and Context-valued returns denied. Two seats
- * carry extra machinery: `slots`, where the registration proxy assigns any
- * shadowing priority and ledgers ordinary entries or Factory definitions — invoking the service with
- * the traced receiver so the effect lands on the CALLING plugin's fiber
- * (SlotRegistry.register must stay a prototype method for exactly that
- * reason) — and `theme`, whose override source is pinned to the package id.
- *
- * This is API discipline, not a security boundary: a dynamic package's code is
- * as trusted as the host process that accepted its definition.
+ * Limits dynamic plugins to declared services and allowed lifecycle operations. Trace slot calls through
+ * the calling plugin's context for disposal and bind theme overrides to its ID. This API assumes trusted
+ * code.
+ * @see [Lifecycle boundaries](../../README.md#lifecycle-boundaries)
  */
 
 import { Context } from '@deepseek-ai/cordis'

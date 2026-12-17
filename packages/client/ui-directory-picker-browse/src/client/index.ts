@@ -1,14 +1,7 @@
 /**
- * Browser half of the browse directory-picker backend. Registers two Component
- * Factories backed by the package-local in-app directory dialog (figma
- * `Harness` 813-23126 family): `directory.browser.web` adapts it to the Host's
- * `directoryPicker/list`/`directoryPicker/createDirectory` primitives for
- * workspace directory flows, and `directory.browser.dialog` offers the same
- * dialog to an owner with its own listing source. This package occupies no
- * slot by itself: the definitions are registered unconditionally, and
- * `dsh-host-directory-picker-auto`'s browser half selects the browse provider
- * at boot. The dialog's copy is locale-registered here — the flow package
- * owns its own strings.
+ * Registers the directory browser factories for Host-backed and caller-supplied listings. The automatic
+ * picker selects the provider at boot.
+ * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the SlotFactoryMap merge below and the hole owner's conversation contract.

@@ -2119,13 +2119,53 @@ it.each(['before', 'after'] as const)('reports one Official toggle when inventor
     await refresh
   }
   installing.resolve(result)
+  if (order === 'after') {
+    await vi.waitFor(() => { expect(state().install.phase).toBe('applying') })
+    refreshing.resolve(ok([installed]))
+    await refresh
+  }
   await vi.waitFor(() => { expect(state().install.phase).toBe('done') })
   expect(track.mock.calls.filter(([event]) => event === 'plugin_toggle')).toEqual([['plugin_toggle', {
     plugin_name: CATALOG.name, plugin_type: 'bundle', is_enabled: true, is_builtin: false,
   }]])
-  refreshing.resolve(ok([installed]))
-  await refresh
   await controller.load()
+  expect(track.mock.calls.filter(([event]) => event === 'plugin_toggle')).toHaveLength(1)
+})
+
+it('refreshes inventory before publishing done on install settlement and drops settlement after disposal', async () => {
+  const installed: BundleInfo = { ...CATALOG, availability: 'profile', installed: true, enabled: true, removable: true, version: '2.0.0' }
+  const reload = deferred<ReturnType<typeof ok<BundleInfo[]>>>()
+  const listBundles = vi.fn().mockResolvedValueOnce(ok([CATALOG])).mockReturnValueOnce(reload.promise)
+  const { controller, face, state, track } = bench({
+    listBundles,
+    installBundle: vi.fn().mockResolvedValue(ok({ ...APPLIED, bundle: CATALOG.name, version: '2.0.0' })),
+  })
+  onTestFinished(() => { reload.resolve(ok([installed])) })
+  await controller.load()
+  face.setEnabled(CATALOG.name, true)
+  await vi.waitFor(() => { expect(state().install.phase).toBe('applying') })
+  expect(state().packages.find(pkg => pkg.name === CATALOG.name)?.installed).toBe(false)
+  reload.resolve(ok([installed]))
+  await vi.waitFor(() => { expect(state().install.phase).toBe('done') })
+  expect(state().packages.find(pkg => pkg.name === CATALOG.name)?.installed).toBe(true)
+
+  // Disposing while the post-install inventory refresh is in flight skips `done` and analytics.
+  const reloadTwo = deferred<ReturnType<typeof ok<BundleInfo[]>>>()
+  const second = bench({
+    listBundles: vi.fn().mockResolvedValueOnce(ok([CATALOG])).mockReturnValueOnce(reloadTwo.promise),
+    installBundle: vi.fn().mockResolvedValue(ok({ ...APPLIED, bundle: CATALOG.name, version: '2.0.0' })),
+  })
+  onTestFinished(() => { reloadTwo.resolve(ok([installed])) })
+  await second.controller.load()
+  second.face.setEnabled(CATALOG.name, true)
+  await vi.waitFor(() => { expect(second.state().install.phase).toBe('applying') })
+  const snapshotBeforeDispose = second.state()
+  second.controller.dispose()
+  reloadTwo.resolve(ok([installed]))
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(second.state()).toBe(snapshotBeforeDispose)
+  expect(second.track.mock.calls.filter(([event]) => event === 'plugin_toggle')).toEqual([])
   expect(track.mock.calls.filter(([event]) => event === 'plugin_toggle')).toHaveLength(1)
 })
 
@@ -2441,6 +2481,7 @@ describe('version checks and updates', () => {
     const reads = plugins.listBundles.mock.calls.length
     answer.resolve(ok(UPDATED))
     await vi.waitFor(() => { expect(state().update).toMatchObject({ phase: 'done', result: UPDATED, steps: ['checking', 'removing'] }) })
+    expect(state().highlight).toBe('dsh-better-sidebar')
     expect(plugins.listBundles.mock.calls.length).toBeGreaterThan(reads)
     // The package's versions are read again for the version now installed.
     await vi.waitFor(() => { expect(listVersions).toHaveBeenCalledTimes(2) })

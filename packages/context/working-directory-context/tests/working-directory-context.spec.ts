@@ -152,9 +152,9 @@ describe('working-directory runtime context', () => {
     ['the Session\'s directory while the model can switch hosts', true, true, undefined],
     ['the Session\'s directory while this machine is selected', false, false, undefined],
     ['the Session\'s directory without the exec-host-policy service', undefined, true, undefined],
-  ] as const)('names %s', async (_name, allowHostSwitch, select, hostDirectory) => {
+  ] as const)('names %s', async (_name, canSwitch, select, hostDirectory) => {
     await using f = await fixture()
-    if (allowHostSwitch !== undefined) f.ctx.provide('execHostPolicy', { allowHostSwitch } satisfies Pick<ExecHostPolicyService, 'allowHostSwitch'>)
+    if (canSwitch !== undefined) f.ctx.provide('execHostPolicy', { canSwitchHosts: () => canSwitch } satisfies Pick<ExecHostPolicyService, 'canSwitchHosts'>)
     if (select) f.agent.session.append('workspace-root/change', { cwd: f.root, host: { id: 'build', cwd: '/srv/app' } })
     // The entry restored after a transform that removes it names the same directory.
     f.ctx.on('system-prompt/assemble', async (_assembly, _context, next) => ({ ...await next(), contexts: [] }))

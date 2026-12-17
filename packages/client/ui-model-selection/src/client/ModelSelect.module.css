@@ -46,37 +46,41 @@
   cursor: default;
 }
 
-.triggerLabel {
+/* The composer hides both kinds of text when the controls no longer fit. */
+.triggerLabel,
+.triggerCaption {
+  display: var(--dsh-composer-model-text-display, block);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Effort value beside the model name (mock's 'High': same 13/20/400, caption
-   tone). Adaptive priority: the huge shrink factor makes the effort absorb
-   all deficit first — it ellipsizes away to nothing before the model name
-   loses a single pixel, and the chevron stays snug throughout. */
-.triggerEffort {
+/* Shorten the effort before the model name. */
+.trigger:not(.teamMode) .triggerCaption {
   flex-shrink: 1000;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--dsw-alias-label-caption);
 }
 
-/* The Models glyph replaces the text when the composer row cannot fit it. */
+/* The compact glyph replaces the text when the composer row cannot fit it. */
 .triggerIcon {
   display: var(--dsh-composer-model-icon-display, none);
   flex: 0 0 auto;
+  line-height: 0;
 }
 
-/* The composer measures expanded row demand and owns these display variables.
-   Outside a composer, the trigger retains its text. */
-.triggerLabel,
-.triggerEffort {
-  display: var(--dsh-composer-model-text-display, block);
+/* Auto columns keep short labels and icons at their natural width. */
+.teamMode {
+  display: grid;
+  grid-auto-flow: column;
+}
+
+.teamIcon {
+  display: var(--dsh-composer-model-text-display, contents);
+}
+
+.teamMode:not(:disabled) :is(.teamIcon, .triggerCaption, .triggerIcon, .chevron) {
+  color: var(--dsw-alias-button-info-fill);
 }
 
 .chevron {

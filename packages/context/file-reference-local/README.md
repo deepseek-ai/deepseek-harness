@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Agents and host UIs can complete `@file` mentions with ranked paths from each agent's local workspace, with bounded discovery that stays responsive in large repositories. Results refresh after tool activity without blocking completion, and directory symlinks are never followed. The model also receives stable guidance for interpreting referenced paths with the `read` tool. Choose this package when `read` uses the Harness host filesystem; remote or virtual namespaces need matching discovery.
+Agents and host UIs can complete `@file` mentions with ranked paths from each agent's local workspace or selected execution host, with bounded discovery that stays responsive in large repositories. Results refresh after tool activity without blocking completion, and directory symlinks are never followed. The model also receives stable guidance for interpreting referenced paths with the `read` tool. Choose this package when `read` operates on the Harness host filesystem or an `execHosts` execution host; virtual namespaces need matching discovery.
 
 ## Table of Contents
 
@@ -25,9 +25,9 @@ Agents and host UIs can complete `@file` mentions with ranked paths from each ag
 <a id="use-this-package"></a>
 ## Use this package
 
-Changing the Session's working directory discards the previous directory's search index; the next completion searches the new directory.
+Changing the Session's working directory or selected execution host discards the previous search index and cancels in-flight discovery; the next completion searches the new directory on the selected host.
 
-Mount this provider when `@file` completion should discover the Harness host's own filesystem — the namespace the shipped `read` tool operates on. Each agent's workspace is indexed from its Session's current working directory.
+Mount this provider when `@file` completion should discover the Harness host's own filesystem or a Session's selected execution host — the namespaces the shipped `read` tool operates on. Each agent's workspace is indexed from its Session's current working directory, or from the selected execution host's `cwd` via optional `ctx.execHosts` without falling back to local files when the host is unreachable or `execHosts` is absent.
 
 ### Enabling the provider
 
@@ -65,14 +65,15 @@ This section explains the design of the provider; the observable behavior is cov
 
 ### Design concept
 
-The provider maintains one reusable `WorkspaceFileSearch` per agent, rooted at that session's `cwd`. Directory-scoped queries (`a/b/...`) list live directory state, while bare fuzzy queries share one bounded recursive traversal. Only a workspace's first bare query waits for that traversal; a `tool/result` event marks the settled entries stale, and the next bare query serves them while the replacement builds. The model guidance is a per-agent prompt section contributed for every agent the provider serves, whether or not a `read` tool is registered; creation awaits prompt installation and rolls back on failure; agent disposal releases both the index and the prompt fiber.
+The provider maintains one reusable `WorkspaceFileSearch` per agent, keyed by the Session's local `cwd` or selected execution host (`id` and `cwd`). Local sessions scan via `node:fs/promises`; sessions with a selected execution host run `listWorkspaceEntries` on that host via optional `ctx.execHosts` and skip `workingDirectory.ensure()`. Directory-scoped queries (`a/b/...`) list live directory state, while bare fuzzy queries share one bounded recursive traversal. Only a workspace's first bare query waits for that traversal; a `tool/result` event marks the settled entries stale, and the next bare query serves them while the replacement builds. The model guidance is a per-agent prompt section contributed for every agent the provider serves, whether or not a `read` tool is registered; creation awaits prompt installation and rolls back on failure; agent disposal releases both the index and the prompt fiber, and plugin disposal awaits in-flight execution-host reads.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `LocalFileReferenceService`: config validation, per-agent searches, prompt install |
-| [`src/search.ts`](src/search.ts) | `WorkspaceFileSearch`: traversal, ranking, exclusion, staleness and background rebuild |
+| [`src/index.ts`](src/index.ts) | `LocalFileReferenceService`: config validation, per-agent searches, optional `execHosts` runner, prompt install |
+| [`src/search.ts`](src/search.ts) | `WorkspaceFileSearch`: traversal, ranking, exclusion, staleness, cancellation, and background rebuild |
+| [`src/list-workspace-entries.ts`](src/list-workspace-entries.ts) | `listWorkspaceEntries`: portable directory listing and bounded tree traversal run locally or on an execution host |
 
 ### Main flow
 
@@ -124,7 +125,7 @@ The stable sentence joins the system-prompt prefix. Mounting or removing this pr
 
 These limits define when the provider is a poor fit. They are current package constraints.
 
-- **Host-local namespace** — the provider scans the Harness host filesystem, so remote or virtual `read` implementations require a provider whose namespace matches the tool.
+- **Host and execution-host namespaces** — the provider scans the Harness host filesystem or a Session's selected execution host through `ctx.execHosts`; virtual `read` implementations still require a provider whose namespace matches the tool, and remote sessions fail explicitly when `execHosts` is absent or the selected host is unreachable.
 - **Bounded advisory index** — very large workspaces may omit paths after `maxEntries`, and excluded or unreadable directories do not appear. The default exclusions name only build outputs no ecosystem also uses for sources; `lib` is deliberately absent, so a workspace that builds into it adds that name through `excludedDirectories`.
 - **One invalidation of staleness** — a bare query answered right after a tool result reflects the tree as of the previous traversal; the following query sees the rebuild.
 - **No ignore-file semantics** — `.gitignore` and other project ignore files do not influence discovery; only configured directory basenames are excluded.
