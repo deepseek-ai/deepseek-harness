@@ -10,13 +10,12 @@
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { Context, Service } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-agent'
+import { emitAgentEvent, type Agent, type AgentPauseId, type AgentPauseReason } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, HarnessError, type MessageId, type ToolCallId, type UserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import z from '@deepseek-ai/schemastery'
 import { userQuestionProjectionDefinition, type UserQuestionProjectionState } from './projection.ts'
@@ -30,7 +29,8 @@ declare module '@deepseek-ai/cordis' {
 }
 
 import type {
-  AskUserQuestionAnswer, AskUserQuestionRequestEvent, PendingUserQuestion, QuestionTimeoutEvent, QuestionTimeoutId,
+  AskUserQuestionAnswer, AskUserQuestionItem, AskUserQuestionRequestEvent, PendingUserQuestion, QuestionTimeoutEvent,
+  QuestionTimeoutId,
 } from './types.ts'
 
 export type {
@@ -86,6 +86,17 @@ function restoreUserQuestionError(reason: unknown): unknown {
     && typeof reason.message === 'string'
     && typeof reason.code === 'string') {
     return new UserQuestionError(reason.message, reason.code, { cause: reason })
+  }
+  return reason
+}
+
+function pauseReasonFor(questions: readonly AskUserQuestionItem[]): AgentPauseReason {
+  let reason: AgentPauseReason = 'question'
+  for (const question of questions) {
+    const intent = question.intent
+    if (intent === undefined) continue
+    if (intent.kind === 'approval') return 'approval'
+    reason = 'plan-review'
   }
   return reason
 }
@@ -411,29 +422,40 @@ export class UserQuestionService extends TypertRemoteService {
         }
       }
     }
-    if (request.timeoutMs === undefined) return this.dispatch(request)
-
-    const { timeoutMs, ...question } = request
-    validateTimeout(timeoutMs)
-    const id = brandString<QuestionTimeoutId>(randomUUID())
-    const expired = new UserQuestionError('user question timed out before the user answered', 'ASK_TIMED_OUT')
-    const deadline = new QuestionDeadline(timeoutMs, expired)
-    const signal = question.signal === undefined ? deadline.signal : AbortSignal.any([question.signal, deadline.signal])
-    this.deadlines.set(id, { agent, deadline })
+    if (request.timeoutMs !== undefined) validateTimeout(request.timeoutMs)
+    const pauseId = agent === undefined ? undefined : brandString<AgentPauseId>(randomUUID())
+    if (agent !== undefined && pauseId !== undefined) {
+      emitAgentEvent(this.ctx, agent, 'agent/paused', { id: pauseId, reason: pauseReasonFor(request.questions) })
+    }
     try {
-      // A provider may ignore cancellation or resolve from its abort listener.
-      const cancelled = once(signal, 'abort').then(() => { throw signal.reason })
-      const answer = await Promise.race([cancelled, this.dispatch({ ...question, signal, timeout: { id } })])
-      deadline.checkExpiry()
-      signal.throwIfAborted()
-      return answer
-    } catch (error) {
-      if (signal.reason === expired) throw expired
-      if (signal.aborted) throw abortedQuestion(error)
-      throw error
+      if (request.signal?.aborted) throw abortedQuestion()
+      if (request.timeoutMs === undefined) return await this.dispatch(request)
+
+      const { timeoutMs, ...question } = request
+      const id = brandString<QuestionTimeoutId>(randomUUID())
+      const expired = new UserQuestionError('user question timed out before the user answered', 'ASK_TIMED_OUT')
+      const deadline = new QuestionDeadline(timeoutMs, expired)
+      const signal = question.signal === undefined ? deadline.signal : AbortSignal.any([question.signal, deadline.signal])
+      this.deadlines.set(id, { agent, deadline })
+      try {
+        // A provider may ignore cancellation or resolve from its abort listener.
+        const cancelled = once(signal, 'abort').then(() => { throw signal.reason })
+        const answer = await Promise.race([cancelled, this.dispatch({ ...question, signal, timeout: { id } })])
+        deadline.checkExpiry()
+        signal.throwIfAborted()
+        return answer
+      } catch (error) {
+        if (signal.reason === expired) throw expired
+        if (signal.aborted) throw abortedQuestion(error)
+        throw error
+      } finally {
+        this.deadlines.delete(id)
+        deadline.close(abortedQuestion())
+      }
     } finally {
-      this.deadlines.delete(id)
-      deadline.close(abortedQuestion())
+      if (agent !== undefined && pauseId !== undefined) {
+        emitAgentEvent(this.ctx, agent, 'agent/resumed', { id: pauseId })
+      }
     }
   }
 

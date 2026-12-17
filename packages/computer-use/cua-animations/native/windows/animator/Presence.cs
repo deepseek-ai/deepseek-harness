@@ -27,6 +27,9 @@ internal sealed class Presence
         return fadeEnd is { } end ? Math.Min(now + 16, end) : long.MaxValue;
     }
 
+    /// Owners that currently hold this drawing after the latest `At` update.
+    internal IEnumerable<string> ActiveOwners => owners.Keys;
+
     /// Keeps the drawing for `owner` until `deadline`, in milliseconds on the caller's clock. The next `At` ends
     /// a fade in progress at full opacity.
     internal void Hold(string owner, long deadline) => owners[owner] = deadline;

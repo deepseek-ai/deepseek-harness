@@ -40,7 +40,8 @@ Desktop 在打包时构建 animator。在源码检出中，如果 macOS 缺少 S
 
 | 反馈 | 动画模式 | 静态模式 |
 |---|---|---|
-| 边框 | 轮廓从两侧中点向上下边中心延伸，光晕再向外扩散，入场持续 2 秒。 | 直接显示完整边框。 |
+| 边框 | 轮廓从两侧中点向上下边中心延伸，光晕向外扩散，同时在底边上方浮现钴蓝色提示胶囊（“DeepSeek Harness is automating on this app”），入场持续 2 秒。 | 直接显示完整边框与提示胶囊。 |
+| 暂停状态 | 当 Agent 因权限审批、提问或方案评审暂停（`agent/paused`）时，提示胶囊原地切换为首个生效暂停原因的文案，并在全部暂停结束（`agent/resumed`）后恢复默认文案。 | 相同，原地更新提示胶囊文案。 |
 | 指针 | 移向目标。停留时光晕呈呼吸效果，投屏期间暂停呼吸。 | 直接定位到目标，保持静止。 |
 | 点击 | 指针按下，波纹扩散。 | 指针缩小、变亮，显示固定波纹，持续 200 毫秒。 |
 | 拖拽 | 指针沿拖拽路径移动。 | 在起点显示 200 毫秒的按压效果，然后跳到终点，显示 260 毫秒的虚线。 |
@@ -92,7 +93,8 @@ Host 插件将 [`cua/*` 事件](../../../docs/subsystems/computer-use.zh.md#cua-
 
 - 收到 `cua/operation-prepare` 时，插件仅为指明窗口的指针输入发送 `point`，监听器等待应答。若 helper 要求等待且请求仍有效，Host 在所有准备阶段的监听器完成后发送 `dispatch`。
 - `cua/operation-submit` 对应的操作结束时，插件为指定的窗口发送 `settle`。如果未指定窗口，就使用 `activate` 或 `show` 返回的窗口。两者都没有窗口 ID 时不发送。
-- 收到 `turn/end` 或 `agent/disposed` 时，插件向运行中的 animator 发送 `clear`。
+- 收到 `agent/paused` 和 `agent/resumed` 时，插件按 Session 跟踪生效中的阻塞等待，并在首个暂停原因变化（或清空为 `null`）时向运行中的 animator 发送 `hint`；若暂停期间启动了新的 animator，也会先重放生效中的提示。
+- 收到 `turn/end` 或 `agent/disposed` 时，插件清除该 Session 跟踪的暂停状态并向运行中的 animator 发送 `clear`。
 - `cuaAnimationPreference` 变化时，插件向运行中的 animator 发送 `configure`。如果插件偏好设置关闭了动画，新启动的 animator 会在首次操作前收到 `configure`。
 
 插件加载后或 animator 退出后，插件在收到下一条指令时通过 `ctx.subprocess` 启动 animator。可执行文件是 [`native/build.mjs`](native/build.mjs) 产出的 `native/bin/<platform>-<arch>/dsh-cua-animator`，Windows 上带 `.exe`；在打包后的 Desktop 中，它是解包在 `app.asar` 旁的那一份。该文件不存在时，插件不注册任何监听器。animator 自身不需要任何授权：它从系统窗口列表读取窗口位置，不使用辅助功能 API，也不采集屏幕。
@@ -116,7 +118,8 @@ animator 从标准输入读取 UTF-8 JSON 行。对于每条带数字 `id` 的�
 | `{"id","method":"configure","reducedMotion"}` | 切换 animator 是否强制启用静态减少动态效果表现（与操作系统设置共同生效），并立即刷新当前覆盖层。 | 立即。 |
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | 把 `window` 的指针移到窗口坐标中的该位置并演示 `gesture`：`{"kind":"move"}`、`{"kind":"click","count","holdMs"}` 或 `{"kind":"drag","toX","toY","durationMs"}`。 | 静态模式在安排反馈后应答，动画模式在手势应派发时或达到时限时应答。 |
 | `{"id","method":"settle","owner","window"}` | 开始该 owner 各指针的 30 秒停留，并把 `window` 的边框点亮 60 秒。 | 立即。 |
-| `{"id","method":"clear","owner"}` | 结束该 owner 在所有边框和指针上的计时。其他 owner 的计时不受影响。 | 立即。 |
+| `{"id","method":"hint","owner","text"}` | 替换该 owner 所点亮窗口的底部提示胶囊文案；`text` 为 `null` 时恢复默认文案。 | 立即。 |
+| `{"id","method":"clear","owner"}` | 结束该 owner 在所有边框和指针上的计时并清除其提示覆盖。其他 owner 的计时不受影响。 | 立即。 |
 | `{"id","method":"watch","watch","owner","window"}` | 按会话和窗口订阅指针动作，附属面板另传所属窗口 `document`。 | 立即。 |
 | `{"id","method":"unwatch","watch"}` | 取消订阅。 | 立即。 |
 

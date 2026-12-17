@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
-import type {} from '@deepseek-ai/dsh-agent'
+import type { AgentPauseId, AgentPauseReason } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-cua'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-subprocess'
@@ -34,6 +34,20 @@ export interface Config {
 export const Config: Schema<Config> = Schema.object({
   timeoutMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(10_000),
 })
+
+function pauseHint(reason: AgentPauseReason): string {
+  switch (reason) {
+    case 'approval':
+      return 'DeepSeek Harness has paused for a permission request'
+    case 'question':
+      return 'DeepSeek Harness has paused for your input'
+    case 'plan-review':
+      return 'DeepSeek Harness has paused for plan review'
+    default:
+      // AgentPauseReasonMap is merge-extensible; unknown reasons fall back to a neutral paused notice.
+      return 'DeepSeek Harness is paused'
+  }
+}
 
 /**
  * Follow Computer Use operations with the animator when this package holds one for the Host's platform. When
@@ -65,9 +79,26 @@ export function apply(ctx: Context, config: Config): void {
     scope.effect(() => () => { applyMode(false) })
     follow()
   })
+  const pauses = new Map<SessionId, Map<AgentPauseId, AgentPauseReason>>()
+  const activeHint = (owner: SessionId): string | null => {
+    const first = pauses.get(owner)?.values().next()
+    return first === undefined || first.done ? null : pauseHint(first.value)
+  }
+  const syncHint = (owner: SessionId, before: string | null): void => {
+    const after = activeHint(owner)
+    if (after !== before && animator.running) {
+      animator.request({ method: 'hint', owner, text: after }).catch(failed)
+    }
+  }
   const send = (message: AnimatorMessage): Promise<void> => {
-    if (!animator.running && reducedMotion) {
-      animator.request({ method: 'configure', reducedMotion: true }).catch(failed)
+    if (!animator.running) {
+      if (reducedMotion) animator.request({ method: 'configure', reducedMotion: true }).catch(failed)
+      for (const [owner, active] of pauses) {
+        for (const reason of active.values()) {
+          animator.request({ method: 'hint', owner, text: pauseHint(reason) }).catch(failed)
+          break
+        }
+      }
     }
     return animator.request(message)
   }
@@ -96,7 +127,28 @@ export function apply(ctx: Context, config: Config): void {
       if (window !== undefined) return send({ method: 'settle', owner: sessionId, window })
     }).catch(failed)
   })
+  ctx.on('agent/paused', ({ agent, id, reason }) => {
+    const owner = agent.id
+    const before = activeHint(owner)
+    let active = pauses.get(owner)
+    if (active === undefined) {
+      active = new Map()
+      pauses.set(owner, active)
+    }
+    active.set(id, reason)
+    syncHint(owner, before)
+  }, { global: true })
+  ctx.on('agent/resumed', ({ agent, id }) => {
+    const owner = agent.id
+    const active = pauses.get(owner)
+    if (active === undefined) return
+    const before = activeHint(owner)
+    active.delete(id)
+    if (active.size === 0) pauses.delete(owner)
+    syncHint(owner, before)
+  }, { global: true })
   const clear = (owner: SessionId): void => {
+    pauses.delete(owner)
     if (animator.running) animator.request({ method: 'clear', owner }).catch(failed)
   }
   ctx.on('session/event', (session, event) => {

@@ -34,6 +34,8 @@ interface Watch {
  *   animator that has not answered after twice that time.
  * - `settle` reports that the owner's operation on `window` has finished: the pointer stays for its time, the border
  *   of `window` lights for its time, and each then fades out (or ends immediately under reduced motion).
+ * - `hint` overrides the status pill text on windows kept by `owner`, or restores the default automation message when
+ *   `text` is `null`.
  * - `clear` ends the owner's time on every border and pointer; each one that no other owner keeps fades out (or ends
  *   immediately under reduced motion).
  */
@@ -43,6 +45,7 @@ export type AnimatorMessage =
   | { method: 'configure'; reducedMotion: boolean }
   | { method: 'point'; owner: string; window: string; pointer: Omit<Extract<CuaOperationInput, { type: 'pointer' }>, 'type'>; timeoutMs: number }
   | { method: 'settle'; owner: string; window: string }
+  | { method: 'hint'; owner: string; text: string | null }
   | { method: 'clear'; owner: string }
 
 interface Running {

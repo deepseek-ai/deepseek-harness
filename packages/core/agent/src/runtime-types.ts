@@ -12,7 +12,7 @@ import type {
 } from '@deepseek-ai/dsh-llm'
 import type { AgentCancelCause, Session, SessionSeq, UserMessage } from '@deepseek-ai/dsh-session'
 export type { AgentCancelCause } from '@deepseek-ai/dsh-session'
-import type { Agent, InboxTarget, ModelSelection } from './types.ts'
+import type { Agent, AgentPauseId, AgentPauseReason, InboxTarget, ModelSelection } from './types.ts'
 export type { Agent } from './types.ts'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 declare module '@deepseek-ai/dsh-system-prompt' {
@@ -308,6 +308,28 @@ declare module '@deepseek-ai/cordis' {
      * @mode emit
      */
     'agent/status'(this: Scoped<Agent>, payload: { agent: Agent; status: AgentStatus }): void
+    /**
+     * One blocking wait began on a running agent without ending its turn
+     * (for example, awaiting an approval decision or user answer). Multiple
+     * waits may overlap concurrently; each is paired by `agent/resumed` with
+     * the same `id` when that wait settles, aborts, or expires.
+     * @param payload.agent - the agent blocked by the wait.
+     * @param payload.id - unique identity of this pause, paired with `agent/resumed`.
+     * @param payload.reason - category explaining what the agent is waiting on.
+     * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
+     * @mode emit
+     */
+    'agent/paused'(this: Scoped<Agent>, payload: { agent: Agent; id: AgentPauseId; reason: AgentPauseReason }): void
+    /**
+     * One blocking wait previously announced by `agent/paused` ended (settled,
+     * aborted, or timed out). Other overlapping waits on the same agent may
+     * still be active.
+     * @param payload.agent - the agent whose blocking wait ended.
+     * @param payload.id - identity of the pause that ended.
+     * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
+     * @mode emit
+     */
+    'agent/resumed'(this: Scoped<Agent>, payload: { agent: Agent; id: AgentPauseId }): void
     /**
      * One message entered the live inbox.
      * @param payload.agent - the agent whose inbox changed.

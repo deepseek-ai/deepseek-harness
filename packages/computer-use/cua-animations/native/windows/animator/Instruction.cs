@@ -13,10 +13,12 @@ internal readonly record struct Cue(double X, double Y, int Count = 0, int Hold 
 
 /// <summary>One JSON line from the Host. <c>configure</c> carries <c>ReducedMotion</c>; <c>point</c> carries
 /// <c>Owner</c>, <c>Window</c>, <c>Cue</c> and <c>TimeoutMs</c>; <c>settle</c> carries <c>Owner</c> and <c>Window</c>;
-/// <c>clear</c> carries <c>Owner</c>. <c>watch</c> requires <c>Watch</c>, <c>Owner</c> and <c>Window</c>,
-/// with an optional <c>Document</c> for a transient. <c>unwatch</c> requires only <c>Watch</c> besides the ID and method.</summary>
+/// <c>hint</c> carries <c>Owner</c> and optional <c>HintText</c>; <c>clear</c> carries <c>Owner</c>. <c>watch</c>
+/// requires <c>Watch</c>, <c>Owner</c> and <c>Window</c>, with an optional <c>Document</c> for a transient.
+/// <c>unwatch</c> requires only <c>Watch</c> besides the ID and method.</summary>
 internal sealed record Instruction(long Id, string Method, string Owner = "", nint Window = 0, Cue Cue = default,
-                                   int TimeoutMs = 0, bool ReducedMotion = false, long Watch = 0, nint? Document = null)
+                                   int TimeoutMs = 0, bool ReducedMotion = false, long Watch = 0, nint? Document = null,
+                                   string? HintText = null)
 {
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -28,6 +30,7 @@ internal sealed record Instruction(long Id, string Method, string Owner = "", ni
     [JsonDerivedType(typeof(ConfigureRequest), "configure")]
     [JsonDerivedType(typeof(PointRequest), "point")]
     [JsonDerivedType(typeof(SettleRequest), "settle")]
+    [JsonDerivedType(typeof(HintRequest), "hint")]
     [JsonDerivedType(typeof(ClearRequest), "clear")]
     [JsonDerivedType(typeof(WatchRequest), "watch")]
     [JsonDerivedType(typeof(UnwatchRequest), "unwatch")]
@@ -41,6 +44,7 @@ internal sealed record Instruction(long Id, string Method, string Owner = "", ni
     private sealed record WatchRequest(string? Window, long? Watch, string? Document) : Request;
     private sealed record UnwatchRequest(long? Watch) : Request;
     private sealed record ClearRequest : Request;
+    private sealed record HintRequest(string? Text) : Request;
     private sealed record SettleRequest(string? Window) : Request;
     private sealed record PointRequest(string? Window, int? TimeoutMs, Pointer? Pointer) : Request;
     private sealed record Pointer(double? X, double? Y, Gesture? Gesture);
@@ -84,6 +88,7 @@ internal sealed record Instruction(long Id, string Method, string Owner = "", ni
             WatchRequest { Watch: long key and > 0 } sub when Handle(sub.Window) is { } window
                 && (sub.Document == null || Handle(sub.Document) != null) =>
                 new(value, "watch", owner, window, Watch: key, Document: Handle(sub.Document)),
+            HintRequest hint => new(value, "hint", owner, HintText: hint.Text),
             ClearRequest => new(value, "clear", owner),
             _ => null,
         };

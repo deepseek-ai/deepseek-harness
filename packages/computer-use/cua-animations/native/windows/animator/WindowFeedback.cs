@@ -20,6 +20,9 @@ internal sealed class WindowFeedback
         internal readonly Presence Lit = new(), Pointed = new();
         /// Owners whose pointer action has not finished; `FinishedInput` starts the stay of their pointer.
         internal readonly HashSet<string> Acting = [];
+        internal HwndSource? HintSource;
+        internal WindowHint? Hint;
+        internal string? HintText;
         internal HwndSource? PointerSource;
         internal string? PointerOwner;
         internal Motion? LastMotion;
@@ -32,13 +35,46 @@ internal sealed class WindowFeedback
         internal bool Pressed;
         internal double ReleaseDelay;
         internal double Scale = 1;
-        private Win32.Rect? previousBorderRect, previousPointerRect;
+        private Win32.Rect? previousBorderRect, previousHintRect, previousPointerRect;
         internal FeedbackPointer? PlacedPointer => previousPointerRect.HasValue ? Pointer : null;
         private bool disposed;
 
         internal Surface(TargetWindow target)
         {
             Target = target;
+        }
+
+        /// The hint pill, created when the border lights; null once the surface is disposed.
+        internal WindowHint? EnsureHint()
+        {
+            if (disposed) return null;
+            if (Hint != null && HintSource != null) return Hint;
+            Hint = new WindowHint();
+            HintSource = new HwndSource(
+                new HwndSourceParameters("DSH window hint")
+                {
+                    WindowStyle = unchecked((int)0x80000000),
+                    ExtendedWindowStyle = 0x08000000 | 0x80 | 0x20,
+                    UsesPerPixelOpacity = true,
+                    Width = 1,
+                    Height = 1,
+                });
+            HintSource.AddHook(Hook);
+            HintSource.RootVisual = Hint;
+            if (!SetWindowDisplayAffinity(HintSource.Handle, 0x11))
+                Animator.Report("NATIVE_FEEDBACK_CAPTURE", new Win32Exception());
+            previousHintRect = null;
+            return Hint;
+        }
+
+        private void CloseHint()
+        {
+            if (HintSource == null) return;
+            Hint?.Hide();
+            HintSource.Dispose();
+            HintSource = null;
+            Hint = null;
+            previousHintRect = null;
         }
 
         /// The pointer, created on first use; null once the surface is disposed, which would never close a new one.
@@ -116,7 +152,7 @@ internal sealed class WindowFeedback
         }
 
         /// Draws what the owners keep at `now`. Returns false once both drawings are gone.
-        internal bool Update(long now, bool animated)
+        internal bool Update(long now, bool animated, Func<Presence, string?> resolveHint)
         {
             var h = Target.Handle;
             var hasBounds = Target.TryBounds(out var r);
@@ -130,6 +166,8 @@ internal sealed class WindowFeedback
             if (!drawable)
             {
                 Border.Hide();
+                HintText = null;
+                CloseHint();
                 Pointer?.Show(false, false);
                 if (PointerSource != null && Win32.IsWindowVisible(PointerSource.Handle))
                     Win32.ShowWindowAsync(PointerSource.Handle, 0);
@@ -166,10 +204,26 @@ internal sealed class WindowFeedback
                 Border.Frozen = lit.Stage == Stage.Fading;
                 Border.Layout(new BorderGrid(r.Width, r.Height, Scale, clampedRadius), animated);
                 Border.Opacity = lit.Opacity;
+                if (lit.Stage == Stage.Shown)
+                    HintText = resolveHint(Lit);
+                if (EnsureHint() is { } hint && HintSource != null
+                    && WindowHint.Placement(logicalWidth, logicalHeight, clampedRadius, hint.SetText(HintText)) is { } pillBox)
+                {
+                    hint.Layout(pillBox.Width, animated, playEntrance: lit.Stage == Stage.Shown);
+                    hint.Opacity = lit.Opacity;
+                    var hintRect = WindowHint.HostBounds(r, Scale, pillBox);
+                    PlaceAbove(HintSource.Handle, Border.Handle, top, hintRect, ref previousHintRect);
+                }
+                else
+                {
+                    CloseHint();
+                }
             }
             else
             {
                 Border.Layout(null, false);
+                HintText = null;
+                CloseHint();
                 previousBorderRect = null;
             }
 
@@ -181,9 +235,11 @@ internal sealed class WindowFeedback
                     PointerRoot.Width = logicalWidth;
                     PointerRoot.Height = logicalHeight;
                     PointerRoot.Opacity = pointed.Opacity;
-                    nint anchor = lit.Stage != Stage.Gone && Border.IsAvailable && Win32.IsWindowVisible(Border.Handle)
-                        ? (nint)Border.Handle
-                        : h;
+                    nint anchor = h;
+                    if (HintSource != null && Win32.IsWindowVisible(HintSource.Handle))
+                        anchor = HintSource.Handle;
+                    else if (lit.Stage != Stage.Gone && Border.IsAvailable && Win32.IsWindowVisible(Border.Handle))
+                        anchor = Border.Handle;
                     PlaceAbove(PointerSource.Handle, anchor, top, r, ref previousPointerRect);
                 }
             }
@@ -198,6 +254,7 @@ internal sealed class WindowFeedback
         {
             disposed = true;
             ClosePointer();
+            CloseHint();
             Border.Dispose();
         }
     }
@@ -215,6 +272,7 @@ internal sealed class WindowFeedback
     private readonly Dictionary<long, Subscription> watches = [];
     private readonly Action<long, Panel?> publish;
     private readonly Dictionary<nint, Surface> surfaces = [];
+    private readonly Dictionary<string, string> ownerHints = [];
 
     internal void Watch(long id, string owner, nint target, nint? document)
     {
@@ -273,6 +331,37 @@ internal sealed class WindowFeedback
             return;
         this.reducedMotion = reducedMotion;
         Refresh();
+    }
+
+    internal void SetHint(string owner, string? text)
+    {
+        var normalized = string.IsNullOrEmpty(text) ? null : text;
+        if (normalized is null)
+        {
+            if (!ownerHints.Remove(owner)) return;
+        }
+        else
+        {
+            if (ownerHints.TryGetValue(owner, out var current) && current == normalized) return;
+            ownerHints[owner] = normalized;
+        }
+        Refresh();
+    }
+
+    private string? ResolveHint(Presence lit)
+    {
+        string? selectedOwner = null;
+        string? selectedText = null;
+        foreach (var owner in lit.ActiveOwners)
+        {
+            if (!ownerHints.TryGetValue(owner, out var text)) continue;
+            if (selectedOwner is null || string.CompareOrdinal(owner, selectedOwner) < 0)
+            {
+                selectedOwner = owner;
+                selectedText = text;
+            }
+        }
+        return selectedText;
     }
 
     internal WindowFeedback(Action<long, Panel?> publish)
@@ -377,7 +466,7 @@ internal sealed class WindowFeedback
         var s = SurfaceFor(target);
         if (s == null) return;
         s.Lit.Hold(owner, now + GlowMs);
-        s.Update(now, Animated);
+        s.Update(now, Animated, ResolveHint);
         Schedule();
     }
 
@@ -387,7 +476,7 @@ internal sealed class WindowFeedback
         foreach (var item in surfaces.ToArray())
         {
             var s = item.Value;
-            if (!s.Target.IsCurrent || !s.Update(now, Animated))
+            if (!s.Target.IsCurrent || !s.Update(now, Animated, ResolveHint))
             {
                 s.Dispose();
                 surfaces.Remove(item.Key);
@@ -417,6 +506,7 @@ internal sealed class WindowFeedback
     /// The owner's borders and pointers fade out, unless another owner keeps them.
     internal void Clear(string owner)
     {
+        ownerHints.Remove(owner);
         foreach (var s in surfaces.Values)
         {
             if (s.PointerOwner == owner) s.PointerOwner = null;
@@ -451,7 +541,7 @@ internal sealed class WindowFeedback
                     surface.PointerOwner = owner;
                     surface.Acting.Add(owner);
                     surface.Pointed.Hold(owner, long.MaxValue);
-                    surface.Update(clock.ElapsedMilliseconds, Animated);
+                    surface.Update(clock.ElapsedMilliseconds, Animated, ResolveHint);
                     Schedule();
                     return surface.PlacedPointer != null ? surface : null;
                 },

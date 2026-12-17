@@ -4,7 +4,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import type { AppCastOverlaySource } from '@deepseek-ai/dsh-app-cast'
-import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentPauseId, AgentPauseReason } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CuaOperationPrepareEvent, CuaOperationSubmitEvent } from '@deepseek-ai/dsh-cua'
 import type { CuaApplicationId } from '@deepseek-ai/dsh-cua/types'
@@ -363,4 +363,91 @@ test('cursor watches do not launch the animator, follow replacements and end ind
   leave()
   withdraw()
   await vi.waitFor(() => { expect(unregister).toHaveBeenCalledOnce() })
+})
+
+test('agent pauses update the hint text while running, track overlapping waits, and replay on restart', async () => {
+  const { ctx, p, submit, turnEnded } = await fixture()
+  const agent = { id: session } as Agent
+  const otherAgent = { id: child } as Agent
+  const pause = (id: string, reason: AgentPauseReason, target: Agent = agent): void => {
+    ctx.emit('agent/paused', { agent: target, id: brandString<AgentPauseId>(id), reason })
+  }
+  const resume = (id: string, target: Agent = agent): void => {
+    ctx.emit('agent/resumed', { agent: target, id: brandString<AgentPauseId>(id) })
+  }
+
+  // Pausing without a running animator never spawns one.
+  pause('p0', 'question')
+  resume('p0')
+  expect(p.spawn).not.toHaveBeenCalled()
+
+  // Start the animator via a settled operation, then emit overlapping pauses.
+  submit('screenshot', notes)
+  const animator = await p.animator(0)
+  expect(await animator.at(0)).toEqual({ id: 1, method: 'settle', owner: session, window: '42' })
+  animator.answer(1)
+
+  pause('p1', 'approval')
+  expect(await animator.at(1)).toEqual({
+    id: 2, method: 'hint', owner: session, text: 'DeepSeek Harness has paused for a permission request',
+  })
+  animator.answer(2)
+
+  // A second overlapping pause keeps the first pause's text without sending a duplicate hint.
+  pause('p2', 'plan-review')
+  expect(animator.received).toHaveLength(2)
+
+  // Resuming the first pause transitions to the still-active second pause.
+  resume('p1')
+  expect(await animator.at(2)).toEqual({
+    id: 3, method: 'hint', owner: session, text: 'DeepSeek Harness has paused for plan review',
+  })
+  animator.answer(3)
+
+  // Resuming the last pause restores the default automation message (text: null).
+  resume('p2')
+  expect(await animator.at(3)).toEqual({ id: 4, method: 'hint', owner: session, text: null })
+  animator.answer(4)
+
+  // Resuming an unknown pause id is a no-op; question and unknown extension reasons map cleanly.
+  resume('unknown')
+  pause('p3', 'question')
+  expect(await animator.at(4)).toEqual({
+    id: 5, method: 'hint', owner: session, text: 'DeepSeek Harness has paused for your input',
+  })
+  animator.answer(5)
+  resume('p3')
+  expect(await animator.at(5)).toEqual({ id: 6, method: 'hint', owner: session, text: null })
+  animator.answer(6)
+
+  pause('p4', 'custom-wait' as AgentPauseReason, otherAgent)
+  expect(await animator.at(6)).toEqual({
+    id: 7, method: 'hint', owner: child, text: 'DeepSeek Harness is paused',
+  })
+  animator.answer(7)
+
+  // After an animator exits while paused, the replacement animator replays active hints before the next operation.
+  animator.exit.resolve({ exitCode: 0, signal: null })
+  await vi.waitFor(() => { expect(animator.stdin.writable).toBe(true) })
+  await Promise.resolve()
+  submit('screenshot', notes)
+  const restarted = await p.animator(1)
+  expect(await restarted.at(0)).toEqual({
+    id: 8, method: 'hint', owner: child, text: 'DeepSeek Harness is paused',
+  })
+  expect(await restarted.at(1)).toEqual({ id: 9, method: 'settle', owner: session, window: '42' })
+  restarted.answer(8)
+  restarted.answer(9)
+
+  // Ending a turn clears tracked pauses so a fresh animator does not replay stale hints.
+  turnEnded(child)
+  expect(await restarted.at(2)).toEqual({ id: 10, method: 'clear', owner: child })
+  restarted.answer(10)
+  restarted.exit.resolve({ exitCode: 0, signal: null })
+  await Promise.resolve()
+  await Promise.resolve()
+  submit('screenshot', notes)
+  const third = await p.animator(2)
+  expect(await third.at(0)).toEqual({ id: 11, method: 'settle', owner: session, window: '42' })
+  third.answer(11)
 })

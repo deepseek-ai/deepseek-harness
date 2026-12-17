@@ -1133,4 +1133,77 @@ describe('blocking question timeout', () => {
     expect((await watch(agent).next()).done).toBe(true)
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it('emits agent/paused and agent/resumed classified by question intent and pairs on timeout', async () => {
+    const ctx = await setup()
+    const agent = await liveAgent('pause-events')
+    ctx.agents.enter(agent)
+    const events: Array<{ type: 'paused' | 'resumed'; id: string; reason?: string }> = []
+    ctx.on('agent/paused', ({ agent: subject, id, reason }) => {
+      if (subject === agent) events.push({ type: 'paused', id, reason })
+    }, { global: true })
+    ctx.on('agent/resumed', ({ agent: subject, id }) => {
+      if (subject === agent) events.push({ type: 'resumed', id })
+    }, { global: true })
+
+    // Generic question -> reason: 'question'.
+    const plain = Promise.withResolvers<AskUserQuestionAnswer>()
+    const disposePlain = ctx.on('user-questions/request', () => plain.promise)
+    const plainAsk = ctx.userQuestions.ask({ agent, questions: timedQuestions })
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ type: 'paused', reason: 'question' })
+    plain.resolve({ answers: [{ id: 'scope', selected: ['Tool only'] }] })
+    await expect(plainAsk).resolves.toEqual({ answers: [{ id: 'scope', selected: ['Tool only'] }] })
+    expect(events[1]).toEqual({ type: 'resumed', id: events[0]!.id })
+    disposePlain()
+
+    // Plan review intent -> reason: 'plan-review'.
+    events.length = 0
+    const disposeReview = registerAnswerer(ctx, provider('Approve'))
+    await ctx.userQuestions.ask({
+      agent,
+      questions: [{
+        id: 'plan', question: 'Approve plan?', detail: '# Plan',
+        options: [{ label: 'Approve' }, { label: 'Revise' }],
+        intent: { kind: 'plan-review', approve: 'Approve' },
+      }],
+    })
+    expect(events).toEqual([
+      { type: 'paused', id: events[0]!.id, reason: 'plan-review' },
+      { type: 'resumed', id: events[0]!.id },
+    ])
+    disposeReview()
+
+    // Approval intent with blocking timeout -> reason: 'approval', resumed on expiry.
+    events.length = 0
+    const hung = Promise.withResolvers<AskUserQuestionAnswer>()
+    ctx.on('user-questions/request', () => hung.promise)
+    const timed = ctx.userQuestions.ask({ agent, questions, timeoutMs: 1_000 })
+    const rejection = expect(timed).rejects.toMatchObject({ code: 'ASK_TIMED_OUT' })
+    expect(events).toEqual([{ type: 'paused', id: events[0]!.id, reason: 'approval' }])
+    vi.advanceTimersByTime(1_000)
+    await rejection
+    expect(events).toEqual([
+      { type: 'paused', id: events[0]!.id, reason: 'approval' },
+      { type: 'resumed', id: events[0]!.id },
+    ])
+
+    // A listener that aborts synchronously during agent/paused aborts immediately and still emits resumed.
+    events.length = 0
+    const syncAbort = new AbortController()
+    const disposeSyncAbort = ctx.on('agent/paused', ({ agent: subject }) => {
+      if (subject === agent) syncAbort.abort()
+    }, { global: true })
+    await expect(ctx.userQuestions.ask({ agent, questions, signal: syncAbort.signal })).rejects.toMatchObject({ code: 'ASK_ABORTED' })
+    disposeSyncAbort()
+    expect(events).toEqual([
+      { type: 'paused', id: events[0]!.id, reason: 'approval' },
+      { type: 'resumed', id: events[0]!.id },
+    ])
+
+    // Validation failures (BAD_TIMEOUT) do not emit pause events.
+    events.length = 0
+    await expect(ctx.userQuestions.ask({ agent, questions, timeoutMs: 0 })).rejects.toMatchObject({ code: 'BAD_TIMEOUT' })
+    expect(events).toEqual([])
+  })
 })

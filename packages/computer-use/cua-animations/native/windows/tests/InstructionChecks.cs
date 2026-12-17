@@ -19,6 +19,12 @@ internal static class InstructionChecks
             == new Instruction(8, "settle", "session-1", 66052), "A settle instruction names its owner and window");
         check(Instruction.Parse("""{"id":9,"method":"clear","owner":"session-1"}""", out _) == new Instruction(9, "clear", "session-1"),
             "A clear instruction names its owner");
+        check(Instruction.Parse("""{"id":15,"method":"hint","owner":"session-1","text":"DeepSeek Harness has paused for a permission request"}""", out _)
+            == new Instruction(15, "hint", "session-1", HintText: "DeepSeek Harness has paused for a permission request"),
+            "A hint instruction sets the owner's temporary status text");
+        check(Instruction.Parse("""{"id":16,"method":"hint","owner":"session-1","text":null}""", out _)
+            == new Instruction(16, "hint", "session-1", HintText: null),
+            "A null hint text clears the owner's temporary status text");
         check(Instruction.Parse("""{"id":10,"method":"configure","reducedMotion":true}""", out _)
             == new Instruction(10, "configure", ReducedMotion: true), "A configure instruction sets reducedMotion");
         check(Instruction.Parse("""{"id":11,"method":"configure","reducedMotion":false}""", out _)
@@ -40,6 +46,7 @@ internal static class InstructionChecks
             """{"id":3,"method":"watch","watch":1,"owner":"a","window":"44","document":"invalid"}""",
             """{"id":3,"method":"watch","watch":0,"owner":"a","window":"44"}""", """{"id":3,"method":"unwatch"}""",
             """{"id":3,"method":"blink","owner":"a"}""", """{"id":3,"method":"clear"}""", """{"id":3,"method":"clear","owner":1}""",
+            """{"id":3,"method":"hint"}""", """{"id":3,"method":"hint","owner":"a","text":123}""",
             """{"id":3,"method":"configure"}""", """{"id":3,"method":"configure","reducedMotion":"true"}""",
             """{"id":3,"method":"settle","owner":"a"}""", """{"id":3,"method":"settle","owner":"a","window":66052}""",
             """{"id":3,"method":"settle","owner":"a","window":"0x10204"}""",

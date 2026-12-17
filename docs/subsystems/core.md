@@ -984,6 +984,31 @@ Types: [Scoped](scope.md) · [UserMessage](session.md)
 
 Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
 
+<a id="agentpaused--emit"></a>
+
+#### `agent/paused` — emit
+
+One blocking wait began on a running agent without ending its turn (for example, awaiting an approval decision or user answer). Multiple waits may overlap concurrently; each is paired by `agent/resumed` with the same `id` when that wait settles, aborts, or expires.
+
+```ts cordis-catalog
+/**
+ * One blocking wait began on a running agent without ending its turn
+ * (for example, awaiting an approval decision or user answer). Multiple
+ * waits may overlap concurrently; each is paired by `agent/resumed` with
+ * the same `id` when that wait settles, aborts, or expires.
+ * @param payload.agent - the agent blocked by the wait.
+ * @param payload.id - unique identity of this pause, paired with `agent/resumed`.
+ * @param payload.reason - category explaining what the agent is waiting on.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
+ * @mode emit
+ */
+'agent/paused'(this: Scoped<Agent>, payload: { agent: Agent; id: AgentPauseId; reason: AgentPauseReason }): void
+```
+
+Types: [Scoped](scope.md)
+
+Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
+
 <a id="agentpre-step--waterfall"></a>
 
 #### `agent/pre-step` — waterfall
@@ -1036,6 +1061,29 @@ Handle one failed model-request attempt before the loop retries or closes its st
 ```
 
 Types: [LlmFailure](llm-streaming.md) · [ResolvedRetryPolicy](llm-streaming.md) · [Scoped](scope.md)
+
+Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
+
+<a id="agentresumed--emit"></a>
+
+#### `agent/resumed` — emit
+
+One blocking wait previously announced by `agent/paused` ended (settled, aborted, or timed out). Other overlapping waits on the same agent may still be active.
+
+```ts cordis-catalog
+/**
+ * One blocking wait previously announced by `agent/paused` ended (settled,
+ * aborted, or timed out). Other overlapping waits on the same agent may
+ * still be active.
+ * @param payload.agent - the agent whose blocking wait ended.
+ * @param payload.id - identity of the pause that ended.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
+ * @mode emit
+ */
+'agent/resumed'(this: Scoped<Agent>, payload: { agent: Agent; id: AgentPauseId }): void
+```
+
+Types: [Scoped](scope.md)
 
 Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/src/runtime-types.ts)
 

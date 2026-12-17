@@ -89,6 +89,7 @@ internal static class Animator
                 if (instruction.Method == "configure") feedback.SetReducedMotion(instruction.ReducedMotion);
                 else if (instruction.Method == "watch") feedback.Watch(instruction.Watch, instruction.Owner, instruction.Window, instruction.Document);
                 else if (instruction.Method == "unwatch") feedback.Unwatch(instruction.Watch);
+                else if (instruction.Method == "hint") feedback.SetHint(instruction.Owner, instruction.HintText);
                 else if (instruction.Method == "clear") feedback.Clear(instruction.Owner);
                 else
                 {

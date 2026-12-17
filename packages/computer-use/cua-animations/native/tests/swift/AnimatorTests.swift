@@ -126,3 +126,75 @@ private func motion(_ sequence: Int) -> CursorCue {
     sharing.unwatch(7)
     #expect(sharing.trackedWindows([42]) == [42])
 }
+
+@Test func hintPlacementCentersAboveTheBottomRimAndClampsNarrowWindows() throws {
+    let wide = try #require(WindowHint.placement(in: CGSize(width: 680, height: 400), radius: 16, textWidth: 240))
+    #expect(wide.height == 26)
+    #expect(wide.maxY == 386)
+    #expect(wide.width == 281)
+    #expect(wide.minX == 200)
+
+    let narrow = try #require(WindowHint.placement(in: CGSize(width: 200, height: 140), radius: 16, textWidth: 240))
+    #expect(narrow.width == 144)
+    #expect(narrow.minX == 28)
+    #expect(narrow.maxY == 126)
+
+    #expect(WindowHint.placement(in: CGSize(width: 79, height: 120), radius: 8, textWidth: 240) == nil)
+    #expect(WindowHint.placement(in: CGSize(width: 110, height: 120), radius: 16, textWidth: 240) == nil)
+}
+
+@MainActor @Test func hintShowsAnimatesSwitchesToStaticAndHides() throws {
+    let hint = WindowHint()
+    #expect(hint.layer.isHidden)
+
+    let size = CGSize(width: 680, height: 400)
+    hint.layout(size: size, scale: 2, radius: 16, animated: true)
+    #expect(!hint.layer.isHidden)
+    let pill = try #require(hint.layer.sublayers?.first)
+    #expect(pill.animation(forKey: "entranceOpacity") != nil)
+    #expect(pill.animation(forKey: "entranceTransform") != nil)
+
+    // Resizing while visible keeps the pill positioned without restarting its entrance.
+    hint.layout(size: CGSize(width: 720, height: 420), scale: 2, radius: 16, animated: true)
+    #expect(abs(pill.position.x - 360) <= 0.5)
+    #expect(pill.position.y == 393)
+
+    // Switching to reduced motion cancels active entrance animations immediately.
+    hint.layout(size: CGSize(width: 720, height: 420), scale: 2, radius: 16, animated: false)
+    #expect(pill.animation(forKey: "entranceOpacity") == nil)
+    #expect(pill.animation(forKey: "entranceTransform") == nil)
+    #expect(pill.opacity == 1)
+
+    // Hiding resets state; reappearing with playEntrance: false stays static.
+    hint.hide()
+    #expect(hint.layer.isHidden)
+    hint.layout(size: size, scale: 2, radius: 16, animated: true, playEntrance: false)
+    #expect(!hint.layer.isHidden)
+    #expect(pill.animation(forKey: "entranceOpacity") == nil)
+
+    // Updating the text while visible resizes the pill in place without replaying the entrance.
+    let defaultWidth = pill.bounds.width
+    hint.layout(
+        size: size, scale: 2, radius: 16,
+        text: "DeepSeek Harness has paused for a permission request", animated: true)
+    #expect(pill.bounds.width > defaultWidth)
+    #expect(pill.animation(forKey: "entranceOpacity") == nil)
+
+    // Clearing the text back to nil restores the default pill width.
+    hint.layout(size: size, scale: 2, radius: 16, text: nil, animated: true)
+    #expect(pill.bounds.width == defaultWidth)
+}
+
+@MainActor @Test func hintInstructionValidatesFieldsAndAnswers() throws {
+    var answers: [[String: Any]] = []
+    let animator = Animator { answers.append($0) }
+    animator.accept(#"{"id":1,"method":"hint","owner":"s1","text":"DeepSeek Harness has paused for a permission request"}"#)
+    animator.accept(#"{"id":2,"method":"hint","owner":"s1","text":null}"#)
+    animator.accept(#"{"id":3,"method":"hint","text":"Missing owner"}"#)
+    animator.accept(#"{"id":4,"method":"hint","owner":"s1","text":123}"#)
+    #expect(answers.count == 4)
+    #expect(answers[0]["id"] as? Int == 1 && answers[0]["error"] == nil)
+    #expect(answers[1]["id"] as? Int == 2 && answers[1]["error"] == nil)
+    #expect(answers[2]["id"] as? Int == 3 && answers[2]["error"] != nil)
+    #expect(answers[3]["id"] as? Int == 4 && answers[3]["error"] != nil)
+}

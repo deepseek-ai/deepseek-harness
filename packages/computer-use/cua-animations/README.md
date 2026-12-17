@@ -40,7 +40,8 @@ For `mouseMove`, `click`, `drag`, `scroll`, `setValue`, `performAction` and `inv
 
 | Feedback | Animations on | Static mode |
 |---|---|---|
-| Border | The outline draws from the side midpoints toward the top and bottom centers, then the glow spreads outward. The entrance takes two seconds. | The finished border appears immediately. |
+| Border | The outline draws from the side midpoints toward the top and bottom centers, then the glow spreads outward while a cobalt hint pill (“DeepSeek Harness is automating on this app”) rises above the bottom rim. The entrance takes two seconds. | The finished border and hint pill appear immediately. |
+| Pause status | When an agent pauses for approval, a question, or plan review (`agent/paused`), the pill updates in place to report the first active pause reason and restores the default text once all pauses end (`agent/resumed`). | Same, updating the pill text in place. |
 | Pointer | The pointer travels to the target. Its idle glow pulses except while the pointer is shared with a preview. | The pointer jumps to the target and stays still. |
 | Click | The pointer presses down and a ripple expands. | The pointer shrinks and brightens with a fixed ripple for 200 ms. |
 | Drag | The pointer slides along the drag path. | The pointer shows the press at the start for 200 ms, then jumps to the end and shows a dashed line for 260 ms. |
@@ -92,7 +93,8 @@ The Host plugin translates [`cua/*` events](../../../docs/subsystems/computer-us
 
 - On `cua/operation-prepare`, the plugin sends `point` only for pointer input targeting a window. The listener waits for the reply. If the helper requested a wait and the request is still active, the Host sends `dispatch` once the prepare listeners finish.
 - When the operation reported by `cua/operation-submit` finishes, the plugin sends `settle` for the specified window or the window returned by `activate` or `show`. Without either window ID it sends nothing.
-- On `turn/end` or `agent/disposed`, the plugin sends `clear` to the running animator.
+- On `agent/paused` and `agent/resumed`, the plugin tracks active blocking waits per Session and sends `hint` to the running animator whenever the first active pause reason changes (or clears to `null`). Active hints are replayed if a fresh animator starts while paused.
+- On `turn/end` or `agent/disposed`, the plugin drops tracked pauses and sends `clear` to the running animator.
 - Changes to `cuaAnimationPreference` send `configure` to the running animator. If the plugin preference blocks animations, a new animator receives `configure` before its first operation.
 
 The plugin starts the animator through `ctx.subprocess` on the first instruction after plugin load or process exit. The executable is `native/bin/<platform>-<arch>/dsh-cua-animator`, with `.exe` on Windows, where [`native/build.mjs`](native/build.mjs) leaves it; inside a packaged Desktop it is the copy unpacked beside `app.asar`. The plugin registers no listener when that file does not exist. The animator needs no permission of its own: it reads window positions from the system window list, and uses neither the accessibility API nor screen capture.
@@ -116,7 +118,8 @@ The animator reads UTF-8 JSON lines from stdin. For each instruction with a nume
 | `{"id","method":"configure","reducedMotion"}` | Switches whether the animator forces its static reduced-motion presentation (combined with the operating system setting) and refreshes active overlays immediately. | At once. |
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | Moves the pointer of `window` to the position in window coordinates and plays `gesture`: `{"kind":"move"}`, `{"kind":"click","count","holdMs"}` or `{"kind":"drag","toX","toY","durationMs"}`. | In static mode, after scheduling the feedback. In animated mode, at the gesture's dispatch point or its time limit. |
 | `{"id","method":"settle","owner","window"}` | Starts the 30-second stay of the owner's pointers and lights the border of `window` for 60 seconds. | At once. |
-| `{"id","method":"clear","owner"}` | Ends the owner's time on every border and pointer. Other owners keep their holds. | At once. |
+| `{"id","method":"hint","owner","text"}` | Replaces the bottom hint pill text on windows kept by `owner`, or restores the default message when `text` is `null`. | At once. |
+| `{"id","method":"clear","owner"}` | Ends the owner's time on every border and pointer and clears its hint override. Other owners keep their holds. | At once. |
 | `{"id","method":"watch","watch","owner","window"}` | Watch a Session’s pointer motion. For a transient, also pass its enclosing `document` window ID. | At once. |
 | `{"id","method":"unwatch","watch"}` | Stop the subscription. | At once. |
 

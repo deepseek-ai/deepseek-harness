@@ -19,6 +19,7 @@ import QuartzCore
             contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
             defer: false)
         let border = WindowBorder()
+        let hint = WindowHint()
         let pointer = FeedbackPointer()
         /// Process that owned the window when its first instruction arrived; a reused window identifier draws nothing.
         let pid: Int32
@@ -34,6 +35,7 @@ import QuartzCore
         var releaseDelay = 0.0
         var lastSize: CGSize?
         var radius: CGFloat = 0
+        var hintText: String?
 
         @MainActor init(pid: Int32) {
             self.pid = pid
@@ -53,11 +55,13 @@ import QuartzCore
             host.wantsLayer = true
             panel.contentView = host
             root.addSublayer(border.layer)
+            root.addSublayer(hint.layer)
             root.addSublayer(pointer.layer)
             pointer.layer.isHidden = true
         }
     }
     private var entries: [UInt32: Entry] = [:]
+    private var ownerHints: [String: String] = [:]
     private var expiry: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?
     private var dragMonitor: Any?
     private var followLink: CADisplayLink?
@@ -74,6 +78,17 @@ import QuartzCore
         guard self.reducedMotion != reducedMotion else { return }
         self.reducedMotion = reducedMotion
         refresh()
+    }
+
+    func setHint(_ text: String?, owner: String) {
+        let normalized = text.flatMap { $0.isEmpty ? nil : $0 }
+        guard ownerHints[owner] != normalized else { return }
+        ownerHints[owner] = normalized
+        refresh()
+    }
+
+    private func hintText(for entry: Entry) -> String? {
+        entry.lit.activeOwners.sorted().compactMap { ownerHints[$0] }.first
     }
 
     /// Only show overlays on windows that WindowServer can track.
@@ -113,6 +128,7 @@ import QuartzCore
 
     /// The owner's borders and pointers fade out, unless another owner keeps them.
     func clear(owner: String) {
+        ownerHints.removeValue(forKey: owner)
         for entry in entries.values {
             if entry.pointerOwner == owner { entry.pointerOwner = nil }
             entry.lit.release(owner)
@@ -207,6 +223,8 @@ import QuartzCore
             guard let (i, frame, screen) = place else {
                 e.panel.orderOut(nil)
                 e.border.layout(nil, animated: false)
+                e.hintText = nil
+                e.hint.hide()
                 e.pointer.show(false, animated: false)
                 continue
             }
@@ -225,16 +243,22 @@ import QuartzCore
             }
             if lit == .gone {
                 e.border.layout(nil, animated: false)
+                e.hintText = nil
+                e.hint.hide()
             } else {
+                let radius = frame.contains(screen.frame) ? 0 : e.radius
                 // A fading border keeps the frame it shows, and a border lit again during its fade continues from it.
                 e.border.frozen = lit != .shown
                 e.border.layout(
-                    BorderGrid(
-                        size: frame.size, scale: screen.backingScaleFactor,
-                        radius: frame.contains(screen.frame) ? 0 : e.radius),
+                    BorderGrid(size: frame.size, scale: screen.backingScaleFactor, radius: radius),
                     animated: animated)
+                if lit == .shown { e.hintText = hintText(for: e) }
+                e.hint.layout(
+                    size: frame.size, scale: screen.backingScaleFactor, radius: radius,
+                    text: e.hintText, animated: animated, playEntrance: lit == .shown)
             }
             e.border.layer.play(lit)
+            e.hint.layer.play(lit)
             if pointed != .gone { e.pointer.prepare(size: frame.size, scale: screen.backingScaleFactor) }
             let shared = pointed != .gone && sharing.requested(window, by: e.pointerOwner)
             e.pointer.show(pointed != .gone, animated: animated && !shared)

@@ -20,7 +20,7 @@ extension PointerGesture: Decodable {
 }
 
 /// One JSON line from the Host. `configure` requires `reducedMotion`; `point` requires `owner`, `window`, `pointer`
-/// and `timeoutMs`; `settle` requires `owner` and `window`; `clear` requires `owner`.
+/// and `timeoutMs`; `settle` requires `owner` and `window`; `hint` requires `owner` and optional `text`; `clear` requires `owner`.
 /// `watch` requires `watch`, `owner` and `window`. Its optional `document` is the origin for a transient.
 /// `unwatch` requires only `watch` in addition to the instruction ID and method.
 struct Instruction: Decodable {
@@ -37,6 +37,7 @@ struct Instruction: Decodable {
     let pointer: Pointer?
     let timeoutMs: Int?
     let reducedMotion: Bool?
+    let text: String?
     let watch: Int?
 }
 
@@ -95,6 +96,11 @@ struct Instruction: Decodable {
             guard let owner = instruction.owner, let window else { break }
             WindowFeedback.shared.finishedInput(owner: owner)
             WindowFeedback.shared.light(window, owner: owner)
+            reply(["id": id])
+            return
+        case "hint":
+            guard let owner = instruction.owner else { break }
+            WindowFeedback.shared.setHint(instruction.text, owner: owner)
             reply(["id": id])
             return
         case "clear":
