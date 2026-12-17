@@ -658,8 +658,8 @@ export async function apply(ctx: Context, config: Config): Promise<() => Promise
   })
   new LiveshareShares(ctx, operations)
   // Permanent deletion stops or narrows the shares that serve the deleted Sessions and removes their fork records.
-  ctx.on('workspace/session-deleting', async ({ sessionIds }) => {
-    await forgetDeletedSessions({ ownerShares, operations, forks }, sessionIds)
+  ctx.on('workspace/session-deleting', async ({ sessionIds, signal }) => {
+    await forgetDeletedSessions({ ownerShares, operations, forks }, sessionIds, signal)
   })
   registerOwnerHttpRoutes({
     connection,

@@ -160,15 +160,36 @@ export class ImSessionHost implements ImSessions {
 
   constructor(readonly ctx: Context, readonly config: ImConfig, readonly deps: ImSessionHostDeps) {
     ctx.on('workspace/session-release', async ({ sessionIds }) => {
+      await this.releaseDeleted(sessionIds)
+    })
+    ctx.on('workspace/session-deleted', async ({ sessionIds }) => {
       await this.resetDeleted(sessionIds)
     })
   }
 
   /**
-   * Reset every key whose current generation runs a Session that is being permanently deleted, so the next message
-   * opens a fresh Session instead of reopening the deleted one. A generation another reset already advanced is left
-   * alone. Every key is attempted even when another fails.
-   * @param sessionIds - Sessions the Workspace is deleting.
+   * Release the Agents this host holds for Sessions about to be permanently deleted, without advancing any key:
+   * the deletion can still fail, in which case the key must keep pointing at its Session. Every Agent is attempted
+   * even when another fails.
+   * @param sessionIds - Sessions the Workspace is releasing.
+   * @returns A promise that rejects with an `AggregateError` of every failed release.
+   */
+  private async releaseDeleted(sessionIds: readonly SessionId[]): Promise<void> {
+    const results = await Promise.allSettled(sessionIds.map(sessionId => this.deps.agents.dispose(sessionId)))
+    const failures: unknown[] = []
+    for (const result of results) if (result.status === 'rejected') failures.push(result.reason)
+    if (failures.length > 0) {
+      throw /* plain-error: Groups independent release failures; the Workspace registry only logs them. */ new AggregateError(
+        failures, 'IM could not release deleted Sessions',
+      )
+    }
+  }
+
+  /**
+   * Reset every key whose current generation runs a Session that the Workspace confirmed permanently deleted, so the
+   * next message opens a fresh Session instead of reopening the deleted one. A generation another reset already
+   * advanced is left alone. Every key is attempted even when another fails.
+   * @param sessionIds - Sessions the Workspace deleted.
    * @returns A promise that rejects with an `AggregateError` of every failed reset.
    */
   private async resetDeleted(sessionIds: readonly SessionId[]): Promise<void> {

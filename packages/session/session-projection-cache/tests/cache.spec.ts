@@ -1028,4 +1028,18 @@ describe('SessionProjectionCache permanent deletion', () => {
     expect(await storedRecord(root, kept)).toBeDefined()
     expect(cache.checkpointRowsForHeader(other.header)).toBeDefined()
   })
+
+  it('keeps the records when the deletion stops waiting before the listener runs', async () => {
+    const { ctx, root } = await harness()
+    const kept = brandString<SessionId>('kept')
+    const created = whenWritten(ctx, kept)
+    const { session } = await ownedSession(ctx, kept)
+    await created
+    mark(session, ['kept'])
+    await ctx.parallel('workspace/session-deleting', {
+      sessionIds: [kept],
+      signal: AbortSignal.abort(),
+    })
+    expect(await storedRecord(root, kept)).toBeDefined()
+  })
 })

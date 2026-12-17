@@ -282,7 +282,8 @@ export class SessionProjectionCache extends Service {
     // Permanent deletion drops the records while the logs still exist. The
     // detach write that releasing a live Session queued is earlier on the same
     // write chain, so no checkpoint of a deleted Session survives this batch.
-    this.ctx.on('workspace/session-deleting', async ({ sessionIds }) => {
+    this.ctx.on('workspace/session-deleting', async ({ sessionIds, signal }) => {
+      if (signal.aborted) return
       await this.requireTable().deleteMany(sessionIds)
     })
 

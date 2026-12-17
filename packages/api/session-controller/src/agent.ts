@@ -6,7 +6,7 @@ import { mkdir } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentHandle, AgentOptions, AgentSetup } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
-import { installModelSelection } from '@deepseek-ai/dsh-agent'
+import { installModelSelection, releaseAgentHandles } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
@@ -270,21 +270,12 @@ export class ApiSessionAgentController {
       this.handles.delete(id)
       targets.push(handle)
     }
-    if (targets.length === 0) return
-    const failures: unknown[] = []
-    try {
-      await this.ctx.get('subagents')?.drainDescendants(targets.map(handle => handle.agent))
-    } catch (error: unknown) {
-      failures.push(error)
-    }
-    for (const result of await Promise.allSettled(targets.map(handle => handle.dispose()))) {
-      if (result.status === 'rejected') failures.push(result.reason)
-    }
-    if (failures.length > 0) {
-      throw /* plain-error: Groups independent release failures; the Workspace registry only logs them. */ new AggregateError(
-        failures, `releasing the Agents of session(s) ${sessionIds.join(', ')} failed`,
-      )
-    }
+    const subagents = this.ctx.get('subagents')
+    await releaseAgentHandles(
+      targets,
+      subagents === undefined ? undefined : agents => subagents.drainDescendants(agents),
+      `releasing the Agents of session(s) ${sessionIds.join(', ')} failed`,
+    )
   }
 
   /**
