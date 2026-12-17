@@ -25,6 +25,21 @@
   border-inline-end: 0.5px solid var(--mine-divider);
 }
 
+.resizeHandle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  inset-inline-end: -4px;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 2;
+  touch-action: none;
+}
+
+.resizeHandle:focus-visible {
+  outline: none;
+}
+
 /* The scrollbar occupies the trailing inset, matching the Session sidebar list. */
 .navigation {
   margin-inline-end: calc(2px - var(--mine-start-inset));

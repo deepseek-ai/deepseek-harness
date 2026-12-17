@@ -11,6 +11,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
 // Type-only: the ctx.modules Context merge.
 import type {} from '@deepseek-ai/dsh-client-modules/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: the root `main` keyed slot the page registers into, declared by
 // ui-layout with the panel id brand, and the `sidebar.panellist` list the
@@ -37,8 +38,8 @@ import { tabLedgerSource } from './tab-ledger.ts'
 import { createSectionLedger, type PluginSectionRegistry } from './section-ledger.ts'
 import { PluginManagerController } from './manager-store.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type PluginManagerLocaleKey } from './locales.ts'
-import { createNavigationStore } from './navigation-store.ts'
-import { followRemovedPackages } from './removed-package-selection.ts'
+import { createNavigationStore, MINE_SIDEBAR_WIDTH_STORAGE_KEY } from './navigation-store.ts'
+import { followCompletedUpgrades, followRemovedPackages } from './removed-package-selection.ts'
 import type {} from './slot-contract.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -160,9 +161,20 @@ export function apply(ctx: ClientContext): void {
       }),
     }, PluginRefreshToast))
     yield ctx.slots.inject('main', function* () {
-      const handle = createNavigationStore(), instance = handle.create()
+      const sidebarWidthMemory = createSnapshotStore<number | null>(null, { persist: { name: MINE_SIDEBAR_WIDTH_STORAGE_KEY } })
+      const savedWidth = sidebarWidthMemory.getSnapshot()
+      const handle = createNavigationStore(typeof savedWidth === 'number' && Number.isFinite(savedWidth) ? savedWidth : null)
+      const instance = handle.create()
       const store: typeof handle = { ...handle, create: () => instance }
+      let lastWidth = instance.getSnapshot().sidebarWidth
+      yield instance.subscribe(() => {
+        const width = instance.getSnapshot().sidebarWidth
+        if (width === lastWidth) return
+        lastWidth = width
+        sidebarWidthMemory.set(width)
+      })
       yield followRemovedPackages(face.hooks.pluginManager, instance.actions.forgetRemovedPackages)
+      yield followCompletedUpgrades(face.hooks.pluginManager, instance.actions.openUpgradedPackage)
       yield ctx.slots.register({
         name: 'main',
         key: PANEL_ID,
@@ -188,7 +200,9 @@ export function apply(ctx: ClientContext): void {
         },
       }, PluginManagerPage)
       yield ctx.layout.panelInfo.subscribe(() => {
-        if (ctx.layout.panelInfo.getSnapshot().activePanelId !== PANEL_ID) instance.actions.setView({ kind: 'list' })
+        if (ctx.layout.panelInfo.getSnapshot().activePanelId !== PANEL_ID && instance.getSnapshot().view.kind === 'tabPage') {
+          instance.actions.setView({ kind: 'list' })
+        }
       })
       const openList = (): void => {
         ctx.layout.selectPanel(PANEL_ID)

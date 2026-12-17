@@ -6,6 +6,7 @@
 - navigation "插件导航":
   - searchbox "搜索插件名称" [disabled]
   - status "正在读取插件…"
+- separator "调整插件侧边栏宽度"
 - heading "管理和配置你的插件" [level=2]
 - paragraph: 在这里配置官方插件，安装和管理其他插件
 
