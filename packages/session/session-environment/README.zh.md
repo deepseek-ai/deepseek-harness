@@ -104,7 +104,7 @@ Session 的其余目录，是它跟随的环境里除 Session 起始目录以外
 
 #### 模型看到什么
 
-Session 至少有一个已注册目录时，运行时上下文快照里有一条 `session-environment:other-directories` 贡献，位于工作目录和文件策略之间：`Other directories of this session: <JSON array of absolute paths>.`，按环境的顺序排列。可选的运行时上下文被关闭时它仍然保留；没有其余目录的 Session 不会收到这条贡献。Session 的模式为 `workspace-write` 时，沙箱策略的 `sandbox:policy` 上下文在 `Additional writable directories` 中列出同样的目录。
+Session 至少有一个已注册目录时，运行时上下文快照里有一条 `session-environment:other-directories` 贡献，位于工作目录和文件策略之间：`Other directories of this session: <JSON array of absolute paths>.`，按环境的顺序排列。可选的运行时上下文被关闭时它仍然保留；没有其余目录的 Session 不会收到这条贡献。它是必出的，理由和工作目录那条贡献相同：两者说的都是 Session 在哪里工作。沙箱策略的 `sandbox:policy` 上下文是可选的，Session 的模式为 `workspace-write` 时在 `Additional writable directories` 中列出同样的目录；`read-only` 和 `danger-full-access` 下它不列任何目录，所以只有这一句在每种模式下都列出这些目录。
 
 #### Token 影响
 

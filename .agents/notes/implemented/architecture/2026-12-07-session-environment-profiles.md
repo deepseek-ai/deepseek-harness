@@ -6,7 +6,7 @@ English | [中文](2026-12-07-session-environment-profiles.zh.md)
 
 ## Problem
 
-A workspace was one local directory: it owned the Sessions whose header `cwd` equaled its path, and that directory was the only `workspace-write` root. A project spread over several repositories could only use a common parent directory or full access (Issue #7397). Membership by path comparison meant a Session could not move between groups, and a combination of directories had no place to be saved.
+A workspace was one local directory ([registry decision](2026-07-24-domain-kv-storage-and-workspace.md)): it owned the Sessions whose header `cwd` equaled its path, and that directory was the only `workspace-write` root. A project spread over several repositories could only use a common parent directory or full access (Issue #7397). Membership by path comparison meant a Session could not move between groups, and a combination of directories had no place to be saved.
 
 ## Decision
 
@@ -20,7 +20,7 @@ Three records replace the one, each with one owner.
 
 A Session does not choose an environment: it follows the default environment of the workspace it is created in. The environment has an id of its own, and the workspace record names it by `defaultEnvironmentId`. The registry creates the environment with the workspace, deletes it with the workspace, and exposes no operation that shares an environment, points a workspace at another one, or creates or deletes one on its own, so every workspace owns exactly one. The Session's log names the environment by id, not the workspace: membership stays a grouping, and a workspace with several environments, an environment that workspaces share, or a Session that chooses its environment later changes the registry, not the Session logs.
 
-`@deepseek-ai/dsh-workspace` owns both tables behind one operation queue and writes the two records of a workspace under one recoverable marker, so every workspace names a stored environment; startup deletes an environment that no workspace names and refuses a state in which two workspaces name the same one. Its only environment write replaces the resource list. Domain version 3 opens version 2 data and rewrites each record at startup into a workspace plus a new environment with one resource.
+`@deepseek-ai/dsh-workspace` owns both tables behind one operation queue and writes the two records of a workspace under one recoverable marker, so every workspace names a stored environment; startup deletes an environment that no workspace names and refuses a state in which two workspaces name the same one. The public `EnvironmentStore` has one write, which replaces the resource list; the registry creates, deletes, and migrates environment records together with their workspace records. Domain version 3 opens version 2 data and rewrites each record at startup into a workspace plus a new environment with one resource.
 
 ### The Session log names the environment; grants are registered each time
 
@@ -28,7 +28,7 @@ A Session does not choose an environment: it follows the default environment of 
 
 The log stores which environment the Session follows, neither its directories nor a permission. `@deepseek-ai/dsh-session-environment` lists the environment's directories from the registry when an Agent is created and when a turn starts, and registers them through `ctx.sandboxPolicy.registerWritableRoot` at every Agent creation and before every model request, as the [writable-directory decision](2026-10-26-session-writable-directory-effects.md) requires of every runtime grant, so removing the plugin removes the authority.
 
-Before registering, the plugin leaves out a directory that does not exist under its own physical path, a directory inside the Session's main folder, and a directory inside another listed one. The sandbox keeps rejecting an invalid write root at execution; the plugin never hands it one, so a deleted directory does not fail every confined operation of the Sessions that follow the environment. The model context lists exactly the registered directories.
+Before registering, the plugin leaves out a directory that does not exist under its own physical path, a directory inside the Session's main folder, and a directory inside another listed one. The sandbox keeps rejecting an invalid write root at execution; the plugin never hands it one, so a deleted directory does not fail every confined operation of the Sessions that follow the environment. The model context lists exactly the registered directories. That decision rejects an invalid root because skipping it would run with permissions other than those requested; here the request itself, the registration and the sentence the model reads, names only the directories that pass, so nothing requested is skipped.
 
 ### Environments reach Sessions at turn start
 
@@ -68,7 +68,7 @@ Replacing an environment's resources writes only the environment. A Session that
 
 ## Consequences
 
-Several workspaces may start in one directory and may hold one title, so a workspace is identified by its id alone. A caller that places work in a workspace stores that id: a scheduled task's creation target and a webhook Session request name `workspaceId`, and neither lets the registry order choose among workspaces that start in one directory. `resolveByPath` returns the first in registry order and remains for adding a workspace over a directory, which returns the workspace already there. The registry resolves no Session directory at startup after the one-time history bootstrap. Every Session that a workspace accounts gains one `environment/change` at the first step of its next turn, even when that environment has one resource.
+Several workspaces may start in one directory and may hold one title, so a workspace is identified by its id alone. A caller that places work in a workspace stores that id: a scheduled task's creation target ([schedule storage](2026-09-16-host-schedule-storage.md), now domain version 3) and a webhook Session request name `workspaceId`, and neither lets the registry order choose among workspaces that start in one directory. `resolveByPath` returns the first in registry order and remains for adding a workspace over a directory, which returns the workspace already there. The registry resolves no Session directory at startup after the one-time history bootstrap. Every Session that a workspace accounts gains one `environment/change` at the first step of its next turn, even when that environment has one resource.
 
 Adding a resource to an environment widens the write scope of every Session that follows it, whatever workspace accounts it. Deleting a workspace deletes its environment: a Session that followed it keeps the record and its own directory, and has no other directory. A composition that mounts no workspace registry gives a Session no other directory either. A directory of the environment that contains the main folder keeps the main checkout writable from a worktree Session. Other directories are shared checkouts: worktrees isolate only the main folder's repository.
 

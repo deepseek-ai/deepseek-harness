@@ -23,7 +23,7 @@ description: "定时任务和 webhook 的会话请求改用 `workspaceId` 指定
 
 ## 迁移
 
-1. 如果之后可能回到更早的版本，在第一次启动新版本之前，复制 `<DSH_HOME>/storages/schedule.json`（部署把存储域路由到 SQLite 时，复制存储数据库）。要回退时，停止应用并还原这份副本。
+1. 如果之后可能回到更早的版本，在第一次启动新版本之前，复制 `<DSH_HOME>/storages/schedule.json` 和 `workspace.json`（见[工作区环境的指南](../workspace-environment/guide.zh.md)）；部署把存储域路由到 SQLite 时，复制存储数据库。要回退时，停止应用并还原这两份副本。
 2. 代码里为了让创建的会话出现在某个工作区而传 `create.cwd` 的地方，改传工作区的 id：
 
    ```ts

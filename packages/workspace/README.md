@@ -1,5 +1,5 @@
 ---
-description: "The workspace group map: the persistent workspace entity family, durable directory records, and header-validated session membership, for users and maintainers navigating the group."
+description: "The workspace group map: the persistent workspace entity family, durable workspace and environment records, and session membership by id, for users and maintainers navigating the group."
 kind: "package-group"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The workspace family lets a host product keep an ordered list of named projects and group each project's sessions by directory. Users can browse those projects and sessions, hide a session from the grouping without deleting it, and remove a project without deleting its folder or session history. Hidden or removed sessions remain available as ungrouped history. Choose this family for a persistent project surface; it requires session storage and a persistence backend, and it does not expose tools, prompts, or session events to the model.
+The workspace family lets a host product keep an ordered list of named projects, each with the sessions it accounts and the directories they work in. Users can browse those projects and sessions, hide a session from the grouping without deleting it, and remove a project without deleting its folder or session history. Hidden or removed sessions remain available as ungrouped history. Choose this family for a persistent project surface; it requires session storage and a persistence backend, and it does not expose tools, prompts, or session events to the model.
 
 ## Table of Contents
 
@@ -24,7 +24,7 @@ The workspace family lets a host product keep an ordered list of named projects 
 
 | Package | Role | ctx key |
 |---|---|---|
-| [`workspace`](workspace/README.md) | Provides named, ordered projects with the sessions that ran in each directory | `ctx.workspaceRegistry` |
+| [`workspace`](workspace/README.md) | Provides named, ordered projects, the sessions each accounts, and the saved environment that lists each project's directories | `ctx.workspaceRegistry` |
 
 -----
 

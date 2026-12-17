@@ -69,7 +69,7 @@ function defaultSessionId(id: ScheduleId): SessionId {
 }
 
 /**
- * Version-2 task schema accepting version-1 rows. New metadata is optional on disk. An explicit target
+ * Version-3 task schema accepting version-1 and version-2 rows. New metadata is optional on disk. An explicit target
  * ignores the former Session binding; a missing target uses that binding or a stable create-once destination.
  * Normal decoding does not write. The next edit or delivery writes this current shape without `sessionId`.
  */

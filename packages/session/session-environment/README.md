@@ -104,7 +104,7 @@ No runtime invariant companion is published: the sandbox policy owns the grants,
 
 #### What the model sees
 
-One `session-environment:other-directories` contribution in the runtime-context snapshot, between the working directory and the file policy, while the Session has at least one registered directory: `Other directories of this session: <JSON array of absolute paths>.`, in the environment's order. It stays when optional runtime context is disabled, and a Session without other directories receives no contribution. The sandbox policy's `sandbox:policy` context lists the same directories under `Additional writable directories` while the Session's mode is `workspace-write`.
+One `session-environment:other-directories` contribution in the runtime-context snapshot, between the working directory and the file policy, while the Session has at least one registered directory: `Other directories of this session: <JSON array of absolute paths>.`, in the environment's order. It stays when optional runtime context is disabled, and a Session without other directories receives no contribution. It is required for the reason the working directory's contribution is: both state where the Session works. The sandbox policy's `sandbox:policy` context, which is optional, lists the same directories under `Additional writable directories` while the Session's mode is `workspace-write`; under `read-only` and `danger-full-access` it names no directory, so this sentence is the one that names them in every mode.
 
 #### Token effect
 

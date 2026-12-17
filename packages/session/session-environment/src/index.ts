@@ -185,7 +185,8 @@ export async function apply(ctx: Context): Promise<void> {
     const session = agent.session
     const state = stateOf(agent)
     const signal = caller === undefined ? lifetime.signal : AbortSignal.any([lifetime.signal, caller])
-    // A cancelled read decides nothing, before and after the directories are inspected. A function, so that the
+    // A cancelled read registers nothing, before and after the directories are inspected; a record its first
+    // step already wrote stays, and names the environment the next turn would record. A function, so that the
     // type checker does not carry the first answer over the inspection.
     const cancelled = (): boolean => signal.aborted
     if (state === undefined || cancelled()) return

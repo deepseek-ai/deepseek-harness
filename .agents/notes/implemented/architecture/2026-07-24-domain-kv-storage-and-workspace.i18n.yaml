@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-07-24-domain-kv-storage-and-workspace.md
 /agent-note-domain-kv-storage-and-workspace-identity:
-  en: 96cc6d5078d7af7c
-  zh: 8991003af4a0e341
+  en: c7ebe569c905ea1c
+  zh: cc7adfd0409067ec
 /agent-note-domain-kv-storage-and-workspace-identity/problem:
   en: ebe73941d56c471c
   zh: 9e9ad32e66ad1df0

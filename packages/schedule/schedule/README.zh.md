@@ -68,7 +68,7 @@ Schedule 拥有任务存储与投递。Agent 工具和 Web UI 使用同一管理
 
 RRULE 时间规则使用 `{ kind: "rrule", rrule: "DTSTART:…\nRRULE:…" }`。模型工具引导使用 RRULE；Web 自定义编辑器也接受带显式时区的五字段 Cron。标题必填、去除首尾空白后至多 120 字符；指令不能为空。
 
-`session` 目标复用已有、未归档且非委派的 Session；未加载目标通过只读头部的 `SessionPersistence.stat()` 校验，不激活会话或回放历史。默认 `new_once` 预留一个 Session id，首次投递创建后复用。`new` 目标每次投递新建 Session。两种新建目标启用时均需要 Session 创建提供方。可选的 `create` 值选择目录和 preset；省略时使用宿主默认值。[执行目标](../../../docs/subsystems/schedule.zh.md#delivery-targets)说明创建、命名、复用和归档准入。
+`session` 目标复用已有、未归档且非委派的 Session；未加载目标通过只读头部的 `SessionPersistence.stat()` 校验，不激活会话或回放历史。默认 `new_once` 预留一个 Session id，首次投递创建后复用。`new` 目标每次投递新建 Session。两种新建目标启用时均需要 Session 创建提供方。可选的 `create` 值选择 Workspace 或目录，以及 preset；省略时使用宿主默认值。[执行目标](../../../docs/subsystems/schedule.zh.md#delivery-targets)说明创建、命名、复用和归档准入。
 
 `edit({ id, action: "update", patch, expectedUpdatedAt? }, actorSessionId?, signal?)` 修改 `title`、`prompt`、`timing`、`target` 或 `active`；`action: "delete"` 删除任务。版本不匹配返回 `schedule_conflict`；`null` 比较存储版本字段缺失的情况。等价编辑保留已提交发生时点，并写入当前行格式。暂停保留任务；恢复计算下一个未来发生时点。
 

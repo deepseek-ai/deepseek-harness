@@ -23,7 +23,7 @@ In the Web application each task shows its workspace's name, or Deleted workspac
 
 ## Migration
 
-1. Before the first start of the new release, copy `<DSH_HOME>/storages/schedule.json` (or the storage database when the deployment routes domains to SQLite) if you may return to an earlier release. To return, stop the application and restore the copy.
+1. If you may return to an earlier release, copy `<DSH_HOME>/storages/schedule.json` and `workspace.json` ([environment guide](../workspace-environment/guide.md)), or the storage database when domains are routed to SQLite, before the first start of the new release. To return, stop the application and restore both.
 2. Where code passes `create.cwd` so that created Sessions appear in a workspace, pass the workspace's id:
 
    ```ts
