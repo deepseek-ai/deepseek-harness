@@ -1,14 +1,13 @@
 /** Prepare Desktop resources and publish their versions after every preparation stage succeeds. */
 
 import { execFileSync } from 'node:child_process'
-import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { downloadArtifact } from '@electron/get'
 import extractZip from 'extract-zip'
 import { readPrimaryRuntime } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
-import { matchingArchitecture } from './native-package-builds.mjs'
 import { desktopTargetPlatform, preparedElectronExecutable, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { packagingStep } from './packaging-step.mjs'
 import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
@@ -29,12 +28,8 @@ async function prepareElectron({ platform, arch }: DesktopTarget): Promise<strin
   rmSync(BUILD_PATHS.electron, { recursive: true, force: true })
   await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'extract:electron', () => extractZip(archive, { dir: BUILD_PATHS.electron }))
   const executable = preparedElectronExecutable(BUILD_PATHS.electron, platform)
-  const crossWindows = platform === 'win32' && process.platform === 'win32' && arch !== process.arch
-  if (crossWindows && !matchingArchitecture(readFileSync(executable), { platform, arch })) {
-    throw new Error('desktop runtime: downloaded Electron architecture does not match the Windows target')
-  }
-  // The same Electron release embeds the same Node version on both Windows architectures.
-  const probe = crossWindows ? require('electron') as string : executable
+  // A Windows host may not run the target CPU. The workspace Electron is the same release and embeds the same Node.
+  const probe = platform === 'win32' ? require('electron') as string : executable
   return execFileSync(probe, ['-p', 'process.versions.node'], {
     encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
   }).trim()

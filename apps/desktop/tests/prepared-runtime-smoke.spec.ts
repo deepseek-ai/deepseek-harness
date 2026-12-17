@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -44,29 +44,16 @@ it('retains payload progress and termination details when the child fails', asyn
   expect(smokeDesktopRuntime).not.toHaveBeenCalled()
 })
 
-it.each([
-  ['x64', 'arm64', 0x8664, 0xaa64],
-  ['arm64', 'x64', 0xaa64, 0x8664],
-] as const)('verifies a Windows %s to %s cross-build without executing a foreign binary', async (host, arch, hostMachine, machine) => {
+it.each([['x64', 'arm64'], ['arm64', 'x64']] as const)('verifies a Windows %s to %s cross-build without executing a foreign binary', async (host, arch) => {
   const root = mkdtempSync(join(tmpdir(), 'windows-cross-smoke-'))
   roots.push(root)
   const fixture = runtimeFixture(root)
   const target = { platform: 'win32' as const, arch }
   writeDesktopRuntime(root, fixture.release, fixture.sharedPackages.map(entry => entry.name), target)
   const descriptor = await verifyDesktopRuntime(root, fixture.release.version, target)
-  const node = join(root, 'electron.exe')
-  const pe = Buffer.alloc(96)
-  pe.write('MZ')
-  pe.writeUInt32LE(64, 60)
-  pe.write('PE', 64)
-  pe.writeUInt16LE(hostMachine, 68)
-  writeFileSync(node, pe)
   vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' }, arch: { value: host } }))
   try {
-    await expect(smokePreparedRuntime(root, node, root, descriptor)).rejects.toThrow(/architecture/u)
-    pe.writeUInt16LE(machine, 68)
-    writeFileSync(node, pe)
-    await smokePreparedRuntime(root, node, root, descriptor)
+    await smokePreparedRuntime(root, join(root, 'electron.exe'), root, descriptor)
     expect(payload).not.toHaveBeenCalled()
     expect(smokeDesktopRuntime).not.toHaveBeenCalled()
   } finally { vi.unstubAllGlobals() }

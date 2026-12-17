@@ -71,7 +71,6 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
-  vi.unstubAllGlobals()
   process.argv = originalArgv
   vi.unstubAllEnvs()
   await rm(state.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 })
@@ -81,10 +80,7 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
   state.target = target
   const { platform, arch } = desktopTargetPlatform(target)
   const windows = platform === 'win32'
-  if (windows) {
-    process.argv.push('--defer-primary-runtime-smoke')
-    vi.stubGlobal('process', Object.create(process, { arch: { value: arch } }))
-  }
+  if (windows) process.argv.push('--defer-primary-runtime-smoke')
   const runtime = join(state.root, 'runtime')
   mkdirSync(join(runtime, 'pnpm'), { recursive: true })
   await import('../scripts/prepare-runtime.ts')
@@ -115,16 +111,11 @@ it.each([
   expect(existsSync(join(runtime, 'versions.json'))).toBe(false)
 })
 
-function nativeWindowsTarget() {
-  if (process.arch === 'x64' || process.arch === 'arm64') return `win-${process.arch}` as const
-  throw new Error('Unsupported test architecture')
-}
-
 it.each([
   ['not-a-version', 'primary runtime: invalid metadata'],
   [undefined, 'primary-runtime manifest has no pnpm version'],
 ])('rejects pnpm metadata %s even when Windows smoke is deferred', async (pnpm, error) => {
-  state.target = nativeWindowsTarget()
+  state.target = 'win-x64'
   process.argv.push('--defer-primary-runtime-smoke')
   state.pnpm = pnpm
   await expect(import('../scripts/prepare-runtime.ts')).rejects.toThrow(error)
@@ -132,7 +123,7 @@ it.each([
 })
 
 it.each(['electron', 'primary'] as const)('overlaps Windows payloads and waits for %s to finish last before publishing CLI and versions', async (last) => {
-  state.target = nativeWindowsTarget()
+  state.target = 'win-x64'
   const electron = Promise.withResolvers<undefined>()
   const primary = Promise.withResolvers<undefined>()
   const started = new Set<string>()
@@ -168,7 +159,7 @@ it.each(['electron', 'primary'] as const)('overlaps Windows payloads and waits f
 })
 
 it.each(['electron', 'primary'] as const)('drains the sibling after Windows %s failure without publishing CLI or versions', async (failed) => {
-  state.target = nativeWindowsTarget()
+  state.target = 'win-x64'
   const electron = Promise.withResolvers<undefined>()
   const primary = Promise.withResolvers<undefined>()
   const started = new Set<string>()
