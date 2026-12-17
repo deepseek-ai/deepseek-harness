@@ -413,8 +413,8 @@ export class ExecHostRegistry extends Service {
   private registration(handle: ExecHostHandle): Registration {
     const registration = this.registrations.get(handle)
     if (registration !== undefined) return registration
-    const names = [...this.registrations.keys()]
-    throw unreachable(new Error(`Execution host "${handle}" is not registered; registered: ${names.length === 0 ? 'none' : names.join(', ')}`))
+    // The message can reach a model as a tool failure, so it names no other registered host.
+    throw new ExecHostError(`Execution host "${handle}" is not registered`, 'EXEC_HOST_UNREACHABLE')
   }
 
   /**

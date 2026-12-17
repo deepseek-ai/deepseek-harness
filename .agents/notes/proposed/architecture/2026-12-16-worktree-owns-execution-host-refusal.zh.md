@@ -18,12 +18,12 @@ Status: proposed
 由拥有 checkout 的插件拒绝这一选择，拒绝发生在每次选择都要经过的那一个操作中。
 
 - **一个写入方。** [工作目录服务](../../../../packages/session/working-directory/README.zh.md)记录每一个 `workspace-root/change`。新增的 `ctx.workingDirectory.setHost(agent, host)` 选择主机并保持目录不变：它与 `set` 和 `ensure` 在同一个按 Session 划分的队列中运行，经过 `working-directory/access`，不读取任何文件，也不排入通知。`change_host` 和 `setCurrentHost` 调用它，不再追加该事件，因此 `setCurrentHost` 接收 Session 的 Agent 并返回 promise。
-- **访问请求指明主机。** `working-directory/access` 的请求携带 `host`：它是这次访问将选择的执行主机，选择本机时为 `null`，这次访问不指明主机时为 undefined。
+- **访问请求指明主机（已交付）。** `working-directory/access` 的请求已经携带 `host`：它是这次访问将选择的执行主机，选择本机时为 `null`，这次访问不指明主机时为 undefined。尚未完成的是 worktree 插件中读取 `request.host` 的监听器。
 - **由 worktree 插件拒绝。** Session 将要工作的目录位于其日志记录为已创建或已进入的 worktree 之内时，worktree 插件的 `working-directory/access` 监听器拒绝选择执行主机的请求。与该事件的每个监听器一样，拒绝会使记录的目录和选择保持不变。已离开其 worktree 的 Session 可以再次选择主机。
 - **exec-host-policy 去掉这条规则。** 删除 `WorktreeSessionError`、其投影的 `worktreeUsed` 状态以及这两个记录名称。
 - **这项拒绝的读取方随之修改。** `change_host` 把 worktree 插件的错误报告给模型，执行主机 bundle 的新建会话选项把该错误映射为它的 `sessionLocked` 拒绝。二者都告诉读者离开 worktree，而当前的消息告诉读者开启新的 Session。
 
-工具调用在执行主机上运行期间进入 worktree 的行为不变：worktree 服务移动本地目录时不指明主机，这会选择本机。Session 可以使用的机器列表同样不变，该列表由 [Session 允许使用的执行主机](../../implemented/architecture/2026-12-10-session-allowed-execution-hosts.zh.md)记录。
+工具调用在执行主机上运行期间创建或进入 worktree，会被 worktree 插件以 `WORKTREE_HOST_UNSUPPORTED` 拒绝，拒绝发生在请求校验、任何 Git 命令和任何目录分配之前，因为 checkout 是本机上的目录。这项拒绝放在 worktree 插件中，因为拥有 checkout 的插件决定它的目录需要什么。Session 可以使用的机器列表不变，该列表由 [Session 允许使用的执行主机](../../implemented/architecture/2026-12-10-session-allowed-execution-hosts.zh.md)记录。
 
 ## 考虑过的替代方案
 

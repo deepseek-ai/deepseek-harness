@@ -3,6 +3,7 @@ import type { ExecHostRegistry } from '@deepseek-ai/dsh-exec-host'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { ToolArgsError, type ToolHostId } from '@deepseek-ai/dsh-tools'
+import { holdsMachine, type AllowedHost } from './selection.ts'
 
 /** One execution host as the model names it. */
 export interface ExecHostAlias {
@@ -26,7 +27,7 @@ export class ExecHostAliasConflictError extends HarnessError {
   }
 }
 
-/** Names of the local machine and of every currently registered execution host, read at each call. */
+/** Names of the local machine and of the currently registered execution hosts, read at each call. */
 export class ExecHostAliases {
   /**
    * @param execHosts - registry of the non-local execution hosts.
@@ -35,47 +36,54 @@ export class ExecHostAliases {
   constructor(private readonly execHosts: Pick<ExecHostRegistry, 'list'>, readonly localAlias: string) {}
 
   /**
-   * List the selectable execution hosts. A registered execution host whose handle equals the local alias is
-   * left out; {@link resolve} reports the conflict.
-   * @returns the local host, then the registered execution hosts in registration order.
+   * List the registered execution hosts. One whose handle equals the local alias is left out; {@link resolve}
+   * reports the conflict.
+   * @returns the execution hosts in registration order.
    */
-  list(): readonly ExecHostAlias[] {
-    const registered = this.execHosts.list().flatMap(({ handle, displayName }) => handle === this.localAlias
+  registered(): readonly (ExecHostAlias & { readonly host: ToolHostId })[] {
+    return this.execHosts.list().flatMap(({ handle, displayName }) => handle === this.localAlias
       ? []
       : [{ alias: handle, host: brandString<ToolHostId>(handle), displayName }])
-    return [{ alias: this.localAlias, host: undefined, displayName: LOCAL_DISPLAY_NAME }, ...registered]
   }
 
   /**
-   * Find the execution host the model named.
+   * List the machines one Session may use: the local machine and the registered execution hosts its allowed hosts
+   * hold. A registered execution host whose handle equals the local alias is left out; {@link resolve} reports the
+   * conflict.
+   * @param allowed - the machines of the Session.
+   * @returns the local host, then the registered execution hosts in registration order, each only when allowed.
+   */
+  list(allowed: readonly AllowedHost[]): readonly ExecHostAlias[] {
+    const local: ExecHostAlias = { alias: this.localAlias, host: undefined, displayName: LOCAL_DISPLAY_NAME }
+    return [local, ...this.registered()].filter(({ host }) => holdsMachine(allowed, host))
+  }
+
+  /**
+   * Find the machine the model named among those its Session may use.
    * @param alias - name the model passed.
-   * @returns the named execution host.
-   * @throws ToolArgsError when no execution host has the name, listing the available names.
+   * @param allowed - the machines of the calling Session.
+   * @returns the named machine.
+   * @throws ToolArgsError when no allowed machine has the name, listing the allowed names.
    * @throws ExecHostAliasConflictError when a registered handle equals the local alias.
    */
-  resolve(alias: string): ExecHostAlias {
-    const found = this.find(alias)
+  resolve(alias: string, allowed: readonly AllowedHost[]): ExecHostAlias {
+    this.assertNoConflict()
+    const found = this.list(allowed).find(entry => entry.alias === alias)
     if (found !== undefined) return found
-    throw new ToolArgsError([`unknown host ${JSON.stringify(alias)}; available hosts: ${this.names()}`])
+    throw new ToolArgsError([`unknown host ${JSON.stringify(alias)}; available hosts: ${this.names(allowed)}`])
   }
 
   /**
-   * Find the execution host one name selects.
-   * @param alias - name the caller passed.
-   * @returns the named execution host, or undefined when no execution host has the name.
-   * @throws ExecHostAliasConflictError when a registered handle equals the local alias.
+   * List the names of {@link list} for a diagnostic.
+   * @param allowed - the machines of the Session.
+   * @returns the quoted names, in list order; `none` when the Session's only hosts are not registered.
    */
-  find(alias: string): ExecHostAlias | undefined {
+  names(allowed: readonly AllowedHost[]): string {
+    return this.list(allowed).map(entry => JSON.stringify(entry.alias)).join(', ') || 'none'
+  }
+
+  private assertNoConflict(): void {
     if (this.execHosts.list().some(({ handle }) => handle === this.localAlias)) throw new ExecHostAliasConflictError(this.localAlias)
-    return this.list().find(entry => entry.alias === alias)
-  }
-
-  /**
-   * List the selectable names for a diagnostic.
-   * @returns the quoted names, in list order.
-   */
-  names(): string {
-    return this.list().map(entry => JSON.stringify(entry.alias)).join(', ')
   }
 
   /**

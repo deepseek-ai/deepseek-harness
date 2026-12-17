@@ -16,6 +16,7 @@
     { "path": "../../core/session" },
     { "path": "../../core/system-prompt" },
     { "path": "../../core/tools" },
+    { "path": "../../fs/fs" },
     { "path": "../../llm/llm" },
     { "path": "../../session/session-projection" },
     { "path": "../../session/working-directory" },

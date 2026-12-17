@@ -14,6 +14,8 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
  * - `WORKTREE_COMMAND_FAILED` — a Git or directory-allocation command exited unsuccessfully; the message carries its status and stderr.
  * - `WORKTREE_OUTPUT_TOO_LARGE` — a command's output exceeded the configured `maxOutputBytes`; raise the limit or inspect the repository.
  * - `WORKTREE_TIMEOUT` — a command exceeded the configured `timeoutMs`; its effects are unknown, so inspect the repository before retrying.
+ * - `WORKTREE_HOST_UNSUPPORTED` — the Session's tool calls run on an execution host, and a checkout is a directory on this
+ *   machine; return the Session to this machine first.
  * - `WORKTREE_UNAVAILABLE` — the worktree service was disposed; retry after it is loaded again.
  */
 export const WORKTREE_ERROR_CODES = [
@@ -25,6 +27,7 @@ export const WORKTREE_ERROR_CODES = [
   'WORKTREE_COMMAND_FAILED',
   'WORKTREE_OUTPUT_TOO_LARGE',
   'WORKTREE_TIMEOUT',
+  'WORKTREE_HOST_UNSUPPORTED',
   'WORKTREE_UNAVAILABLE',
 ] as const
 

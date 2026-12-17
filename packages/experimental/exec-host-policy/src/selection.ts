@@ -28,12 +28,21 @@ export interface AllowedHostsRecord {
 }
 
 /** Plugin record type that carries a Session's allowed hosts. */
-const ALLOWED_HOSTS_RECORD = 'plugin:exec-host-policy/allowed-hosts'
+export const ALLOWED_HOSTS_RECORD = 'plugin:exec-host-policy/allowed-hosts'
 
 declare module '@deepseek-ai/dsh-session/types' {
   interface PluginRecordMap {
     /** The machines a Session's tool calls may run on; the last record of a log decides. */
     'plugin:exec-host-policy/allowed-hosts': AllowedHostsRecord
+  }
+}
+
+/** A tool call or a directory move would use a machine its Session may not use. */
+export class HostNotAllowedError extends HarnessError {
+  /** @param message - the refused machine and the ones the Session may use. */
+  constructor(message: string) {
+    super(message, 'HOST_NOT_ALLOWED')
+    this.name = 'HostNotAllowedError'
   }
 }
 
@@ -80,8 +89,8 @@ const stateSchema = z.object({
 
 const INITIAL: SelectionState = { cwds: {}, worktreeUsed: false, allowed: null }
 
-/** The allowed hosts of a Session whose log holds no allowed-hosts record. */
-const LOCAL_ONLY: readonly AllowedHost[] = Object.freeze([Object.freeze({ kind: 'local' })])
+/** The allowed hosts of a Session whose log holds no allowed-hosts record, and of a call without a Session. */
+export const LOCAL_ONLY: readonly AllowedHost[] = Object.freeze([Object.freeze({ kind: 'local' })])
 
 /**
  * Whether two entries name one machine, whatever the directory of an execution host.
@@ -92,6 +101,19 @@ const LOCAL_ONLY: readonly AllowedHost[] = Object.freeze([Object.freeze({ kind: 
 export function sameMachine(left: AllowedHost, right: AllowedHost): boolean {
   if (left.kind === 'local') return right.kind === 'local'
   return right.kind === 'exec-host' && left.id === right.id
+}
+
+/**
+ * Whether a list holds one machine, whatever the directory of an execution host.
+ * @param allowed - the machines of a Session or of a call.
+ * @param host - execution host handle, or undefined for the local machine.
+ * @returns whether the list holds the machine.
+ */
+export function holdsMachine(allowed: readonly AllowedHost[], host: string | undefined): boolean {
+  return allowed.some((entry) => {
+    if (host === undefined) return entry.kind === 'local'
+    return entry.kind === 'exec-host' && entry.id === host
+  })
 }
 
 /** One entry with its declared fields alone, so a wider object a caller passes is recorded as the reader accepts it. */
@@ -179,17 +201,41 @@ export class ExecHostSelection {
   }
 
   /**
-   * Read the directory a Session last selected on an execution host. The selected host's directory comes from
+   * Read the directory a Session's calls use on an execution host. The selected host's directory comes from
    * the working-directory projection, which owns the selection; the map covers the other execution hosts.
    * @param session - Session whose selection is read.
    * @param host - execution host handle.
-   * @returns the directory last selected on the execution host, or undefined when it was never selected.
+   * @returns the directory last selected on the execution host; before any selection, the directory its
+   *   allowed-hosts entry names, or undefined when the Session may not use the host.
    */
   cwd(session: Session, host: string): string | undefined {
     const selected = this.selected(session)
     if (selected?.id === host) return selected.cwd
     const { cwds } = this.handle.stateOf(session)
-    return Object.hasOwn(cwds, host) ? cwds[host] : undefined
+    if (Object.hasOwn(cwds, host)) return cwds[host]
+    for (const entry of this.allowed(session)) {
+      if (entry.kind === 'exec-host' && entry.id === host) return entry.cwd
+    }
+    return undefined
+  }
+
+  /**
+   * Read whether a Session may use more than one machine, which decides whether its model can switch hosts.
+   * @param session - Session whose list is read.
+   * @returns whether the Session's allowed hosts hold more than one machine.
+   */
+  severalMachines(session: Session): boolean {
+    return this.allowed(session).length > 1
+  }
+
+  /**
+   * Read whether a Session's tool calls may run on one machine.
+   * @param session - Session whose list is read.
+   * @param host - execution host handle, or undefined for the local machine.
+   * @returns whether the Session's allowed hosts hold the machine.
+   */
+  allows(session: Session, host: string | undefined): boolean {
+    return holdsMachine(this.allowed(session), host)
   }
 
   /**

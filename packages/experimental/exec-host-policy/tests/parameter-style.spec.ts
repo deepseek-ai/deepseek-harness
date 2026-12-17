@@ -15,21 +15,32 @@ import ToolRuntime, {
 import { NativeToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { ExecHostAliases } from '../src/aliases.ts'
 import { ParameterStyle } from '../src/parameter-style.ts'
-import { ExecHostToolRegistry, type TargetIn } from '../src/style.ts'
+import type { AllowedHost } from '../src/selection.ts'
+import { ExecHostToolRegistry, type AllowedOf, type TargetIn } from '../src/style.ts'
 
 /** Targets the default directory of each named execution host. */
 const targetIn: TargetIn = (_exec, id) => ({ id })
+
+const LOCAL_HOST: AllowedHost = { kind: 'local' }
+const BUILD_HOST: AllowedHost = { kind: 'exec-host', id: 'build', cwd: '/srv' }
+/** The machines every call of the current test may run on. */
+let allowedHosts: readonly AllowedHost[] = [LOCAL_HOST, BUILD_HOST]
+const allowed: AllowedOf = () => allowedHosts
 
 let context: Context | undefined
 let nextId = 0
 afterEach(async () => {
   await context?.fiber.dispose()
   context = undefined
+  allowedHosts = [LOCAL_HOST, BUILD_HOST]
 })
 
 const aliases = new ExecHostAliases({ list: () => [{ handle: 'build' as ExecHostHandle, displayName: 'Build box' }] }, 'local')
 const build = brandString<ToolHostId>('build')
-const hostProperty = { type: 'string', description: 'Host to run this call on. Omit it, or pass "local", to run on the local machine.' }
+const hostProperty = {
+  type: 'string',
+  description: 'Host to run this call on. Omit it, or pass "local", to run on the local machine when this session may use it.',
+}
 
 async function mount(parameter = 'host'): Promise<Context> {
   const ctx = new Context()
@@ -39,7 +50,7 @@ async function mount(parameter = 'host'): Promise<Context> {
   await ctx.plugin(SystemPrompt, { personaPrefix: '' })
   await ctx.plugin(ToolRuntime)
   ctx.tools.setRoot(new NativeToolRegistry())
-  ctx.tools.setHosts(new ExecHostToolRegistry(new ParameterStyle(aliases, { parameter }, targetIn)))
+  ctx.tools.setHosts(new ExecHostToolRegistry(new ParameterStyle(aliases, { parameter }, targetIn, allowed)))
   return ctx
 }
 
@@ -155,6 +166,32 @@ describe('parameter style', () => {
     expect(seen.args).toEqual([])
   })
 
+  it('runs a call only on a machine its Session may use', async () => {
+    const ctx = await mount()
+    const seen = probe(ctx, 'bound', 'bound')
+    allowedHosts = [BUILD_HOST]
+    const omitted = await call(ctx, 'bound', { path: 'a' })
+    expect(omitted.isError && omitted.error.info).toEqual({ name: 'HostNotAllowedError', code: 'HOST_NOT_ALLOWED' })
+    expect(omitted.isError && omitted.error.message).toBe('Tool calls of this session cannot run on the local machine, host "local". Allowed hosts: "build". Name one in the "host" parameter.')
+    const local = await call(ctx, 'bound', { host: 'local' })
+    expect(local.isError && local.error.message).toBe('invalid arguments: unknown host "local"; available hosts: "build"')
+    allowedHosts = [LOCAL_HOST]
+    const remote = await call(ctx, 'bound', { host: 'build' })
+    expect(remote.isError && remote.error.message).toBe('invalid arguments: unknown host "build"; available hosts: "local"')
+    expect(seen.args).toEqual([])
+    // A tool without host support runs on the local machine, which the Session must be allowed to use as well. It
+    // has no host parameter, so its refusal does not tell the model to name a host in one.
+    const plain = probe(ctx, 'plain')
+    allowedHosts = [BUILD_HOST]
+    const refused = await call(ctx, 'plain', { path: 'a' })
+    expect(refused.isError && refused.error.info).toEqual({ name: 'HostNotAllowedError', code: 'HOST_NOT_ALLOWED' })
+    expect(refused.isError && refused.error.message).toBe('Tool calls of this session cannot run on the local machine, host "local". Allowed hosts: "build".')
+    // Naming the allowed host on that tool still reports that the tool does not support it.
+    const unsupported = await call(ctx, 'plain', { path: 'a', host: 'build' })
+    expect(unsupported.isError && unsupported.error.info).toEqual({ name: 'HostUnsupportedError', code: 'HOST_UNSUPPORTED' })
+    expect(plain.args).toEqual([])
+  })
+
   it('runs a call of a captured model step', async () => {
     const ctx = await mount()
     const seen = probe(ctx, 'bound', 'bound')
@@ -180,12 +217,17 @@ describe('parameter style', () => {
     expect(bare.args).toEqual([{}, 'text'])
   })
 
-  it('leaves a tool without host support that declares the parameter itself unchanged', async () => {
+  it('keeps the own parameter of that name on a tool without host support, which runs on the local machine', async () => {
     const ctx = await mount()
     const own = raw('own', { type: 'object', properties: { host: { type: 'string' } } })
     ctx.tools.register(own)
-    expect(ctx.tools.get('own')).toBe(own)
+    expect(ctx.tools.get('own')?.parameters).toEqual(own.parameters)
     await call(ctx, 'own', { host: 'build' })
+    expect(own.args).toEqual([{ host: 'build' }])
+    // The value is the tool's own argument, so the call is refused where the Session may not use the local machine.
+    allowedHosts = [BUILD_HOST]
+    const refused = await call(ctx, 'own', { host: 'build' })
+    expect(refused.isError && refused.error.message).toBe('Tool calls of this session cannot run on the local machine, host "local". Allowed hosts: "build".')
     expect(own.args).toEqual([{ host: 'build' }])
   })
 
@@ -196,7 +238,7 @@ describe('parameter style', () => {
   })
 
   it('passes the original execution object to content callbacks, which key per-call state by it', () => {
-    const style = new ParameterStyle(aliases, { parameter: 'host' }, targetIn)
+    const style = new ParameterStyle(aliases, { parameter: 'host' }, targetIn, allowed)
     const seen: unknown[] = []
     const definition: ToolDefinition = {
       ...raw('view', {}, 'bound'),

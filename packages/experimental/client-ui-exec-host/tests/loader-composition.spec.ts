@@ -11,7 +11,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Include, { parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
-import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import AgentRegistry from '@deepseek-ai/dsh-agent'
+import { createDetachedSession, registerScopedAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import ExecHostRegistry from '@deepseek-ai/dsh-exec-host'
 import * as SshConfigExecHost from '@deepseek-ai/dsh-exec-host-ssh-config'
@@ -73,6 +74,7 @@ async function boot(): Promise<{ ctx: Context; profile: string; local: string }>
     '- name: cordis:session-projection',
     '- name: cordis:system-prompt', '  config:', "    personaPrefix: ''",
     '- name: cordis:tools',
+    '- name: cordis:agent',
     '- name: cordis:tool-registry-native',
     '- name: cordis:fs-local', '  config:', `    cwd: ${JSON.stringify(local)}`,
     '- name: cordis:working-directory', '  config:', `    defaultDirectory: ${JSON.stringify(local)}`,
@@ -94,6 +96,7 @@ async function boot(): Promise<{ ctx: Context; profile: string; local: string }>
   ctx.loader.builtins.include = Include
   Object.assign(ctx.loader.builtins, {
     'session-data': PersistedSessionDataService, 'session-projection': SessionProjectionRegistry, 'system-prompt': SystemPrompt, tools: ToolRuntime,
+    agent: AgentRegistry,
     'tool-registry-native': NativeRoot, 'fs-local': LocalFileSystem, 'working-directory': WorkingDirectory,
     subprocess: LocalSubprocess, sandbox: LocalSandbox, 'sandbox-policy': SandboxPolicy,
   })
@@ -115,7 +118,7 @@ describe('Execution Host bundle', () => {
       ['exec-host-policy', '@deepseek-ai/dsh-exec-host-policy'],
       ['client-ui-exec-host', '@deepseek-ai/dsh-client-ui-exec-host'],
     ])
-    // exec-host-policy keeps allowHostSwitch at false, and discovery reads the user's own SSH configuration.
+    // exec-host-policy runs in its default switch style, and discovery reads the user's own SSH configuration.
     expect(rows.filter(row => row.config !== undefined || row.disabled !== undefined)).toEqual([])
     for (const row of rows) {
       if (row.name !== manifest.name) expect(manifest.dependencies).toHaveProperty(row.name)
@@ -125,12 +128,15 @@ describe('Execution Host bundle', () => {
     expect(manifest.dependencies).toHaveProperty('@deepseek-ai/dsh-exec-host-ssh')
   })
 
-  it('offers each concrete SSH Host alias in the option without change_host, and unloads with the profile', async () => {
+  it('offers each concrete SSH Host alias in the option, no change_host to an Agent with one machine, and unloads with the profile', async () => {
     const { ctx, profile } = await boot()
     expect(ctx.execHosts.list()).toEqual([{ handle: 'ssh-dev', displayName: 'dev' }])
-    expect(ctx.tools.getAll().map(tool => tool.name)).not.toContain('change_host')
 
     const session = await createDetachedSession(ctx, { id: brandString<SessionId>('exec-host-bundle') })
+    // The option gives a Session one machine, so its Agent's model has no host to switch to.
+    const agent = await registerScopedAgent(ctx, session)
+    expect(ctx.execHostPolicy.canSwitchHosts(session)).toBe(false)
+    expect(ctx.tools.getAll(agent).map(tool => tool.name)).not.toContain('change_host')
     await expect(ctx.execHostOption.state(session, AbortSignal.timeout(5_000))).resolves.toEqual({
       hosts: [{ handle: 'ssh-dev', displayName: 'dev' }], selection: null,
     })

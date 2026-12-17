@@ -45,10 +45,11 @@ export async function resolveDirectory(
 }
 
 /**
- * Create the `change_host` tool, which selects the execution host of the calling Agent's following tool calls.
+ * Create the `change_host` tool, which selects the execution host of the calling Agent's following tool calls
+ * among the machines its Session may use.
  * @param execHosts - registry that runs the directory check on the selected execution host.
  * @param aliases - names of the selectable execution hosts.
- * @param selection - per-Session selection the tool records.
+ * @param selection - per-Session allowed hosts and the selection the tool records.
  * @param workingDirectory - the Session's local directory, which each selection keeps.
  * @returns the definition; it declares `host: 'explicit'` and no concurrency safety, so it orders the calls around it.
  */
@@ -63,14 +64,14 @@ export function changeHostTool(
     host: 'explicit',
     description: [
       'Select the host that your following tool calls run on; tool names and parameters stay the same.',
-      'Tools that do not support the selected host fail; select the local host to use them again.',
-      `Called from a ${RUN_CODE_NAME} program, the selection applies from the next ${RUN_CODE_NAME} call, and the program keeps running on its current host.`,
+      'Tools that do not support the selected host fail; select a host that supports them.',
+      `Called from a ${RUN_CODE_NAME} program, the selection applies from the next ${RUN_CODE_NAME} call, and the program's tool calls stay on its current host.`,
     ].join(' '),
     parameters: {
       host: { type: 'string', required: true, description: 'Host to run the following tool calls on. Use list_host to find host names.' },
       cwd: {
         type: 'string',
-        description: 'Directory on the host that relative paths resolve against; relative to the host\'s last directory. Defaults to the last directory used on that host, else the host\'s default directory. Not accepted for the local host.',
+        description: 'Directory on the host that relative paths resolve against; relative to the host\'s last directory. Defaults to the last directory used on that host, at first the one this session was given there. Not accepted for the local host.',
       },
     },
     output: {
@@ -101,7 +102,7 @@ export function changeHostTool(
       // Checkout records describe local directories, so such a Session stays on this machine: refused here, before any
       // host is contacted, and again by `select()` for every writer of the event.
       selection.assertSelectable(session)
-      const target = aliases.resolve(args.host)
+      const target = aliases.resolve(args.host, selection.allowed(session))
       // A program's calls keep the host of their run_code call; the selection binds later root calls.
       const deferred = exec.parent !== undefined
       if (target.host === undefined) {
@@ -110,6 +111,7 @@ export function changeHostTool(
         return { host: target.alias, displayName: target.displayName, cwd: null, deferred }
       }
       const handle = execHosts.handle(target.host)
+      /* v8 ignore next -- resolve() took the host from the Session's allowed hosts, each of which names a directory */
       const base = selection.cwd(session, handle) ?? null
       const directory = await resolve(handle, { base, path: args.cwd ?? null }, { signal: exec.signal })
       if (directory.kind !== 'directory') {

@@ -251,8 +251,9 @@ export function apply(ctx: Context, config: Config): void {
     if (prepared === undefined) instructionVersions.delete(agent.session)
     // While the model can switch hosts, headings name the host of each instruction file.
     const execHostPolicy = ctx.get('execHostPolicy')
+    const canSwitchHosts = execHostPolicy?.canSwitchHosts(agent.session)
     let hosts: InstructionHosts | undefined
-    if (execHostPolicy?.allowHostSwitch === true) {
+    if (execHostPolicy !== undefined && canSwitchHosts === true) {
       hosts = { userGlobal: execHostPolicy.localAlias, project: host?.id ?? execHostPolicy.localAlias }
     }
     const touchedPaths = touches.filter(touch => inCheckout(touch, host)).map(touch => touch.path)
@@ -278,7 +279,7 @@ export function apply(ctx: Context, config: Config): void {
         const handle = remote.execHosts.handle(host.id)
         let homeFiles: string[] = []
         // The home directory comes from the connection's handshake, which the snapshot run needs anyway.
-        if (execHostPolicy?.allowHostSwitch === false) {
+        if (canSwitchHosts === false) {
           const { home, platform } = await remote.execHosts.capabilities(handle, { signal })
           homeFiles = executionHostHomeFiles(home, platform)
         }

@@ -8,7 +8,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import WorktreeService from '../src/index.ts'
 import type { RestoreWorktreeRequest } from '../src/index.ts'
-import { contents, git, harness, repository, testAgent } from './harness.ts'
+import { contents, git, harness, hostedAgent, repository, testAgent } from './harness.ts'
 
 let ctx: Context | undefined
 const roots: string[] = []
@@ -181,6 +181,54 @@ describe('creating and entering retained worktrees', () => {
     }
     expect(ctx.workingDirectory.get(agent.session)).toBe(root)
     expect(agent.session.snapshotEvents().some(event => event.type === 'workspace-root/change' || pluginRecordOf(event) !== undefined)).toBe(false)
+  })
+
+  it('refuses to create a worktree while the Session\'s tool calls run on an execution host, before running a command', async () => {
+    const root = await repo()
+    ctx = await harness(root)
+    const agent = await hostedAgent(ctx, root, { id: 'build', cwd: '/srv/app' })
+    // No child process runs: the refusal precedes every Git command and the directory allocation.
+    const spawn = vi.spyOn(ctx.subprocess, 'spawn')
+    const before = agent.session.snapshotEvents().length
+    const refused = {
+      name: 'WorktreeError',
+      code: 'WORKTREE_HOST_UNSUPPORTED',
+      message: 'A worktree is a directory on the local machine, and this session\'s tool calls run on host "build". '
+        + 'Create or enter a worktree while its tool calls run on the local machine.',
+    }
+    await expect(ctx.worktrees.create(agent, { name: 'topic' })).rejects.toMatchObject(refused)
+    // The refusal also precedes the validation of the request.
+    await expect(ctx.worktrees.create(agent, { name: '../escape' })).rejects.toMatchObject(refused)
+    expect(existsSync(join(root, '.agents/worktrees/topic'))).toBe(false)
+    await expect(git(root, 'rev-parse', '--verify', 'refs/heads/topic')).rejects.toThrow('Needed a single revision')
+    expect(agent.session.snapshotEvents()).toHaveLength(before)
+    expect(ctx.workingDirectory.get(agent.session)).toBe(root)
+    expect(ctx.workingDirectory.host(agent.session)).toEqual({ id: 'build', cwd: '/srv/app' })
+    expect(spawn).not.toHaveBeenCalled()
+    // Once the Session's tool calls run here again, the same name allocates the checkout.
+    await ctx.workingDirectory.set(agent, root, undefined, null)
+    await expect(ctx.worktrees.create(agent, { name: 'topic' })).resolves.toMatchObject({ branch: 'topic' })
+    expect(spawn).toHaveBeenCalled()
+    spawn.mockRestore()
+  })
+
+  it('refuses to enter a worktree while the Session\'s tool calls run on an execution host', async () => {
+    const root = await repo()
+    ctx = await harness(root)
+    await git(root, 'worktree', 'add', '-b', 'other', join(root, '.agents/worktrees/other'))
+    const agent = await hostedAgent(ctx, root, { id: 'build', cwd: '/srv/app' })
+    const spawn = vi.spyOn(ctx.subprocess, 'spawn')
+    const before = agent.session.snapshotEvents().length
+    const refused = { name: 'WorktreeError', code: 'WORKTREE_HOST_UNSUPPORTED' }
+    await expect(ctx.worktrees.enter(agent, { name: 'other' })).rejects.toMatchObject(refused)
+    // The refusal precedes the validation of the request and every Git command.
+    await expect(ctx.worktrees.enter(agent, { name: '../escape' })).rejects.toMatchObject(refused)
+    expect(spawn).not.toHaveBeenCalled()
+    spawn.mockRestore()
+    expect(agent.session.snapshotEvents()).toHaveLength(before)
+    expect(ctx.workingDirectory.get(agent.session)).toBe(root)
+    await ctx.workingDirectory.set(agent, root, undefined, null)
+    await expect(ctx.worktrees.enter(agent, { name: 'other' })).resolves.toMatchObject({ branch: 'other' })
   })
 
   it('rejects an entry cancelled before it starts, and every entry after service disposal, without changing the directory', async () => {

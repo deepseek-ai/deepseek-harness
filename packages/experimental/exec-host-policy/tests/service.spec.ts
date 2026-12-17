@@ -1,6 +1,6 @@
 /**
  * The `execHostPolicy` service a Host plugin uses to record the hosts a Session may use and the one its tool calls
- * run on, and the `allowHostSwitch` setting that decides whether the model also reaches `change_host`.
+ * run on, and its answer to whether a Session's model can reach more than one machine.
  */
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -8,11 +8,11 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
-import { createUnpublishedSession, MemorySessionDataService, unsupportedInbox, unsupportedModel, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService, registerScopedAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import ExecHostRegistry from '@deepseek-ai/dsh-exec-host'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
+import SessionStore, { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-experimental-worktree'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -40,9 +40,11 @@ afterEach(async () => {
 })
 
 async function boot(config: Partial<ExecHostPolicy.Config> = {}): Promise<Context> {
-  directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-exec-host-policys-')))
+  directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-exec-host-policy-')))
   const ctx = new Context()
   context = ctx
+  // Sessions are entered in a store, so their appended events are published as an Agent loop's are.
+  await ctx.plugin(SessionStore)
   await ctx.plugin(MemorySessionDataService)
   LOCAL = directory
   await ctx.plugin(SessionProjectionRegistry)
@@ -59,16 +61,8 @@ async function boot(config: Partial<ExecHostPolicy.Config> = {}): Promise<Contex
 }
 
 async function agent(ctx: Context): Promise<Agent> {
-  const id = brandString<SessionId>(`exec-host-policys-agent-${++nextCall}`)
-  const value: Agent = {
-    id, options: {}, session: await createUnpublishedSession(ctx, { id }), model: unsupportedModel(), inbox: unsupportedInbox(),
-    status: 'idle', ctx: ctx.plugin(() => {}).ctx,
-    followup: () => {}, steer: () => {}, inject: () => {}, send: () => {}, cancel() {},
-    runMaintenance: task => task(new AbortController().signal),
-    whenIdle: () => Promise.resolve(),
-  }
-  await registerTestAgent(ctx, value)
-  return value
+  const id = brandString<SessionId>(`exec-host-policy-agent-${++nextCall}`)
+  return await registerScopedAgent(ctx, await createLiveSession(ctx, { id }))
 }
 
 /** A tool that records the target of each call. */
@@ -92,21 +86,31 @@ const selections = (owner: Agent) => owner.session.snapshotEvents().flatMap((eve
   return [host === undefined ? { host: null } : { host: host.id, cwd: host.cwd }]
 })
 
-describe('allowHostSwitch', () => {
-  it('offers no model tool by default and reports that to other plugins, keeping Host selection available', async () => {
-    const ctx = await boot()
-    expect(ctx.tools.get('change_host')).toBeUndefined()
-    expect(ctx.tools.get('list_host')).toBeUndefined()
-    expect(ctx.execHostPolicy.allowHostSwitch).toBe(false)
-    expect(ctx.execHostPolicy.localAlias).toBe('local')
+describe('canSwitchHosts', () => {
+  it('reports that the model can switch hosts once a Session may use more than one machine, and the local alias', async () => {
+    const ctx = await boot({ localAlias: 'here' })
+    const owner = await agent(ctx)
+    expect(ctx.execHostPolicy.localAlias).toBe('here')
+    expect(ctx.execHostPolicy.canSwitchHosts(owner.session)).toBe(false)
+    expect(ctx.tools.get('change_host', owner)).toBeUndefined()
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [{ kind: 'local' }, { kind: 'exec-host', id: 'build', cwd: directory! }])
+    expect(ctx.execHostPolicy.canSwitchHosts(owner.session)).toBe(true)
+    expect(ctx.tools.get('change_host', owner)).toBeDefined()
+    // One execution host alone is the Agent's only machine.
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [{ kind: 'exec-host', id: 'build', cwd: directory! }])
+    expect(ctx.execHostPolicy.canSwitchHosts(owner.session)).toBe(false)
+    expect(ctx.tools.get('change_host', owner)).toBeUndefined()
   })
 
-  it('offers both model tools when enabled and reports that to other plugins', async () => {
-    const ctx = await boot({ allowHostSwitch: true, localAlias: 'here' })
-    expect(ctx.tools.get('change_host')).toBeDefined()
-    expect(ctx.tools.get('list_host')).toBeDefined()
-    expect(ctx.execHostPolicy.allowHostSwitch).toBe(true)
-    expect(ctx.execHostPolicy.localAlias).toBe('here')
+  it.each(['parameter', 'prefix'] as const)('reports the same in the %s style, where each call names its host', async (style) => {
+    const ctx = await boot({ style })
+    const owner = await agent(ctx)
+    const hosts: AllowedHost[] = [{ kind: 'exec-host', id: 'build', cwd: directory! }, { kind: 'local' }]
+    ctx.execHostPolicy.setAllowedHosts(owner.session, hosts)
+    expect(ctx.execHostPolicy.allowedHosts(owner.session)).toEqual(hosts)
+    expect(ctx.execHostPolicy.canSwitchHosts(owner.session)).toBe(true)
+    // The style registers no host tool; the model names the host in each call.
+    expect(ctx.tools.get('change_host', owner)).toBeUndefined()
   })
 })
 
@@ -170,17 +174,6 @@ describe('execHostPolicy service', () => {
     expect(ctx.execHostPolicy.allowedHosts(owner.session)).toEqual([LOCAL_HOST])
   })
 
-  it('refuses a current host without a handle, recording nothing', async () => {
-    const ctx = await boot()
-    const owner = await agent(ctx)
-    expect(() => { ctx.execHostPolicy.setCurrentHost(owner.session, { kind: 'exec-host', id: '', cwd: directory! }) })
-      .toThrow(expect.objectContaining({
-        name: 'ExecHostSelectionError', code: 'EXEC_HOST_SELECTION_INVALID', message: 'an execution host needs an id',
-      }))
-    expect(selections(owner)).toEqual([])
-    expect(ctx.execHostPolicy.currentHost(owner.session)).toEqual(LOCAL_HOST)
-  })
-
   it('accepts an unregistered host, a host named as the local one, and a directory no host has, without contacting a host', async () => {
     const ctx = await boot()
     const owner = await agent(ctx)
@@ -221,12 +214,15 @@ describe('execHostPolicy service', () => {
     expect(owner.session.snapshotEvents().flatMap(event => event.type === 'workspace-root/change' ? [event.data.cwd] : [])).toEqual([LOCAL, LOCAL, LOCAL])
   })
 
-  it('records nothing when the calls already run there, before any other check', async () => {
+  it('records nothing when the calls already run on that listed machine, also for a Session that used the worktree plugin', async () => {
     const ctx = await boot()
     const owner = await agent(ctx)
     ctx.execHostPolicy.setCurrentHost(owner.session, LOCAL_HOST)
     expect(selections(owner)).toEqual([])
+    // A selection the list does not hold is refused, also while the calls stay there.
     owner.session.append('workspace-root/change', { cwd: LOCAL, host: { id: 'build', cwd: directory! } })
+    expect(() => { ctx.execHostPolicy.setCurrentHost(owner.session, build(directory!)) }).toThrow('cannot run on host "build"')
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [LOCAL_HOST, build(directory!)])
     ctx.execHostPolicy.setCurrentHost(owner.session, build(directory!))
     expect(selections(owner)).toEqual([{ host: 'build', cwd: directory }])
     // A Session that used the worktree plugin is not refused either while its calls stay where they run.
@@ -236,11 +232,18 @@ describe('execHostPolicy service', () => {
     expect(selections(checkedOut)).toEqual([])
   })
 
-  it('selects a machine without consulting the allowed hosts, which limit nothing in this layer', async () => {
+  it('refuses a machine the Session\'s allowed hosts do not hold, recording nothing', async () => {
     const ctx = await boot()
     const owner = await agent(ctx)
+    const refusal = (message: string) => ({ name: 'ExecHostSelectionError', code: 'EXEC_HOST_SELECTION_INVALID', message })
+    expect(() => { ctx.execHostPolicy.setCurrentHost(owner.session, build(directory!)) })
+      .toThrow(expect.objectContaining(refusal('tool calls of this Session cannot run on host "build"; allowed hosts: the local machine')))
+    expect(selections(owner)).toEqual([])
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [LOCAL_HOST, build(directory!)])
     ctx.execHostPolicy.setCurrentHost(owner.session, build(directory!))
-    expect(ctx.execHostPolicy.allowedHosts(owner.session)).toEqual([LOCAL_HOST])
+    ctx.execHostPolicy.setAllowedHosts(owner.session, [build(directory!), { kind: 'exec-host', id: 'ci', cwd: '/srv' }])
+    expect(() => { ctx.execHostPolicy.setCurrentHost(owner.session, LOCAL_HOST) })
+      .toThrow(expect.objectContaining(refusal('tool calls of this Session cannot run on the local machine; allowed hosts: host "build", host "ci"')))
     expect(ctx.execHostPolicy.currentHost(owner.session)).toEqual(build(directory!))
     expect(selections(owner)).toEqual([{ host: 'build', cwd: directory }])
   })

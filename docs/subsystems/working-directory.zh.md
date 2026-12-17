@@ -16,7 +16,7 @@ Session 的当前目录由 [`dsh-working-directory`](../../packages/session/work
 
 ## 模型上下文
 
-[`dsh-working-directory-context`](../../packages/context/working-directory-context/README.zh.md) 在每次组装提示词之前通过 `ensure` 验证目录。默认情况下，即使关闭可选运行时上下文，模型仍会在用户上下文快照中看到目录。预设可以将目录标记为可选，让它随可选运行时上下文一起省略。当 `ctx.execHostPolicy` 报告模型无法切换宿主且 Session 已选定执行宿主时，快照改为给出该宿主的目录。每次已提交变更都会尝试通过普通 Agent 收件箱排入通知；取消或销毁可能丢弃尚未进入请求的通知。即使快照省略了目录，目录事件也会保留。目录上下文不进入系统提示词。
+[`dsh-working-directory-context`](../../packages/context/working-directory-context/README.zh.md) 在每次组装提示词之前通过 `ensure` 验证目录。默认情况下，即使关闭可选运行时上下文，模型仍会在用户上下文快照中看到目录。预设可以将目录标记为可选，让它随可选运行时上下文一起省略。当 `ctx.execHostPolicy` 报告模型无法切换宿主且 Session 已选定执行宿主时，快照改为给出该宿主的目录。已提交的目录变更会尝试通过普通 Agent 收件箱排入通知，提交后 Session 的工具调用仍在执行宿主上运行时除外，而只改变宿主选择的变更不排入通知；取消或销毁可能丢弃尚未进入请求的通知。即使快照省略了目录，目录事件也会保留。目录上下文不进入系统提示词。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -57,8 +57,10 @@ host(session: Session): { readonly id: string; readonly cwd: string } | undefine
  * Validate the current directory and restore the original project when it disappeared.
  * @param agent - live or unpublished Agent owning the Session.
  * @param signal - cancellation for filesystem inspection.
- * @returns the existing directory; recovery is committed before fulfillment. A notice failure is
- * warned without reverting the committed state.
+ * @returns the existing directory; a recovery is committed before fulfillment in one event, which keeps the
+ *   execution host the Session selected. A recovery on an execution host queues no notice, because the notice
+ *   would report local directories the Session's tool calls do not use. A notice failure is warned without
+ *   reverting the committed state.
  * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_UNAVAILABLE` when the original project is also
  *   unavailable or the service is disposed, or the rejection of a `working-directory/access` listener.
  */
@@ -77,8 +79,8 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
  *   checks neither that the host is registered nor that the Session may use it; the caller decides
  *   both. The value applies when the call commits and replaces a selection recorded while it was pending.
  * @returns the canonical absolute directory, committed before fulfillment. A request that changes
- * neither the directory nor the selection records nothing, and one that changes only the selection
- * queues no notice.
+ * neither the directory nor the selection records nothing. One that changes only the selection queues no
+ * notice, and neither does a move whose commit leaves the Session's tool calls on an execution host.
  * A notice failure logs a warning and leaves the committed directory available to subsequent requests.
  * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and
  *   `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a
@@ -99,7 +101,7 @@ Source: [`packages/session/working-directory/src/index.ts`](../../packages/sessi
 
 #### `working-directory/access` — waterfall
 
-Coordinate directory validation and publication with a resource operation on the directory, such as a checkout being removed. A listener that must wait awaits that operation, then calls `next()`; every other listener calls `next()` at once. A rejection fails this access and leaves the recorded directory unchanged; it is not a fallback.
+Coordinate directory validation and publication with a resource operation on the directory, such as a checkout being removed. A listener that must wait awaits that operation, then calls `next()`; every other listener calls `next()` at once. A rejection fails this access and leaves the recorded directory and the selected execution host unchanged; it is not a fallback.
 
 ```ts cordis-catalog
 /**
@@ -107,15 +109,17 @@ Coordinate directory validation and publication with a resource operation on the
  * on the directory, such as a checkout being removed. A listener that must
  * wait awaits that operation, then calls `next()`; every other listener
  * calls `next()` at once. A rejection fails this access and leaves the
- * recorded directory unchanged; it is not a fallback.
- * @param request - owner, requested path (null validates the current directory), and the access's cancellation.
+ * recorded directory and the selected execution host unchanged; it is not
+ * a fallback.
+ * @param request - owner, requested path (null validates the current directory), the access's cancellation, and
+ *   the execution host the access would select.
  * @param next - perform validation and commit.
  * @mode waterfall
  */
-'working-directory/access'( request: { agent: Agent; path: string | null; signal: AbortSignal }, next: () => Promise<string>, ): Promise<string>
+'working-directory/access'( request: { agent: Agent path: string | null signal: AbortSignal /** * Execution host the access would select for the Session's following tool calls: `null` for the local * machine, and absent when the access names none. */ host?: WorkingDirectoryHost | null }, next: () => Promise<string>, ): Promise<string>
 ```
 
-Types: [Agent](core.zh.md)
+Types: [Agent](core.zh.md) · [Session](session.zh.md)
 
 Source: [`packages/session/working-directory/src/index.ts`](../../packages/session/working-directory/src/index.ts)
 <!-- END GENERATED cordis-surface -->

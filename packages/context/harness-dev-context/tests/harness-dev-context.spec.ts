@@ -160,14 +160,14 @@ describe('harness-dev-context', () => {
     ['the model cannot switch hosts', false, []],
     ['the model can switch hosts', true, ['harness:source', 'app:web-surface']],
     ['no exec-host-policy service reports the mode', undefined, ['harness:source', 'app:web-surface']],
-  ] as const)('reports the checkout and Web GUI URL to an Agent on a selected execution host unless that host is its only machine (%s)', async (_name, allowHostSwitch, names) => {
+  ] as const)('reports the checkout and Web GUI URL to an Agent on a selected execution host unless that host is its only machine (%s)', async (_name, canSwitch, names) => {
     const { ctx, harness } = await promptLoop(undefined)
     const selected = new Set<object>()
-    if (allowHostSwitch !== undefined) ctx.provide('execHostPolicy', { allowHostSwitch } satisfies Pick<ExecHostPolicyService, 'allowHostSwitch'>)
+    if (canSwitch !== undefined) ctx.provide('execHostPolicy', { canSwitchHosts: () => canSwitch } satisfies Pick<ExecHostPolicyService, 'canSwitchHosts'>)
     ctx.provide('workingDirectory', {
       host: (session: object) => selected.has(session) ? { id: 'build', cwd: '/srv/app' } : undefined,
     } satisfies Pick<WorkingDirectoryService, 'host'>)
-    const agent = await harness.create(brandString<SessionId>(`exec-host-${String(allowHostSwitch)}`), ROUTE)
+    const agent = await harness.create(brandString<SessionId>(`exec-host-${String(canSwitch)}`), ROUTE)
     const contextNames = async () => (await ctx.systemPrompt.assemble({ agent })).contexts
       .filter(entry => entry.name === 'harness:source' || entry.name === 'app:web-surface')
       .filter(entry => entry.text.length > 0).map(entry => entry.name)

@@ -74,10 +74,10 @@ describe('registerCliPathContext', () => {
     ['the model cannot switch hosts', false, false],
     ['the model can switch hosts', true, true],
     ['no exec-host-policy service reports the mode', undefined, true],
-  ] as const)('names the executable to an Agent on a selected execution host unless that host is its only machine (%s)', async (_name, allowHostSwitch, shown) => {
+  ] as const)('names the executable to an Agent on a selected execution host unless that host is its only machine (%s)', async (_name, canSwitch, shown) => {
     const ctx = await requiredContextOnly()
     const selected = new Set<object>()
-    if (allowHostSwitch !== undefined) ctx.provide('execHostPolicy', { allowHostSwitch } satisfies Pick<ExecHostPolicyService, 'allowHostSwitch'>)
+    if (canSwitch !== undefined) ctx.provide('execHostPolicy', { canSwitchHosts: () => canSwitch } satisfies Pick<ExecHostPolicyService, 'canSwitchHosts'>)
     ctx.provide('workingDirectory', {
       host: (session: object) => selected.has(session) ? { id: 'build', cwd: '/srv/app' } : undefined,
     } satisfies Pick<WorkingDirectoryService, 'host'>)
