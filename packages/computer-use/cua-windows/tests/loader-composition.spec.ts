@@ -137,8 +137,16 @@ it.each([false, true])('shows and dispatches explicit Windows system input only 
   native.request.mockClear()
   if (allow) {
     const params = { ...key, useSystemInput: true }
-    expect((await call({ method: 'pressKey', params })).isError).toBe(false)
+    native.request.mockRejectedValueOnce(new NativeError('FOREGROUND_DENIED', 'Windows refused foreground access'))
+    const deniedActivate = await call({ method: 'pressKey', params })
+    expect(deniedActivate.isError).toBe(true)
+    expect(JSON.stringify(deniedActivate.content)).toContain('SYSTEM_INPUT_APPROVED')
+    expect(JSON.stringify(deniedActivate.content)).toContain('FOREGROUND_DENIED: Windows refused foreground access')
     expect(ask.mock.calls.map(([request]) => request.questions[0]?.id)).toEqual(['cua-system-input'])
+    expect(native.request).toHaveBeenCalledExactlyOnceWith('activate', { appHandle: 'app' }, expect.any(AbortSignal))
+    native.request.mockClear()
+    expect((await call({ method: 'pressKey', params })).isError).toBe(false)
+    expect(ask).toHaveBeenCalledTimes(1)
     expect(native.request).toHaveBeenCalledExactlyOnceWith('pressKey', params, expect.any(AbortSignal), expect.any(String), undefined)
   } else {
     for (const useSystemInput of [false, true]) {

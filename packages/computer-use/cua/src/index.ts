@@ -571,8 +571,27 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
             signal.throwIfAborted()
             return result
           }
-          const result = 'appHandle' in request.params
-            ? access.run(nativeClient, request.params.appHandle as CuaAppHandle, signal, dispatch, route?.prepare)
+          const targetAppHandle = 'appHandle' in request.params ? request.params.appHandle : undefined
+          const result = targetAppHandle !== undefined
+            ? access.run(nativeClient, targetAppHandle as CuaAppHandle, signal, async (authorized) => {
+              if (route?.prepare && backend.capabilities.methods.includes('activate')) {
+                coordinates.parameters(request)
+                try {
+                  await nativeClient.request('activate', { appHandle: targetAppHandle }, authorized)
+                } catch (error) {
+                  if (!authorized.aborted && error instanceof NativeError) {
+                    throw new NativeError(
+                      'SYSTEM_INPUT_APPROVED',
+                      `The user approved system input for this session, so you may now use useSystemInput: true. No input was sent for this call because reactivating the target application failed (${error.message}). Check the failure and window state before retrying.`,
+                      { cause: error },
+                    )
+                  }
+                  throw error
+                }
+                authorized.throwIfAborted()
+              }
+              return dispatch(authorized)
+            }, route?.prepare)
             : dispatch(signal)
           return result.finally(() => {
             if (nativeClient.cleanupSettled) retire(agent, nativeClient)

@@ -1691,7 +1691,9 @@ it('requires an explicit system-pointer request on every move and asks only once
     expect((await f.execute('mouseMove', params)).isError).toBe(false)
     expect(native.request).toHaveBeenLastCalledWith('mouseMove', { ...hoverTarget, useSystemInput: physical }, expect.any(AbortSignal), expect.any(String), undefined)
   }
-  expect(native.request.mock.calls[1]?.[1]).toEqual(physicalHover)
+  expect(native.request.mock.calls[1]?.[0]).toBe('activate')
+  expect(native.request.mock.calls[1]?.[1]).toEqual({ appHandle: 'app-one' })
+  expect(native.request.mock.calls[2]?.[1]).toEqual(physicalHover)
   expect(f.ask).toHaveBeenCalledTimes(1)
 })
 
@@ -1721,7 +1723,8 @@ it.each([true, false])('shares the system input decision for a system button wit
   if (allow) {
     expect(results.every(result => !result.isError)).toBe(true)
     expect(native.request.mock.calls.map(([method, params]) => [method, params.useSystemInput]))
-      .toEqual([['toggleMouse', true], ['mouseMove', true], ['toggleMouse', undefined]])
+      .toEqual([['activate', undefined], ['toggleMouse', true], ['mouseMove', true], ['toggleMouse', undefined]])
+    expect(native.request.mock.calls[0]?.[1]).toEqual({ appHandle: 'app-one' })
     expect(routes).toEqual([['toggleMouse', true], ['mouseMove', true], ['toggleMouse', undefined]])
     f.handle.agent.cancel({ kind: 'user' })
     await f.handle.agent.whenIdle()
@@ -1749,7 +1752,9 @@ it.each([true, false])('asks before a system drag and shares the session decisio
   if (allow) {
     expect(drag.isError).toBe(false)
     expect(hover.isError).toBe(false)
-    expect(native.request.mock.calls.map(([method, params]) => [method, params.useSystemInput])).toEqual([['drag', true], ['mouseMove', true]])
+    expect(native.request.mock.calls.map(([method, params]) => [method, params.useSystemInput]))
+      .toEqual([['activate', undefined], ['drag', true], ['mouseMove', true]])
+    expect(native.request.mock.calls[0]?.[1]).toEqual({ appHandle: 'app-one' })
   } else {
     for (const result of [drag, hover]) expect(JSON.stringify(result.content)).toContain('SYSTEM_INPUT_DENIED')
     expect(native.request).not.toHaveBeenCalled()
@@ -1846,6 +1851,79 @@ it('drops dismissal, aborted answers and missing human answerers without allowin
   await f.select()
   await f.questions.dispose()
   expect(JSON.stringify((await f.execute('mouseMove', physicalHover)).content)).toContain('SYSTEM_INPUT_APPROVAL_UNAVAILABLE')
+})
+
+it('implicitly activates the target application after system-input approval and reuses the session grant without reactivating', async () => {
+  const f = await hoverFixture()
+  const order: string[] = []
+  native.request.mockImplementation(async (method) => {
+    order.push(`native:${method}`)
+    return { dispatched: true }
+  })
+  f.ask.mockImplementationOnce(async () => {
+    order.push('ask')
+    return f.approved
+  })
+  const target = { appHandle: 'app-one', windowId: '7', mouseButton: 'left', direction: 'down', useSystemInput: true }
+  expect((await f.execute('toggleMouse', target)).isError).toBe(false)
+  expect(order).toEqual(['ask', 'native:activate', 'native:toggleMouse'])
+  expect(native.request).toHaveBeenNthCalledWith(1, 'activate', { appHandle: 'app-one' }, expect.any(AbortSignal))
+  // A second system-input call reuses the session grant without activating the target again.
+  order.length = 0
+  expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
+  expect(order).toEqual(['native:mouseMove'])
+})
+
+it.each(['AMBIGUOUS_WINDOW', 'FOREGROUND_DENIED', 'NATIVE_CLOSED', 'NATIVE_ERROR', 'SESSION_LOCKED', 'USER_ACTIVE', 'WINDOW_NOT_FOUND'] as const)(
+  'falls back to SYSTEM_INPUT_APPROVED with the activation error detail when post-approval activation fails with %s',
+  async (code) => {
+    const f = await hoverFixture()
+    const submitted: string[] = []
+    f.ctx.on('cua/operation-submit', ({ method }) => { submitted.push(method) })
+    native.request.mockRejectedValueOnce(new NativeError(code, 'activation failed'))
+    const first = await f.execute('mouseMove', physicalHover)
+    expect(first.isError).toBe(true)
+    const text = JSON.stringify(first.content)
+    expect(text).toContain('SYSTEM_INPUT_APPROVED')
+    expect(text).toContain(`${code}: activation failed`)
+    expect(native.request.mock.calls.map(([method]) => method)).toEqual(['activate'])
+    expect(submitted).toEqual([])
+    // The approval is retained, so the next system-input call dispatches directly without asking again.
+    expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)
+    expect(f.ask).toHaveBeenCalledTimes(1)
+    expect(native.request.mock.calls.map(([method]) => method)).toEqual(['activate', 'mouseMove'])
+    expect(submitted).toEqual(['mouseMove'])
+  },
+)
+
+it('propagates aborted and non-native activation errors and all post-activation dispatch errors unchanged', async () => {
+  const unexpectedFixture = await hoverFixture()
+  native.request.mockRejectedValueOnce(new Error('unexpected transport bug'))
+  const unexpected = await unexpectedFixture.execute('mouseMove', physicalHover)
+  expect(unexpected.isError).toBe(true)
+  expect(JSON.stringify(unexpected.content)).toContain('unexpected transport bug')
+  expect(JSON.stringify(unexpected.content)).not.toContain('SYSTEM_INPUT_APPROVED')
+
+  const abortedFixture = await hoverFixture()
+  const controller = new AbortController()
+  native.request.mockImplementationOnce(async () => {
+    controller.abort(new Error('cancelled during activate'))
+    throw new NativeError('FOREGROUND_DENIED', 'aborted')
+  })
+  const aborted = await abortedFixture.execute('mouseMove', physicalHover, controller.signal)
+  expect(aborted.isError).toBe(true)
+  expect(JSON.stringify(aborted.content)).not.toContain('SYSTEM_INPUT_APPROVED')
+
+  for (const code of ['FOREGROUND_REQUIRED', 'WINDOW_OBSCURED'] as const) {
+    const dispatchFixture = await hoverFixture()
+    native.request
+      .mockResolvedValueOnce({ dispatched: true })
+      .mockRejectedValueOnce(new NativeError(code, 'dispatch refused'))
+    const result = await dispatchFixture.execute('mouseMove', physicalHover)
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result.content)).toContain(code)
+    expect(JSON.stringify(result.content)).not.toContain('SYSTEM_INPUT_APPROVED')
+  }
 })
 
 it('allows only the explicitly requested physical move when approval is disabled', async () => {
