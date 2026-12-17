@@ -37,5 +37,6 @@
   - status
   - switch "启用 连接器"
   - button "展开其余 9 项"
+- separator "调整插件侧边栏宽度"
 - heading "管理和配置你的插件" [level=2]
 - paragraph: 在这里配置官方插件，安装和管理其他插件
