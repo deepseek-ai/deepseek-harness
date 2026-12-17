@@ -37,8 +37,8 @@ interface PendingRecord {
 }
 
 /**
- * Key progress by Session so a replacement telemetry instance resumes across hot reloads. Advance on
- * handoff, without implying delivery. A missing cursor replays all records.
+ * Track handoff by Session across hot reloads. A handoff does not guarantee delivery.
+ * @see [The handoff cursor](../README.md#the-handoff-cursor)
  */
 const handoffCursor = new WeakMap<Session, SessionSeqCursor>()
 

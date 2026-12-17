@@ -127,8 +127,9 @@ function statusText(
 }
 
 /**
- * Match the status pill. A settled command without a reported exit status appears successful unless a
- * signal indicates failure.
+ * After settlement, a signal takes precedence over the exit code and indicates failure.
+ * Without a signal, zero or an omitted code means done. A null code shows the no-exit-code
+ * pill and an error dot. Nonzero codes also indicate failure.
  * @param running - the command has not settled.
  * @param exitCode - settled exit code, when known; null when the command settled without one.
  * @param signal - settled terminating signal name, when known.

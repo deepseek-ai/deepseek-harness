@@ -802,8 +802,8 @@ export function DirectoryBrowser({ open, listDirectory, create, onOpen, onClose,
           refocusEditZone.current = document.activeElement === pathInputRef.current
           cancelPathEdit()
         }}
-        // Cancel editing when focus leaves this card for a sibling overlay. Ignore window blur, moves
-        // inside the card and pointer interactions that need their click to run first.
+        // Cancel editing when focus leaves this dialog, including for another overlay.
+        // Keep the draft when focus moves within the dialog or the window loses focus.
         onBlur={(event) => {
           if (pathDraft === null) return
           if (!document.hasFocus()) return

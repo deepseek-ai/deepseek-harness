@@ -135,9 +135,9 @@ function alignChip(chip: HTMLElement, behavior: ScrollBehavior): void {
 }
 
 /**
- * Restore each pane's scroll offset before revealing its active tab. Only a pane without a saved
- * offset jumps immediately. The browser respects the strip's scroll padding. Watch tabs because
- * reordering can obscure the active chip without changing its ID.
+ * On first placement, restore any saved scroll offset immediately. Align the active chip with
+ * `instant` only on first placement without a saved offset. Otherwise `auto` follows the stylesheet.
+ * Watch tabs because reordering can obscure the active chip without changing its ID.
  */
 function useActiveChipInView(
   box: RefObject<HTMLDivElement | null>,

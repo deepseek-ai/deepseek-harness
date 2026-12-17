@@ -741,7 +741,7 @@ function SessionMaybeEntryBody({
 /**
  * Preserve the blank shell when it adopts its first Session. Remount on a switch or return to blank to
  * prevent state leaks. State that must survive belongs in Session-bound stores or hooks.
- * @see [Identity](../../README.md#identity)
+ * @see [Component inputs](../../../../../docs/subsystems/slots.md#component-inputs)
  */
 function SessionMaybeEntry({ entry, ownerProps, slotKey, slotInjected, hookContext, hasHookContext, children }: EntryProps) {
   const binding = useScopeBinding()

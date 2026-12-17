@@ -9,9 +9,9 @@ import type {
 } from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-// Use the gateway Client declarations and the allowlist types here. Importing the generated remotes
-// Client would make Host compilation depend on its own later bundle output. The provider owns runtime
-// injection.
+// The remotes Client declares ctx.remote and the types entry selects forwarded events for $on.
+// Keep both imports type-only to avoid loading generated /remote modules here. The provider
+// plugin injects remote and remote.settings at runtime.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/types'
 // The forwarded event's own declaration: `$on`'s key face is
