@@ -733,8 +733,10 @@
   }
 }
 
-/* Lines of one file: one column of grid rows, or two cells per row side by side. */
+/* Lines of one file: one column of grid rows, or two cells per row side by side. The review's hover plus is placed
+   against this box. */
 .code {
+  position: relative;
   overflow-x: auto;
   font: var(--dsw-font-markdown-code-block);
 }

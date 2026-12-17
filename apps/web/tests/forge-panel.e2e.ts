@@ -2552,6 +2552,19 @@ it.skipIf(MODE === 'record')('opens a comment from the hover plus in one press w
   expect(await plus('L1').isVisible()).toBe(true)
   expect(await plus('R3').isVisible()).toBe(false)
 
+  // One plus serves every row and moves outside them, so crossing rows changes no row's boxes and runs no layout.
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Performance.enable')
+  const layouts = async () => (await cdp.send('Performance.getMetrics')).metrics.find(metric => metric.name === 'LayoutCount')!.value
+  await code(2).hover()
+  const laidOut = await layouts()
+  for (const line of [3, 4, 5, 6, 7, 8]) {
+    await code(line).hover()
+    expect(await plus(`R${line}`).isVisible()).toBe(true)
+  }
+  expect(await layouts() - laidOut).toBe(0)
+  await cdp.detach()
+
   // Playwright refuses a click on a covered point, so these prove the hovered number and first character stay reachable.
   await number('R3').hover()
   await number('R3').click()
