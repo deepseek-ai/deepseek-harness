@@ -429,6 +429,49 @@ describe('track', () => {
 
 describe('programmatic source launcher', () => {
   it.each([
+    ['/abc', 'outside'], ['/pl', 'escape'], ['@file', 'toggle'], ['@file', 'pick'], ['/home/user/file', 'pick'],
+  ] as const)('keeps completion closed on repeated refocus in %s after %s', async (draft, action) => {
+    const command = readySource('/', 'command', [{ name: 'file' }])
+    const file = readySource('@', 'file', [{ name: 'file' }])
+    const { controller } = controllerBench([command.source, file.source])
+    const caret = draft.length
+    const track = () => {
+      controller.track(draft, caret, { tier: 'plain' }, 1)
+    }
+    const launch = () => {
+      controller.toggleSource('command', {
+        trigger: '/', query: '', quoted: false, position: 'inline', span: { start: caret, end: caret, draftRev: 1 },
+      })
+    }
+    track()
+    await tick()
+    expect(controller.menu.getSnapshot().open).toBe(true)
+    launch()
+    track()
+    await tick()
+    expect(controller.launcher.getSnapshot()).toBe('command')
+    if (action === 'outside') controller.dismiss()
+    else if (action === 'escape') controller.arbitrate('escape', false)
+    else if (action === 'toggle') launch()
+    else controller.pick('command', 0)
+    expect(controller.menu.getSnapshot().open).toBe(false)
+    const candidates = vi.spyOn(draft.startsWith('@') ? file.source : command.source, 'candidates')
+    track()
+    track()
+    expect(controller.menu.getSnapshot().open).toBe(false)
+    expect(candidates).not.toHaveBeenCalled()
+    launch()
+    expect(controller.menu.getSnapshot().open).toBe(true)
+    controller.dismiss()
+    controller.track(draft, caret - 1, { tier: 'plain' }, 1)
+    expect(controller.menu.getSnapshot().open).toBe(true)
+    launch()
+    controller.dismiss()
+    controller.track(`${draft.slice(0, -1)}x`, caret, { tier: 'plain' }, 2)
+    expect(controller.menu.getSnapshot().open).toBe(true)
+  })
+
+  it.each([
     ['/home/user/file', 15], ['/home/user/file', 6], ['/pl', 3], ['@file', 5],
   ] as const)('keeps the launcher selection on refocus in %s at %i', async (draft, caret) => {
     const command = readySource('/', 'command', [{ name: 'file' }])
