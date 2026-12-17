@@ -147,6 +147,7 @@ function harness(placement: Placement, controller: AbortController, book: Worksp
     ids: cwd === null ? [] : [SESSION],
     byId: cwd === null ? {} : { [SESSION]: { id: SESSION, displayTitle: 'files', running: false, retainedBy: {}, blank: false, updatedAt: 0, cwd } },
     phase: 'ready',
+    workingDirectoryBySession: cwd === null ? {} : { [SESSION]: cwd },
     projectionsBySession: {},
   })
   const useTabInfo = (): SidebarRightTabInfo => ({

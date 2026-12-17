@@ -401,7 +401,7 @@ describe('ReviewConversation', () => {
     }))
     const summary = { id: S1, displayTitle: 'S1', running: false, blank: options.listedBlank ?? false, updatedAt: 0, retainedBy: {} }
     const sessions = createSnapshotStore<SessionListState>({
-      ids: [S1], byId: options.listedBlank === undefined ? {} : { [S1]: summary }, phase: 'ready', projectionsBySession: {},
+      ids: [S1], byId: options.listedBlank === undefined ? {} : { [S1]: summary }, phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {},
     })
     const factory: unknown[][] = []
     const renderFactorySlot: RenderFactorySlot = (...args) => {

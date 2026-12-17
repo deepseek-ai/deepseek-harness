@@ -26,10 +26,6 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
-import {
-  effectiveSessionDirectory,
-  sessionDirectory,
-} from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { relativeTime } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { UserTextNodeProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
@@ -84,9 +80,9 @@ export function apply(ctx: ClientContext): void {
       name: 'conversation.user.text.node', key: 'file', priority: 100, locale: NS,
       inject: (sessionId: UserTextNodeProps<'file'>['sessionId']): FileReferenceInjected => ({
         ...presenceFor(sessionId),
-        resolveFilePath: path => resolveWorkspacePath(sessionDirectory(sessions, sessionId), path),
+        resolveFilePath: path => resolveWorkspacePath(sessions.workingDirectoryOf(sessionId), path),
         openFile: (path) => {
-          ctx.sidebarRight.openResource(fileAddressFor(sessionId, sessionDirectory(sessions, sessionId), path))
+          ctx.sidebarRight.openResource(fileAddressFor(sessionId, sessions.workingDirectoryOf(sessionId), path))
         },
       }),
     }, FileReference)
@@ -162,7 +158,7 @@ export function apply(ctx: ClientContext): void {
         if (value.fileKind === 'directory' && action === 'drill') {
           return { text: value.mention, continue: true }
         }
-        const mention = absoluteMention(value.mention, effectiveSessionDirectory(sessions, session.sessionId))
+        const mention = absoluteMention(value.mention, sessions.workingDirectoryOf(session.sessionId, 'execution'))
         // The Host has just listed this path, so its sent echo renders as a chip without a stat.
         presence.confirm(session.sessionId, mentionPath(mention))
         return {
@@ -191,7 +187,7 @@ export function apply(ctx: ClientContext): void {
     openReference(session, { ref, appearance }) {
       if (appearance !== 'file') return false
       const path = mentionPath(ref)
-      ctx.sidebarRight.openResource(fileAddressFor(session.sessionId, sessionDirectory(sessions, session.sessionId), path))
+      ctx.sidebarRight.openResource(fileAddressFor(session.sessionId, sessions.workingDirectoryOf(session.sessionId), path))
       return true
     },
     codec: {

@@ -11,6 +11,7 @@ import type {
   SessionSnapshot, SessionSummary, SessionTarget, SubmissionHandle,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import { scopeIdentityOf } from '@deepseek-ai/dsh-api-session-controller/src/client/scope.ts'
+import { sessionDirectory, workingDirectories } from '@deepseek-ai/dsh-api-session-controller/src/client/sessions/directories.ts'
 import {
   EMPTY_RETAIN_INFO,
   heldFacets,
@@ -332,7 +333,7 @@ export class TestSessions implements ISessions {
    */
   constructor(private readonly stabilize: Stabilizer, private readonly rootCtx: Context) {
     this.list = createSnapshotStore<SessionListState>({
-      ids: [], byId: {}, phase: 'ready', projectionsBySession: {},
+      ids: [], byId: {}, phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {},
     })
     rootCtx.effect(() => async () => {
       this.closed = true
@@ -345,6 +346,15 @@ export class TestSessions implements ISessions {
       this.generations.clear()
       await this.drainDrops()
     }, 'test sessions: Client generations')
+  }
+
+  workingDirectoryOf(sessionId: SessionId, target?: 'local' | 'execution'): string | undefined {
+    return sessionDirectory(this, sessionId, target)
+  }
+
+  private publishRows(ids: SessionId[], byId: SessionListState['byId']): void {
+    const state = this.list.getSnapshot()
+    this.list.set({ ...state, ids, byId, workingDirectoryBySession: workingDirectories(byId, state.projectionsBySession) })
   }
 
   /**
@@ -381,10 +391,8 @@ export class TestSessions implements ISessions {
       initialOpen: fixture.initialOpen,
     })
     await this.stabilize(() => {
-      this.list.update((draft) => {
-        draft.ids.push(id)
-        draft.byId[id] = summary
-      })
+      const { ids, byId } = this.list.getSnapshot()
+      this.publishRows([...ids, id], { ...byId, [id]: summary })
     })
     return id
   }
@@ -480,7 +488,8 @@ export class TestSessions implements ISessions {
       retainedBy: this.retentionSnapshot(id as SessionId).retainedBy,
     }
     await this.stabilize(() => {
-      this.list.update((draft) => { draft.byId[id as SessionId] = record.summary })
+      const { ids, byId } = this.list.getSnapshot()
+      this.publishRows(ids, { ...byId, [id]: record.summary })
     })
   }
 
@@ -492,11 +501,9 @@ export class TestSessions implements ISessions {
     this.require(id)
     this.records.delete(id as SessionId)
     await this.stabilize(() => {
-      this.list.update((draft) => {
-        draft.ids = draft.ids.filter(existing => existing !== id)
-        const { [id as SessionId]: _dead, ...rest } = draft.byId
-        draft.byId = rest
-      })
+      const { ids, byId } = this.list.getSnapshot()
+      const { [id as SessionId]: _dead, ...rest } = byId
+      this.publishRows(ids.filter(existing => existing !== id), rest)
       this.generations.get(id as SessionId)?.snapshot.update((draft) => { draft.removed = true })
     })
   }

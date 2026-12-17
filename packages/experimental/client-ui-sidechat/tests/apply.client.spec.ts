@@ -72,7 +72,7 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const list = createSnapshotStore({
     ids: Object.keys(byId),
     byId,
-    projectionsBySession: {
+    workingDirectoryBySession: {}, projectionsBySession: {
       main: { state: 'ready', error: null, values: { sideConversations: ['child' as SessionId] } },
     },
   })

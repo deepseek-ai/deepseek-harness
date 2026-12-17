@@ -538,6 +538,7 @@ describe('BashRow terminal card', () => {
     ids: [SID],
     byId: { [SID]: { id: SID, displayTitle: 'r', running: false, retainedBy: {}, blank: false, updatedAt: 0 } },
     phase: 'ready',
+    workingDirectoryBySession: {},
     projectionsBySession: {},
   })
 

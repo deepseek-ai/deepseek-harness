@@ -34,6 +34,7 @@ function listOf(
     ids: summaries.map(row => row.id),
     byId: Object.fromEntries(summaries.map(row => [row.id, row])),
     phase: 'ready',
+    workingDirectoryBySession: {},
     projectionsBySession,
   }
 }

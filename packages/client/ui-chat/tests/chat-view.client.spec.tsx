@@ -237,7 +237,7 @@ const compaction = (over: Partial<CompactionSummaryNode> = {}): CompactionSummar
 /** Sessions-list hook for the global standard-kit seat: empty, or the rows a test lists. */
 function listedSessions(byId: SessionListState['byId'] = {}) {
   const store = createSnapshotStore<SessionListState>(
-    { ids: Object.keys(byId) as SessionId[], byId, phase: 'ready', projectionsBySession: {} })
+    { ids: Object.keys(byId) as SessionId[], byId, phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {} })
   return bindSnapshotSelector(store)
 }
 

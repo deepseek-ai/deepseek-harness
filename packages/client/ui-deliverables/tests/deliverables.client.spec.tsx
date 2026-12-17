@@ -78,7 +78,7 @@ const standardProps: GlobalStandardProps & Omit<SessionStandardProps, 'sessionId
 function openProps(controller = new PresentedOpenController(), summaries = new ChangesSummaryStore()) {
   controller.host.set({ name: 'desktop', available: true, fileManager: 'finder' })
   const diffs = new ChangesDiffStore()
-  const sessions: SessionListState = { ids: [], byId: {}, phase: 'ready', projectionsBySession: {} }
+  const sessions: SessionListState = { ids: [], byId: {}, phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {} }
   const openMenu = vi.fn()
   return {
     openMenu,

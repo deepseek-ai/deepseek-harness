@@ -24,7 +24,7 @@ function bench(apps: readonly string[] | null = ['finder', 'cursor'], cwd: strin
   const row = { id: sessionId, ...(cwd === undefined ? {} : { cwd }), displayTitle: 'Captured', running: false, blank: false, updatedAt: 1, retainedBy: {} }
   const list = createSnapshotStore<SessionListState>({ ids: [sessionId, mainId], byId: {
     [sessionId]: row, [mainId]: { ...row, id: mainId, cwd: '/main', retainedBy: { mainView: 1 } },
-  }, phase: 'ready', projectionsBySession: {} })
+  }, phase: 'ready', workingDirectoryBySession: { [mainId]: '/main', ...(cwd === undefined ? {} : { [sessionId]: cwd }) }, projectionsBySession: {} })
   ctx.provide('sessions', { list } as never)
   const gate = Promise.withResolvers<Response>()
   const fetcher = vi.fn(() => gate.promise)
@@ -47,10 +47,10 @@ it.each([null, [], ['unlabelled']])('omits unavailable catalog %j from both menu
 it('omits unknown directories and follows metadata, locale and applications without labeling preferences', async () => {
   const b = bench()
   await b.fiber.await()
-  b.list.set({ ...b.list.getSnapshot(), byId: {} })
+  b.list.set({ ...b.list.getSnapshot(), byId: {}, workingDirectoryBySession: {} })
   const menu = b.resolve(), header = b.resolve('sessionHeader')
   expect(menu.source.getSnapshot()).toEqual([])
-  b.list.set({ ...b.list.getSnapshot(), byId: { [b.sessionId]: b.row } })
+  b.list.set({ ...b.list.getSnapshot(), byId: { [b.sessionId]: b.row }, workingDirectoryBySession: { [b.sessionId]: '/captured' } })
   expect(menu.source.getSnapshot()[0]).toMatchObject({ label: 'Open in', disabled: false })
   expect(menu.source.getSnapshot()[0]?.separatorBefore).toBeUndefined()
   expect(header.source.getSnapshot()[0]?.separatorBefore).toBe(true)
@@ -84,7 +84,7 @@ it.each(['session', 'sessionHeader'] as const)('launches the captured %s directo
   expect(observing.source.getSnapshot()[0]?.children?.every(row => row.disabled)).toBe(true)
   observing.select(observing.source.getSnapshot()[0]!.children![0]!.id)
   expect(b.fetcher).toHaveBeenCalledOnce()
-  b.list.set({ ...b.list.getSnapshot(), byId: { [b.sessionId]: { ...b.row, cwd: '/changed' } } })
+  b.list.set({ ...b.list.getSnapshot(), workingDirectoryBySession: { [b.sessionId]: '/changed' } })
   menu.dispose()
   b.gate.resolve(new Response())
   await vi.waitFor(() => { expect(b.report).toHaveBeenCalledExactlyOnceWith({ kind: 'opened' }) })

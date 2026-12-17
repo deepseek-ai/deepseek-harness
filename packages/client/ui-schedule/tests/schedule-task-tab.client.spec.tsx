@@ -32,7 +32,7 @@ const other: Entry = { ...at, id: 'task-other' as ScheduleId, title: 'Other metr
 const sessions: SessionListState = {
   ids: [SESSION],
   byId: { [SESSION]: { id: SESSION, displayTitle: SESSION, running: false, blank: false, updatedAt: 0, retainedBy: {} } },
-  phase: 'ready', projectionsBySession: {},
+  phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {},
 }
 const workspaces: WorkspaceSnapshot = { items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null }
 

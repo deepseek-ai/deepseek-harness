@@ -18,7 +18,7 @@ function row(id: SessionId, overrides: Partial<SessionSummary> = {}): SessionSum
 
 function bench(ids: readonly SessionId[], limit = 10) {
   const list = createSnapshotStore<SessionListState>({
-    ids: [...ids], byId: Object.fromEntries(ids.map(id => [id, row(id)])), phase: 'ready', projectionsBySession: {},
+    ids: [...ids], byId: Object.fromEntries(ids.map(id => [id, row(id)])), phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {},
   })
   const workspaces = createSnapshotStore<WorkspaceSnapshot>({
     items: [], archivedSessionIds: [], pinnedSessionIds: [], phase: 'ready', state: 'idle', error: null,

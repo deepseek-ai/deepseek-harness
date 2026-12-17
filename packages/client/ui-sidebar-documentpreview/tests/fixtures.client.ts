@@ -170,6 +170,7 @@ export function harness(
       ? {}
       : { [SESSION]: { id: SESSION, displayTitle: 'notes.md', running: false, retainedBy: {}, blank: false, updatedAt: 0, cwd: browser.directory } },
     phase: 'ready',
+    workingDirectoryBySession: browser.directory === undefined ? {} : { [SESSION]: browser.directory },
     projectionsBySession: {},
   })
   // Annotated as the framework seat: an inferred generic hook would not overlap the props type.

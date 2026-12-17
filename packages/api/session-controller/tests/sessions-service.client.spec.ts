@@ -80,6 +80,47 @@ async function feedList(b: Bench, rows: FeedRow[]): Promise<void> {
 }
 
 describe('list store projection', () => {
+  it('reads a live directory before list publication and falls back to the original project on reset', async ({ bench }) => {
+    const b = bench()
+    const id = sid('s1')
+    await feedList(b, [{ id, cwd: '/project', projections: { workingDirectory: '/checkout' } }])
+    expect(b.svc.workingDirectoryOf(id)).toBe('/checkout')
+    expect(b.svc.binding(id)).toBeUndefined()
+
+    using reference = b.svc.retain(id, { source: 'controllerOperation' })
+    await reference.ready
+    const before = b.svc.list.getSnapshot()
+    expect(before.workingDirectoryBySession[id]).toBe('/checkout')
+    b.svc.handleControlFrame({
+      type: 'projection', sessionId: id, changes: [{ key: 'workingDirectory', val: '/moved' }], seq: 2,
+    })
+    expect(b.svc.workingDirectoryOf(id)).toBe('/moved')
+    expect(b.svc.list.getSnapshot().workingDirectoryBySession[id]).toBe('/checkout')
+    await Promise.resolve()
+    expect(b.svc.list.getSnapshot().workingDirectoryBySession[id]).toBe('/moved')
+    expect(before.workingDirectoryBySession[id]).toBe('/checkout')
+
+    b.svc.handleControlFrame({
+      type: 'projection', sessionId: id, changes: [{ key: 'workingDirectory', val: null }], seq: 3,
+    })
+    await Promise.resolve()
+    expect(b.svc.workingDirectoryOf(id)).toBe('/project')
+    expect(b.svc.list.getSnapshot().workingDirectoryBySession[id]).toBe('/project')
+  })
+
+  it('publishes a working directory before the catalog row arrives', async ({ bench }) => {
+    const b = bench()
+    const id = sid('unlisted')
+    expect(b.svc.workingDirectoryOf(id)).toBeUndefined()
+    b.svc.handleControlFrame({
+      type: 'projection', sessionId: id, changes: [{ key: 'workingDirectory', val: '/checkout' }], seq: 1,
+    })
+    await Promise.resolve()
+    expect(b.svc.list.getSnapshot().byId[id]).toBeUndefined()
+    expect(b.svc.list.getSnapshot().workingDirectoryBySession[id]).toBe('/checkout')
+    expect(b.svc.workingDirectoryOf(id)).toBe('/checkout')
+  })
+
   it('publishes format-status changes and preserves a newer update over an in-flight list', async ({ bench }) => {
     const b = bench()
     const historical = {

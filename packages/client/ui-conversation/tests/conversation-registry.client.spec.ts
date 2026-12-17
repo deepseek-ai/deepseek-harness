@@ -86,6 +86,7 @@ function fakeSessions(ctx: Context): {
     ids: [],
     byId: {},
     phase: 'ready',
+    workingDirectoryBySession: {},
     projectionsBySession: {},
   })
   const reference = {
@@ -97,6 +98,7 @@ function fakeSessions(ctx: Context): {
   }
   const sessions: ISessions = {
     list,
+    workingDirectoryOf: id => list.getSnapshot().workingDirectoryBySession[id],
     searchResultLimit: 50,
     create: () => Promise.reject(new Error('unused fake Sessions operation')),
     retain: () => reference,

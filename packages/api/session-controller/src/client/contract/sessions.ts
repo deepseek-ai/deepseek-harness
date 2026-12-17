@@ -68,6 +68,13 @@ export interface ISessions {
   /** Host catalog and local reference-source counts; navigation belongs to view owners. */
   readonly list: ObservableSnapshot<SessionListState>
   /**
+   * Read the live working directory, falling back to the list snapshot without opening a Session.
+   * @param sessionId - Session whose paths the caller resolves.
+   * @param target - Defaults to local. Execution paths use the selected remote host’s directory when available.
+   * @returns The current working directory, or undefined when unknown.
+   */
+  workingDirectoryOf(sessionId: SessionId, target?: 'local' | 'execution'): string | undefined
+  /**
    * Retain an exact Client generation and start its shared initial history opening.
    * @param target - known identity or durable direct-parent address.
    * @param options - required consumer source and optional independent waiter cancellation.

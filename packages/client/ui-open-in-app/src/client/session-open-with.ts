@@ -2,7 +2,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ContextMenuTargetMap, MenuAction } from '@deepseek-ai/dsh-client-ui-context-menu/client'
-import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { OPEN_IN_APP_ICON_PREFIX_ROUTE } from '@deepseek-ai/dsh-host-open-in-app/shared'
 import { APP_LABEL_KEY } from './applications.ts'
 import type { OpenInAppController } from './controller.ts'
@@ -23,7 +22,7 @@ export function registerSessionOpenWith(
 ): void {
   const resolve = ({ sessionId }: ContextMenuTargetMap['sessionHeader']): readonly MenuAction[] => {
     // The Session menu opens the checkout the Session works in, not the directory it was created in.
-    const directory = selectSessionDirectory(ctx.sessions.list.getSnapshot(), sessionId)
+    const directory = ctx.sessions.list.getSnapshot().workingDirectoryBySession[sessionId]
     const applications = (controller.apps.getSnapshot() ?? []).flatMap((id) => {
       const key = APP_LABEL_KEY[id]
       return key === undefined ? [] : [{ id, name: t(key) }]

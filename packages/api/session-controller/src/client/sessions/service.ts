@@ -18,6 +18,7 @@ import type {
 import type { SessionReferenceSource, SessionRetainFacet } from '../index.ts'
 import { createScope, scopeIdentityOf, scopeOf as scopeTagOf } from '../scope.ts'
 import { EMPTY_RETAIN_INFO, heldFacets, shiftRetention } from './facets.ts'
+import { sessionDirectory, workingDirectories } from './directories.ts'
 import { SessionManager } from './manager.ts'
 import type { SessionRemotes } from './remotes.ts'
 import type { SessionListPhase, SessionSearchResultItem, SessionProjectionSnapshot } from './manager.ts'
@@ -68,6 +69,8 @@ export interface SessionListState {
   phase: SessionListPhase
   /** Shared projection values and explicit-read state, including unopened Sessions. */
   projectionsBySession: Readonly<Record<SessionId, SessionProjectionSnapshot>>
+  /** Projected working directories with the original Session directory as fallback. */
+  readonly workingDirectoryBySession: Readonly<Partial<Record<SessionId, string>>>
 }
 
 /** Structured session-create failure. */
@@ -280,7 +283,7 @@ export class ClientSessions implements ISessions {
   ) {
     this.manager = new SessionManager(remote)
     this.list = createSnapshotStore<SessionListState>({
-      ids: [], byId: {}, phase: 'pending', projectionsBySession: {},
+      ids: [], byId: {}, phase: 'pending', projectionsBySession: {}, workingDirectoryBySession: {},
     })
     const disposeManagerProjection = this.manager.subscribe(() => { this.projectList() })
     rootCtx.effect(() => async () => {
@@ -351,6 +354,10 @@ export class ClientSessions implements ISessions {
       this.retainObservers.set(id, observer)
     }
     return observer.source
+  }
+
+  workingDirectoryOf(sessionId: SessionId, target?: 'local' | 'execution'): string | undefined {
+    return sessionDirectory(this, sessionId, target)
   }
 
   /**
@@ -723,7 +730,8 @@ export class ClientSessions implements ISessions {
         ...(title === undefined ? {} : { title, displayTitle: title }),
       }
     }
-    this.list.set({ ids, byId, phase, projectionsBySession })
+    const workingDirectoryBySession = workingDirectories(byId, projectionsBySession)
+    this.list.set({ ids, byId, phase, projectionsBySession, workingDirectoryBySession })
   }
 
   private startScopeDrop(

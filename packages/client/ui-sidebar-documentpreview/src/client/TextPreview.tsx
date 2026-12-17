@@ -35,7 +35,6 @@ import { revealableDirectory } from './directory-handoff.ts'
 import { emptyFailureRecourse, failureLine, namesDirectory } from './failure-line.ts'
 import { LoadingIndicator } from './LoadingIndicator.tsx'
 import { PreviewFrame } from './PreviewFrame.tsx'
-import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { hostFileOf } from './rpc.ts'
 import type { TextStore } from './store.ts'
 import type { DocumentContent, DocumentScrollNavigation } from './document/contract.ts'
@@ -235,7 +234,7 @@ export function TextPreview({
   // lies outside the tree, is the tree's root itself, or carries a `..`
   // segment) — keeps this tab and the failure that says what could not be read.
   const directory = namesDirectory(meta.failure) || namesDirectory(current?.failure)
-  const cwd = useSessions(sessions => selectSessionDirectory(sessions, sessionId))
+  const cwd = useSessions(sessions => sessions.workingDirectoryBySession[sessionId])
   const browsable = useDirectoryPreviews(registered => registered)
   const handOver = directory && browsable && revealableDirectory(file, sessionId, cwd)
   useEffect(() => {

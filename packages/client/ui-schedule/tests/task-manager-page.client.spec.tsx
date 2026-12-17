@@ -100,7 +100,7 @@ const sessions: SessionListState = {
   byId: Object.fromEntries([alpha, beta, gamma, weather].map(id => [id, {
     id, displayTitle: id, running: false, blank: false, updatedAt: 0, retainedBy: {},
   }] as const)),
-  phase: 'ready', projectionsBySession: {},
+  phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {},
 }
 const workspaces: WorkspaceSnapshot = { items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null }
 

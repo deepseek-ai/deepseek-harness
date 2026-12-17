@@ -7,7 +7,6 @@
  * it is and opens the file where the right Sidebar places it by default
  * (`FileNavigator`).
  */
-import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import { useCallback, useEffect } from 'react'
 import type { ReactNode } from 'react'
@@ -53,7 +52,7 @@ export function FilesBody(props: FilesBodyProps): ReactNode {
     () => tab.actions.bindCommands({ refresh: () => { refresh(panel.id) } }),
     [tab.actions, panel.id, refresh],
   )
-  const cwd = useSessions(sessions => selectSessionDirectory(sessions, sessionId))
+  const cwd = useSessions(sessions => sessions.workingDirectoryBySession[sessionId])
   // A directory link opens this page at that directory: the pane's tree expands
   // to it, marks its row, and scrolls it into view once, as a file tab's own
   // file is revealed once; another directory named later is revealed in turn.

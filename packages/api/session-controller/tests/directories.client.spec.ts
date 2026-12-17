@@ -3,12 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { TestSessions } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import {
-  effectiveSessionDirectory,
-  selectSessionDirectory,
-  sessionDirectory,
-  sessionWorkingDirectoryHost,
-} from '../src/client/sessions/directories.ts'
+import { sessionWorkingDirectoryHost } from '../src/client/sessions/directories.ts'
 
 const sid = (value: string): SessionId => value as SessionId
 
@@ -21,39 +16,39 @@ describe('client session directory helpers', () => {
       await sessions.add({ id, summary: { cwd: '/local/project' } })
       const owner = sessions.retainFor(ctx, id)
       try {
-        expect(selectSessionDirectory(sessions.list.getSnapshot(), id)).toBe('/local/project')
-        expect(sessionDirectory(sessions, id)).toBe('/local/project')
+        expect(sessions.list.getSnapshot().workingDirectoryBySession[id]).toBe('/local/project')
+        expect(sessions.workingDirectoryOf(id)).toBe('/local/project')
         expect(sessionWorkingDirectoryHost(sessions, id)).toBeNull()
-        expect(effectiveSessionDirectory(sessions, id)).toBe('/local/project')
+        expect(sessions.workingDirectoryOf(id, 'execution')).toBe('/local/project')
 
         await sessions.setProjection(id, 'workingDirectory', '/local/worktree')
-        expect(sessionDirectory(sessions, id)).toBe('/local/worktree')
-        expect(effectiveSessionDirectory(sessions, id)).toBe('/local/worktree')
+        expect(sessions.workingDirectoryOf(id)).toBe('/local/worktree')
+        expect(sessions.workingDirectoryOf(id, 'execution')).toBe('/local/worktree')
 
         await sessions.setProjection(id, 'workingDirectoryHost', { id: 'build-box', cwd: '/srv/repo' })
         expect(sessionWorkingDirectoryHost(sessions, id)).toEqual({ id: 'build-box', cwd: '/srv/repo' })
-        expect(effectiveSessionDirectory(sessions, id)).toBe('/srv/repo')
+        expect(sessions.workingDirectoryOf(id, 'execution')).toBe('/srv/repo')
         // Local directory readers remain unchanged when a remote host is selected.
-        expect(sessionDirectory(sessions, id)).toBe('/local/worktree')
-        expect(selectSessionDirectory(sessions.list.getSnapshot(), id)).toBe('/local/project')
+        expect(sessions.workingDirectoryOf(id)).toBe('/local/worktree')
+        expect(sessions.list.getSnapshot().workingDirectoryBySession[id]).toBe('/local/project')
 
         // Returning to local clears the host selection and restores the local effective directory.
         await sessions.setProjection(id, 'workingDirectoryHost', null)
         expect(sessionWorkingDirectoryHost(sessions, id)).toBeNull()
-        expect(effectiveSessionDirectory(sessions, id)).toBe('/local/worktree')
+        expect(sessions.workingDirectoryOf(id, 'execution')).toBe('/local/worktree')
 
-        // Summary projection values take precedence over header cwd in selectSessionDirectory.
+        // Summary projection values take precedence over header cwd in the list snapshot.
         await sessions.updateSummary(id, { projectionValues: { workingDirectory: '/local/from-summary' } })
-        expect(selectSessionDirectory(sessions.list.getSnapshot(), id)).toBe('/local/from-summary')
+        expect(sessions.list.getSnapshot().workingDirectoryBySession[id]).toBe('/local/from-summary')
         await sessions.updateSummary(id, { projectionValues: { workingDirectory: null } })
-        expect(selectSessionDirectory(sessions.list.getSnapshot(), id)).toBe('/local/project')
+        expect(sessions.list.getSnapshot().workingDirectoryBySession[id]).toBe('/local/project')
       } finally {
         owner.release()
       }
       // Without an open binding, workingDirectoryHost is absent and effective directory falls back to the list snapshot.
       expect(sessionWorkingDirectoryHost(sessions, id)).toBeNull()
-      expect(effectiveSessionDirectory(sessions, id)).toBe('/local/project')
-      expect(selectSessionDirectory(sessions.list.getSnapshot(), sid('unknown'))).toBeUndefined()
+      expect(sessions.workingDirectoryOf(id, 'execution')).toBe('/local/project')
+      expect(sessions.list.getSnapshot().workingDirectoryBySession[sid('unknown')]).toBeUndefined()
     } finally {
       await sessions.disposeScopes()
       await ctx.fiber.dispose()
@@ -71,7 +66,7 @@ describe('client session directory helpers', () => {
         for (const invalid of [undefined, null, 'build', { id: '', cwd: '/srv' }, { id: 'build', cwd: 123 }]) {
           await sessions.setProjection(id, 'workingDirectoryHost', invalid)
           expect(sessionWorkingDirectoryHost(sessions, id)).toBeNull()
-          expect(effectiveSessionDirectory(sessions, id)).toBe('/local/project')
+          expect(sessions.workingDirectoryOf(id, 'execution')).toBe('/local/project')
         }
       } finally {
         owner.release()

@@ -82,7 +82,7 @@ async function harness(initiallyAllowed: boolean, driven = false) {
     },
   } as never)
   ctx.provide('sessions', {
-    list: createSnapshotStore<SessionListState>({ ids: [], byId: {}, phase: 'ready', projectionsBySession: {} }),
+    list: createSnapshotStore<SessionListState>({ ids: [], byId: {}, phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {} }),
     binding: () => undefined,
   } as never)
   ctx.provide('slots', { provideRoot: () => () => {} } as never)

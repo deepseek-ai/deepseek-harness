@@ -40,7 +40,7 @@ function sessions(current: string): SessionListState {
   const summary = (id: string, mainView: boolean): SessionSummary => ({
     id: sid(id), displayTitle: id, running: false, blank: false, updatedAt: 1, retainedBy: mainView ? { mainView: 1 } : {},
   })
-  return { ids: [sid('other'), sid(current)], byId: { [sid('other')]: summary('other', false), [sid(current)]: summary(current, true) }, phase: 'ready', projectionsBySession: {} }
+  return { ids: [sid('other'), sid(current)], byId: { [sid('other')]: summary('other', false), [sid(current)]: summary(current, true) }, phase: 'ready', workingDirectoryBySession: {}, projectionsBySession: {} }
 }
 
 const RESULT: DeepseekChatImportResult = {

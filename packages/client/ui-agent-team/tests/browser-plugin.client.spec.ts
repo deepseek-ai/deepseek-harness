@@ -48,7 +48,7 @@ describe('task-board browser plugin', () => {
       ids: [sid],
       byId: {},
       phase: 'ready',
-      projectionsBySession: {
+      workingDirectoryBySession: {}, projectionsBySession: {
         [sid]: {
           state: 'ready',
           error: null,

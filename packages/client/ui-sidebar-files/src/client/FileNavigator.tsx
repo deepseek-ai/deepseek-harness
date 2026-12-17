@@ -7,7 +7,6 @@
  * follows `PUSH_FROM`, `FILL_BELOW`, and `FULLSCREEN_QUERY`; the package
  * README describes its behavior, search included.
  */
-import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from 'react'
 import clsx from 'clsx'
@@ -278,7 +277,7 @@ export function FileNavigator({
   const { getTriggerProps } = useContextMenu()
   const paneId = panel.id
   // The tree is rooted at the directory the Session works in; the face searches again when it changes.
-  const cwd = useSessions(sessions => selectSessionDirectory(sessions, sessionId))
+  const cwd = useSessions(sessions => sessions.workingDirectoryBySession[sessionId])
   const state = useStore(store => store.byPane[paneId])
   const rowWidth = useRowWidth(paneId)
   const canOpen = useCanOpen(check => check)

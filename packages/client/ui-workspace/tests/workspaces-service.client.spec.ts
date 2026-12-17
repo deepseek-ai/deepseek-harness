@@ -85,6 +85,7 @@ function sessionState(
     ids: summaries.map(item => item.id),
     byId: Object.fromEntries(summaries.map(item => [item.id, item])),
     phase,
+    workingDirectoryBySession: {},
     projectionsBySession: {},
   }
 }
@@ -157,6 +158,7 @@ class FakeSessions implements ISessions {
     this.retained.push({ reference, release })
     return reference
   })
+  readonly workingDirectoryOf = vi.fn<ISessions['workingDirectoryOf']>()
   readonly subagentAddress = vi.fn<ISessions['subagentAddress']>()
   readonly binding = vi.fn<ISessions['binding']>(sessionId =>
     this.retained.findLast(item => item.reference.sessionId === sessionId

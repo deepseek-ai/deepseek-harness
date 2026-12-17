@@ -1,7 +1,6 @@
 /** Tool-owned path resolution supplied by the existing toolview registration. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 
 /** File paths are resolved when a gesture begins, not when the Slot is mounted. */
@@ -17,6 +16,6 @@ export interface ToolFileInjected {
  */
 export function toolFileInject(ctx: Context): (sessionId: SessionId) => ToolFileInjected {
   return sessionId => ({
-    resolveFilePath: path => resolveWorkspacePath(sessionDirectory(ctx.sessions, sessionId), path),
+    resolveFilePath: path => resolveWorkspacePath(ctx.sessions.workingDirectoryOf(sessionId), path),
   })
 }
