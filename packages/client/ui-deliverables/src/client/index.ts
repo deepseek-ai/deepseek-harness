@@ -1,13 +1,8 @@
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 /**
- * Deliverables plugin, browser half: registers the changed-files card and
- * delivery cards into the chat view's turn-tail list, the `changes-review`
- * right-Sidebar tab type that reviews one turn's changed files one comparison
- * at a time, and provides the `chatFileMentions` service that links
- * inline-code mentions of produced or delivered files in the closing prose.
- * All policy lives here — the supported mutation calls, mention matching, row
- * cap, and copy — so composing this plugin out of cordis.yml removes every
- * surface; the owning view renders an empty list and inert prose at zero cost.
+ * Owns the turn's file cards, changes review tab and inline file mentions. Removing the plugin leaves
+ * the chat list empty and the prose inert.
+ * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
 import './file-actions.ts'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'

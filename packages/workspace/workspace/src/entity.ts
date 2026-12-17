@@ -202,16 +202,8 @@ export class WorkspaceEntity implements Workspace {
   }
 
   /**
-   * The single write path: run `fn` on the domain write chain via
-   * `table.update`, stamping `updatedAt` and pruning candidates that no
-   * longer pass the candidate membership check, then swap the
-   * snapshot.
-   *
-   * `fn` sees the value current at its chain slot, so membership decisions
-   * (attach/detach idempotence) are race-free against queued writes; a fn
-   * signalling no change by returning `current` verbatim aborts the slot
-   * through the sentinel when pruning also finds nothing, so a no-op neither
-   * rewrites the medium nor emits a change event.
+   * Decide membership against the value current in the serialized update. Returning the same value
+   * skips storage and notification only when pruning also leaves it unchanged.
    */
   private async mutate(fn: (record: WorkspaceRecord) => WorkspaceRecord): Promise<void> {
     let next: WorkspaceRecord

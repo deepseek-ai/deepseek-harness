@@ -135,30 +135,9 @@ function alignChip(chip: HTMLElement, behavior: ScrollBehavior): void {
 }
 
 /**
- * Bring the active chip into the chip box's view whenever the active tab or
- * the row of chips changes: a tab opened or selected past the box's edge, or
- * moved there by a close or a reorder, scrolls the box to it, with the fade
- * band (24px) cleared so the chip is not under it. A chip already clear of
- * that band moves nothing. Direct DOM: the box's scroll position renders
- * nothing. The fades themselves are the stylesheet's business and cost no
- * script.
- *
- * The move is the browser's nearest alignment of the chip, not a distance
- * computed here; how far it travels, or that it does not travel at all, is
- * decided by the scrollport and its `scroll-padding-inline`. Only a first
- * placement with no recorded offset lands at once; every move after it asks
- * for `auto` and leaves the pace to the stylesheet's smooth `scroll-behavior`.
- *
- * A box newly mounted, or newly showing another pane, first jumps to that
- * pane's offset in `offsets`, so a strip that replaces another for the same
- * pane continues from where that one stood and glides only the remaining
- * distance. With no recorded offset the first placement jumps rather than
- * glides from the row's start. The box records its offset in `offsets` when
- * it unmounts or leaves its pane; a box that never scrolled records its
- * start, which its successor then glides from like any other position.
- *
- * `tabs` is a dependency as the signal that the row of chips changed, not a
- * value this hook reads.
+ * On first placement, restore any saved scroll offset immediately. Align the active chip with
+ * `instant` only on first placement without a saved offset. Otherwise `auto` follows the stylesheet.
+ * Watch tabs because reordering can obscure the active chip without changing its ID.
  */
 function useActiveChipInView(
   box: RefObject<HTMLDivElement | null>,

@@ -257,14 +257,8 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   /* jscpd:ignore-start -- deliberate mirror of dsh-tool-bash's escalation resolver (pwsh-tool-and-executor Agent Note). */
   /**
-   * Resolve a sandbox-escalation request through `ctx.approval` BEFORE
-   * anything executes, delegating the shared fail-closed sequence (strict
-   * widening, channel resolution, outcome mapping) to
-   * {@link approveEscalation}. This tool contributes only the approval
-   * ingredients; {@link validatePwshArgs} has already rejected the fields when
-   * no sandboxing executor advertises them. The shared policy resolver is
-   * required whenever the executor advertises confinement, so a split
-   * composition fails at tool-plugin load.
+   * Require the policy resolver at load when confinement is available. Resolve any escalation through
+   * {@link approveEscalation} before executing the command.
    */
   const approvePwshEscalation = (
     mode: string,

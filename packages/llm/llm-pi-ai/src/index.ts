@@ -91,16 +91,8 @@ function registrationFacts(profiles: ReadonlyMap<string, ResolvedPiAiProviderPro
 }
 
 /**
- * The configurable-provider directory: every installed catalog route, plus
- * every route the current profiles declare. A hand-declared route has no
- * catalog entry, so without this union it would have no settings address and
- * configuration surfaces could neither show nor edit it. A route that a
- * provider row serves is addressed by that row, whose whole config section is
- * the profile; every other route by its entry of this plugin's dict, where a
- * configuration surface adds a catalog route. A catalog route also
- * carries its catalog endpoint and native authentication, which a settings
- * editor shows while the profile leaves the endpoint or the credential
- * reference unset.
+ * Include installed and configured routes so custom providers remain editable. Address a standalone
+ * route by its own settings row and other routes by their adapter dictionary entry.
  * @param profiles - the currently resolved provider profiles.
  * @param rows - entry id of the provider row in effect for each route that one serves.
  * @param settingsNs - entry id of this plugin's row.

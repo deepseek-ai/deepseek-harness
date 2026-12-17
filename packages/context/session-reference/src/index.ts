@@ -241,23 +241,9 @@ export class SessionReferenceResolver extends TypertRemoteService {
   }
 
   /**
-   * The mention label and display title each listed Session's projections can answer without reading its log.
-   *
-   * Attachment is decided by the store at read time, not by the listing:
-   * a session that attached in between would otherwise be answered from a
-   * checkpoint its live log has already moved past.
-   *
-   * An attached session answers from its live registry cut, which advances
-   * with every committed event, so a rename or a just-generated title is
-   * visible immediately; its events are already in memory, so the lazy fold
-   * costs no I/O. A cold session answers from the durable checkpoint the
-   * projection cache wrote when it went cold.
-   *
-   * Nothing else is attempted. Folding a title from a log costs the whole
-   * log, and this call sits under every keystroke of `@` completion. A
-   * session that no projection can answer for — one persisted before the
-   * cache was composed — is labeled by its id and cannot be found by its
-   * title until it is opened once, which checkpoints it.
+   * Check attachment at read time because a listed Session may have opened since listing. Use live
+   * projections when attached and cached ones otherwise. Fall back to the ID instead of replaying a
+   * cold log on each keystroke.
    * @param items - the listed sessions, live or cold.
    * @returns each item with its title-backed mention label and subagent-label-first display title.
    */

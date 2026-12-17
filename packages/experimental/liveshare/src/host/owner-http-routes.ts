@@ -133,17 +133,8 @@ export function registerOwnerHttpRoutes(deps: OwnerHttpRouteDeps): void {
   const disposed = deps.disposed
 
   /**
-   * Store one Relay-issued credential and claim this host's existing shares with it.
-   *
-   * Shared by the two ways a credential arrives — posted by the browser, or redeemed here from an
-   * authorization code — so both attribute the same shares the same way. Synchronous persistence is
-   * the commit point: later probes and claims use this credential and Relay even if another operation
-   * commits afterwards. A changed operation is refused before persistence, never rebound to a new Relay.
-   *
-   * Only the host that owns the owner state claims or re-registers: its shares are the ones the Relay
-   * has registered, and a host that does not own the state holds a snapshot those claims and
-   * registrations would answer for. That host still stores the credential and shares nothing until it
-   * takes the state over on a later start.
+   * Refuse stale operations before saving. After persistence, bind probes and claims to the committed
+   * credential and Relay. Only the owner Host may claim existing shares.
    * @param operation - Captured Relay, configuration revision, and host instance.
    * @param credential - Signed credential the Relay issued for this host's instance.
    * @returns This operation's identity status, or the mismatch or storage failure to report.

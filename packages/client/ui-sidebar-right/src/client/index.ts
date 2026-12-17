@@ -3,27 +3,9 @@ import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client
 import { TabMenuContent } from './shell/TabMenuContent.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 /**
- * Browser half: fill the frame's right column with the panel, put the expand
- * button in the conversation header, and own the seats a tab type registers
- * into.
- *
- * Two seats share one session-scoped store, which the slot runtime allows
- * because both are session-scoped (a handle may not span scopes). The panel seat
- * in the frame draws the surface normally or fullscreen, retaining the track
- * on wide viewports; the header's corner seat draws the way back in
- * while the panel is hidden. The store is the layout's only source of truth; the docking
- * kit's pure planners compute every change and the store records them, one
- * history entry per intent.
- *
- * The frame is a base package and never injects this one. What it needs —
- * whether the panel is shown and whether it wants a track — arrives through its
- * own `ctx.layout` action face: the seat reports the panel it draws, and this
- * registration reports the recorded panel of a Session that comes on screen.
- *
- * Tab types register in two stages: the type itself into `ctx.sidebarRightTabs`,
- * its body into the keyed `sidebar.right.pane.tab` seat under the same kind. The
- * guide registers through those stages unmodified, exactly as a type shipped
- * from another package does — `ui-sidebar-documentpreview` is the live proof.
+ * The panel and its header button share a Session store. Report track changes through ctx.layout so
+ * the frame can reserve space without depending on this plugin.
+ * @see [Extension seats](../../README.md#extension-seats)
  */
 import type {} from '@deepseek-ai/dsh-client-shortcuts/client'
 import { observeSidebarFocus } from './focus.ts'
@@ -166,16 +148,8 @@ export function apply(ctx: ClientContext): void {
     children: { 'sidebar.right.tab.menu.item': { kind: 'list', scope: 'session' } },
     inject: () => ({ hooks: { views: views.source } }),
   }, TabMenuContent)), 'sidebar: menu extensions')
-  // The Session on screen: the selected one while the Conversation fills the
-  // main column. Both sources notify before React renders their change, so the
-  // service names the arriving Session before any component of that commit
-  // reads it, and its seat mints the Session's store in the same render.
-  // The frame gets that Session's presentation in the same step, from the layout
-  // its seat will render: the commit that shows a Session also restores its
-  // Conversation's reading position, which must be measured in that Session's
-  // columns. No panel opens or closes, so the frame installs them instantly.
-  // A column or seat that crashed has retired its registration for every
-  // Session; no panel is reported while nothing can draw one.
+  // Publish the selected Session's panel state before React restores its reading position. Install the
+  // new column widths without animation. Report no panel if its registration has retired.
   ctx.effect(() => {
     const drawn = (name: 'rightbar' | 'rightbar.session'): boolean =>
       ctx.slots.entries(name).length === 0 || ctx.slots.entriesOfSlot(name).length > 0
