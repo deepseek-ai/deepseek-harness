@@ -29,6 +29,7 @@ import type { DocumentFileBytes, ReadDocumentBytes, ReadWorkspaceFilePage, Sessi
 import { createTextStore } from '../src/client/store.ts'
 import type { TextStore } from '../src/client/store.ts'
 import type { DocumentPreviewProps } from '../src/client/document/contract.ts'
+import type { CodeBodyProps } from '../src/client/code/CodeBody.tsx'
 import { TextBody } from '../src/client/text/TextBody.tsx'
 import { textBodyDefinition } from '../src/client/text/index.ts'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
@@ -39,6 +40,12 @@ export function createResources(): ResourceRegistry {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   return new ResourceRegistry(ctx)
+}
+
+/** Code body inject members of a page without a keyboard service: no key forwarding and no find shortcut. */
+export const codeWithoutKeyboard: Pick<CodeBodyProps, 'registerEditor' | 'useFindShortcut'> = {
+  registerEditor: () => () => {},
+  useFindShortcut: select => select(undefined),
 }
 
 /** Preserve the body-slot callback used by component fixtures. */

@@ -1,0 +1,581 @@
+// @vitest-environment jsdom
+/**
+ * Keys pressed in a code preview reach its editor only through the production keyboard service: the service's DOM
+ * adapter captures each keydown on the window, and the Code plugin forwards the supported keys to the focused editor.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, waitFor } from '@testing-library/react'
+import { useSyncExternalStore } from 'react'
+import { EditorSelection } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
+import { getSearchQuery } from '@codemirror/search'
+import { SlotTestRuntime, syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
+import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { ComposedProps } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { ShortcutFixedInput, ShortcutGesture } from '@deepseek-ai/dsh-client-shortcuts/client'
+import ShortcutsService from '@deepseek-ai/dsh-client-shortcuts/src/client/index.ts'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
+import { apply } from '../src/client/code/index.ts'
+import type { CodeBodyProps } from '../src/client/code/CodeBody.tsx'
+import { en } from '../src/client/code/locales.ts'
+import { DocumentPreviewRegistry } from '../src/client/document/registry.ts'
+import { documentTabInfoFactory } from '../src/client/document/contract.ts'
+import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
+import { harness } from './fixtures.client.ts'
+
+const CODE_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'
+const SLOT = 'sidebar.right.tab.document'
+const FIND_ID = 'documentPreview.code.find'
+type Platform = 'macos' | 'linux'
+
+let runtime: SlotTestRuntime | undefined
+let restoreGeometry: () => void
+beforeEach(() => {
+  restoreGeometry = installCodeMirrorGeometry()
+  // Browsers focus a text field on select(); jsdom only records the selection.
+  vi.spyOn(HTMLInputElement.prototype, 'select').mockImplementation(function (this: HTMLInputElement) {
+    this.focus()
+    this.setSelectionRange(0, this.value.length)
+  })
+})
+afterEach(async () => {
+  await runtime?.dispose()
+  runtime = undefined
+  restoreGeometry()
+  vi.restoreAllMocks()
+  Reflect.deleteProperty(navigator, 'clipboard')
+  localStorage.clear()
+})
+
+/** The modifier that Mod means on `platform`. */
+function mod(platform: Platform): KeyboardEventInit {
+  return platform === 'macos' ? { metaKey: true } : { ctrlKey: true }
+}
+
+/**
+ * Dispatch a keydown where the browser does, at the focused element.
+ * @returns whether a handler consumed the key.
+ */
+function press(target: Element, code: string, init: KeyboardEventInit = {}): boolean {
+  const event = new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true, ...init })
+  act(() => { target.dispatchEvent(event) })
+  return event.defaultPrevented
+}
+
+/** Let a clipboard write and the copy feedback it sets settle. */
+async function settleClipboard(): Promise<void> {
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+}
+
+/** Give jsdom the async Clipboard API, holding `contents`. */
+function stubClipboard(contents = '') {
+  const clipboard = {
+    writeText: vi.fn<(text: string) => Promise<void>>(() => Promise.resolve()),
+    readText: vi.fn(() => Promise.resolve(contents)),
+  }
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard })
+  return clipboard
+}
+
+/**
+ * Raise the copy event that the context menu and the Edit menu raise; CodeMirror's own handler answers it.
+ * @returns the text CodeMirror placed on the clipboard data.
+ */
+function copyEvent(content: HTMLElement): string | undefined {
+  let copied: string | undefined
+  const event = new Event('copy', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', {
+    value: { clearData: () => {}, setData: (_type: string, text: string) => { copied = text } },
+  })
+  act(() => { content.dispatchEvent(event) })
+  return copied
+}
+
+/**
+ * Deliver a keydown straight to the Code plugin's input observer, as the keyboard service does.
+ * @returns whether the observer consumed the key.
+ */
+function deliver(observer: (input: ShortcutFixedInput) => void, target: Element | null, code: string,
+  gesture: Partial<ShortcutGesture> = {}): boolean {
+  const consume = vi.fn()
+  observer({
+    type: 'keydown', consume, context: { region: 'page', modal: null, target },
+    gesture: {
+      code, control: false, alt: false, shift: false, meta: false, repeat: false, composing: false, defaultPrevented: false,
+      ...gesture,
+    },
+  })
+  return consume.mock.calls.length > 0
+}
+
+/** Mount the production keyboard service as it starts on a `platform` browser. */
+async function keyboard(rt: SlotTestRuntime, platform: Platform) {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform === 'macos' ? 'MacIntel' : 'Linux x86_64')
+  return await rt.mount(ShortcutsService, syncedConfig({}))
+}
+
+/**
+ * Mount the Code plugin, under the keyboard service of `platform` when one is given, and render one preview per source.
+ * @param sources - text of each preview, in render order.
+ * @param platform - the browser platform the keyboard service detects, or null for a page without the service.
+ * @returns the runtime, the rendered page, and controls over the rendered previews.
+ */
+async function open(sources: readonly string[], platform: Platform | null = 'linux') {
+  const rt = await SlotTestRuntime.create()
+  runtime = rt
+  const locale = new LocaleRuntime(rt.ctx)
+  rt.ctx.provide('locale', locale)
+  rt.slots.installLocale(locale)
+  locale.setLocale('en')
+  rt.ctx.provide('documentPreviews', new DocumentPreviewRegistry())
+  if (platform !== null) await keyboard(rt, platform)
+  const shortcuts = rt.ctx.get('shortcuts')
+  const observe = shortcuts === undefined ? undefined : vi.spyOn(shortcuts, 'observeFixedInput')
+  const sessionId = 'code-keys' as SessionId
+  await rt.sessions.add({ id: sessionId })
+  const reference = rt.sessions.retainFor(rt.ctx, sessionId)
+  await reference.ready
+  const feature = await rt.mount({ inject: ['slots', 'locale', 'documentPreviews'], apply })
+  const { useTabInfo } = harness().props({ revision: 1 })
+  const owner = { addResource: vi.fn(), setResources: vi.fn() }
+  const page = createSnapshotStore({ sources, scrollportRef: vi.fn<CodeBodyProps['scrollportRef']>() }, { flush: 'sync' })
+  const subscribe = (listener: () => void) => page.subscribe(listener)
+  const snapshot = () => page.getSnapshot()
+  function Frame({ renderSlot, SessionProvider }: ComposedProps<'root', never, typeof SLOT, undefined, object>) {
+    const { sources: shown, scrollportRef } = useSyncExternalStore(subscribe, snapshot)
+    return (
+      <SessionProvider session={reference}>
+        {shown.map((text, index) => (
+          <div key={index}>
+            {renderSlot(SLOT, {
+              resourceAddress: sessionFileAddress(sessionId, `source-${index}.ts`),
+              content: { kind: 'text', text, pages: [{ offset: 1, text, lines: text.split('\n').length }], eof: true },
+              wrap: false, scrollportRef, ...owner,
+            }, { entryKey: CODE_ID, hookContext: useTabInfo })}
+          </div>
+        ))}
+      </SessionProvider>
+    )
+  }
+  await rt.root.declare({
+    [SLOT]: { kind: 'keyed', scope: 'session', inject: { hooks: { tabInfo: documentTabInfoFactory } } },
+  }, Frame)
+  const view = rt.renderRoot()
+  const editors = (): EditorView[] => [...view.container.querySelectorAll<HTMLElement>('.cm-editor')]
+    .map(dom => EditorView.findFromDOM(dom) as EditorView)
+  await waitFor(() => { expect(editors()).toHaveLength(sources.length) })
+  return {
+    rt, locale, view, shortcuts, feature,
+    /** The mounted editor of the preview at `index`. */
+    editor: (index: number): EditorView => editors()[index] as EditorView,
+    /** The Code plugin's keyboard observer. */
+    observer: (): ((input: ShortcutFixedInput) => void) => observe?.mock.calls[0]?.[0] as (input: ShortcutFixedInput) => void,
+    /** Render only the first `count` previews. */
+    show: (count: number) => { act(() => { page.set({ ...page.getSnapshot(), sources: sources.slice(0, count) }) }) },
+    /** Give the previews a new scrollport callback, which remounts their editors. */
+    remount: () => { act(() => { page.set({ ...page.getSnapshot(), scrollportRef: vi.fn() }) }) },
+  }
+}
+
+/** Open the find panel with the toolbar button and type `query`. */
+function search(view: Awaited<ReturnType<typeof open>>['view'], query: string): HTMLInputElement {
+  fireEvent.click(view.getByRole('button', { name: 'Find in file' }))
+  const input = view.getByRole('textbox', { name: 'Find' }) as HTMLInputElement
+  fireEvent.input(input, { target: { value: query } })
+  return input
+}
+
+describe('code preview keyboard', () => {
+  it.each(['macos', 'linux'] as const)('moves the cursor and extends the selection from the source on %s', async (platform) => {
+    const lines = Array.from({ length: 400 }, (_, index) => `const value${index} = ${index}`)
+    const h = await open([lines.join('\n')], platform)
+    const cm = h.editor(0)
+    cm.focus()
+    const middle = cm.state.doc.line(200).from + 6
+    for (const [code, forward] of [['ArrowLeft', false], ['ArrowRight', true], ['ArrowUp', false], ['ArrowDown', true],
+      ['Home', false], ['End', true], ['PageUp', false], ['PageDown', true]] as const) {
+      for (const shiftKey of [false, true]) {
+        act(() => { cm.dispatch({ selection: { anchor: middle } }) })
+        expect(press(cm.contentDOM, code, { shiftKey }), `${code} shift=${String(shiftKey)}`).toBe(true)
+        const { anchor, head } = cm.state.selection.main
+        expect(forward ? head > middle : head < middle, code).toBe(true)
+        expect(anchor, `${code} shift=${String(shiftKey)}`).toBe(shiftKey ? middle : head)
+      }
+    }
+    // Held keys repeat their action.
+    act(() => { cm.dispatch({ selection: { anchor: middle } }) })
+    expect(press(cm.contentDOM, 'ArrowRight', { repeat: true })).toBe(true)
+    expect(press(cm.contentDOM, 'ArrowRight', { repeat: true })).toBe(true)
+    expect(cm.state.selection.main.head).toBe(middle + 2)
+    expect(cm.state.doc.toString()).toBe(lines.join('\n'))
+  })
+
+  it.each(['macos', 'linux'] as const)('selects all, selects next occurrences, and opens search with Mod on %s', async (platform) => {
+    const text = 'alpha beta\nalpha gamma'
+    const h = await open([text], platform)
+    const cm = h.editor(0)
+    cm.focus()
+    // The other platform's modifier is not Mod.
+    expect(press(cm.contentDOM, 'KeyA', platform === 'macos' ? { ctrlKey: true } : { metaKey: true })).toBe(false)
+    expect(cm.state.selection.main).toMatchObject({ anchor: 0, head: 0 })
+    expect(press(cm.contentDOM, 'KeyA', mod(platform))).toBe(true)
+    expect(cm.state.selection.main).toMatchObject({ from: 0, to: text.length })
+    act(() => { cm.dispatch({ selection: { anchor: 1 } }) })
+    expect(press(cm.contentDOM, 'KeyD', mod(platform))).toBe(true)
+    expect(press(cm.contentDOM, 'KeyD', mod(platform))).toBe(true)
+    expect(cm.state.selection.ranges.map(range => [range.from, range.to])).toEqual([[0, 5], [11, 16]])
+    expect(press(cm.contentDOM, 'KeyF', mod(platform))).toBe(true)
+    const input = h.view.getByRole('textbox', { name: 'Find' })
+    expect(document.activeElement).toBe(input)
+    expect(cm.state.doc.toString()).toBe(text)
+  })
+
+  it('copies selections from the editor state, including lines the viewport never rendered', async () => {
+    const lines = Array.from({ length: 2400 }, (_, index) => `const line${index} = ${index} // ${'source '.repeat(4)}`)
+    const source = lines.join('\n')
+    const h = await open([source])
+    const cm = h.editor(0)
+    const clipboard = stubClipboard()
+    cm.focus()
+    const rendered = () => h.view.container.querySelectorAll('.cm-line').length
+    const middle = lines[1200] as string
+    // The viewport renders a fraction of the lines, so text read from the DOM would miss the middle of a selection.
+    expect(rendered()).toBeLessThan(lines.length / 10)
+    expect(cm.contentDOM.textContent).not.toContain(middle)
+    expect(press(cm.contentDOM, 'KeyA', { ctrlKey: true })).toBe(true)
+    expect(press(cm.contentDOM, 'KeyC', { ctrlKey: true })).toBe(true)
+    expect(clipboard.writeText).toHaveBeenCalledTimes(1)
+    expect(clipboard.writeText.mock.lastCall?.[0] === source).toBe(true)
+    expect(rendered()).toBeLessThan(lines.length / 4)
+    expect(cm.contentDOM.textContent).not.toContain(middle)
+    const from = cm.state.doc.line(10).from + 3
+    const to = cm.state.doc.line(2300).from + 7
+    act(() => { cm.dispatch({ selection: { anchor: from, head: to } }) })
+    expect(cm.contentDOM.textContent).not.toContain(middle)
+    expect(document.getSelection()?.toString().length).toBeLessThan(to - from)
+    expect(press(cm.contentDOM, 'KeyC', { ctrlKey: true })).toBe(true)
+    expect(clipboard.writeText).toHaveBeenCalledTimes(2)
+    expect(clipboard.writeText.mock.lastCall?.[0] === source.slice(from, to)).toBe(true)
+    await settleClipboard()
+    expect(h.view.queryByRole('status')).toBeNull()
+  })
+
+  it('writes the same text for Mod+C as CodeMirror gives the copy event', async () => {
+    const lines = Array.from({ length: 2400 }, (_, index) => `const line${index} = ${index}`)
+    const source = lines.join('\n')
+    const h = await open([source])
+    const cm = h.editor(0)
+    const clipboard = stubClipboard()
+    cm.focus()
+    const copies = (): [string | undefined, string | undefined] => {
+      const event = copyEvent(cm.contentDOM)
+      expect(press(cm.contentDOM, 'KeyC', { ctrlKey: true })).toBe(true)
+      return [event, clipboard.writeText.mock.lastCall?.[0]]
+    }
+    // A backward range across lines the viewport never rendered.
+    const from = cm.state.doc.line(12).from + 1
+    const to = cm.state.doc.line(2300).from + 5
+    act(() => { cm.dispatch({ selection: { anchor: to, head: from } }) })
+    expect(cm.contentDOM.textContent).not.toContain(lines[1200])
+    const range = copies()
+    expect(range[0] === source.slice(from, to) && range[1] === source.slice(from, to)).toBe(true)
+    // Several ranges that Mod+D selected.
+    act(() => { cm.dispatch({ selection: { anchor: cm.state.doc.line(5).from + 1 } }) })
+    expect(press(cm.contentDOM, 'KeyD', { ctrlKey: true })).toBe(true)
+    expect(press(cm.contentDOM, 'KeyD', { ctrlKey: true })).toBe(true)
+    expect(cm.state.selection.ranges).toHaveLength(2)
+    expect(copies()).toEqual(['const\nconst', 'const\nconst'])
+    // Without a selection, both copy each line holding a cursor once.
+    act(() => {
+      cm.dispatch({ selection: EditorSelection.create([
+        EditorSelection.cursor(cm.state.doc.line(3).from), EditorSelection.cursor(cm.state.doc.line(3).from + 4),
+        EditorSelection.cursor(cm.state.doc.line(7).to),
+      ]) })
+    })
+    const linewise = `${lines[2] as string}\n${lines[6] as string}`
+    expect(copies()).toEqual([linewise, linewise])
+    expect(cm.state.doc.toString() === source).toBe(true)
+  })
+
+  it('consumes paste without reading the clipboard or changing the source', async () => {
+    const h = await open(['alpha beta'])
+    const cm = h.editor(0)
+    const clipboard = stubClipboard('pasted text')
+    cm.focus()
+    act(() => { cm.dispatch({ selection: { anchor: 0, head: 5 } }) })
+    expect(press(cm.contentDOM, 'KeyV', { ctrlKey: true })).toBe(true)
+    await settleClipboard()
+    expect(cm.state.doc.toString()).toBe('alpha beta')
+    expect(cm.state.selection.main).toMatchObject({ anchor: 0, head: 5 })
+    expect(clipboard.readText).not.toHaveBeenCalled()
+    expect(clipboard.writeText).not.toHaveBeenCalled()
+  })
+
+  it('reports a failed Mod+C until a later copy succeeds', async () => {
+    const h = await open(['alpha beta'])
+    const cm = h.editor(0)
+    const clipboard = stubClipboard()
+    clipboard.writeText.mockRejectedValueOnce(new Error('permission denied'))
+    cm.focus()
+    act(() => { cm.dispatch({ selection: { anchor: 0, head: 5 } }) })
+    expect(press(cm.contentDOM, 'KeyC', { ctrlKey: true })).toBe(true)
+    await settleClipboard()
+    expect(h.view.getByRole('status').textContent).toBe(en.copyFailed)
+    expect(h.view.getByRole('button', { name: en.copyFailed })).toBeTruthy()
+    expect(press(cm.contentDOM, 'KeyC', { ctrlKey: true })).toBe(true)
+    await settleClipboard()
+    expect(h.view.queryByRole('status')).toBeNull()
+    expect(h.view.getByRole('button', { name: 'Copy' })).toBeTruthy()
+    expect(clipboard.writeText.mock.calls).toEqual([['alpha'], ['alpha']])
+  })
+
+  it('moves between matches with Enter in the query field and closes the panel with Escape', async () => {
+    const h = await open(['alpha beta alpha'])
+    const cm = h.editor(0)
+    const input = search(h.view, 'alpha')
+    expect(document.activeElement).toBe(input)
+    expect(press(input, 'Enter')).toBe(true)
+    expect(cm.state.selection.main.from).toBe(0)
+    fireEvent.click(h.view.getByRole('button', { name: 'Next' }))
+    expect(cm.state.selection.main.from).toBe(11)
+    expect(press(input, 'Enter', { repeat: true })).toBe(true)
+    expect(cm.state.selection.main.from).toBe(0)
+    expect(press(input, 'Enter', { shiftKey: true })).toBe(true)
+    expect(cm.state.selection.main.from).toBe(11)
+    fireEvent.click(h.view.getByRole('button', { name: 'Previous' }))
+    expect(cm.state.selection.main.from).toBe(0)
+    expect(press(input, 'NumpadEnter')).toBe(true)
+    expect(cm.state.selection.main.from).toBe(11)
+    expect(press(input, 'NumpadEnter', { shiftKey: true })).toBe(true)
+    expect(cm.state.selection.main.from).toBe(0)
+    // Enter and Escape with any other modifier keep their browser behavior.
+    expect(press(input, 'Enter', { ctrlKey: true })).toBe(false)
+    expect(press(input, 'Escape', { shiftKey: true })).toBe(false)
+    expect(cm.state.selection.main.from).toBe(0)
+    expect(press(input, 'Escape')).toBe(true)
+    expect(h.view.queryByRole('textbox', { name: 'Find' })).toBeNull()
+    expect(document.activeElement).toBe(cm.contentDOM)
+    expect(cm.state.doc.toString()).toBe('alpha beta alpha')
+  })
+
+  it('selects the query again with Mod+F anywhere in the panel without replacing it', async () => {
+    const h = await open(['alpha beta alpha'], 'macos')
+    const cm = h.editor(0)
+    const input = search(h.view, 'alpha|beta')
+    fireEvent.click(h.view.getByRole('button', { name: 'Regular expression' }))
+    fireEvent.click(h.view.getByRole('button', { name: 'Next' }))
+    expect(cm.state.selection.main).toMatchObject({ from: 0, to: 5 })
+    input.setSelectionRange(3, 3)
+    expect(press(input, 'KeyF', { metaKey: true })).toBe(true)
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 10])
+    const matchCase = h.view.getByRole('button', { name: 'Match case' })
+    matchCase.focus()
+    expect(press(matchCase, 'KeyF', { metaKey: true })).toBe(true)
+    expect(document.activeElement).toBe(input)
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 10])
+    // Opening the panel again would have replaced the query with the selected match.
+    expect(getSearchQuery(cm.state)).toMatchObject({ search: 'alpha|beta', regexp: true })
+    const next = h.view.getByRole('button', { name: 'Next' })
+    next.focus()
+    expect(press(next, 'Escape')).toBe(true)
+    expect(h.view.queryByRole('textbox', { name: 'Find' })).toBeNull()
+    expect(document.activeElement).toBe(cm.contentDOM)
+  })
+
+  it('leaves typing, editing keys, unsupported find keys, and Enter on panel buttons to the browser', async () => {
+    const h = await open(['alpha beta alpha'])
+    const cm = h.editor(0)
+    const input = search(h.view, 'alpha')
+    fireEvent.click(h.view.getByRole('button', { name: 'Next' }))
+    const selection = cm.state.selection
+    for (const [code, init] of [['KeyA', {}], ['ArrowLeft', {}], ['ArrowRight', { shiftKey: true }], ['Home', {}], ['End', {}],
+      ['Backspace', {}], ['KeyA', { ctrlKey: true }], ['KeyC', { ctrlKey: true }], ['KeyV', { ctrlKey: true }],
+      ['KeyD', { ctrlKey: true }], ['KeyG', { ctrlKey: true }], ['KeyG', { ctrlKey: true, shiftKey: true }],
+      ['F3', {}], ['F3', { shiftKey: true }], ['KeyF', { ctrlKey: true, shiftKey: true }]] as const) {
+      expect(press(input, code, init), `${code} ${JSON.stringify(init)}`).toBe(false)
+    }
+    for (const name of ['Match case', 'Previous', 'Next', 'Close search']) {
+      const button = h.view.getByRole('button', { name })
+      button.focus()
+      expect(press(button, 'Enter'), name).toBe(false)
+      expect(press(button, 'KeyG', { ctrlKey: true }), name).toBe(false)
+    }
+    expect(cm.state.selection.eq(selection)).toBe(true)
+    expect(h.view.getByRole('textbox', { name: 'Find' })).toBe(input)
+  })
+
+  it.each(['macos', 'linux'] as const)('leaves unsupported source keys to the browser on %s, also with a query open', async (platform) => {
+    const h = await open(['alpha beta alpha\nsecond line'], platform)
+    const cm = h.editor(0)
+    search(h.view, 'alpha')
+    cm.focus()
+    act(() => { cm.dispatch({ selection: { anchor: 3 } }) })
+    const primary = mod(platform)
+    for (const [code, init] of [
+      ['KeyG', primary], ['KeyG', { ...primary, shiftKey: true }], ['F3', {}], ['F3', { shiftKey: true }],
+      ['KeyL', { ...primary, shiftKey: true }], ['KeyG', { ...primary, altKey: true }], ['KeyA', { ...primary, shiftKey: true }],
+      ['KeyC', { ...primary, altKey: true }], ['KeyF', { ...primary, shiftKey: true }], ['Home', primary], ['End', primary],
+      ['ArrowLeft', { altKey: true }], ['ArrowRight', primary], ['ArrowDown', { ...primary, shiftKey: true }],
+      ['PageDown', { altKey: true }], ['Escape', {}], ['Enter', {}], ['Backspace', {}], ['Delete', {}], ['KeyX', {}], ['Tab', {}],
+    ] as const) {
+      expect(press(cm.contentDOM, code, init), `${code} ${JSON.stringify(init)}`).toBe(false)
+    }
+    // Neither Mod+G nor F3 moves to a match, and Escape in the source leaves the panel open.
+    expect(cm.state.selection.main).toMatchObject({ anchor: 3, head: 3 })
+    expect(h.view.getByRole('textbox', { name: 'Find' })).toBeTruthy()
+    expect(document.activeElement).toBe(cm.contentDOM)
+    expect(cm.state.doc.toString()).toBe('alpha beta alpha\nsecond line')
+  })
+
+  it.each([['macos', 'Meta+F', ['⌘', 'F']], ['linux', 'Control+F', ['Ctrl', 'F']]] as const)(
+    'shows the find keycaps on %s and leaves keys on the toolbar, scroller, and page to the browser',
+    async (platform, aria, keys) => {
+      const h = await open(['alpha'], platform)
+      const cm = h.editor(0)
+      const find = h.view.getByRole('button', { name: 'Find in file' })
+      expect(find.getAttribute('aria-keyshortcuts')).toBe(aria)
+      fireEvent.pointerEnter(find)
+      expect([...h.view.getByRole('tooltip').querySelectorAll('kbd')].map(key => key.textContent)).toEqual(keys)
+      fireEvent.pointerLeave(find)
+      for (const control of [find, h.view.getByRole('button', { name: 'Copy' }), cm.scrollDOM, document.body]) {
+        control.focus()
+        for (const [code, init] of [['KeyF', mod(platform)], ['KeyA', mod(platform)], ['KeyC', mod(platform)], ['PageDown', {}]] as const) {
+          expect(press(control, code, init), `${control.tagName} ${code}`).toBe(false)
+        }
+      }
+      expect(h.view.queryByRole('textbox', { name: 'Find' })).toBeNull()
+      expect(cm.state.selection.main).toMatchObject({ anchor: 0, head: 0 })
+    },
+  )
+
+  it('skips composing, locally handled, and modal input', async () => {
+    const h = await open(['alpha beta'])
+    const cm = h.editor(0)
+    cm.focus()
+    expect(press(cm.contentDOM, 'ArrowRight', { isComposing: true })).toBe(false)
+    // A handler on the source that consumes the key first keeps it from the editor.
+    cm.contentDOM.addEventListener('keydown', (event) => { event.preventDefault() }, { once: true })
+    press(cm.contentDOM, 'KeyA', { ctrlKey: true })
+    expect(cm.state.selection.main).toMatchObject({ anchor: 0, head: 0 })
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    dialog.setAttribute('aria-modal', 'true')
+    document.body.append(dialog)
+    expect(press(cm.contentDOM, 'ArrowRight')).toBe(false)
+    expect(cm.state.selection.main).toMatchObject({ anchor: 0, head: 0 })
+    dialog.remove()
+    expect(press(cm.contentDOM, 'ArrowRight')).toBe(true)
+    expect(cm.state.selection.main.head).toBe(1)
+  })
+
+  it('forwards keys only to the preview that holds focus', async () => {
+    const h = await open(['first alpha', 'second alpha'])
+    const [first, second] = [h.editor(0), h.editor(1)]
+    const clipboard = stubClipboard()
+    second.focus()
+    expect(press(second.contentDOM, 'KeyA', { ctrlKey: true })).toBe(true)
+    expect(second.state.selection.main).toMatchObject({ from: 0, to: 'second alpha'.length })
+    expect(first.state.selection.main).toMatchObject({ from: 0, to: 0 })
+    expect(press(second.contentDOM, 'KeyC', { ctrlKey: true })).toBe(true)
+    expect(clipboard.writeText).toHaveBeenLastCalledWith('second alpha')
+    first.focus()
+    expect(press(first.contentDOM, 'KeyF', { ctrlKey: true })).toBe(true)
+    expect(first.dom.querySelector('.cm-search')).not.toBeNull()
+    expect(second.dom.querySelector('.cm-search')).toBeNull()
+    await settleClipboard()
+  })
+
+  it('stops forwarding to editors that remount or unmount, and to input without a target', async () => {
+    const h = await open(['alpha beta', 'gamma delta'])
+    const observer = h.observer()
+    const replaced = h.editor(0)
+    const clipboard = stubClipboard()
+    const pending = Promise.withResolvers<undefined>()
+    clipboard.writeText.mockReturnValueOnce(pending.promise)
+    replaced.focus()
+    act(() => { replaced.dispatch({ selection: { anchor: 0, head: 5 } }) })
+    expect(press(replaced.contentDOM, 'KeyC', { ctrlKey: true })).toBe(true)
+    h.remount()
+    const remounted = h.editor(0)
+    expect(remounted).not.toBe(replaced)
+    // A copy that completes after its editor was replaced leaves no notice.
+    await act(async () => { pending.reject(new Error('late failure')); await pending.promise.catch(() => {}) })
+    await settleClipboard()
+    expect(h.view.queryByRole('status')).toBeNull()
+    expect(deliver(observer, replaced.contentDOM, 'KeyA', { control: true })).toBe(false)
+    expect(replaced.state.selection.main).toMatchObject({ anchor: 0, head: 5 })
+    remounted.focus()
+    expect(press(remounted.contentDOM, 'KeyA', { ctrlKey: true })).toBe(true)
+    expect(remounted.state.selection.main).toMatchObject({ from: 0, to: 'alpha beta'.length })
+    const unmounted = h.editor(1)
+    h.show(1)
+    expect(h.view.container.querySelectorAll('.cm-editor')).toHaveLength(1)
+    expect(deliver(observer, unmounted.contentDOM, 'KeyA', { control: true })).toBe(false)
+    expect(unmounted.state.selection.main).toMatchObject({ anchor: 0, head: 0 })
+    expect(deliver(observer, null, 'KeyA', { control: true })).toBe(false)
+    expect(deliver(observer, remounted.contentDOM, 'ArrowRight')).toBe(true)
+  })
+
+  it('lists only Find in file and releases the row, keycaps, and forwarding with the plugin', async () => {
+    const h = await open(['alpha'], 'macos')
+    const shortcuts = h.shortcuts as NonNullable<typeof h.shortcuts>
+    expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([{
+      id: FIND_ID, label: 'Find in file', keys: ['⌘', 'F'], bindings: [{ code: 'KeyF', modifiers: ['meta'] }], group: 'application',
+    }])
+    expect(shortcuts.describeBinding({ code: 'KeyF', modifiers: ['primary'] }).conflicts).toEqual([FIND_ID])
+    // The other keys stay assignable to editable commands.
+    for (const binding of [{ code: 'KeyC', modifiers: ['primary'] }, { code: 'KeyA', modifiers: ['primary'] },
+      { code: 'KeyV', modifiers: ['primary'] }, { code: 'KeyD', modifiers: ['primary'] }, { code: 'ArrowLeft', modifiers: [] },
+      { code: 'ArrowDown', modifiers: ['shift'] }, { code: 'Enter', modifiers: [] }, { code: 'Escape', modifiers: [] }] as const) {
+      expect(shortcuts.describeBinding(binding).conflicts, binding.code).toEqual([])
+    }
+    await act(async () => { h.locale.setLocale('zh') })
+    expect(shortcuts.fixedCatalog.getSnapshot()[0]?.label).toBe('在文件中查找')
+    const observer = h.observer()
+    const content = h.editor(0).contentDOM
+    await h.feature.dispose()
+    expect(h.view.container.querySelector('.cm-editor')).toBeNull()
+    expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([])
+    expect(shortcuts.describeBinding({ code: 'KeyF', modifiers: ['primary'] }).conflicts).toEqual([])
+    expect(deliver(observer, content, 'KeyA', { meta: true })).toBe(false)
+  })
+
+  it('keeps the buttons and offers neither keys nor keycaps without a keyboard service, until one arrives', async () => {
+    const h = await open(['alpha beta alpha'], null)
+    const cm = h.editor(0)
+    const clipboard = stubClipboard()
+    const find = h.view.getByRole('button', { name: 'Find in file' })
+    expect(find.hasAttribute('aria-keyshortcuts')).toBe(false)
+    fireEvent.pointerEnter(find)
+    expect(h.view.getByRole('tooltip').querySelector('kbd')).toBeNull()
+    fireEvent.pointerLeave(find)
+    cm.focus()
+    expect(press(cm.contentDOM, 'KeyA', { ctrlKey: true })).toBe(false)
+    expect(press(cm.contentDOM, 'KeyF', { ctrlKey: true })).toBe(false)
+    expect(cm.state.selection.main).toMatchObject({ anchor: 0, head: 0 })
+    const input = search(h.view, 'alpha')
+    fireEvent.click(h.view.getByRole('button', { name: 'Next' }))
+    fireEvent.click(h.view.getByRole('button', { name: 'Next' }))
+    expect(cm.state.selection.main.from).toBe(11)
+    expect(press(input, 'Enter')).toBe(false)
+    expect(press(input, 'Escape')).toBe(false)
+    expect(cm.state.selection.main.from).toBe(11)
+    fireEvent.click(h.view.getByRole('button', { name: 'Close search' }))
+    expect(h.view.queryByRole('textbox', { name: 'Find' })).toBeNull()
+    fireEvent.click(h.view.getByRole('button', { name: 'Copy' }))
+    await settleClipboard()
+    expect(clipboard.writeText).toHaveBeenLastCalledWith('alpha beta alpha')
+    const service = await keyboard(h.rt, 'linux')
+    expect(find.getAttribute('aria-keyshortcuts')).toBe('Control+F')
+    cm.focus()
+    expect(press(cm.contentDOM, 'KeyA', { ctrlKey: true })).toBe(true)
+    expect(cm.state.selection.main).toMatchObject({ from: 0, to: 'alpha beta alpha'.length })
+    await service.dispose()
+    expect(find.hasAttribute('aria-keyshortcuts')).toBe(false)
+    act(() => { cm.dispatch({ selection: { anchor: 0 } }) })
+    expect(press(cm.contentDOM, 'KeyA', { ctrlKey: true })).toBe(false)
+    expect(cm.state.selection.main).toMatchObject({ anchor: 0, head: 0 })
+  })
+})

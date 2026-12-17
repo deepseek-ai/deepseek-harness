@@ -24,7 +24,7 @@ import type { DocumentPreviewDefinition } from '../src/client/document/registry.
 import { TextBody } from '../src/client/text/TextBody.tsx'
 import { scrollToLine } from '../src/client/text/lines.ts'
 import { PLAIN_BODY_ID } from '../src/client/text/index.ts'
-import { documentSlots, ABSOLUTE_PATH, ADDRESS, PATH, ROOT, SESSION, TAB_ID, failure, harness, page, settle } from './fixtures.client.ts'
+import { codeWithoutKeyboard, documentSlots, ABSOLUTE_PATH, ADDRESS, PATH, ROOT, SESSION, TAB_ID, failure, harness, page, settle } from './fixtures.client.ts'
 
 const LINE_HEIGHT = 20
 
@@ -87,7 +87,7 @@ function codeProps(
     useDocumentPreviews: selector => selector([definition]),
     renderSlot: documentSlots((_key, owner) => {
       const documentOwner = owner as unknown as OwnerOf<'sidebar.right.tab.document'>
-      return <CodeBody {...props} {...documentOwner} t={key => key} />
+      return <CodeBody {...props} {...documentOwner} {...codeWithoutKeyboard} t={key => key} />
     }),
   }
 }
@@ -517,7 +517,7 @@ describe('TextPreview — navigation and view', () => {
       useDocumentPreviews: selector => selector(definitions),
       renderSlot: documentSlots((_key, owner, opts) => {
         const documentOwner = owner as unknown as OwnerOf<'sidebar.right.tab.document'>
-        if (opts.entryKey === 'code' && codeDrawsLines) return <CodeBody {...base} {...documentOwner} t={key => key} />
+        if (opts.entryKey === 'code' && codeDrawsLines) return <CodeBody {...base} {...documentOwner} {...codeWithoutKeyboard} t={key => key} />
         if (opts.entryKey === PLAIN_BODY_ID) return <TextBody {...base} {...documentOwner} />
         return <div data-test-no-lines />
       }),

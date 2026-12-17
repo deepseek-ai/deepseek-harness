@@ -1,13 +1,24 @@
-/** Read-only CodeMirror instance; React owns its lifetime and the document owner owns file loading. */
+/**
+ * Read-only CodeMirror instance; React owns its lifetime and the document owner owns file loading. CodeMirror binds no
+ * keys: the preview forwards the keys that `keys.ts` lists through `run`, and every other key keeps its browser behavior.
+ */
 import { Compartment, EditorState, type Range, StateEffect, StateField, type Text } from '@codemirror/state'
-import { standardKeymap } from '@codemirror/commands'
-import { Decoration, EditorView, drawSelection, keymap, lineNumbers } from '@codemirror/view'
-import type { DecorationSet } from '@codemirror/view'
+import {
+  cursorCharLeft, cursorCharRight, cursorLineBoundaryBackward, cursorLineBoundaryForward, cursorLineDown, cursorLineUp,
+  cursorPageDown, cursorPageUp, selectAll, selectCharLeft, selectCharRight, selectLineBoundaryBackward,
+  selectLineBoundaryForward, selectLineDown, selectLineUp, selectPageDown, selectPageUp,
+} from '@codemirror/commands'
+import { Decoration, EditorView, drawSelection, lineNumbers } from '@codemirror/view'
+import type { Command, DecorationSet } from '@codemirror/view'
 import { LanguageDescription, syntaxHighlighting } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
-import { closeSearchPanel, openSearchPanel, search, searchKeymap, searchPanelOpen, getSearchQuery, setSearchQuery } from '@codemirror/search'
+import {
+  closeSearchPanel, findNext, findPrevious, getSearchQuery, openSearchPanel, search, searchPanelOpen, selectNextOccurrence,
+  setSearchQuery,
+} from '@codemirror/search'
 import { classHighlighter, tagHighlighter, tags } from '@lezer/highlight'
 import { languageForPath } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { CodeKeyAction } from './keys.ts'
 import { findPanel } from './search-panel.ts'
 
 /** Duration of the `reveal-line` animation in ./CodeBody.module.css. */
@@ -89,6 +100,25 @@ const lineMark = StateField.define<DecorationSet>({
   provide: field => EditorView.decorations.from(field),
 })
 
+/** Focus the open find panel's query field and select its text without changing the query. */
+function focusSearchField(view: EditorView): boolean {
+  const field = view.dom.querySelector<HTMLInputElement>('.cm-search [main-field]')
+  if (field === null) return false
+  field.focus()
+  field.select()
+  return true
+}
+
+/** CodeMirror command of each forwarded key action; copying writes the clipboard outside the editor. */
+const COMMANDS: Record<Exclude<CodeKeyAction, 'copy'>, Command> = {
+  cursorCharLeft, selectCharLeft, cursorCharRight, selectCharRight, cursorLineUp, selectLineUp, cursorLineDown, selectLineDown,
+  cursorLineBoundaryBackward, selectLineBoundaryBackward, cursorLineBoundaryForward, selectLineBoundaryForward,
+  cursorPageUp, selectPageUp, cursorPageDown, selectPageDown,
+  openSearchPanel, selectAll, selectNextOccurrence, focusSearchField, closeSearchPanel, findNext, findPrevious,
+  // The document is read-only, so a paste changes nothing and never reads the clipboard.
+  paste: () => true,
+}
+
 /** Initial source, localized chrome, and the optional grammar's failure reporter. */
 interface PreviewEditorOptions {
   readonly text: string
@@ -130,7 +160,6 @@ export class PreviewEditor {
           lineNumbers(), drawSelection(), lineMark,
           syntaxHighlighting(classHighlighter), syntaxHighlighting(functionHighlighter),
           search({ createPanel: findPanel }),
-          keymap.of([...searchKeymap.filter(binding => binding.scope !== undefined), ...standardKeymap]),
           this.wrapping.of(options.wrap ? EditorView.lineWrapping : []),
           this.locale.of(this.localized(options.phrases, options.label)),
           this.language.of(hint === 'diff' ? diffLines : []),
@@ -197,6 +226,34 @@ export class PreviewEditor {
   /** Open the search panel and move focus to its query field. */
   openSearch(): void {
     openSearchPanel(this.view)
+  }
+
+  /**
+   * Run the action of a key that the keyboard service forwarded to this editor.
+   * @param action - action of the pressed key; the preview performs `copy` itself with {@link PreviewEditor.copiedText}.
+   */
+  run(action: Exclude<CodeKeyAction, 'copy'>): void {
+    COMMANDS[action](this.view)
+  }
+
+  /**
+   * Read the text that CodeMirror's own copy handler places on the clipboard: the non-empty selection ranges joined by
+   * line breaks, or, when every range is empty, each line holding a cursor once. The text comes from the editor state,
+   * so it includes lines outside the rendered viewport.
+   * @returns text to copy for the current selection.
+   */
+  copiedText(): string {
+    const { state } = this.view
+    const selected = state.selection.ranges.filter(range => !range.empty)
+    if (selected.length > 0) return selected.map(range => state.sliceDoc(range.from, range.to)).join(state.lineBreak)
+    const lines: string[] = []
+    let last = 0
+    for (const { from } of state.selection.ranges) {
+      const line = state.doc.lineAt(from)
+      if (line.number > last) lines.push(line.text)
+      last = line.number
+    }
+    return lines.join(state.lineBreak)
   }
 
   /** Reveal and mark a loaded line without moving keyboard focus; the mark clears after its CSS fade.

@@ -79,7 +79,23 @@ PDF.js lays out each text layer off the document and attaches it when ready for 
 
 Code highlights `.zsh` files with the Shell grammar. In unified `.diff` and `.patch` files, the editor distinguishes file and hunk headers, colors added and deleted lines, and separates the original `+` and `-` markers from the text. It preserves these markers for search and copy. It does not highlight the language of each file inside a patch.
 
-**Find in file** opens a floating panel at the top right of the source. With focus in the editor, CodeMirror also handles Command+F on macOS or Ctrl+F on other platforms when the keystroke reaches the editor. The preview toolbar leaves those keys to the browser or application. Enter and Shift+Enter cycle through matches in either direction. Escape closes the panel and returns focus to the source.
+**Find in file** opens a floating panel at the top right of the source. While the keyboard service is mounted, the button's tooltip and `aria-keyshortcuts` name Mod+F.
+
+The [keyboard service](../shortcuts/README.md) captures the keys of code previews; CodeMirror binds no keys. The Code plugin forwards a captured key to the preview whose editor holds focus, only when the key carries exactly the modifiers listed below. Mod is Command on macOS and Ctrl on other platforms. Held keys repeat. Composing input, keys that another handler already consumed, and keys pressed while a modal dialog is open are not forwarded. Without the keyboard service, a code preview has no keyboard actions; its toolbar and find-panel buttons still work.
+
+| Focus | Keys | Action |
+|---|---|---|
+| Source | Mod+F | Open Find in file and focus its query field |
+| Source | Mod+A | Select the whole document |
+| Source | Mod+D | Add the next occurrence of the selection |
+| Source | Mod+C | Copy the selection |
+| Source | Mod+V | Nothing: the source is read-only, and the clipboard is not read |
+| Source | Arrow keys, Home, End, PageUp, PageDown | Move the cursor; with Shift, extend the selection |
+| Query field | Enter, Shift+Enter | Select the next or previous match |
+| Find panel | Escape | Close the panel and return focus to the source |
+| Find panel | Mod+F | Focus the query field and select its text |
+
+Mod+C writes the text that CodeMirror places on the clipboard for the context menu's Copy: the selected ranges joined by line breaks, or each line holding a cursor when nothing is selected. The text comes from the editor state, so it includes lines outside the viewport. A failed write shows the copy failure notice. Other keys keep their browser behavior, including typing in the query field, Enter on the panel's buttons, and every key on the preview toolbar or outside the preview. The preview does not handle Mod+G, Shift+Mod+G, F3, Shift+F3, Mod+Shift+L, Mod+Alt+G, Mod+Home, or Mod+End; they keep their browser behavior, and the panel's Previous and Next buttons move between matches. Only Find in file appears in the shortcut reference, as a fixed Application row, so the other combinations remain available to editable commands.
 
 Search covers all loaded pages, with a notice until EOF. Scrolling to the end or choosing **Load more** adds pages without resetting the query or selection. `code/search-panel.ts` builds the find panel. CodeMirror manages the query, highlights matches, and moves between them. The query field has toggles for match case, whole word, and regular expression. The result count is followed by buttons for the previous match, the next match, and closing the panel. Hover over a control to see its name. The count shows the selected match and the total, such as `2 of 5`. The panel counts up to 1,000 matches and shows `1000+` for larger totals. The position is `?` when the selection is outside the first 1,000 matches or does not match the query. You can still navigate to every match.
 
@@ -172,6 +188,8 @@ No direct effect; what the user reads here never enters a model request.
 - **Code loads the grammar catalog on first use.** `client.editor.js` bundles CodeMirror and the full `@codemirror/language-data` catalog together. If no grammar matches the language name or filename, the editor displays the source without highlighting. A grammar load failure also shows a notice. Search and copy remain available in both cases.
 - **Regular-expression search can stall the page.** Search runs the browser's `RegExp` over all loaded content without a time limit, so a pattern with catastrophic backtracking, such as `(a+)+$`, blocks the page while Next or Enter searches.
 - **Reloading a code preview resets its search.** A reload or automatic refresh discards the loaded pages and remounts the editor; the scroll offset is restored, but the search panel, query, and selection are not.
+- **Escape reaches an open workspace navigator first.** The keyboard service forwards keys from its window listener, after document listeners run, and the workspace navigator's document listener closes the navigator on Escape anywhere in its content row. With the navigator open beside a code preview, Escape in the find panel closes the navigator and moves focus to its toggle; the panel stays open until its close button or another Escape inside it.
+- **Keys match physical positions.** Like the keyboard service, the preview matches `KeyboardEvent.code`. On other keyboard layouts, Mod+F, Mod+A, Mod+D, Mod+C, and Mod+V follow the US key positions. The numeric keypad's Enter works like Enter in the query field; its navigation keys keep their browser behavior.
 - **A failed PDF chunk load requires a page reload.** React caches a rejected lazy import for the page lifetime; ordinary PDF open or render failures remain retryable inside the loaded body.
 - **Editor failures fall back to plain text.** If the editor module fails to load or the editor fails to mount, the preview shows the loaded pages in the plain-text viewer without CodeMirror search or copy controls. A body that has fallen back stays in plain text. Reloading the preview, or closing the tab and opening the file again, mounts a new body. The new body requests the editor module again if it has not loaded, and otherwise mounts the editor again. An error raised after the editor mounts is outside this fallback.
 

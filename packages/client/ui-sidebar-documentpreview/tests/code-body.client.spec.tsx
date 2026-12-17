@@ -12,6 +12,7 @@ import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import type { CodeBodyProps } from '../src/client/code/CodeBody.tsx'
 import { en, zh } from '../src/client/code/locales.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
+import { codeWithoutKeyboard } from './fixtures.client.ts'
 
 const SESSION = 'code-preview' as SessionId
 let restoreGeometry: () => void
@@ -32,6 +33,7 @@ function props(text: string, overrides: Partial<CodeBodyProps> = {}): CodeBodyPr
     resourceAddress: sessionFileAddress(SESSION, 'source.ts'), sessionId: SESSION,
     content: { kind: 'text', text, pages: [{ offset: 1, text, lines: text.split('\n').length }], eof: true },
     wrap: false, scrollportRef: vi.fn(), t: translate(en),
+    ...codeWithoutKeyboard,
     ...overrides,
   } as CodeBodyProps
 }
@@ -86,42 +88,6 @@ describe('CodeBody', () => {
     expect(replaceNext(cm)).toBe(false)
     expect(cm.state.doc.toString()).toBe('const answer = 42\n')
     expect(view.queryByRole('textbox', { name: 'Replace' })).toBeNull()
-  })
-
-  it('finds next and previous matches, wraps, and closes with Escape without changing source', async () => {
-    const view = await renderCode(props('alpha beta alpha'))
-    const cm = editor(view.container)
-    const input = search(view, 'alpha')
-    expect(document.activeElement).toBe(input)
-    fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 })
-    expect(cm.state.selection.main.from).toBe(0)
-    fireEvent.click(view.getByRole('button', { name: 'Next' }))
-    expect(cm.state.selection.main.from).toBe(11)
-    fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 })
-    expect(cm.state.selection.main.from).toBe(0)
-    fireEvent.keyDown(input, { key: 'Enter', keyCode: 13, shiftKey: true })
-    expect(cm.state.selection.main.from).toBe(11)
-    fireEvent.click(view.getByRole('button', { name: 'Previous' }))
-    expect(cm.state.selection.main.from).toBe(0)
-    fireEvent.keyDown(input, { key: 'Escape', keyCode: 27 })
-    expect(view.queryByRole('textbox', { name: 'Find' })).toBeNull()
-    expect(document.activeElement).toBe(cm.contentDOM)
-    expect(cm.state.doc.toString()).toBe('alpha beta alpha')
-  })
-
-  it('leaves the browser find gesture alone on toolbar buttons', async () => {
-    const view = await renderCode(props('alpha'))
-    const find = view.getByRole('button', { name: 'Find in file' })
-    expect(find.hasAttribute('aria-keyshortcuts')).toBe(false)
-    fireEvent.pointerEnter(find)
-    expect(view.getByRole('tooltip').querySelector('kbd')).toBeNull()
-    fireEvent.pointerLeave(find)
-    for (const modifier of ['ctrlKey', 'metaKey']) {
-      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'f', code: 'KeyF', [modifier]: true })
-      fireEvent(view.getByRole('button', { name: 'Copy' }), event)
-      expect(event.defaultPrevented).toBe(false)
-    }
-    expect(view.queryByRole('textbox', { name: 'Find' })).toBeNull()
   })
 
   it('keeps query, selection, scrollport and wrap state through append and EOF, then searches replacement contents', async () => {
@@ -202,13 +168,13 @@ describe('CodeBody', () => {
     const rows = () => [...view.container.querySelectorAll<HTMLElement>('.cm-line')]
     const kinds = () => rows().map(row => row.dataset.diffLine)
     expect(kinds()).toEqual(['meta', 'meta', 'meta', 'meta', 'hunk', undefined])
-    const input = search(view, 'added')
+    search(view, 'added')
     view.rerender(<CodeBody {...initial} content={props(source).content} />)
     expect(editor(view.container)).toBe(cm)
     expect(kinds().slice(6)).toEqual(['del', 'meta', 'add', 'meta', 'meta', 'hunk', 'del', 'add', 'hunk', 'add', 'meta', 'meta'])
     expect([...view.container.querySelectorAll('[data-diff-marker]')].map(node => node.textContent)).toEqual([' ', '-', '+', '-', '+', '+'])
     expect(rows().map(row => row.textContent).join('\n')).toBe(source)
-    fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 })
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
     expect(cm.state.selection.main.from).toBe(source.indexOf('added'))
     view.rerender(<CodeBody {...initial} content={props('plain\n-old\n+new').content} />)
     expect(kinds()).toEqual([undefined, 'del', 'add'])
@@ -275,9 +241,6 @@ describe('CodeBody', () => {
     fireEvent.click(matchCase)
     fireEvent.click(view.getByRole('button', { name: 'Whole word', pressed: true }))
     expect(view.getByText('3 of 3')).toBeTruthy()
-    // Enter moves between matches from the query field only; on a button it presses that button.
-    fireEvent.keyDown(matchCase, { key: 'Enter', keyCode: 13 })
-    expect(cm.state.selection.main.from).toBe(12)
     fireEvent.input(input, { target: { value: 'absent' } })
     expect(view.getByText('No results')).toBeTruthy()
   })

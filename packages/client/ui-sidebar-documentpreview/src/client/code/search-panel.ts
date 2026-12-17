@@ -1,5 +1,7 @@
-/** Find panel of the code preview: one row of icon controls over CodeMirror's search state and commands. */
-import { runScopeHandlers } from '@codemirror/view'
+/**
+ * Find panel of the code preview: one row of icon controls over CodeMirror's search state and commands. The panel
+ * handles no keys itself; the preview forwards its keys as `keys.ts` lists them.
+ */
 import type { EditorView, Panel, ViewUpdate } from '@codemirror/view'
 import { SearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, setSearchQuery } from '@codemirror/search'
 import type { IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -74,14 +76,6 @@ class FindPanel implements Panel {
       button('next', phrase('next'), icon('dsw-icon-chevron-down-outline-regular'), () => { findNext(view) }),
       button('close', phrase('close'), icon('dsw-icon-close-outline-regular'), () => { closeSearchPanel(view) }),
     )
-    this.dom.addEventListener('keydown', (event) => {
-      if (runScopeHandlers(view, event, 'search-panel')) {
-        event.preventDefault()
-      } else if (event.key === 'Enter' && event.target === this.field) {
-        event.preventDefault()
-        ;(event.shiftKey ? findPrevious : findNext)(view)
-      }
-    })
     this.show()
   }
 

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-/** Read-only selection and renderer-owned scroll restoration use the real CodeMirror view. */
+/** Read-only selection, forwarded key actions, copied text, and renderer-owned scroll restoration use the real CodeMirror view. */
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { EditorSelection } from '@codemirror/state'
 import { LanguageDescription } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
+import { getSearchQuery } from '@codemirror/search'
 import { fireEvent, waitFor } from '@testing-library/react'
 import { PreviewEditor } from '../src/client/code/editor.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
@@ -28,27 +30,58 @@ function mount(text = Array.from({ length: 2000 }, (_, index) => `line ${index} 
 }
 
 describe('PreviewEditor review regressions', () => {
-  it('extends and contracts keyboard selection while editing commands leave source intact', () => {
-    const { view } = mount('alpha beta\nsecond line')
+  it('binds no keys of its own and runs forwarded actions without changing the source', () => {
+    const editor = mount('alpha beta\nsecond line')
+    const { view } = editor
     view.focus()
-    fireEvent.keyDown(view.contentDOM, { key: 'ArrowRight', shiftKey: true })
-    expect(view.state.selection.main.to).toBe(1)
-    fireEvent.keyDown(view.contentDOM, { key: 'ArrowRight', shiftKey: true })
-    expect(view.state.selection.main.to).toBe(2)
-    fireEvent.keyDown(view.contentDOM, { key: 'ArrowLeft', shiftKey: true })
-    expect(view.state.selection.main.to).toBe(1)
-    for (const key of ['Backspace', 'Delete', 'Enter']) fireEvent.keyDown(view.contentDOM, { key })
+    for (const init of [{ key: 'ArrowRight', shiftKey: true }, { key: 'a', code: 'KeyA', metaKey: true },
+      { key: 'a', code: 'KeyA', ctrlKey: true }, { key: 'f', code: 'KeyF', ctrlKey: true }, { key: 'Escape' }, { key: 'Backspace' }]) {
+      expect(fireEvent.keyDown(view.contentDOM, init), JSON.stringify(init)).toBe(true)
+    }
+    expect(view.state.selection.main).toMatchObject({ anchor: 0, head: 0 })
+    expect(view.dom.querySelector('.cm-search')).toBeNull()
+    editor.run('selectCharRight')
+    editor.run('selectCharRight')
+    editor.run('selectCharLeft')
+    expect(view.state.selection.main).toMatchObject({ anchor: 0, head: 1 })
+    editor.run('paste')
     expect(view.state.doc.toString()).toBe('alpha beta\nsecond line')
   })
 
-  it('selects the full virtual document with the platform select-all binding', () => {
-    const { view } = mount()
-    view.focus()
+  it('selects the full virtual document', () => {
+    const editor = mount()
+    const { view } = editor
     expect(view.contentDOM.textContent.length).toBeLessThan(view.state.doc.length)
-    const mac = /Mac/.test(navigator.platform)
-    fireEvent.keyDown(view.contentDOM, { key: 'a', metaKey: mac, ctrlKey: !mac })
-    expect(view.state.selection.main.from).toBe(0)
-    expect(view.state.selection.main.to).toBe(view.state.doc.length)
+    editor.run('selectAll')
+    expect(view.state.selection.main).toMatchObject({ from: 0, to: view.state.doc.length })
+  })
+
+  it('copies the selected ranges, otherwise each line holding a cursor once, as CodeMirror does', () => {
+    const editor = mount('first line\nsecond line\n\nfourth line')
+    editor.view.dispatch({ selection: EditorSelection.create([
+      EditorSelection.range(0, 5), EditorSelection.cursor(8), EditorSelection.range(11, 17),
+    ]) })
+    expect(editor.copiedText()).toBe('first\nsecond')
+    editor.view.dispatch({ selection: EditorSelection.create([
+      EditorSelection.cursor(1), EditorSelection.cursor(3), EditorSelection.cursor(15), EditorSelection.cursor(23),
+    ]) })
+    expect(editor.copiedText()).toBe('first line\nsecond line\n')
+  })
+
+  it('selects the query of an open find panel without replacing it, and leaves focus alone while the panel is closed', () => {
+    const editor = mount('alpha beta')
+    editor.view.focus()
+    editor.run('focusSearchField')
+    expect(document.activeElement).toBe(editor.view.contentDOM)
+    editor.run('openSearchPanel')
+    const field = editor.view.dom.querySelector<HTMLInputElement>('.cm-search [main-field]')!
+    fireEvent.input(field, { target: { value: 'beta' } })
+    editor.view.dispatch({ selection: { anchor: 0, head: 5 } })
+    editor.view.focus()
+    editor.run('focusSearchField')
+    expect(document.activeElement).toBe(field)
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, 4])
+    expect(getSearchQuery(editor.view.state).search).toBe('beta')
   })
 
   it('restores the latest requested offset after measurement and clamps a shorter document', async () => {
