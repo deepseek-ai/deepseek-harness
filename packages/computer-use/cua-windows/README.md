@@ -88,7 +88,7 @@ inputGap:
 
 A window accessibility read or screenshot starts a watch at sampling and confirms it on success. Dispatch to a window also starts or renews its watch, for 30 seconds by default. The first external key event, button press, wheel event or peer Agent dispatch on that window consumes the watch. Before the next model request, the Host verifies grants and combines hits into one reminder, sorting and deduplicating window IDs within each source. Pending hits survive turn boundaries until collected or disconnected. Set `recentActivityWindowMs` to a positive duration in milliseconds or `"off"` to disable watches independently of input admission. [WindowInputMonitor.cs](native/entry/WindowInputMonitor.cs) handles window attribution for external keyboard, button, and wheel input.
 
-To test interruptions, [set `simulateUserInputSessionId`](../cua/README.md#simulate-user-input) on the Windows provider.
+To test interruptions, [set `simulateUserInput: true`](../cua/README.md#simulate-user-input) on the Windows provider.
 
 1. Check `cua.getCapabilities()` before choosing an operation. Accessibility and keyboard input are window-scoped on Windows; screenshots and pointer actions also require a Window object.
 2. Read an accessibility tree before using element IDs. Absolute pointer coordinates use pixels in the latest returned screenshot, relative to that window. `relative: true` uses integer thousandths from 0 to 999 after an appropriate AX observation or screenshot. Capture again after a resize.

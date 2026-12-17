@@ -97,18 +97,22 @@ macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认�
 `ui-cua` 保存总开关 `enabled`（默认开启）和权限页设置 `blockSystemInput`、`blockPreview`、`blockAnimations`。平台驱动管理原生配置。
 
 <a id="simulate-user-input"></a>
-### 指定一个会话模拟用户输入
+### 模拟用户输入
 
-要测试智能体受到打扰时的反应，在 `$DSH_HOME/cordis.patch.yml` 中将 `simulateUserInputSessionId` 设为发起干扰的会话 ID。智能体 ID 与会话 ID 相同。只有 ID 完全匹配的会话生效，子会话不继承。Windows 上将 `cua-macos` 换成 `cua-windows`。补丁会替换该条目的配置，请保留已有设置。删除此项即可关闭模拟，默认关闭。
+要测试智能体受到打扰时的反应，请为模拟用户和被测智能体分别启动一个 Harness 进程，让两个进程共用同一个原生 helper。只在模拟用户的 CUA 插件上设置 `simulateUserInput: true`。该配置对使用这个插件实例的所有会话生效，包括之后新建的会话。默认值为 `false`。已加载 CUA 时，在现有的 `config` 下添加此项即可。以下示例通过启动时的补丁为模拟用户的 `sdk` 配置添加 CUA。Windows 上将插件名换成 `@deepseek-ai/dsh-cua-windows`。
 
 ```yaml
-- id: cua-macos
-  config:
-    agentPreset: ptc
-    simulateUserInputSessionId: "training-session"
+- insert:
+    - id: cua-provider-registry
+      name: '@deepseek-ai/dsh-computer-use'
+    - id: cua
+      name: '@deepseek-ai/dsh-cua-macos'
+      config:
+        agentPreset: false
+        simulateUserInput: true
 ```
 
-共用同一个原生 helper 的其他会话会把受监视窗口上的操作识别为外部输入（`external-input`）。每次发出操作后，这些会话都会重新计算 `all` 的空闲时间。按键、打字和粘贴还会重置 `keyboard` 的空闲时间。关闭窗口提醒后，空闲检查仍然生效。读取操作不计入输入。模拟会话不会因自己的输入而等待，仍需避让真实用户的输入，并遵守应用授权和系统输入审批要求。工具调用仍记录在发起操作的会话中。
+其他连接会把受监视窗口上的操作识别为外部输入（`external-input`）。每次发出操作后，这些连接都会重新计算 `all` 的空闲时间。按键、打字和粘贴还会重置 `keyboard` 的空闲时间。关闭窗口提醒后，空闲检查仍然生效。读取操作不计入输入。模拟连接不会因自己的操作而等待，仍需避让真实用户的输入，并遵守应用授权和系统输入审批要求。模拟不改变输入方式或工具调用日志。使用 `helperPath` 时，两个进程需指向同一份支持模拟输入的 helper。
 
 <a id="computer-use-skill-switch"></a>
 ### computer-use skill 开关

@@ -26,13 +26,12 @@ struct ActivityTarget: Hashable, Sendable {
     private struct Client {
         let duration: UInt64
         let readKey: UUID?
-        let simulateUserInput: Bool
+        let simulation: SystemInputEvents?
         var pending: [(handle: String, window: UInt32, source: String)] = []
         // A pending read shares a window with the last successful watch until the read settles.
         var windows: [ActivityTarget: [Token]] = [:]
     }
     private var clients: [UUID: Client] = [:]
-    private var simulatedInput: [SystemInputEvents.Scope: (owner: UUID, time: UInt64)] = [:]
     private let now: () -> UInt64
     private let uptime: () -> UInt64
     private let monitoring: (Bool) -> Void
@@ -44,26 +43,12 @@ struct ActivityTarget: Hashable, Sendable {
         self.uptime = uptime
         self.monitoring = monitoring
     }
-    func connect(_ owner: UUID, durationMs: Int, readKey: UUID? = nil, simulateUserInput: Bool = false) {
-        clients[owner] = Client(duration: UInt64(durationMs) * 1_000_000, readKey: readKey, simulateUserInput: simulateUserInput)
+    func connect(_ owner: UUID, durationMs: Int, readKey: UUID? = nil, simulation: SystemInputEvents? = nil) {
+        clients[owner] = Client(duration: UInt64(durationMs) * 1_000_000, readKey: readKey, simulation: simulation)
     }
-
-    /// Desktop quiet intervals apply even when the dispatch has no window or the actor has disabled watches.
-    @discardableResult
-    func recordDispatch(owner: UUID, keyboard: Bool) -> String {
-        guard clients[owner]?.simulateUserInput == true else { return "agent" }
-        let event = (owner, now())
-        simulatedInput[.all] = event
-        if keyboard { simulatedInput[.keyboard] = event }
-        return "external-input"
+    private func source(_ owner: UUID) -> String {
+        clients[owner]?.simulation == nil ? "agent" : "external-input"
     }
-
-    func idleTime(_ scope: SystemInputEvents.Scope, owner: UUID, physical: Double?) -> Double? {
-        guard let event = simulatedInput[scope], event.owner != owner else { return physical }
-        let elapsed = Double(now() - event.time) / 1_000_000_000
-        return min(physical ?? .infinity, elapsed)
-    }
-
     /// A private read connection can drain only the live owner that supplied its read key.
     func take(owner: UUID, readKey: UUID? = nil) -> [JSONValue] {
         let id: UUID
@@ -148,14 +133,14 @@ struct ActivityTarget: Hashable, Sendable {
     func beginAction(_ target: ActivityTarget, owner: UUID) -> @MainActor () -> Void {
         let notify = claim(target, except: owner, at: now())
         return {
-            let source = self.recordDispatch(owner: owner, keyboard: false)
+            self.clients[owner]?.simulation?.recordSimulatedInput(owner: owner, keyboard: false)
+            let source = self.source(owner)
             notify(source)
             self.claim(target, except: owner, at: self.now())(source)
         }
     }
     func dispatched(_ target: ActivityTarget, handle: String?, owner: UUID, typing: TextWindowUse? = nil) {
-        let source = recordDispatch(owner: owner, keyboard: true)
-        claim(target, except: owner, at: typing?.start ?? now())(source)
+        claim(target, except: owner, at: typing?.start ?? now())(source(owner))
         if let handle { arm(target, handle: handle, owner: owner, typing: typing) }
     }
     private func claim(_ target: ActivityTarget, except owner: UUID?, at time: UInt64) -> @MainActor (String) -> Void {

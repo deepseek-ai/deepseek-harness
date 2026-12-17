@@ -39,8 +39,8 @@ export type { CuaPrograms } from './tool-registration.ts'
 
 /** Native executable and per-operation resource bounds. */
 export interface CuaConfig {
-  /** Exact Agent ID whose dispatched actions count as external input for other Sessions. Omission disables simulation. */
-  simulateUserInputSessionId?: string
+  /** Count actions from every Agent using this provider as external input for other connections. Off by default. */
+  simulateUserInput?: boolean
   /** Override the profile preference. Without either setting, explicit system input is blocked. */
   blockSystemInput?: boolean | undefined
   /** Ask once per live Session before explicitly requested system keyboard or mouse input. */
@@ -267,6 +267,7 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
   const approvalTimeoutMs = resolveApprovalTimeoutMs(ctx, config.approvalTimeoutMs)
   const native: NativeClientConfig = {
     helperPath, cwd: process.cwd(), timeoutMs: config.timeoutMs, axTimeoutMs: config.axTimeoutMs,
+    ...config.simulateUserInput && { simulateUserInput: true },
     connectTimeoutMs: config.connectTimeoutMs, screenshotTimeoutMs: config.screenshotTimeoutMs,
     maxRequestBytes: config.maxRequestBytes, maxResponseBytes: config.maxResponseBytes, graceMs: config.graceMs,
     textEventIntervalMs: config.textEventIntervalMs, maxClickHoldMs: config.maxClickHoldMs,
@@ -549,9 +550,8 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
             throw new NativeError('APP_ACCESS_REQUIRED', 'Select the application with getApp before reading or controlling it')
           }
           if (!connection) {
-            const bounds = agent.id === config.simulateUserInputSessionId ? { ...native, simulateUserInput: true } : native
             connection = {
-              nativeClient: new NativeClient(ctx, bounds, backend.createChannel, (message) => { ctx.logger.debug(message) }),
+              nativeClient: new NativeClient(ctx, native, backend.createChannel, (message) => { ctx.logger.debug(message) }),
               coordinates: new CuaCoordinates(),
             }
             clients.set(agent, connection)

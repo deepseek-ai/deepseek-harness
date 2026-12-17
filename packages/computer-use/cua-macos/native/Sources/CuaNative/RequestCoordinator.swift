@@ -61,12 +61,13 @@ struct AXReadDelivery {
         self.permissions = permissions
         self.connectionID = connectionID
         let systemEvents = scheduler.heldInputs.systemEvents
+        let simulation = configuration.simulateUserInput ? systemEvents : nil
         self.desktopInput = DesktopInputActivity(configuration: configuration, sample: { scope in
-            activity.idleTime(scope, owner: connectionID, physical: systemEvents.idleTime(scope))
+            systemEvents.idleTime(scope, excluding: connectionID)
         })
         self.activity = activity
         activity.connect(connectionID, durationMs: configuration.recentActivityWindowMs ?? 0,
-                         readKey: configuration.activityReadKey, simulateUserInput: configuration.simulateUserInput)
+                         readKey: configuration.activityReadKey, simulation: simulation)
         self.cancellation = cancellation
         self.channel = channel
         self.scheduler = scheduler
@@ -74,7 +75,7 @@ struct AXReadDelivery {
         self.onFatal = onFatal
         worker = AXWorker(cancellation: cancellation, axTimeout: configuration.axTimeoutSeconds,
                           textEventInterval: configuration.textEventIntervalSeconds, maxClickHoldMs: configuration.maxClickHoldMs,
-                          heldInputs: scheduler.heldInputs, connectionID: connectionID)
+                          heldInputs: scheduler.heldInputs, connectionID: connectionID, simulation: simulation)
         input = JSONLInput(limit: configuration.maxRequestBytes, cancellation: cancellation, channel: channel)
         self.writer = writer
     }
@@ -260,7 +261,8 @@ struct AXReadDelivery {
         if request.method == "screenshot" { try capture.requireAvailable() }
         // A dispatched action can invalidate the snapshot that identifies its window.
         let track = configuration.recentActivityWindowMs != nil || activity.hasInterests
-        let target = track && !params.usesAppKeyboard && params.contains("appHandle") ? await worker.activityTarget(params) : nil
+        let trackAction = track || configuration.simulateUserInput
+        let target = trackAction && !params.usesAppKeyboard && params.contains("appHandle") ? await worker.activityTarget(params) : nil
         let keyboardActivity: KeyboardActivity?
         if track && params.usesAppKeyboard {
             let systemRelease = request.method == "sendKeyEvent" && params.values["direction"] == .string("up")
@@ -283,14 +285,14 @@ struct AXReadDelivery {
             if let target {
                 didDispatch?()
                 activity.arm(target, handle: try params.string("appHandle"), owner: connectionID)
-            } else if configuration.simulateUserInput {
+            } else if configuration.simulateUserInput && !params.usesAppKeyboard {
                 // App-level show and activate may identify the affected window only in the reply.
                 if let id = result["windowId"].string.flatMap(UInt32.init),
                    let reported = await worker.activityTarget(params, reportedWindow: id) {
                     activity.beginAction(reported, owner: connectionID)()
                     activity.arm(reported, handle: try params.string("appHandle"), owner: connectionID)
                 } else {
-                    activity.recordDispatch(owner: connectionID, keyboard: params.usesAppKeyboard)
+                    scheduler.heldInputs.systemEvents.recordSimulatedInput(owner: connectionID, keyboard: false)
                 }
             }
         }

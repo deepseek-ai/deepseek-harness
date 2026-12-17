@@ -100,13 +100,15 @@ actor AXWorker {
     private lazy var keyFocus = AXAccess.forInputObservation(cancellation: cancellation)
     private let connectionID: UUID
     private let heldInputs: HeldInputs
+    private let simulation: SystemInputEvents?
     private var keyboard: KeyboardInput?
     private var pointer: WindowPointerInput?
     private var hovers: [String: AXHover] = [:]
     private var closed = false
 
     init(cancellation: CancellationLatch, axTimeout: Float, textEventInterval: Double, maxClickHoldMs: Int, heldInputs: HeldInputs = HeldInputs(), connectionID: UUID = UUID(),
-         sessionState: @escaping @Sendable () -> Bool? = NativePlatform.sessionLocked) {
+         simulation: SystemInputEvents? = nil, sessionState: @escaping @Sendable () -> Bool? = NativePlatform.sessionLocked) {
+        self.simulation = simulation
         self.heldInputs = heldInputs
         self.connectionID = connectionID
         self.cancellation = cancellation
@@ -143,7 +145,8 @@ actor AXWorker {
         if let keyboard, let pointer { return (keyboard, pointer) }
         let poster = PIDEventPoster()
         let latch = cancellation
-        let key = KeyboardInput(post: poster.post, textEventInterval: textEventInterval, held: heldInputs, connection: connectionID, checkCancellation: { try latch.check() })
+        let key = KeyboardInput(post: poster.post, textEventInterval: textEventInterval, held: heldInputs, connection: connectionID,
+                                simulation: simulation, checkCancellation: { try latch.check() })
         let mouse = WindowPointerInput(poster: poster, held: heldInputs, checkCancellation: { try latch.check() })
         keyboard = key; pointer = mouse
         return (key, mouse)
@@ -753,6 +756,7 @@ actor AXWorker {
         try NativePlatform.requireUnlocked(observeSession())
         let target = observeWindow ? keyboardTarget(identity) : nil
         try ax().perform(plan.command.element, "AXPress")
+        simulation?.recordSimulatedInput(owner: connectionID, keyboard: true)
         return target
     }
 

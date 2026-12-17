@@ -40,7 +40,7 @@ export const CuaScreenshotTargetConfig: Schema<CuaScreenshotTargetConfig> = Sche
 
 /** Shared configuration fields extended by native platform providers. */
 export const CuaConfigFields = {
-  simulateUserInputSessionId: Schema.string().pattern(/^\S+$/),
+  simulateUserInput: Schema.boolean().default(false),
   blockSystemInput: Schema.boolean(),
   requireSystemInputApproval: Schema.boolean().default(true),
   approvalTimeoutMs: Schema.union([

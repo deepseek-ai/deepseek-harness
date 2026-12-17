@@ -14,6 +14,7 @@ final class SystemInputEvents: @unchecked Sendable {
     }
     private let lock = NSLock()
     private var posts: [CGEventType: Post] = [:]
+    private var simulated: [Scope: (owner: UUID, time: Double)] = [:]
     private let now: () -> Double
     private let idleSeconds: (CGEventSourceStateID, CGEventType) -> Double
     private let deliver: (CGEvent) -> Void
@@ -50,12 +51,24 @@ final class SystemInputEvents: @unchecked Sendable {
         return occurredAt
     }
 
-    func idleTime(_ scope: Scope) -> Double? {
+    /// The input worker records posts synchronously, including partial typing before cancellation.
+    func recordSimulatedInput(owner: UUID, keyboard: Bool) {
         lock.withLock {
-            let last: Double?
+            let event = (owner, now())
+            simulated[.all] = event
+            if keyboard { simulated[.keyboard] = event }
+        }
+    }
+
+    func idleTime(_ scope: Scope, excluding owner: UUID? = nil) -> Double? {
+        lock.withLock {
+            var last: Double?
             switch scope {
             case .all: last = userInputTime(Self.anyInput)
             case .keyboard: last = Self.keyboardTypes.compactMap(userInputTime).max()
+            }
+            if let event = simulated[scope], event.owner != owner {
+                last = max(last ?? event.time, event.time)
             }
             guard let time = last else { return nil }
             return now() - time

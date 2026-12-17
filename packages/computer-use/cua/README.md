@@ -97,18 +97,22 @@ Platform providers can report permission attributes with each selection. A selec
 The `ui-cua` entry stores the profile switch `enabled` (on by default) and the permission-page settings `blockSystemInput`, `blockPreview`, and `blockAnimations`; platform providers own native configuration.
 
 <a id="simulate-user-input"></a>
-### Simulate user input from one Session
+### Simulate user input
 
-To test how an Agent responds to interruptions, set `simulateUserInputSessionId` in `$DSH_HOME/cordis.patch.yml` to the ID of the Session that supplies the interruptions. The Agent ID is the Session ID. The match is exact and excludes child Sessions. Use `cua-windows` on Windows. Keep the provider's other settings because a patch replaces its configuration. Omit the field to disable simulation (the default).
+To test interruptions, run the simulator and the Agent under test in separate Harness processes that share the same native helper. Set `simulateUserInput: true` only on the simulator's provider. This setting applies to every Session using that provider, including new Sessions. The default is `false`. If the provider is already present, add the setting to its existing `config`. Otherwise, this example adds CUA to the simulator's `sdk` profile with a per-launch patch. For Windows, use `@deepseek-ai/dsh-cua-windows`.
 
 ```yaml
-- id: cua-macos
-  config:
-    agentPreset: ptc
-    simulateUserInputSessionId: "training-session"
+- insert:
+    - id: cua-provider-registry
+      name: '@deepseek-ai/dsh-computer-use'
+    - id: cua
+      name: '@deepseek-ai/dsh-cua-macos'
+      config:
+        agentPreset: false
+        simulateUserInput: true
 ```
 
-Other Sessions sharing the same native helper see activity on watched windows as `external-input`. Each dispatched action restarts their `all` input interval. Key events, typing and pasting also restart their `keyboard` interval. Turning off window watches leaves these checks active. Reads do not count as input. The selected connection ignores its own simulated input and still respects physical input, application permissions and system input approvals. Tool calls remain in the originating Session's log.
+Other connections see actions on watched windows as `external-input`. Each dispatched action restarts their `all` input interval. Key events, typing and pasting also restart their `keyboard` interval. Turning off window watches leaves these checks active. Reads do not count as input. A connection ignores its own simulated input and still respects physical input, application permissions and system input approvals. Simulation preserves the chosen input route and tool call logs. If you use `helperPath`, both processes need the same helper build with simulation support.
 
 <a id="computer-use-skill-switch"></a>
 ### Computer-use skill switch
