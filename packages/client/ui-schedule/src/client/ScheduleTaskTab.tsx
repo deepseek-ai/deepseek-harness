@@ -58,15 +58,8 @@ export function ScheduleTaskTab(props: ScheduleTaskTabProps): ReactNode {
   const catalog = useCatalog(snapshot => snapshot)
   const detail = useTaskDetail(props, catalog, params?.id)
   const { task, record: catalogRecord } = detail
-  // A restored tab can appear with a task whose creation the last successful read
-  // has not seen yet, so the retained records state that this tab's task is gone
-  // only from a read requested after the baseline for its current navigation - the
-  // rule the created-task card applies to a missing record. The baseline is the
-  // request ordinal this tab observed when it started showing that navigation: the
-  // Sidebar navigates a tab again without remounting its component, so the
-  // navigation's revision moves the baseline, while a restored tab whose binding is
-  // forgotten keeps the baseline it appeared with. A row the records already hold is
-  // shown from whatever read published it.
+  // Only a read issued after the current navigation can establish that a restored task is gone. Reset
+  // the request baseline on navigation changes because the tab can be reused without a remount.
   const navigationRevision = navigated ? tab.navigation.revision : undefined
   const [baseline, setBaseline] = useState(() => (
     { revision: navigationRevision, request: catalog.readRequest }

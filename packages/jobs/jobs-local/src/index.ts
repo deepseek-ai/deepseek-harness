@@ -171,17 +171,8 @@ export class LocalJobRegistry extends JobRegistry {
   private readonly pumpPollMs: number
   private store = new Map<JobId, TrackedJob>()
   /**
-   * Controllers and scoped subscriptions layered by the scope that registered
-   * them, in the tools-registry shape: a contribution files into its
-   * registering context's scope, and a read unions the global layer with the
-   * owner's scope chain.
-   *
-   * The registry is one process-wide instance serving every composition, so a
-   * flat table would answer a per-owner question process-wide: one preset's
-   * job controls would hold `start()` open for an agent whose own composition
-   * loads none, and one settlement would reach every preset's notice listener.
-   * Layers make both reads owner-relative. Nothing derives a cache from a
-   * layer, so change notification is a no-op.
+   * Combine global contributions with the owner's scope chain. A different preset's controller must
+   * neither keep this owner's start pending nor receive its settlements.
    */
   private readonly layers = new ScopedLayers<JobLayer>(() => new JobLayer(), () => {})
   private readonly hub: JobEventHub

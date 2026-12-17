@@ -172,22 +172,8 @@ export class DynamicCordisPackageRunner {
   /** Page-local shadowing rank. A later registration receives a lower priority. */
   private nextPriority = 0
   /**
-   * Which package seated which component, and for whom. Component identity is the
-   * only attribution key that holds:
-   * - the registry stores the component verbatim, so a crashed entry carries its
-   *   own way back — no parallel entry ledger to keep in step;
-   * - `entry.registrant` is `options.registrant ?? fiber.name` and the facade does
-   *   not strip a package-supplied one, so a package could name itself something
-   *   else — attributing by it would let a package impersonate another;
-   * - the assigned shadowing priority is unique but absent on chain entries (their
-   *   election is deliberately left alone), so it would miss chain crashes;
-   * - a package torn down between the crash and the report is still attributable,
-   *   because this index does not depend on the live record.
-   *
-   * Two packages cannot collide here: each browser half is evaluated in its own
-   * closure, so no component object reaches two of them. A collision is only
-   * possible inside ONE package (the same component seated twice), where both
-   * entries map to the same id and the value is identical.
+   * Attribute crashes by component identity, which survives teardown and is private to the package
+   * closure. Registrants can supply misleading names and chain entries have no shadowing priority.
    */
   private readonly owners = new WeakMap<object, {
     pluginId: CordisDynamicPluginId

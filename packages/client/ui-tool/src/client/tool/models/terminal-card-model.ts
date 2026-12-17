@@ -128,14 +128,8 @@ function resolveTerminalCwd(workdir: string | undefined, sessionCwd: string | un
 }
 
 /**
- * Collapse `.` and `..` segments so the prompt label names the directory the
- * command actually ran in. The bash executor resolves the workdir before
- * running, so a joined `/w/app/..` must display as `w`, not as `..`. Separators
- * are preserved as authored (a Windows path keeps its backslashes) because this
- * value is only ever displayed; a `..` that would climb past the root is
- * dropped, which is what a filesystem does with it. A UNC path's `server` and
- * `share` are part of its root, not poppable segments: Windows cannot climb
- * above a share, so `\\\\server\\share` with a `..` stays there.
+ * Normalize dot segments for the prompt label while preserving the path's separators. A UNC server and
+ * share form the root and cannot be removed by parent traversal.
  * @param path - a joined or absolute path, possibly carrying `.`/`..` segments.
  * @returns the same path with those segments resolved.
  */

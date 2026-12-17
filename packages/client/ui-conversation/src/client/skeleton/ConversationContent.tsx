@@ -43,19 +43,9 @@ export function ConversationContent(props: ConversationContentProps) {
   const [pendingWorkspaceId, setPendingWorkspaceId] = useState<WorkspaceId | undefined>()
   const pickerAnchor = useRef<HTMLButtonElement>(null)
 
-  // Publishes the two live measurements floating View chrome reads off the
-  // scroll body: the seat's height as --dsh-composer-height, so controls clear
-  // the composer as it grows, and the scrollport's own height as
-  // --dsh-conversation-viewport-height, so a control can sit in the band the
-  // seat leaves visible. Both are registered inheriting properties
-  // (ConversationRoot.module.css) written as computed pixels; readers keep
-  // their 100dvh/152px fallbacks. The transcript and the composer seat reset
-  // them, so only the floating chrome is restyled. The scrollport's width goes
-  // on the body as --dsh-conversation-viewport-width, where the end reserve's
-  // lengths derive from it for the scrollport and the width handles alike; the
-  // width counts the scrollport's padding, so the inset it sizes does not
-  // change it. Callback ref, not an effect; stable identity prevents observer
-  // churn while the first blank session fills the resident body outlet.
+  // Publish viewport and composer sizes for floating controls. Include scrollport padding so the
+  // derived inset cannot change its own input. Keep the ref stable across the first Session mount to
+  // avoid replacing observers.
   const seatObserver = useRef<ResizeObserver | null>(null)
   const seatResizeRef = useCallback((seat: HTMLDivElement | null): void => {
     seatObserver.current?.disconnect()
@@ -111,16 +101,8 @@ export function ConversationContent(props: ConversationContentProps) {
   const zone: InputZone | undefined =
     session === undefined || inputState === undefined ? undefined : { session, input: inputState }
 
-  // The chip is a selector; label resolution walks the flow top-down:
-  //   1. a just-picked workspace (pending) → its title;
-  //   2. cold start, no session yet → placeholder ("Choose workspace");
-  //   3. the blank session's workspace is in the list → its title;
-  //   4. list still loading → cwd folder name bridges so the title does not
-  //      flash on refresh (empty cwd → placeholder);
-  //   5. list ready but no owning workspace (deleted from the sidebar) →
-  //      placeholder, never the deleted folder's name via cwd.
-  // A title still automatic reads in the reader's language, matching the
-  // sidebar row the same Workspace has there.
+  // Prefer a pending choice. Use the directory name only while workspace data loads. Once loaded, show
+  // the placeholder for a missing workspace so a deleted name cannot reappear.
   const storedChipTitle = pendingWorkspace?.title
     ?? (sessionId === undefined
       ? undefined

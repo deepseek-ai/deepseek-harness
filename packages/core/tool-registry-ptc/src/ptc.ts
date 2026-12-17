@@ -421,21 +421,9 @@ export function createRunCodeTransport(
 
         let toolCallAttempts = 0
         let maxSubCalls: number
-        // The per-run scheduler uses the registry's staged interface and follows
-        // the same concurrency rules as the native loop. It also follows the
-        // native loop's SEQUENCING: every ordered stage (the dispatch-start
-        // append, prepare = pre-execute/guards, complete = post-execute,
-        // context deferral, the settle append) runs inside ONE driver lane, so
-        // ordered policy stages never overlap each other and only the
-        // around-dispatch/body stage runs concurrently. Starts are strictly
-        // submission-ordered; results commit in submission order through the
-        // head-of-line cursor. Consecutive parallel-classified calls overlap up
-        // to maxParallel; an exclusive call waits for the pool to drain, runs
-        // alone, and holds its barrier until its COMMIT (post-execute included)
-        // completes, exactly like a native exclusive group. Classification is
-        // re-read via executionMode() immediately before each start (a registry
-        // mutation while queued can flip a call exclusive), matching the native
-        // scheduler's lazy reclassification.
+        // Serialize preparation and commit in submission order. Only dispatch may overlap. Recheck
+        // executionMode before starting a queued call. An exclusive call waits for the pool to drain
+        // and blocks subsequent starts through post-execution commit.
         interface PendingDispatch {
           /** Ordered stage: append the start event, await prepare (pre-execute/guards), launch the body into `flight`. */
           start(): Promise<void>

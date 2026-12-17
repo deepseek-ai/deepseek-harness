@@ -88,15 +88,10 @@ function acceptedStamps(descriptor: KvUnitDescriptor): readonly number[] {
 }
 
 /**
- * Bootstrap an unmaterialized per-record tree from a legacy whole-unit file
- * (`<root>/<name>.json`, the pre-per-record layout). Every declared-table
- * record is copied into a current-version document, while the legacy file is
- * retained unchanged. A missing, foreign (another unit's name), malformed,
- * or non-unit legacy file is left alone, and so is one whose stored unit
- * version is outside the accepted set — migrating records the owner never
- * vouched for would stamp them with the current version and turn a
- * discardable stale cache into schema failures at the domain layer. Other
- * read failures propagate.
+ * Only seed an unmaterialized tree from a valid legacy unit with an accepted version. Leave the
+ * original untouched. Relabeling an unsupported record as current could turn a cache miss into a
+ * schema error.
+ * @see [File formats](../README.md#file-formats)
  * @param descriptor - Static identity and shape of the unit.
  * @param dir - The per-record unit directory (`<root>/<name>`).
  * @param state - The empty tree state; bootstrapped records are added.

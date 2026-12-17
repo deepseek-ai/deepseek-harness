@@ -349,17 +349,9 @@ export function apply(ctx: Context, config: Config): void {
     }
   }
 
-  // A busy owner is injected: the notice waits in its next-step inbox, which
-  // the turn cannot close over, so jobs settling together cost one step. An
-  // idle owner is woken instead, because an undelivered notice is a completion
-  // the model never learns about. Either way, disposal before delivery
-  // discards it with the owner, and a teardown settlement has no reader left.
-  // A settlement this plugin's own released wait is about to collect is
-  // skipped too, so the model receives it once, in that tool result.
-  //
-  // The registry routes each settlement to the scope this plugin was mounted
-  // under, so a mount under one preset never sees another preset's agents;
-  // this listener owns delivery, not the choice of whom to deliver to.
+  // A busy owner receives completion in the next step. An idle owner may need a wake. Discard notices
+  // during teardown and skip settlements already collected by this plugin's wait so the model sees
+  // each result once.
   /**
    * Deliver one settlement that no caller already collected.
    * @param event - the settlement to announce.
@@ -471,14 +463,8 @@ export function apply(ctx: Context, config: Config): void {
       try {
         if (args.wait === true) {
           const input = new AbortController()
-          // FIXME: this treats an inbox insertion whose source is `user` as a
-          // user steer, but the source only says who authored the message: hooks,
-          // subagents, and future hosts also deliver current-step input, and a
-          // plugin may label its own context as `user`. The decision to stop
-          // waiting belongs to the operation that delivered the input, not to
-          // this consumer; a shared steer signal (a broadcast or AbortSignal
-          // raised by the user-input entry points) should let waiters subscribe
-          // and decide locally instead. Tracked in #5965.
+          // FIXME: A user source identifies authorship, not steering intent. Waiters need an explicit
+          // signal from the operation that delivered the input. Tracked in #5965.
           const checkInput = (): void => {
             // Only a user-authored message releases the wait. Other current-step
             // inputs — completion notices and injected context — stay queued for
