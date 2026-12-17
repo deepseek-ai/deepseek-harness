@@ -53,7 +53,7 @@ interface RecoveryOperations {
 type ReportState = { kind: 'pending' } | { kind: 'failed' } | { kind: 'ready'; path: string }
 
 /** One button of the recovery dialog; the dialog's button order is the order of its action list. */
-type RecoveryAction = 'exit' | 'restart' | 'disable-plugins' | 'reveal-credentials' | 'reset-credentials' | 'report'
+type RecoveryAction = 'exit' | 'restart' | 'disable-plugins' | 'reveal-credentials' | 'reset-credentials' | 'retry-credentials-reset' | 'report'
 
 /** Upper bound on waiting for the crash report before the dialog opens. */
 export const CRASH_REPORT_WAIT_MS = 1_000
@@ -116,11 +116,45 @@ function credentialsDetail(failure: CredentialsDocumentFailure, messages: Deskto
   ].join('\n') + reportLine(messages, reportState)
 }
 
-/** The recovery actions a failure offers, before the report action its write state adds. */
-function recoveryActions(addressInUse: boolean, credentialsRejected: boolean): RecoveryAction[] {
-  if (addressInUse) return ['exit', 'restart']
-  if (credentialsRejected) return ['exit', 'restart', 'reveal-credentials', 'reset-credentials']
-  return ['exit', 'restart', 'disable-plugins']
+/** The buttons of one recovery dialog as the message box receives them. */
+interface RecoveryChoices {
+  readonly actions: readonly RecoveryAction[]
+  /** Index of the button Return presses. */
+  readonly defaultId: number
+  /** Index of the button Escape and the close button press. */
+  readonly cancelId: number
+}
+
+/** The recovery a dialog offers: general, listener conflict, or a rejected credentials document before and after a failed reset. */
+type RecoveryKind = 'general' | 'address-in-use' | 'credentials' | 'credentials-reset-failed'
+
+/**
+ * Order for `dialog.showMessageBox` of buttons listed as they appear on screen from the leading edge.
+ * macOS lays an alert's buttons out from the trailing edge, so it receives them reversed.
+ */
+function messageBoxOrder<T>(onScreen: readonly T[]): T[] {
+  return process.platform === 'darwin' ? [...onScreen].reverse() : [...onScreen]
+}
+
+/**
+ * The buttons a failure offers. A rejected credentials document has no restart button: restarting with the
+ * document unchanged fails the same way. Its default button resets the credentials, after a confirmation, and
+ * comes first on screen; once a reset has failed that button retries it without asking again.
+ * @param kind - which recovery the dialog offers.
+ * @param report - whether the diagnostic report can still be retrieved.
+ */
+function recoveryChoices(kind: RecoveryKind, report: boolean): RecoveryChoices {
+  if (kind === 'credentials' || kind === 'credentials-reset-failed') {
+    const primary: RecoveryAction = kind === 'credentials' ? 'reset-credentials' : 'retry-credentials-reset'
+    const onScreen: RecoveryAction[] = [primary, 'reveal-credentials']
+    if (report) onScreen.push('report')
+    onScreen.push('exit')
+    const actions = messageBoxOrder(onScreen)
+    return { actions, defaultId: actions.indexOf(primary), cancelId: actions.indexOf('exit') }
+  }
+  const actions: RecoveryAction[] = kind === 'address-in-use' ? ['exit', 'restart'] : ['exit', 'restart', 'disable-plugins']
+  if (report) actions.push('report')
+  return { actions, defaultId: 1, cancelId: 0 }
 }
 
 const ACTION_LABELS = {
@@ -129,6 +163,7 @@ const ACTION_LABELS = {
   'disable-plugins': 'disableThirdPartyPlugins',
   'reveal-credentials': 'showCredentialsFile',
   'reset-credentials': 'resetCredentials',
+  'retry-credentials-reset': 'retryCredentialsReset',
   'report': 'getDiagnosticReport',
 } as const satisfies Record<RecoveryAction, keyof DesktopMessages>
 
@@ -148,9 +183,10 @@ export class DesktopFatalRecovery {
    * The crash report is written first, bounded by {@link CRASH_REPORT_WAIT_MS}, so the dialog can name it;
    * a slow or failed write shows its status. Retrieving a report rechecks the same write.
    *
-   * A failure caused by a rejected credentials document replaces the plugin recovery with
+   * A failure caused by a rejected credentials document replaces restart and the plugin recovery with
    * two actions on that document: reveal it, or move it aside after a confirmation and restart.
-   * Declining the confirmation returns to the dialog with the document untouched.
+   * Declining the confirmation returns to the dialog with the document untouched. When moving the
+   * document fails, the dialog reports that failure and its default button retries without another confirmation.
    * @param error - Fatal failure, including nested diagnostic causes.
    * @param source - Where the failure surfaced, recorded in the report.
    * @returns Completion of the user's recovery action; duplicate reports resolve immediately.
@@ -168,8 +204,10 @@ export class DesktopFatalRecovery {
     let operationFailed = false
     for (;;) {
       const addressInUse = credentials === undefined && /\blisten EADDRINUSE\b/u.test(detail)
-      const actions = recoveryActions(addressInUse, credentials !== undefined)
-      if (this.reportState.kind !== 'failed') actions.push('report')
+      let kind: RecoveryKind = 'general'
+      if (addressInUse) kind = 'address-in-use'
+      else if (credentials !== undefined) kind = operationFailed ? 'credentials-reset-failed' : 'credentials'
+      const { actions, defaultId, cancelId } = recoveryChoices(kind, this.reportState.kind !== 'failed')
       let body: string
       if (addressInUse) body = `${messages.startupAddressInUse}${reportLine(messages, this.reportState)}`
       else if (credentials === undefined) body = dialogDetail(detail, messages, this.reportState, messages.startupReinstallAdvice)
@@ -181,8 +219,8 @@ export class DesktopFatalRecovery {
         message,
         detail: body,
         buttons: actions.map(action => messages[ACTION_LABELS[action]]),
-        defaultId: 1,
-        cancelId: 0,
+        defaultId,
+        cancelId,
         noLink: true,
       })
       const action = actions[response]
@@ -213,8 +251,10 @@ export class DesktopFatalRecovery {
         this.operations.exit()
         return
       }
-      const reset = action === 'reset-credentials' && credentials !== undefined ? credentials : undefined
-      if (reset !== undefined && !await this.confirmCredentialsReset(reset, messages)) continue
+      const resetting = action === 'reset-credentials' || action === 'retry-credentials-reset'
+      const reset = resetting && credentials !== undefined ? credentials : undefined
+      // A retry repeats a reset the person has already confirmed.
+      if (action === 'reset-credentials' && reset !== undefined && !await this.confirmCredentialsReset(reset, messages)) continue
       try {
         await this.operations.stop()
         if (action === 'disable-plugins') await this.operations.disablePlugins()
@@ -231,7 +271,12 @@ export class DesktopFatalRecovery {
     }
   }
 
-  /** Ask before moving the document aside; the safe answer is the default and the cancel button. */
+  /**
+   * Ask before moving the document aside. Cancel is the default button, so Return leaves the document alone.
+   * On macOS Electron binds Escape to the `cancelId` button after binding Return to the default one, which
+   * leaves an alert without a default button when the two are the same; an out-of-range `cancelId` skips
+   * that binding there, and the system places the Cancel button itself.
+   */
   private async confirmCredentialsReset(failure: CredentialsDocumentFailure, messages: DesktopMessages): Promise<boolean> {
     const { response } = await this.operations.show({
       type: 'warning',
@@ -239,12 +284,12 @@ export class DesktopFatalRecovery {
       message: messages.resetCredentialsQuestion,
       // The document may sit under a Windows path while this code runs anywhere; `win32.basename` splits on both separators.
       detail: formatDesktopMessage(messages.resetCredentialsDetail, { name: win32.basename(failure.path) }),
-      buttons: [messages.cancel, messages.resetCredentialsConfirm],
-      defaultId: 0,
-      cancelId: 0,
+      buttons: [messages.resetCredentialsConfirm, messages.cancel],
+      defaultId: 1,
+      cancelId: process.platform === 'darwin' ? -1 : 1,
       noLink: true,
     })
-    return response === 1
+    return response === 0
   }
 
   private async persist(error: unknown, source: CrashReportSource): Promise<void> {

@@ -3,7 +3,7 @@ import type { MessageBoxOptions } from 'electron'
 import { CRASH_REPORT_WAIT_MS, CREDENTIALS_RESET_ARGUMENT, DesktopFatalRecovery, relaunchArguments } from '../src/fatal-recovery.ts'
 import type { CrashReportSource } from '../src/crash-report.ts'
 import { DesktopHostFatalError } from '../src/host-process.ts'
-import { resolveDesktopLocale } from '../src/locale.ts'
+import { resolveDesktopLocale, type DesktopMessages } from '../src/locale.ts'
 import { invalidCredentialsDocument, type CredentialsDocumentIssue } from '@deepseek-ai/dsh-credentials-local/document-recovery'
 
 function fixture(
@@ -374,7 +374,34 @@ function answering(responses: readonly number[], locale = 'en') {
 const dialogText = (options: MessageBoxOptions): string =>
   [options.title, options.message, options.detail, ...options.buttons!].join('\n')
 
-it.each(['en', 'zh-CN'])('records the %s credentials recovery and reset confirmation dialogs', async (locale) => {
+/**
+ * Recovery whose dialogs are answered by pressing the named buttons in order. The button is found by its
+ * label, because its index depends on the platform; a dialog without that button fails the test.
+ */
+function pressing(labels: ReadonlyArray<keyof DesktopMessages>, locale = 'en', writeReport?: Parameters<typeof fixture>[1]) {
+  const context = fixture(locale, writeReport)
+  const queue = [...labels]
+  context.operations.show.mockImplementation(async (options: MessageBoxOptions) => {
+    const key = queue.shift()
+    if (key === undefined) throw new Error(`an unexpected dialog opened: ${options.message}`)
+    const response = options.buttons!.indexOf(context.operations.messages()[key])
+    if (response < 0) throw new Error(`no "${key}" button among: ${options.buttons!.join(' / ')}`)
+    return { response, checkboxChecked: false }
+  })
+  context.stopped.resolve(undefined)
+  return context
+}
+
+/** The buttons of a shown dialog from the leading edge of the screen: macOS receives them reversed. */
+const onScreen = (options: MessageBoxOptions): string[] =>
+  process.platform === 'darwin' ? [...options.buttons!].reverse() : [...options.buttons!]
+
+const PLATFORMS = ['win32', 'linux', 'darwin'] as const
+
+it.each(['en', 'zh-CN'])('records the %s credentials recovery, reset confirmation, and failed reset dialogs', async (locale) => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  // The recorded button order is the order on screen, which is also what Windows receives.
+  vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
   const issues: Array<[string, CredentialsDocumentIssue]> = [
     ['syntax', { kind: 'syntax', line: 5, column: 1 }],
     ['version', { kind: 'version' }],
@@ -384,40 +411,56 @@ it.each(['en', 'zh-CN'])('records the %s credentials recovery and reset confirma
   ]
   const recorded: string[] = []
   for (const [label, issue] of issues) {
-    const { operations, recovery } = answering([0], locale)
+    const { operations, recovery } = pressing(['exitApplication'], locale)
     await recovery.report(credentialsFailure(issue), 'host')
     recorded.push(`--- ${label} ---`, dialogText(operations.show.mock.calls[0]![0]))
   }
-  const { operations, recovery } = answering([3, 0, 0], locale)
+  const { operations, recovery } = pressing(['resetCredentials', 'resetCredentialsConfirm', 'exitApplication'], locale)
+  operations.resetCredentials.mockRejectedValueOnce(new Error('EBUSY: resource busy or locked, rename'))
   await recovery.report(credentialsFailure(), 'host')
   recorded.push('--- reset confirmation ---', dialogText(operations.show.mock.calls[1]![0]))
+  recorded.push('--- failed reset ---', dialogText(operations.show.mock.calls[2]![0]))
   await expect(recorded.join('\n') + '\n').toMatchFileSnapshot(`expected/fatal-credentials-${locale}.txt`)
 })
 
-it('replaces plugin recovery with credentials actions and keeps restart as the default button', async () => {
-  const { operations, recovery } = answering([1])
+it.each(PLATFORMS)('offers the reset first and by default, and no restart, on %s', async (platform) => {
+  vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
+  const { operations, recovery } = pressing(['exitApplication'], 'en', async () => REPORT_PATH)
   await recovery.report(credentialsFailure(), 'host')
   const options = operations.show.mock.calls[0]![0]
   const messages = operations.messages()
-  expect(options.buttons).toEqual([
-    messages.exitApplication, messages.restartApplication, messages.showCredentialsFile, messages.resetCredentials,
+  expect(onScreen(options)).toEqual([
+    messages.resetCredentials, messages.showCredentialsFile, messages.getDiagnosticReport, messages.exitApplication,
   ])
-  expect(options.defaultId).toBe(1)
+  expect(options.buttons![0]).toBe(platform === 'darwin' ? messages.exitApplication : messages.resetCredentials)
+  expect(options.buttons![options.defaultId!]).toBe(messages.resetCredentials)
+  expect(options.buttons![options.cancelId!]).toBe(messages.exitApplication)
   expect(options.detail).not.toContain(messages.startupReinstallAdvice)
-  expect(operations.restart).toHaveBeenCalledExactlyOnceWith(undefined)
   expect(operations.resetCredentials).not.toHaveBeenCalled()
-  expect(operations.disablePlugins).not.toHaveBeenCalled()
+  expect(operations.restart).not.toHaveBeenCalled()
+  expect(operations.exit).toHaveBeenCalledOnce()
+})
+
+it('keeps the reset first when the diagnostic report cannot be offered', async () => {
+  const { operations, recovery } = pressing(['exitApplication'])
+  await recovery.report(credentialsFailure(), 'host')
+  const messages = operations.messages()
+  expect(onScreen(operations.show.mock.calls[0]![0]))
+    .toEqual([messages.resetCredentials, messages.showCredentialsFile, messages.exitApplication])
 })
 
 it('keeps the generic dialog for a Host failure that names no credentials document', async () => {
   const { operations, recovery } = answering([0])
   await recovery.report(new DesktopHostFatalError('Plugin initialization failed', undefined), 'host')
-  expect(operations.show.mock.calls[0]![0].buttons).toContain(operations.messages().disableThirdPartyPlugins)
-  expect(operations.show.mock.calls[0]![0].message).toBe(operations.messages().fatalSummary)
+  const options = operations.show.mock.calls[0]![0]
+  const messages = operations.messages()
+  expect(options.buttons).toEqual([messages.exitApplication, messages.restartApplication, messages.disableThirdPartyPlugins])
+  expect([options.defaultId, options.cancelId]).toEqual([1, 0])
+  expect(options.message).toBe(messages.fatalSummary)
 })
 
 it('reveals the credentials document and keeps the dialog open', async () => {
-  const { operations, recovery } = answering([2, 0])
+  const { operations, recovery } = pressing(['showCredentialsFile', 'exitApplication'])
   await recovery.report(credentialsFailure(), 'host')
   expect(operations.revealCredentialsDocument).toHaveBeenCalledExactlyOnceWith(CREDENTIALS_PATH)
   expect(operations.show).toHaveBeenCalledTimes(2)
@@ -428,7 +471,7 @@ it('reveals the credentials document and keeps the dialog open', async () => {
 
 it('keeps the document path visible when the file manager cannot show it', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
-  const { operations, recovery } = answering([2, 0])
+  const { operations, recovery } = pressing(['showCredentialsFile', 'exitApplication'])
   operations.revealCredentialsDocument.mockRejectedValueOnce(new Error('no file manager'))
   await recovery.report(credentialsFailure(), 'host')
   const options = operations.show.mock.calls[1]![0]
@@ -436,25 +479,42 @@ it('keeps the document path visible when the file manager cannot show it', async
   expect(options.detail).toContain(CREDENTIALS_PATH)
 })
 
-it('leaves the document untouched when the reset confirmation is declined', async () => {
-  const { operations, recovery } = answering([3, 0, 0])
+it.each(PLATFORMS)('asks before resetting with Cancel as the default, and leaves the document untouched when declined, on %s', async (platform) => {
+  vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
+  const { operations, recovery } = pressing(['resetCredentials', 'cancel', 'exitApplication'])
   await recovery.report(credentialsFailure(), 'host')
   const confirmation = operations.show.mock.calls[1]![0]
+  const messages = operations.messages()
   expect(confirmation.type).toBe('warning')
-  expect(confirmation.buttons).toEqual([operations.messages().cancel, operations.messages().resetCredentialsConfirm])
-  expect([confirmation.defaultId, confirmation.cancelId]).toEqual([0, 0])
+  expect(confirmation.buttons).toEqual([messages.resetCredentialsConfirm, messages.cancel])
+  expect(confirmation.buttons![confirmation.defaultId!]).toBe(messages.cancel)
+  // macOS draws no default button when Electron binds Escape to it, so no button is passed as the Escape one there.
+  expect(confirmation.cancelId).toBe(platform === 'darwin' ? -1 : 1)
   expect(confirmation.detail).toContain('.credentials.yaml.bak-')
   expect(confirmation.detail).not.toContain('someone')
   expect(operations.resetCredentials).not.toHaveBeenCalled()
-  expect(operations.show.mock.calls[2]![0].message).toBe(operations.messages().credentialsInvalidSummary)
+  expect(operations.show.mock.calls[2]![0].message).toBe(messages.credentialsInvalidSummary)
   expect(operations.restart).not.toHaveBeenCalled()
 })
 
-it('moves the document aside only after shutdown, then restarts with the reset notice', async () => {
+it('treats a confirmation closed without a button as declined', async () => {
   const { operations, stopped, recovery } = fixture()
-  operations.show.mockResolvedValueOnce({ response: 3, checkboxChecked: false })
-    .mockResolvedValueOnce({ response: 1, checkboxChecked: false })
+  // macOS passes no Escape button, so a dismissal there can only report an index outside the buttons.
+  const press = (key: keyof DesktopMessages) => async (options: MessageBoxOptions) =>
+    ({ response: options.buttons!.indexOf(operations.messages()[key]), checkboxChecked: false })
+  operations.show.mockImplementationOnce(press('resetCredentials'))
+    .mockResolvedValueOnce({ response: -1, checkboxChecked: false })
+    .mockImplementationOnce(press('exitApplication'))
+  stopped.resolve(undefined)
+  await recovery.report(credentialsFailure(), 'host')
+  expect(operations.resetCredentials).not.toHaveBeenCalled()
+  expect(operations.exit).toHaveBeenCalledOnce()
+})
+
+it('moves the document aside only after shutdown, then restarts with the reset notice', async () => {
+  const { operations, recovery } = pressing(['resetCredentials', 'resetCredentialsConfirm'])
   const stopping = Promise.withResolvers<undefined>()
+  const stopped = Promise.withResolvers<undefined>()
   operations.stop.mockImplementation(() => { stopping.resolve(undefined); return stopped.promise })
   const pending = recovery.report(credentialsFailure(), 'host')
   await stopping.promise
@@ -466,15 +526,16 @@ it('moves the document aside only after shutdown, then restarts with the reset n
 })
 
 it('restarts without a notice when the document is already gone', async () => {
-  const { operations, recovery } = answering([3, 1])
+  const { operations, recovery } = pressing(['resetCredentials', 'resetCredentialsConfirm'])
   operations.resetCredentials.mockResolvedValueOnce(undefined)
   await recovery.report(credentialsFailure(), 'host')
   expect(operations.restart).toHaveBeenCalledExactlyOnceWith(undefined)
 })
 
-it('reports a failed reset, does not restart, and still offers every credentials action', async () => {
+it.each(PLATFORMS)('reports a failed reset with a retry that does not ask again, on %s', async (platform) => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
-  const { operations, recovery } = answering([3, 1, 0])
+  vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
+  const { operations, recovery } = pressing(['resetCredentials', 'resetCredentialsConfirm', 'retryCredentialsReset'])
   operations.resetCredentials.mockRejectedValueOnce(new Error('EBUSY: resource busy or locked, rename'))
   await recovery.report(credentialsFailure(), 'host')
   const options = operations.show.mock.calls[2]![0]
@@ -482,9 +543,23 @@ it('reports a failed reset, does not restart, and still offers every credentials
   expect(options.message).toBe(messages.recoveryOperationFailed)
   expect(options.detail).toContain('EBUSY: resource busy or locked')
   expect(options.detail).not.toContain(messages.startupReinstallAdvice)
-  expect(options.buttons).toEqual([
-    messages.exitApplication, messages.restartApplication, messages.showCredentialsFile, messages.resetCredentials,
-  ])
+  expect(onScreen(options)).toEqual([messages.retryCredentialsReset, messages.showCredentialsFile, messages.exitApplication])
+  expect(options.buttons![options.defaultId!]).toBe(messages.retryCredentialsReset)
+  expect(options.buttons![options.cancelId!]).toBe(messages.exitApplication)
+  // Three dialogs in all: the retry opened no second confirmation.
+  expect(operations.show).toHaveBeenCalledTimes(3)
+  expect(operations.resetCredentials).toHaveBeenCalledTimes(2)
+  expect(operations.restart).toHaveBeenCalledExactlyOnceWith('credentials-reset')
+})
+
+it('keeps offering the retry while the reset keeps failing, and exits without restarting', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const { operations, recovery } = pressing(['resetCredentials', 'resetCredentialsConfirm', 'retryCredentialsReset', 'exitApplication'])
+  operations.resetCredentials.mockRejectedValue(new Error('EBUSY: resource busy or locked, rename'))
+  await recovery.report(credentialsFailure(), 'host')
+  const messages = operations.messages()
+  expect(onScreen(operations.show.mock.calls[3]![0])[0]).toBe(messages.retryCredentialsReset)
+  expect(operations.resetCredentials).toHaveBeenCalledTimes(2)
   expect(operations.restart).not.toHaveBeenCalled()
   expect(operations.exit).toHaveBeenCalledOnce()
 })
@@ -493,7 +568,7 @@ it.each([
   ['a secret-shaped string', 'sk-live-DO-NOT-SHOW'],
   ['text with a line break', 'A\nReason: forged'],
 ])('never shows an entry name outside the reference grammar: %s', async (_case, key) => {
-  const { operations, recovery } = answering([0])
+  const { operations, recovery } = pressing(['exitApplication'])
   await recovery.report(credentialsFailure({ kind: 'entry', section: 'refs', key, line: 7, column: 3 }), 'host')
   const detail = operations.show.mock.calls[0]![0].detail!
   expect(detail).not.toContain(key.split('\n').at(-1))
@@ -501,7 +576,7 @@ it.each([
 })
 
 it('falls back to the format reason for an entry with neither a name nor a position', async () => {
-  const { operations, recovery } = answering([0])
+  const { operations, recovery } = pressing(['exitApplication'])
   await recovery.report(credentialsFailure({ kind: 'entry', section: 'records' }), 'host')
   expect(operations.show.mock.calls[0]![0].detail).toContain(operations.messages().credentialsReasonContent)
 })
