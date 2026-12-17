@@ -130,6 +130,9 @@ interface Chunk {
  * @throws StreamLimitError `shape` for a group: the platform refuses streaming outside 单聊.
  */
 function addressOf(bot: QQBot, target: Target): QqAddress {
+  if (target.chat.type === 'thread') {
+    throw new PlatformError('invalid', `${bot.id}: QQ official bot does not support thread chats`, { published: 'no' })
+  }
   let address: QqAddress
   try {
     address = parseChatId(target.chat.id)

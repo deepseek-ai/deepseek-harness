@@ -31,7 +31,7 @@
       "path": "../ui-slots"
     },
     {
-      "path": "../../host/webserver"
+      "path": "../../host/webserver/tsconfig.client.json"
     },
     {
       "path": "../../../vendor/cordis"

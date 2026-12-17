@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Http from '@deepseek-ai/cordis-plugin-http'
-import { h, PlatformError, Satori, type MessageHandle, type SendContext, type SentPart, type Target } from '@deepseek-ai/cordis-plugin-im-core'
+import { createThreadChat, h, PlatformError, Satori, type MessageHandle, type SendContext, type SentPart, type Target } from '@deepseek-ai/cordis-plugin-im-core'
 import { normalize } from '@deepseek-ai/satori-element'
 import * as Markdown from '@deepseek-ai/cordis-plugin-im-markdown'
 import QQBot, {
@@ -330,6 +330,35 @@ describe('sendMessagePayload — quote and dedupe', () => {
     const payload = await sendMessagePayload(bot, 'hello', group, context()).catch(error => error)
     expect(payload).toBeInstanceOf(PlatformError)
     expect(payload.kind).toBe('invalid')
+    expect(calls).toHaveLength(0)
+  })
+
+  it('rejects thread chats in bot.send, sendMessagePayload and deleteSentPart without calling the platform', async () => {
+    const { bot, calls } = await mount()
+    const derivedThread: Target = { chat: createThreadChat(group.chat, 'ROBOT1.0_root'), referrer: referrer() }
+    const syntheticThread: Target = {
+      chat: { id: GROUP, type: 'thread', parent: group.chat, rootMessageId: 'ROBOT1.0_root' },
+      referrer: referrer(),
+    }
+
+    for (const threadTarget of [derivedThread, syntheticThread]) {
+      const sent = await bot.send(threadTarget, h('message', h('p', 'hi'))).catch(error => error)
+      expect(sent).toBeInstanceOf(PlatformError)
+      expect(sent).toMatchObject({ kind: 'invalid', published: 'no' })
+
+      const mediaSent = await bot.send(threadTarget, h('message', h('img', { src: 'https://example.com/a.png' }))).catch(error => error)
+      expect(mediaSent).toBeInstanceOf(PlatformError)
+      expect(mediaSent).toMatchObject({ kind: 'invalid', published: 'no' })
+
+      const rawSent = await sendMessagePayload(bot, { msg_type: 0, content: 'x' }, threadTarget, context()).catch(error => error)
+      expect(rawSent).toBeInstanceOf(PlatformError)
+      expect(rawSent).toMatchObject({ kind: 'invalid', published: 'no' })
+
+      const part: SentPart = { id: 'ROBOT1.0_out_0', kind: 'text', time: Date.now() }
+      const deleted = await deleteSentPart(bot, part, handle(bot, threadTarget, part)).catch(error => error)
+      expect(deleted).toBeInstanceOf(PlatformError)
+      expect(deleted).toMatchObject({ kind: 'invalid', published: 'no' })
+    }
     expect(calls).toHaveLength(0)
   })
 

@@ -68,10 +68,6 @@ export async function prepareDesktopPublication(
   const route = routeSchema.parse(JSON.parse(env.DESKTOP_PUBLISH_ROUTE || '{}'))
   if (route.runnerName !== env.RUNNER_NAME) throw new Error('desktop publish: task was dispatched to a different machine')
   const channels = selectedPublishChannels(env, uploadWebsite, options.rollbackChannel)
-  if (route.target === 'linux-x64' && (route.preset !== 'test' || route.channel !== 'nightly' || uploadWebsite
-    || booleanEnv(env, 'DESKTOP_PUBLISH_STABLE') || booleanEnv(env, 'DESKTOP_PUBLISH_DEVELOP') || channels.some(channel => channel !== 'nightly'))) {
-    throw new Error('desktop publish: Linux supports only the test nightly feed')
-  }
   if (channels.length === 0 && uploadWebsite && route.preset !== 'production') {
     throw new Error('desktop publish: website publication requires production')
   }

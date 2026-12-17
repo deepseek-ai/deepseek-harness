@@ -37,7 +37,7 @@ An `@path` token at the start of input or after whitespace triggers completion; 
 
 ### Pairing with a provider
 
-For a local filesystem, mount `@deepseek-ai/dsh-file-reference-local`; other namespaces (remote or virtual filesystems) need a provider whose discovery matches the effective tool. When the addressed agent can call `read`, a provider may install the stable `FILE_REFERENCE_PROMPT` guidance that tells the model to read a referenced file before claiming to have inspected it.
+Mount `@deepseek-ai/dsh-file-reference-local` to list candidates from the local workspace. When the Session selects a remote execution host, the provider lists candidates from that host’s workspace through `ctx.execHosts`. Virtual filesystems and other custom file namespaces need a separate provider whose candidates match the paths the active tool can access. When the addressed agent can call `read`, a provider may install the stable `FILE_REFERENCE_PROMPT` guidance that tells the model to read a referenced file before claiming to have inspected it.
 
 For a Host composition serving `fileReferences/list` through API Gateway, declare `@deepseek-ai/dsh-file-reference` as a composition dependency and list it in `config.packages` on the `typert-loader` row. The Web and SDK bundles include both entries.
 
@@ -76,7 +76,7 @@ The UI recognizes an active `@` token through `activeAtToken`, calls `list` with
 
 Read these pages when the package-level contract is not enough. They move from the shipped provider to the shared reference surface and the tools the candidates point at.
 
-- [Local file-reference provider](../file-reference-local/README.md) — the shipped local-workspace implementation of this seam.
+- [File-reference provider](../file-reference-local/README.md) — lists candidates from the local workspace or from the Session's selected execution host through `ctx.execHosts`.
 - [Session-reference subsystem](../../../docs/subsystems/session-reference.md) — the shared file-reference and session-reference contracts behind host UIs.
 - [Context group map](../README.md) — sibling request-context packages.
 - [Filesystem tool catalog](../../../docs/tool-catalog.md#deepseek-aidsh-tool-fs) — the `read` tool that referenced paths are meant for.

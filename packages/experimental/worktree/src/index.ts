@@ -177,6 +177,8 @@ export class WorktreeService extends Service {
    * @throws {WorktreeError} for an invalid request, a fetch request whose `from` is not a remote-tracking branch of a
    *   configured remote, an existing branch or path, or a failed, oversized, or timed-out command, including the
    *   fetch; a failure after allocation keeps its `name` and `code` and adds retained-artifact context.
+   * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` before request validation, any command, or any
+   *   directory allocation when the Session's tool calls run on an execution host.
    */
   async create(
     agent: Agent,
@@ -186,6 +188,7 @@ export class WorktreeService extends Service {
   ): Promise<CreatedWorktree> {
     const operationSignal = signal === undefined ? this.lifetime.signal : AbortSignal.any([this.lifetime.signal, signal])
     operationSignal.throwIfAborted()
+    this.assertLocalMachine(agent)
     const operation = this.createCheckout(agent, this.resolve(agent, request), operationSignal, onPhase)
     this.pending.add(operation)
     try {
@@ -241,10 +244,13 @@ export class WorktreeService extends Service {
    *   `WORKTREE_NOT_FOUND` when the pool holds no registered worktree of that name, a command failure, and
    *   `WORKTREE_UNAVAILABLE` after service disposal; or the working-directory service's error when the
    *   registered directory no longer exists.
+   * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` before request validation or any command when the Session's
+   *   tool calls run on an execution host.
    */
   async enter(agent: Agent, request: EnterWorktreeRequest, signal?: AbortSignal): Promise<EnteredWorktree> {
     const operationSignal = signal === undefined ? this.lifetime.signal : AbortSignal.any([this.lifetime.signal, signal])
     operationSignal.throwIfAborted()
+    this.assertLocalMachine(agent)
     const operation = this.enterCheckout(agent, request, operationSignal)
     this.pending.add(operation)
     try {
@@ -447,6 +453,20 @@ export class WorktreeService extends Service {
    */
   private sourcePolicy(session: Session, repositoryRoot: string): SandboxExecutionPolicy {
     return { ...this.ctx.sandboxPolicy.resolve({ session }), workspaceRoot: repositoryRoot }
+  }
+
+  /**
+   * Require that the Session's tool calls run on this machine, where a checkout is a directory.
+   * @param agent - caller whose Session's tool calls must run here.
+   * @throws {WorktreeError} `WORKTREE_HOST_UNSUPPORTED` when they run on an execution host, naming that host.
+   */
+  private assertLocalMachine(agent: Agent): void {
+    const host = this.ctx.workingDirectory.host(agent.session)
+    if (host === undefined) return
+    throw new WorktreeError(
+      `A worktree is a directory on the local machine, and this session's tool calls run on host ${JSON.stringify(host.id)}. Create or enter a worktree while its tool calls run on the local machine.`,
+      'WORKTREE_HOST_UNSUPPORTED',
+    )
   }
 
   /** Confine Git commands to the caller's sandbox policy, collecting bounded stdout. */

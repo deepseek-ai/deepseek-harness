@@ -75,6 +75,22 @@ describe.skipIf(MODE === 'record')('web e2e: Sidebar Browser', () => {
     await frame.waitFor({ state: 'visible' })
     await page.frameLocator('[data-sidebar-browser-frame]').getByRole('heading', { name: 'one' }).waitFor()
     expect(await frame.getAttribute('allow')).toBeNull()
+
+    // Hit testing must stay in the host even if the browser drops capture before pointerup.
+    const hitsFrame = () => frame.evaluate((element) => {
+      const rect = element.getBoundingClientRect()
+      return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === element
+    })
+    await column.locator('[data-dockkit-tab][aria-selected="true"]').hover()
+    await expect.poll(hitsFrame).toBe(true)
+    await page.mouse.down()
+    try {
+      expect(await hitsFrame()).toBe(false)
+    } finally {
+      await page.mouse.up()
+    }
+    await expect.poll(hitsFrame).toBe(true)
+
     await column.getByRole('button', { name: 'Disable sandbox restrictions' }).click()
     await expect.poll(() => frame.getAttribute('sandbox')).toBeNull()
     await column.getByText('Sandbox restrictions are disabled; the page can navigate the top-level app and use downloads, modal dialogs, and input locks.', { exact: true }).waitFor()

@@ -385,7 +385,6 @@ const subsystemGroups = [
     ['web.md', 'Web 访问', 'Web access'],
     ['computer-use.md', '自动电脑操作', 'Computer use'],
     ['skills.md', '技能', 'Skills'],
-    ['workflow.md', '工作流', 'Workflows'],
     ['subagent.md', '子智能体', 'Subagents'],
   ]],
   ['策略与交互', 'Policy and interaction', [

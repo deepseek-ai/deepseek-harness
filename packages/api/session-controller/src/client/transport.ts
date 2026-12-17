@@ -267,7 +267,7 @@ export class SessionEventStream extends RemoteJournalStream<
       this.buffered.records = buffered.slice(0, start)
       return { records: buffered.slice(start), hasMore: start > 0 || this.buffered.hostHasMore }
     }
-    const result = await this.remote.session.page(
+    const result = await this.remote.session.events(
       { address: this.address, throughSeq, ...request },
       signal,
     )

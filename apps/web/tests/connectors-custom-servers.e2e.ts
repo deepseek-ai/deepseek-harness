@@ -1,15 +1,16 @@
 /**
- * A remote server added on its Connectors tab page is an MCP server row of the profile patch whose token stays in
- * credentials: the row follows its switch, the manager probes with the stored token, and the removal deletes both.
- * The server's page stands in place of the Plugins page's title and tabs, under the crumb back to the Connectors tab.
+ * A remote server added from the Connectors section's `+` header action is an MCP server row of the profile patch
+ * whose token stays in credentials: the row follows its sidebar switch, the manager probes with the stored token,
+ * and removal deletes both.
  */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import yaml from 'js-yaml'
 import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { startHttpMcpFixture, type HttpMcpFixture } from '../../../packages/mcp/mcp-client/tests/http-fixture.ts'
-import { launchWebScaffold, type WebScaffold } from './scaffold.ts'
+import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode, type WebScaffold } from './scaffold.ts'
 import { connectFreshWorkspaceZh, ZH_BROWSER_LOCALE } from './support.ts'
 
 const BUNDLE = '@deepseek-ai/dsh-client-ui-connectors'
@@ -21,7 +22,7 @@ interface PatchItem {
   readonly insert?: readonly { readonly id: string }[]
 }
 
-it('opens a server\'s page under the Plugins page\'s crumb, adds a remote server with a bearer token as a server row, switches the row off and on, tests it with the stored token, and removes the row and the token', async () => {
+it('opens the new server form from the Connectors section `+` button, adds a remote server with a bearer token, switches it off and on, tests it, and removes the row and token', async () => {
   const owned: { scaffold?: WebScaffold; browser?: Browser; fixture?: HttpMcpFixture } = {}
   onTestFinished(async () => {
     try { await owned.browser?.close() } finally {
@@ -40,41 +41,64 @@ it('opens a server\'s page under the Plugins page\'s crumb, adds a remote server
   await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
   await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
   const panel = page.locator('[data-plugin-panel]')
-  await panel.getByRole('tab', { name: '连接器', exact: true }).click()
-  const section = panel.locator('[data-custom-servers]')
-  await section.getByText('还没有自定义服务器。').waitFor()
+  const connectorsSection = panel.locator('[data-mine-group="connectors"]')
+  await connectorsSection.waitFor()
 
-  await panel.getByRole('button', { name: '添加 MCP 服务器', exact: true }).click()
+  await connectorsSection.getByRole('button', { name: '添加 MCP 服务器', exact: true }).click()
+  await compareOrRefreshGolden(fileURLToPath(new URL('./expected/connectors-custom-servers/add-menu.expected.md', import.meta.url)),
+    await captureStableAria(page, '[role="menu"]', scaffold.workspaceCwd), webSnapshotMode())
+  await page.getByRole('menuitem', { name: '添加 MCP 服务器', exact: true }).click()
+  const adding = page.getByRole('dialog', { name: '添加 MCP 服务器', exact: true })
+  await adding.waitFor()
+  await compareOrRefreshGolden(fileURLToPath(new URL('./expected/connectors-custom-servers/add-dialog.expected.md', import.meta.url)),
+    await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), webSnapshotMode())
+  await adding.getByRole('textbox', { name: '名称', exact: true }).fill('fixture')
+  await adding.getByRole('textbox', { name: 'URL', exact: true }).fill(fixture.url)
+  await adding.getByRole('tab', { name: 'Bearer 令牌', exact: true }).click()
+  await adding.getByLabel('令牌', { exact: true }).fill('fixture-token')
+  await adding.getByRole('button', { name: '保存', exact: true }).click()
+  await adding.waitFor({ state: 'detached' })
   const serverPage = panel.locator('[data-custom-server-page]')
-  await serverPage.getByRole('heading', { name: '添加 MCP 服务器' }).waitFor()
-  // The server's page stands in place of the Plugins page's title and tabs, under one crumb that names the tab.
-  const pageTitle = panel.getByRole('heading', { name: '插件', exact: true, level: 1 })
-  const installedTab = panel.getByRole('tab', { name: '已安装', exact: true })
-  const crumb = panel.getByRole('button', { name: '返回 连接器', exact: true })
-  expect(await crumb.textContent()).toBe('连接器')
-  expect(await pageTitle.count()).toBe(0)
-  expect(await installedTab.count()).toBe(0)
-  // The crumb is the way out of a started form, back to the tab's lists.
-  await serverPage.getByRole('textbox', { name: '名称', exact: true }).fill('started')
-  await crumb.click()
-  await serverPage.waitFor({ state: 'detached' })
-  await pageTitle.waitFor()
-  await installedTab.waitFor()
-  await section.getByText('还没有自定义服务器。').waitFor()
-  expect(await panel.getByRole('tab', { name: '连接器', exact: true }).getAttribute('aria-selected')).toBe('true')
 
-  await panel.getByRole('button', { name: '添加 MCP 服务器', exact: true }).click()
-  await serverPage.getByRole('textbox', { name: '名称', exact: true }).fill('fixture')
-  await serverPage.getByRole('textbox', { name: 'URL', exact: true }).fill(fixture.url)
-  await serverPage.getByRole('tab', { name: 'Bearer 令牌', exact: true }).click()
-  await serverPage.getByLabel('令牌', { exact: true }).fill('fixture-token')
-  await serverPage.getByRole('button', { name: '保存', exact: true }).click()
-  await serverPage.waitFor({ state: 'detached' })
-  const row = section.locator('[data-custom-server="fixture"]')
-  await row.getByText(fixture.url, { exact: true }).waitFor()
-  // A server without OAuth has no account, so its row shows no account status.
-  expect(await row.locator('[data-connector-account]').count()).toBe(0)
-  // The row names the token by its credential reference; the token itself is in credentials only.
+  // Saving selects the new server in the Connectors section as the first entry and switches to its edit page.
+  await serverPage.getByRole('heading', { name: '编辑 fixture' }).waitFor()
+  const urlInput = serverPage.getByRole('textbox', { name: 'URL', exact: true })
+  const editor = await urlInput.elementHandle()
+  await urlInput.fill(`${fixture.url}?draft`)
+  await connectorsSection.getByRole('button', { name: '添加 MCP 服务器', exact: true }).click()
+  await page.getByRole('menuitem', { name: '添加 MCP 服务器', exact: true }).click()
+  await adding.getByRole('button', { name: '关闭', exact: true }).click()
+  expect(await editor!.evaluate(element => element.isConnected)).toBe(true)
+  expect(await urlInput.inputValue()).toBe(`${fixture.url}?draft`)
+  await urlInput.fill(fixture.url)
+  for (const width of [1920, 1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    if (!await serverPage.isVisible()) await connectorsSection.getByRole('button', { name: 'fixture', exact: true }).click()
+    const geometry = await serverPage.evaluate((element) => {
+      const form = element.getBoundingClientRect()
+      const pane = element.closest('[class*="detailPane"]')!.getBoundingClientRect()
+      const content = element.closest('[data-plugin-section-detail]')!.parentElement!.getBoundingClientRect()
+      const fields = element.querySelector('label')!.getBoundingClientRect()
+      return {
+        width: form.width, paneWidth: pane.width, center: (form.left + form.right - pane.left - pane.right) / 2,
+        top: form.top - content.top, formWidth: fields.width, formInset: fields.left - form.left,
+      }
+    })
+    expect(geometry.width).toBe(Math.min(960, geometry.paneWidth - (width === 390 ? 40 : 80)))
+    expect(geometry.formWidth).toBe(geometry.width)
+    expect(geometry.formInset).toBe(0)
+    expect(Math.abs(geometry.center)).toBeLessThanOrEqual(0.5)
+    expect(geometry.top).toBe(width === 390 ? 20 : 44)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false)
+    expect(await editor!.evaluate(element => element.isConnected)).toBe(true)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const rowButton = connectorsSection.getByRole('button', { name: 'fixture', exact: true })
+  await rowButton.waitFor()
+  expect(await connectorsSection.locator('[data-enabled] > button').first().textContent()).toBe('fixture')
+  const row = rowButton.locator('..')
+  // A server without OAuth has no account section.
+  expect(await serverPage.locator('[data-connector-account]').count()).toBe(0)
   const added = {
     id: ROW,
     name: '@deepseek-ai/dsh-mcp-manager/server',
@@ -83,6 +107,7 @@ it('opens a server\'s page under the Plugins page\'s crumb, adds a remote server
   expect(await patched()).toEqual([added])
   expect(await home('.credentials.yaml')).toContain('MCP_FIXTURE_TOKEN: fixture-token')
 
+  await row.hover()
   const enabled = (checked: boolean) => row.getByRole('switch', { name: '启用 fixture', exact: true, checked })
   await enabled(true).click()
   await enabled(false).waitFor()
@@ -91,14 +116,13 @@ it('opens a server\'s page under the Plugins page\'s crumb, adds a remote server
   await enabled(true).waitFor()
   expect(await patched()).toEqual([added])
 
-  await row.getByRole('button', { name: 'fixture 的设置', exact: true }).click()
   await serverPage.getByRole('button', { name: '测试连接', exact: true }).click()
   await serverPage.getByText('连接成功，共 1 个工具').waitFor()
   expect(fixture.authorization).toContain('Bearer fixture-token')
 
   await serverPage.getByRole('button', { name: '删除', exact: true }).click()
   await page.getByRole('dialog', { name: '删除 fixture？' }).getByRole('button', { name: '删除', exact: true }).click()
-  await section.getByText('还没有自定义服务器。').waitFor()
+  await rowButton.waitFor({ state: 'detached' })
   expect(await patched()).toEqual([])
   // The removal deletes the token after the row, so the list can be empty before the token is gone.
   await expect.poll(() => home('.credentials.yaml'), { timeout: 10_000 }).not.toContain('MCP_FIXTURE_TOKEN')

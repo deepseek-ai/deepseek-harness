@@ -656,16 +656,28 @@ it('reads the account again when the user returns from the top-up view, and not 
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   const platform: PlatformBridge = { open: vi.fn(async () => {}), setBounds: vi.fn(async () => {}), close: vi.fn(async () => {}) }
   const operations = mount({ status: 'credential-stored', attempt: null }, en, undefined, platform)
+  const controls = document.createElement('div')
+  controls.dataset.windowControls = ''
+  controls.inert = false
+  const menu = document.createElement('div')
+  menu.inert = false
+  document.body.append(controls, menu)
+  onTestFinished(() => { controls.remove(); menu.remove() })
   // Opening the view enters the top-up page; leaving it is the user coming back to Settings.
   await act(async () => { fireEvent.click(screen.getByRole('link', { name: en.topUp })) })
   expect(platform.open).toHaveBeenCalledWith('top-up', expect.anything())
+  expect(controls.inert).toBe(false)
+  expect(menu.inert).toBe(true)
   expect(operations.refreshAccount).not.toHaveBeenCalled()
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: en.backToHarness })) })
+  expect(menu.inert).toBe(false)
   // The page leaves immediately and the account reads settle behind it.
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(operations.refreshAccount).toHaveBeenCalledOnce()
   await act(async () => { fireEvent.click(screen.getByRole('link', { name: en.usage })) })
   expect(platform.open).toHaveBeenCalledWith('usage', expect.anything())
+  expect(controls.inert).toBe(false)
+  expect(menu.inert).toBe(true)
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: en.backToHarness })) })
   // Usage changed nothing the account owns, so returning from it reads nothing.
   expect(operations.refreshAccount).toHaveBeenCalledOnce()

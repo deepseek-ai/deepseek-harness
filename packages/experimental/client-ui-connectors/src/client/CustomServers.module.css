@@ -5,6 +5,12 @@
   gap: 12px;
 }
 
+.page {
+  width: 100%;
+  max-width: var(--plugin-page-content-max, 960px);
+  margin-inline: auto;
+}
+
 /* The list keeps its distance from the official connectors above it; a server's page starts under the Plugins page's crumb. */
 .section {
   margin-top: 24px;
@@ -141,7 +147,17 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 640px;
+  max-width: var(--plugin-page-content-max, 960px);
+}
+
+.addDialog {
+  width: min(688px, 100%);
+  max-height: 100%;
+}
+
+.addDialogContent {
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .detailTitle {

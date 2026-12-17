@@ -75,7 +75,7 @@ describe('OpenInAppPathController gestures', () => {
 it('queries current handlers and carries an explicit application without changing the default gesture', async () => {
   const applications = [{ id: '/Applications/Music.app', name: 'Music', default: true, icon: null }]
   const query = vi.fn(async () => ({ ok: true as const, value: applications }))
-  const open = vi.fn(async () => ({ ok: true as const, value: { opened: true } }))
+  const open = vi.fn(async () => ({ ok: true as const, value: { opened: true as const } }))
   const controller = new OpenInAppPathController(remoteOf({ applications: query, open: open }))
   const signal = new AbortController().signal
   expect(await controller.applications('/file.mp3', signal)).toEqual(applications)

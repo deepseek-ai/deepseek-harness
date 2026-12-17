@@ -5,14 +5,14 @@ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
+import { RemoteError, type TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import type { ExecHostFace, ExecHostSnapshot } from '../src/client/controller.ts'
 import { ExecHostController } from '../src/client/controller.ts'
 import { inject, mountExecHost } from '../src/client/mount.ts'
 import { ExecHostOption } from '../src/client/ExecHostOption.tsx'
 import { ExecHostRow } from '../src/client/ExecHostRow.tsx'
-import type { ExecHostOptionState } from '../src/types.ts'
+import type { ExecHostOptionConnectProgress, ExecHostOptionState } from '../src/types.ts'
 
 const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-client-ui-exec-host', descriptors: [] }
 const STATE: ExecHostOptionState = {
@@ -23,7 +23,8 @@ const OTHER = 'session-two' as SessionId
 
 /** Narrow one entry's untyped inject result to the option's face. */
 function isOptionFace(value: Record<string, unknown>): value is Record<string, unknown> & ExecHostFace {
-  return typeof value.ensure === 'function' && typeof value.listDirectories === 'function'
+  return typeof value.ensure === 'function' && typeof value.connect === 'function'
+    && typeof value.listDirectories === 'function'
     && typeof value.select === 'function' && typeof value.clear === 'function'
     && typeof value.hooks === 'object' && value.hooks !== null && 'execHost' in value.hooks
 }
@@ -60,6 +61,7 @@ function namespace() {
       { ok: true as const, value: { host: handle, cwd } }
     )),
     clearSelection: vi.fn(async (_sessionId: SessionId) => ({ ok: true as const, value: undefined })),
+    connect: vi.fn(async function* (): AsyncGenerator<ExecHostOptionConnectProgress> {}),
     listDirectories: vi.fn(async (_handle: string, path: string | undefined) => ({
       ok: true as const, value: { path: path ?? '/home/build', root: '/', home: '/home/build', crumbs: [], directories: [], truncated: false },
     })),
@@ -173,6 +175,40 @@ it('reads the state through the Client Remote service', async () => {
   expect(snapshot.hooks.execHost.getSnapshot()).toEqual({ status: 'ready', state: STATE })
   await expect(snapshot.listDirectories('build', '/srv/app', new AbortController().signal)).resolves.toMatchObject({
     ok: true, value: { path: '/srv/app' },
+  })
+})
+
+it('passes the progress of a connection on in order and answers how its stream ended', async () => {
+  const ctx = new Context()
+  onTestFinished(async () => { await ctx.fiber.dispose() })
+  const face = namespace()
+  new TestRemote(ctx, { execHostOption: face })
+  const { connect } = new ExecHostController(ctx, SESSION).face()
+  const signal = new AbortController().signal
+  const reported: ExecHostOptionConnectProgress[] = []
+  const onProgress = (progress: ExecHostOptionConnectProgress): void => { reported.push(progress) }
+
+  face.connect.mockImplementationOnce(async function* () {
+    yield { kind: 'stage', stage: 'node' }
+    yield { kind: 'log', line: 'warn: slow mirror' }
+  })
+  await expect(connect('build', signal, onProgress)).resolves.toEqual({ ok: true, value: undefined })
+  expect(face.connect).toHaveBeenCalledWith('build', signal)
+  expect(reported).toEqual([{ kind: 'stage', stage: 'node' }, { kind: 'log', line: 'warn: slow mirror' }])
+
+  // A failure the Host coded arrives as it was thrown, after the progress before it.
+  const failure = new RemoteError('execHostOption/unavailable', 'no Node', { host: 'build', reason: 'nodeBootstrapFailed' })
+  face.connect.mockImplementationOnce(async function* () {
+    yield { kind: 'log', line: 'error: no Node' }
+    throw failure
+  })
+  await expect(connect('build', signal, onProgress)).resolves.toEqual({ ok: false, error: failure })
+  expect(reported.at(-1)).toEqual({ kind: 'log', line: 'error: no Node' })
+
+  // A stream that ends any other way, such as a lost carrier, is an internal failure.
+  face.connect.mockImplementationOnce(async function* () { throw new Error('carrier lost') })
+  await expect(connect('build', signal, onProgress)).resolves.toMatchObject({
+    ok: false, error: { code: 'gateway/internal', message: 'Error: carrier lost' },
   })
 })
 

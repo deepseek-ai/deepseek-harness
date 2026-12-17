@@ -146,6 +146,8 @@ function mount(
     nestedSubagent?: boolean
     /** A composer block another plugin raised for this session. */
     composerBlock?: { reason: string }
+    /** What a registered mark of the workspace control renders; absent while no mark is registered. */
+    workspaceMark?: ReactNode
     /** Mutable view ledger used by registration-order regressions. */
     viewTabs?: ViewTab[]
     /** Persisted ids of unpinned View tabs. */
@@ -347,6 +349,8 @@ function mount(
         />
       )
     }
+    // The mark list sits inside a button, so its outlet is an inline element.
+    if (key === 'conversation.hero.workspace.mark') return <span data-testid={`view-${key}`}>{options.workspaceMark}</span>
     return <div data-testid={`view-${opts?.only ?? key}`} />
   }) as ConversationContentProps['renderSlot']
   const renderSlotChain = ((_key, _owner, opts) => (
@@ -385,6 +389,7 @@ function mount(
       ...allowAllAccess,
       useProjection: (() => undefined),
       useComposerBlock: select => select(options.composerBlock),
+      useWorkspaceMark: select => select('workspaceMark' in options),
       useInput,
       inputActions,
       renderSlot,
@@ -974,6 +979,68 @@ describe('ConversationRoot resident composer', () => {
     // choices are only open before the first message.
     expect(b.slotCalls).toContain('conversation.hero.agentPreset')
     expect(b.slotCalls).toContain('conversation.hero.options')
+  })
+
+  it('keeps the workspace control the element it is today while no mark is registered', () => {
+    const b = mount(sessionSnapshotOf({ blank: true }))
+    const chip = b.view.getByRole('button', { name: '选择工作区' })
+    expect(b.slotCalls).not.toContain('conversation.hero.workspace.mark')
+    // The button's own attributes and its three children: nothing names or holds a mark.
+    expect(chip.getAttributeNames().sort()).toEqual(['aria-expanded', 'aria-haspopup', 'aria-label', 'class', 'type'])
+    expect([...chip.children].map(child => child.tagName.toLowerCase())).toEqual(['svg', 'span', 'svg'])
+    expect(chip.textContent).toBe('one')
+    expect(chip.tabIndex).toBe(0)
+  })
+
+  it('seats registered marks inside the workspace control before its folder, and starts its name with their text', () => {
+    const b = mount(sessionSnapshotOf({ blank: true }), undefined, undefined, { workspaceMark: <span>Build machine</span> })
+    const chip = b.view.getByRole('button', { name: 'Build machine 选择工作区' })
+    const marks = within(chip).getByTestId('view-conversation.hero.workspace.mark')
+    // One control: the marks are content of the button, in a seat without a box, before the folder icon.
+    expect([...chip.children].map(child => child.tagName.toLowerCase())).toEqual(['span', 'svg', 'span', 'svg'])
+    expect(chip.firstElementChild).toBe(marks.parentElement)
+    expect(chip.getAttribute('aria-labelledby')).toBe(`${marks.parentElement!.id} ${chip.id}`)
+    expect(chip.getAttribute('aria-label')).toBe('选择工作区')
+    expect(chip.querySelectorAll('button, [tabindex]')).toHaveLength(0)
+    // A click anywhere in it, also on a mark, is the control's one action.
+    fireEvent.click(within(chip).getByText('Build machine'))
+    expect(chip.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('keeps the workspace control\'s own name when the registered marks render nothing for this Session', () => {
+    const b = mount(sessionSnapshotOf({ blank: true }), undefined, undefined, { workspaceMark: null })
+    const chip = b.view.getByRole('button', { name: '选择工作区' })
+    expect(b.slotCalls).toContain('conversation.hero.workspace.mark')
+    expect(chip.textContent).toBe('one')
+  })
+
+  it('shows no mark on the placeholder control, and none while a picked workspace waits for its Session', async () => {
+    const mark = <span>Build machine</span>
+    // No Session yet: the control is the placeholder, which names no workspace to mark.
+    const cold = mount(sessionSnapshotOf(), [], undefined, { sessionId: undefined, workspaceMark: mark })
+    expect(cold.slotCalls).not.toContain('conversation.hero.workspace.mark')
+    cold.view.unmount()
+    // A blank Session whose workspace is gone from the list shows the placeholder as well.
+    const orphan = mount(sessionSnapshotOf({ blank: true }), [], undefined, { workspaceMark: mark })
+    expect(orphan.slotCalls).not.toContain('conversation.hero.workspace.mark')
+    orphan.view.unmount()
+
+    // A picked workspace is named at once, before the Session moves into it: the mark describes the Session it
+    // would leave, so it goes until the move settles.
+    const pending = new Promise<void>(() => {})
+    const b = mount(
+      sessionSnapshotOf({ blank: true }),
+      [{ ...workspace('one'), sessionIds: [SID] }, workspace('second')],
+      vi.fn<WorkspaceSelectedHandler>(async () => { await pending }),
+      { workspaceMark: mark },
+    )
+    expect(b.view.getByRole('button', { name: 'Build machine 选择工作区' })).toBeTruthy()
+    fireEvent.click(b.view.getByRole('button', { name: 'Build machine 选择工作区' }))
+    const owner = b.pickerOwner() as { onPick(id: WorkspaceId): void }
+    await act(async () => { owner.onPick(wid('second')); await Promise.resolve() })
+    const chip = b.view.getByRole('button', { name: '选择工作区' })
+    expect(chip.textContent).toBe('second')
+    expect(within(chip).queryByText('Build machine')).toBeNull()
   })
 
   it('seats the New Session options after the agent-preset chip, and only for a Session', () => {

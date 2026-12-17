@@ -3,7 +3,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type { Agent } from '@deepseek-ai/dsh-agent'
+// Declares `ctx.agents`.
+import type {} from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { ROOT_AGENT_NAME } from '@deepseek-ai/dsh-subagent'
 import type { SubagentDescendantListEntry } from '@deepseek-ai/dsh-subagent'
@@ -19,13 +20,13 @@ interface ListAgentsEntry {
 }
 
 /** Report turn activity without exposing whether the child is loaded. */
-function statusOf(agents: { get(id: SessionId): Agent | undefined }, id: SessionId): 'running' | 'inactive' {
+function statusOf(agents: Pick<Context['agents'], 'get'>, id: SessionId): 'running' | 'inactive' {
   return agents.get(id)?.status === 'running' ? 'running' : 'inactive'
 }
 
 /** Project one service row into the model-facing entry, or omit a one-shot or external child. */
 function project(
-  agents: { get(id: SessionId): Agent | undefined },
+  agents: Pick<Context['agents'], 'get'>,
   entry: SubagentDescendantListEntry,
 ): ListAgentsEntry | undefined {
   const name = entry.path ?? entry.id

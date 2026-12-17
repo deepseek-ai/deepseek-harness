@@ -7,7 +7,7 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-桌面埋点遵循[产品采集策略](../../client/product-analytics/README.zh.md)及其动态应用配置，不包含 Web 使用情况。
+桌面端和 Web 交互遵循[产品采集策略](../../client/product-analytics/README.zh.md)。
 
 ## 概述
 

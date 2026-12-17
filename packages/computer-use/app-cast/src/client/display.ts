@@ -1,5 +1,5 @@
 /** Attach a capture's receive channel to the element a preview panel draws it in. */
-import type { FrameForwardingClient } from '@deepseek-ai/dsh-frame-forwarding/client'
+import type { FrameForwardingClient, FrameRx } from '@deepseek-ai/dsh-frame-forwarding/client'
 import type { AppCastMedia } from '../types.ts'
 
 /**
@@ -7,7 +7,7 @@ import type { AppCastMedia } from '../types.ts'
  * @param element Element the frames fill.
  * @param media Transport the capture's Host issued.
  * @param failed Receives the message of a failure that ends the display.
- * @returns Detach: unmount the frames and close the channel.
+ * @returns Detach the video while the Host retains the capture.
  */
 export type AttachDisplay = (element: HTMLElement, media: AppCastMedia, failed: (message: string) => void) => () => void
 
@@ -23,8 +23,19 @@ function messageOf(error: unknown): string {
  * @returns The attach operation.
  */
 export function frameAttacher(frames: FrameForwardingClient, report: (error: unknown) => void): AttachDisplay {
+  // Unmount queues an invisible viewport. Closing the receiver here would cancel that update.
+  const receivers = new Map<AppCastMedia['rx'], FrameRx>()
   return (element, media, failed) => {
-    const rx = frames.connect(media.rx)
+    let rx = receivers.get(media.rx)
+    if (!rx) {
+      const channel = frames.connect(media.rx)
+      receivers.set(media.rx, channel)
+      void channel.closed.then(() => {
+        receivers.delete(media.rx)
+        return channel.close()
+      }).catch(report)
+      rx = channel
+    }
     const unsubscribe = rx.onEvent((event) => {
       if (event.kind === 'failure') failed(event.error)
       else if (event.kind === 'error') report(event.error)
@@ -36,7 +47,6 @@ export function frameAttacher(frames: FrameForwardingClient, report: (error: unk
     return () => {
       unmount?.()
       unsubscribe()
-      void rx.close().catch(report)
     }
   }
 }

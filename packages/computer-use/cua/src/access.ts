@@ -359,7 +359,10 @@ export class CuaAccess extends TypertRemoteService {
  * @param options Native transport and profile persistence.
  * @returns Consent selection, guarded dispatch, selected-application lookup, and task cleanup capabilities.
  */
-export function installCuaAccess(ctx: Context, options: ControlOptions): Pick<ApplicationAccess, 'select' | 'run' | 'readCached' | 'selectedApplication' | 'forget' | 'dispose'> {
+export function installCuaAccess(
+  ctx: Context,
+  options: ControlOptions,
+): Pick<ApplicationAccess, 'confirmFirstUse' | 'select' | 'run' | 'readCached' | 'selectedApplication' | 'forget' | 'dispose'> {
   const policy = new ApplicationAccess(ctx, options)
   const lifetime = new AbortController()
   let client: NativeClient | undefined
@@ -389,6 +392,13 @@ export function installCuaAccess(ctx: Context, options: ControlOptions): Pick<Ap
     await client?.dispose()
   }, 'cua-access.dispose')
   new CuaAccess(ctx, policy, control, options.permissionParameters, options.systemInputBlocked, options.systemInputEntry)
-  return { select: policy.select.bind(policy), run: policy.run.bind(policy), readCached: policy.readCached.bind(policy),
-    selectedApplication: policy.selectedApplication.bind(policy), forget: policy.forget.bind(policy), dispose }
+  return {
+    confirmFirstUse: policy.confirmFirstUse.bind(policy),
+    select: policy.select.bind(policy),
+    run: policy.run.bind(policy),
+    readCached: policy.readCached.bind(policy),
+    selectedApplication: policy.selectedApplication.bind(policy),
+    forget: policy.forget.bind(policy),
+    dispose,
+  }
 }

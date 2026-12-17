@@ -954,20 +954,11 @@ describe('fork', () => {
     )))
     const onCreated = vi.fn<(childId: SessionId) => void>()
 
-    const failure = await b.svc.fork({ sessionId: sid('source'), origin: 'side', onCreated }).catch((error: unknown) => error)
+    const failure = await b.svc.fork({ sessionId: sid('source'), onCreated }).catch((error: unknown) => error)
 
     expect(failure).toBeInstanceOf(SessionForkError)
     expect(onCreated).toHaveBeenCalledExactlyOnceWith(sid('child'))
-    expect(b.svc.list.getSnapshot().byId[sid('child')]).toMatchObject({ id: 'child', origin: 'side', parentId: 'source' })
-  })
-
-  it('forwards a side origin to the Remote request', async ({ bench }) => {
-    const b = bench()
-    b.mock.remote.session.fork.mockResolvedValueOnce(ok({ sessionId: sid('child') }))
-
-    await expect(b.svc.fork({ sessionId: sid('source'), origin: 'side' })).resolves.toBe(sid('child'))
-
-    expect(b.mock.remote.session.fork).toHaveBeenCalledExactlyOnceWith({ sessionId: sid('source'), origin: 'side' })
+    expect(b.svc.list.getSnapshot().byId[sid('child')]).toMatchObject({ id: 'child' })
   })
 
   it('preserves the Host migration refusal without creating or opening a Session', async ({ bench }) => {

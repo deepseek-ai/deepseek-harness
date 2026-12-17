@@ -4,11 +4,11 @@
 
 自动电脑操作让智能体能够按照你的指令，在 macOS 和 Windows 的桌面应用中完成任务。模型会根据应用窗口中显示的内容，判断在哪里点击、输入什么文字或何时滚动页面；DeepSeek Harness（DSH）在你的电脑上执行这些操作，并将结果返回给模型，以便它决定下一步。
 
-DSH 内置了自动电脑操作功能，默认关闭。如果想把这项能力通过 MCP 接入 Claude Code、Cursor 或 VS Code 等其他应用，请参阅[自动电脑操作 MCP](./computer-use-mcp.zh.md)。
+如果想把这项能力通过 MCP 接入 Claude Code、Cursor 或 VS Code 等其他应用，请参阅[自动电脑操作 MCP](./computer-use-mcp.zh.md)。
 
 ## 目录
 
-- [开启自动电脑操作](#enable-computer-use)
+- [开启或关闭自动电脑操作](#enable-computer-use)
 - [让智能体执行任务](#give-the-agent-a-task)
 - [使用建议与偏好设置](#usage-tips-and-preferences)
 - [从源码构建：权限与安全设置](#building-from-source-permissions-and-security)
@@ -16,11 +16,11 @@ DSH 内置了自动电脑操作功能，默认关闭。如果想把这项能力�
 - [进一步了解](#further-exploration)
 
 <a id="enable-computer-use"></a>
-## 开启自动电脑操作
+## 开启或关闭自动电脑操作
 
-在侧栏打开**插件**，在**内置插件配置**下开启**自动电脑操作**。
+自动电脑操作默认开启。你可以在侧栏打开**插件**，在**内置插件配置**下开启或关闭**自动电脑操作**。
 
-![在内置插件配置中开启自动电脑操作](computer-use-enable.zh.png)
+![在内置插件配置中开启或关闭自动电脑操作](computer-use-enable.zh.png)
 
 在 **macOS** 上，打开**自动电脑操作**插件详情页，在**系统权限**下依次授予两项权限：
 

@@ -179,25 +179,18 @@ def test_live_smoke_rejects_unrelated_tool_without_exact_receipt(
     assert live_smoke.closed
 
 
-@pytest.mark.parametrize(
-    ("prompt_name", "expected"),
-    [
-        ("SNAPSHOT_DIRECT_CHILD_PROMPT", "DIRECT_CHILD_OK"),
-        ("SNAPSHOT_WORKFLOW_CHILD_PROMPT", "WORKFLOW_CHILD_OK"),
-    ],
-)
-def test_child_prompt_precedes_runtime_context(prompt_name: str, expected: str) -> None:
+def test_child_prompt_precedes_runtime_context() -> None:
     chunks = SMOKE["completion_chunks"]({
         "messages": [
             {"role": "user", "content": [
-                {"type": "text", "text": SMOKE[prompt_name]},
+                {"type": "text", "text": SMOKE["SNAPSHOT_DIRECT_CHILD_PROMPT"]},
                 {"type": "text", "text": "Current runtime context"},
             ]},
         ],
     })
 
     assert any(
-        chunk.get("delta", {}).get("text") == expected
+        chunk.get("delta", {}).get("text") == "DIRECT_CHILD_OK"
         for chunk in chunks
     )
 

@@ -90,6 +90,26 @@ export interface DirectoryFlowOwnerProps {
   onError: (message: string) => void
 }
 
+/** Owner share of one action in the header of the sidebar's browsing region. */
+export interface WorkspaceHeaderActionOwnerProps {
+  /**
+   * True while the region's directory flow is open or a directory is being adopted. The action disables its control
+   * meanwhile, so one interaction that adds a workspace runs at a time.
+   */
+  busy: boolean
+  /**
+   * Add a workspace for an existing directory of this machine the action obtained by its own means (absolute host
+   * path), as the region does for a directory its own picker returns: the Workspace is created, or found when the
+   * directory already is one, and a new Session opens in it. `busy` is true until the Host answers. One interaction
+   * adds a workspace at a time, so a call is refused while the region's directory flow is open or a directory is
+   * being adopted, whether or not `busy` has reached the action yet.
+   * @returns true once the Workspace was added and its Session requested. False in two cases: the Host refused the
+   *   directory, which the region's folder-error dialog shows without a retry; or the call was refused and changed
+   *   nothing, because another interaction is in progress or the region is not rendered. The promise never rejects.
+   */
+  addWorkspace: (path: string) => Promise<boolean>
+}
+
 /** Owner share of one Session row action occurrence: the row the action belongs to. */
 export interface SessionRowOwnerProps {
   /** Session the row shows. */
@@ -147,6 +167,49 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'conversation.hero.workspace.directoryFlow': { kind: 'single'; scope: 'root'; owner: DirectoryFlowOwnerProps }
     /** Directory-flow hole under the sidebar browsing region (declared by the WorkspaceBrowser entry). */
     'sidebar.workspaces.directoryFlow': { kind: 'single'; scope: 'root'; owner: DirectoryFlowOwnerProps }
+    /**
+     * Actions in the header of the sidebar's browsing region, immediately after its "Add workspace" button: one
+     * more way to add a workspace, such as a folder that is not picked on this machine. An entry owns its control
+     * and every dialog it opens, and adds a workspace through `addWorkspace` of its owner props. It renders one
+     * button and nothing else in the header: the shared `Button` holding a 16px icon, with an `aria-label`, inside
+     * the shared `Tooltip` (`side="bottom"`, `delayMs={500}`, `portal`), disabled while `busy`. The header gives
+     * the button the size, color, hover fill, and focus ring of its own buttons. An entry's dialogs leave the
+     * header through a portal. An entry does not create a Workspace or open a Session by another route, which
+     * would skip the region's busy state and error dialog.
+     *
+     * The header has room for one action: beside it the section's label keeps the 45% of the header it is limited
+     * to. Each further action takes 32px from the label, which shortens to an ellipsis. At the narrowest sidebar,
+     * 264px, two actions leave the label 76px, three 44px, and four 12px; a fifth does not fit the header.
+     *
+     * The wide sidebar renders the list, and hides it with the header's own buttons while the search is expanded;
+     * the collapsed rail does not render it. While no entry is registered the header's markup is the one it has
+     * without this list, and while no entry renders content the header is laid out as it is without the list.
+     * @example
+     * return {
+     *   inject: ['slots'],
+     *   apply(ctx) {
+     *     // import { Button, IconFolderOpenOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+     *     const label = 'Add a shared folder' // Localize in the contributing package.
+     *     ctx.slots.inject('sidebar.workspaces.header.action', () => ctx.slots.register(
+     *       { name: 'sidebar.workspaces.header.action', id: 'add-shared-folder', order: 100 },
+     *       ({ busy, addWorkspace }) => React.createElement(
+     *         Tooltip,
+     *         { label, side: 'bottom', delayMs: 500, portal: true },
+     *         React.createElement(
+     *           Button,
+     *           {
+     *             'aria-label': label,
+     *             'disabled': busy,
+     *             'onClick': () => { void addWorkspace('/srv/shared') },
+     *           },
+     *           React.createElement(IconFolderOpenOutlineRegular, { size: 16 }),
+     *         ),
+     *       ),
+     *     ))
+     *   },
+     * }
+     */
+    'sidebar.workspaces.header.action': { kind: 'list'; scope: 'root'; owner: WorkspaceHeaderActionOwnerProps }
     /**
      * Directory-flow hole under every `workspace.picker` Factory occurrence
      * (declared by the Factory definition). A directory-picker package
@@ -280,6 +343,8 @@ export type WorkspaceBrowserInjected = {
   /** Dismiss the settled Workspace dialog. */
   settleWorkspaceAction: () => void
   hooks: DirectoryPickingInjected['hooks'] & {
+    /** Number of entries in the header's action list; the header renders the list only while it holds one. */
+    headerActionCount: HostObservable<number>
     workspaceActionRequest: HostObservable<WorkspaceActionRequest | null>
     /** Instance id of the element that opened the shared context menu. */
     contextMenuOpener: HostObservable<string | null>
@@ -541,6 +606,7 @@ export type WorkspaceBrowserProps =
   & PropsRenderFactories
   & PropsRenderSlots<
     | 'sidebar.workspaces.directoryFlow'
+    | 'sidebar.workspaces.header.action'
     | 'sidebar.workspaces.session.row.action'
     | 'sidebar.session.row.trailing'
     | 'sidebar.session.row.leading'

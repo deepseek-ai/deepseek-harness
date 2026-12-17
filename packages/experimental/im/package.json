@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-im",
   "description": "Platform-neutral IM host: intake, message store, im/message waterfall, hosted sessions, send funnel and output renderers",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.3",
   "publishConfig": {
     "access": "public"
   },
@@ -84,6 +84,7 @@
     "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*"
   },
   "dependencies": {
+    "@deepseek-ai/cordis-plugin-im-markdown": "workspace:~",
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "zod": "4.6.6"

@@ -59,9 +59,26 @@ describe('QQ chat addressing', () => {
     expect(parseChatId('user:DD8246C6')).toEqual({ kind: 'user', id: 'DD8246C6' })
   })
 
-  it('rejects ids that are not group:/user:', () => {
-    for (const value of ['FBB1D912', 'chat:abc', 'group:', ':abc', 'guild:123']) {
-      expect(() => parseChatId(value)).toThrow(/group:<group_openid>/)
+  it('rejects ids that are not group:/user: and thread-derived ids with PlatformError(invalid, published: no)', () => {
+    for (const value of [
+      'FBB1D912',
+      'chat:abc',
+      'group:',
+      ':abc',
+      'guild:123',
+      'group:FBB1D912#ROBOT1.0_root',
+      'user:DD8246C6#ROBOT1.0_root',
+      'group:FBB1D912#',
+    ]) {
+      let thrown: unknown
+      try {
+        parseChatId(value)
+      } catch (error) {
+        thrown = error
+      }
+      expect(thrown).toBeInstanceOf(PlatformError)
+      expect(thrown).toMatchObject({ kind: 'invalid', published: 'no' })
+      expect((thrown as Error).message).toMatch(/group:<group_openid>/)
     }
   })
 

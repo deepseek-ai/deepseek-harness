@@ -360,12 +360,12 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
 
   return <>
     <aside ref={panelRef} tabIndex={-1} className={css.detail} id={id} aria-busy={pending || deletingTask}
-      aria-label={t(task === undefined ? 'host.manualCreate' : 'detail.label')}
+      aria-label={t(task === undefined ? 'host.createTitle' : 'detail.label')}
       onKeyDown={(event) => {
         if (pending && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation() }
       }}>
-      <div className={css.detailTabsBar}>
-        {task === undefined ? <h2 className={css.createTitle}>{t('host.manualCreate')}</h2>
+      <div className={clsx(css.detailTabsBar, task === undefined && css.createBar)}>
+        {task === undefined ? <h2 className={css.readonlyName}>{t('host.createTitle')}</h2>
           : <div className={css.detailTabs} role="tablist" aria-label={t('detail.tabs')}>
             {(['rule', 'records'] as const).map(value => <button key={value} type="button" role="tab"
               id={`${id}-${value}-tab`} aria-controls={`${id}-${value}-panel`} tabIndex={tab === value ? 0 : -1}
@@ -454,7 +454,7 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
       {(tab === 'rule' || dirty) && <footer className={css.saveFooter}>
         <span className={css.saveNotice}>{dirty ? t('rule.unsaved') : ''}</span>
         <Button disabled={nativeHold || task !== undefined && !dirty && failure === null} aria-disabled={actionHold || undefined}
-          onClick={cancelEdits}>{t('rule.cancel')}</Button>
+          onClick={cancelEdits}>{t(task === undefined ? 'host.cancelCreate' : 'rule.cancel')}</Button>
         <Button variant="primary" disabled={busy || !dirty || !valid || failure === 'host.conflict'
           || task !== undefined && (!props.authoritative || executionActive)}
         onClick={submit}>{t(saving ? task === undefined ? 'host.creating' : 'rule.saving' : task === undefined ? 'host.create' : 'rule.save')}</Button>

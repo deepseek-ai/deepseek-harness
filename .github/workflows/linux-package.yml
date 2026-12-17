@@ -1,12 +1,45 @@
-name: Package Desktop · Linux x64 · test/nightly
+name: Package Desktop · Linux · x64
 
 on:
   workflow_dispatch:
     inputs:
-      test_release_id:
-        description: '测试 release ID：32 位小写十六进制；留空只检查 runner；连续升级使用同一专用 ID'
+      source_ref:
+        description: '打包源码：test 支持仓库内分支或 dsh-v* tag；production 仅支持 master 或 dsh-v* tag；源码须包含 CI 适配脚本'
         type: string
+        default: master
+        required: true
+      preset:
+        description: '打包环境：选择机器上的 test 或 production 配置；同时决定后续发布环境'
+        type: choice
+        options: [test, production]
+        default: test
+        required: true
+      update_channel:
+        description: '升级通道：包内渠道标记（stable、develop 或 nightly，与版本后缀无关；不自动改变用户选择或解锁 nightly）'
+        type: choice
+        options: [stable, develop, nightly]
+        default: stable
+        required: true
+      version_mode:
+        description: '版本模式：default 按环境自动选择（test 取 build-number，production 取 follow-dsh）；follow-dsh 跟随 dsh 包版本号；build-number 自动追加构建编号；manual 手填'
+        type: choice
+        options: [default, follow-dsh, build-number, manual]
+        default: default
+        required: true
+      build_version:
+        description: '手动版本号：仅 manual 时填写完整版本；须为产品原版本或受支持的预发布后缀'
+        type: string
+        default: ''
         required: false
+      test_release_id:
+        description: '测试 release ID：32 位小写十六进制随机前缀（非鉴权）；留空使用机器默认值，连续升级测试须保持相同值'
+        type: string
+        default: ''
+        required: false
+      runner_check_only:
+        description: '仅检查 runner 和可用内存，跳过打包'
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -15,7 +48,7 @@ env:
 
 jobs:
   runner-check:
-    if: inputs.test_release_id == ''
+    if: inputs.runner_check_only
     concurrency:
       group: ci4web-package
       queue: max
@@ -30,7 +63,7 @@ jobs:
           free -h
 
   package:
-    if: inputs.test_release_id != ''
+    if: ${{ !inputs.runner_check_only }}
     permissions:
       contents: read
     concurrency:
@@ -47,16 +80,20 @@ jobs:
     env:
       DSH_DESKTOP_TARGET_PLATFORM: linux
       DSH_DESKTOP_TARGET_ARCH: x64
-      DSH_PACKAGING_PRESET: test
-      DSH_DESKTOP_UPDATE_CHANNEL: nightly
+      DSH_PACKAGING_PRESET: ${{ inputs.preset }}
+      DSH_DESKTOP_UPDATE_CHANNEL: ${{ inputs.update_channel }}
       DSH_TELEMETRY_DISABLED: '1'
-      PACKAGE_VERSION_MODE: build-number
-      PACKAGE_SOURCE_REF: ${{ github.ref_name }}
+      PACKAGE_VERSION_MODE: ${{ inputs.version_mode }}
+      PACKAGE_BUILD_VERSION: ${{ inputs.build_version }}
+      PACKAGE_SOURCE_REF: ${{ inputs.source_ref }}
       PACKAGE_TEST_RELEASE_ID: ${{ inputs.test_release_id }}
     steps:
       - uses: actions/checkout@v7.0.1
+        id: checkout
         with:
           persist-credentials: false
+          clean: true
+          ref: ${{ inputs.source_ref }}
       - name: Configure persistent package caches
         env:
           CACHE_ROOT: ${{ runner.tool_cache }}/dsh-desktop-package-cache
@@ -70,12 +107,30 @@ jobs:
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: '^24.22.3'
+      - name: Validate selected source and adapter support
+        run: >-
+          node -e "const fs=require('node:fs'); const ref=process.env.PACKAGE_SOURCE_REF;
+          const cp=require('node:child_process'); const preset=process.env.DSH_PACKAGING_PRESET;
+          if(!['test','production'].includes(preset)) throw Error('Unknown packaging preset');
+          const tag=/^dsh-v[0-9][0-9A-Za-z.-]*$/.test(ref);
+          if(preset==='production' && ref!=='master' && !tag) throw Error('Production source must be master or dsh-v*');
+          if(tag) {
+          const v=JSON.parse(fs.readFileSync('package.json','utf8')).version;
+          if(ref!=='dsh-v'+v) throw Error('Source tag must match product version');
+          const tagged=cp.execFileSync('git',['rev-parse','--verify','refs/tags/'+ref+'^{commit}'],{encoding:'utf8'}).trim();
+          const head=cp.execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+          if(tagged!==head) throw Error('Checkout does not match source tag');
+          } else {
+          const branch=cp.execFileSync('git',['rev-parse','--abbrev-ref','HEAD'],{encoding:'utf8'}).trim();
+          if(branch==='HEAD' || branch!==ref || ref.startsWith('refs/')) throw Error('Select a branch in this repository, not a SHA or PR ref');
+          }
+          if(!fs.readFileSync('apps/desktop/scripts/retain-desktop-ci.ts','utf8').includes('--check-runner')) throw Error('Source lacks independent Desktop artifact archival support; select a newer source');
+          if(!fs.readFileSync('apps/desktop/scripts/desktop-ci-version.mjs','utf8').includes('PACKAGE_VERSION_MODE')) throw Error('Source lacks Desktop channel/version CI support; select a newer release');"
       - run: pnpm install --frozen-lockfile
-      - name: Check original machine and resolve test build version
+      - name: Check original machine and resolve build version
         env:
           DESKTOP_PUBLISH_RUNNERS: ${{ vars.DESKTOP_PUBLISH_RUNNERS }}
         run: |
-          [[ "$PACKAGE_TEST_RELEASE_ID" =~ ^[0-9a-f]{32}$ ]]
           node --import tsx apps/desktop/scripts/retain-desktop-ci.ts --check-runner
           node --input-type=module <<'JS'
           import { appendFileSync, readFileSync } from 'node:fs'
@@ -83,13 +138,15 @@ jobs:
           const product = JSON.parse(readFileSync('apps/desktop/package.json', 'utf8'))
           appendFileSync(process.env.GITHUB_ENV, 'PACKAGE_VERSION=' + desktopCiVersion(process.env, product.version) + '\n')
           JS
+      - name: Check packaging configuration and toolchain
+        run: pnpm run package:desktop:linux:x64 --check --build-version "$PACKAGE_VERSION"
       - name: Build official AppImage
         run: pnpm run package:desktop:linux:x64 --build-version "$PACKAGE_VERSION"
       - name: Verify and retain package on the original runner
         id: retained
         env:
           DESKTOP_PUBLISH_RUNNERS: ${{ vars.DESKTOP_PUBLISH_RUNNERS }}
-          PACKAGE_SOURCE_SHA: ${{ github.sha }}
+          PACKAGE_SOURCE_SHA: ${{ steps.checkout.outputs.commit }}
         run: node --import tsx apps/desktop/scripts/retain-desktop-ci.ts
 
   upload-artifact:
@@ -102,7 +159,7 @@ jobs:
       DESKTOP_RETAINED_DIRECTORY: ${{ needs.package.outputs.directory }}
       DESKTOP_PACKAGE_ATTEMPT: ${{ needs.package.outputs.attempt }}
       DESKTOP_PACKAGE_RUNNER: ${{ needs.package.outputs.runner-name }}
-      DESKTOP_ARCHIVE_NAME: linux-x64-test-nightly-${{ github.run_id }}-${{ needs.package.outputs.attempt }}.zip
+      DESKTOP_ARCHIVE_NAME: linux-x64-${{ inputs.preset }}-${{ inputs.update_channel }}-${{ github.run_id }}-${{ needs.package.outputs.attempt }}.zip
     steps:
       - uses: actions/checkout@v7.0.1
         with:

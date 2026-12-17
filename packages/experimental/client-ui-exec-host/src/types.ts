@@ -55,12 +55,21 @@ export interface ExecHostOptionState {
   readonly selection: ExecHostOptionSelection | null
 }
 
+/** A stage an opening connection enters, as the execution-host registry names it. */
+export type ExecHostOptionConnectStage = 'connect' | 'platform' | 'node' | 'daemon' | 'ripgrep' | 'start'
+
+/** One progress item of an opening connection: a stage it entered, or one line of its diagnostic log. */
+export type ExecHostOptionConnectProgress =
+  | { readonly kind: 'stage'; readonly stage: ExecHostOptionConnectStage }
+  /** A warning or error line starts with its level. */
+  | { readonly kind: 'log'; readonly line: string }
+
 /** Setup and connection failures for which the option can offer specific recovery instructions. */
 export type ExecHostOptionUnavailableReason = 'unreachable' | 'nodeNotFound' | 'nodeUnsupported' | 'nodeBootstrapFailed' | 'sshDependencyMissing'
   | 'sshHostKeyUntrusted' | 'daemonIncompatible' | 'bootstrapFailed'
 
-/** Reasons the tool-exec-host service refuses a selection, each with its own recovery instructions. */
-export type ExecHostOptionRefusedReason = 'sessionLocked' | 'invalidSelection' | 'aliasConflict'
+/** Reason the exec-host-policy service refuses a selection: the Session has used the worktree plugin. */
+export type ExecHostOptionRefusedReason = 'sessionLocked'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {

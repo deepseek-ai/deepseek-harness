@@ -1,14 +1,11 @@
 {
-  "extends": "../../../tsconfig.base.json",
-  "compilerOptions": { "rootDir": "src", "outDir": "lib/types" },
-  "include": ["src"],
+  "files": [],
   "references": [
-    { "path": "../../../vendor/cordis" },
-    { "path": "../../../vendor/schemastery" },
-    { "path": "../../util/error" },
-    { "path": "../../util/values" },
-    { "path": "../cua/tsconfig.host.json" },
-    { "path": "../../core/agent" },
-    { "path": "../../subprocess/subprocess" }
+    {
+      "path": "./tsconfig.host.json"
+    },
+    {
+      "path": "./tsconfig.client.json"
+    }
   ]
 }

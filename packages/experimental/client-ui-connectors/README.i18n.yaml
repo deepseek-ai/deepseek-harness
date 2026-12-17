@@ -3,23 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/client-ui-connectors/README.md
 /:
-  en: 53fcef4106f14e35
-  zh: 0018d05f662cdb2d
+  en: b70818ec41a97b7f
+  zh: 575e49826a0b9777
 /deepseek-ai-dsh-client-ui-connectors:
   en: 37b6ad3cf4366d1e
   zh: a979b08feb6b25ba
 /deepseek-ai-dsh-client-ui-connectors/summary:
-  en: ba9c33f6a026dad2
-  zh: a6ff728a35383bcd
+  en: d8a9cc5af28319e1
+  zh: 0be9d07c833dea96
 /deepseek-ai-dsh-client-ui-connectors/table-of-contents:
   en: d152484eb41ac6b4
   zh: b00dddf4c88f0a45
 /deepseek-ai-dsh-client-ui-connectors/use-this-package:
-  en: 0912c7915a108e5c
-  zh: 44dd8155e6ea8d51
+  en: 0670bfa1f0398110
+  zh: 3a273286b0f08792
 /deepseek-ai-dsh-client-ui-connectors/understand-the-implementation:
-  en: a700a2ea7755a8a9
-  zh: 29cb2bbac1769ebf
+  en: a63a586fb127e42b
+  zh: f6724f317fcc6274
 /deepseek-ai-dsh-client-ui-connectors/further-exploration:
   en: 1f3f4e418f936c67
   zh: e91e9fda9ca13e9f
@@ -30,8 +30,8 @@
   en: d13fb01f37d6b933
   zh: 26f0b67e1572ad32
 /deepseek-ai-dsh-client-ui-connectors/known-limitations-and-deferred-work:
-  en: a7ed9a81a37869be
-  zh: 87e1965c2f67931d
+  en: 07aa9be33d36dc9a
+  zh: 667dcb220f2197b7
 /deepseek-ai-dsh-client-ui-connectors/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 8ec3e73528ddb1a6

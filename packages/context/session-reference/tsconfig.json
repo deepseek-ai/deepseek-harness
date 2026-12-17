@@ -45,7 +45,7 @@
       "path": "../../core/system-prompt"
     },
     {
-      "path": "../../compaction/compaction"
+      "path": "../../compaction/compaction/tsconfig.host.json"
     },
     {
       "path": "../../session-query/session-query"

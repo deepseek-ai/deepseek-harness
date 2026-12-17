@@ -810,11 +810,80 @@ declare class Session implements SessionInterface {
 
 ## 通过 Session 数据 fork
 
-`data.fork(childId, { at, meta? })` 通过数据所在上下文的 `sessionData` 服务创建可写子数据。`at` 是必填的包含端点源事件序号：子数据继承 `[0..at]`，获得带标记的继承事件，并以 fork 工具结果及 step/turn 结束事件关闭开放尾部。子 header 默认继承源 `cwd`，由 `meta.cwd` 覆盖；其他 header 字段只来自 `meta`。对只读数据，当 `persistedEventCount` 更小时，复制的父前缀以它为界。`buildForkCreation` 计算 provider 使用的子头部、seed、继承切点与 `parentSource` 边界。
+`data.fork(childId, { at, meta? })` 通过数据所在上下文的 `sessionData` 服务创建可写子数据。`at` 是必填的包含端点源事件序号：子数据继承 `[0..at]`，获得带标记的继承事件，并以 fork 工具结果及 step/turn 结束事件关闭开放尾部。子 header 默认继承源 `cwd`，由 `meta.cwd` 覆盖；其他 header 字段只来自 `meta`。位于或超过 `persistedEventCount` 的切点未被存储并被拒绝，因此继承切点与同来源共享的前缀都是 `at + 1`。`buildForkCreation` 计算 provider 使用的子头部、seed、继承切点与 `parentSource` 边界。
 
 把子数据交给 `ctx.agents.createFromData`，或按低层生命周期依次调用 `ctx.sessions.prepare`、`await childData.flush()`、`enter` 与 `announce`。日志之外的边界会抛出错误码 `INVALID_BOUNDARY` 的 `SessionForkError`；未实现 fork 的数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝。
 
 `SessionHeader.isSeeded` 报告 fork 历史而不暴露位置整数。`Session.inheritedEventCount` 保留校验后的精确切点；`ownEvents()` 返回该切点及之后的事件，`isOwnSeq(seq)` 只接受实际存在的子级位置。
+
+<a id="host-fork"></a>
+
+## Host fork：`ctx.sessionController.forkSession`
+
+`session.fork` 与 `sidechat.fork` 通过同一个 Host 操作 `ctx.sessionController.forkSession(sessionId, plan)` 创建子会话。它在不恢复来源的情况下观察来源，用该观察调用 `plan`，在来源的已存储事件上解析返回的切点，用 `data.fork` 存储子会话，发布按来源的 Agent preset 组装的 Agent，并把子会话挂接到来源所属的 Workspace。来源始终不被改动。调用方在 `plan` 中抛出 `RemoteError` 来拒绝来源；`plan` 返回之前不存储任何内容。
+
+```ts type-equiv
+/**
+ * The cut a fork caller names. Every kind resolves over stored events only, so
+ * the interrupted-turn closers a cold read appends in memory are never selected.
+ */
+type ForkCut =
+  /** The named event. */
+  | { readonly kind: 'exact'; readonly seq: SessionSeq }
+  /** The last completed turn and the standalone events after it. */
+  | { readonly kind: 'latest-completed-turn' }
+  /** The last stored event of a Session that has started a turn, a running turn included. */
+  | { readonly kind: 'latest-started' }
+  /** Immediately before one `user/message` that a turn admitted. */
+  | { readonly kind: 'message-before'; readonly messageId: MessageId }
+```
+
+每种切点解析为子会话继承到的包含端点事件序号，或者解析不到事件，`forkSession` 把后者报告为 `session/fork-unavailable`：
+
+| 切点 | 解析为 | 解析不到事件的条件 |
+|---|---|---|
+| `exact` | `seq` | `seq` 不是已存储事件 |
+| `latest-completed-turn` | 最后一个 `turn/end`，并向后延伸到下一个 `turn/start`、`step/start`、追加型 `user/message` 或 `agent/inbox/spliced` 之前 | 没有已存储的 `turn/end` |
+| `latest-started` | 最后一个已存储事件 | 没有已存储的 `turn/start` |
+| `message-before` | 见下文 | 该消息未被存储，或下文没有适用的规则 |
+
+`message-before` 按消息所在位置，切在一条 `user/message` 的紧前面：
+
+| 消息的位置 | 解析为 |
+|---|---|
+| 某轮次第一步的首条消息 | 上一轮次的 `turn/end` 及其独立尾部，因此该轮次自身的 `turn/start` 与 `step/start` 不被继承；此前没有已结束轮次时解析不到事件 |
+| 后续步骤的首条消息，例如插话 | 上一步骤的 `step/end` 及其独立尾部，保留该轮次已完成的步骤；`data.fork` 以 `forked` 结束该轮次 |
+| 同一步骤内更晚的消息 | 它之前最后一个不是上下文快照的事件，保留该步骤内更早的输入；`data.fork` 以 `forked` 结束该步骤与该轮次 |
+| 在所属轮次结束之后、所属轮次的任何步骤之前，或在所有轮次之外 | 解析不到事件 |
+
+```ts type-equiv
+/** Work one fork caller runs on the unpublished child Agent during its setup. */
+type ForkSetupHook = (agentCtx: Context, agent: Agent) => void | Promise<void>
+```
+
+```ts type-equiv
+/** What one fork caller chooses for the source it inspected. */
+interface ForkPlan {
+  /** The cut, resolved over the source's stored events. */
+  readonly cut: ForkCut
+  /** Child header fields that classify the child and name its source; omitted for an ordinary fork. */
+  readonly meta?: Pick<SessionForkMeta, 'origin' | 'parentSession'>
+  /** Runs first in the child's setup, before model selection is installed and the Agent preset mounts. */
+  readonly beforePresetMount?: ForkSetupHook
+  /** Runs last in the child's setup, after the Agent preset mounts. */
+  readonly afterPresetMount?: ForkSetupHook
+}
+```
+
+```ts type-equiv
+/**
+ * Inspect the observed source and choose its fork. A refusal is thrown as the
+ * `RemoteError` the caller reports; nothing is stored before the plan returns.
+ */
+type ForkPlanner = (source: SessionObservation) => ForkPlan | Promise<ForkPlan>
+```
+
+两个钩子都在子会话的 setup 内、其 Agent 发布之前运行，并收到子 Agent，其 Session 已持有继承的前缀。`beforePresetMount` 在安装模型选择和挂载 Agent preset 之前运行；`afterPresetMount` 在 preset 挂载其投影单元之后运行。钩子抛出异常会使 fork 失败：子会话仍是完整的已存储 Session，但不会被发布。
 
 <a id="session-data"></a>
 
@@ -897,15 +966,17 @@ interface ReadonlySessionData {
    * inherited cut, and closes a turn left open at `at` with forked results.
    * Service-backed data creates the child through the `create` of the
    * `sessionData` service bound at its construction, with this Session as the
-   * parent source, so storage receives the complete child log at creation; the
+   * parent source, so storage commits the complete child log at creation; the
    * child binds that same service. The shared parent prefix ends at `at + 1`,
-   * or at {@link ReadonlySessionData.persistedEventCount} when that is smaller.
-   * The child inherits the source header's `cwd` unless `options.meta.cwd`
-   * overrides it; other header fields come only from `options.meta`.
+   * which is also the child's `inheritedEventCount`. The child inherits the
+   * source header's `cwd` unless `options.meta.cwd` overrides it; other header
+   * fields come only from `options.meta`.
    * @param childId - identity of the new child Session.
    * @param options - fork point and child header fields.
    * @returns writable child data owned by the caller until handed to `agents.createFromData`.
-   * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not an event of this data.
+   * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not a stored event of this data:
+   *   it lies beyond the log, or at or beyond {@link ReadonlySessionData.persistedEventCount}, where data
+   *   opened for reading holds interrupted-turn closers that storage does not.
    * @throws `HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} from array data, which does not implement
    *   fork, and when the bound service has expired; nothing is stored then.
    */
@@ -947,11 +1018,11 @@ interface SessionDataCreateOptions {
   readonly seed?: readonly SessionEvent[]
   /** Exact fork-inherited prefix length; required when `header.isSeeded`. */
   readonly inheritedEventCount?: SessionLogOffset
-  /** Fork parent: storage receives the complete child log, including the inherited marker, at creation. */
+  /** Fork parent: storage commits the complete child log, including the inherited marker, at creation. */
   readonly parentSource?: {
     /** Parent Session identity. */
     readonly sessionId: SessionId
-    /** Exclusive parent prefix length within `seed`, excluding read-time repairs. */
+    /** Exclusive parent prefix length within `seed`. */
     readonly endSeq: SessionLogOffset
   }
   /** Cancellation forwarded to storage. */
@@ -988,7 +1059,7 @@ interface SessionStateDefinition<K extends string, S> {
 }
 ```
 
-`fork(childId, { at, meta })` 通过创建该数据的 `sessionData` 服务创建可写子数据，以本数据为父来源，以事件 `[0..at]` 为继承前缀。对只读数据，当 `persistedEventCount` 小于 `at + 1` 时，共享的父前缀止于 `persistedEventCount`，因此内存中的结束事件不会被共享。`at` 不是该数据的事件时，fork 以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝；核心数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝它未实现的 fork，服务支撑的数据在绑定的服务已随其插件过期时以同一错误码拒绝，且不写入存储。`ctx.agents.createFromData(data, { mode })` 在子数据上构建 agent。
+`fork(childId, { at, meta })` 通过创建该数据的 `sessionData` 服务创建可写子数据，以本数据为父来源，以事件 `[0..at]` 为继承前缀。共享的父前缀止于 `at + 1`，即子数据的 `inheritedEventCount`。`at` 不是该数据的已存储事件时，fork 以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝，这包括位于或超过 `persistedEventCount` 的切点：为读取而打开的数据在那里持有存储中没有的中断轮次结束事件；核心数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝它未实现的 fork，服务支撑的数据在绑定的服务已随其插件过期时以同一错误码拒绝，且不写入存储。`ctx.agents.createFromData(data, { mode })` 在子数据上构建 agent。
 
 <a id="why-a-turn-ended-turnendreasonmap"></a>
 
@@ -1227,10 +1298,24 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
  * Fork one cold-readable exact event prefix into a new Session. An omitted
  * boundary selects the latest completed-turn prefix; an open cut receives
  * synthetic fork closers.
- * @param request - source Session, optional exact inclusive event boundary, migration preflight choice, and child origin.
+ * @param request - source Session, optional exact inclusive event boundary, and migration preflight choice.
  * @returns the new Session identity.
  */
 @Remote('fork') fork(request: SessionForkRequest): Promise<SessionForkValue>
+
+/**
+ * Fork one Session into a live child for another Host API domain: observe the
+ * source without resuming it, let `plan` choose the cut, child header fields,
+ * and setup hooks, store the child, publish its Agent composed from the
+ * source's Agent preset, and attach it to the source's Workspace.
+ * @param sessionId - source Session.
+ * @param plan - inspects the observed source and returns its fork; a refusal is thrown as a `RemoteError`.
+ * @returns the new Session identity.
+ * @throws {RemoteError} `session/not-found`, whatever `plan` throws, `session/fork-unavailable` when no stored
+ *   event satisfies the cut, the `agent-preset/*` refusal of the source's Agent preset, `gateway/internal`, or
+ *   `session/workspace-attach-failed` once the child is published.
+ */
+forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
 
 /**
  * Admit one prompt after explicitly resuming its Session.

@@ -822,6 +822,7 @@ function authoredPatches(scenario: CorpusScenario, replaying: boolean): string[]
     join(base.dir, 'cordis.yml'),
     ...owner === base && !replaying ? [] : [join(owner.dir, replaying ? 'cordis.snapshot.yml' : 'cordis.yml')],
     join(base.dir, 'model.cordis.yml'),
+    join(import.meta.dirname, 'headless-prompt.patch.yml'),
   ]
 }
 

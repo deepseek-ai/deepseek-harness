@@ -6,17 +6,17 @@ A Session's active directory is owned by [`dsh-working-directory`](../../package
 
 ## Directory selection
 
-`ctx.workingDirectory.get(session)` reads the logged value. `ensure(agent)` validates it and restores the original project when the directory disappeared. `set(agent, path)` validates and records a move that a Host operation chose, such as worktree creation, the forge panel, or an SDK request; the model has no tool that moves the directory. Sessions without a header directory use the configured runtime fallback; an unavailable fallback produces an error.
+`ctx.workingDirectory.get(session)` reads the logged value. `ensure(agent)` validates it and restores the original project when the directory disappeared. `set(agent, path, signal?, host?)` validates and records a move that a Host operation chose, such as worktree creation, the forge panel, or an SDK request, and the execution host selection that operation made, which it records as given without checking that the host is registered or that the Session may use it; the model has no tool that moves the directory. Sessions without a header directory use the configured runtime fallback; an unavailable fallback produces an error.
 
-`get` is the one read of a Session's directory: relative paths resolve from it, and it is the workspace root for everything that follows the Session's checkout. Every change the service records is a `workspace-root/change`. A log written while the model could move the directory holds `working-directory/change` events, which have no writer now. The service ignores them: such a Session resumes in its original project, or in the directory of its last `workspace-root/change`, and the next request's context reports the directory.
+`get` is the one read of a Session's directory: relative paths resolve from it, and it is the workspace root for everything that follows the Session's checkout. Every change the service records is a `workspace-root/change`. A log written while the model could move the directory holds `working-directory/change` events, which have no writer now. The service ignores them: such a Session resumes in its original project, or in the directory of its last `workspace-root/change`.
 
-`host(session)` reads the execution host that the last `workspace-root/change` selected, or nothing while calls run on the local host; the record selects a checkout, not a directory. Plugins that must read the same files the Agent's tool calls touch, such as project instruction and skill discovery, take the checkout from it. Host-wide files, such as the user-global instruction chain and installed skills, stay on the local host, except that the files of the selected host's home join or replace them while `ctx.toolExecHosts` reports that the model cannot switch hosts.
+`host(session)` reads the execution host that the last `workspace-root/change` selected, or nothing while calls run on the local host; the record selects a checkout, not a directory. Plugins that must read the same files the Agent's tool calls touch, such as project instruction and skill discovery, take the checkout from it. Host-wide files, such as the user-global instruction chain and installed skills, stay on the local host, except that the files of the selected host's home join or replace them while `ctx.execHostPolicy` reports that the model cannot switch hosts.
 
 Changes are local to one Session. Relative filesystem operations, newly started processes, instruction discovery, skills, and file completion use the active directory. The sandbox `workspace-write` boundary, the Files tree and directory listings, and the change summaries follow it too. Existing terminals and persistent shells retain their own directories. Project membership remains anchored to the original project.
 
 ## Model context
 
-[`dsh-working-directory-context`](../../packages/context/working-directory-context/README.md) gives the initial value and subsequent current values to the model as required user-context snapshots, even when optional runtime context is disabled, and validates the directory through `ensure` before each prompt assembly. While `ctx.toolExecHosts` reports that the model cannot switch hosts and the Session selected an execution host, the snapshot names that host's directory instead. Each committed change attempts to queue a notice through the ordinary Agent inbox; cancellation or disposal can discard notices before request admission. The directory event survives, and the next admitted request receives the current value. Directory context never enters the system prompt.
+[`dsh-working-directory-context`](../../packages/context/working-directory-context/README.md) validates the directory through `ensure` before each prompt assembly. By default, the model sees the directory in user-context snapshots even when optional runtime context is disabled. A preset can mark the directory optional to omit it when that context is disabled. While `ctx.execHostPolicy` reports that the model cannot switch hosts and the Session selected an execution host, the snapshot names that host's directory instead. A committed change of the directory attempts to queue a notice through the ordinary Agent inbox unless it leaves the Session's tool calls on an execution host, and a change of the selection alone queues none; cancellation or disposal can discard notices before request admission. The directory event survives even when the snapshot omits the directory. Directory context never enters the system prompt.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -57,8 +57,10 @@ host(session: Session): { readonly id: string; readonly cwd: string } | undefine
  * Validate the current directory and restore the original project when it disappeared.
  * @param agent - live or unpublished Agent owning the Session.
  * @param signal - cancellation for filesystem inspection.
- * @returns the existing directory; recovery is committed before fulfillment. A notice failure is
- * warned without reverting the committed state.
+ * @returns the existing directory; a recovery is committed before fulfillment in one event, which keeps the
+ *   execution host the Session selected. A recovery on an execution host queues no notice, because the notice
+ *   would report local directories the Session's tool calls do not use. A notice failure is warned without
+ *   reverting the committed state.
  * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_UNAVAILABLE` when the original project is also
  *   unavailable or the service is disposed, or the rejection of a `working-directory/access` listener.
  */
@@ -71,14 +73,20 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
  * @param agent - live or unpublished Agent owning the Session.
  * @param path - absolute path or a path relative to its current directory.
  * @param signal - cancellation before the durable change.
- * @returns the canonical absolute directory, committed before fulfillment.
- * A notice failure is warned and leaves the committed directory, which `dsh-working-directory-context` names in
- * the next request.
+ * @param host - execution host the Session's following tool calls target, recorded as given in the
+ *   same `workspace-root/change` as the directory; `null` selects the local host. When omitted, a move
+ *   selects the local host and a request for the current directory keeps the selection. The service
+ *   checks neither that the host is registered nor that the Session may use it; the caller decides
+ *   both. The value applies when the call commits and replaces a selection recorded while it was pending.
+ * @returns the canonical absolute directory, committed before fulfillment. A request that changes
+ * neither the directory nor the selection records nothing. One that changes only the selection queues no
+ * notice, and neither does a move whose commit leaves the Session's tool calls on an execution host.
+ * A notice failure logs a warning and leaves the committed directory available to subsequent requests.
  * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and
  *   `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a
  *   `working-directory/access` listener.
  */
-set(agent: Agent, path: string, signal?: AbortSignal): Promise<string>
+set(agent: Agent, path: string, signal?: AbortSignal, host?: WorkingDirectoryHost | null): Promise<string>
 ```
 
 Types: [Agent](core.md) · [Session](session.md)
@@ -93,7 +101,7 @@ Source: [`packages/session/working-directory/src/index.ts`](../../packages/sessi
 
 #### `working-directory/access` — waterfall
 
-Coordinate directory validation and publication with a resource operation on the directory, such as a checkout being removed. A listener that must wait awaits that operation, then calls `next()`; every other listener calls `next()` at once. A rejection fails this access and leaves the recorded directory unchanged; it is not a fallback.
+Coordinate directory validation and publication with a resource operation on the directory, such as a checkout being removed. A listener that must wait awaits that operation, then calls `next()`; every other listener calls `next()` at once. A rejection fails this access and leaves the recorded directory and the selected execution host unchanged; it is not a fallback.
 
 ```ts cordis-catalog
 /**
@@ -101,15 +109,17 @@ Coordinate directory validation and publication with a resource operation on the
  * on the directory, such as a checkout being removed. A listener that must
  * wait awaits that operation, then calls `next()`; every other listener
  * calls `next()` at once. A rejection fails this access and leaves the
- * recorded directory unchanged; it is not a fallback.
- * @param request - owner, requested path (null validates the current directory), and the access's cancellation.
+ * recorded directory and the selected execution host unchanged; it is not
+ * a fallback.
+ * @param request - owner, requested path (null validates the current directory), the access's cancellation, and
+ *   the execution host the access would select.
  * @param next - perform validation and commit.
  * @mode waterfall
  */
-'working-directory/access'( request: { agent: Agent; path: string | null; signal: AbortSignal }, next: () => Promise<string>, ): Promise<string>
+'working-directory/access'( request: { agent: Agent path: string | null signal: AbortSignal /** * Execution host the access would select for the Session's following tool calls: `null` for the local * machine, and absent when the access names none. */ host?: WorkingDirectoryHost | null }, next: () => Promise<string>, ): Promise<string>
 ```
 
-Types: [Agent](core.md)
+Types: [Agent](core.md) · [Session](session.md)
 
 Source: [`packages/session/working-directory/src/index.ts`](../../packages/session/working-directory/src/index.ts)
 <!-- END GENERATED cordis-surface -->

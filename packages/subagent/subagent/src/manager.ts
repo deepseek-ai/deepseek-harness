@@ -21,7 +21,7 @@ import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
 import type { SessionObservation, SessionQueryEngine } from '@deepseek-ai/dsh-session-query'
 import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import {
-  appendDelegatedPolicyOverrides, applyChildComposition, captureDelegatedPolicyOverrides,
+  appendDelegatedPolicyOverrides, applyChildComposition, assertExecHostsInheritable, captureDelegatedPolicyOverrides,
   childSessionMeta, resolveChildAgentOptions, resolveChildDepth,
 } from './child-agent.ts'
 import type { ChildComposition, DelegatedPolicyOverrides } from './child-agent.ts'
@@ -373,6 +373,17 @@ export class SubagentManager {
         await this.validateModelSelection(parent.ctx, initialModel, signal)
       }
       const cwd = await this.resolveDirectory(spec, signal)
+      // `cwd` names a local directory, and a child that starts on its parent's execution host starts where its parent is.
+      const host = delegatedPolicies.execHosts?.host
+      if (spec.cwd !== undefined && host !== undefined && host !== null) {
+        const directory = this.ctx.workingDirectory.get(parent.session)
+        if (resolve(cwd) !== resolve(directory)) {
+          throw new SubagentError(
+            `the child cannot start in ${JSON.stringify(cwd)}: a child that starts on its parent's execution host starts only in its parent's directory ${JSON.stringify(directory)}`,
+            'EXEC_HOST_CWD_UNSUPPORTED',
+          )
+        }
+      }
       const forkAsOf = currentProvider().inheritsParentContext
         ? parent.session.seq
         : undefined
@@ -1023,17 +1034,18 @@ export class SubagentManager {
           await applyChildComposition(childCtx, create?.parent, inputs.composition)
         }
         if (create !== undefined) {
+          assertExecHostsInheritable(childCtx, create.delegatedPolicies)
           if (inputs.composition.agentPreset !== undefined) {
             child.session.append('agent-preset/selected', { agentPreset: inputs.composition.agentPreset })
           }
           child.session.append('subagent/descriptor', create.descriptor)
           child.session.append('model/selection', create.initialModel)
-          appendDelegatedPolicyOverrides(child.session, create.delegatedPolicies)
+          appendDelegatedPolicyOverrides(childCtx, child.session, create.delegatedPolicies)
           const workingDirectory = childCtx.get('workingDirectory')
           if (workingDirectory === undefined) {
             throw new SubagentError('local subagents require the working-directory service', 'WORKING_DIRECTORY_UNAVAILABLE')
           }
-          await workingDirectory.set(child, create.cwd, inputs.signal)
+          await workingDirectory.set(child, create.cwd, inputs.signal, create.delegatedPolicies.execHosts?.host)
         }
         if (inputs.composition.agentPreset === undefined) await applyChildComposition(childCtx, create?.parent, inputs.composition)
         if (inputs.outputSchema !== undefined) {

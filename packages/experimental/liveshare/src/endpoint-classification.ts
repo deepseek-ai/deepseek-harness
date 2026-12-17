@@ -72,7 +72,6 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'userQuestions/attachWait': 'reader-session-read', // the page joins a pending question of a visible Session
   'session/attachment': 'reader-session-read', // the page reads an attachment of a visible Session
   'session/follow': 'reader-session-read', // the page follows a visible Session
-  'session/page': 'reader-session-read', // the page reads a visible Session page
   'session/projections': 'reader-session-read', // the page reads visible Session projections
   'skills/list': 'reader-session-read', // the page lists the skills of a visible Session
   'session/events': 'reader-session-read', // the page reads the event history of a visible Session
@@ -112,6 +111,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'account/reportNotificationEvent': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/hasRunningAccountTasks': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/signOut': 'owner-only', // owner account and sign-in; the served page never reads it
+  'userQuestions/watchTimeout': 'owner-only', // only owners receive blocking questions
+  'userQuestions/holdTimeout': 'owner-only', // only owners can disable expiry
   'account/startSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/watch': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/watchExpiry': 'owner-only', // owner account and sign-in; the served page never reads it

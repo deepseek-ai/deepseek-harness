@@ -36,9 +36,11 @@ export {
 } from './errors.ts'
 export type { SessionLocation } from './errors.ts'
 export {
+  SESSION_FORK_INHERITED_COUNT_MISMATCH,
   assertContiguous,
   assertStoredId,
   assertVersion,
+  checkForkSource,
   materializeAppendBatch,
   materializeCreateHeader,
   validateStoredEvents,
@@ -79,19 +81,21 @@ export interface SessionPersistenceCreateOptions {
   readonly inheritedEventCount?: SessionLogOffset
   /**
    * Fork history durably stored before creation resolves; omission creates an
-   * empty stored session. A backend that shares the parent's stored prefix
-   * requires the parent to exist with at least `endSeq` persisted events and
-   * writes only the events from `endSeq`; a copying backend writes all of
-   * them. When `header.isSeeded` is true, the events include an inherited
-   * `session/end-seed` marker at `inheritedEventCount`.
+   * empty stored session. The child's log is the parent's first `endSeq`
+   * stored events followed by `continuation`. Every backend first waits for an
+   * open writer of the parent to store its accepted events, then requires the
+   * parent to exist with at least `endSeq` stored events; it shares that
+   * prefix or copies it from the parent's stored log. When `header.isSeeded`
+   * is true, `continuation` starts with the inherited `session/end-seed`
+   * marker and `inheritedEventCount` equals `endSeq`.
    */
   readonly parentSource?: {
     /** Parent Session identity. */
     readonly sessionId: SessionId
-    /** Exclusive end of the parent prefix within `events`. */
+    /** Number of leading stored parent events the child inherits. */
     readonly endSeq: SessionLogOffset
-    /** Complete child history from seq 0: the parent's stored prefix through `endSeq`, then the child's events. */
-    readonly events: readonly SessionEvent[]
+    /** The child's own first events, contiguous from seq `endSeq`; empty when the child adds none. */
+    readonly continuation: readonly SessionEvent[]
   }
 }
 
@@ -167,15 +171,19 @@ export abstract class SessionPersistence extends Service {
 
   /**
    * Create a new stored session and take its write ownership.
-   * With `parentSource`, store the complete fork history before resolving; a
-   * backend may share the parent's stored prefix or copy it. A failed creation
-   * releases acquired write ownership; already committed history remains stored.
+   * With `parentSource`, store the complete fork history before resolving:
+   * the parent's first `endSeq` stored events, shared or copied, then the
+   * continuation. A failed creation releases acquired write ownership; a
+   * failure before commit stores no child, while already committed history
+   * remains stored.
    * @param header - the immutable header (id, version, cwd, lineage) to store.
    * @param options - cancellation, inherited-prefix count, and optional fork source.
    * @returns a `write` handle owned by the caller; close it to release ownership.
    * @throws {SessionAlreadyExistsError} when the id already exists.
-   * @throws {SessionPersistenceNotFoundError} when a sharing backend cannot find the fork parent.
-   * @throws {HarnessError} with `SESSION_FORK_PREFIX_NOT_PERSISTED` when a sharing backend finds the parent prefix not durable.
+   * @throws {SessionPersistenceNotFoundError} when the fork parent does not exist.
+   * @throws {HarnessError} with `SESSION_FORK_PREFIX_NOT_PERSISTED` when the parent stores fewer than `endSeq` events.
+   * @throws {HarnessError} with `SESSION_FORK_INHERITED_COUNT_MISMATCH`, before the parent is read, when a seeded
+   *   header's inherited count differs from `endSeq`.
    */
   abstract create(header: SessionHeader, options?: SessionPersistenceCreateOptions): Promise<SessionHandle>
 

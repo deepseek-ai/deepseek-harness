@@ -237,7 +237,7 @@ describe('row layout', () => {
     await parent.append(events(2)); await parent.close()
     const marker: SessionEvent<'session/end-seed'> = { type: 'session/end-seed', seq: SessionSeq(1), time: 0, data: { inherited: true } }
     const child = await logs.create({ ...header, id: SessionId('child'), isSeeded: true }, { inheritedEventCount: SessionLogOffset(1),
-      parentSource: { sessionId: id, endSeq: SessionLogOffset(1), events: [event(0), marker, event(2), event(3)] } })
+      parentSource: { sessionId: id, endSeq: SessionLogOffset(1), continuation: [marker, event(2), event(3)] } })
     await child.close()
     await logs.importLegacy({ ...header, id: SessionId('imported') }, SessionLogOffset(0), events(5))
     const db = inspect()
@@ -270,7 +270,7 @@ describe('sliced reads', () => {
     await parent.append(events(6)); await parent.close()
     const marker: SessionEvent<'session/end-seed'> = { type: 'session/end-seed', seq: SessionSeq(5), time: 0, data: { inherited: true } }
     const child = await logs.create({ ...header, id: SessionId('child'), isSeeded: true }, { inheritedEventCount: SessionLogOffset(5),
-      parentSource: { sessionId: id, endSeq: SessionLogOffset(5), events: [...events(5), marker, event(6)] } })
+      parentSource: { sessionId: id, endSeq: SessionLogOffset(5), continuation: [marker, event(6)] } })
     try {
       expect((await child.read(3, 3)).events).toEqual([event(3), event(4), marker])
       expect((await child.read(4)).events).toEqual([event(4), marker, event(6)])

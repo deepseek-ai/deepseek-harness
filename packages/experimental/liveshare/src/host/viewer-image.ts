@@ -15,7 +15,7 @@
 
 import { isAbsolute, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { FsError, type FsInfo, type FsTarget } from '@deepseek-ai/dsh-fs'
+import { FsError, type FileSystem } from '@deepseek-ai/dsh-fs'
 import type { ViewerAssetBody, ViewerImageRefusalCode } from '../viewer-channel.ts'
 import type { Definition, Nodes, Paragraph } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
@@ -61,12 +61,8 @@ interface SessionObservations {
   ): Promise<ObservedSession>
 }
 
-/** Filesystem members this read uses. */
-interface ImageFileSystem {
-  resolve(path: string, options?: { readonly signal?: AbortSignal }): Promise<FsTarget>
-  stat(target: FsTarget, signal?: AbortSignal): Promise<FsInfo | undefined>
-  readBytes(target: FsTarget, signal: AbortSignal | undefined, maxBytes: number): Promise<Uint8Array>
-}
+/** Filesystem members this read uses, as `ctx.fs` declares them. */
+type ImageFileSystem = Pick<FileSystem, 'resolve' | 'stat' | 'readBytes'>
 
 /** Attachment service member this read uses: the same byte limit the owner's file route applies. */
 interface ImageLimits {

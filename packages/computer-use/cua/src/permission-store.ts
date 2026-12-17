@@ -24,7 +24,9 @@ const application = z.object({
   sessions: z.record(z.string(), sessionDecision),
 })
 const state = z.object({
-  migrated: z.boolean(), applications: z.record(z.string().regex(/^[a-f0-9]{64}$/), application),
+  migrated: z.boolean(),
+  firstUseDismissed: z.boolean().optional(),
+  applications: z.record(z.string().regex(/^[a-f0-9]{64}$/), application),
 }).superRefine((value, context) => {
   for (const [id, app] of Object.entries(value.applications)) {
     if ((app.always !== undefined && app.always.id !== id)

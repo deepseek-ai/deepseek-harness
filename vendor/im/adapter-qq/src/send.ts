@@ -118,6 +118,9 @@ export function messageKindOf(msgType: number | undefined) {
  * reports a broken target instead of retrying a request that cannot succeed.
  */
 function addressOf(bot: QQBot, target: Target): QqAddress {
+  if (target.chat.type === 'thread') {
+    throw new PlatformError('invalid', `${bot.id}: QQ official bot does not support thread chats`, { published: 'no' })
+  }
   try {
     return parseChatId(target.chat.id)
   } catch (error) {

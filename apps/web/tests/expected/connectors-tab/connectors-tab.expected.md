@@ -1,35 +1,11 @@
-- heading "官方连接器" [level=3]
-- button "导入 MCP 服务器"
+- heading "连接器" [level=2]
 - button "添加 MCP 服务器"
-- list:
-  - listitem:
-    - button "打开 飞书": 飞书
-    - text: 在对话中使用飞书文档、消息及其他已授权的功能。
-    - switch "飞书" [checked]
-  - listitem:
-    - button "打开 企业微信": 企业微信
-    - text: 在对话中使用企业微信的文档、日程、会议、待办和消息。
-    - button "安装 企业微信": 安装
-  - listitem:
-    - button "打开 钉钉": 钉钉
-    - text: 在对话中使用钉钉的日程、待办、文档、AI 表格、群聊和通讯录。
-    - button "安装 钉钉": 安装
-  - listitem:
-    - button "打开 腾讯会议": 腾讯会议
-    - text: 在对话中使用腾讯会议的会议、录制、纪要和会议报告。
-    - button "安装 腾讯会议": 安装
-  - listitem:
-    - button "打开 Notion": Notion
-    - text: 在对话中使用 Notion 页面、数据库及其他已授权的内容。
-    - button "安装 Notion": 安装
-  - listitem:
-    - button "打开 腾讯文档": 腾讯文档
-    - text: 在对话中使用你有权限的腾讯文档内容。
-    - button "安装 腾讯文档": 安装
-  - listitem:
-    - button "打开 Linear": Linear
-    - text: 在对话中使用 Linear 的议题、项目与评论。
-    - button "安装 Linear": 安装
-- heading "自定义 MCP 服务器" [level=3]
-- paragraph: 还没有自定义服务器。
-- list
+- button "飞书"
+- status
+- switch "启用 飞书" [checked]
+- button "企业微信"
+- button "钉钉"
+- button "腾讯会议"
+- button "Notion"
+- button "腾讯文档"
+- button "展开其余 1 项"

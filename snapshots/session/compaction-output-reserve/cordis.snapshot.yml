@@ -1,6 +1,5 @@
-# With 1,800 tokens of headroom, a 1,000-token output reservation lowers the
-# trigger from 6,980 to 5,980, between the history and its condensed replacement.
-
+# The 1,000-token output reservation lowers the trigger from 6,050 to 5,050,
+# between the full history and its condensed replacement.
 
 - id: agent-instructions
   disabled: true
@@ -32,7 +31,7 @@
             name: DeepSeek
             models:
               - id: deepseek-v4-flash
-                contextWindow: 8792
+                contextWindow: 7850
                 defaultMaxTokens: 1000
     - id: compaction-working-directory
       name: '../../../packages/test-support/session-snapshot/tests/fixtures/compaction-working-directory.ts'

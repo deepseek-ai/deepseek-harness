@@ -6,20 +6,14 @@
  */
 
 import { setTimeout as delay } from 'node:timers/promises'
-import type { AccountClientMetadata, ChatHistoryExport, ChatHistoryExportAccess } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
+import type { AccountClientMetadata, ChatHistoryExport } from '@deepseek-ai/dsh-deepseek-account/types'
 import { ExportSourceError } from './archive.ts'
 import { stageBody } from './staged-archive.ts'
 import type { StagedArchive } from './staged-archive.ts'
 
-/** The account-service operation an account import calls; the `deepseekAccount` service satisfies it. */
-export interface AccountExportSource {
-  /**
-   * Open the export requests of the account signed in at the call.
-   * @param client - identity of the requesting UI, sent with each request.
-   * @returns the requests; each answers null without a sign-in, and once that sign-in is replaced or removed.
-   */
-  openChatHistoryExport(client: AccountClientMetadata): ChatHistoryExportAccess
-}
+/** The account-service operation an account import calls, as the `deepseekAccount` service declares it. */
+export type AccountExportSource = Pick<DeepSeekAccount, 'openChatHistoryExport'>
 
 /** One account export to obtain. */
 export interface AccountExportRequest {

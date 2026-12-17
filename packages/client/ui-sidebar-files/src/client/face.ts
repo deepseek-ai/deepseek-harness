@@ -13,10 +13,11 @@
  * its inputs: the Remote listing and watch bindings, and `canOpenOf`; the
  * search's binding lives in `search-workspace.ts`.
  */
+import type { Context } from '@deepseek-ai/cordis'
 import type { ClientRemote, RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { PaneId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
-import type { SidebarRightTabDefinition, SidebarRightTabNavigation } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type { SidebarRightTabNavigation } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { relativeDirectoryUnder, sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
@@ -292,15 +293,8 @@ export interface FilesInjected {
   }
 }
 
-/** The slice of the right Sidebar's tab type registry that tells whether an address can be opened. */
-export interface TabTypeRegistry {
-  /** @returns the registered types; a new array whenever registrations change. */
-  entries(): readonly SidebarRightTabDefinition[]
-  /** @param address - a resource address. @returns the types that would open it, best first. */
-  candidates(address: string): readonly SidebarRightTabDefinition[]
-  /** @param listener - called after registrations change. @returns the unsubscribe. */
-  subscribe(listener: () => void): () => void
-}
+/** The slice of the right Sidebar's tab type registry (`ctx.sidebarRightTabs`) that tells whether an address can be opened. */
+export type TabTypeRegistry = Pick<Context['sidebarRightTabs'], 'entries' | 'candidates' | 'subscribe'>
 
 /**
  * Observe whether any registered tab type can open an address.
