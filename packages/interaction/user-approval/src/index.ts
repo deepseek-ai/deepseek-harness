@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { z as zod } from 'zod'
-import { emitAgentEvent, type Agent, type AgentPauseId } from '@deepseek-ai/dsh-agent'
+import { withAgentPause, type Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 declare module '@deepseek-ai/dsh-llm' {
@@ -300,9 +300,8 @@ export class ApprovalService extends Service {
     // documented promise that 'never' rejects deterministically regardless
     // of registration order — only the service's own request path can.
     if (this.effectivePolicy(session) === 'never') return 'rejected'
-    const pauseId = brandString<AgentPauseId>(randomUUID())
-    emitAgentEvent(this.ctx, req.agent, 'agent/paused', { id: pauseId, reason: 'approval' })
-    try {
+    return await withAgentPause(this.ctx, req.agent, 'approval', async () => {
+      // A listener of `agent/paused` may abort the signal before the waterfall starts.
       if (signal?.aborted) return 'cancelled'
       // Enter the promise chain BEFORE dispatching: a listener that throws
       // SYNCHRONOUSLY (before its first await) must land in the same rejection
@@ -335,9 +334,7 @@ export class ApprovalService extends Service {
           resolve(outcome)
         })
       })
-    } finally {
-      emitAgentEvent(this.ctx, req.agent, 'agent/resumed', { id: pauseId })
-    }
+    })
   }
 }
 

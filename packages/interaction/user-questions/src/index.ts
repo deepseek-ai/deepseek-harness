@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { Context, Service } from '@deepseek-ai/cordis'
-import { emitAgentEvent, type Agent, type AgentPauseId, type AgentPauseReason } from '@deepseek-ai/dsh-agent'
+import { withAgentPause, type Agent, type AgentPauseReason } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, HarnessError, type MessageId, type ToolCallId, type UserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
@@ -93,10 +93,9 @@ function restoreUserQuestionError(reason: unknown): unknown {
 function pauseReasonFor(questions: readonly AskUserQuestionItem[]): AgentPauseReason {
   let reason: AgentPauseReason = 'question'
   for (const question of questions) {
-    const intent = question.intent
-    if (intent === undefined) continue
-    if (intent.kind === 'approval') return 'approval'
-    reason = 'plan-review'
+    const kind = question.intent?.kind
+    if (kind === 'approval') return 'approval'
+    if (kind === 'plan-review') reason = 'plan-review'
   }
   return reason
 }
@@ -331,7 +330,7 @@ export class UserQuestionService extends TypertRemoteService {
     try {
       const inner: AskUserQuestionRequest = { ...request, signal: wait.signal, wait: { callId, timed: true } }
       this.validateAsk(inner)
-      return await this.withPause(request.agent, request.questions, async () => {
+      return await withAgentPause(this.ctx, request.agent, pauseReasonFor(request.questions), async () => {
         try {
           return await this.executeAsk(inner)
         } catch (error) {
@@ -376,21 +375,7 @@ export class UserQuestionService extends TypertRemoteService {
   async ask(request: AskUserQuestionRequest): Promise<AskUserQuestionAnswer> {
     this.validateAsk(request)
     if (request.agent === undefined) return this.executeAsk(request)
-    return this.withPause(request.agent, request.questions, () => this.executeAsk(request))
-  }
-
-  private async withPause<T>(
-    agent: Agent,
-    questions: readonly AskUserQuestionItem[],
-    run: () => Promise<T>,
-  ): Promise<T> {
-    const pauseId = brandString<AgentPauseId>(randomUUID())
-    try {
-      emitAgentEvent(this.ctx, agent, 'agent/paused', { id: pauseId, reason: pauseReasonFor(questions) })
-      return await run()
-    } finally {
-      emitAgentEvent(this.ctx, agent, 'agent/resumed', { id: pauseId })
-    }
+    return withAgentPause(this.ctx, request.agent, pauseReasonFor(request.questions), () => this.executeAsk(request))
   }
 
   private validateAsk(request: AskUserQuestionRequest): void {
