@@ -32,7 +32,6 @@ function fixture() {
       },
     },
     async record() {},
-    async tag() { throw new Error('must not create a tag') },
   }
   return { plan, operations, writes, objects }
 }

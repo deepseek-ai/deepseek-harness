@@ -15,13 +15,12 @@ for (const platform of ['macos', 'windows'] as const) {
       expect(template[platform === 'macos' ? 'macOS' : 'windows']).toBeDefined()
       expect(Object.hasOwn(template, 'secretId')).toBe(false)
       expect(Object.hasOwn(template, 'secretKey')).toBe(false)
-      if (preset === 'production') expect(paths.isAbsolute(template.githubApp?.privateKeyFile ?? '')).toBe(true)
       const root = await mkdtemp(join(tmpdir(), 'publish-template-'))
       try {
         await mkdir(join(root, 'publishing'))
         // The parser uses the current host's path syntax; examples retain their target platform's paths.
-        const config = { ...template, credentialsFile: join(root, 'absent-credentials.json'),
-          ...(template.githubApp ? { githubApp: { ...template.githubApp, privateKeyFile: join(root, 'absent-key.pem') } } : {}) }
+        expect(template).not.toHaveProperty('githubApp')
+        const config = { ...template, credentialsFile: join(root, 'absent-credentials.json') }
         const output = join(root, 'publishing', `${preset}.json`)
         await writeFile(output, JSON.stringify(config))
         await expect(readDesktopPublishConfig(root, preset)).resolves.toEqual(config)

@@ -171,28 +171,9 @@ jobs:
         id: check
         working-directory: desktop-publisher
         run: node --import tsx apps/desktop/scripts/publish-desktop-ci.ts --check
-      - name: Read machine GitHub App key
-        if: needs.prepare.outputs.preset == 'production'
-        id: key
-        env:
-          APP_KEY_FILE: ${{ steps.check.outputs.app-key-file }}
-        working-directory: desktop-publisher
-        run: node apps/desktop/scripts/read-desktop-app-key.mjs
-      - name: Create short-lived tag token
-        if: needs.prepare.outputs.preset == 'production'
-        id: app
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
-        with:
-          client-id: ${{ steps.check.outputs.app-client-id }}
-          private-key: ${{ steps.key.outputs.private-key }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-      - name: Publish files, update feeds and record release tag
+      - name: Publish files and update feeds
         id: publish
         working-directory: desktop-publisher
-        env:
-          DESKTOP_TAG_TOKEN: ${{ steps.app.outputs.token }}
         run: node --import tsx apps/desktop/scripts/publish-desktop-ci.ts --publish
       - name: Retain publication audit
         continue-on-error: true
