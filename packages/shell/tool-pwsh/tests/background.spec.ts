@@ -445,10 +445,26 @@ describe('foreground commands as jobs (pwsh)', () => {
       arguments: { command: 'Get-Slow', description: 'test command', timeoutMs: 100 },
     })
     const job = await until(() => ctx.jobs.list()[0])
+    expect(job.attached).toBe(true)
+    const detached: string[] = []
+    ctx.jobs.events.subscribe({ owners: 'all' }, (event) => {
+      if (event.type === 'detached') detached.push(event.job.id)
+    })
     controller.abort()
     const result = await pending
     expect(result.isError).toBe(true)
-    expect(ctx.jobs.get(job.id).status).toBe('stopping')
+    const lingering = ctx.jobs.get(job.id)
+    expect(lingering.status).toBe('stopping')
+    expect(lingering.attached).toBeUndefined()
+    expect(detached).toEqual([job.id])
+    const listed = await executeToolFixture(ctx, {
+      signal: testToolSignal,
+      callId: brandString<ToolCallId>('pwsh-call-aborted-slow-kill-list'),
+      name: 'job_list',
+      arguments: {},
+    })
+    expect(listed.isError).toBe(false)
+    expect((listed.content[0] as { text: string }).text).toContain(job.id)
     scripted.finish()
     await until(() => ctx.jobs.get(job.id).status === 'completed' ? true : undefined)
   })

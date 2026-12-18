@@ -403,12 +403,15 @@ export function apply(ctx: Context, config: Config = {}): void {
        * Stop the job on this call's own account and stay on it until it
        * settles, so the settlement is `awaited` and no completion notice
        * follows a result this call already carries; the record then leaves
-       * with the call, as the model never saw the id.
+       * with the call, as the model never saw the id. If it is still alive
+       * when the wait expires, detach it into the background roster so it
+       * stays visible alongside any later completion notice.
        */
       const stop = async (reason: string): Promise<JobView> => {
         registry.kill(attached.id, owner, reason)
         const settled = await registry.wait(attached.id, timeoutMs, owner)
         if (settled.status !== 'running' && settled.status !== 'stopping') registry.remove(attached.id, owner)
+        else registry.detach(attached.id, owner)
         return settled
       }
       let view: JobView
