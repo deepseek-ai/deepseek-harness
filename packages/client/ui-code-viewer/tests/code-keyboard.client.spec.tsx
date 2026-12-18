@@ -16,6 +16,7 @@ import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/clie
 import type { ShortcutFixedInput, ShortcutGesture } from '@deepseek-ai/dsh-client-shortcuts/client'
 import ShortcutsService from '@deepseek-ai/dsh-client-shortcuts/src/client/index.ts'
 import { apply, inject } from '../src/client/index.ts'
+import { apply as hostApply } from '../src/index.ts'
 import type { CodeViewerInput } from '../src/client/index.ts'
 import { en } from '../src/client/locales.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
@@ -526,6 +527,10 @@ describe('code.viewer factory and keyboard forwarding', () => {
     expect(shortcuts.describeBinding({ code: 'KeyF', modifiers: ['primary'] }).conflicts).toEqual([])
     expect(deliver(observer, content, 'KeyA', { meta: true })).toBe(false)
     expect(h.locale.bind('codeViewer')('search')).toBe('search')
+  })
+
+  it('exports a no-op host plugin entry for Loader registration', () => {
+    expect(hostApply).not.toThrow()
   })
 
   it('keeps the buttons and offers neither keys nor keycaps without a keyboard service, until one arrives', async () => {
