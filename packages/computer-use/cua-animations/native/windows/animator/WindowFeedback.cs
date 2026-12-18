@@ -44,7 +44,7 @@ internal sealed class WindowFeedback
             Target = target;
         }
 
-        /// The hint pill, created when the border lights; null once the surface is disposed.
+        /// The hint pill, created on first use; null once the surface is disposed.
         internal WindowHint? EnsureHint()
         {
             if (disposed) return null;
@@ -65,6 +65,15 @@ internal sealed class WindowFeedback
                 Animator.Report("NATIVE_FEEDBACK_CAPTURE", new Win32Exception());
             previousHintRect = null;
             return Hint;
+        }
+
+        /// Hides the hint window without disposing it; the next layout places it again.
+        private void HideHint()
+        {
+            Hint?.Hide();
+            if (HintSource != null && Win32.IsWindowVisible(HintSource.Handle))
+                Win32.ShowWindowAsync(HintSource.Handle, 0);
+            previousHintRect = null;
         }
 
         private void CloseHint()
@@ -167,7 +176,7 @@ internal sealed class WindowFeedback
             {
                 Border.Hide();
                 HintState = WindowHint.State.Automating;
-                CloseHint();
+                HideHint();
                 Pointer?.Show(false, false);
                 if (PointerSource != null && Win32.IsWindowVisible(PointerSource.Handle))
                     Win32.ShowWindowAsync(PointerSource.Handle, 0);
@@ -219,19 +228,15 @@ internal sealed class WindowFeedback
                     }
                     else
                     {
-                        CloseHint();
+                        HideHint();
                     }
-                }
-                else
-                {
-                    CloseHint();
                 }
             }
             else
             {
                 Border.Layout(null, false);
                 HintState = WindowHint.State.Automating;
-                CloseHint();
+                HideHint();
                 previousBorderRect = null;
             }
 
@@ -339,8 +344,8 @@ internal sealed class WindowFeedback
 
     internal void Configure(bool reducedMotion, string? defaultHint = null, string? defaultShortHint = null)
     {
-        var nextDefault = defaultHint is null ? this.defaultHint : (defaultHint.Length == 0 ? null : defaultHint);
-        var nextShort = defaultShortHint is null ? this.defaultShortHint : (defaultShortHint.Length == 0 ? null : defaultShortHint);
+        var nextDefault = defaultHint ?? this.defaultHint;
+        var nextShort = defaultShortHint ?? this.defaultShortHint;
         if (this.reducedMotion == reducedMotion && this.defaultHint == nextDefault && this.defaultShortHint == nextShort)
             return;
         this.reducedMotion = reducedMotion;

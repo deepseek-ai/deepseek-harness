@@ -23,6 +23,15 @@ import QuartzCore
     nonisolated static let fullMinWidth: CGFloat = 480
     nonisolated static let shortMinWidth: CGFloat = 220
 
+    /// Everything the last layout applied; a layout that matches it changes nothing.
+    private struct Presentation: Equatable {
+        let frame: CGRect
+        let scale: CGFloat
+        let text: String
+        let variant: Variant
+        let paused: Bool
+    }
+
     let layer = CALayer()
     private(set) var isPaused = false
     private(set) var variant: Variant = .full
@@ -33,17 +42,9 @@ import QuartzCore
     private let icon = CAShapeLayer()
     private let label = CATextLayer()
     private var shown = false
-    private var lastFrame: CGRect = .zero
-    private var lastScale: CGFloat = 0
-    private var lastWidth: CGFloat = 0
-    private var lastText: String?
-    private var lastPaused: Bool?
-    private var lastVariant: Variant?
+    private var presented: Presentation?
     private var measuredText: String?
     private var measuredSize: CGSize = .zero
-    private nonisolated static let defaultMessage = "DeepSeek Harness is automating on this app"
-    private nonisolated static let defaultShortMessage = "Automating"
-    private nonisolated static let defaultPausedShortMessage = "Paused"
     private nonisolated static let pillHeight: CGFloat = 26
     private nonisolated static let bottomGap: CGFloat = 14
     private nonisolated static let leadingPadding: CGFloat = 11
@@ -122,11 +123,15 @@ import QuartzCore
         return t * t * (3 - 2 * t)
     }
 
+    /// Maximum pill width for a window of `size` and corner `radius`, excluding the side margins.
+    private nonisolated static func availableWidth(in size: CGSize, radius: CGFloat) -> CGFloat {
+        let clampedRadius = max(0, min(radius, min(size.width, size.height) / 2))
+        return floor(size.width - 2 * clampedRadius - horizontalMargin)
+    }
+
     /// Chooses the pill variant for a window of `size` and corner `radius`, falling back to `.iconOnly` when narrow.
     nonisolated static func variant(in size: CGSize, radius: CGFloat) -> Variant {
-        let clampedRadius = max(0, min(radius, min(size.width, size.height) / 2))
-        let maxWidth = floor(size.width - 2 * clampedRadius - horizontalMargin)
-        guard maxWidth >= minimumPillWidth else { return .iconOnly }
+        guard availableWidth(in: size, radius: radius) >= minimumPillWidth else { return .iconOnly }
         if size.width >= fullMinWidth { return .full }
         if size.width >= shortMinWidth { return .short }
         return .iconOnly
@@ -135,16 +140,13 @@ import QuartzCore
     /// Pill rectangle in top-left-origin window coordinates, or `nil` only when the window is below `WindowFeedback.canDraw`.
     nonisolated static func placement(in size: CGSize, radius: CGFloat, textWidth: CGFloat) -> CGRect? {
         guard WindowFeedback.canDraw(in: size) else { return nil }
-        let chosen = variant(in: size, radius: radius)
         let width: CGFloat
-        switch chosen {
+        switch variant(in: size, radius: radius) {
         case .iconOnly:
             width = pillHeight
         case .short, .full:
-            let clampedRadius = max(0, min(radius, min(size.width, size.height) / 2))
-            let maxWidth = floor(size.width - 2 * clampedRadius - horizontalMargin)
             let naturalWidth = ceil(leadingPadding + iconSize + iconGap + textWidth + trailingPadding)
-            width = min(naturalWidth, maxWidth)
+            width = min(naturalWidth, availableWidth(in: size, radius: radius))
         }
         let x = round((size.width - width) / 2)
         let y = round(size.height - bottomGap - pillHeight)
@@ -204,12 +206,7 @@ import QuartzCore
         shown = false
         isPaused = false
         variant = .full
-        lastFrame = .zero
-        lastWidth = 0
-        lastScale = 0
-        lastText = nil
-        lastPaused = nil
-        lastVariant = nil
+        presented = nil
         label.string = nil
         label.isHidden = true
         pill.removeAllAnimations()
@@ -270,11 +267,10 @@ import QuartzCore
         let measured: CGSize
         switch chosen {
         case .full:
-            resolvedText = (text?.isEmpty == false) ? text! : Self.defaultMessage
+            resolvedText = text ?? ""
             measured = textSize(for: resolvedText)
         case .short:
-            let fallback = paused ? Self.defaultPausedShortMessage : Self.defaultShortMessage
-            resolvedText = (shortText?.isEmpty == false) ? shortText! : fallback
+            resolvedText = shortText ?? ""
             measured = textSize(for: resolvedText)
         case .iconOnly:
             resolvedText = ""
@@ -288,36 +284,30 @@ import QuartzCore
         shown = true
         isPaused = paused
         variant = chosen
+        let next = Presentation(frame: frame, scale: scale, text: resolvedText, variant: chosen, paused: paused)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.isHidden = false
         layer.frame = CGRect(origin: .zero, size: size)
 
-        let pausedChanged = lastPaused != paused
-        if pausedChanged {
-            applyPalette(paused: paused)
-        }
-
-        if frame != lastFrame {
-            lastFrame = frame
-            let bounds = CGRect(origin: .zero, size: frame.size)
-            pill.bounds = bounds
-            pill.position = CGPoint(x: frame.midX, y: frame.midY)
-            pill.shadowPath = CGPath(roundedRect: bounds, cornerWidth: Self.pillHeight / 2,
-                                     cornerHeight: Self.pillHeight / 2, transform: nil)
-            body.frame = bounds
-            gradient.frame = bounds
-            surge.frame = bounds
-        }
-
-        let contentChanged = frame.width != lastWidth || scale != lastScale || pausedChanged || lastVariant != chosen
-            || (chosen != .iconOnly && resolvedText != lastText)
-        if contentChanged {
-            if scale != lastScale {
+        if next != presented {
+            if presented?.paused != paused {
+                applyPalette(paused: paused)
+            }
+            if presented?.frame != frame {
+                let bounds = CGRect(origin: .zero, size: frame.size)
+                pill.bounds = bounds
+                pill.position = CGPoint(x: frame.midX, y: frame.midY)
+                pill.shadowPath = CGPath(roundedRect: bounds, cornerWidth: Self.pillHeight / 2,
+                                         cornerHeight: Self.pillHeight / 2, transform: nil)
+                body.frame = bounds
+                gradient.frame = bounds
+                surge.frame = bounds
+            }
+            if presented?.scale != scale {
                 icon.contentsScale = scale
                 label.contentsScale = scale
-                lastScale = scale
             }
             let iconBox = paused ? Self.pauseIconSize : Self.iconSize
             let iconX: CGFloat
@@ -333,10 +323,7 @@ import QuartzCore
 
             if chosen == .iconOnly {
                 label.isHidden = true
-                if lastText != nil {
-                    label.string = nil
-                    lastText = nil
-                }
+                label.string = nil
             } else {
                 let textX = Self.leadingPadding + Self.iconSize + Self.iconGap
                 let availableTextWidth = max(0, frame.width - textX - Self.trailingPadding)
@@ -347,14 +334,11 @@ import QuartzCore
                     y: (Self.pillHeight - measured.height) / 2 + textOffsetY,
                     width: availableTextWidth,
                     height: measured.height)
-                if resolvedText != lastText {
+                if resolvedText != presented?.text {
                     label.string = resolvedText
-                    lastText = resolvedText
                 }
             }
-            lastWidth = frame.width
-            lastPaused = paused
-            lastVariant = chosen
+            presented = next
         }
         CATransaction.commit()
 
@@ -369,6 +353,48 @@ import QuartzCore
         }
     }
 
+    private static let emergeTotal = appearDelay + emergeDuration
+    private static let surgeTotal = appearDelay + surgeDuration
+    private static let emergeKeyTimes: [NSNumber] = {
+        var times: [NSNumber] = [0]
+        for step in 0...24 {
+            let u = Double(step) / 24
+            times.append(NSNumber(value: (appearDelay + u * emergeDuration) / emergeTotal))
+        }
+        return times
+    }()
+    private static let emergeOpacities: [Double] = {
+        var values: [Double] = [0]
+        for step in 0...24 {
+            let u = Double(step) / 24
+            values.append(1 - pow(1 - u, 3))
+        }
+        return values
+    }()
+    private static let emergeTransforms: [NSValue] = {
+        var values: [NSValue] = [NSValue(caTransform3D: entranceTransform(progress: 0))]
+        for eased in emergeOpacities {
+            values.append(NSValue(caTransform3D: entranceTransform(progress: eased)))
+        }
+        return values
+    }()
+    private static let surgeKeyTimes: [NSNumber] = {
+        var times: [NSNumber] = [0]
+        for step in 0...32 {
+            let age = Double(step) / 32
+            times.append(NSNumber(value: (appearDelay + age * surgeDuration) / surgeTotal))
+        }
+        return times
+    }()
+    private static let surgeValues: [Double] = {
+        var values: [Double] = [0]
+        for step in 0...32 {
+            let age = Double(step) / 32
+            values.append(0.85 * smoothstep(0, 0.16, age) * (1 - smoothstep(0.28, 1.0, age)))
+        }
+        return values
+    }()
+
     private func startEntrance() {
         pill.removeAllAnimations()
         surge.removeAllAnimations()
@@ -376,47 +402,22 @@ import QuartzCore
         pill.transform = CATransform3DIdentity
         surge.opacity = 0
 
-        let emergeTotal = Self.appearDelay + Self.emergeDuration
-        let steps = 24
-        var emergeTimes: [NSNumber] = [0]
-        var opacities: [Double] = [0]
-        var transforms: [NSValue] = [NSValue(caTransform3D: Self.entranceTransform(progress: 0))]
-        for step in 0...steps {
-            let u = Double(step) / Double(steps)
-            let eased = 1 - pow(1 - u, 3)
-            let time = (Self.appearDelay + u * Self.emergeDuration) / emergeTotal
-            emergeTimes.append(NSNumber(value: time))
-            opacities.append(eased)
-            transforms.append(NSValue(caTransform3D: Self.entranceTransform(progress: eased)))
-        }
-
         let fade = CAKeyframeAnimation(keyPath: "opacity")
-        fade.duration = emergeTotal
-        fade.keyTimes = emergeTimes
-        fade.values = opacities
+        fade.duration = Self.emergeTotal
+        fade.keyTimes = Self.emergeKeyTimes
+        fade.values = Self.emergeOpacities
         pill.add(fade, forKey: "entranceOpacity")
 
         let motion = CAKeyframeAnimation(keyPath: "transform")
-        motion.duration = emergeTotal
-        motion.keyTimes = emergeTimes
-        motion.values = transforms
+        motion.duration = Self.emergeTotal
+        motion.keyTimes = Self.emergeKeyTimes
+        motion.values = Self.emergeTransforms
         pill.add(motion, forKey: "entranceTransform")
 
-        let surgeTotal = Self.appearDelay + Self.surgeDuration
-        var surgeTimes: [NSNumber] = [0]
-        var surgeValues: [Double] = [0]
-        let surgeSteps = 32
-        for step in 0...surgeSteps {
-            let age = Double(step) / Double(surgeSteps)
-            let pulse = Self.smoothstep(0, 0.16, age) * (1 - Self.smoothstep(0.28, 1.0, age))
-            let time = (Self.appearDelay + age * Self.surgeDuration) / surgeTotal
-            surgeTimes.append(NSNumber(value: time))
-            surgeValues.append(0.85 * pulse)
-        }
         let pulseAnimation = CAKeyframeAnimation(keyPath: "opacity")
-        pulseAnimation.duration = surgeTotal
-        pulseAnimation.keyTimes = surgeTimes
-        pulseAnimation.values = surgeValues
+        pulseAnimation.duration = Self.surgeTotal
+        pulseAnimation.keyTimes = Self.surgeKeyTimes
+        pulseAnimation.values = Self.surgeValues
         surge.add(pulseAnimation, forKey: "entranceSurge")
     }
 

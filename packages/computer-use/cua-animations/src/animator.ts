@@ -28,8 +28,8 @@ interface Watch {
  * provider-issued window identifier.
  *
  * - `configure` switches whether the animator uses its static reduced-motion presentation (combining with the
- *   operating system's reduced-motion setting), optionally updates the localized default automation hint
- *   (`defaultHint` and compact `defaultShortHint`), and refreshes active overlays immediately.
+ *   operating system's reduced-motion setting), sets the localized default automation hint (`defaultHint` and
+ *   compact `defaultShortHint`), and refreshes active overlays immediately.
  * - `point` moves the pointer of `window` to `pointer` and plays its gesture. The animator answers when the input that
  *   the gesture stands for should be posted, at most `timeoutMs` after it received the instruction. The Host stops an
  *   animator that has not answered after twice that time.
@@ -43,7 +43,7 @@ interface Watch {
 export type AnimatorMessage =
   | { method: 'watch'; watch: number; owner: SessionId; window: string; document: string | undefined }
   | { method: 'unwatch'; watch: number }
-  | { method: 'configure'; reducedMotion: boolean; defaultHint?: string; defaultShortHint?: string }
+  | { method: 'configure'; reducedMotion: boolean; defaultHint: string; defaultShortHint: string }
   | { method: 'point'; owner: string; window: string; pointer: Omit<Extract<CuaOperationInput, { type: 'pointer' }>, 'type'>; timeoutMs: number }
   | { method: 'settle'; owner: string; window: string }
   | { method: 'hint'; owner: string; text: string | null; shortText?: string | null; paused?: boolean }

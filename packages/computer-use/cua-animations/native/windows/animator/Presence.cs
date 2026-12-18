@@ -16,6 +16,8 @@ internal sealed class Presence
     private readonly record struct OwnerHold(long Deadline, long? RemainingMs)
     {
         internal bool IsRunning => !RemainingMs.HasValue;
+        internal static OwnerHold Running(long deadline) => new(deadline, null);
+        internal static OwnerHold Paused(long remainingMs) => new(0, remainingMs);
     }
 
     /// Milliseconds a drawing takes to fade out after its last owner leaves.
@@ -45,7 +47,7 @@ internal sealed class Presence
 
     /// Keeps the drawing for `owner` until `deadline`, in milliseconds on the caller's clock. The next `At` ends
     /// a fade in progress at full opacity.
-    internal void Hold(string owner, long deadline) => owners[owner] = new OwnerHold(deadline, null);
+    internal void Hold(string owner, long deadline) => owners[owner] = OwnerHold.Running(deadline);
 
     /// Freezes the remaining hold duration of `owner` at `now`, or drops it if already expired. No-op when absent or already paused.
     internal void Pause(string owner, long now)
@@ -53,14 +55,14 @@ internal sealed class Presence
         if (!owners.TryGetValue(owner, out var hold) || !hold.IsRunning) return;
         var remaining = hold.Deadline - now;
         if (remaining <= 0) owners.Remove(owner);
-        else owners[owner] = new OwnerHold(0, remaining);
+        else owners[owner] = OwnerHold.Paused(remaining);
     }
 
     /// Restores the frozen hold duration of `owner` starting from `now`. No-op when absent or already running.
     internal void Resume(string owner, long now)
     {
         if (!owners.TryGetValue(owner, out var hold) || hold.RemainingMs is not { } remaining) return;
-        owners[owner] = new OwnerHold(now + remaining, null);
+        owners[owner] = OwnerHold.Running(now + remaining);
     }
 
     /// Ends the hold of `owner`.

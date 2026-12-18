@@ -56,16 +56,12 @@ export function apply(ctx: Context, config: Config): void {
   let reducedMotion = false
   let locale: HintLocale = DEFAULT_HINT_LOCALE
   const pauses = new Map<SessionId, Set<AgentPauseId>>()
-  const configureMessage = (includeDefaultHint: boolean): AnimatorMessage => (
-    includeDefaultHint
-      ? {
-        method: 'configure',
-        reducedMotion,
-        defaultHint: HINT_COPY[locale].automating,
-        defaultShortHint: HINT_COPY[locale].automatingShort,
-      }
-      : { method: 'configure', reducedMotion }
-  )
+  const configureMessage = (): AnimatorMessage => ({
+    method: 'configure',
+    reducedMotion,
+    defaultHint: HINT_COPY[locale].automating,
+    defaultShortHint: HINT_COPY[locale].automatingShort,
+  })
   const pausedHintMessage = (owner: SessionId): AnimatorMessage => ({
     method: 'hint',
     owner,
@@ -78,7 +74,7 @@ export function apply(ctx: Context, config: Config): void {
     if (next === locale) return
     locale = next
     if (!animator.running) return
-    animator.request(configureMessage(true)).catch(failed)
+    animator.request(configureMessage()).catch(failed)
     for (const owner of pauses.keys()) {
       animator.request(pausedHintMessage(owner)).catch(failed)
     }
@@ -103,7 +99,7 @@ export function apply(ctx: Context, config: Config): void {
     const applyMode = (next: boolean): void => {
       if (next === reducedMotion) return
       reducedMotion = next
-      if (animator.running) animator.request(configureMessage(false)).catch(failed)
+      if (animator.running) animator.request(configureMessage()).catch(failed)
     }
     const follow = (): void => { applyMode(preference.blocked.get()) }
     scope.effect(() => preference.register())
@@ -113,10 +109,7 @@ export function apply(ctx: Context, config: Config): void {
   })
   const send = (message: AnimatorMessage): Promise<void> => {
     if (!animator.running) {
-      const nonDefaultLocale = locale !== DEFAULT_HINT_LOCALE
-      if (reducedMotion || nonDefaultLocale) {
-        animator.request(configureMessage(nonDefaultLocale)).catch(failed)
-      }
+      animator.request(configureMessage()).catch(failed)
       for (const owner of pauses.keys()) {
         animator.request(pausedHintMessage(owner)).catch(failed)
       }

@@ -28,9 +28,6 @@ internal sealed class WindowHint : Canvas
         IconOnly,
     }
 
-    internal const string Message = "DeepSeek Harness is automating on this app";
-    internal const string ShortMessage = "Automating";
-    internal const string PausedShortMessage = "Paused";
     /// Fixed logical-width breakpoints shared across all locales (sized with margin for the widest baseline locale).
     internal const double FullMinWidth = 480;
     internal const double ShortMinWidth = 220;
@@ -268,7 +265,7 @@ internal sealed class WindowHint : Canvas
 
         label = new TextBlock
         {
-            Text = Message,
+            Text = string.Empty,
             FontSize = 12,
             FontWeight = FontWeights.Medium,
             Foreground = Brushes.White,
@@ -336,20 +333,12 @@ internal sealed class WindowHint : Canvas
 
     internal double SetState(string? text, string? shortText, bool paused, Variant variant = Variant.Full)
     {
-        string resolved;
-        if (variant == Variant.IconOnly)
+        var resolved = variant switch
         {
-            resolved = string.Empty;
-        }
-        else if (variant == Variant.Short)
-        {
-            var fallback = paused ? PausedShortMessage : ShortMessage;
-            resolved = shortText is { Length: > 0 } shortValue ? shortValue : fallback;
-        }
-        else
-        {
-            resolved = text is { Length: > 0 } value ? value : Message;
-        }
+            Variant.IconOnly => string.Empty,
+            Variant.Short => shortText ?? string.Empty,
+            _ => text ?? string.Empty,
+        };
         if (resolved != label.Text)
         {
             label.Text = resolved;

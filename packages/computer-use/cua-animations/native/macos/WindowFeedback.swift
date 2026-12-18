@@ -82,8 +82,8 @@ import QuartzCore
     }
 
     func configure(reducedMotion: Bool, defaultHint: String? = nil, defaultShortHint: String? = nil) {
-        let nextDefault = defaultHint.map { $0.isEmpty ? nil : $0 } ?? self.defaultHint
-        let nextShort = defaultShortHint.map { $0.isEmpty ? nil : $0 } ?? self.defaultShortHint
+        let nextDefault = defaultHint ?? self.defaultHint
+        let nextShort = defaultShortHint ?? self.defaultShortHint
         guard self.reducedMotion != reducedMotion || self.defaultHint != nextDefault || self.defaultShortHint != nextShort else { return }
         self.reducedMotion = reducedMotion
         self.defaultHint = nextDefault
@@ -112,8 +112,16 @@ import QuartzCore
         if entry.lit.hasRunningOwners {
             return WindowHint.State(text: defaultHint, shortText: defaultShortHint, paused: false)
         }
-        if let override = entry.lit.activeOwners.sorted().compactMap({ ownerHints[$0] }).first {
-            return WindowHint.State(text: override.text, shortText: override.shortText, paused: override.paused)
+        var selectedOwner: String?
+        var selected: HintOverride?
+        for owner in entry.lit.activeOwners {
+            guard let override = ownerHints[owner] else { continue }
+            if let current = selectedOwner, owner >= current { continue }
+            selectedOwner = owner
+            selected = override
+        }
+        if let selected {
+            return WindowHint.State(text: selected.text, shortText: selected.shortText, paused: selected.paused)
         }
         return WindowHint.State(text: defaultHint, shortText: defaultShortHint, paused: false)
     }

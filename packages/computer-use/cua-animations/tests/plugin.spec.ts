@@ -38,6 +38,11 @@ const input: CuaOperationPrepareEvent = { sessionId: session, method: 'drag', wi
 const app = { appId: brandString<CuaApplicationId>('a'.repeat(64)), appName: 'Notes' }
 const notes = { ...app, windowId: '42' }
 
+const configure = (id: number, reducedMotion = false) => ({
+  id, method: 'configure', reducedMotion,
+  defaultHint: 'DeepSeek Harness is automating on this app', defaultShortHint: 'Automating',
+})
+
 async function fixture() {
   const ctx = new Context()
   const p = processes()
@@ -65,11 +70,13 @@ test('the prepared operation waits for the animator to answer its pointer instru
   let prepared = false
   const preparing = ctx.parallel('cua/operation-prepare', input).then(() => { prepared = true })
   const animator = await p.animator(0)
-  expect(await animator.at(0)).toEqual({ id: 1, method: 'point', owner: session, window: '42', pointer, timeoutMs: 2500 })
+  expect(await animator.at(0)).toEqual(configure(1))
+  expect(await animator.at(1)).toEqual({ id: 2, method: 'point', owner: session, window: '42', pointer, timeoutMs: 2500 })
   expect(prepared).toBe(false)
   animator.answer(1)
+  animator.answer(2)
   await preparing
-  expect(animator.received.map(message => message.method)).toEqual(['point'])
+  expect(animator.received.map(message => message.method)).toEqual(['configure', 'point'])
   // The animator is the executable that this package's native build leaves for the Host's platform.
   const executable = animatorExecutable(fileURLToPath(new URL('..', import.meta.url)), process.platform, process.arch)
   expect(p.specs).toEqual([expect.objectContaining({ argv: [executable], graceMs: 2500 })])
@@ -94,8 +101,9 @@ test('a finished operation on a window settles it, and one that names no window 
   expect(p.spawn).not.toHaveBeenCalled()
   finished.resolve({})
   const animator = await p.animator(0)
-  expect(await animator.at(0)).toEqual({ id: 1, method: 'settle', owner: session, window: '42' })
-  expect(animator.received).toHaveLength(1)
+  expect(await animator.at(0)).toEqual(configure(1))
+  expect(await animator.at(1)).toEqual({ id: 2, method: 'settle', owner: session, window: '42' })
+  expect(animator.received).toHaveLength(2)
 })
 
 test('activate and show on an application settle the window that the finished request reports', async () => {
@@ -105,9 +113,10 @@ test('activate and show on an application settle the window that the finished re
   // An activation that failed, or whose application has no window in front, reports none.
   submit('activate', app)
   const animator = await p.animator(0)
-  expect(await animator.at(0)).toEqual({ id: 1, method: 'settle', owner: session, window: '7' })
-  expect(await animator.at(1)).toEqual({ id: 2, method: 'settle', owner: session, window: '8' })
-  expect(animator.received).toHaveLength(2)
+  expect(await animator.at(0)).toEqual(configure(1))
+  expect(await animator.at(1)).toEqual({ id: 2, method: 'settle', owner: session, window: '7' })
+  expect(await animator.at(2)).toEqual({ id: 3, method: 'settle', owner: session, window: '8' })
+  expect(animator.received).toHaveLength(3)
 })
 
 test('completed and aborted turns clear only their Session on a running animator', async () => {
@@ -116,25 +125,27 @@ test('completed and aborted turns clear only their Session on a running animator
   expect(p.spawn).not.toHaveBeenCalled()
   submit('screenshot', notes)
   const animator = await p.animator(0)
-  expect(await animator.at(0)).toEqual({ id: 1, method: 'settle', owner: session, window: '42' })
+  expect(await animator.at(0)).toEqual(configure(1))
+  expect(await animator.at(1)).toEqual({ id: 2, method: 'settle', owner: session, window: '42' })
   ctx.emit('session/event', { id: session } as Session, { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } })
   turnEnded(child)
   turnEnded(session, { kind: 'aborted', reason: { kind: 'user' } })
-  expect(await animator.at(1)).toEqual({ id: 2, method: 'clear', owner: child })
-  expect(await animator.at(2)).toEqual({ id: 3, method: 'clear', owner: session })
+  expect(await animator.at(2)).toEqual({ id: 3, method: 'clear', owner: child })
+  expect(await animator.at(3)).toEqual({ id: 4, method: 'clear', owner: session })
 })
 
 test('a window operation that completes after a clear still settles its window', async () => {
   const { p, submit, turnEnded } = await fixture()
   submit('screenshot', notes)
   const animator = await p.animator(0)
-  expect(await animator.at(0)).toEqual({ id: 1, method: 'settle', owner: session, window: '42' })
+  expect(await animator.at(0)).toEqual(configure(1))
+  expect(await animator.at(1)).toEqual({ id: 2, method: 'settle', owner: session, window: '42' })
   const finished = Promise.withResolvers<{ windowId?: string }>()
   submit('show', app, finished.promise)
   turnEnded()
-  expect(await animator.at(1)).toEqual({ id: 2, method: 'clear', owner: session })
+  expect(await animator.at(2)).toEqual({ id: 3, method: 'clear', owner: session })
   finished.resolve({ windowId: '7' })
-  expect(await animator.at(2)).toEqual({ id: 3, method: 'settle', owner: session, window: '7' })
+  expect(await animator.at(3)).toEqual({ id: 4, method: 'settle', owner: session, window: '7' })
 })
 
 test('a disposed Agent clears its drawings only when an animator is running', async () => {
@@ -144,10 +155,13 @@ test('a disposed Agent clears its drawings only when an animator is running', as
   expect(p.spawn).not.toHaveBeenCalled()
   const preparing = ctx.parallel('cua/operation-prepare', input)
   const animator = await p.animator(0)
-  animator.answer((await animator.at(0)).id)
+  expect(await animator.at(0)).toEqual(configure(1))
+  expect(await animator.at(1)).toMatchObject({ id: 2, method: 'point' })
+  animator.answer(1)
+  animator.answer(2)
   await preparing
   disposed()
-  expect(await animator.at(1)).toEqual({ id: 2, method: 'clear', owner: session })
+  expect(await animator.at(2)).toEqual({ id: 3, method: 'clear', owner: session })
 })
 
 test('a tracking warning reaches the Host before the animator answers without failing pointer input', async () => {
@@ -157,7 +171,10 @@ test('a tracking warning reaches the Host before the animator answers without fa
   const message = 'NATIVE_TRACKING_HOOK: SetWinEventHook failed for events 0x8001-0x800B'
   animator.stderr.write(message + '\r\n')
   expect(warn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'CUA_ANIMATOR_DIAGNOSTIC', message }))
-  animator.answer((await animator.at(0)).id)
+  expect(await animator.at(0)).toEqual(configure(1))
+  expect(await animator.at(1)).toMatchObject({ id: 2, method: 'point' })
+  animator.answer(1)
+  animator.answer(2)
   await preparing
   expect(animator.terminate).not.toHaveBeenCalled()
 })
@@ -166,10 +183,14 @@ test('an animator failure outside a prepared operation is logged', async () => {
   const { p, warn, submit, disposed } = await fixture()
   submit('click', notes)
   const animator = await p.animator(0)
-  animator.answer((await animator.at(0)).id, 'The window identifier is invalid.')
+  expect(await animator.at(0)).toEqual(configure(1))
+  animator.answer(1)
+  expect(await animator.at(1)).toEqual({ id: 2, method: 'settle', owner: session, window: '42' })
+  animator.answer(2, 'The window identifier is invalid.')
   await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.objectContaining({ code: 'CUA_ANIMATOR_FAILED' })) })
   disposed()
-  animator.answer((await animator.at(1)).id, 'The owner is unknown.')
+  expect(await animator.at(2)).toEqual({ id: 3, method: 'clear', owner: session })
+  animator.answer(3, 'The owner is unknown.')
   await vi.waitFor(() => { expect(warn).toHaveBeenCalledTimes(2) })
   // An animator that exits unsuccessfully on its own is logged as well.
   animator.exit.resolve({ exitCode: 3, signal: null })
@@ -201,7 +222,9 @@ test('disposing the plugin removes its listeners and stops the animator', async 
   const { ctx, p, plugin, disposed } = await fixture()
   const preparing = ctx.parallel('cua/operation-prepare', input)
   const animator = await p.animator(0)
-  animator.answer((await animator.at(0)).id)
+  expect(await animator.at(0)).toEqual(configure(1))
+  animator.answer(1)
+  animator.answer((await animator.at(1)).id)
   await preparing
   await plugin.dispose()
   expect(animator.terminate).toHaveBeenCalledOnce()
@@ -227,8 +250,10 @@ test('the Loader composition mounts the plugin with its configured limit once a 
   await ctx.loader.await()
   const preparing = ctx.parallel('cua/operation-prepare', input)
   const animator = await p.animator(0)
-  expect(await animator.at(0)).toMatchObject({ method: 'point', owner: session, window: '42', timeoutMs: 4000 })
+  expect(await animator.at(0)).toEqual(configure(1))
+  expect(await animator.at(1)).toMatchObject({ method: 'point', owner: session, window: '42', timeoutMs: 4000 })
   animator.answer(1)
+  animator.answer(2)
   await preparing
   expect('default' in Animations).toBe(false)
 })
@@ -267,7 +292,10 @@ test('the animation preference declares availability and switches the animator t
   // The first operation under reduced motion configures the fresh animator before sending the pointer instruction.
   const first = ctx.parallel('cua/operation-prepare', input)
   const animator = await p.animator(0)
-  expect(await animator.at(0)).toEqual({ id: 1, method: 'configure', reducedMotion: true })
+  expect(await animator.at(0)).toEqual({
+    id: 1, method: 'configure', reducedMotion: true,
+    defaultHint: 'DeepSeek Harness is automating on this app', defaultShortHint: 'Automating',
+  })
   expect(await animator.at(1)).toEqual({ id: 2, method: 'point', owner: session, window: '42', pointer, timeoutMs: 2500 })
   animator.answer(1)
   animator.answer(2)
@@ -275,12 +303,18 @@ test('the animation preference declares availability and switches the animator t
   // Toggling live updates the running animator without restarting it; unchanged updates send nothing.
   blocked = false
   notify()
-  expect(await animator.at(2)).toEqual({ id: 3, method: 'configure', reducedMotion: false })
+  expect(await animator.at(2)).toEqual({
+    id: 3, method: 'configure', reducedMotion: false,
+    defaultHint: 'DeepSeek Harness is automating on this app', defaultShortHint: 'Automating',
+  })
   animator.answer(3)
   notify()
   blocked = true
   notify()
-  expect(await animator.at(3)).toEqual({ id: 4, method: 'configure', reducedMotion: true })
+  expect(await animator.at(3)).toEqual({
+    id: 4, method: 'configure', reducedMotion: true,
+    defaultHint: 'DeepSeek Harness is automating on this app', defaultShortHint: 'Automating',
+  })
   animator.answer(4)
   expect(p.spawn).toHaveBeenCalledOnce()
   // After an exit, the next operation re-applies reduced motion to the replacement animator.
@@ -289,7 +323,10 @@ test('the animation preference declares availability and switches the animator t
   await Promise.resolve()
   const second = ctx.parallel('cua/operation-prepare', input)
   const restarted = await p.animator(1)
-  expect(await restarted.at(0)).toEqual({ id: 5, method: 'configure', reducedMotion: true })
+  expect(await restarted.at(0)).toEqual({
+    id: 5, method: 'configure', reducedMotion: true,
+    defaultHint: 'DeepSeek Harness is automating on this app', defaultShortHint: 'Automating',
+  })
   expect(await restarted.at(1)).toEqual({ id: 6, method: 'point', owner: session, window: '42', pointer, timeoutMs: 2500 })
   restarted.answer(5)
   restarted.answer(6)
@@ -297,7 +334,10 @@ test('the animation preference declares availability and switches the animator t
   // Withdrawing the preference while blocked restores animated mode on the running animator.
   withdrawPreference()
   await vi.waitFor(() => { expect(preference.available()).toBe(false) })
-  expect(await restarted.at(2)).toEqual({ id: 7, method: 'configure', reducedMotion: false })
+  expect(await restarted.at(2)).toEqual({
+    id: 7, method: 'configure', reducedMotion: false,
+    defaultHint: 'DeepSeek Harness is automating on this app', defaultShortHint: 'Automating',
+  })
   restarted.answer(7)
   await plugin.dispose()
   expect(ctx.events.dispatch('parallel', ['cua/operation-prepare'])).toHaveLength(0)
@@ -317,6 +357,8 @@ test('cursor watches do not launch the animator, follow replacements and end ind
   const pending = ctx.parallel('cua/operation-prepare', input)
   const animator = await p.animator(0)
   expect(await animator.at(0)).toEqual({ id: 2, method: 'watch', watch: 1, owner: session, window: '42', document: '21' })
+  expect(await animator.at(1)).toEqual(configure(3))
+  expect(await animator.at(2)).toEqual({ id: 4, method: 'point', owner: session, window: '42', pointer, timeoutMs: 2500 })
   animator.answer(2)
   const rect = { x: 40, y: 10, width: 90, height: 100 }
   expect(service.key).toBe('cua-pointer')
@@ -331,17 +373,19 @@ test('cursor watches do not launch the animator, follow replacements and end ind
   announce(1, 301)
   expect(changed).toHaveBeenCalledWith({ data: motion(301), rect })
   animator.answer(3)
+  animator.answer(4)
   await pending
-  expect(animator.received.map(message => message.method)).toEqual(['watch', 'point'])
+  expect(animator.received.map(message => message.method)).toEqual(['watch', 'configure', 'point'])
   const failing = new Error('viewer failed')
   const other = service.watch({ ...target, sessionId: child, documentId: '42' }, () => { throw failing })
-  animator.answer((await animator.at(2)).id)
-  announce(4, 302)
+  expect(await animator.at(3)).toEqual({ id: 6, method: 'watch', watch: 5, owner: child, window: '42' })
+  animator.answer(6)
+  announce(5, 302)
   expect(warn).toHaveBeenCalledWith(failing)
   other()
-  expect(await animator.at(3)).toEqual({ id: 6, method: 'unwatch', watch: 4 })
-  animator.answer(6)
-  announce(4, 303)
+  expect(await animator.at(4)).toEqual({ id: 7, method: 'unwatch', watch: 5 })
+  animator.answer(7)
+  announce(5, 303)
   expect(warn).toHaveBeenCalledTimes(1)
   announce(1, null)
   expect(changed).toHaveBeenLastCalledWith(undefined)
@@ -351,15 +395,20 @@ test('cursor watches do not launch the animator, follow replacements and end ind
   const next = ctx.parallel('cua/operation-prepare', input)
   const restarted = await p.animator(1)
   expect(await restarted.at(0)).toMatchObject({ method: 'watch', watch: 1 })
-  restarted.answer(7)
+  expect(await restarted.at(1)).toEqual(configure(9))
+  expect(await restarted.at(2)).toMatchObject({ id: 10, method: 'point' })
   restarted.answer(8)
+  restarted.answer(9)
+  restarted.answer(10)
   await next
   stop()
   stop()
-  restarted.answer((await restarted.at(2)).id)
-  expect(restarted.received).toHaveLength(3)
+  expect(await restarted.at(3)).toEqual({ id: 11, method: 'unwatch', watch: 1 })
+  restarted.answer(11)
+  expect(restarted.received).toHaveLength(4)
   const leave = service.watch(target, changed)
-  restarted.answer((await restarted.at(3)).id)
+  expect(await restarted.at(4)).toEqual({ id: 13, method: 'watch', watch: 12, owner: session, window: '42', document: '21' })
+  restarted.answer(13)
   restarted.exit.resolve({ exitCode: 0, signal: null })
   await vi.waitFor(() => { expect(changed).toHaveBeenCalledTimes(5) })
   leave()
@@ -386,40 +435,42 @@ test('agent pauses show the unified paused hint while running, collapse overlapp
   // Start the animator via a settled operation, then emit overlapping pauses.
   submit('screenshot', notes)
   const animator = await p.animator(0)
-  expect(await animator.at(0)).toEqual({ id: 1, method: 'settle', owner: session, window: '42' })
+  expect(await animator.at(0)).toEqual(configure(1))
+  expect(await animator.at(1)).toEqual({ id: 2, method: 'settle', owner: session, window: '42' })
   animator.answer(1)
-
-  pause('p1', 'approval')
-  expect(await animator.at(1)).toEqual({
-    id: 2, method: 'hint', owner: session, text: 'DeepSeek Harness is paused', shortText: 'Paused', paused: true,
-  })
   animator.answer(2)
 
-  // A second overlapping pause keeps the unified paused state without sending a duplicate hint.
-  pause('p2', 'plan-review')
-  expect(animator.received).toHaveLength(2)
-
-  // Resuming only the first pause leaves the agent paused with no extra hint.
-  resume('p1')
-  expect(animator.received).toHaveLength(2)
-
-  // Resuming the last pause restores the default automation message.
-  resume('p2')
+  pause('p1', 'approval')
   expect(await animator.at(2)).toEqual({
-    id: 3, method: 'hint', owner: session, text: null, shortText: null, paused: false,
+    id: 3, method: 'hint', owner: session, text: 'DeepSeek Harness is paused', shortText: 'Paused', paused: true,
   })
   animator.answer(3)
 
+  // A second overlapping pause keeps the unified paused state without sending a duplicate hint.
+  pause('p2', 'plan-review')
+  expect(animator.received).toHaveLength(3)
+
+  // Resuming only the first pause leaves the agent paused with no extra hint.
+  resume('p1')
+  expect(animator.received).toHaveLength(3)
+
+  // Resuming the last pause restores the default automation message.
+  resume('p2')
+  expect(await animator.at(3)).toEqual({
+    id: 4, method: 'hint', owner: session, text: null, shortText: null, paused: false,
+  })
+  animator.answer(4)
+
   // Resuming an unknown pause id is a no-op.
   resume('unknown')
-  expect(animator.received).toHaveLength(3)
+  expect(animator.received).toHaveLength(4)
 
   // Another agent pausing with any reason uses the same unified paused message.
   pause('p3', 'question', otherAgent)
-  expect(await animator.at(3)).toEqual({
-    id: 4, method: 'hint', owner: child, text: 'DeepSeek Harness is paused', shortText: 'Paused', paused: true,
+  expect(await animator.at(4)).toEqual({
+    id: 5, method: 'hint', owner: child, text: 'DeepSeek Harness is paused', shortText: 'Paused', paused: true,
   })
-  animator.answer(4)
+  animator.answer(5)
 
   // After an animator exits while paused, the replacement animator replays active hints before the next operation.
   animator.exit.resolve({ exitCode: 0, signal: null })
@@ -427,24 +478,28 @@ test('agent pauses show the unified paused hint while running, collapse overlapp
   await Promise.resolve()
   submit('screenshot', notes)
   const restarted = await p.animator(1)
-  expect(await restarted.at(0)).toEqual({
-    id: 5, method: 'hint', owner: child, text: 'DeepSeek Harness is paused', shortText: 'Paused', paused: true,
+  expect(await restarted.at(0)).toEqual(configure(6))
+  expect(await restarted.at(1)).toEqual({
+    id: 7, method: 'hint', owner: child, text: 'DeepSeek Harness is paused', shortText: 'Paused', paused: true,
   })
-  expect(await restarted.at(1)).toEqual({ id: 6, method: 'settle', owner: session, window: '42' })
-  restarted.answer(5)
+  expect(await restarted.at(2)).toEqual({ id: 8, method: 'settle', owner: session, window: '42' })
   restarted.answer(6)
+  restarted.answer(7)
+  restarted.answer(8)
 
   // Ending a turn clears tracked pauses so a fresh animator does not replay stale hints.
   turnEnded(child)
-  expect(await restarted.at(2)).toEqual({ id: 7, method: 'clear', owner: child })
-  restarted.answer(7)
+  expect(await restarted.at(3)).toEqual({ id: 9, method: 'clear', owner: child })
+  restarted.answer(9)
   restarted.exit.resolve({ exitCode: 0, signal: null })
   await Promise.resolve()
   await Promise.resolve()
   submit('screenshot', notes)
   const third = await p.animator(2)
-  expect(await third.at(0)).toEqual({ id: 8, method: 'settle', owner: session, window: '42' })
-  third.answer(8)
+  expect(await third.at(0)).toEqual(configure(10))
+  expect(await third.at(1)).toEqual({ id: 11, method: 'settle', owner: session, window: '42' })
+  third.answer(10)
+  third.answer(11)
 })
 
 test('hint copy follows the Harness locale setting and updates live for running and paused agents', async () => {

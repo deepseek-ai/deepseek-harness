@@ -164,19 +164,20 @@ private func motion(_ sequence: Int) -> CursorCue {
     #expect(hint.layer.isHidden)
 
     let size = CGSize(width: 680, height: 400)
-    hint.layout(size: size, scale: 2, radius: 16, animated: true)
+    let automating = "DeepSeek Harness is automating on this app"
+    hint.layout(size: size, scale: 2, radius: 16, text: automating, animated: true)
     #expect(!hint.layer.isHidden)
     let pill = try #require(hint.layer.sublayers?.first)
     #expect(pill.animation(forKey: "entranceOpacity") != nil)
     #expect(pill.animation(forKey: "entranceTransform") != nil)
 
     // Resizing while visible keeps the pill positioned without restarting its entrance.
-    hint.layout(size: CGSize(width: 720, height: 420), scale: 2, radius: 16, animated: true)
+    hint.layout(size: CGSize(width: 720, height: 420), scale: 2, radius: 16, text: automating, animated: true)
     #expect(abs(pill.position.x - 360) <= 0.5)
     #expect(pill.position.y == 393)
 
     // Switching to reduced motion cancels active entrance animations immediately.
-    hint.layout(size: CGSize(width: 720, height: 420), scale: 2, radius: 16, animated: false)
+    hint.layout(size: CGSize(width: 720, height: 420), scale: 2, radius: 16, text: automating, animated: false)
     #expect(pill.animation(forKey: "entranceOpacity") == nil)
     #expect(pill.animation(forKey: "entranceTransform") == nil)
     #expect(pill.opacity == 1)
@@ -184,7 +185,7 @@ private func motion(_ sequence: Int) -> CursorCue {
     // Hiding resets state; reappearing with playEntrance: false stays static.
     hint.hide()
     #expect(hint.layer.isHidden)
-    hint.layout(size: size, scale: 2, radius: 16, animated: true, playEntrance: false)
+    hint.layout(size: size, scale: 2, radius: 16, text: automating, animated: true, playEntrance: false)
     #expect(!hint.layer.isHidden)
     #expect(pill.animation(forKey: "entranceOpacity") == nil)
 
@@ -198,10 +199,12 @@ private func motion(_ sequence: Int) -> CursorCue {
     #expect(pill.bounds.width < defaultWidth)
     #expect(pill.animation(forKey: "entranceOpacity") == nil)
 
-    // Clearing the text back to nil and paused: false restores the default pill width and palette.
+    // Clearing the text back to nil and paused: false shrinks the pill to an empty label and restores the palette.
     hint.layout(size: size, scale: 2, radius: 16, text: nil, paused: false, animated: true)
     #expect(!hint.isPaused)
     #expect(hint.variant == .full)
+    #expect(pill.bounds.width < defaultWidth)
+    hint.layout(size: size, scale: 2, radius: 16, text: automating, paused: false, animated: true)
     #expect(pill.bounds.width == defaultWidth)
 
     // Shrinking past the 480 pt and 220 pt breakpoints transitions to short text and then the 26 pt icon-only badge.
@@ -211,12 +214,12 @@ private func motion(_ sequence: Int) -> CursorCue {
     #expect(!label.isHidden && label.string as? String == "DeepSeek Harness is automating on this app")
     #expect(icon.path != nil)
 
-    hint.layout(size: CGSize(width: 320, height: 240), scale: 2, radius: 16, text: nil, shortText: "Automating", paused: false, animated: true)
+    hint.layout(size: CGSize(width: 320, height: 240), scale: 2, radius: 16, text: automating, shortText: "Automating", paused: false, animated: true)
     #expect(hint.variant == .short)
     #expect(pill.bounds.width > 26 && pill.bounds.width < defaultWidth)
     #expect(!label.isHidden && label.string as? String == "Automating")
 
-    hint.layout(size: CGSize(width: 160, height: 160), scale: 2, radius: 16, text: nil, shortText: "Automating", paused: false, animated: true)
+    hint.layout(size: CGSize(width: 160, height: 160), scale: 2, radius: 16, text: automating, shortText: "Automating", paused: false, animated: true)
     #expect(hint.variant == .iconOnly)
     #expect(pill.bounds.width == 26 && pill.bounds.height == 26)
     #expect(label.isHidden && label.string == nil)

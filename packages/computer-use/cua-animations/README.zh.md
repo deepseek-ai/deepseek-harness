@@ -94,9 +94,9 @@ Host 插件将 [`cua/*` 事件](../../../docs/subsystems/computer-use.zh.md#cua-
 - 收到 `cua/operation-prepare` 时，插件仅为指明窗口的指针输入发送 `point`，监听器等待应答。若 helper 要求等待且请求仍有效，Host 在所有准备阶段的监听器完成后发送 `dispatch`。
 - `cua/operation-submit` 对应的操作结束时，插件为指定的窗口发送 `settle`。如果未指定窗口，就使用 `activate` 或 `show` 返回的窗口。两者都没有窗口 ID 时不发送。
 - 收到 `agent/paused` 和 `agent/resumed` 时，插件按 Session 跟踪生效中的阻塞等待，并在进入或离开暂停状态时向运行中的 animator 发送 `hint`（`paused: true` 与本地化统一暂停文案，或 `text: null` 与 `paused: false`）；若暂停期间启动了新的 animator，也会先重放生效中的提示。
-- `locale` 设置命名空间变化时（在 8 种基线语言间匹配，未设置时回退到系统语言与英文），插件向运行中的 animator 发送带 `defaultHint` 的 `configure` 并刷新所有暂停中的提示。
+- `locale` 设置命名空间变化时（在 8 种基线语言间匹配，未设置时回退到系统语言与英文），插件向运行中的 animator 发送带 `defaultHint` 和 `defaultShortHint` 的 `configure` 并刷新所有暂停中的提示。
 - 收到 `turn/end` 或 `agent/disposed` 时，插件清除该 Session 跟踪的暂停状态并向运行中的 animator 发送 `clear`。
-- `cuaAnimationPreference` 变化时，插件向运行中的 animator 发送 `configure`。如果插件偏好设置关闭了动画，新启动的 animator 会在首次操作前收到 `configure`。
+- `cuaAnimationPreference` 变化时，插件向运行中的 animator 发送 `configure`。新启动的 animator 在收到首条指令前总会先收到携带当前减少动态效果状态与本地化默认文案的 `configure`；animator 自身不内置提示文案。
 
 插件加载后或 animator 退出后，插件在收到下一条指令时通过 `ctx.subprocess` 启动 animator。可执行文件是 [`native/build.mjs`](native/build.mjs) 产出的 `native/bin/<platform>-<arch>/dsh-cua-animator`，Windows 上带 `.exe`；在打包后的 Desktop 中，它是解包在 `app.asar` 旁的那一份。该文件不存在时，插件不注册任何监听器。animator 自身不需要任何授权：它从系统窗口列表读取窗口位置，不使用辅助功能 API，也不采集屏幕。
 
@@ -116,7 +116,7 @@ animator 从标准输入读取 UTF-8 JSON 行。对于每条带数字 `id` 的�
 
 | 指令 | 效果 | 应答时机 |
 |---|---|---|
-| `{"id","method":"configure","reducedMotion","defaultHint","defaultShortHint"}` | 切换 animator 是否强制启用静态减少动态效果表现（与操作系统设置共同生效），可选更新本地化完整与精简默认自动化提示文案，并立即刷新当前覆盖层。 | 立即。 |
+| `{"id","method":"configure","reducedMotion","defaultHint","defaultShortHint"}` | 切换 animator 是否强制启用静态减少动态效果表现（与操作系统设置共同生效），设置本地化完整与精简默认自动化提示文案，并立即刷新当前覆盖层。 | 立即。 |
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | 把 `window` 的指针移到窗口坐标中的该位置并演示 `gesture`：`{"kind":"move"}`、`{"kind":"click","count","holdMs"}` 或 `{"kind":"drag","toX","toY","durationMs"}`。 | 静态模式在安排反馈后应答，动画模式在手势应派发时或达到时限时应答。 |
 | `{"id","method":"settle","owner","window"}` | 开始该 owner 各指针的 30 秒停留，并把 `window` 的边框点亮 60 秒。 | 立即。 |
 | `{"id","method":"hint","owner","text","shortText","paused"}` | 将 `owner` 标记为暂停（冻结其剩余边框计时）或运行（恢复计时）并设置本地化完整与精简暂停提示文案；仅当窗口的所有活跃持有者都处于暂停态时，边框与提示胶囊才切换为冷雾灰，任一持有者运行时即刻切回钴蓝色。 | 立即。 |
