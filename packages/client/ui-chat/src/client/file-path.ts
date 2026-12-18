@@ -7,9 +7,8 @@ import { listedWorkingDirectory, resolveWorkspacePath } from '@deepseek-ai/dsh-u
  * Bind path resolution to the originating Session without capturing its current directory.
  * @param ctx - Chat plugin context.
  * @param sessionId - Original Session identity.
- * @returns Resolver using the live working directory, falling back to the workspace root.
+ * @returns Resolver that reads the Session's listed working directory at each call.
  */
 export function sessionFilePath(ctx: Context, sessionId: SessionId): (path: string) => string {
-  return path => resolveWorkspacePath(ctx.sessions.binding(sessionId)?.session.workingDirectory()
-    ?? listedWorkingDirectory(ctx.sessions.list.getSnapshot(), sessionId), path)
+  return path => resolveWorkspacePath(listedWorkingDirectory(ctx.sessions.list.getSnapshot(), sessionId), path)
 }

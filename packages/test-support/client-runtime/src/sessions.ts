@@ -422,10 +422,6 @@ export class TestSessions implements ISessions {
     const record = this.require(id)
     await this.stabilize(() => {
       this.setValue(record, key, value)
-      const { projectionValues } = record.summary
-      if (projectionValues !== undefined && Object.hasOwn(projectionValues, key)) {
-        record.summary = { ...record.summary, projectionValues: { ...projectionValues, [key]: value } }
-      }
       this.publishRow(record, false)
     })
   }
@@ -441,7 +437,10 @@ export class TestSessions implements ISessions {
     const { id } = record.summary
     const projectionsBySession = { ...state.projectionsBySession }
     if (record.projections.size > 0) {
-      projectionsBySession[id] = { values: Object.fromEntries(record.projections), state: 'ready', error: null }
+      // The production row and the shared projection entry expose one values object.
+      const values = Object.fromEntries(record.projections)
+      record.summary = { ...record.summary, projectionValues: values }
+      projectionsBySession[id] = { values, state: 'ready', error: null }
     }
     this.list.set({
       ...state, ids: added ? [...state.ids, id] : state.ids,

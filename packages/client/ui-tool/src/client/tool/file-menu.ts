@@ -16,7 +16,6 @@ export interface ToolFileInjected {
  */
 export function toolFileInject(ctx: Context): (sessionId: SessionId) => ToolFileInjected {
   return sessionId => ({
-    resolveFilePath: path => resolveWorkspacePath(ctx.sessions.binding(sessionId)?.session.workingDirectory()
-      ?? listedWorkingDirectory(ctx.sessions.list.getSnapshot(), sessionId), path),
+    resolveFilePath: path => resolveWorkspacePath(listedWorkingDirectory(ctx.sessions.list.getSnapshot(), sessionId), path),
   })
 }

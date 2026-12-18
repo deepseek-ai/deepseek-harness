@@ -22,7 +22,7 @@ kind: "package-library"
 <a id="file-addresses"></a>
 ## 文件地址
 
-`resolveWorkingDirectory(projected, fallback)` 在投影值为字符串时返回该值，否则返回备用目录。`listedWorkingDirectory(list, id)` 按 ID 从快照读取本地目录，依次采用共享投影、列表行的投影和原始 `cwd`。共享投影可以先于列表行到达。目录未知时返回 `undefined`。
+`resolveWorkingDirectory(projected, fallback)` 在投影值为字符串时返回该值，否则返回备用目录。`listedWorkingDirectory(list, id)` 按 ID 从 Session 的列表行读取本地目录：先采用该行的 `workingDirectory` 投影，否则采用原始 `cwd`。没有对应的列表行或目录未知时返回 `undefined`。
 
 资源地址 = `dsh-resource://<type>/…`，type（URI 的 host）即资源协议键（`file`，或插件在 `ResourceProtocolMap` 中声明的键）；其他 scheme 属导航协议，另行定义。`dsh-resource://file/session/<sessionId>/<path>` 指定授权 Host 读取的 Session，以及工作区相对或绝对路径。前导斜杠保留在路径中：`/etc/hosts` 对应 `dsh-resource://file/session/s//etc/hosts`，Windows 盘符对应 `dsh-resource://file/session/s/C:/x/y.txt`，UNC 对应 `dsh-resource://file/session/s///server/share/y.txt`。Host 解析路径并执行访问检查。`absolute/<path>` 形式仍可解析，但不携带授权 Session，因此 file 提供方不能读取，Preview 也不认领；两者均不借用当前或 Tab Session。语法住在 [`src/file-address.ts`](src/file-address.ts)；路径辅助函数留在 [`src/index.ts`](src/index.ts) 并再导出它。
 

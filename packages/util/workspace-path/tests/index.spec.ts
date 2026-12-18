@@ -5,12 +5,24 @@ import {
 } from '@deepseek-ai/dsh-util-workspace-path'
 
 describe('Workspace path helpers', () => {
-  it('ignores malformed projected directories and retains the next known path', () => {
-    const byId = { a: { cwd: '/project', projectionValues: { workingDirectory: 123 } } }
-    const projectionsBySession = { a: { values: { workingDirectory: false } } }
-    expect(listedWorkingDirectory({ byId, projectionsBySession }, 'a')).toBe('/project')
-    const summary = { a: { cwd: '/project', projectionValues: { workingDirectory: '/checkout' } } }
-    expect(listedWorkingDirectory({ byId: summary, projectionsBySession }, 'a')).toBe('/checkout')
+  it('reads a listed directory from the row and falls back to the original project for a malformed projection', () => {
+    const byId = {
+      plain: { cwd: '/project' },
+      moved: { cwd: '/project', projectionValues: { workingDirectory: '/checkout' } },
+      malformed: { cwd: '/project', projectionValues: { workingDirectory: 123 } },
+      toString: { cwd: '/named' },
+    }
+    expect(listedWorkingDirectory({ byId }, 'plain')).toBe('/project')
+    expect(listedWorkingDirectory({ byId }, 'moved')).toBe('/checkout')
+    expect(listedWorkingDirectory({ byId }, 'malformed')).toBe('/project')
+    expect(listedWorkingDirectory({ byId }, 'toString')).toBe('/named')
+  })
+
+  it('finds no listed directory for an id without a row, including inherited property names', () => {
+    const byId: Record<string, { cwd?: string }> = { known: { cwd: '/project' } }
+    for (const id of ['unknown', 'toString', 'valueOf', 'constructor', '__proto__']) {
+      expect(listedWorkingDirectory({ byId }, id)).toBeUndefined()
+    }
   })
 
   it('addresses a file by its absolute path when the path or the Session directory supplies one', () => {

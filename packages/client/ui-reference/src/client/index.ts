@@ -55,8 +55,7 @@ export function apply(ctx: ClientContext): void {
   ctx.inject(['contextMenus', 'conversation'], (menuCtx) => { registerReferenceMenu(menuCtx, t) })
   ctx.inject(['conversation'], (dropCtx) => { registerSessionDrop(dropCtx, t) })
   const sessions = ctx.get('sessions') as ISessions
-  const localDirectory = (id: MentionSessionId) => sessions.binding(id)?.session.workingDirectory()
-    ?? listedWorkingDirectory(sessions.list.getSnapshot(), id)
+  const localDirectory = (id: MentionSessionId) => listedWorkingDirectory(sessions.list.getSnapshot(), id)
   const presence = createPathPresence((sessionId, path, signal) => ctx.remote.workspaceFiles.stat(sessionId, path, signal))
   ctx.effect(() => () => { presence.dispose() }, 'ui-reference: mention path stats')
   const presenceFor = (sessionId: MentionSessionId): PathPresenceInjected => ({
@@ -148,7 +147,7 @@ export function apply(ctx: ClientContext): void {
           return { text: value.mention, continue: true }
         }
         const directory = sessions.binding(session.sessionId)?.session.executionWorkingDirectory()
-          ?? listedWorkingDirectory(sessions.list.getSnapshot(), session.sessionId)
+          ?? localDirectory(session.sessionId)
         const mention = absoluteMention(value.mention, directory)
         // The Host has just listed this path, so its sent echo renders as a chip without a stat.
         presence.confirm(session.sessionId, mentionPath(mention))
