@@ -5,7 +5,7 @@ import { packagingStep } from './packaging-step.mjs'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { createHash } from 'node:crypto'
-import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, relative, resolve } from 'node:path'
 import { desktopNodeEnvironment } from '../src/node-environment.ts'
@@ -40,7 +40,6 @@ import { buildCuaAnimator } from './build-cua-animator.ts'
 import { verifyWindowsCuaHelper } from './verify-windows-cua-helper.ts'
 import { readCuaApplication } from '../../../scripts/cua-helper/payload.ts'
 import { downloadRuntimeNpmPackage } from '../../../scripts/primary-runtime/prepare.ts'
-import { acceptsNpmPlatform } from '../../../scripts/npm-platform.ts'
 import { selectOfficeEngine } from '../../../scripts/libreoffice-packages.mjs'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
@@ -79,22 +78,6 @@ function desktopRelease(): DesktopRelease {
   })
 }
 
-/** Collect installed package directories, at any nesting depth, whose npm `cpu` field rejects the target. */
-function otherCpuPackages(modules: string, arch: string, rejected = new Set<string>()): Set<string> {
-  for (const name of readdirSync(modules)) {
-    if (name.startsWith('.')) continue
-    const scoped = name.startsWith('@') ? readdirSync(join(modules, name)).map(child => join(name, child)) : [name]
-    for (const directory of scoped.map(path => join(modules, path))) {
-      const manifest = join(directory, 'package.json')
-      if (!existsSync(manifest)) continue
-      const { cpu } = JSON.parse(readFileSync(manifest, 'utf8')) as { cpu?: unknown }
-      if (!acceptsNpmPlatform(cpu, arch)) rejected.add(directory)
-      else if (existsSync(join(directory, 'node_modules'))) otherCpuPackages(join(directory, 'node_modules'), arch, rejected)
-    }
-  }
-  return rejected
-}
-
 function runPnpm(args: readonly string[]): Promise<void> {
   return new Promise((resolvePromise, reject) => {
     const [command, ...commandArgs] = args
@@ -114,6 +97,8 @@ function runPnpm(args: readonly string[]): Promise<void> {
       '--config.enable-global-virtual-store=false',
       `--config.userconfig=${userConfig}`,
       command,
+      `--os=${TARGET.platform}`,
+      `--cpu=${TARGET.arch}`,
       ...commandArgs,
     ], {
       cwd: BUILD_ROOT,
@@ -124,7 +109,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
         NPM_CONFIG_REGISTRY: registry,
         NPM_CONFIG_STORE_DIR: STORE_ROOT,
         NPM_CONFIG_USERCONFIG: userConfig,
-        ...(TARGET.platform === 'win32' ? { npm_config_arch: TARGET.arch } : {}),
+        npm_config_arch: TARGET.arch,
         ...desktopNodeEnvironment(BUILD_NODE, join(RUNTIME_ROOT, 'bin'), {}),
         PATH: `${join(RUNTIME_ROOT, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
         XDG_CACHE_HOME: join(PNPM_BUILD_STATE, 'cache'),
@@ -154,11 +139,6 @@ async function main(): Promise<void> {
       copyFileSync(join(PACKAGE_SET_ROOT, DESKTOP_PACKAGE_SET_FILE), join(BUILD_ROOT, DESKTOP_PACKAGE_SET_FILE))
       cpSync(join(PACKAGE_SET_ROOT, DESKTOP_PACKAGES_DIR), join(BUILD_ROOT, DESKTOP_PACKAGES_DIR), { recursive: true })
       createRuntimeProjectMetadata(BUILD_ROOT, release)
-      if (TARGET.platform === 'win32') {
-        // Koffi's install script loads its binding under the build Node, so that CPU installs beside the target's.
-        appendFileSync(join(BUILD_ROOT, 'pnpm-workspace.yaml'),
-          `supportedArchitectures:\n  os: [win32]\n  cpu: [${[...new Set([process.arch, TARGET.arch])].join(', ')}]\n`)
-      }
       return prepareRuntimePatches(BUILD_ROOT, resolve(APP_ROOT, '..', '..'))
     })
     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:lockfile', () => runPnpm(['install', '--lockfile-only']))
@@ -178,11 +158,9 @@ async function main(): Promise<void> {
     const officeEngine = selectOfficeEngine(officeManifest, target)
     mkdirSync(DSH_OUTPUT_ROOT, { recursive: true })
     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:materialize-modules', async () => {
-      const otherCpu = otherCpuPackages(modules, target.arch)
       cpSync(modules, join(DSH_OUTPUT_ROOT, 'node_modules'), {
         recursive: true, dereference: true,
-        filter: source => !otherCpu.has(source)
-          && desktopRuntimeFileExclusion(relative(modules, source), target, officeEngine) === undefined,
+        filter: source => desktopRuntimeFileExclusion(relative(modules, source), target, officeEngine) === undefined,
       })
       if (targetName === 'linux-x64') {
         await downloadRuntimeNpmPackage({
