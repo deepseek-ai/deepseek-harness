@@ -33,12 +33,13 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  gap: 2px;
   width: 100%;
   min-height: 48px;
   box-sizing: border-box;
   border: none;
   border-radius: var(--dsw-radius-lg);
-  padding: 4px calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));
+  padding: 6px calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));
   border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
   background: transparent;
   background-clip: padding-box;
@@ -71,6 +72,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 14px;
+  font-weight: 500;
   line-height: 20px;
 }
 
@@ -100,19 +102,16 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-/*
- * A matched range sits on a tinted rounded background. The negative margin cancels the padding, so a match inside a
- * word keeps the word's letter spacing; a range split across lines rounds each piece.
- */
+/* A background fills the unclipped inline box behind the browser’s ellipsis.
+ * A thick underline paints only under the visible match, including on a clamped last line. */
 .searchHighlight {
-  margin: 0 -1px;
-  padding: 0 1px;
-  border-radius: 3px;
-  background: var(--dsw-alias-state-warn-tertiary);
-  color: var(--dsw-alias-label-primary);
-  font-weight: 500;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
+  background: transparent;
+  color: color-mix(in srgb, var(--dsw-alias-label-primary) 80%, var(--dsw-alias-state-warn-secondary));
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline color-mix(in srgb, var(--dsw-alias-state-warn-primary) 24%, var(--dsw-alias-state-warn-tertiary)) 1.1em;
+  text-decoration-skip-ink: none;
+  text-underline-offset: -0.92em;
 }
 
 /* Compact one-line Workspace row after removing the session-count subtitle. */
