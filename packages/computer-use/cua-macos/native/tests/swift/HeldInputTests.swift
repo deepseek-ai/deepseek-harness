@@ -45,6 +45,37 @@ func mixedInputsReleaseInDispatchOrder(_ system: Bool, _ systemKey: Bool) throws
     #expect(events == ["key:56:12", "mouse:1", "\(wRoute):13:10", "\(wRoute):13:11", "mouse:2", "key:56:12"])
 }
 
+@Test(arguments: [false, true]) @MainActor func simulatedCleanupReportsPostedReleases(_ system: Bool) throws {
+    var time = 10.0
+    let events = SystemInputEvents(now: { time }, idleSeconds: { _, _ in time })
+    let history = RecentActivity(monitoring: { _ in })
+    let actor = UUID(), reader = UUID()
+    let process = try NativePlatform.identity(getpid())
+    let target = ActivityTarget(process: process, windowID: 7)
+    let route = WindowRoute(owner: process, windowID: 7, bounds: .init(x: 0, y: 0, width: 100, height: 100))
+    let held = HeldInputs()
+    history.connect(actor, durationMs: 0, simulation: events)
+    history.connect(reader, durationMs: 30_000)
+    defer { history.disconnect(reader); history.disconnect(actor) }
+    try held.pointerDown(owner: .init(connection: actor, app: "app"), route: route, button: .left, system: system,
+                         down: pointer(.leftMouseDown), up: pointer(.leftMouseUp), post: { _ in })
+    history.arm(target, handle: "editor", owner: reader)
+    time += 5
+    try history.release(held, owner: actor)
+    #expect(history.take(owner: reader).map { $0["source"] } == [.string("external-input")])
+    #expect(events.idleTime(.all, excluding: reader) == 0)
+    #expect(events.idleTime(.keyboard, excluding: reader) == 15)
+    let keyboard = KeyboardInput(post: { _, _ in }, textEventInterval: 0, held: held, connection: actor, simulation: events)
+    try keyboard.keyDown("a", app: "app", recipient: { process })
+    time += 5
+    try history.release(held, owner: actor)
+    history.disconnect(actor)
+    #expect(events.idleTime(.keyboard, excluding: reader) == 0)
+    time += 1
+    try history.release(held, owner: actor)
+    #expect(events.idleTime(.all, excluding: reader) == 1)
+}
+
 @Test func aHeldButtonRefusesAConflictingPressOrMoveWithoutRecordingIt() throws {
     let held = HeldInputs()
     let target = try NativePlatform.identity(getpid())

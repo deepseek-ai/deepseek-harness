@@ -20,22 +20,37 @@ internal static class Input
     private static Win32.Input Mouse(uint flags, int x = 0, int y = 0, uint data = 0) => new()
     { Type = 0, Data = new() { Mouse = new() { X = x, Y = y, Data = data, Flags = flags, Extra = DesktopActivity.AgentInputTag } } };
 
-    internal static void Send(params Win32.Input[] events) => SendSequence(events);
+    private static NativeFailure Blocked() => new("INPUT_BLOCKED",
+        "Windows did not dispatch all input; privileges or user input may have intervened. Observe before retrying");
 
-    private static void SendSequence(Win32.Input[] events, Action<int>? partial = null)
+    internal static void Send(Win32.Input input)
     {
-        var dispatched = Win32.SendInput((uint)events.Length, events, Marshal.SizeOf<Win32.Input>());
-        if (dispatched == events.Length) return;
-        partial?.Invoke((int)dispatched);
-        throw new NativeFailure("INPUT_BLOCKED", "Windows did not dispatch all input; privileges or user input may have intervened. Observe before retrying");
+        if (Win32.SendInput(1, [input], Marshal.SizeOf<Win32.Input>()) != 1) throw Blocked();
     }
 
-    private static void Release(Win32.Input input) => Win32.SendInput(1, [input], Marshal.SizeOf<Win32.Input>());
+    private static void Send(RequestContext context, WindowState window, params Win32.Input[] events) =>
+        SendSequence(events, context, window);
+
+    private static void SendSequence(Win32.Input[] events, RequestContext context, WindowState window,
+        Action<int>? partial = null)
+    {
+        var dispatched = Win32.SendInput((uint)events.Length, events, Marshal.SizeOf<Win32.Input>());
+        // Each batch contains only keyboard or only pointer events, even if Windows accepts just a prefix.
+        if (dispatched > 0) context.Posted(window, events[0].Type == 1);
+        if (dispatched == events.Length) return;
+        partial?.Invoke((int)dispatched);
+        throw Blocked();
+    }
+
+    private static void Release(RequestContext context, WindowState window, Win32.Input input)
+    {
+        if (Win32.SendInput(1, [input], Marshal.SizeOf<Win32.Input>()) == 1) context.Posted(window, input.Type == 1);
+    }
 
     private static Forms.Keys[] ModifierKeys(IEnumerable<string> modifiers)
         => modifiers.Select(KeyChord.NormalizeModifier).Select(Modifier).Distinct().ToArray();
 
-    private static void WithModifiers(IEnumerable<Forms.Keys> modifiers, RequestContext context, Action action)
+    private static void WithModifiers(IEnumerable<Forms.Keys> modifiers, RequestContext context, WindowState window, Action action)
     {
         var keys = modifiers.Distinct().ToArray();
         var attempted = new List<Forms.Keys>();
@@ -45,12 +60,12 @@ internal static class Input
             {
                 context.Check();
                 context.HeldInputs.RequireAvailable((ushort)key);
-                Send(Keyboard(key, flags: key == Forms.Keys.LWin ? 1u : 0));
+                Send(context, window, Keyboard(key, flags: key == Forms.Keys.LWin ? 1u : 0));
                 attempted.Add(key);
             }
             action();
         }
-        finally { foreach (var key in attempted.AsEnumerable().Reverse()) Release(Keyboard(key, flags: 2u | (key == Forms.Keys.LWin ? 1u : 0))); }
+        finally { foreach (var key in attempted.AsEnumerable().Reverse()) Release(context, window, Keyboard(key, flags: 2u | (key == Forms.Keys.LWin ? 1u : 0))); }
     }
 
     private static nint KeyboardLayout(nint window) => Win32.GetKeyboardLayout(Win32.GetWindowThreadProcessId(window, out _));
@@ -158,7 +173,7 @@ internal static class Input
             throw new NativeFailure("UNSUPPORTED", "This key requires modifiers in the target keyboard layout; send each modifier and the base key separately");
         return () =>
         {
-            var recipient = SendWindowKeyEvents(window, [(key.Key, key.Extended, down)], context.Cancellation);
+            var recipient = SendWindowKeyEvents(window, [(key.Key, key.Extended, down)], context.Cancellation, context: context);
             context.HeldInputs.RecordWindowEvent(connection, new(handle, window.Id, recipient), (ushort)key.Key, HoldKeyName(name), true, down, () =>
             {
                 try { return SendWindowKeyEvents(window, [(key.Key, key.Extended, false)], CancellationToken.None, recipient) != 0; }
@@ -186,7 +201,7 @@ internal static class Input
                 throw new NativeFailure("INPUT_BUSY", "This key or button is already held; release it before a complete action uses it");
         var events = keys.Select(item => (item.Key, item.Extended, Down: true))
             .Concat(keys.Reverse().Select(item => (item.Key, item.Extended, Down: false))).ToArray();
-        return () => SendWindowKeyEvents(window, events, context.Cancellation);
+        return () => SendWindowKeyEvents(window, events, context.Cancellation, context: context);
     }
 
     private static T WithWindowInputThread<T>(WindowState window, CancellationToken cancellation, Func<uint, nint, T> action, nint savedRecipient = 0)
@@ -219,7 +234,7 @@ internal static class Input
 
     // For a single event, return the control that accepted the post, or zero if nothing was queued.
     private static nint SendWindowKeyEvents(WindowState window, (Forms.Keys Key, bool Extended, bool Down)[] events,
-        CancellationToken cancellation, nint savedRecipient = 0)
+        CancellationToken cancellation, nint savedRecipient = 0, RequestContext? context = null)
     {
         if (savedRecipient != 0 && (!window.IsCurrent || savedRecipient != window.Handle && !Win32.IsChild(window.Handle, savedRecipient)))
             return 0;
@@ -244,9 +259,9 @@ internal static class Input
                 if (!key.Down) parameter |= (1u << 30) | (1u << 31);
                 var message = key.Down ? 0x0100u : 0x0101u;
 
-                // Only held-input tracking uses the result. It's the same in callers view whether PostMessage failed or the target program doesn't process it.
                 var posted = Win32.PostMessage(recipient, message, (nuint)(int)key.Key, unchecked((nint)(int)parameter));
-                if (!posted && events.Length == 1) return 0;
+                if (posted) context?.Posted(window, keyboard: true);
+                else if (events.Length == 1) return 0;
 
                 // Unlike system generated message or SendInput, application posted message doesn't carry a snapshot of keyboard state.
                 // SendMessage invokes target WndProc directly and behaves differently. The best thing we can do is to wait for some time for target window to process the message.
@@ -287,18 +302,18 @@ internal static class Input
         return () =>
         {
             context.Check();
-            WithModifiers(resolved.Modifiers, context, () =>
+            WithModifiers(resolved.Modifiers, context, window, () =>
             {
                 Windows.RequireForeground(app, window, context);
                 context.HeldInputs.RequireAvailable((ushort)resolved.Key);
                 var flags = resolved.Extended ? 1u : 0;
-                SendSequence([Keyboard(resolved.Key, flags: flags), Keyboard(resolved.Key, flags: flags | 2)],
-                    accepted => { if (accepted == 1) Release(Keyboard(resolved.Key, flags: flags | 2)); });
+                SendSequence([Keyboard(resolved.Key, flags: flags), Keyboard(resolved.Key, flags: flags | 2)], context, window,
+                    accepted => { if (accepted == 1) Release(context, window, Keyboard(resolved.Key, flags: flags | 2)); });
             });
         };
     }
 
-    // Characters are posted to the window, which need not be in front. The step calls posted after each character.
+    // Characters go to the selected window, which need not be in front. Only queued characters count as input.
     internal static Func<Task> ResolveType(AppState app, WindowState window, string text, RequestContext context, Action posted)
     {
         if (text.Contains('\0')) throw new NativeFailure("INVALID_ARGUMENT", "Text input cannot contain NUL");
@@ -312,8 +327,7 @@ internal static class Input
                 if (recipient == 0)
                     recipient = await context.Sta.Invoke(_ => WindowInputRecipient(window, context), context.Cancellation);
                 context.Check();
-                Win32.PostMessage(recipient, 0x0102u, (nuint)(ushort)character, (nint)1);
-                posted();
+                if (Win32.PostMessage(recipient, 0x0102u, (nuint)(ushort)character, (nint)1)) posted();
                 if (context.Config.TextEventIntervalMs > 0)
                     await Task.Delay(TimeSpan.FromMilliseconds(context.Config.TextEventIntervalMs * 2), context.Cancellation);
             }
@@ -418,9 +432,12 @@ internal static class Input
                 Win32.SetKeyboardState(state);
             }
 
-            // Only a posted mouse-down can consume a peer's watch.
             var posted = Win32.PostMessage(recipient, message, flags, parameter);
-            if (posted) pressedDown?.Invoke();
+            if (posted)
+            {
+                context?.Posted(window, keyboard: false);
+                pressedDown?.Invoke();
+            }
             var settle = attachedThread != 0 ? Math.Max(delayMs, WindowMessageHoldMs) : delayMs;
 
             // Unlike system generated message or SendInput, application posted message doesn't carry a snapshot of keyboard state.
@@ -608,7 +625,7 @@ internal static class Input
             Hit(app, window, point, context);
             if (!Win32.GetCursorPos(out var before)) throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
             context.Check();
-            Send(move);
+            Send(context, window, move);
             return new HoverResult(true, HoverRoute.SystemPointer, before.X != point.X || before.Y != point.Y);
         };
     }
@@ -647,13 +664,13 @@ internal static class Input
         return () =>
         {
             context.Check();
-            WithModifiers(keys, context, () =>
+            WithModifiers(keys, context, window, () =>
             {
                 var point = WindowState.Point(window.RequireObservation(app, context), x, y);
                 Hit(app, window, point, context);
                 var events = new List<Win32.Input> { Move(point) };
                 for (var click = 0; click < count; click++) { events.Add(Mouse(flags.Down)); events.Add(Mouse(flags.Up)); }
-                SendSequence(events.ToArray(), accepted => { if (accepted >= 2 && accepted % 2 == 0) Release(Mouse(flags.Up)); });
+                SendSequence(events.ToArray(), context, window, accepted => { if (accepted >= 2 && accepted % 2 == 0) Release(context, window, Mouse(flags.Up)); });
             });
         };
     }
@@ -675,28 +692,28 @@ internal static class Input
                 {
                     context.Check();
                     context.HeldInputs.RequireAvailable((ushort)key);
-                    Send(Keyboard(key, flags: key == Forms.Keys.LWin ? 1u : 0));
+                    Send(context, window, Keyboard(key, flags: key == Forms.Keys.LWin ? 1u : 0));
                     attempted.Add(key);
                 }
                 var point = WindowState.Point(window.RequireObservation(app, context), x, y);
                 Hit(app, window, point, context);
-                Send(Move(point));
+                Send(context, window, Move(point));
                 for (var click = 0; click < count; click++)
                 {
                     Hit(app, window, point, context);
-                    Send(Mouse(flags.Down));
+                    Send(context, window, Mouse(flags.Down));
                     buttonAttempted = true;
                     pressedDown();
                     await Task.Delay(holdMs, context.Cancellation);
                     Windows.RequireForeground(app, window, context);
-                    Send(Mouse(flags.Up));
+                    Send(context, window, Mouse(flags.Up));
                     buttonAttempted = false;
                 }
             }
             finally
             {
-                if (buttonAttempted) Release(Mouse(flags.Up));
-                foreach (var key in attempted.AsEnumerable().Reverse()) Release(Keyboard(key, flags: 2u | (key == Forms.Keys.LWin ? 1u : 0)));
+                if (buttonAttempted) Release(context, window, Mouse(flags.Up));
+                foreach (var key in attempted.AsEnumerable().Reverse()) Release(context, window, Keyboard(key, flags: 2u | (key == Forms.Keys.LWin ? 1u : 0)));
             }
         };
     }
@@ -717,7 +734,7 @@ internal static class Input
         {
             Hit(app, window, point, context);
             context.Check();
-            Send(events.ToArray());
+            Send(context, window, events.ToArray());
         };
     }
 
@@ -743,13 +760,13 @@ internal static class Input
                 {
                     context.Check();
                     context.HeldInputs.RequireAvailable((ushort)key);
-                    Send(Keyboard(key, flags: key == Forms.Keys.LWin ? 1u : 0));
+                    Send(context, window, Keyboard(key, flags: key == Forms.Keys.LWin ? 1u : 0));
                     attempted.Add(key);
                 }
                 var current = window.RequireObservation(app, context);
                 var from = WindowState.Point(current, fromX, fromY);
                 Hit(app, window, from, context);
-                Send(Move(from), Mouse(flags.Down));
+                Send(context, window, Move(from), Mouse(flags.Down));
                 buttonAttempted = true;
                 pressedDown();
                 for (var step = 1; step <= steps; step++)
@@ -757,13 +774,13 @@ internal static class Input
                     await Task.Delay(TimeSpan.FromMilliseconds(durationMs / (double)steps), context.Cancellation);
                     current = window.RequireObservation(app, context);
                     Windows.RequireForeground(app, window, context);
-                    Send(Move(WindowState.Point(current, fromX + (toX - fromX) * step / steps, fromY + (toY - fromY) * step / steps)));
+                    Send(context, window, Move(WindowState.Point(current, fromX + (toX - fromX) * step / steps, fromY + (toY - fromY) * step / steps)));
                 }
             }
             finally
             {
-                if (buttonAttempted) Release(Mouse(flags.Up));
-                foreach (var key in attempted.AsEnumerable().Reverse()) Release(Keyboard(key, flags: 2u | (key == Forms.Keys.LWin ? 1u : 0)));
+                if (buttonAttempted) Release(context, window, Mouse(flags.Up));
+                foreach (var key in attempted.AsEnumerable().Reverse()) Release(context, window, Keyboard(key, flags: 2u | (key == Forms.Keys.LWin ? 1u : 0)));
             }
         });
     }

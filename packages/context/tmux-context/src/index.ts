@@ -80,24 +80,8 @@ const READING_PREFIX = 'tmux location (turn '
 const FIELD_SEP = '\\t'
 
 /**
- * Read this process's tmux location through the bash seam, or `undefined` when
- * this process is not genuinely running inside a tmux pane or the query fails.
- *
- * `$TMUX_PANE` alone is insufficient: a terminal launched from a tmux shell
- * (e.g. VS Code's integrated terminal, a desktop launcher) inherits `$TMUX` and
- * `$TMUX_PANE` from that ancestor, so the variables are present even though this
- * process does not live in that pane. The command therefore also compares the
- * pane's `#{pane_tty}` against this process's own controlling terminal
- * (`ps -o tty=` for {@link processId}); a genuine pane owns this process's tty,
- * an inherited environment names some other pane's tty. Fields are emitted only
- * on a match, so an inherited environment reads as "not in tmux" and injects
- * nothing.
- *
- * The location is optional context, so an executor rejection is a failed query,
- * not a turn failure: `resolve()` may reject the command on policy grounds and
- * `run()` only promises to resolve for nonzero exits, timeouts, and aborts, so
- * both are contained and reported as a warning.
- *
+ * Inherited tmux variables can name an ancestor's pane. Match the controlling terminal before
+ * reporting a location and contain executor failures so optional context cannot interrupt a turn.
  * @param bash - The executor service used to run the read-only tmux/ps commands.
  * @param logger - receives a warning when the executor rejects the query.
  * @param processId - this agent process's pid, whose controlling tty must match the pane.

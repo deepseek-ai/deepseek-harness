@@ -39,6 +39,8 @@ export type { CuaPrograms } from './tool-registration.ts'
 
 /** Native executable and per-operation resource bounds. */
 export interface CuaConfig {
+  /** Count actions from every Agent using this provider as external input for other connections. Off by default. */
+  simulateUserInput: boolean
   /** Override the profile preference. Without either setting, explicit system input is blocked. */
   blockSystemInput?: boolean | undefined
   /** Ask once per live Session before explicitly requested system keyboard or mouse input. */
@@ -260,11 +262,16 @@ function resolveApprovalTimeoutMs(ctx: Context, approvalTimeoutMs: number | fals
  */
 export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend): NativeClientConfig {
   const { helperPath } = backend
+  if (config.simulateUserInput) {
+    ctx.logger.warn('CUA simulateUserInput is enabled for all sessions using this provider. '
+      + 'Other connections to the same helper treat their actions as external input.')
+  }
   const preference = ctx.get('cuaInputPreference')
   const blocked = () => config.blockSystemInput ?? preference?.blocked.get() ?? true
   const approvalTimeoutMs = resolveApprovalTimeoutMs(ctx, config.approvalTimeoutMs)
   const native: NativeClientConfig = {
     helperPath, cwd: process.cwd(), timeoutMs: config.timeoutMs, axTimeoutMs: config.axTimeoutMs,
+    ...config.simulateUserInput && { simulateUserInput: true },
     connectTimeoutMs: config.connectTimeoutMs, screenshotTimeoutMs: config.screenshotTimeoutMs,
     maxRequestBytes: config.maxRequestBytes, maxResponseBytes: config.maxResponseBytes, graceMs: config.graceMs,
     textEventIntervalMs: config.textEventIntervalMs, maxClickHoldMs: config.maxClickHoldMs,
@@ -564,8 +571,27 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
             signal.throwIfAborted()
             return result
           }
-          const result = 'appHandle' in request.params
-            ? access.run(nativeClient, request.params.appHandle as CuaAppHandle, signal, dispatch, route?.prepare)
+          const targetAppHandle = 'appHandle' in request.params ? request.params.appHandle : undefined
+          const result = targetAppHandle !== undefined
+            ? access.run(nativeClient, targetAppHandle as CuaAppHandle, signal, async (authorized) => {
+              if (route?.prepare && backend.capabilities.methods.includes('activate')) {
+                coordinates.parameters(request)
+                try {
+                  await nativeClient.request('activate', { appHandle: targetAppHandle }, authorized)
+                } catch (error) {
+                  if (!authorized.aborted && error instanceof NativeError) {
+                    throw new NativeError(
+                      'SYSTEM_INPUT_APPROVED',
+                      `The user approved system input for this session, so you may now use useSystemInput: true. No input was sent for this call because reactivating the target application failed (${error.message}). Check the failure and window state before retrying.`,
+                      { cause: error },
+                    )
+                  }
+                  throw error
+                }
+                authorized.throwIfAborted()
+              }
+              return dispatch(authorized)
+            }, route?.prepare)
             : dispatch(signal)
           return result.finally(() => {
             if (nativeClient.cleanupSettled) retire(agent, nativeClient)

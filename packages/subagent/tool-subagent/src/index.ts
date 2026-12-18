@@ -106,12 +106,8 @@ export const Config: z<Config> = z.object({
 })
 
 /**
- * Model-facing wording from the provider's conversation-history descriptor
- * ({@link SubagentProvider.inheritsParentContext}).
- * A fresh child needs a standalone prompt; a forked child already sees the
- * conversation's completed turns — telling the model to restate everything
- * (or, worse, that the child "does not see this conversation") would be false
- * for a fork.
+ * A fresh child needs a standalone prompt. A fork already sees completed conversation turns. Derive
+ * instructions from the provider's history setting.
  * @param inheritsConversation - whether the child's conversation is seeded
  *   with the parent's completed turns; this says nothing about tool, service,
  *   scope, or authority inheritance.

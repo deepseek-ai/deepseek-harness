@@ -174,16 +174,8 @@ function movePastQuote(editor: LexicalEditor, event: KeyboardEvent): boolean {
 }
 
 /**
- * Move the caret to the start or end of its visual line for Home or End, with
- * Shift extending the selection. Apple key bindings map Home and End to
- * scrolling the document, which in the composer scrolls the conversation
- * instead of moving the caret; other platforms already move to the line
- * boundary. End immediately before a quote takes Cmd+Right's path to the end
- * of the quote's hard line, because the browser's line-boundary movement
- * stops before a quote that starts a line. Returns false and leaves the key
- * to the browser for any other key, on other platforms, with Ctrl, Cmd, or
- * Alt held, during IME composition, and when the editor has no root element
- * or its document has no selection.
+ * On Apple platforms map Home and End to visual line boundaries, extending with Shift. Before a quote
+ * use the hard line end. Leave composition, other modifiers and missing selections to the browser.
  */
 function moveToLineBoundary(editor: LexicalEditor, event: KeyboardEvent, recentlyComposing: () => boolean): boolean {
   if (event.key !== 'Home' && event.key !== 'End') return false

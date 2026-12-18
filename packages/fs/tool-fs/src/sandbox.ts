@@ -9,7 +9,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
-import { ESCALATION_TARGETS, approveEscalation, escalationHintMarker, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
+import { ESCALATION_TARGETS, approveEscalation, escalationHintMarker, sandboxDenialMarker, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
 import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import type { CallFileSelection } from './exec-host.ts'
@@ -18,12 +18,6 @@ import type { CallFileSelection } from './exec-host.ts'
 export interface FsEscalationArgs {
   sandbox_permissions?: string
   justification?: string
-}
-
-/** The schema fields for the escalation arguments, spread into a tool's `parameters` when a confining backend is mounted. */
-export interface EscalationSchemaFields {
-  sandbox_permissions: { type: 'string'; enum: string[]; description: string }
-  justification: { type: 'string'; description: string }
 }
 
 /**
@@ -47,31 +41,10 @@ export class FsSandboxController {
   }
 
   /**
-   * The escalation schema fields for a mutating tool's `parameters`. Call it
-   * only under a confining backend (guard on {@link escalationModes}); the
-   * enum pins the closed target vocabulary, the strict-wider check happens per
-   * call at execution.
-   * @returns the two escalation parameter specs.
-   */
-  schemaFields(): EscalationSchemaFields {
-    return {
-      sandbox_permissions: {
-        type: 'string',
-        enum: [...this.escalationModes],
-        description: sandboxPermissionsDescription('operation'),
-      },
-      justification: {
-        type: 'string',
-        description: 'Required with sandbox_permissions: one sentence for the user explaining '
-          + 'why this exact file operation needs the wider access. Use the language of the user’s current request.',
-      },
-    }
-  }
-
-  /**
    * The policy each mutation of this call passes: an approved escalation grant (a
    * strictly wider retry resolved through `ctx.approval` before anything
-   * executes), else the Session's standing mode. An omitted or repeated mode
+   * executes), else the mode inherited from an enclosing `exec.parent` escalation
+   * or the Session's standing mode. An omitted or repeated mode
    * permits an omitted or blank justification; repeating the mode needs no
    * approval. A different mode requires a non-empty justification, and a
    * non-empty justification without a mode is rejected. A local call's
@@ -96,7 +69,10 @@ export class FsSandboxController {
       throw new ToolArgsError(['sandbox_permissions and justification are not available in this composition (no sandboxing filesystem to escalate)'])
     }
     const target = exec.host
-    const standingPolicy = this.policy?.resolve({ ...exec.agent ? { session: exec.agent.session } : {} })
+    const request: Parameters<SandboxPolicyService['resolve']>[0] = {}
+    if (exec.agent !== undefined) request.session = exec.agent.session
+    if (exec.parent !== undefined) request.parent = exec.parent.token
+    const standingPolicy = this.policy?.resolve(request)
     const mode = await this.approvedMode(toolName, args, exec, standingPolicy)
     const policy = mode === undefined ? standingPolicy : { ...standingPolicy as SandboxExecutionPolicy, mode }
     return target === undefined ? policy : await this.selection.sandbox(exec, target, policy)
@@ -108,7 +84,7 @@ export class FsSandboxController {
    * @param toolName - the mutating tool's name, for the approval audit trail.
    * @param args - the call's escalation arguments.
    * @param exec - the tool-execution context (agent, callId, signal, host).
-   * @param standingPolicy - the Session's standing policy, or undefined under an unsandboxed backend.
+   * @param standingPolicy - the call's effective policy (parent-inherited or Session standing), or undefined under an unsandboxed backend.
    * @returns the granted mode, or undefined when the call asks for none beyond its standing mode.
    */
   private async approvedMode(

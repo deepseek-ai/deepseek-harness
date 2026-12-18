@@ -123,6 +123,43 @@ export function sandboxPermissionsDescription(subject: string): string {
   return `The narrowest wider sandbox mode for a one-shot retry of the exact ${subject} the sandbox just denied; the retry asks the user for approval.`
 }
 
+/** Parameter schema fields for the `sandbox_permissions` / `justification` pair. */
+export interface EscalationSchemaFields {
+  readonly sandbox_permissions: {
+    readonly type: 'string'
+    readonly enum: readonly SandboxMode[]
+    readonly description: string
+  }
+  readonly justification: {
+    readonly type: 'string'
+    readonly description: string
+  }
+}
+
+function escalationPair(permissionsDescription: string, justificationDescription: string): EscalationSchemaFields {
+  return Object.freeze({
+    sandbox_permissions: Object.freeze({ type: 'string', enum: Object.freeze([...ESCALATION_TARGETS]), description: permissionsDescription }),
+    justification: Object.freeze({ type: 'string', description: justificationDescription }),
+  })
+}
+
+const retryJustification = (subject: string): string =>
+  `Required with sandbox_permissions: one sentence for the user explaining why this exact ${subject} needs the wider access. `
+  + 'Use the language of the user’s current request.'
+
+/**
+ * Canonical escalation parameter schemas by tool family, shared by confining
+ * tools and by PTC registries that omit inherited escalation fields.
+ */
+export const ESCALATION_SCHEMA_FIELDS: Readonly<Record<'command' | 'operation' | 'program', EscalationSchemaFields>> = Object.freeze({
+  command: escalationPair(sandboxPermissionsDescription('command'), retryJustification('command')),
+  operation: escalationPair(sandboxPermissionsDescription('operation'), retryJustification('file operation')),
+  program: escalationPair(
+    'Wider sandbox mode for this complete program execution; requires justification and approval.',
+    'Reason this complete program needs wider access, shown to the user for approval. Use the language of the user’s current request.',
+  ),
+})
+
 /**
  * The closed outcome vocabulary of one escalation ask — structurally identical
  * to the approval seam's `ApprovalOutcome` so an `ApprovalService.request`
@@ -187,7 +224,10 @@ export interface EscalationRequest {
   requestedMode: string
   /** The model's one-sentence reason, shown verbatim to the user inside the audit reason. */
   justification: string
-  /** The call's effective mode (session override ?? composition default); requesting it or a weaker mode needs no approval. */
+  /**
+   * The call's effective mode (parent-inherited escalation, session override, or composition default);
+   * requesting it or a weaker mode needs no approval.
+   */
   effectiveMode: SandboxMode
   /** The family's noun for the escalated action in user-facing texts (`command` for bash, `operation` for fs). */
   subject: string
@@ -202,13 +242,15 @@ export interface EscalationRequest {
  * Resolve a sandbox permission request before execution. The sandbox never
  * narrows a call: a target that is the call's effective mode or weaker is a
  * no-op that returns the effective mode without approval. A strictly wider
- * mode requires approval and applies only to this call. Unknown modes,
+ * mode requires approval and applies to the requesting call (and any nested
+ * calls to which that call propagates its execution token via
+ * `SandboxPolicyService.registerExecutionMode`). Unknown modes,
  * missing approval services or agents for widening, and non-grant outcomes
  * throw {@link SandboxEscalationError} before execution; a `cancelled`
  * outcome while `approval.signal` is aborted rethrows the signal's reason.
  * @param request - the escalation to judge (see {@link EscalationRequest}).
  * @param approval - the approval ingredients the tool holds (see {@link EscalationApproval}).
- * @returns the granted mode, consumed by the one call that asked.
+ * @returns the granted mode, applied to the requesting call and any nested calls inheriting its execution token.
  */
 export async function approveEscalation<A, C>(request: EscalationRequest, approval: EscalationApproval<A, C>): Promise<SandboxMode> {
   const { requestedMode: mode, effectiveMode, justification, subject, host } = request

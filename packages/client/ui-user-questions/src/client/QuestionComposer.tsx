@@ -154,18 +154,8 @@ function CustomAnswerField({ index, answered, ...field }: Omit<AnswerFieldProps,
 }
 
 /**
- * Auto-growing free-text answer: a textarea, so a long answer soft-wraps and
- * Shift+Enter breaks a line, over a hidden mirror that owns the height.
- *
- * The mirror renders the draft plus a trailing newline in normal flow and so
- * sizes the grid row (counting rows by '\n' cannot see soft wraps); the
- * textarea shares that one cell and stretches to it, and `rows={1}` keeps the
- * control's own intrinsic height out of the row sizing so the mirror alone
- * decides. Past the mirror's cap the textarea scrolls itself — it is the only
- * scrollport in the stack, there being no second glyph layer to keep aligned.
- * Mirror and textarea MUST share font, line-height, padding and wrapping rules
- * or the two heights diverge.
- *
+ * A hidden mirror sizes the answer field for soft wraps and trailing newlines. Keep typography,
+ * padding and wrapping identical. Only the textarea scrolls after the height cap.
  * @param props - visual variant, draft text, and the field's event handlers.
  * @returns The mirrored auto-growing field.
  */

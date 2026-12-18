@@ -36,6 +36,86 @@ private let second: UInt64 = 1_000_000_000
     #expect(!history.hasInterests)
 }
 
+@Test(arguments: [0, 30_000]) @MainActor func simulatedDispatchAffectsOnlyPeerWatchesAndInputGaps(duration: Int) {
+    var time = 10.0
+    let events = SystemInputEvents(now: { time }, idleSeconds: { _, _ in time })
+    let history = RecentActivity(monitoring: { _ in })
+    let reader = UUID(), actor = UUID()
+    history.connect(reader, durationMs: 30_000)
+    history.connect(actor, durationMs: duration, simulation: events)
+    defer { history.disconnect(reader); history.disconnect(actor) }
+    history.arm(target, handle: "reader", owner: reader)
+    history.arm(target, handle: "actor", owner: actor)
+    let down = history.beginAction(target, owner: actor)
+    #expect(events.idleTime(.all, excluding: reader) == 10)
+    #expect(history.take(owner: reader).isEmpty)
+    down()
+    #expect(history.take(owner: reader).map { $0["source"] } == [.string("external-input")])
+    #expect(events.idleTime(.all, excluding: reader) == 0)
+    #expect(events.idleTime(.keyboard, excluding: reader) == 10)
+    #expect(events.idleTime(.all, excluding: actor) == 10)
+    history.arm(target, handle: "reader", owner: reader)
+    history.dispatched(target, handle: "actor", owner: actor)
+    #expect(history.take(owner: reader).map { $0["source"] } == [.string("external-input")])
+    #expect(history.take(owner: actor).isEmpty)
+    #expect(history.hasInterests == (duration > 0))
+    time += 1
+    history.beginAction(target, owner: reader)()
+    #expect(events.idleTime(.all, excluding: UUID()) == 1)
+}
+
+@Test func eachProbeExcludesOnlyItsOwnConnectionAcrossRepeatedPosts() {
+    var time = 10.0
+    let events = SystemInputEvents(now: { time }, idleSeconds: { _, _ in time })
+    let a = UUID(), b = UUID()
+    events.recordSimulatedInput(owner: a, keyboard: true)
+    time += 0.25
+    events.recordSimulatedInput(owner: b, keyboard: true)
+    time += 0.125
+    events.recordSimulatedInput(owner: b, keyboard: true)
+    #expect(events.idleTime(.keyboard, excluding: b) == 0.375)
+    #expect(events.idleTime(.all, excluding: b) == 0.375)
+    time += 0.125
+    events.recordSimulatedInput(owner: a, keyboard: false)
+    #expect(events.idleTime(.all, excluding: a) == 0.125)
+    #expect(events.idleTime(.keyboard, excluding: b) == 0.5)
+    #expect(events.idleTime(.all, excluding: UUID()) == 0)
+}
+
+@Test @MainActor func cancelledSimulatedTypingRestartsTheKeyboardGapWithoutWindowWatches() async throws {
+    var time = 10.0
+    var hardware = 0.0
+    let events = SystemInputEvents(now: { time }, idleSeconds: { _, _ in time - hardware })
+    let reader = UUID(), actor = UUID()
+    let cancellation = CancellationLatch()
+    var posted: [CGEventType] = []
+    let keys = KeyboardInput(post: { event, _ in
+        posted.append(event.type)
+        time += 0.25
+        if posted.count == 3 { cancellation.cancel() }
+    }, textEventInterval: 0, connection: actor, simulation: events, checkCancellation: cancellation.check)
+    let text = try keys.resolveText("abc", to: process.pid)
+    #expect(events.idleTime(.keyboard, excluding: reader) == 10)
+    #expect(throws: NativeFailure.self) { try keys.post(text) }
+    #expect(posted == [.keyDown, .keyUp, .keyDown, .keyUp])
+    #expect(events.idleTime(.keyboard, excluding: actor) == 11)
+    #expect(events.idleTime(.all, excluding: reader) == 0)
+    var tick = ContinuousClock.now
+    var waits: [Duration] = []
+    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { scope in
+        events.idleTime(scope, excluding: reader)
+    }, now: { tick }, backoff: { delay in
+        waits.append(delay)
+        tick += delay
+        time += 1
+    })
+    _ = try await desktop.perform("activate", protection: .window) { _, check in try check(); return .null }
+    #expect(waits == [.seconds(1)])
+    hardware = time - 0.5
+    #expect(events.idleTime(.keyboard, excluding: reader) == 0.5)
+    #expect(events.idleTime(.keyboard, excluding: actor) == 0.5)
+}
+
 @Test @MainActor func windowWatchUsesTheEventTimeAndProcessLifetime() throws {
     var current = second, awake = second
     let history = RecentActivity(now: { current }, uptime: { awake }, monitoring: { _ in })

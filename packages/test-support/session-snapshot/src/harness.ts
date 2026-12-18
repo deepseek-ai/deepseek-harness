@@ -787,15 +787,8 @@ function latestOpenTurn(content: string): number | undefined {
 }
 
 /**
- * Harvest every latest-generation raw JSONL Session under a sessions root, parse each
- * header line, and return them ordered primary-first: the top-level session (no
- * `parentSession`) leads, then each subagent child by ascending `createdAt`.
- *
- * Snapshot configs select the JSONL backend's raw mode, which lays each immutable
- * generation beneath `<root>/<project>/<session-id>/`. Recursive collection
- * chooses the numerically highest generation for the primary and every child.
- * Returns `[]` if no log was
- * produced (a no-session scenario).
+ * Collect the highest numeric raw JSONL generation for each Session. Return the primary log before its
+ * children and an empty list for scenarios without a Session.
  */
 async function harvestSessionLogs(root: string): Promise<HarvestedLog[]> {
   let files: string[]
@@ -818,14 +811,8 @@ async function harvestSessionLogs(root: string): Promise<HarvestedLog[]> {
       content,
     })
   }
-  // Primary (no parentSession) first, then children by ascending createdAt. A
-  // scenario has exactly one top-level session. Subagent children are created
-  // synchronously and strictly sequentially, so their createdAt values are
-  // strictly ordered; the recordedId tiebreak only keeps a degenerate
-  // same-millisecond collision (unreachable here) deterministic. This harvest
-  // order must match the replay load order in dsh-llm-replay's loadSessionScripts
-  // so session.<n>.jsonl maps to the same child on record and replay — replay
-  // re-sorts childFiles by the same key, so the two stay consistent.
+  // Match replay ordering so each numbered fixture maps to the same child. Order children by creation
+  // time with recorded ID as the tie-breaker.
   logs.sort((a, b) => {
     const ap = Number(a.parentSession !== undefined)
     const bp = Number(b.parentSession !== undefined)
