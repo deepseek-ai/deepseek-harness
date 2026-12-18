@@ -88,13 +88,25 @@ import QuartzCore
     }
 
     func setHint(_ text: String?, paused: Bool = false, owner: String) {
+        let now = ContinuousClock.now
+        let wasPaused = ownerHints[owner]?.paused == true
         let next = text.flatMap { $0.isEmpty ? nil : HintOverride(text: $0, paused: paused) }
+        let isPaused = next?.paused == true
         guard ownerHints[owner] != next else { return }
         ownerHints[owner] = next
+        if isPaused && !wasPaused {
+            for entry in entries.values { entry.lit.pause(owner, at: now) }
+        } else if !isPaused && wasPaused {
+            for entry in entries.values { entry.lit.resume(owner, at: now) }
+        }
         refresh()
     }
 
     private func resolvedHint(for entry: Entry) -> WindowHint.State {
+        // Any active running owner keeps the window in the running state; paused shows only when all owners are paused.
+        if entry.lit.hasRunningOwners {
+            return WindowHint.State(text: defaultHint, paused: false)
+        }
         if let override = entry.lit.activeOwners.sorted().compactMap({ ownerHints[$0] }).first {
             return WindowHint.State(text: override.text, paused: override.paused)
         }
@@ -126,7 +138,13 @@ import QuartzCore
     private static let stay = 30.0
 
     func light(_ window: UInt32, owner: String) {
-        entry(window)?.lit.hold(owner, until: .now.advanced(by: .seconds(Self.glow)))
+        let now = ContinuousClock.now
+        if let target = entry(window) {
+            target.lit.hold(owner, until: now.advanced(by: .seconds(Self.glow)))
+            if ownerHints[owner]?.paused == true {
+                target.lit.pause(owner, at: now)
+            }
+        }
         refresh()
     }
 
@@ -257,12 +275,13 @@ import QuartzCore
                 e.hint.hide()
             } else {
                 let radius = frame.contains(screen.frame) ? 0 : e.radius
+                if lit == .shown { e.hintState = resolvedHint(for: e) }
                 // A fading border keeps the frame it shows, and a border lit again during its fade continues from it.
                 e.border.frozen = lit != .shown
                 e.border.layout(
-                    BorderGrid(size: frame.size, scale: screen.backingScaleFactor, radius: radius),
+                    BorderGrid(size: frame.size, scale: screen.backingScaleFactor, radius: radius,
+                               paused: e.hintState.paused),
                     animated: animated)
-                if lit == .shown { e.hintState = resolvedHint(for: e) }
                 e.hint.layout(
                     size: frame.size, scale: screen.backingScaleFactor, radius: radius,
                     text: e.hintState.text, paused: e.hintState.paused,

@@ -30,16 +30,19 @@ struct BorderGrid: Equatable, Sendable {
     let radius: CGFloat
     /// Logical depth of the baked edge. The entrance pulse reaches twice as deep as the settled border.
     let band: CGFloat
+    /// Whether every active owner keeping this border is paused (switches to Cool Mist Gray palette).
+    let paused: Bool
 
-    init(size: CGSize, scale: CGFloat, radius: CGFloat, band: CGFloat = 48) {
+    init(size: CGSize, scale: CGFloat, radius: CGFloat, band: CGFloat = 48, paused: Bool = false) {
         self.size = size
         self.scale = scale
         self.radius = max(0, min(radius, min(size.width, size.height) / 2))
         self.band = band
+        self.paused = paused
     }
 
     func banded(_ band: CGFloat) -> BorderGrid {
-        BorderGrid(size: size, scale: scale, radius: radius, band: band)
+        BorderGrid(size: size, scale: scale, radius: radius, band: band, paused: paused)
     }
 
     var narrow: Bool { min(size.width, size.height) < 2 * band }
@@ -208,6 +211,7 @@ final class BorderGPU: @unchecked Sendable {
         var window = SIMD4<Float>(
             Float(grid.size.width), Float(grid.size.height), Float(grid.radius), Float(grid.scale))
         var time = Float(seconds)
+        var paused: UInt32 = grid.paused ? 1 : 0
         for (bandIndex, texture) in textures.enumerated() {
             let pass = MTLRenderPassDescriptor()
             pass.colorAttachments[0].texture = texture
@@ -220,6 +224,7 @@ final class BorderGPU: @unchecked Sendable {
             render.setFragmentBytes(&window, length: 16, index: 1)
             render.setVertexBytes(&time, length: 4, index: 3)
             render.setFragmentBytes(&time, length: 4, index: 3)
+            render.setFragmentBytes(&paused, length: 4, index: 4)
             for item in tiles where item.surface == bandIndex {
                 let w = Int(item.region.width)
                 let h = Int(item.region.height)

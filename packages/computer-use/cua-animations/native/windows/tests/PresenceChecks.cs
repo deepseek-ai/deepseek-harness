@@ -58,5 +58,47 @@ internal static class PresenceChecks
         presence.Hold("a", 10_000);
         presence.Release("a");
         check(presence.At(1_000, true) == Phase.Gone, "An owner that was never shown leaves no fade");
+
+        // Multi-owner pause timeline: 0s A, 30s B, 45s A pause, 90s B expires, 120s A resume, 135s A expires.
+        presence = new Presence();
+        presence.Hold("a", 60_000);
+        check(presence.At(0, true) == Phase.Shown && presence.HasRunningOwners && presence.NextUpdate(0) == 60_000,
+            "0s: A starts a 60s running hold");
+        presence.Hold("b", 90_000);
+        check(presence.At(30_000, true) == Phase.Shown && presence.HasRunningOwners && presence.NextUpdate(30_000) == 90_000,
+            "30s: B extends the running hold to 90s");
+        presence.Pause("a", 45_000);
+        check(presence.At(45_000, true) == Phase.Shown && presence.HasRunningOwners && presence.NextUpdate(45_000) == 90_000,
+            "45s: pausing A freezes its 15s remainder while B keeps the window running");
+        check(presence.At(90_000, true) == Phase.Shown && !presence.HasRunningOwners
+            && presence.NextUpdate(90_000) == long.MaxValue,
+            "90s: when B expires, paused A keeps the window shown with no wake-up");
+        presence.Resume("a", 120_000);
+        check(presence.At(120_000, true) == Phase.Shown && presence.HasRunningOwners && presence.NextUpdate(120_000) == 135_000,
+            "120s: resuming A restores its 15s remainder to 135s");
+        check(presence.At(134_900, true) == Phase.Shown && presence.At(135_000, true) == Phase.Fading(1)
+            && presence.At(136_000, true) == Phase.Gone && presence.NextUpdate(136_000) == long.MaxValue,
+            "135s: A expires and the drawing fades out");
+
+        // Pause/resume edge cases.
+        presence = new Presence();
+        presence.Pause("missing", 10_000);
+        presence.Resume("missing", 10_000);
+        check(presence.At(10_000, true) == Phase.Gone, "Pausing or resuming an absent owner is a no-op");
+        presence.Hold("a", 60_000);
+        check(presence.At(0, true) == Phase.Shown, "Owner A holds the drawing");
+        presence.Pause("a", 40_000);
+        presence.Pause("a", 50_000);
+        presence.Resume("a", 100_000);
+        presence.Resume("a", 110_000);
+        check(presence.NextUpdate(110_000) == 120_000, "Repeated pause and resume calls keep the original remainder");
+        presence.Pause("a", 105_000);
+        presence.Release("a");
+        check(presence.At(106_000, true) == Phase.Fading(1) && presence.At(107_000, true) == Phase.Gone,
+            "Releasing a paused owner fades the drawing immediately");
+        presence.Hold("b", 200_000);
+        check(presence.At(150_000, true) == Phase.Shown, "Owner B holds the drawing");
+        presence.Pause("b", 200_000);
+        check(presence.At(200_000, true) == Phase.Fading(1), "Pausing an already-expired owner drops it");
     }
 }

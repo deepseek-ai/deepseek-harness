@@ -87,6 +87,9 @@ import QuartzCore
                 // Bands stay hidden until the first entrance frame is presented.
                 installed = nil
             }
+        } else if requested?.paused != grid.paused {
+            // Palette switches between running and paused snap immediately without waiting for resize throttling.
+            nextPeriodic = .now
         }
         requested = grid
         trailing = .now.advanced(by: .milliseconds(45))

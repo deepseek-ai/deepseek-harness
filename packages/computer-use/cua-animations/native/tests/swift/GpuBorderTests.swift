@@ -241,6 +241,57 @@ struct GpuBorderTests {
         border.layout(nil, animated: false)
     }
 
+    @MainActor @Test func togglingPausedSnapsBorderPaletteWithoutReplayingEntrance() async throws {
+        let frames = Frames()
+        let border = WindowBorder { grid, seconds, _ in await frames.draw(grid, seconds) }
+        let running = BorderGrid(size: CGSize(width: 400, height: 200), scale: 2, radius: 16, paused: false)
+        let paused = BorderGrid(size: CGSize(width: 400, height: 200), scale: 2, radius: 16, paused: true)
+        #expect(paused.banded(96).paused)
+
+        border.layout(running, animated: false)
+        try await Self.eventually(within: 4) { border.installed == running }
+        #expect(await frames.drawn.count == 1)
+
+        // Switching to paused while animated snaps in one settled frame without replaying the entrance.
+        border.layout(paused, animated: true)
+        try await Self.eventually(within: 4) { border.installed == paused }
+        let afterPause = await frames.drawn
+        #expect(afterPause.count == 2)
+        #expect(afterPause[1].grid == paused && afterPause[1].seconds == BorderLighting.entrance)
+
+        // Switching back to running also snaps in one settled frame.
+        border.layout(running, animated: true)
+        try await Self.eventually(within: 4) { border.installed == running }
+        let afterResume = await frames.drawn
+        #expect(afterResume.count == 3)
+        #expect(afterResume[2].grid == running && afterResume[2].seconds == BorderLighting.entrance)
+        border.layout(nil, animated: false)
+    }
+
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+    func pausedBorderRendersNeutralCoolMistGrayWithSameAlpha() async throws {
+        let gpu = try Self.makeGPU()
+        let running = BorderGrid(size: CGSize(width: 400, height: 200), scale: 1, radius: 16, paused: false)
+        let paused = BorderGrid(size: CGSize(width: 400, height: 200), scale: 1, radius: 16, paused: true)
+        let runningFrame = try #require(await gpu.render(running, seconds: BorderLighting.entrance, bands: Self.readable()))
+        let pausedFrame = try #require(await gpu.render(paused, seconds: BorderLighting.entrance, bands: Self.readable()))
+        let runBytes = copyRGBA(runningFrame.drawables[0])
+        let pauseBytes = copyRGBA(pausedFrame.drawables[0])
+        // Inspect the brightest opaque/near-opaque pixel along the border band.
+        var best = -1
+        var bestAlpha: UInt8 = 0
+        for i in stride(from: 0, to: runBytes.count, by: 4) where runBytes[i + 3] > bestAlpha {
+            bestAlpha = runBytes[i + 3]
+            best = i
+        }
+        try #require(best >= 0 && bestAlpha > 128)
+        let runChroma = Int(runBytes[best + 2]) - Int(runBytes[best])
+        let pauseChroma = Int(pauseBytes[best + 2]) - Int(pauseBytes[best])
+        #expect(runChroma > 80)
+        #expect(pauseChroma >= 0 && pauseChroma <= 20)
+        #expect(abs(Int(runBytes[best + 3]) - Int(pauseBytes[best + 3])) <= 1)
+    }
+
     private actor Frames {
         var drawn: [(grid: BorderGrid, seconds: Double)] = []
         func draw(_ grid: BorderGrid, _ seconds: Double) -> BorderFrame {

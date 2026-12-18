@@ -41,13 +41,13 @@ For `mouseMove`, `click`, `drag`, `scroll`, `setValue`, `performAction` and `inv
 | Feedback | Animations on | Static mode |
 |---|---|---|
 | Border | The outline draws from the side midpoints toward the top and bottom centers, then the glow spreads outward while a cobalt hint pill (“DeepSeek Harness is automating on this app”) rises above the bottom rim. The entrance takes two seconds. | The finished border and hint pill appear immediately. |
-| Pause status | When an agent is blocked on a mid-turn wait (`agent/paused`), the pill switches in place to cool mist gray with a pause icon and a unified paused message (`“DeepSeek Harness is paused”`, localized to the app language), restoring the cobalt automation pill once all pauses end (`agent/resumed`). | Same, updating the pill in place. |
+| Pause status | When every active Session holding a window is paused on a mid-turn wait (`agent/paused`), both the border and pill switch immediately (without animation) to cool mist gray with a pause icon and a unified paused message (“DeepSeek Harness is paused”, localized to the app language), snapping back to cobalt once any holder resumes (`agent/resumed`). | Same, updating both in place. |
 | Pointer | The pointer travels to the target. Its idle glow pulses except while the pointer is shared with a preview. | The pointer jumps to the target and stays still. |
 | Click | The pointer presses down and a ripple expands. | The pointer shrinks and brightens with a fixed ripple for 200 ms. |
 | Drag | The pointer slides along the drag path. | The pointer shows the press at the start for 200 ms, then jumps to the end and shows a dashed line for 260 ms. |
 | Last owner releases the overlay | Fade out over one second. | Hide immediately. |
 
-Each Session keeps the border for 60 seconds after a window operation and the pointer for about 30 seconds after a pointer action. The Session releases both when its turn ends or its Agent is disposed. Other Sessions can keep either overlay visible. During a fade, a new operation can restore the border without replaying its entrance or continue from the pointer's current position.
+Each Session keeps the border for 60 seconds after a window operation and the pointer for about 30 seconds after a pointer action. While a Session is paused, its remaining 60-second border hold freezes and resumes with the leftover time when the pause ends. When multiple Sessions hold the same window, each Session's timeout and pause state are tracked independently; the window shows as paused only when no running holder remains. The Session releases both overlays when its turn ends or its Agent is disposed. During a fade, a new operation can restore the border without replaying its entrance or continue from the pointer's current position.
 
 On macOS, the animator asks the system screenshot picker to skip the feedback panel. You can select the window beneath it while the border and pointer remain visible on screen. The window screenshot omits both overlays.
 
@@ -104,7 +104,7 @@ The plugin starts the animator through `ctx.subprocess` on the first instruction
 
 SkyLight notifications on macOS and WinEvent hooks on Windows drive window updates. Both animators react to system motion preferences while overlays are visible. When the overlays are idle, neither animator polls window geometry. During a move or resize, macOS samples geometry on display frames until about 100 ms after the last change. Corners keep their size as edges stretch. After the entrance, lighting redraws at most once per 100 ms during continuous resizing and catches up after about 45 ms of quiet.
 
-For each border and pointer, the last owner's deadline determines when it can disappear. A single wake-up covers the earliest pending change across windows. Core Animation handles fades on macOS. Windows updates opacity about every 16 ms during a fade and schedules the last step at the fade deadline.
+For each border and pointer, the last running owner's deadline determines the next expiry wake-up (switching a mixed window to paused or starting a fade); while only paused owners remain, no expiry wake-up is scheduled. A single wake-up covers the earliest pending change across windows. Core Animation handles fades on macOS. Windows updates opacity about every 16 ms during a fade and schedules the last step at the fade deadline.
 
 ### Animator protocol
 
@@ -119,7 +119,7 @@ The animator reads UTF-8 JSON lines from stdin. For each instruction with a nume
 | `{"id","method":"configure","reducedMotion","defaultHint"}` | Switches whether the animator forces its static reduced-motion presentation (combined with the operating system setting), optionally updates the localized default automation hint, and refreshes active overlays immediately. | At once. |
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | Moves the pointer of `window` to the position in window coordinates and plays `gesture`: `{"kind":"move"}`, `{"kind":"click","count","holdMs"}` or `{"kind":"drag","toX","toY","durationMs"}`. | In static mode, after scheduling the feedback. In animated mode, at the gesture's dispatch point or its time limit. |
 | `{"id","method":"settle","owner","window"}` | Starts the 30-second stay of the owner's pointers and lights the border of `window` for 60 seconds. | At once. |
-| `{"id","method":"hint","owner","text","paused"}` | Replaces the bottom hint pill text and cool-mist-gray paused styling (with pause icon) on windows kept by `owner`, or restores the default cobalt automation pill when `text` is `null`. | At once. |
+| `{"id","method":"hint","owner","text","paused"}` | Marks `owner` paused (freezing its remaining border hold) or running (resuming it) and sets the localized paused hint text; a window switches both border and pill to cool mist gray only when all active owners are paused, snapping back to cobalt when any owner is running. | At once. |
 | `{"id","method":"clear","owner"}` | Ends the owner's time on every border and pointer and clears its hint override. Other owners keep their holds. | At once. |
 | `{"id","method":"watch","watch","owner","window"}` | Watch a Session’s pointer motion. For a transient, also pass its enclosing `document` window ID. | At once. |
 | `{"id","method":"unwatch","watch"}` | Stop the subscription. | At once. |

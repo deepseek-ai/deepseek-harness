@@ -5,6 +5,7 @@ cbuffer BorderParameters : register(b0) {
     uint2 atlas;     // 2D placement origin inside the composition surface
     float4 window;   // logical width, height, corner radius and scale
     float seconds;   // time since the border appeared
+    uint paused;     // non-zero when every active owner of the border is paused
 };
 
 struct BorderVertex {
@@ -25,5 +26,5 @@ float4 borderFragment(BorderVertex input) : SV_Target {
     uint2 local = uint2(input.position.xy) - atlas;
     float2 sampleAt = (float2(tile + local) + 0.5f) / window.w;
     return round(255.f * saturate(border_pixel(sampleAt.x, sampleAt.y, window.x, window.y, window.z, window.w,
-                                               seconds, input.metrics0, input.metrics1))) / 255.f;
+                                               seconds, input.metrics0, input.metrics1, paused))) / 255.f;
 }

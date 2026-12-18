@@ -148,6 +148,11 @@ internal sealed class WindowBorder : Forms.NativeWindow, IDisposable
                 periodicMs = 0;
             }
         }
+        else if (desired.Value.Paused != next.Paused)
+        {
+            // Palette switches between running and paused snap immediately without waiting for resize throttling.
+            periodicMs = 0;
+        }
         desired = next;
         settleMs = clock.ElapsedMilliseconds + 45;
         bands?.Place(next, installed);

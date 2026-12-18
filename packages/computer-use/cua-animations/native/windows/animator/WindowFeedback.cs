@@ -200,12 +200,12 @@ internal sealed class WindowFeedback
                     }
                 }
                 var clampedRadius = Math.Min(radius, Math.Min(logicalWidth, logicalHeight) / 2);
-                // A fading border keeps the frame it shows, and a border lit again during its fade continues from it.
-                Border.Frozen = lit.Stage == Stage.Fading;
-                Border.Layout(new BorderGrid(r.Width, r.Height, Scale, clampedRadius), animated);
-                Border.Opacity = lit.Opacity;
                 if (lit.Stage == Stage.Shown)
                     HintState = resolveHint(Lit);
+                // A fading border keeps the frame it shows, and a border lit again during its fade continues from it.
+                Border.Frozen = lit.Stage == Stage.Fading;
+                Border.Layout(new BorderGrid(r.Width, r.Height, Scale, clampedRadius, Paused: HintState.Paused), animated);
+                Border.Opacity = lit.Opacity;
                 if (EnsureHint() is { } hint && HintSource != null
                     && WindowHint.Placement(logicalWidth, logicalHeight, clampedRadius,
                         hint.SetState(HintState.Text, HintState.Paused)) is { } pillBox)
@@ -341,7 +341,10 @@ internal sealed class WindowFeedback
 
     internal void SetHint(string owner, string? text, bool paused = false)
     {
+        var now = clock.ElapsedMilliseconds;
+        var wasPaused = ownerHints.TryGetValue(owner, out var previous) && previous.Paused;
         var normalized = string.IsNullOrEmpty(text) ? null : text;
+        var isPaused = normalized is not null && paused;
         if (normalized is null)
         {
             if (!ownerHints.Remove(owner)) return;
@@ -352,11 +355,18 @@ internal sealed class WindowFeedback
             if (ownerHints.TryGetValue(owner, out var current) && current == next) return;
             ownerHints[owner] = next;
         }
+        if (isPaused && !wasPaused)
+            foreach (var surface in surfaces.Values) surface.Lit.Pause(owner, now);
+        else if (!isPaused && wasPaused)
+            foreach (var surface in surfaces.Values) surface.Lit.Resume(owner, now);
         Refresh();
     }
 
     private WindowHint.State ResolveHint(Presence lit)
     {
+        // Any active running owner keeps the window in the running state; paused shows only when all owners are paused.
+        if (lit.HasRunningOwners)
+            return new WindowHint.State(defaultHint, false);
         string? selectedOwner = null;
         HintOverride? selected = null;
         foreach (var owner in lit.ActiveOwners)
@@ -475,6 +485,8 @@ internal sealed class WindowFeedback
         var s = SurfaceFor(target);
         if (s == null) return;
         s.Lit.Hold(owner, now + GlowMs);
+        if (ownerHints.TryGetValue(owner, out var active) && active.Paused)
+            s.Lit.Pause(owner, now);
         s.Update(now, Animated, ResolveHint);
         Schedule();
     }

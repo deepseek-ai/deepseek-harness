@@ -342,7 +342,7 @@ internal sealed unsafe class BorderBands : IDisposable
 /// The D3D12 device and pipeline. Every border renders with it into the back buffers of its own swap chains.
 internal sealed unsafe class BorderGPU : IDisposable
 {
-    // Layout matches the nine 32-bit root constants in Border.hlsl without cbuffer padding gaps.
+    // Layout matches the ten 32-bit root constants in Border.hlsl without cbuffer padding gaps.
     [StructLayout(LayoutKind.Sequential)]
     private struct Parameters
     {
@@ -350,6 +350,7 @@ internal sealed unsafe class BorderGPU : IDisposable
         internal uint AtlasX, AtlasY;
         internal float WindowWidth, WindowHeight, Radius, Scale;
         internal float Seconds;
+        internal uint Paused;
     }
 
     internal const Format TargetFormat = Format.B8G8R8A8_UNorm;
@@ -374,7 +375,7 @@ internal sealed unsafe class BorderGPU : IDisposable
             Device = BorderLighting.CreateHardwareDevice(Factory);
             DCompDevice = DComp.CreateDevice();
             var bindings = new RootSignatureDescription(RootSignatureFlags.None, [
-                new RootParameter(new RootConstants(0, 0, 9), ShaderVisibility.All)
+                new RootParameter(new RootConstants(0, 0, 10), ShaderVisibility.All)
             ]);
             root = Device.CreateRootSignature<ID3D12RootSignature>(bindings, RootSignatureVersion.Version1);
             var shaders = BorderShaders.Shared.Value;
@@ -446,8 +447,9 @@ internal sealed unsafe class BorderGPU : IDisposable
                 Radius = (float)grid.Radius,
                 Scale = (float)grid.Scale,
                 Seconds = seconds,
+                Paused = grid.Paused ? 1u : 0u,
             };
-            list.SetGraphicsRoot32BitConstants(0, 9, &p, 0);
+            list.SetGraphicsRoot32BitConstants(0, 10, &p, 0);
             list.RSSetViewport(item.AtlasX, item.AtlasY, r.Width, r.Height);
             list.RSSetScissorRect(new Vortice.RawRect(item.AtlasX, item.AtlasY, item.AtlasX + r.Width, item.AtlasY + r.Height));
             list.DrawInstanced(3, 1, 0, 0);
