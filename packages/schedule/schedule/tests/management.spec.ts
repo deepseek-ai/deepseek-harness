@@ -213,7 +213,8 @@ it.each(['session', 'new_once'] as const)('refuses to re-arm an archived %s targ
   const created = await test.service.remoteCreate({ title: 'Before', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily },
     target: kind === 'session' ? { kind, sessionId: brandString<SessionId>('existing') } : { kind } })
   if (created.target.kind === 'new') throw new Error('expected a stable target')
-  test.ctx.provide('workspaceRegistry', { archivedSessionIds: [created.target.sessionId], isSessionBlocked: (id: SessionId) => id === created.target.sessionId })
+  const targetSessionId = created.target.sessionId
+  test.ctx.provide('workspaceRegistry', { archivedSessionIds: [targetSessionId], isSessionBlocked: (id: SessionId) => id === targetSessionId })
   const paused = await test.service.edit({ id: created.id, action: 'update', patch: { active: false, title: 'Paused' } })
   expect(paused).toMatchObject({ title: 'Paused', status: 'paused' })
   for (const patch of [{ active: true }, { timing: { kind: 'every', every_seconds: 300 } }] as const) {
