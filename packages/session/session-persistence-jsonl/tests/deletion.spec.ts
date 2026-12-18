@@ -1,6 +1,6 @@
 /**
- * Session deletion through the JSONL backend: the read-only write-lock probe,
- * deletion reservations that exclude every writer while readers continue,
+ * Session deletion through the JSONL backend: deletion reservations that
+ * exclude every writer while readers continue,
  * release without deletion, removal of every stored generation, residue
  * sweeping after an interrupted removal, and independence of copied forks.
  * A second backend instance over the same root stands in for another
@@ -163,53 +163,21 @@ describe('JSONL session deletion', () => {
     expect(persistence.capabilities()).toEqual({ delete: true })
   })
 
-  it('answers whether another process holds the write lock without keeping it', async () => {
-    const root = await freshRoot()
-    const first = (await mount(root)).persistence
-    const second = (await mount(root)).persistence
-    await stored(first, 'probed')
-
-    // Nobody holds the stored session, and an absent one has no writer anywhere.
-    expect(await first.isWriteHeldElsewhere(id('probed'))).toBe(false)
-    expect(await first.isWriteHeldElsewhere(id('absent'))).toBe(false)
-    // The probe released the lock: the other instance takes it at once.
-    const writer = await second.open(id('probed'), 'write')
-    // The holding instance sees its own writer, the other one sees a foreign holder.
-    expect(await second.isWriteHeldElsewhere(id('probed'))).toBe(false)
-    expect(await first.isWriteHeldElsewhere(id('probed'))).toBe(true)
-    // A peer probe sees the same foreign holder, not this probe's own in-flight lock.
-    expect(await Promise.all([
-      first.isWriteHeldElsewhere(id('probed')),
-      first.isWriteHeldElsewhere(id('probed')),
-    ])).toEqual([true, true])
-    await writer.close()
-    expect(await first.isWriteHeldElsewhere(id('probed'))).toBe(false)
-
-    // A created, unmaterialized session belongs to this process only.
-    const pending = await first.create(meta('pending'))
-    expect(await first.isWriteHeldElsewhere(id('pending'))).toBe(false)
-    expect(await second.isWriteHeldElsewhere(id('pending'))).toBe(false)
-    await pending.close()
-  })
-
   it('propagates a lock failure that is not contention, and honors cancellation', async () => {
     const root = await freshRoot()
     const { persistence } = await mount(root)
     await stored(persistence, 'refused')
     refuse.flock = true
-    await expect(persistence.isWriteHeldElsewhere(id('refused'))).rejects.toMatchObject({ code: 'EACCES' })
-    // The failed probe dropped its in-process claim.
+    await expect(persistence.reserveDeletion(id('refused'))).rejects.toMatchObject({ code: 'EACCES' })
+    // The failed reservation dropped its in-process claim.
     const writer = await persistence.open(id('refused'), 'write')
     await writer.close()
 
     const aborted = AbortSignal.abort(new Error('stop'))
-    await expect(persistence.isWriteHeldElsewhere(id('refused'), { signal: aborted })).rejects.toThrow('stop')
     await expect(persistence.reserveDeletion(id('refused'), { signal: aborted })).rejects.toThrow('stop')
     const late = new AbortController()
-    const resolving = persistence.isWriteHeldElsewhere(id('refused'), { signal: late.signal })
-    late.abort(new Error('late'))
-    await expect(resolving).rejects.toThrow('late')
     const reserving = persistence.reserveDeletion(id('refused'), { signal: late.signal })
+    late.abort(new Error('late'))
     await expect(reserving).rejects.toThrow('late')
   })
 
@@ -244,8 +212,6 @@ describe('JSONL session deletion', () => {
     await expect(second.open(id('reserved'), 'write')).rejects.toBeInstanceOf(SessionAlreadyOwnedError)
     await expect(first.create(meta('reserved'))).rejects.toBeInstanceOf(SessionAlreadyExistsError)
     await expect(second.create(meta('reserved'))).rejects.toBeInstanceOf(SessionAlreadyExistsError)
-    expect(await first.isWriteHeldElsewhere(id('reserved'))).toBe(false)
-    expect(await second.isWriteHeldElsewhere(id('reserved'))).toBe(true)
 
     expect(await readEvents(first, 'reserved')).toEqual(EVENTS)
     expect(await readEvents(second, 'reserved')).toEqual(EVENTS)
@@ -391,7 +357,6 @@ describe('JSONL session deletion', () => {
       'deletion refused because the stored log names session "Case-Mismatch"',
     )
     // The refusal released the claim and the lock, and the stored log survives.
-    expect(await persistence.isWriteHeldElsewhere(id('case-mismatch'))).toBe(false)
     await expect(persistence.reserveDeletion(id('case-mismatch'))).rejects.toThrow('deletion refused')
     expect(existsSync(aliasDir)).toBe(true)
   })

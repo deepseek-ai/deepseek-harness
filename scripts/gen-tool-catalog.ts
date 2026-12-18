@@ -145,7 +145,6 @@ class CatalogSessionPersistence extends SessionPersistence {
   stat = unavailableCatalogPersistence
   list = unavailableCatalogPersistence
   capabilities = unavailableCatalogPersistence
-  isWriteHeldElsewhere = unavailableCatalogPersistence
   reserveDeletion = unavailableCatalogPersistence
 }
 
