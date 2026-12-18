@@ -6,7 +6,8 @@
 }
 
 .scrollport {
-  height: 100%;
+  position: absolute;
+  inset: 0;
   overflow: auto;
 }
 

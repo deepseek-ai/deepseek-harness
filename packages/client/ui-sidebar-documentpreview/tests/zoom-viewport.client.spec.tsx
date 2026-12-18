@@ -34,36 +34,136 @@ afterEach(() => {
 })
 
 it('fits without upscaling, follows resize, and leaves fixed zoom unchanged', () => {
-  const onRenderZoom = vi.fn()
+  const applyZoom = vi.fn()
   function View() {
     const [preference, setPreference] = useState<ZoomPreference>(FIT_WIDTH)
     return <ZoomViewport preference={preference} intrinsicWidth={1000} horizontalInset={20}
       labels={{ controls: 'Zoom controls', menu: 'Choose zoom', out: 'Zoom out', into: 'Zoom in',
         fitWidth: 'Fit width', value: percent => `${String(percent)}%` }} signal={new AbortController().signal}
-      scrollportRef={() => {}} onPreference={setPreference} onRenderZoom={onRenderZoom}>
-      <div className={zoomSurfaceClass} style={{ '--document-zoom-width': '1000px' } as CSSProperties} />
+      scrollportRef={() => {}} onPreference={setPreference} applyZoom={applyZoom}>
+      <div />
     </ZoomViewport>
   }
   const view = render(<View />)
   expect(screen.getByRole('button', { name: 'Choose zoom' }).textContent).toContain('48%')
-  expect(onRenderZoom).toHaveBeenLastCalledWith(0.48)
+  expect(applyZoom).toHaveBeenCalledExactlyOnceWith(0.48)
   expect(view.container.querySelector('[data-document-zoom-mode]')?.getAttribute('data-document-zoom-mode')).toBe('fit-width')
   width = 320
   act(() => { resize?.([], {} as ResizeObserver) })
   expect(screen.getByRole('button', { name: 'Choose zoom' }).textContent).toContain('30%')
-  expect(onRenderZoom).toHaveBeenLastCalledWith(0.3)
+  expect(applyZoom).toHaveBeenLastCalledWith(0.3)
   fireEvent.click(screen.getByRole('button', { name: 'Choose zoom' }))
   fireEvent.click(screen.getByRole('menuitem', { name: '100%' }))
   width = 220
   act(() => { resize?.([], {} as ResizeObserver) })
   expect(screen.getByRole('button', { name: 'Choose zoom' }).textContent).toContain('100%')
-  expect(onRenderZoom).toHaveBeenLastCalledWith(1)
+  expect(applyZoom).toHaveBeenLastCalledWith(1)
   fireEvent.click(screen.getByRole('button', { name: 'Choose zoom' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Fit width' }))
   expect(screen.getByRole('button', { name: 'Choose zoom' }).textContent).toContain('20%')
   fireEvent.wheel(view.container.querySelector('[data-document-zoom-scrollport]') as HTMLDivElement,
     { ctrlKey: true, deltaY: 40 })
   expect(screen.getByRole('button', { name: 'Choose zoom' }).textContent).toContain('25%')
+})
+
+it('reports Fit width and shows the preference its owner passes back, which need not be Fit width', () => {
+  vi.useFakeTimers()
+  const applyZoom = vi.fn()
+  const chosen = vi.fn<(preference: ZoomPreference) => void>()
+  // This owner answers with the scale that fits a page other than the one `intrinsicWidth` describes.
+  const fitted: ZoomPreference = { kind: 'fixed', scale: 1.2 }
+  function View() {
+    const [preference, setPreference] = useState<ZoomPreference>(FIT_WIDTH)
+    return <ZoomViewport preference={preference} intrinsicWidth={1000} horizontalInset={20}
+      labels={{ controls: 'Zoom controls', menu: 'Choose zoom', out: 'Zoom out', into: 'Zoom in',
+        fitWidth: 'Fit width', value: percent => `${String(percent)}%` }} signal={new AbortController().signal}
+      scrollportRef={() => {}} applyZoom={applyZoom}
+      onPreference={(next) => { chosen(next); setPreference(next.kind === 'fit-width' ? fitted : next) }}>
+      <div />
+    </ZoomViewport>
+  }
+  const view = render(<View />)
+  const menu = screen.getByRole('button', { name: 'Choose zoom' })
+  const fitRow = (): HTMLElement => {
+    fireEvent.click(menu)
+    return screen.getByRole('menuitem', { name: 'Fit width' })
+  }
+  // The check mark shows the row that is in effect.
+  let row = fitRow()
+  expect(row.querySelector('svg')).not.toBeNull()
+  fireEvent.click(row)
+  expect(chosen).toHaveBeenLastCalledWith(FIT_WIDTH)
+  expect(applyZoom.mock.calls).toEqual([[0.48], [1.2]])
+  expect(menu.textContent).toContain('120%')
+  expect(view.container.querySelector('[data-document-zoom-mode]')?.getAttribute('data-document-zoom-mode')).toBe('fixed')
+  row = fitRow()
+  expect(row.querySelector('svg')).toBeNull()
+  fireEvent.click(menu)
+  // A pinch that has not settled returns to the committed scale and never reports its own.
+  fireEvent.wheel(view.container.querySelector('[data-document-zoom-scrollport]') as HTMLDivElement,
+    { ctrlKey: true, deltaY: -40 })
+  expect(menu.textContent).toContain('179%')
+  fireEvent.click(fitRow())
+  expect(applyZoom).toHaveBeenLastCalledWith(1.2)
+  expect(menu.textContent).toContain('120%')
+  act(() => { vi.runOnlyPendingTimers() })
+  expect(chosen).toHaveBeenLastCalledWith(FIT_WIDTH)
+})
+
+it('delegates the rounded gesture and its client coordinates without resizing or scrolling a CSS surface', () => {
+  vi.useFakeTimers()
+  const controller = new AbortController()
+  const applyZoom = vi.fn()
+  const onPreference = vi.fn()
+  const view = render(<ZoomViewport preference={{ kind: 'fixed', scale: 1.5 }} intrinsicWidth={800}
+    labels={{ controls: 'Zoom controls', menu: 'Choose zoom', out: 'Zoom out', into: 'Zoom in',
+      fitWidth: 'Fit width', value: percent => `${String(percent)}%` }} signal={controller.signal}
+    scrollportRef={() => {}} onPreference={onPreference} applyZoom={applyZoom}>
+    <div />
+  </ZoomViewport>)
+  const node = view.container.querySelector<HTMLElement>('[data-document-zoom-scrollport]')!
+  const frame = view.container.querySelector<HTMLElement>('[data-document-zoom-frame]')!
+  node.scrollLeft = 75
+  node.scrollTop = 40
+  expect(fireEvent.wheel(node, { deltaY: -10 })).toBe(true)
+  expect(fireEvent.wheel(node, { ctrlKey: true, deltaY: -10, clientX: 92, clientY: 24 })).toBe(false)
+  expect(applyZoom).toHaveBeenLastCalledWith(1.66, { clientX: 92, clientY: 24 })
+  expect(screen.getByRole('button', { name: 'Choose zoom' }).textContent).toContain('166%')
+  expect(frame.style.getPropertyValue('--document-zoom')).toBe('')
+  expect([node.scrollLeft, node.scrollTop]).toEqual([75, 40])
+  applyZoom.mockClear()
+  fireEvent.wheel(node, { ctrlKey: true, deltaY: -0.1, clientX: 92, clientY: 24 })
+  expect(applyZoom).not.toHaveBeenCalled()
+  expect(onPreference).not.toHaveBeenCalled()
+  fireEvent.pointerLeave(frame)
+  act(() => { vi.advanceTimersByTime(120) })
+  expect(onPreference).toHaveBeenCalledExactlyOnceWith({ kind: 'fixed', scale: 1.66 })
+  fireEvent.wheel(node, { ctrlKey: true, deltaMode: WheelEvent.DOM_DELTA_LINE, deltaY: 1 })
+  expect(applyZoom).toHaveBeenLastCalledWith(1.41, { clientX: 0, clientY: 0 })
+  controller.abort()
+  expect(fireEvent.wheel(node, { ctrlKey: true, deltaY: 1 })).toBe(true)
+  act(() => { vi.advanceTimersByTime(120) })
+  expect(onPreference).toHaveBeenCalledOnce()
+})
+
+it('anchors a CSS zoom to the scrollport when the pointer misses the image', () => {
+  vi.useFakeTimers()
+  const onPreference = vi.fn()
+  const view = render(<ZoomViewport preference={FIT_WIDTH} intrinsicWidth={400}
+    labels={{ controls: 'Zoom controls', menu: 'Choose zoom', out: 'Zoom out', into: 'Zoom in',
+      fitWidth: 'Fit width', value: percent => `${String(percent)}%` }} signal={new AbortController().signal}
+    scrollportRef={() => {}} onPreference={onPreference}>
+    <div className={zoomSurfaceClass} />
+  </ZoomViewport>)
+  const node = view.container.querySelector<HTMLElement>('[data-document-zoom-scrollport]')!
+  Object.defineProperty(node, 'clientHeight', { value: 300 })
+  node.scrollTop = 12
+  fireEvent.wheel(node, { ctrlKey: true, deltaMode: WheelEvent.DOM_DELTA_PAGE, deltaY: -1, clientX: 20, clientY: 50 })
+  expect(node.scrollLeft).toBeCloseTo(20 * Math.exp(0.4) - 20)
+  expect(node.scrollTop).toBeCloseTo(62 * Math.exp(0.4) - 50)
+  view.unmount()
+  act(() => { vi.advanceTimersByTime(120) })
+  expect(onPreference).not.toHaveBeenCalled()
 })
 
 it('resolves missing and small content to 100 percent', () => {
