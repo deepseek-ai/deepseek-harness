@@ -23,7 +23,7 @@ import pLimit, { type LimitFunction } from 'p-limit'
 import {
   SessionPersistence, SessionFormatUnsupportedError,
   SessionPersistenceCorruptionError,
-  SessionAlreadyExistsError, SessionAlreadyOwnedError, SessionPersistenceNotFoundError,
+  SessionAlreadyExistsError, SessionPersistenceNotFoundError,
   assertStoredId, materializeCreateHeader, sessionFormatVersionRefusal, validateStoredEvents,
   type SessionAccess, type SessionHandle,
   type SessionHandleReadResult,
@@ -32,7 +32,7 @@ import {
   type SessionPersistenceSnapshot, type SessionPersistenceStatOptions,
   type SessionPersistenceRevision as PersistenceRevision,
   type SessionDeletionReservation, type SessionPersistenceCapabilities,
-  type SessionPersistenceReserveDeletionOptions, type SessionPersistenceWriteHeldOptions,
+  type SessionPersistenceReserveDeletionOptions,
 } from '@deepseek-ai/dsh-session-persistence'
 import { JsonlBackendTracker, JsonlSessionHandle, type StorageHandleState } from './storage.ts'
 import { SessionWriteLease } from './lease.ts'
@@ -713,44 +713,6 @@ export class JsonlSessionPersistence extends SessionPersistence {
    */
   capabilities(): SessionPersistenceCapabilities {
     return { delete: true }
-  }
-
-  /**
-   * Check whether another process holds the session's write lock by taking
-   * it without waiting and releasing it at once; see the seam contract.
-   * @param id - the session to check.
-   * @param options - optional cancellation.
-   * @returns whether another process holds the write lock.
-   */
-  async isWriteHeldElsewhere(id: SessionId, options?: SessionPersistenceWriteHeldOptions): Promise<boolean> {
-    options?.signal?.throwIfAborted()
-    await this.ensureRootEncoding()
-    options?.signal?.throwIfAborted()
-    const held = await this.tracker.joinWriteProbe(id, () => this.probeWriteLock(id))
-    options?.signal?.throwIfAborted()
-    return held
-  }
-
-  /** Take the lock without waiting, release it, and report the outcome. */
-  private async probeWriteLock(id: SessionId): Promise<boolean> {
-    if (this.tracker.isWriting(id)) return false
-    // The claim keeps this process's own write opens off the lock while the probe holds it.
-    this.tracker.claimWrite(id)
-    try {
-      const resolved = await this.findLog(id)
-      if (resolved === undefined) return false
-      let lease: SessionWriteLease
-      try {
-        lease = await this.acquireLease(id, undefined, dirname(resolved.currentPath))
-      } catch (error: unknown) {
-        if (error instanceof SessionAlreadyOwnedError) return true
-        throw error
-      }
-      await lease.release()
-      return false
-    } finally {
-      this.tracker.releaseClaim(id)
-    }
   }
 
   /**

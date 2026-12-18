@@ -4538,12 +4538,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the backend\'s fixed capability set.',
       },
       {
-        signature: 'abstract isWriteHeldElsewhere(id: SessionId, options?: SessionPersistenceWriteHeldOptions): Promise<boolean>',
-        description: 'Check, without keeping any lock, whether another process holds the session\'s write lock at this moment. The answer reflects only the moment of the call. Write ownership held by this process, and a session that does not exist, both answer `false`. A backend may briefly take the lock to answer, so a concurrent write open in another process can be refused once, exactly as when two writers race.',
-        parameters: [{ name: 'id', description: 'the session to check.' }, { name: 'options', description: 'optional cancellation.' }],
-        returns: 'whether another process holds the write lock.',
-      },
-      {
         signature: 'abstract reserveDeletion( id: SessionId, options?: SessionPersistenceReserveDeletionOptions, ): Promise<SessionDeletionReservation>',
         description: 'Take and keep the session\'s cross-process write lock for deletion, without waiting. A session that does not exist still yields a reservation, which holds only this process\'s write claim.',
         parameters: [{ name: 'id', description: 'the session to reserve.' }, { name: 'options', description: 'optional cancellation.' }],
@@ -12309,10 +12303,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionPersistenceStatOptions',
     declaration: 'export interface SessionPersistenceStatOptions {\n    readonly signal?: AbortSignal;\n}',
-  },
-  {
-    name: 'SessionPersistenceWriteHeldOptions',
-    declaration: 'export interface SessionPersistenceWriteHeldOptions {\n    readonly signal?: AbortSignal;\n}',
   },
   {
     name: 'SessionProjectionBaseline',

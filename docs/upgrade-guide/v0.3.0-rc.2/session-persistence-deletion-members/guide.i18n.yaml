@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.3.0-rc.2/session-persistence-deletion-members/guide.md
 /:
-  en: 8f3bdf949ed56272
-  zh: 3886d3ff479340e5
+  en: 1d56e0c3af4a5a14
+  zh: 6bfa4584431666a6
 /persistence-backends-implement-the-session-deletion-members:
   en: 46b873205f9bb0ed
   zh: 587588d2ed54e1f0
 /persistence-backends-implement-the-session-deletion-members/change:
-  en: fff231bd76cab1d3
-  zh: 635211fb3fbc819d
+  en: 78eef44185517234
+  zh: ec45b88b50d32c0e
 /persistence-backends-implement-the-session-deletion-members/migration:
-  en: 917c8bb01823acc9
-  zh: 0b02934ecf34419b
+  en: 05ee2cc7e1d1c84a
+  zh: 46d07b6c1ca2ae0d
