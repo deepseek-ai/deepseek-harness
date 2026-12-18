@@ -520,8 +520,11 @@ describe('real hot reload', () => {
 
     // Wholesale replacement: an entry deleted on disk never lingers in memory.
     await writeCredentials(path, 'version: 1\nrefs:\n  DSH_CRED_TEST: live\n')
+    // The kept entry is checked too: a reload that reads the file while the rewrite has it truncated
+    // publishes an empty store, which has no OTHER entry either.
     await vi.waitFor(async () => {
       expect(await ctx.credentials.resolve(OTHER)).toBeUndefined()
+      expect(await ctx.credentials.resolve(KEY)).toEqual({ value: 'live', source: 'file' })
     })
 
     const before = seen.length
