@@ -256,22 +256,23 @@ describe('WorkspaceRegistry.deleteSession', () => {
     await expect(result.registry.pinSession(id('root'))).rejects.toBeInstanceOf(WorkspaceUnknownSessionError)
   })
 
-  it('blocks admission while releasing, then writes the marker and archives the members', async () => {
+  it('writes the marker and archives the members after releasing and locking them', async () => {
     const dir = await makeDir('marker')
     const persistence = new FakePersistence([header('root', dir), header('kid', dir, { parent: 'root', origin: 'side' })])
     const result = await harness({ persistence })
     await result.registry.archiveSession(id('kid'))
     const seen: Array<WorkspaceDomainState['pendingDeletion']> = []
     result.ctx.on('workspace/session-release', () => {
-      // The release window changes no durable state and hides nothing from the UI.
+      // The release window changes no durable state and blocks nothing.
       expect(storedState(result.pool).pendingDeletion).toBeUndefined()
       expect(result.registry.archivedSessionIds).toEqual(['kid'])
-      expect(result.registry.isSessionBlocked(id('root'))).toBe(true)
+      expect(result.registry.isSessionBlocked(id('root'))).toBe(false)
       expect(result.registry.isSessionBlocked(id('kid'))).toBe(true)
     })
     result.ctx.on('workspace/session-deleting', () => {
       seen.push(storedState(result.pool).pendingDeletion)
       expect(result.registry.archivedSessionIds).toEqual(['kid', 'root'])
+      expect(result.registry.isSessionBlocked(id('root'))).toBe(true)
     })
     await result.registry.deleteSession(id('root'))
     expect(seen).toEqual([{ sessionIds: ['root', 'kid'], unarchivedSessionIds: ['root'] }])
@@ -536,13 +537,13 @@ describe('WorkspaceRegistry.deleteSession', () => {
     expect(result.registry.archivedSessionIds).toEqual([])
   })
 
-  it('ignores unarchive and refuses pin while a deletion is in flight', async () => {
+  it('ignores unarchive and refuses pin while a deletion marker is present', async () => {
     const dir = await makeDir('deleting-archive')
     const persistence = new FakePersistence([header('root', dir)])
     const result = await harness({ persistence })
     await result.registry.archiveSession(id('root'))
     const pinFailures: unknown[] = []
-    result.ctx.on('workspace/session-release', async ({ sessionIds }) => {
+    result.ctx.on('workspace/session-deleting', async ({ sessionIds }) => {
       if (!sessionIds.includes(id('root'))) return
       await result.registry.unarchiveSession(id('root'))
       await result.registry.pinSession(id('root')).catch((error: unknown) => { pinFailures.push(error) })

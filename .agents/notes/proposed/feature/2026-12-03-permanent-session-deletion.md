@@ -20,7 +20,7 @@ The GUI offers a Delete item in the Session menu. Deletion is permanent and cove
 
 1. `workspace/session-release` asks the holders of live Agents to drain their subagents and dispose them, with a `deleteReleaseTimeoutMs` limit (default 3 seconds).
 2. The registry takes a persistence deletion reservation (the cross-process write lock) for every member; a release timeout or a member another process still owns throws `SessionAlreadyOwnedError` and the deletion fails without writing registry state.
-3. A durable `pendingDeletion` marker archives and unpins every member, so the archive gates hide them from clients while owner clean-up runs.
+3. A durable `pendingDeletion` marker archives and unpins every member, so admission gates block them and clients hide them while owner clean-up runs.
 4. `workspace/session-deleting` lets owners remove their data while the logs are still readable.
 5. The reservations remove the stored history; the JSONL backend renames the Session directory before removing it.
 6. Finalization runs after success, failure, or a crash: deleted members leave the registry, and surviving members return to their previous archive state. `workspace/session-deleted` follows only when every member is gone.
@@ -29,7 +29,7 @@ The GUI offers a Delete item in the Session menu. Deletion is permanent and cove
 
 **Owners.** The API Session Controller keeps the handles of the Agents it creates or resumes, so it can release them; IM resets its binding on release. On `workspace/session-deleting`, schedules delete the tasks that target a member without notifying any Session, and the projection cache, Git worktrees, and LiveShare remove their records. On `workspace/session-deleted`, the Session Controller emits the existing `api-session/removed`. The Workspace feed publishes the `pendingDeletion` members as a full `deleting` frame, so clients hide them before the archive frame arrives.
 
-**Admission block.** `isSessionBlocked(sessionId)` reports a Session archived or in a deletion in progress; registry admission gates use it instead of reading the archive set directly, so no new model step, schedule delivery, or message starts while a deletion holds the gate.
+**Admission block.** `isSessionBlocked(sessionId)` reports a Session archived or named by the durable deletion marker; registry admission gates use it instead of reading the archive set directly, so no new model step, schedule delivery, or message starts once the deletion marker is written.
 
 **Left in place.** Content copied elsewhere stays: forks, quoted snapshots, spilled outputs until their retention ends, attachments, telemetry, and search index entries. Browser storage keyed by the Session id stays because nothing reads it again.
 
@@ -39,7 +39,7 @@ The GUI offers a Delete item in the Session menu. Deletion is permanent and cove
 
 **Stop work through the archive stop event.** `workspace/session-stop` makes the Schedule plugin hard-delete active tasks and notify the other Sessions involved. Deletion must notify no Session, and a failed deletion must not lose reminders. Disposing the Agent already stops the turn, subagents, and owned jobs, and the archive gates block scheduled deliveries, so deletion needs no stop step and the archive path stays unchanged.
 
-**Write the marker before stopping work.** A durable marker first archives and hides the members before anything stops, but a refused deletion, such as a release timeout or a member another process owns, would then have to restore the archive set and pins, and clients would see the Session disappear and come back. Releasing and taking the locks first lets the deletion refuse without touching registry state; an in-memory gate blocks admission during that window.
+**Write the marker before stopping work.** A durable marker first archives and hides the members before anything stops, but a refused deletion, such as a release timeout or a member another process owns, would then have to restore the archive set and pins, and clients would see the Session disappear and come back. Releasing and taking the locks first lets the deletion refuse without touching registry state.
 
 **Probe the write lock before releasing.** A read-only probe cannot tell this process's own Agent from another process. Releasing the local holders first and then taking the real reservation tests ownership in one step.
 
