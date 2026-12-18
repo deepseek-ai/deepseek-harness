@@ -18,7 +18,7 @@ it.each([true, false])('preserves download headers and verified bytes with overw
     } else {
       const bytes = objects.get(request.path)
       if (bytes === undefined) answer(response, 404, cosError('NoSuchKey'))
-      else answer(response, 200, bytes)
+      else answer(response, 200, bytes, { etag: 'a'.repeat(32), 'x-cos-request-id': 'req_123' })
     }
   })
   try {
@@ -35,7 +35,7 @@ it.each([true, false])('preserves download headers and verified bytes with overw
     expect(await transport.read(artifact.key, !forbidOverwrite)).toBeNull()
     const digest = await desktopArtifactDigest(artifact)
     await transport.put(artifact, digest, forbidOverwrite)
-    expect(await transport.read(artifact.key, !forbidOverwrite)).toEqual({ ...digest, ...(!forbidOverwrite ? { contents: 'fixture bytes' } : {}) })
+    expect(await transport.read(artifact.key, !forbidOverwrite)).toEqual({ ...digest, ...(!forbidOverwrite ? { contents: 'fixture bytes', etag: 'a'.repeat(32), requestId: 'req_123' } : {}) })
     await expect(transport.read('elsewhere/file.exe', false)).rejects.toThrow(/outside/u)
     expect(server.requests.filter(request => request.method === 'PUT')).toHaveLength(1)
     expect(server.requests.map(request => request.method)).toEqual(['GET', 'PUT', 'GET'])

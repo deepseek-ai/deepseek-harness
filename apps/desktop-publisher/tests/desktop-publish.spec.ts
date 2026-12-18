@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { publishDesktopRelease, type DesktopPublishEvent, type DesktopPublishOperations, type DesktopRemoteObject } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish.ts'
 import type { DesktopUploadPlan } from '../src/desktop-upload-types.ts'
 
@@ -146,3 +146,35 @@ it.each(['version: [private-feed', 'version: 42\n', 'version: invalid-private-ve
     }
   },
 )
+
+it.each(['missing', 'previous', 'exhausted', 'unexpected', 'error'])('bounds feed GETs after one PUT: %s', async (scenario) => {
+  const f = fixture('production')
+  const key = 'feed/nightly.yml'
+  const old = observed('version: 0.9.0\n')
+  if (scenario !== 'missing') f.objects.set(key, old)
+  const times: number[] = []
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.useFakeTimers({ now: 0 })
+  try {
+    f.operations.transport.read = async (name) => {
+      if (name === key && f.writes.includes(key)) {
+        times.push(Date.now())
+        if (scenario === 'error') throw new Error('GET failed')
+        if (scenario === 'unexpected') return observed('private YAML')
+        if (scenario === 'missing' && times.length === 1) return null
+        if (scenario === 'exhausted' || times.length === 1) return old
+      }
+      return f.objects.get(name) ?? null
+    }
+    const success = scenario === 'previous' || scenario === 'missing'
+    const result = publishDesktopRelease(f.plan, f.operations)
+    const check = success ? expect(result).resolves.toEqual({ status: 'complete' })
+      : expect(result).rejects.toThrow(scenario === 'error' ? 'GET failed' : 'remote bytes differ')
+    await vi.runAllTimersAsync()
+    await check
+    expect(times).toEqual(success ? [0, 500] : scenario === 'exhausted' ? [0, 500, 1500, 3500, 7500] : [0])
+    expect(f.writes.filter(name => name === key)).toHaveLength(1)
+    expect(f.tags()).toBe(success ? 1 : 0)
+    expect(JSON.stringify(warning.mock.calls)).not.toMatch(/private YAML|version:/u)
+  } finally { vi.useRealTimers(); warning.mockRestore() }
+})

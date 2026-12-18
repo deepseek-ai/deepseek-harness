@@ -483,3 +483,21 @@ it.each(['nightly', 'develop'] as const)('rejects a %s installer before website 
     })).rejects.toThrow('installer must be built for stable')
   } finally { await rm(f.root, { recursive: true, force: true }) }
 })
+
+it('confirms a rollout after one stale GET without repeating the PUT', async () => {
+  const f = await fixture('win-x64', 'production', 'stable')
+  try {
+    const original = load(f.plan.expected) as Record<string, unknown>
+    const contents = dump({ ...original, stagingPercentage: 10 })
+    const mock = transport(contents)
+    const read = mock.api.read.bind(mock.api)
+    mock.api.read = async (key, channel) => {
+      const current = await read(key, channel)
+      return mock.reads.length === 3 ? { contents, ...digest(contents) } : current
+    }
+    await rolloutDesktopRelease(f.plan, 30, { transport: mock.api, record: mock.record })
+    expect(mock.reads).toHaveLength(4)
+    expect(mock.writes).toHaveLength(1)
+    expect(mock.events.map(event => event.type)).toEqual(['put-intent', 'put-verified'])
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})
