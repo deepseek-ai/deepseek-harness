@@ -16,18 +16,20 @@ GUI 在会话菜单中提供"删除"项。删除是永久的，范围包括会�
 
 **编排。** 由 `WorkspaceRegistry.deleteSession` 负责整个流程，因为注册表已经拥有归档集合、置顶集合、Workspace 记账，以及所有者监听的宿主事件。删除在自己的串行链上逐个执行，所以持久标记只需记录一个删除；只有写标记和收尾进入注册表写队列，其他归档、置顶调用从不等待释放。
 
-**步骤。** 注册表检查 root 和后端，计算删除集合，当其他进程持有某个成员的写锁时以 `session/in-use` 拒绝。然后：
+**步骤。** 注册表检查 root 和后端，计算删除集合，并在内存中阻塞所有成员的准入。然后：
 
-1. 持久的 `pendingDeletion` 标记归档并取消置顶每个成员，删除进行期间，现有的归档闸门挡住新的模型步骤和定时投递。
-2. `workspace/session-release` 请 live Agent 的持有方 drain 子代理并 dispose，等待上限为 `deleteReleaseTimeoutMs`（默认 10 秒）。
-3. 注册表为每个成员取得持久化删除预留（跨进程写锁）。
+1. `workspace/session-release` 请 live Agent 的持有方 drain 子代理并 dispose，等待上限为 `deleteReleaseTimeoutMs`（默认 3 秒）。
+2. 注册表为每个成员取得持久化删除预留（跨进程写锁）；释放超时或成员仍被其他进程占用时抛出 `SessionAlreadyOwnedError`，删除失败且不写注册表状态。
+3. 持久的 `pendingDeletion` 标记归档并取消置顶每个成员，所有者清理期间，归档闸门让客户端隐藏它们。
 4. `workspace/session-deleting` 让所有者在日志仍可读时删除自己的数据。
 5. 预留删除已存储的历史；JSONL 后端先重命名会话目录再删除。
 6. 不论成功、失败还是崩溃，都执行收尾：已删除的成员离开注册表，仍然存在的成员恢复删除前的归档状态。只有所有成员都已删除时，才接着派发 `workspace/session-deleted`。
 
-**持久化接缝。** `SessionPersistence` 新增 `capabilities()`、`isWriteHeldElsewhere(id)` 和 `reserveDeletion(id)`。JSONL 后端实现删除；SQLite 后端在实现删除之前报告 `delete: false` 并拒绝预留。
+**持久化接缝。** `SessionPersistence` 新增 `capabilities()` 和 `reserveDeletion(id)`。JSONL 后端实现删除；SQLite 后端在实现删除之前报告 `delete: false` 并拒绝预留。
 
 **所有者。** API Session Controller 保存它创建或恢复的 Agent 的 handle，以便释放它们；IM 在释放时重置绑定。收到 `workspace/session-deleting` 时，schedule 删除以成员为目标的任务且不通知任何会话，投影缓存、Git worktree 和 LiveShare 删除各自的记录。收到 `workspace/session-deleted` 时，Session Controller 发出现有的 `api-session/removed`。Workspace feed 把 `pendingDeletion` 的成员作为全量 `deleting` 帧发布，客户端在归档帧到达之前就隐藏它们。
+
+**准入阻塞。** `isSessionBlocked(sessionId)` 报告会话已归档或处于删除进行中；注册表的准入闸门改用它而不是直接读归档集合，因此删除持有闸门期间不会发起新的模型步骤、定时投递或消息。
 
 **保留不动的内容。** 复制到别处的内容保留：fork、引用快照、保留期结束前的 spill 输出、附件、遥测和搜索索引条目。浏览器中按会话 id 保存的数据保留，因为不会再被读取。
 
@@ -37,9 +39,9 @@ GUI 在会话菜单中提供"删除"项。删除是永久的，范围包括会�
 
 **通过归档的停止事件停止工作。** `workspace/session-stop` 会让 Schedule 插件硬删除 active 任务，并通知相关的其他会话。删除不应通知任何会话，删除失败也不应丢失提醒。dispose Agent 已经会停止回合、子代理和所属任务，归档闸门会挡住定时投递，所以删除不需要停止步骤，归档路径保持不变。
 
-**在写标记之前停止工作。** 先停止的话，被拒绝的删除会留下已经停止的工作和已经删除的提醒。先写标记时，在任何工作停止之前发生的拒绝只有只读的其他进程占用检查。
+**先写标记再停止工作。** 先写持久标记会在任何工作停止之前就归档并隐藏成员，但被拒绝的删除（例如释放超时或其他进程仍占用某个成员）之后必须恢复归档集合和置顶，客户端也会看到会话先消失再出现。先释放并取得写锁，被拒绝的删除就不会改动注册表状态；这段窗口由内存闸门阻塞准入。
 
-**在写标记之前获取写锁。** 释放之前，本进程自己的 Agent 持有写锁，所以注册表只能检查是否有其他进程持有。真正的写锁在释放之后获取。
+**释放之前探测写锁。** 只读探测无法区分本进程自己的 Agent 和其他进程。先释放本地持有方，再取得真正的预留，一步就能判定占用。
 
 **无限期等待释放。** dispose 会等待后台工作结算，可能任意长；用户也常常连续删除多个会话。让失败的删除放行删除链，好过卡住。
 

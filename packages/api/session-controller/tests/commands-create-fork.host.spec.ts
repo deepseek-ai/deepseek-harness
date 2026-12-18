@@ -67,7 +67,7 @@ async function baseContext(): Promise<Context> {
 describe('Session creation failures', () => {
   it('creates in the default cwd without a named identity when no explicit target is supplied', async () => {
     const ctx = await baseContext()
-    ctx.provide('workspaceRegistry', { get: () => undefined, list: () => [], archivedSessionIds: [] } as never)
+    ctx.provide('workspaceRegistry', { get: () => undefined, list: () => [], archivedSessionIds: [], isSessionBlocked: () => false } as never)
     const createSession = vi.fn(publishedSession(ctx, brandString<SessionId>('session-minted')))
     const controller = new SessionCommandController(ctx, controllerAgents(ctx, { createSession }), '/default-workspace')
 

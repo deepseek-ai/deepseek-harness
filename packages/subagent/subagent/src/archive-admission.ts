@@ -48,8 +48,8 @@ export function installSubagentArchiveAdmission(
     }
   })
   ctx.on('agent/pre-step', ({ agent }, next) => {
-    const archived = ctx.get('workspaceRegistry')?.archivedSessionIds
-    return archived !== undefined && ancestorsOf(agent).some(id => archived.includes(id))
+    const registry = ctx.get('workspaceRegistry')
+    return registry !== undefined && ancestorsOf(agent).some(id => registry.isSessionBlocked(id))
       ? Promise.resolve({ kind: 'reject' as const })
       : next()
   })

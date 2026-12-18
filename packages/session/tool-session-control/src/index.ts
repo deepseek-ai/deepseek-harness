@@ -59,9 +59,9 @@ async function untilAborted<Value>(operation: Promise<Value>, signal: AbortSigna
  */
 export function apply(ctx: Context): void {
   const assertUnarchived = (id: SessionId): void => {
-    if (!ctx.workspaceRegistry.archivedSessionIds.includes(id)) return
+    if (!ctx.workspaceRegistry.isSessionBlocked(id)) return
     throw new SessionMessageError(
-      `session "${id}" is archived; unarchive it before sending a message`,
+      `session "${id}" is archived or being deleted; unarchive it or wait before sending a message`,
       'SESSION_MESSAGE_ARCHIVED',
     )
   }
