@@ -14782,9 +14782,18 @@ importers:
       '@deepseek-ai/dsh-tool-fs':
         specifier: workspace:*
         version: link:../../fs/tool-fs
+      '@deepseek-ai/dsh-tool-fs-search':
+        specifier: workspace:*
+        version: link:../../fs/tool-fs-search
       '@deepseek-ai/dsh-tool-registry-native':
         specifier: workspace:*
         version: link:../../core/tool-registry-native
+      '@deepseek-ai/dsh-tool-registry-ptc':
+        specifier: workspace:*
+        version: link:../../core/tool-registry-ptc
+      '@deepseek-ai/dsh-tool-web':
+        specifier: workspace:*
+        version: link:../../web/tool-web
       '@deepseek-ai/dsh-tools':
         specifier: workspace:*
         version: link:../../core/tools

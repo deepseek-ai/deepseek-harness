@@ -204,7 +204,7 @@ export function createViewerDispatch(input: ViewerDispatchDeps): ViewerDispatch 
     const before = lifecycle.accessRefusal(shareId, actor, action, source, true)
     // Driving the source Session runs the viewer's input against the owner's machine, so it happens only
     // while the layer that confines that Session is installed and usable. A host whose backend cannot
-    // anchor the operations refuses the prompt instead of running it against the owner's own tools.
+    // mount that layer refuses the prompt instead of running it against the owner's own tools.
     if (before !== undefined && before.reason !== 'source-write-unavailable') return before
     if (before !== undefined) {
       // A restarted host holds no layer for a Session whose agent is not live yet, and the layer is installed
@@ -249,11 +249,13 @@ export function createViewerDispatch(input: ViewerDispatchDeps): ViewerDispatch 
     if (refusedAfterDispatch !== undefined) return refusedAfterDispatch
     const after = lifecycle.accessRefusal(shareId, actor, action, source, true)
     if (after?.reason === 'source-write-unavailable') {
+      const reason = deps.sourceRefusal?.(shareId, source)
       return {
         status: 403,
         body: {
           error: 'source-write-unavailable',
           message: 'the shared session stopped being confined while this request ran',
+          ...(reason === undefined ? {} : { reason }),
         },
       }
     }

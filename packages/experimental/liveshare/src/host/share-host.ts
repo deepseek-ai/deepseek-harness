@@ -43,7 +43,6 @@ import { ForkRegistry } from './fork-registry.ts'
 import { OwnerAuthorizations } from './owner-authorization.ts'
 import {
   installHostForkEnforcement,
-  type ForkEnforcementFailure,
   type ForkEnforcementHost,
   preflightForkChild,
 } from './fork-enforcement.ts'
@@ -442,19 +441,14 @@ export async function apply(ctx: Context, config: Config): Promise<() => Promise
     writeRefusal: (viewer, action, sessionId, concrete) => readerWriteRefusal(accessFacts, viewer, action, sessionId, concrete),
     accessChanged,
     // The same record the confinement answer reads, so a refusal can say why the layer is missing.
-    sourceRefusal: (shareId, sessionId) => {
-      const share = ownerShares.get(shareId)
-      /* v8 ignore next -- the refusal is only read for a share this host still publishes. */
-      if (share === undefined) return undefined
-      return sourceAccess.refusalOf(shareId, sessionId)
-    },
+    sourceRefusal: (shareId, sessionId) => sourceAccess.confinementRefusal(shareId, sessionId),
     prepareSource: sessionId => sourceAccess.prepareSourceSession(sessionId, 'prompt'),
     prepareSourceForReader: (shareId) => { sourceAccess.prepareSourceForReader(shareId) },
     // Real child enforcement: it looks up the child's own scoped context, the workspace that child was
     // granted, and the host's filesystem, and refuses to install anything while one is missing — the
     // record it writes is what opens the child's prompt gate.
-    // A write-tier share's child gets this host's bounded write; a host that cannot install it refuses
-    // the child rather than exposing the deployment's path-based tool under a wider ceiling.
+    // A write-tier share's child gets this host's bounded write when the deployment defines it; a
+    // missing or refused replacement stays unavailable behind the guard.
     enforceChild: async (childSessionId, options) =>
       installHostForkEnforcement(ctx, childSessionId, forkEnforcementHost(childSessionId, options?.write === true)),
     debug: process.env.LIVESHARE_VIEWER_DEBUG === '1',
@@ -469,19 +463,9 @@ export async function apply(ctx: Context, config: Config): Promise<() => Promise
       /* v8 ignore next -- the prompt gate reaches this only while the limit is not yet installed. */
       if (forks.enforcementInstalled(childSessionId)) return
       const record = forks.find(childSessionId)
-      // A scope that refuses a registration is a fail-closed refusal, not a throw; this carries the error
-      // it raised into the refusal the viewer reads.
-      const failure: ForkEnforcementFailure = {}
       const dispose = await installHostForkEnforcement(ctx, childSessionId,
-        forkEnforcementHost(childSessionId, record !== undefined && relay.drivableModeOf(record.shareId) === 'write'),
-        failure)
-      if (dispose === undefined) {
-        const registration = failure.registration
-        throw registration === undefined
-          ? new Error('fork execution limits are unavailable')
-          : new Error(`fork execution limits are unavailable: ${describeError(registration.error)}`,
-            { cause: registration.error })
-      }
+        forkEnforcementHost(childSessionId, record !== undefined && relay.drivableModeOf(record.shareId) === 'write'))
+      if (dispose === undefined) throw new Error('fork execution limits are unavailable')
       ctx.get('agents')?.get(childSessionId as SessionId)?.ctx.effect(() => dispose)
     },
   })
