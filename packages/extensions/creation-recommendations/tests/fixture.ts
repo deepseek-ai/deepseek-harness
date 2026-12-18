@@ -43,6 +43,18 @@ export async function writeBundle(directory: string, name: string): Promise<void
   await writeFile(join(directory, 'index.js'), 'export function apply(ctx) { ctx.provide("createdCounter", true) }\n')
 }
 
+/** Write the standalone package that a Creator hands back after its checks.
+ * @param cwd - This run's working directory.
+ * @param name - Reserved package name.
+ * @returns The delivered package directory.
+ */
+export async function deliverBundle(cwd: string, name: string): Promise<string> {
+  const directory = join(cwd, 'bundle')
+  await mkdir(directory)
+  await writeBundle(directory, name)
+  return directory
+}
+
 export async function fixture(initial?: PageCardState) {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-creation-'))
   const ctx = new Context()
@@ -108,8 +120,8 @@ export async function fixture(initial?: PageCardState) {
       ? { slot, ...customLocation === undefined ? {} : { customLocation } } : undefined)
   const complete = async () => {
     const spec = await entered.promise
-    await writeBundle(spec.cwd!, current()!.bundleName!)
-    result.resolve({ output: [], stopReason: 'completed', structured: { ready: true } })
+    await deliverBundle(spec.cwd!, current()!.bundleName!)
+    result.resolve({ output: [], stopReason: 'completed' })
     // Bundle validation and the profile copy perform real filesystem I/O within the test's lane budget.
     await vi.waitFor(() => { expect(current()?.phase).toBe('installed') }, { timeout: TestRunner.getCurrentTest()!.timeout })
     return spec
