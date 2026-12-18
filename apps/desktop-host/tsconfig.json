@@ -38,6 +38,9 @@
       "path": "../../packages/boot/plugin-manager"
     },
     {
+      "path": "../../packages/credentials/credentials-local"
+    },
+    {
       "path": "../../packages/fs/fs"
     },
     {
