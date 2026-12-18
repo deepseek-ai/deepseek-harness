@@ -179,10 +179,10 @@ interface SessionActivity {
 
 `deleteSession(sessionId)` permanently deletes a Session together with its subagent and side-conversation descendants and resolves the deleted ids, root first. The [deletion set](session.md#session-deletion-set) is computed once from the stored and live headers. Deletions run one at a time on a chain of their own; only two short steps enter the registry write queue, so archive and pin calls for other Sessions do not wait for a deletion.
 
-1. **Checks and admission block.** The root must be known (`WorkspaceUnknownSessionError`) and must not be a subagent (`WorkspaceSessionDeleteOriginError`); session persistence must report `capabilities().delete` (`WorkspaceSessionDeleteUnsupportedError`). The registry then marks every member blocked in an in-memory deletion gate: [`isSessionBlocked`](../../packages/workspace/workspace/README.md#api-behavior) reports them blocked, so admission gates start no new work, while the archive set and the durable marker stay unchanged.
+1. **Checks.** The root must be known (`WorkspaceUnknownSessionError`) and must not be a subagent (`WorkspaceSessionDeleteOriginError`); session persistence must report `capabilities().delete` (`WorkspaceSessionDeleteUnsupportedError`). Nothing is written and no admission gate changes.
 2. **Release.** `workspace/session-release` (parallel) asks every holder of a live Agent in the set to release it: drain its subagent descendants and dispose it, which stops the turn, cancels owned background work, and closes the write handle. The registry waits up to `deleteReleaseTimeoutMs` (default 3000); a timeout fails the deletion without changing registry state, while the release continues in the background.
 3. **Reservation.** The registry takes a [deletion reservation](persistence.md#session-deletion) for every member and holds it until removal ends. A member that another process still owns, including one this process failed to release, throws `SessionAlreadyOwnedError`; any reservation already taken is released and the deletion fails without writing registry state.
-4. **Marker.** Inside the registry queue the root is checked again, and one global write stores `pendingDeletion` (`sessionIds` and the `unarchivedSessionIds` among them), adds every member to `archivedSessionIds`, and drops their pins. From here the existing archive gates apply to the members too, and clients that read the archive set hide them.
+4. **Marker.** Inside the registry queue the root is checked again, and one global write stores `pendingDeletion` (`sessionIds` and the `unarchivedSessionIds` among them), adds every member to `archivedSessionIds`, and drops their pins. From here [`isSessionBlocked`](../../packages/workspace/workspace/README.md#api-behavior) reports the members blocked, and clients that read the archive set hide them.
 5. **Owner clean-up.** `workspace/session-deleting` (parallel) lets owners remove their data about the members while the logs are still readable. The registry waits up to `deleteCleanupTimeoutMs` (default 10000) and then aborts the dispatch's `signal`: a cleanup that outlives the timeout keeps running while the deletion removes the history, so a listener that observes the abort starts no further write, and a late result must stay idempotent against an already-removed Session. Listeners must be idempotent because a failed deletion can be retried.
 6. **Removal.** Each reservation deletes its stored history.
 7. **Finalization.** Inside the registry queue, after success or any failure from step 4 on: members that no longer exist leave the header index, every Workspace account, and the archive set; members that still exist return to their archive state before step 4, without their pins; the marker is cleared in the same global write. `workspace/session-deleted` (parallel, not awaited) announces the members the finalization found gone; when some member survives, the call then rejects with `WorkspaceSessionDeleteFailedError`, whose `remainingSessionIds` lists the survivors.
@@ -687,9 +687,8 @@ delete(id: WorkspaceId): Promise<boolean>
 insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>
 
 /**
- * Whether the Session is archived or belongs to a deletion in progress.
- * Admission gates use this to start no new work for the Session; the archive
- * list itself changes only when a deletion writes its durable marker.
+ * Whether the Session is archived or named by the durable deletion marker.
+ * Admission gates use this to start no new work for the Session.
  * @param sessionId - The Session to test.
  * @returns true while the Session is archived or being deleted.
  */

@@ -6471,7 +6471,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'isSessionBlocked(sessionId: SessionId): boolean',
-        description: 'Whether the Session is archived or belongs to a deletion in progress. Admission gates use this to start no new work for the Session; the archive list itself changes only when a deletion writes its durable marker.',
+        description: 'Whether the Session is archived or named by the durable deletion marker. Admission gates use this to start no new work for the Session.',
         parameters: [{ name: 'sessionId', description: 'The Session to test.' }],
         returns: 'true while the Session is archived or being deleted.',
       },

@@ -179,10 +179,10 @@ interface SessionActivity {
 
 `deleteSession(sessionId)` 永久删除一个会话及其子代理和侧边对话后代，返回被删除的 id，root 排第一。[删除集合](session.zh.md#session-deletion-set)根据持久化和 live 的 header 只计算一次。删除在自己的串行链上逐个执行；只有两个短步骤进入注册表写队列，因此其他会话的归档、置顶调用不会等待删除。
 
-1. **检查与准入阻塞。** root 必须已知（`WorkspaceUnknownSessionError`），且不能是子代理（`WorkspaceSessionDeleteOriginError`）；会话持久化必须报告 `capabilities().delete`（`WorkspaceSessionDeleteUnsupportedError`）。随后注册表在内存删除闸门中把每个成员标为阻塞：[`isSessionBlocked`](../../packages/workspace/workspace/README.zh.md#api-behavior) 报告它们被阻塞，准入闸门因此不发起新工作，而归档集合和持久标记保持不变。
+1. **检查。** root 必须已知（`WorkspaceUnknownSessionError`），且不能是子代理（`WorkspaceSessionDeleteOriginError`）；会话持久化必须报告 `capabilities().delete`（`WorkspaceSessionDeleteUnsupportedError`）。这一步不写入任何东西，也不改变准入判断。
 2. **释放。** `workspace/session-release`（parallel）请集合中每个 live Agent 的持有方释放它：先 drain 子代理后代再 dispose，从而停止回合、取消所属后台工作并关闭写句柄。注册表最多等待 `deleteReleaseTimeoutMs`（默认 3000）；超时会使删除失败且不改变注册表状态，释放在后台继续。
 3. **预留。** 注册表为每个成员取得[删除预留](persistence.zh.md#session-deletion)，并持有到移除结束。仍被其他进程占用的成员（包括本进程未能释放的成员）会抛出 `SessionAlreadyOwnedError`；已经取得的预留被释放，删除失败且不写注册表状态。
-4. **标记。** 在注册表写队列中再次确认 root 存在，然后一次全局写入保存 `pendingDeletion`（`sessionIds` 以及其中未归档的 `unarchivedSessionIds`），把所有成员加入 `archivedSessionIds`，并取消它们的置顶。从这时起现有归档闸门也作用于这些成员，读取归档集合的客户端会隐藏它们。
+4. **标记。** 在注册表写队列中再次确认 root 存在，然后一次全局写入保存 `pendingDeletion`（`sessionIds` 以及其中未归档的 `unarchivedSessionIds`），把所有成员加入 `archivedSessionIds`，并取消它们的置顶。从这时起 [`isSessionBlocked`](../../packages/workspace/workspace/README.zh.md#api-behavior) 报告这些成员被阻塞，读取归档集合的客户端会隐藏它们。
 5. **所有者清理。** `workspace/session-deleting`（parallel）让所有者在日志仍可读时删除自己关于这些成员的数据。注册表最多等待 `deleteCleanupTimeoutMs`（默认 10000），到期后置位这次派发的 `signal`：超时后的清理继续运行，而删除会同时移除历史，因此观察到中止的监听器不再发起新的写入，迟到的结果也必须对已经移除的会话保持幂等。删除失败后可能重试，因此监听器必须幂等。
 6. **移除。** 每个预留删除自己的已存储历史。
 7. **收尾。** 在注册表写队列中，无论从第 4 步起成功还是失败都执行收尾：不再存在的成员离开 header 索引、所有 Workspace 记账和归档集合；仍然存在的成员恢复到第 4 步之前的归档状态，置顶不恢复；标记在同一次全局写入中清除。`workspace/session-deleted`（parallel，不等待）宣布收尾确认已删除的成员；有成员存活时，调用随后以 `WorkspaceSessionDeleteFailedError` 拒绝，其 `remainingSessionIds` 列出存活的成员。
@@ -687,9 +687,8 @@ delete(id: WorkspaceId): Promise<boolean>
 insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>
 
 /**
- * Whether the Session is archived or belongs to a deletion in progress.
- * Admission gates use this to start no new work for the Session; the archive
- * list itself changes only when a deletion writes its durable marker.
+ * Whether the Session is archived or named by the durable deletion marker.
+ * Admission gates use this to start no new work for the Session.
  * @param sessionId - The Session to test.
  * @returns true while the Session is archived or being deleted.
  */
