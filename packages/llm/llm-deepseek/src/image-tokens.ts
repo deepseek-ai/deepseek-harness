@@ -1,13 +1,7 @@
 /**
- * DeepSeek vision-token accounting: the provider's published image-token
- * calculator (api-docs.deepseek.com, Token & Token Usage) ported verbatim in
- * its current `v41` configuration. The provider scales an image below
- * 544×544 total pixels up, aligns it to a 14px-patch grid, downsamples 3:1
- * per axis into token cells, and caps one image at 1024 tokens by solving the
- * largest aspect-preserving grid inside that budget. The count is exact: this
- * configuration has no alignment pad and no aspect-ratio clamp. Actual usage
- * remains authoritative.
- *
+ * Implements DeepSeek's published v41 image-token calculation with a 14-pixel patch grid and 3:1
+ * downsampling per axis. The per-image cap is 1024 tokens. Reported usage remains authoritative.
+ * @see [Streaming with thinking and images](../README.md#streaming-with-thinking-and-images)
  * @module dsh-llm-deepseek/image-tokens
  */
 

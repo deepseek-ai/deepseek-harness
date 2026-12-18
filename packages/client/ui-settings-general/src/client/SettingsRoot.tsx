@@ -1,17 +1,7 @@
 /**
- * Settings shell root: the sidebar-foot trigger row plus the centered modal
- * panel with the section nav rail. In browsers below 768px the panel fills
- * the viewport and the rail turns into a horizontal strip; Windows and macOS
- * desktop windows retain the rail
- * (SettingsRoot.module.css). The shell is a pure composition face —
- * slot-owned text (trigger label, panel title, close label, sections) arrives
- * from registrants through slots; accessible names resolve from localized
- * content (trigger: shell locale; dialog: aria-labelledby the title node;
- * close: visually-hidden slot text). Modal open state and the active section
- * id belong to the declared owner store; the onboarding coordinator mounts
- * exactly one ordered registrant while the sessions-derived empty-Hero fact
- * is active. Visible dialog chrome belongs to the step, so a
- * mounted-but-deciding step paints nothing here.
+ * Renders the Settings trigger and modal around registered sections. Mount only the active onboarding step
+ * and leave its dialog to the step so pending decisions show no empty panel.
+ * @see [Onboarding steps](../../README.md#onboarding-steps)
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import clsx from 'clsx'

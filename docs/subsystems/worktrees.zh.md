@@ -137,7 +137,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.worktrees` — `WorktreeService`
 
-Creates retained Git worktrees under the mounted filesystem and sandbox providers, moves Sessions into and out of them, records each creation and entry in the Session log, and reclaims a clean, unreferenced checkout when the Session that created it is archived.
+Creates retained Git worktrees under the mounted filesystem and sandbox providers, moves Sessions into and out of them, records each creation and entry in the Session log, and reclaims a clean, unreferenced checkout when the Session that created it is archived. A worktree is a directory on this machine, so the service refuses with `WORKTREE_HOST_UNSUPPORTED` a creation or entry while the Session's tool calls run on an execution host, and the selection of an execution host while the Session's directory is in a worktree its log records.
 
 ```ts cordis-catalog
 /**

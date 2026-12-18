@@ -30,20 +30,119 @@
   gap: 12px;
 }
 
-/* The source buttons that do not fit one line take the next. */
+/* The source switch. The track has the fill of a hover, and its one raised part is the thumb. */
 .sources {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
-/* The lists share one cell, so the card keeps the height of the longest list, and the source buttons their place, when
+/* The source buttons keep one line and share the room the line has left. A track too narrow for them scrolls sideways
+   without a scrollbar. The padding is the room the thumb takes inside the scroller. */
+.track {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: inherit;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.track::-webkit-scrollbar {
+  display: none;
+}
+
+/* An edge past which a source button lies fades out. */
+.cutStart {
+  mask-image: linear-gradient(to right, transparent 0, #000 24px, #000 100%);
+}
+
+.cutEnd {
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 24px), transparent 100%);
+}
+
+.cutStart.cutEnd {
+  mask-image: linear-gradient(to right, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
+}
+
+/* The thumb lies under the pressed button, where the switch measured it. */
+.thumb {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  width: var(--dsh-thumb-width, 0);
+  height: 28px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-elevation-soft);
+  transform: translateX(var(--dsh-thumb-left, 0));
+  pointer-events: none;
+}
+
+.slides {
+  transition: transform 160ms ease, width 160ms ease;
+}
+
+.source {
+  box-sizing: border-box;
+  position: relative;
+  flex: 1 0 auto;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+
+.source[aria-pressed='true'] {
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .source:hover:not(:disabled) {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.source:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.source:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .track {
+    scroll-behavior: smooth;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slides,
+  .source {
+    transition: none;
+  }
+}
+
+/* The lists share one cell, so the card keeps the height of the longest list, and the source switch its place, when
    the shown list changes. */
 .panels {
   display: grid;
 }
 
-/* A long list scrolls by itself, below the source buttons. The padding, which the margin takes back, is the room a
+/* A long list scrolls by itself, below the source switch. The padding, which the margin takes back, is the room a
    focus ring takes inside the scroller. */
 .panel {
   display: flex;

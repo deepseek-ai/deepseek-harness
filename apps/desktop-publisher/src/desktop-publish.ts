@@ -61,6 +61,26 @@ function same(left: DesktopObjectDigest | null, right: DesktopObjectDigest | nul
   return left === null || right === null ? left === right : left.size === right.size && left.sha512 === right.sha512
 }
 
+/**
+ * Verify a feed PUT with at most four GETs, logging only the final mismatch.
+ * @param transport Locked COS reader.
+ * @param key Channel object key.
+ * @param expected Digest of the written feed.
+ * @returns Whether COS returned the intended bytes.
+ */
+export async function confirmDesktopFeed(transport: Pick<DesktopPublishTransport, 'read'>, key: string,
+  expected: DesktopObjectDigest): Promise<boolean> {
+  let actual = await transport.read(key, true)
+  for (const delay of [1000, 2000, 5000]) {
+    if (same(actual, expected)) return true
+    await new Promise<void>(resolve => setTimeout(resolve, delay))
+    actual = await transport.read(key, true)
+  }
+  if (same(actual, expected)) return true
+  console.warn('desktop feed readback:', JSON.stringify(actual?.contents?.slice(0, 3000) ?? null))
+  return false
+}
+
 function version(contents: string, remote = false): string {
   let parsed: { version: string } | undefined
   try {
@@ -118,8 +138,10 @@ export async function publishDesktopRelease(plan: DesktopUploadPlan, operations:
     await operations.record({ type: 'put-intent', key: artifact.key,
       ...(artifact.channelMetadata ? { before: remote?.contents ?? null, after: artifact.contents } : {}) })
     await operations.transport.put(artifact, digest, !artifact.channelMetadata)
-    const actual = await operations.transport.read(artifact.key, artifact.channelMetadata)
-    if (!same(actual, digest)) throw new DesktopPublishError('verification-failed', `desktop publish: remote bytes differ: ${artifact.key}`)
+    const verified = artifact.channelMetadata
+      ? await confirmDesktopFeed(operations.transport, artifact.key, digest)
+      : same(await operations.transport.read(artifact.key, false), digest)
+    if (!verified) throw new DesktopPublishError('verification-failed', `desktop publish: remote bytes differ: ${artifact.key}`)
     await operations.record({ type: 'put-verified', key: artifact.key })
   }
   await operations.record({ type: 'feeds-complete' })

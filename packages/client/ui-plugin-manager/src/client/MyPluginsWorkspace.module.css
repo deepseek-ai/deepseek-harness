@@ -1,5 +1,8 @@
 /* Two-column plugin management workspace: sticky grouped sidebar on the left, detail & settings on the right. */
 .workspace {
+  /* Include the header divider in both the sticky position and the remaining page height. */
+  --mine-top-offset: calc(var(--plugin-header-compact-height) + 1px);
+  --mine-available-height: max(0px, calc(100cqh - var(--mine-top-offset)));
   --mine-start-inset: 10px;
   --mine-sidebar-width: calc(212px + var(--plugin-mine-row-inset) + var(--mine-start-inset));
   --mine-gap: 0px;
@@ -13,7 +16,6 @@
 }
 
 .navigationShell {
-  --mine-top-offset: var(--plugin-header-compact-height, 64px);
   --mine-entry-icon-size: 24px;
   --mine-search-edge-inset: 4px;
   position: sticky;
@@ -43,7 +45,7 @@
 /* The scrollbar occupies the trailing inset, matching the Session sidebar list. */
 .navigation {
   margin-inline-end: calc(2px - var(--mine-start-inset));
-  height: max(0px, calc(100dvh - var(--mine-top-offset) - 1px));
+  height: var(--mine-available-height);
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-padding-block: 8px;
@@ -420,8 +422,8 @@
 }
 
 .content[data-empty] {
-  --mine-empty-offset: max(0px, calc((100dvh - var(--plugin-header-compact-height, 52px) - 1px) * 0.08));
-  min-height: max(0px, calc(100dvh - var(--plugin-header-compact-height, 52px) - 1px));
+  --mine-empty-offset: calc(var(--mine-available-height) * 0.08);
+  min-height: var(--mine-available-height);
   justify-content: center;
   padding-block: 24px;
   padding-bottom: calc(24px + 2 * var(--mine-empty-offset));
@@ -491,7 +493,7 @@
 .navigation[data-mobile] {
   margin-inline-end: 0;
   height: auto;
-  min-height: max(0px, calc(100dvh - var(--mine-top-offset)));
+  min-height: var(--mine-available-height);
   overflow: visible;
   border: 0;
   padding-inline: var(--mine-start-inset);
@@ -509,7 +511,7 @@
   display: flex;
   align-items: center;
   position: sticky;
-  top: var(--plugin-header-compact-height, 64px);
+  top: var(--mine-top-offset);
   z-index: 2;
   padding: 8px var(--plugin-market-inset, 20px);
   background: var(--dsw-alias-bg-base);

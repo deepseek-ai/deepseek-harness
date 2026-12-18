@@ -99,7 +99,7 @@ Auto 拒绝优先于按工具名选择的专门视图。其通用行保留调用
 
 展开后的状态圆点和文字使用静态语义色。目录失败状态使用本地化标签。Team 任务卡片对 `owner` 字段进行本地化；Cordis 检查保留提供方自有的字段名。操作回执和任务输出的标题保持中性色，展开时省略标题中的状态。中断回执仅确认已发出中断请求。
 
-终端提示标签使用结果记录的 `cwd`。成功的旧根 shell 调用回退到原始工作区与调用参数中的 workdir；运行中的调用只有在 workdir 为绝对路径时才显示目录。终端发送不会根据 Session 推测进程目录。
+终端提示标签使用结果记录的 `cwd`。Bash 调用省略 `description` 时，若结果中的 `cwd` 为绝对路径，则按一次性命令展示。否则沿用通用结果展示，以免为持久 shell 推断退出状态。成功的旧根 shell 调用回退到原始工作区与调用参数中的 workdir；运行中的调用只有在 workdir 为绝对路径时才显示目录。终端发送不会根据 Session 推测进程目录。
 
 terminal model 使用浏览器安全入口 `@deepseek-ai/dsh-spill-policy/notice` 的 `hasSpillNotice`，而非独立的 UI 匹配规则。[spill-policy README](../../spill/spill-policy/README.zh.md#shared-notice-ownership) 负责提示文本的格式化与识别。该检查保守地选择通用输出；匹配的文本无法证明其来源，回放也不改变已记录的结果字节。
 

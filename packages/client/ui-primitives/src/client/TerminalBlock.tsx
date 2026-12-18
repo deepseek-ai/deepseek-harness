@@ -127,15 +127,9 @@ function statusText(
 }
 
 /**
- * Run-state indicator for the command, shown at the head of the prompt line so
- * the card states whether the command is still running without the reader
- * having to infer it from the presence of output. Three of {@link StateDotState}'s
- * five states are reachable: the running chase (the same
- * indicator a running tool row's leading icon uses, so the row and its card
- * never disagree), green for a clean settle, red for a signal or a non-zero
- * exit — the same status distinction {@link statusText} draws for the pill. A
- * settled command whose exit status never reached the view counts as a clean
- * settle: the view says it finished and says nothing went wrong.
+ * After settlement, a signal takes precedence over the exit code and indicates failure.
+ * Without a signal, zero or an omitted code means done. A null code shows the no-exit-code
+ * pill and an error dot. Nonzero codes also indicate failure.
  * @param running - the command has not settled.
  * @param exitCode - settled exit code, when known; null when the command settled without one.
  * @param signal - settled terminating signal name, when known.

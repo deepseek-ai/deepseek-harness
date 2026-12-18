@@ -1,13 +1,7 @@
 /**
- * Atomic file replacement and writer coordination.
- * `writeFileAtomic` writes a random-suffix sibling with exclusive create and
- * the caller's permission bits, then renames it over the target, so readers
- * observe either the old or the new complete content and a replaced file ends
- * up with exactly the stated mode. `withFileLock` serializes cross-process
- * writers of one file through a `wx`-created `<file>.lock` sibling, so a
- * read-modify-write cycle can never resurrect a state another writer just
- * replaced; readers stay lock-free because the rename commit is atomic. A lock
- * whose recorded holder process no longer exists is taken over.
+ * Publishes complete files by sibling rename. Hold the cross-process lock across the entire
+ * read-modify-write operation to avoid lost updates. Readers need no lock.
+ * @see [Coordinating writers](../README.md#coordinating-writers)
  * @module @deepseek-ai/dsh-atomic-write
  */
 

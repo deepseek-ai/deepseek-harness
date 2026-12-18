@@ -1,15 +1,7 @@
 /**
- * The agent-preset chip on the new-session screen, beside the workspace
- * picker.
- *
- * A Session fixes its preset when a turn starts under it: the history is then
- * produced under that preset's tools and the host refuses to swap them. The
- * choice therefore belongs on the screen where a Session starts. A Session
- * that already has turns and no recorded preset gets the same choice in its
- * composer ({@link AgentPresetComposerSeat}).
- *
- * The menu opens on the staged choice, which starts as the deployment default.
- * Picking stages; the choice reaches a session when one becomes current.
+ * Stages a preset for the next blank Session. Started Sessions without a recorded preset make their choice
+ * in {@link AgentPresetComposerSeat} instead.
+ * @see [Use this package](../../README.md#use-this-package)
  */
 
 import { useEffect, useState } from 'react'

@@ -9,7 +9,6 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { AssistantOutputFold } from './assistant-output.ts'
 import { epochStopReason } from './lifecycle.ts'
 import { SubagentError } from './error.ts'
-import type { StructuredAttachment } from './structured.ts'
 import type { SubagentResult, SubagentRun, SubagentRunId } from './types.ts'
 
 /** Process-local capacity shared by every member of a subagent tree. */
@@ -89,7 +88,6 @@ export type ActivationResource =
     /** The first error each fold threw; {@link captureLocalResult} rethrows it. */
     outputFailure: { error: unknown } | undefined
     workFailure: { error: unknown } | undefined
-    readonly structured: StructuredAttachment | undefined
     /** Latest live failure not superseded by a later committed turn ending. */
     failureAt: SessionLogOffset | undefined
     /** Renewed when local settlement must recheck input. */
@@ -200,9 +198,9 @@ function endingDiagnostic(ending: TurnEndReason | undefined): string | undefined
 
 /**
  * Capture local output and retain failures without a later committed turn ending.
- * @param activation - the settled local execution and any structured result.
- * @returns final output, stop reason, committed structured value, and, when the
- *   accounting turn failed or the user stopped it, a diagnostic saying so.
+ * @param activation - the settled local execution.
+ * @returns final output, stop reason, and a diagnostic if the accounting
+ *   turn failed or the user stopped it.
  * @throws the first error a fold of this epoch's events threw; the stop-reason
  *   fold is not consulted after a retained live failure.
  */
@@ -212,14 +210,7 @@ export function captureLocalResult(activation: LocalActivation): SubagentResult 
   const output = activation.output.collect() ?? []
   const stopReason = activation.failureAt === undefined ? epochStopReason(activation.work ?? { droppedUnrun: false }) : 'error'
   const diagnostic = activation.failureAt === undefined ? endingDiagnostic(activation.work?.end?.data.reason) : undefined
-  const result: SubagentResult = diagnostic === undefined ? { output, stopReason } : { output, stopReason, diagnostic }
-  const structured = activation.structured
-  if (structured !== undefined) {
-    const captured = structured.captured()
-    if (captured !== undefined) return { ...result, structured: captured.value }
-    if (stopReason === 'completed') return { output, stopReason: 'error' }
-  }
-  return result
+  return diagnostic === undefined ? { output, stopReason } : { output, stopReason, diagnostic }
 }
 
 /** Serialize each durable child's delivery, release, and disposal. */

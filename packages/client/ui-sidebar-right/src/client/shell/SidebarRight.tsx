@@ -1,33 +1,8 @@
 /**
- * The Sidebar's seat in the frame, and the panel it draws.
- *
- * The frame owns the right column's geometry; this package owns one content
- * tree at the column width or spanning the viewport. A shown wide panel
- * retains its track in fullscreen, preserving the conversation width. Below
- * 768px fullscreen is derived from viewport width, without changing manual mode.
- *
- * Docked content stays mounted while collapsed, translated off the frame's right
- * edge, so opening and closing are one gesture in both presentations: a slide
- * from and to that edge. An item mounted by the opening, such as the first tab
- * of an empty column, starts at that edge, so it joins the slide. Normal
- * presentation moves the frame's tracks with the panel. A fullscreen opening
- * reserves its underlying track only after the panel covers the frame, without
- * animating those hidden columns.
- *
- * The panel has no header of its own: its two controls — presentation switch
- * and collapse — ride the docking kit's chrome seat at the end of the top-right
- * pane's tab strip, so the strip is the panel's whole top edge. The way back in
- * while collapsed is not here either: it is one button in the conversation
- * header (`ExpandButton.tsx`), because it exists only while this panel is
- * hidden. Floating panels remain in the same content tree; untransformed
- * ancestors let their fixed-position frames cross the column and conversation.
- *
- * Tab bodies do not live here. Each one is a registration under its type's kind,
- * dispatched through the keyed `sidebar.right.pane.tab` seat (and a live chip
- * title through `sidebar.right.pane.tab.title`), so a new tab type needs no edit
- * to this file. What a body receives beyond the record — navigation, lifetime
- * signal, actions — is read through the slot-owned useTabInfo hook. The Tab
- * domain follows each session's store commits, including sessions off screen.
+ * Keeps the docked tab tree mounted across collapse and fullscreen. The frame owns column width. Avoid
+ * transformed ancestors so fixed floating panels can cross the column edge. Automatic fullscreen must
+ * preserve the user's manual choice.
+ * @see [Presentations](../../../README.md#presentations)
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, RefObject, ReactNode } from 'react'

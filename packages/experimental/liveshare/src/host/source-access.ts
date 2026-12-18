@@ -20,7 +20,6 @@ import {
   installSourceSessionAccess,
   type ForkEnforcementFs,
   type ForkToolPaths,
-  type ForkToolRegistry,
   type SourceSessionAccessInstallation,
 } from './fork-enforcement.ts'
 import type { ForkToolExecution } from './fork-tool-guard.ts'
@@ -186,13 +185,6 @@ export interface SourceAccess {
    */
   confinementRefusal(shareId: string, sessionId: string): string | undefined
   /**
-   * The recorded installation's own refusal code for one source Session.
-   * @param shareId - Share whose source Session is asked about.
-   * @param sessionId - Source Session asked about.
-   * @returns The refusal, or undefined when none was recorded.
-   */
-  refusalOf(shareId: string, sessionId: string): string | undefined
-  /**
    * Stop child work whose grant is being narrowed or removed.
    * @param shareId - Share whose children are stopped.
    * @param viewer - Only this viewer's children, when one grant ended.
@@ -332,18 +324,15 @@ export function createSourceAccess(deps: SourceAccessDeps): SourceAccess {
   /**
    * Whether one Session's recorded layer already matches the tier its shares need.
    *
-   * A Session shared only at the view tier needs the confined read and no write replacement, so a layer
-   * installed for a wider tier is replaced rather than kept; one any share may write needs the write
-   * replacement too. A layer that confines nothing is never usable, so a Session whose installation failed
-   * once can be installed again.
+   * A Session shared only at the view tier installs no write replacements, so a layer built for a
+   * wider tier is replaced rather than kept. Missing tools stay unavailable behind the guard and do not
+   * change the tier the installation was built for.
    * @param sessionId - Session whose recorded layer is asked about.
    * @param mode - Tier the caller needs the layer for.
    * @returns True when the recorded installation already states exactly that tier.
    */
   function sourceAccessUsable(sessionId: string, mode: ViewerSessionMode): boolean {
-    const installed = sourceAccess.get(sessionId)
-    if (installed?.readConfined !== true) return false
-    return mode === 'write' ? installed.writeConfined : !installed.writeConfined
+    return sourceAccess.get(sessionId)?.tier === mode
   }
 
   /**
@@ -363,10 +352,9 @@ export function createSourceAccess(deps: SourceAccessDeps): SourceAccess {
     ready?: { readonly context: Context; readonly session: Session },
     trigger: WriteAccessTrigger = 'prompt',
   ): Promise<WriteAccessOutcome> => {
-    // A layer that already meets the widest tier this Session needs is kept: several shares over one
-    // Session share the one installation. An installation that could not confine anything is replaced
-    // rather than kept, so a Session whose layer failed once — because it was not live yet, for instance
-    // — can still get one.
+    // A recorded layer matching the tier this Session needs is kept: several shares over one Session
+    // share the one installation. A missing installation is built; a mismatched tier is disposed and
+    // replaced when the wider or narrower share mode is applied.
     const wanted = sessionNeedsWrite(sessionId) ? 'write' : 'view'
     const active = activeSharesOf(sessionId)
     const recorded = sourceAccess.get(sessionId)
@@ -384,7 +372,7 @@ export function createSourceAccess(deps: SourceAccessDeps): SourceAccess {
     const session = (ready?.session ?? live?.session) as Session | undefined
     const liveContext = (ready?.context ?? live?.ctx) as Context | undefined
     const fs = deps.ctx.get('fs') as ForkEnforcementFs | undefined
-    const tools = deps.ctx.get('tools') as ForkToolRegistry | undefined
+    const tools = deps.ctx.get('tools')
     const sandboxPolicy = deps.ctx.get('sandboxPolicy') as Pick<SandboxPolicyService, 'resolve'> | undefined
     const resolved = session === undefined ? undefined : sandboxPolicy?.resolve({ session })
     const root = resolved?.workspaceRoot
@@ -431,7 +419,6 @@ export function createSourceAccess(deps: SourceAccessDeps): SourceAccess {
       grantedRoot: granted,
       cwd,
       fs,
-      tools,
       describe: forkToolPaths,
       confinedExecution: deps.confinedExecution,
       resolvePolicy: () => sandboxPolicy.resolve({ session }),
@@ -455,17 +442,9 @@ export function createSourceAccess(deps: SourceAccessDeps): SourceAccess {
       deps.accessChanged()
     }, 'liveshare: source enforcement lifetime')
     const registrationFailure = installation.registrationFailure
-    if (!installation.readConfined) {
-      console.warn(
-        `[liveshare] source session not confined share=${share.shareId}`
-        // A read that confined nothing always records why; the record keeps that refusal.
-        + ` refusal=${installation.refusal}`
-        + (registrationFailure === undefined ? '' : ` error=${errorMessage(registrationFailure.error)}`),
-      )
-    } else if (registrationFailure !== undefined) {
-      // The read is confined but another replacement is not, so that tool stays refused. A failed write
-      // replacement also leaves a write-tier share refused by `layer-write-unconfined`; this states why
-      // the scope would not take it.
+    if (registrationFailure !== undefined) {
+      // The guard still refuses the tool whose replacement did not register; the rest of the layer
+      // stays usable. This states why the scope would not take it.
       console.warn(
         `[liveshare] source session ${registrationFailure.tool} not confined share=${share.shareId}`
         + ` error=${errorMessage(registrationFailure.error)}`,
@@ -496,8 +475,8 @@ export function createSourceAccess(deps: SourceAccessDeps): SourceAccess {
    * Why one share's source Session is not confined for driving, or undefined while it is.
    *
    * The answer is the first guard that refuses, as a stable code, so a host can state why a share
-   * carried no layer instead of only that it did not. Both tiers drive the Session, so both need the
-   * confined read; only the write tier needs the confined write beside it.
+   * carried no layer instead of only that it did not. A recorded installation confines the turn
+   * through its guard; which replacements it contains depends on the Session's preset.
    * @param shareId - Share the question is asked about.
    * @param sessionId - Source Session asked about.
    * @returns The refusal code, or undefined while that source Session is confined for this share.
@@ -512,16 +491,7 @@ export function createSourceAccess(deps: SourceAccessDeps): SourceAccess {
     if (mode === undefined) return 'share-mode-unknown'
     const access = sourceAccess.get(sessionId)
     if (access === undefined) return 'layer-absent'
-    if (!access.readConfined) return 'layer-read-unconfined'
-    if (mode === 'write' && !access.writeConfined) return 'layer-write-unconfined'
     return undefined
-  }
-
-  /** The recorded installation's own refusal code for one source Session. */
-  function refusalOf(shareId: string, sessionId: string): string | undefined {
-    const share = ownerShares.get(shareId)
-    if (share === undefined) return undefined
-    return sourceAccess.get(sessionId)?.refusal
   }
 
   /** Stop child work whose grant is being narrowed or removed. */
@@ -634,40 +604,21 @@ export function createSourceAccess(deps: SourceAccessDeps): SourceAccess {
   const preparingSources = new Map<string, Promise<void>>()
 
   /**
-   * Start preparing one share's source Session, at most once at a time, without waiting for it.
-   *
-   * A host that restarted with a restored share installed no layer during startup, because that
-   * Session's agent was not live yet, and the reader's snapshot then carried no driving action: the
-   * composer stayed inert, so the prompt path that prepares the source was never reached. The reader's
-   * own snapshot entries start the preparation instead. A recorded installation re-pushes every open
-   * snapshot, so a page already following its access stream gains the actions without a reload, and no
-   * reader request waits on it: a preparation that fails, or one that never settles, leaves the share
-   * exactly as refused as it already was.
+   * Start at most one preparation per share from the reader snapshot. Restored readers cannot submit
+   * until installation publishes the updated grants. Keep access refused without blocking the snapshot
+   * if preparation stalls or fails.
    * @param shareId - Share one reader just asked about.
    */
   function prepareSourceForReader(shareId: string): void {
     if (deps.disposed()) return
     const share = ownerShares.get(shareId)
     if (share === undefined) return
-    // Nothing to prepare while the layer is usable. Otherwise the share's own record says whether one is
-    // needed, because the Relay's narrowing tier may not have arrived yet: a Reader request must not be
-    // the one that waits for it, and every reason this host declines to prepare is worth naming.
+    // Nothing to prepare while the layer is usable. Otherwise prepare it once per primary Session,
+    // including an unstated Relay tier: the share's own record already names the tier the host needs.
     const confinement = sourceConfinementRefusal(shareId, primarySessionIdOf(share))
     if (confinement === undefined) return
-    if (confinement !== 'layer-absent' && confinement !== 'layer-read-unconfined' && confinement !== 'layer-write-unconfined') {
-      // A tier the Relay has not stated is still a layer this host has to be ready with, because the
-      // share's own record names one and the reader is waiting on that answer to arrive.
-      /* v8 ignore next 7 -- share-unknown is ruled out by the lookup above, so only an unstated tier remains. */
-      if (confinement !== 'share-mode-unknown') {
-        if (process.env.LIVESHARE_VIEWER_DEBUG === '1') {
-          console.warn(
-            `[liveshare] source not prepared trigger=reader share=${shareId}`
-            + ` session=${primarySessionIdOf(share)} reason=${confinement}`,
-          )
-        }
-        return
-      }
-    }
+    // This share exists, so the refusal is either a missing layer or an unstated tier; both are
+    // conditions the host can prepare for.
     const primary = primarySessionIdOf(share)
     if (preparingSources.has(primary)) return
     const started = prepareSourceSession(primary, 'reader')
@@ -685,7 +636,6 @@ export function createSourceAccess(deps: SourceAccessDeps): SourceAccess {
     apply: applySourceAccess,
     confined: sourceConfined,
     confinementRefusal: sourceConfinementRefusal,
-    refusalOf,
     cancelChildTurns,
     childToolAuthorized,
     cancelShareTurn,

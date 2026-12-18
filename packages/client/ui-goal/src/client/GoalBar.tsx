@@ -1,12 +1,7 @@
 /**
- * GoalBar: the goal indicator docked above the message composer (input dock
- * strip). A present goal shows a goal glyph, a phase label, the truncated
- * objective, and icon actions — edit (inline form in the same strip), clear,
- * then pause when armed (disabled until activation is known) or resume when
- * active-disarmed, paused, or blocked.
- * Goal creation lives on the `/goal` command, not here: loading (undefined), no goal
- * (null), and complete goals render nothing. Durable state arrives as the projected whole snapshot;
- * process-local activation arrives through the injected activation hook.
+ * Shows unfinished goals from the Session projection. Wait for live activation state before enabling
+ * pause. Creation belongs to the optional /goal command.
+ * @see [Use this package](../../README.md#use-this-package)
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'

@@ -1,31 +1,8 @@
 /**
- * Service Definition for the subagent capability seam (`ctx.subagents`): a named-provider registry plus a
- * capability-validating asynchronous start API. Providers establish a
- * child before returning its run, so fulfillment is the single publication and
- * ownership-transfer boundary.
- *
- * Multiple providers coexist: each registers under a unique name and callers
- * select one by name.
- *
- * This package owns the Service Definition role of the capability seam. Service Providers
- * (`@deepseek-ai/dsh-subagent-spawn-in-process`, `-fork`, `-acp`) and the model-facing
- * consumer (`@deepseek-ai/dsh-tool-subagent`) are separate packages.
- *
- * `startActivation` establishes every child under the activation manager, which
- * owns execution, result delivery, and resource release. Local providers declare
- * continuable children and the manager seeds those that inherit parent context;
- * external providers return a single execution handle.
- * `sendMessage` steers between local Agents in one subagent tree without exposing
- * whether a child is resident. Discovery combines real child Sessions with
- * parent-owned records for external executions.
- * Direct discovery reads parent catalogs; descendants recursively read reachable
- * child catalogs. External entries are leaves without local Sessions.
- *
- * Same-process providers are trusted typed collaborators. Requests, provider
- * descriptors, results, and lifecycle payloads are borrowed immutable values;
- * serialization and hostile-input validation belong at real process, worker,
- * persistence, and model boundaries.
- *
+ * Registers named providers and validates child capabilities. A provider transfers ownership only when
+ * start fulfills. The activation manager owns execution, result delivery and cleanup. Treat in-process
+ * descriptors, requests and results as borrowed immutable values.
+ * @see [Subagent](../../../../docs/subsystems/subagent.md)
  * @module @deepseek-ai/dsh-subagent
  */
 import type { Volatile } from '@deepseek-ai/cordis'
@@ -37,7 +14,6 @@ import type {} from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { Scoped } from '@deepseek-ai/dsh-scope'
-import { assertObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { ContentBlock, MessageId, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -111,7 +87,6 @@ export type {
   OneShotSubagentDescriptorData,
   SubagentDescriptorData,
 } from './descriptor.ts'
-export { STRUCTURED_OUTPUT_TOOL } from './structured.ts'
 export { SubagentError, type SubagentErrorCode } from './error.ts'
 export { assertSubagentMaxDepth, delegationDepthOf } from './depth.ts'
 export {
@@ -283,7 +258,6 @@ export class SubagentRuntime extends TypertRemoteService {
     if (this.ctx.get('agents')?.get(spec.parent.id) !== spec.parent) {
       throw new SubagentError('subagent creation requires the exact live parent agent', 'UNAUTHORIZED')
     }
-    if (spec.outputSchema !== undefined) assertObjectJsonSchema(spec.outputSchema)
     if (provider.continuable === true) {
       return manager.startLocal(spec, () => {
         this.assertProviderCurrent(provider)
@@ -664,7 +638,6 @@ export class SubagentRuntime extends TypertRemoteService {
     }
     const needs: { when: boolean; cap: keyof SubagentCapabilities }[] = [
       { when: request.agentOptions !== undefined, cap: 'agentOptions' },
-      { when: request.outputSchema !== undefined, cap: 'outputSchema' },
       { when: request.maxDepth !== undefined, cap: 'depthLimit' },
     ]
     for (const { when, cap } of needs) {

@@ -1,15 +1,7 @@
 /**
- * Local filesystem skill provider.
- *
- * This package is one implementation of the `ctx.skills` provider registry. It
- * discovers directory-bundle and flat Markdown skills from project, custom, and
- * user roots, parses YAML frontmatter, and loads bodies through `ctx.fs` when a
- * filesystem service is present. A lookup that names a non-local execution host
- * reads the project roots in that execution host through the optional
- * `ctx.execHosts` service; the other roots stay on the local host, unless the
- * lookup states that the execution host is the agent's only machine: its home
- * roots then replace every root of the local host.
- *
+ * Discovers filesystem skills and reads their bodies on demand. Project roots follow the execution host.
+ * When it is the agent's only machine, its home roots replace all local roots.
+ * @see [Roots and priority](../README.md#roots-and-priority)
  * @module @deepseek-ai/dsh-skill-filesystem
  */
 

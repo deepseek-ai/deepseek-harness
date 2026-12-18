@@ -63,6 +63,8 @@ AppKit 在主事件循环上运行。阻塞式 socket 接收与握手使用后�
 
 每条连接通过握手字段 `recentActivityWindowMs` 或参数 `--recent-activity-window-ms` 设置窗口监视时长，默认 30000 毫秒，填 `"off"` 可关闭本连接的监视。其他连接仍可检测这条连接派发的操作。输入文本时，helper 订阅接收进程的焦点窗口变化。同一窗口连续收键时沿用同一个到期任务，监视时长从最近一次派发算起。应用不支持焦点通知时，只在首尾两次派发分别核对窗口。保持键的焦点查询在共享输入锁外执行。外部按键事件带有窗口编号时直接使用该编号。helper 核对窗口归属，不保留键码或文本。令牌按进程实例、窗口 ID 和连接区分。命中时 helper 消耗令牌，为持有令牌的连接保存一条提醒。Host 在请求模型前通过 `takeWindowActivity` 取走待投递提醒。连接关闭时清除剩余提醒。
 
+握手字段 `hello.config.simulateUserInput` 为可选布尔值，默认 `false`。关闭时 Host 省略该字段，以兼容旧版 helper。开启时需要支持该字段的 helper。该连接的操作会被其他监视目标窗口的连接识别为外部输入（`external-input`）。即使关闭窗口监视，这些操作也会重置其他连接的空闲时间。对于 `all` 和 `keyboard`，helper 分别保留最近一次输入的连接和时间，以及其他连接中最近一次输入的时间。检查时只排除当前连接自身的输入。断开连接不会缩短等待时间。
+
 窗口活动与输入准入分别处理。helper 通过 Quartz 查询键盘或整机输入距今的时间。握手中的 `inputGap.show`、`inputGap.activate` 和 `inputGap.useSystemInput` 分别指定 `quietForMs`、`maxWaitMs` 和 `events`（`keyboard` 或 `all`）。桌面队列等待超过该动作的准入期限时，在派发前返回 `DESKTOP_QUEUE_TIMEOUT`。复查延迟且无法确认截止时已满足空闲间隔时，派发前返回 `INPUT_GAP_TIMEOUT`。
 
 操作帧为 `{ "id": "opaque request id", "method": "method name", "params": {} }`。对应回复只包含 `result` 或 `error: {code, message}` 中的一项；无效信封返回 `INVALID_REQUEST`，ID 为 null。每条连接同时最多发送一个操作。`{ "type": "cancel", "id": "request id" }` 取消该请求，迟到的取消不会产生额外回复。`protocol.schema.json` 定义操作字段。

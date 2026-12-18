@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { jsonSchemaToTs, renderToolsSdk } from '@deepseek-ai/dsh-tool-registry-ptc/src/ts-types.ts'
+import { jsonSchemaToTs, omitSandboxParameters, renderToolsSdk } from '@deepseek-ai/dsh-tool-registry-ptc/src/ts-types.ts'
+import { ESCALATION_SCHEMA_FIELDS } from '@deepseek-ai/dsh-sandbox'
 import type { ToolSdkSchema } from '@deepseek-ai/dsh-tool-registry-ptc/src/ts-types.ts'
 import type { JsonSchemaNode } from '@deepseek-ai/dsh-tools/src/json-schema.ts'
 import { parameterSchemaSpecToJsonSchema } from '@deepseek-ai/dsh-tools'
@@ -252,5 +253,80 @@ describe('renderToolsSdk', () => {
     const text = renderToolsSdk([])
     expect(text).toContain('interface ToolArgsMap {}')
     expect(text).toContain('interface ToolOutputMap {}')
+  })
+})
+
+describe('omitSandboxParameters', () => {
+  it('strips canonical sandbox_permissions and justification from object properties and required', () => {
+    const input = {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        command: { type: 'string' },
+        ...ESCALATION_SCHEMA_FIELDS.command,
+      },
+      required: ['command', 'sandbox_permissions', 'justification'],
+    }
+    expect(omitSandboxParameters(input)).toEqual({
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        command: { type: 'string' },
+      },
+      required: ['command'],
+    })
+  })
+
+  it('removes required entirely when only canonical sandbox parameters were required and leaves non-matching schemas intact', () => {
+    const onlySandboxRequired = {
+      type: 'object',
+      properties: {
+        ...ESCALATION_SCHEMA_FIELDS.operation,
+      },
+      required: ['sandbox_permissions', 'justification'],
+    }
+    expect(omitSandboxParameters(onlySandboxRequired)).toEqual({
+      type: 'object',
+      properties: {},
+    })
+
+    const optionalOnly = {
+      type: 'object',
+      properties: {
+        ...ESCALATION_SCHEMA_FIELDS.command,
+      },
+    }
+    expect(omitSandboxParameters(optionalOnly)).toEqual({
+      type: 'object',
+      properties: {},
+    })
+
+    const externalSameName = {
+      type: 'object',
+      properties: {
+        sandbox_permissions: { type: 'string', description: 'Custom third-party field' },
+        justification: { type: 'string', description: 'Business justification' },
+      },
+      required: ['justification'],
+    }
+    expect(omitSandboxParameters(externalSameName)).toBe(externalSameName)
+
+    const untouched = {
+      type: 'object',
+      properties: { command: { type: 'string' } },
+      required: ['command'],
+    }
+    expect(omitSandboxParameters(untouched)).toBe(untouched)
+
+    const nonObject = { type: 'string' }
+    expect(omitSandboxParameters(nonObject)).toBe(nonObject)
+
+    const nullProperties = { type: 'object', properties: null }
+    expect(omitSandboxParameters(nullProperties)).toBe(nullProperties)
+
+    const arrayProperties = { type: 'object', properties: [] }
+    expect(omitSandboxParameters(arrayProperties)).toBe(arrayProperties)
+
+    expect(omitSandboxParameters(null as never)).toBeNull()
   })
 })

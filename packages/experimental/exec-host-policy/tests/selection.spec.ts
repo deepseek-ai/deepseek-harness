@@ -8,7 +8,6 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { buildForkSeed, SessionLogOffset, type Session, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import { checkpointRowsOf, createLiveSession, MemorySessionDataService, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
-import type {} from '@deepseek-ai/dsh-experimental-worktree'
 
 declare module '@deepseek-ai/dsh-session/types' {
   interface PluginRecordMap {
@@ -34,7 +33,7 @@ async function setup(): Promise<{ ctx: Context; session: Session }> {
 }
 
 describe('exec host selection', () => {
-  it('starts local and follows selections, keeping the last directory of each execution host and the local directory', async () => {
+  it('starts local and follows selections, keeping the last directory of each execution host', async () => {
     const { ctx, session } = await setup()
     const selection = await ExecHostSelection.register(ctx)
     expect(selection.selected(session)).toBeUndefined()
@@ -45,33 +44,25 @@ describe('exec host selection', () => {
     const before = checkpointRowsOf(ctx, session).execHostPolicy!.val
     session.append('workspace-root/change', { cwd: '/local' })
     expect(checkpointRowsOf(ctx, session).execHostPolicy!.val).toEqual(before)
-    selection.select(session, '/local', { host: 'build', cwd: '/srv/a' })
-    selection.select(session, '/local', { host: 'test', cwd: '/srv/t' })
+    session.append('workspace-root/change', { cwd: '/local', host: { id: 'build', cwd: '/srv/a' } })
+    session.append('workspace-root/change', { cwd: '/local', host: { id: 'test', cwd: '/srv/t' } })
     expect(selection.selected(session)).toEqual({ id: 'test', cwd: '/srv/t' })
-    selection.select(session, '/local', undefined)
+    session.append('workspace-root/change', { cwd: '/local' })
     expect(selection.selected(session)).toBeUndefined()
     expect(selection.cwd(session, 'build')).toBe('/srv/a')
     expect(selection.cwd(session, 'test')).toBe('/srv/t')
     expect(selection.cwd(session, 'toString')).toBeUndefined()
-    selection.select(session, '/local', { host: 'build', cwd: '/srv/b' })
+    session.append('workspace-root/change', { cwd: '/local', host: { id: 'build', cwd: '/srv/b' } })
     expect(selection.selected(session)?.id).toBe('build')
     expect(selection.cwd(session, 'build')).toBe('/srv/b')
     // A move of the local directory, which carries no host, selects the local host.
     session.append('workspace-root/change', { cwd: '/elsewhere' })
     expect(selection.selected(session)).toBeUndefined()
     expect(selection.cwd(session, 'build')).toBe('/srv/b')
-    expect(session.snapshotEvents().filter(event => event.type === 'workspace-root/change').map(event => event.data)).toEqual([
-      { cwd: '/local' },
-      { cwd: '/local', host: { id: 'build', cwd: '/srv/a' } },
-      { cwd: '/local', host: { id: 'test', cwd: '/srv/t' } },
-      { cwd: '/local' },
-      { cwd: '/local', host: { id: 'build', cwd: '/srv/b' } },
-      { cwd: '/elsewhere' },
-    ])
     await ctx.fiber.dispose()
   })
 
-  it('recovers the same state, including the allowed hosts and worktree use, from the log, from a checkpoint plus the following events, and in a fork', async () => {
+  it('recovers the same state, including the allowed hosts, from the log, from a checkpoint plus the following events, and in a fork', async () => {
     const { ctx, session } = await setup()
     appendPluginRecord(session, 'plugin:exec-host-policy/allowed-hosts', { hosts: [{ kind: 'exec-host', id: 'build', cwd: '/srv/a' }] })
     session.append('workspace-root/change', { cwd: '/local', host: { id: 'build', cwd: '/srv/a' } })
@@ -85,18 +76,17 @@ describe('exec host selection', () => {
     selection.allow(session, [{ kind: 'local' }, { kind: 'exec-host', id: 'test', cwd: '/srv/t' }])
     session.append('workspace-root/change', { cwd: '/local' })
     session.append('workspace-root/change', { cwd: '/local', host: { id: 'test', cwd: '/srv/t' } })
-    expect(selection.worktreeUsed(session)).toBe(false)
+    // A record of another plugin changes nothing.
+    const unrelated = checkpointRowsOf(ctx, session).execHostPolicy!.val
     appendPluginRecord(session, 'plugin:exec-host-policy-test/other', { note: 'unrelated' })
-    expect(selection.worktreeUsed(session)).toBe(false)
-    appendPluginRecord(session, 'plugin:worktree/entered', { path: '/checkouts/a', repositoryRoot: '/local' })
-    appendPluginRecord(session, 'plugin:worktree/created', { path: '/checkouts/b', branch: 'b', baseCommit: 'c', repositoryRoot: '/local' })
+    expect(checkpointRowsOf(ctx, session).execHostPolicy!.val).toEqual(unrelated)
     const events = session.snapshotEvents()
     // The middle rows seed the replay, so only the events after them fold on top.
     const restored = restoreCheckpoint(ctx, middle, {
       header: session.header, events, inheritedEventCount: SessionLogOffset(0), eventState: 'shared-frozen',
     })
     const allowed = [{ kind: 'local' }, { kind: 'exec-host', id: 'test', cwd: '/srv/t' }]
-    const expected = { cwds: { build: '/srv/a', test: '/srv/t' }, worktreeUsed: true, allowed }
+    const expected = { cwds: { build: '/srv/a', test: '/srv/t' }, allowed }
     expect(restored.checkpoint.execHostPolicy!.val).toEqual(checkpointRowsOf(ctx, session).execHostPolicy!.val)
     expect(restored.checkpoint.execHostPolicy!.val).toEqual(expected)
     // A row whose list no writer records fails the state schema, so the replay starts from the log instead.
@@ -108,6 +98,11 @@ describe('exec host selection', () => {
       })
       expect(refolded.checkpoint.execHostPolicy!.val).toEqual(expected)
     }
+    // A row of another state version is not read either, whatever it holds.
+    const versioned = { ...end, execHostPolicy: { ...end.execHostPolicy!, ver: 2, val: { cwds: { build: '/stale' }, allowed: null } } }
+    expect(restoreCheckpoint(ctx, versioned, {
+      header: session.header, events, inheritedEventCount: SessionLogOffset(0), eventState: 'shared-frozen',
+    }).checkpoint.execHostPolicy).toEqual(end.execHostPolicy)
     const cut = events.at(-1)!.seq
     const fork = await createLiveSession(ctx, {
       id: brandString<SessionId>('selection-fork'),
@@ -118,21 +113,20 @@ describe('exec host selection', () => {
     expect(selection.selected(fork)).toEqual({ id: 'test', cwd: '/srv/t' })
     expect(selection.allowed(fork)).toEqual(allowed)
     expect(selection.cwd(fork, 'build')).toBe('/srv/a')
-    expect(selection.worktreeUsed(fork)).toBe(true)
     await ctx.fiber.dispose()
   })
 
   it('agrees with the working-directory selection for the selected host across a mixed sequence', async () => {
     const { ctx, session } = await setup()
     const selection = await ExecHostSelection.register(ctx)
-    selection.select(session, '/local', { host: 'a', cwd: '/a/1' })
+    session.append('workspace-root/change', { cwd: '/local', host: { id: 'a', cwd: '/a/1' } })
     expect(selection.cwd(session, 'a')).toBe(ctx.workingDirectory.host(session)?.cwd)
-    selection.select(session, '/local', { host: 'b', cwd: '/b/1' })
+    session.append('workspace-root/change', { cwd: '/local', host: { id: 'b', cwd: '/b/1' } })
     // The map also answers for a host that is no longer selected, and the selected host answers for both.
     expect(selection.cwd(session, 'a')).toBe('/a/1')
     expect(selection.cwd(session, 'b')).toBe('/b/1')
     expect(selection.cwd(session, 'b')).toBe(ctx.workingDirectory.host(session)?.cwd)
-    selection.select(session, '/local', { host: 'a', cwd: '/a/2' })
+    session.append('workspace-root/change', { cwd: '/local', host: { id: 'a', cwd: '/a/2' } })
     expect(selection.cwd(session, 'a')).toBe('/a/2')
     expect(selection.cwd(session, 'a')).toBe(ctx.workingDirectory.host(session)?.cwd)
     expect(selection.cwd(session, 'b')).toBe('/b/1')
@@ -140,19 +134,6 @@ describe('exec host selection', () => {
     expect(ctx.workingDirectory.host(session)).toBeUndefined()
     expect(selection.cwd(session, 'a')).toBe('/a/2')
     expect(selection.cwd(session, 'b')).toBe('/b/1')
-    await ctx.fiber.dispose()
-  })
-
-  it('refuses to change the selection of a Session that used the worktree plugin, and records nothing for the selection it has', async () => {
-    const { ctx, session } = await setup()
-    const selection = await ExecHostSelection.register(ctx)
-    appendPluginRecord(session, 'plugin:worktree/entered', { path: '/checkouts/a', repositoryRoot: '/local' })
-    expect(() => { selection.select(session, '/local', { host: 'a', cwd: '/a' }) })
-      .toThrow('This Session has used the worktree plugin and cannot switch hosts')
-    // The Session's calls already run on the local machine, so selecting it changes nothing and is not refused.
-    selection.select(session, '/local', undefined)
-    expect(selection.selected(session)).toBeUndefined()
-    expect(session.snapshotEvents().filter(event => event.type === 'workspace-root/change')).toEqual([])
     await ctx.fiber.dispose()
   })
 })

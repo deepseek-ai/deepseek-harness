@@ -1,14 +1,7 @@
 /**
- * Tool bridge: discovers MCP tools, registers them on the harness ToolRuntime
- * under deterministic server-qualified public names, and handles re-sync when
- * the server's tool list changes.
- *
- * Naming contract (see the mcp-client Agent Note "Naming invariants"): every MCP tool
- * has the stable identity `(serverName, rawName)`; the model-facing public name
- * is `mcp__<serverName>__<rawName>`, normalized to the DeepSeek function-name
- * constraints. The raw name is only ever sent on the wire (`tools/call`); the
- * public name is never parsed to recover it.
- *
+ * Synchronizes server tools by server and raw tool name. Keep the original name for tools/call because
+ * normalization of public names is not reversible.
+ * @see [Tool naming and coexistence](../README.md#tool-naming-and-coexistence)
  * @module
  */
 

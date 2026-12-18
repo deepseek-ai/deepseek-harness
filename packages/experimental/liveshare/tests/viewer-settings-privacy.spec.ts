@@ -98,7 +98,7 @@ async function harness(mode: 'view' | 'write' = 'view') {
     connection: readers.connection,
   })
   onTestFinished(async () => {
-    reader.close()
+    void reader.close()
     await readers.dispose()
   })
   const read = (method: string) => reader.answer('share', {

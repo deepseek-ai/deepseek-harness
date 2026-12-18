@@ -5,10 +5,11 @@ import { pathToFileURL } from 'node:url'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import WorktreeService from '../src/index.ts'
 import type { RestoreWorktreeRequest } from '../src/index.ts'
-import { contents, git, harness, hostedAgent, repository, testAgent } from './harness.ts'
+import { contents, forkedAgent, git, harness, hostedAgent, repository, testAgent } from './harness.ts'
 
 let ctx: Context | undefined
 const roots: string[] = []
@@ -626,6 +627,128 @@ describe('creating and entering retained worktrees', () => {
     } finally {
       probe.mockRestore()
     }
+  })
+})
+
+describe('keeping the tool calls of a Session in a worktree on this machine', () => {
+  const host = { id: 'build', cwd: '/srv/app' }
+  /** The directory changes and host selections a Session recorded, in log order. */
+  const changes = (agent: Agent) => agent.session.snapshotEvents().flatMap(event => event.type === 'workspace-root/change' ? [event.data] : [])
+
+  it.each(['created', 'entered'] as const)('refuses an execution host while the Session is in a worktree it %s, and selects it after the Session left', async (record) => {
+    const root = await repo()
+    ctx = await harness(root)
+    const agent = await testAgent(ctx, root)
+    const path = join(root, '.agents/worktrees/topic')
+    if (record === 'created') {
+      await ctx.worktrees.create(agent, { name: 'topic' })
+    } else {
+      await git(root, 'worktree', 'add', '-b', 'topic', path)
+      await ctx.worktrees.enter(agent, { name: 'topic' })
+    }
+    await mkdir(join(path, 'src'))
+    const refusal = {
+      name: 'WorktreeError', code: 'WORKTREE_HOST_UNSUPPORTED',
+      message: `Tool calls of this session cannot run on host "build" while its working directory is in the worktree ${JSON.stringify(path)}, whose files are on the local machine. Leave the worktree first, then select the host.`,
+    }
+    const recorded = changes(agent)
+    await expect(ctx.workingDirectory.setHost(agent, host)).rejects.toMatchObject(refusal)
+    // A move that names the host is refused when it stays in the worktree, under an absolute or a relative path.
+    await expect(ctx.workingDirectory.set(agent, path, undefined, host)).rejects.toMatchObject(refusal)
+    await expect(ctx.workingDirectory.set(agent, join(path, 'src'), undefined, host)).rejects.toMatchObject(refusal)
+    await expect(ctx.workingDirectory.set(agent, 'src', undefined, host)).rejects.toMatchObject(refusal)
+    expect(changes(agent)).toEqual(recorded)
+    expect(ctx.workingDirectory.host(agent.session)).toBeUndefined()
+    // A path the filesystem cannot resolve is the working-directory service's to report.
+    await expect(ctx.workingDirectory.set(agent, 'bad\0path', undefined, host)).rejects.toBeInstanceOf(FsError)
+    await expect(ctx.workingDirectory.set(agent, '', undefined, host)).rejects.toMatchObject({ code: 'WORKING_DIRECTORY_INVALID' })
+
+    // The local machine and a move that names no host are not refused, also in a subdirectory of the worktree.
+    await ctx.workingDirectory.setHost(agent, null)
+    await expect(ctx.workingDirectory.set(agent, 'src')).resolves.toBe(join(path, 'src'))
+    await expect(ctx.workingDirectory.setHost(agent, host)).rejects.toMatchObject(refusal)
+    await expect(ctx.workingDirectory.set(agent, path, undefined, null)).resolves.toBe(path)
+    expect(changes(agent)).toEqual([...recorded, { cwd: join(path, 'src') }, { cwd: path }])
+
+    await ctx.worktrees.exit(agent)
+    await ctx.workingDirectory.setHost(agent, host)
+    expect(ctx.workingDirectory.host(agent.session)).toEqual(host)
+    expect(changes(agent).at(-1)).toEqual({ cwd: root, host })
+  })
+
+  it('moves a Session out of its worktree to a directory outside every recorded worktree with an execution host', async () => {
+    const root = await repo()
+    ctx = await harness(root)
+    const agent = await testAgent(ctx, root)
+    const created = await ctx.worktrees.create(agent, { name: 'topic' })
+    await expect(ctx.workingDirectory.set(agent, root, undefined, host)).resolves.toBe(root)
+    expect(ctx.workingDirectory.host(agent.session)).toEqual(host)
+    // The pool that holds the worktree is not a recorded worktree.
+    await expect(ctx.workingDirectory.set(agent, join(root, '.agents/worktrees'), undefined, host)).resolves.toBe(join(root, '.agents/worktrees'))
+    await expect(ctx.workingDirectory.set(agent, created.path, undefined, host)).rejects.toMatchObject({ code: 'WORKTREE_HOST_UNSUPPORTED' })
+    // On the host, entering the worktree is refused with the same code.
+    await expect(ctx.worktrees.enter(agent, { name: 'topic' })).rejects.toMatchObject({ code: 'WORKTREE_HOST_UNSUPPORTED' })
+    expect(ctx.workingDirectory.get(agent.session)).toBe(join(root, '.agents/worktrees'))
+  })
+
+  it('refuses an execution host in a fork whose inherited log records the worktree it works in, and selects it after the fork left', async () => {
+    const root = await repo()
+    ctx = await harness(root)
+    const source = await testAgent(ctx, root)
+    const created = await ctx.worktrees.create(source, { name: 'topic' })
+    const fork = await forkedAgent(ctx, root, source)
+    // The creation record lies in the prefix the fork inherits.
+    expect(fork.session.inheritedEventCount).toBe(source.session.snapshotEvents().length)
+    expect(ctx.workingDirectory.get(fork.session)).toBe(created.path)
+    const inherited = changes(fork)
+    await expect(ctx.workingDirectory.setHost(fork, host)).rejects.toMatchObject({
+      name: 'WorktreeError', code: 'WORKTREE_HOST_UNSUPPORTED',
+      message: `Tool calls of this session cannot run on host "build" while its working directory is in the worktree ${JSON.stringify(created.path)}, whose files are on the local machine. Leave the worktree first, then select the host.`,
+    })
+    expect(changes(fork)).toEqual(inherited)
+    await expect(ctx.worktrees.exit(fork)).resolves.toEqual(created)
+    await ctx.workingDirectory.setHost(fork, host)
+    expect(changes(fork).at(-1)).toEqual({ cwd: root, host })
+    // The Session it forked stays in the worktree, where the host is refused.
+    await expect(ctx.workingDirectory.setHost(source, host)).rejects.toMatchObject({ code: 'WORKTREE_HOST_UNSUPPORTED' })
+  })
+
+  it('refuses a move with an execution host whose path reaches a recorded worktree through a symbolic link or a `..` segment', async () => {
+    const root = await repo()
+    ctx = await harness(root)
+    const agent = await testAgent(ctx, root)
+    const created = await ctx.worktrees.create(agent, { name: 'topic' })
+    await mkdir(join(created.path, 'src'))
+    await ctx.worktrees.exit(agent)
+    const link = join(root, 'link')
+    await symlink(created.path, link, 'junction')
+    const recorded = changes(agent)
+    const spellings = [
+      link,
+      join(link, 'src'),
+      `${join(created.path, 'src')}${sep}..`,
+      ['.agents', 'worktrees', 'topic', 'src', '..'].join(sep),
+    ]
+    for (const spelling of spellings) {
+      await expect(ctx.workingDirectory.set(agent, spelling, undefined, host), spelling).rejects.toMatchObject({
+        name: 'WorktreeError', code: 'WORKTREE_HOST_UNSUPPORTED',
+        message: `Tool calls of this session cannot run on host "build" while its working directory is in the worktree ${JSON.stringify(created.path)}, whose files are on the local machine. Leave the worktree first, then select the host.`,
+      })
+    }
+    expect(changes(agent)).toEqual(recorded)
+    expect(ctx.workingDirectory.host(agent.session)).toBeUndefined()
+  })
+
+  it('refuses nothing once the plugin is unloaded', async () => {
+    const root = await repo()
+    ctx = await harness(root)
+    const agent = await testAgent(ctx, root)
+    const created = await ctx.worktrees.create(agent, { name: 'topic' })
+    await expect(ctx.workingDirectory.setHost(agent, host)).rejects.toMatchObject({ code: 'WORKTREE_HOST_UNSUPPORTED' })
+    const [fiber] = [...ctx.registry.get(WorktreeService)!.fibers]
+    await fiber!.dispose()
+    await ctx.workingDirectory.setHost(agent, host)
+    expect(changes(agent).at(-1)).toEqual({ cwd: created.path, host })
   })
 })
 

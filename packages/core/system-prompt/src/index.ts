@@ -220,7 +220,6 @@ const SECTION_ORDERS = {
   MCP_SERVERS: 3100,
   TOOLS_SDK: 5000,
   DELIVERABLE_FILE_REFERENCES: 9000,
-  STRUCTURED_OUTPUT: 9900,
   // Local paths and endpoints follow reusable instructions.
   HARNESS_SOURCE: 10000,
   WEB_SURFACE: 10100,

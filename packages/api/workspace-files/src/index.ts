@@ -1,24 +1,8 @@
 /**
- * Workspace file service: read-only file previews, workspace directory
- * listings, workspace-wide name and path search, and the
- * filesystem-observation change feed, exposed as `workspaceFiles`.
- * The plugin also mounts `desktopFiles`, which hands verified Host paths to
- * native desktop applications; `workspaceFiles` itself exposes no mutations.
- *
- * File reads follow the composed filesystem's read access, including paths
- * outside the workspace. The selected Session's workspace root supplies the
- * base for relative paths, with the header directory and then the sandbox
- * policy root as fallbacks, not a read-containment restriction. Directory
- * listings and directory watches are rooted at the workspace: the directory
- * resolves inside the root, or the path the filesystem backend resolved descends
- * from the root by child names, which admits a link in the workspace that
- * resolves outside it. Searches stay
- * inside the root and report workspace-relative paths. File-kind checks and
- * configured read caps apply to every preview.
- *
- * A page is cut from `streamText`, which decodes and rejects non-UTF-8 as it
- * goes, so the file is read only up to the first character past the page and
- * never held whole in memory; the NUL scan runs on the page itself.
+ * Exposes read-only workspace previews, listings, searches and changes. The workspace resolves relative
+ * file reads without restricting them. Directory operations use workspace paths, including links to
+ * external targets. Searches stay within the root.
+ * @see [Addressing and paths](../README.md#addressing-and-paths)
  */
 
 import { posix, win32 } from 'node:path'

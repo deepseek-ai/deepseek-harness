@@ -1,78 +1,7 @@
 /**
- * Generic pi-ai-backed LLM adapter plugin. One plugin instance owns a dict of
- * provider routes; a route naming an installed pi-ai provider inherits that
- * provider's endpoint, protocol, and model catalog as defaults, and a route
- * pi-ai does not ship is declared outright. Profile facts resolve per request
- * over the optional `llm-pi-ai` user-settings section and the optional
- * credential seam, so a changed key, endpoint, model, or knob reaches the next
- * request without a restart; a changed *route set* (or a route's
- * registration-captured retry policy) re-registers the same adapter instance
- * in place.
- *
- * ```yaml
- * - id: llm
- *   name: '@deepseek-ai/dsh-llm-pi-ai'
- *   config:
- *     providers:
- *       # Catalog route: everything but the credential comes from pi-ai.
- *       openai:
- *         apiKeyEnv: OPENAI_API_KEY
- *         retryPolicy:
- *           mode: normal
- *           maxRetries: 2
- *       # Catalog route with the catalog narrowed and one capacity corrected.
- *       anthropic:
- *         apiKeyEnv: ANTHROPIC_API_KEY
- *         models:
- *           - id: claude-sonnet-4-6
- *             contextWindow: 200000
- *       # Hand-declared route: pi-ai ships nothing under this key.
- *       acme-gateway:
- *         displayName: Acme Gateway
- *         apiKeyEnv: ACME_GATEWAY_API_KEY
- *         api: openai-completions
- *         baseURL: https://gateway.acme.example/v1
- *         # Reasoning dialect for a URL pi-ai cannot recognize.
- *         compat:
- *           thinkingFormat: deepseek
- *         models:
- *           - id: acme-large
- *             name: Acme Large
- *             contextWindow: 65536
- *             maxTokens: 4096
- *           - id: acme-think
- *             name: Acme Think
- *             contextWindow: 262144
- *             maxTokens: 32768
- *             # key = selectable level, value = wire spelling; only off may
- *             # leave the value empty (the protocol's own off instruction).
- *             reasoningEfforts:
- *               off:
- *               high: high
- *               max: ultra
- * ```
- *
- * A composition layer that adds a route without restating this dict writes a
- * row of `@deepseek-ai/dsh-llm-pi-ai/provider` instead: its config is the route
- * key in `provider` and the profile fields beside it. This plugin serves the
- * routes of those rows together with the dict's. Of the declarations that name
- * one route, the one that comes last in the composed entry list is in effect,
- * and the dict takes the position of this plugin's row, so a row that a home
- * patch adds replaces the dict entry of the same route.
- *
- * ```yaml
- * - id: llm-pi-ai-team-gateway
- *   name: '@deepseek-ai/dsh-llm-pi-ai/provider'
- *   config:
- *     provider: team-gateway
- *     displayName: Team Gateway
- *     apiKeyEnv: TEAM_GATEWAY_API_KEY
- *     api: openai-completions
- *     baseURL: https://gateway.team.example/v1
- *     models:
- *       - id: team-large
- * ```
- *
+ * Combines the providers dictionary with individual pi-ai routes in composition order. The last
+ * declaration wins. Requests read live settings. Route and retry policy changes renew registration.
+ * @see [Configure provider routes](../README.md#configure-provider-routes)
  * @module @deepseek-ai/dsh-llm-pi-ai
  */
 import type {} from '@deepseek-ai/dsh-settings'
@@ -162,16 +91,8 @@ function registrationFacts(profiles: ReadonlyMap<string, ResolvedPiAiProviderPro
 }
 
 /**
- * The configurable-provider directory: every installed catalog route, plus
- * every route the current profiles declare. A hand-declared route has no
- * catalog entry, so without this union it would have no settings address and
- * configuration surfaces could neither show nor edit it. A route that a
- * provider row serves is addressed by that row, whose whole config section is
- * the profile; every other route by its entry of this plugin's dict, where a
- * configuration surface adds a catalog route. A catalog route also
- * carries its catalog endpoint and native authentication, which a settings
- * editor shows while the profile leaves the endpoint or the credential
- * reference unset.
+ * Include installed and configured routes so custom providers remain editable. Address a standalone
+ * route by its own settings row and other routes by their adapter dictionary entry.
  * @param profiles - the currently resolved provider profiles.
  * @param rows - entry id of the provider row in effect for each route that one serves.
  * @param settingsNs - entry id of this plugin's row.
