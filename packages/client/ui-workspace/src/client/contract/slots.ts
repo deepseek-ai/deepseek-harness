@@ -474,6 +474,8 @@ export interface SessionDeleteConfirmRequest {
   sessionId: SessionId
   /** The row's display title, named in the dialog. */
   displayTitle: string
+  /** Whether the Session is a side conversation; the dialog then names it as one and states that its source Session stays. */
+  sideConversation: boolean
 }
 
 /**

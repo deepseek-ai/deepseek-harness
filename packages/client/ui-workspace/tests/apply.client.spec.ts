@@ -636,6 +636,7 @@ describe('ui-workspace apply', () => {
 
   it('asks before deleting from the Session menu and reports every outcome as a notice', async () => {
     const b = await bench()
+    b.setSessions(sessionState([{ ...summary('side', 1), displayTitle: 'Side (2)', origin: 'side', parentId: sid('doomed') }]))
     declare(b.slots, 'sidebar.workspaces', 'shell.overlay')
     await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
     const refusal = (code: 'session/not-found' | 'session/in-use' | 'workspace/session-delete-failed') =>
@@ -652,14 +653,14 @@ describe('ui-workspace apply', () => {
     const toast = faceOf(entry(b.slots, 'shell.overlay', 'workspace.row-toast')) as RowToastInjected
     const menu = b.ctx.contextMenus.resolve({ kind: 'session', value: { sessionId: sid('doomed'), displayTitle: 'Doomed' } })
     menu.select('session.delete/delete')
-    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'doomed', displayTitle: 'doomed' })
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'doomed', displayTitle: 'doomed', sideConversation: false })
     expect(deleteSession).not.toHaveBeenCalled()
     confirm.settleSessionDelete()
     expect(confirm.hooks.deleteRequest.getSnapshot()).toBeNull()
     // Another plugin's menu asks through the service and raises the same confirmation; a later request replaces it.
-    b.ctx.uiWorkspace.requestSessionDelete(sid('side'))
     b.ctx.uiWorkspace.requestSessionDelete(sid('doomed'))
-    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'doomed', displayTitle: 'doomed' })
+    b.ctx.uiWorkspace.requestSessionDelete(sid('side'))
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'side', displayTitle: 'Side (2)', sideConversation: true })
     confirm.settleSessionDelete()
     expect(deleteSession).not.toHaveBeenCalled()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})

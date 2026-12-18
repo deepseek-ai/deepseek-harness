@@ -1,7 +1,7 @@
 /**
  * Side conversations in the Session panel: `/side` lists children, running work lights the Header island, closing an
  * unused or draft-only side tab deletes it silently and frees its numbered title, and a used side tab
- * stays listed and reopens after reload.
+ * stays listed, reopens after reload, and its row Delete asks with the side conversation confirmation.
  */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -214,6 +214,21 @@ describe('web e2e: side conversations in the Session panel', () => {
     await row.click()
     await sideTab.waitFor()
     expect(await page.locator('[data-sidechat]').count()).toBe(1)
+
+    // The row menu's Delete raises the side conversation confirmation; confirming deletes only that child.
+    await page.getByRole('button', { name: 'Collapse right sidebar', exact: true }).click()
+    await showSessionPanel(page)
+    const secondRow = section.locator('[data-activity-row]')
+      .filter({ has: page.locator('[data-activity-text]', { hasText: `${SIDE_TITLE} (1)` }) })
+    await secondRow.click({ button: 'right' })
+    await page.getByRole('menu').getByRole('menuitem', { name: 'Delete', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Delete this side conversation?' })
+    await dialog.waitFor({ timeout: 10_000 })
+    expect(await dialog.textContent()).toContain('the main conversation it came from is not affected')
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+    await expect.poll(async () => (await storedIds()).includes(String(reusedSecondAgent.session.id)), { timeout: 10_000 }).toBe(false)
+    expect(await storedIds()).toEqual(expect.arrayContaining([String(firstSideAgent.session.id)]))
+    await expect.poll(() => section.locator('[data-activity-row]').count()).toBe(1)
 
     await assertFixtureInventory(SNAPSHOT_DIR, ['panel.expected.md'])
     expect(tripwire.pageErrors).toEqual([])

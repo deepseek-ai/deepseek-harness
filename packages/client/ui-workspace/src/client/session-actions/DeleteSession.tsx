@@ -23,13 +23,17 @@ export function SessionDeleteConfirmDialog({
     deleteSession(sessionId)
   }, [deleteSession, sessionId, settleSessionDelete])
   if (request === null) return null
+  const title = request.sideConversation ? t('deleteSideConversation.confirm.title') : t('deleteSession.confirm.title')
+  const description = request.sideConversation
+    ? t('deleteSideConversation.confirm.desc', { title: request.displayTitle })
+    : t('deleteSession.confirm.desc', { title: request.displayTitle })
   return (
     <Modal
       open
       onClose={settleSessionDelete}
       closeLabel={t('close')}
-      title={t('deleteSession.confirm.title')}
-      description={t('deleteSession.confirm.desc', { title: request.displayTitle })}
+      title={title}
+      description={description}
       footer={(
         <>
           <Button variant="outline" onClick={settleSessionDelete}>{t('cancel')}</Button>
