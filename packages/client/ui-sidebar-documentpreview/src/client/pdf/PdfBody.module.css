@@ -101,8 +101,7 @@
   user-select: text;
 }
 
-.body :global(.textLayer) > :not(:global(.markedContent)),
-.body :global(.textLayer) :global(.markedContent) span:not(:global(.markedContent)) {
+.body :global(.textLayer) span:not(:global(.markedContent)) {
   z-index: 1;
   --font-height: 0;
   --scale-x: 1;

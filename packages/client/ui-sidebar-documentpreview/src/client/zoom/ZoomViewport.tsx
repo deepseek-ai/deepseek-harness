@@ -67,6 +67,7 @@ export function ZoomViewport(props: ZoomViewportProps): ReactNode {
   const frame = useRef<HTMLElement | null>(null)
   const scrollport = useRef<HTMLDivElement | null>(null)
   const controls = useRef<ZoomControlsHandle>(null)
+  const pinchZoomRef = useRef<number | undefined>(undefined)
   const pinchTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const controlsHideTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const pointerInRevealZone = useRef(false)
@@ -148,6 +149,7 @@ export function ZoomViewport(props: ZoomViewportProps): ReactNode {
   const setZoom = useCallback((next: number): void => {
     clearTimeout(pinchTimer.current)
     pinchTimer.current = undefined
+    pinchZoomRef.current = undefined
     props.onPreference({ kind: 'fixed', scale: showZoom(next) })
   }, [props.onPreference, showZoom])
   const fitWidth = useCallback((): void => {
@@ -155,6 +157,7 @@ export function ZoomViewport(props: ZoomViewportProps): ReactNode {
     if (pinchTimer.current !== undefined) {
       clearTimeout(pinchTimer.current)
       pinchTimer.current = undefined
+      pinchZoomRef.current = undefined
       display(zoom, props.preference.kind)
     }
     props.onPreference(FIT_WIDTH)
@@ -178,6 +181,7 @@ export function ZoomViewport(props: ZoomViewportProps): ReactNode {
     const clearPendingPinch = (): void => {
       clearTimeout(pinchTimer.current)
       pinchTimer.current = undefined
+      pinchZoomRef.current = undefined
       clearControlsHide()
     }
     const wheel = (event: WheelEvent): void => {
@@ -187,10 +191,16 @@ export function ZoomViewport(props: ZoomViewportProps): ReactNode {
       const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
         : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? node.clientHeight : 1
       const delta = Math.max(-40, Math.min(40, event.deltaY * unit))
-      showZoom(zoomRef.current * Math.exp(-delta * 0.01), { clientX: event.clientX, clientY: event.clientY })
+      // Accumulate the unrounded target across consecutive gesture events so small deltas at low
+      // zoom still cross percentage boundaries instead of rounding back to the same step.
+      const target = Math.min(DOCUMENT_ZOOM.maximum,
+        Math.max(DOCUMENT_ZOOM.minimum, (pinchZoomRef.current ?? zoomRef.current) * Math.exp(-delta * 0.01)))
+      pinchZoomRef.current = target
+      showZoom(target, { clientX: event.clientX, clientY: event.clientY })
       clearTimeout(pinchTimer.current)
       pinchTimer.current = setTimeout(() => {
         pinchTimer.current = undefined
+        pinchZoomRef.current = undefined
         props.onPreference({ kind: 'fixed', scale: zoomRef.current })
         scheduleControlsHide()
       }, PINCH_SETTLE_DELAY_MS)

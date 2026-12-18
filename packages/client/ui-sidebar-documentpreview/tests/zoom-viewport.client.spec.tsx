@@ -146,6 +146,39 @@ it('delegates the rounded gesture and its client coordinates without resizing or
   expect(onPreference).toHaveBeenCalledOnce()
 })
 
+it('accumulates small pinch steps across rounded percentages at minimum zoom', () => {
+  vi.useFakeTimers()
+  const applyZoom = vi.fn()
+  const onPreference = vi.fn()
+  const view = render(<ZoomViewport preference={{ kind: 'fixed', scale: 0.25 }} intrinsicWidth={800}
+    labels={{ controls: 'Zoom controls', menu: 'Choose zoom', out: 'Zoom out', into: 'Zoom in',
+      fitWidth: 'Fit width', value: percent => `${String(percent)}%` }} signal={new AbortController().signal}
+    scrollportRef={() => {}} onPreference={onPreference} applyZoom={applyZoom}>
+    <div />
+  </ZoomViewport>)
+  const node = view.container.querySelector<HTMLElement>('[data-document-zoom-scrollport]')!
+  applyZoom.mockClear()
+  // Each deltaY = -1.5 step at 25% is +0.38%, which would round back to 25% if applied to zoomRef alone.
+  for (let index = 0; index < 4; index++) {
+    fireEvent.wheel(node, { ctrlKey: true, deltaY: -1.5, clientX: 80, clientY: 40 })
+  }
+  expect(applyZoom.mock.calls).toEqual([
+    [0.26, { clientX: 80, clientY: 40 }],
+    [0.27, { clientX: 80, clientY: 40 }],
+  ])
+  expect(screen.getByRole('button', { name: 'Choose zoom' }).textContent).toContain('27%')
+  act(() => { vi.advanceTimersByTime(120) })
+  expect(onPreference).toHaveBeenCalledExactlyOnceWith({ kind: 'fixed', scale: 0.27 })
+  // Choosing a preset mid-gesture resets the unrounded pinch target as well.
+  applyZoom.mockClear()
+  fireEvent.wheel(node, { ctrlKey: true, deltaY: -1.5, clientX: 80, clientY: 40 })
+  fireEvent.click(screen.getByRole('button', { name: 'Choose zoom' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '100%' }))
+  expect(applyZoom).toHaveBeenLastCalledWith(1)
+  fireEvent.wheel(node, { ctrlKey: true, deltaY: -10, clientX: 80, clientY: 40 })
+  expect(applyZoom).toHaveBeenLastCalledWith(1.11, { clientX: 80, clientY: 40 })
+})
+
 it('anchors a CSS zoom to the scrollport when the pointer misses the image', () => {
   vi.useFakeTimers()
   const onPreference = vi.fn()

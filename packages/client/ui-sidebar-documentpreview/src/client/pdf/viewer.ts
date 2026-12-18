@@ -58,6 +58,7 @@ export class PreviewViewer {
   private pageLabel: ViewerOptions['pageLabel']
 
   /**
+   * Mount a PDF.js viewer into the scrollport for a loaded document.
    * @param viewer - unpositioned page host directly inside the zoom scrollport.
    * @param document - loaded PDF, with its first page already available.
    * @param options - measured zoom, saved page and tab-local callbacks.
@@ -111,7 +112,10 @@ export class PreviewViewer {
     pdf.setDocument(viewerDocument(document, signal))
   }
 
-  /** @param label - localized accessible name for each 1-based page, including detached pages. */
+  /**
+   * Set the localized accessible label on every page container.
+   * @param label - localized accessible name for each 1-based page, including detached pages.
+   */
   labelPages(label: ViewerOptions['pageLabel']): void {
     this.pageLabel = label
     for (let index = 0; index < this.pdf.pagesCount; index++) {
@@ -121,6 +125,7 @@ export class PreviewViewer {
   }
 
   /**
+   * Compute the width-fitting scale for the page crossing the scrollport midpoint.
    * @param inset - horizontal space kept free beside the page, in CSS pixels.
    * @returns the scale at which the page crossing the middle of the scrollport spans it, never above
    *   actual size; undefined until PDF.js has laid out the pages.
@@ -140,7 +145,11 @@ export class PreviewViewer {
     return page && Math.min(1, Math.max(1, container.clientWidth - inset) / (page.width / page.scale))
   }
 
-  /** @param zoom - display multiplier at 96 DPI. @param origin - gesture anchor in client coordinates, absent for presets. */
+  /**
+   * Apply a preset or gesture-anchored scale to the PDF.js viewer.
+   * @param zoom - display multiplier at 96 DPI.
+   * @param origin - gesture anchor in client coordinates, absent for presets.
+   */
   readonly applyZoom: NonNullable<ZoomViewportProps['applyZoom']> = (zoom, origin) => {
     if (this.initialZoom !== undefined) {
       this.initialZoom = zoom
