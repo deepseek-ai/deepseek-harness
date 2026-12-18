@@ -22,6 +22,8 @@ interface State {
   readonly minimalConfig?: boolean
   /** The host cannot be reached, so no key is recorded. */
   readonly unreachable?: boolean
+  /** Expected OpenSSH `ConnectTimeout` value for every connection that is not `ssh -G`. */
+  readonly connectTimeout?: string
   /** Extra `ssh -G` lines, to exceed output bounds. */
   readonly configPadding?: number
   readonly keygenFails?: boolean
@@ -67,6 +69,9 @@ switch (tool) {
     }
     const files = [...options.get('UserKnownHostsFile')!.matchAll(/"([^"]*)"/g)].map(match => match[1]!)
     if (options.get('BatchMode') !== 'yes') fail('fake ssh requires batch mode', 2)
+    if (state.connectTimeout !== undefined && options.get('ConnectTimeout') !== state.connectTimeout) {
+      fail(`fake ssh requires ConnectTimeout=${state.connectTimeout}`, 2)
+    }
     if (options.get('StrictHostKeyChecking') === 'accept-new' && options.get('PreferredAuthentications') === 'none') {
       if (state.unreachable) fail(`ssh: connect to host ${state.hostname} port ${state.port}: Connection refused`, 255)
       appendFileSync(files[0]!, `${name} ${state.keyType} ${state.keyBase64}\n`)

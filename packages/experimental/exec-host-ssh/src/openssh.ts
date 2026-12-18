@@ -155,7 +155,7 @@ export interface ScannedKey {
  * apply, and fingerprint it. ssh records the key in a scratch known-hosts file under `accept-new` and stops before
  * authenticating. Fetching is unauthenticated; a person or a pinned fingerprint must accept a key before it is trusted.
  * @param run - command runner.
- * @param tools - argv prefixes of ssh and ssh-keygen.
+ * @param tools - ssh and ssh-keygen argv prefixes and the SSH connection timeout.
  * @param host - destination or alias.
  * @param destination - effective settings.
  * @param scratch - scratch known-hosts file, removed afterwards.
@@ -164,7 +164,7 @@ export interface ScannedKey {
  */
 export async function fetchHostKeys(
   run: CommandRunner,
-  tools: { readonly ssh: ToolArgv; readonly sshKeygen: ToolArgv },
+  tools: { readonly ssh: ToolArgv; readonly sshKeygen: ToolArgv; readonly connectTimeoutMs: number },
   host: string,
   destination: SshDestination,
   scratch: string,
@@ -175,6 +175,7 @@ export async function fetchHostKeys(
   try {
     const probe = await run(tools.ssh, [
       '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'HashKnownHosts=no',
+      '-o', connectTimeoutOption(tools.connectTimeoutMs),
       '-o', `UserKnownHostsFile=${sshOptionQuote(scratch)}`, '-o', 'GlobalKnownHostsFile=/dev/null',
       '-o', 'ControlPath=none', '-o', 'PreferredAuthentications=none', '--', host, 'true',
     ], { signal })
@@ -287,6 +288,15 @@ exit $status
 export function sshOptionQuote(path: string): string {
   if (path.includes('"')) throw new Error(`OpenSSH option paths cannot contain double quotes: ${path}`)
   return `"${path}"`
+}
+
+/**
+ * Format the provider's connection timeout as OpenSSH's `ConnectTimeout` option.
+ * @param connectTimeoutMs - Timeout for one SSH connection; a partial second rounds up.
+ * @returns The `ConnectTimeout` option value.
+ */
+export function connectTimeoutOption(connectTimeoutMs: number): string {
+  return `ConnectTimeout=${Math.ceil(connectTimeoutMs / 1000)}`
 }
 
 /**
