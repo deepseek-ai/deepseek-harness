@@ -663,7 +663,7 @@ async function main(): Promise<void> {
           await textures.dispose().catch((error: unknown) => { console.error('Shared texture cleanup failed', error) })
         }
       },
-      updateTasks: (action: 'inspect' | 'lock' | 'unlock') => host.updateTasks(action),
+      updateTasks: (action: 'inspect' | 'lock' | 'lock-approved' | 'unlock') => host.updateTasks(action),
       inspectQuit: () => host.inspectQuit(),
       resolveDragResource: (address: string, signal?: AbortSignal) => host.resolveDragResource(address, signal),
     }
@@ -777,23 +777,23 @@ async function main(): Promise<void> {
       await startup?.catch(() => undefined)
       const host = backend.host
       if (host === undefined) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
-      const active = await host.updateTasks('inspect')
+      const active = await host.updateTasks('inspect') === true
       const parent = currentDialogWindow()
       if (parent === undefined || !await prepareDesktopUpdateWindow(parent, locale.messages.updateFullscreenTimeout)) return false
       const ready = desktopUpdateReadyConfirmation(locale.messages, updates.state.version ?? '', process.platform)
-      const confirmation: Electron.MessageBoxOptions = {
-        type: active ? 'warning' : 'info', title: locale.messages.updateTitle,
-        message: active ? locale.messages.updateActiveTasks : ready.message,
-        detail: active ? locale.messages.updateActiveTasksDetail : ready.detail,
-        buttons: active ? [locale.messages.updateStopTasks, locale.messages.updateLater] : [locale.messages.installAndRestart],
-        defaultId: 1, cancelId: 1,
-      }
-      if (isMandatory()) {
-        if (!await mandatoryUI?.confirm(updates.state.version ?? '', active)) return false
-      } else {
+      const confirm = async (interrupt: boolean): Promise<boolean> => {
+        if (isMandatory()) return await mandatoryUI?.confirm(updates.state.version ?? '', interrupt) === true
+        const confirmation: Electron.MessageBoxOptions = {
+          type: interrupt ? 'warning' : 'info', title: locale.messages.updateTitle,
+          message: interrupt ? locale.messages.updateActiveTasks : ready.message,
+          detail: interrupt ? locale.messages.updateActiveTasksDetail : ready.detail,
+          buttons: interrupt ? [locale.messages.installAndRestart, locale.messages.updateLater] : [locale.messages.installAndRestart],
+          defaultId: 1, cancelId: 1,
+        }
         const result = await updateDialog.show(parent, confirmation)
-        if (result.response !== 0 || isMandatory()) return false
+        return result.response === 0 && !isMandatory()
       }
+      if (!await confirm(active)) return false
       // The update lock rejects new HTTP requests, including analytics intake.
       await track('desktop_upgrade_install_restart_click', {})
       if (backend.host !== host) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
@@ -801,9 +801,18 @@ async function main(): Promise<void> {
       appImagePathLocked = true
       try {
         if (launchIdentity) await appImageWork
-        const stillActive = await host.updateTasks('lock')
-        if (stillActive && !active) throw new DesktopUpdatePreparationError('tasks-changed', locale.messages.updateTasksChanged)
-        mandatoryUI?.preparingRestart(stillActive)
+        const work = await host.updateTasks(active ? 'lock-approved' : 'lock')
+        if (work === 'pending') {
+          // Keep the app usable while the user decides whether to interrupt unfinished requests.
+          await host.updateTasks('unlock')
+          appImagePathLocked = false
+          if (!await confirm(true)) return false
+          if (backend.host !== host) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
+          appImagePathLocked = true
+          if (launchIdentity) await appImageWork
+          await host.updateTasks('lock-approved')
+        }
+        mandatoryUI?.preparingRestart(active || work !== false)
         // The embedded Platform document holds credentials issued by the Host that is about to stop.
         await platformView.closeAndWait()
         await disposeFileDrag().catch((error: unknown) => { console.error(error) })

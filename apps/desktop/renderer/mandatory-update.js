@@ -20,7 +20,6 @@ function render(view) {
   const authenticationRequired = policy.error === 'authentication-required'
   const preparationMessages = {
     'stop-failed': messages.updateStopFailed,
-    'tasks-changed': messages.updateTasksChanged,
     'tasks-unavailable': messages.updateTasksUnavailable,
     'fullscreen-timeout': messages.updateFullscreenTimeout,
   }
@@ -38,7 +37,7 @@ function render(view) {
   if (confirming) {
     title = confirmation.active ? messages.updateActiveTasks : messages.mandatoryReady
     detail = confirmation.active ? messages.updateActiveTasksDetail : messages.mandatoryReadyDetail
-    primary = confirmation.active ? messages.updateStopTasks : messages.installAndRestart
+    primary = messages.installAndRestart
     action = 'install'; status = ''
   }
   if (view.restart !== undefined) {

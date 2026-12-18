@@ -12,10 +12,10 @@
     "update": "Install and Restart"
   },
   {
-    "title": "Tasks are still in progress",
-    "detail": "Updating will stop the tasks in progress and restart the app. Continue?",
+    "title": "Operations are still in progress",
+    "detail": "Updating will interrupt ongoing operations and restart the app. Continue?",
     "version": "New version: 0.1.7-alpha.2",
-    "update": "Stop tasks and update",
+    "update": "Install and Restart",
     "later": "Update later"
   },
   {

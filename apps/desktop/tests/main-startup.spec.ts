@@ -173,7 +173,7 @@ const harness = await vi.hoisted(async () => {
     }
   }
   class FakeHost {
-    readonly updateTasks = vi.fn(async (_action: 'inspect' | 'lock' | 'unlock') => false)
+    readonly updateTasks = vi.fn(async (_action: 'inspect' | 'lock' | 'lock-approved' | 'unlock'): Promise<boolean | 'pending'> => false)
     readonly inspectQuit = vi.fn(async () => ({ activeTasks: false, scheduledTasks: false }))
     url = 'http://127.0.0.1:3080/'
     fetch = vi.fn(async () => Response.json({ hasApiKey: true, writable: true, localePreference: null, themePreference: 'system' }))
@@ -2728,9 +2728,9 @@ describe('desktop main startup', () => {
     harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
     host.updateTasks.mockResolvedValueOnce(false).mockImplementationOnce(async () => {
       move('/tmp/locked.AppImage')
-      return true
+      throw new Error('Host unavailable')
     })
-    await expect(harness.prepareUpdate()).rejects.toThrow(/New tasks/u)
+    await expect(harness.prepareUpdate()).rejects.toThrow('Host unavailable')
     expect(adopt).toHaveBeenCalledTimes(1)
     move('/tmp/retry.AppImage')
     await vi.advanceTimersByTimeAsync(0)
@@ -2745,13 +2745,29 @@ describe('desktop main startup', () => {
     expect(host.stop).not.toHaveBeenCalled()
   })
 
-  it('rechecks admission after approval and rejects work that started during confirmation', async () => {
+  it('stops work started during restart confirmation without another prompt', async () => {
     const host = await readyForUpdate()
     host.updateTasks.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
     harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
-    await expect(harness.prepareUpdate()).rejects.toThrow(/New tasks/u)
-    expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['unlock']])
-    expect(host.stop).not.toHaveBeenCalled()
+    const preparing = harness.prepareUpdate()
+    await host.stopping.promise
+    expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock']])
+    host.exited.resolve()
+    await expect(preparing).resolves.toBe(true)
+  })
+
+  it.each([0, 1])('reopens admission for the pending-operation warning, response %i', async (response) => {
+    const host = await readyForUpdate()
+    host.updateTasks.mockResolvedValueOnce(false).mockResolvedValueOnce('pending')
+    harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 }).mockResolvedValueOnce({ response })
+    const preparing = harness.prepareUpdate()
+    if (response === 0) {
+      await host.stopping.promise
+      host.exited.resolve()
+    }
+    await expect(preparing).resolves.toBe(response === 0)
+    expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['unlock'], ...response === 0 ? [['lock-approved']] : []])
+    expect(host.stop).toHaveBeenCalledTimes(response === 0 ? 1 : 0)
   })
 
   it('warns about active tasks and waits for a graceful Host exit after approval', async () => {
@@ -2760,8 +2776,9 @@ describe('desktop main startup', () => {
     harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
     const preparing = harness.prepareUpdate()
     await host.stopping.promise
+    expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock-approved']])
     expect(harness.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
-      message: 'Tasks are still in progress', buttons: ['Stop tasks and update', 'Update later'],
+      message: 'Operations are still in progress', buttons: ['Install and Restart', 'Update later'],
     }))
     expect(host.stop).toHaveBeenCalledWith(true)
     host.exited.resolve()

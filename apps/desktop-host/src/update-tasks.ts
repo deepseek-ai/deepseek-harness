@@ -1,5 +1,6 @@
 /** Desktop installation admission and task inspection for the shared Web Host. */
 
+import type { IncomingMessage } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-jobs'
@@ -20,42 +21,60 @@ export function hasDesktopActiveTasks(liveAgents: ReturnType<Context['agents']['
       .some(job => job.status === 'running' || job.status === 'stopping'))
 }
 
+// Leave time for the Host to answer before the shell's 10 s control deadline.
+const REQUEST_DRAIN_MS = 5_000
+
 /**
  * Register update admission on the owning Host context.
  * @param ctx - Booted Desktop profile context; disposal removes the request listener.
- * @returns Task inspector whose lock refuses new API requests, drains admitted requests, and rechecks work.
+ * @returns Task inspector that reports pending requests after five seconds unless interruption was approved.
  */
-export function installDesktopUpdateTaskControl(ctx: Context): (action: 'inspect' | 'lock' | 'unlock') => Promise<boolean> {
+export function installDesktopUpdateTaskControl(ctx: Context): (action: 'inspect' | 'lock' | 'lock-approved' | 'unlock') => Promise<boolean | 'pending'> {
   let locked = false
   let lockGeneration = 0
   let stopped = false
   ctx.effect(() => () => { stopped = true })
-  const pendingRequests = new Set<Promise<void>>()
-  ctx.on('connection/request', async (_request, response, next) => {
+  const pendingRequests = new Set<IncomingMessage>()
+  let drained: (() => void) | undefined
+  const release = (request: IncomingMessage): void => {
+    pendingRequests.delete(request)
+    if (pendingRequests.size === 0) drained?.()
+  }
+  ctx.on('connection/event-stream', release)
+  ctx.on('connection/request', async (request, response, next) => {
     if (locked) {
       response.writeHead(503)
       response.end()
       return
     }
-    const finished = Promise.withResolvers<void>()
-    pendingRequests.add(finished.promise)
+    pendingRequests.add(request)
     try { await next() }
-    finally { pendingRequests.delete(finished.promise); finished.resolve() }
+    finally { release(request) }
   })
   return async (action) => {
     if (stopped) throw new Error('desktop update: Host is stopping')
-    if (action === 'unlock') { locked = false; lockGeneration++ }
+    if (action === 'unlock') { locked = false; lockGeneration++; drained?.() }
     const agents = ctx.get('agents')
     const jobs = ctx.get('jobs')
     if (agents === undefined || jobs === undefined) throw new Error('desktop update: task services are unavailable')
+    if (action === 'lock-approved') locked = true
     if (action === 'lock') {
       locked = true
       const generation = ++lockGeneration
-      // Read requests are not tasks; admitted writes must finish before the final work check.
-      await Promise.all(pendingRequests)
+      if (pendingRequests.size > 0) {
+        const wait = Promise.withResolvers<void>()
+        drained = wait.resolve
+        const timer = setTimeout(wait.resolve, REQUEST_DRAIN_MS)
+        try { await wait.promise }
+        finally {
+          clearTimeout(timer)
+          if (drained === wait.resolve) drained = undefined
+        }
+      }
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Disposal can run while admitted requests drain.
       if (stopped) throw new Error('desktop update: Host is stopping')
       if (generation !== lockGeneration) throw new Error('desktop update: admission lock was superseded')
+      if (pendingRequests.size > 0) return 'pending'
     }
     return hasDesktopActiveTasks(agents.list(), jobs)
   }

@@ -58,7 +58,7 @@ type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | {
 } | {
   readonly type: 'update-tasks'
   readonly requestId: number
-  readonly active: boolean
+  readonly active: boolean | 'pending'
   readonly error?: string
 } | {
   readonly type: 'quit-inspection'
@@ -127,7 +127,7 @@ function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
     case 'fatal':
       return typeof candidate.message === 'string' && (candidate.diagnostic === undefined || typeof candidate.diagnostic === 'string')
     case 'update-tasks':
-      return Number.isSafeInteger(candidate.requestId) && typeof candidate.active === 'boolean'
+      return Number.isSafeInteger(candidate.requestId) && (typeof candidate.active === 'boolean' || candidate.active === 'pending')
         && (candidate.error === undefined || typeof candidate.error === 'string')
     case 'file-drag-resource': {
       const resource = candidate.resource
@@ -341,12 +341,12 @@ export class DesktopHostProcess {
   /**
    * Inspect active work or lock request admission for update handoff.
    * @param action - Read-only inspection, admission lock, or recovery unlock.
-   * @returns Whether live tasks would be affected. Locking drains admitted API requests before inspecting tasks;
-   * an unanswered drain fails at the control-request deadline without authorizing installation.
+   * @returns Whether live tasks would be affected, or 'pending' if admitted operations need interruption approval.
    */
-  async updateTasks(action: 'inspect' | 'lock' | 'unlock'): Promise<boolean> {
+  async updateTasks(action: 'inspect' | 'lock' | 'lock-approved' | 'unlock'): Promise<boolean | 'pending'> {
     const response = await this.control({ type: 'update-tasks', action }, 10_000, 'desktop update: task inspection timed out', 'desktop update')
     if (response.type !== 'update-tasks') throw new Error('desktop update: Host answered with a different control response')
+    if (response.active === 'pending' && action !== 'lock') throw new Error('desktop update: unexpected drain result')
     return response.active
   }
 
@@ -375,7 +375,7 @@ export class DesktopHostProcess {
   }
 
   private async control(
-    request: { readonly type: 'update-tasks'; readonly action: 'inspect' | 'lock' | 'unlock' } | { readonly type: 'quit-inspection' }
+    request: { readonly type: 'update-tasks'; readonly action: 'inspect' | 'lock' | 'lock-approved' | 'unlock' } | { readonly type: 'quit-inspection' }
       | { readonly type: 'file-drag-resource'; readonly address: string },
     deadlineMs: number, deadlineMessage: string, operation: string, signal?: AbortSignal,
   ): Promise<DesktopHostControlResponse> {

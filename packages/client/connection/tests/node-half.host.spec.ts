@@ -252,6 +252,26 @@ describe('connection node half', () => {
     } finally { await guard.dispose(); await dispose() }
   })
 
+  it.each([
+    ['GET', 'Text/Event-Stream; charset=utf-8', 200, true],
+    ['GET', 'text/event-stream-extra', 200, false],
+    ['GET', 'text/event-stream', 403, false],
+    ['POST', 'text/event-stream', 200, false],
+  ] as const)('reports an opened subscription for %s %s %i: %s', async (method, mime, status, expected) => {
+    const { ctx, routes, connection, dispose } = await mounted()
+    const seen: IncomingMessage[] = []
+    ctx.on('connection/event-stream', (request) => { seen.push(request) })
+    connection.fetch.register({ path: '/api/events', methods: [method], requestBody: 'buffered',
+      async fetch() { return new Response('data: ok\n\n', { status, headers: { 'content-type': mime } }) },
+    })
+    try {
+      const request = fakeRequest({ host: 'localhost', cookie: await browserCookie(ctx, 'localhost'), accept: 'text/event-stream' }, '/api/events')
+      request.method = method
+      await routes[0]!.handler(request, fakeResponse().response)
+      expect(seen).toEqual(expected ? [request] : [])
+    } finally { await dispose() }
+  })
+
   it('awaits delegated response transfer before releasing the admission listener', async () => {
     const { ctx, routes, connection, dispose } = await mounted()
     const entered = Promise.withResolvers<undefined>()
