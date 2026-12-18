@@ -9,8 +9,12 @@
 export interface HintCopy {
   /** Default text shown while an agent actively keeps the window border lit. */
   readonly automating: string
+  /** Compact text shown on narrower windows while an agent actively keeps the window border lit. */
+  readonly automatingShort: string
   /** Unified text shown while an agent is blocked on a mid-turn wait (`agent/paused`). */
   readonly paused: string
+  /** Compact text shown on narrower windows while an agent is blocked on a mid-turn wait (`agent/paused`). */
+  readonly pausedShort: string
 }
 
 /** Supported baseline locale identifiers for the window hint pill. */
@@ -23,35 +27,51 @@ export const DEFAULT_HINT_LOCALE: HintLocale = 'en'
 export const HINT_COPY: Readonly<Record<HintLocale, HintCopy>> = {
   en: {
     automating: 'DeepSeek Harness is automating on this app',
+    automatingShort: 'Automating',
     paused: 'DeepSeek Harness is paused',
+    pausedShort: 'Paused',
   },
   zh: {
     automating: 'DeepSeek Harness 正在操作此应用',
+    automatingShort: '正在操作',
     paused: 'DeepSeek Harness 已暂停',
+    pausedShort: '已暂停',
   },
   ja: {
     automating: 'DeepSeek Harness がこのアプリを操作中です',
+    automatingShort: '操作中',
     paused: 'DeepSeek Harness は一時停止中です',
+    pausedShort: '一時停止中',
   },
   es: {
     automating: 'DeepSeek Harness está automatizando esta aplicación',
+    automatingShort: 'Automatizando',
     paused: 'DeepSeek Harness está en pausa',
+    pausedShort: 'En pausa',
   },
   fr: {
     automating: 'DeepSeek Harness automatise cette application',
+    automatingShort: 'Automatisation',
     paused: 'DeepSeek Harness est en pause',
+    pausedShort: 'En pause',
   },
   de: {
     automating: 'DeepSeek Harness steuert diese App',
+    automatingShort: 'Automatisiert',
     paused: 'DeepSeek Harness ist pausiert',
+    pausedShort: 'Pausiert',
   },
   ru: {
     automating: 'DeepSeek Harness управляет этим приложением',
+    automatingShort: 'Управление',
     paused: 'DeepSeek Harness приостановлен',
+    pausedShort: 'Пауза',
   },
   pt: {
     automating: 'DeepSeek Harness está automatizando este aplicativo',
+    automatingShort: 'Automatizando',
     paused: 'DeepSeek Harness está pausado',
+    pausedShort: 'Pausado',
   },
 }
 

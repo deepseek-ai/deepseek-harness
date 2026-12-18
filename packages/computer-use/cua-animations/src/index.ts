@@ -58,18 +58,29 @@ export function apply(ctx: Context, config: Config): void {
   const pauses = new Map<SessionId, Set<AgentPauseId>>()
   const configureMessage = (includeDefaultHint: boolean): AnimatorMessage => (
     includeDefaultHint
-      ? { method: 'configure', reducedMotion, defaultHint: HINT_COPY[locale].automating }
+      ? {
+        method: 'configure',
+        reducedMotion,
+        defaultHint: HINT_COPY[locale].automating,
+        defaultShortHint: HINT_COPY[locale].automatingShort,
+      }
       : { method: 'configure', reducedMotion }
   )
+  const pausedHintMessage = (owner: SessionId): AnimatorMessage => ({
+    method: 'hint',
+    owner,
+    text: HINT_COPY[locale].paused,
+    shortText: HINT_COPY[locale].pausedShort,
+    paused: true,
+  })
   const applyLocale = (tag: string | undefined): void => {
     const next = resolveHintLocale(tag)
     if (next === locale) return
     locale = next
     if (!animator.running) return
     animator.request(configureMessage(true)).catch(failed)
-    const pausedText = HINT_COPY[locale].paused
     for (const owner of pauses.keys()) {
-      animator.request({ method: 'hint', owner, text: pausedText, paused: true }).catch(failed)
+      animator.request(pausedHintMessage(owner)).catch(failed)
     }
   }
   ctx.inject(['settings'], (scope) => {
@@ -106,9 +117,8 @@ export function apply(ctx: Context, config: Config): void {
       if (reducedMotion || nonDefaultLocale) {
         animator.request(configureMessage(nonDefaultLocale)).catch(failed)
       }
-      const pausedText = HINT_COPY[locale].paused
       for (const owner of pauses.keys()) {
-        animator.request({ method: 'hint', owner, text: pausedText, paused: true }).catch(failed)
+        animator.request(pausedHintMessage(owner)).catch(failed)
       }
     }
     return animator.request(message)
@@ -148,7 +158,7 @@ export function apply(ctx: Context, config: Config): void {
     }
     active.add(id)
     if (!wasPaused && animator.running) {
-      animator.request({ method: 'hint', owner, text: HINT_COPY[locale].paused, paused: true }).catch(failed)
+      animator.request(pausedHintMessage(owner)).catch(failed)
     }
   }, { global: true })
   ctx.on('agent/resumed', ({ agent, id }) => {
@@ -159,7 +169,7 @@ export function apply(ctx: Context, config: Config): void {
     if (active.size > 0) return
     pauses.delete(owner)
     if (animator.running) {
-      animator.request({ method: 'hint', owner, text: null, paused: false }).catch(failed)
+      animator.request({ method: 'hint', owner, text: null, shortText: null, paused: false }).catch(failed)
     }
   }, { global: true })
   const clear = (owner: SessionId): void => {

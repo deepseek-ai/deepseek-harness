@@ -62,11 +62,13 @@ import QuartzCore
     }
     private struct HintOverride: Equatable {
         let text: String
+        let shortText: String?
         let paused: Bool
     }
     private var entries: [UInt32: Entry] = [:]
     private var ownerHints: [String: HintOverride] = [:]
     private var defaultHint: String?
+    private var defaultShortHint: String?
     private var expiry: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?
     private var dragMonitor: Any?
     private var followLink: CADisplayLink?
@@ -79,18 +81,21 @@ import QuartzCore
         !reducedMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
-    func configure(reducedMotion: Bool, defaultHint: String? = nil) {
+    func configure(reducedMotion: Bool, defaultHint: String? = nil, defaultShortHint: String? = nil) {
         let nextDefault = defaultHint.map { $0.isEmpty ? nil : $0 } ?? self.defaultHint
-        guard self.reducedMotion != reducedMotion || self.defaultHint != nextDefault else { return }
+        let nextShort = defaultShortHint.map { $0.isEmpty ? nil : $0 } ?? self.defaultShortHint
+        guard self.reducedMotion != reducedMotion || self.defaultHint != nextDefault || self.defaultShortHint != nextShort else { return }
         self.reducedMotion = reducedMotion
         self.defaultHint = nextDefault
+        self.defaultShortHint = nextShort
         refresh()
     }
 
-    func setHint(_ text: String?, paused: Bool = false, owner: String) {
+    func setHint(_ text: String?, shortText: String? = nil, paused: Bool = false, owner: String) {
         let now = ContinuousClock.now
         let wasPaused = ownerHints[owner]?.paused == true
-        let next = text.flatMap { $0.isEmpty ? nil : HintOverride(text: $0, paused: paused) }
+        let normalizedShort = shortText.flatMap { $0.isEmpty ? nil : $0 }
+        let next = text.flatMap { $0.isEmpty ? nil : HintOverride(text: $0, shortText: normalizedShort, paused: paused) }
         let isPaused = next?.paused == true
         guard ownerHints[owner] != next else { return }
         ownerHints[owner] = next
@@ -105,12 +110,12 @@ import QuartzCore
     private func resolvedHint(for entry: Entry) -> WindowHint.State {
         // Any active running owner keeps the window in the running state; paused shows only when all owners are paused.
         if entry.lit.hasRunningOwners {
-            return WindowHint.State(text: defaultHint, paused: false)
+            return WindowHint.State(text: defaultHint, shortText: defaultShortHint, paused: false)
         }
         if let override = entry.lit.activeOwners.sorted().compactMap({ ownerHints[$0] }).first {
-            return WindowHint.State(text: override.text, paused: override.paused)
+            return WindowHint.State(text: override.text, shortText: override.shortText, paused: override.paused)
         }
-        return WindowHint.State(text: defaultHint, paused: false)
+        return WindowHint.State(text: defaultHint, shortText: defaultShortHint, paused: false)
     }
 
     /// Only show overlays on windows that WindowServer can track.
@@ -251,7 +256,7 @@ import QuartzCore
             guard let (i, frame, screen) = place else {
                 e.panel.orderOut(nil)
                 e.border.layout(nil, animated: false)
-                e.hintState = WindowHint.State(text: defaultHint, paused: false)
+                e.hintState = WindowHint.State(text: defaultHint, shortText: defaultShortHint, paused: false)
                 e.hint.hide()
                 e.pointer.show(false, animated: false)
                 continue
@@ -271,7 +276,7 @@ import QuartzCore
             }
             if lit == .gone {
                 e.border.layout(nil, animated: false)
-                e.hintState = WindowHint.State(text: defaultHint, paused: false)
+                e.hintState = WindowHint.State(text: defaultHint, shortText: defaultShortHint, paused: false)
                 e.hint.hide()
             } else {
                 let radius = frame.contains(screen.frame) ? 0 : e.radius
@@ -284,7 +289,7 @@ import QuartzCore
                     animated: animated)
                 e.hint.layout(
                     size: frame.size, scale: screen.backingScaleFactor, radius: radius,
-                    text: e.hintState.text, paused: e.hintState.paused,
+                    text: e.hintState.text, shortText: e.hintState.shortText, paused: e.hintState.paused,
                     animated: animated, playEntrance: lit == .shown)
             }
             e.border.layer.play(lit)

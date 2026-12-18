@@ -19,7 +19,8 @@ internal readonly record struct Cue(double X, double Y, int Count = 0, int Hold 
 /// the ID and method.</summary>
 internal sealed record Instruction(long Id, string Method, string Owner = "", nint Window = 0, Cue Cue = default,
                                    int TimeoutMs = 0, bool ReducedMotion = false, long Watch = 0, nint? Document = null,
-                                   string? HintText = null, string? DefaultHint = null, bool Paused = false)
+                                   string? HintText = null, string? HintShortText = null, string? DefaultHint = null,
+                                   string? DefaultShortHint = null, bool Paused = false)
 {
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -41,11 +42,11 @@ internal sealed record Instruction(long Id, string Method, string Owner = "", ni
         public string? Owner { get; init; }
     }
 
-    private sealed record ConfigureRequest(bool? ReducedMotion, string? DefaultHint) : Request;
+    private sealed record ConfigureRequest(bool? ReducedMotion, string? DefaultHint, string? DefaultShortHint) : Request;
     private sealed record WatchRequest(string? Window, long? Watch, string? Document) : Request;
     private sealed record UnwatchRequest(long? Watch) : Request;
     private sealed record ClearRequest : Request;
-    private sealed record HintRequest(string? Text, bool? Paused) : Request;
+    private sealed record HintRequest(string? Text, string? ShortText, bool? Paused) : Request;
     private sealed record SettleRequest(string? Window) : Request;
     private sealed record PointRequest(string? Window, int? TimeoutMs, Pointer? Pointer) : Request;
     private sealed record Pointer(double? X, double? Y, Gesture? Gesture);
@@ -77,7 +78,8 @@ internal sealed record Instruction(long Id, string Method, string Owner = "", ni
         if (id is not long value) return null;
         if (request is ConfigureRequest configure)
             return configure.ReducedMotion is bool reducedMotion
-                ? new(value, "configure", ReducedMotion: reducedMotion, DefaultHint: configure.DefaultHint)
+                ? new(value, "configure", ReducedMotion: reducedMotion, DefaultHint: configure.DefaultHint,
+                      DefaultShortHint: configure.DefaultShortHint)
                 : null;
         if (request is UnwatchRequest { Watch: long remove and > 0 }) return new(value, "unwatch", Watch: remove);
         if (request?.Owner is not { } owner) return null;
@@ -89,7 +91,8 @@ internal sealed record Instruction(long Id, string Method, string Owner = "", ni
             WatchRequest { Watch: long key and > 0 } sub when Handle(sub.Window) is { } window
                 && (sub.Document == null || Handle(sub.Document) != null) =>
                 new(value, "watch", owner, window, Watch: key, Document: Handle(sub.Document)),
-            HintRequest hint => new(value, "hint", owner, HintText: hint.Text, Paused: hint.Paused ?? false),
+            HintRequest hint => new(value, "hint", owner, HintText: hint.Text, HintShortText: hint.ShortText,
+                                    Paused: hint.Paused ?? false),
             ClearRequest => new(value, "clear", owner),
             _ => null,
         };

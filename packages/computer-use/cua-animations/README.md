@@ -40,7 +40,7 @@ For `mouseMove`, `click`, `drag`, `scroll`, `setValue`, `performAction` and `inv
 
 | Feedback | Animations on | Static mode |
 |---|---|---|
-| Border | The outline draws from the side midpoints toward the top and bottom centers, then the glow spreads outward while a cobalt hint pill (“DeepSeek Harness is automating on this app”) rises above the bottom rim. The entrance takes two seconds. | The finished border and hint pill appear immediately. |
+| Border | The outline draws from the side midpoints toward the top and bottom centers, then the glow spreads outward while a cobalt hint pill rises above the bottom rim (full text at ≥ 480 logical px, short “Automating” label at 220–479, circular icon-only badge below 220 down to 80). The entrance takes two seconds. | The finished border and hint pill appear immediately. |
 | Pause status | When every active Session holding a window is paused on a mid-turn wait (`agent/paused`), both the border and pill switch immediately (without animation) to cool mist gray with a pause icon and a unified paused message (“DeepSeek Harness is paused”, localized to the app language), snapping back to cobalt once any holder resumes (`agent/resumed`). | Same, updating both in place. |
 | Pointer | The pointer travels to the target. Its idle glow pulses except while the pointer is shared with a preview. | The pointer jumps to the target and stays still. |
 | Click | The pointer presses down and a ripple expands. | The pointer shrinks and brightens with a fixed ripple for 200 ms. |
@@ -116,10 +116,10 @@ The animator reads UTF-8 JSON lines from stdin. For each instruction with a nume
 
 | Instruction | Effect | Answered |
 |---|---|---|
-| `{"id","method":"configure","reducedMotion","defaultHint"}` | Switches whether the animator forces its static reduced-motion presentation (combined with the operating system setting), optionally updates the localized default automation hint, and refreshes active overlays immediately. | At once. |
+| `{"id","method":"configure","reducedMotion","defaultHint","defaultShortHint"}` | Switches whether the animator forces its static reduced-motion presentation (combined with the operating system setting), optionally updates the localized full and compact default automation hints, and refreshes active overlays immediately. | At once. |
 | `{"id","method":"point","owner","window","pointer":{"x","y","gesture"},"timeoutMs"}` | Moves the pointer of `window` to the position in window coordinates and plays `gesture`: `{"kind":"move"}`, `{"kind":"click","count","holdMs"}` or `{"kind":"drag","toX","toY","durationMs"}`. | In static mode, after scheduling the feedback. In animated mode, at the gesture's dispatch point or its time limit. |
 | `{"id","method":"settle","owner","window"}` | Starts the 30-second stay of the owner's pointers and lights the border of `window` for 60 seconds. | At once. |
-| `{"id","method":"hint","owner","text","paused"}` | Marks `owner` paused (freezing its remaining border hold) or running (resuming it) and sets the localized paused hint text; a window switches both border and pill to cool mist gray only when all active owners are paused, snapping back to cobalt when any owner is running. | At once. |
+| `{"id","method":"hint","owner","text","shortText","paused"}` | Marks `owner` paused (freezing its remaining border hold) or running (resuming it) and sets the localized full and compact paused hint text; a window switches both border and pill to cool mist gray only when all active owners are paused, snapping back to cobalt when any owner is running. | At once. |
 | `{"id","method":"clear","owner"}` | Ends the owner's time on every border and pointer and clears its hint override. Other owners keep their holds. | At once. |
 | `{"id","method":"watch","watch","owner","window"}` | Watch a Session’s pointer motion. For a transient, also pass its enclosing `document` window ID. | At once. |
 | `{"id","method":"unwatch","watch"}` | Stop the subscription. | At once. |

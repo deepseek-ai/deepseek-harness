@@ -6,14 +6,26 @@ import QuartzCore
 /// cool mist gray while paused). Shows, hides, and fades together with the window border; its entrance is baked into
 /// Core Animation keyframes aligned to `border_arrival(0)` in `BorderColor.h`, so the animator does not tick while the compositor plays it.
 @MainActor final class WindowHint {
+    enum Variant: Equatable {
+        case full
+        case short
+        case iconOnly
+    }
+
     struct State: Equatable {
         let text: String?
+        let shortText: String?
         let paused: Bool
-        static let automating = State(text: nil, paused: false)
+        static let automating = State(text: nil, shortText: nil, paused: false)
     }
+
+    /// Fixed logical-width breakpoints shared across all locales (sized with margin for the widest baseline locale).
+    nonisolated static let fullMinWidth: CGFloat = 480
+    nonisolated static let shortMinWidth: CGFloat = 220
 
     let layer = CALayer()
     private(set) var isPaused = false
+    private(set) var variant: Variant = .full
     private let pill = CALayer()
     private let body = CALayer()
     private let gradient = CAGradientLayer()
@@ -25,7 +37,10 @@ import QuartzCore
     private var lastWidth: CGFloat = 0
     private var lastText = defaultMessage
     private var lastPaused: Bool?
+    private var lastVariant: Variant?
     private nonisolated static let defaultMessage = "DeepSeek Harness is automating on this app"
+    private nonisolated static let defaultShortMessage = "Automating"
+    private nonisolated static let defaultPausedShortMessage = "Paused"
     private nonisolated static let pillHeight: CGFloat = 26
     private nonisolated static let bottomGap: CGFloat = 14
     private nonisolated static let leadingPadding: CGFloat = 11
@@ -33,6 +48,7 @@ import QuartzCore
     private nonisolated static let iconSize: CGFloat = 11
     private nonisolated static let pauseIconSize: CGFloat = 10.5
     private nonisolated static let pointerOffsetY: CGFloat = 0.5
+    private nonisolated static let pointerIconOnlyOffsetX: CGFloat = 0.5
     private nonisolated static let latinTextOffsetY: CGFloat = -0.5
     private nonisolated static let iconGap: CGFloat = 6
     private nonisolated static let horizontalMargin: CGFloat = 24
@@ -101,14 +117,30 @@ import QuartzCore
         return t * t * (3 - 2 * t)
     }
 
-    /// Pill rectangle in top-left-origin window coordinates, or `nil` when the window is too small to fit the hint cleanly.
-    nonisolated static func placement(in size: CGSize, radius: CGFloat, textWidth: CGFloat) -> CGRect? {
-        guard WindowFeedback.canDraw(in: size) else { return nil }
+    /// Chooses the pill variant for a window of `size` and corner `radius`, falling back to `.iconOnly` when narrow.
+    nonisolated static func variant(in size: CGSize, radius: CGFloat) -> Variant {
         let clampedRadius = max(0, min(radius, min(size.width, size.height) / 2))
         let maxWidth = floor(size.width - 2 * clampedRadius - horizontalMargin)
-        guard maxWidth >= minimumPillWidth, bottomGap + pillHeight < size.height else { return nil }
-        let naturalWidth = ceil(leadingPadding + iconSize + iconGap + textWidth + trailingPadding)
-        let width = min(naturalWidth, maxWidth)
+        guard maxWidth >= minimumPillWidth else { return .iconOnly }
+        if size.width >= fullMinWidth { return .full }
+        if size.width >= shortMinWidth { return .short }
+        return .iconOnly
+    }
+
+    /// Pill rectangle in top-left-origin window coordinates, or `nil` only when the window is below `WindowFeedback.canDraw`.
+    nonisolated static func placement(in size: CGSize, radius: CGFloat, textWidth: CGFloat) -> CGRect? {
+        guard WindowFeedback.canDraw(in: size) else { return nil }
+        let chosen = variant(in: size, radius: radius)
+        let width: CGFloat
+        switch chosen {
+        case .iconOnly:
+            width = pillHeight
+        case .short, .full:
+            let clampedRadius = max(0, min(radius, min(size.width, size.height) / 2))
+            let maxWidth = floor(size.width - 2 * clampedRadius - horizontalMargin)
+            let naturalWidth = ceil(leadingPadding + iconSize + iconGap + textWidth + trailingPadding)
+            width = min(naturalWidth, maxWidth)
+        }
         let x = round((size.width - width) / 2)
         let y = round(size.height - bottomGap - pillHeight)
         return CGRect(x: x, y: y, width: width, height: pillHeight)
@@ -155,11 +187,13 @@ import QuartzCore
         guard shown || !layer.isHidden else { return }
         shown = false
         isPaused = false
+        variant = .full
         lastFrame = .zero
         lastWidth = 0
         lastScale = 0
         lastText = Self.defaultMessage
         lastPaused = nil
+        lastVariant = nil
         pill.removeAllAnimations()
         surge.removeAllAnimations()
         pill.opacity = 1
@@ -202,11 +236,24 @@ import QuartzCore
 
     /// Place the pill in a window of `size`, playing the synchronized entrance when appearing with `animated` and `playEntrance`.
     func layout(
-        size: CGSize, scale: CGFloat, radius: CGFloat, text: String? = nil, paused: Bool = false,
-        animated: Bool, playEntrance: Bool = true
+        size: CGSize, scale: CGFloat, radius: CGFloat, text: String? = nil, shortText: String? = nil,
+        paused: Bool = false, animated: Bool, playEntrance: Bool = true
     ) {
-        let resolvedText = (text?.isEmpty == false) ? text! : Self.defaultMessage
-        let textWidth = resolvedText == Self.defaultMessage ? Self.defaultTextWidth : Self.measureTextWidth(resolvedText)
+        let chosen = Self.variant(in: size, radius: radius)
+        let resolvedText: String
+        let textWidth: CGFloat
+        switch chosen {
+        case .full:
+            resolvedText = (text?.isEmpty == false) ? text! : Self.defaultMessage
+            textWidth = resolvedText == Self.defaultMessage ? Self.defaultTextWidth : Self.measureTextWidth(resolvedText)
+        case .short:
+            let fallback = paused ? Self.defaultPausedShortMessage : Self.defaultShortMessage
+            resolvedText = (shortText?.isEmpty == false) ? shortText! : fallback
+            textWidth = Self.measureTextWidth(resolvedText)
+        case .iconOnly:
+            resolvedText = ""
+            textWidth = 0
+        }
         guard let frame = Self.placement(in: size, radius: radius, textWidth: textWidth) else {
             hide()
             return
@@ -214,6 +261,7 @@ import QuartzCore
         let appearing = !shown
         shown = true
         isPaused = paused
+        variant = chosen
         layer.isHidden = false
         layer.frame = CGRect(origin: .zero, size: size)
 
@@ -234,12 +282,13 @@ import QuartzCore
             content.frame = bounds
         }
 
-        if frame.width != lastWidth || scale != lastScale || resolvedText != lastText || lastPaused != paused {
+        if frame.width != lastWidth || scale != lastScale || resolvedText != lastText || lastPaused != paused || lastVariant != chosen {
             lastWidth = frame.width
             lastScale = scale
             lastText = resolvedText
             lastPaused = paused
-            content.contents = Self.renderContent(text: resolvedText, paused: paused, width: frame.width, scale: scale)
+            lastVariant = chosen
+            content.contents = Self.renderContent(text: resolvedText, paused: paused, variant: chosen, width: frame.width, scale: scale)
             content.contentsScale = scale
         }
 
@@ -313,7 +362,7 @@ import QuartzCore
         return transform
     }
 
-    private static func renderContent(text: String, paused: Bool, width: CGFloat, scale: CGFloat) -> CGImage? {
+    private static func renderContent(text: String, paused: Bool, variant: Variant, width: CGFloat, scale: CGFloat) -> CGImage? {
         let pixelsW = max(1, Int(ceil(width * scale)))
         let pixelsH = max(1, Int(ceil(pillHeight * scale)))
         guard
@@ -330,15 +379,20 @@ import QuartzCore
         // Draw pause glyph when paused or optically centered miniature pointer glyph while automating.
         context.saveGState()
         if paused {
-            let iconX = leadingPadding + (iconSize - pauseIconSize) / 2
+            let iconX = variant == .iconOnly
+                ? (width - pauseIconSize) / 2
+                : leadingPadding + (iconSize - pauseIconSize) / 2
             let iconY = (pillHeight - pauseIconSize) / 2
             context.translateBy(x: iconX, y: iconY)
             context.addPath(pauseOutline)
             context.setFillColor(color(255, 255, 255, 0.96))
             context.fillPath()
         } else {
+            let iconX = variant == .iconOnly
+                ? (width - iconSize) / 2 + pointerIconOnlyOffsetX
+                : leadingPadding
             let iconY = (pillHeight - iconSize) / 2 + pointerOffsetY
-            context.translateBy(x: leadingPadding, y: iconY)
+            context.translateBy(x: iconX, y: iconY)
             context.addPath(pointerOutline)
             context.setFillColor(color(246, 249, 255, 0.96))
             context.fillPath()
@@ -348,7 +402,7 @@ import QuartzCore
         // Draw white medium system label with subtle shadow, optical vertical centering, and tail truncation.
         let textX = leadingPadding + iconSize + iconGap
         let availableTextWidth = max(0, width - textX - trailingPadding)
-        if availableTextWidth > 0 {
+        if variant != .iconOnly, availableTextWidth > 0 {
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingTail
             let attributes: [NSAttributedString.Key: Any] = [

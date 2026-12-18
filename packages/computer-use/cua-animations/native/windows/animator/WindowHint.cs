@@ -21,7 +21,19 @@ namespace DeepSeek.Cua.Animations;
 /// `border_arrival(0)` in `BorderColor.h`, so the STA thread ticks only until the entrance ends.
 internal sealed class WindowHint : Canvas
 {
+    internal enum Variant
+    {
+        Full,
+        Short,
+        IconOnly,
+    }
+
     internal const string Message = "DeepSeek Harness is automating on this app";
+    internal const string ShortMessage = "Automating";
+    internal const string PausedShortMessage = "Paused";
+    /// Fixed logical-width breakpoints shared across all locales (sized with margin for the widest baseline locale).
+    internal const double FullMinWidth = 480;
+    internal const double ShortMinWidth = 220;
     internal const double PillHeight = 26;
     internal const double BottomGap = 14;
     internal const double LeadingPadding = 11;
@@ -29,6 +41,7 @@ internal sealed class WindowHint : Canvas
     internal const double IconSize = 11;
     internal const double PauseIconSize = 10.5;
     internal const double PointerOffsetY = 0.5;
+    internal const double PointerIconOnlyOffsetX = 0.5;
     internal const double LatinTextOffsetY = -0.5;
     internal const double IconGap = 6;
     internal const double HorizontalMargin = 24;
@@ -44,13 +57,15 @@ internal sealed class WindowHint : Canvas
     internal const double SurgeDuration = 0.70;
 
     internal readonly record struct Box(double X, double Y, double Width, double Height);
-    internal readonly record struct State(string? Text, bool Paused)
+    internal readonly record struct State(string? Text, string? ShortText, bool Paused)
     {
-        internal static readonly State Automating = new(null, false);
+        internal static readonly State Automating = new(null, null, false);
     }
 
     private readonly Border pill;
     private readonly Rectangle surge;
+    private readonly Grid iconSlot;
+    private readonly DockPanel row;
     private readonly Path pointerIcon;
     private readonly Path pauseIcon;
     private readonly TextBlock label;
@@ -67,6 +82,7 @@ internal sealed class WindowHint : Canvas
     private double? measuredTextWidth;
     private bool shown;
     private bool? lastPaused;
+    private Variant? lastVariant;
 
     private static Color Tint(byte red, byte green, byte blue, double alpha = 1) =>
         Color.FromArgb((byte)Math.Round(255 * alpha, MidpointRounding.AwayFromZero), red, green, blue);
@@ -82,17 +98,35 @@ internal sealed class WindowHint : Canvas
 
     private static KeyTime At(double seconds) => KeyTime.FromTimeSpan(Span(seconds));
 
-    /// Pill rectangle in window DIPs, or null when the window is too small to fit the hint cleanly.
+    /// Chooses the pill variant for a window of the given DIP size and corner radius, falling back to IconOnly when narrow.
+    internal static Variant VariantFor(double windowWidth, double windowHeight, double radius)
+    {
+        var clampedRadius = Math.Max(0, Math.Min(radius, Math.Min(windowWidth, windowHeight) / 2));
+        var maxWidth = Math.Floor(windowWidth - 2 * clampedRadius - HorizontalMargin);
+        if (maxWidth < MinimumPillWidth) return Variant.IconOnly;
+        if (windowWidth >= FullMinWidth) return Variant.Full;
+        if (windowWidth >= ShortMinWidth) return Variant.Short;
+        return Variant.IconOnly;
+    }
+
+    /// Pill rectangle in window DIPs, or null only when the window is below MinimumWindowHeight.
     internal static Box? Placement(double windowWidth, double windowHeight, double radius, double textWidth)
     {
         if (windowWidth < MinimumWindowHeight || windowHeight < MinimumWindowHeight)
             return null;
-        var clampedRadius = Math.Max(0, Math.Min(radius, Math.Min(windowWidth, windowHeight) / 2));
-        var maxWidth = Math.Floor(windowWidth - 2 * clampedRadius - HorizontalMargin);
-        if (maxWidth < MinimumPillWidth || BottomGap + PillHeight >= windowHeight)
-            return null;
-        var naturalWidth = Math.Ceiling(LeadingPadding + IconSize + IconGap + textWidth + TrailingPadding);
-        var width = Math.Min(naturalWidth, maxWidth);
+        var chosen = VariantFor(windowWidth, windowHeight, radius);
+        double width;
+        if (chosen == Variant.IconOnly)
+        {
+            width = PillHeight;
+        }
+        else
+        {
+            var clampedRadius = Math.Max(0, Math.Min(radius, Math.Min(windowWidth, windowHeight) / 2));
+            var maxWidth = Math.Floor(windowWidth - 2 * clampedRadius - HorizontalMargin);
+            var naturalWidth = Math.Ceiling(LeadingPadding + IconSize + IconGap + textWidth + TrailingPadding);
+            width = Math.Min(naturalWidth, maxWidth);
+        }
         var x = Math.Round((windowWidth - width) / 2);
         var y = Math.Round(windowHeight - BottomGap - PillHeight);
         return new Box(x, y, width, PillHeight);
@@ -213,7 +247,7 @@ internal sealed class WindowHint : Canvas
             RenderTransform = new MatrixTransform(pauseScale, 0, 0, pauseScale, 0, 0),
         };
 
-        var iconSlot = new Grid
+        iconSlot = new Grid
         {
             Width = IconSize,
             Height = IconSize,
@@ -245,7 +279,7 @@ internal sealed class WindowHint : Canvas
             Effect = labelShadow,
         };
 
-        var row = new DockPanel
+        row = new DockPanel
         {
             Margin = new Thickness(LeadingPadding, 0, TrailingPadding, 0),
             VerticalAlignment = VerticalAlignment.Center,
@@ -300,16 +334,31 @@ internal sealed class WindowHint : Canvas
         }
     }
 
-    internal double SetState(string? text, bool paused)
+    internal double SetState(string? text, string? shortText, bool paused, Variant variant = Variant.Full)
     {
-        var resolved = text is { Length: > 0 } value ? value : Message;
+        string resolved;
+        if (variant == Variant.IconOnly)
+        {
+            resolved = string.Empty;
+        }
+        else if (variant == Variant.Short)
+        {
+            var fallback = paused ? PausedShortMessage : ShortMessage;
+            resolved = shortText is { Length: > 0 } shortValue ? shortValue : fallback;
+        }
+        else
+        {
+            resolved = text is { Length: > 0 } value ? value : Message;
+        }
         if (resolved != label.Text)
         {
             label.Text = resolved;
             labelOffset.Y = ContainsCjk(resolved) ? 0 : LatinTextOffsetY;
             measuredTextWidth = null;
         }
-        if (lastPaused != paused)
+        var pausedChanged = lastPaused != paused;
+        var variantChanged = lastVariant != variant;
+        if (pausedChanged)
         {
             lastPaused = paused;
             pill.Background = paused ? pausedFill : runningFill;
@@ -321,7 +370,23 @@ internal sealed class WindowHint : Canvas
             pointerIcon.Visibility = paused ? Visibility.Collapsed : Visibility.Visible;
             pauseIcon.Visibility = paused ? Visibility.Visible : Visibility.Collapsed;
         }
-        return NaturalTextWidth;
+        if (variantChanged || pausedChanged)
+        {
+            lastVariant = variant;
+            var iconOnly = variant == Variant.IconOnly;
+            label.Visibility = iconOnly ? Visibility.Collapsed : Visibility.Visible;
+            row.Margin = iconOnly ? new Thickness(0) : new Thickness(LeadingPadding, 0, TrailingPadding, 0);
+            row.HorizontalAlignment = iconOnly ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+            if (iconOnly)
+            {
+                iconSlot.Margin = new Thickness(paused ? 0 : PointerIconOnlyOffsetX, 0, 0, 0);
+            }
+            else
+            {
+                iconSlot.Margin = new Thickness(0, 0, IconGap, 0);
+            }
+        }
+        return variant == Variant.IconOnly ? 0 : NaturalTextWidth;
     }
 
     internal void Layout(double pillWidth, bool animated, bool playEntrance = true)

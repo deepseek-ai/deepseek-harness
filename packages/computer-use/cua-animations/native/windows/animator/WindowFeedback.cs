@@ -206,14 +206,21 @@ internal sealed class WindowFeedback
                 Border.Frozen = lit.Stage == Stage.Fading;
                 Border.Layout(new BorderGrid(r.Width, r.Height, Scale, clampedRadius, Paused: HintState.Paused), animated);
                 Border.Opacity = lit.Opacity;
-                if (EnsureHint() is { } hint && HintSource != null
-                    && WindowHint.Placement(logicalWidth, logicalHeight, clampedRadius,
-                        hint.SetState(HintState.Text, HintState.Paused)) is { } pillBox)
+                if (EnsureHint() is { } hint && HintSource != null)
                 {
-                    hint.Layout(pillBox.Width, animated, playEntrance: lit.Stage == Stage.Shown);
-                    hint.Opacity = lit.Opacity;
-                    var hintRect = WindowHint.HostBounds(r, Scale, pillBox);
-                    PlaceAbove(HintSource.Handle, Border.Handle, top, hintRect, ref previousHintRect);
+                    var variant = WindowHint.VariantFor(logicalWidth, logicalHeight, clampedRadius);
+                    var textWidth = hint.SetState(HintState.Text, HintState.ShortText, HintState.Paused, variant);
+                    if (WindowHint.Placement(logicalWidth, logicalHeight, clampedRadius, textWidth) is { } pillBox)
+                    {
+                        hint.Layout(pillBox.Width, animated, playEntrance: lit.Stage == Stage.Shown);
+                        hint.Opacity = lit.Opacity;
+                        var hintRect = WindowHint.HostBounds(r, Scale, pillBox);
+                        PlaceAbove(HintSource.Handle, Border.Handle, top, hintRect, ref previousHintRect);
+                    }
+                    else
+                    {
+                        CloseHint();
+                    }
                 }
                 else
                 {
@@ -270,13 +277,14 @@ internal sealed class WindowFeedback
         internal Panel? Announced;
     }
 
-    private readonly record struct HintOverride(string Text, bool Paused);
+    private readonly record struct HintOverride(string Text, string? ShortText, bool Paused);
 
     private readonly Dictionary<long, Subscription> watches = [];
     private readonly Action<long, Panel?> publish;
     private readonly Dictionary<nint, Surface> surfaces = [];
     private readonly Dictionary<string, HintOverride> ownerHints = [];
     private string? defaultHint;
+    private string? defaultShortHint;
 
     internal void Watch(long id, string owner, nint target, nint? document)
     {
@@ -329,21 +337,24 @@ internal sealed class WindowFeedback
 
     private bool Animated => !reducedMotion && SystemParameters.ClientAreaAnimation;
 
-    internal void Configure(bool reducedMotion, string? defaultHint = null)
+    internal void Configure(bool reducedMotion, string? defaultHint = null, string? defaultShortHint = null)
     {
         var nextDefault = defaultHint is null ? this.defaultHint : (defaultHint.Length == 0 ? null : defaultHint);
-        if (this.reducedMotion == reducedMotion && this.defaultHint == nextDefault)
+        var nextShort = defaultShortHint is null ? this.defaultShortHint : (defaultShortHint.Length == 0 ? null : defaultShortHint);
+        if (this.reducedMotion == reducedMotion && this.defaultHint == nextDefault && this.defaultShortHint == nextShort)
             return;
         this.reducedMotion = reducedMotion;
         this.defaultHint = nextDefault;
+        this.defaultShortHint = nextShort;
         Refresh();
     }
 
-    internal void SetHint(string owner, string? text, bool paused = false)
+    internal void SetHint(string owner, string? text, string? shortText = null, bool paused = false)
     {
         var now = clock.ElapsedMilliseconds;
         var wasPaused = ownerHints.TryGetValue(owner, out var previous) && previous.Paused;
         var normalized = string.IsNullOrEmpty(text) ? null : text;
+        var normalizedShort = shortText is { Length: > 0 } shortValue ? shortValue : null;
         var isPaused = normalized is not null && paused;
         if (normalized is null)
         {
@@ -351,7 +362,7 @@ internal sealed class WindowFeedback
         }
         else
         {
-            var next = new HintOverride(normalized, paused);
+            var next = new HintOverride(normalized!, normalizedShort, paused);
             if (ownerHints.TryGetValue(owner, out var current) && current == next) return;
             ownerHints[owner] = next;
         }
@@ -366,7 +377,7 @@ internal sealed class WindowFeedback
     {
         // Any active running owner keeps the window in the running state; paused shows only when all owners are paused.
         if (lit.HasRunningOwners)
-            return new WindowHint.State(defaultHint, false);
+            return new WindowHint.State(defaultHint, defaultShortHint, false);
         string? selectedOwner = null;
         HintOverride? selected = null;
         foreach (var owner in lit.ActiveOwners)
@@ -379,8 +390,8 @@ internal sealed class WindowFeedback
             }
         }
         return selected is { } found
-            ? new WindowHint.State(found.Text, found.Paused)
-            : new WindowHint.State(defaultHint, false);
+            ? new WindowHint.State(found.Text, found.ShortText, found.Paused)
+            : new WindowHint.State(defaultHint, defaultShortHint, false);
     }
 
     internal WindowFeedback(Action<long, Panel?> publish)

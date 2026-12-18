@@ -9,12 +9,25 @@ internal static class HintChecks
         check(wide is { Width: 281, Height: 26 }, "Wide window uses the pill's natural width and 26 dip height");
         check(wide is { } w && w.Y + w.Height == 400 - 14, "Pill sits 14 dip above the window's bottom edge");
         check(wide is { } centered && centered.X == Math.Round((680 - 281) / 2.0), "Pill centers horizontally");
+        check(WindowHint.VariantFor(480, 200, 16) == WindowHint.Variant.Full, "480 dip uses the full variant");
 
-        var narrow = WindowHint.Placement(200, 140, 16, 240);
-        check(narrow is { Width: 144, X: 28, Height: 26 }, "Narrow window clamps pill width inside window corners");
+        check(WindowHint.VariantFor(479, 200, 16) == WindowHint.Variant.Short
+            && WindowHint.VariantFor(220, 200, 16) == WindowHint.Variant.Short, "220..479 dip uses the short variant");
+        var shortBox = WindowHint.Placement(300, 200, 16, 70);
+        check(shortBox is { Width: 111, X: 95, Height: 26 }, "Short variant sizes to compact text");
 
+        check(WindowHint.VariantFor(219, 140, 16) == WindowHint.Variant.IconOnly, "Below 220 dip falls back to icon-only");
+        var iconOnly = WindowHint.Placement(200, 140, 16, 240);
+        check(iconOnly is { Width: 26, Height: 26, X: 87, Y: 100 }, "Icon-only renders a centered 26x26 circular badge");
+
+        var minimum = WindowHint.Placement(80, 80, 26, 240);
+        check(minimum is { Width: 26, Height: 26, X: 27, Y: 40 }, "Icon-only still fits at the 80x80 minimum window size");
+        var minHost = WindowHint.HostBounds(new Win32.Rect { Left = 0, Top = 0, Right = 80, Bottom = 80 }, 1.0, minimum!.Value);
+        check(minHost.Left >= 0 && minHost.Right <= 80 && minHost.Top >= 0 && minHost.Bottom <= 80,
+              "Padded icon-only host window stays inside an 80x80 target window");
+
+        check(WindowHint.VariantFor(220, 220, 100) == WindowHint.Variant.IconOnly, "Huge corner radius demotes to icon-only");
         check(WindowHint.Placement(79, 120, 8, 240) == null, "Window below minimum size hides the hint");
-        check(WindowHint.Placement(110, 120, 16, 240) == null, "Window too narrow for minimum pill width hides the hint");
 
         var target = new Win32.Rect { Left = 100, Top = 200, Right = 1460, Bottom = 1000 };
         var box = wide!.Value;

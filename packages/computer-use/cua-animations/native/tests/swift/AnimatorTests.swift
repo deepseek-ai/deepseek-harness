@@ -133,14 +133,29 @@ private func motion(_ sequence: Int) -> CursorCue {
     #expect(wide.maxY == 386)
     #expect(wide.width == 281)
     #expect(wide.minX == 200)
+    #expect(WindowHint.variant(in: CGSize(width: 480, height: 200), radius: 16) == .full)
 
-    let narrow = try #require(WindowHint.placement(in: CGSize(width: 200, height: 140), radius: 16, textWidth: 240))
-    #expect(narrow.width == 144)
-    #expect(narrow.minX == 28)
-    #expect(narrow.maxY == 126)
+    // Between shortMinWidth (220) and fullMinWidth (480), the pill switches to the short variant and still clamps if needed.
+    #expect(WindowHint.variant(in: CGSize(width: 479, height: 200), radius: 16) == .short)
+    #expect(WindowHint.variant(in: CGSize(width: 220, height: 200), radius: 16) == .short)
+    let short = try #require(WindowHint.placement(in: CGSize(width: 300, height: 200), radius: 16, textWidth: 70))
+    #expect(short.width == 111)
+    #expect(short.minX == 95)
+
+    // Below shortMinWidth (down to the 80x80 window gate), the pill collapses to a centered 26x26 circular icon badge.
+    #expect(WindowHint.variant(in: CGSize(width: 219, height: 140), radius: 16) == .iconOnly)
+    let iconOnly = try #require(WindowHint.placement(in: CGSize(width: 200, height: 140), radius: 16, textWidth: 240))
+    #expect(iconOnly.width == 26 && iconOnly.height == 26)
+    #expect(iconOnly.minX == 87 && iconOnly.maxY == 126)
+
+    let minimum = try #require(WindowHint.placement(in: CGSize(width: 80, height: 80), radius: 26, textWidth: 240))
+    #expect(minimum.width == 26 && minimum.height == 26)
+    #expect(minimum.minX == 27 && minimum.maxY == 66)
+
+    // Excessive corner radius that leaves less than minimumPillWidth also demotes to icon-only.
+    #expect(WindowHint.variant(in: CGSize(width: 220, height: 220), radius: 100) == .iconOnly)
 
     #expect(WindowHint.placement(in: CGSize(width: 79, height: 120), radius: 8, textWidth: 240) == nil)
-    #expect(WindowHint.placement(in: CGSize(width: 110, height: 120), radius: 16, textWidth: 240) == nil)
 }
 
 @MainActor @Test func hintShowsAnimatesSwitchesToStaticAndHides() throws {
@@ -185,18 +200,28 @@ private func motion(_ sequence: Int) -> CursorCue {
     // Clearing the text back to nil and paused: false restores the default pill width and palette.
     hint.layout(size: size, scale: 2, radius: 16, text: nil, paused: false, animated: true)
     #expect(!hint.isPaused)
+    #expect(hint.variant == .full)
     #expect(pill.bounds.width == defaultWidth)
+
+    // Shrinking past the 480 pt and 220 pt breakpoints transitions to short text and then the 26 pt icon-only badge.
+    hint.layout(size: CGSize(width: 320, height: 240), scale: 2, radius: 16, text: nil, shortText: "Automating", paused: false, animated: true)
+    #expect(hint.variant == .short)
+    #expect(pill.bounds.width > 26 && pill.bounds.width < defaultWidth)
+
+    hint.layout(size: CGSize(width: 160, height: 160), scale: 2, radius: 16, text: nil, shortText: "Automating", paused: false, animated: true)
+    #expect(hint.variant == .iconOnly)
+    #expect(pill.bounds.width == 26 && pill.bounds.height == 26)
 }
 
 @MainActor @Test func hintInstructionValidatesFieldsAndAnswers() throws {
     var answers: [[String: Any]] = []
     let animator = Animator { answers.append($0) }
-    animator.accept(#"{"id":1,"method":"hint","owner":"s1","text":"DeepSeek Harness is paused","paused":true}"#)
-    animator.accept(#"{"id":2,"method":"hint","owner":"s1","text":null,"paused":false}"#)
+    animator.accept(#"{"id":1,"method":"hint","owner":"s1","text":"DeepSeek Harness is paused","shortText":"Paused","paused":true}"#)
+    animator.accept(#"{"id":2,"method":"hint","owner":"s1","text":null,"shortText":null,"paused":false}"#)
     animator.accept(#"{"id":3,"method":"hint","text":"Missing owner"}"#)
     animator.accept(#"{"id":4,"method":"hint","owner":"s1","text":123}"#)
     animator.accept(#"{"id":5,"method":"hint","owner":"s1","text":"Paused","paused":"yes"}"#)
-    animator.accept(#"{"id":6,"method":"configure","reducedMotion":false,"defaultHint":"DeepSeek Harness 正在操作此应用"}"#)
+    animator.accept(#"{"id":6,"method":"configure","reducedMotion":false,"defaultHint":"DeepSeek Harness 正在操作此应用","defaultShortHint":"正在操作"}"#)
     #expect(answers.count == 6)
     #expect(answers[0]["id"] as? Int == 1 && answers[0]["error"] == nil)
     #expect(answers[1]["id"] as? Int == 2 && answers[1]["error"] == nil)
