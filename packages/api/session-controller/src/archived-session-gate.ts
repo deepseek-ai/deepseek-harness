@@ -44,15 +44,15 @@ export const ArchivedSessionGate: Plugin.Object<void> = {
  * @returns whether an archived Session owns the step.
  */
 export function underArchivedSession(ctx: Context, agent: Agent): boolean {
-  const archived = ctx.workspaceRegistry.archivedSessionIds
+  const registry = ctx.workspaceRegistry
   let header = agent.session.header
   const visited = new Set<SessionId>()
   while (!visited.has(header.id)) {
-    if (archived.includes(header.id)) return true
+    if (registry.isSessionBlocked(header.id)) return true
     visited.add(header.id)
     if (header.origin !== 'subagent' || header.parentSession === undefined) return false
     const parent = ctx.sessions.get(header.parentSession)
-    if (parent === undefined) return archived.includes(header.parentSession)
+    if (parent === undefined) return registry.isSessionBlocked(header.parentSession)
     header = parent.header
   }
   return false

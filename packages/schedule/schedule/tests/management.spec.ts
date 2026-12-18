@@ -199,7 +199,7 @@ it.each([false, true])('rejects an archived target without activation, live Agen
   const test = await setup()
   const sessionId = brandString<SessionId>('archived-target')
   if (live) await registerTestAgent(test.ctx, await agentFor(test.ctx, sessionId))
-  test.ctx.provide('workspaceRegistry', { archivedSessionIds: [sessionId] })
+  test.ctx.provide('workspaceRegistry', { archivedSessionIds: [sessionId], isSessionBlocked: (id: SessionId) => id === sessionId })
   await expect(test.service.remoteCreate({ title: 'Archived', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily },
     target: { kind: 'session', sessionId } })).rejects.toMatchObject({
     code: 'schedule/input-invalid', details: { code: 'invalid_rule' }, message: expect.stringContaining('archived') as string,
@@ -213,7 +213,7 @@ it.each(['session', 'new_once'] as const)('refuses to re-arm an archived %s targ
   const created = await test.service.remoteCreate({ title: 'Before', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily },
     target: kind === 'session' ? { kind, sessionId: brandString<SessionId>('existing') } : { kind } })
   if (created.target.kind === 'new') throw new Error('expected a stable target')
-  test.ctx.provide('workspaceRegistry', { archivedSessionIds: [created.target.sessionId] })
+  test.ctx.provide('workspaceRegistry', { archivedSessionIds: [created.target.sessionId], isSessionBlocked: (id: SessionId) => id === created.target.sessionId })
   const paused = await test.service.edit({ id: created.id, action: 'update', patch: { active: false, title: 'Paused' } })
   expect(paused).toMatchObject({ title: 'Paused', status: 'paused' })
   for (const patch of [{ active: true }, { timing: { kind: 'every', every_seconds: 300 } }] as const) {
@@ -240,7 +240,7 @@ it.each(['create', 'edit'] as const)('checks target availability inside the %s F
   }) })
   active.push(test)
   const archivedSessionIds: SessionId[] = []
-  test.ctx.provide('workspaceRegistry', { archivedSessionIds })
+  test.ctx.provide('workspaceRegistry', { archivedSessionIds, isSessionBlocked: (id: SessionId) => archivedSessionIds.includes(id) })
   const request = { title: 'Queued', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily } } as const
   const subject = await test.service.create({ ...request, target: { kind: 'new' } })
   gateNext = true

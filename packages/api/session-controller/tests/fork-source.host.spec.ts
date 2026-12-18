@@ -24,7 +24,7 @@ async function fixture() {
   await ctx.plugin(persistence, { root, compression: 'none' })
   const harness = await mountAgentLoopTestHarness(ctx)
   ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('parent reply')]))
-  ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
+  ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [], isSessionBlocked: () => false } as never)
   const parent = await harness.create(SessionId('source'), { provider: 'mock', model: 'mock' })
   parent.followup(createUserMessage({ content: [{ type: 'text', text: 'parent history' }], source: { kind: 'user' } }))
   await parent.whenIdle()

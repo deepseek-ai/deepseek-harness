@@ -57,6 +57,7 @@ async function createArchiveHarness() {
   ctx.provide('workspaceRegistry', {
     list: () => [],
     archivedSessionIds: archived,
+    isSessionBlocked: (sessionId: SessionId) => archived.includes(sessionId),
     archiveSession,
   } as never)
   ctx.provide('agentDefaultModel', {
