@@ -6496,7 +6496,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Durable workspace registry. Startup waits for `sessionPersistence`, gives every version 2 record a default environment, indexes the stored Session headers, and completes the one-time history bootstrap before the service becomes active. The persistence dependency is mandatory so an unavailable peer can never be mistaken for an empty history and commit the initialized marker.',
     methods: [
       {
-        signature: 'readonly environments: EnvironmentStore = new Environments({ table: () => this.requireEnvironmentTable(), enqueue: operation => this.enqueueOperation(operation), })',
+        signature: 'readonly environments: EnvironmentStore',
         description: 'The environments. Each workspace names exactly one as its default environment and no two workspaces name the same one: the registry creates an environment with its workspace and deletes it with its workspace, so this store only reads one and replaces its resources.',
         parameters: [],
       },
@@ -8954,20 +8954,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type EnvironmentId = Branded<\'EnvironmentId\'>;',
   },
   {
-    name: 'EnvironmentRecord',
-    declaration: 'export type EnvironmentRecord = z.infer<typeof environmentRecord>;',
-  },
-  {
     name: 'EnvironmentResource',
     declaration: 'export type EnvironmentResource = DirectoryResource;',
-  },
-  {
-    name: 'Environments',
-    declaration: 'export class Environments implements EnvironmentStore {\n    constructor(private readonly host: EnvironmentsHost);\n    get(id: EnvironmentId): Environment | undefined;\n    require(id: EnvironmentId): Environment;\n    mainDirectory(id: EnvironmentId): string;\n    setResources(id: EnvironmentId, resources: readonly EnvironmentResource[]): Promise<Environment>;\n}',
-  },
-  {
-    name: 'EnvironmentsHost',
-    declaration: 'export interface EnvironmentsHost {\n    table(): KvTable<EnvironmentId, EnvironmentRecord>;\n    enqueue<T>(operation: () => Promise<T>): Promise<T>;\n}',
   },
   {
     name: 'EnvironmentStore',

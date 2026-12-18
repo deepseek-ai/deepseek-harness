@@ -132,7 +132,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件入口：`WorkspaceRegistry` 服务、头部索引、版本 2 记录改写、引导、操作串行化 |
 | [`src/entity.ts`](src/entity.ts) | 包私有 `Workspace` 实现及其唯一的 `mutate` 写入路径 |
-| [`src/environments.ts`](src/environments.ts) | `environments` 背后的包私有环境存储及其资源校验 |
+| [`src/environments.ts`](src/environments.ts) | `environments` 背后的环境存储：`environments` 表的全部读写（包括由注册表安排顺序的包私有记录写入），以及资源校验 |
 | [`src/spec.ts`](src/spec.ts) | 领域声明：记录 schema、注册表状态、`defineDomain` 规范 |
 | [`src/types.ts`](src/types.ts) | 公开的 `Workspace`、`Environment`、`EnvironmentResource`、`DirectoryResource`、`EnvironmentStore` 类型与 id 品牌 |
 | [`src/paths.ts`](src/paths.ts) | `realpath` 规范 |

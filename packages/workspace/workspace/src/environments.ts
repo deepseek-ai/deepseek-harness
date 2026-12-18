@@ -1,11 +1,15 @@
 /**
  * Environments of the workspace domain (`ctx.workspaceRegistry.environments`):
- * reads, and the write that keeps at least one physical directory in every
- * record. The class is package-private; consumers reach it through the registry.
+ * every read and write of the `environments` table. Consumers reach the
+ * reads and the resource write through the registry; creating and deleting a
+ * record are package-private, and the registry orders them with the writes of
+ * the workspace that owns the record.
  * @module @deepseek-ai/dsh-workspace/src/environments
  */
 
+import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { realpathNormalize } from './paths.ts'
@@ -122,10 +126,12 @@ function resourceTuple(resources: readonly EnvironmentResource[]): EnvironmentRe
 }
 
 /**
- * The single {@link EnvironmentStore} implementation, constructed only by the
- * registry, which creates and deletes the records with their workspaces.
- * Reads come from the open domain; the write runs in the registry's
- * operation queue.
+ * The single {@link EnvironmentStore} implementation and the only code that
+ * reads or writes the `environments` table. The registry constructs it and
+ * decides when a record is created or deleted; consumers receive it typed as
+ * {@link EnvironmentStore}, which has neither operation. Reads come from the
+ * open domain; {@link setResources} runs in the registry's operation queue,
+ * and the registry calls the other writes from inside that queue.
  */
 export class Environments implements EnvironmentStore {
   /**
@@ -160,5 +166,46 @@ export class Environments implements EnvironmentStore {
       const next = await table.update(id, record => ({ ...record, resources: tuple, updatedAt: new Date().toISOString() }))
       return environmentOf(id, next)
     })
+  }
+
+  /**
+   * Mint the id of an environment that {@link create} is about to store, so the registry can name it in the
+   * workspace record before either record is written.
+   * @returns a new id.
+   */
+  newId(): EnvironmentId {
+    return brandString<EnvironmentId>(randomUUID())
+  }
+
+  /**
+   * Store one environment whose only resource is `directory`.
+   * @param id - Id from {@link newId}.
+   * @param directory - Physical path of the main directory.
+   * @param times - Creation and update times of the record.
+   * @returns completion of the write; rejects with the storage failure.
+   */
+  async create(id: EnvironmentId, directory: string, times: Pick<EnvironmentRecord, 'createdAt' | 'updatedAt'>): Promise<void> {
+    await this.host.table().put(id, { resources: [{ kind: 'dir', path: directory }], createdAt: times.createdAt, updatedAt: times.updatedAt })
+  }
+
+  /**
+   * Delete one environment record.
+   * @param id - The environment.
+   * @returns completion of the write; rejects with the storage failure.
+   */
+  async delete(id: EnvironmentId): Promise<void> {
+    await this.host.table().delete(id)
+  }
+
+  /**
+   * Delete every environment record whose id is not in `owned`.
+   * @param owned - Ids that workspace records name.
+   * @returns completion of the writes; rejects with the first storage failure.
+   */
+  async deleteExcept(owned: ReadonlySet<EnvironmentId>): Promise<void> {
+    const table = this.host.table()
+    for (const id of [...table.keys()]) {
+      if (!owned.has(id)) await table.delete(id)
+    }
   }
 }

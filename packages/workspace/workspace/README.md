@@ -131,7 +131,7 @@ Archive admission is a capability seam over two Host events this package declare
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: `WorkspaceRegistry` service, header index, version 2 record rewrite, bootstrap, operation serialization |
 | [`src/entity.ts`](src/entity.ts) | Package-private `Workspace` implementation and its single `mutate` write path |
-| [`src/environments.ts`](src/environments.ts) | Package-private environment store behind `environments`, and its resource validation |
+| [`src/environments.ts`](src/environments.ts) | Environment store behind `environments`: every read and write of the `environments` table, including the package-private record writes that the registry orders, and resource validation |
 | [`src/spec.ts`](src/spec.ts) | Domain declaration: record schemas, registry state, `defineDomain` spec |
 | [`src/types.ts`](src/types.ts) | Public `Workspace`, `Environment`, `EnvironmentResource`, `DirectoryResource`, and `EnvironmentStore` types and the id brands |
 | [`src/paths.ts`](src/paths.ts) | The `realpath` canon |

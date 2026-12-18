@@ -267,10 +267,10 @@ export class WorkspaceRegistry extends Service {
    * creates an environment with its workspace and deletes it with its
    * workspace, so this store only reads one and replaces its resources.
    */
-  readonly environments: EnvironmentStore = new Environments({
-    table: () => this.requireEnvironmentTable(),
-    enqueue: operation => this.enqueueOperation(operation),
-  })
+  readonly environments: EnvironmentStore
+
+  /** The same store with the record writes that this registry orders with its workspace writes. */
+  private readonly environmentRecords: Environments
 
   private readonly host: WorkspaceEntityHost = {
     table: () => this.requireTable(),
@@ -293,6 +293,11 @@ export class WorkspaceRegistry extends Service {
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'workspaceRegistry')
     this.indexLimit = pLimit(WorkspaceRegistry.Config(config).indexConcurrency)
+    this.environmentRecords = new Environments({
+      table: () => this.requireEnvironmentTable(),
+      enqueue: operation => this.enqueueOperation(operation),
+    })
+    this.environments = this.environmentRecords
   }
 
   /** Open the domain, rewrite version 2 records, finish bootstrap when required, and rebuild the ordered cache. */
@@ -688,10 +693,9 @@ export class WorkspaceRegistry extends Service {
     if (existing !== undefined) return existing
 
     const table = this.requireTable()
-    const environmentTable = this.requireEnvironmentTable()
     const state = this.requireState()
     const id = brandString<WorkspaceId>(randomUUID())
-    const environmentId = brandString<EnvironmentId>(randomUUID())
+    const environmentId = this.environmentRecords.newId()
     const now = new Date().toISOString()
     const record: WorkspaceRecord = {
       title: title ?? defaultWorkspaceTitle(canonical),
@@ -714,12 +718,12 @@ export class WorkspaceRegistry extends Service {
     }
     try {
       // The environment is stored first: a listener of the workspace write reads it.
-      await environmentTable.put(environmentId, { resources: [{ kind: 'dir', path: canonical }], createdAt: now, updatedAt: now })
+      await this.environmentRecords.create(environmentId, canonical, { createdAt: now, updatedAt: now })
       await table.put(id, record)
     } catch (error) {
       this.entities.delete(id)
       try {
-        await environmentTable.delete(environmentId)
+        await this.environmentRecords.delete(environmentId)
         await this.setState(state)
       } catch (rollbackError) {
         throw /* plain-error: two storage failures reported together, like the other rollback failures here */ new AggregateError(
@@ -742,7 +746,7 @@ export class WorkspaceRegistry extends Service {
       this.entities.delete(id)
       try {
         await table.delete(id)
-        await environmentTable.delete(environmentId)
+        await this.environmentRecords.delete(environmentId)
       } catch (rollbackError) {
         throw new AggregateError(
           [error, rollbackError],
@@ -796,7 +800,7 @@ export class WorkspaceRegistry extends Service {
       throw error
     }
     try {
-      await this.requireEnvironmentTable().delete(entity.defaultEnvironmentId)
+      await this.environmentRecords.delete(entity.defaultEnvironmentId)
       await this.setState(nextState)
     } catch (error) {
       // The deletion committed at the table write and was already published
@@ -843,10 +847,7 @@ export class WorkspaceRegistry extends Service {
     for (const [, record] of this.requireTable().entries()) {
       if (!('path' in record)) owned.add(record.defaultEnvironmentId)
     }
-    const environmentTable = this.requireEnvironmentTable()
-    for (const environmentId of [...environmentTable.keys()]) {
-      if (!owned.has(environmentId)) await environmentTable.delete(environmentId)
-    }
+    await this.environmentRecords.deleteExcept(owned)
   }
 
   /**
@@ -859,15 +860,10 @@ export class WorkspaceRegistry extends Service {
    */
   private async rewriteDirectoryRecords(): Promise<void> {
     const table = this.requireTable()
-    const environmentTable = this.requireEnvironmentTable()
     for (const [id, record] of table.entries()) {
       if (!('path' in record)) continue
-      const defaultEnvironmentId = brandString<EnvironmentId>(randomUUID())
-      await environmentTable.put(defaultEnvironmentId, {
-        resources: [{ kind: 'dir', path: record.path }],
-        createdAt: record.createdAt,
-        updatedAt: record.createdAt,
-      })
+      const defaultEnvironmentId = this.environmentRecords.newId()
+      await this.environmentRecords.create(defaultEnvironmentId, record.path, { createdAt: record.createdAt, updatedAt: record.createdAt })
       await table.put(id, {
         title: record.title,
         defaultEnvironmentId,
@@ -942,7 +938,7 @@ export class WorkspaceRegistry extends Service {
         if (sessionIds.length === 0) continue
         id = brandString<WorkspaceId>(randomUUID())
         const createdAt = new Date(group.newestAt).toISOString()
-        const defaultEnvironmentId = brandString<EnvironmentId>(randomUUID())
+        const defaultEnvironmentId = this.environmentRecords.newId()
         const record: WorkspaceRecord = {
           title: defaultWorkspaceTitle(group.path),
           defaultEnvironmentId,
@@ -950,11 +946,7 @@ export class WorkspaceRegistry extends Service {
           createdAt,
           updatedAt: createdAt,
         }
-        await this.requireEnvironmentTable().put(defaultEnvironmentId, {
-          resources: [{ kind: 'dir', path: group.path }],
-          createdAt,
-          updatedAt: createdAt,
-        })
+        await this.environmentRecords.create(defaultEnvironmentId, group.path, { createdAt, updatedAt: createdAt })
         await table.put(id, record)
         pathOf.set(id, group.path)
         byPath.set(group.path, id)
