@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { publishDesktopRelease, type DesktopPublishEvent, type DesktopPublishOperations, type DesktopRemoteObject } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish.ts'
 import type { DesktopUploadPlan } from '../src/desktop-upload-types.ts'
 
@@ -146,3 +146,40 @@ it.each(['version: [private-feed', 'version: 42\n', 'version: invalid-private-ve
     }
   },
 )
+
+it.each([
+  { scenario: 'missing', expectedTimes: [0, 1000] },
+  { scenario: 'previous', expectedTimes: [0, 1000] },
+  { scenario: 'exhausted', expectedTimes: [0, 1000, 3000, 8000], error: 'remote bytes differ' },
+  { scenario: 'unexpected', expectedTimes: [0, 1000, 3000, 8000] },
+  { scenario: 'error', expectedTimes: [0], error: 'GET failed' },
+])('bounds feed GETs after one PUT: $scenario', async ({ scenario, expectedTimes, error }) => {
+  const f = fixture('production')
+  const key = 'feed/nightly.yml'
+  const old = observed('version: 0.9.0\n')
+  if (scenario !== 'missing') f.objects.set(key, old)
+  const times: number[] = []
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.useFakeTimers({ now: 0 })
+  try {
+    f.operations.transport.read = async (name) => {
+      if (name === key && f.writes.includes(key)) {
+        times.push(Date.now())
+        if (scenario === 'error') throw new Error('GET failed')
+        if (scenario === 'unexpected' && times.length < 4) return observed('other feed')
+        if (scenario === 'missing' && times.length === 1) return null
+        if (scenario === 'exhausted') return times.length < 4 ? old : observed('x'.repeat(3000) + 'extra')
+        if (times.length === 1) return old
+      }
+      return f.objects.get(name) ?? null
+    }
+    const result = publishDesktopRelease(f.plan, f.operations)
+    const check = error ? expect(result).rejects.toThrow(error) : expect(result).resolves.toEqual({ status: 'complete' })
+    await vi.runAllTimersAsync()
+    await check
+    expect(times).toEqual(expectedTimes)
+    expect(f.writes.filter(name => name === key)).toHaveLength(1)
+    expect(f.tags()).toBe(error ? 0 : 1)
+    expect(warning.mock.calls).toEqual(scenario === 'exhausted' ? [['desktop feed readback:', JSON.stringify('x'.repeat(3000))]] : [])
+  } finally { vi.useRealTimers(); warning.mockRestore() }
+})
